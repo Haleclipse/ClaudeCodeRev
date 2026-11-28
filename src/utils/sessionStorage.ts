@@ -3737,7 +3737,7 @@ export async function loadTranscriptFile(
           attributionSnapshots.set(lastAttribution.messageId, lastAttribution)
         }
         applyPreservedSegmentRelinks(messages)
-        applySnipRemovals(messages)
+        if (feature('HISTORY_SNIP')) applySnipRemovals(messages)
         return computeLeavesAndResult()
       }
     }
@@ -3755,7 +3755,7 @@ export async function loadTranscriptFile(
   }
 
   applyPreservedSegmentRelinks(messages)
-  applySnipRemovals(messages)
+  if (feature('HISTORY_SNIP')) applySnipRemovals(messages)
   return computeLeavesAndResult()
 
   function computeLeavesAndResult() {

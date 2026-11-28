@@ -1055,16 +1055,18 @@ export class QueryEngine {
           // never shrinks (memory leak in long SDK sessions). The subtype
           // check lives inside the injected callback so feature-gated strings
           // stay out of this file (excluded-strings check).
-          const snipResult = this.config.snipReplay?.(
-            message,
-            this.mutableMessages,
-          )
-          if (snipResult !== undefined) {
-            if (snipResult.executed) {
-              this.mutableMessages.length = 0
-              this.mutableMessages.push(...snipResult.messages)
+          if (feature('HISTORY_SNIP')) {
+            const snipResult = this.config.snipReplay?.(
+              message,
+              this.mutableMessages,
+            )
+            if (snipResult !== undefined) {
+              if (snipResult.executed) {
+                this.mutableMessages.length = 0
+                this.mutableMessages.push(...snipResult.messages)
+              }
+              break
             }
-            break
           }
           this.mutableMessages.push(message)
           // Yield compact boundary messages to SDK

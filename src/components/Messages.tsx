@@ -450,6 +450,9 @@ const MessagesImpl = ({
     () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL),
     [],
   )
+  // Gated state; holds its initial value in this build.
+  const gatedFlag = false
+  const gatedMessagesView = useMemo(() => null, [messages, gatedFlag])
   // Virtual scroll replaces the transcript cap: everything is scrollable and
   // memory is bounded by the mounted-item count, not the total. scrollRef is
   // only passed when isFullscreenEnvEnabled() is true (REPL.tsx gates it),
@@ -617,9 +620,10 @@ const MessagesImpl = ({
       const compactAwareMessages =
         verbose || isFullscreenEnvEnabled()
           ? normalizedMessages
-          : getMessagesAfterCompactBoundary(normalizedMessages, {
-              includeSnipped: true,
-            })
+          : getMessagesAfterCompactBoundary(
+              normalizedMessages,
+              feature('HISTORY_SNIP') ? { includeSnipped: true } : undefined,
+            )
 
       const messagesToShowNotTruncated = reorderMessagesInUI(
         compactAwareMessages
@@ -734,6 +738,11 @@ const MessagesImpl = ({
   const streamingToolUseIDs = useMemo(
     () => new Set(streamingToolUses.map(_ => _.contentBlock.id)),
     [streamingToolUses],
+  )
+  // Gated state; holds its initial value in this build.
+  const gatedRenderableView = useMemo(
+    () => null,
+    [renderableMessages, gatedMessagesView],
   )
 
   // Divider insertion point: first renderableMessage whose uuid shares the

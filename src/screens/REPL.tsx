@@ -3544,9 +3544,10 @@ export function REPL({
             // boundary to keep n bounded across multi-day sessions.
             if (isFullscreenEnvEnabled()) {
               setMessages(old => [
-                ...getMessagesAfterCompactBoundary(old, {
-                  includeSnipped: true,
-                }),
+                ...getMessagesAfterCompactBoundary(
+                  old,
+                  feature('HISTORY_SNIP') ? { includeSnipped: true } : undefined,
+                ),
                 newMessage,
               ])
             } else {
@@ -7101,7 +7102,7 @@ export function REPL({
                         setMessages(prev => [
                           ...prev,
                           createSystemMessage(
-                            'That message is no longer in the active context (snipped or pre-compact). Choose a more recent message.',
+                            'That message is no longer in the active context. Choose a more recent message.',
                             'warning',
                           ),
                         ])
