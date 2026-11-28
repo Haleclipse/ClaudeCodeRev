@@ -15,12 +15,9 @@
 
 import { feature } from 'bun:bundle'
 import { basename } from 'path'
-import {
-  getIsRemoteMode,
-  getMemoryToggledOff,
-} from '../../bootstrap/state.js'
+import { getIsRemoteMode, getMemoryToggledOff } from '../../bootstrap/state.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
-import { ENTRYPOINT_NAME } from '../../memdir/memdir.js'
+import { ENTRYPOINT_NAME } from '../../memdir/memdirConstants.js'
 import {
   formatMemoryManifest,
   scanMemoryFiles,
@@ -29,6 +26,7 @@ import {
   getAutoMemPath,
   isAutoMemoryEnabled,
   isAutoMemPath,
+  isTinyMemoryEnabled,
 } from '../../memdir/paths.js'
 import type { Tool } from '../../Tool.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
@@ -45,6 +43,7 @@ import type {
   SystemMessage,
 } from '../../types/message.js'
 import { createAbortController } from '../../utils/abortController.js'
+import { parseForSecurity } from '../../utils/bash/ast.js'
 import { count, uniq } from '../../utils/array.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
@@ -209,6 +208,43 @@ function denyAutoMemTool(tool: Tool, reason: string) {
  * read-only Bash commands, and Edit/Write only for paths within the
  * auto-memory directory. Shared by extractMemories and autoDream.
  */
+/**
+ * True for a single plain `rm` whose operands are all absolute .md paths
+ * inside the auto-memory directory (no redirects, env vars, recursion or
+ * globs). Tiny memory deletes stale memories this way.
+ */
+async function isMemoryDirRmCommand(command: string): Promise<boolean> {
+  const parsed = await parseForSecurity(command)
+  if (parsed.kind !== 'simple') return false
+  if (parsed.commands.length !== 1) return false
+  const cmd = parsed.commands[0]
+  if (!cmd) return false
+  if (cmd.argv[0] !== 'rm') return false
+  if (cmd.redirects.length > 0) return false
+  if (cmd.envVars.length > 0) return false
+  let fileCount = 0
+  let endOfOptions = false
+  for (let i = 1; i < cmd.argv.length; i++) {
+    const arg = cmd.argv[i]
+    if (arg === undefined) continue
+    if (!endOfOptions) {
+      if (arg === '--') {
+        endOfOptions = true
+        continue
+      }
+      if (arg.startsWith('-')) {
+        if (arg === '--recursive' || /^-[a-zA-Z]*[rR]/.test(arg)) return false
+        continue
+      }
+    }
+    if (/[*?[]/.test(arg)) return false
+    if (!arg.startsWith('/') || !arg.endsWith('.md')) return false
+    if (!isAutoMemPath(arg)) return false
+    fileCount++
+  }
+  return fileCount > 0
+}
+
 export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
   return async (tool: Tool, input: Record<string, unknown>) => {
     if (getMemoryToggledOff()) {
@@ -241,12 +277,21 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
     // `tool` IS BashTool here — no static import needed.
     if (tool.name === BASH_TOOL_NAME) {
       const parsed = tool.inputSchema.safeParse(input)
-      if (parsed.success && tool.isReadOnly(parsed.data)) {
-        return { behavior: 'allow' as const, updatedInput: input }
+      if (parsed.success) {
+        if (tool.isReadOnly(parsed.data)) {
+          return { behavior: 'allow' as const, updatedInput: input }
+        }
+        const command = (parsed.data as { command?: unknown }).command
+        if (
+          typeof command === 'string' &&
+          (await isMemoryDirRmCommand(command))
+        ) {
+          return { behavior: 'allow' as const, updatedInput: input }
+        }
       }
       return denyAutoMemTool(
         tool,
-        'Only read-only shell commands are permitted in this context (ls, find, grep, cat, stat, wc, head, tail, and similar)',
+        `Only read-only shell commands and rm with all paths inside ${memoryDir} are permitted in this context (ls, find, grep, cat, stat, wc, head, tail, and similar)`,
       )
     }
 
@@ -255,6 +300,12 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
         tool.name === FILE_WRITE_TOOL_NAME) &&
       'file_path' in input
     ) {
+      if (tool.name === FILE_EDIT_TOOL_NAME && isTinyMemoryEnabled()) {
+        return denyAutoMemTool(
+          tool,
+          `${FILE_EDIT_TOOL_NAME} is not permitted in tiny memory mode — memories are immutable, so delete via Bash rm and rewrite via ${FILE_WRITE_TOOL_NAME}.`,
+        )
+      }
       const filePath = input.file_path
       if (typeof filePath === 'string' && isAutoMemPath(filePath)) {
         return { behavior: 'allow' as const, updatedInput: input }

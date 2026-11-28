@@ -3822,9 +3822,11 @@ Read the team config to discover your teammates' names. Check the task list peri
           // Fall back to recomputing for resumed sessions that predate
           // the stored-header field.
           const header = m.header ?? memoryHeader(m.path, m.mtimeMs)
+          // Tiny-memory syntheses are already filtered for relevance
+          const isSynthesis = m.path.startsWith('<synthesis:')
           // Selection is by relevance guess, not certainty — say so once.
           return createUserMessage({
-            content: `${i === 0 ? 'Retrieved for possible relevance — use only if it actually applies to what the user asked.\n\n' : ''}${header}\n\n${m.content}`,
+            content: `${i === 0 && !isSynthesis ? 'Retrieved for possible relevance — use only if it actually applies to what the user asked.\n\n' : ''}${header}\n\n${m.content}`,
             isMeta: true,
           })
         }),

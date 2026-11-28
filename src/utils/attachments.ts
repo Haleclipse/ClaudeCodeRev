@@ -44,7 +44,7 @@ import {
   getConditionalRulesForCwdLevelDirectory,
   type MemoryFileInfo,
 } from './claudemd.js'
-import { dirname, parse, relative, resolve } from 'path'
+import { dirname, join, parse, relative, resolve } from 'path'
 import { getCwd } from 'src/utils/cwd.js'
 import { getViewedTeammateTask } from '../state/selectors.js'
 import { logError } from './log.js'
@@ -232,10 +232,18 @@ import { getLocalISODate } from '../constants/common.js'
 import { getPDFPageCount } from './pdf.js'
 import { PDF_AT_MENTION_INLINE_THRESHOLD } from '../constants/apiLimits.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
-import { findRelevantMemories } from '../memdir/findRelevantMemories.js'
+import {
+  findRelevantMemories,
+  synthesizeRelevantMemories,
+} from '../memdir/findRelevantMemories.js'
 import type { MemorySelector } from '../memdir/memorySelector.js'
 import { memoryFreshnessText } from '../memdir/memoryAge.js'
-import { getAutoMemPath, isAutoMemoryEnabled } from '../memdir/paths.js'
+import { stampMemoryLastRead } from '../memdir/memoryStamps.js'
+import {
+  getAutoMemPath,
+  isAutoMemoryEnabled,
+  isTinyMemoryEnabled,
+} from '../memdir/paths.js'
 import { getAgentMemoryDir } from '../tools/AgentTool/agentMemory.js'
 import {
   readUnreadMessages,
@@ -2242,6 +2250,40 @@ async function getRelevantMemoryAttachments(
       : []
   })
   const dirs = memoryDirs.length > 0 ? memoryDirs : [getAutoMemPath()]
+
+  // Tiny memory: one synthesized paragraph per memory dir instead of the
+  // selected files themselves. Cited memories get a last_read stamp.
+  if (isTinyMemoryEnabled()) {
+    const syntheses = (
+      await Promise.all(
+        dirs.map(dir =>
+          synthesizeRelevantMemories(input, dir, memorySelector, signal).catch(
+            () => null,
+          ),
+        ),
+      )
+    )
+      .map((result, i) => {
+        if (result === null) return null
+        const dir = dirs[i]!
+        for (const filename of result.citedMemories) {
+          void stampMemoryLastRead(join(dir, filename))
+        }
+        const sources = result.citedMemories.join(', ')
+        const content = sources
+          ? `${result.synthesis}\n\nSources: ${sources}`
+          : result.synthesis
+        return {
+          path: `<synthesis:${dir}>`,
+          content,
+          mtimeMs: Date.now(),
+          header: 'Recalled from your persistent memory system:',
+        }
+      })
+      .filter(memory => memory !== null)
+    if (syntheses.length === 0) return []
+    return [{ type: 'relevant_memories', memories: syntheses }]
+  }
 
   const allResults = await Promise.all(
     dirs.map(dir =>

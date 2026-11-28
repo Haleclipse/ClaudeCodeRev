@@ -9,6 +9,7 @@ import { basename, join } from 'path'
 import { parseFrontmatter } from '../utils/frontmatterParser.js'
 import { readFileInRange } from '../utils/readFileInRange.js'
 import { type MemoryType, parseMemoryType } from './memoryTypes.js'
+import { isTinyMemoryEnabled } from './paths.js'
 
 export type MemoryHeader = {
   filename: string
@@ -16,10 +17,29 @@ export type MemoryHeader = {
   mtimeMs: number
   description: string | null
   type: MemoryType | undefined
+  created: string | null
+  last_read: string | null
+  /** File body; tiny memory only (null otherwise). */
+  content: string | null
 }
 
 const MAX_MEMORY_FILES = 200
+const TINY_MAX_MEMORY_FILES = 500
 const FRONTMATTER_MAX_LINES = 30
+// Tiny memory manifests carry file bodies, so read past the frontmatter
+const TINY_FRONTMATTER_MAX_LINES = 200
+
+/** `created: YYYY-MM-DD` frontmatter value → local-midnight epoch ms. */
+function parseCreatedDate(value: unknown): number | null {
+  if (typeof value !== 'string') return null
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const time = new Date(year, month - 1, day).getTime()
+  return Number.isNaN(time) ? null : time
+}
 
 /**
  * Scan a memory directory for .md files, read their frontmatter, and return
@@ -36,6 +56,10 @@ export async function scanMemoryFiles(
   memoryDir: string,
   signal: AbortSignal,
 ): Promise<MemoryHeader[]> {
+  const tinyMemory = isTinyMemoryEnabled()
+  const maxLines = tinyMemory
+    ? TINY_FRONTMATTER_MAX_LINES
+    : FRONTMATTER_MAX_LINES
   try {
     const entries = await readdir(memoryDir, { recursive: true })
     const mdFiles = entries.filter(
@@ -48,17 +72,32 @@ export async function scanMemoryFiles(
         const { content, mtimeMs } = await readFileInRange(
           filePath,
           0,
-          FRONTMATTER_MAX_LINES,
+          maxLines,
           undefined,
           signal,
         )
-        const { frontmatter } = parseFrontmatter(content, filePath)
+        const { frontmatter, content: body } = parseFrontmatter(
+          content,
+          filePath,
+        )
+        // Tiny memory files are immutable: order them by their created stamp
+        const sortTime =
+          (tinyMemory ? parseCreatedDate(frontmatter.created) : null) ?? mtimeMs
         return {
           filename: relativePath,
           filePath,
-          mtimeMs,
+          mtimeMs: sortTime,
           description: frontmatter.description || null,
           type: parseMemoryType(frontmatter.type),
+          created:
+            typeof frontmatter.created === 'string'
+              ? frontmatter.created
+              : null,
+          last_read:
+            typeof frontmatter.last_read === 'string'
+              ? frontmatter.last_read
+              : null,
+          content: tinyMemory ? body.trim() || null : null,
         }
       }),
     )
@@ -70,7 +109,7 @@ export async function scanMemoryFiles(
       )
       .map(r => r.value)
       .sort((a, b) => b.mtimeMs - a.mtimeMs)
-      .slice(0, MAX_MEMORY_FILES)
+      .slice(0, tinyMemory ? TINY_MAX_MEMORY_FILES : MAX_MEMORY_FILES)
   } catch {
     return []
   }
@@ -86,9 +125,13 @@ export function formatMemoryManifest(memories: MemoryHeader[]): string {
     .map(m => {
       const tag = m.type ? `[${m.type}] ` : ''
       const ts = new Date(m.mtimeMs).toISOString()
-      return m.description
-        ? `- ${tag}${m.filename} (${ts}): ${m.description}`
-        : `- ${tag}${m.filename} (${ts})`
+      const header = `- ${tag}${m.filename} (${ts})`
+      // Tiny memory entries carry the whole (one-paragraph) body
+      if (m.content !== null) {
+        const body = m.content.replace(/\n/g, '\n  ')
+        return `${header}\n  ${body}`
+      }
+      return m.description ? `${header}: ${m.description}` : header
     })
     .join('\n')
 }

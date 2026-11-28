@@ -94,7 +94,21 @@ export function getMemoryBaseDir(): string {
   return getClaudeConfigHomeDir()
 }
 
+/** Auto-memory directory name, switched by the tiny-memory experiment. */
+function getAutoMemDirname(): string {
+  return isTinyMemoryEnabled() ? TINY_MEMORY_DIRNAME : AUTO_MEM_DIRNAME
+}
+
+/**
+ * Tiny memory (tengu_billiard_aviary): one immutable fact per memory file,
+ * stamped with created / last_read dates, recalled by synthesis.
+ */
+export function isTinyMemoryEnabled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_billiard_aviary', false)
+}
+
 const AUTO_MEM_DIRNAME = 'memory'
+const TINY_MEMORY_DIRNAME = 'tiny_memory'
 const AUTO_MEM_ENTRYPOINT_NAME = 'MEMORY.md'
 
 /**
@@ -233,10 +247,11 @@ export const getAutoMemPath = memoize(
     }
     const projectsDir = join(getMemoryBaseDir(), 'projects')
     return (
-      join(projectsDir, sanitizePath(getAutoMemBase()), AUTO_MEM_DIRNAME) + sep
+      join(projectsDir, sanitizePath(getAutoMemBase()), getAutoMemDirname()) +
+      sep
     ).normalize('NFC')
   },
-  () => getProjectRoot(),
+  () => `${getProjectRoot()}|${isTinyMemoryEnabled()}`,
 )
 
 /**

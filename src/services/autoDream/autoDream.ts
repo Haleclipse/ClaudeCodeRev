@@ -24,7 +24,12 @@ import { logForDebugging } from '../../utils/debug.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { logEvent } from '../analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
-import { isAutoMemoryEnabled, getAutoMemPath } from '../../memdir/paths.js'
+import {
+  isAutoMemoryEnabled,
+  getAutoMemPath,
+  isTinyMemoryEnabled,
+} from '../../memdir/paths.js'
+import { buildTinyMemoryDreamPrompt } from '../../memdir/tinyMemoryPrompts.js'
 import { isAutoDreamEnabled } from './config.js'
 import { getProjectDir } from '../../utils/sessionStorage.js'
 import {
@@ -48,6 +53,7 @@ import {
   failDreamTask,
   isDreamTask,
 } from '../../tasks/DreamTask/DreamTask.js'
+import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
 
@@ -213,13 +219,21 @@ export function initAutoDream(): void {
       // Tool constraints note goes in `extra`, not the shared prompt body —
       // manual /dream runs in the main loop with normal permissions and this
       // would be misleading there.
-      const extra = `
+      const tinyMemory = isTinyMemoryEnabled()
+      const extra = tinyMemory
+        ? `
 
-**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar). Anything that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.
+**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar) plus \`rm\` for \`.md\` paths inside the memory directory. ${FILE_EDIT_TOOL_NAME} is not permitted — memories are immutable, so use rm + ${FILE_WRITE_TOOL_NAME} to replace, never edit in place. Plan your exploration with this in mind — no need to probe.`
+        : `
+
+**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar) plus \`rm\` for \`.md\` paths inside the memory directory. Anything else that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.
 
 Sessions since last consolidation (${sessionIds.length}):
 ${sessionIds.map(id => `- ${id}`).join('\n')}`
-      const prompt = buildConsolidationPrompt(memoryRoot, transcriptDir, extra)
+      // Tiny memory: a pruning pass instead of consolidation
+      const prompt = tinyMemory
+        ? buildTinyMemoryDreamPrompt(memoryRoot, extra)
+        : buildConsolidationPrompt(memoryRoot, transcriptDir, extra)
 
       const result = await runForkedAgent({
         promptMessages: [createUserMessage({ content: prompt })],
@@ -299,6 +313,17 @@ function makeDreamProgressWatcher(
           const input = block.input as { file_path?: unknown }
           if (typeof input.file_path === 'string') {
             touchedPaths.push(input.file_path)
+          }
+        } else if (block.name === BASH_TOOL_NAME) {
+          // rm of memory files (tiny memory pruning)
+          const input = block.input as { command?: unknown }
+          if (
+            typeof input.command === 'string' &&
+            /^\s*rm\b/.test(input.command)
+          ) {
+            for (const match of input.command.matchAll(/\/\S+\.md\b/g)) {
+              touchedPaths.push(match[0])
+            }
           }
         }
       }

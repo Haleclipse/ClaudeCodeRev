@@ -1,6 +1,7 @@
 import { basename, dirname, sep } from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
 import { z } from 'zod/v4'
+import { stampMemoryCreated } from '../../memdir/memoryStamps.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
 import { clearDeliveredDiagnosticsForFile } from '../../services/lsp/LSPDiagnosticRegistry.js'
@@ -362,6 +363,7 @@ export const FileWriteTool = buildTool({
 
     // Notify VSCode about the file change for diff view
     notifyVscodeFileUpdated(fullFilePath, oldContent, content)
+    void stampMemoryCreated(fullFilePath)
 
     // Update read timestamp, to invalidate stale writes
     readFileState.set(fullFilePath, {

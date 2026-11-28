@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { enableMemoryLastReadStamps } from '../memdir/memoryStamps.js'
 import { initAutoDream } from '../services/autoDream/autoDream.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -30,6 +31,7 @@ export function startBackgroundHousekeeping(): void {
   if (feature('EXTRACT_MEMORIES')) {
     extractMemoriesModule!.initExtractMemories()
   }
+  enableMemoryLastReadStamps()
   initAutoDream()
   void autoUpdateMarketplacesAndPluginsInBackground()
   if (feature('LODESTONE') && getIsInteractive()) {
