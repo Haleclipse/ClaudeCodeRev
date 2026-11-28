@@ -3,6 +3,7 @@ import figures from 'figures'
 import * as React from 'react'
 import { color, Text } from '../ink.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
+import { uniq } from './array.js'
 import { getAccountInformation, isClaudeAISubscriber } from './auth.js'
 import {
   getLargeMemoryFiles,
@@ -265,9 +266,7 @@ export async function buildInstallationHealthDiagnostics(): Promise<
 
   const { errors: validationErrors } = getSettingsWithAllErrors()
   if (validationErrors.length > 0) {
-    const invalidFiles = Array.from(
-      new Set(validationErrors.map(error => error.file)),
-    )
+    const invalidFiles = uniq(validationErrors.map(error => error.file))
     const fileList = invalidFiles.join(', ')
 
     items.push(

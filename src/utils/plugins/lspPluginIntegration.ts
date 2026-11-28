@@ -7,6 +7,7 @@ import type {
 } from '../../services/lsp/types.js'
 import { expandEnvVarsInString } from '../../services/mcp/envExpansion.js'
 import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
+import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
 import { isENOENT, toError } from '../errors.js'
 import { logError } from '../log.js'
@@ -280,7 +281,7 @@ export function resolvePluginLspEnvironment(
 
   // Log missing variables if any were found
   if (allMissingVars.length > 0) {
-    const uniqueMissingVars = [...new Set(allMissingVars)]
+    const uniqueMissingVars = uniq(allMissingVars)
     const warnMsg = `Missing environment variables in plugin LSP config: ${uniqueMissingVars.join(', ')}`
     logError(new Error(warnMsg))
     logForDebugging(warnMsg, { level: 'warn' })
