@@ -37,7 +37,7 @@
     "@anthropic-ai/mcpb": "1.1.1",
     "@anthropic-ai/sandbox-runtime": "0.0.49",
     "@anthropic-ai/aws-sdk": "0.2.0",
-    "@anthropic-ai/bedrock-sdk": "0.27.0",
+    "@anthropic-ai/bedrock-sdk": "0.28.0",
     "@anthropic-ai/foundry-sdk": "0.2.3",
     "@anthropic-ai/sdk": "0.81.0",
     "@anthropic-ai/vertex-sdk": "0.14.0",
@@ -198,7 +198,7 @@
   "overrides": {
     "@alcalzone/ansi-tokenize": "0.2.2",
     "@anthropic-ai/aws-sdk": "0.2.0",
-    "@anthropic-ai/bedrock-sdk": "0.27.0",
+    "@anthropic-ai/bedrock-sdk": "0.28.0",
     "@anthropic-ai/foundry-sdk": "0.2.3",
     "@anthropic-ai/mcpb": "1.1.1",
     "@anthropic-ai/sandbox-runtime": "0.0.49",
