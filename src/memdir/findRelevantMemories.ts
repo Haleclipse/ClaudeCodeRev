@@ -205,7 +205,7 @@ export type MemorySynthesis = {
  * findRelevantMemories (the manifest carries full memory bodies). Returns
  * null when nothing is relevant.
  */
-export async function synthesizeRelevantMemories(
+export async function findSynthesizedMemories(
   query: string,
   memoryDir: string,
   selector: MemorySelector,
@@ -229,7 +229,7 @@ export async function synthesizeRelevantMemories(
   if (!state) {
     return null
   }
-  return runMemorySynthesis(
+  return synthesizeRelevantMemories(
     query,
     memoryDir,
     selector,
@@ -240,7 +240,7 @@ export async function synthesizeRelevantMemories(
   )
 }
 
-async function runMemorySynthesis(
+async function synthesizeRelevantMemories(
   query: string,
   memoryDir: string,
   selector: MemorySelector,

@@ -38,20 +38,20 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   return <AutofixPr onDone={onDone} context={context} prompt={args.trim()} />
 }
 
-type Phase = 'checking' | 'spawning' | 'subscribing'
-
-const PHASE_MESSAGES: Record<Phase, string> = {
-  checking: 'Detecting open PR for current branch…',
-  spawning: 'Spawning remote Claude Code session…',
-  subscribing: 'Turning on autofix…',
-}
-
 function defaultAutofixPrompt(
   owner: string,
   repo: string,
   prNumber: number,
 ): string {
   return `You're monitoring PR #${prNumber} in ${owner}/${repo}. When CI failures or review comments arrive as notifications, investigate and push fixes directly to the PR branch. Start by checking the current PR status.`
+}
+
+type Phase = 'checking' | 'spawning' | 'subscribing'
+
+const PHASE_MESSAGES: Record<Phase, string> = {
+  checking: 'Detecting open PR for current branch…',
+  spawning: 'Spawning remote Claude Code session…',
+  subscribing: 'Turning on autofix…',
 }
 
 function AutofixPr({

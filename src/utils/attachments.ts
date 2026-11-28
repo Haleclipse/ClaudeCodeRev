@@ -233,7 +233,7 @@ import { PDF_AT_MENTION_INLINE_THRESHOLD } from '../constants/apiLimits.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
 import {
   findRelevantMemories,
-  synthesizeRelevantMemories,
+  findSynthesizedMemories,
 } from '../memdir/findRelevantMemories.js'
 import type { MemorySelector } from '../memdir/memorySelector.js'
 import { memoryFreshnessText } from '../memdir/memoryAge.js'
@@ -2250,7 +2250,7 @@ async function getRelevantMemoryAttachments(
     const syntheses = (
       await Promise.all(
         dirs.map(dir =>
-          synthesizeRelevantMemories(input, dir, memorySelector, signal).catch(
+          findSynthesizedMemories(input, dir, memorySelector, signal).catch(
             () => null,
           ),
         ),

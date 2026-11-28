@@ -74,7 +74,7 @@ export function isPermanentFailure(r: TeamMemorySyncPushResult): boolean {
 
 // Suppression reasons that deleting a file can fix (413 too many entries).
 // Only these are cleared on unlink; the rest last for the session.
-const RECOVERABLE_SUPPRESSION_REASONS = new Set(['http_413'])
+export const UNLINK_RECOVERABLE_REASONS = new Set(['http_413'])
 
 // Sync state owned by the watcher — shared across all sync operations.
 let syncState: SyncState | null = null
@@ -109,7 +109,7 @@ async function executePush(): Promise<void> {
           result.httpStatus !== undefined
             ? `http_${result.httpStatus}`
             : (result.errorType ?? 'unknown')
-        const recoveryHint = RECOVERABLE_SUPPRESSION_REASONS.has(
+        const recoveryHint = UNLINK_RECOVERABLE_REASONS.has(
           pushSuppressedReason,
         )
           ? ' (recoverable via file deletion)'
@@ -209,7 +209,7 @@ async function startFileWatcher(teamDir: string): Promise<void> {
           // Suppression is only cleared by unlink (recovery action for
           // too-many-entries). fs.watch doesn't distinguish unlink from
           // add/write — stat to disambiguate. ENOENT → file gone → clear.
-          if (!RECOVERABLE_SUPPRESSION_REASONS.has(pushSuppressedReason)) return
+          if (!UNLINK_RECOVERABLE_REASONS.has(pushSuppressedReason)) return
           void stat(join(teamDir, filename)).catch(
             (err: NodeJS.ErrnoException) => {
               if (err.code !== 'ENOENT') return

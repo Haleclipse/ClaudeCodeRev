@@ -2457,8 +2457,6 @@ async function* queryModel(
                 type: 'assistant',
                 uuid: randomUUID(),
                 timestamp: new Date().toISOString(),
-                ...(process.env.USER_TYPE === 'ant' &&
-                  research !== undefined && { research }),
               } satisfies AssistantMessage
             }
           }
