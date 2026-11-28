@@ -11,8 +11,10 @@ import type {
   Tool as ToolType,
   ToolUseContext,
 } from '../../Tool.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
 import { awaitClassifierAutoApproval } from '../../tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
+import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/ExitPlanModeTool/constants.js'
 import type { AssistantMessage } from '../../types/message.js'
 import type {
   PendingClassifierCheck,
@@ -41,6 +43,7 @@ import {
   logPermissionDecision,
   type PermissionDecisionArgs,
 } from './permissionLogging.js'
+import { pendingPermissionAction } from './permissionQueueSignal.js'
 
 type PermissionApprovalSource =
   | { type: 'hook'; permanent?: boolean }
@@ -354,6 +357,31 @@ type PermissionContext = ReturnType<typeof createPermissionContext>
  * This is the bridge between React's `setToolUseConfirmQueue` and the
  * generic queue interface used by PermissionContext.
  */
+function getPendingActionLabel(item: ToolUseConfirm): string {
+  if (item.tool.name === ASK_USER_QUESTION_TOOL_NAME) return 'answer question'
+  if (item.tool.name === EXIT_PLAN_MODE_TOOL_NAME) return 'approve plan'
+  return `approve ${item.tool.userFacingName(item.input).trim() || item.tool.name}`
+}
+
+/**
+ * Wrap the permission queue setter so every update broadcasts the action
+ * label of the queue head via pendingPermissionAction.
+ */
+function withPendingActionSignal(
+  setToolUseConfirmQueue: React.Dispatch<
+    React.SetStateAction<ToolUseConfirm[]>
+  >,
+): React.Dispatch<React.SetStateAction<ToolUseConfirm[]>> {
+  return action => {
+    setToolUseConfirmQueue(queue => {
+      const next = typeof action === 'function' ? action(queue) : action
+      const head = next[0]
+      pendingPermissionAction.emit(head ? getPendingActionLabel(head) : null)
+      return next
+    })
+  }
+}
+
 function createPermissionQueueOps(
   setToolUseConfirmQueue: React.Dispatch<
     React.SetStateAction<ToolUseConfirm[]>
@@ -378,7 +406,12 @@ function createPermissionQueueOps(
   }
 }
 
-export { createPermissionContext, createPermissionQueueOps, createResolveOnce }
+export {
+  createPermissionContext,
+  createPermissionQueueOps,
+  createResolveOnce,
+  withPendingActionSignal,
+}
 export type {
   PermissionContext,
   PermissionApprovalSource,

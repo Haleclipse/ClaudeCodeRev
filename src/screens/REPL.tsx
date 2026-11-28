@@ -105,6 +105,7 @@ import {
   appendMessageToLocalAgent,
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
+import { withPendingActionSignal } from '../hooks/toolPermission/PermissionContext.js'
 import {
   registerLeaderToolUseConfirmQueue,
   unregisterLeaderToolUseConfirmQueue,
@@ -1556,9 +1557,13 @@ export function REPL({
     },
     [],
   )
-  const [toolUseConfirmQueue, setToolUseConfirmQueue] = useState<
+  const [toolUseConfirmQueue, setToolUseConfirmQueueState] = useState<
     ToolUseConfirm[]
   >([])
+  const setToolUseConfirmQueue = useMemo(
+    () => withPendingActionSignal(setToolUseConfirmQueueState),
+    [setToolUseConfirmQueueState],
+  )
   // Sticky footer JSX registered by permission request components (currently
   // only ExitPlanModePermissionRequest). Renders in FullscreenLayout's `bottom`
   // slot so response options stay visible while the user scrolls a long plan.
