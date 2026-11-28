@@ -117,6 +117,13 @@ export function useScheduledTasks({
           void removeCronTasks([task.id])
           return
         }
+        if (
+          proactiveModule &&
+          task.prompt.startsWith(`<${TICK_TAG}>`) &&
+          proactiveModule.isProactiveActive()
+        ) {
+          proactiveModule.recordTickFired()
+        }
         const msg = createScheduledTaskFireMessage(
           `Running scheduled task (${formatCronFireTime(new Date())})`,
         )

@@ -6,6 +6,7 @@ import {
   ENTRYPOINT_NAME,
   MAX_ENTRYPOINT_LINES,
 } from '../../memdir/memdirConstants.js'
+import { buildGatedConsolidationSection } from './consolidationGatedSection.js'
 
 export function buildConsolidationPrompt(
   memoryRoot: string,
@@ -40,7 +41,7 @@ Look for new information worth persisting. Sources in rough priority order:
    \`grep -rn "<narrow term>" ${transcriptDir}/ --include="*.jsonl" | tail -50\`
 
 Don't exhaustively read transcripts. Look only for things you already suspect matter.
-
+${buildGatedConsolidationSection()}
 ## Phase 3 — Consolidate
 
 For each thing worth remembering, write or update a memory file at the top level of the memory directory. Use the memory file format and type conventions from your system prompt's auto-memory section — it's the source of truth for what to save, how to structure it, and what NOT to save.
