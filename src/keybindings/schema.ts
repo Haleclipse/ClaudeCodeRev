@@ -102,6 +102,7 @@ export const KEYBINDING_ACTIONS = [
   'chat:stash',
   'chat:imagePaste',
   'chat:messageActions',
+  'chat:clearInput',
   // Autocomplete menu actions
   'autocomplete:accept',
   'autocomplete:dismiss',

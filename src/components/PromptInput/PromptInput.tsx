@@ -1840,6 +1840,22 @@ function PromptInput({
     setPastedContents,
   ])
 
+  // Handler for chat:clearInput - clear the prompt and reset input state
+  const handleClearInput = useCallback(() => {
+    trackAndSetInput('')
+    setCursorOffset(0)
+    clearBuffer()
+    resetHistory()
+    onModeChange('prompt')
+    setPastedContents({})
+  }, [
+    trackAndSetInput,
+    clearBuffer,
+    resetHistory,
+    onModeChange,
+    setPastedContents,
+  ])
+
   // Handler for chat:modelPicker - toggle model picker
   const handleModelPicker = useCallback(() => {
     setShowModelPicker(prev => !prev)
@@ -2172,6 +2188,7 @@ function PromptInput({
       'chat:newline': handleNewline,
       'chat:externalEditor': handleExternalEditor,
       'chat:stash': handleStash,
+      'chat:clearInput': handleClearInput,
       'chat:modelPicker': handleModelPicker,
       'chat:thinkingToggle': handleThinkingToggle,
       'chat:cycleMode': handleCycleMode,
@@ -2182,6 +2199,7 @@ function PromptInput({
       handleNewline,
       handleExternalEditor,
       handleStash,
+      handleClearInput,
       handleModelPicker,
       handleThinkingToggle,
       handleCycleMode,
@@ -2191,7 +2209,7 @@ function PromptInput({
 
   useKeybindings(chatHandlers, {
     context: 'Chat',
-    isActive: !isModalOverlayActive,
+    isActive: !isModalOverlayActive && !isSearchingHistory,
   })
 
   // Shift+↑ enters message-actions cursor. Separate isActive so ctrl+r search
