@@ -27,7 +27,11 @@ import {
   getClaudeAiUserDefaultModelDescription,
   modelDisplayString,
 } from './model/model.js'
-import { getAPIProvider } from './model/providers.js'
+import {
+  type APIProvider,
+  getAPIProvider,
+  getSecondaryAPIProvider,
+} from './model/providers.js'
 import { getMTLSConfig } from './mtls.js'
 import { checkInstall } from './nativeInstaller/index.js'
 import { getProxyUrl } from './proxy.js'
@@ -333,14 +337,22 @@ export function buildAPIProviderProperties(): Property[] {
   const apiProvider = getAPIProvider()
 
   const properties: Property[] = []
+  const providerLabels: Record<Exclude<APIProvider, 'firstParty'>, string> = {
+    bedrock: 'Amazon Bedrock',
+    vertex: 'Google Vertex AI',
+    foundry: 'Microsoft Foundry',
+    anthropicAws: 'Claude Platform on AWS',
+    mantle: 'Amazon Bedrock (Mantle)',
+  }
 
   if (apiProvider !== 'firstParty') {
-    const providerLabel = {
-      bedrock: 'AWS Bedrock',
-      vertex: 'Google Vertex AI',
-      foundry: 'Microsoft Foundry',
-      anthropicAws: 'Claude Platform on AWS',
-    }[apiProvider]
+    const secondaryProvider = getSecondaryAPIProvider() as Exclude<
+      APIProvider,
+      'firstParty'
+    > | null
+    const providerLabel = secondaryProvider
+      ? `${providerLabels[apiProvider]} + ${providerLabels[secondaryProvider]}`
+      : providerLabels[apiProvider]
 
     properties.push({
       label: 'API provider',
@@ -449,6 +461,29 @@ export function buildAPIProviderProperties(): Property[] {
     if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH)) {
       properties.push({
         value: 'Claude Platform on AWS auth skipped',
+      })
+    }
+  }
+
+  if (apiProvider === 'mantle' || getSecondaryAPIProvider() === 'mantle') {
+    const mantleBaseUrl = process.env.ANTHROPIC_BEDROCK_MANTLE_BASE_URL
+    if (mantleBaseUrl) {
+      properties.push({
+        label: 'Amazon Bedrock (Mantle) base URL',
+        value: mantleBaseUrl,
+      })
+    }
+
+    if (apiProvider === 'mantle') {
+      properties.push({
+        label: 'AWS region',
+        value: getAWSRegion(),
+      })
+    }
+
+    if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_MANTLE_AUTH)) {
+      properties.push({
+        value: 'Amazon Bedrock (Mantle) auth skipped',
       })
     }
   }

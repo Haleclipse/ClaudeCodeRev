@@ -1,6 +1,5 @@
 import type { AwsCredentialIdentityProvider } from '@aws-sdk/types'
 import {
-  applyBedrockAuth,
   applyBedrockRegionPrefix,
   type BedrockAuthConfig,
   type BedrockRegionPrefix,
@@ -124,9 +123,24 @@ async function createClient(data: BedrockWizardData) {
     maxRetries: 0,
     fetchOptions: getProxyFetchOptions({ forAnthropicAPI: true }),
   }
-  return new AnthropicBedrock(
-    applyBedrockAuth(options, await toBedrockAuth(data)),
-  )
+  const auth = await toBedrockAuth(data)
+  switch (auth.kind) {
+    case 'bearer':
+      return new AnthropicBedrock({
+        ...options,
+        skipAuth: true,
+        defaultHeaders: { Authorization: `Bearer ${auth.token}` },
+      })
+    case 'sigv4':
+      return new AnthropicBedrock({
+        ...options,
+        awsAccessKey: auth.accessKeyId,
+        awsSecretKey: auth.secretAccessKey,
+        awsSessionToken: auth.sessionToken,
+      })
+    case 'default':
+      return new AnthropicBedrock(options)
+  }
 }
 
 async function toBedrockAuth(

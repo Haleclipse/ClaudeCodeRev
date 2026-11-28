@@ -67,11 +67,15 @@ export function getAttributionHeader(fingerprint: string): string {
   const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT ?? 'unknown'
 
   // cch=00000 placeholder is overwritten by Bun's HTTP stack with attestation token
-  // (not sent to Bedrock or Claude Platform on AWS)
+  // (not sent to Bedrock, Claude Platform on AWS or Mantle)
   const apiProvider = getAPIProvider()
   const cch =
     feature('NATIVE_CLIENT_ATTESTATION') &&
-    !(apiProvider === 'bedrock' || apiProvider === 'anthropicAws')
+    !(
+      apiProvider === 'bedrock' ||
+      apiProvider === 'anthropicAws' ||
+      apiProvider === 'mantle'
+    )
       ? ' cch=00000;'
       : ''
   // cc_workload: turn-scoped hint so the API can route e.g. cron-initiated

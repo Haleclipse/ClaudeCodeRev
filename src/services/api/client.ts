@@ -12,10 +12,10 @@ import {
 } from 'src/utils/auth.js'
 import { isBgSession } from 'src/utils/concurrentSessions.js'
 import { getUserAgent } from 'src/utils/http.js'
-import { applyBedrockAuth } from 'src/utils/model/bedrock.js'
 import { getSmallFastModel } from 'src/utils/model/model.js'
 import {
   getAPIProvider,
+  getAPIProviderForModel,
   isFirstPartyAnthropicBaseUrl,
 } from 'src/utils/model/providers.js'
 import { getProxyFetchOptions } from 'src/utils/proxy.js'
@@ -150,7 +150,8 @@ export async function getAnthropicClient({
       fetch: resolvedFetch,
     }),
   }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)) {
+  const provider = getAPIProviderForModel(model)
+  if (provider === 'bedrock') {
     const { AnthropicBedrock } = await import('@anthropic-ai/bedrock-sdk')
     // Use region override for small fast model if specified
     const awsRegion =
@@ -158,39 +159,40 @@ export async function getAnthropicClient({
       process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
         ? process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
         : getAWSRegion()
+    const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)
+    const bearerToken = process.env.AWS_BEARER_TOKEN_BEDROCK
+    // Refresh auth and get credentials with cache clearing
+    const cachedCredentials =
+      !bearerToken && !skipAuth ? await refreshAndGetAwsCredentials() : null
 
-    let bedrockArgs: ConstructorParameters<typeof AnthropicBedrock>[0] = {
+    const bedrockArgs: ConstructorParameters<typeof AnthropicBedrock>[0] = {
       ...ARGS,
       awsRegion,
-      ...(isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH) && {
+      ...((skipAuth || bearerToken) && {
         skipAuth: true,
+      }),
+      // Add the Bearer token for Bedrock API key authentication
+      ...(bearerToken && {
+        defaultHeaders: {
+          ...ARGS.defaultHeaders,
+          Authorization: `Bearer ${bearerToken}`,
+        },
       }),
       ...(isDebugToStdErr() && { logger: createStderrLogger() }),
     }
-
-    // Add API key authentication if available
-    if (process.env.AWS_BEARER_TOKEN_BEDROCK) {
-      // Add the Bearer token for Bedrock API key authentication
-      bedrockArgs = applyBedrockAuth(bedrockArgs, {
-        kind: 'bearer',
-        token: process.env.AWS_BEARER_TOKEN_BEDROCK,
-      })
-    } else if (!isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)) {
-      // Refresh auth and get credentials with cache clearing
-      const cachedCredentials = await refreshAndGetAwsCredentials()
-      if (cachedCredentials) {
-        bedrockArgs = applyBedrockAuth(bedrockArgs, {
-          kind: 'sigv4',
-          accessKeyId: cachedCredentials.accessKeyId,
-          secretAccessKey: cachedCredentials.secretAccessKey,
-          sessionToken: cachedCredentials.sessionToken,
-        })
-      }
-    }
     // we have always been lying about the return type - this doesn't support batching or models
-    return new AnthropicBedrock(bedrockArgs) as unknown as Anthropic
+    return (
+      cachedCredentials
+        ? new AnthropicBedrock({
+            ...bedrockArgs,
+            awsAccessKey: cachedCredentials.accessKeyId,
+            awsSecretKey: cachedCredentials.secretAccessKey,
+            awsSessionToken: cachedCredentials.sessionToken,
+          })
+        : new AnthropicBedrock(bedrockArgs)
+    ) as unknown as Anthropic
   }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY)) {
+  if (provider === 'foundry') {
     const { AnthropicFoundry } = await import('@anthropic-ai/foundry-sdk')
     // Determine Azure AD token provider based on configuration
     // SDK reads ANTHROPIC_FOUNDRY_API_KEY by default
@@ -220,7 +222,7 @@ export async function getAnthropicClient({
     // we have always been lying about the return type - this doesn't support batching or models
     return new AnthropicFoundry(foundryArgs) as unknown as Anthropic
   }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)) {
+  if (provider === 'anthropicAws') {
     const { AnthropicAws } = await import('@anthropic-ai/aws-sdk')
     const awsArgs: ConstructorParameters<typeof AnthropicAws>[0] = {
       ...ARGS,
@@ -245,7 +247,28 @@ export async function getAnthropicClient({
     }
     return new AnthropicAws(awsArgs) as unknown as Anthropic
   }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX)) {
+  if (provider === 'mantle') {
+    const { AnthropicBedrockMantle } = await import('@anthropic-ai/bedrock-sdk')
+    const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_MANTLE_AUTH)
+    // Without a bearer token, sign requests with AWS credentials (same
+    // refresh path as Bedrock)
+    const cachedCredentials =
+      !process.env.AWS_BEARER_TOKEN_BEDROCK && !skipAuth
+        ? await refreshAndGetAwsCredentials()
+        : null
+    return new AnthropicBedrockMantle({
+      ...ARGS,
+      awsRegion: getAWSRegion(),
+      ...(skipAuth && { skipAuth: true }),
+      ...(cachedCredentials && {
+        awsAccessKey: cachedCredentials.accessKeyId,
+        awsSecretAccessKey: cachedCredentials.secretAccessKey,
+        awsSessionToken: cachedCredentials.sessionToken,
+      }),
+      ...(isDebugToStdErr() && { logger: createStderrLogger() }),
+    }) as unknown as Anthropic
+  }
+  if (provider === 'vertex') {
     // Refresh GCP credentials if gcpAuthRefresh is configured and credentials are expired
     // This is similar to how we handle AWS credential refresh for Bedrock
     if (!isEnvTruthy(process.env.CLAUDE_CODE_SKIP_VERTEX_AUTH)) {

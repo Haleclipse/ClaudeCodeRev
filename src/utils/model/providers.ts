@@ -1,5 +1,6 @@
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/index.js'
 import { isEnvTruthy } from '../envUtils.js'
+import { getModelConfigForId } from './configs.js'
 
 export type APIProvider =
   | 'firstParty'
@@ -7,6 +8,7 @@ export type APIProvider =
   | 'vertex'
   | 'foundry'
   | 'anthropicAws'
+  | 'mantle'
 
 export function getAPIProvider(): APIProvider {
   return isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)
@@ -15,13 +17,53 @@ export function getAPIProvider(): APIProvider {
       ? 'foundry'
       : isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)
         ? 'anthropicAws'
-        : isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX)
-          ? 'vertex'
-          : 'firstParty'
+        : isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
+          ? 'mantle'
+          : isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX)
+            ? 'vertex'
+            : 'firstParty'
 }
 
 export function getAPIProviderForStatsig(): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS {
   return getAPIProvider() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+}
+
+/**
+ * Mantle reached through Bedrock: with CLAUDE_CODE_USE_BEDROCK and
+ * CLAUDE_CODE_USE_MANTLE both set, Bedrock is the primary provider and
+ * Mantle serves the models routed to it by getAPIProviderForModel.
+ */
+export function getSecondaryAPIProvider(): APIProvider | null {
+  if (
+    getAPIProvider() === 'bedrock' &&
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
+  )
+    return 'mantle'
+  return null
+}
+
+/** Mantle model ids: `anthropic.` prefix without a Bedrock `-vN` version suffix. */
+export function isMantleModelId(model: string): boolean {
+  return model.startsWith('anthropic.') && !/-v\d+(:\d+)?$/.test(model)
+}
+
+/**
+ * Provider that serves `model`. Without a model, or without a secondary
+ * provider, this is getAPIProvider(). With one, Mantle-form ids and models
+ * that only have an id for the secondary provider go to it.
+ */
+export function getAPIProviderForModel(model?: string): APIProvider {
+  if (model) {
+    const secondary = getSecondaryAPIProvider()
+    if (secondary) {
+      if (secondary === 'mantle' && isMantleModelId(model)) return secondary
+      const primary = getAPIProvider()
+      const config = getModelConfigForId(model)
+      if (config && config[primary] === null && config[secondary] !== null)
+        return secondary
+    }
+  }
+  return getAPIProvider()
 }
 
 /**
@@ -33,6 +75,22 @@ export function isFirstPartyLikeProvider(
   provider: APIProvider = getAPIProvider(),
 ): boolean {
   return provider === 'firstParty' || provider === 'anthropicAws'
+}
+
+/**
+ * Providers that support the first-party API feature set (context
+ * management, structured outputs, thinking, effort …): the first-party API,
+ * Claude Platform on AWS, Foundry and Mantle.
+ */
+export function isFirstPartyFeatureProvider(
+  provider: APIProvider = getAPIProvider(),
+): boolean {
+  return (
+    provider === 'firstParty' ||
+    provider === 'anthropicAws' ||
+    provider === 'foundry' ||
+    provider === 'mantle'
+  )
 }
 
 /**

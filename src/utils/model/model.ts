@@ -114,8 +114,7 @@ export function getDefaultOpusModel(): ModelName {
   // 3P providers (Bedrock, Vertex, Foundry) — kept as a separate branch
   // even when values match, since 3P availability lags firstParty and
   // these will diverge again at the next model launch.
-  const provider = getAPIProvider()
-  if (provider !== 'firstParty' && provider !== 'anthropicAws') {
+  if (!isFirstPartyLikeProvider()) {
     return getModelStrings()[DEFAULT_3P_OPUS_KEY]
   }
   return getModelStrings().opus46
@@ -127,8 +126,7 @@ export function getDefaultSonnetModel(): ModelName {
     return process.env.ANTHROPIC_DEFAULT_SONNET_MODEL
   }
   // Default to Sonnet 4.5 for 3P since they may not have 4.6 yet
-  const provider = getAPIProvider()
-  if (provider !== 'firstParty' && provider !== 'anthropicAws') {
+  if (!isFirstPartyLikeProvider()) {
     return getModelStrings()[DEFAULT_3P_SONNET_KEY]
   }
   return getModelStrings().sonnet46

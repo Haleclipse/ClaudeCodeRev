@@ -496,6 +496,20 @@ export function getModelOptions(fastMode = false): ModelOption[] {
     }
   }
 
+  // Mantle model ids listed in availableModels are offered as custom models
+  const { availableModels } = getSettings_DEPRECATED() ?? {}
+  if (availableModels) {
+    for (const entry of availableModels) {
+      const value = entry.trim()
+      if (
+        !value.startsWith('anthropic.') ||
+        options.some(existing => existing.value === value)
+      )
+        continue
+      options.push({ value, label: value, description: 'Custom model' })
+    }
+  }
+
   // Add custom model from either the current model value or the initial one
   // if it is not already in the options.
   let customModel: ModelSetting = null

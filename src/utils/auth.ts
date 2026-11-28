@@ -117,7 +117,8 @@ export function isAnthropicAuthEnabled(): boolean {
     isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
 
   // Check if user has configured an external API key source
   // This allows externally-provided API keys to work (without requiring proxy configuration)
@@ -1595,7 +1596,8 @@ export function is1PApiCustomer(): boolean {
     isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
   ) {
     return false
   }
@@ -1739,7 +1741,8 @@ export function isUsing3PServices(): boolean {
     isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
     isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS)
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
   )
 }
 

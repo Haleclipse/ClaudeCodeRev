@@ -23,9 +23,18 @@ export type ModelStrings = Record<ModelKey, string>
 const MODEL_KEYS = Object.keys(ALL_MODEL_CONFIGS) as ModelKey[]
 
 function getBuiltinModelStrings(provider: APIProvider): ModelStrings {
+  // A provider without an id for some model (null column) gets the id of the
+  // first model it does serve, else the first-party id.
+  const firstServed = MODEL_KEYS.find(
+    key => ALL_MODEL_CONFIGS[key][provider] !== null,
+  )
   const out = {} as ModelStrings
   for (const key of MODEL_KEYS) {
-    out[key] = ALL_MODEL_CONFIGS[key][provider]
+    out[key] =
+      ALL_MODEL_CONFIGS[key][provider] ??
+      (firstServed
+        ? ALL_MODEL_CONFIGS[firstServed][provider]!
+        : ALL_MODEL_CONFIGS[key].firstParty)
   }
   return out
 }

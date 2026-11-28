@@ -27,7 +27,11 @@ import { has1mContext } from './context.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { getCanonicalName } from './model/model.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
-import { getAPIProvider } from './model/providers.js'
+import {
+  getAPIProvider,
+  getAPIProviderForModel,
+  isFirstPartyFeatureProvider,
+} from './model/providers.js'
 import { getInitialSettings } from './settings/settings.js'
 
 /**
@@ -98,12 +102,12 @@ export function modelSupportsISP(model: string): boolean {
     return supported3P
   }
   const canonical = getCanonicalName(model)
-  const provider = getAPIProvider()
+  const provider = getAPIProviderForModel(model)
   // Foundry supports interleaved thinking for all models
   if (provider === 'foundry') {
     return true
   }
-  if (provider === 'firstParty' || provider === 'anthropicAws') {
+  if (isFirstPartyFeatureProvider(provider)) {
     return !canonical.includes('claude-3-')
   }
   return (
@@ -124,11 +128,11 @@ function vertexModelSupportsWebSearch(model: string): boolean {
 // Context management is supported on Claude 4+ models
 export function modelSupportsContextManagement(model: string): boolean {
   const canonical = getCanonicalName(model)
-  const provider = getAPIProvider()
+  const provider = getAPIProviderForModel(model)
   if (provider === 'foundry') {
     return true
   }
-  if (provider === 'firstParty' || provider === 'anthropicAws') {
+  if (isFirstPartyFeatureProvider(provider)) {
     return !canonical.includes('claude-3-')
   }
   return (
@@ -141,14 +145,9 @@ export function modelSupportsContextManagement(model: string): boolean {
 // @[MODEL LAUNCH]: Add the new model ID to this list if it supports structured outputs.
 export function modelSupportsStructuredOutputs(model: string): boolean {
   const canonical = getCanonicalName(model)
-  const provider = getAPIProvider()
-  // Structured outputs only supported on firstParty, Claude Platform on AWS and
-  // Foundry (not Bedrock/Vertex yet)
-  if (
-    provider !== 'firstParty' &&
-    provider !== 'anthropicAws' &&
-    provider !== 'foundry'
-  ) {
+  // Structured outputs only supported on firstParty, Claude Platform on AWS,
+  // Foundry and Mantle (not Bedrock/Vertex yet)
+  if (!isFirstPartyFeatureProvider(getAPIProviderForModel(model))) {
     return false
   }
   return (
@@ -208,11 +207,15 @@ export function modelSupportsAutoMode(model: string): boolean {
 /**
  * Get the correct tool search beta header for the current API provider.
  * - Claude API / Foundry: advanced-tool-use-2025-11-20
- * - Vertex AI / Bedrock: tool-search-tool-2025-10-19
+ * - Vertex AI / Bedrock / Mantle: tool-search-tool-2025-10-19
  */
 export function getToolSearchBetaHeader(): string {
   const provider = getAPIProvider()
-  if (provider === 'vertex' || provider === 'bedrock') {
+  if (
+    provider === 'vertex' ||
+    provider === 'bedrock' ||
+    provider === 'mantle'
+  ) {
     return TOOL_SEARCH_BETA_HEADER_3P
   }
   return TOOL_SEARCH_BETA_HEADER_1P
@@ -318,7 +321,8 @@ export const getAllModelBetas = memoize((model: string): string[] => {
   const thinkingPreservationEnabled = modelSupportsContextManagement(model)
 
   if (
-    shouldIncludeFirstPartyOnlyBetas() &&
+    isFirstPartyFeatureProvider(getAPIProviderForModel(model)) &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS) &&
     (antOptedIntoToolClearing || thinkingPreservationEnabled)
   ) {
     betaHeaders.push(CONTEXT_MANAGEMENT_BETA_HEADER)
@@ -337,7 +341,8 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     !strictToolsEnabled &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_json_tools', false)
   if (
-    includeFirstPartyOnlyBetas &&
+    isFirstPartyFeatureProvider(getAPIProviderForModel(model)) &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS) &&
     modelSupportsStructuredOutputs(model) &&
     strictToolsEnabled
   ) {
@@ -383,7 +388,7 @@ export const getAllModelBetas = memoize((model: string): string[] => {
 
 export const getModelBetas = memoize((model: string): string[] => {
   const modelBetas = getAllModelBetas(model)
-  if (getAPIProvider() === 'bedrock') {
+  if (getAPIProviderForModel(model) === 'bedrock') {
     return modelBetas.filter(b => !BEDROCK_EXTRA_PARAMS_HEADERS.has(b))
   }
   return modelBetas

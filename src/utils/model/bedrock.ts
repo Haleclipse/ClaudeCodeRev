@@ -1,4 +1,3 @@
-import type { ClientOptions } from '@anthropic-ai/bedrock-sdk'
 import memoize from 'lodash-es/memoize.js'
 import { refreshAndGetAwsCredentials } from '../auth.js'
 import { getAWSRegion, isEnvTruthy } from '../envUtils.js'
@@ -21,7 +20,9 @@ export const getBedrockInferenceProfiles = memoize(async function (): Promise<
         ...(nextToken && { nextToken }),
         typeEquals: 'SYSTEM_DEFINED',
       })
-      const response = await client.send(command)
+      const response = await client.send(command, {
+        abortSignal: AbortSignal.timeout(8000),
+      })
 
       if (response.inferenceProfileSummaries) {
         allProfiles.push(...response.inferenceProfileSummaries)
@@ -50,32 +51,6 @@ export type BedrockAuthConfig =
       sessionToken?: string
     }
   | { kind: 'default' }
-
-export function applyBedrockAuth(
-  options: ClientOptions,
-  auth: BedrockAuthConfig,
-): ClientOptions {
-  switch (auth.kind) {
-    case 'bearer':
-      return {
-        ...options,
-        skipAuth: true,
-        defaultHeaders: {
-          ...options?.defaultHeaders,
-          Authorization: `Bearer ${auth.token}`,
-        },
-      }
-    case 'sigv4':
-      return {
-        ...options,
-        awsAccessKey: auth.accessKeyId,
-        awsSecretKey: auth.secretAccessKey,
-        awsSessionToken: auth.sessionToken,
-      }
-    case 'default':
-      return options
-  }
-}
 
 export function findFirstMatch(
   profiles: string[],
