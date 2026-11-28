@@ -1,5 +1,5 @@
 import React from 'react'
-import { Box, Text } from '../../ink.js'
+import { Box, Button, Text } from '../../ink.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
@@ -20,6 +20,15 @@ const inputToResponse: Record<ResponseInput, FeedbackSurveyResponse> = {
   '2': 'fine',
   '3': 'good',
 } as const
+
+const RESPONSE_OPTIONS: { key: ResponseInput; label: string }[] = [
+  { key: '1', label: 'Bad' },
+  { key: '2', label: 'Fine' },
+  { key: '3', label: 'Good' },
+  { key: '0', label: 'Dismiss' },
+]
+
+const OPTION_WIDTH = 10
 
 export const isValidResponseInput = (input: string): input is ResponseInput =>
   (RESPONSE_INPUTS as readonly string[]).includes(input)
@@ -49,26 +58,27 @@ export function FeedbackSurveyView({
       </Box>
 
       <Box marginLeft={2}>
-        <Box width={10}>
-          <Text>
-            <Text color="ansi:cyan">1</Text>: Bad
-          </Text>
-        </Box>
-        <Box width={10}>
-          <Text>
-            <Text color="ansi:cyan">2</Text>: Fine
-          </Text>
-        </Box>
-        <Box width={10}>
-          <Text>
-            <Text color="ansi:cyan">3</Text>: Good
-          </Text>
-        </Box>
-        <Box>
-          <Text>
-            <Text color="ansi:cyan">0</Text>: Dismiss
-          </Text>
-        </Box>
+        {RESPONSE_OPTIONS.map(({ key, label }) => (
+          <Box key={key} width={OPTION_WIDTH}>
+            <Button
+              tabIndex={-1}
+              onAction={() => {
+                setInputValue('')
+                onSelect(inputToResponse[key])
+              }}
+            >
+              {({ hovered }) => (
+                <Text
+                  backgroundColor={
+                    hovered ? 'userMessageBackgroundHover' : undefined
+                  }
+                >
+                  <Text color="ansi:cyan">{key}</Text>: {label}
+                </Text>
+              )}
+            </Button>
+          </Box>
+        ))}
       </Box>
     </Box>
   )

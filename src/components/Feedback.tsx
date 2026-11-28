@@ -1,5 +1,4 @@
 import axios from 'axios'
-import { readFile, stat } from 'fs/promises'
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { getLastAPIRequest } from 'src/bootstrap/state.js'
@@ -21,8 +20,8 @@ import { startsWithApiErrorPrefix } from '../services/api/errors.js'
 import type { Message } from '../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../utils/auth.js'
 import { openBrowser } from '../utils/browser.js'
-import { logForDebugging } from '../utils/debug.js'
 import { env } from '../utils/env.js'
+import { tailFile } from '../utils/fsOperations.js'
 import { type GitRepoState, getGitState, getIsGit } from '../utils/git.js'
 import { getAuthHeaders, getUserAgent } from '../utils/http.js'
 import { getInMemoryErrors, logError } from '../utils/log.js'
@@ -31,7 +30,6 @@ import {
   extractTeammateTranscriptsFromTasks,
   getTranscriptPath,
   loadAllSubagentTranscriptsFromDisk,
-  MAX_TRANSCRIPT_READ_BYTES,
 } from '../utils/sessionStorage.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { firstLineOf } from '../utils/stringUtils.js'
@@ -48,6 +46,8 @@ const GITHUB_ISSUES_REPO_URL =
   "external" === 'ant'
     ? 'https://github.com/anthropics/claude-cli-internal/issues'
     : 'https://github.com/anthropics/claude-code/issues'
+const RAW_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024
+const MAX_FEEDBACK_PAYLOAD_BYTES = 8 * 1024 * 1024
 
 type Props = {
   abortSignal: AbortSignal
@@ -170,16 +170,16 @@ function getSanitizedErrorLogs(): Array<{
 
 async function loadRawTranscriptJsonl(): Promise<string | null> {
   try {
-    const transcriptPath = getTranscriptPath()
-    const { size } = await stat(transcriptPath)
-    if (size > MAX_TRANSCRIPT_READ_BYTES) {
-      logForDebugging(
-        `Skipping raw transcript read: file too large (${size} bytes)`,
-        { level: 'warn' },
-      )
-      return null
+    const { content, bytesRead, bytesTotal } = await tailFile(
+      getTranscriptPath(),
+      RAW_TRANSCRIPT_TAIL_BYTES,
+    )
+    if (bytesRead < bytesTotal) {
+      // Truncated: drop the partial first line
+      const newlineIndex = content.indexOf('\n')
+      return newlineIndex >= 0 ? content.slice(newlineIndex + 1) : null
     }
-    return await readFile(transcriptPath, 'utf-8')
+    return content
   } catch {
     return null
   }
@@ -254,10 +254,25 @@ export function Feedback({
       ...(rawTranscriptJsonl && { rawTranscriptJsonl }),
     }
 
-    const [result, t] = await Promise.all([
+    const [initialResult, t] = await Promise.all([
       submitFeedback(reportData, abortSignal),
       generateTitle(description, abortSignal),
     ])
+    let result = initialResult
+    if (!result.success && result.payloadTooLarge) {
+      // Retry once without the bulky transcript fields
+      const {
+        transcript,
+        subagentTranscripts,
+        lastApiRequest,
+        rawTranscriptJsonl,
+        ...strippedReport
+      } = reportData
+      result = await submitFeedback(
+        { ...strippedReport, transcript: [] },
+        abortSignal,
+      )
+    }
 
     setTitle(t)
 
@@ -683,12 +698,24 @@ function sanitizeAndLogError(err: unknown): void {
 async function submitFeedback(
   data: FeedbackData,
   signal?: AbortSignal,
-): Promise<{ success: boolean; feedbackId?: string; isZdrOrg?: boolean }> {
+): Promise<{
+  success: boolean
+  feedbackId?: string
+  isZdrOrg?: boolean
+  payloadTooLarge?: boolean
+}> {
   if (isEssentialTrafficOnly()) {
     return { success: false }
   }
 
+  let payloadBytes = 0
   try {
+    const content = jsonStringify(data)
+    payloadBytes = Buffer.byteLength(jsonStringify({ content }), 'utf8')
+    if (payloadBytes > MAX_FEEDBACK_PAYLOAD_BYTES) {
+      return { success: false, payloadTooLarge: true }
+    }
+
     // Ensure OAuth token is fresh before getting auth headers
     // This prevents 401 errors from stale cached tokens
     await checkAndRefreshOAuthTokenIfNeeded()
@@ -707,7 +734,7 @@ async function submitFeedback(
     const response = await axios.post(
       'https://api.anthropic.com/api/claude_cli_feedback',
       {
-        content: jsonStringify(data),
+        content,
       },
       {
         headers,
@@ -737,6 +764,21 @@ async function submitFeedback(
     // Handle cancellation/abort - don't log as error
     if (axios.isCancel(err)) {
       return { success: false }
+    }
+
+    if (err instanceof RangeError) {
+      return { success: false, payloadTooLarge: true }
+    }
+    if (axios.isAxiosError(err)) {
+      if (err.response?.status === 413) {
+        return { success: false, payloadTooLarge: true }
+      }
+      if (
+        err.code === 'ECONNABORTED' &&
+        payloadBytes > MAX_FEEDBACK_PAYLOAD_BYTES / 8
+      ) {
+        return { success: false, payloadTooLarge: true }
+      }
     }
 
     if (axios.isAxiosError(err) && err.response?.status === 403) {
