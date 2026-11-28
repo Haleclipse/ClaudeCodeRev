@@ -1,0 +1,51 @@
+import React from 'react'
+import { Box, Text } from '../ink.js'
+import { Select } from './CustomSelect/index.js'
+import { Dialog } from './design-system/Dialog.js'
+
+type Props = {
+  tierLabel: string
+  fromName: string
+  toName: string
+  toBedrockId: string
+  onDone(accepted: boolean): void
+}
+
+export function BedrockModelUpgradeDialog({
+  tierLabel,
+  fromName,
+  toName,
+  toBedrockId,
+  onDone,
+}: Props): React.ReactNode {
+  const title = `Newer ${tierLabel} model available`
+  return (
+    <Dialog title={title} color="permission" onCancel={() => onDone(false)}>
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="column">
+          <Text>
+            Currently pinned: <Text bold>{fromName}</Text>
+          </Text>
+          <Text>
+            Latest available: <Text bold>{toName}</Text>{' '}
+            <Text dimColor>({toBedrockId})</Text>
+          </Text>
+        </Box>
+        <Text>
+          Update settings to use {toName}?{' '}
+          <Text dimColor>Claude Code will restart to apply.</Text>
+        </Text>
+        <Select
+          defaultValue="yes"
+          defaultFocusValue="yes"
+          options={[
+            { label: 'Yes', value: 'yes' },
+            { label: 'No', value: 'no' },
+          ]}
+          onChange={value => onDone(value === 'yes')}
+          onCancel={() => onDone(false)}
+        />
+      </Box>
+    </Dialog>
+  )
+}

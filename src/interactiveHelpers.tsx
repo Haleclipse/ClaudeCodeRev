@@ -1,11 +1,16 @@
 import { feature } from 'bun:bundle'
 import { appendFileSync } from 'fs'
+import * as os from 'os'
 import React from 'react'
-import { logEvent } from 'src/services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from 'src/services/analytics/index.js'
 import {
   gracefulShutdown,
   gracefulShutdownSync,
 } from 'src/utils/gracefulShutdown.js'
+import { getRelaunchCommand } from 'src/utils/relaunchCommand.js'
 import {
   type ChannelEntry,
   getAllowedChannels,
@@ -298,6 +303,17 @@ export async function showSetupScreens(
     }
   }
 
+  try {
+    await maybeOfferBedrockModelUpgrades(root)
+  } catch (error) {
+    logError(error)
+  }
+  try {
+    await maybeApplyBedrockDefaultFallback(root)
+  } catch (error) {
+    logError(error)
+  }
+
   if (
     (permissionMode === 'bypassPermissions' ||
       allowDangerouslySkipPermissions) &&
@@ -403,6 +419,193 @@ export async function showSetupScreens(
   }
 
   return onboardingShown
+}
+
+const BEDROCK_TIER_LABELS = {
+  sonnet: 'Sonnet',
+  opus: 'Opus',
+  haiku: 'Haiku',
+} as const
+
+/**
+ * Offer Bedrock users pinned to an older model the newer default, one tier at
+ * a time. Accepted upgrades are written to userSettings and applied by
+ * relaunching; declined ones are remembered and not offered again.
+ */
+async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
+  const { findBedrockUpgradeCandidates, upgradeKey } = await import(
+    './utils/model/bedrockUpgrade.js'
+  )
+  const candidates = await findBedrockUpgradeCandidates()
+  if (candidates.length === 0) return
+  const declined = getGlobalConfig().bedrockDeclinedUpgrades ?? {}
+  const pending = candidates.filter(
+    candidate => declined[candidate.tier] !== upgradeKey(candidate),
+  )
+  if (pending.length === 0) return
+
+  const { updateSettingsForSource } = await import(
+    './utils/settings/settings.js'
+  )
+  const { BedrockModelUpgradeDialog } = await import(
+    './components/BedrockModelUpgradeDialog.js'
+  )
+  let accepted = false
+  for (const upgrade of pending) {
+    if (
+      await showSetupDialog<boolean>(root, done => (
+        <BedrockModelUpgradeDialog
+          tierLabel={BEDROCK_TIER_LABELS[upgrade.tier]}
+          fromName={upgrade.fromMarketingName}
+          toName={upgrade.toMarketingName}
+          toBedrockId={upgrade.toBedrockId}
+          onDone={done}
+        />
+      ))
+    ) {
+      const env: Record<string, string> =
+        upgrade.tier === 'haiku'
+          ? {
+              ANTHROPIC_SMALL_FAST_MODEL: upgrade.toBedrockId,
+              ANTHROPIC_DEFAULT_HAIKU_MODEL: upgrade.toBedrockId,
+            }
+          : { [upgrade.envVar]: upgrade.toBedrockId }
+      const { error } = updateSettingsForSource('userSettings', { env })
+      if (error) {
+        logEvent('tengu_bedrock_upgrade_save_failed', {
+          tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        const { Text } = await import('./ink.js')
+        await showDialog(root, done => {
+          setTimeout(done, 2000)
+          return (
+            <Text color="error">
+              Failed to save {BEDROCK_TIER_LABELS[upgrade.tier]} upgrade to
+              settings.
+            </Text>
+          )
+        })
+      } else {
+        process.env[upgrade.envVar] = upgrade.toBedrockId
+        if (upgrade.tier === 'haiku') {
+          process.env.ANTHROPIC_SMALL_FAST_MODEL = upgrade.toBedrockId
+          process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = upgrade.toBedrockId
+        }
+        accepted = true
+        logEvent('tengu_bedrock_upgrade_accepted', {
+          tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          from_key:
+            upgrade.fromKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          to_key:
+            upgrade.toKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      }
+    } else {
+      saveGlobalConfig(current => ({
+        ...current,
+        bedrockDeclinedUpgrades: {
+          ...current.bedrockDeclinedUpgrades,
+          [upgrade.tier]: upgradeKey(upgrade),
+        },
+      }))
+      logEvent('tengu_bedrock_upgrade_declined', {
+        tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        from_key:
+          upgrade.fromKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        to_key:
+          upgrade.toKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    }
+  }
+  if (accepted) {
+    logEvent('tengu_bedrock_upgrade_relaunch', {})
+    await relaunchToApplyNewModel(root)
+  }
+}
+
+/**
+ * Re-execute Claude Code with the same arguments so the new model settings
+ * take effect; signals are forwarded and the child's exit code is ours.
+ */
+async function relaunchToApplyNewModel(root: Root): Promise<void> {
+  const { Text } = await import('./ink.js')
+  root.render(
+    <Text dimColor>Restarting Claude Code to apply the new model…</Text>,
+  )
+  const { sleep } = await import('./utils/sleep.js')
+  await sleep(250)
+  root.unmount()
+
+  const { spawn } = await import('child_process')
+  const { cmd, prefixArgs } = getRelaunchCommand()
+  const args = process.argv.slice(2)
+  const child = spawn(cmd, [...prefixArgs, ...args], {
+    stdio: 'inherit',
+    env: process.env,
+  })
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
+  for (const signal of signals) {
+    process.on(signal, () => {
+      try {
+        child.kill(signal)
+      } catch {}
+    })
+  }
+  await new Promise<never>(() => {
+    child.on('close', (code, signal) => {
+      const signalExitCode = signal
+        ? 128 + (os.constants.signals[signal] ?? 0)
+        : 0
+      process.exit(code ?? signalExitCode)
+    })
+    child.on('error', error => {
+      process.stderr.write(`Failed to relaunch Claude Code: ${error.message}\n`)
+      process.exit(1)
+    })
+  })
+}
+
+/**
+ * When an unpinned tier's default model is not available on this Bedrock
+ * account, use the previous model of the tier for this session only.
+ */
+async function maybeApplyBedrockDefaultFallback(root: Root): Promise<void> {
+  const { checkBedrockDefaultAvailability } = await import(
+    './utils/model/bedrockUpgrade.js'
+  )
+  const fallbacks = await checkBedrockDefaultAvailability()
+  if (fallbacks.length === 0) return
+  for (const fallback of fallbacks) {
+    process.env[fallback.envVar] = fallback.fallbackBedrockId
+    if (fallback.tier === 'haiku') {
+      process.env.ANTHROPIC_SMALL_FAST_MODEL = fallback.fallbackBedrockId
+      process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = fallback.fallbackBedrockId
+    }
+    logEvent('tengu_bedrock_default_fallback', {
+      tier: fallback.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      default_key:
+        fallback.defaultKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      fallback_key:
+        fallback.fallbackKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  }
+  const { Box, Text } = await import('./ink.js')
+  const lines = fallbacks.map(
+    fallback =>
+      `${BEDROCK_TIER_LABELS[fallback.tier]}: ${fallback.defaultName} not available — using ${fallback.fallbackName} for this session`,
+  )
+  await showDialog(root, done => {
+    setTimeout(done, 1500)
+    return (
+      <Box flexDirection="column">
+        {lines.map(line => (
+          <Text key={line} color="warning">
+            {line}
+          </Text>
+        ))}
+      </Box>
+    )
+  })
 }
 
 export function getRenderContext(exitOnCtrlC: boolean): {

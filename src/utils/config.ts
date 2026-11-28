@@ -347,6 +347,9 @@ export type GlobalConfig = {
   // Experiment enrollment notice tracking (keyed by experiment id)
   experimentNoticesSeenCount?: Record<string, number>
 
+  // Bedrock model upgrades declined at startup (tier → `<from>-to-<to>` key)
+  bedrockDeclinedUpgrades?: Partial<Record<'sonnet' | 'opus' | 'haiku', string>>
+
   // OpusPlan experiment config
   hasShownOpusPlanWelcome?: Record<string, boolean> // Whether the OpusPlan welcome message has been shown per org
 
