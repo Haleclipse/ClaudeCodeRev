@@ -132,6 +132,13 @@ type PendingRequest<T> = {
 // enough history to catch duplicate control_response deliveries.
 const MAX_RESOLVED_TOOL_USE_IDS = 1000
 
+/** Permission prompt display hints an MCP server attaches to an elicitation. */
+export type ElicitationPermissionDisplay = {
+  title?: string
+  displayName?: string
+  description?: string
+}
+
 export class StructuredIO {
   readonly structuredInput: AsyncGenerator<StdinMessage | SDKMessage>
   private readonly pendingRequests = new Map<string, PendingRequest<unknown>>()
@@ -704,6 +711,7 @@ export class StructuredIO {
     mode?: 'form' | 'url',
     url?: string,
     elicitationId?: string,
+    permissionDisplay?: ElicitationPermissionDisplay,
   ): Promise<ElicitResult> {
     try {
       const result = await this.sendRequest<ElicitResult>(
@@ -715,6 +723,9 @@ export class StructuredIO {
           url,
           elicitation_id: elicitationId,
           requested_schema: requestedSchema,
+          title: permissionDisplay?.title,
+          display_name: permissionDisplay?.displayName,
+          description: permissionDisplay?.description,
         },
         SDKControlElicitationResponseSchema(),
         signal,

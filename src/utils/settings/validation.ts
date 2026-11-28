@@ -60,6 +60,8 @@ export type ValidationError = {
   suggestion?: string
   /** Link to relevant documentation */
   docLink?: string
+  /** 'warning': the invalid value was dropped and the rest of the file applies */
+  severity?: 'warning'
   /** MCP-specific metadata - only present for MCP configuration errors */
   mcpErrorMetadata?: {
     /** Which configuration scope this error came from */
@@ -241,6 +243,7 @@ export function filterInvalidPermissionRules(
           file: filePath,
           path: `permissions.${key}`,
           message: `Non-string value in ${key} array was removed`,
+          severity: 'warning',
           invalidValue: rule,
         })
         return false
@@ -254,6 +257,7 @@ export function filterInvalidPermissionRules(
           file: filePath,
           path: `permissions.${key}`,
           message,
+          severity: 'warning',
           invalidValue: rule,
         })
         return false

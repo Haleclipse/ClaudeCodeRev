@@ -24,6 +24,7 @@ import {
   SDKMessageSchema,
   SDKPostTurnSummaryMessageSchema,
   SDKUserMessageSchema,
+  SettingsErrorSchema,
   SlashCommandSchema,
 } from './coreSchemas.js'
 
@@ -354,7 +355,7 @@ export const SDKControlSeedReadStateRequestSchema = lazySchema(() =>
       mtime: z.number(),
     })
     .describe(
-      'Seeds the readFileState cache with a path+mtime entry. Use when a prior Read was removed from context (e.g. by snip) so Edit validation would fail despite the client having observed the Read. The mtime lets the CLI detect if the file changed since the seeded Read — same staleness check as the normal path.',
+      'Seeds the readFileState cache with a path+mtime entry. Use when a prior Read was removed from context so Edit validation would fail despite the client having observed the Read. The mtime lets the CLI detect if the file changed since the seeded Read — same staleness check as the normal path.',
     ),
 )
 
@@ -511,6 +512,12 @@ export const SDKControlGetSettingsResponseSchema = lazySchema(() =>
         .describe(
           'Runtime-resolved values after env overrides, session state, and model-specific defaults are applied. Unlike `effective` (disk merge), these reflect what will actually be sent to the API.',
         ),
+      errors: z
+        .array(SettingsErrorSchema())
+        .optional()
+        .describe(
+          'Settings parse and validation errors. When non-empty, the listed files were skipped during the merge above — their settings are not reflected in `effective` or `sources`.',
+        ),
     })
     .describe(
       'Effective merged settings plus raw per-source settings in merge order.',
@@ -527,6 +534,24 @@ export const SDKControlElicitationRequestSchema = lazySchema(() =>
       url: z.string().optional(),
       elicitation_id: z.string().optional(),
       requested_schema: z.record(z.string(), z.unknown()).optional(),
+      title: z
+        .string()
+        .optional()
+        .describe(
+          "Permission-display title from the MCP server's _meta['anthropic/permissionDisplay']. Mirrors can_use_tool.title so SDK consumers can render elicitation-driven permission prompts with structured headers instead of parsing `message`.",
+        ),
+      display_name: z
+        .string()
+        .optional()
+        .describe(
+          "Short tool/server label from _meta['anthropic/permissionDisplay'].displayName. Mirrors can_use_tool.display_name.",
+        ),
+      description: z
+        .string()
+        .optional()
+        .describe(
+          "Permission-display subtitle from _meta['anthropic/permissionDisplay'].description. Mirrors can_use_tool.description.",
+        ),
     })
     .describe(
       'Requests the SDK consumer to handle an MCP elicitation (user input request).',

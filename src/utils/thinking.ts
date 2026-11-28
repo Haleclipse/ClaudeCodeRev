@@ -10,9 +10,11 @@ import {
 } from './model/providers.js'
 import { getSettingsWithErrors } from './settings/settings.js'
 
+export type ThinkingDisplay = 'summarized' | 'omitted'
+
 export type ThinkingConfig =
-  | { type: 'adaptive' }
-  | { type: 'enabled'; budgetTokens: number }
+  | { type: 'adaptive'; display?: ThinkingDisplay }
+  | { type: 'enabled'; budgetTokens: number; display?: ThinkingDisplay }
   | { type: 'disabled' }
 
 /**

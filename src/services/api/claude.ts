@@ -22,6 +22,7 @@ import type { Stream } from '@anthropic-ai/sdk/streaming.mjs'
 import { randomUUID } from 'crypto'
 import {
   getAPIProvider,
+  getAPIProviderForModel,
   isFirstPartyAnthropicBaseUrl,
 } from 'src/utils/model/providers.js'
 import {
@@ -176,6 +177,7 @@ import {
   modelSupportsAdaptiveThinking,
   modelSupportsThinking,
   type ThinkingConfig,
+  type ThinkingDisplay,
 } from 'src/utils/thinking.js'
 import {
   extractDiscoveredToolNames,
@@ -1135,8 +1137,9 @@ async function* queryModel(
   // Add tool search beta header if enabled - required for defer_loading to be accepted
   // Header differs by provider: 1P/Foundry use advanced-tool-use, Vertex/Bedrock use tool-search-tool
   // For Bedrock, this header must go in extraBodyParams, not the betas array
+  const provider = getAPIProviderForModel(options.model)
   const toolSearchHeader = useToolSearch ? getToolSearchBetaHeader() : null
-  if (toolSearchHeader && getAPIProvider() !== 'bedrock') {
+  if (toolSearchHeader && provider !== 'bedrock') {
     if (!betas.includes(toolSearchHeader)) {
       betas.push(toolSearchHeader)
     }
@@ -1515,7 +1518,7 @@ async function* queryModel(
 
     // For Bedrock, include both model-based betas and dynamically-added tool search header
     const bedrockBetas =
-      getAPIProvider() === 'bedrock'
+      getAPIProviderForModel(retryContext.model) === 'bedrock'
         ? [
             ...getBedrockExtraBodyParamsBetas(retryContext.model),
             ...(toolSearchHeader ? [toolSearchHeader] : []),
@@ -1563,6 +1566,9 @@ async function* queryModel(
     const hasThinking =
       thinkingConfig.type !== 'disabled' &&
       !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_THINKING)
+    const thinkingDisplay = hasThinking
+      ? (thinkingConfig as { display?: ThinkingDisplay }).display
+      : undefined
     let thinking: BetaMessageStreamParams['thinking'] | undefined = undefined
 
     // IMPORTANT: Do not change the adaptive-vs-budget thinking selection below
@@ -1577,6 +1583,7 @@ async function* queryModel(
         // thinking without a budget.
         thinking = {
           type: 'adaptive',
+          display: thinkingDisplay,
         } satisfies BetaMessageStreamParams['thinking']
       } else {
         // For models that do not support adaptive thinking, use the default
@@ -1592,8 +1599,14 @@ async function* queryModel(
         thinking = {
           budget_tokens: thinkingBudget,
           type: 'enabled',
+          display: thinkingDisplay,
         } satisfies BetaMessageStreamParams['thinking']
       }
+    }
+    // An explicit thinking display replaces the redact-thinking beta
+    if (thinking && thinkingDisplay) {
+      const redactIndex = betasParams.indexOf(REDACT_THINKING_BETA_HEADER)
+      if (redactIndex !== -1) betasParams.splice(redactIndex, 1)
     }
 
     // Get API context management strategies if enabled
@@ -2422,6 +2435,33 @@ async function* queryModel(
         // If not, it's likely a timeout from the SDK
         if (signal.aborted) {
           // This is a real user abort (ESC key was pressed)
+          // SDK callers keep the text streamed so far: emit the in-progress
+          // text block as an assistant message before rethrowing.
+          if (options.querySource === 'sdk') {
+            const partialBlock = contentBlocks[newMessages.length]
+            if (
+              partialBlock?.type === 'text' &&
+              partialBlock.text.trim() &&
+              partialMessage
+            ) {
+              yield {
+                message: {
+                  ...partialMessage,
+                  content: normalizeContentFromAPI(
+                    [partialBlock] as BetaContentBlock[],
+                    tools,
+                    options.agentId,
+                  ),
+                },
+                requestId: streamRequestId ?? undefined,
+                type: 'assistant',
+                uuid: randomUUID(),
+                timestamp: new Date().toISOString(),
+                ...(process.env.USER_TYPE === 'ant' &&
+                  research !== undefined && { research }),
+              } satisfies AssistantMessage
+            }
+          }
           logForDebugging(
             `Streaming aborted by user: ${errorMessage(streamingError)}`,
           )

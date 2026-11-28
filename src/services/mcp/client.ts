@@ -23,6 +23,7 @@ import {
   CallToolResultSchema,
   ElicitRequestSchema,
   type ElicitRequestURLParams,
+  ElicitRequestURLParamsSchema,
   type ElicitResult,
   ErrorCode,
   type JSONRPCMessage,
@@ -2902,18 +2903,10 @@ export async function callMCPToolWithUrlElicitationRetry({
           ? (errorData.elicitations as unknown[])
           : []
 
-      // Validate each element has the required fields for ElicitRequestURLParams
+      // Validate each element against ElicitRequestURLParams
       const elicitations = rawElicitations.filter(
-        (e): e is ElicitRequestURLParams => {
-          if (e == null || typeof e !== 'object') return false
-          const obj = e as Record<string, unknown>
-          return (
-            obj.mode === 'url' &&
-            typeof obj.url === 'string' &&
-            typeof obj.elicitationId === 'string' &&
-            typeof obj.message === 'string'
-          )
-        },
+        (e): e is ElicitRequestURLParams =>
+          ElicitRequestURLParamsSchema.safeParse(e).success,
       )
 
       const serverName =
@@ -3368,4 +3361,25 @@ export async function setupSdkMcpClients(
   }
 
   return { clients, tools }
+}
+
+/**
+ * Close every connected MCP client in parallel. Failures are only logged.
+ */
+export async function cleanupAllConnectedClients(
+  clients: MCPServerConnection[],
+): Promise<void> {
+  await Promise.all(
+    clients.map(async client => {
+      if (client.type !== 'connected') return
+      try {
+        await client.cleanup()
+      } catch (error) {
+        logForDebugging(
+          `MCP client cleanup failed for ${client.name}: ${error}`,
+          { level: 'error' },
+        )
+      }
+    }),
+  )
 }

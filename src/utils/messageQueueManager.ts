@@ -54,6 +54,18 @@ const commandQueue: QueuedCommand[] = []
 /** Frozen snapshot — recreated on every mutation for useSyncExternalStore. */
 let snapshot: readonly QueuedCommand[] = Object.freeze([])
 const queueChanged = createSignal()
+// uuids of commands that finished elsewhere before being dequeued (e.g. a
+// cancel_async_message that found nothing in the queue)
+const completedCommandUuids = new Set<string>()
+
+export function markCommandCompleted(uuid: string): void {
+  completedCommandUuids.add(uuid)
+}
+
+/** True (and forgets the uuid) when the command already completed. */
+export function consumeCompletedCommand(uuid: string): boolean {
+  return completedCommandUuids.delete(uuid)
+}
 
 function notifySubscribers(): void {
   snapshot = Object.freeze([...commandQueue])

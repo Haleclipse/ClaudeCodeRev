@@ -71,6 +71,7 @@ export const ThinkingAdaptiveSchema = lazySchema(() =>
   z
     .object({
       type: z.literal('adaptive'),
+      display: z.enum(['summarized', 'omitted']).optional(),
     })
     .describe('Claude decides when and how much to think (Opus 4.6+).'),
 )
@@ -80,6 +81,7 @@ export const ThinkingEnabledSchema = lazySchema(() =>
     .object({
       type: z.literal('enabled'),
       budgetTokens: z.number().optional(),
+      display: z.enum(['summarized', 'omitted']).optional(),
     })
     .describe('Fixed thinking token budget (older models)'),
 )
@@ -1467,6 +1469,25 @@ export const SDKResultErrorSchema = lazySchema(() =>
 
 export const SDKResultMessageSchema = lazySchema(() =>
   z.union([SDKResultSuccessSchema(), SDKResultErrorSchema()]),
+)
+
+export const SettingsErrorSchema = lazySchema(() =>
+  z
+    .object({
+      file: z
+        .string()
+        .optional()
+        .describe('Path to the settings file that failed to parse or validate.'),
+      path: z
+        .string()
+        .describe(
+          'Dot-notation path to the field with the error, or empty string for whole-file errors.',
+        ),
+      message: z.string().describe('Human-readable error message.'),
+    })
+    .describe(
+      'A settings file parse or validation error. When a settings.json file fails to parse (invalid JSON, JSON comments, schema mismatch), the file is skipped and any rules it contained — including permission allow/deny lists — are not applied.',
+    ),
 )
 
 export const SDKSystemMessageSchema = lazySchema(() =>

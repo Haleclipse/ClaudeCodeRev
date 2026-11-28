@@ -7,7 +7,7 @@ import {
   redownloadUserSettings,
 } from 'src/services/settingsSync/index.js'
 import { waitForRemoteManagedSettingsToLoad } from 'src/services/remoteManagedSettings/index.js'
-import { StructuredIO } from 'src/cli/structuredIO.js'
+import { type ElicitationPermissionDisplay, StructuredIO } from 'src/cli/structuredIO.js'
 import { RemoteIO } from 'src/cli/remoteIO.js'
 import {
   type Command,
@@ -16,7 +16,7 @@ import {
 } from 'src/commands.js'
 import { installStreamJsonStdoutGuard } from 'src/utils/streamJsonStdoutGuard.js'
 import type { ToolPermissionContext } from 'src/Tool.js'
-import type { ThinkingConfig } from 'src/utils/thinking.js'
+import type { ThinkingConfig, ThinkingDisplay } from 'src/utils/thinking.js'
 import { assembleToolPool, filterToolsByDenyRules } from 'src/tools.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import { uniq } from 'src/utils/array.js'
@@ -34,12 +34,14 @@ import {
 import { toolMatchesName, type Tool, type Tools } from 'src/Tool.js'
 import {
   type AgentDefinition,
+  getActiveAgentsFromList,
   isBuiltInAgent,
   parseAgentsFromJson,
 } from 'src/tools/AgentTool/loadAgentsDir.js'
 import type { Message, NormalizedUserMessage } from 'src/types/message.js'
 import type { QueuedCommand } from 'src/types/textInputTypes.js'
 import {
+  consumeCompletedCommand,
   dequeue,
   dequeueAllMatching,
   enqueue,
@@ -47,6 +49,7 @@ import {
   peek,
   subscribeToCommandQueue,
   getCommandsByMaxPriority,
+  markCommandCompleted,
 } from 'src/utils/messageQueueManager.js'
 import { notifyCommandLifecycle } from 'src/utils/commandLifecycle.js'
 import {
@@ -166,6 +169,7 @@ import {
 import { TEAMMATE_MESSAGE_TAG, TICK_TAG } from 'src/constants/xml.js'
 import {
   getSettings_DEPRECATED,
+  getSettingsWithErrors,
   getSettingsWithSources,
 } from 'src/utils/settings/settings.js'
 import { settingsChangeDetector } from 'src/utils/settings/changeDetector.js'
@@ -226,6 +230,7 @@ import {
   fetchToolsForClient,
   areMcpConfigsEqual,
   reconnectMcpServerImpl,
+  cleanupAllConnectedClients,
 } from 'src/services/mcp/client.js'
 import {
   filterMcpServersByPolicy,
@@ -416,6 +421,24 @@ function trackReceivedMessageUuid(uuid: UUID): boolean {
     }
   }
   return true // new UUID
+}
+
+// MCP elicitation `_meta` key carrying permission prompt display hints
+const PERMISSION_DISPLAY_META_KEY = 'anthropic/permissionDisplay'
+
+function getElicitationPermissionDisplay(
+  meta: Record<string, unknown> | undefined,
+): ElicitationPermissionDisplay | undefined {
+  const display = meta?.[PERMISSION_DISPLAY_META_KEY]
+  if (display == null || typeof display !== 'object') return
+  const fields = display as Record<string, unknown>
+  const str = (key: string) =>
+    typeof fields[key] === 'string' ? (fields[key] as string) : undefined
+  return {
+    title: str('title'),
+    displayName: str('displayName'),
+    description: str('description'),
+  }
 }
 
 type PromptValue = string | ContentBlockParam[]
@@ -1240,6 +1263,12 @@ function runHeadlessStreaming(
     }
   })
   let activeUserSpecifiedModel = options.userSpecifiedModel
+  // set_max_thinking_tokens keeps the thinking display chosen at startup
+  const initialThinkingDisplay =
+    options.thinkingConfig && options.thinkingConfig.type !== 'disabled'
+      ? options.thinkingConfig.display
+      : undefined
+  let thinkingConfig = options.thinkingConfig
 
   function injectModelSwitchBreadcrumbs(
     modelArg: string,
@@ -1349,6 +1378,9 @@ function runHeadlessStreaming(
                 ? (request.params.elicitationId as string | undefined)
                 : undefined
 
+            const permissionDisplay = getElicitationPermissionDisplay(
+              request.params._meta,
+            )
             const rawResult = await structuredIO.handleElicitation(
               serverName,
               request.params.message,
@@ -1357,6 +1389,7 @@ function runHeadlessStreaming(
               mode,
               url,
               elicitationId,
+              permissionDisplay,
             )
 
             const result = await runElicitationResultHooks(
@@ -2172,6 +2205,11 @@ function runHeadlessStreaming(
           // const-capture: TS loses `while ((command = dequeue()))` narrowing
           // inside the closure.
           const cmd = command
+          // Completed elsewhere (e.g. cancelled) before it was dequeued
+          if (cmd.uuid !== undefined && consumeCompletedCommand(cmd.uuid)) {
+            notifyCommandLifecycle(cmd.uuid, 'completed')
+            continue
+          }
           await runWithWorkload(cmd.workload ?? options.workload, async () => {
             for await (const message of ask({
               commands: uniqBy(
@@ -2186,7 +2224,7 @@ function runHeadlessStreaming(
               tools: allTools,
               verbose: options.verbose,
               mcpClients: allMcpClients,
-              thinkingConfig: options.thinkingConfig,
+              thinkingConfig,
               maxTurns: options.maxTurns,
               maxBudgetUsd: options.maxBudgetUsd,
               taskBudget: options.taskBudget,
@@ -2225,6 +2263,7 @@ function runHeadlessStreaming(
                   params.mode,
                   params.url,
                   'elicitationId' in params ? params.elicitationId : undefined,
+                  getElicitationPermissionDisplay(params._meta),
                 ),
               agents: currentAgents,
               orphanedPermission: cmd.orphanedPermission,
@@ -2714,6 +2753,11 @@ function runHeadlessStreaming(
         unsubscribeSkillChanges()
         unsubscribeAuthStatus?.()
         statusListeners.delete(rateLimitListener)
+        await cleanupAllConnectedClients([
+          ...getAppState().mcp.clients,
+          ...sdkClients,
+          ...dynamicMcpState.clients,
+        ])
         output.done()
       }
     }
@@ -2998,16 +3042,10 @@ function runHeadlessStreaming(
 
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'set_max_thinking_tokens') {
-          if (message.request.max_thinking_tokens === null) {
-            options.thinkingConfig = undefined
-          } else if (message.request.max_thinking_tokens === 0) {
-            options.thinkingConfig = { type: 'disabled' }
-          } else {
-            options.thinkingConfig = {
-              type: 'enabled',
-              budgetTokens: message.request.max_thinking_tokens,
-            }
-          }
+          thinkingConfig = thinkingConfigFromMaxTokens(
+            message.request.max_thinking_tokens,
+            initialThinkingDisplay,
+          )
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'mcp_status') {
           sendControlResponseSuccess(message, {
@@ -3022,7 +3060,10 @@ function runHeadlessStreaming(
               options: {
                 mainLoopModel: getMainLoopModel(),
                 tools: buildAllTools(appState),
-                agentDefinitions: appState.agentDefinitions,
+                agentDefinitions: {
+                  activeAgents: getActiveAgentsFromList(currentAgents),
+                  allAgents: currentAgents,
+                },
                 customSystemPrompt: options.systemPrompt,
                 appendSystemPrompt: options.appendSystemPrompt,
               },
@@ -3066,6 +3107,7 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'cancel_async_message') {
           const targetUuid = message.request.message_uuid
           const removed = dequeueAllMatching(cmd => cmd.uuid === targetUuid)
+          if (removed.length === 0) markCommandCompleted(targetUuid)
           sendControlResponseSuccess(message, {
             cancelled: removed.length > 0,
           })
@@ -3816,13 +3858,24 @@ function runHeadlessStreaming(
           const effort = modelSupportsEffort(model)
             ? resolveAppliedEffort(model, currentAppState.effortValue)
             : undefined
+          const settingsWithSources = getSettingsWithSources()
+          // Settings files skipped for parse / validation errors; invalid
+          // permission rules (warnings) are dropped individually and not listed
+          const settingsErrors = getSettingsWithErrors()
+            .errors.filter(error => error.severity !== 'warning')
+            .map(error => ({
+              file: error.file,
+              path: error.path,
+              message: error.message,
+            }))
           sendControlResponseSuccess(message, {
-            ...getSettingsWithSources(),
+            ...settingsWithSources,
             applied: {
               model,
               // Numeric effort (ant-only) → null; SDK schema is string-level only.
               effort: typeof effort === 'string' ? effort : null,
             },
+            errors: settingsErrors.length > 0 ? settingsErrors : undefined,
           })
         } else if (message.request.subtype === 'stop_task') {
           const { task_id: taskId } = message.request
@@ -3915,7 +3968,7 @@ function runHeadlessStreaming(
                     setAppState,
                     customSystemPrompt: options.systemPrompt,
                     appendSystemPrompt: options.appendSystemPrompt,
-                    thinkingConfig: options.thinkingConfig,
+                    thinkingConfig,
                     agents: currentAgents,
                   })
               const result = await runSideQuestion({
@@ -4006,16 +4059,10 @@ function runHeadlessStreaming(
                     setMainLoopModelOverride(resolved)
                   },
                   onSetMaxThinkingTokens(maxTokens) {
-                    if (maxTokens === null) {
-                      options.thinkingConfig = undefined
-                    } else if (maxTokens === 0) {
-                      options.thinkingConfig = { type: 'disabled' }
-                    } else {
-                      options.thinkingConfig = {
-                        type: 'enabled',
-                        budgetTokens: maxTokens,
-                      }
-                    }
+                    thinkingConfig = thinkingConfigFromMaxTokens(
+                      maxTokens,
+                      initialThinkingDisplay,
+                    )
                   },
                   onStateChange(state, detail) {
                     if (state === 'failed') {
@@ -4204,6 +4251,11 @@ function runHeadlessStreaming(
       unsubscribeSkillChanges()
       unsubscribeAuthStatus?.()
       statusListeners.delete(rateLimitListener)
+      await cleanupAllConnectedClients([
+        ...getAppState().mcp.clients,
+        ...sdkClients,
+        ...dynamicMcpState.clients,
+      ])
       output.done()
     }
   })()
@@ -5673,4 +5725,17 @@ export async function reconcileMcpServers(
     response: { added, removed, errors },
     newState,
   }
+}
+
+/**
+ * Thinking config for a max_thinking_tokens value: null leaves it unset, 0
+ * disables thinking, anything else is an enabled budget with `display`.
+ */
+function thinkingConfigFromMaxTokens(
+  maxTokens: number | null,
+  display: ThinkingDisplay | undefined,
+): ThinkingConfig | undefined {
+  if (maxTokens === null) return
+  if (maxTokens === 0) return { type: 'disabled' }
+  return { type: 'enabled', budgetTokens: maxTokens, display }
 }
