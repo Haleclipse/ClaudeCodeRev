@@ -171,7 +171,10 @@ export async function showSetupScreens(
   let onboardingShown = false
   if (
     !config.theme ||
-    !config.hasCompletedOnboarding // always show onboarding at least once
+    !config.hasCompletedOnboarding || // always show onboarding at least once
+    // Forcing a team-onboarding discovery arm also runs onboarding again
+    (process.env.CLAUDE_CODE_TEAM_ONBOARDING === 'banner' ||
+      process.env.CLAUDE_CODE_TEAM_ONBOARDING === 'step')
   ) {
     onboardingShown = true
     const { Onboarding } = await import('./components/Onboarding.js')
@@ -277,6 +280,20 @@ export async function showSetupScreens(
       logEvent('tengu_grove_policy_exited', {})
       gracefulShutdownSync(0)
       return false
+    }
+  }
+
+  if (onboardingShown) {
+    const { resolveTeamOnboardingDiscoveryArm } = await import(
+      './commands/team-onboarding/index.js'
+    )
+    if (resolveTeamOnboardingDiscoveryArm() === 'step') {
+      const { TeamOnboardingDiscoveryStep } = await import(
+        './components/TeamOnboardingDiscoveryStep.js'
+      )
+      await showSetupDialog(root, done => (
+        <TeamOnboardingDiscoveryStep onDone={done} />
+      ))
     }
   }
 
