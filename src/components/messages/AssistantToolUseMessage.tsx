@@ -299,11 +299,7 @@ function renderToolUseMessage(
   }: { theme: ThemeName; verbose: boolean; commands: Command[] },
 ): React.ReactNode {
   try {
-    const parsed = tool.inputSchema.safeParse(input)
-    if (!parsed.success) {
-      return ''
-    }
-    return tool.renderToolUseMessage(parsed.data, { theme, verbose, commands })
+    return tool.renderToolUseMessage(input, { theme, verbose, commands })
   } catch (error) {
     logError(
       new Error(`Error rendering tool use message for ${tool.name}: ${error}`),

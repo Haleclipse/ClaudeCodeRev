@@ -170,11 +170,10 @@ const RELEASE_TIMEOUT_MS = 200
 // ensures the release timer gets armed and recording stops.
 //
 // For modifier-combo first-press activation (handleKeyEvent called at
-// t=0, before any auto-repeat), callers should pass FIRST_PRESS_FALLBACK_MS
+// t=0, before any auto-repeat), callers should pass a longer fallback
 // instead — the gap to the next keypress is the OS initial repeat *delay*
 // (up to ~2s on macOS with slider at "Long"), not the repeat *rate*.
 const REPEAT_FALLBACK_MS = 600
-export const FIRST_PRESS_FALLBACK_MS = 2000
 
 // How long (ms) to keep a focus-mode session alive without any speech
 // before tearing it down to free the WebSocket connection. Re-arms on

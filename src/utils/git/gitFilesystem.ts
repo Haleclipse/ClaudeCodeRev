@@ -524,19 +524,27 @@ async function computeHead(): Promise<string> {
   return head.sha
 }
 
+// Prefer the push URL; fall back to the fetch URL.
+async function readOriginRemoteUrl(gitDir: string): Promise<string | null> {
+  return (
+    (await parseGitConfigValue(gitDir, 'remote', 'origin', 'pushurl')) ||
+    (await parseGitConfigValue(gitDir, 'remote', 'origin', 'url'))
+  )
+}
+
 async function computeRemoteUrl(): Promise<string | null> {
   const gitDir = await resolveGitDir()
   if (!gitDir) {
     return null
   }
-  const url = await parseGitConfigValue(gitDir, 'remote', 'origin', 'url')
+  const url = await readOriginRemoteUrl(gitDir)
   if (url) {
     return url
   }
   // In worktrees, the config with remote URLs is in the common dir
   const commonDir = await getCommonDir(gitDir)
   if (commonDir && commonDir !== gitDir) {
-    return parseGitConfigValue(commonDir, 'remote', 'origin', 'url')
+    return readOriginRemoteUrl(commonDir)
   }
   return null
 }
@@ -647,14 +655,14 @@ export async function getRemoteUrlForDir(cwd: string): Promise<string | null> {
   if (!gitDir) {
     return null
   }
-  const url = await parseGitConfigValue(gitDir, 'remote', 'origin', 'url')
+  const url = await readOriginRemoteUrl(gitDir)
   if (url) {
     return url
   }
   // In worktrees, the config with remote URLs is in the common dir
   const commonDir = await getCommonDir(gitDir)
   if (commonDir && commonDir !== gitDir) {
-    return parseGitConfigValue(commonDir, 'remote', 'origin', 'url')
+    return readOriginRemoteUrl(commonDir)
   }
   return null
 }
