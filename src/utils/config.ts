@@ -342,7 +342,6 @@ export type GlobalConfig = {
   voiceFooterHintSeenCount?: number // Number of sessions the "hold X to speak" footer hint has been shown
 
   // Opus 1M merge notice tracking
-  opus1mMergeNoticeSeenCount?: number // Number of times the opus-1m-merge notice has been shown
 
   // Experiment enrollment notice tracking (keyed by experiment id)
   experimentNoticesSeenCount?: Record<string, number>
@@ -831,10 +830,10 @@ export function saveGlobalConfig(
         if (config === current) {
           return current
         }
-        written = {
+        written = removeOpus1mMergeNoticeSeenCount({
           ...config,
           projects: removeProjectHistory(current.projects),
-        }
+        })
         return written
       },
     )
@@ -869,10 +868,10 @@ export function saveGlobalConfig(
     if (config === currentConfig) {
       return
     }
-    written = {
+    written = removeOpus1mMergeNoticeSeenCount({
       ...config,
       projects: removeProjectHistory(currentConfig.projects),
-    }
+    })
     saveConfig(getGlobalClaudeFile(), written, DEFAULT_GLOBAL_CONFIG)
     writeThroughGlobalConfigCache(written)
   }
@@ -970,6 +969,22 @@ function migrateConfigFields(config: GlobalConfig): GlobalConfig {
     installMethod,
     autoUpdates,
   }
+}
+
+/**
+ * Removes the opus1mMergeNoticeSeenCount field from old configs
+ * @internal
+ */
+function removeOpus1mMergeNoticeSeenCount(config: GlobalConfig): GlobalConfig {
+  // opus1mMergeNoticeSeenCount is removed from the type but may exist in old configs
+  const legacy = config as GlobalConfig & {
+    opus1mMergeNoticeSeenCount?: number
+  }
+  if (legacy.opus1mMergeNoticeSeenCount === undefined) {
+    return config
+  }
+  const { opus1mMergeNoticeSeenCount, ...cleanedConfig } = legacy
+  return cleanedConfig
 }
 
 /**
@@ -1662,13 +1677,13 @@ export function saveCurrentProjectConfig(
         if (newProjectConfig === currentProjectConfig) {
           return current
         }
-        written = {
+        written = removeOpus1mMergeNoticeSeenCount({
           ...current,
           projects: {
             ...current.projects,
             [absolutePath]: newProjectConfig,
           },
-        }
+        })
         return written
       },
     )
@@ -1698,13 +1713,13 @@ export function saveCurrentProjectConfig(
     if (newProjectConfig === currentProjectConfig) {
       return
     }
-    written = {
+    written = removeOpus1mMergeNoticeSeenCount({
       ...config,
       projects: {
         ...config.projects,
         [absolutePath]: newProjectConfig,
       },
-    }
+    })
     saveConfig(getGlobalClaudeFile(), written, DEFAULT_GLOBAL_CONFIG)
     writeThroughGlobalConfigCache(written)
   }
