@@ -6,9 +6,15 @@
  * while keeping the side question response separate from main conversation.
  */
 
+import { APIUserAbortError } from '@anthropic-ai/sdk'
+import { EMPTY_USAGE } from '../services/api/emptyUsage.js'
 import { formatAPIError } from '../services/api/errorUtils.js'
 import type { NonNullableUsage } from '../services/api/logging.js'
 import type { Message, SystemAPIErrorMessage } from '../types/message.js'
+import {
+  createAbortController,
+  createChildAbortController,
+} from './abortController.js'
 import { type CacheSafeParams, runForkedAgent } from './forkedAgent.js'
 import { createUserMessage, extractTextContent } from './messages.js'
 
@@ -43,6 +49,14 @@ export function findBtwTriggerPositions(text: string): Array<{
 export type SideQuestionResult = {
   response: string | null
   usage: NonNullableUsage
+  aborted?: boolean
+}
+
+export type SideQuestionRetry = {
+  retryAttempt: number
+  maxRetries: number
+  retryInMs: number
+  status: number | undefined
 }
 
 /**
@@ -53,9 +67,13 @@ export type SideQuestionResult = {
 export async function runSideQuestion({
   question,
   cacheSafeParams,
+  parentController,
+  onRetry,
 }: {
   question: string
   cacheSafeParams: CacheSafeParams
+  parentController?: AbortController
+  onRetry?: (retry: SideQuestionRetry) => void
 }): Promise<SideQuestionResult> {
   // Wrap the question with instructions to answer without tools
   const wrappedQuestion = `<system-reminder>This is a side question from the user. You must answer this question directly in a single response.
@@ -77,27 +95,52 @@ Simply answer the question with the information you have.</system-reminder>
 
 ${question}`
 
-  const agentResult = await runForkedAgent({
-    promptMessages: [createUserMessage({ content: wrappedQuestion })],
-    // Do NOT override thinkingConfig — thinking is part of the API cache key,
-    // and diverging from the main thread's config busts the prompt cache.
-    // Adaptive thinking on a quick Q&A has negligible overhead.
-    cacheSafeParams,
-    canUseTool: async () => ({
-      behavior: 'deny' as const,
-      message: 'Side questions cannot use tools',
-      decisionReason: { type: 'other' as const, reason: 'side_question' },
-    }),
-    querySource: 'side_question',
-    forkLabel: 'side_question',
-    maxTurns: 1, // Single turn only - no tool use loops
-    // No future request shares this suffix; skip writing cache entries.
-    skipCacheWrite: true,
-  })
+  const abortController = parentController
+    ? createChildAbortController(parentController)
+    : createAbortController()
 
-  return {
-    response: extractSideQuestionResponse(agentResult.messages),
-    usage: agentResult.totalUsage,
+  try {
+    const agentResult = await runForkedAgent({
+      promptMessages: [createUserMessage({ content: wrappedQuestion })],
+      // Do NOT override thinkingConfig — thinking is part of the API cache key,
+      // and diverging from the main thread's config busts the prompt cache.
+      // Adaptive thinking on a quick Q&A has negligible overhead.
+      cacheSafeParams,
+      canUseTool: async () => ({
+        behavior: 'deny' as const,
+        message: 'Side questions cannot use tools',
+        decisionReason: { type: 'other' as const, reason: 'side_question' },
+      }),
+      querySource: 'side_question',
+      forkLabel: 'side_question',
+      maxTurns: 1, // Single turn only - no tool use loops
+      // No future request shares this suffix; skip writing cache entries.
+      skipCacheWrite: true,
+      overrides: { abortController },
+      // Surface retries (api_error system messages) so the UI can show them
+      onMessage: onRetry
+        ? message => {
+            if (isApiErrorMessage(message)) {
+              onRetry({
+                retryAttempt: message.retryAttempt,
+                maxRetries: message.maxRetries,
+                retryInMs: message.retryInMs,
+                status: message.error.status,
+              })
+            }
+          }
+        : undefined,
+    })
+
+    return {
+      response: extractSideQuestionResponse(agentResult.messages),
+      usage: agentResult.totalUsage,
+    }
+  } catch (error) {
+    if (error instanceof APIUserAbortError || abortController.signal.aborted) {
+      return { response: null, usage: EMPTY_USAGE, aborted: true }
+    }
+    throw error
   }
 }
 
@@ -143,13 +186,18 @@ function extractSideQuestionResponse(messages: Message[]): string | null {
 
   // No assistant content — likely API error exhausted retries. Surface the
   // first system api_error message so the user sees what happened.
-  const apiErr = messages.find(
-    (m): m is SystemAPIErrorMessage =>
-      m.type === 'system' && 'subtype' in m && m.subtype === 'api_error',
-  )
+  const apiErr = messages.find(isApiErrorMessage)
   if (apiErr) {
     return `(API error: ${formatAPIError(apiErr.error)})`
   }
 
   return null
+}
+
+function isApiErrorMessage(message: Message): message is SystemAPIErrorMessage {
+  return (
+    message.type === 'system' &&
+    'subtype' in message &&
+    message.subtype === 'api_error'
+  )
 }

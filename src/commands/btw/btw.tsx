@@ -25,7 +25,10 @@ import {
 } from '../../utils/forkedAgent.js'
 import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
 import type { ProcessUserInputContext } from '../../utils/processUserInput/processUserInput.js'
-import { runSideQuestion } from '../../utils/sideQuestion.js'
+import {
+  runSideQuestion,
+  type SideQuestionRetry,
+} from '../../utils/sideQuestion.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 
 type BtwComponentProps = {
@@ -41,6 +44,8 @@ const CHROME_ROWS = 5
 const OUTER_CHROME_ROWS = 6
 const SCROLL_LINES = 3
 
+type RetryState = SideQuestionRetry & { retryAt: number }
+
 function BtwSideQuestion({
   question,
   context,
@@ -48,6 +53,7 @@ function BtwSideQuestion({
 }: BtwComponentProps): React.ReactNode {
   const [response, setResponse] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [retry, setRetry] = useState<RetryState | null>(null)
   const [frame, setFrame] = useState(0)
   const scrollRef = useRef<ScrollBoxHandle>(null)
   const { rows } = useModalOrTerminalSize(useTerminalSize())
@@ -82,7 +88,18 @@ function BtwSideQuestion({
     async function fetchResponse(): Promise<void> {
       try {
         const cacheSafeParams = await buildCacheSafeParams(context)
-        const result = await runSideQuestion({ question, cacheSafeParams })
+        const result = await runSideQuestion({
+          question,
+          cacheSafeParams,
+          parentController: abortController,
+          onRetry: retryInfo => {
+            if (abortController.signal.aborted) return
+            setRetry({
+              ...retryInfo,
+              retryAt: Date.now() + retryInfo.retryInMs,
+            })
+          },
+        })
 
         if (!abortController.signal.aborted) {
           if (result.response) {
@@ -106,6 +123,8 @@ function BtwSideQuestion({
   }, [question, context])
 
   const maxContentHeight = Math.max(5, rows - CHROME_ROWS - OUTER_CHROME_ROWS)
+  const scrollHint =
+    response || error ? `${UP_ARROW}/${DOWN_ARROW} to scroll · ` : ''
 
   return (
     <Box
@@ -129,23 +148,64 @@ function BtwSideQuestion({
           ) : response ? (
             <Markdown>{response}</Markdown>
           ) : (
-            <Box>
-              <SpinnerGlyph frame={frame} messageColor="warning" />
-              <Text color="warning">Answering...</Text>
-            </Box>
+            <AnsweringIndicator frame={frame} retry={retry} />
           )}
         </ScrollBox>
       </Box>
-      {(response || error) && (
-        <Box marginTop={1}>
-          <Text dimColor>
-            {UP_ARROW}/{DOWN_ARROW} to scroll · Space, Enter, or Escape to
-            dismiss
-          </Text>
-        </Box>
-      )}
+      <Box marginTop={1}>
+        <Text dimColor>
+          {scrollHint}Space, Enter, or Escape to dismiss
+        </Text>
+      </Box>
     </Box>
   )
+}
+
+function AnsweringIndicator({
+  frame,
+  retry,
+}: {
+  frame: number
+  retry: RetryState | null
+}): React.ReactNode {
+  if (!retry) {
+    return (
+      <Box>
+        <SpinnerGlyph frame={frame} messageColor="warning" />
+        <Text color="warning">Answering…</Text>
+      </Box>
+    )
+  }
+  const remainingSeconds = Math.max(
+    0,
+    Math.ceil((retry.retryAt - Date.now()) / 1000),
+  )
+  return (
+    <Box>
+      <SpinnerGlyph frame={frame} messageColor="warning" />
+      <Text color="warning">{getRetryErrorLabel(retry.status)}</Text>
+      <Text dimColor>
+        {' · retrying in '}
+        {remainingSeconds}
+        {'s · attempt '}
+        {retry.retryAttempt}/{retry.maxRetries}
+      </Text>
+    </Box>
+  )
+}
+
+function getRetryErrorLabel(status: number | undefined): string {
+  switch (status) {
+    case 429:
+      return 'Rate limited'
+    case 529:
+      return 'API overloaded'
+    case 401:
+    case 403:
+      return 'Authentication failed'
+    default:
+      return 'API error'
+  }
 }
 
 /**
