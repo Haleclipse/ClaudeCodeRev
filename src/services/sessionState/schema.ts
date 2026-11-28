@@ -1,8 +1,5 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../../utils/lazySchema.js'
-// Side-effect imports; no visible usage in this build.
-import '../../utils/envUtils.js'
-import '../../utils/slowOperations.js'
 
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
