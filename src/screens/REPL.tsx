@@ -265,6 +265,7 @@ import {
   getMessagesAfterCompactBoundary,
   upsertMessageByUuid,
   getContentText,
+  isChannelOrigin,
   createUserMessage,
   createAssistantMessage,
   createTurnDurationMessage,
@@ -2270,6 +2271,8 @@ export function REPL({
     }
   }, [toolPermissionContext.mode, setMessages])
 
+  // Gated state; holds its initial value in this build.
+  const gatedRef = useRef(false)
   // If worktree creation was slow and sparse-checkout isn't configured,
   // nudge the user toward settings.worktree.sparsePaths.
   const worktreeTipShownRef = useRef(false)
@@ -3987,20 +3990,31 @@ export function REPL({
 
         // Extract and enqueue user message text, skipping meta messages
         // (e.g. expanded skill content, tick prompts) that should not be
-        // replayed as user-visible text.
-        newMessages
-          .filter((m): m is UserMessage => m.type === 'user' && !m.isMeta)
-          .map(_ => getContentText(_.message.content))
-          .filter(_ => _ !== null)
-          .forEach((msg, i) => {
-            enqueue({ value: msg, mode: 'prompt' })
-            if (i === 0) {
-              logEvent('tengu_concurrent_onquery_enqueued', {})
-            }
+        // replayed as user-visible text. Channel messages are meta but are
+        // re-queued with their origin, bypassing slash-command parsing.
+        let loggedEnqueue = false
+        for (const m of newMessages) {
+          if (m.type !== 'user') continue
+          if (m.isMeta && !isChannelOrigin(m.origin)) continue
+          const msg = getContentText(m.message.content)
+          if (msg === null) continue
+          enqueue({
+            value: msg,
+            mode: 'prompt',
+            origin: m.origin,
+            isMeta: m.isMeta,
+            skipSlashCommands: isChannelOrigin(m.origin),
           })
+          if (!loggedEnqueue) {
+            loggedEnqueue = true
+            logEvent('tengu_concurrent_onquery_enqueued', {})
+          }
+        }
         return
       }
 
+      // Gated state; holds its initial value in this build.
+      let gatedQueryCompleted = false
       try {
         // isLoading is derived from queryGuard — tryStart() above already
         // transitioned dispatching→running, so no setter call needed here.
@@ -4048,6 +4062,7 @@ export function REPL({
           mainLoopModelParam,
           effort,
         )
+        gatedQueryCompleted = true
       } finally {
         // queryGuard.end() atomically checks generation and transitions
         // running→idle. Returns false if a newer query owns the guard

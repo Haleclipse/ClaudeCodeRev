@@ -4825,6 +4825,15 @@ export function upsertMessageByUuid<T extends { uuid: string }>(
   return [...messages.filter(m => m.uuid !== message.uuid), message]
 }
 
+export function isChannelOrigin(origin: MessageOrigin | undefined): boolean {
+  if (
+    (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
+    origin?.kind === 'channel'
+  )
+    return true
+  return false
+}
+
 export function shouldShowUserMessage(
   message: NormalizedMessage,
   isTranscriptMode: boolean,
@@ -4835,11 +4844,7 @@ export function shouldShowUserMessage(
     // semantics) but render in the default transcript — the keyboard user
     // should see what arrived. The <channel> tag in UserTextMessage handles
     // the actual rendering.
-    if (
-      (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
-      message.origin?.kind === 'channel'
-    )
-      return true
+    if (isChannelOrigin(message.origin)) return true
     return false
   }
   if (message.isVisibleInTranscriptOnly && !isTranscriptMode) return false

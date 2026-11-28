@@ -19,6 +19,7 @@ import { findToolByName } from '../Tool.js'
 import type { AgentDefinitionsResult } from '../tools/AgentTool/loadAgentsDir.js'
 import type {
   Message as MessageType,
+  MessageOrigin,
   NormalizedMessage,
   ProgressMessage as ProgressMessageType,
   RenderableMessage,
@@ -40,6 +41,7 @@ import {
   getToolUseID,
   getToolUseIDs,
   hasUnresolvedHooksFromLookup,
+  isChannelOrigin,
   isNotEmptyMessage,
   normalizeMessages,
   reorderMessagesInUI,
@@ -127,6 +129,7 @@ export function filterForBriefTool<
     type: string
     subtype?: string
     isMeta?: boolean
+    origin?: MessageOrigin
     isApiErrorMessage?: boolean
     message?: {
       content: Array<{
@@ -138,7 +141,7 @@ export function filterForBriefTool<
     attachment?: {
       type: string
       isMeta?: boolean
-      origin?: unknown
+      origin?: MessageOrigin
       commandMode?: string
     }
   },
@@ -175,8 +178,8 @@ export function filterForBriefTool<
           briefToolUseIDs.has(block.tool_use_id)
         )
       }
-      // Real user input only — drop meta/tick messages.
-      return !msg.isMeta
+      // Real user input only — drop meta/tick messages (channel messages stay).
+      return !msg.isMeta || isChannelOrigin(msg.origin)
     }
     if (msg.type === 'attachment') {
       // Human input drained mid-turn arrives as a queued_command attachment
@@ -189,8 +192,8 @@ export function filterForBriefTool<
       return (
         att?.type === 'queued_command' &&
         att.commandMode === 'prompt' &&
-        !att.isMeta &&
-        att.origin === undefined
+        (isChannelOrigin(att.origin) ||
+          (!att.isMeta && att.origin === undefined))
       )
     }
     return false
