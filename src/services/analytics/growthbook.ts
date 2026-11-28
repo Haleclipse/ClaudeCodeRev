@@ -1008,10 +1008,11 @@ export function resetGrowthBook(): void {
 }
 
 // Periodic refresh interval (matches Statsig's 6-hour interval)
-const GROWTHBOOK_REFRESH_INTERVAL_MS =
-  process.env.USER_TYPE !== 'ant'
+function getGrowthBookRefreshIntervalMs(): number {
+  return process.env.USER_TYPE !== 'ant'
     ? 6 * 60 * 60 * 1000 // 6 hours
     : 20 * 60 * 1000 // 20 min (for ants)
+}
 let refreshInterval: ReturnType<typeof setInterval> | null = null
 let beforeExitListener: (() => void) | null = null
 
@@ -1033,7 +1034,8 @@ export async function refreshGrowthBookFeatures(): Promise<void> {
       return
     }
 
-    await growthBookClient.refreshFeatures()
+    // skipCache: bypass the SDK's feature cache so the refresh hits the server
+    await growthBookClient.refreshFeatures({ skipCache: true })
 
     // Guard: if this client was replaced during the in-flight refresh
     // (e.g. refreshGrowthBookAfterAuthChange ran), skip processing the
@@ -1094,7 +1096,7 @@ export function setupPeriodicGrowthBookRefresh(): void {
 
   refreshInterval = setInterval(() => {
     void refreshGrowthBookFeatures()
-  }, GROWTHBOOK_REFRESH_INTERVAL_MS)
+  }, getGrowthBookRefreshIntervalMs())
   // Allow process to exit naturally - this timer shouldn't keep the process alive
   refreshInterval.unref?.()
 
