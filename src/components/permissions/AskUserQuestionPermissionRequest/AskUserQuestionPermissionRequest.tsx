@@ -1,7 +1,4 @@
-import type {
-  Base64ImageSource,
-  ImageBlockParam,
-} from '@anthropic-ai/sdk/resources/messages.mjs'
+import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import React, {
   Suspense,
   use,
@@ -589,17 +586,11 @@ async function convertImagesToBlocks(
   if (images.length === 0) return undefined
   return Promise.all(
     images.map(async img => {
-      const block: ImageBlockParam = {
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: (img.mediaType ||
-            'image/png') as Base64ImageSource['media_type'],
-          data: img.content,
-        },
-      }
-      const resized = await maybeResizeAndDownsampleImageBlock(block)
-      return resized.block
+      const { block } = await maybeResizeAndDownsampleImageBlock({
+        data: img.content,
+        mediaType: img.mediaType,
+      })
+      return block
     }),
   )
 }

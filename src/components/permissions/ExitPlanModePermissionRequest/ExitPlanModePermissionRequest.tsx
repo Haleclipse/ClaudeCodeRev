@@ -93,10 +93,7 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
   ? (require('../../../utils/permissions/autoModeState.js') as typeof import('../../../utils/permissions/autoModeState.js'))
   : null
 
-import type {
-  Base64ImageSource,
-  ImageBlockParam,
-} from '@anthropic-ai/sdk/resources/messages.mjs'
+import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import type { PastedContent } from '../../../utils/config.js'
 import type { ImageDimensions } from '../../../utils/imageResizer.js'
@@ -652,17 +649,11 @@ export function ExitPlanModePermissionRequest({
       if (hasImages) {
         imageBlocks = await Promise.all(
           imageAttachments.map(async img => {
-            const block: ImageBlockParam = {
-              type: 'image',
-              source: {
-                type: 'base64',
-                media_type: (img.mediaType ||
-                  'image/png') as Base64ImageSource['media_type'],
-                data: img.content,
-              },
-            }
-            const resized = await maybeResizeAndDownsampleImageBlock(block)
-            return resized.block
+            const { block } = await maybeResizeAndDownsampleImageBlock({
+              data: img.content,
+              mediaType: img.mediaType,
+            })
+            return block
           }),
         )
       }

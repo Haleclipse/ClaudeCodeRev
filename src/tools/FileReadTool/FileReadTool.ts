@@ -47,6 +47,7 @@ import {
   createImageMetadataText,
   type ImageDimensions,
   ImageResizeError,
+  maybeResizeAndDownsampleImageBlock,
   maybeResizeAndDownsampleImageBuffer,
 } from '../../utils/imageResizer.js'
 import { lazySchema } from '../../utils/lazySchema.js'
@@ -959,20 +960,11 @@ async function callInner(
         imageFiles.map(async f => {
           const imgPath = path.join(extractResult.data.file.outputDir, f)
           const imgBuffer = await readFileAsync(imgPath)
-          const resized = await maybeResizeAndDownsampleImageBuffer(
-            imgBuffer,
-            imgBuffer.length,
-            'jpeg',
-          )
-          return {
-            type: 'image' as const,
-            source: {
-              type: 'base64' as const,
-              media_type:
-                `image/${resized.mediaType}` as Base64ImageSource['media_type'],
-              data: resized.buffer.toString('base64'),
-            },
-          }
+          const { block } = await maybeResizeAndDownsampleImageBlock({
+            data: imgBuffer,
+            mediaType: 'jpeg',
+          })
+          return block
         }),
       )
       return {

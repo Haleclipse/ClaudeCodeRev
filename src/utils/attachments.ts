@@ -68,7 +68,6 @@ import { getSnippetForTwoFileDiff } from 'src/tools/FileEditTool/utils.js'
 import type {
   ContentBlockParam,
   ImageBlockParam,
-  Base64ImageSource,
 } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { maybeResizeAndDownsampleImageBlock } from './imageResizer.js'
 import type { PastedContent } from './config.js'
@@ -1145,17 +1144,11 @@ async function buildImageContentBlocks(
   }
   const results = await Promise.all(
     imageContents.map(async img => {
-      const imageBlock: ImageBlockParam = {
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: (img.mediaType ||
-            'image/png') as Base64ImageSource['media_type'],
-          data: img.content,
-        },
-      }
-      const resized = await maybeResizeAndDownsampleImageBlock(imageBlock)
-      return resized.block
+      const { block } = await maybeResizeAndDownsampleImageBlock({
+        data: img.content,
+        mediaType: img.mediaType,
+      })
+      return block
     }),
   )
   return results

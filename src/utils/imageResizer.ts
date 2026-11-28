@@ -438,30 +438,30 @@ export interface ImageBlockWithDimensions {
 }
 
 /**
- * Resizes an image content block if needed
- * Takes an image ImageBlockParam and returns a resized version if necessary
+ * Resizes image data if needed and builds an image content block from it.
+ * `data` is a Buffer or a base64 string; `mediaType` may be a full MIME type
+ * ("image/png") or a bare extension ("png").
  * Also returns dimension information for coordinate mapping
  */
-export async function maybeResizeAndDownsampleImageBlock(
-  imageBlock: ImageBlockParam,
-): Promise<ImageBlockWithDimensions> {
-  // Only process base64 images
-  if (imageBlock.source.type !== 'base64') {
-    return { block: imageBlock }
-  }
-
+export async function maybeResizeAndDownsampleImageBlock({
+  data,
+  mediaType,
+}: {
+  data: Buffer | string
+  mediaType: string | undefined
+}): Promise<ImageBlockWithDimensions> {
   // Decode base64 to buffer
-  const imageBuffer = Buffer.from(imageBlock.source.data, 'base64')
-  const originalSize = imageBuffer.length
+  const imageBuffer = Buffer.isBuffer(data) ? data : Buffer.from(data, 'base64')
 
   // Extract extension from media type
-  const mediaType = imageBlock.source.media_type
-  const ext = mediaType?.split('/')[1] || 'png'
+  const ext = mediaType?.includes('/')
+    ? mediaType.split('/')[1] || 'png'
+    : mediaType || 'png'
 
   // Resize if needed
   const resized = await maybeResizeAndDownsampleImageBuffer(
     imageBuffer,
-    originalSize,
+    imageBuffer.length,
     ext,
   )
 
@@ -478,6 +478,23 @@ export async function maybeResizeAndDownsampleImageBlock(
     },
     dimensions: resized.dimensions,
   }
+}
+
+/**
+ * Resizes an image content block if needed. Non-base64 blocks are returned
+ * unchanged.
+ */
+export async function maybeResizeAndDownsampleImageContentBlock(
+  imageBlock: ImageBlockParam,
+): Promise<ImageBlockWithDimensions> {
+  // Only process base64 images
+  if (imageBlock.source.type !== 'base64') {
+    return { block: imageBlock }
+  }
+  return maybeResizeAndDownsampleImageBlock({
+    data: imageBlock.source.data,
+    mediaType: imageBlock.source.media_type,
+  })
 }
 
 /**

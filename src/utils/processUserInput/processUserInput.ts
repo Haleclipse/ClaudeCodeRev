@@ -1,9 +1,5 @@
 import { feature } from 'bun:bundle'
-import type {
-  Base64ImageSource,
-  ContentBlockParam,
-  ImageBlockParam,
-} from '@anthropic-ai/sdk/resources/messages.mjs'
+import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { randomUUID } from 'crypto'
 import type { QuerySource } from 'src/constants/querySource.js'
 import { logEvent } from 'src/services/analytics/index.js'
@@ -46,6 +42,7 @@ import {
 import {
   createImageMetadataText,
   maybeResizeAndDownsampleImageBlock,
+  maybeResizeAndDownsampleImageContentBlock,
 } from '../imageResizer.js'
 import { storeImages } from '../imageStore.js'
 import {
@@ -313,7 +310,7 @@ async function processUserInputBase(
     const processedBlocks: ContentBlockParam[] = []
     for (const block of input) {
       if (block.type === 'image') {
-        const resized = await maybeResizeAndDownsampleImageBlock(block)
+        const resized = await maybeResizeAndDownsampleImageContentBlock(block)
         // Collect image metadata for isMeta message
         if (resized.dimensions) {
           const metadataText = createImageMetadataText(resized.dimensions)
@@ -360,21 +357,14 @@ async function processUserInputBase(
   queryCheckpoint('query_pasted_image_processing_start')
   const imageProcessingResults = await Promise.all(
     imageContents.map(async pastedImage => {
-      const imageBlock: ImageBlockParam = {
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: (pastedImage.mediaType ||
-            'image/png') as Base64ImageSource['media_type'],
-          data: pastedImage.content,
-        },
-      }
       logEvent('tengu_pasted_image_resize_attempt', {
         original_size_bytes: pastedImage.content.length,
       })
-      const resized = await maybeResizeAndDownsampleImageBlock(imageBlock)
       return {
-        resized,
+        resized: await maybeResizeAndDownsampleImageBlock({
+          data: pastedImage.content,
+          mediaType: pastedImage.mediaType,
+        }),
         originalDimensions: pastedImage.dimensions,
         sourcePath:
           pastedImage.sourcePath ?? storedImagePaths.get(pastedImage.id),
