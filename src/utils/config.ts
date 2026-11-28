@@ -411,6 +411,8 @@ export type GlobalConfig = {
   // Remote callout tracking - shown once before first bridge enable
   remoteDialogSeen?: boolean
 
+  loopAutoEnabled?: boolean
+
   // Cross-process backoff for initReplBridge's oauth_expired_unrefreshable skip.
   // `expiresAt` is the dedup key — content-addressed, self-clears when /login
   // replaces the token. `failCount` caps false positives: transient refresh
@@ -669,6 +671,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'prStatusFooterEnabled',
   'remoteControlAtStartup',
   'remoteDialogSeen',
+  'loopAutoEnabled',
 ] as const
 
 export type GlobalConfigKey = (typeof GLOBAL_CONFIG_KEYS)[number]

@@ -289,6 +289,7 @@ export function createCronScheduler(
         recurring: t.recurring ?? false,
         taskId:
           t.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        autonomousLoopDefault: false,
       })
       if (onFireTask) {
         onFireTask(t)
