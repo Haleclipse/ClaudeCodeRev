@@ -143,12 +143,27 @@ function ApplyAdvisorChoice({
 }): React.ReactNode {
   const setAppState = useSetAppState()
   const baseModel = useMainLoopModel()
+  // Read the model at apply time rather than at mount
+  const baseModelRef = React.useRef(baseModel)
+  baseModelRef.current = baseModel
   const appliedRef = React.useRef(false)
   React.useEffect(() => {
     if (appliedRef.current) return
     appliedRef.current = true
-    onDone(applyAdvisorChoice(choice, baseModel, setAppState))
-  }, [choice, baseModel, setAppState, onDone])
+    // Apply on the next tick
+    const timer = setTimeout(
+      (onDone, choice, baseModelRef, setAppState) => {
+        onDone(applyAdvisorChoice(choice, baseModelRef.current, setAppState))
+      },
+      0,
+      onDone,
+      choice,
+      baseModelRef,
+      setAppState,
+    )
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choice, setAppState, onDone])
   return null
 }
 
