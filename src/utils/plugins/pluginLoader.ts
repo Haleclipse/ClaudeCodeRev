@@ -3174,6 +3174,16 @@ export async function getPluginBinDirs(): Promise<string[]> {
   return enabled
     .filter(plugin => !plugin.isBuiltin && plugin.path)
     .map(plugin => join(plugin.path, 'bin'))
+    .filter(binDir => {
+      // Non-Windows: drop bin paths containing shell metacharacters
+      if (sep !== '\\' && /[:"'$`\\\n\r]/.test(binDir)) {
+        logForDebugging(
+          `Dropping plugin bin path with shell metacharacters: ${binDir}`,
+        )
+        return false
+      }
+      return true
+    })
 }
 
 /**

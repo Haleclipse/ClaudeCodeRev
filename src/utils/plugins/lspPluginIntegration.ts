@@ -79,7 +79,7 @@ export async function loadPluginLspServers(
         plugin: plugin.name,
         serverName: '.lsp.json',
         validationError: result.error.message,
-        source: 'plugin',
+        source: plugin.repository,
       })
     }
   } catch (error) {
@@ -100,7 +100,7 @@ export async function loadPluginLspServers(
           error instanceof Error
             ? `Failed to parse JSON: ${error.message}`
             : 'Failed to parse JSON file',
-        source: 'plugin',
+        source: plugin.repository,
       })
     }
   }
@@ -109,8 +109,7 @@ export async function loadPluginLspServers(
   if (plugin.manifest.lspServers) {
     const manifestServers = await loadLspServersFromManifest(
       plugin.manifest.lspServers,
-      plugin.path,
-      plugin.name,
+      plugin,
       errors,
     )
     if (manifestServers) {
@@ -129,8 +128,7 @@ async function loadLspServersFromManifest(
     | string
     | Record<string, LspServerConfig>
     | Array<string | Record<string, LspServerConfig>>,
-  pluginPath: string,
-  pluginName: string,
+  plugin: LoadedPlugin,
   errors: PluginError[],
 ): Promise<Record<string, LspServerConfig> | undefined> {
   const servers: Record<string, LspServerConfig> = {}
@@ -141,18 +139,18 @@ async function loadLspServersFromManifest(
   for (const decl of declarations) {
     if (typeof decl === 'string') {
       // Validate path to prevent directory traversal
-      const validatedPath = validatePathWithinPlugin(pluginPath, decl)
+      const validatedPath = validatePathWithinPlugin(plugin.path, decl)
       if (!validatedPath) {
-        const securityMsg = `Security: Path traversal attempt blocked in plugin ${pluginName}: ${decl}`
+        const securityMsg = `Security: Path traversal attempt blocked in plugin ${plugin.name}: ${decl}`
         logError(new Error(securityMsg))
         logForDebugging(securityMsg, { level: 'warn' })
         errors.push({
           type: 'lsp-config-invalid',
-          plugin: pluginName,
+          plugin: plugin.name,
           serverName: decl,
           validationError:
             'Invalid path: must be relative and within plugin directory',
-          source: 'plugin',
+          source: plugin.repository,
         })
         continue
       }
@@ -168,33 +166,33 @@ async function loadLspServersFromManifest(
         if (result.success) {
           Object.assign(servers, result.data)
         } else {
-          const errorMsg = `LSP config validation failed for ${decl} in plugin ${pluginName}: ${result.error.message}`
+          const errorMsg = `LSP config validation failed for ${decl} in plugin ${plugin.name}: ${result.error.message}`
           logError(new Error(errorMsg))
           errors.push({
             type: 'lsp-config-invalid',
-            plugin: pluginName,
+            plugin: plugin.name,
             serverName: decl,
             validationError: result.error.message,
-            source: 'plugin',
+            source: plugin.repository,
           })
         }
       } catch (error) {
         const _errorMsg =
           error instanceof Error
-            ? `Failed to read/parse LSP config from ${decl} in plugin ${pluginName}: ${error.message}`
-            : `Failed to read/parse LSP config file ${decl} in plugin ${pluginName}`
+            ? `Failed to read/parse LSP config from ${decl} in plugin ${plugin.name}: ${error.message}`
+            : `Failed to read/parse LSP config file ${decl} in plugin ${plugin.name}`
 
         logError(toError(error))
 
         errors.push({
           type: 'lsp-config-invalid',
-          plugin: pluginName,
+          plugin: plugin.name,
           serverName: decl,
           validationError:
             error instanceof Error
               ? `Failed to parse JSON: ${error.message}`
               : 'Failed to parse JSON file',
-          source: 'plugin',
+          source: plugin.repository,
         })
       }
     } else {
@@ -204,14 +202,14 @@ async function loadLspServersFromManifest(
         if (result.success) {
           servers[serverName] = result.data
         } else {
-          const errorMsg = `LSP config validation failed for inline server "${serverName}" in plugin ${pluginName}: ${result.error.message}`
+          const errorMsg = `LSP config validation failed for inline server "${serverName}" in plugin ${plugin.name}: ${result.error.message}`
           logError(new Error(errorMsg))
           errors.push({
             type: 'lsp-config-invalid',
-            plugin: pluginName,
+            plugin: plugin.name,
             serverName,
             validationError: result.error.message,
-            source: 'plugin',
+            source: plugin.repository,
           })
         }
       }

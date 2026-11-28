@@ -6,6 +6,7 @@ import {
   type ScopedMcpServerConfig,
 } from '../../services/mcp/types.js'
 import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
+import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage, isENOENT } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
@@ -82,8 +83,8 @@ async function loadMcpServersFromMcpb(
       level: 'error',
     })
 
-    // Use plugin@repository as source (consistent with other plugin errors)
-    const source = `${plugin.name}@${plugin.repository}`
+    // Use the plugin's repository as source (consistent with other plugin errors)
+    const source = plugin.repository
 
     // Determine error type based on error message
     const isUrl = mcpbPath.startsWith('http')
@@ -558,7 +559,7 @@ export function resolvePluginMcpEnvironment(
 
   // Log and track missing variables if any were found and errors array provided
   if (errors && allMissingVars.length > 0) {
-    const uniqueMissingVars = [...new Set(allMissingVars)]
+    const uniqueMissingVars = uniq(allMissingVars)
     const varList = uniqueMissingVars.join(', ')
 
     logForDebugging(
@@ -570,7 +571,7 @@ export function resolvePluginMcpEnvironment(
     if (pluginName && serverName) {
       errors.push({
         type: 'mcp-config-invalid',
-        source: `plugin:${pluginName}`,
+        source: plugin.source,
         plugin: pluginName,
         serverName,
         validationError: `Missing environment variables: ${varList}`,

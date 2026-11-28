@@ -268,7 +268,9 @@ import {
 } from './utils/permissions/permissionSetup.js'
 import { cleanupOrphanedPluginVersionsInBackground } from './utils/plugins/cacheUtils.js'
 import { initializeVersionedPlugins } from './utils/plugins/installedPluginsManager.js'
+import { loadPluginLspServers } from './utils/plugins/lspPluginIntegration.js'
 import { getManagedPluginNames } from './utils/plugins/managedPlugins.js'
+import { loadPluginMcpServers } from './utils/plugins/mcpPluginIntegration.js'
 import { getGlobExclusionsForPluginCache } from './utils/plugins/orphanedPluginFilter.js'
 import { getPluginSeedDirs } from './utils/plugins/pluginDirectories.js'
 import { countFilesRoundedRg } from './utils/ripgrep.js'
@@ -545,8 +547,21 @@ function logSessionTelemetry(): void {
   )
   void logSkillsLoaded(getCwd(), getContextWindowForModel(model, getSdkBetas()))
   void loadAllPluginsCacheOnly()
-    .then(({ enabled, errors }) => {
+    .then(async ({ enabled, errors }) => {
       const managedNames = getManagedPluginNames()
+      // Fill in MCP/LSP servers not yet loaded (read by has_mcp / has_lsp)
+      await Promise.all(
+        enabled.map(async plugin => {
+          if (!plugin.mcpServers) {
+            const servers = await loadPluginMcpServers(plugin, [])
+            if (servers) plugin.mcpServers = servers
+          }
+          if (!plugin.lspServers) {
+            const servers = await loadPluginLspServers(plugin, [])
+            if (servers) plugin.lspServers = servers
+          }
+        }),
+      )
       logPluginsEnabledForSession(enabled, managedNames, getPluginSeedDirs())
       logPluginLoadErrors(errors, managedNames)
     })

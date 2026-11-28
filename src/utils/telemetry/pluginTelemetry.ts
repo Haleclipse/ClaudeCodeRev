@@ -213,7 +213,10 @@ export function logPluginsEnabledForSession(
         (plugin.skillsPath ? 1 : 0) + (plugin.skillsPaths?.length ?? 0),
       command_path_count:
         (plugin.commandsPath ? 1 : 0) + (plugin.commandsPaths?.length ?? 0),
-      has_mcp: plugin.manifest.mcpServers !== undefined,
+      agent_path_count:
+        (plugin.agentsPath ? 1 : 0) + (plugin.agentsPaths?.length ?? 0),
+      has_mcp: plugin.mcpServers !== undefined,
+      has_lsp: plugin.lspServers !== undefined,
       has_hooks: plugin.hooksConfig !== undefined,
       ...(plugin.manifest.version && {
         version: plugin.manifest
