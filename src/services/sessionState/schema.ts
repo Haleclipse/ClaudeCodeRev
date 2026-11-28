@@ -1,5 +1,8 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../../utils/lazySchema.js'
+// Side-effect imports; no visible usage in this build.
+import '../../utils/envUtils.js'
+import '../../utils/slowOperations.js'
 
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
@@ -17,6 +20,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       headlineField: z.string().nullable().default(null),
       template: z.string(),
       intent: z.string(),
+      initialPrompt: z.string().optional(),
       name: z.string().optional(),
       sessionId: z.string(),
       cwd: z.string(),

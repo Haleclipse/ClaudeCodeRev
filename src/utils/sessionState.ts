@@ -109,6 +109,11 @@ export function notifySessionStateChanged(
     metadataListener?.({ pending_action: null })
   }
 
+  // A new turn starts: drop the previous turn's summary.
+  if (state === 'running') {
+    metadataListener?.({ post_turn_summary: null })
+  }
+
   // Mirror to the SDK event stream so non-CCR consumers (scmuxd, VS Code)
   // see the same authoritative idle/running signal the CCR bridge does.
   // 'idle' fires after heldBackResult flushes — lets scmuxd flip IDLE and
