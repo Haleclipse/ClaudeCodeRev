@@ -1208,6 +1208,8 @@ async function getInputPrompt(
     !process.argv.includes('mcp')
   ) {
     if (inputFormat === 'stream-json') {
+      // Decode as utf8 so multibyte characters split across chunks survive
+      process.stdin.setEncoding('utf8')
       return process.stdin
     }
     process.stdin.setEncoding('utf8')
@@ -4757,6 +4759,7 @@ async function run(): Promise<CommanderCommand> {
             root,
             hasInitialPrompt ? remote : null,
             new AbortController().signal,
+            'remote',
             currentBranch || undefined,
           )
           if (!createdSession) {

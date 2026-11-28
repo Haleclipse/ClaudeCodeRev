@@ -485,6 +485,7 @@ async function launchDetached(opts: {
     let createFailMsg: string | undefined
     const session = await teleportToRemote({
       initialMessage: prompt,
+      source: 'ultraplan',
       description: blurb || 'Refine local plan',
       permissionMode: 'plan',
       ultraplan: true,

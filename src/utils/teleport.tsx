@@ -710,12 +710,30 @@ async function handleTeleportPrerequisites(
   }
 }
 
+export type RemoteSessionSource =
+  | 'ultraplan'
+  | 'ultrareview'
+  | 'remote'
+  | 'autofix_pr'
+
+function logSessionLinkEvent(
+  sessionId: string,
+  source: RemoteSessionSource | undefined,
+): void {
+  logEvent('tengu_ccr_session_link', {
+    ccr_session_id:
+      sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    source: source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+}
+
 /**
  * Creates a remote Claude.ai session with error handling and UI feedback.
  * Shows prerequisite error dialog in the existing root if needed.
  * @param root The existing Ink root to render dialogs into
  * @param description The description/prompt for the new session (null for no initial prompt)
  * @param signal AbortSignal for cancellation
+ * @param source Which flow started the session
  * @param branchName Optional branch name for the remote session to use
  * @returns Promise<TeleportToRemoteResponse | null> The created session or null if creation fails
  */
@@ -723,6 +741,7 @@ export async function teleportToRemoteWithErrorHandling(
   root: Root,
   description: string | null,
   signal: AbortSignal,
+  source?: RemoteSessionSource,
   branchName?: string,
 ): Promise<TeleportToRemoteResponse | null> {
   const errorsToIgnore = new Set<TeleportLocalErrorType>(['needsGitStash'])
@@ -730,6 +749,7 @@ export async function teleportToRemoteWithErrorHandling(
   return teleportToRemote({
     initialMessage: description,
     signal,
+    source,
     branchName,
     onBundleFail: msg => process.stderr.write(`\n${msg}\n`),
   })
@@ -950,6 +970,8 @@ export async function pollRemoteSessionEvents(
  */
 export async function teleportToRemote(options: {
   initialMessage: string | null
+  /** Which flow started the session; recorded with tengu_ccr_session_link. */
+  source?: RemoteSessionSource
   branchName?: string
   title?: string
   /**
@@ -1123,6 +1145,7 @@ export async function teleportToRemote(options: {
         )
         return null
       }
+      logSessionLinkEvent(sessionData.id, options.source)
       return {
         id: sessionData.id,
         title: sessionData.title || requestBody.title,
@@ -1485,6 +1508,7 @@ export async function teleportToRemote(options: {
     }
 
     logForDebugging(`Successfully created remote session: ${sessionData.id}`)
+    logSessionLinkEvent(sessionData.id, options.source)
     return {
       id: sessionData.id,
       title: sessionData.title || requestBody.title,

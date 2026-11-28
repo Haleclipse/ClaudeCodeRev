@@ -214,6 +214,7 @@ export async function launchRemoteReview(
     }
     session = await teleportToRemote({
       initialMessage: null,
+      source: 'ultrareview',
       description: `ultrareview: ${repo.owner}/${repo.name}#${prNumber}`,
       signal: context.abortController.signal,
       branchName: `refs/pull/${prNumber}/head`,
@@ -269,6 +270,7 @@ export async function launchRemoteReview(
 
     session = await teleportToRemote({
       initialMessage: null,
+      source: 'ultrareview',
       description: `ultrareview: ${baseBranch}`,
       signal: context.abortController.signal,
       useBundle: true,
