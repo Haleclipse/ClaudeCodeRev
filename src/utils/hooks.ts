@@ -45,7 +45,11 @@ import {
 import {
   getTranscriptPathForSession,
   getAgentTranscriptPath,
+  getCurrentSessionTitle,
+  saveAgentName,
+  saveCustomTitle,
 } from './sessionStorage.js'
+import { isTeammate } from './teammate.js'
 import type { AgentId } from '../types/ids.js'
 import {
   getSettings_DEPRECATED,
@@ -179,6 +183,7 @@ const TOOL_HOOK_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000
  * teardown scripts need more time.
  */
 const SESSION_END_HOOK_TIMEOUT_MS_DEFAULT = 1500
+const MAX_HOOK_SESSION_TITLE_LENGTH = 200
 export function getSessionEndHookTimeoutMs(): number {
   const raw = process.env.CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS
   const parsed = raw ? parseInt(raw, 10) : NaN
@@ -357,6 +362,7 @@ export interface HookResult {
   permissionRequestResult?: PermissionRequestResult
   elicitationResponse?: ElicitationResponse
   watchPaths?: string[]
+  sessionTitle?: string
   elicitationResultResponse?: ElicitationResponse
   retry?: boolean
   hook: HookCommand | HookCallback | FunctionHook
@@ -376,6 +382,7 @@ export type AggregatedHookResult = {
   updatedMCPToolOutput?: unknown
   permissionRequestResult?: PermissionRequestResult
   watchPaths?: string[]
+  sessionTitle?: string
   elicitationResponse?: ElicitationResponse
   elicitationResultResponse?: ElicitationResponse
   retry?: boolean
@@ -670,6 +677,7 @@ function processHookJSONOutput({
         break
       case 'UserPromptSubmit':
         result.additionalContext = json.hookSpecificOutput.additionalContext
+        result.sessionTitle = json.hookSpecificOutput.sessionTitle
         break
       case 'SessionStart':
         result.additionalContext = json.hookSpecificOutput.additionalContext
@@ -1998,6 +2006,7 @@ export function getUserPromptSubmitHookBlockingMessage(
  */
 async function* executeHooks({
   hookInput,
+  extendedHookInput,
   toolUseID,
   matchQuery,
   signal,
@@ -2009,6 +2018,7 @@ async function* executeHooks({
   toolInputSummary,
 }: {
   hookInput: HookInput
+  extendedHookInput?: Record<string, unknown>
   toolUseID: string
   matchQuery?: string
   signal?: AbortSignal
@@ -2172,7 +2182,9 @@ async function* executeHooks({
     | { ok: true; value: string }
     | { ok: false; error: unknown }
     | undefined
-  function getJsonInput() {
+  // Gated state; holds its initial value in this build.
+  let extendedJsonInputResult: typeof jsonInputResult
+  function getJsonInput(_pluginId: string | undefined) {
     if (jsonInputResult !== undefined) {
       return jsonInputResult
     }
@@ -2248,7 +2260,7 @@ async function* executeHooks({
     const hookCommand = getHookDisplayText(hook)
 
     try {
-      const jsonInputRes = getJsonInput()
+      const jsonInputRes = getJsonInput(pluginId)
       if (!jsonInputRes.ok) {
         yield {
           message: createAttachmentMessage({
@@ -2905,6 +2917,15 @@ async function* executeHooks({
       )
       yield {
         watchPaths: result.watchPaths,
+      }
+    }
+
+    if (result.sessionTitle) {
+      logForDebugging(
+        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided sessionTitle (${[...result.sessionTitle].length} chars)`,
+      )
+      yield {
+        sessionTitle: result.sessionTitle,
       }
     }
 
@@ -3791,10 +3812,13 @@ export async function* executeStopHooks(
         stop_hook_active: stopHookActive,
         last_assistant_message: lastAssistantText,
       }
+  // Gated state; holds its initial value in this build.
+  let extendedHookInput: Record<string, unknown> | undefined
 
   // Trust check is now centralized in executeHooks()
   yield* executeHooks({
     hookInput,
+    extendedHookInput,
     toolUseID: randomUUID(),
     signal,
     timeoutMs,
@@ -3924,6 +3948,30 @@ export async function* executeTaskCompletedHooks(
   })
 }
 
+function sanitizeHookSessionTitle(title: string): string {
+  return [...title.replace(/[\x00-\x1f\x7f-\x9f]/g, '')]
+    .slice(0, MAX_HOOK_SESSION_TITLE_LENGTH)
+    .join('')
+}
+
+/**
+ * Apply a session title returned by a UserPromptSubmit hook (same effect as
+ * /rename). Control characters are stripped and the title is capped; nothing
+ * happens in teammate processes or when the title is unchanged.
+ */
+export async function applyHookSessionTitle(title: string): Promise<void> {
+  if (isTeammate()) return
+  const sanitized = sanitizeHookSessionTitle(title)
+  if (!sanitized) return
+  const sessionId = getSessionId()
+  const currentTitle = getCurrentSessionTitle(sessionId)
+  if (sanitized === (currentTitle && sanitizeHookSessionTitle(currentTitle)))
+    return
+  logForDebugging(`Hook sessionTitle applied (${[...sanitized].length} chars)`)
+  await saveCustomTitle(sessionId, sanitized, undefined, 'hook')
+  await saveAgentName(sessionId, sanitized, undefined, 'hook')
+}
+
 /**
  * Execute start hooks if configured
  * @param prompt The user prompt that will be passed to the tool
@@ -3950,6 +3998,7 @@ export async function* executeUserPromptSubmitHooks(
     ...createBaseHookInput(permissionMode),
     hook_event_name: 'UserPromptSubmit',
     prompt,
+    session_title: getCurrentSessionTitle(getSessionId()),
   }
 
   yield* executeHooks({
