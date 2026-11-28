@@ -56,7 +56,31 @@ export const TeamMemoryTooManyEntriesSchema = lazySchema(() =>
   }),
 )
 
+/** Generic server error body: error.type / message / details.error_code. */
+export const TeamMemoryServerErrorSchema = lazySchema(() =>
+  z.object({
+    error: z
+      .object({
+        type: z.string().optional(),
+        message: z.string().optional(),
+        details: z
+          .object({
+            error_code: z.string().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+  }),
+)
+
 export type TeamMemoryData = z.infer<ReturnType<typeof TeamMemoryDataSchema>>
+
+/** Server error fields attached to failed results (each truncated). */
+export type TeamMemoryServerErrorFields = {
+  serverMessage?: string
+  serverErrorType?: string
+  serverErrorCode?: string
+}
 
 /**
  * A file skipped during push because it contains a detected secret.
@@ -82,9 +106,9 @@ export type TeamMemorySyncFetchResult = {
   checksum?: string // ETag from response header
   error?: string
   skipRetry?: boolean
-  errorType?: 'auth' | 'timeout' | 'network' | 'parse' | 'unknown'
+  errorType?: 'auth' | 'forbidden' | 'timeout' | 'network' | 'parse' | 'unknown'
   httpStatus?: number
-}
+} & TeamMemoryServerErrorFields
 
 /**
  * Lightweight metadata-only probe result (GET ?view=hashes).
@@ -97,9 +121,9 @@ export type TeamMemoryHashesResult = {
   checksum?: string
   entryChecksums?: Record<string, string>
   error?: string
-  errorType?: 'auth' | 'timeout' | 'network' | 'parse' | 'unknown'
+  errorType?: 'auth' | 'forbidden' | 'timeout' | 'network' | 'parse' | 'unknown'
   httpStatus?: number
-}
+} & TeamMemoryServerErrorFields
 
 /**
  * Result from uploading team memory with conflict info
@@ -115,6 +139,7 @@ export type TeamMemorySyncPushResult = {
   skippedSecrets?: SkippedSecretFile[]
   errorType?:
     | 'auth'
+    | 'forbidden'
     | 'timeout'
     | 'network'
     | 'conflict'
@@ -122,7 +147,7 @@ export type TeamMemorySyncPushResult = {
     | 'no_oauth'
     | 'no_repo'
   httpStatus?: number
-}
+} & TeamMemoryServerErrorFields
 
 /**
  * Result from uploading team memory
@@ -133,8 +158,10 @@ export type TeamMemorySyncUploadResult = {
   lastModified?: string
   conflict?: boolean // true if 412 Precondition Failed
   error?: string
-  errorType?: 'auth' | 'timeout' | 'network' | 'unknown'
+  errorType?: 'auth' | 'forbidden' | 'timeout' | 'network' | 'unknown'
   httpStatus?: number
+  serverMessage?: string
+  serverErrorType?: string
   /**
    * Structured error_code from a parsed 413 body (anthropic/anthropic#293258).
    * Currently only 'team_memory_too_many_entries' is modelled; if the server
@@ -142,7 +169,7 @@ export type TeamMemorySyncUploadResult = {
    * union.  Passed straight through to the tengu_team_mem_sync_push event
    * as a Datadog-filterable facet.
    */
-  serverErrorCode?: 'team_memory_too_many_entries'
+  serverErrorCode?: string
   /**
    * Server-enforced max_entries, populated when serverErrorCode is
    * team_memory_too_many_entries. Lets the caller cache the effective

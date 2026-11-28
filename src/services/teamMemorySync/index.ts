@@ -62,6 +62,8 @@ import {
   type SkippedSecretFile,
   TeamMemoryDataSchema,
   type TeamMemoryHashesResult,
+  TeamMemoryServerErrorSchema,
+  type TeamMemoryServerErrorFields,
   type TeamMemorySyncFetchResult,
   type TeamMemorySyncPushResult,
   type TeamMemorySyncUploadResult,
@@ -89,6 +91,8 @@ const MAX_FILE_SIZE_BYTES = 250_000
 const MAX_PUT_BODY_BYTES = 200_000
 const MAX_RETRIES = 3
 const MAX_CONFLICT_RETRIES = 2
+// Server error fields copied into results and telemetry are capped
+const MAX_SERVER_ERROR_FIELD_LENGTH = 256
 
 // ─── Sync state ─────────────────────────────────────────────
 
@@ -176,6 +180,39 @@ function getAuthHeaders(): {
     }
   }
   return { error: 'No OAuth token available for team memory sync' }
+}
+
+function truncateServerErrorField(value: string): string {
+  return value.length > MAX_SERVER_ERROR_FIELD_LENGTH
+    ? value.slice(0, MAX_SERVER_ERROR_FIELD_LENGTH)
+    : value
+}
+
+/**
+ * error.message / error.type / error.details.error_code from a server error
+ * response body, each truncated; empty when the body has no such fields.
+ */
+function extractServerError(error: unknown): TeamMemoryServerErrorFields {
+  if (!axios.isAxiosError(error)) return {}
+  const data = error.response?.data
+  if (data === undefined || data === null) return {}
+  const parsed = TeamMemoryServerErrorSchema().safeParse(data)
+  if (!parsed.success) return {}
+  const serverError = parsed.data.error
+  if (!serverError) return {}
+  return {
+    ...(serverError.message !== undefined && {
+      serverMessage: truncateServerErrorField(serverError.message),
+    }),
+    ...(serverError.type !== undefined && {
+      serverErrorType: truncateServerErrorField(serverError.type),
+    }),
+    ...(serverError.details?.error_code !== undefined && {
+      serverErrorCode: truncateServerErrorField(
+        serverError.details.error_code,
+      ),
+    }),
+  }
 }
 
 // ─── Fetch (pull) ────────────────────────────────────────────
@@ -268,14 +305,19 @@ async function fetchTeamMemoryOnce(
         level: 'warn',
       })
     }
+    const serverError = extractServerError(error)
     switch (kind) {
       case 'auth':
         return {
           success: false,
-          error: `Not authorized for team memory sync: ${body}`,
+          error:
+            status === 403
+              ? `Forbidden by server policy: ${body}`
+              : `Not authorized for team memory sync: ${body}`,
           skipRetry: true,
-          errorType: 'auth',
+          errorType: status === 403 ? 'forbidden' : 'auth',
           httpStatus: status,
+          ...serverError,
         }
       case 'timeout':
         return {
@@ -295,6 +337,7 @@ async function fetchTeamMemoryOnce(
           error: message,
           errorType: 'unknown',
           httpStatus: status,
+          ...serverError,
         }
     }
   }
@@ -356,13 +399,15 @@ async function fetchTeamMemoryHashes(
     }
   } catch (error) {
     const { kind, status, message } = classifyAxiosError(error)
+    const serverError = extractServerError(error)
     switch (kind) {
       case 'auth':
         return {
           success: false,
-          error: 'Not authorized',
-          errorType: 'auth',
+          error: status === 403 ? 'Forbidden by server policy' : 'Not authorized',
+          errorType: status === 403 ? 'forbidden' : 'auth',
           httpStatus: status,
+          ...serverError,
         }
       case 'timeout':
         return { success: false, error: 'Timeout', errorType: 'timeout' }
@@ -374,6 +419,7 @@ async function fetchTeamMemoryHashes(
           error: message,
           errorType: 'unknown',
           httpStatus: status,
+          ...serverError,
         }
     }
   }
@@ -528,8 +574,13 @@ async function uploadTeamMemory(
       { level: 'warn' },
     )
     const { kind, status: httpStatus, message } = classifyAxiosError(error)
-    const errorType = kind === 'http' || kind === 'other' ? 'unknown' : kind
-    let serverErrorCode: 'team_memory_too_many_entries' | undefined
+    const errorType =
+      httpStatus === 403
+        ? 'forbidden'
+        : kind === 'http' || kind === 'other'
+          ? 'unknown'
+          : kind
+    const serverError = extractServerError(error)
     let serverMaxEntries: number | undefined
     let serverReceivedEntries: number | undefined
     // Parse structured 413 (anthropic/anthropic#293258). The server's
@@ -541,7 +592,6 @@ async function uploadTeamMemory(
         error.response?.data,
       )
       if (parsed.success) {
-        serverErrorCode = parsed.data.error.details.error_code
         serverMaxEntries = parsed.data.error.details.max_entries
         serverReceivedEntries = parsed.data.error.details.received_entries
       }
@@ -551,7 +601,7 @@ async function uploadTeamMemory(
       error: message,
       errorType,
       httpStatus,
-      ...(serverErrorCode !== undefined && { serverErrorCode }),
+      ...serverError,
       ...(serverMaxEntries !== undefined && { serverMaxEntries }),
       ...(serverReceivedEntries !== undefined && { serverReceivedEntries }),
     }
@@ -822,6 +872,9 @@ export async function pullTeamMemory(
       success: false,
       errorType: result.errorType,
       status: result.httpStatus,
+      serverMessage: result.serverMessage,
+      serverErrorCode: result.serverErrorCode,
+      serverErrorType: result.serverErrorType,
     })
     return {
       success: false,
@@ -1135,6 +1188,9 @@ export async function pushTeamMemory(
         errorCode: result.serverErrorCode,
         serverMaxEntries: result.serverMaxEntries,
         serverReceivedEntries: result.serverReceivedEntries,
+        serverMessage: result.serverMessage,
+        serverErrorCode: result.serverErrorCode,
+        serverErrorType: result.serverErrorType,
       })
       return {
         success: false,
@@ -1143,6 +1199,9 @@ export async function pushTeamMemory(
         error: result.error,
         errorType: result.errorType,
         httpStatus: result.httpStatus,
+        serverMessage: result.serverMessage,
+        serverErrorCode: result.serverErrorCode,
+        serverErrorType: result.serverErrorType,
       }
     }
 
@@ -1184,13 +1243,21 @@ export async function pushTeamMemory(
     if (!probe.success || !probe.entryChecksums) {
       // Requires anthropic/anthropic#283027. A transient probe failure here is
       // fine: the push is failed and the watcher will retry on the next edit.
+      // Surface the probe's own failure kind (a missing-hashes parse error
+      // stays a conflict).
+      const probeErrorType =
+        probe.errorType === 'parse' ? undefined : probe.errorType
       logPush(startTime, {
         success: false,
         filesUploaded,
         ...(filesSoftDeleted > 0 && { filesSoftDeleted }),
         conflict: true,
         conflictRetries,
-        errorType: 'conflict',
+        errorType: probeErrorType ?? 'conflict',
+        status: probe.httpStatus,
+        serverMessage: probe.serverMessage,
+        serverErrorCode: probe.serverErrorCode,
+        serverErrorType: probe.serverErrorType,
       })
       return {
         success: false,
@@ -1198,6 +1265,19 @@ export async function pushTeamMemory(
         ...(filesSoftDeleted > 0 && { filesSoftDeleted }),
         conflict: true,
         error: `Conflict resolution hashes probe failed: ${probe.error}`,
+        ...(probeErrorType !== undefined && { errorType: probeErrorType }),
+        ...(probe.httpStatus !== undefined && {
+          httpStatus: probe.httpStatus,
+        }),
+        ...(probe.serverMessage !== undefined && {
+          serverMessage: probe.serverMessage,
+        }),
+        ...(probe.serverErrorCode !== undefined && {
+          serverErrorCode: probe.serverErrorCode,
+        }),
+        ...(probe.serverErrorType !== undefined && {
+          serverErrorType: probe.serverErrorType,
+        }),
       }
     }
     // Keep only keys already known or present on disk
@@ -1279,6 +1359,9 @@ function logPull(
     notModified?: boolean
     errorType?: string
     status?: number
+    serverMessage?: string
+    serverErrorCode?: string
+    serverErrorType?: string
   },
 ): void {
   logEvent('tengu_team_mem_sync_pull', {
@@ -1291,6 +1374,18 @@ function logPull(
         outcome.errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...(outcome.status && { status: outcome.status }),
+    ...(outcome.serverMessage !== undefined && {
+      server_message:
+        outcome.serverMessage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(outcome.serverErrorCode !== undefined && {
+      server_error_code:
+        outcome.serverErrorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(outcome.serverErrorType !== undefined && {
+      server_error_type:
+        outcome.serverErrorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
   })
 }
 
@@ -1308,6 +1403,9 @@ function logPush(
     errorCode?: string
     serverMaxEntries?: number
     serverReceivedEntries?: number
+    serverMessage?: string
+    serverErrorCode?: string
+    serverErrorType?: string
   },
 ): void {
   logEvent('tengu_team_mem_sync_push', {
@@ -1334,6 +1432,18 @@ function logPush(
     }),
     ...(outcome.serverReceivedEntries !== undefined && {
       server_received_entries: outcome.serverReceivedEntries,
+    }),
+    ...(outcome.serverErrorCode !== undefined && {
+      server_error_code:
+        outcome.serverErrorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(outcome.serverMessage !== undefined && {
+      server_message:
+        outcome.serverMessage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(outcome.serverErrorType !== undefined && {
+      server_error_type:
+        outcome.serverErrorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
   })
 }

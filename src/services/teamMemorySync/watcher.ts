@@ -72,6 +72,10 @@ export function isPermanentFailure(r: TeamMemorySyncPushResult): boolean {
   return false
 }
 
+// Suppression reasons that deleting a file can fix (413 too many entries).
+// Only these are cleared on unlink; the rest last for the session.
+const RECOVERABLE_SUPPRESSION_REASONS = new Set(['http_413'])
+
 // Sync state owned by the watcher — shared across all sync operations.
 let syncState: SyncState | null = null
 
@@ -105,14 +109,31 @@ async function executePush(): Promise<void> {
           result.httpStatus !== undefined
             ? `http_${result.httpStatus}`
             : (result.errorType ?? 'unknown')
+        const recoveryHint = RECOVERABLE_SUPPRESSION_REASONS.has(
+          pushSuppressedReason,
+        )
+          ? ' (recoverable via file deletion)'
+          : ''
         logForDebugging(
-          `team-memory-watcher: suppressing retry until next unlink or session restart (${pushSuppressedReason})`,
+          `team-memory-watcher: suppressing retry for the rest of this session (${pushSuppressedReason})${recoveryHint}`,
           { level: 'warn' },
         )
         logEvent('tengu_team_mem_push_suppressed', {
           reason:
             pushSuppressedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           ...(result.httpStatus && { status: result.httpStatus }),
+          ...(result.serverMessage !== undefined && {
+            server_message:
+              result.serverMessage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          }),
+          ...(result.serverErrorCode !== undefined && {
+            server_error_code:
+              result.serverErrorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          }),
+          ...(result.serverErrorType !== undefined && {
+            server_error_type:
+              result.serverErrorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          }),
         })
       }
     }
@@ -188,6 +209,7 @@ async function startFileWatcher(teamDir: string): Promise<void> {
           // Suppression is only cleared by unlink (recovery action for
           // too-many-entries). fs.watch doesn't distinguish unlink from
           // add/write — stat to disambiguate. ENOENT → file gone → clear.
+          if (!RECOVERABLE_SUPPRESSION_REASONS.has(pushSuppressedReason)) return
           void stat(join(teamDir, filename)).catch(
             (err: NodeJS.ErrnoException) => {
               if (err.code !== 'ENOENT') return
