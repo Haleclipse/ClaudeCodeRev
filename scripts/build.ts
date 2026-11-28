@@ -89,7 +89,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   VERIFICATION_AGENT: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   NEW_INIT: true,
   HARD_FAIL: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
-  TEAM_ONBOARDING: false, // official 2.1.90: flag name invented; the gate leaves `= null` for the team-onboarding module (opened in 2.1.94)
+  TEAM_ONBOARDING: true, // official 2.1.94: on (the team-onboarding module is in the bundle — /team-onboarding command, discovery step; 2.1.90–2.1.92 off: the gate leaves `= null`); flag name invented
 
   // === Platform-specific (detected at build time) ===
   IS_LIBC_GLIBC: process.platform === 'linux',
