@@ -92,6 +92,8 @@ export type BridgeState = 'ready' | 'connected' | 'reconnecting' | 'failed'
  */
 export type BridgeCoreParams = {
   dir: string
+  /** Directory sent at environment registration; defaults to `dir`. */
+  registrationDir?: string
   machineName: string
   branch: string
   gitRepoUrl: string | null
@@ -222,6 +224,11 @@ export type BridgeCoreParams = {
    * presence pulses for the session here.
    */
   onSessionEstablished?: (sessionId: string) => void
+  /**
+   * Called with a debug message when initialization fails (environment
+   * registration or session creation).
+   */
+  onInitError?: (message: string) => void
   /** See InitBridgeOptions.perpetual. */
   perpetual?: boolean
   /**
@@ -286,6 +293,7 @@ export async function initBridgeCore(
 ): Promise<BridgeCoreHandle | null> {
   const {
     dir,
+    registrationDir,
     machineName,
     branch,
     gitRepoUrl,
@@ -317,6 +325,7 @@ export async function initBridgeCore(
     onStateChange,
     onUserMessage,
     onSessionEstablished,
+    onInitError,
     perpetual,
     initialSSESequenceNum = 0,
     onTransportPersistenceReady,
@@ -358,7 +367,7 @@ export async function initBridgeCore(
     process.env.USER_TYPE === 'ant' ? wrapApiForFaultInjection(rawApi) : rawApi
 
   const bridgeConfig: BridgeConfig = {
-    dir,
+    dir: registrationDir ?? dir,
     machineName,
     branch,
     gitRepoUrl,
@@ -385,9 +394,18 @@ export async function initBridgeCore(
       'registration_failed',
       `[bridge:repl] Environment registration failed: ${errorMessage(err)}`,
     )
+    onInitError?.(
+      `[bridge:repl] Environment registration failed: ${errorMessage(err)}`,
+    )
     // Stale pointer may be the cause (expired/deleted env) — clear it so
-    // the next start doesn't retry the same dead ID.
-    if (prior) {
+    // the next start doesn't retry the same dead ID. Only for a 410, or an
+    // expired-type error that isn't a 401.
+    if (
+      prior &&
+      err instanceof BridgeFatalError &&
+      (err.status === 410 ||
+        (err.status !== 401 && isExpiredErrorType(err.errorType)))
+    ) {
       await clearBridgePointer(dir)
     }
     onStateChange?.('failed', errorMessage(err))
@@ -492,6 +510,9 @@ export async function initBridgeCore(
 
     if (!createdSessionId) {
       logForDebugging(
+        '[bridge:repl] Session creation failed, deregistering environment',
+      )
+      onInitError?.(
         '[bridge:repl] Session creation failed, deregistering environment',
       )
       logEvent('tengu_bridge_repl_session_failed', {})
