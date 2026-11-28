@@ -14,7 +14,7 @@ import { logError } from '../log.js'
 import { getPlatform } from '../platform.js'
 import { getPluginBinDirs } from '../plugins/pluginLoader.js'
 import { ripgrepCommand } from '../ripgrep.js'
-import { execaShell } from '../safeExeca.js'
+import { execaSafe } from '../safeExeca.js'
 import { subprocessEnv } from '../subprocessEnv.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
 import { quote } from './shellQuote.js'
@@ -265,13 +265,16 @@ function getUserSnapshotContent(configFile: string): string {
  * Generates Claude Code specific snapshot content
  * This content is always included regardless of user configuration
  */
-async function getClaudeCodeSnapshotContent(): Promise<string> {
+async function getClaudeCodeSnapshotContent(
+  shellPath: string,
+): Promise<string> {
   // Get the appropriate PATH based on platform
   let pathValue = process.env.PATH
   if (getPlatform() === 'windows') {
-    // On Windows with git-bash, read the Cygwin PATH
-    const cygwinResult = await execaShell('echo $PATH', {
+    // On Windows with git-bash, read the Cygwin PATH from a login shell
+    const cygwinResult = await execaSafe(shellPath, ['-lc', 'echo "$PATH"'], {
       reject: false,
+      timeout: SNAPSHOT_CREATION_TIMEOUT,
     })
     if (cygwinResult.exitCode === 0 && cygwinResult.stdout) {
       pathValue = cygwinResult.stdout.trim()
@@ -339,11 +342,15 @@ FIND_GREP_FUNC_END
     `
   }
 
-  // Add PATH to the file
+  // Add PATH to the file. A quoted heredoc with a random terminator writes
+  // the value verbatim.
+  const pathDelimiter = `PATH_END_${Math.random().toString(36).substring(2, 18)}`
   content += `
 
       # Add PATH to the file
-      echo "export PATH=${quote([pathValue || ''])}" >> "$SNAPSHOT_FILE"
+      cat >> "$SNAPSHOT_FILE" << '${pathDelimiter}'
+export PATH=${quote([pathValue || ''])}
+${pathDelimiter}
   `
 
   return content
@@ -367,7 +374,7 @@ async function getSnapshotScript(
       ? // we need to manually force alias expansion in bash - normally `getUserSnapshotContent` takes care of this
         'echo "shopt -s expand_aliases" >> "$SNAPSHOT_FILE"'
       : ''
-  const claudeCodeContent = await getClaudeCodeSnapshotContent()
+  const claudeCodeContent = await getClaudeCodeSnapshotContent(shellPath)
 
   const script = `SNAPSHOT_FILE=${quote([snapshotFilePath])}
       ${configFileExists ? `source "${configFile}" < /dev/null` : '# No user config file to source'}

@@ -1106,7 +1106,11 @@ export function resetGetMemoryFilesCache(
 }
 
 export function getLargeMemoryFiles(files: MemoryFileInfo[]): MemoryFileInfo[] {
-  return files.filter(f => f.content.length > MAX_MEMORY_CHARACTER_COUNT)
+  return files.filter(
+    f =>
+      isInstructionsMemoryType(f.type) &&
+      f.content.length > MAX_MEMORY_CHARACTER_COUNT,
+  )
 }
 
 /**
