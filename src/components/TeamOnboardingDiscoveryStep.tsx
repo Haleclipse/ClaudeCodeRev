@@ -1,4 +1,4 @@
-import React from 'react'
+import * as React from 'react'
 import { TEAM_ONBOARDING_DISCOVERY_COPY } from '../commands/team-onboarding/index.js'
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'

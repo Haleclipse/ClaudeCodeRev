@@ -173,8 +173,9 @@ export async function showSetupScreens(
     !config.theme ||
     !config.hasCompletedOnboarding || // always show onboarding at least once
     // Forcing a team-onboarding discovery arm also runs onboarding again
-    (process.env.CLAUDE_CODE_TEAM_ONBOARDING === 'banner' ||
-      process.env.CLAUDE_CODE_TEAM_ONBOARDING === 'step')
+    (feature('TEAM_ONBOARDING') &&
+      (process.env.CLAUDE_CODE_TEAM_ONBOARDING === 'banner' ||
+        process.env.CLAUDE_CODE_TEAM_ONBOARDING === 'step'))
   ) {
     onboardingShown = true
     const { Onboarding } = await import('./components/Onboarding.js')

@@ -1,4 +1,4 @@
-import React from 'react'
+import * as React from 'react'
 import { supportsHyperlinks } from '../../ink/supports-hyperlinks.js'
 import { Ansi, Box } from '../../ink.js'
 import { createHyperlink } from '../../utils/hyperlink.js'

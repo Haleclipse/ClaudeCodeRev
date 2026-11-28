@@ -123,8 +123,6 @@ function BtwSideQuestion({
   }, [question, context])
 
   const maxContentHeight = Math.max(5, rows - CHROME_ROWS - OUTER_CHROME_ROWS)
-  const scrollHint =
-    response || error ? `${UP_ARROW}/${DOWN_ARROW} to scroll · ` : ''
 
   return (
     <Box
@@ -154,7 +152,8 @@ function BtwSideQuestion({
       </Box>
       <Box marginTop={1}>
         <Text dimColor>
-          {scrollHint}Space, Enter, or Escape to dismiss
+          {response || error ? `${UP_ARROW}/${DOWN_ARROW} to scroll · ` : ''}
+          Space, Enter, or Escape to dismiss
         </Text>
       </Box>
     </Box>

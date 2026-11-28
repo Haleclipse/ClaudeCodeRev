@@ -134,10 +134,8 @@ export async function findBedrockUpgradeCandidates(): Promise<
 
   const candidates: BedrockModelUpgrade[] = []
   for (const entry of pinned) {
-    const toBedrockId = findFirstMatch(
-      profiles,
-      ALL_MODEL_CONFIGS[entry.defaultKey].firstParty,
-    )
+    const defaultModelId = ALL_MODEL_CONFIGS[entry.defaultKey].firstParty
+    const toBedrockId = findFirstMatch(profiles, defaultModelId)
     if (!toBedrockId) continue
     const fromMarketingName = getMarketingNameForModel(
       ALL_MODEL_CONFIGS[entry.pinnedKey].firstParty,
