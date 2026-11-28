@@ -125,6 +125,10 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { AssistantMessage } from 'src/types/message.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { classifyMcpToolForCollapse } from '../../tools/MCPTool/classifyForCollapse.js'
+import {
+  getSlackSendToolOverrides,
+  isSlackSendTool,
+} from '../../tools/MCPTool/slackSendOverrides.js'
 import { clearKeychainCache } from '../../utils/secureStorage/macOsKeychainHelpers.js'
 import { sleep } from '../../utils/sleep.js'
 import {
@@ -2000,6 +2004,7 @@ export const fetchToolsForClient = memoizeWithLRU(
             isComputerUseMCPServer(client.name)
               ? computerUseWrapper!().getComputerUseMCPToolOverrides(tool.name)
               : {}),
+            ...(isSlackSendTool(tool.name) ? getSlackSendToolOverrides() : {}),
           }
         })
         .filter(isIncludedMcpTool)
