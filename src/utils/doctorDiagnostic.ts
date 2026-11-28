@@ -31,8 +31,9 @@ import {
 } from './nativeInstaller/packageManagers.js'
 import { getPlatform } from './platform.js'
 import { getRipgrepStatus } from './ripgrep.js'
-import { execaShell } from './safeExeca.js'
+import { execaSafe, execaShell } from './safeExeca.js'
 import { SandboxManager } from './sandbox/sandbox-adapter.js'
+import { getUsername } from './secureStorage/macOsKeychainHelpers.js'
 import { getManagedFilePath } from './settings/managedPath.js'
 import { CUSTOMIZATION_SURFACES } from './settings/types.js'
 import {
@@ -483,6 +484,41 @@ async function detectConfigurationIssues(
   return warnings
 }
 
+/**
+ * Check that the macOS login keychain accepts writes by adding and removing
+ * a probe password. Console login stores the API key there.
+ */
+async function probeMacOsKeychainWritable(): Promise<{
+  issue: string
+  fix: string
+} | null> {
+  if (process.platform !== 'darwin') return null
+  const serviceName = 'Claude Code-doctor-probe'
+  const username = getUsername()
+  const hexValue = Buffer.from('probe', 'utf-8').toString('hex')
+  const command = `add-generic-password -U -a "${username}" -s "${serviceName}" -X "${hexValue}"\n`
+  const result = await execaSafe('security', ['-i'], {
+    input: command,
+    reject: false,
+    timeout: 5000,
+  })
+  if (result.exitCode === 0) {
+    void execaSafe(
+      'security',
+      ['delete-generic-password', '-a', username, '-s', serviceName],
+      { reject: false, timeout: 5000 },
+    )
+    return null
+  }
+  const detail = (result.stderr || result.stdout || '')
+    .trim()
+    .replace(/\s*\n\s*/g, '; ')
+  return {
+    issue: `macOS Keychain is not writable${detail ? ` (${detail})` : ''}. Console login will fail to save your API key.`,
+    fix: "Run: security unlock-keychain ~/Library/Keychains/login.keychain-db — if that doesn't fix it, your login keychain password may be out of sync with your account password: open Keychain Access, select the 'login' keychain, then Edit → Change Password for Keychain 'login'.",
+  }
+}
+
 export function detectLinuxGlobPatternWarnings(): Array<{
   issue: string
   fix: string
@@ -510,7 +546,9 @@ export function detectLinuxGlobPatternWarnings(): Array<{
   return warnings
 }
 
-export async function getDoctorDiagnostic(): Promise<DiagnosticInfo> {
+export async function getDoctorDiagnostic({
+  probeKeychain = false,
+}: { probeKeychain?: boolean } = {}): Promise<DiagnosticInfo> {
   const installationType = await getCurrentInstallationType()
   const version =
     typeof MACRO !== 'undefined' && MACRO.VERSION ? MACRO.VERSION : 'unknown'
@@ -521,6 +559,13 @@ export async function getDoctorDiagnostic(): Promise<DiagnosticInfo> {
 
   // Add glob pattern warnings for Linux sandboxing
   warnings.push(...detectLinuxGlobPatternWarnings())
+
+  if (probeKeychain) {
+    const keychainWarning = await probeMacOsKeychainWritable()
+    if (keychainWarning) {
+      warnings.push(keychainWarning)
+    }
+  }
 
   // Add warnings for leftover npm installations when running native
   if (installationType === 'native') {

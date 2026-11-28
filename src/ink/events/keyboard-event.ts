@@ -33,6 +33,10 @@ function keyFromParsed(parsed: ParsedKey): string {
   const seq = parsed.sequence ?? ''
   const name = parsed.name ?? ''
 
+  // The parser names the space bar 'space' (also with modifiers, e.g.
+  // Shift+Space); report it as the character it types.
+  if (name === 'space') return ' '
+
   // Ctrl combos: sequence is a control byte (\x03 for ctrl+c), name is the
   // letter. Browsers report e.key === 'c' with e.ctrlKey === true.
   if (parsed.ctrl) return name

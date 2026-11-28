@@ -25,6 +25,7 @@ import {
 } from '../markdownConfigLoader.js'
 import { parseUserSpecifiedModel } from '../model/model.js'
 import { executeShellCommandsInPrompt } from '../promptShellExecution.js'
+import { HooksSchema, type HooksSettings } from '../settings/types.js'
 import {
   isSkillShellExecutionDisabled,
   replaceShellCommandsWithPlaceholder,
@@ -301,6 +302,19 @@ function createPluginCommand(
 
     const shell = parseShellFrontmatter(frontmatter.shell, commandName)
 
+    // Skills (and skill-mode commands) can declare hooks in frontmatter
+    let hooks: HooksSettings | undefined
+    if ((isSkill || config.isSkillMode) && frontmatter.hooks) {
+      const result = HooksSchema().safeParse(frontmatter.hooks)
+      if (result.success) {
+        hooks = result.data
+      } else {
+        logForDebugging(
+          `Invalid hooks in plugin skill '${commandName}': ${result.error.message}`,
+        )
+      }
+    }
+
     return {
       type: 'prompt',
       name: commandName,
@@ -318,6 +332,9 @@ function createPluginCommand(
       contentLength: content.length,
       source: 'plugin' as const,
       loadedFrom: isSkill || config.isSkillMode ? 'plugin' : undefined,
+      hooks,
+      skillRoot:
+        (isSkill || config.isSkillMode) && hooks ? pluginPath : undefined,
       pluginInfo: {
         pluginManifest,
         repository: sourceName,

@@ -51,6 +51,7 @@ import {
   BASH_MAX_OUTPUT_DEFAULT,
   BASH_MAX_OUTPUT_UPPER_LIMIT,
 } from '../utils/shell/outputLimits.js'
+import { firstLineOf } from '../utils/stringUtils.js'
 import {
   TASK_MAX_OUTPUT_DEFAULT,
   TASK_MAX_OUTPUT_UPPER_LIMIT,
@@ -169,7 +170,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   }, [])
 
   useEffect(() => {
-    void getDoctorDiagnostic().then(setDiagnostic)
+    void getDoctorDiagnostic({ probeKeychain: true }).then(setDiagnostic)
 
     void (async () => {
       const userAgentsDir = join(getClaudeConfigHomeDir(), 'agents')
@@ -280,7 +281,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
           <>
             <Text></Text>
             <Text color="warning">
-              Recommendation: {diagnostic.recommendation.split('\n')[0]}
+              Recommendation: {firstLineOf(diagnostic.recommendation)}
             </Text>
             <Text dimColor>{diagnostic.recommendation.split('\n')[1]}</Text>
           </>

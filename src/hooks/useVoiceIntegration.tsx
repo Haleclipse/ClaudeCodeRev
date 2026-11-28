@@ -69,10 +69,9 @@ function matchesKeyboardEvent(
   e: KeyboardEvent,
   target: ParsedKeystroke,
 ): boolean {
-  // KeyboardEvent stores key names; ParsedKeystroke stores ' ' for space
-  // and 'enter' for return (see parser.ts case 'space'/'return').
-  const key =
-    e.key === 'space' ? ' ' : e.key === 'return' ? 'enter' : e.key.toLowerCase()
+  // KeyboardEvent stores key names; ParsedKeystroke stores 'enter' for
+  // return (see parser.ts case 'return'). Space arrives as ' ' on both sides.
+  const key = e.key === 'return' ? 'enter' : e.key.toLowerCase()
   if (key !== target.key) return false
   if (e.ctrl !== target.ctrl) return false
   if (e.shift !== target.shift) return false

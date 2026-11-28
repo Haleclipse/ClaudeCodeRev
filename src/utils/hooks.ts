@@ -876,6 +876,19 @@ async function execCommandHook(
   // as opaque — not re-interpreted as a template.
   let command = hook.command
   let pluginOpts: ReturnType<typeof loadPluginOptions> | undefined
+  // Fail clearly when the command references a plugin variable that has no
+  // value here (skill hooks only get CLAUDE_PLUGIN_ROOT, the skill root).
+  for (const [variable, value] of [
+    ['CLAUDE_PLUGIN_ROOT', pluginRoot || skillRoot],
+    ['CLAUDE_PLUGIN_DATA', pluginRoot],
+  ] as const) {
+    if (value || !command.includes('${' + variable + '}')) continue
+    throw new Error(
+      skillRoot
+        ? `Hook command references \${${variable}} but only \${CLAUDE_PLUGIN_ROOT} is available for skill hooks (\${CLAUDE_PLUGIN_DATA} is plugin-only). Command: ${command}`
+        : `Hook command references \${${variable}} but the hook is not associated with a plugin. This variable is only available in hooks defined in a plugin's hooks/hooks.json file, not in settings.json. Command: ${command}`,
+    )
+  }
   if (pluginRoot) {
     // Plugin directory gone (orphan GC race, concurrent session deleted it):
     // throw so callers yield a non-blocking error. Running would fail — and
@@ -3211,7 +3224,7 @@ async function executeHooksOutsideREPL({
 
   // Run all hooks in parallel with individual timeouts
   const hookPromises = matchingHooks.map(
-    async ({ hook, pluginRoot, pluginId }, hookIndex) => {
+    async ({ hook, pluginRoot, pluginId, skillRoot }, hookIndex) => {
       // Handle callback hooks
       if (hook.type === 'callback') {
         const callbackTimeoutMs = hook.timeout ? hook.timeout * 1000 : timeoutMs
@@ -3422,6 +3435,7 @@ async function executeHooksOutsideREPL({
           hookIndex,
           pluginRoot,
           pluginId,
+          skillRoot,
         )
 
         // Clear timeout if hook completes
