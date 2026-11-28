@@ -18,9 +18,12 @@ export function BedrockModelUpgradeDialog({
   toBedrockId,
   onDone,
 }: Props): React.ReactNode {
-  const title = `Newer ${tierLabel} model available`
   return (
-    <Dialog title={title} color="permission" onCancel={() => onDone(false)}>
+    <Dialog
+      title={`Newer ${tierLabel} model available`}
+      color="permission"
+      onCancel={() => onDone(false)}
+    >
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
           <Text>

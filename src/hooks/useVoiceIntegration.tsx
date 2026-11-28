@@ -45,7 +45,8 @@ const voiceNs: { useVoice: typeof import('./useVoice.js').useVoice } = feature(
 // excluding normal typing speed (100-300ms between keystrokes).
 const RAPID_KEY_GAP_MS = 120
 
-// Fallback (ms) for modifier-combo first-press activation. Covers the max OS initial
+// Fallback (ms) for modifier-combo first-press activation. Must match
+// FIRST_PRESS_FALLBACK_MS in useVoice.ts. Covers the max OS initial
 // key-repeat delay (~2s on macOS with slider at "Long") so holding a
 // modifier combo doesn't fragment into two sessions when the first
 // auto-repeat arrives after the default 600ms REPEAT_FALLBACK_MS.
