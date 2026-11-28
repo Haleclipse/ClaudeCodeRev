@@ -39,11 +39,12 @@ export function getSmallFastModel(): ModelName {
 }
 
 export function isNonCustomOpusModel(model: ModelName): boolean {
+  const canonical = getCanonicalName(model)
   return (
-    model === getModelStrings().opus40 ||
-    model === getModelStrings().opus41 ||
-    model === getModelStrings().opus45 ||
-    model === getModelStrings().opus46
+    canonical === 'claude-opus-4' ||
+    canonical === 'claude-opus-4-1' ||
+    canonical === 'claude-opus-4-5' ||
+    canonical === 'claude-opus-4-6'
   )
 }
 
@@ -352,36 +353,29 @@ export function renderModelSetting(setting: ModelName | ModelAlias): string {
  * if the model is not recognized as a public model.
  */
 export function getPublicModelDisplayName(model: ModelName): string | null {
-  switch (model) {
-    case getModelStrings().opus46:
-      return 'Opus 4.6'
-    case getModelStrings().opus46 + '[1m]':
-      return 'Opus 4.6 (1M context)'
-    case getModelStrings().opus45:
-      return 'Opus 4.5'
-    case getModelStrings().opus41:
-      return 'Opus 4.1'
-    case getModelStrings().opus40:
-      return 'Opus 4'
-    case getModelStrings().sonnet46 + '[1m]':
-      return 'Sonnet 4.6 (1M context)'
-    case getModelStrings().sonnet46:
-      return 'Sonnet 4.6'
-    case getModelStrings().sonnet45 + '[1m]':
-      return 'Sonnet 4.5 (1M context)'
-    case getModelStrings().sonnet45:
-      return 'Sonnet 4.5'
-    case getModelStrings().sonnet40:
-      return 'Sonnet 4'
-    case getModelStrings().sonnet40 + '[1m]':
-      return 'Sonnet 4 (1M context)'
-    case getModelStrings().sonnet37:
+  const suffix = model.endsWith('[1m]') ? ' (1M context)' : ''
+  switch (getCanonicalName(model)) {
+    case 'claude-opus-4-6':
+      return 'Opus 4.6' + suffix
+    case 'claude-opus-4-5':
+      return 'Opus 4.5' + suffix
+    case 'claude-opus-4-1':
+      return 'Opus 4.1' + suffix
+    case 'claude-opus-4':
+      return 'Opus 4' + suffix
+    case 'claude-sonnet-4-6':
+      return 'Sonnet 4.6' + suffix
+    case 'claude-sonnet-4-5':
+      return 'Sonnet 4.5' + suffix
+    case 'claude-sonnet-4':
+      return 'Sonnet 4' + suffix
+    case 'claude-3-7-sonnet':
       return 'Sonnet 3.7'
-    case getModelStrings().sonnet35:
+    case 'claude-3-5-sonnet':
       return 'Sonnet 3.5'
-    case getModelStrings().haiku45:
-      return 'Haiku 4.5'
-    case getModelStrings().haiku35:
+    case 'claude-haiku-4-5':
+      return 'Haiku 4.5' + suffix
+    case 'claude-3-5-haiku':
       return 'Haiku 3.5'
     default:
       return null
