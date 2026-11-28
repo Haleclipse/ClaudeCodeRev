@@ -903,6 +903,7 @@ function isPathAllowed(
       resolvedPath,
       precomputedPathsToCheck,
       undefined,
+      context.isRemoteMode,
     )
     if (!safetyCheck.safe) {
       return {

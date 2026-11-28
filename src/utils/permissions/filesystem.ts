@@ -651,9 +651,12 @@ export function checkPathSafetyForAutoEdit(
   path: string,
   precomputedPathsToCheck: readonly string[] | undefined,
   allowClaudeSelfConfig: boolean | undefined,
+  isRemoteMode?: boolean,
 ):
   | { safe: true }
   | { safe: false; message: string; classifierApprovable: boolean } {
+  // Remote sessions get the same relaxed Claude-config handling as self-config
+  const allowSelfConfig = allowClaudeSelfConfig || isRemoteMode
   // Get all paths to check (original + symlink resolved paths)
   const pathsToCheck =
     precomputedPathsToCheck ?? getPathsForPermissionCheck(path)
@@ -671,7 +674,7 @@ export function checkPathSafetyForAutoEdit(
 
   // Check for Claude config files on all paths
   for (const pathToCheck of pathsToCheck) {
-    if (allowClaudeSelfConfig) {
+    if (allowSelfConfig) {
       if (isClaudeSettingsPath(pathToCheck)) {
         return {
           safe: false,
@@ -690,7 +693,7 @@ export function checkPathSafetyForAutoEdit(
 
   // Check for dangerous files on all paths
   for (const pathToCheck of pathsToCheck) {
-    if (isDangerousFilePathToAutoEdit(pathToCheck, allowClaudeSelfConfig)) {
+    if (isDangerousFilePathToAutoEdit(pathToCheck, allowSelfConfig)) {
       return {
         safe: false,
         message: `Claude requested permissions to edit ${path} which is a sensitive file.`,
@@ -1420,7 +1423,12 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
   // 1.7. Check comprehensive safety validations (Windows patterns, Claude config, dangerous files)
   // This MUST come before checking allow rules to prevent users from accidentally granting
   // permission to edit protected files
-  const safetyCheck = checkPathSafetyForAutoEdit(path, pathsToCheck, undefined)
+  const safetyCheck = checkPathSafetyForAutoEdit(
+    path,
+    pathsToCheck,
+    undefined,
+    toolPermissionContext.isRemoteMode,
+  )
   if (!safetyCheck.safe) {
     // SDK suggestion: if under .claude/skills/{name}/, emit the narrowed
     // session-scoped addRules that step 1.6 will honor on the next call.

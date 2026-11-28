@@ -138,6 +138,8 @@ export type ToolPermissionContext = DeepImmutable<{
   awaitAutomatedChecksBeforeDialog?: boolean
   /** Stores the permission mode before model-initiated plan mode entry, so it can be restored on exit */
   prePlanMode?: PermissionMode
+  /** CLAUDE_CODE_REMOTE or remote mode; relaxes Claude-config path checks for auto-edit */
+  isRemoteMode?: boolean
 }>
 
 export const getEmptyToolPermissionContext: () => ToolPermissionContext =

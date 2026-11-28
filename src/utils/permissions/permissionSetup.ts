@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import { relative } from 'path'
 import {
+  getIsRemoteMode,
   getOriginalCwd,
   handleAutoModeTransition,
   handlePlanModeTransition,
@@ -986,6 +987,8 @@ export async function initializeToolPermissionContext({
       ...(feature('TRANSCRIPT_CLASSIFIER')
         ? { isAutoModeAvailable: isAutoModeGateEnabled() }
         : {}),
+      isRemoteMode:
+        isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || getIsRemoteMode(),
     },
     rulesFromDisk,
   )
