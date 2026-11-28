@@ -26,6 +26,7 @@ import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
+import { getSessionIngressAuthToken } from '../utils/sessionIngressAuth.js'
 import { startUpstreamProxyRelay } from './relay.js'
 
 export const SESSION_TOKEN_PATH = '/run/ccr/session_token'
@@ -101,11 +102,18 @@ export async function initUpstreamProxy(opts?: {
   }
 
   const tokenPath = opts?.tokenPath ?? SESSION_TOKEN_PATH
-  const token = await readToken(tokenPath)
+  const tokenRead = await readToken(tokenPath)
+  const tokenFileExisted = tokenRead.existed
+  let token = tokenRead.token
+  // No token file: fall back to the session ingress auth token
+  if (!token) token = getSessionIngressAuthToken()
   if (!token) {
-    logForDebugging('[upstreamproxy] no session token file; proxy disabled')
+    logForDebugging('[upstreamproxy] no session token; proxy disabled')
     return state
   }
+  logForDebugging(
+    `[upstreamproxy] token via ${tokenFileExisted ? tokenPath : 'sessionIngressAuth'}`,
+  )
 
   setNonDumpable()
 
@@ -139,11 +147,14 @@ export async function initUpstreamProxy(opts?: {
     logForDebugging(`[upstreamproxy] enabled on 127.0.0.1:${relay.port}`)
     // Only unlink after the listener is up: if CA download or listen()
     // fails, a supervisor restart can retry with the token still on disk.
-    await unlink(tokenPath).catch(() => {
-      logForDebugging('[upstreamproxy] token file unlink failed', {
-        level: 'warn',
+    // Only the token file is removed; an ingress-auth token is left alone.
+    if (tokenFileExisted) {
+      await unlink(tokenPath).catch(() => {
+        logForDebugging('[upstreamproxy] token file unlink failed', {
+          level: 'warn',
+        })
       })
-    })
+    }
   } catch (err) {
     logForDebugging(
       `[upstreamproxy] relay start failed: ${err instanceof Error ? err.message : String(err)}; proxy disabled`,
@@ -216,17 +227,19 @@ export function resetUpstreamProxyForTests(): void {
   state = { enabled: false }
 }
 
-async function readToken(path: string): Promise<string | null> {
+async function readToken(
+  path: string,
+): Promise<{ existed: boolean; token: string | null }> {
   try {
     const raw = await readFile(path, 'utf8')
-    return raw.trim() || null
+    return { existed: true, token: raw.trim() || null }
   } catch (err) {
-    if (isENOENT(err)) return null
+    if (isENOENT(err)) return { existed: false, token: null }
     logForDebugging(
       `[upstreamproxy] token read failed: ${err instanceof Error ? err.message : String(err)}`,
       { level: 'warn' },
     )
-    return null
+    return { existed: false, token: null }
   }
 }
 
