@@ -12,6 +12,7 @@ import {
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import ScrollBox from '../../ink/components/ScrollBox.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
@@ -240,22 +241,15 @@ export function Tabs({
                 {title}
               </Text>
             )}
-            {tabs.map(([id, title], i) => {
-              const isCurrent = selectedTabIndex === i
-              const hasColorCursor = color && isCurrent && headerFocused
-              return (
-                <Text
-                  key={id}
-                  backgroundColor={hasColorCursor ? color : undefined}
-                  color={hasColorCursor ? 'inverseText' : undefined}
-                  inverse={isCurrent && !hasColorCursor}
-                  bold={isCurrent}
-                >
-                  {' '}
-                  {title}{' '}
-                </Text>
-              )
-            })}
+            {tabs.map(([id, title], i) => (
+              <TabHeader
+                key={id}
+                title={title}
+                isCurrent={selectedTabIndex === i}
+                headerFocused={headerFocused}
+                color={color}
+              />
+            ))}
             {spacerWidth > 0 && <Text>{' '.repeat(spacerWidth)}</Text>}
           </Box>
         )}
@@ -295,6 +289,42 @@ type TabProps = {
   title: string
   id?: string
   children: React.ReactNode
+}
+
+type TabHeaderProps = {
+  title: string
+  isCurrent: boolean
+  headerFocused: boolean
+  color?: keyof Theme
+}
+
+// Parks the terminal's native cursor on the current tab while the header is
+// focused, so screen readers and magnifiers follow tab switches.
+function TabHeader({
+  title,
+  isCurrent,
+  headerFocused,
+  color,
+}: TabHeaderProps): React.ReactNode {
+  const cursorRef = useDeclaredCursor({
+    line: 0,
+    column: 1,
+    active: isCurrent && headerFocused,
+  })
+  const hasColorCursor = color && isCurrent && headerFocused
+  return (
+    <Box ref={cursorRef}>
+      <Text
+        backgroundColor={hasColorCursor ? color : undefined}
+        color={hasColorCursor ? 'inverseText' : undefined}
+        inverse={isCurrent && !hasColorCursor}
+        bold={isCurrent}
+      >
+        {' '}
+        {title}{' '}
+      </Text>
+    </Box>
+  )
 }
 
 export function Tab({ title, id, children }: TabProps): React.ReactNode {

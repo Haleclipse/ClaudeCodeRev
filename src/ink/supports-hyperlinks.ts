@@ -26,13 +26,19 @@ type SupportsHyperlinksOptions = {
 export function supportsHyperlinks(
   options?: SupportsHyperlinksOptions,
 ): boolean {
+  const env = options?.env ?? process.env
+  // Evaluated per call (not the library's import-time `stdout`) so env set
+  // later, e.g. from settings.json, is honored
   const stdoutSupported =
-    options?.stdoutSupported ?? supportsHyperlinksLib.stdout
+    options?.stdoutSupported ??
+    supportsHyperlinksLib.supportsHyperlink(process.stdout)
+  // FORCE_HYPERLINK is an explicit override; the library already honors it
+  if ('FORCE_HYPERLINK' in env) {
+    return stdoutSupported
+  }
   if (stdoutSupported) {
     return true
   }
-
-  const env = options?.env ?? process.env
 
   // Check for additional terminals not detected by supports-hyperlinks
   const termProgram = env['TERM_PROGRAM']

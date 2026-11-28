@@ -175,6 +175,19 @@ export class TerminalQuerier {
   }
 
   /**
+   * Stop waiting for a pending query: it is removed from the queue and its
+   * send() promise resolves with `undefined`.
+   */
+  cancel<T extends TerminalResponse>(query: TerminalQuery<T>): void {
+    const idx = this.queue.findIndex(
+      p => p.kind === 'query' && p.match === query.match,
+    )
+    if (idx === -1) return
+    const [q] = this.queue.splice(idx, 1)
+    if (q?.kind === 'query') q.resolve(undefined)
+  }
+
+  /**
    * Dispatch a response parsed from stdin. Called by App.tsx's
    * processKeysInBatch for every `kind: 'response'` item.
    *

@@ -38,7 +38,8 @@ export function wrapForMultiplexer(sequence: string): string {
     return `\x1bPtmux;${escaped}\x1b\\`
   }
   if (process.env['STY']) {
-    return `\x1bP${sequence}\x1b\\`
+    const escaped = sequence.replaceAll('\x1b', '\x1b\x1b')
+    return `\x1bP${escaped}\x1b\\`
   }
   return sequence
 }

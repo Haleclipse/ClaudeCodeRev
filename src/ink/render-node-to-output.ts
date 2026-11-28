@@ -993,6 +993,9 @@ function renderNodeToOutput(
               // point fall through to yoga + the fine-grained check below,
               // preserving the ghost-box fix.
               let cumHeightShift = 0
+              // Screen row of the first child repainted below; wipes of
+              // shifted stale pixels stop there.
+              let firstRepaintY: number | undefined
               for (const childNode of content.childNodes) {
                 const childElem = childNode as DOMElement
                 const isDirty = dirtyChildren.has(childNode)
@@ -1029,11 +1032,28 @@ function renderNodeToOutput(
                 // painted it → render.
                 if (!isDirty) {
                   const childCached = nodeCache.get(childElem)
-                  if (
-                    childCached &&
-                    Math.floor(childCached.y) - delta === screenY
-                  ) {
-                    continue
+                  if (childCached) {
+                    const shiftedY = Math.floor(childCached.y) - delta
+                    if (shiftedY === screenY) {
+                      continue
+                    }
+                    // The shift left this child's old pixels at shiftedY —
+                    // wipe the part inside the scroll region so they don't
+                    // linger as a ghost row when the content height changed.
+                    const wipeTop = Math.max(shiftedY, hint.top)
+                    const wipeBottom = Math.min(
+                      shiftedY + childCached.height,
+                      firstRepaintY ?? hint.bottom + 1,
+                    )
+                    if (wipeTop < wipeBottom) {
+                      output.write(
+                        Math.floor(x),
+                        wipeTop,
+                        Array(wipeBottom - wipeTop)
+                          .fill(spaces)
+                          .join('\n'),
+                      )
+                    }
                   }
                 }
                 // Wipe this child's region with spaces to overwrite stale
@@ -1044,6 +1064,7 @@ function renderNodeToOutput(
                   Math.floor((y1 ?? y) + padTop + innerHeight),
                 )
                 if (screenY < screenBottom) {
+                  firstRepaintY ??= screenY
                   const fill = Array(screenBottom - screenY)
                     .fill(spaces)
                     .join('\n')
