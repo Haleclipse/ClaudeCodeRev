@@ -334,6 +334,18 @@ export function parseBooleanFrontmatter(value: unknown): boolean {
 }
 
 /**
+ * Parse a tri-state boolean frontmatter value: true / "true", false /
+ * "false", anything else is undefined (not set).
+ */
+export function parseOptionalBooleanFrontmatter(
+  value: unknown,
+): boolean | undefined {
+  if (value === true || value === 'true') return true
+  if (value === false || value === 'false') return false
+  return
+}
+
+/**
  * Shell values accepted in `shell:` frontmatter for .md `!`-block execution.
  */
 export type FrontmatterShell = 'bash' | 'powershell'

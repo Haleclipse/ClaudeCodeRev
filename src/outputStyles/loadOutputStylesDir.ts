@@ -2,7 +2,10 @@ import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
 import type { OutputStyleConfig } from '../constants/outputStyles.js'
 import { logForDebugging } from '../utils/debug.js'
-import { coerceDescriptionToString } from '../utils/frontmatterParser.js'
+import {
+  coerceDescriptionToString,
+  parseOptionalBooleanFrontmatter,
+} from '../utils/frontmatterParser.js'
 import { logError } from '../utils/log.js'
 import {
   extractDescriptionFromMarkdown,
@@ -50,16 +53,9 @@ export const getOutputStyleDirStyles = memoize(
               )
 
             // Parse keep-coding-instructions flag (supports both boolean and string values)
-            const keepCodingInstructionsRaw =
-              frontmatter['keep-coding-instructions']
-            const keepCodingInstructions =
-              keepCodingInstructionsRaw === true ||
-              keepCodingInstructionsRaw === 'true'
-                ? true
-                : keepCodingInstructionsRaw === false ||
-                    keepCodingInstructionsRaw === 'false'
-                  ? false
-                  : undefined
+            const keepCodingInstructions = parseOptionalBooleanFrontmatter(
+              frontmatter['keep-coding-instructions'],
+            )
 
             // Warn if force-for-plugin is set on non-plugin output style
             if (frontmatter['force-for-plugin'] !== undefined) {

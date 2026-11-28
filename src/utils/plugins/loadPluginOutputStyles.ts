@@ -6,6 +6,7 @@ import { logForDebugging } from '../debug.js'
 import {
   coerceDescriptionToString,
   parseFrontmatter,
+  parseOptionalBooleanFrontmatter,
 } from '../frontmatterParser.js'
 import { getFsImplementation, isDuplicatePath } from '../fsOperations.js'
 import { extractDescriptionFromMarkdown } from '../markdownConfigLoader.js'
@@ -60,21 +61,18 @@ async function loadOutputStyleFromFile(
         `Output style from ${pluginName} plugin`,
       )
 
-    // Parse forceForPlugin flag (supports both boolean and string values)
-    const forceRaw = frontmatter['force-for-plugin']
-    const forceForPlugin =
-      forceRaw === true || forceRaw === 'true'
-        ? true
-        : forceRaw === false || forceRaw === 'false'
-          ? false
-          : undefined
-
     return {
       name,
       description,
       prompt: markdownContent.trim(),
       source: 'plugin',
-      forceForPlugin,
+      // Flags support both boolean and string values
+      forceForPlugin: parseOptionalBooleanFrontmatter(
+        frontmatter['force-for-plugin'],
+      ),
+      keepCodingInstructions: parseOptionalBooleanFrontmatter(
+        frontmatter['keep-coding-instructions'],
+      ),
     }
   } catch (error) {
     logForDebugging(`Failed to load output style from ${filePath}: ${error}`, {

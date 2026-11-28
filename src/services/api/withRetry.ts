@@ -53,6 +53,9 @@ const DEFAULT_MAX_RETRIES = 10
 const FLOOR_OUTPUT_TOKENS = 3000
 const MAX_529_RETRIES = 3
 export const BASE_DELAY_MS = 500
+// Without persistent retry, a computed retry delay above this fails the request
+// instead of waiting
+const MAX_RETRY_AFTER_WAIT_MS = 60_000
 
 // Foreground query sources where the user IS blocking on the result — these
 // retry on 529. Everything else (summaries, titles, suggestions, classifiers)
@@ -472,6 +475,14 @@ export async function* withRetry<T>(
         )
       } else {
         delayMs = getRetryDelay(attempt, retryAfter)
+        if (!isPersistentRetryEnabled() && delayMs > MAX_RETRY_AFTER_WAIT_MS) {
+          logEvent('tengu_api_retry_after_too_long', {
+            delayMs,
+            status: (error as APIError).status,
+            provider: getAPIProviderForStatsig(),
+          })
+          throw new CannotRetryError(error, retryContext)
+        }
       }
 
       // In persistent mode the for-loop `attempt` is clamped at maxRetries+1;

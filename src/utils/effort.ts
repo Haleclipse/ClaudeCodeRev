@@ -1,7 +1,7 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { isUltrathinkEnabled } from './thinking.js'
 import { getInitialSettings } from './settings/settings.js'
-import { isProSubscriber, isMaxSubscriber, isTeamSubscriber } from './auth.js'
+import { isProSubscriber, isMaxSubscriber } from './auth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import {
   getAPIProviderForModel,
@@ -317,21 +317,23 @@ export function getDefaultEffortForModel(
   // that can greatly affect model quality and bashing.
 
   // Default effort on Opus 4.6 to medium for Pro.
-  // Max/Team also get medium when the tengu_grey_step2 config is enabled.
+  // Max also gets medium when the tengu_grey_step2 config is enabled.
   if (model.toLowerCase().includes('opus-4-6')) {
     if (isProSubscriber()) {
       return 'medium'
     }
-    if (
-      getOpusDefaultEffortConfig().enabled &&
-      (isMaxSubscriber() || isTeamSubscriber())
-    ) {
+    if (getOpusDefaultEffortConfig().enabled && isMaxSubscriber()) {
       return 'medium'
     }
   }
 
-  // When ultrathink feature is on, default effort to medium (ultrathink bumps to high)
-  if (isUltrathinkEnabled() && modelSupportsEffort(model)) {
+  // When ultrathink feature is on, default effort to medium for Pro/Max
+  // (ultrathink bumps to high)
+  if (
+    isUltrathinkEnabled() &&
+    modelSupportsEffort(model) &&
+    (isProSubscriber() || isMaxSubscriber())
+  ) {
     return 'medium'
   }
 
