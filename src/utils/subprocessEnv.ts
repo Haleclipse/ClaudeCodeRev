@@ -1,4 +1,4 @@
-import { isEnvTruthy } from './envUtils.js'
+import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 
 /**
  * Env vars to strip from subprocess environments when running inside GitHub
@@ -19,6 +19,7 @@ const GHA_SUBPROCESS_SCRUB = [
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_FOUNDRY_API_KEY',
   'ANTHROPIC_AWS_API_KEY',
+  'ANTHROPIC_BEDROCK_MANTLE_API_KEY',
   'ANTHROPIC_CUSTOM_HEADERS',
 
   // OTLP exporter headers — documented to carry Authorization=Bearer tokens
@@ -77,14 +78,18 @@ export function registerUpstreamProxyEnvFn(
   _getUpstreamProxyEnv = fn
 }
 
-export function subprocessEnv(): NodeJS.ProcessEnv {
-  // CCR upstreamproxy: inject HTTPS_PROXY + CA bundle vars so curl/gh/python
-  // in agent subprocesses route through the local relay. Returns {} when the
-  // proxy is disabled or not registered (non-CCR), so this is a no-op outside
-  // CCR containers.
-  const proxyEnv = _getUpstreamProxyEnv?.() ?? {}
+// CCR upstreamproxy: HTTPS_PROXY + CA bundle vars so curl/gh/python in agent
+// subprocesses route through the local relay. Returns {} when the proxy is
+// disabled or not registered (non-CCR), so this is a no-op outside CCR
+// containers.
+export function upstreamProxyEnv(): Record<string, string> {
+  return _getUpstreamProxyEnv?.() ?? {}
+}
 
-  if (!isEnvTruthy(process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)) {
+export function subprocessEnv(): NodeJS.ProcessEnv {
+  const proxyEnv = upstreamProxyEnv()
+
+  if (!shouldScrubSubprocessEnv()) {
     return Object.keys(proxyEnv).length > 0
       ? { ...process.env, ...proxyEnv }
       : process.env
@@ -97,4 +102,25 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     delete env[`INPUT_${k}`]
   }
   return env
+}
+
+// Explicit CLAUDE_CODE_SUBPROCESS_ENV_SCRUB on/off wins; otherwise scrub by
+// default for the local-agent entrypoint.
+function shouldScrubSubprocessEnv(): boolean {
+  const value = process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
+  if (isEnvTruthy(value)) return true
+  if (isEnvDefinedFalsy(value)) return false
+  return process.env.CLAUDE_CODE_ENTRYPOINT === 'local-agent'
+}
+
+/**
+ * Whether MCP stdio servers get only the SDK's allowlisted environment (plus
+ * the upstream proxy vars) instead of the full subprocess environment. Same
+ * resolution as shouldScrubSubprocessEnv, keyed on CLAUDE_CODE_MCP_ALLOWLIST_ENV.
+ */
+export function shouldUseMcpAllowlistEnv(): boolean {
+  const value = process.env.CLAUDE_CODE_MCP_ALLOWLIST_ENV
+  if (isEnvTruthy(value)) return true
+  if (isEnvDefinedFalsy(value)) return false
+  return process.env.CLAUDE_CODE_ENTRYPOINT === 'local-agent'
 }

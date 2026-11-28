@@ -8,7 +8,10 @@ import {
   SSEClientTransport,
   type SSEClientTransportOptions,
 } from '@modelcontextprotocol/sdk/client/sse.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import {
+  getDefaultEnvironment,
+  StdioClientTransport,
+} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {
   StreamableHTTPClientTransport,
   type StreamableHTTPClientTransportOptions,
@@ -96,7 +99,11 @@ import {
 } from '../../utils/proxy.js'
 import { recursivelySanitizeUnicode } from '../../utils/sanitization.js'
 import { getSessionIngressAuthToken } from '../../utils/sessionIngressAuth.js'
-import { subprocessEnv } from '../../utils/subprocessEnv.js'
+import {
+  shouldUseMcpAllowlistEnv,
+  subprocessEnv,
+  upstreamProxyEnv,
+} from '../../utils/subprocessEnv.js'
 import {
   isPersistError,
   persistToolResult,
@@ -948,11 +955,14 @@ export const connectToServer = memoize(
         const finalArgs = process.env.CLAUDE_CODE_SHELL_PREFIX
           ? [[serverRef.command, ...serverRef.args].join(' ')]
           : serverRef.args
+        const baseEnv = shouldUseMcpAllowlistEnv()
+          ? { ...getDefaultEnvironment(), ...upstreamProxyEnv() }
+          : subprocessEnv()
         transport = new StdioClientTransport({
           command: finalCommand,
           args: finalArgs,
           env: {
-            ...subprocessEnv(),
+            ...baseEnv,
             ...serverRef.env,
           } as Record<string, string>,
           stderr: 'pipe', // prevents error output from the MCP server from printing to the UI
