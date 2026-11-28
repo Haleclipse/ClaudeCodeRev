@@ -128,8 +128,7 @@ async function createClient(data: BedrockWizardData) {
     case 'bearer':
       return new AnthropicBedrock({
         ...options,
-        skipAuth: true,
-        defaultHeaders: { Authorization: `Bearer ${auth.token}` },
+        apiKey: auth.token,
       })
     case 'sigv4':
       return new AnthropicBedrock({

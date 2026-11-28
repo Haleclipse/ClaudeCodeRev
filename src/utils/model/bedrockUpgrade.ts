@@ -305,10 +305,7 @@ export async function probeBedrockModel(
     if (process.env.AWS_BEARER_TOKEN_BEDROCK) {
       client = new AnthropicBedrock({
         ...options,
-        skipAuth: true,
-        defaultHeaders: {
-          Authorization: `Bearer ${process.env.AWS_BEARER_TOKEN_BEDROCK}`,
-        },
+        apiKey: process.env.AWS_BEARER_TOKEN_BEDROCK,
       })
     } else {
       const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)

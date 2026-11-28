@@ -160,22 +160,32 @@ export async function getAnthropicClient({
         ? process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
         : getAWSRegion()
     const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)
-    const bearerToken = process.env.AWS_BEARER_TOKEN_BEDROCK
+    const customHeaders = splitAuthorizationHeader(ARGS.defaultHeaders)
+    // Bearer (Bedrock API key) auth: AWS_BEARER_TOKEN_BEDROCK, or — when AWS
+    // auth is skipped — an Authorization header from the custom headers
+    const bearer = process.env.AWS_BEARER_TOKEN_BEDROCK
+      ? `Bearer ${process.env.AWS_BEARER_TOKEN_BEDROCK}`
+      : skipAuth
+        ? customHeaders.value
+        : undefined
     // Refresh auth and get credentials with cache clearing
     const cachedCredentials =
-      !bearerToken && !skipAuth ? await refreshAndGetAwsCredentials() : null
+      !bearer && !skipAuth ? await refreshAndGetAwsCredentials() : null
 
     const bedrockArgs: ConstructorParameters<typeof AnthropicBedrock>[0] = {
       ...ARGS,
       awsRegion,
-      ...((skipAuth || bearerToken) && {
-        skipAuth: true,
-      }),
-      // Add the Bearer token for Bedrock API key authentication
-      ...(bearerToken && {
+      ...(skipAuth &&
+        !bearer && {
+          skipAuth: true,
+        }),
+      // Bearer auth goes through the SDK's apiKey (token without the "Bearer "
+      // prefix) and is also sent as the Authorization header
+      ...(bearer && {
+        apiKey: bearer.match(/^Bearer (.+)$/i)?.[1] ?? bearer,
         defaultHeaders: {
-          ...ARGS.defaultHeaders,
-          Authorization: `Bearer ${bearerToken}`,
+          ...customHeaders.rest,
+          Authorization: bearer,
         },
       }),
       ...(isDebugToStdErr() && { logger: createStderrLogger() }),
@@ -375,6 +385,20 @@ async function configureApiKeyHeaders(
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
+}
+
+// Split headers into the Authorization value (case-insensitive) and the rest.
+function splitAuthorizationHeader(headers: Record<string, string>): {
+  value: string | undefined
+  rest: Record<string, string>
+} {
+  const rest: Record<string, string> = {}
+  let value: string | undefined
+  for (const [key, headerValue] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'authorization') value = headerValue
+    else rest[key] = headerValue
+  }
+  return { value, rest }
 }
 
 function getCustomHeaders(): Record<string, string> {
