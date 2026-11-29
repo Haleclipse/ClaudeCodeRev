@@ -38,6 +38,7 @@ import { execFileNoThrow, execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { gitExe } from '../git.js'
 import { logError } from '../log.js'
+import { EDITABLE_SETTING_SOURCES } from '../settings/constants.js'
 import {
   getInitialSettings,
   getSettingsForSource,
@@ -122,6 +123,7 @@ export function getMarketplacesCacheDir(): string {
  */
 export function clearMarketplacesCache(): void {
   getMarketplace.cache?.clear?.()
+  inFlightMarketplaceRefreshes.clear()
 }
 
 /**
@@ -1136,22 +1138,51 @@ async function cacheMarketplaceFromGit(
     )
   }
 
+  // The existing directory is moved to <cachePath>.bak instead of deleted, and
+  // restored if the re-clone fails. A backup left over from an earlier run is
+  // restored first (unless cachePath already holds a marketplace).
+  const backupPath = `${cachePath}.bak`
+  let movedAside = false
   try {
-    await fs.rm(cachePath, { recursive: true })
-    // rm succeeded — a stale or partially-cloned directory existed; log for diagnostics
+    await fs.rename(backupPath, cachePath)
+  } catch (restoreError) {
+    if (!isENOENT(restoreError)) {
+      const manifestPath = join(cachePath, '.claude-plugin', 'marketplace.json')
+      const hasManifest = await fs.stat(manifestPath).then(
+        () => true,
+        () => false,
+      )
+      if (!hasManifest) {
+        await fs
+          .rm(cachePath, { recursive: true, force: true })
+          .catch(() => {})
+        await fs.rename(backupPath, cachePath)
+      }
+    }
+  }
+  try {
+    await fs.rm(backupPath, { recursive: true, force: true })
+  } catch (rmError) {
+    throw new Error(
+      `Failed to clean up stale marketplace backup directory. Please manually delete the directory at ${backupPath} and try again.\n\nTechnical details: ${errorMessage(rmError)}`,
+    )
+  }
+  try {
+    await fs.rename(cachePath, backupPath)
+    // rename succeeded — a stale or partially-cloned directory existed; log for diagnostics
+    movedAside = true
     logForDebugging(
-      `Found stale marketplace directory at ${cachePath}, cleaning up to allow re-clone`,
+      `Found stale marketplace directory at ${cachePath}, moving aside to allow re-clone`,
       { level: 'warn' },
     )
     safeCallProgress(
       onProgress,
       'Found stale directory, cleaning up and re-cloning…',
     )
-  } catch (rmError) {
-    if (!isENOENT(rmError)) {
-      const rmErrorMsg = errorMessage(rmError)
+  } catch (renameError) {
+    if (!isENOENT(renameError)) {
       throw new Error(
-        `Failed to clean up existing marketplace directory. Please manually delete the directory at ${cachePath} and try again.\n\nTechnical details: ${rmErrorMsg}`,
+        `Failed to clean up existing marketplace directory. Please manually delete the directory at ${cachePath} and try again.\n\nTechnical details: ${errorMessage(renameError)}`,
       )
     }
     // ENOENT — cachePath didn't exist, this is a fresh install, nothing to clean up
@@ -1181,7 +1212,21 @@ async function cacheMarketplaceFromGit(
     } catch {
       // ignore
     }
+    if (movedAside) {
+      try {
+        await fs.rename(backupPath, cachePath)
+      } catch {
+        // ignore
+      }
+    }
     throw new Error(`Failed to clone marketplace repository: ${result.stderr}`)
+  }
+  if (movedAside) {
+    try {
+      await fs.rm(backupPath, { recursive: true, force: true })
+    } catch {
+      // ignore
+    }
   }
   safeCallProgress(onProgress, 'Clone complete, validating marketplace…')
 }
@@ -1970,6 +2015,7 @@ export async function removeMarketplaceSource(name: string): Promise<void> {
   const cacheDir = getMarketplacesCacheDir()
   const cachePath = join(cacheDir, name)
   await fs.rm(cachePath, { recursive: true, force: true })
+  await fs.rm(`${cachePath}.bak`, { recursive: true, force: true })
   const jsonCachePath = join(cacheDir, `${name}.json`)
   await fs.rm(jsonCachePath, { force: true })
 
@@ -1977,11 +2023,7 @@ export async function removeMarketplaceSource(name: string): Promise<void> {
   // and remove related plugin entries from enabledPlugins
 
   // Check each editable settings source
-  const editableSources: Array<
-    'userSettings' | 'projectSettings' | 'localSettings'
-  > = ['userSettings', 'projectSettings', 'localSettings']
-
-  for (const source of editableSources) {
+  for (const source of EDITABLE_SETTING_SOURCES) {
     const settings = getSettingsForSource(source)
     if (!settings) continue
 
@@ -2357,6 +2399,13 @@ export async function refreshAllMarketplaces(): Promise<void> {
   await saveKnownMarketplacesConfig(config)
 }
 
+// In-flight refreshes keyed by marketplace name + credential-helper mode;
+// concurrent callers join the running refresh.
+const inFlightMarketplaceRefreshes = new Map<
+  string,
+  { promise: Promise<void>; listeners: MarketplaceProgressCallback[] }
+>()
+
 /**
  * Refresh a single marketplace cache
  *
@@ -2369,10 +2418,33 @@ export async function refreshAllMarketplaces(): Promise<void> {
  * @param onProgress - Optional callback to report progress
  * @throws If marketplace not found or refresh fails
  */
-export async function refreshMarketplace(
+export function refreshMarketplace(
   name: string,
   onProgress?: MarketplaceProgressCallback,
-  options?: { disableCredentialHelper?: boolean },
+  options?: { disableCredentialHelper?: boolean; skipIfRecent?: boolean },
+): Promise<void> {
+  const key = `${name}:${options?.disableCredentialHelper ? 1 : 0}`
+  const inFlight = inFlightMarketplaceRefreshes.get(key)
+  if (inFlight) {
+    if (onProgress) inFlight.listeners.push(onProgress)
+    return inFlight.promise
+  }
+  const listeners = onProgress ? [onProgress] : []
+  const promise = refreshMarketplaceUncoalesced(
+    name,
+    message => {
+      for (const listener of listeners) safeCallProgress(listener, message)
+    },
+    options,
+  ).finally(() => inFlightMarketplaceRefreshes.delete(key))
+  inFlightMarketplaceRefreshes.set(key, { promise, listeners })
+  return promise
+}
+
+async function refreshMarketplaceUncoalesced(
+  name: string,
+  onProgress?: MarketplaceProgressCallback,
+  options?: { disableCredentialHelper?: boolean; skipIfRecent?: boolean },
 ): Promise<void> {
   const config = await loadKnownMarketplacesConfig()
   const entry = config[name]
@@ -2381,6 +2453,16 @@ export async function refreshMarketplace(
     throw new Error(
       `Marketplace '${name}' not found. Available marketplaces: ${Object.keys(config).join(', ')}`,
     )
+  }
+
+  if (options?.skipIfRecent && entry.lastUpdated) {
+    const sinceMs = Date.now() - new Date(entry.lastUpdated).getTime()
+    if (sinceMs >= 0 && sinceMs < 30_000) {
+      logForDebugging(
+        `Skipping refresh for marketplace '${name}' — refreshed ${Math.round(sinceMs / 1000)}s ago`,
+      )
+      return
+    }
   }
 
   // Clear the memoization cache for this specific marketplace
