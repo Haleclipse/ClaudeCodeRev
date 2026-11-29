@@ -24,7 +24,10 @@ import { errorMessage } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import { enqueuePendingNotification } from '../utils/messageQueueManager.js'
 import { deleteRemoteAgentMetadata } from '../utils/sessionStorage.js'
-import { updateTaskState } from '../utils/task/framework.js'
+import {
+  createTaskRegistry,
+  type TaskRegistry,
+} from '../utils/task/framework.js'
 import { archiveRemoteSession, teleportToRemote } from '../utils/teleport.js'
 import {
   pollForApprovedExitPlanMode,
@@ -181,6 +184,7 @@ function startDetachedPoll(
   setAppState: (f: (prev: AppState) => AppState) => void,
   onStatusMessage?: (msg: string) => void,
 ): void {
+  const taskRegistry = createTaskRegistry(getAppState, setAppState)
   const started = Date.now()
   let failed = false
   let planReadyNotified = false
@@ -203,7 +207,7 @@ function startDetachedPoll(
                 isMeta: true,
               })
             }
-            updateTaskState<RemoteAgentTaskState>(taskId, setAppState, t => {
+            taskRegistry.update<RemoteAgentTaskState>(taskId, t => {
               if (t.status !== 'running') return t
               const next = phase === 'running' ? undefined : phase
               return t.ultraplanPhase === next
@@ -233,7 +237,7 @@ function startDetachedPoll(
         void deleteRemoteAgentMetadata(taskId).catch(e =>
           logForDebugging(`ultraplan meta delete failed: ${String(e)}`),
         )
-        updateTaskState<RemoteAgentTaskState>(taskId, setAppState, t =>
+        taskRegistry.update<RemoteAgentTaskState>(taskId, t =>
           t.status !== 'running'
             ? t
             : { ...t, status: 'completed', endTime: Date.now() },
@@ -310,7 +314,7 @@ function startDetachedPoll(
       // isBackgroundTask before the pill can render the phase state.
       // Failure path has no dialog, so it owns the status transition here.
       if (failed) {
-        updateTaskState<RemoteAgentTaskState>(taskId, setAppState, t =>
+        taskRegistry.update<RemoteAgentTaskState>(taskId, t =>
           t.status !== 'running'
             ? t
             : { ...t, status: 'failed', endTime: Date.now() },
@@ -351,11 +355,12 @@ export function buildAlreadyActiveMessage(url: string | undefined): string {
 export async function stopUltraplan(
   taskId: string,
   sessionId: string,
+  taskRegistry: TaskRegistry,
   setAppState: (f: (prev: AppState) => AppState) => void,
 ): Promise<void> {
   // RemoteAgentTask.kill archives the session (with .catch) — no separate
   // archive call needed here.
-  await RemoteAgentTask.kill(taskId, setAppState)
+  await RemoteAgentTask.kill(taskId, taskRegistry, setAppState)
   setAppState(prev =>
     prev.ultraplanSessionUrl ||
     prev.ultraplanPendingChoice ||
@@ -555,8 +560,7 @@ async function launchDetached(opts: {
       command: arg,
       context: {
         abortController: new AbortController(),
-        getAppState,
-        setAppState,
+        taskRegistry: createTaskRegistry(getAppState, setAppState),
       },
       isUltraplan: true,
     })

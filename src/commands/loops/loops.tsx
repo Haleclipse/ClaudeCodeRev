@@ -13,11 +13,7 @@ import {
   listAllCronTasks,
   removeCronTasks,
 } from '../../utils/cronTasks.js'
-import {
-  addSessionHook,
-  getSessionHooks,
-  removeSessionHook,
-} from '../../utils/hooks/sessionHooks.js'
+import { getSessionHooks } from '../../utils/hooks/sessionHooks.js'
 import type { PromptHook } from '../../utils/settings/types.js'
 
 const INTERVAL_RE = /^(\d+)([smhd])$/i
@@ -56,7 +52,7 @@ function intervalToCron(interval: string): string | null {
 
 export const call: LocalJSXCommandCall = async (onDone, context) => {
   logEvent('tengu_loops_command', {})
-  const setAppState = context.setAppStateForTasks ?? context.setAppState
+  const { sessionHooksRegistry } = context
   const sessionId = getSessionId()
   const cronTasks = await listAllCronTasks()
   const stopMatchers =
@@ -96,7 +92,7 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
     }
     const hook = stopHooks.find(h => h.prompt === loop.condition)
     if (hook) {
-      removeSessionHook(setAppState, sessionId, 'Stop', hook)
+      sessionHooksRegistry.remove(sessionId, 'Stop', hook)
       onDone('Stop hook cleared', { display: 'system' })
     } else {
       onDone('Stop hook not found', { display: 'system' })
@@ -118,9 +114,9 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
     }
     // A new stop-hook loop replaces the existing prompt-type Stop hooks.
     for (const hook of stopHooks) {
-      removeSessionHook(setAppState, sessionId, 'Stop', hook)
+      sessionHooksRegistry.remove(sessionId, 'Stop', hook)
     }
-    addSessionHook(setAppState, sessionId, 'Stop', '', {
+    sessionHooksRegistry.add(sessionId, 'Stop', '', {
       type: 'prompt',
       prompt: loop.condition,
     })

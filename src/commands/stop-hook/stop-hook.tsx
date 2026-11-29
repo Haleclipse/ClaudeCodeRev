@@ -4,11 +4,7 @@ import { StopHookDialog } from '../../components/hooks/StopHookDialog.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { AppState } from '../../state/AppState.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
-import {
-  addSessionHook,
-  getSessionHooks,
-  removeSessionHook,
-} from '../../utils/hooks/sessionHooks.js'
+import { getSessionHooks } from '../../utils/hooks/sessionHooks.js'
 import type { PromptHook } from '../../utils/settings/types.js'
 
 /** Prompt-type Stop hooks with an empty matcher in the current session. */
@@ -29,7 +25,7 @@ function getSessionStopPromptHooks(
 
 export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   logEvent('tengu_stop_hook_command', {})
-  const setAppState = context.setAppStateForTasks ?? context.setAppState
+  const { sessionHooksRegistry } = context
   const sessionId = getSessionId()
   const existingHooks = getSessionStopPromptHooks(
     context.getAppState(),
@@ -42,7 +38,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     // Empty prompt clears the hook
     if (prompt.length === 0) {
       for (const hook of existingHooks) {
-        removeSessionHook(setAppState, sessionId, 'Stop', hook)
+        sessionHooksRegistry.remove(sessionId, 'Stop', hook)
       }
       const message =
         existingHooks.length > 0 ? 'Stop hook cleared' : 'Cancelled'
@@ -57,9 +53,9 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       return
     }
     for (const hook of existingHooks) {
-      removeSessionHook(setAppState, sessionId, 'Stop', hook)
+      sessionHooksRegistry.remove(sessionId, 'Stop', hook)
     }
-    addSessionHook(setAppState, sessionId, 'Stop', '', {
+    sessionHooksRegistry.add(sessionId, 'Stop', '', {
       type: 'prompt',
       prompt,
     })

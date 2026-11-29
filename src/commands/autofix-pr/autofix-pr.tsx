@@ -209,8 +209,7 @@ function AutofixPr({
           remoteTaskMetadata: { owner, repo, prNumber },
           context: {
             abortController: new AbortController(),
-            getAppState: context.getAppState,
-            setAppState: context.setAppState,
+            taskRegistry: context.taskRegistry,
           },
         })
         const sessionUrl = getRemoteSessionUrl(session.id)
