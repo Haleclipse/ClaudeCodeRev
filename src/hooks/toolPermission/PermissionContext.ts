@@ -199,7 +199,12 @@ function createPermissionContext(
                 /^Allowed by prompt rule: "(.+)"$/,
               )?.[1]
               if (matchedRule) {
-                setClassifierApproval(toolUseID, matchedRule)
+                setClassifierApproval(
+                  toolUseContext.setAppStateForTasks ??
+                    toolUseContext.setAppState,
+                  toolUseID,
+                  matchedRule,
+                )
               }
             }
             logPermissionDecision(

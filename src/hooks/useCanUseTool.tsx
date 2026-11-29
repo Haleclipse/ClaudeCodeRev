@@ -68,6 +68,8 @@ function useCanUseTool(
       toolUseID,
       forceDecision,
     ) => {
+      const setAppState =
+        toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState
       return new Promise(resolve => {
         const ctx = createPermissionContext(
           tool,
@@ -120,6 +122,7 @@ function useCanUseTool(
                 result.decisionReason.classifier === 'auto-mode'
               ) {
                 setYoloClassifierApproval(
+                  setAppState,
                   toolUseID,
                   result.decisionReason.reason,
                 )
@@ -278,7 +281,11 @@ function useCanUseTool(
                       const matchedRule =
                         raceResult.result.matchedDescription ?? undefined
                       if (matchedRule) {
-                        setClassifierApproval(toolUseID, matchedRule)
+                        setClassifierApproval(
+                          setAppState,
+                          toolUseID,
+                          matchedRule,
+                        )
                       }
 
                       ctx.logDecision({
@@ -344,7 +351,7 @@ function useCanUseTool(
             }
           })
           .finally(() => {
-            clearClassifierChecking(toolUseID)
+            clearClassifierChecking(setAppState, toolUseID)
           })
       })
     },
