@@ -3,6 +3,7 @@ import { getFsImplementation, safeResolvePath } from '../fsOperations.js'
 import { safeParseJSON } from '../json.js'
 import { logError } from '../log.js'
 import {
+  EDITABLE_SETTING_SOURCES,
   type EditableSettingSource,
   getEnabledSettingSources,
   type SettingSource,
@@ -149,11 +150,8 @@ export type PermissionRuleFromEditableSettings = PermissionRule & {
 }
 
 // Editable sources that can be modified (excludes policySettings and flagSettings)
-const EDITABLE_SOURCES: EditableSettingSource[] = [
-  'userSettings',
-  'projectSettings',
-  'localSettings',
-]
+const EDITABLE_SOURCES: readonly EditableSettingSource[] =
+  EDITABLE_SETTING_SOURCES
 
 /**
  * Deletes a rule from the project permissions file

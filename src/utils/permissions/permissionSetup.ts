@@ -15,7 +15,10 @@ import type {
 import { getCwd } from '../cwd.js'
 import { isEnvTruthy } from '../envUtils.js'
 import type { SettingSource } from '../settings/constants.js'
-import { SETTING_SOURCES } from '../settings/constants.js'
+import {
+  EDITABLE_SETTING_SOURCES,
+  SETTING_SOURCES,
+} from '../settings/constants.js'
 import {
   getSettings_DEPRECATED,
   getSettingsFilePathForSource,
@@ -457,13 +460,11 @@ export function findOverlyBroadPowerShellPermissions(
 function isPermissionUpdateDestination(
   source: PermissionRuleSource,
 ): source is PermissionUpdateDestination {
-  return [
-    'userSettings',
-    'projectSettings',
-    'localSettings',
-    'session',
-    'cliArg',
-  ].includes(source)
+  return (
+    (EDITABLE_SETTING_SOURCES as readonly string[]).includes(source) ||
+    source === 'session' ||
+    source === 'cliArg'
+  )
 }
 
 /**
@@ -529,10 +530,9 @@ export function stripDangerousPermissionsForAutoMode(
   }
   const dangerousPermissions = findDangerousClassifierPermissions(rules, [])
   if (dangerousPermissions.length === 0) {
-    return {
-      ...context,
-      strippedDangerousRules: context.strippedDangerousRules ?? {},
-    }
+    return context.strippedDangerousRules !== undefined
+      ? context
+      : { ...context, strippedDangerousRules: {} }
   }
   for (const permission of dangerousPermissions) {
     logForDebugging(
@@ -540,12 +540,21 @@ export function stripDangerousPermissionsForAutoMode(
     )
   }
   // Mirror removeDangerousPermissions' source filter so stash == what was actually removed.
+  // Merge into the existing stash (deduplicated) so a repeated strip keeps the
+  // rules stripped earlier.
   const stripped: ToolPermissionRulesBySource = {}
+  for (const [source, ruleStrings] of Object.entries(
+    context.strippedDangerousRules ?? {},
+  )) {
+    if (ruleStrings) {
+      stripped[source as keyof ToolPermissionRulesBySource] = [...ruleStrings]
+    }
+  }
   for (const perm of dangerousPermissions) {
     if (!isPermissionUpdateDestination(perm.source)) continue
-    ;(stripped[perm.source] ??= []).push(
-      permissionRuleValueToString(perm.ruleValue),
-    )
+    const ruleString = permissionRuleValueToString(perm.ruleValue)
+    const sourceRules = (stripped[perm.source] ??= [])
+    if (!sourceRules.includes(ruleString)) sourceRules.push(ruleString)
   }
   return {
     ...removeDangerousPermissions(context, dangerousPermissions),
@@ -993,10 +1002,18 @@ export async function initializeToolPermissionContext({
     rulesFromDisk,
   )
 
-  // Add directories from settings and --add-dir
-  const allAdditionalDirectories = [
-    ...(settings.permissions?.additionalDirectories || []),
-    ...addDirs,
+  // Add directories from settings and --add-dir. Settings directories are
+  // recorded under localSettings so a later settings change can remove them
+  // without touching the --add-dir ones (cliArg).
+  const allAdditionalDirectories: Array<{
+    dir: string
+    destination: PermissionUpdateDestination
+  }> = [
+    ...(settings.permissions?.additionalDirectories || []).map(dir => ({
+      dir,
+      destination: 'localSettings' as const,
+    })),
+    ...addDirs.map(dir => ({ dir, destination: 'cliArg' as const })),
   ]
   // Parallelize fs validation; apply updates serially (cumulative context).
   // validateDirectoryForWorkspace only reads permissionContext to check if the
@@ -1004,16 +1021,17 @@ export async function initializeToolPermissionContext({
   // (two overlapping --add-dirs both succeed instead of one being flagged
   // alreadyInWorkingDirectory, which was silently skipped anyway).
   const validationResults = await Promise.all(
-    allAdditionalDirectories.map(dir =>
-      validateDirectoryForWorkspace(dir, toolPermissionContext),
-    ),
+    allAdditionalDirectories.map(async ({ dir, destination }) => ({
+      destination,
+      result: await validateDirectoryForWorkspace(dir, toolPermissionContext),
+    })),
   )
-  for (const result of validationResults) {
+  for (const { result, destination } of validationResults) {
     if (result.resultType === 'success') {
       toolPermissionContext = applyPermissionUpdate(toolPermissionContext, {
         type: 'addDirectories',
         directories: [result.absolutePath],
-        destination: 'cliArg',
+        destination,
       })
     } else if (
       result.resultType !== 'alreadyInWorkingDirectory' &&
@@ -1500,12 +1518,14 @@ export function prepareContextForPlanMode(
  * Compares desired state (shouldPlanUseAutoMode) against actual state
  * (isAutoModeActive) and activates/deactivates auto accordingly. No-op when
  * not in plan mode. Called from applySettingsChange so that toggling
- * useAutoModeDuringPlan mid-plan takes effect immediately.
+ * useAutoModeDuringPlan mid-plan takes effect immediately. In auto mode it
+ * re-strips dangerous rules that a settings reload brought back from disk.
  */
 export function transitionPlanAutoMode(
   context: ToolPermissionContext,
 ): ToolPermissionContext {
   if (!feature('TRANSCRIPT_CLASSIFIER')) return context
+  if (context.mode === 'auto') return stripDangerousPermissionsForAutoMode(context)
   if (context.mode !== 'plan') return context
   // Mirror prepareContextForPlanMode's entry-time exclusion — never activate
   // auto mid-plan when the user entered from a dangerous mode.

@@ -11,6 +11,7 @@ import {
   FILE_EDIT_TOOL_NAME,
   GLOBAL_CLAUDE_FOLDER_PERMISSION_PATTERN,
 } from 'src/tools/FileEditTool/constants.js'
+import { getSessionWorkflowScriptsDir } from 'src/utils/workflowScripts.js'
 import type { z } from 'zod/v4'
 import {
   getMemoryToggledOff,
@@ -282,6 +283,16 @@ function isSessionMemoryPath(absolutePath: string): boolean {
   // SECURITY: Normalize to prevent path traversal bypasses via .. segments
   const normalizedPath = normalize(absolutePath)
   return normalizedPath.startsWith(getSessionMemoryDir())
+}
+
+// Check if file is a workflow script (.js) of the current session
+function isSessionWorkflowScriptPath(absolutePath: string): boolean {
+  // SECURITY: Normalize to prevent path traversal bypasses via .. segments
+  const normalizedPath = normalize(absolutePath)
+  return (
+    normalizedPath.startsWith(getSessionWorkflowScriptsDir()) &&
+    normalizedPath.endsWith('.js')
+  )
 }
 
 /**
@@ -1617,6 +1628,19 @@ export function checkEditableInternalPath(
       decisionReason: {
         type: 'other',
         reason: 'Plan files for current session are allowed for writing',
+      },
+    }
+  }
+
+  // Workflow script files for current session
+  if (isSessionWorkflowScriptPath(normalizedPath)) {
+    return {
+      behavior: 'allow',
+      updatedInput: input,
+      decisionReason: {
+        type: 'other',
+        reason:
+          'Workflow script files for current session are allowed for writing',
       },
     }
   }

@@ -119,6 +119,26 @@ export function isDefaultMode(mode: PermissionMode | undefined): boolean {
   return mode === 'default' || mode === undefined
 }
 
+/**
+ * Auto-resolution of a sandbox network access request from the permission
+ * mode: allowed in auto, bypassPermissions, and plan when bypass is available;
+ * denied in dontAsk; null means ask as usual.
+ */
+export function getSandboxNetworkDecisionForMode(
+  mode: PermissionMode,
+  isBypassPermissionsModeAvailable: boolean,
+): boolean | null {
+  if (
+    mode === 'auto' ||
+    mode === 'bypassPermissions' ||
+    (mode === 'plan' && isBypassPermissionsModeAvailable)
+  ) {
+    return true
+  }
+  if (mode === 'dontAsk') return false
+  return null
+}
+
 export function permissionModeShortTitle(mode: PermissionMode): string {
   return getModeConfig(mode).shortTitle
 }

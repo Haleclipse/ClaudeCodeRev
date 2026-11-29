@@ -1,6 +1,10 @@
+import { resolve } from 'path'
 import type { AppState } from '../../state/AppState.js'
+import type { ToolPermissionContext } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
 import { updateHooksConfigSnapshot } from '../hooks/hooksConfigSnapshot.js'
+import { expandPath } from '../path.js'
+import { applyPermissionUpdate } from '../permissions/PermissionUpdate.js'
 import {
   createDisabledBypassPermissionsContext,
   findOverlyBroadBashPermissions,
@@ -10,7 +14,7 @@ import {
 } from '../permissions/permissionSetup.js'
 import { syncPermissionRulesFromDisk } from '../permissions/permissions.js'
 import { loadAllPermissionRulesFromDisk } from '../permissions/permissionsLoader.js'
-import type { SettingSource } from './constants.js'
+import { EDITABLE_SETTING_SOURCES, type SettingSource } from './constants.js'
 import { getInitialSettings } from './settings.js'
 
 /**
@@ -58,11 +62,33 @@ export function applySettingsChange(
       }
     }
 
+    newContext = syncAdditionalDirectoriesFromSettings(
+      newContext,
+      prev.settings.permissions?.additionalDirectories,
+      newSettings.permissions?.additionalDirectories,
+    )
+
     if (
       newContext.isBypassPermissionsModeAvailable &&
       isBypassPermissionsModeDisabled()
     ) {
       newContext = createDisabledBypassPermissionsContext(newContext)
+    }
+
+    // Drop the stash for setting sources: their rules were just reloaded
+    // from disk, and auto mode re-strips them (transitionPlanAutoMode)
+    if (newContext.strippedDangerousRules !== undefined) {
+      const settingSources = new Set<string>(EDITABLE_SETTING_SOURCES)
+      const kept: NonNullable<ToolPermissionContext['strippedDangerousRules']> =
+        {}
+      for (const [source, rules] of Object.entries(
+        newContext.strippedDangerousRules,
+      )) {
+        if (rules && !settingSources.has(source)) {
+          kept[source as keyof typeof kept] = [...rules]
+        }
+      }
+      newContext = { ...newContext, strippedDangerousRules: kept }
     }
 
     newContext = transitionPlanAutoMode(newContext)
@@ -84,9 +110,53 @@ export function applySettingsChange(
       // prev.settings.effortLevel can be stale (internal writes suppress the
       // watcher that would resync AppState.settings), so effortChanged would
       // be true and we'd wipe a session-scoped value held in effortValue.
-      ...(effortChanged && newEffort !== undefined
-        ? { effortValue: newEffort }
-        : {}),
+      ...(effortChanged && newEffort !== undefined && { effortValue: newEffort }),
     }
   })
+}
+
+/**
+ * Apply additionalDirectories added to / removed from settings to the
+ * permission context (destination localSettings). Directories that came from
+ * --add-dir, a command or the session are left alone.
+ */
+function syncAdditionalDirectoriesFromSettings(
+  context: ToolPermissionContext,
+  prevDirectories: string[] | undefined,
+  nextDirectories: string[] | undefined,
+): ToolPermissionContext {
+  const prevSet = new Set((prevDirectories ?? []).map(normalizeDirectory))
+  const nextSet = new Set((nextDirectories ?? []).map(normalizeDirectory))
+  const current = context.additionalWorkingDirectories
+  const removed = [...prevSet].filter(
+    dir => !nextSet.has(dir) && !isNonSettingsDirectorySource(current.get(dir)?.source),
+  )
+  const added = [...nextSet].filter(
+    dir => !prevSet.has(dir) && !isNonSettingsDirectorySource(current.get(dir)?.source),
+  )
+  if (removed.length === 0 && added.length === 0) return context
+  let updated = context
+  if (removed.length > 0) {
+    updated = applyPermissionUpdate(updated, {
+      type: 'removeDirectories',
+      directories: removed,
+      destination: 'localSettings',
+    })
+  }
+  if (added.length > 0) {
+    updated = applyPermissionUpdate(updated, {
+      type: 'addDirectories',
+      directories: added,
+      destination: 'localSettings',
+    })
+  }
+  return updated
+}
+
+function isNonSettingsDirectorySource(source: string | undefined): boolean {
+  return source === 'cliArg' || source === 'command' || source === 'session'
+}
+
+function normalizeDirectory(dir: string): string {
+  return resolve(expandPath(dir))
 }

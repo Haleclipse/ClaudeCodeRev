@@ -29,7 +29,11 @@ const LEGACY_TOOL_NAME_ALIASES: Record<string, string> = {
 }
 
 export function normalizeLegacyToolName(name: string): string {
-  return LEGACY_TOOL_NAME_ALIASES[name] ?? name
+  // Own properties only — names like `toString` must not resolve through the
+  // object prototype
+  return Object.hasOwn(LEGACY_TOOL_NAME_ALIASES, name)
+    ? LEGACY_TOOL_NAME_ALIASES[name]!
+    : name
 }
 
 export function getLegacyToolNames(canonicalName: string): string[] {
@@ -54,9 +58,9 @@ export function getLegacyToolNames(canonicalName: string): string[] {
  */
 export function escapeRuleContent(content: string): string {
   return content
-    .replace(/\\/g, '\\\\') // Escape backslashes first
-    .replace(/\(/g, '\\(') // Escape opening parentheses
-    .replace(/\)/g, '\\)') // Escape closing parentheses
+    .replaceAll('\\', '\\\\') // Escape backslashes first
+    .replaceAll('(', '\\(') // Escape opening parentheses
+    .replaceAll(')', '\\)') // Escape closing parentheses
 }
 
 /**
@@ -73,9 +77,9 @@ export function escapeRuleContent(content: string): string {
  */
 export function unescapeRuleContent(content: string): string {
   return content
-    .replace(/\\\(/g, '(') // Unescape opening parentheses
-    .replace(/\\\)/g, ')') // Unescape closing parentheses
-    .replace(/\\\\/g, '\\') // Unescape backslashes last
+    .replaceAll('\\(', '(') // Unescape opening parentheses
+    .replaceAll('\\)', ')') // Unescape closing parentheses
+    .replaceAll('\\\\', '\\') // Unescape backslashes last
 }
 
 /**
