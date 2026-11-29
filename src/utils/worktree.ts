@@ -6,6 +6,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  rm,
   stat,
   symlink,
   utimes,
@@ -16,7 +17,7 @@ import { basename, dirname, join, resolve } from 'path'
 import { saveCurrentProjectConfig } from './config.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
-import { errorMessage, getErrnoCode } from './errors.js'
+import { errorMessage, getErrnoCode, isENOENT } from './errors.js'
 import { execFileNoThrow, execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { parseGitConfigValue } from './git/gitConfigParser.js'
 import {
@@ -320,6 +321,67 @@ async function getOrCreateWorktree(
       worktreeBranch,
       headCommit: baseline ?? existingHead,
       existed: true,
+    }
+  }
+
+  // HEAD unreadable but the dir's .git points at a gitdir that no longer
+  // exists (ENOENT): an orphaned dir left behind by cleanup. Self-heal by
+  // removing it; refuse when `git remote` / rev-parse / rev-list fail or the
+  // branch has unpushed commits.
+  const orphanGitDir = await readWorktreeGitDir(worktreePath)
+  if (orphanGitDir) {
+    let gitDirMissing = false
+    try {
+      await readdir(orphanGitDir)
+    } catch (e) {
+      gitDirMissing = isENOENT(e)
+    }
+    if (gitDirMissing) {
+      const remotes = await execFileNoThrowWithCwd(gitExe(), ['remote'], {
+        cwd: repoRoot,
+      })
+      if (remotes.code !== 0) {
+        throw new Error(
+          `Orphaned worktree dir at ${worktreePath} but \`git remote\` failed (${remotes.stderr.trim()}) — refusing to self-heal. Remove ${worktreePath} manually if it has no work to keep.`,
+        )
+      }
+      const branchRef = await execFileNoThrowWithCwd(
+        gitExe(),
+        ['rev-parse', '--verify', '--quiet', worktreeBranch],
+        { cwd: repoRoot },
+      )
+      if (branchRef.code !== 0 && branchRef.stderr.trim().length > 0) {
+        throw new Error(
+          `Orphaned worktree dir at ${worktreePath} but rev-parse on ${worktreeBranch} failed (${branchRef.stderr.trim()}) — refusing to self-heal. Remove ${worktreePath} manually if it has no work to keep.`,
+        )
+      }
+      if (remotes.stdout.trim().length > 0 && branchRef.code === 0) {
+        const unpushed = await execFileNoThrowWithCwd(
+          gitExe(),
+          ['rev-list', '--max-count=1', worktreeBranch, '--not', '--remotes'],
+          { cwd: repoRoot },
+        )
+        if (unpushed.code !== 0) {
+          throw new Error(
+            `Orphaned worktree dir at ${worktreePath} but rev-list on ${worktreeBranch} failed (${unpushed.stderr.trim()}) — refusing to self-heal. Remove ${worktreePath} manually if it has no work to keep.`,
+          )
+        }
+        if (unpushed.stdout.trim().length > 0) {
+          throw new Error(
+            `Orphaned worktree dir at ${worktreePath} but branch ${worktreeBranch} has unpushed commits — refusing to self-heal. Push or delete the branch, then retry.`,
+          )
+        }
+      }
+      try {
+        await rm(worktreePath, { recursive: true, force: true })
+        logForDebugging(
+          `[worktree] removed orphaned worktree directory at ${worktreePath}`,
+        )
+      } catch (e) {
+        throw new Error(
+          `Cannot self-heal orphaned worktree at ${worktreePath}: ${errorMessage(e)}. Remove manually to proceed.`,
+        )
+      }
     }
   }
 
@@ -923,11 +985,26 @@ export async function cleanupWorktree(): Promise<void> {
           ['worktree', 'remove', '--force', worktreePath],
           { cwd: originalCwd },
         )
+      let removed = removeCode === 0
+      // Always sweep the directory afterwards; a successful rm counts as
+      // removed even when git failed.
+      await rm(worktreePath, { recursive: true, force: true }).then(
+        () => {
+          removed = true
+        },
+        e =>
+          logForDebugging(
+            `[worktree] residual dir cleanup failed for ${worktreePath}: ${e}`,
+          ),
+      )
 
       if (removeCode !== 0) {
-        logForDebugging(`Failed to remove linked worktree: ${removeError}`, {
-          level: 'error',
-        })
+        logForDebugging(
+          removed
+            ? `git worktree remove failed (${removeError.trim()}); rm sweep cleared ${worktreePath}`
+            : `Failed to remove linked worktree: ${removeError}`,
+          { level: removed ? 'debug' : 'error' },
+        )
       } else {
         logForDebugging(`Removed linked worktree at: ${worktreePath}`)
       }
@@ -1110,14 +1187,29 @@ export async function removeAgentWorktree(
       ['worktree', 'remove', '--force', worktreePath],
       { cwd: gitRoot },
     )
+  // Always sweep the directory afterwards; a successful rm lets the branch
+  // deletion proceed even when git failed.
+  let swept = true
+  try {
+    await rm(worktreePath, { recursive: true, force: true })
+  } catch (e) {
+    swept = false
+    logForDebugging(
+      `[worktree] residual dir cleanup failed for ${worktreePath}: ${e}`,
+    )
+  }
 
   if (removeCode !== 0) {
-    logForDebugging(`Failed to remove agent worktree: ${removeError}`, {
-      level: 'error',
-    })
-    return false
+    logForDebugging(
+      swept
+        ? `git worktree remove failed (${removeError.trim()}); rm sweep cleared ${worktreePath}`
+        : `Failed to remove agent worktree: ${removeError}`,
+      { level: swept ? 'debug' : 'error' },
+    )
+    if (!swept) return false
+  } else {
+    logForDebugging(`Removed agent worktree at: ${worktreePath}`)
   }
-  logForDebugging(`Removed agent worktree at: ${worktreePath}`)
 
   if (!worktreeBranch) {
     return true
@@ -1172,8 +1264,8 @@ const EPHEMERAL_WORKTREE_PATTERNS = [
  * - Fail-closed: skips if any commits aren't reachable from a remote
  *
  * `git worktree remove --force` handles both the directory and git's internal
- * worktree tracking. If git doesn't recognize the path as a worktree (orphaned
- * dir), it's left in place — a later readdir finding it stale again is harmless.
+ * worktree tracking; removeAgentWorktree then rm-sweeps the directory, so an
+ * orphaned dir git doesn't recognize as a worktree is removed too.
  */
 export async function cleanupStaleAgentWorktrees(
   cutoffDate: Date,
