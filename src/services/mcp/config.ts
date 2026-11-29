@@ -326,7 +326,7 @@ function urlPatternToRegex(pattern: string): RegExp {
   // Escape regex special characters except *
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
   // Replace * with regex equivalent (match any characters)
-  const regexStr = escaped.replace(/\*/g, '.*')
+  const regexStr = escaped.replaceAll('*', '.*')
   return new RegExp(`^${regexStr}$`)
 }
 

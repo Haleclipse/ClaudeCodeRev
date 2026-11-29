@@ -3,9 +3,9 @@ import { createHash, randomBytes } from 'crypto'
 function base64URLEncode(buffer: Buffer): string {
   return buffer
     .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
 }
 
 export function generateCodeVerifier(): string {
