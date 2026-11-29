@@ -309,6 +309,9 @@ export type AgentMetadata = {
  *
  * Also stores the worktreePath when the agent was spawned with worktree
  * isolation, enabling resume to restore the correct cwd.
+ *
+ * Then mirrors an agent_metadata entry to the agent's .jsonl path, so the
+ * session mirror (stream-json --session-mirror) receives the metadata too.
  */
 export async function writeAgentMetadata(
   agentId: AgentId,
@@ -317,6 +320,15 @@ export async function writeAgentMetadata(
   const path = getAgentMetadataPath(agentId)
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, JSON.stringify(metadata))
+  const transcriptPath = path.replace(/\.meta\.json$/, '.jsonl')
+  getProject().fireMirror(transcriptPath, [
+    {
+      type: 'agent_metadata',
+      agentType: metadata.agentType,
+      ...(metadata.worktreePath && { worktreePath: metadata.worktreePath }),
+      ...(metadata.description && { description: metadata.description }),
+    },
+  ])
 }
 
 export async function readAgentMetadata(
