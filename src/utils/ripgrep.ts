@@ -13,6 +13,7 @@ import { findExecutable } from './findExecutable.js'
 import { logError } from './log.js'
 import { getPlatform } from './platform.js'
 import { countCharInString } from './stringUtils.js'
+import { whichSync } from './which.js'
 
 const __filename = fileURLToPath(import.meta.url)
 // we use node:path.join instead of node:url.resolve because the former doesn't encode spaces
@@ -37,22 +38,27 @@ const getRipgrepConfig = memoize((): RipgrepConfig => {
   if (userWantsSystemRipgrep) {
     const { cmd: systemPath } = findExecutable('rg', [])
     if (systemPath !== 'rg') {
-      // SECURITY: Use command name 'rg' instead of systemPath to prevent PATH hijacking
-      // If we used systemPath, a malicious ./rg.exe in current directory could be executed
-      // Using just 'rg' lets the OS resolve it safely with NoDefaultCurrentDirectoryInExePath protection
-      return { mode: 'system', command: 'rg', args: [] }
+      // Use the path resolved by findExecutable
+      return { mode: 'system', command: systemPath, args: [] }
     }
   }
 
   // In bundled (native) mode, ripgrep is statically compiled into bun-internal
   // and dispatches based on argv[0]. We spawn ourselves with argv0='rg'.
   if (isInBundledMode()) {
-    return {
+    const embedded: RipgrepConfig = {
       mode: 'embedded',
       command: process.execPath,
       args: ['--no-config'],
       argv0: 'rg',
     }
+    if (whichSync(process.execPath)) return embedded
+    // The executable is not found: fall back to system rg when one is found
+    const { cmd: systemPath } = findExecutable('rg', [])
+    if (systemPath !== 'rg') {
+      return { mode: 'system', command: systemPath, args: [] }
+    }
+    return embedded
   }
 
   const rgRoot = path.resolve(__dirname, 'vendor', 'ripgrep')
@@ -207,6 +213,8 @@ function ripGrepRaw(
       settled = true
       clearTimeout(timeoutId)
       clearTimeout(killTimeoutId)
+      // Spawn failed: re-resolve the ripgrep path on the next call
+      if (err.code === 'ENOENT') resetRipgrepConfig()
       const error: ExecFileException = err
       callback(error, stdout, stderr)
     })
@@ -272,9 +280,11 @@ async function ripGrepFileCount(
       if (code === 0 || code === 1) resolve(lines)
       else reject(new Error(`rg --files exited ${code}`))
     })
-    child.on('error', err => {
+    child.on('error', (err: NodeJS.ErrnoException) => {
       if (settled) return
       settled = true
+      // Embedded spawn failed: re-resolve the ripgrep path on the next call
+      if (err.code === 'ENOENT' && argv0) resetRipgrepConfig()
       reject(err)
     })
   })
@@ -615,6 +625,19 @@ const testRipgrepOnFirstUse = memoize(async (): Promise<void> => {
     logError(error)
   }
 })
+
+/**
+ * Clear the cached ripgrep config so the next call re-resolves the path.
+ * Unless ripgrep was already found not working, also clear the first-use test
+ * so it runs again.
+ */
+function resetRipgrepConfig(): void {
+  getRipgrepConfig.cache?.clear?.()
+  if (ripgrepStatus?.working !== false) {
+    testRipgrepOnFirstUse.cache?.clear?.()
+    ripgrepStatus = null
+  }
+}
 
 let alreadyDoneSignCheck = false
 async function codesignRipgrepIfNecessary() {
