@@ -4,7 +4,7 @@ import { getSessionId } from '../../bootstrap/state.js'
 import type { AppState } from '../../state/AppState.js'
 import { uniq } from '../array.js'
 import type { EditableSettingSource } from '../settings/constants.js'
-import { SOURCES } from '../settings/constants.js'
+import { EDITABLE_SETTING_SOURCES, SOURCES } from '../settings/constants.js'
 import {
   getSettingsFilePathForSource,
   getSettingsForSource,
@@ -63,11 +63,7 @@ export function getAllHooks(appState: AppState): IndividualHookConfig[] {
   // (user/project/local are blocked, and managed hooks are intentionally hidden)
   if (!restrictedToManagedOnly) {
     // Get hooks from all editable sources
-    const sources = [
-      'userSettings',
-      'projectSettings',
-      'localSettings',
-    ] as EditableSettingSource[]
+    const sources = EDITABLE_SETTING_SOURCES
 
     // Track which settings files we've already processed to avoid duplicates
     // (e.g., when running from home directory, userSettings and projectSettings

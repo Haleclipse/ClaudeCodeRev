@@ -63,7 +63,7 @@ function getHttpHookPolicy(): {
  */
 function urlMatchesPattern(url: string, pattern: string): boolean {
   const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-  const regexStr = escaped.replace(/\*/g, '.*')
+  const regexStr = escaped.replaceAll('*', '.*')
   return new RegExp(`^${regexStr}$`).test(url)
 }
 

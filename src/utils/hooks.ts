@@ -910,10 +910,10 @@ async function execCommandHook(
     // form .replace() so paths containing $ aren't mangled by $-pattern
     // interpretation (rare but possible: \\server\c$\plugin).
     const rootPath = toHookPath(pluginRoot)
-    command = command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, () => rootPath)
+    command = command.replaceAll('${CLAUDE_PLUGIN_ROOT}', () => rootPath)
     if (pluginId) {
       const dataPath = toHookPath(getPluginDataDir(pluginId))
-      command = command.replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, () => dataPath)
+      command = command.replaceAll('${CLAUDE_PLUGIN_DATA}', () => dataPath)
     }
     if (pluginId) {
       pluginOpts = loadPluginOptions(pluginId)
