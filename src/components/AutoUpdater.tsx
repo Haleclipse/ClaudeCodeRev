@@ -18,6 +18,7 @@ import {
 import { getGlobalConfig, isAutoUpdaterDisabled } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getCurrentInstallationType } from '../utils/doctorDiagnostic.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import {
   installOrUpdateClaudePackage,
   localInstallationExists,
@@ -69,6 +70,11 @@ export function AutoUpdater({
       return
     }
 
+    // Disabled: skip the check entirely (no registry request).
+    if (isAutoUpdaterDisabled()) {
+      return
+    }
+
     if (
       "production" === 'test' ||
       "production" === 'development'
@@ -82,7 +88,6 @@ export function AutoUpdater({
     const currentVersion = MACRO.VERSION
     const channel = getInitialSettings()?.autoUpdatesChannel ?? 'latest'
     let latestVersion = await getLatestVersion(channel)
-    const isDisabled = isAutoUpdaterDisabled()
 
     // Check if max version is set (server-side kill switch for auto-updates)
     const maxVersion = await getMaxVersion()
@@ -104,7 +109,6 @@ export function AutoUpdater({
 
     // Check if update needed and perform update
     if (
-      !isDisabled &&
       currentVersion &&
       latestVersion &&
       !gte(currentVersion, latestVersion) &&
@@ -114,9 +118,13 @@ export function AutoUpdater({
       onChangeIsUpdating(true)
 
       // Remove native installer symlink since we're using JS-based updates
-      // But only if user hasn't migrated to native installation
+      // But only if user hasn't migrated to native installation, and not
+      // when DISABLE_INSTALLATION_CHECKS is set
       const config = getGlobalConfig()
-      if (config.installMethod !== 'native') {
+      if (
+        config.installMethod !== 'native' &&
+        !isEnvTruthy(process.env.DISABLE_INSTALLATION_CHECKS)
+      ) {
         await removeInstalledSymlink()
       }
 
