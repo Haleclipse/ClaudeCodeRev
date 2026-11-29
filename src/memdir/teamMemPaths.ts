@@ -1,5 +1,6 @@
 import { lstat, realpath } from 'fs/promises'
 import { dirname, join, resolve, sep } from 'path'
+import { getTeamMemoryServerStatus } from '../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { getErrnoCode } from '../utils/errors.js'
 import { getAutoMemPath, isAutoMemoryEnabled } from './paths.js'
@@ -83,6 +84,16 @@ export function isTeamMemoryEnabled(): boolean {
  */
 export function getTeamMemPath(): string {
   return (join(getAutoMemPath(), 'team') + sep).normalize('NFC')
+}
+
+/**
+ * Whether team memory is enabled and the server reported team memory content
+ * for this repo (teamMemoryServerStatus === 'has-content', set by team memory
+ * sync).
+ */
+export function isTeamMemoryActiveForCwd(): boolean {
+  if (!isTeamMemoryEnabled()) return false
+  return getTeamMemoryServerStatus() === 'has-content'
 }
 
 /**

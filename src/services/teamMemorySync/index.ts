@@ -28,6 +28,7 @@ import axios from 'axios'
 import { createHash } from 'crypto'
 import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
 import { join, relative, sep } from 'path'
+import { setTeamMemoryServerStatus } from '../../bootstrap/state.js'
 import {
   CLAUDE_AI_INFERENCE_SCOPE,
   CLAUDE_AI_PROFILE_SCOPE,
@@ -93,6 +94,8 @@ const MAX_RETRIES = 3
 const MAX_CONFLICT_RETRIES = 2
 // Server error fields copied into results and telemetry are capped
 const MAX_SERVER_ERROR_FIELD_LENGTH = 256
+// 404 body error_code: team memory is not available for this organization
+const TEAM_MEMORY_FEATURE_UNAVAILABLE = 'team_memory_feature_unavailable'
 
 // ─── Sync state ─────────────────────────────────────────────
 
@@ -195,12 +198,19 @@ function truncateServerErrorField(value: string): string {
 }
 
 /**
- * error.message / error.type / error.details.error_code from a server error
- * response body, each truncated; empty when the body has no such fields.
+ * Server error fields (see parseServerErrorBody) of an axios error's response
+ * body; empty for non-axios errors.
  */
 function extractServerError(error: unknown): TeamMemoryServerErrorFields {
   if (!axios.isAxiosError(error)) return {}
-  const data = error.response?.data
+  return parseServerErrorBody(error.response?.data)
+}
+
+/**
+ * error.message / error.type / error.details.error_code from a server error
+ * response body, each truncated; empty when the body has no such fields.
+ */
+function parseServerErrorBody(data: unknown): TeamMemoryServerErrorFields {
   if (data === undefined || data === null) return {}
   const parsed = TeamMemoryServerErrorSchema().safeParse(data)
   if (!parsed.success) return {}
@@ -262,11 +272,13 @@ async function fetchTeamMemoryOnce(
     }
 
     if (response.status === 404) {
-      logForDebugging('team-memory-sync: no remote data (404)', {
-        level: 'debug',
-      })
+      const { serverErrorCode } = parseServerErrorBody(response.data)
+      logForDebugging(
+        `team-memory-sync: no remote data (404, code=${serverErrorCode ?? 'none'})`,
+        { level: 'debug' },
+      )
       state.lastKnownChecksum = null
-      return { success: true, isEmpty: true }
+      return { success: true, isEmpty: true, serverErrorCode }
     }
 
     const parsed = TeamMemoryDataSchema().safeParse(response.data)
@@ -926,6 +938,9 @@ export async function pullTeamMemory(
   const etag = skipEtagCache ? null : state.lastKnownChecksum
   const result = await fetchTeamMemory(state, repoSlug, etag)
   if (!result.success) {
+    if (result.errorType === 'forbidden') {
+      setTeamMemoryServerStatus('not-available')
+    }
     logPull(startTime, {
       success: false,
       errorType: result.errorType,
@@ -959,6 +974,11 @@ export async function pullTeamMemory(
     state.serverChecksums.clear()
     state.tombstonedKeys.clear()
     state.pulled = true
+    setTeamMemoryServerStatus(
+      result.serverErrorCode === TEAM_MEMORY_FEATURE_UNAVAILABLE
+        ? 'not-available'
+        : 'empty',
+    )
     logPull(startTime, { success: true })
     return { success: true, filesWritten: 0, filesReaped: 0, entryCount: 0 }
   }
@@ -997,6 +1017,8 @@ export async function pullTeamMemory(
     state.serverChecksums.delete(key)
   }
   state.pulled = true
+  const entryCount = Object.keys(entries).length
+  setTeamMemoryServerStatus(entryCount > 0 ? 'has-content' : 'empty')
   logForDebugging(
     `team-memory-sync: pulled ${filesWritten} files` +
       (filesReaped > 0 ? `, reaped ${filesReaped} tombstoned` : '') +
@@ -1012,7 +1034,7 @@ export async function pullTeamMemory(
     success: true,
     filesWritten,
     filesReaped,
-    entryCount: Object.keys(entries).length,
+    entryCount,
   }
 }
 
@@ -1204,6 +1226,7 @@ export async function pushTeamMemory(
     result = result!
 
     if (result.success) {
+      if (localHashes.size > 0) setTeamMemoryServerStatus('has-content')
       // Server-side delta propagation to disk (server-only new keys from a
       // teammate's concurrent push) happens on the next pull — we only
       // fetched hashes during conflict resolution, not bodies.
