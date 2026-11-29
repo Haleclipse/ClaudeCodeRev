@@ -6,8 +6,9 @@ import { Byline } from '../../components/design-system/Byline.js'
 import { SearchBox } from '../../components/SearchBox.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- useInput needed for raw search mode text input
-import { Box, Text, useInput, useTerminalFocus } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { PasteEvent } from '../../ink/events/paste-event.js'
+import { Box, Text, useTerminalFocus } from '../../ink.js'
 import {
   useKeybinding,
   useKeybindings,
@@ -22,7 +23,10 @@ import {
   formatInstallCount,
   getInstallCounts,
 } from '../../utils/plugins/installCounts.js'
-import { isPluginGloballyInstalled } from '../../utils/plugins/installedPluginsManager.js'
+import {
+  isPluginGloballyInstalled,
+  isPluginInstalled,
+} from '../../utils/plugins/installedPluginsManager.js'
 import {
   createPluginId,
   detectEmptyMarketplaceReason,
@@ -104,6 +108,8 @@ export function DiscoverPlugins({
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    handleKeyDown: handleSearchKeyDown,
+    handlePaste: handleSearchPaste,
   } = useSearchInput({
     isActive: viewState === 'plugin-list' && isSearchMode && !loading,
     onExit: () => {
@@ -179,10 +185,7 @@ export function DiscoverPlugins({
                 entry,
                 marketplaceName: name,
                 pluginId,
-                // Only block when globally installed (user/managed scope).
-                // Project/local-scope installs don't block — user may want to
-                // promote to user scope so it's available everywhere (gh-29997).
-                isInstalled: isPluginGloballyInstalled(pluginId),
+                isInstalled: isPluginInstalled(pluginId),
               })
             }
           }
@@ -227,10 +230,22 @@ export function DiscoverPlugins({
         // Detect empty reason if no plugins available
         const configuredCount = Object.keys(config).length
         if (uninstalledPlugins.length === 0) {
-          const reason = await detectEmptyMarketplaceReason({
+          let reason = await detectEmptyMarketplaceReason({
             configuredMarketplaceCount: configuredCount,
             failedMarketplaceCount: failures.length,
           })
+          // Everything is installed, but only for this project (none at
+          // user/managed scope) and nothing is policy-blocked
+          if (
+            reason === 'all-plugins-installed' &&
+            allPlugins.length > 0 &&
+            allPlugins.every(
+              p => p.isInstalled && !isPluginGloballyInstalled(p.pluginId),
+            ) &&
+            !allPlugins.some(p => isPluginBlockedByPolicy(p.pluginId))
+          ) {
+            reason = 'all-plugins-project-installed'
+          }
           setEmptyReason(reason)
         }
 
@@ -242,7 +257,12 @@ export function DiscoverPlugins({
         )
         if (errorResult) {
           if (errorResult.type === 'warning') {
-            setWarning(errorResult.message + '. Showing available plugins.')
+            setWarning(
+              errorResult.message +
+                (uninstalledPlugins.length > 0
+                  ? '. Showing available plugins.'
+                  : '.'),
+            )
           } else {
             throw new Error(errorResult.message)
           }
@@ -256,7 +276,7 @@ export function DiscoverPlugins({
           )
 
           if (foundPlugin) {
-            if (foundPlugin.isInstalled) {
+            if (isPluginGloballyInstalled(foundPlugin.pluginId)) {
               setError(
                 `Plugin '${foundPlugin.pluginId}' is already installed. Use '/plugin' to manage existing plugins.`,
               )
@@ -410,31 +430,38 @@ export function DiscoverPlugins({
     },
   )
 
-  // Handle entering search mode (non-escape keys)
-  useInput(
-    (input, _key) => {
-      const keyIsNotCtrlOrMeta = !_key.ctrl && !_key.meta
-      if (!isSearchMode) {
-        // Enter search mode with '/' or any printable character
-        if (input === '/' && keyIsNotCtrlOrMeta) {
-          setIsSearchMode(true)
-          setSearchQuery('')
-        } else if (
-          keyIsNotCtrlOrMeta &&
-          input.length > 0 &&
-          !/^\s+$/.test(input) &&
-          // Don't enter search mode for navigation keys
-          input !== 'j' &&
-          input !== 'k' &&
-          input !== 'i'
-        ) {
-          setIsSearchMode(true)
-          setSearchQuery(input)
-        }
-      }
-    },
-    { isActive: viewState === 'plugin-list' && !loading },
-  )
+  // Search mode gets every key; otherwise '/' or any printable character
+  // enters search mode
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (isSearchMode) {
+      handleSearchKeyDown(e)
+      return
+    }
+    if (e.ctrl || e.meta || loading) return
+    if (e.key === '/') {
+      e.preventDefault()
+      setIsSearchMode(true)
+      setSearchQuery('')
+    } else if (e.key.length === 1 && e.key !== ' ') {
+      e.preventDefault()
+      setIsSearchMode(true)
+      setSearchQuery(e.key)
+    }
+  }
+
+  // Pasting outside search mode searches for the first pasted line
+  function handlePaste(e: PasteEvent): void {
+    if (isSearchMode) {
+      handleSearchPaste(e)
+      return
+    }
+    if (loading) return
+    const firstLine = (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '').trim()
+    if (!firstLine) return
+    e.preventDefault()
+    setIsSearchMode(true)
+    setSearchQuery(firstLine)
+  }
 
   // Plugin-list navigation (non-search mode)
   useKeybindings(
@@ -688,6 +715,13 @@ export function DiscoverPlugins({
         <Box marginBottom={1}>
           <Text bold>Discover plugins</Text>
         </Box>
+        {warning && (
+          <Box marginBottom={1}>
+            <Text color="warning">
+              {figures.warning} {warning}
+            </Text>
+          </Box>
+        )}
         <EmptyStateMessage reason={emptyReason} />
         <Box marginTop={1}>
           <Text dimColor italic>
@@ -707,7 +741,13 @@ export function DiscoverPlugins({
   const visiblePlugins = pagination.getVisibleItems(filteredPlugins)
 
   return (
-    <Box flexDirection="column">
+    <Box
+      flexDirection="column"
+      tabIndex={0}
+      autoFocus
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
+    >
       <Box>
         <Text bold>Discover plugins</Text>
         {pagination.needsPagination && (
@@ -931,6 +971,15 @@ function EmptyStateMessage({
           <Text dimColor>
             Check for new plugins later or add more marketplaces.
           </Text>
+        </>
+      )
+    case 'all-plugins-project-installed':
+      return (
+        <>
+          <Text dimColor>
+            All available plugins are installed for this project.
+          </Text>
+          <Text dimColor>Use the Browse tab to install at user scope.</Text>
         </>
       )
     case 'no-marketplaces-configured':
