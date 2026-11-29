@@ -34,6 +34,26 @@ const bootstrapResponseSchema = lazySchema(() =>
           })),
       )
       .nullish(),
+    // Per-model pricing for models missing from the built-in cost table
+    additional_model_costs: z
+      .record(
+        z
+          .object({
+            input_tokens: z.number(),
+            output_tokens: z.number(),
+            prompt_cache_write_tokens: z.number(),
+            prompt_cache_read_tokens: z.number(),
+            web_search_requests: z.number().nullish(),
+          })
+          .transform(costs => ({
+            inputTokens: costs.input_tokens,
+            outputTokens: costs.output_tokens,
+            promptCacheWriteTokens: costs.prompt_cache_write_tokens,
+            promptCacheReadTokens: costs.prompt_cache_read_tokens,
+            webSearchRequests: costs.web_search_requests ?? 0.01,
+          })),
+      )
+      .nullish(),
   }),
 )
 
@@ -118,12 +138,14 @@ export async function fetchBootstrapData(): Promise<void> {
 
     const clientData = response.client_data ?? null
     const additionalModelOptions = response.additional_model_options ?? []
+    const additionalModelCosts = response.additional_model_costs ?? {}
 
     // Only persist if data actually changed — avoids a config write on every startup.
     const config = getGlobalConfig()
     if (
       isEqual(config.clientDataCache, clientData) &&
-      isEqual(config.additionalModelOptionsCache, additionalModelOptions)
+      isEqual(config.additionalModelOptionsCache, additionalModelOptions) &&
+      isEqual(config.additionalModelCostsCache, additionalModelCosts)
     ) {
       logForDebugging('[Bootstrap] Cache unchanged, skipping write')
       return
@@ -134,6 +156,7 @@ export async function fetchBootstrapData(): Promise<void> {
       ...current,
       clientDataCache: clientData,
       additionalModelOptionsCache: additionalModelOptions,
+      additionalModelCostsCache: additionalModelCosts,
     }))
   } catch (error) {
     logError(error)
