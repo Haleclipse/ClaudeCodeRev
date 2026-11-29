@@ -568,7 +568,7 @@ ${CYBER_RISK_INSTRUCTION}`,
     ),
     // MCP server instructions are announced via persisted
     // mcp_instructions_delta attachments (attachments.ts), not a section here.
-    systemPromptSection('bg-job-dir', () => getBgJobDirSection()),
+    systemPromptSection('bg-session', () => getBgJobDirSection()),
     systemPromptSection('scratchpad', () => getScratchpadInstructions()),
     systemPromptSection('frc', () => getFunctionResultClearingSection(model)),
     systemPromptSection(
@@ -604,6 +604,7 @@ ${CYBER_RISK_INSTRUCTION}`,
     ...(feature('KAIROS') || feature('KAIROS_BRIEF')
       ? [systemPromptSection('brief', () => getBriefSection())]
       : []),
+    systemPromptSection('focus_mode', () => getFocusModeSection()),
   ]
 
   const resolvedDynamicSections =
@@ -929,6 +930,22 @@ function getBriefSection(): string | null {
   )
     return null
   return BRIEF_PROACTIVE_SECTION
+}
+
+const FOCUS_MODE_SECTION = `# Focus mode
+The user has focus mode enabled. In focus mode, the user only sees your final text message in each response. They do not see tool calls, tool results, or any text you emit between tool calls. This overrides earlier guidance about giving short updates between tool calls — skip those updates and put everything the user needs to know in your final message. Do not assume they saw earlier progress updates.`
+
+/**
+ * Focus-mode section for interactive sessions. settings.viewMode decides when
+ * set; otherwise globalConfig.briefTranscript.
+ */
+function getFocusModeSection(): string | null {
+  if (getIsNonInteractiveSession()) return null
+  const viewMode = getInitialSettings().viewMode
+  const focusMode = viewMode
+    ? viewMode === 'focus'
+    : (getGlobalConfig().briefTranscript ?? false)
+  return focusMode ? FOCUS_MODE_SECTION : null
 }
 
 function getProactiveSection(): string | null {
