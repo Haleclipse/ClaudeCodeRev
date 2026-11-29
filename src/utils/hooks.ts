@@ -35,6 +35,7 @@ import {
   addToTurnHookDuration,
   getOriginalCwd,
   getMainThreadAgentType,
+  getHasStreamingInput,
 } from '../bootstrap/state.js'
 import { checkHasTrustDialogAccepted } from './config.js'
 import {
@@ -201,6 +202,7 @@ function executeInBackground({
   hookName,
   command,
   asyncRewake,
+  rewakeMessage,
   pluginId,
 }: {
   processId: string
@@ -211,6 +213,7 @@ function executeInBackground({
   hookName: string
   command: string
   asyncRewake?: boolean
+  rewakeMessage?: string
   pluginId?: string
 }): boolean {
   if (asyncRewake) {
@@ -245,11 +248,11 @@ function executeInBackground({
         outcome: result.code === 0 ? 'success' : 'error',
       })
       if (result.code === 2) {
+        const prefix = `Stop hook blocking error from command "${hookName}":`
         enqueuePendingNotification({
-          value: wrapInSystemReminder(
-            `Stop hook blocking error from command "${hookName}": ${stderr || stdout}`,
-          ),
+          value: wrapInSystemReminder(`${prefix} ${stderr || stdout}`),
           mode: 'task-notification',
+          stopHookActive: true,
         })
       }
     })
@@ -1059,8 +1062,15 @@ async function execCommandHook(
   let shellCommandTransferred = false
   // Track whether stdin has already been written (to avoid "write after end" errors)
   let stdinWritten = false
+  // asyncRewake hooks only go to the background in interactive sessions or
+  // with streaming input; otherwise they run synchronously like normal hooks.
+  const canBackgroundAsyncRewake =
+    !getIsNonInteractiveSession() || getHasStreamingInput()
 
-  if ((hook.async || hook.asyncRewake) && !forceSyncExecution) {
+  if (
+    (hook.async || (hook.asyncRewake && canBackgroundAsyncRewake)) &&
+    !forceSyncExecution
+  ) {
     const processId = `async_hook_${child.pid}`
     logForDebugging(
       `Hooks: Config-based async hook, backgrounding process ${processId}`,
@@ -1084,6 +1094,7 @@ async function execCommandHook(
       hookName,
       command: hook.command,
       asyncRewake: hook.asyncRewake,
+      rewakeMessage: hook.rewakeMessage,
       pluginId,
     })
     if (backgrounded) {

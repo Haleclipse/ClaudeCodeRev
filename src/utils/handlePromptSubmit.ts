@@ -78,6 +78,7 @@ type BaseExecutionParams = {
     onBeforeQuery?: (input: string, newMessages: Message[]) => Promise<boolean>,
     input?: string,
     effort?: EffortValue,
+    stopHookActive?: boolean,
   ) => Promise<void>
   getAppState: () => AppState
   setAppState: (updater: (prev: AppState) => AppState) => void
@@ -584,6 +585,11 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
               ? primaryCmd.value
               : undefined
           const shouldCallBeforeQuery = primaryMode === 'prompt'
+          // asyncRewake wake-up notifications carry stopHookActive
+          // (executeInBackground in hooks.ts).
+          const stopHookActive = commands.some(cmd => cmd.stopHookActive)
+            ? true
+            : undefined
           await onQuery(
             newMessages,
             abortController,
@@ -595,6 +601,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
             shouldCallBeforeQuery ? onBeforeQuery : undefined,
             primaryInput,
             effort,
+            stopHookActive,
           )
         } else {
           // Local slash commands that skip messages (e.g., /model, /theme).
