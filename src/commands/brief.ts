@@ -7,7 +7,7 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import type { ToolUseContext } from '../Tool.js'
-import { isBriefEntitled } from '../tools/BriefTool/BriefTool.js'
+import { isBriefEntitled } from '../tools/BriefTool/briefGate.js'
 import { BRIEF_TOOL_NAME } from '../tools/BriefTool/prompt.js'
 import type {
   Command,

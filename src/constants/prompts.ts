@@ -74,7 +74,7 @@ const BRIEF_PROACTIVE_SECTION: string | null =
     : null
 const briefToolModule =
   feature('KAIROS') || feature('KAIROS_BRIEF')
-    ? (require('../tools/BriefTool/BriefTool.js') as typeof import('../tools/BriefTool/BriefTool.js'))
+    ? (require('../tools/BriefTool/briefGate.js') as typeof import('../tools/BriefTool/briefGate.js'))
     : null
 const DISCOVER_SKILLS_TOOL_NAME: string | null = feature(
   'EXPERIMENTAL_SKILL_SEARCH',
