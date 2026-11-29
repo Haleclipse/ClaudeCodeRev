@@ -1768,9 +1768,12 @@ export function validateFlags(
         }
 
         // Handle flags with directly attached numeric arguments (e.g., -A20, -B10)
-        // Only apply this special handling to grep and rg commands
+        // Only apply this special handling to grep (and egrep / fgrep) and rg
         if (
-          (options?.commandName === 'grep' || options?.commandName === 'rg') &&
+          (options?.commandName === 'grep' ||
+            options?.commandName === 'egrep' ||
+            options?.commandName === 'fgrep' ||
+            options?.commandName === 'rg') &&
           flag.startsWith('-') &&
           !flag.startsWith('--') &&
           flag.length > 2

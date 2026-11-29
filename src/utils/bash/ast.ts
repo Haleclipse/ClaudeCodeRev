@@ -2386,7 +2386,14 @@ const SUBSCRIPT_EVAL_FLAGS: Record<string, Set<string>> = {
  * expected"), but the test_command handler normalizes argv[0]='[[' for
  * both forms, so they get this check too — mild over-blocking, safe side.
  */
-const TEST_ARITH_CMP_OPS = new Set(['-eq', '-ne', '-lt', '-le', '-gt', '-ge'])
+export const TEST_ARITH_CMP_OPS = new Set([
+  '-eq',
+  '-ne',
+  '-lt',
+  '-le',
+  '-gt',
+  '-ge',
+])
 
 /**
  * Builtins where EVERY non-flag positional argument is a NAME that bash

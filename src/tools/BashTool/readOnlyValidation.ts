@@ -1,6 +1,9 @@
 import type { z } from 'zod/v4'
 import { getOriginalCwd } from '../../bootstrap/state.js'
-import { parseForSecurityFromAst } from '../../utils/bash/ast.js'
+import {
+  parseForSecurityFromAst,
+  TEST_ARITH_CMP_OPS,
+} from '../../utils/bash/ast.js'
 import { getParserModule } from '../../utils/bash/bashParser.js'
 import {
   extractOutputRedirections,
@@ -121,6 +124,110 @@ const FD_SAFE_FLAGS: Record<string, FlagArgType> = {
   '--hyperlink': 'string',
   '--and': 'string',
   '--format': 'string',
+}
+
+// Shared safe flags for grep, egrep and fgrep
+const GREP_SAFE_FLAGS: Record<string, FlagArgType> = {
+  // Pattern flags
+  '-e': 'string', // Pattern
+  '--regexp': 'string',
+  '-f': 'string', // File with patterns
+  '--file': 'string',
+  '-F': 'none', // Fixed strings
+  '--fixed-strings': 'none',
+  '-G': 'none', // Basic regexp (default)
+  '--basic-regexp': 'none',
+  '-E': 'none', // Extended regexp
+  '--extended-regexp': 'none',
+  '-P': 'none', // Perl regexp
+  '--perl-regexp': 'none',
+
+  // Matching control
+  '-i': 'none', // Ignore case
+  '--ignore-case': 'none',
+  '--no-ignore-case': 'none',
+  '-v': 'none', // Invert match
+  '--invert-match': 'none',
+  '-w': 'none', // Word regexp
+  '--word-regexp': 'none',
+  '-x': 'none', // Line regexp
+  '--line-regexp': 'none',
+
+  // Output control
+  '-c': 'none', // Count
+  '--count': 'none',
+  '--color': 'string',
+  '--colour': 'string',
+  '-L': 'none', // Files without match
+  '--files-without-match': 'none',
+  '-l': 'none', // Files with matches
+  '--files-with-matches': 'none',
+  '-m': 'number', // Max count
+  '--max-count': 'number',
+  '-o': 'none', // Only matching
+  '--only-matching': 'none',
+  '-q': 'none', // Quiet
+  '--quiet': 'none',
+  '--silent': 'none',
+  '-s': 'none', // No messages
+  '--no-messages': 'none',
+
+  // Output line prefix
+  '-b': 'none', // Byte offset
+  '--byte-offset': 'none',
+  '-H': 'none', // With filename
+  '--with-filename': 'none',
+  '-h': 'none', // No filename
+  '--no-filename': 'none',
+  '--label': 'string',
+  '-n': 'none', // Line number
+  '--line-number': 'none',
+  '-T': 'none', // Initial tab
+  '--initial-tab': 'none',
+  '-u': 'none', // Unix byte offsets
+  '--unix-byte-offsets': 'none',
+  '-Z': 'none', // Null after filename
+  '--null': 'none',
+  '-z': 'none', // Null data
+  '--null-data': 'none',
+
+  // Context control
+  '-A': 'number', // After context
+  '--after-context': 'number',
+  '-B': 'number', // Before context
+  '--before-context': 'number',
+  '-C': 'number', // Context
+  '--context': 'number',
+  '--group-separator': 'string',
+  '--no-group-separator': 'none',
+
+  // File and directory selection
+  '-a': 'none', // Text (process binary as text)
+  '--text': 'none',
+  '--binary-files': 'string',
+  '-I': 'none',
+  '-D': 'string', // Devices
+  '--devices': 'string',
+  '-d': 'string', // Directories
+  '--directories': 'string',
+  '--exclude': 'string',
+  '--exclude-from': 'string',
+  '--exclude-dir': 'string',
+  '--include': 'string',
+  '-r': 'none', // Recursive
+  '--recursive': 'none',
+  '-R': 'none', // Dereference-recursive
+  '--dereference-recursive': 'none',
+
+  // Other options
+  '--line-buffered': 'none',
+  '-U': 'none', // Binary
+  '--binary': 'none',
+
+  // Help and version
+  '--help': 'none',
+  '-V': 'none',
+  '--version': 'none',
 }
 
 // Central configuration for allowlist-based command validation
@@ -455,107 +562,13 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
     },
   },
   grep: {
-    safeFlags: {
-      // Pattern flags
-      '-e': 'string', // Pattern
-      '--regexp': 'string',
-      '-f': 'string', // File with patterns
-      '--file': 'string',
-      '-F': 'none', // Fixed strings
-      '--fixed-strings': 'none',
-      '-G': 'none', // Basic regexp (default)
-      '--basic-regexp': 'none',
-      '-E': 'none', // Extended regexp
-      '--extended-regexp': 'none',
-      '-P': 'none', // Perl regexp
-      '--perl-regexp': 'none',
-
-      // Matching control
-      '-i': 'none', // Ignore case
-      '--ignore-case': 'none',
-      '--no-ignore-case': 'none',
-      '-v': 'none', // Invert match
-      '--invert-match': 'none',
-      '-w': 'none', // Word regexp
-      '--word-regexp': 'none',
-      '-x': 'none', // Line regexp
-      '--line-regexp': 'none',
-
-      // Output control
-      '-c': 'none', // Count
-      '--count': 'none',
-      '--color': 'string',
-      '--colour': 'string',
-      '-L': 'none', // Files without match
-      '--files-without-match': 'none',
-      '-l': 'none', // Files with matches
-      '--files-with-matches': 'none',
-      '-m': 'number', // Max count
-      '--max-count': 'number',
-      '-o': 'none', // Only matching
-      '--only-matching': 'none',
-      '-q': 'none', // Quiet
-      '--quiet': 'none',
-      '--silent': 'none',
-      '-s': 'none', // No messages
-      '--no-messages': 'none',
-
-      // Output line prefix
-      '-b': 'none', // Byte offset
-      '--byte-offset': 'none',
-      '-H': 'none', // With filename
-      '--with-filename': 'none',
-      '-h': 'none', // No filename
-      '--no-filename': 'none',
-      '--label': 'string',
-      '-n': 'none', // Line number
-      '--line-number': 'none',
-      '-T': 'none', // Initial tab
-      '--initial-tab': 'none',
-      '-u': 'none', // Unix byte offsets
-      '--unix-byte-offsets': 'none',
-      '-Z': 'none', // Null after filename
-      '--null': 'none',
-      '-z': 'none', // Null data
-      '--null-data': 'none',
-
-      // Context control
-      '-A': 'number', // After context
-      '--after-context': 'number',
-      '-B': 'number', // Before context
-      '--before-context': 'number',
-      '-C': 'number', // Context
-      '--context': 'number',
-      '--group-separator': 'string',
-      '--no-group-separator': 'none',
-
-      // File and directory selection
-      '-a': 'none', // Text (process binary as text)
-      '--text': 'none',
-      '--binary-files': 'string',
-      '-D': 'string', // Devices
-      '--devices': 'string',
-      '-d': 'string', // Directories
-      '--directories': 'string',
-      '--exclude': 'string',
-      '--exclude-from': 'string',
-      '--exclude-dir': 'string',
-      '--include': 'string',
-      '-r': 'none', // Recursive
-      '--recursive': 'none',
-      '-R': 'none', // Dereference-recursive
-      '--dereference-recursive': 'none',
-
-      // Other options
-      '--line-buffered': 'none',
-      '-U': 'none', // Binary
-      '--binary': 'none',
-
-      // Help and version
-      '--help': 'none',
-      '-V': 'none',
-      '--version': 'none',
-    },
+    safeFlags: GREP_SAFE_FLAGS,
+  },
+  egrep: {
+    safeFlags: GREP_SAFE_FLAGS,
+  },
+  fgrep: {
+    safeFlags: GREP_SAFE_FLAGS,
   },
   ...RIPGREP_READ_ONLY_COMMANDS,
   // Checksum commands - these only read files and compute/verify hashes
@@ -1235,6 +1248,8 @@ const SAFE_TARGET_COMMANDS_FOR_XARGS = [
   'printf', // xargs runs /usr/bin/printf (binary), not bash builtin — no -v support
   'wc', // Read-only counting, no dangerous flags
   'grep', // Read-only search, no dangerous flags
+  'egrep', // Same safe flags as grep
+  'fgrep', // Same safe flags as grep
   'head', // Read-only, no dangerous flags
   'tail', // Read-only (including -f follow), no dangerous flags
 ]
@@ -1379,7 +1394,10 @@ export function isCommandSafeViaFlagParsing(command: string): boolean {
   // Block newlines and carriage returns in grep/rg patterns as they can be used for injection
   if (
     !commandConfig.regex &&
-    (tokens[0] === 'rg' || tokens[0] === 'grep') &&
+    (tokens[0] === 'rg' ||
+      tokens[0] === 'grep' ||
+      tokens[0] === 'egrep' ||
+      tokens[0] === 'fgrep') &&
     /[\n\r]/.test(command)
   ) {
     return false
@@ -1510,6 +1528,53 @@ const FIND_UNSAFE_FLAGS = new Set([
   '-fls',
   '-fprintf',
 ])
+// find predicates that take a value; isArgvReadOnly skips the value when
+// scanning for FIND_UNSAFE_FLAGS
+const FIND_PREDICATES_WITH_VALUE = new Set([
+  '-name',
+  '-iname',
+  '-path',
+  '-ipath',
+  '-wholename',
+  '-iwholename',
+  '-lname',
+  '-ilname',
+  '-regex',
+  '-iregex',
+  '-newer',
+  '-anewer',
+  '-cnewer',
+  '-Bnewer',
+  '-samefile',
+  '-user',
+  '-group',
+  '-uid',
+  '-gid',
+  '-perm',
+  '-type',
+  '-xtype',
+  '-size',
+  '-inum',
+  '-links',
+  '-used',
+  '-fstype',
+  '-context',
+  '-mtime',
+  '-atime',
+  '-ctime',
+  '-Btime',
+  '-mmin',
+  '-amin',
+  '-cmin',
+  '-Bmin',
+  '-flags',
+  '-f',
+  '-maxdepth',
+  '-mindepth',
+  '-regextype',
+  '-printf',
+  '-D',
+])
 // Read-only only when run without arguments
 const NO_ARG_READONLY_COMMANDS = new Set(['pwd', 'whoami', 'alias'])
 // Read-only only as these exact argv (e.g. `node -v --run x` runs a script)
@@ -1545,9 +1610,36 @@ function isArgvReadOnly(argv: string[]): boolean | null {
     }
   }
   if (name === 'echo') return true
+  if (name === 'printf') return !argv[1]?.startsWith('-v')
+  if (name === '[[') {
+    // Not read-only when the operand of -v / -R, or either operand of an
+    // arithmetic comparison (TEST_ARITH_CMP_OPS), contains `[`
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!
+      if ((arg === '-v' || arg === '-R') && argv[i + 1]?.includes('[')) {
+        return false
+      }
+      if (TEST_ARITH_CMP_OPS.has(arg)) {
+        if (argv[i - 1]?.includes('[') || argv[i + 1]?.includes('[')) {
+          return false
+        }
+      }
+    }
+    return true
+  }
   if (name === 'ls') return true
   if (name === 'cd') return argv.length <= 2
-  if (name === 'find') return !argv.some(a => FIND_UNSAFE_FLAGS.has(a))
+  if (name === 'find') {
+    for (let i = 1; i < argv.length; i++) {
+      const arg = argv[i]!
+      if (FIND_PREDICATES_WITH_VALUE.has(arg) || /^-newer[aBcmt]{2}$/.test(arg)) {
+        i++
+        continue
+      }
+      if (FIND_UNSAFE_FLAGS.has(arg)) return false
+    }
+    return true
+  }
   if (name === 'history') {
     return argv.length === 1 || (argv.length === 2 && /^\d+$/.test(argv[1]!))
   }
@@ -1631,8 +1723,9 @@ const READONLY_COMMAND_REGEXES = new Set([
 ])
 
 /**
- * Checks if a command contains glob characters (?, *, [, ]) or expandable `$`
- * variables OUTSIDE the quote contexts where bash would treat them as literal.
+ * Checks if a command contains glob characters (?, *, or a `[` followed by `]`
+ * within the same word) or expandable `$` variables OUTSIDE the quote
+ * contexts where bash would treat them as literal.
  * These could expand to bypass our regex-based security checks.
  *
  * Glob examples:
@@ -1663,6 +1756,8 @@ function containsUnquotedExpansion(command: string): boolean {
   let inSingleQuote = false
   let inDoubleQuote = false
   let escaped = false
+  // An unquoted `[` seen earlier in the current word
+  let openBracketInWord = false
 
   for (let i = 0; i < command.length; i++) {
     const currentChar = command[i]
@@ -1719,11 +1814,32 @@ function containsUnquotedExpansion(command: string): boolean {
       continue
     }
 
+    // Whitespace and shell operators end the current word.
+    if (
+      currentChar === ' ' ||
+      currentChar === '\t' ||
+      currentChar === '\n' ||
+      currentChar === '|' ||
+      currentChar === '&' ||
+      currentChar === ';' ||
+      currentChar === '(' ||
+      currentChar === ')' ||
+      currentChar === '<' ||
+      currentChar === '>'
+    ) {
+      openBracketInWord = false
+      continue
+    }
+
     // Check for glob characters outside all quotes.
     // These could expand to anything, including dangerous flags.
-    if (currentChar && /[?*[\]]/.test(currentChar)) {
-      return true
+    // `[` alone is not a glob; `[...]` within one word is.
+    if (currentChar === '?' || currentChar === '*') return true
+    if (currentChar === '[') {
+      openBracketInWord = true
+      continue
     }
+    if (currentChar === ']' && openBracketInWord) return true
   }
 
   return false
