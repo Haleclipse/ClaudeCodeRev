@@ -293,15 +293,23 @@ export async function startTeamMemoryWatcher(): Promise<void> {
   // writes won't trigger schedulePush)
   let initialPullSuccess = false
   let initialFilesPulled = 0
+  let initialFilesReaped = 0
   let serverHasContent = false
   try {
     const pullResult = await pullTeamMemory(syncState)
     initialPullSuccess = pullResult.success
     serverHasContent = pullResult.entryCount > 0
-    if (pullResult.success && pullResult.filesWritten > 0) {
+    if (
+      pullResult.success &&
+      (pullResult.filesWritten > 0 || pullResult.filesReaped > 0)
+    ) {
       initialFilesPulled = pullResult.filesWritten
+      initialFilesReaped = pullResult.filesReaped
       logForDebugging(
-        `team-memory-watcher: initial pull got ${pullResult.filesWritten} files`,
+        `team-memory-watcher: initial pull got ${pullResult.filesWritten} files` +
+          (pullResult.filesReaped > 0
+            ? `, reaped ${pullResult.filesReaped} tombstoned`
+            : ''),
         { level: 'info' },
       )
     }
@@ -320,6 +328,7 @@ export async function startTeamMemoryWatcher(): Promise<void> {
   logEvent('tengu_team_mem_sync_started', {
     initial_pull_success: initialPullSuccess,
     initial_files_pulled: initialFilesPulled,
+    initial_files_reaped: initialFilesReaped,
     // Kept for dashboard continuity; now always true when this event fires.
     watcher_started: true,
     server_has_content: serverHasContent,

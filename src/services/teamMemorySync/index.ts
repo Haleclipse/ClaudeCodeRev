@@ -26,7 +26,7 @@
 
 import axios from 'axios'
 import { createHash } from 'crypto'
-import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises'
 import { join, relative, sep } from 'path'
 import {
   CLAUDE_AI_INFERENCE_SCOPE,
@@ -122,6 +122,11 @@ export type SyncState = {
   serverMaxEntries: number | null
   /** Whether a pull has succeeded; soft-deletes are only sent after one. */
   pulled: boolean
+  /**
+   * Keys the server reports as deleted (deletedEntries). Local files for
+   * these keys are removed on pull and never pushed.
+   */
+  tombstonedKeys: Set<string>
 }
 
 export function createSyncState(): SyncState {
@@ -130,6 +135,7 @@ export function createSyncState(): SyncState {
     serverChecksums: new Map(),
     serverMaxEntries: null,
     pulled: false,
+    tombstonedKeys: new Set(),
   }
 }
 
@@ -237,7 +243,7 @@ async function fetchTeamMemoryOnce(
 
     const headers: Record<string, string> = { ...auth.headers }
     if (etag) {
-      headers['If-None-Match'] = `"${etag.replace(/"/g, '')}"`
+      headers['If-None-Match'] = `"${etag.replaceAll('"', '')}"`
     }
 
     const endpoint = getTeamMemorySyncEndpoint(repoSlug)
@@ -391,11 +397,17 @@ async function fetchTeamMemoryHashes(
     if (checksum) {
       state.lastKnownChecksum = checksum
     }
+    const deletedEntries =
+      response.data?.deletedEntries &&
+      typeof response.data.deletedEntries === 'object'
+        ? (response.data.deletedEntries as Record<string, number>)
+        : undefined
     return {
       success: true,
       version: response.data?.version,
       checksum,
       entryChecksums,
+      deletedEntries,
     }
   } catch (error) {
     const { kind, status, message } = classifyAxiosError(error)
@@ -520,7 +532,7 @@ async function uploadTeamMemory(
       'Content-Type': 'application/json',
     }
     if (ifMatchChecksum) {
-      headers['If-Match'] = `"${ifMatchChecksum.replace(/"/g, '')}"`
+      headers['If-Match'] = `"${ifMatchChecksum.replaceAll('"', '')}"`
     }
 
     const body: { entries: Record<string, string>; soft_delete_keys?: string[] } =
@@ -643,6 +655,13 @@ async function readLocalTeamMemory(maxEntries: number | null): Promise<{
           if (entry.isDirectory()) {
             await walkDir(fullPath)
           } else if (entry.isFile()) {
+            // Only visible .md / .txt files are synced
+            if (
+              entry.name.startsWith('.') ||
+              !(entry.name.endsWith('.md') || entry.name.endsWith('.txt'))
+            ) {
+              return
+            }
             const relPath = relative(teamDir, fullPath).replaceAll('\\', '/')
             diskKeys.add(relPath)
             try {
@@ -817,6 +836,41 @@ async function writeRemoteEntriesToLocal(
   return { filesWritten, unwrittenKeys }
 }
 
+/**
+ * Delete local files for keys the server reports as tombstoned.
+ * Returns the number of files removed.
+ */
+async function reapTombstonedTeamMemoryFiles(
+  deletedEntries: Record<string, number>,
+): Promise<number> {
+  const keys = Object.keys(deletedEntries)
+  if (keys.length === 0) return 0
+  const results = await Promise.all(
+    keys.map(async key => {
+      let validatedPath: string
+      try {
+        validatedPath = await validateTeamMemKey(key)
+      } catch {
+        return false
+      }
+      try {
+        await unlink(validatedPath)
+        return true
+      } catch (e) {
+        const code = getErrnoCode(e)
+        if (code !== 'ENOENT') {
+          logForDebugging(
+            `team-memory-sync: failed to reap tombstoned "${key}": ${code}`,
+            { level: 'warn' },
+          )
+        }
+        return false
+      }
+    }),
+  )
+  return count(results, Boolean)
+}
+
 // ─── Public API ──────────────────────────────────────────────
 
 /**
@@ -836,6 +890,8 @@ export async function pullTeamMemory(
 ): Promise<{
   success: boolean
   filesWritten: number
+  /** Number of local files removed for server-tombstoned keys. */
+  filesReaped: number
   /** Number of entries the server returned, regardless of whether they were written to disk. */
   entryCount: number
   notModified?: boolean
@@ -849,6 +905,7 @@ export async function pullTeamMemory(
     return {
       success: false,
       filesWritten: 0,
+      filesReaped: 0,
       entryCount: 0,
       error: 'OAuth not available',
     }
@@ -860,6 +917,7 @@ export async function pullTeamMemory(
     return {
       success: false,
       filesWritten: 0,
+      filesReaped: 0,
       entryCount: 0,
       error: 'No git remote found',
     }
@@ -879,6 +937,7 @@ export async function pullTeamMemory(
     return {
       success: false,
       filesWritten: 0,
+      filesReaped: 0,
       entryCount: 0,
       error: result.error,
     }
@@ -886,19 +945,29 @@ export async function pullTeamMemory(
   if (result.notModified) {
     state.pulled = true
     logPull(startTime, { success: true, notModified: true })
-    return { success: true, filesWritten: 0, entryCount: 0, notModified: true }
+    return {
+      success: true,
+      filesWritten: 0,
+      filesReaped: 0,
+      entryCount: 0,
+      notModified: true,
+    }
   }
   if (result.isEmpty || !result.data) {
     // Server has no data — clear stale serverChecksums so the next push
     // doesn't skip entries it thinks the server already has.
     state.serverChecksums.clear()
+    state.tombstonedKeys.clear()
     state.pulled = true
     logPull(startTime, { success: true })
-    return { success: true, filesWritten: 0, entryCount: 0 }
+    return { success: true, filesWritten: 0, filesReaped: 0, entryCount: 0 }
   }
 
   const entries = result.data.content.entries
   const responseChecksums = result.data.content.entryChecksums
+  const deletedEntries = result.data.content.deletedEntries ?? {}
+
+  state.tombstonedKeys = new Set(Object.keys(deletedEntries))
 
   // Refresh serverChecksums from server-provided per-key hashes.
   // Requires anthropic/anthropic#283027 — if the response lacks entryChecksums
@@ -918,7 +987,8 @@ export async function pullTeamMemory(
 
   const { filesWritten, unwrittenKeys } =
     await writeRemoteEntriesToLocal(entries)
-  if (filesWritten > 0) {
+  const filesReaped = await reapTombstonedTeamMemoryFiles(deletedEntries)
+  if (filesWritten > 0 || filesReaped > 0) {
     const { clearMemoryFileCaches } = await import('../../utils/claudemd.js')
     clearMemoryFileCaches()
   }
@@ -928,15 +998,20 @@ export async function pullTeamMemory(
   }
   state.pulled = true
   logForDebugging(
-    `team-memory-sync: pulled ${filesWritten} files${unwrittenKeys.size > 0 ? ` (${unwrittenKeys.size} entries skipped)` : ''}`,
+    `team-memory-sync: pulled ${filesWritten} files` +
+      (filesReaped > 0 ? `, reaped ${filesReaped} tombstoned` : '') +
+      (unwrittenKeys.size > 0
+        ? ` (${unwrittenKeys.size} entries skipped)`
+        : ''),
     { level: 'info' },
   )
 
-  logPull(startTime, { success: true, filesWritten })
+  logPull(startTime, { success: true, filesWritten, filesReaped })
 
   return {
     success: true,
     filesWritten,
+    filesReaped,
     entryCount: Object.keys(entries).length,
   }
 }
@@ -1039,6 +1114,8 @@ export async function pushTeamMemory(
   // (serverChecksums may change after a 412 probe) but local hashes are stable.
   const localHashes = new Map<string, string>()
   for (const [key, content] of Object.entries(entries)) {
+    // Never push keys the server has tombstoned
+    if (state.tombstonedKeys.has(key)) continue
     localHashes.set(key, hashContent(content))
   }
 
@@ -1288,6 +1365,11 @@ export async function pushTeamMemory(
         state.serverChecksums.set(key, hash)
       }
     }
+    // Keys the server reports deleted are not pushed
+    for (const key of Object.keys(probe.deletedEntries ?? {})) {
+      localHashes.delete(key)
+      state.tombstonedKeys.add(key)
+    }
   }
 
   logPush(startTime, {
@@ -1356,6 +1438,7 @@ function logPull(
   outcome: {
     success: boolean
     filesWritten?: number
+    filesReaped?: number
     notModified?: boolean
     errorType?: string
     status?: number
@@ -1369,6 +1452,7 @@ function logPull(
     files_written: outcome.filesWritten ?? 0,
     not_modified: outcome.notModified ?? false,
     duration_ms: Date.now() - startTime,
+    ...(outcome.filesReaped && { files_reaped: outcome.filesReaped }),
     ...(outcome.errorType && {
       errorType:
         outcome.errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

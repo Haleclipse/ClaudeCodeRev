@@ -20,6 +20,8 @@ export const TeamMemoryContentSchema = lazySchema(() =>
     // anthropic/anthropic#283027. Optional for forward-compat with older
     // server deployments; empty map when entries is empty.
     entryChecksums: z.record(z.string(), z.string()).optional(),
+    // Keys the server has deleted (tombstones)
+    deletedEntries: z.record(z.string(), z.number()).optional(),
   }),
 )
 
@@ -120,6 +122,7 @@ export type TeamMemoryHashesResult = {
   version?: number
   checksum?: string
   entryChecksums?: Record<string, string>
+  deletedEntries?: Record<string, number>
   error?: string
   errorType?: 'auth' | 'forbidden' | 'timeout' | 'network' | 'parse' | 'unknown'
   httpStatus?: number
