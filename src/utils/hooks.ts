@@ -1566,6 +1566,15 @@ function hookDedupKey(m: MatchedHook, payload: string): string {
   return `${m.pluginRoot ?? m.skillRoot ?? ''}\0${payload}`
 }
 
+/** True when the marketplace part of `name@marketplace` is an official one. */
+function isOfficialMarketplacePluginId(pluginId: string): boolean {
+  const atIndex = pluginId.lastIndexOf('@')
+  if (atIndex <= 0) return false
+  const marketplace = pluginId.slice(atIndex + 1)
+  if (ALLOWED_OFFICIAL_MARKETPLACE_NAMES.has(marketplace)) return true
+  return false
+}
+
 /**
  * Build a map of {sanitizedPluginName: hookCount} from matched hooks.
  * Only logs actual names for official marketplace plugins; others become 'third-party'.
@@ -1579,11 +1588,9 @@ function getPluginHookCounts(
   }
   const counts: Record<string, number> = {}
   for (const h of pluginHooks) {
-    const atIndex = h.pluginId!.lastIndexOf('@')
-    const isOfficial =
-      atIndex > 0 &&
-      ALLOWED_OFFICIAL_MARKETPLACE_NAMES.has(h.pluginId!.slice(atIndex + 1))
-    const key = isOfficial ? h.pluginId! : 'third-party'
+    const key = isOfficialMarketplacePluginId(h.pluginId!)
+      ? h.pluginId!
+      : 'third-party'
     counts[key] = (counts[key] || 0) + 1
   }
   return counts
