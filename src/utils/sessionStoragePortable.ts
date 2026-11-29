@@ -85,6 +85,8 @@ export function extractLastJsonStringField(
 ): string | undefined {
   const patterns = [`"${key}":"`, `"${key}": "`]
   let lastValue: string | undefined
+  // Both key spellings are scanned; keep the occurrence furthest into the text.
+  let lastIdx = -1
   for (const pattern of patterns) {
     let searchFrom = 0
     while (true) {
@@ -99,7 +101,10 @@ export function extractLastJsonStringField(
           continue
         }
         if (text[i] === '"') {
-          lastValue = unescapeJsonString(text.slice(valueStart, i))
+          if (idx > lastIdx) {
+            lastValue = unescapeJsonString(text.slice(valueStart, i))
+            lastIdx = idx
+          }
           break
         }
         i++

@@ -85,7 +85,11 @@ import { getBranch } from './git.js'
 import { gracefulShutdownSync, isShuttingDown } from './gracefulShutdown.js'
 import { parseJSONL } from './json.js'
 import { logError } from './log.js'
-import { extractTag, isCompactBoundaryMessage } from './messages.js'
+import {
+  extractTag,
+  isCompactBoundaryMessage,
+  truncateOriginalFileForTranscript,
+} from './messages.js'
 import { sanitizePath } from './path.js'
 import {
   extractJsonStringField,
@@ -158,6 +162,24 @@ export function isTranscriptMessage(entry: Entry): entry is TranscriptMessage {
  */
 export function isChainParticipant(m: Pick<Message, 'type'>): boolean {
   return m.type !== 'progress'
+}
+
+/**
+ * End index for an incremental transcript write starting at `start`. While a
+ * turn is in progress, stop before the first assistant message that is still
+ * streaming (stop_reason null) so it is written once its final usage arrives.
+ */
+export function transcriptCursorEnd(
+  messages: readonly Message[],
+  start: number,
+  inProgress: boolean,
+): number {
+  if (!inProgress) return messages.length
+  for (let i = start; i < messages.length; i++) {
+    const m = messages[i]!
+    if (m.type === 'assistant' && m.message.stop_reason === null) return i
+  }
+  return messages.length
 }
 
 type LegacyProgressEntry = {
@@ -515,6 +537,25 @@ export function clearInternalEventWriter(): void {
   getProject().clearInternalEventWriter()
 }
 
+type SessionMirror = (filePath: string, entries: unknown[]) => void
+
+/**
+ * Register a callback that receives the transcript entries after each write
+ * (stream-json with --session-mirror emits them as transcript_mirror frames).
+ */
+export function setSessionMirror(mirror: SessionMirror): void {
+  getProject().setMirror(mirror)
+}
+
+export function fireSessionMirror(filePath: string, entries: unknown[]): void {
+  getProject().fireMirror(filePath, entries)
+}
+
+/** Count a transcript write made outside the Project queue as pending for flush. */
+export function trackSessionWrite<T>(fn: () => Promise<T>): Promise<T> {
+  return getProject().trackExternalWrite(fn)
+}
+
 type InternalEventReader = () => Promise<
   { payload: Record<string, unknown>; agent_id?: string }[] | null
 >
@@ -568,6 +609,7 @@ class Project {
   private internalEventWriter: InternalEventWriter | null = null
   private internalEventReader: InternalEventReader | null = null
   private internalSubagentEventReader: InternalEventReader | null = null
+  private mirror: SessionMirror | undefined
   private pendingWriteCount: number = 0
   private flushResolvers: Array<() => void> = []
   // Per-file write queues. Each entry carries a resolve callback so
@@ -591,6 +633,22 @@ class Project {
     this.flushTimer = null
     this.activeDrain = null
     this.writeQueues = new Map()
+    this.mirror = undefined
+  }
+
+  setMirror(mirror: SessionMirror): void {
+    this.mirror = mirror
+  }
+
+  fireMirror(filePath: string, entries: unknown[]): void {
+    if (!this.mirror) return
+    try {
+      this.mirror(filePath, entries)
+    } catch (e) {
+      logForDebugging(`[SessionMirror] mirror failed for ${filePath}: ${e}`, {
+        level: 'error',
+      })
+    }
   }
 
   private incrementPendingWrites(): void {
@@ -615,6 +673,10 @@ class Project {
     } finally {
       this.decrementPendingWrites()
     }
+  }
+
+  trackExternalWrite<T>(fn: () => Promise<T>): Promise<T> {
+    return this.trackWrite(fn)
   }
 
   private enqueueWrite(filePath: string, entry: Entry): Promise<void> {
@@ -665,6 +727,7 @@ class Project {
 
       let content = ''
       const resolvers: Array<() => void> = []
+      const mirrored: Entry[] | undefined = this.mirror ? [] : undefined
 
       for (const { entry, resolve } of batch) {
         const line = jsonStringify(entry) + '\n'
@@ -672,6 +735,10 @@ class Project {
         if (content.length + line.length >= this.MAX_CHUNK_BYTES) {
           // Flush chunk and resolve its entries before starting a new one
           await this.appendToFile(filePath, content)
+          if (mirrored) {
+            this.fireMirror(filePath, mirrored.slice())
+            mirrored.length = 0
+          }
           for (const r of resolvers) {
             r()
           }
@@ -681,10 +748,12 @@ class Project {
 
         content += line
         resolvers.push(resolve)
+        mirrored?.push(entry)
       }
 
       if (content.length > 0) {
         await this.appendToFile(filePath, content)
+        if (mirrored) this.fireMirror(filePath, mirrored)
         for (const r of resolvers) {
           r()
         }
@@ -1084,6 +1153,14 @@ class Project {
           gitBranch,
           slug,
         }
+        if (
+          transcriptMessage.type === 'user' &&
+          transcriptMessage.toolUseResult != null
+        ) {
+          transcriptMessage.toolUseResult = truncateOriginalFileForTranscript(
+            transcriptMessage.toolUseResult,
+          )
+        }
         await this.appendEntry(transcriptMessage)
         if (isChainParticipant(message)) {
           parentUuid = message.uuid
@@ -1096,7 +1173,7 @@ class Project {
       if (!isSidechain) {
         const text = getFirstMeaningfulUserMessageTextContent(messages)
         if (text) {
-          const flat = text.replace(/\n/g, ' ').trim()
+          const flat = text.replaceAll('\n', ' ').trim()
           this.currentSessionLastPrompt =
             flat.length > 200 ? flat.slice(0, 200).trim() + '…' : flat
         }
@@ -1753,7 +1830,7 @@ export async function hydrateFromCCRv2InternalEvents(
 function extractFirstPrompt(transcript: TranscriptMessage[]): string {
   const textContent = getFirstMeaningfulUserMessageTextContent(transcript)
   if (textContent) {
-    let result = textContent.replace(/\n/g, ' ').trim()
+    let result = textContent.replaceAll('\n', ' ').trim()
 
     // Store a reasonably long version for display-time truncation
     // The actual truncation will be applied at display time based on terminal width
@@ -2652,6 +2729,7 @@ function appendEntryToFile(
     fs.mkdirSync(dirname(fullPath), { mode: 0o700 })
     fs.appendFileSync(fullPath, line, { mode: 0o600 })
   }
+  getProject().fireMirror(fullPath, [entry])
 }
 
 /**
@@ -4403,39 +4481,28 @@ export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
   return loadSubagentTranscripts(agentIds)
 }
 
+// Attachment types kept out of the transcript for non-ant users.
+const TRANSCRIPT_EXCLUDED_ATTACHMENT_TYPES = new Set<string>([])
+
 // Exported so useLogMessages can sync-compute the last loggable uuid
 // without awaiting recordTranscript's return value (race-free hint tracking).
 export function isLoggableMessage(m: Message): boolean {
   if (m.type === 'progress') return false
-  // IMPORTANT: We deliberately filter out most attachments for non-ants because
-  // they have sensitive info for training that we don't want exposed to the public.
-  // When enabled, we allow hook_additional_context through since it contains
-  // user-configured hook output that is useful for session context on resume.
-  if (m.type === 'attachment' && getUserType() !== 'ant') {
-    if (
-      m.attachment.type === 'hook_additional_context' &&
-      isEnvTruthy(process.env.CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT)
-    ) {
-      return true
-    }
-    // Deferred-tool markers must reach the transcript so `-p --resume` can
-    // find them.
-    if (m.attachment.type === 'hook_deferred_tool') {
-      return true
-    }
-    // Delta announcements (deferred tools, MCP instructions, agent listing,
-    // companion intro, skill listing) are part of the prompt prefix; persist
-    // them so a resumed session rebuilds the same prefix and keeps its prompt
-    // cache.
-    if (
-      m.attachment.type === 'deferred_tools_delta' ||
-      m.attachment.type === 'mcp_instructions_delta' ||
-      m.attachment.type === 'agent_listing_delta' ||
-      m.attachment.type === 'companion_intro' ||
-      m.attachment.type === 'skill_listing'
-    ) {
-      return true
-    }
+  // hook_success attachments with no output carry nothing worth persisting.
+  if (
+    m.type === 'attachment' &&
+    m.attachment.type === 'hook_success' &&
+    !m.attachment.content &&
+    !m.attachment.stdout?.trim() &&
+    !m.attachment.stderr?.trim()
+  ) {
+    return false
+  }
+  if (
+    m.type === 'attachment' &&
+    getUserType() !== 'ant' &&
+    TRANSCRIPT_EXCLUDED_ATTACHMENT_TYPES.has(m.attachment.type)
+  ) {
     return false
   }
   return true
@@ -4897,7 +4964,9 @@ async function readLiteMetadata(
       ? rawSessionKind
       : undefined
   const agentSetting = extractJsonStringField(head, 'agentSetting')
-  const entrypoint = extractJsonStringField(head, 'entrypoint')
+  const entrypoint =
+    extractJsonStringField(head, 'entrypoint') ??
+    extractLastJsonStringField(tail, 'entrypoint')
   // Sessions started via /loop are hidden from /resume (see enrichLog)
   const isLoopSession = head.includes('<command-name>/loop</command-name>')
 
@@ -4922,7 +4991,7 @@ async function readLiteMetadata(
     extractLastJsonStringField(head, 'customTitle') ??
     extractLastJsonStringField(tail, 'aiTitle') ??
     extractLastJsonStringField(head, 'aiTitle')
-  const summary = extractLastJsonStringField(tail, 'summary')
+  const summary = extractLastJsonStringFieldOfType(tail, 'summary', 'summary')
   const tag = extractLastJsonStringField(tail, 'tag')
   const gitBranch =
     extractLastJsonStringField(tail, 'gitBranch') ??
@@ -5011,7 +5080,7 @@ function extractFirstPromptFromChunk(chunk: string): string {
       for (const text of texts) {
         if (!text) continue
 
-        let result = text.replace(/\n/g, ' ').trim()
+        let result = text.replaceAll('\n', ' ').trim()
 
         // Skip command messages (slash commands) but remember the first one
         // as a fallback title. Matches skip logic in
@@ -5066,6 +5135,30 @@ function extractFirstPromptFromChunk(chunk: string): string {
 }
 
 /**
+ * Scan `text` backwards line by line for the last JSONL entry of the given
+ * type and return its `key` string field (only lines of that type count).
+ */
+function extractLastJsonStringFieldOfType(
+  text: string,
+  type: string,
+  key: string,
+): string | undefined {
+  const prefix = `{"type":"${type}"`
+  let end = text.length
+  while (end > 0) {
+    const nl = text.lastIndexOf('\n', end - 1)
+    const line = text.slice(nl + 1, end)
+    end = nl
+    if (line.startsWith(prefix)) {
+      const value = extractJsonStringField(line, key)
+      if (value !== undefined) return value
+    }
+    if (nl < 0) break
+  }
+  return undefined
+}
+
+/**
  * Like extractJsonStringField but returns the first `maxLen` characters of the
  * value even when the closing quote is missing (truncated buffer). Newline
  * escapes are replaced with spaces and the result is trimmed.
@@ -5095,7 +5188,7 @@ function extractJsonStringFieldPrefix(
       collected++
     }
     const raw = text.slice(valueStart, i)
-    return raw.replace(/\\n/g, ' ').replace(/\\t/g, ' ').trim()
+    return raw.replaceAll('\\n', ' ').replaceAll('\\t', ' ').trim()
   }
   return ''
 }
