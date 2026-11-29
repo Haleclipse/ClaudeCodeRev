@@ -41,6 +41,9 @@ const proactiveModule =
   feature('PROACTIVE') || feature('KAIROS')
     ? require('../proactive/index.js')
     : null
+const loopFireModule = feature('LOOP_DYNAMIC')
+  ? (require('../utils/loopFire.js') as typeof import('../utils/loopFire.js'))
+  : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 // Gated; contents not visible in this build.
 const routinesModule: {
@@ -91,7 +94,9 @@ export function useScheduledTasks({
     // primary use case for scheduled tasks.
     const enqueueForLead = (prompt: string) =>
       enqueuePendingNotification({
-        value: prompt,
+        // Expands the /loop sentinels (autonomous loop, loop.md); other
+        // prompts pass through unchanged.
+        value: loopFireModule!.resolveLoopDefaultFire(prompt),
         mode: 'prompt',
         priority: 'later',
         isMeta: true,
