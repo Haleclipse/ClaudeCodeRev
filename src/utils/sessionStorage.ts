@@ -5307,6 +5307,11 @@ export async function getSessionFilesLite(
  * Returns the enriched log, or null if the log has no meaningful content
  * (no firstPrompt, no customTitle — e.g., metadata-only session files).
  */
+// Entrypoints of -p / SDK sessions. Interactive /resume filters these
+// sessions out; when the current process itself is one of them (e.g.
+// claude --continue -p), they stay listed.
+const SDK_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
+
 async function enrichLog(
   log: LogOption,
   readBuf: Buffer,
@@ -5359,17 +5364,15 @@ async function enrichLog(
     )
     return null
   }
-  if (
-    meta.entrypoint === 'sdk-cli' ||
-    meta.entrypoint === 'sdk-ts' ||
-    meta.entrypoint === 'sdk-py'
-  ) {
+  // SDK and /loop sessions are kept when the current process is SDK / -p.
+  const isSdkProcess = SDK_ENTRYPOINTS.has(getEntrypoint() ?? '')
+  if (!isSdkProcess && SDK_ENTRYPOINTS.has(meta.entrypoint ?? '')) {
     logForDebugging(
       `Session ${log.sessionId} filtered from /resume: entrypoint=${meta.entrypoint}`,
     )
     return null
   }
-  if (meta.isLoopSession) {
+  if (!isSdkProcess && meta.isLoopSession) {
     logForDebugging(
       `Session ${log.sessionId} filtered from /resume: /loop session`,
     )
