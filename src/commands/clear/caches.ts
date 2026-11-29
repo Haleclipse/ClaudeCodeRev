@@ -83,10 +83,15 @@ export function clearSessionCaches(
   // 'session_start' on the next getMemoryFiles() call.
   resetGetMemoryFilesCache('session_start')
 
-  // Clear stored image paths cache
+  // Clear stored image paths and image descriptions caches
   setAppState?.(prev => {
-    if (prev.storedImagePaths.size === 0) return prev
-    return { ...prev, storedImagePaths: new Map() }
+    if (prev.storedImagePaths.size === 0 && prev.imageDescriptions.size === 0)
+      return prev
+    return {
+      ...prev,
+      storedImagePaths: new Map(),
+      imageDescriptions: new Map(),
+    }
   })
 
   // Clear all session ingress caches (lastUuidMap, sequentialAppendBySession)
