@@ -2691,6 +2691,9 @@ export function REPL({
   // readFileState is a 100-entry LRU; once it evicts a CLAUDE.md path,
   // the next discovery cycle re-injects it. Cleared in clearConversation.
   const loadedNestedMemoryPathsRef = useRef(new Set<string>())
+  // Session-scoped environment variables for shell commands, handed to tools
+  // as ToolUseContext.sessionEnvVars. Cleared in clearConversation.
+  const sessionEnvVarsRef = useRef(new Map<string, string>())
   // Session-level relevant-memory selector conversation (cached manifest +
   // prior selections). Reset in clearConversation and on compaction.
   const memorySelectorRef = useRef(createMemorySelector())
@@ -3386,6 +3389,7 @@ export function REPL({
         onInstallIDEExtension: setIDEToInstallExtension,
         nestedMemoryAttachmentTriggers: new Set<string>(),
         loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
+        sessionEnvVars: sessionEnvVarsRef.current,
         dynamicSkillDirTriggers: new Set<string>(),
         discoveredSkillNames: discoveredSkillNamesRef.current,
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
@@ -4266,6 +4270,7 @@ export function REPL({
           discoveredSkillNames: discoveredSkillNamesRef.current,
           discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
           loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
+          sessionEnvVars: sessionEnvVarsRef.current,
           memorySelector: memorySelectorRef.current,
           getAppState: () => store.getState(),
           setAppState,
@@ -6715,6 +6720,7 @@ export function REPL({
                           discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
                           loadedNestedMemoryPaths:
                             loadedNestedMemoryPathsRef.current,
+                          sessionEnvVars: sessionEnvVarsRef.current,
                           memorySelector: memorySelectorRef.current,
                           getAppState: () => store.getState(),
                           setAppState,
@@ -6879,6 +6885,7 @@ export function REPL({
                         setMessages={setMessages}
                         readFileState={readFileState.current}
                         memorySelector={memorySelectorRef.current}
+                        sessionEnvVars={sessionEnvVarsRef.current}
                         getAppState={() => store.getState()}
                         setConversationId={setConversationId}
                         resultDedupState={resultDedupStateRef.current}
@@ -7054,6 +7061,7 @@ export function REPL({
                           feature('VOICE_MODE') ? insertTextRef : undefined
                         }
                         voiceInterimRange={voice.interimRange}
+                        sessionEnvVars={sessionEnvVarsRef.current}
                       />
                       <SessionBackgroundHint
                         onBackgroundSession={handleBackgroundSession}
