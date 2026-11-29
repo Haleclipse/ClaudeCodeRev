@@ -12,10 +12,9 @@ import {
   permissionModeFromString,
   toExternalPermissionMode,
 } from '../utils/permissions/PermissionMode.js'
-import {
-  notifyPermissionModeChanged,
-  notifySessionMetadataChanged,
-  type SessionExternalMetadata,
+import type {
+  SessionExternalMetadata,
+  SessionState,
 } from '../utils/sessionState.js'
 import { updateSettingsForSource } from '../utils/settings/settings.js'
 import type { AppState } from './AppStateStore.js'
@@ -26,27 +25,28 @@ export function externalMetadataToAppState(
 ): (prev: AppState) => AppState {
   return prev => ({
     ...prev,
-    ...(typeof metadata.permission_mode === 'string'
-      ? {
-          toolPermissionContext: {
-            ...prev.toolPermissionContext,
-            mode: permissionModeFromString(metadata.permission_mode),
-          },
-        }
-      : {}),
-    ...(typeof metadata.is_ultraplan_mode === 'boolean'
-      ? { isUltraplanMode: metadata.is_ultraplan_mode }
-      : {}),
+    ...(typeof metadata.permission_mode === 'string' && {
+      toolPermissionContext: {
+        ...prev.toolPermissionContext,
+        mode: permissionModeFromString(metadata.permission_mode),
+      },
+    }),
+    ...(typeof metadata.is_ultraplan_mode === 'boolean' && {
+      isUltraplanMode: metadata.is_ultraplan_mode,
+    }),
   })
 }
 
-export function onChangeAppState({
-  newState,
-  oldState,
-}: {
-  newState: AppState
-  oldState: AppState
-}) {
+export function onChangeAppState(
+  {
+    newState,
+    oldState,
+  }: {
+    newState: AppState
+    oldState: AppState
+  },
+  sessionState?: SessionState,
+) {
   // toolPermissionContext.mode — single choke point for CCR/SDK mode sync.
   //
   // Prior to this block, mode changes were relayed to CCR by only 2 of 8+
@@ -59,9 +59,9 @@ export function onChangeAppState({
   // of sync with the CLI's actual mode.
   //
   // Hooking the diff here means ANY setAppState call that changes the mode
-  // notifies CCR (via notifySessionMetadataChanged → ccrClient.reportMetadata)
-  // and the SDK status stream (via notifyPermissionModeChanged → registered
-  // in print.ts). The scattered callsites above need zero changes.
+  // notifies CCR (via sessionState.notifyMetadataChanged → ccrClient.reportMetadata)
+  // and the SDK status stream (via sessionState.notifyPermissionModeChanged →
+  // registered in print.ts). The scattered callsites above need zero changes.
   const prevMode = oldState.toolPermissionContext.mode
   const newMode = newState.toolPermissionContext.mode
   if (prevMode !== newMode) {
@@ -83,12 +83,12 @@ export function onChangeAppState({
         !oldState.isUltraplanMode
           ? true
           : null
-      notifySessionMetadataChanged({
+      sessionState?.notifyMetadataChanged({
         permission_mode: newExternal,
         is_ultraplan_mode: isUltraplan,
       })
     }
-    notifyPermissionModeChanged(newMode)
+    sessionState?.notifyPermissionModeChanged(newMode)
   }
 
   // mainLoopModel: remove it from settings?
