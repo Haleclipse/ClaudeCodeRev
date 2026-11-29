@@ -31,65 +31,46 @@ function RenderOnceAndExit({
   return <>{children}</>
 }
 
-// DEC synchronized update markers used by terminals
-const SYNC_START = '\x1B[?2026h'
-const SYNC_END = '\x1B[?2026l'
-
-/**
- * Extracts content from the first complete frame in Ink's output.
- * Ink with non-TTY stdout outputs multiple frames, each wrapped in DEC synchronized
- * update sequences ([?2026h ... [?2026l). We only want the first frame's content.
- */
-function extractFirstFrame(output: string): string {
-  const startIndex = output.indexOf(SYNC_START)
-  if (startIndex === -1) return output
-
-  const contentStart = startIndex + SYNC_START.length
-  const endIndex = output.indexOf(SYNC_END, contentStart)
-  if (endIndex === -1) return output
-
-  return output.slice(contentStart, endIndex)
-}
-
 /**
  * Renders a React node to a string with ANSI escape codes (for terminal output).
  */
-export function renderToAnsiString(
+export async function renderToAnsiString(
   node: React.ReactNode,
   columns?: number,
 ): Promise<string> {
-  return new Promise(async resolve => {
-    let output = ''
+  let output = ''
+  let captured = false
 
-    // Capture all writes. Set .columns so Ink (ink.tsx:~165) picks up a
-    // chosen width instead of PassThrough's undefined → 80 fallback —
-    // useful for rendering at terminal width for file dumps that should
-    // match what the user sees on screen.
-    const stream = new PassThrough()
-    if (columns !== undefined) {
-      ;(stream as unknown as { columns: number }).columns = columns
-    }
-    stream.on('data', chunk => {
-      output += chunk.toString()
-    })
-
-    // Render the component wrapped in RenderOnceAndExit
-    // Non-TTY stdout (PassThrough) gives full-frame output instead of diffs
-    const instance = await render(
-      <RenderOnceAndExit>{node}</RenderOnceAndExit>,
-      {
-        stdout: stream as unknown as NodeJS.WriteStream,
-        patchConsole: false,
-      },
-    )
-
-    // Wait for the component to exit naturally
-    await instance.waitUntilExit()
-
-    // Extract only the first frame's content to avoid duplication
-    // (Ink outputs multiple frames in non-TTY mode)
-    await resolve(extractFirstFrame(output))
+  // Capture the first write. Set .columns so Ink (ink.tsx:~165) picks up a
+  // chosen width instead of PassThrough's undefined → 80 fallback —
+  // useful for rendering at terminal width for file dumps that should
+  // match what the user sees on screen.
+  const stream = new PassThrough()
+  if (columns !== undefined) {
+    ;(stream as unknown as { columns: number }).columns = columns
+  }
+  stream.on('data', chunk => {
+    // Keep only the first frame's write to avoid duplication (Ink outputs
+    // multiple frames in non-TTY mode); later writes are ignored.
+    if (captured) return
+    captured = true
+    output = chunk.toString()
   })
+
+  // Render the component wrapped in RenderOnceAndExit
+  // Non-TTY stdout (PassThrough) gives full-frame output instead of diffs
+  const instance = await render(
+    <RenderOnceAndExit>{node}</RenderOnceAndExit>,
+    {
+      stdout: stream as unknown as NodeJS.WriteStream,
+      patchConsole: false,
+    },
+  )
+
+  // Wait for the component to exit naturally
+  await instance.waitUntilExit()
+
+  return output
 }
 
 /**
