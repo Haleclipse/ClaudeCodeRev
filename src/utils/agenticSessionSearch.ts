@@ -7,12 +7,15 @@ import { FileReadTool } from '../tools/FileReadTool/FileReadTool.js'
 import { GrepTool } from '../tools/GrepTool/GrepTool.js'
 import type { LogOption } from '../types/logs.js'
 import type { Message } from '../types/message.js'
+import { NOOP_AGENT_LIFECYCLE } from './agentLifecycle.js'
 import { uniq } from './array.js'
+import { NOOP_SET_CLASSIFIER_APPROVALS } from './classifierApprovals.js'
 import { logForDebugging } from './debug.js'
 import {
   createFileStateCacheWithSizeLimit,
   READ_FILE_STATE_CACHE_SIZE,
 } from './fileStateCache.js'
+import { NOOP_SESSION_HOOKS_REGISTRY } from './hooks/noopSessionHooksRegistry.js'
 import { getLogDisplayTitle, logError } from './log.js'
 import { createUserMessage } from './messages.js'
 import { getMainLoopModel } from './model/model.js'
@@ -20,6 +23,7 @@ import { expandPath } from './path.js'
 import { hasPermissionsToUseTool } from './permissions/permissions.js'
 import { getSessionIdFromLog } from './sessionStorage.js'
 import { jsonParse } from './slowOperations.js'
+import { NOOP_TEAMMATE_COLORS } from './swarm/teammateColors.js'
 import { asSystemPrompt } from './systemPromptType.js'
 import { NOOP_TASK_REGISTRY } from './task/noopTaskRegistry.js'
 
@@ -93,6 +97,12 @@ function createSearchToolUseContext(
     setAppState: () => {},
     setToolPermissionContext: () => {},
     taskRegistry: NOOP_TASK_REGISTRY,
+    sessionHooksRegistry: NOOP_SESSION_HOOKS_REGISTRY,
+    setClassifierApprovals: NOOP_SET_CLASSIFIER_APPROVALS,
+    setReplContext: () => {},
+    setWebBrowserSlice: () => {},
+    agentLifecycle: NOOP_AGENT_LIFECYCLE,
+    teammateColors: NOOP_TEAMMATE_COLORS,
     messages,
     turnStartIndex: 0,
     setInProgressToolUseIDs: () => {},
