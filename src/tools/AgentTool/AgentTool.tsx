@@ -643,6 +643,18 @@ export const AgentTool = buildTool({
       isForkPath,
     )
 
+    // Record the agent types invoked this session (new Set on first use)
+    rootSetAppState(prev =>
+      prev.agentTypesInvokedThisSession.has(selectedAgent.agentType)
+        ? prev
+        : {
+            ...prev,
+            agentTypesInvokedThisSession: new Set(
+              prev.agentTypesInvokedThisSession,
+            ).add(selectedAgent.agentType),
+          },
+    )
+
     logEvent('tengu_agent_tool_selected', {
       agent_type:
         selectedAgent.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1387,6 +1399,7 @@ export const AgentTool = buildTool({
                         error: errMsg,
                         setAppState: rootSetAppState,
                         toolUseId: toolUseContext.toolUseId,
+                        finalMessage: extractPartialResult(agentMessages),
                         ...worktreeResult,
                       })
                     } finally {
@@ -1399,7 +1412,6 @@ export const AgentTool = buildTool({
                   })
 
                   // Return async_launched result immediately
-                        finalMessage: extractPartialResult(agentMessages),
                   const canReadOutputFile = toolUseContext.options.tools.some(
                     t =>
                       toolMatchesName(t, FILE_READ_TOOL_NAME) ||
