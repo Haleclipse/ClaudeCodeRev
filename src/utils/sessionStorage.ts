@@ -4512,9 +4512,7 @@ export async function loadSubagentTranscripts(
 }
 
 // Globs the session's subagents dir directly — unlike AppState.tasks, this survives task eviction.
-export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
-  [agentId: string]: Message[]
-}> {
+export async function listSubagentIdsFromDisk(): Promise<string[]> {
   const subagentsDir = join(
     getSessionProjectDir() ?? getProjectDir(getOriginalCwd()),
     getSessionId(),
@@ -4524,16 +4522,21 @@ export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
   try {
     entries = await readdir(subagentsDir, { withFileTypes: true })
   } catch {
-    return {}
+    return []
   }
   // Filename format is the inverse of getAgentTranscriptPath() — keep in sync.
-  const agentIds = entries
+  return entries
     .filter(
       d =>
         d.isFile() && d.name.startsWith('agent-') && d.name.endsWith('.jsonl'),
     )
     .map(d => d.name.slice('agent-'.length, -'.jsonl'.length))
-  return loadSubagentTranscripts(agentIds)
+}
+
+export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
+  [agentId: string]: Message[]
+}> {
+  return loadSubagentTranscripts(await listSubagentIdsFromDisk())
 }
 
 // Attachment types kept out of the transcript for non-ant users.

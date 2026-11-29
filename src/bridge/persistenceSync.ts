@@ -1,14 +1,13 @@
-import { readFile, stat } from 'fs/promises'
 import { getSessionId } from '../bootstrap/state.js'
 import type { AgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
 import { isENOENT } from '../utils/errors.js'
+import { readLinesReverse } from '../utils/fsOperations.js'
 import { isCompactBoundaryMessage } from '../utils/messages.js'
 import {
   getAgentTranscriptPath,
   getTranscriptPathForSession,
 } from '../utils/sessionStorage.js'
-import { SKIP_PRECOMPACT_THRESHOLD } from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import type {
   InternalEventReaders,
@@ -96,54 +95,31 @@ export async function syncTranscriptToServer(
 
 /**
  * Uploadable entries after the last compact boundary in a transcript file
- * whose uuid the server doesn't have. Missing files yield nothing; files over
- * SKIP_PRECOMPACT_THRESHOLD are skipped rather than read whole.
+ * whose uuid the server doesn't have, read backwards from the end of the file
+ * up to that boundary. Missing files yield nothing.
  */
 async function readEntriesMissingOnServer(
   path: string,
   serverUuids: Set<string>,
 ): Promise<UploadableEntry[]> {
-  let size: number
-  try {
-    size = (await stat(path)).size
-  } catch (e) {
-    if (isENOENT(e)) return []
-    throw e
-  }
-  if (size > SKIP_PRECOMPACT_THRESHOLD) {
-    logForDebugging(
-      `[persistence-sync] Skipping ${path} — ${size} bytes exceeds ${SKIP_PRECOMPACT_THRESHOLD} threshold`,
-    )
-    return []
-  }
-  let content: string
-  try {
-    content = await readFile(path, 'utf8')
-  } catch (e) {
-    if (isENOENT(e)) return []
-    throw e
-  }
-  const lines = content.split('\n').filter(Boolean)
   const entries: UploadableEntry[] = []
-  let lastBoundaryIndex = -1
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (!line) continue
-    let parsed: unknown
-    try {
-      parsed = jsonParse(line)
-    } catch {
-      continue
+  try {
+    for await (const line of readLinesReverse(path)) {
+      let parsed: unknown
+      try {
+        parsed = jsonParse(line)
+      } catch {
+        continue
+      }
+      if (!isUploadableEntry(parsed)) continue
+      if (isCompactBoundaryMessage(parsed as never)) break
+      if (!serverUuids.has(parsed.uuid)) entries.push(parsed)
     }
-    if (!isUploadableEntry(parsed)) continue
-    entries.push(parsed)
-    if (isCompactBoundaryMessage(parsed as never)) {
-      lastBoundaryIndex = entries.length - 1
-    }
+  } catch (e) {
+    if (isENOENT(e)) return []
+    throw e
   }
-  return entries
-    .slice(lastBoundaryIndex + 1)
-    .filter(entry => !serverUuids.has(entry.uuid))
+  return entries.reverse()
 }
 
 function isUploadableEntry(value: unknown): value is UploadableEntry {

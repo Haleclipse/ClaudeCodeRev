@@ -44,7 +44,7 @@ import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
 import {
   clearInternalEventWriter,
   getCurrentSessionTitle,
-  loadAllSubagentTranscriptsFromDisk,
+  listSubagentIdsFromDisk,
   setInternalEventWriter,
 } from '../utils/sessionStorage.js'
 import {
@@ -142,8 +142,8 @@ export async function initReplBridge(
       const generation = ++persistenceGeneration
       void (async () => {
         try {
-          const subagents = await loadAllSubagentTranscriptsFromDisk()
-          await syncTranscriptToServer(writer, readers, Object.keys(subagents))
+          const subagentIds = await listSubagentIdsFromDisk()
+          await syncTranscriptToServer(writer, readers, subagentIds)
         } catch (err) {
           logForDebugging(
             `[bridge:repl] Persistence sync failed: ${errorMessage(err)}`,
@@ -453,12 +453,13 @@ export async function initReplBridge(
     onInboundMessage,
     onUserMessage,
     // v2 sessions authenticate with the bridge OAuth token
-    onSessionEstablished: sessionId =>
+    onSessionEstablished: sessionId => {
       startClientPresence(toInfraSessionId(sessionId), baseUrl, () => {
         const token = getBridgeAccessToken()
         if (!token) return {}
         return { Authorization: `Bearer ${token}` }
-      }),
+      })
+    },
     onPermissionResponse,
     onInterrupt,
     onSetModel,
