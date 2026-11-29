@@ -1,6 +1,7 @@
 import figures from 'figures'
 import * as React from 'react'
 import type { SettingSource } from 'src/utils/settings/constants.js'
+import { BLACK_CIRCLE } from '../../constants/figures.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../ink.js'
 import type { ResolvedAgent } from '../../tools/AgentTool/agentDisplay.js'
@@ -19,6 +20,7 @@ import { getAgentSourceDisplayName } from './utils.js'
 type Props = {
   source: SettingSource | 'all' | 'built-in' | 'plugin'
   agents: ResolvedAgent[]
+  runningByType?: ReadonlyMap<string, number>
   onBack: () => void
   onSelect: (agent: AgentDefinition) => void
   onCreateNew?: () => void
@@ -28,6 +30,7 @@ type Props = {
 export function AgentsList({
   source,
   agents,
+  runningByType,
   onBack,
   onSelect,
   onCreateNew,
@@ -76,6 +79,9 @@ export function AgentsList({
     const textColor = !isBuiltIn && isSelected ? 'suggestion' : undefined
 
     const resolvedModel = resolveAgentModelDisplay(agent)
+    const runningCount = isOverridden
+      ? 0
+      : (runningByType?.get(agent.agentType) ?? 0)
 
     return (
       <Box key={`${agent.agentType}-${agent.source}`}>
@@ -95,6 +101,12 @@ export function AgentsList({
           <Text dimColor={true} color={textColor}>
             {' · '}
             {agent.memory} memory
+          </Text>
+        )}
+        {runningCount > 0 && (
+          <Text color="success">
+            {' '}
+            {BLACK_CIRCLE} {runningCount} running
           </Text>
         )}
         {overriddenBy && (
@@ -283,7 +295,7 @@ export function AgentsList({
     >
       {changes && changes.length > 0 && (
         <Box marginTop={1}>
-          <Text dimColor>{changes[changes.length - 1]}</Text>
+          <Text dimColor>{changes.at(-1)}</Text>
         </Box>
       )}
       <Box

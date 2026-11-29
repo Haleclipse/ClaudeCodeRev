@@ -44,9 +44,27 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
   const agentDefinitions = useAppState(s => s.agentDefinitions)
   const mcpTools = useAppState(s => s.mcp.tools)
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
+  const tasks = useAppState(s => s.tasks)
   const setAppState = useSetAppState()
   const { allAgents, activeAgents: agents } = agentDefinitions
   const [changes, setChanges] = useState<string[]>([])
+
+  // Live subagent instances per agent type, shown as "● N running" in the list
+  const runningByType = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const task of Object.values(tasks)) {
+      if (
+        task.type === 'local_agent' &&
+        task.agentType !== 'main-session' &&
+        task.status !== 'completed' &&
+        task.status !== 'failed' &&
+        task.status !== 'killed'
+      ) {
+        counts.set(task.agentType, (counts.get(task.agentType) ?? 0) + 1)
+      }
+    }
+    return counts
+  }, [tasks])
 
   // Get MCP tools from app state and merge with local tools
   const mergedTools = useMergedTools(tools, mcpTools, toolPermissionContext)
@@ -132,6 +150,7 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
           <AgentsList
             source={modeState.source}
             agents={resolvedAgents}
+            runningByType={runningByType}
             onBack={() => {
               const exitMessage =
                 changes.length > 0
@@ -234,7 +253,7 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
               />
               {changes.length > 0 && (
                 <Box marginTop={1}>
-                  <Text dimColor>{changes[changes.length - 1]}</Text>
+                  <Text dimColor>{changes.at(-1)}</Text>
                 </Box>
               )}
             </Box>
