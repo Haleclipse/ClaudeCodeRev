@@ -1,6 +1,6 @@
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
-import { getRemoteUrl } from './git.js'
+import { getRemoteUrl, redactGitRemoteCredentials } from './git.js'
 
 export type ParsedRepository = {
   host: string
@@ -38,7 +38,7 @@ export async function detectCurrentRepositoryWithHost(): Promise<ParsedRepositor
 
   try {
     const remoteUrl = await getRemoteUrl()
-    logForDebugging(`Git remote URL: ${remoteUrl}`)
+    logForDebugging(`Git remote URL: ${redactGitRemoteCredentials(remoteUrl)}`)
     if (!remoteUrl) {
       logForDebugging('No git remote URL found')
       repositoryWithHostCache.set(cwd, null)
@@ -47,7 +47,7 @@ export async function detectCurrentRepositoryWithHost(): Promise<ParsedRepositor
 
     const parsed = parseGitRemote(remoteUrl)
     logForDebugging(
-      `Parsed repository: ${parsed ? `${parsed.host}/${parsed.owner}/${parsed.name}` : null} from URL: ${remoteUrl}`,
+      `Parsed repository: ${parsed ? `${parsed.host}/${parsed.owner}/${parsed.name}` : null} from URL: ${redactGitRemoteCredentials(remoteUrl)}`,
     )
     repositoryWithHostCache.set(cwd, parsed)
     return parsed

@@ -288,6 +288,12 @@ export const getRemoteUrl = async (): Promise<string | null> => {
   return getCachedRemoteUrl()
 }
 
+export function redactGitRemoteCredentials<T extends string | null | undefined>(
+  url: T,
+): T {
+  return url == null ? url : (url.replace(/:\/\/[^/]*@/, '://***@') as T)
+}
+
 /**
  * Normalizes a git remote URL to a canonical form for hashing.
  * Converts SSH and HTTPS URLs to the same format: host/owner/repo (lowercase, no .git)
