@@ -10,7 +10,6 @@ import {
 } from '../../services/analytics/index.js'
 import { isConsumerSubscriber } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isENOENT } from '../../utils/errors.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 import { normalizeGitRemoteUrl } from '../../utils/git.js'
@@ -240,9 +239,7 @@ const teamOnboarding = {
   description: 'Help teammates ramp on Claude Code with a guide from your usage',
   allowedTools: ALLOWED_TOOLS,
   contentLength: 0,
-  isEnabled: () =>
-    isEnvTruthy(process.env.CLAUDE_CODE_TEAM_ONBOARDING) ||
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_flint_harbor', false),
+  isEnabled: () => true,
   isHidden: false,
   progressMessage: 'scanning usage data',
   userFacingName() {
