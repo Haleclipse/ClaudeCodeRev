@@ -28,6 +28,10 @@ export type ShellProvider = {
   /**
    * Extra env vars for this shell type.
    * May perform async initialization (e.g., tmux socket setup for bash).
+   * sessionEnvVars is the session-scoped env var map passed through Shell.exec.
    */
-  getEnvironmentOverrides(command: string): Promise<Record<string, string>>
+  getEnvironmentOverrides(
+    command: string,
+    sessionEnvVars?: ReadonlyMap<string, string>,
+  ): Promise<Record<string, string>>
 }

@@ -165,6 +165,7 @@ async function runMonitor(
       ).dangerouslyDisableSandbox,
     }),
     onStdout: batcher.onData,
+    sessionEnvVars: context.sessionEnvVars,
   })
   const handle = await spawnShellTask(
     {

@@ -18,7 +18,6 @@ import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { getPlatform } from '../platform.js'
 import { getSessionEnvironmentScript } from '../sessionEnvironment.js'
-import { getSessionEnvVars } from '../sessionEnvVars.js'
 import { getTempDir } from '../tempfile.js'
 import {
   ensureSocketInitialized,
@@ -221,6 +220,7 @@ export async function createBashShellProvider(
 
     async getEnvironmentOverrides(
       command: string,
+      sessionEnvVars?: ReadonlyMap<string, string>,
     ): Promise<Record<string, string>> {
       // TMUX SOCKET ISOLATION (DEFERRED):
       // We initialize Claude's tmux socket ONLY AFTER the Tmux tool has been used
@@ -249,6 +249,13 @@ export async function createBashShellProvider(
       if (claudeTmuxEnv) {
         env.TMUX = claudeTmuxEnv
       }
+      // Apply session env vars set via /env (child processes only, not the REPL).
+      // Written before the sandbox TMPDIR overrides below.
+      if (sessionEnvVars) {
+        for (const [key, value] of sessionEnvVars) {
+          env[key] = value
+        }
+      }
       if (currentSandboxTmpDir) {
         let posixTmpDir = currentSandboxTmpDir
         if (getPlatform() === 'windows') {
@@ -261,10 +268,6 @@ export async function createBashShellProvider(
         // heredocs work in sandboxed zsh commands.
         // Safe to set unconditionally — non-zsh shells ignore TMPPREFIX.
         env.TMPPREFIX = posixJoin(posixTmpDir, 'zsh')
-      }
-      // Apply session env vars set via /env (child processes only, not the REPL)
-      for (const [key, value] of getSessionEnvVars()) {
-        env[key] = value
       }
       return env
     },
