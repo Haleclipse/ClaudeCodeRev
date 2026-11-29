@@ -15,8 +15,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { fetchUltrareviewQuota } from '../../services/api/ultrareviewQuota.js'
-import { fetchUtilization } from '../../services/api/usage.js'
+import { fetchUltrareviewPreflight } from '../../services/api/ultrareviewQuota.js'
 import type { ToolUseContext } from '../../Tool.js'
 import {
   checkRemoteAgentEligibility,
@@ -24,7 +23,6 @@ import {
   getRemoteTaskSessionUrl,
   registerRemoteAgentTask,
 } from '../../tasks/RemoteAgentTask/RemoteAgentTask.js'
-import { isEnterpriseSubscriber, isTeamSubscriber } from '../../utils/auth.js'
 import { detectCurrentRepositoryWithHost } from '../../utils/detectRepository.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { getDefaultBranch, gitExe } from '../../utils/git.js'
@@ -41,74 +39,44 @@ export function confirmOverage(): void {
 
 export type OverageGate =
   | { kind: 'proceed'; billingNote: string }
-  | { kind: 'not-enabled' }
-  | { kind: 'low-balance'; available: number }
-  | { kind: 'needs-confirm' }
+  | { kind: 'blocked'; message: string; actionUrl: string | null }
+  | { kind: 'needs-confirm'; title: string; body: string; billingNote: string }
 
 /**
  * Determine whether the user can launch an ultrareview and under what
- * billing terms. Fetches quota and utilization in parallel.
+ * billing terms, from the server-side preflight.
  */
 export async function checkOverageGate(): Promise<OverageGate> {
-  // Team and Enterprise plans include ultrareview — no free-review quota
-  // or Extra Usage dialog. The quota endpoint is scoped to consumer plans
-  // (pro/max); hitting it on team/ent would surface a confusing dialog.
-  if (isTeamSubscriber() || isEnterpriseSubscriber()) {
-    return { kind: 'proceed', billingNote: '' }
-  }
-
-  const [quota, utilization] = await Promise.all([
-    fetchUltrareviewQuota(),
-    fetchUtilization().catch(() => null),
-  ])
-
-  // No quota info (non-subscriber or endpoint down) — let it through,
+  const preflight = await fetchUltrareviewPreflight()
+  // No preflight info (not available or endpoint down) — let it through,
   // server-side billing will handle it.
-  if (!quota) {
+  if (!preflight) {
     return { kind: 'proceed', billingNote: '' }
   }
-
-  if (quota.reviews_remaining > 0) {
-    return {
-      kind: 'proceed',
-      billingNote: ` This is free ultrareview ${quota.reviews_used + 1} of ${quota.reviews_limit}.`,
-    }
-  }
-
-  // Utilization fetch failed (transient network error, timeout, etc.) —
-  // let it through, same rationale as the quota fallback above.
-  if (!utilization) {
-    return { kind: 'proceed', billingNote: '' }
-  }
-
-  // Free reviews exhausted — check Extra Usage setup.
-  const extraUsage = utilization.extra_usage
-  if (!extraUsage?.is_enabled) {
-    logEvent('tengu_review_overage_not_enabled', {})
-    return { kind: 'not-enabled' }
-  }
-
-  // Check available balance (null monthly_limit = unlimited).
-  const monthlyLimit = extraUsage.monthly_limit
-  const usedCredits = extraUsage.used_credits ?? 0
-  const available =
-    monthlyLimit === null || monthlyLimit === undefined
-      ? Infinity
-      : monthlyLimit - usedCredits
-
-  if (available < 10) {
-    logEvent('tengu_review_overage_low_balance', { available })
-    return { kind: 'low-balance', available }
-  }
-
-  if (!sessionOverageConfirmed) {
-    logEvent('tengu_review_overage_dialog_shown', {})
-    return { kind: 'needs-confirm' }
-  }
-
-  return {
-    kind: 'proceed',
-    billingNote: ' This review bills as Extra Usage.',
+  const billingNote = preflight.billing_note ? ` ${preflight.billing_note}` : ''
+  switch (preflight.action) {
+    case 'proceed':
+      return { kind: 'proceed', billingNote }
+    case 'blocked':
+      logEvent('tengu_review_overage_blocked', {})
+      return {
+        kind: 'blocked',
+        message:
+          preflight.blocked?.message ??
+          'Ultrareview is unavailable for your organization.',
+        actionUrl: preflight.blocked?.action_url ?? null,
+      }
+    case 'confirm':
+      if (sessionOverageConfirmed) {
+        return { kind: 'proceed', billingNote }
+      }
+      logEvent('tengu_review_overage_dialog_shown', {})
+      return {
+        kind: 'needs-confirm',
+        title: preflight.confirm?.title ?? 'This review bills as usage',
+        body: preflight.confirm?.body ?? 'This review bills as usage (~$10).',
+        billingNote,
+      }
   }
 }
 
@@ -271,6 +239,7 @@ export async function launchRemoteReview(
       description: `ultrareview: ${baseBranch}`,
       signal: context.abortController.signal,
       useBundle: true,
+      bundleBaseRef: mergeBaseSha,
       environmentId: CODE_REVIEW_ENV_ID,
       environmentVariables: {
         BUGHUNTER_BASE_BRANCH: mergeBaseSha,

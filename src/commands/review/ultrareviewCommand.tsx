@@ -4,6 +4,8 @@ import type {
   LocalJSXCommandCall,
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
+import { hasClaudeAiBillingAccess } from '../../utils/billing.js'
+import { isExtraUsageAllowed } from '../extra-usage/index.js'
 import {
   checkOverageGate,
   confirmOverage,
@@ -46,44 +48,39 @@ async function launchAndDone(
 export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   const gate = await checkOverageGate()
 
-  if (gate.kind === 'not-enabled') {
-    onDone(
-      'Free ultrareviews used. Enable Extra Usage at https://claude.ai/settings/billing to continue.',
-      { display: 'system' },
-    )
-    return null
+  switch (gate.kind) {
+    case 'blocked': {
+      const actionLink = gate.actionUrl ? `\n  → ${gate.actionUrl}` : ''
+      // Admin-settings links can be requested via /extra-usage by users
+      // without billing access.
+      const adminHint =
+        gate.actionUrl?.includes('/admin-settings/') &&
+        isExtraUsageAllowed() &&
+        !hasClaudeAiBillingAccess()
+          ? '\n  Run /extra-usage to request this from your admin.'
+          : ''
+      onDone(`${gate.message}${actionLink}${adminHint}`, { display: 'system' })
+      return null
+    }
+    case 'needs-confirm':
+      return (
+        <UltrareviewOverageDialog
+          title={gate.title}
+          body={gate.body}
+          onProceed={async signal => {
+            await launchAndDone(args, context, onDone, gate.billingNote, signal)
+            // Only persist the confirmation flag after a non-aborted launch —
+            // otherwise Escape-during-launch would leave the flag set and
+            // skip this dialog on the next attempt.
+            if (!signal.aborted) confirmOverage()
+          }}
+          onCancel={() =>
+            onDone('Ultrareview cancelled.', { display: 'system' })
+          }
+        />
+      )
+    case 'proceed':
+      await launchAndDone(args, context, onDone, gate.billingNote)
+      return null
   }
-
-  if (gate.kind === 'low-balance') {
-    onDone(
-      `Balance too low to launch ultrareview ($${gate.available.toFixed(2)} available, $10 minimum). Top up at https://claude.ai/settings/billing`,
-      { display: 'system' },
-    )
-    return null
-  }
-
-  if (gate.kind === 'needs-confirm') {
-    return (
-      <UltrareviewOverageDialog
-        onProceed={async signal => {
-          await launchAndDone(
-            args,
-            context,
-            onDone,
-            ' This review bills as Extra Usage.',
-            signal,
-          )
-          // Only persist the confirmation flag after a non-aborted launch —
-          // otherwise Escape-during-launch would leave the flag set and
-          // skip this dialog on the next attempt.
-          if (!signal.aborted) confirmOverage()
-        }}
-        onCancel={() => onDone('Ultrareview cancelled.', { display: 'system' })}
-      />
-    )
-  }
-
-  // gate.kind === 'proceed'
-  await launchAndDone(args, context, onDone, gate.billingNote)
-  return null
 }

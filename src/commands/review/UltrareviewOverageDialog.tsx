@@ -4,11 +4,15 @@ import { Dialog } from '../../components/design-system/Dialog.js'
 import { Box, Text } from '../../ink.js'
 
 type Props = {
+  title: string
+  body: string
   onProceed: (signal: AbortSignal) => Promise<void>
   onCancel: () => void
 }
 
 export function UltrareviewOverageDialog({
+  title,
+  body,
   onProceed,
   onCancel,
 }: Props): React.ReactNode {
@@ -41,21 +45,14 @@ export function UltrareviewOverageDialog({
   }, [onCancel])
 
   const options = [
-    { label: 'Proceed with Extra Usage billing', value: 'proceed' },
+    { label: 'Proceed', value: 'proceed' },
     { label: 'Cancel', value: 'cancel' },
   ]
 
   return (
-    <Dialog
-      title="Ultrareview billing"
-      onCancel={handleCancel}
-      color="background"
-    >
+    <Dialog title={title} onCancel={handleCancel} color="background">
       <Box flexDirection="column" gap={1}>
-        <Text>
-          Your free ultrareviews for this organization are used. Further reviews
-          bill as Extra Usage (pay-per-use).
-        </Text>
+        <Text>{body}</Text>
         {isLaunching ? (
           <Text color="background">Launching…</Text>
         ) : (
