@@ -48,6 +48,38 @@ export function getVisibleAgentTasks(
     .sort((a, b) => a.startTime - b.startTime)
 }
 
+/**
+ * Visible agent tasks minus those whose subagentStatusLine decoration is the
+ * empty string (an empty decoration hides the row).
+ */
+export function getDisplayedAgentTasks(
+  tasks: AppState['tasks'],
+  taskDecorations: AppState['taskDecorations'],
+): LocalAgentTaskState[] {
+  return getVisibleAgentTasks(tasks).filter(
+    t => taskDecorations[t.id]?.content !== '',
+  )
+}
+
+/**
+ * Keep a footer selection on the same agent row when the visible rows change.
+ * Index 0 is the main row; agent rows start at 1. Walks back from the
+ * previously selected row to the nearest id still present and returns its new
+ * position, or 0 when none remain.
+ */
+export function remapSelectedIndex(
+  index: number,
+  prevIds: string[],
+  ids: string[],
+): number {
+  if (index < 1) return index
+  for (let i = Math.min(index, prevIds.length) - 1; i >= 0; i--) {
+    const next = ids.indexOf(prevIds[i]!)
+    if (next !== -1) return next + 1
+  }
+  return 0
+}
+
 export function CoordinatorTaskPanel(): React.ReactNode {
   const tasks = useAppState(s => s.tasks)
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
@@ -123,6 +155,8 @@ export function CoordinatorTaskPanel(): React.ReactNode {
  */
 export function useCoordinatorTaskCount(): number {
   const tasks = useAppState(s => s.tasks)
+  // Read here too; external builds do not use it (the count is 0)
+  const taskDecorations = useAppState(s => s.taskDecorations)
   return React.useMemo(() => {
     if ("external" !== 'ant') return 0
     const count = getVisibleAgentTasks(tasks).length
