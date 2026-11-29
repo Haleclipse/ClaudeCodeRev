@@ -315,17 +315,19 @@ export function computeWheelStep(
   return rows
 }
 
-/** Read CLAUDE_CODE_SCROLL_SPEED, default 1, clamp (0, 20].
+/** Read CLAUDE_CODE_SCROLL_SPEED, default 1 (3 on win32 / Windows Terminal), clamp (0, 20].
  *  Some terminals pre-multiply wheel events (ghostty discrete=3, iTerm2
  *  "faster scroll") — base=1 is correct there. Others send 1 event/notch —
  *  set CLAUDE_CODE_SCROLL_SPEED=3 to match vim/nvim/opencode. We can't
  *  detect which kind of terminal we're in, hence the knob. Called lazily
  *  from initAndLogWheelAccel so globalSettings.env has loaded. */
 export function readScrollSpeedBase(): number {
+  const defaultBase =
+    process.platform === 'win32' || process.env.WT_SESSION ? 3 : 1
   const raw = process.env.CLAUDE_CODE_SCROLL_SPEED
-  if (!raw) return 1
+  if (!raw) return defaultBase
   const n = parseFloat(raw)
-  return Number.isNaN(n) || n <= 0 ? 1 : Math.min(n, 20)
+  return Number.isNaN(n) || n <= 0 ? defaultBase : Math.min(n, 20)
 }
 
 /** Initial wheel accel state. xtermJs=true selects the decay curve.
