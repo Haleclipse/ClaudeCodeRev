@@ -266,7 +266,8 @@ export function logAPIError({
   })
 
   const errStr = getErrorMessage(error)
-  const status = error instanceof APIError ? String(error.status) : undefined
+  const statusCode = error instanceof APIError ? error.status : undefined
+  const status = statusCode !== undefined ? String(statusCode) : undefined
   const errorType = classifyAPIError(error)
 
   // Log detailed connection error info to debug logs (visible via --debug)
@@ -344,11 +345,22 @@ export function logAPIError({
   void logOTelEvent('api_error', {
     model: model,
     error: errStr,
-    status_code: String(status),
+    ...(status !== undefined && { status_code: status }),
     duration_ms: String(durationMs),
     attempt: String(attempt),
     speed: fastMode ? 'fast' : 'normal',
   })
+
+  if (attempt > 1) {
+    void logOTelEvent('api_retries_exhausted', {
+      model: model,
+      error: errStr,
+      ...(status !== undefined && { status_code: status }),
+      total_attempts: String(attempt),
+      total_retry_duration_ms: String(durationMsIncludingRetries),
+      speed: fastMode ? 'fast' : 'normal',
+    })
+  }
 
   // Pass the span to correctly match responses to requests when beta tracing is enabled
   endLLMRequestSpan(llmSpan, {
