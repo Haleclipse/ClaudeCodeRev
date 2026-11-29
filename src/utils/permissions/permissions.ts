@@ -427,14 +427,11 @@ async function runPermissionRequestHooksForHeadlessAgent(
         const finalInput = decision.updatedInput ?? input
         // Persist permission updates if provided
         if (decision.updatedPermissions?.length) {
-          persistPermissionUpdates(decision.updatedPermissions)
-          context.setAppState(prev => ({
-            ...prev,
-            toolPermissionContext: applyPermissionUpdates(
-              prev.toolPermissionContext,
-              decision.updatedPermissions!,
-            ),
-          }))
+          const updates = decision.updatedPermissions
+          persistPermissionUpdates(updates)
+          context.setToolPermissionContext(prev =>
+            applyPermissionUpdates(prev, updates),
+          )
         }
         return {
           behavior: 'allow',
@@ -693,7 +690,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
 
       // Run the auto mode classifier
       const action = formatActionForClassifier(tool.name, input)
-      setClassifierChecking(toolUseID)
+      // The checking indicator lives in AppState. setAppStateForTasks reaches
+      // the root store even when a subagent's setAppState is a no-op.
+      const setClassifierAppState =
+        context.setAppStateForTasks ?? context.setAppState
+      setClassifierChecking(setClassifierAppState, toolUseID)
       let classifierResult
       try {
         classifierResult = await classifyYoloAction(
@@ -704,7 +705,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           context.abortController.signal,
         )
       } finally {
-        clearClassifierChecking(toolUseID)
+        clearClassifierChecking(setClassifierAppState, toolUseID)
       }
 
       // Notify ants when classifier error dumped prompts (will be in /share)

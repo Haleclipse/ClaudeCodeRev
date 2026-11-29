@@ -27,6 +27,7 @@ import {
   type AttributionState,
   createEmptyAttributionState,
 } from '../utils/commitAttribution.js'
+import type { ClassifierApprovalsState } from '../utils/classifierApprovals.js'
 import type { EffortValue } from '../utils/effort.js'
 import type { FileHistoryState } from '../utils/fileHistory.js'
 import type { REPLHookContext } from '../utils/hooks/postSamplingHooks.js'
@@ -37,6 +38,7 @@ import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import type { SettingsJson } from '../utils/settings/types.js'
 import { shouldEnableThinkingByDefault } from '../utils/thinking.js'
+import type { UltraplanSourceInfo } from '../utils/ultraplan/sourceViability.js'
 import type { Store } from './store.js'
 
 export type CompletionBoundary =
@@ -429,6 +431,10 @@ export type AppState = DeepImmutable<{
   activeOverlays: ReadonlySet<string>
   // Fast mode
   fastMode?: boolean
+  // Pasted-image id -> on-disk path (imageStore), capped at MAX_STORED_IMAGE_PATHS
+  storedImagePaths: Map<number, string>
+  // Classifier auto-approvals and in-flight classifier checks, keyed by toolUseID
+  classifierApprovals: ClassifierApprovalsState
   // Advisor model for server-side advisor tool (undefined = disabled).
   advisorModel?: string
   // Effort value
@@ -450,7 +456,10 @@ export type AppState = DeepImmutable<{
   ultraplanPendingChoice?: { plan: string; sessionId: string; taskId: string }
   // Pre-launch permission dialog. Set by /ultraplan (slash or keyword);
   // cleared by UltraplanLaunchDialog on choice.
-  ultraplanLaunchPending?: { ultraplanArg: string }
+  ultraplanLaunchPending?: {
+    ultraplanArg: string
+    sourcePromise?: Promise<UltraplanSourceInfo>
+  }
   // Remote-harness side: set via set_permission_mode control_request,
   // pushed to CCR external_metadata.is_ultraplan_mode by onChangeAppState.
   isUltraplanMode?: boolean
@@ -577,5 +586,7 @@ export function getDefaultAppState(): AppState {
     effortValue: undefined,
     activeOverlays: new Set<string>(),
     fastMode: false,
+    storedImagePaths: new Map(),
+    classifierApprovals: { approvals: new Map(), checking: new Set() },
   }
 }

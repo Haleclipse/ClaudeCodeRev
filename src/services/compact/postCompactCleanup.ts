@@ -2,12 +2,19 @@ import { feature } from 'bun:bundle'
 import type { QuerySource } from '../../constants/querySource.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
 import { getUserContext } from '../../context.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import { clearSpeculativeChecks } from '../../tools/BashTool/bashPermissions.js'
 import { clearClassifierApprovals } from '../../utils/classifierApprovals.js'
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearSessionMessagesCache } from '../../utils/sessionStorage.js'
 import { clearBetaTracingState } from '../../utils/telemetry/betaSessionTracing.js'
 import { resetMicrocompactState } from './microCompact.js'
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const loopFireModule = feature('LOOP_DYNAMIC')
+  ? (require('../../utils/loopFire.js') as typeof import('../../utils/loopFire.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 /**
  * Run cleanup of caches and tracking state after compaction.
@@ -28,7 +35,10 @@ import { resetMicrocompactState } from './microCompact.js'
  * pass querySource — undefined is only safe for callers that are
  * genuinely main-thread-only (/compact, /clear).
  */
-export function runPostCompactCleanup(querySource?: QuerySource): void {
+export function runPostCompactCleanup(
+  querySource?: QuerySource,
+  setAppState?: (f: (prev: AppState) => AppState) => void,
+): void {
   // Subagents (agent:*) run in the same process and share module-level
   // state with the main thread. Only reset main-thread module-level state
   // (context-collapse, memory file cache) for main-thread compacts.
@@ -60,7 +70,7 @@ export function runPostCompactCleanup(querySource?: QuerySource): void {
     resetGetMemoryFilesCache('compact')
   }
   clearSystemPromptSections()
-  clearClassifierApprovals()
+  clearClassifierApprovals(setAppState)
   clearSpeculativeChecks()
   // Intentionally NOT calling resetSentSkillNames(): re-injecting the full
   // skill_listing (~4K tokens) post-compact is pure cache_creation. The
@@ -68,6 +78,9 @@ export function runPostCompactCleanup(querySource?: QuerySource): void {
   // skills, and dynamic additions are handled by skillChangeDetector /
   // cacheUtils resets. See compactConversation() for full rationale.
   clearBetaTracingState()
+  if (feature('LOOP_DYNAMIC') && isMainThreadCompact) {
+    loopFireModule!.resetAutonomousLoopDelivered()
+  }
   if (feature('COMMIT_ATTRIBUTION')) {
     void import('../../utils/attributionHooks.js').then(m =>
       m.sweepFileContentCache(),

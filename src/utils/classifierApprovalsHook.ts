@@ -1,17 +1,15 @@
 /**
- * React hook for classifierApprovals store.
+ * React hook for AppState.classifierApprovals.
  * Split from classifierApprovals.ts so pure-state importers (permissions.ts,
  * toolExecution.ts, postCompactCleanup.ts) do not pull React into print.ts.
  */
 
-import { useSyncExternalStore } from 'react'
-import {
-  isClassifierChecking,
-  subscribeClassifierChecking,
-} from './classifierApprovals.js'
+import { useAppStateMaybeOutsideOfProvider } from '../state/appStoreContext.js'
 
 export function useIsClassifierChecking(toolUseID: string): boolean {
-  return useSyncExternalStore(subscribeClassifierChecking, () =>
-    isClassifierChecking(toolUseID),
+  return (
+    useAppStateMaybeOutsideOfProvider(s =>
+      s.classifierApprovals.checking.has(toolUseID),
+    ) ?? false
   )
 }

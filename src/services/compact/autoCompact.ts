@@ -446,7 +446,7 @@ export async function autoCompactIfNeeded(
     // Reset lastSummarizedMessageId since session memory compaction prunes messages
     // and the old message UUID will no longer exist after the REPL replaces messages
     setLastSummarizedMessageId(undefined)
-    runPostCompactCleanup(querySource)
+    runPostCompactCleanup(querySource, toolUseContext.setAppState)
     // Reset cache read baseline so the post-compact drop isn't flagged as a
     // break. compactConversation does this internally; SM-compact doesn't.
     // BQ 2026-03-01: missing this made 20% of tengu_prompt_cache_break events
@@ -485,7 +485,7 @@ export async function autoCompactIfNeeded(
     // Reset lastSummarizedMessageId since legacy compaction replaces all messages
     // and the old message UUID will no longer exist in the new messages array
     setLastSummarizedMessageId(undefined)
-    runPostCompactCleanup(querySource)
+    runPostCompactCleanup(querySource, toolUseContext.setAppState)
 
     return {
       wasCompacted: true,
