@@ -2,6 +2,7 @@ import axios from 'axios'
 import { readFile, stat } from 'fs/promises'
 import type { Message } from '../../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
+import { buildChunkedContentPayload } from '../../utils/chunkedJsonPayload.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { getAuthHeaders, getUserAgent } from '../../utils/http.js'
@@ -12,8 +13,12 @@ import {
   loadSubagentTranscripts,
   MAX_TRANSCRIPT_READ_BYTES,
 } from '../../utils/sessionStorage.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
 import { redactSensitiveInfo } from '../Feedback.js'
+
+// Fields serialized element by element (arrays) and entry by entry (objects of
+// arrays) when building the request body
+const TRANSCRIPT_ARRAY_FIELDS = new Set(['transcript'])
+const TRANSCRIPT_RECORD_FIELDS = new Set(['subagentTranscripts'])
 
 type TranscriptShareResult = {
   success: boolean
@@ -69,7 +74,15 @@ export async function submitTranscriptShare(
       rawTranscriptJsonl,
     }
 
-    const content = redactSensitiveInfo(jsonStringify(data))
+    const body = buildChunkedContentPayload(
+      data,
+      TRANSCRIPT_ARRAY_FIELDS,
+      TRANSCRIPT_RECORD_FIELDS,
+      {
+        extraOuterFields: { appearance_id: appearanceId },
+        transformInnerChunk: redactSensitiveInfo,
+      },
+    )
 
     await checkAndRefreshOAuthTokenIfNeeded()
 
@@ -86,7 +99,7 @@ export async function submitTranscriptShare(
 
     const response = await axios.post(
       'https://api.anthropic.com/api/claude_code_shared_session_transcripts',
-      { content, appearance_id: appearanceId },
+      body,
       {
         headers,
         timeout: 30000,

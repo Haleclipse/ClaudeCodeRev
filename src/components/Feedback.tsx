@@ -20,6 +20,7 @@ import { startsWithApiErrorPrefix } from '../services/api/errors.js'
 import type { Message } from '../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../utils/auth.js'
 import { openBrowser } from '../utils/browser.js'
+import { buildChunkedContentPayload } from '../utils/chunkedJsonPayload.js'
 import { env } from '../utils/env.js'
 import { tailFile } from '../utils/fsOperations.js'
 import { type GitRepoState, getGitState, getIsGit } from '../utils/git.js'
@@ -46,6 +47,10 @@ const GITHUB_ISSUES_REPO_URL =
   "external" === 'ant'
     ? 'https://github.com/anthropics/claude-cli-internal/issues'
     : 'https://github.com/anthropics/claude-code/issues'
+// Fields of the feedback data serialized element by element (arrays) and
+// entry by entry (objects of arrays) when building the request body
+const FEEDBACK_ARRAY_FIELDS = new Set(['transcript'])
+const FEEDBACK_RECORD_FIELDS = new Set(['subagentTranscripts'])
 const RAW_TRANSCRIPT_TAIL_BYTES = 4 * 1024 * 1024
 const MAX_FEEDBACK_PAYLOAD_BYTES = 8 * 1024 * 1024
 
@@ -710,8 +715,12 @@ async function submitFeedback(
 
   let payloadBytes = 0
   try {
-    const content = jsonStringify(data)
-    payloadBytes = Buffer.byteLength(jsonStringify({ content }), 'utf8')
+    const body = buildChunkedContentPayload(
+      data,
+      FEEDBACK_ARRAY_FIELDS,
+      FEEDBACK_RECORD_FIELDS,
+    )
+    payloadBytes = body.length
     if (payloadBytes > MAX_FEEDBACK_PAYLOAD_BYTES) {
       return { success: false, payloadTooLarge: true }
     }
@@ -733,9 +742,7 @@ async function submitFeedback(
 
     const response = await axios.post(
       'https://api.anthropic.com/api/claude_cli_feedback',
-      {
-        content,
-      },
+      body,
       {
         headers,
         timeout: 30000, // 30 second timeout to prevent hanging
