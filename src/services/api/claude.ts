@@ -816,7 +816,8 @@ function getNonstreamingFallbackTimeoutMs(): number {
 /**
  * Helper generator for non-streaming API requests.
  * Encapsulates the common pattern of creating a withRetry generator,
- * iterating to yield system messages, and returning the final BetaMessage.
+ * iterating to yield system messages, and returning the final BetaMessage
+ * together with the request ID of the non-streaming request.
  */
 export async function* executeNonStreamingRequest(
   clientOptions: {
@@ -841,7 +842,10 @@ export async function* executeNonStreamingRequest(
    * from. Emitted in tengu_nonstreaming_fallback_error for funnel correlation.
    */
   originatingRequestId?: string | null,
-): AsyncGenerator<SystemAPIErrorMessage, BetaMessage> {
+): AsyncGenerator<
+  SystemAPIErrorMessage,
+  { message: BetaMessage; requestId: string | null }
+> {
   const fallbackTimeoutMs = getNonstreamingFallbackTimeoutMs()
   const generator = withRetry(
     () =>
@@ -863,17 +867,20 @@ export async function* executeNonStreamingRequest(
       )
 
       try {
-        // biome-ignore lint/plugin: non-streaming API call
-        return await anthropic.beta.messages.create(
-          {
-            ...adjustedParams,
-            model: normalizeModelStringForAPI(adjustedParams.model),
-          },
-          {
-            signal: retryOptions.signal,
-            timeout: fallbackTimeoutMs,
-          },
-        )
+        const response = await anthropic.beta.messages
+          // biome-ignore lint/plugin: non-streaming API call
+          .create(
+            {
+              ...adjustedParams,
+              model: normalizeModelStringForAPI(adjustedParams.model),
+            },
+            {
+              signal: retryOptions.signal,
+              timeout: fallbackTimeoutMs,
+            },
+          )
+          .withResponse()
+        return { message: response.data, requestId: response.request_id }
       } catch (err) {
         // User aborts are not errors — re-throw immediately without logging
         if (err instanceof APIUserAbortError) throw err
@@ -916,7 +923,7 @@ export async function* executeNonStreamingRequest(
     }
   } while (!e.done)
 
-  return e.value as BetaMessage
+  return e.value as { message: BetaMessage; requestId: string | null }
 }
 
 /**
@@ -1492,6 +1499,9 @@ async function* queryModel(
   const attemptStartTimes: number[] = []
   let stream: Stream<BetaRawMessageStreamEvent> | undefined = undefined
   let streamRequestId: string | null | undefined = undefined
+  // Request ID of the failed streaming attempt when a non-streaming fallback
+  // replaces it; streamRequestId then holds the fallback request's ID.
+  let firstAttemptRequestId: string | null | undefined = undefined
   let clientRequestId: string | undefined = undefined
   // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins -- Response is available in Node 18+ and is used by the SDK
   let streamResponse: Response | undefined = undefined
@@ -2656,7 +2666,9 @@ async function* queryModel(
         fallback_cause:
           fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
-      const result = yield* executeNonStreamingRequest(
+      firstAttemptRequestId = streamRequestId
+      const { message: result, requestId: fallbackRequestId } =
+        yield* executeNonStreamingRequest(
         { model: options.model, source: options.querySource },
         {
           model: options.model,
@@ -2675,6 +2687,7 @@ async function* queryModel(
         params => captureAPIRequest(params, options.querySource),
         streamRequestId,
       )
+      streamRequestId = fallbackRequestId
 
       const m: AssistantMessage = {
         message: {
@@ -2754,8 +2767,12 @@ async function* queryModel(
       })
 
       try {
+        firstAttemptRequestId =
+          streamRequestId ??
+          (failedRequestId !== 'unknown' ? failedRequestId : null)
         // Fall back to non-streaming mode
-        const result = yield* executeNonStreamingRequest(
+        const { message: result, requestId: fallbackRequestId } =
+          yield* executeNonStreamingRequest(
           { model: options.model, source: options.querySource },
           {
             model: options.model,
@@ -2772,6 +2789,7 @@ async function* queryModel(
           params => captureAPIRequest(params, options.querySource),
           failedRequestId,
         )
+        streamRequestId = fallbackRequestId
 
         const m: AssistantMessage = {
           message: {
@@ -2974,6 +2992,7 @@ async function* queryModel(
       messageCount: logMessageCount,
       messageTokens: logMessageTokens,
       requestId: streamRequestId ?? null,
+      firstAttemptRequestId: firstAttemptRequestId ?? null,
       stopReason,
       ttftMs,
       didFallBackToNonStreaming,

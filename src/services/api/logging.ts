@@ -394,6 +394,7 @@ function logAPISuccess({
   attempt,
   ttftMs,
   requestId,
+  firstAttemptRequestId,
   stopReason,
   costUSD,
   didFallBackToNonStreaming,
@@ -420,6 +421,8 @@ function logAPISuccess({
   attempt: number
   ttftMs: number | null
   requestId: string | null
+  /** Request ID of the failed streaming attempt when a non-streaming fallback succeeded */
+  firstAttemptRequestId?: string | null
   stopReason: BetaStopReason | null
   costUSD: number
   didFallBackToNonStreaming: boolean
@@ -474,6 +477,12 @@ function logAPISuccess({
     requestId:
       (requestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS) ??
       undefined,
+    ...(firstAttemptRequestId &&
+      requestId &&
+      firstAttemptRequestId !== requestId && {
+        firstAttemptRequestId:
+          firstAttemptRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
     ...(invocation && {
       invokingRequestId:
         invocation.invokingRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -563,6 +572,7 @@ export function logAPISuccessAndDuration({
   messageCount,
   messageTokens,
   requestId,
+  firstAttemptRequestId,
   stopReason,
   didFallBackToNonStreaming,
   querySource,
@@ -589,6 +599,8 @@ export function logAPISuccessAndDuration({
   messageCount: number
   messageTokens: number
   requestId: string | null
+  /** Request ID of the failed streaming attempt when a non-streaming fallback succeeded */
+  firstAttemptRequestId?: string | null
   stopReason: BetaStopReason | null
   didFallBackToNonStreaming: boolean
   querySource: string
@@ -672,6 +684,7 @@ export function logAPISuccessAndDuration({
     attempt,
     ttftMs,
     requestId,
+    firstAttemptRequestId,
     stopReason,
     costUSD,
     didFallBackToNonStreaming,
