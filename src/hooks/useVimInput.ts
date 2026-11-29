@@ -232,12 +232,10 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       return
     }
 
-    // In idle state, delegate arrow keys to base handler for cursor movement
-    // and history fallback (upOrHistoryUp / downOrHistoryDown)
-    if (
-      state.command.type === 'idle' &&
-      (key.upArrow || key.downArrow || key.leftArrow || key.rightArrow)
-    ) {
+    // In idle state, delegate ↑/↓ to base handler for cursor movement
+    // and history fallback (upOrHistoryUp / downOrHistoryDown). ←/→ fall
+    // through to the h / l mapping below.
+    if (state.command.type === 'idle' && (key.upArrow || key.downArrow)) {
       textInput.onInput(input, key)
       return
     }
