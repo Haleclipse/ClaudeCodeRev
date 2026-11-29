@@ -210,12 +210,18 @@ function mapMessages(
             input: mapValuesDeep(_.input as Record<string, unknown>, f),
           }
         case 'image':
-          return _
+          return redactImageData(_)
         default:
           return undefined
       }
     })
   }) as (UserMessage | AssistantMessage)['message']['content'][]
+}
+
+// Base64 image payloads are replaced with a placeholder in VCR fixtures
+function redactImageData<T extends { source: { type: string } }>(block: T): T {
+  if (block.source.type !== 'base64') return block
+  return { ...block, source: { ...block.source, data: '[IMAGE_DATA]' } }
 }
 
 function mapValuesDeep(
