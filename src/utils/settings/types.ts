@@ -888,43 +888,6 @@ export const SettingsSchema = lazySchema(() =>
             'Enable AI-based classification for Bash(prompt:...) permission rules',
           ),
       }),
-      ...(feature('PROACTIVE') || feature('KAIROS')
-        ? {
-            minSleepDurationMs: z
-              .number()
-              .nonnegative()
-              .int()
-              .optional()
-              .describe(
-                'Minimum duration in milliseconds that the Sleep tool must sleep for. ' +
-                  'Useful for throttling proactive tick frequency.',
-              ),
-            maxSleepDurationMs: z
-              .number()
-              .int()
-              .min(-1)
-              .optional()
-              .describe(
-                'Maximum duration in milliseconds that the Sleep tool can sleep for. ' +
-                  'Set to -1 for indefinite sleep (waits for user input). ' +
-                  'Useful for limiting idle time in remote/managed environments.',
-              ),
-          }
-        : {}),
-      proactive: z
-        .object({
-          autoEnable: z
-            .boolean()
-            .nullable()
-            .optional()
-            .describe(
-              'When true, autonomous background operation is activated automatically at launch (if entitled). ' +
-                'When false or null, the user must opt in via the /proactive command or --proactive flag. ' +
-                'Existing entitlement gates (GrowthBook flag, ZDR, managed-settings) still apply.',
-            ),
-        })
-        .optional()
-        .describe('Autonomous background operation configuration'),
       ...(feature('VOICE_MODE')
         ? {
             voiceEnabled: z
