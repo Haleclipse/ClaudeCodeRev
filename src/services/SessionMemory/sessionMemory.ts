@@ -170,7 +170,7 @@ export function shouldExtractMemory(messages: Message[]): boolean {
     (hasMetTokenThreshold && !hasToolCallsInLastTurn)
 
   if (shouldExtract) {
-    const lastMessage = messages[messages.length - 1]
+    const lastMessage = messages.at(-1)
     if (lastMessage?.uuid) {
       lastMemoryMessageUuid = lastMessage.uuid
     }
@@ -326,7 +326,7 @@ const extractSessionMemory = sequential(async function (
 
   // Log extraction event for tracking frequency
   // Use the token usage from the last message in the conversation
-  const lastMessage = messages[messages.length - 1]
+  const lastMessage = messages.at(-1)
   const usage = lastMessage ? getTokenUsage(lastMessage) : undefined
   const config = getSessionMemoryConfig()
   logEvent('tengu_session_memory_extraction', {
@@ -487,7 +487,7 @@ export function createMemoryFileCanUseTool(memoryPath: string): CanUseToolFn {
  */
 function updateLastSummarizedMessageIdIfSafe(messages: Message[]): void {
   if (!hasToolCallsInLastAssistantTurn(messages)) {
-    const lastMessage = messages[messages.length - 1]
+    const lastMessage = messages.at(-1)
     if (lastMessage?.uuid) {
       setLastSummarizedMessageId(lastMessage.uuid)
     }
