@@ -1524,6 +1524,15 @@ export const SDKSystemMessageSchema = lazySchema(() =>
       }),
     ),
     fast_mode_state: FastModeStateSchema().optional(),
+    memory_paths: z
+      .object({
+        auto: z.string().optional(),
+        team: z.string().optional(),
+      })
+      .optional()
+      .describe(
+        '@internal Absolute directory paths for the auto-memory and team-memory stores. Lets SDK renderers classify Read/Write/Edit tool calls on these paths as memory operations without re-implementing CLI path detection.',
+      ),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
   }),
@@ -1546,6 +1555,8 @@ export const SDKCompactBoundaryMessageSchema = lazySchema(() =>
     compact_metadata: z.object({
       trigger: z.enum(['manual', 'auto']),
       pre_tokens: z.number(),
+      post_tokens: z.number().optional(),
+      duration_ms: z.number().optional(),
       preserved_segment: z
         .object({
           head_uuid: UUIDPlaceholder(),
@@ -1572,6 +1583,8 @@ export const SDKStatusMessageSchema = lazySchema(() =>
     subtype: z.literal('status'),
     status: SDKStatusSchema(),
     permissionMode: PermissionModeSchema().optional(),
+    compact_result: z.enum(['success', 'failed']).optional(),
+    compact_error: z.string().optional(),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
   }),
@@ -1749,6 +1762,7 @@ export const SDKTaskNotificationMessageSchema = lazySchema(() =>
         duration_ms: z.number(),
       })
       .optional(),
+    skip_transcript: z.boolean().optional(),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
   }),
@@ -1769,6 +1783,12 @@ export const SDKTaskStartedMessageSchema = lazySchema(() =>
         "meta.name from the workflow script (e.g. 'spec'). Only set when task_type is 'local_workflow'.",
       ),
     prompt: z.string().optional(),
+    skip_transcript: z
+      .boolean()
+      .optional()
+      .describe(
+        'Ambient/housekeeping task. Consumers should hide this from the inline transcript; it may still appear in a tasks panel.',
+      ),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
   }),
@@ -1812,6 +1832,24 @@ export const SDKSessionStateChangedMessageSchema = lazySchema(() =>
     ),
 )
 
+export const SDKNotificationMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('system'),
+      subtype: z.literal('notification'),
+      key: z.string(),
+      text: z.string(),
+      priority: z.enum(['low', 'medium', 'high', 'immediate']),
+      color: z.string().optional(),
+      timeout_ms: z.number().optional(),
+      uuid: UUIDPlaceholder(),
+      session_id: z.string(),
+    })
+    .describe(
+      'Loop-side text notification. Mirrors the interactive REPL notification queue (key/priority/timeout). JSX notifications are not emitted on this channel.',
+    ),
+)
+
 
 export const SDKTaskProgressMessageSchema = lazySchema(() =>
   z.object({
@@ -1840,6 +1878,40 @@ export const SDKToolUseSummaryMessageSchema = lazySchema(() =>
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
   }),
+)
+
+export const SDKMemoryRecallMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('system'),
+      subtype: z.literal('memory_recall'),
+      mode: z
+        .enum(['select', 'synthesize'])
+        .describe(
+          "How memories were surfaced: 'select' returns full file bodies chosen by the parallel selector; 'synthesize' returns a Sonnet-authored paragraph distilled from many tiny memories.",
+        ),
+      memories: z.array(
+        z.object({
+          path: z
+            .string()
+            .describe(
+              "Absolute path to the memory file, or a synthesis sentinel of the form `<synthesis:DIR>` when mode is 'synthesize'.",
+            ),
+          scope: z.enum(['personal', 'team']),
+          content: z
+            .string()
+            .optional()
+            .describe(
+              "Synthesis paragraph. Only present when mode is 'synthesize'; always absent for 'select' (renderers lazy-load from path).",
+            ),
+        }),
+      ),
+      uuid: UUIDPlaceholder(),
+      session_id: z.string(),
+    })
+    .describe(
+      'Emitted when the memory recall supervisor surfaces relevant memories into the turn. Mirrors the CLI relevant_memories attachment so SDK renderers can show "Recalled from memory" inline.',
+    ),
 )
 
 export const SDKElicitationCompleteMessageSchema = lazySchema(() =>
@@ -1939,8 +2011,10 @@ export const SDKMessageSchema = lazySchema(() =>
     SDKTaskUpdatedMessageSchema(),
     SDKTaskProgressMessageSchema(),
     SDKSessionStateChangedMessageSchema(),
+    SDKNotificationMessageSchema(),
     SDKFilesPersistedEventSchema(),
     SDKToolUseSummaryMessageSchema(),
+    SDKMemoryRecallMessageSchema(),
     SDKRateLimitEventSchema(),
     SDKElicitationCompleteMessageSchema(),
     SDKPromptSuggestionMessageSchema(),
