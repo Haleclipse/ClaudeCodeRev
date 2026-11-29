@@ -6,6 +6,42 @@ import {
   undoAnsiCodes,
 } from '@alcalzone/ansi-tokenize'
 import { stringWidth } from '../ink/stringWidth.js'
+import { BEL, ESC_TYPE } from '../ink/termio/ansi.js'
+import { createTokenizer } from '../ink/termio/tokenize.js'
+
+// String Terminator — the other OSC terminator besides BEL
+const ST = '\x1b\\'
+const HYPERLINK_END_CODE = `\x1b]8;;${BEL}`
+
+/**
+ * Split a string into char tokens and ANSI codes with the termio tokenizer.
+ * Text becomes one char token per code point; SGR sequences (CSI … m) go
+ * through ansi-tokenize; OSC 8 hyperlinks (BEL- or ST-terminated) become an
+ * ansi token whose code ends in BEL and whose endCode closes the link. Other
+ * escape sequences are dropped.
+ */
+function tokenizeForSlice(str: string): Array<AnsiCode | { type: 'char'; value: string }> {
+  const tokenizer = createTokenizer()
+  const raw = [...tokenizer.feed(str), ...tokenizer.flush()]
+  const tokens: Array<AnsiCode | { type: 'char'; value: string }> = []
+  for (const token of raw) {
+    if (token.type === 'text') {
+      for (const char of token.value) tokens.push({ type: 'char', value: char })
+      continue
+    }
+    const seq = token.value
+    if (seq.charCodeAt(1) === ESC_TYPE.CSI && seq.endsWith('m')) {
+      for (const t of tokenize(seq)) if (t.type === 'ansi') tokens.push(t)
+    } else if (
+      seq.startsWith('\x1b]8;') &&
+      (seq.endsWith(BEL) || seq.endsWith(ST))
+    ) {
+      const code = seq.endsWith(ST) ? seq.slice(0, -2) + BEL : seq
+      tokens.push({ type: 'ansi', code, endCode: HYPERLINK_END_CODE })
+    }
+  }
+  return tokens
+}
 
 // A code is an "end code" if its code equals its endCode (e.g., hyperlink close)
 function isEndCode(code: AnsiCode): boolean {
@@ -21,16 +57,15 @@ function filterStartCodes(codes: AnsiCode[]): AnsiCode[] {
  * Slice a string containing ANSI escape codes.
  *
  * Unlike the slice-ansi package, this properly handles OSC 8 hyperlink
- * sequences because @alcalzone/ansi-tokenize tokenizes them correctly.
+ * sequences: tokenizeForSlice keeps each link as an ANSI code, so a slice
+ * opens and closes it in pairs.
  */
 export default function sliceAnsi(
   str: string,
   start: number,
   end?: number,
 ): string {
-  // Don't pass `end` to tokenize — it counts code units, not display cells,
-  // so it drops tokens early for text with zero-width combining marks.
-  const tokens = tokenize(str)
+  const tokens = tokenizeForSlice(str)
   let activeCodes: AnsiCode[] = []
   let position = 0
   let result = ''
@@ -42,8 +77,7 @@ export default function sliceAnsi(
     // advanced position past `end` early and truncated the slice. Callers
     // pass start/end in display cells (via stringWidth), so position must
     // track the same units.
-    const width =
-      token.type === 'ansi' ? 0 : token.fullWidth ? 2 : stringWidth(token.value)
+    const width = token.type === 'ansi' ? 0 : stringWidth(token.value)
 
     // Break AFTER trailing zero-width marks — a combining mark attaches to
     // the preceding base char, so "भा" (भ + ा, 1 display cell) sliced at

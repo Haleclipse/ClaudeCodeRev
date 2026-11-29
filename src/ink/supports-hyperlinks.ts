@@ -46,6 +46,16 @@ export function supportsHyperlinks(
     return true
   }
 
+  // tmux 3.4+ supports OSC 8 hyperlinks
+  if (termProgram === 'tmux') {
+    const [major, minor] = (env['TERM_PROGRAM_VERSION'] ?? '').split('.')
+    const majorNum = parseInt(major ?? '', 10)
+    const minorNum = parseInt(minor ?? '', 10)
+    if (majorNum > 3 || (majorNum === 3 && minorNum >= 4)) {
+      return true
+    }
+  }
+
   // LC_TERMINAL is set by some terminals (e.g. iTerm2) and preserved inside tmux,
   // where TERM_PROGRAM is overwritten to 'tmux'.
   const lcTerminal = env['LC_TERMINAL']
