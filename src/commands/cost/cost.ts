@@ -1,5 +1,6 @@
 import chalk from 'chalk'
 import { formatCostBreakdown, formatTotalCost } from '../../cost-tracker.js'
+import { stripAnsi } from '../../ink/stripAnsi.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { currentLimits } from '../../services/claudeAiLimits.js'
 import type { LocalCommandCall } from '../../types/command.js'
@@ -29,5 +30,5 @@ export const call: LocalCommandCall = async () => {
     }
     return { type: 'text', value }
   }
-  return { type: 'text', value: formatTotalCost() }
+  return { type: 'text', value: stripAnsi(formatTotalCost()) }
 }
