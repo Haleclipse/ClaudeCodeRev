@@ -34,6 +34,9 @@ import {
 } from './PromptInputFooterSuggestions.js'
 import { PromptInputHelpMenu } from './PromptInputHelpMenu.js'
 
+// Fullscreen terminals shorter than this drop the StatusLine row.
+const SHORT_TERMINAL_ROWS = 15
+
 type Props = {
   apiKeyStatus: VerificationStatus
   debug: boolean
@@ -114,12 +117,12 @@ function PromptInputFooter({
     () => getLastAssistantMessageId(messages),
     [messages],
   )
-  const isNarrow = columns < 80
   // In fullscreen the bottom slot is flexShrink:0, so every row here is a row
   // stolen from the ScrollBox. Drop the optional StatusLine first. Non-fullscreen
   // has terminal scrollback to absorb overflow, so we never hide StatusLine there.
   const isFullscreen = isFullscreenEnvEnabled()
-  const isShort = isFullscreen && rows < 24
+  const briefTranscript = useAppState(s => s.briefTranscript)
+  const isShort = isFullscreen && rows < SHORT_TERMINAL_ROWS
 
   // Pill highlights when tasks is the active footer item AND no specific
   // agent row is selected. When coordinatorTaskIndex >= 0 the pointer has
@@ -165,12 +168,14 @@ function PromptInputFooter({
   return (
     <>
       <Box
-        flexDirection={isNarrow ? 'column' : 'row'}
-        justifyContent={isNarrow ? 'flex-start' : 'space-between'}
-        paddingX={2}
-        gap={isNarrow ? 0 : 1}
+        width={columns}
+        flexWrap="wrap"
+        alignItems="flex-end"
+        paddingLeft={2}
+        paddingRight={isFullscreen ? 1 : 2}
+        columnGap={1}
       >
-        <Box flexDirection="column" flexShrink={isNarrow ? 0 : 1}>
+        <Box flexDirection="column" flexShrink={1}>
           {mode === 'prompt' &&
             !isShort &&
             !exitMessage.show &&
@@ -201,7 +206,7 @@ function PromptInputFooter({
             onOpenTasksDialog={onOpenTasksDialog}
           />
         </Box>
-        <Box flexShrink={1} gap={1}>
+        <Box flexShrink={0} marginLeft="auto" gap={1}>
           {isFullscreen ? null : (
             <Notifications
               apiKeyStatus={apiKeyStatus}
@@ -215,13 +220,13 @@ function PromptInputFooter({
               ideSelection={ideSelection}
               mcpClients={mcpClients}
               isInputWrapped={isInputWrapped}
-              isNarrow={isNarrow}
             />
           )}
           {"external" === 'ant' && isUndercover() && (
             <Text dimColor>undercover</Text>
           )}
           <BridgeStatusIndicator bridgeSelected={bridgeSelected} />
+          {isFullscreen && briefTranscript && <Text dimColor>Focus</Text>}
         </Box>
       </Box>
       {"external" === 'ant' && <CoordinatorTaskPanel />}
