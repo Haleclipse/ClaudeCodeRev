@@ -1447,6 +1447,12 @@ async function run(): Promise<CommanderCommand> {
     )
     .addOption(
       new Option(
+        '--session-mirror',
+        'Emit transcript_mirror frames on stdout (SDK-internal; set by ProcessTransport when sessionStore is configured)',
+      ).hideHelp(),
+    )
+    .addOption(
+      new Option(
         '--input-format <format>',
         'Input format (only works with --print): "text" (default), or "stream-json" (realtime streaming input)',
       ).choices(['text', 'stream-json']),
@@ -1876,6 +1882,7 @@ async function run(): Promise<CommanderCommand> {
         sessionId,
         includeHookEvents,
         includePartialMessages,
+        sessionMirror,
       } = options
 
       if (options.prefill) {
@@ -1898,7 +1905,11 @@ async function run(): Promise<CommanderCommand> {
       // Extract these separately so they can be modified if needed
       let outputFormat = options.outputFormat
       let inputFormat = options.inputFormat
-      let verbose = options.verbose ?? getGlobalConfig().verbose
+      // settings.viewMode picks the startup transcript view; --verbose wins
+      const viewMode = getInitialSettings().viewMode
+      let verbose =
+        options.verbose ??
+        (viewMode ? viewMode === 'verbose' : getGlobalConfig().verbose)
       let print = options.print
       const init = options.init ?? false
       const initOnly = options.initOnly ?? false
@@ -4053,12 +4064,14 @@ async function run(): Promise<CommanderCommand> {
               : undefined,
             systemPrompt,
             appendSystemPrompt,
+            excludeDynamicSections: undefined,
             userSpecifiedModel: effectiveModel,
             fallbackModel: userSpecifiedFallbackModel,
             teleport,
             sdkUrl,
             replayUserMessages: effectiveReplayUserMessages,
             includePartialMessages: effectiveIncludePartialMessages,
+            sessionMirror,
             forkSession: options.forkSession || false,
             resumeSessionAt: options.resumeSessionAt || undefined,
             rewindFiles: options.rewindFiles,
@@ -4159,6 +4172,11 @@ async function run(): Promise<CommanderCommand> {
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
         isBriefOnly: initialIsBriefOnly,
+        briefTranscript: verbose
+          ? false
+          : viewMode
+            ? viewMode === 'focus'
+            : (getGlobalConfig().briefTranscript ?? false),
         expandedView: getGlobalConfig().showSpinnerTree
           ? 'teammates'
           : getGlobalConfig().showExpandedTodos
@@ -4384,6 +4402,7 @@ async function run(): Promise<CommanderCommand> {
 
           maybeActivateProactive(options)
           maybeActivateBrief(options)
+          maybeActivateGatedFeature(options)
 
           logEvent('tengu_continue', {
             success: true,
@@ -5198,6 +5217,7 @@ async function run(): Promise<CommanderCommand> {
         if (resumeData) {
           maybeActivateProactive(options)
           maybeActivateBrief(options)
+          maybeActivateGatedFeature(options)
 
           await launchRepl(
             root,
@@ -5240,6 +5260,7 @@ async function run(): Promise<CommanderCommand> {
         profileCheckpoint('action_after_hooks')
         maybeActivateProactive(options)
         maybeActivateBrief(options)
+        maybeActivateGatedFeature(options)
         // Persist the current mode for fresh sessions so future resumes know what mode was used
         if (feature('COORDINATOR_MODE')) {
           saveMode(
@@ -6664,6 +6685,10 @@ function maybeActivateProactive(options: unknown): void {
     }
   }
 }
+
+// Gated activation hook called next to maybeActivateBrief; its body is not
+// present in the external build.
+function maybeActivateGatedFeature(_options: unknown): void {}
 
 function maybeActivateBrief(options: unknown): void {
   if (!(feature('KAIROS') || feature('KAIROS_BRIEF'))) return
