@@ -788,7 +788,14 @@ export async function teleportFromSessionsAPI(
     // (endpoint not yet deployed, or transient error). Once session-ingress
     // is gone, the fallback becomes a no-op — getSessionLogsViaOAuth will
     // return null too and we fail with "Failed to fetch session logs".
-    let logs = await getTeleportEvents(sessionId, accessToken, orgUUID)
+    // Trusted-device token for getTeleportEvents; never assigned here.
+    let trustedDeviceToken: string | undefined
+    let logs = await getTeleportEvents(
+      sessionId,
+      accessToken,
+      orgUUID,
+      trustedDeviceToken,
+    )
     if (logs === null) {
       logForDebugging(
         '[teleport] v2 endpoint returned null, trying session-ingress',
@@ -811,6 +818,7 @@ export async function teleportFromSessionsAPI(
     logForDebugging(
       `[teleport] Filtered ${logs.length} entries to ${messages.length} messages in ${Date.now() - filterStartTime}ms`,
     )
+    logs.length
 
     // Extract branch info from session data
     onProgress?.('fetching_branch')
@@ -828,6 +836,9 @@ export async function teleportFromSessionsAPI(
       branch,
     }
   } catch (error) {
+    // getTeleportEvents' expired-session / untrusted-device errors pass
+    // through unwrapped.
+    if (error instanceof TeleportOperationError) throw error
     const err = toError(error)
 
     // Handle 404 specifically
@@ -866,7 +877,7 @@ export type PollRemoteSessionResponse = {
 export async function pollRemoteSessionEvents(
   sessionId: string,
   afterId: string | null = null,
-  opts?: { skipMetadata?: boolean },
+  opts?: { skipMetadata?: boolean; trustedDeviceToken?: string },
 ): Promise<PollRemoteSessionResponse> {
   // Long-running local pollers (ultraplan, remote agent tasks) can outlive
   // the access token; refresh before reading it.
@@ -881,10 +892,13 @@ export async function pollRemoteSessionEvents(
     throw new Error('No org UUID for polling')
   }
 
-  const headers = {
+  const headers: Record<string, string> = {
     ...getOAuthHeaders(accessToken),
     'anthropic-beta': 'ccr-byoc-2025-07-29',
     'x-organization-uuid': orgUUID,
+  }
+  if (opts?.trustedDeviceToken) {
+    headers['X-Trusted-Device-Token'] = opts.trustedDeviceToken
   }
   const eventsUrl = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}/events`
 

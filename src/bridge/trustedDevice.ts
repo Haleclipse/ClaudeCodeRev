@@ -68,11 +68,9 @@ export function clearTrustedDeviceTokenCache(): void {
  * previous account isn't sent as X-Trusted-Device-Token while enrollment is
  * in-flight (enrollTrustedDevice is async — bridge API calls between login and
  * enrollment completion would otherwise still read the old cached token).
+ * Runs whether or not the trusted-device gate is on.
  */
 export function clearTrustedDeviceToken(): void {
-  if (!isTrustedDeviceGateEnabled()) {
-    return
-  }
   const secureStorage = getSecureStorage()
   try {
     const data = secureStorage.read()

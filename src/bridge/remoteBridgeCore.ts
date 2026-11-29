@@ -41,6 +41,7 @@ import { toCompatSessionId } from './sessionIdCompat.js'
 import { FlushGate } from './flushGate.js'
 import { createTokenRefreshScheduler } from './jwtUtils.js'
 import {
+  clearTrustedDeviceTokenCache,
   getTrustedDeviceToken,
   isTrustedDeviceGateEnabled,
 } from './trustedDevice.js'
@@ -998,13 +999,34 @@ export async function fetchRemoteCredentials(
   accessToken: string,
   timeoutMs: number,
 ): Promise<RemoteCredentials | TerminalCredentialsFailure | null> {
-  const creds = await fetchRemoteCredentialsRaw(
+  const token = getTrustedDeviceToken()
+  let creds = await fetchRemoteCredentialsRaw(
     sessionId,
     baseUrl,
     accessToken,
     timeoutMs,
-    getTrustedDeviceToken(),
+    token,
   )
+  // Terminal failure with the gate on: drop the memoized token and re-read
+  // the keychain. Retry once if the token changed; a retry with no result
+  // keeps the first result.
+  if (isTerminalCredentialsFailure(creds) && isTrustedDeviceGateEnabled()) {
+    clearTrustedDeviceTokenCache()
+    const freshToken = getTrustedDeviceToken()
+    if (freshToken !== token) {
+      logForDebugging(
+        '[remote-bridge] Stale trusted-device token cache; retrying with fresh keychain read',
+      )
+      creds =
+        (await fetchRemoteCredentialsRaw(
+          sessionId,
+          baseUrl,
+          accessToken,
+          timeoutMs,
+          freshToken,
+        )) ?? creds
+    }
+  }
   if (!creds) return null
   // Untrusted device is only terminal while the trusted-device gate is on;
   // otherwise it's an ordinary failure.
