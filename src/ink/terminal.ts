@@ -160,12 +160,13 @@ const EXTENDED_KEYS_TERMINALS = [
   'ghostty',
   'tmux',
   'windows-terminal',
+  'WarpTerminal',
 ]
 
 /** True if this terminal correctly handles extended key reporting
  *  (Kitty keyboard protocol + xterm modifyOtherKeys). */
-export function supportsExtendedKeys(): boolean {
-  return EXTENDED_KEYS_TERMINALS.includes(env.terminal ?? '')
+export function supportsExtendedKeys(terminal?: string): boolean {
+  return EXTENDED_KEYS_TERMINALS.includes(terminal ?? env.terminal ?? '')
 }
 
 /** True if the terminal scrolls the viewport when it receives cursor-up
@@ -181,6 +182,14 @@ export function hasCursorUpViewportYankBug(): boolean {
 // Computed once at module load — terminal capabilities don't change mid-session.
 // Exported so callers can pass a sync-skip hint gated to specific modes.
 export const SYNC_OUTPUT_SUPPORTED = isSynchronizedOutputSupported()
+
+/** True if the DECSTBM scroll-region optimization may be used: it needs
+ *  synchronized output, and is off inside zellij (ZELLIJ set). */
+function isDecstbmSupported(): boolean {
+  return isSynchronizedOutputSupported() && process.env.ZELLIJ == null
+}
+
+export const DECSTBM_SUPPORTED = isDecstbmSupported()
 
 export type Terminal = {
   stdout: Writable

@@ -85,6 +85,7 @@ import {
   updateSelection,
 } from './selection.js'
 import {
+  DECSTBM_SUPPORTED,
   SYNC_OUTPUT_SUPPORTED,
   supportsExtendedKeys,
   type Terminal,
@@ -726,8 +727,9 @@ export default class Ink {
       // DECSTBM needs BSU/ESU atomicity — without it the outer terminal
       // renders the scrolled-but-not-yet-repainted intermediate state.
       // tmux is the main case (re-emits DECSTBM with its own timing and
-      // doesn't implement DEC 2026, so SYNC_OUTPUT_SUPPORTED is false).
-      SYNC_OUTPUT_SUPPORTED,
+      // doesn't implement DEC 2026, so SYNC_OUTPUT_SUPPORTED is false);
+      // DECSTBM_SUPPORTED is also false inside zellij.
+      DECSTBM_SUPPORTED,
     )
     const diffMs = performance.now() - tDiff
     // Swap buffers

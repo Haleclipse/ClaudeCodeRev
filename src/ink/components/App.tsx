@@ -25,8 +25,8 @@ import {
   startSelection,
 } from '../selection.js'
 import {
+  DECSTBM_SUPPORTED,
   isXtermJs,
-  SYNC_OUTPUT_SUPPORTED,
   setXtversionName,
   supportsExtendedKeys,
 } from '../terminal.js'
@@ -355,7 +355,7 @@ export default class App extends PureComponent<Props, State> {
               logForDebugging('XTVERSION: no reply (terminal ignored query)')
             }
             logForDebugging(
-              `DECSTBM: ${SYNC_OUTPUT_SUPPORTED ? 'enabled' : 'gated'} (TMUX=${process.env.TMUX ? 'set' : 'unset'} TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'} TERM=${process.env.TERM ?? 'unset'})`,
+              `DECSTBM: ${DECSTBM_SUPPORTED ? 'enabled' : 'gated'} (TMUX=${process.env.TMUX ? 'set' : 'unset'} ZELLIJ=${process.env.ZELLIJ != null ? 'set' : 'unset'} TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'} TERM=${process.env.TERM ?? 'unset'})`,
             )
           })
         })
