@@ -7,6 +7,7 @@ import {
   type ListToolsResult,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
+import { createSkillState, setSkillState } from 'src/skills/loadSkillsDir.js'
 import { getDefaultAppState } from 'src/state/AppStateStore.js'
 import review from '../commands/review.js'
 import type { Command } from '../commands.js'
@@ -17,13 +18,17 @@ import {
 } from '../Tool.js'
 import { getTools } from '../tools.js'
 import { createAbortController } from '../utils/abortController.js'
+import { NOOP_AGENT_LIFECYCLE } from '../utils/agentLifecycle.js'
+import { NOOP_SET_CLASSIFIER_APPROVALS } from '../utils/classifierApprovals.js'
 import { createFileStateCacheWithSizeLimit } from '../utils/fileStateCache.js'
+import { NOOP_SESSION_HOOKS_REGISTRY } from '../utils/hooks/noopSessionHooksRegistry.js'
 import { logError } from '../utils/log.js'
 import { createAssistantMessage } from '../utils/messages.js'
 import { getMainLoopModel } from '../utils/model/model.js'
 import { hasPermissionsToUseTool } from '../utils/permissions/permissions.js'
 import { setCwd } from '../utils/Shell.js'
 import { jsonStringify } from '../utils/slowOperations.js'
+import { NOOP_TEAMMATE_COLORS } from '../utils/swarm/teammateColors.js'
 import { NOOP_TASK_REGISTRY } from '../utils/task/noopTaskRegistry.js'
 import { getErrorParts } from '../utils/toolErrors.js'
 import { zodToJsonSchema } from '../utils/zodToJsonSchema.js'
@@ -44,6 +49,8 @@ export async function startMCPServer(
 }
 
 export function createMCPServer(debug: boolean, verbose: boolean): Server {
+  // Start from fresh dynamic / conditional skill state
+  setSkillState(createSkillState())
   // Use size-limited LRU cache for readFileState to prevent unbounded memory growth
   // 100 files and 25MB limit should be sufficient for MCP server operations
   const READ_FILE_STATE_CACHE_SIZE = 100
@@ -116,6 +123,12 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
         setAppState: () => {},
         setToolPermissionContext: () => {},
         taskRegistry: NOOP_TASK_REGISTRY,
+        sessionHooksRegistry: NOOP_SESSION_HOOKS_REGISTRY,
+        setClassifierApprovals: NOOP_SET_CLASSIFIER_APPROVALS,
+        setReplContext: () => {},
+        setWebBrowserSlice: () => {},
+        agentLifecycle: NOOP_AGENT_LIFECYCLE,
+        teammateColors: NOOP_TEAMMATE_COLORS,
         messages: [],
         turnStartIndex: 0,
         readFileState: readFileStateCache,
