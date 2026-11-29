@@ -10,6 +10,7 @@ import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
 } from '../../utils/auth.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { DESCRIPTION, PROMPT, REMOTE_TRIGGER_TOOL_NAME } from './prompt.js'
@@ -56,6 +57,7 @@ export const RemoteTriggerTool = buildTool({
   },
   isEnabled() {
     return (
+      !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
       getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
       isPolicyAllowed('allow_remote_sessions')
     )
@@ -128,7 +130,7 @@ export const RemoteTriggerTool = buildTool({
         if (!trigger_id) throw new Error('run requires trigger_id')
         method = 'POST'
         url = `${base}/${trigger_id}/run`
-        data = {}
+        data = { ...body, trigger_id }
         break
     }
 
