@@ -281,10 +281,12 @@ export function renderToolUseErrorMessage(
 }
 
 export function renderToolResultMessage(
-  { filePath, content, structuredPatch, type, originalFile }: Output,
+  { filePath = '', content, structuredPatch, type, originalFile }: Output,
   _progressMessagesForMessage: ProgressMessage<ToolProgressData>[],
   { style, verbose }: { style?: 'condensed'; verbose: boolean },
 ): React.ReactNode {
+  // Results persisted without file_path (e.g. on resume) render nothing.
+  if (!filePath) return null
   switch (type) {
     case 'create': {
       const isPlanFile = filePath.startsWith(getPlansDirectory())

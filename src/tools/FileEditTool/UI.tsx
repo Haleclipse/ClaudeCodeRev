@@ -87,10 +87,12 @@ export function renderToolUseMessage(
 }
 
 export function renderToolResultMessage(
-  { filePath, structuredPatch, originalFile }: FileEditOutput,
+  { filePath = '', structuredPatch, originalFile }: FileEditOutput,
   _progressMessagesForMessage: ProgressMessage[],
   { style, verbose }: { style?: 'condensed'; verbose: boolean },
 ): React.ReactNode {
+  // Results persisted without file_path (e.g. on resume) render nothing.
+  if (!filePath) return null
   // For plan files, show /plan hint above the diff
   const isPlanFile = filePath.startsWith(getPlansDirectory())
 
