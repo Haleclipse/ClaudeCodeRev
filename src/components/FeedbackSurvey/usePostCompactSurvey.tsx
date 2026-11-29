@@ -5,7 +5,6 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { shouldUseSessionMemoryCompaction } from '../../services/compact/sessionMemoryCompact.js'
 import type { Message } from '../../types/message.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isCompactBoundaryMessage } from '../../utils/messages.js'
@@ -58,14 +57,11 @@ export function usePostCompactSurvey(
   const pendingCompactBoundaryUuid = useRef<string | null>(null)
 
   const onOpen = useCallback((appearanceId: string) => {
-    const smCompactionEnabled = shouldUseSessionMemoryCompaction()
     logEvent('tengu_post_compact_survey_event', {
       event_type:
         'appeared' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       appearance_id:
         appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      session_memory_compaction_enabled:
-        smCompactionEnabled as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     void logOTelEvent('feedback_survey', {
       event_type: 'appeared',
@@ -76,7 +72,6 @@ export function usePostCompactSurvey(
 
   const onSelect = useCallback(
     (appearanceId: string, selected: FeedbackSurveyResponse) => {
-      const smCompactionEnabled = shouldUseSessionMemoryCompaction()
       logEvent('tengu_post_compact_survey_event', {
         event_type:
           'responded' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -84,8 +79,6 @@ export function usePostCompactSurvey(
           appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         response:
           selected as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        session_memory_compaction_enabled:
-          smCompactionEnabled as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       void logOTelEvent('feedback_survey', {
         event_type: 'responded',
@@ -177,8 +170,7 @@ export function usePostCompactSurvey(
 
       // Don't show survey immediately - wait for next message
       // Store the most recent new boundary UUID
-      pendingCompactBoundaryUuid.current =
-        newBoundaries[newBoundaries.length - 1]!
+      pendingCompactBoundaryUuid.current = newBoundaries.at(-1)!
     }
   }, [
     enabled,
