@@ -10,9 +10,9 @@ const DEFAULT_DEBOUNCE_MS = 400
 const DEFAULT_MOUNT_DELAY_MS = 600
 
 /**
- * Detects when the user types a single valid digit into the prompt input,
- * debounces to avoid accidental submissions (e.g., "1. First item"),
- * trims the digit from the input, and fires a callback.
+ * Detects when the prompt input is exactly one valid digit, debounces to
+ * avoid accidental submissions (e.g., "1. First item"), clears the input,
+ * and fires a callback.
  *
  * Used by survey components that accept numeric responses typed directly
  * into the main prompt input.
@@ -69,23 +69,23 @@ export function useDebouncedDigitInput<T extends string = string>({
       return
     }
 
-    if (inputValue !== initialInputValue.current) {
-      const lastChar = inputValue.slice(-1).normalize('NFKC')
-      if (callbacksRef.current.isValidDigit(lastChar)) {
-        const trimmed = inputValue.slice(0, -1)
+    // Only a lone character counts: a digit typed at the end of a longer
+    // prompt is not a survey response.
+    if (inputValue !== initialInputValue.current && inputValue.length === 1) {
+      const digit = inputValue.normalize('NFKC')
+      if (callbacksRef.current.isValidDigit(digit)) {
         debounceRef.current = setTimeout(
-          (debounceRef, hasTriggeredRef, callbacksRef, trimmed, lastChar) => {
+          (debounceRef, hasTriggeredRef, callbacksRef, digit) => {
             debounceRef.current = null
             hasTriggeredRef.current = true
-            callbacksRef.current.setInputValue(trimmed)
-            callbacksRef.current.onDigit(lastChar)
+            callbacksRef.current.setInputValue('')
+            callbacksRef.current.onDigit(digit)
           },
           debounceMs,
           debounceRef,
           hasTriggeredRef,
           callbacksRef,
-          trimmed,
-          lastChar,
+          digit,
         )
       }
     }
