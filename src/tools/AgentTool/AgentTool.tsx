@@ -1186,16 +1186,21 @@ export const AgentTool = buildTool({
               if (
                 !isBackgroundTasksDisabled &&
                 !backgroundHintShown &&
-                elapsed >= PROGRESS_THRESHOLD_MS &&
-                toolUseContext.setToolJSX
+                elapsed >= PROGRESS_THRESHOLD_MS
               ) {
                 backgroundHintShown = true
-                toolUseContext.setToolJSX({
+                toolUseContext.setToolJSX?.({
                   jsx: <BackgroundHint />,
                   shouldHidePromptInput: false,
                   shouldContinueAnimation: true,
                   showSpinner: true,
                 })
+                if (toolUseContext.toolUseId) {
+                  toolUseContext.emitToolProgress?.({
+                    kind: 'background_hint',
+                    toolUseId: toolUseContext.toolUseId,
+                  })
+                }
               }
 
               // Race between next message and background signal
@@ -1497,7 +1502,7 @@ export const AgentTool = buildTool({
               if (message.type === 'assistant') {
                 const contentLength = getAssistantMessageContentLength(message)
                 if (contentLength > 0) {
-                  toolUseContext.setResponseLength(len => len + contentLength)
+                  toolUseContext.addResponseLength(contentLength)
                 }
               }
 
@@ -1558,6 +1563,12 @@ export const AgentTool = buildTool({
             // Clear the background hint UI
             if (toolUseContext.setToolJSX) {
               toolUseContext.setToolJSX(null)
+            }
+            if (toolUseContext.toolUseId) {
+              toolUseContext.emitToolProgress?.({
+                kind: 'clear',
+                toolUseId: toolUseContext.toolUseId,
+              })
             }
 
             // Stop foreground summarization. Idempotent — if already stopped at

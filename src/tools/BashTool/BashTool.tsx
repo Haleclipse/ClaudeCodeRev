@@ -544,7 +544,7 @@ type SimulatedSedEditResult = {
 
 type SimulatedSedEditContext = Pick<
   ToolUseContext,
-  'readFileState' | 'updateFileHistoryState'
+  'readFileState' | 'getFileHistoryState' | 'applyFileHistoryOp'
 >
 
 /**
@@ -582,7 +582,8 @@ async function applySedEdit(
   // Track file history before making changes (for undo support)
   if (fileHistoryEnabled() && parentMessage) {
     await fileHistoryTrackEdit(
-      toolUseContext.updateFileHistoryState,
+      toolUseContext.getFileHistoryState,
+      toolUseContext.applyFileHistoryOp,
       absoluteFilePath,
       parentMessage.uuid,
     )
@@ -904,8 +905,13 @@ export const BashTool = buildTool({
     // must still compare as modified.
     const commandStartMs = Math.floor(Date.now() / 1000) * 1000
 
-    const { abortController, getAppState, setAppState, setToolJSX } =
-      toolUseContext
+    const {
+      abortController,
+      getAppState,
+      setAppState,
+      setToolJSX,
+      emitToolProgress,
+    } = toolUseContext
 
     const stdoutAccumulator = new EndTruncatingAccumulator()
     let stderrForShellReset = ''
@@ -929,10 +935,12 @@ export const BashTool = buildTool({
         // bash tasks are actually registered (and killable on agent exit).
         setAppState: toolUseContext.setAppStateForTasks ?? setAppState,
         setToolJSX,
+        emitToolProgress,
         preventCwdChanges,
         isMainThread,
         toolUseId: toolUseContext.toolUseId,
         agentId: toolUseContext.agentId,
+        sessionEnvVars: toolUseContext.sessionEnvVars,
       })
 
       // Consume the generator and capture the return value
@@ -1022,6 +1030,12 @@ export const BashTool = buildTool({
       wasInterrupted = result.interrupted
     } finally {
       if (setToolJSX) setToolJSX(null)
+      if (toolUseContext.toolUseId) {
+        emitToolProgress?.({
+          kind: 'clear',
+          toolUseId: toolUseContext.toolUseId,
+        })
+      }
     }
 
     // Get final string from accumulator
@@ -1186,19 +1200,23 @@ async function* runShellCommand({
   abortController,
   setAppState,
   setToolJSX,
+  emitToolProgress,
   preventCwdChanges,
   isMainThread,
   toolUseId,
   agentId,
+  sessionEnvVars,
 }: {
   input: BashToolInput
   abortController: AbortController
   setAppState: (f: (prev: AppState) => AppState) => void
   setToolJSX?: SetToolJSXFn
+  emitToolProgress?: ToolUseContext['emitToolProgress']
   preventCwdChanges?: boolean
   isMainThread?: boolean
   toolUseId?: string
   agentId?: AgentId
+  sessionEnvVars?: ReadonlyMap<string, string>
 }): AsyncGenerator<
   {
     type: 'progress'
@@ -1255,6 +1273,7 @@ async function* runShellCommand({
     preventCwdChanges,
     shouldUseSandbox: shouldUseSandbox(input),
     shouldAutoBackground,
+    sessionEnvVars,
   })
 
   // Start the command execution
@@ -1511,8 +1530,7 @@ async function* runShellCommand({
       if (
         !isBackgroundTasksDisabled &&
         backgroundShellId === undefined &&
-        elapsedSeconds >= PROGRESS_THRESHOLD_MS / 1000 &&
-        setToolJSX
+        elapsedSeconds >= PROGRESS_THRESHOLD_MS / 1000
       ) {
         // Register this command as a foreground task so it can be backgrounded via Ctrl+B
         if (!foregroundTaskId) {
@@ -1528,12 +1546,15 @@ async function* runShellCommand({
           )
         }
 
-        setToolJSX({
+        setToolJSX?.({
           jsx: <BackgroundHint />,
           shouldHidePromptInput: false,
           shouldContinueAnimation: true,
           showSpinner: true,
         })
+        if (toolUseId) {
+          emitToolProgress?.({ kind: 'background_hint', toolUseId })
+        }
       }
       yield {
         type: 'progress',

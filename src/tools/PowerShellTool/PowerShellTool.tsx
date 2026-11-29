@@ -20,6 +20,7 @@ import type {
   SetToolJSXFn,
   Tool,
   ToolCallProgress,
+  ToolUseContext,
   ValidationResult,
 } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
@@ -613,7 +614,8 @@ export const PowerShellTool = buildTool({
       throw new Error(WINDOWS_SANDBOX_POLICY_REFUSAL)
     }
 
-    const { abortController, setAppState, setToolJSX } = toolUseContext
+    const { abortController, setAppState, setToolJSX, emitToolProgress } =
+      toolUseContext
 
     const isMainThread = !toolUseContext.agentId
 
@@ -627,10 +629,12 @@ export const PowerShellTool = buildTool({
         // shell tasks are actually registered (and killable on agent exit).
         setAppState: toolUseContext.setAppStateForTasks ?? setAppState,
         setToolJSX,
+        emitToolProgress,
         preventCwdChanges: !isMainThread,
         isMainThread,
         toolUseId: toolUseContext.toolUseId,
         agentId: toolUseContext.agentId,
+        sessionEnvVars: toolUseContext.sessionEnvVars,
       })
 
       let generatorResult
@@ -859,6 +863,12 @@ export const PowerShellTool = buildTool({
       }
     } finally {
       if (setToolJSX) setToolJSX(null)
+      if (toolUseContext.toolUseId) {
+        emitToolProgress?.({
+          kind: 'clear',
+          toolUseId: toolUseContext.toolUseId,
+        })
+      }
     }
   },
   isResultTruncated(output: Out): boolean {
@@ -874,19 +884,23 @@ async function* runPowerShellCommand({
   abortController,
   setAppState,
   setToolJSX,
+  emitToolProgress,
   preventCwdChanges,
   isMainThread,
   toolUseId,
   agentId,
+  sessionEnvVars,
 }: {
   input: PowerShellToolInput
   abortController: AbortController
   setAppState: (f: (prev: AppState) => AppState) => void
   setToolJSX?: SetToolJSXFn
+  emitToolProgress?: ToolUseContext['emitToolProgress']
   preventCwdChanges?: boolean
   isMainThread?: boolean
   toolUseId?: string
   agentId?: AgentId
+  sessionEnvVars?: ReadonlyMap<string, string>
 }): AsyncGenerator<
   {
     type: 'progress'
@@ -969,6 +983,7 @@ async function* runPowerShellCommand({
           ? false
           : shouldUseSandbox({ command, dangerouslyDisableSandbox }),
       shouldAutoBackground,
+      sessionEnvVars,
     })
   } catch (e) {
     logError(e)
@@ -1224,8 +1239,7 @@ async function* runPowerShellCommand({
       if (
         !isBackgroundTasksDisabled &&
         backgroundShellId === undefined &&
-        elapsedSeconds >= PROGRESS_THRESHOLD_MS / 1000 &&
-        setToolJSX
+        elapsedSeconds >= PROGRESS_THRESHOLD_MS / 1000
       ) {
         if (!foregroundTaskId) {
           foregroundTaskId = registerForeground(
@@ -1240,12 +1254,15 @@ async function* runPowerShellCommand({
           )
         }
 
-        setToolJSX({
+        setToolJSX?.({
           jsx: <BackgroundHint />,
           shouldHidePromptInput: false,
           shouldContinueAnimation: true,
           showSpinner: true,
         })
+        if (toolUseId) {
+          emitToolProgress?.({ kind: 'background_hint', toolUseId })
+        }
       }
 
       yield {
