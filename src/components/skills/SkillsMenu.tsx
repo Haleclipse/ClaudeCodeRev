@@ -1,6 +1,6 @@
-import capitalize from 'lodash-es/capitalize.js'
+import figures from 'figures'
 import * as React from 'react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   type Command,
   type CommandBase,
@@ -8,25 +8,52 @@ import {
   getCommandName,
   type PromptCommand,
 } from '../../commands.js'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import { clamp } from '../../ink/layout/geometry.js'
 import { Box, Text } from '../../ink.js'
-import {
-  estimateSkillFrontmatterTokens,
-  getSkillsPath,
-} from '../../skills/loadSkillsDir.js'
-import { getDisplayPath } from '../../utils/file.js'
+import { useKeybindings } from '../../keybindings/useKeybinding.js'
+import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
+import { estimateSkillFrontmatterTokens } from '../../skills/loadSkillsDir.js'
 import { formatTokens } from '../../utils/format.js'
-import {
-  getSettingSourceName,
-  type SettingSource,
-} from '../../utils/settings/constants.js'
+import { getSettingSourceName } from '../../utils/settings/constants.js'
+import { getSettingsForSource } from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
-import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Dialog } from '../design-system/Dialog.js'
 
 // Skills are always PromptCommands with CommandBase properties
 type SkillCommand = CommandBase & PromptCommand
 
-type SkillSource = SettingSource | 'plugin' | 'mcp'
+/** Per-skill override states (settings `skillOverrides`). */
+const SKILL_OVERRIDE_STATES = [
+  'on',
+  'name-only',
+  'user-invocable-only',
+  'off',
+] as const
+type SkillOverrideState = (typeof SKILL_OVERRIDE_STATES)[number]
+
+const STATE_DISPLAY: Record<
+  SkillOverrideState,
+  {
+    glyph: string
+    label: string
+    color?: 'success' | 'warning' | 'error'
+  }
+> = {
+  on: { glyph: figures.tick, label: 'on', color: 'success' },
+  'name-only': { glyph: figures.bullet, label: 'name-only' },
+  'user-invocable-only': {
+    glyph: figures.circle,
+    label: 'user-only',
+    color: 'warning',
+  },
+  off: { glyph: figures.cross, label: 'off', color: 'error' },
+}
+
+type LockedOverride = {
+  value: SkillOverrideState
+  source: 'policy' | 'flag' | 'author' | 'plugin'
+}
 
 type Props = {
   onExit: (
@@ -36,170 +63,217 @@ type Props = {
   commands: Command[]
 }
 
-function getSourceTitle(source: SkillSource): string {
-  if (source === 'plugin') {
-    return 'Plugin skills'
+/**
+ * A state the user can't change here: policy / flag settings, the skill's
+ * own disableModelInvocation, or a plugin skill.
+ */
+function getLockedOverride(
+  skill: SkillCommand,
+  name: string,
+): LockedOverride | undefined {
+  const policy = getSettingsForSource('policySettings')?.skillOverrides?.[name]
+  if (policy) return { value: policy, source: 'policy' }
+  const flag = getSettingsForSource('flagSettings')?.skillOverrides?.[name]
+  if (flag) return { value: flag, source: 'flag' }
+  if (skill.disableModelInvocation) {
+    return { value: 'user-invocable-only', source: 'author' }
   }
-  if (source === 'mcp') {
-    return 'MCP skills'
-  }
-  return `${capitalize(getSettingSourceName(source))} skills`
+  if (skill.source === 'plugin') return { value: 'on', source: 'plugin' }
+  return undefined
 }
 
-function getSourceSubtitle(
-  source: SkillSource,
-  skills: SkillCommand[],
-): string | undefined {
-  // MCP skills show server names; file-based skills show filesystem paths.
-  // Skill names are `<server>:<skill>`, not `mcp__<server>__…`.
-  if (source === 'mcp') {
-    const servers = [
-      ...new Set(
-        skills
-          .map(s => {
-            const idx = s.name.indexOf(':')
-            return idx > 0 ? s.name.slice(0, idx) : null
-          })
-          .filter((n): n is string => n != null),
-      ),
-    ]
-    return servers.length > 0 ? servers.join(', ') : undefined
-  }
-  const skillsPath = getDisplayPath(getSkillsPath(source, 'skills'))
-  const hasCommandsSkills = skills.some(
-    s => s.loadedFrom === 'commands_DEPRECATED',
+function getProjectOrUserOverride(
+  name: string,
+): SkillOverrideState | undefined {
+  return (
+    getSettingsForSource('projectSettings')?.skillOverrides?.[name] ??
+    getSettingsForSource('userSettings')?.skillOverrides?.[name]
   )
-  return hasCommandsSkills
-    ? `${skillsPath}, ${getDisplayPath(getSkillsPath(source, 'commands'))}`
-    : skillsPath
+}
+
+function getSourceLabel(source: SkillCommand['source']): string {
+  switch (source) {
+    case 'mcp':
+    case 'plugin':
+      return source
+    case 'bundled':
+    case 'builtin':
+      return 'built-in'
+    default:
+      return getSettingSourceName(source)
+  }
 }
 
 export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
-  // Filter commands for skills and cast to SkillCommand
-  const skills = useMemo(() => {
-    return commands.filter(
-      (cmd): cmd is SkillCommand =>
-        cmd.type === 'prompt' &&
-        (cmd.loadedFrom === 'skills' ||
-          cmd.loadedFrom === 'commands_DEPRECATED' ||
-          cmd.loadedFrom === 'plugin' ||
-          cmd.loadedFrom === 'mcp'),
-    )
-  }, [commands])
+  // Prompt skills from skill dirs, legacy commands, plugins and MCP, sorted
+  // by source then name
+  const skills = useMemo(
+    () =>
+      commands
+        .filter(
+          (cmd): cmd is SkillCommand =>
+            cmd.type === 'prompt' &&
+            (cmd.loadedFrom === 'skills' ||
+              cmd.loadedFrom === 'commands_DEPRECATED' ||
+              cmd.loadedFrom === 'plugin' ||
+              cmd.loadedFrom === 'mcp'),
+        )
+        .sort(
+          (a, b) =>
+            String(a.source).localeCompare(String(b.source)) ||
+            getCommandName(a).localeCompare(getCommandName(b)),
+        ),
+    [commands],
+  )
 
-  const skillsBySource = useMemo((): Record<SkillSource, SkillCommand[]> => {
-    const groups: Record<SkillSource, SkillCommand[]> = {
-      policySettings: [],
-      userSettings: [],
-      projectSettings: [],
-      localSettings: [],
-      flagSettings: [],
-      plugin: [],
-      mcp: [],
-    }
-
+  const localOverrides = useMemo(
+    () => getSettingsForSource('localSettings')?.skillOverrides ?? {},
+    [],
+  )
+  const mergedOverrides = useMemo(() => {
+    const overrides = new Map<string, SkillOverrideState>()
     for (const skill of skills) {
-      const source = skill.source as SkillSource
-      if (source in groups) {
-        groups[source].push(skill)
-      }
+      const value = getProjectOrUserOverride(skill.name)
+      if (value) overrides.set(skill.name, value)
     }
-
-    for (const group of Object.values(groups)) {
-      group.sort((a, b) => getCommandName(a).localeCompare(getCommandName(b)))
+    return overrides
+  }, [skills])
+  const lockedOverrides = useMemo(() => {
+    const overrides = new Map<SkillCommand, LockedOverride>()
+    for (const skill of skills) {
+      const locked = getLockedOverride(skill, skill.name)
+      if (locked) overrides.set(skill, locked)
     }
-
-    return groups
+    return overrides
   }, [skills])
 
-  const handleCancel = (): void => {
-    onExit('Skills dialog dismissed', { display: 'system' })
+  // Effective state per skill: locked value, then localSettings, then
+  // project / user settings, then "on"
+  // The setter has no visible caller in this build
+  const [draftStates, setDraftStates] = useState(() => {
+    const states: Record<string, SkillOverrideState> = {}
+    for (const skill of skills) {
+      if (skill.name in states) continue
+      states[skill.name] =
+        lockedOverrides.get(skill)?.value ??
+        localOverrides[skill.name] ??
+        mergedOverrides.get(skill.name) ??
+        'on'
+    }
+    return states
+  })
+  const [focusIndex, setFocusIndex] = useState(0)
+
+  const { rows } = useTerminalSize()
+  const visibleCount = clamp(rows - 8, 4, skills.length)
+  const offset = clamp(
+    focusIndex - visibleCount + 1,
+    0,
+    Math.max(0, skills.length - visibleCount),
+  )
+  const visibleSkills = skills.slice(offset, offset + visibleCount)
+  const hiddenAbove = offset
+  const hiddenBelow = skills.length - (offset + visibleCount)
+
+  // Toggling and saving overrides are not visible in this build: space does
+  // nothing and enter just closes.
+  const handleToggle = () => {
+    return
   }
+  const handleDone = () => {
+    onExit('Skills dialog dismissed', { display: 'system' })
+    return
+  }
+
+  const cycleKey = useShortcutDisplay('select:accept', 'Settings', 'space')
+  const doneKey = useShortcutDisplay('settings:close', 'Settings', 'enter')
+  const cancelKey = useShortcutDisplay('confirm:no', 'Settings', 'esc')
+
+  useKeybindings(
+    {
+      'select:previous': () =>
+        setFocusIndex(i => (i - 1 + skills.length) % skills.length),
+      'select:next': () => setFocusIndex(i => (i + 1) % skills.length),
+      'select:accept': handleToggle,
+      'settings:close': handleDone,
+      'confirm:no': () =>
+        onExit('Skills dialog dismissed', { display: 'system' }),
+    },
+    { context: 'Settings', isActive: skills.length > 0 },
+  )
 
   if (skills.length === 0) {
     return (
       <Dialog
         title="Skills"
         subtitle="No skills found"
-        onCancel={handleCancel}
+        onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
         hideInputGuide
       >
         <Text dimColor>
           Create skills in .claude/skills/ or ~/.claude/skills/
         </Text>
-        <Text dimColor italic>
-          <ConfigurableShortcutHint
-            action="confirm:no"
-            context="Confirmation"
-            fallback="Esc"
-            description="close"
-          />
-        </Text>
       </Dialog>
-    )
-  }
-
-  const renderSkill = (skill: SkillCommand) => {
-    const estimatedTokens = estimateSkillFrontmatterTokens(skill)
-    const tokenDisplay = `~${formatTokens(estimatedTokens)}`
-    const pluginName =
-      skill.source === 'plugin'
-        ? skill.pluginInfo?.pluginManifest.name
-        : undefined
-
-    return (
-      <Box key={`${skill.name}-${skill.source}`}>
-        <Text>{getCommandName(skill)}</Text>
-        <Text dimColor>
-          {pluginName ? ` · ${pluginName}` : ''} · {tokenDisplay} description
-          tokens
-        </Text>
-      </Box>
-    )
-  }
-
-  const renderSkillGroup = (source: SkillSource) => {
-    const groupSkills = skillsBySource[source]
-    if (groupSkills.length === 0) return null
-
-    const title = getSourceTitle(source)
-    const subtitle = getSourceSubtitle(source, groupSkills)
-
-    return (
-      <Box flexDirection="column" key={source}>
-        <Box>
-          <Text bold dimColor>
-            {title}
-          </Text>
-          {subtitle && <Text dimColor> ({subtitle})</Text>}
-        </Box>
-        {groupSkills.map(skill => renderSkill(skill))}
-      </Box>
     )
   }
 
   return (
     <Dialog
       title="Skills"
-      subtitle={`${skills.length} ${plural(skills.length, 'skill')}`}
-      onCancel={handleCancel}
+      subtitle={`${skills.length} ${plural(skills.length, 'skill')} · ${cancelKey} to close`}
+      onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
       hideInputGuide
     >
-      <Box flexDirection="column" gap={1}>
-        {renderSkillGroup('projectSettings')}
-        {renderSkillGroup('userSettings')}
-        {renderSkillGroup('policySettings')}
-        {renderSkillGroup('plugin')}
-        {renderSkillGroup('mcp')}
+      <Box flexDirection="column">
+        {hiddenAbove > 0 && (
+          <Text dimColor>
+            {'  '}
+            {figures.arrowUp} {hiddenAbove} more above
+          </Text>
+        )}
+        {visibleSkills.map((skill, i) => {
+          const index = offset + i
+          const locked = lockedOverrides.get(skill)
+          const state = locked ? locked.value : (draftStates[skill.name] ?? 'on')
+          const display = STATE_DISPLAY[state]
+          const tokens = `~${formatTokens(estimateSkillFrontmatterTokens(skill))} tok`
+          const isFocused = index === focusIndex
+          return (
+            <Box key={`${skill.name}-${skill.source}`}>
+              <Text color={isFocused ? 'suggestion' : undefined}>
+                {isFocused ? figures.pointer : ' '}{' '}
+              </Text>
+              {locked ? (
+                <Text dimColor>{'\u{1F512} ' + display.label.padEnd(9)}</Text>
+              ) : (
+                <Text color={display.color}>
+                  {display.glyph} {display.label.padEnd(9)}
+                </Text>
+              )}
+              <Text>{'  '}</Text>
+              <Text color={isFocused ? 'suggestion' : undefined}>
+                {skill.name}
+              </Text>
+              <Text dimColor>
+                {' '}
+                · {getSourceLabel(skill.source)} · {tokens}
+                {locked ? ` · locked by ${locked.source}` : ''}
+              </Text>
+            </Box>
+          )
+        })}
+        {hiddenBelow > 0 && (
+          <Text dimColor>
+            {'  '}
+            {figures.arrowDown} {hiddenBelow} more below
+          </Text>
+        )}
       </Box>
-      <Text dimColor italic>
-        <ConfigurableShortcutHint
-          action="confirm:no"
-          context="Confirmation"
-          fallback="Esc"
-          description="close"
-        />
-      </Text>
+      {skills.some(skill => skill.source === 'plugin') && (
+        <Box marginTop={1}>
+          <Text dimColor>Plugin skills are managed via /plugin</Text>
+        </Box>
+      )}
     </Dialog>
   )
 }
