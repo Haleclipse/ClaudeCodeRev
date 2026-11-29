@@ -21,8 +21,12 @@ import {
 } from '../../utils/messages.js'
 import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage, toError } from '../../utils/errors.js'
 import type { ToolUseContext } from '../../Tool.js'
-import { logEvent } from '../analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   isAutoMemoryEnabled,
@@ -139,7 +143,7 @@ export function initAutoDream(): void {
       lastAt = await readLastConsolidatedAt()
     } catch (e: unknown) {
       logForDebugging(
-        `[autoDream] readLastConsolidatedAt failed: ${(e as Error).message}`,
+        `[autoDream] readLastConsolidatedAt failed: ${errorMessage(e)}`,
       )
       return
     }
@@ -162,7 +166,7 @@ export function initAutoDream(): void {
       sessionIds = await listSessionsTouchedSince(lastAt)
     } catch (e: unknown) {
       logForDebugging(
-        `[autoDream] listSessionsTouchedSince failed: ${(e as Error).message}`,
+        `[autoDream] listSessionsTouchedSince failed: ${errorMessage(e)}`,
       )
       return
     }
@@ -173,6 +177,12 @@ export function initAutoDream(): void {
       logForDebugging(
         `[autoDream] skip — ${sessionIds.length} sessions since last consolidation, need ${cfg.minSessions}`,
       )
+      logEvent('tengu_auto_dream_skipped', {
+        reason:
+          'sessions' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        session_count: sessionIds.length,
+        min_required: cfg.minSessions,
+      })
       return
     }
 
@@ -188,11 +198,17 @@ export function initAutoDream(): void {
         priorMtime = await tryAcquireConsolidationLock()
       } catch (e: unknown) {
         logForDebugging(
-          `[autoDream] lock acquire failed: ${(e as Error).message}`,
+          `[autoDream] lock acquire failed: ${errorMessage(e)}`,
         )
         return
       }
-      if (priorMtime === null) return
+      if (priorMtime === null) {
+        logEvent('tengu_auto_dream_skipped', {
+          reason:
+            'lock' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        return
+      }
     }
 
     logForDebugging(
@@ -212,6 +228,7 @@ export function initAutoDream(): void {
       priorMtime,
       abortController,
     })
+    let phase: 'fork' | 'completion' = 'fork'
 
     try {
       const memoryRoot = getAutoMemPath()
@@ -246,10 +263,14 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         onMessage: makeDreamProgressWatcher(taskId, setAppState),
       })
 
+      phase = 'completion'
       completeDreamTask(taskId, setAppState)
       // Inline completion summary in the main transcript (same surface as
       // extractMemories's "Saved N memories" message).
       const dreamState = context.toolUseContext.getAppState().tasks?.[taskId]
+      const filesTouchedCount = isDreamTask(dreamState)
+        ? dreamState.filesTouched.length
+        : 0
       if (
         appendSystemMessage &&
         isDreamTask(dreamState) &&
@@ -268,6 +289,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         cache_created: result.totalUsage.cache_creation_input_tokens,
         output: result.totalUsage.output_tokens,
         sessions_reviewed: sessionIds.length,
+        files_touched_count: filesTouchedCount,
       })
     } catch (e: unknown) {
       // If the user killed from the bg-tasks dialog, DreamTask.kill already
@@ -277,11 +299,18 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         logForDebugging('[autoDream] aborted by user')
         return
       }
-      logForDebugging(`[autoDream] fork failed: ${(e as Error).message}`)
-      logEvent('tengu_auto_dream_failed', {})
-      failDreamTask(taskId, setAppState)
-      // Rewind mtime so time-gate passes again. Scan throttle is the backoff.
-      await rollbackConsolidationLock(priorMtime)
+      logForDebugging(`[autoDream] ${phase} failed: ${errorMessage(e)}`)
+      logEvent('tengu_auto_dream_failed', {
+        phase:
+          phase as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        error_class: toError(e)
+          .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      if (phase === 'fork') {
+        failDreamTask(taskId, setAppState)
+        // Rewind mtime so time-gate passes again. Scan throttle is the backoff.
+        await rollbackConsolidationLock(priorMtime)
+      }
     }
   }
 }
