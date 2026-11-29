@@ -1590,10 +1590,18 @@ export function generateSuggestions(
   // mode the classifier already auto-approves edits; in bypassPermissions
   // everything is allowed; in acceptEdits it's a no-op. Suggesting it
   // anyway and having the SDK host apply it on "Always allow" silently
-  // downgrades auto → acceptEdits, which then prompts for MCP/Bash.
+  // downgrades auto → acceptEdits, which then prompts for MCP/Bash. Plan mode
+  // entered from one of those modes is excluded for the same reason.
+  const enteredPlanFromHigherMode =
+    toolPermissionContext.mode === 'plan' &&
+    (toolPermissionContext.prePlanMode === 'auto' ||
+      toolPermissionContext.prePlanMode === 'bypassPermissions' ||
+      toolPermissionContext.prePlanMode === 'acceptEdits' ||
+      toolPermissionContext.prePlanMode === 'dontAsk')
   const shouldSuggestAcceptEdits =
-    toolPermissionContext.mode === 'default' ||
-    toolPermissionContext.mode === 'plan'
+    (toolPermissionContext.mode === 'default' ||
+      toolPermissionContext.mode === 'plan') &&
+    !enteredPlanFromHigherMode
 
   if (operationType === 'write' || operationType === 'create') {
     const updates: PermissionUpdate[] = shouldSuggestAcceptEdits
