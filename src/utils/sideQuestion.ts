@@ -116,6 +116,7 @@ ${question}`
       maxTurns: 1, // Single turn only - no tool use loops
       // No future request shares this suffix; skip writing cache entries.
       skipCacheWrite: true,
+      skipTranscript: true,
       overrides: { abortController },
       // Surface retries (api_error system messages) so the UI can show them
       onMessage: onRetry
