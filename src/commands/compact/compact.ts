@@ -1,10 +1,7 @@
-import { feature } from 'bun:bundle'
 import chalk from 'chalk'
-import { markPostCompaction } from 'src/bootstrap/state.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../../context.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
-import { notifyCompaction } from '../../services/api/promptCacheBreakDetection.js'
 import {
   type CompactionResult,
   CompactionFailedError,
@@ -13,12 +10,17 @@ import {
   ERROR_MESSAGE_NOT_ENOUGH_MESSAGES,
   ERROR_MESSAGE_USER_ABORT,
   mergeHookInstructions,
+  throwIfPreCompactBlocked,
 } from '../../services/compact/compact.js'
 import { suppressCompactWarning } from '../../services/compact/compactWarningState.js'
 import { microcompactMessages } from '../../services/compact/microCompact.js'
 import { runPostCompactCleanup } from '../../services/compact/postCompactCleanup.js'
-import { trySessionMemoryCompaction } from '../../services/compact/sessionMemoryCompact.js'
+import {
+  isReactiveOnlyMode,
+  reactiveCompactOnPromptTooLong,
+} from '../../services/compact/reactiveCompact.js'
 import { setLastSummarizedMessageId } from '../../services/SessionMemory/sessionMemoryUtils.js'
+import { roughTokenCountEstimationForMessages } from '../../services/tokenEstimation.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
@@ -31,12 +33,7 @@ import {
   buildEffectiveSystemPrompt,
   type SystemPrompt,
 } from '../../utils/systemPrompt.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const reactiveCompact = feature('REACTIVE_COMPACT')
-  ? (require('../../services/compact/reactiveCompact.js') as typeof import('../../services/compact/reactiveCompact.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
+import { logCompactionOtelEvent } from '../../utils/telemetry/events.js'
 
 export const call: LocalCommandCall = async (args, context) => {
   const { abortController } = context
@@ -53,47 +50,9 @@ export const call: LocalCommandCall = async (args, context) => {
   const customInstructions = args.trim()
 
   try {
-    // Try session memory compaction first if no custom instructions
-    // (session memory compaction doesn't support custom instructions)
-    if (!customInstructions) {
-      const sessionMemoryResult = await trySessionMemoryCompaction(
-        messages,
-        context.agentId,
-        undefined,
-        false,
-      )
-      if (sessionMemoryResult) {
-        getUserContext.cache.clear?.()
-        runPostCompactCleanup(undefined, context.setAppState)
-        // Reset cache read baseline so the post-compact drop isn't flagged
-        // as a break. compactConversation does this internally; SM-compact doesn't.
-        if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
-          notifyCompaction(
-            context.options.querySource ?? 'compact',
-            context.agentId,
-          )
-        }
-        markPostCompaction()
-        // Suppress warning immediately after successful compaction
-        suppressCompactWarning()
-
-        return {
-          type: 'compact',
-          compactionResult: sessionMemoryResult,
-          displayText: buildDisplayText(context),
-        }
-      }
-    }
-
     // Reactive-only mode: route /compact through the reactive path.
-    // Checked after session-memory (that path is cheap and orthogonal).
-    if (reactiveCompact?.isReactiveOnlyMode()) {
-      return await compactViaReactive(
-        messages,
-        context,
-        customInstructions,
-        reactiveCompact,
-      )
+    if (isReactiveOnlyMode()) {
+      return await compactViaReactive(messages, context, customInstructions)
     }
 
     // Fall back to traditional compaction
@@ -126,6 +85,10 @@ export const call: LocalCommandCall = async (args, context) => {
       displayText: buildDisplayText(context, result.userDisplayMessage),
     }
   } catch (error) {
+    context.setSDKStatus?.(null, {
+      compactResult: 'failed',
+      compactError: error instanceof Error ? error.message : String(error),
+    })
     if (abortController.signal.aborted) {
       throw new Error('Compaction canceled.')
     } else if (hasExactErrorMessage(error, ERROR_MESSAGE_NOT_ENOUGH_MESSAGES)) {
@@ -148,7 +111,6 @@ async function compactViaReactive(
   messages: Message[],
   context: ToolUseContext,
   customInstructions: string,
-  reactive: NonNullable<typeof reactiveCompact>,
 ): Promise<{
   type: 'compact'
   compactionResult: CompactionResult
@@ -159,6 +121,10 @@ async function compactViaReactive(
     hookType: 'pre_compact',
   })
   context.setSDKStatus?.('compacting')
+  const startTime = performance.now()
+  let compactError: string | undefined
+  const preTokens = roughTokenCountEstimationForMessages(messages)
+  let postTokens: number | undefined
 
   try {
     // Hooks and cache-param build are independent — run concurrently.
@@ -171,6 +137,7 @@ async function compactViaReactive(
       ),
       getCacheSharingParams(context, messages),
     ])
+    throwIfPreCompactBlocked(hookResult, context)
     const mergedInstructions = mergeHookInstructions(
       customInstructions,
       hookResult.newCustomInstructions,
@@ -180,7 +147,7 @@ async function compactViaReactive(
     context.resetResponseLength?.()
     context.onCompactProgress?.({ type: 'compact_start' })
 
-    const outcome = await reactive.reactiveCompactOnPromptTooLong(
+    const outcome = await reactiveCompactOnPromptTooLong(
       messages,
       cacheSafeParams,
       { customInstructions: mergedInstructions, trigger: 'manual' },
@@ -211,6 +178,14 @@ async function compactViaReactive(
       }
     }
 
+    const boundary = outcome.result.boundaryMarker
+    if (
+      boundary.subtype === 'compact_boundary' &&
+      'compactMetadata' in boundary
+    ) {
+      postTokens = boundary.compactMetadata.postTokens
+    }
+
     // Mirrors the post-success cleanup in tryReactiveCompact, minus
     // resetMicrocompactState — processSlashCommand calls that for all
     // type:'compact' results.
@@ -236,11 +211,26 @@ async function compactViaReactive(
       },
       displayText: buildDisplayText(context, combinedMessage),
     }
+  } catch (error) {
+    compactError =
+      error instanceof Error ? error.message : 'reactive compaction failed'
+    throw error
   } finally {
     context.setStreamMode?.('requesting')
     context.resetResponseLength?.()
     context.onCompactProgress?.({ type: 'compact_end' })
-    context.setSDKStatus?.(null)
+    logCompactionOtelEvent({
+      trigger: 'manual',
+      success: !compactError,
+      durationMs: performance.now() - startTime,
+      preTokens,
+      postTokens,
+      error: compactError,
+    })
+    context.setSDKStatus?.(null, {
+      compactResult: compactError ? 'failed' : 'success',
+      ...(compactError && { compactError }),
+    })
   }
 }
 
