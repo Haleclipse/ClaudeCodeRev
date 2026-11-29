@@ -209,6 +209,7 @@ export function Config({
     isFastModeEnabled() ? s.fastMode : false,
   )
   const promptSuggestionEnabled = useAppState(s => s.promptSuggestionEnabled)
+  const awaySummaryEnabled = useAppState(s => s.awaySummaryEnabled)
   // Show auto in the default-mode dropdown when the user has opted in OR the
   // config is fully 'enabled' — even if currently circuit-broken ('disabled'),
   // an opted-in user should still see it in settings (it's a temporary state).
@@ -254,6 +255,7 @@ export function Config({
       thinkingEnabled: s.thinkingEnabled,
       fastMode: s.fastMode,
       promptSuggestionEnabled: s.promptSuggestionEnabled,
+      awaySummaryEnabled: s.awaySummaryEnabled,
       isBriefOnly: s.isBriefOnly,
       replBridgeEnabled: s.replBridgeEnabled,
       replBridgeOutboundOnly: s.replBridgeOutboundOnly,
@@ -269,8 +271,18 @@ export function Config({
   // Set on first user-visible change; gates revertChanges() on Escape so
   // opening-then-closing doesn't trigger redundant disk writes.
   const isDirty = React.useRef(false)
-  // Not read anywhere.
-  const _gatedRef = React.useRef(false)
+  // inputNeededNotifEnabled / agentPushNotifEnabled values changed in this
+  // dialog; revertChanges keeps the current global value of any key not
+  // recorded here. Nothing writes to it in this build.
+  const pushNotifChangesRef = React.useRef<{
+    inputNeededNotifEnabled?: boolean
+    agentPushNotifEnabled?: boolean
+  }>({})
+  const hasPushNotifChanges = () =>
+    Object.keys(pushNotifChangesRef.current).length > 0
+  React.useEffect(() => {
+    return
+  }, [])
   const [showThinkingWarning, setShowThinkingWarning] = useState(false)
   const [showSubmenu, setShowSubmenu] = useState<SubMenu | null>(null)
   const {
@@ -477,6 +489,25 @@ export function Config({
               }))
               updateSettingsForSource('userSettings', {
                 promptSuggestionEnabled: enabled ? undefined : false,
+              })
+            },
+          },
+        ]
+      : []),
+    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', false)
+      ? [
+          {
+            id: 'awaySummaryEnabled',
+            label: 'Session recap',
+            value: awaySummaryEnabled,
+            type: 'boolean' as const,
+            onChange(enabled: boolean) {
+              setAppState(prev => ({
+                ...prev,
+                awaySummaryEnabled: enabled,
+              }))
+              updateSettingsForSource('userSettings', {
+                awaySummaryEnabled: enabled ? undefined : false,
               })
             },
           },
@@ -700,7 +731,7 @@ export function Config({
     },
     {
       id: 'copyFullResponse',
-      label: 'Always copy full response (skip /copy picker)',
+      label: 'Skip the /copy picker',
       value: globalConfig.copyFullResponse,
       type: 'boolean' as const,
       onChange(copyFullResponse: boolean) {
@@ -854,7 +885,7 @@ export function Config({
       ? [
           {
             id: 'defaultView',
-            label: 'What you see by default',
+            label: 'Default view',
             // 'default' means the setting is unset — currently resolves to
             // transcript (main.tsx falls through when defaultView !== 'chat').
             // String() narrows the conditional-schema-spread union to string.
@@ -1483,7 +1514,22 @@ export function Config({
     // Global config: full overwrite from snapshot. saveGlobalConfig skips if
     // the returned ref equals current (test mode checks ref; prod writes to
     // disk but content is identical).
-    saveGlobalConfig(() => initialConfig.current)
+    // inputNeededNotifEnabled / agentPushNotifEnabled keep their current
+    // values unless this dialog changed them (pushNotifChangesRef).
+    saveGlobalConfig(current => {
+      const pushNotifChanges = pushNotifChangesRef.current
+      return {
+        ...initialConfig.current,
+        inputNeededNotifEnabled:
+          'inputNeededNotifEnabled' in pushNotifChanges
+            ? pushNotifChanges.inputNeededNotifEnabled
+            : current.inputNeededNotifEnabled,
+        agentPushNotifEnabled:
+          'agentPushNotifEnabled' in pushNotifChanges
+            ? pushNotifChanges.agentPushNotifEnabled
+            : current.agentPushNotifEnabled,
+      }
+    })
     // Settings files: restore each key Config may have touched. undefined
     // deletes the key (updateSettingsForSource customizer at settings.ts:368).
     const il = initialLocalSettings
@@ -1498,6 +1544,7 @@ export function Config({
       alwaysThinkingEnabled: iu?.alwaysThinkingEnabled,
       fastMode: iu?.fastMode,
       promptSuggestionEnabled: iu?.promptSuggestionEnabled,
+      awaySummaryEnabled: iu?.awaySummaryEnabled,
       autoUpdatesChannel: iu?.autoUpdatesChannel,
       minimumVersion: iu?.minimumVersion,
       language: iu?.language,
@@ -1532,6 +1579,7 @@ export function Config({
       thinkingEnabled: ia.thinkingEnabled,
       fastMode: ia.fastMode,
       promptSuggestionEnabled: ia.promptSuggestionEnabled,
+      awaySummaryEnabled: ia.awaySummaryEnabled,
       isBriefOnly: ia.isBriefOnly,
       replBridgeEnabled: ia.replBridgeEnabled,
       replBridgeOutboundOnly: ia.replBridgeOutboundOnly,
@@ -2177,6 +2225,10 @@ export function Config({
                                       quality.
                                     </Text>
                                   )}
+                                {(setting.id === 'inputNeededNotifEnabled' ||
+                                  setting.id === 'agentPushNotifEnabled') && (
+                                  <PushNotifSettingExtra />
+                                )}
                               </>
                             ) : setting.id === 'theme' ? (
                               <Text
@@ -2360,3 +2412,6 @@ function NotifChannelLabel({ value }: { value: string }): React.ReactNode {
       return value
   }
 }
+
+// Rendered after the push-notification rows; renders nothing in this build.
+const PushNotifSettingExtra = () => null
