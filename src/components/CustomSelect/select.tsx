@@ -1,5 +1,7 @@
 import figures from 'figures'
 import React, { type ReactNode, useEffect, useRef, useState } from 'react'
+import type { DOMElement } from '../../ink/dom.js'
+import { getFocusManager } from '../../ink/focus.js'
 import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Ansi, Box, Text } from '../../ink.js'
@@ -276,7 +278,7 @@ export function Select<T>({
     focusValue: defaultFocusValue,
   })
 
-  useSelectInput({
+  const { handleKeyDown } = useSelectInput({
     isDisabled,
     disableSelection: disableSelection || (hideIndexes ? 'numeric' : false),
     state,
@@ -302,10 +304,24 @@ export function Select<T>({
       }
       return false
     },
+    onExitImageSelection: () => {
+      setImagesSelected(false)
+    },
   })
 
+  const containerRef = useRef<DOMElement>(null)
+  // Take keyboard focus on mount and whenever the select becomes enabled
+  useEffect(() => {
+    if (!isDisabled && containerRef.current)
+      getFocusManager(containerRef.current).focus(containerRef.current)
+  }, [isDisabled])
+
   const styles = {
-    container: () => ({ flexDirection: 'column' as const }),
+    container: () => ({
+      flexDirection: 'column' as const,
+      ref: containerRef,
+      ...(isDisabled ? {} : { tabIndex: 0, onKeyDown: handleKeyDown }),
+    }),
     highlightedText: () => ({ bold: true }),
   }
 

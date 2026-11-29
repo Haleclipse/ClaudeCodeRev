@@ -1,6 +1,5 @@
 import React, { type ReactNode, useEffect, useRef, useState } from 'react'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- UP arrow exit not in Attachments bindings
-import { Box, Text, useInput } from '../../ink.js'
+import { Box, Text } from '../../ink.js'
 import {
   useKeybinding,
   useKeybindings,
@@ -228,16 +227,6 @@ export function SelectInputOption<T>({
       },
     },
     { context: 'Attachments', isActive: isFocused && !!imagesSelected },
-  )
-
-  // UP arrow exits image selection mode (UP isn't bound to attachments:exit)
-  useInput(
-    (_input, key) => {
-      if (key.upArrow) {
-        onImagesSelectedChange?.(false)
-      }
-    },
-    { isActive: isFocused && !!imagesSelected },
   )
 
   // Exit image mode when option loses focus

@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
-import type { InputEvent } from '../../ink/events/input-event.js'
-import { useInput } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import {
   normalizeFullWidthDigits,
@@ -71,7 +70,7 @@ export type UseSelectProps<T> = {
 
   /**
    * Whether image selection mode is active on the focused input option.
-   * When true, arrow key navigation in useInput is suppressed so that
+   * When true, arrow key navigation in handleKeyDown is suppressed so that
    * Attachments keybindings can handle image navigation instead.
    */
   imagesSelected?: boolean
@@ -81,6 +80,12 @@ export type UseSelectProps<T> = {
    * Returns true if image selection was entered (images exist), false otherwise.
    */
   onEnterImageSelection?: () => boolean
+
+  /**
+   * Callback to leave image selection mode (UP arrow while images are
+   * selected).
+   */
+  onExitImageSelection?: () => void
 }
 
 export const useSelectInput = <T>({
@@ -95,6 +100,7 @@ export const useSelectInput = <T>({
   inputValues,
   imagesSelected = false,
   onEnterImageSelection,
+  onExitImageSelection,
 }: UseSelectProps<T>) => {
   // Automatically register as an overlay when onCancel is provided.
   // This ensures CancelRequestHandler won't intercept Escape when the select is active.
@@ -115,7 +121,7 @@ export const useSelectInput = <T>({
     if (!isInInput) {
       handlers['select:next'] = () => {
         if (onDownFromLastItem) {
-          const lastOption = options[options.length - 1]
+          const lastOption = options.at(-1)
           if (lastOption && state.focusedValue === lastOption.value) {
             onDownFromLastItem()
             return
@@ -168,58 +174,69 @@ export const useSelectInput = <T>({
     isActive: !isDisabled,
   })
 
-  // Remaining keys that stay as useInput: number keys, pageUp/pageDown, tab, space,
-  // and arrow key navigation when in input mode
-  useInput(
-    (input, key, event: InputEvent) => {
-      const normalizedInput = normalizeFullWidthDigits(input)
+  // Remaining keys go through handleKeyDown (the caller wires it to the
+  // container's onKeyDown): number keys, pageUp/pageDown, tab, space, and
+  // arrow key navigation when in input mode
+  return {
+    handleKeyDown: (e: KeyboardEvent) => {
+      if (isDisabled) return
+      const normalizedInput = normalizeFullWidthDigits(e.key)
       const focusedOption = options.find(
         opt => opt.value === state.focusedValue,
       )
       const currentIsInInput = focusedOption?.type === 'input'
 
-      // Handle Tab key for input mode toggling
-      if (key.tab && onInputModeToggle && state.focusedValue !== undefined) {
-        onInputModeToggle(state.focusedValue)
+      // Tab is always consumed; it toggles input mode when available
+      if (e.key === 'tab') {
+        e.preventDefault()
+        if (onInputModeToggle && state.focusedValue !== undefined) {
+          onInputModeToggle(state.focusedValue)
+        }
         return
       }
 
       if (currentIsInInput) {
-        // When in image selection mode, suppress all input handling so
-        // Attachments keybindings can handle navigation/deletion instead
-        if (imagesSelected) return
+        // When in image selection mode, UP leaves it; all other input is left
+        // to the Attachments keybindings (navigation/deletion)
+        if (imagesSelected) {
+          if (e.key === 'up') {
+            e.preventDefault()
+            onExitImageSelection?.()
+          }
+          return
+        }
 
         // DOWN arrow enters image selection mode if images exist
-        if (key.downArrow && onEnterImageSelection?.()) {
-          event.stopImmediatePropagation()
+        if (e.key === 'down' && onEnterImageSelection?.()) {
+          e.stopImmediatePropagation()
           return
         }
 
         // Arrow keys still navigate the select even while in input mode
-        if (key.downArrow || (key.ctrl && input === 'n')) {
+        if (e.key === 'down' || (e.ctrl && e.key === 'n')) {
           if (onDownFromLastItem) {
-            const lastOption = options[options.length - 1]
+            const lastOption = options.at(-1)
             if (lastOption && state.focusedValue === lastOption.value) {
               onDownFromLastItem()
-              event.stopImmediatePropagation()
+              e.stopImmediatePropagation()
               return
             }
           }
           state.focusNextOption()
-          event.stopImmediatePropagation()
+          e.stopImmediatePropagation()
           return
         }
-        if (key.upArrow || (key.ctrl && input === 'p')) {
+        if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
           if (onUpFromFirstItem && state.visibleFromIndex === 0) {
             const firstOption = options[0]
             if (firstOption && state.focusedValue === firstOption.value) {
               onUpFromFirstItem()
-              event.stopImmediatePropagation()
+              e.stopImmediatePropagation()
               return
             }
           }
           state.focusPreviousOption()
-          event.stopImmediatePropagation()
+          e.stopImmediatePropagation()
           return
         }
 
@@ -230,32 +247,40 @@ export const useSelectInput = <T>({
         return
       }
 
-      if (key.pageDown) {
+      if (e.key === 'pagedown') {
+        e.preventDefault()
         state.focusNextPage()
+        return
       }
 
-      if (key.pageUp) {
+      if (e.key === 'pageup') {
+        e.preventDefault()
         state.focusPreviousPage()
+        return
       }
 
       if (disableSelection !== true) {
         // Space for multi-select toggle
         if (
           isMultiSelect &&
-          normalizeFullWidthSpace(input) === ' ' &&
+          normalizeFullWidthSpace(e.key) === ' ' &&
           state.focusedValue !== undefined
         ) {
           const isFocusedOptionDisabled = focusedOption?.disabled === true
           if (!isFocusedOptionDisabled) {
+            e.preventDefault()
             state.selectFocusedOption?.()
             state.onChange?.(state.focusedValue)
           }
+          return
         }
 
+        // Number keys jump to an option (one digit per keypress)
         if (
           disableSelection !== 'numeric' &&
-          /^[0-9]+$/.test(normalizedInput)
+          /^[0-9]$/.test(normalizedInput)
         ) {
+          e.preventDefault()
           const index = parseInt(normalizedInput) - 1
           if (index >= 0 && index < state.options.length) {
             const selectedOption = state.options[index]!
@@ -282,6 +307,5 @@ export const useSelectInput = <T>({
         }
       }
     },
-    { isActive: !isDisabled },
-  )
+  }
 }

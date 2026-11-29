@@ -1,9 +1,7 @@
 import { useCallback, useState } from 'react'
 import { isDeepStrictEqual } from 'util'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
-import type { InputEvent } from '../../ink/events/input-event.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- raw space/arrow multiselect input
-import { useInput } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import {
   normalizeFullWidthDigits,
   normalizeFullWidthSpace,
@@ -148,6 +146,12 @@ export type MultiSelectState<T> = {
    * Callback for canceling the select.
    */
   onCancel: () => void
+
+  /**
+   * Keyboard handler for the container's onKeyDown (raw space/arrow
+   * multiselect input).
+   */
+  handleKeyDown: (e: KeyboardEvent) => void
 }
 
 export function useMultiSelectState<T>({
@@ -243,10 +247,17 @@ export function useMultiSelectState<T>({
     [options, updateSelectedValues],
   )
 
-  // Handle all keyboard input
-  useInput(
-    (input, key, event: InputEvent) => {
-      const normalizedInput = normalizeFullWidthDigits(input)
+  return {
+    ...navigation,
+    selectedValues,
+    inputValues,
+    isSubmitFocused,
+    updateInputValue,
+    onCancel,
+    // Handle all keyboard input
+    handleKeyDown: (e: KeyboardEvent) => {
+      if (isDisabled) return
+      const normalizedInput = normalizeFullWidthDigits(e.key)
       const focusedOption = options.find(
         opt => opt.value === navigation.focusedValue,
       )
@@ -255,19 +266,20 @@ export function useMultiSelectState<T>({
       // When in input field, only allow navigation keys
       if (isInInput) {
         const isAllowedKey =
-          key.upArrow ||
-          key.downArrow ||
-          key.escape ||
-          key.tab ||
-          key.return ||
-          (key.ctrl && (input === 'n' || input === 'p' || key.return))
+          e.key === 'up' ||
+          e.key === 'down' ||
+          e.key === 'escape' ||
+          e.key === 'tab' ||
+          e.key === 'return' ||
+          (e.ctrl && (e.key === 'n' || e.key === 'p' || e.key === 'return'))
         if (!isAllowedKey) return
       }
 
       const lastOptionValue = options[options.length - 1]?.value
 
       // Handle Tab to move forward
-      if (key.tab && !key.shift) {
+      if (e.key === 'tab' && !e.shift) {
+        e.preventDefault()
         if (
           submitButtonText &&
           onSubmit &&
@@ -282,7 +294,8 @@ export function useMultiSelectState<T>({
       }
 
       // Handle Shift+Tab to move backward
-      if (key.tab && key.shift) {
+      if (e.key === 'tab' && e.shift) {
+        e.preventDefault()
         if (submitButtonText && onSubmit && isSubmitFocused) {
           setIsSubmitFocused(false)
           navigation.focusOption(lastOptionValue)
@@ -294,10 +307,11 @@ export function useMultiSelectState<T>({
 
       // Handle arrow down / Ctrl+N / j
       if (
-        key.downArrow ||
-        (key.ctrl && input === 'n') ||
-        (!key.ctrl && !key.shift && input === 'j')
+        e.key === 'down' ||
+        (e.ctrl && e.key === 'n') ||
+        (!e.ctrl && !e.shift && e.key === 'j')
       ) {
+        e.preventDefault()
         if (isSubmitFocused && onDownFromLastItem) {
           onDownFromLastItem()
         } else if (
@@ -322,10 +336,11 @@ export function useMultiSelectState<T>({
 
       // Handle arrow up / Ctrl+P / k
       if (
-        key.upArrow ||
-        (key.ctrl && input === 'p') ||
-        (!key.ctrl && !key.shift && input === 'k')
+        e.key === 'up' ||
+        (e.ctrl && e.key === 'p') ||
+        (!e.ctrl && !e.shift && e.key === 'k')
       ) {
+        e.preventDefault()
         if (submitButtonText && onSubmit && isSubmitFocused) {
           setIsSubmitFocused(false)
           navigation.focusOption(lastOptionValue)
@@ -341,20 +356,23 @@ export function useMultiSelectState<T>({
       }
 
       // Handle page navigation
-      if (key.pageDown) {
+      if (e.key === 'pagedown') {
+        e.preventDefault()
         navigation.focusNextPage()
         return
       }
 
-      if (key.pageUp) {
+      if (e.key === 'pageup') {
+        e.preventDefault()
         navigation.focusPreviousPage()
         return
       }
 
       // Handle Enter or Space for selection/submit
-      if (key.return || normalizeFullWidthSpace(input) === ' ') {
+      if (e.key === 'return' || normalizeFullWidthSpace(e.key) === ' ') {
+        e.preventDefault()
         // Ctrl+Enter from input field submits
-        if (key.ctrl && key.return && isInInput && onSubmit) {
+        if (e.ctrl && e.key === 'return' && isInInput && onSubmit) {
           onSubmit(selectedValues)
           return
         }
@@ -366,7 +384,7 @@ export function useMultiSelectState<T>({
         }
 
         // No submit button: Enter submits directly, Space still toggles
-        if (key.return && !submitButtonText && onSubmit) {
+        if (e.key === 'return' && !submitButtonText && onSubmit) {
           onSubmit(selectedValues)
           return
         }
@@ -381,8 +399,9 @@ export function useMultiSelectState<T>({
         return
       }
 
-      // Handle numeric keys (1-9) for direct selection
-      if (!hideIndexes && /^[0-9]+$/.test(normalizedInput)) {
+      // Handle numeric keys (1-9) for direct selection, one digit per keypress
+      if (!hideIndexes && /^[0-9]$/.test(normalizedInput)) {
+        e.preventDefault()
         const index = parseInt(normalizedInput) - 1
         if (index >= 0 && index < options.length) {
           const value = options[index]!.value
@@ -395,20 +414,10 @@ export function useMultiSelectState<T>({
       }
 
       // Handle Escape
-      if (key.escape) {
+      if (e.key === 'escape') {
         onCancel()
-        event.stopImmediatePropagation()
+        e.stopImmediatePropagation()
       }
     },
-    { isActive: !isDisabled },
-  )
-
-  return {
-    ...navigation,
-    selectedValues,
-    inputValues,
-    isSubmitFocused,
-    updateInputValue,
-    onCancel,
   }
 }
