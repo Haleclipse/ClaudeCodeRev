@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import type { CommandResultDisplay } from 'src/commands.js'
-import { logEvent } from 'src/services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from 'src/services/analytics/index.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { getSessionId } from '../bootstrap/state.js'
 import { Box, Text } from '../ink.js'
@@ -31,6 +34,13 @@ function recordWorktreeExit(): void {
   getSessionStorage().saveWorktreeState(null)
 }
 
+function returnToOriginalCwd(originalCwd: string): void {
+  process.chdir(originalCwd)
+  setCwd(originalCwd)
+  recordWorktreeExit()
+  getPlansDirectory.cache.clear?.()
+}
+
 type Props = {
   onDone: (
     result?: string,
@@ -44,7 +54,7 @@ export function WorktreeExitDialog({
   onCancel,
 }: Props): React.ReactNode {
   const [status, setStatus] = useState<
-    'loading' | 'asking' | 'keeping' | 'removing' | 'done'
+    'loading' | 'asking' | 'keeping' | 'removing-clean' | 'removing' | 'done'
   >('loading')
   const [changes, setChanges] = useState<string[]>([])
   const [commitCount, setCommitCount] = useState<number>(0)
@@ -56,6 +66,18 @@ export function WorktreeExitDialog({
 
   useEffect(() => {
     async function loadChanges() {
+      // Entered an existing worktree (EnterWorktree path): leave it in place
+      // and just go back
+      if (worktreeSession?.enteredExisting) {
+        await keepWorktree()
+        returnToOriginalCwd(worktreeSession.originalCwd)
+        setResultMessage(
+          `Returned to ${worktreeSession.originalCwd} (worktree at ${worktreeSession.worktreePath} left in place)`,
+        )
+        setStatus('done')
+        return
+      }
+
       let changeLines: string[] = []
       const gitStatus = await execFileNoThrow('git', ['status', '--porcelain'])
       if (gitStatus.stdout) {
@@ -77,13 +99,16 @@ export function WorktreeExitDialog({
         // If no changes, no commits and the session isn't named, clean up
         // silently
         if (changeLines.length === 0 && count === 0 && !sessionTitle) {
-          setStatus('removing')
+          setStatus('removing-clean')
           void cleanupWorktree()
             .then(() => {
-              process.chdir(worktreeSession.originalCwd)
-              setCwd(worktreeSession.originalCwd)
-              recordWorktreeExit()
-              getPlansDirectory.cache.clear?.()
+              logEvent('tengu_worktree_removed', {
+                source:
+                  'exit_dialog' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                commits: 0,
+                changed_files: 0,
+              })
+              returnToOriginalCwd(worktreeSession.originalCwd)
               setResultMessage('Worktree removed (no changes)')
             })
             .catch(error => {
@@ -133,10 +158,7 @@ export function WorktreeExitDialog({
         changed_files: changes.length,
       })
       await keepWorktree()
-      process.chdir(worktreeSession.originalCwd)
-      setCwd(worktreeSession.originalCwd)
-      recordWorktreeExit()
-      getPlansDirectory.cache.clear?.()
+      returnToOriginalCwd(worktreeSession.originalCwd)
       if (hasTmux) {
         setResultMessage(
           `Worktree kept. Your work is saved at ${worktreeSession.worktreePath} on branch ${worktreeSession.worktreeBranch}. Reattach to tmux session with: tmux attach -t ${worktreeSession.tmuxSessionName}`,
@@ -157,10 +179,7 @@ export function WorktreeExitDialog({
         await killTmuxSession(worktreeSession.tmuxSessionName)
       }
       await keepWorktree()
-      process.chdir(worktreeSession.originalCwd)
-      setCwd(worktreeSession.originalCwd)
-      recordWorktreeExit()
-      getPlansDirectory.cache.clear?.()
+      returnToOriginalCwd(worktreeSession.originalCwd)
       setResultMessage(
         `Worktree kept at ${worktreeSession.worktreePath} on branch ${worktreeSession.worktreeBranch}. Tmux session terminated.`,
       )
@@ -168,6 +187,8 @@ export function WorktreeExitDialog({
     } else if (value === 'remove' || value === 'remove-with-tmux') {
       setStatus('removing')
       logEvent('tengu_worktree_removed', {
+        source:
+          'exit_dialog' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         commits: commitCount,
         changed_files: changes.length,
       })
@@ -176,10 +197,7 @@ export function WorktreeExitDialog({
       }
       try {
         await cleanupWorktree()
-        process.chdir(worktreeSession.originalCwd)
-        setCwd(worktreeSession.originalCwd)
-        recordWorktreeExit()
-        getPlansDirectory.cache.clear?.()
+        returnToOriginalCwd(worktreeSession.originalCwd)
       } catch (error) {
         logForDebugging(`Failed to clean up worktree: ${error}`, {
           level: 'error',
@@ -217,11 +235,15 @@ export function WorktreeExitDialog({
     )
   }
 
-  if (status === 'removing') {
+  if (status === 'removing-clean' || status === 'removing') {
     return (
       <Box flexDirection="row" marginY={1}>
         <Spinner />
-        <Text>Removing worktree…</Text>
+        <Text>
+          {status === 'removing-clean'
+            ? 'Cleaning up worktree (no pending changes)…'
+            : 'Removing worktree…'}
+        </Text>
       </Box>
     )
   }
