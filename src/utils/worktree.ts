@@ -1074,8 +1074,17 @@ export async function createAgentWorktree(
     logForDebugging(
       `Created hook-based agent worktree at: ${hookResult.worktreePath}`,
     )
+    // Report HEAD when the hook's worktree is a git checkout (undefined if
+    // rev-parse fails) so callers can check it for changes.
+    const head = await execFileNoThrowWithCwd(gitExe(), ['rev-parse', 'HEAD'], {
+      cwd: hookResult.worktreePath,
+    })
 
-    return { worktreePath: hookResult.worktreePath, hookBased: true }
+    return {
+      worktreePath: hookResult.worktreePath,
+      hookBased: true,
+      headCommit: head.code === 0 ? head.stdout.trim() : undefined,
+    }
   }
 
   // Fall back to git worktree

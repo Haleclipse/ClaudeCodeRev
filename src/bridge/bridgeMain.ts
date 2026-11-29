@@ -189,6 +189,9 @@ export async function runBridgeLoop(
   const sessionIngressTokens = new Map<string, string>()
   const completedWorkIds = new Set<string>()
   const sessionWorktrees = new Map<string, SessionWorktree>()
+  // Sessions that ended as failed (not during shutdown or a fatal exit).
+  // Their worktrees are kept and they aren't archived.
+  const crashedSessions = new Set<string>()
   // Sessions that already have a title (server-set or bridge-derived) so
   // onFirstUserMessage doesn't clobber a user-assigned --name / web rename.
   // Keyed by compatSessionId to match logger.setSessionTitle's key.
@@ -522,11 +525,20 @@ export async function runBridgeLoop(
         completedWorkIds.add(workId)
       }
 
-      // Clean up worktree if one was created for this session
+      const crashed =
+        status === 'failed' && !loopSignal.aborted && !fatalExit
+      if (crashed) crashedSessions.add(sessionId)
+
+      // Clean up worktree if one was created for this session (kept when
+      // the session crashed)
       const wt = sessionWorktrees.get(sessionId)
       if (wt) {
         sessionWorktrees.delete(sessionId)
-        trackCleanup(cleanupSessionWorktree(wt, logger))
+        if (crashed) {
+          logger.logStatus(`kept worktree ${wt.worktreePath} · session crashed`)
+        } else {
+          trackCleanup(cleanupSessionWorktree(wt, logger))
+        }
       }
 
       // Lifecycle decision: in multi-session mode, keep the bridge running
@@ -535,21 +547,24 @@ export async function runBridgeLoop(
       if (status !== 'interrupted' && !loopSignal.aborted) {
         if (config.spawnMode !== 'single-session') {
           // Multi-session: archive the completed session so it doesn't linger
-          // as stale in the web UI. archiveSession is idempotent (409 if already
+          // as stale in the web UI (only completed sessions are archived).
+          // archiveSession is idempotent (409 if already
           // archived), so double-archiving at shutdown is safe.
           // sessionId arrived as cse_* from the work poll (infrastructure-layer
           // tag). archiveSession hits /v1/sessions/{id}/archive which is the
           // compat surface and validates TagSession (session_*). Re-tag — same
           // UUID underneath.
-          trackCleanup(
-            api
-              .archiveSession(compatId)
-              .catch((err: unknown) =>
-                logger.logVerbose(
-                  `Failed to archive session ${sessionId}: ${errorMessage(err)}`,
+          if (status === 'completed') {
+            trackCleanup(
+              api
+                .archiveSession(compatId)
+                .catch((err: unknown) =>
+                  logger.logVerbose(
+                    `Failed to archive session ${sessionId}: ${errorMessage(err)}`,
+                  ),
                 ),
-              ),
-          )
+            )
+          }
           logForDebugging(
             `[bridge:session] Session ${status}, returning to idle (multi-session mode)`,
           )
@@ -1043,11 +1058,12 @@ export async function runBridgeLoop(
             logger.logError(
               `Failed to spawn session ${sessionId}: ${spawnResult}`,
             )
-            // Clean up worktree if one was created for this session
+            // Clean up worktree if one was created for this session (forced:
+            // the session never ran)
             const wt = sessionWorktrees.get(sessionId)
             if (wt) {
               sessionWorktrees.delete(sessionId)
-              trackCleanup(cleanupSessionWorktree(wt, logger))
+              trackCleanup(cleanupSessionWorktree(wt, logger, { force: true }))
             }
             completedWorkIds.add(work.id)
             trackCleanup(
@@ -1374,11 +1390,15 @@ export async function runBridgeLoop(
 
   // Collect all session IDs to archive on exit. This includes:
   // 1. Active sessions (snapshot before killing — onSessionDone clears maps)
-  // 2. The initial auto-created session (may never have had work dispatched)
+  // 2. The initial auto-created session (may never have had work dispatched),
+  //    unless it crashed
   // api.archiveSession is idempotent (409 if already archived), so
   // double-archiving is safe.
   const sessionsToArchive = new Set(activeSessions.keys())
-  if (initialSessionId) {
+  if (
+    initialSessionId &&
+    ![...crashedSessions].some(id => sameSessionId(id, initialSessionId))
+  ) {
     sessionsToArchive.add(initialSessionId)
   }
   // Snapshot before killing — onSessionDone clears sessionCompatIds.
@@ -1622,13 +1642,18 @@ async function stopWorkWithRetry(
  * Remove a session's worktree unless it holds work: uncommitted changes,
  * commits made since the worktree was created, or a git error while checking.
  * Kept worktrees are reported on the status line.
+ * The check is skipped with opts.force, and for hook-based worktrees without
+ * a headCommit.
  */
 async function cleanupSessionWorktree(
   wt: SessionWorktree,
   logger: BridgeLogger,
+  opts?: { force?: boolean },
 ): Promise<void> {
-  const { dirty, commitsAhead, gitError } = wt.hookBased
-    ? { dirty: false, commitsAhead: 0 }
+  const skipChangeCheck =
+    opts?.force || (wt.hookBased && wt.headCommit === undefined)
+  const { dirty, commitsAhead, gitError } = skipChangeCheck
+    ? { dirty: false, commitsAhead: 0, gitError: false }
     : await getAgentWorktreeChanges(wt.worktreePath, wt.headCommit)
   if (dirty || commitsAhead > 0) {
     const commits = `${commitsAhead} ${plural(commitsAhead, 'commit')}`
