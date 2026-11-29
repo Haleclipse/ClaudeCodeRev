@@ -6,7 +6,10 @@ import {
   setProjectRoot,
 } from '../../bootstrap/state.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
-import { logEvent } from '../../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import type { Tool } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { count } from '../../utils/array.js'
@@ -173,10 +176,11 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
   },
   async validateInput(input) {
     // Scope guard: getCurrentWorktreeSession() is null unless EnterWorktree
-    // (specifically createWorktreeForSession) ran in THIS session. Worktrees
-    // created by `git worktree add`, or by EnterWorktree in a previous
-    // session, do not populate it. This is the sole entry gate — everything
-    // past this point operates on a path EnterWorktree created.
+    // ran in THIS session (createWorktreeForSession, or entering an existing
+    // worktree via `path`). Worktrees created by `git worktree add` and never
+    // entered, or by EnterWorktree in a previous session, do not populate it.
+    // This is the sole entry gate — everything past this point operates on a
+    // path EnterWorktree created or entered; entered ones are never removed.
     const session = getCurrentWorktreeSession()
     if (!session) {
       return {
@@ -184,6 +188,13 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
         message:
           'No-op: there is no active EnterWorktree session to exit. This tool only operates on worktrees created by EnterWorktree in the current session — it will not touch worktrees created manually or in a previous session. No filesystem changes were made.',
         errorCode: 1,
+      }
+    }
+    if (input.action === 'remove' && session.enteredExisting) {
+      return {
+        result: false,
+        message: `This session entered an existing worktree (${session.worktreePath}); it was not created by EnterWorktree, so this tool will not remove it. Use action: "keep" to return to ${session.originalCwd}, then remove the worktree manually with \`git worktree remove\` if desired.`,
+        errorCode: 4,
       }
     }
 
@@ -291,6 +302,8 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
     restoreSessionToOriginalCwd(originalCwd, projectRootIsWorktree)
 
     logEvent('tengu_worktree_removed', {
+      source:
+        'exit_tool' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       mid_session: true,
       commits,
       changed_files: changedFiles,

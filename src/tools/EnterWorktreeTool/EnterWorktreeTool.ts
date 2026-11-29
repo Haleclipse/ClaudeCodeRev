@@ -6,6 +6,7 @@ import type { Tool } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { clearMemoryFileCaches } from '../../utils/claudemd.js'
 import { getCwd } from '../../utils/cwd.js'
+import { errorMessage } from '../../utils/errors.js'
 import { findCanonicalGitRoot } from '../../utils/git.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { getPlanSlug, getPlansDirectory } from '../../utils/plans.js'
@@ -13,29 +14,41 @@ import { setCwd } from '../../utils/Shell.js'
 import { saveWorktreeState } from '../../utils/sessionStorage.js'
 import {
   createWorktreeForSession,
+  enterExistingWorktreeForSession,
   getCurrentWorktreeSession,
   validateWorktreeSlug,
+  type WorktreeSession,
 } from '../../utils/worktree.js'
 import { ENTER_WORKTREE_TOOL_NAME } from './constants.js'
 import { getEnterWorktreeToolPrompt } from './prompt.js'
 import { renderToolResultMessage, renderToolUseMessage } from './UI.js'
 
 const inputSchema = lazySchema(() =>
-  z.strictObject({
-    name: z
-      .string()
-      .superRefine((s, ctx) => {
-        try {
-          validateWorktreeSlug(s)
-        } catch (e) {
-          ctx.addIssue({ code: 'custom', message: (e as Error).message })
-        }
-      })
-      .optional()
-      .describe(
-        'Optional name for the worktree. Each "/"-separated segment may contain only letters, digits, dots, underscores, and dashes; max 64 chars total. A random name is generated if not provided.',
-      ),
-  }),
+  z
+    .strictObject({
+      name: z
+        .string()
+        .superRefine((s, ctx) => {
+          try {
+            validateWorktreeSlug(s)
+          } catch (e) {
+            ctx.addIssue({ code: 'custom', message: errorMessage(e) })
+          }
+        })
+        .optional()
+        .describe(
+          'Optional name for a new worktree. Each "/"-separated segment may contain only letters, digits, dots, underscores, and dashes; max 64 chars total. A random name is generated if not provided. Mutually exclusive with `path`.',
+        ),
+      path: z
+        .string()
+        .optional()
+        .describe(
+          'Path to an existing worktree of the current repository to switch into instead of creating a new one. Must appear in `git worktree list` for the current repo. Mutually exclusive with `name`.',
+        ),
+    })
+    .refine(input => !(input.name && input.path), {
+      message: 'Provide at most one of `name` or `path`, not both.',
+    }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
 
@@ -65,12 +78,12 @@ export const EnterWorktreeTool: Tool<InputSchema, Output> = buildTool({
   get outputSchema(): OutputSchema {
     return outputSchema()
   },
-  userFacingName() {
-    return 'Creating worktree'
+  userFacingName(input) {
+    return input?.path ? 'Entering worktree' : 'Creating worktree'
   },
   shouldDefer: true,
   toAutoClassifierInput(input) {
-    return input.name ?? ''
+    return input.path ?? input.name ?? ''
   },
   renderToolUseMessage,
   renderToolResultMessage,
@@ -80,16 +93,26 @@ export const EnterWorktreeTool: Tool<InputSchema, Output> = buildTool({
       throw new Error('Already in a worktree session')
     }
 
-    // Resolve to main repo root so worktree creation works from within a worktree
-    const mainRepoRoot = findCanonicalGitRoot(getCwd())
-    if (mainRepoRoot && mainRepoRoot !== getCwd()) {
-      process.chdir(mainRepoRoot)
-      setCwd(mainRepoRoot)
+    let worktreeSession: WorktreeSession
+    if (input.path) {
+      // Enter a worktree that already exists (must be registered in this repo)
+      worktreeSession = await enterExistingWorktreeForSession(
+        getSessionId(),
+        input.path,
+      )
+    } else {
+      // Resolve to main repo root so worktree creation works from within a worktree
+      const mainRepoRoot = findCanonicalGitRoot(getCwd())
+      if (mainRepoRoot && mainRepoRoot !== getCwd()) {
+        process.chdir(mainRepoRoot)
+        setCwd(mainRepoRoot)
+      }
+
+      worktreeSession = await createWorktreeForSession(
+        getSessionId(),
+        input.name ?? getPlanSlug(),
+      )
     }
-
-    const slug = input.name ?? getPlanSlug()
-
-    const worktreeSession = await createWorktreeForSession(getSessionId(), slug)
 
     process.chdir(worktreeSession.worktreePath)
     setCwd(worktreeSession.worktreePath)
@@ -101,19 +124,23 @@ export const EnterWorktreeTool: Tool<InputSchema, Output> = buildTool({
     clearMemoryFileCaches()
     getPlansDirectory.cache.clear?.()
 
-    logEvent('tengu_worktree_created', {
-      mid_session: true,
-    })
+    logEvent(
+      input.path ? 'tengu_worktree_entered_existing' : 'tengu_worktree_created',
+      {
+        mid_session: true,
+      },
+    )
 
     const branchInfo = worktreeSession.worktreeBranch
       ? ` on branch ${worktreeSession.worktreeBranch}`
       : ''
+    const verb = input.path ? 'Entered' : 'Created'
 
     return {
       data: {
         worktreePath: worktreeSession.worktreePath,
         worktreeBranch: worktreeSession.worktreeBranch,
-        message: `Created worktree at ${worktreeSession.worktreePath}${branchInfo}. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.`,
+        message: `${verb} worktree at ${worktreeSession.worktreePath}${branchInfo}. The session is now working in the worktree. Use ExitWorktree to leave mid-session, or exit the session to be prompted.`,
       },
     }
   },
