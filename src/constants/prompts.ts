@@ -40,11 +40,7 @@ import {
   getScratchpadDir,
 } from '../utils/permissions/filesystem.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
-import {
-  isReplModeEnabled,
-  REPL_TOOL_NAME,
-} from '../tools/REPLTool/constants.js'
-import { isRelativePathsEnabled } from '../tools/shared/relativePaths.js'
+import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { shouldUseGlobalCacheScope } from '../utils/betas.js'
@@ -345,10 +341,7 @@ function getSessionSpecificGuidanceSection(
   const hasAskUserQuestionTool = enabledTools.has(ASK_USER_QUESTION_TOOL_NAME)
   const hasSkills =
     skillToolCommands.length > 0 && enabledTools.has(SKILL_TOOL_NAME)
-  // In REPL mode Agent is REPL-only (called from inside REPL), so the REPL
-  // tool's presence also means agents are available.
-  const hasAgentTool =
-    enabledTools.has(AGENT_TOOL_NAME) || enabledTools.has(REPL_TOOL_NAME)
+  const hasAgentTool = enabledTools.has(AGENT_TOOL_NAME)
   const searchTools = hasEmbeddedSearchTools()
     ? `\`find\` or \`grep\` via the ${BASH_TOOL_NAME} tool`
     : `the ${GLOB_TOOL_NAME} or ${GREP_TOOL_NAME}`
@@ -437,10 +430,13 @@ export async function getSystemPrompt(
   tools: Tools,
   model: string,
   additionalWorkingDirectories?: string[],
+  opts?: { excludeDynamicSections?: boolean },
 ): Promise<string[]> {
   if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) {
     return [
-      `You are Claude Code, Anthropic's official CLI for Claude.\n\nCWD: ${getCwd()}\nDate: ${getSessionStartDate()}`,
+      opts?.excludeDynamicSections
+        ? "You are Claude Code, Anthropic's official CLI for Claude."
+        : `You are Claude Code, Anthropic's official CLI for Claude.\n\nCWD: ${getCwd()}\nDate: ${getSessionStartDate()}`,
     ]
   }
 
@@ -478,13 +474,21 @@ ${CYBER_RISK_INSTRUCTION}`,
     systemPromptSection('session_guidance', () =>
       getSessionSpecificGuidanceSection(enabledTools, skillToolCommands),
     ),
-    systemPromptSection('memory', () => loadMemoryPrompt()),
+    // excludeDynamicSections: per-user sections move to the first user
+    // message (getExcludedDynamicSectionsContent).
+    ...(opts?.excludeDynamicSections
+      ? []
+      : [systemPromptSection('memory', () => loadMemoryPrompt())]),
     systemPromptSection('ant_model_override', () =>
       getAntModelOverrideSection(),
     ),
-    systemPromptSection('env_info_simple', () =>
-      computeSimpleEnvInfo(model, additionalWorkingDirectories),
-    ),
+    ...(opts?.excludeDynamicSections
+      ? []
+      : [
+          systemPromptSection('env_info_simple', () =>
+            computeSimpleEnvInfo(model, additionalWorkingDirectories),
+          ),
+        ]),
     systemPromptSection('language', () =>
       getLanguageSection(settings.language),
     ),
@@ -550,6 +554,41 @@ ${CYBER_RISK_INSTRUCTION}`,
     // --- Dynamic content (registry-managed) ---
     ...resolvedDynamicSections,
   ].filter(s => s !== null)
+}
+
+/**
+ * The per-user sections that getSystemPrompt leaves out under
+ * excludeDynamicSections (env info, memory), keyed by their "# " heading.
+ */
+export async function getExcludedDynamicSectionsContent(
+  model: string,
+  additionalWorkingDirectories?: string[],
+): Promise<Record<string, string>> {
+  const [envInfo, memory] = await Promise.all([
+    computeSimpleEnvInfo(model, additionalWorkingDirectories),
+    loadMemoryPrompt(),
+  ])
+  const sections: Record<string, string> = {}
+  if (envInfo) {
+    const [heading, body] = splitSectionHeading(envInfo)
+    sections[heading] = body
+  }
+  if (memory) {
+    const [heading, body] = splitSectionHeading(memory)
+    sections[heading] = body
+  }
+  return sections
+}
+
+function splitSectionHeading(section: string): [string, string] {
+  const newline = section.indexOf('\n')
+  const firstLine = newline === -1 ? section : section.slice(0, newline)
+  if (!firstLine.startsWith('# ')) {
+    throw new Error(
+      `getExcludedDynamicSectionsContent: expected section body to start with a "# <heading>" line, got "${firstLine}"`,
+    )
+  }
+  return [firstLine.slice(2), newline === -1 ? '' : section.slice(newline + 1)]
 }
 
 export async function computeEnvInfo(
@@ -642,7 +681,7 @@ export async function computeSimpleEnvInfo(
     knowledgeCutoffMessage,
     process.env.USER_TYPE === 'ant' && isUndercover()
       ? null
-      : `The most recent Claude model family is Claude 4.5/4.6. Model IDs — Opus 4.6: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.opus}', Sonnet 4.6: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.sonnet}', Haiku 4.5: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.haiku}'. When building AI applications, default to the latest and most capable Claude models.`,
+      : `The most recent Claude model family is Claude 4.6 and 4.5. Model IDs — Opus 4.6: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.opus}', Sonnet 4.6: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.sonnet}', Haiku 4.5: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.haiku}'. When building AI applications, default to the latest and most capable Claude models.`,
     process.env.USER_TYPE === 'ant' && isUndercover()
       ? null
       : `Claude Code is available as a CLI in the terminal, desktop app (Mac/Windows), web app (claude.ai/code), and IDE extensions (VS Code, JetBrains).`,
@@ -712,12 +751,10 @@ export async function enhanceSystemPromptWithEnvDetails(
   additionalWorkingDirectories?: string[],
   enabledToolNames?: ReadonlySet<string>,
 ): Promise<string[]> {
+  const cwdNote =
+    '- Agent threads always have their cwd reset between bash calls, as a result please only use absolute file paths.'
   let notes = `Notes:
-${
-  isRelativePathsEnabled()
-    ? '- The Bash tool resets to cwd between calls; do not rely on `cd` persisting. File-tool paths can be relative to cwd.'
-    : '- Agent threads always have their cwd reset between bash calls, as a result please only use absolute file paths.'
-}
+${cwdNote}
 - In your final response, share file paths (always absolute, never relative) that are relevant to the task. Include code snippets only when the exact text is load-bearing (e.g., a bug you found, a function signature the caller asked for) — do not recap code you merely read.
 - For clear communication with the user the assistant MUST avoid using emojis.
 - Do not use a colon before tool calls. Text like "Let me read the file:" followed by a read tool call should just be "Let me read the file." with a period.`
