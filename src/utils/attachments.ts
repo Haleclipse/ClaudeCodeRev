@@ -260,7 +260,6 @@ import {
 import { isInProcessTeammate } from './teammateContext.js'
 import { removeTeammateFromTeamFile } from './swarm/teamHelpers.js'
 import { unassignTeammateTasks } from './tasks.js'
-import { getCompanionIntroAttachment } from '../buddy/prompt.js'
 
 export const TODO_REMINDER_CONFIG = {
   TURNS_SINCE_WRITE: 10,
@@ -735,11 +734,6 @@ export type Attachment =
       removedNames: string[]
     }
   | {
-      type: 'companion_intro'
-      name: string
-      species: string
-    }
-  | {
       type: 'bagel_console'
       errorCount: number
       warningCount: number
@@ -891,13 +885,6 @@ export async function getAttachments(
         ),
       ),
     ),
-    ...(feature('BUDDY')
-      ? [
-          maybe('companion_intro', () =>
-            Promise.resolve(getCompanionIntroAttachment(messages)),
-          ),
-        ]
-      : []),
     maybe('changed_files', () => getChangedFiles(context)),
     maybe('nested_memory', () => getNestedMemoryAttachments(context)),
     // relevant_memories moved to async prefetch (startRelevantMemoryPrefetch)
@@ -2441,6 +2428,7 @@ export function startRelevantMemoryPrefetch(
   const memorySelector = toolUseContext.memorySelector
   if (
     !memorySelector ||
+    toolUseContext.agentId ||
     !isAutoMemoryEnabled() ||
     !getFeatureValue_CACHED_MAY_BE_STALE('tengu_moth_copse', false) ||
     MEMORY_PREFETCH_SKIP_SOURCES.has(querySource)
@@ -2790,8 +2778,8 @@ export function extractAtMentionedFiles(content: string): string[] {
   // Example: 'check @"my file.txt" please' would extract "my file.txt"
 
   // Two patterns: quoted paths and regular paths
-  const quotedAtMentionRegex = /(^|\s)@"([^"]+)"/g
-  const regularAtMentionRegex = /(^|\s)@([^\s]+)\b/g
+  const quotedAtMentionRegex = /(^|[\s。、？！])@"([^"]+)"/g
+  const regularAtMentionRegex = /(^|[\s。、？！])@([^\s]+)\b/g
 
   const quotedMatches: string[] = []
   const regularMatches: string[] = []
@@ -2821,7 +2809,7 @@ export function extractAtMentionedFiles(content: string): string[] {
 export function extractMcpResourceMentions(content: string): string[] {
   // Extract MCP resources mentioned with @ symbol in format @server:uri
   // Example: "@server1:resource/path" would extract "server1:resource/path"
-  const atMentionRegex = /(^|\s)@([^\s]+:[^\s]+)\b/g
+  const atMentionRegex = /(^|[\s。、？！])@([^\s]+:[^\s]+)\b/g
   const matches = content.match(atMentionRegex) || []
 
   // Remove the prefix (everything before @) from each match
@@ -2838,7 +2826,7 @@ export function extractAgentMentions(content: string): string[] {
   const results: string[] = []
 
   // Match quoted format: @"<type> (agent)"
-  const quotedAgentRegex = /(^|\s)@"([\w:.@-]+) \(agent\)"/g
+  const quotedAgentRegex = /(^|[\s。、？！])@"([\w:.@-]+) \(agent\)"/g
   let match
   while ((match = quotedAgentRegex.exec(content)) !== null) {
     if (match[2]) {
@@ -2847,7 +2835,7 @@ export function extractAgentMentions(content: string): string[] {
   }
 
   // Match unquoted format: @agent-<type>
-  const unquotedAgentRegex = /(^|\s)@(agent-[\w:.@-]+)/g
+  const unquotedAgentRegex = /(^|[\s。、？！])@(agent-[\w:.@-]+)/g
   const unquotedMatches = content.match(unquotedAgentRegex) || []
   for (const m of unquotedMatches) {
     results.push(m.slice(m.indexOf('@') + 1))

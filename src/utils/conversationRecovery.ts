@@ -76,7 +76,10 @@ const SEND_USER_FILE_TOOL_NAME: string | null = feature('KAIROS')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 // Attachment types that are dropped entirely when resuming a session
-const DROPPED_LEGACY_ATTACHMENT_TYPES = new Set(['compaction_reminder'])
+const DROPPED_LEGACY_ATTACHMENT_TYPES = new Set([
+  'compaction_reminder',
+  'companion_intro',
+])
 
 /**
  * Transforms legacy attachment types to current types for backward compatibility
