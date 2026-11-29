@@ -1,5 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
+import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Box, color, Text, useTheme } from '../../ink.js'
 import { plural } from '../../utils/stringUtils.js'
 import type { UnifiedInstalledItem } from './unifiedTypes.js'
@@ -96,7 +97,7 @@ export function UnifiedInstalledCell({
 
   // MCP server
   let statusIcon: string
-  let statusText: string
+  let statusText: React.ReactNode
 
   if (item.status === 'connected') {
     statusIcon = color('success', theme)(figures.tick)
@@ -109,7 +110,14 @@ export function UnifiedInstalledCell({
     statusText = 'connecting…'
   } else if (item.status === 'needs-auth') {
     statusIcon = color('warning', theme)(figures.triangleUpOutline)
-    statusText = 'Enter to auth'
+    statusText = (
+      <ConfigurableShortcutHint
+        action="select:accept"
+        context="Select"
+        fallback="Enter"
+        description="auth"
+      />
+    )
   } else {
     statusIcon = color('error', theme)(figures.cross)
     statusText = 'failed'

@@ -932,7 +932,14 @@ export function ManageMarketplaces({
         <Box marginTop={1} flexDirection="column">
           <Text>
             <Text bold>Pending changes:</Text>{' '}
-            <Text dimColor>Enter to apply</Text>
+            <Text dimColor>
+              <ConfigurableShortcutHint
+                action="select:accept"
+                context="Select"
+                fallback="Enter"
+                description="apply"
+              />
+            </Text>
           </Text>
           {updateCount > 0 && (
             <Text>

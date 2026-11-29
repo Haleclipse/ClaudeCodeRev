@@ -86,6 +86,7 @@ import {
 } from '../../utils/plugins/pluginOptionsStorage.js'
 import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
 import { getPluginEditableScopes } from '../../utils/plugins/pluginStartupCheck.js'
+import { EDITABLE_SETTING_SOURCES } from '../../utils/settings/constants.js'
 import {
   getSettings_DEPRECATED,
   getSettingsForSource,
@@ -1768,12 +1769,7 @@ export function ManagePlugins({
             if (!success) {
               // Plugin was never installed (only in enabledPlugins settings).
               // Remove directly from all editable settings sources.
-              const editableSources = [
-                'userSettings' as const,
-                'projectSettings' as const,
-                'localSettings' as const,
-              ]
-              for (const source of editableSources) {
+              for (const source of EDITABLE_SETTING_SOURCES) {
                 const settings = getSettingsForSource(source)
                 if (settings?.enabledPlugins?.[pluginId] !== undefined) {
                   updateSettingsForSource(source, {
@@ -1964,7 +1960,14 @@ export function ManagePlugins({
         </Box>
         <Text>No plugins or MCP servers installed.</Text>
         <Box marginTop={1}>
-          <Text dimColor>Esc to go back</Text>
+          <Text dimColor>
+            <ConfigurableShortcutHint
+              action="confirm:no"
+              context="Confirmation"
+              fallback="Esc"
+              description="go back"
+            />
+          </Text>
         </Box>
       </Box>
     )

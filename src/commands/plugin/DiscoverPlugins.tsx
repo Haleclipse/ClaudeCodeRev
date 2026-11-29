@@ -691,7 +691,12 @@ export function DiscoverPlugins({
         <EmptyStateMessage reason={emptyReason} />
         <Box marginTop={1}>
           <Text dimColor italic>
-            Esc to go back
+            <ConfigurableShortcutHint
+              action="confirm:no"
+              context="Confirmation"
+              fallback="Esc"
+              description="go back"
+            />
           </Text>
         </Box>
       </Box>
