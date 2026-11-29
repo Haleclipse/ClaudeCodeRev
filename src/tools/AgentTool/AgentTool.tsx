@@ -49,7 +49,7 @@ import { assembleToolPool } from '../../tools.js'
 import { asAgentId } from '../../types/ids.js'
 import { runWithAgentContext } from '../../utils/agentContext.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
-import { getCwd, runWithCwdOverride } from '../../utils/cwd.js'
+import { getCwd, runWithCwdScope } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError, errorMessage, toError } from '../../utils/errors.js'
@@ -640,6 +640,7 @@ export const AgentTool = buildTool({
       toolUseContext.options.mainLoopModel,
       isForkPath ? undefined : model,
       permissionMode,
+      isForkPath,
     )
 
     logEvent('tengu_agent_tool_selected', {
@@ -841,6 +842,7 @@ export const AgentTool = buildTool({
     const workerTools = assembleToolPool(
       workerPermissionContext,
       appState.mcp.tools,
+      { skipReplFilter: true },
     )
 
     // Create a stable agent ID early so it can be used for worktree slug
@@ -893,7 +895,7 @@ export const AgentTool = buildTool({
       //
       // Normal path: when a cwd override is in effect (worktree isolation
       // or explicit cwd), skip the pre-built system prompt so runAgent's
-      // buildAgentSystemPrompt() runs inside wrapWithCwd where getCwd()
+      // buildAgentSystemPrompt() runs inside the cwd scope where getCwd()
       // returns the override path.
       override: isForkPath
         ? { systemPrompt: forkParentSystemPrompt }
@@ -917,11 +919,10 @@ export const AgentTool = buildTool({
       description,
     }
 
-    // Helper to wrap execution with a cwd override: explicit cwd arg (KAIROS)
-    // takes precedence over worktree isolation path.
+    // Cwd override for the agent: explicit cwd arg (KAIROS) takes precedence
+    // over worktree isolation path. The agent always runs in its own cwd
+    // scope (the current cwd when neither is given).
     const cwdOverridePath = cwd ?? worktreeInfo?.worktreePath
-    const wrapWithCwd = <T,>(fn: () => T): T =>
-      cwdOverridePath ? runWithCwdOverride(cwdOverridePath, fn) : fn()
 
     // Helper to clean up worktree after agent completes
     const cleanupWorktreeIfNeeded = async (): Promise<{
@@ -1004,7 +1005,7 @@ export const AgentTool = buildTool({
       // inside. No capture/restore needed; the detached closure sees the
       // parent turn's workload automatically, isolated from its finally.
       void runWithAgentContext(asyncAgentContext, () =>
-        wrapWithCwd(() =>
+        runWithCwdScope(cwdOverridePath, () =>
           runAsyncAgentLifecycle({
             taskId: agentBackgroundTask.agentId,
             abortController: agentBackgroundTask.abortController!,
@@ -1069,7 +1070,7 @@ export const AgentTool = buildTool({
       // Wrap entire sync agent execution in context for analytics attribution
       // and optionally in a worktree cwd override for filesystem isolation
       return runWithAgentContext(syncAgentContext, () =>
-        wrapWithCwd(async () => {
+        runWithCwdScope(cwdOverridePath, async () => {
           const agentMessages: MessageType[] = []
           const agentStartTime = Date.now()
           const syncTracker = createProgressTracker()

@@ -8,7 +8,7 @@ import { registerAsyncAgent } from '../../tasks/LocalAgentTask/LocalAgentTask.js
 import { assembleToolPool } from '../../tools.js'
 import { asAgentId } from '../../types/ids.js'
 import { runWithAgentContext } from '../../utils/agentContext.js'
-import { runWithCwdOverride } from '../../utils/cwd.js'
+import { runWithCwdScope } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
   createUserMessage,
@@ -152,6 +152,7 @@ export async function resumeAgentBackground({
     toolUseContext.options.mainLoopModel,
     undefined,
     permissionMode,
+    isResumedFork,
   )
 
   const workerPermissionContext = {
@@ -160,7 +161,9 @@ export async function resumeAgentBackground({
   }
   const workerTools = isResumedFork
     ? toolUseContext.options.tools
-    : assembleToolPool(workerPermissionContext, appState.mcp.tools)
+    : assembleToolPool(workerPermissionContext, appState.mcp.tools, {
+        skipReplFilter: true,
+      })
 
   const runAgentParams: Parameters<typeof runAgent>[0] = {
     agentDefinition: selectedAgent,
@@ -177,7 +180,7 @@ export async function resumeAgentBackground({
     ),
     model: undefined,
     // Fork resume: pass parent's system prompt (cache-identical prefix).
-    // Non-fork: undefined → runAgent recomputes under wrapWithCwd so
+    // Non-fork: undefined → runAgent recomputes inside the cwd scope so
     // getCwd() sees resumedWorktreePath.
     override: isResumedFork
       ? { systemPrompt: forkParentSystemPrompt }
@@ -223,11 +226,8 @@ export async function resumeAgentBackground({
     invocationEmitted: false,
   }
 
-  const wrapWithCwd = <T>(fn: () => T): T =>
-    resumedWorktreePath ? runWithCwdOverride(resumedWorktreePath, fn) : fn()
-
   void runWithAgentContext(asyncAgentContext, () =>
-    wrapWithCwd(() =>
+    runWithCwdScope(resumedWorktreePath, () =>
       runAsyncAgentLifecycle({
         taskId: agentBackgroundTask.agentId,
         abortController: agentBackgroundTask.abortController!,

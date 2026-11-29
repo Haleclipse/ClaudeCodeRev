@@ -5,13 +5,9 @@ import memoize from 'lodash-es/memoize.js'
 import { isAbsolute, resolve } from 'path'
 import { join as posixJoin } from 'path/posix'
 import { logEvent } from 'src/services/analytics/index.js'
-import {
-  getOriginalCwd,
-  getSessionId,
-  setCwdState,
-} from '../bootstrap/state.js'
+import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import { generateTaskId } from '../Task.js'
-import { pwd } from './cwd.js'
+import { isInCwdOverride, pwd, updateCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { errorMessage, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
@@ -41,6 +37,7 @@ import { getCachedPowerShellPath } from './shell/powershellDetection.js'
 import { createPowerShellProvider } from './shell/powershellProvider.js'
 import type { ShellProvider, ShellType } from './shell/shellProvider.js'
 import { subprocessEnv } from './subprocessEnv.js'
+import { getTraceparent } from './telemetry/sessionTracing.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
 const DEFAULT_TIMEOUT = 30 * 60 * 1000 // 30 minutes
@@ -235,7 +232,7 @@ export async function exec(
     )
     try {
       await realpath(fallback)
-      setCwdState(fallback)
+      updateCwd(fallback)
       cwd = fallback
     } catch {
       return createFailedCommand(
@@ -323,6 +320,7 @@ export async function exec(
   }
 
   try {
+    const traceparent = getTraceparent()
     const childProcess = spawn(spawnBinary, shellArgs, {
       env: {
         ...subprocessEnv(),
@@ -330,6 +328,7 @@ export async function exec(
         GIT_EDITOR: 'true',
         CLAUDECODE: '1',
         ...envOverrides,
+        ...(traceparent && { TRACEPARENT: traceparent }),
         ...(process.env.USER_TYPE === 'ant' && {
           CLAUDE_CODE_SESSION_ID: getSessionId(),
         }),
@@ -411,8 +410,12 @@ export async function exec(
           // don't false-positive as "changed" on every command.
           if (newCwd.normalize('NFC') !== cwd) {
             setCwd(newCwd, cwd)
-            invalidateSessionEnvCache()
-            void onCwdChangedForHooks(cwd, newCwd)
+            // Inside a cwd override scope (subagent) only the scoped cwd moves;
+            // the main session's env cache and CwdChanged hooks are untouched
+            if (!isInCwdOverride()) {
+              invalidateSessionEnvCache()
+              void onCwdChangedForHooks(cwd, newCwd)
+            }
           }
         } catch {
           logEvent('tengu_shell_set_cwd', { success: false })
@@ -467,7 +470,7 @@ export function setCwd(path: string, relativeTo?: string): void {
     throw e
   }
 
-  setCwdState(physicalPath)
+  updateCwd(physicalPath)
   if (process.env.NODE_ENV !== 'test') {
     try {
       logEvent('tengu_shell_set_cwd', {
