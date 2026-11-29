@@ -11,7 +11,7 @@ import {
 } from 'src/utils/auth.js'
 import { isBgSession } from 'src/utils/concurrentSessions.js'
 import { getUserAgent } from 'src/utils/http.js'
-import { getSmallFastModel } from 'src/utils/model/model.js'
+import { getCanonicalName, getSmallFastModel } from 'src/utils/model/model.js'
 import {
   getAPIProvider,
   getAPIProviderForModel,
@@ -153,11 +153,7 @@ export async function getAnthropicClient({
   if (provider === 'bedrock') {
     const { AnthropicBedrock } = await import('@anthropic-ai/bedrock-sdk')
     // Use region override for small fast model if specified
-    const awsRegion =
-      model === getSmallFastModel() &&
-      process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
-        ? process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
-        : getAWSRegion()
+    const awsRegion = getAWSRegionForModel(model)
     const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH)
     const defaultHeaderParts = splitAuthorizationHeader(ARGS.defaultHeaders)
     // Bearer (Bedrock API key) auth: AWS_BEARER_TOKEN_BEDROCK, or — when AWS
@@ -174,7 +170,11 @@ export async function getAnthropicClient({
 
     const bedrockArgs: ConstructorParameters<typeof AnthropicBedrock>[0] = {
       ...ARGS,
+      // SigV4 signing: an Authorization in the default headers (ANTHROPIC_AUTH_TOKEN,
+      // apiKeyHelper, ANTHROPIC_CUSTOM_HEADERS) is not sent
+      defaultHeaders: defaultHeaderParts.rest,
       awsRegion,
+      apiKey: null,
       ...(skipAuth &&
         !bearer && {
           skipAuth: true,
@@ -235,20 +235,31 @@ export async function getAnthropicClient({
   }
   if (provider === 'anthropicAws') {
     const { AnthropicAws } = await import('@anthropic-ai/aws-sdk')
+    const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH)
+    const defaultHeaderParts = splitAuthorizationHeader(ARGS.defaultHeaders)
+    // When AWS auth is skipped, the Authorization already in the default
+    // headers is used as a Bearer apiKey
+    const bearer = skipAuth ? defaultHeaderParts.value : undefined
     const awsArgs: ConstructorParameters<typeof AnthropicAws>[0] = {
       ...ARGS,
-      ...(isEnvTruthy(process.env.CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH) && {
-        skipAuth: true,
+      defaultHeaders: defaultHeaderParts.rest,
+      ...(skipAuth &&
+        !bearer && {
+          skipAuth: true,
+        }),
+      ...(bearer && {
+        apiKey: bearer.match(/^Bearer (.+)$/i)?.[1] ?? bearer,
+        defaultHeaders: {
+          ...defaultHeaderParts.rest,
+          Authorization: bearer,
+        },
       }),
       ...(isDebugToStdErr() && { logger: createStderrLogger() }),
     }
 
     // Without an API key, sign requests with AWS credentials (same refresh
     // path as Bedrock)
-    if (
-      !process.env.ANTHROPIC_AWS_API_KEY &&
-      !isEnvTruthy(process.env.CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH)
-    ) {
+    if (!process.env.ANTHROPIC_AWS_API_KEY && !skipAuth) {
       const cachedCredentials = await refreshAndGetAwsCredentials()
       if (cachedCredentials) {
         awsArgs.awsAccessKey = cachedCredentials.accessKeyId
@@ -261,6 +272,10 @@ export async function getAnthropicClient({
   if (provider === 'mantle') {
     const { AnthropicBedrockMantle } = await import('@anthropic-ai/bedrock-sdk')
     const skipAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_MANTLE_AUTH)
+    const defaultHeaderParts = splitAuthorizationHeader(ARGS.defaultHeaders)
+    // When AWS auth is skipped, the Authorization already in the default
+    // headers is used as a Bearer apiKey
+    const bearer = skipAuth ? defaultHeaderParts.value : undefined
     // Without a bearer token, sign requests with AWS credentials (same
     // refresh path as Bedrock)
     const cachedCredentials =
@@ -269,8 +284,16 @@ export async function getAnthropicClient({
         : null
     return new AnthropicBedrockMantle({
       ...ARGS,
-      awsRegion: getAWSRegion(),
-      ...(skipAuth && { skipAuth: true }),
+      defaultHeaders: defaultHeaderParts.rest,
+      awsRegion: getAWSRegionForModel(model),
+      ...(skipAuth && !bearer && { skipAuth: true }),
+      ...(bearer && {
+        apiKey: bearer.match(/^Bearer (.+)$/i)?.[1] ?? bearer,
+        defaultHeaders: {
+          ...defaultHeaderParts.rest,
+          Authorization: bearer,
+        },
+      }),
       ...(cachedCredentials && {
         awsAccessKey: cachedCredentials.accessKeyId,
         awsSecretAccessKey: cachedCredentials.secretAccessKey,
@@ -379,6 +402,21 @@ async function configureApiKeyHeaders(
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
+}
+
+// AWS region for a request: ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION when the
+// model is the small fast model (compared by canonical name), else the
+// default AWS region.
+function getAWSRegionForModel(model: string | undefined): string {
+  const smallFastModelRegion = process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
+  if (
+    model &&
+    smallFastModelRegion &&
+    getCanonicalName(model) === getCanonicalName(getSmallFastModel())
+  ) {
+    return smallFastModelRegion
+  }
+  return getAWSRegion()
 }
 
 // Split headers into the Authorization value (case-insensitive) and the rest.
