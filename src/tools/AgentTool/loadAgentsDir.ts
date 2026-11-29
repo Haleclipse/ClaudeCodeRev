@@ -105,6 +105,7 @@ const AgentJsonSchema = lazySchema(() =>
     states: AgentStatesSchema().optional(),
     outputs: z.record(z.string(), z.string()).optional(),
     appendSystemPrompt: z.boolean().optional(),
+    proactive: z.boolean().optional(),
     memory: z.enum(['user', 'project', 'local']).optional(),
     background: z.boolean().optional(),
     isolation: (process.env.USER_TYPE === 'ant'
@@ -141,6 +142,7 @@ export type BaseAgentDefinition = {
   states?: Record<string, string> // Named states the agent can report (name → description)
   outputs?: Record<string, string> // Named outputs the agent produces (name → description)
   appendSystemPrompt?: boolean // Append the agent prompt to the default system prompt instead of replacing it
+  proactive?: boolean
   /** Inherit the parent conversation: "turn" = the current turn only (from
    * ToolUseContext.turnStartIndex), true = everything. */
   forksParentContext?: 'turn' | true
@@ -721,6 +723,8 @@ export function parseAgentFromMarkdown(
     let states: Record<string, string> | undefined
     let outputs: Record<string, string> | undefined
     let appendSystemPrompt = false
+    // Not assigned in this build; the field is only spread when true.
+    let proactive = false
     if (feature('WORKFLOW_SCRIPTS')) {
       const statesResult = AgentStatesSchema().safeParse(frontmatter['states'])
       if (statesResult.success) {
@@ -771,6 +775,7 @@ export function parseAgentFromMarkdown(
       ...(outputs !== undefined &&
         Object.keys(outputs).length > 0 && { outputs }),
       ...(appendSystemPrompt && { appendSystemPrompt }),
+      ...(proactive && { proactive }),
       ...(mcpServers !== undefined && mcpServers.length > 0 && { mcpServers }),
       ...(hooks !== undefined && { hooks }),
       getSystemPrompt: () => {
