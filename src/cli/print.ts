@@ -26,6 +26,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
+import { classifyToolError } from 'src/services/tools/toolExecution.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
   logForDiagnosticsNoPII,
@@ -308,6 +309,7 @@ import {
   setAllowedChannels,
   setHasStreamingInput,
   setSdkOAuthTokenRefreshCallback,
+  getTotalAPIDuration,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
 import { extractTextContent } from 'src/utils/messages.js'
@@ -597,6 +599,11 @@ export async function runHeadless(
   // Start headless profiler for first turn
   headlessProfilerStartTurn()
   headlessProfilerCheckpoint('runHeadless_entry')
+  logEvent('tengu_timer', {
+    event:
+      'startup' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    durationMs: Math.round(process.uptime() * 1000),
+  })
 
   // Check Grove requirements for non-interactive consumer subscribers
   if (await isQualifiedForGrove()) {
@@ -972,6 +979,7 @@ export async function runHeadless(
         (message.subtype === 'session_state_changed' ||
           message.subtype === 'task_notification' ||
           message.subtype === 'task_started' ||
+          message.subtype === 'task_updated' ||
           message.subtype === 'task_progress' ||
           message.subtype === 'post_turn_summary')
       ) &&
@@ -1095,6 +1103,11 @@ function runHeadlessStreaming(
     | undefined
   let inputClosed = false
   let shutdownPromptInjected = false
+  // Only main-thread commands (agentId===undefined) — subagent
+  // notifications are drained by the subagent's mid-turn gate in query.ts.
+  // Defined at the top so both run()'s post-finally queue re-checks and the
+  // command-queue subscription below can use it.
+  const isMainThread = (cmd: QueuedCommand) => cmd.agentId === undefined
   let heldBackResult: StdoutMessage | null = null
   let abortController: AbortController | undefined
   // Same queue sendRequest() enqueues to — one FIFO for everything.
@@ -2021,12 +2034,6 @@ function runHeadlessStreaming(
       setupPluginHookHotReload()
     }
 
-    // Only main-thread commands (agentId===undefined) — subagent
-    // notifications are drained by the subagent's mid-turn gate in query.ts.
-    // Defined outside the try block so it's accessible in the post-finally
-    // queue re-checks at the bottom of run().
-    const isMainThread = (cmd: QueuedCommand) => cmd.agentId === undefined
-
     try {
       let command: QueuedCommand | undefined
       let waitingForAgents = false
@@ -2260,6 +2267,11 @@ function runHeadlessStreaming(
             typeof input === 'string' ? input : extractTextContent(input, '\n')
           await runWithWorkload(cmd.workload ?? options.workload, () =>
             runInInteractionSpan(promptText, async () => {
+              // Per-run tengu_sdk_result fields
+              let sawRetry = false
+              let sawCompact = false
+              let maxRetryStatus = 0
+              const apiDurationAtStart = getTotalAPIDuration()
               try {
                 for await (const message of ask({
                   commands: uniqBy(
@@ -2339,7 +2351,32 @@ function runHeadlessStreaming(
                   // while blocked on permission requests.
                   forwardMessagesToBridge()
 
+                  if (message.type === 'system') {
+                    if (message.subtype === 'api_retry') {
+                      sawRetry = true
+                      maxRetryStatus = Math.max(
+                        maxRetryStatus,
+                        message.error_status ?? 0,
+                      )
+                    }
+                    if (message.subtype === 'compact_boundary') {
+                      sawCompact = true
+                    }
+                  }
+
                   if (message.type === 'result') {
+                    logEvent('tengu_sdk_result', {
+                      subtype:
+                        message.subtype as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                      is_error: message.is_error,
+                      num_turns: message.num_turns,
+                      duration_ms: message.duration_ms,
+                      duration_api_ms:
+                        getTotalAPIDuration() - apiDurationAtStart,
+                      saw_retry: sawRetry,
+                      saw_compact: sawCompact,
+                      retry_status: sawRetry ? maxRetryStatus : undefined,
+                    })
                     // Flush pending SDK events so they appear before result on the stream.
                     for (const event of drainSdkEvents()) {
                       output.enqueue(event)
@@ -2554,6 +2591,21 @@ function runHeadlessStreaming(
         }
       }
     } catch (error) {
+      logEvent('tengu_sdk_session_crash', {
+        error_name: classifyToolError(
+          error,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      logEvent('tengu_sdk_result', {
+        subtype:
+          'error_during_execution' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        is_error: true,
+        num_turns: 0,
+        duration_ms: 0,
+        duration_api_ms: 0,
+        saw_retry: false,
+        saw_compact: false,
+      })
       // Emit error result message before shutting down
       // Write directly to structuredIO to ensure immediate delivery
       try {
@@ -2838,6 +2890,14 @@ function runHeadlessStreaming(
     })
   }
 
+  // While idle with input still open, a queued main-thread command starts a
+  // turn.
+  subscribeToCommandQueue(() => {
+    if (!running && !inputClosed && peek(isMainThread) !== undefined) {
+      void run()
+    }
+  })
+
   // The resumed session ended on a tool call deferred by a PreToolUse hook.
   // Kick off a turn without user input: QueryEngine re-runs the deferred tool
   // first, then the model continues from its result.
@@ -2856,8 +2916,7 @@ function runHeadlessStreaming(
 
   // Cron scheduler: runs scheduled_tasks.json tasks in SDK/-p mode.
   // Mirrors REPL's useScheduledTasks hook. Fired prompts enqueue + kick
-  // off run() directly — unlike REPL, there's no queue subscriber here
-  // that drains on enqueue while idle. The run() mutex makes this safe
+  // off run() directly. The run() mutex makes this safe
   // during an active turn: the call no-ops and the post-run recheck at
   // the end of run() picks up the queued command.
   let cronScheduler: import('../utils/cronScheduler.js').CronScheduler | null =

@@ -15,6 +15,8 @@ import type {
 import {
   SDKControlElicitationResponseSchema,
   SDKControlOAuthTokenRefreshResponseSchema,
+  SDKControlRequestUserDialogResponseSchema,
+  StdoutMessageSchema,
 } from 'src/entrypoints/sdk/controlSchemas.js'
 import type {
   SDKControlRequest,
@@ -23,6 +25,13 @@ import type {
   StdoutMessage,
 } from 'src/entrypoints/sdk/controlTypes.js'
 import type { CanUseToolFn } from 'src/hooks/useCanUseTool.js'
+import { shutdownDatadog } from 'src/services/analytics/datadog.js'
+import { shutdown1PEventLogging } from 'src/services/analytics/firstPartyEventLogger.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from 'src/services/analytics/index.js'
+import { classifyToolError } from 'src/services/tools/toolExecution.js'
 import type { Tool, ToolUseContext } from 'src/Tool.js'
 import { type HookCallback, hookJSONOutputSchema } from 'src/types/hooks.js'
 import { logForDebugging } from 'src/utils/debug.js'
@@ -39,6 +48,7 @@ import type {
 } from 'src/utils/permissions/PermissionResult.js'
 import { hasPermissionsToUseTool } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
+import { sleep } from 'src/utils/sleep.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
 import type { CommandLifecycleListener } from '../utils/commandLifecycle.js'
@@ -138,6 +148,11 @@ const MAX_RESOLVED_TOOL_USE_IDS = 1000
 
 // Timeout for the oauth_token_refresh control request
 const OAUTH_TOKEN_REFRESH_TIMEOUT_MS = 30_000
+// No output for this long logs tengu_sdk_stall (once per session)
+const SDK_STALL_THRESHOLD_MS = 300_000
+// Fraction of non-system outbound messages checked against StdoutMessageSchema
+const SCHEMA_VIOLATION_SAMPLE_RATE = 0.01
+
 /** Permission prompt display hints an MCP server attaches to an elicitation. */
 export type ElicitationPermissionDisplay = {
   title?: string
@@ -167,6 +182,10 @@ export class StructuredIO {
   // error from the API.
   private readonly resolvedToolUseIds = new Set<string>()
   private prependedLines: string[] = []
+  // Output-stall detection (tengu_sdk_stall), see trackWrite
+  private stallTimer?: ReturnType<typeof setTimeout>
+  private stallFired = false
+  private readonly createdAt = Date.now()
   private onControlRequestSent?: (request: SDKControlRequest) => void
   private onControlRequestResolved?: (requestId: string) => void
   onCommandLifecycle?: CommandLifecycleListener
@@ -474,6 +493,18 @@ export class StructuredIO {
       }
       return message
     } catch (error) {
+      logEvent('tengu_sdk_transport_error', {
+        phase:
+          'parse' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        error_name: classifyToolError(
+          error,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      // Give the 1P and Datadog loggers up to 500ms to flush before exiting
+      await Promise.race([
+        Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
+        sleep(500, undefined, { unref: true }),
+      ]).catch(() => {})
       // biome-ignore lint/suspicious/noConsole:: intentional console output
       console.error(`Error parsing streaming input line: ${line}: ${error}`)
       // eslint-disable-next-line custom-rules/no-process-exit
@@ -481,7 +512,37 @@ export class StructuredIO {
     }
   }
 
+  // Called for every outbound message: re-arms the stall timer and samples
+  // messages for schema validation.
+  protected trackWrite(message: StdoutMessage): void {
+    if (this.stallTimer) clearTimeout(this.stallTimer)
+    if (!this.stallFired) {
+      this.stallTimer = setTimeout(() => {
+        this.stallFired = true
+        logEvent('tengu_sdk_stall', {
+          session_age_ms: Date.now() - this.createdAt,
+        })
+      }, SDK_STALL_THRESHOLD_MS)
+      this.stallTimer.unref()
+    }
+    if (
+      message.type !== 'system' &&
+      Math.random() < SCHEMA_VIOLATION_SAMPLE_RATE
+    ) {
+      const result = StdoutMessageSchema().safeParse(message)
+      if (!result.success) {
+        logEvent('tengu_sdk_schema_violation', {
+          message_type:
+            message.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          error_path: (result.error.issues[0]?.path.join('.') ??
+            '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      }
+    }
+  }
+
   async write(message: StdoutMessage): Promise<void> {
+    this.trackWrite(message)
     writeToStdout(ndjsonSafeStringify(message) + '\n')
   }
 
@@ -526,6 +587,7 @@ export class StructuredIO {
         once: true,
       })
     }
+    const startedAt = Date.now()
     try {
       return await new Promise<Response>((resolve, reject) => {
         this.pendingRequests.set(requestId, {
@@ -542,6 +604,12 @@ export class StructuredIO {
         })
       })
     } finally {
+      logEvent('tengu_sdk_control_roundtrip', {
+        subtype:
+          request.subtype as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        duration_ms: Date.now() - startedAt,
+        aborted: signal?.aborted ?? false,
+      })
       if (signal) {
         signal.removeEventListener('abort', aborted)
       }
@@ -741,6 +809,35 @@ export class StructuredIO {
       return result
     } catch {
       return { action: 'cancel' as const }
+    }
+  }
+
+  /**
+   * Asks the SDK host to render a tool-driven blocking dialog
+   * (request_user_dialog). Resolves to cancelled when the request fails or
+   * is aborted.
+   */
+  async requestUserDialog(
+    dialogKind: string,
+    payload: Record<string, unknown>,
+    options?: { toolUseId?: string; signal?: AbortSignal },
+  ): Promise<{ behavior: 'completed' | 'cancelled'; result?: unknown }> {
+    try {
+      return await this.sendRequest<{
+        behavior: 'completed' | 'cancelled'
+        result?: unknown
+      }>(
+        {
+          subtype: 'request_user_dialog',
+          dialog_kind: dialogKind,
+          payload,
+          tool_use_id: options?.toolUseId,
+        },
+        SDKControlRequestUserDialogResponseSchema(),
+        options?.signal,
+      )
+    } catch {
+      return { behavior: 'cancelled' }
     }
   }
 
