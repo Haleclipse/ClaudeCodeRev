@@ -221,6 +221,8 @@ import {
   saveMode,
   saveAiGeneratedTitle,
   restoreSessionMetadata,
+  flushSessionStorage,
+  setSessionMirror,
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import {
@@ -303,6 +305,10 @@ import {
   setAllowedChannels,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
+import {
+  endInteractionSpan,
+  runInInteractionSpan,
+} from 'src/utils/telemetry/sessionTracing.js'
 import { runWithWorkload, WORKLOAD_CRON } from 'src/utils/workloadContext.js'
 import type { UUID } from 'crypto'
 import { randomUUID } from 'crypto'
@@ -502,6 +508,7 @@ export async function runHeadless(
     taskBudget: { total: number } | undefined
     systemPrompt: string | undefined
     appendSystemPrompt: string | undefined
+    excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
     teleport: string | true | null | undefined
@@ -513,6 +520,7 @@ export async function runHeadless(
     enableAuthStatus: boolean | undefined
     agent: string | undefined
     workload: string | undefined
+    sessionMirror?: boolean | undefined
     setupTrigger?: 'init' | 'maintenance' | undefined
     sessionStartHooksPromise?: ReturnType<typeof processSessionStartHooks>
     setSDKStatus?: (status: SDKStatus) => void
@@ -947,7 +955,8 @@ export async function runHeadless(
       ) &&
       message.type !== 'stream_event' &&
       message.type !== 'keep_alive' &&
-      message.type !== 'prompt_suggestion'
+      message.type !== 'prompt_suggestion' &&
+      message.type !== 'transcript_mirror'
     ) {
       if (needsFullArray) {
         messages.push(message)
@@ -1037,6 +1046,7 @@ function runHeadlessStreaming(
     taskBudget: { total: number } | undefined
     systemPrompt: string | undefined
     appendSystemPrompt: string | undefined
+    excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
     replayUserMessages?: boolean | undefined
@@ -1046,6 +1056,8 @@ function runHeadlessStreaming(
     setSDKStatus?: (status: SDKStatus) => void
     promptSuggestions?: boolean | undefined
     workload?: string | undefined
+    outputFormat?: string | undefined
+    sessionMirror?: boolean | undefined
   },
   turnInterruptionState?: TurnInterruptionState,
   deferredToolUse?: HookDeferredToolAttachment,
@@ -1065,6 +1077,14 @@ function runHeadlessStreaming(
   let abortController: AbortController | undefined
   // Same queue sendRequest() enqueues to — one FIFO for everything.
   const output = structuredIO.outbound
+
+  // SDK sessionStore: mirror every transcript write onto stdout so the
+  // parent process can hand the entries to its SessionStore adapter.
+  if (options.outputFormat === 'stream-json' && options.sessionMirror) {
+    setSessionMirror((filePath, entries) => {
+      void structuredIO.write({ type: 'transcript_mirror', filePath, entries })
+    })
+  }
 
   // Ctrl+C in -p mode: abort the in-flight query, then shut down gracefully.
   // gracefulShutdown persists session state and flushes analytics, with a
@@ -2210,111 +2230,117 @@ function runHeadlessStreaming(
             notifyCommandLifecycle(cmd.uuid, 'completed')
             continue
           }
-          await runWithWorkload(cmd.workload ?? options.workload, async () => {
-            for await (const message of ask({
-              commands: uniqBy(
-                [...currentCommands, ...appState.mcp.commands],
-                'name',
-              ),
-              prompt: input,
-              promptUuid: cmd.uuid,
-              isMeta: cmd.isMeta,
-              fileAttachments: cmd.fileAttachments,
-              cwd: cwd(),
-              tools: allTools,
-              verbose: options.verbose,
-              mcpClients: allMcpClients,
-              thinkingConfig,
-              maxTurns: options.maxTurns,
-              maxBudgetUsd: options.maxBudgetUsd,
-              taskBudget: options.taskBudget,
-              canUseTool,
-              userSpecifiedModel: activeUserSpecifiedModel,
-              fallbackModel: options.fallbackModel,
-              jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
-              mutableMessages,
-              getReadFileCache: () =>
-                pendingSeeds.size === 0
-                  ? readFileState
-                  : mergeFileStateCaches(readFileState, pendingSeeds),
-              setReadFileCache: cache => {
-                readFileState = cache
-                for (const [path, seed] of pendingSeeds.entries()) {
-                  const existing = readFileState.get(path)
-                  if (!existing || seed.timestamp > existing.timestamp) {
-                    readFileState.set(path, seed)
-                  }
-                }
-                pendingSeeds.clear()
-              },
-              customSystemPrompt: options.systemPrompt,
-              appendSystemPrompt: options.appendSystemPrompt,
-              getAppState,
-              setAppState,
-              abortController,
-              replayUserMessages: options.replayUserMessages,
-              includePartialMessages: options.includePartialMessages,
-              handleElicitation: (serverName, params, elicitSignal) =>
-                structuredIO.handleElicitation(
-                  serverName,
-                  params.message,
-                  undefined,
-                  elicitSignal,
-                  params.mode,
-                  params.url,
-                  'elicitationId' in params ? params.elicitationId : undefined,
-                  getElicitationPermissionDisplay(params._meta),
+          const promptText = typeof input === 'string' ? input : ''
+          await runWithWorkload(cmd.workload ?? options.workload, () =>
+            runInInteractionSpan(promptText, async () => {
+              for await (const message of ask({
+                commands: uniqBy(
+                  [...currentCommands, ...appState.mcp.commands],
+                  'name',
                 ),
-              agents: currentAgents,
-              orphanedPermission: cmd.orphanedPermission,
-              deferredToolUse: pendingDeferredToolUse,
-              setSDKStatus: status => {
-                output.enqueue({
-                  type: 'system',
-                  subtype: 'status',
-                  status,
-                  session_id: getSessionId(),
-                  uuid: randomUUID(),
-                })
-              },
-            })) {
-              pendingDeferredToolUse = undefined
-              // Forward messages to bridge incrementally (mid-turn) so
-              // claude.ai sees progress and the connection stays alive
-              // while blocked on permission requests.
-              forwardMessagesToBridge()
+                prompt: input,
+                promptUuid: cmd.uuid,
+                isMeta: cmd.isMeta,
+                fileAttachments: cmd.fileAttachments,
+                cwd: cwd(),
+                tools: allTools,
+                verbose: options.verbose,
+                mcpClients: allMcpClients,
+                thinkingConfig,
+                maxTurns: options.maxTurns,
+                maxBudgetUsd: options.maxBudgetUsd,
+                taskBudget: options.taskBudget,
+                canUseTool,
+                userSpecifiedModel: activeUserSpecifiedModel,
+                fallbackModel: options.fallbackModel,
+                jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
+                mutableMessages,
+                getReadFileCache: () =>
+                  pendingSeeds.size === 0
+                    ? readFileState
+                    : mergeFileStateCaches(readFileState, pendingSeeds),
+                setReadFileCache: cache => {
+                  readFileState = cache
+                  for (const [path, seed] of pendingSeeds.entries()) {
+                    const existing = readFileState.get(path)
+                    if (!existing || seed.timestamp > existing.timestamp) {
+                      readFileState.set(path, seed)
+                    }
+                  }
+                  pendingSeeds.clear()
+                },
+                customSystemPrompt: options.systemPrompt,
+                appendSystemPrompt: options.appendSystemPrompt,
+                excludeDynamicSections: options.excludeDynamicSections,
+                getAppState,
+                setAppState,
+                abortController,
+                replayUserMessages: options.replayUserMessages,
+                includePartialMessages: options.includePartialMessages,
+                handleElicitation: (serverName, params, elicitSignal) =>
+                  structuredIO.handleElicitation(
+                    serverName,
+                    params.message,
+                    undefined,
+                    elicitSignal,
+                    params.mode,
+                    params.url,
+                    'elicitationId' in params ? params.elicitationId : undefined,
+                    getElicitationPermissionDisplay(params._meta),
+                  ),
+                agents: currentAgents,
+                orphanedPermission: cmd.orphanedPermission,
+                deferredToolUse: pendingDeferredToolUse,
+                setSDKStatus: status => {
+                  output.enqueue({
+                    type: 'system',
+                    subtype: 'status',
+                    status,
+                    session_id: getSessionId(),
+                    uuid: randomUUID(),
+                  })
+                },
+              })) {
+                pendingDeferredToolUse = undefined
+                // Forward messages to bridge incrementally (mid-turn) so
+                // claude.ai sees progress and the connection stays alive
+                // while blocked on permission requests.
+                forwardMessagesToBridge()
 
-              if (message.type === 'result') {
-                // Flush pending SDK events so they appear before result on the stream.
-                for (const event of drainSdkEvents()) {
-                  output.enqueue(event)
-                }
+                if (message.type === 'result') {
+                  // Flush pending SDK events so they appear before result on the stream.
+                  for (const event of drainSdkEvents()) {
+                    output.enqueue(event)
+                  }
 
-                // Hold-back: don't emit result while background agents are running
-                const currentState = getAppState()
-                if (
-                  getRunningTasks(currentState).some(
-                    t =>
-                      (t.type === 'local_agent' ||
-                        t.type === 'local_workflow') &&
-                      isBackgroundTask(t),
-                  )
-                ) {
-                  heldBackResult = message
+                  // Hold-back: don't emit result while background agents are running
+                  const currentState = getAppState()
+                  if (
+                    getRunningTasks(currentState).some(
+                      t =>
+                        (t.type === 'local_agent' ||
+                          t.type === 'local_workflow') &&
+                        isBackgroundTask(t),
+                    )
+                  ) {
+                    heldBackResult = message
+                  } else {
+                    heldBackResult = null
+                    if (options.sessionMirror) await flushSessionStorage()
+                    output.enqueue(message)
+                  }
                 } else {
-                  heldBackResult = null
+                  // Flush SDK events (task_started, task_progress) so background
+                  // agent progress is streamed in real-time, not batched until result.
+                  for (const event of drainSdkEvents()) {
+                    output.enqueue(event)
+                  }
                   output.enqueue(message)
                 }
-              } else {
-                // Flush SDK events (task_started, task_progress) so background
-                // agent progress is streamed in real-time, not batched until result.
-                for (const event of drainSdkEvents()) {
-                  output.enqueue(event)
-                }
-                output.enqueue(message)
               }
-            }
-          }) // end runWithWorkload
+              endInteractionSpan()
+            }),
+          ) // end runWithWorkload
 
           for (const uuid of batchUuids) {
             notifyCommandLifecycle(uuid, 'completed')
@@ -2477,6 +2503,7 @@ function runHeadlessStreaming(
       } while (waitingForAgents)
 
       if (heldBackResult) {
+        if (options.sessionMirror) await flushSessionStorage()
         output.enqueue(heldBackResult)
         heldBackResult = null
         if (suggestionState.pendingSuggestion) {
@@ -2496,6 +2523,7 @@ function runHeadlessStreaming(
       // Emit error result message before shutting down
       // Write directly to structuredIO to ensure immediate delivery
       try {
+        if (options.sessionMirror) await flushSessionStorage()
         await structuredIO.write({
           type: 'result',
           subtype: 'error_during_execution',
@@ -3066,6 +3094,7 @@ function runHeadlessStreaming(
                 },
                 customSystemPrompt: options.systemPrompt,
                 appendSystemPrompt: options.appendSystemPrompt,
+                excludeDynamicSections: options.excludeDynamicSections,
               },
             })
             sendControlResponseSuccess(message, { ...data })
@@ -3968,6 +3997,7 @@ function runHeadlessStreaming(
                     setAppState,
                     customSystemPrompt: options.systemPrompt,
                     appendSystemPrompt: options.appendSystemPrompt,
+                    excludeDynamicSections: options.excludeDynamicSections,
                     thinkingConfig,
                     agents: currentAgents,
                   })
@@ -4493,6 +4523,9 @@ async function handleInitializeRequest(
   }
   if (request.appendSystemPrompt !== undefined) {
     options.appendSystemPrompt = request.appendSystemPrompt
+  }
+  if (request.excludeDynamicSections !== undefined) {
+    options.excludeDynamicSections = request.excludeDynamicSections
   }
   if (request.promptSuggestions !== undefined) {
     options.promptSuggestions = request.promptSuggestions

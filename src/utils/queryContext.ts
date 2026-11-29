@@ -10,7 +10,10 @@
  */
 
 import type { Command } from '../commands.js'
-import { getSystemPrompt } from '../constants/prompts.js'
+import {
+  getExcludedDynamicSectionsContent,
+  getSystemPrompt,
+} from '../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../context.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
 import type { AppState } from '../state/AppStateStore.js'
@@ -40,29 +43,54 @@ import {
  * customSystemPrompt) + optional extras + appendSystemPrompt. QueryEngine
  * injects coordinator userContext and memory-mechanics prompt on top;
  * sideQuestion's fallback uses the base result directly.
+ *
+ * With excludeDynamicSections, the per-user dynamic sections left out of the
+ * system prompt — and systemContext — go into userContext instead.
  */
 export async function fetchSystemPromptParts({
   tools,
   mainLoopModel,
   additionalWorkingDirectories,
   customSystemPrompt,
+  excludeDynamicSections,
+  cacheBreakerPhrase,
 }: {
   tools: Tools
   mainLoopModel: string
   additionalWorkingDirectories: string[]
   customSystemPrompt: string | undefined
+  excludeDynamicSections?: boolean
+  cacheBreakerPhrase?: string
 }): Promise<{
   defaultSystemPrompt: string[]
   userContext: { [k: string]: string }
   systemContext: { [k: string]: string }
 }> {
-  const [defaultSystemPrompt, userContext, systemContext] = await Promise.all([
-    customSystemPrompt !== undefined
-      ? Promise.resolve([])
-      : getSystemPrompt(tools, mainLoopModel, additionalWorkingDirectories),
-    getUserContext(),
-    customSystemPrompt !== undefined ? Promise.resolve({}) : getSystemContext(),
-  ])
+  const [defaultSystemPrompt, userContext, systemContext, excludedSections] =
+    await Promise.all([
+      customSystemPrompt !== undefined
+        ? Promise.resolve([])
+        : getSystemPrompt(tools, mainLoopModel, additionalWorkingDirectories, {
+            excludeDynamicSections,
+          }),
+      getUserContext(),
+      customSystemPrompt !== undefined
+        ? Promise.resolve({})
+        : getSystemContext(cacheBreakerPhrase),
+      excludeDynamicSections && customSystemPrompt === undefined
+        ? getExcludedDynamicSectionsContent(
+            mainLoopModel,
+            additionalWorkingDirectories,
+          )
+        : Promise.resolve({}),
+    ])
+  if (excludeDynamicSections) {
+    return {
+      defaultSystemPrompt,
+      userContext: { ...systemContext, ...userContext, ...excludedSections },
+      systemContext: {},
+    }
+  }
   return { defaultSystemPrompt, userContext, systemContext }
 }
 
@@ -88,6 +116,7 @@ export async function buildSideQuestionFallbackParams({
   setAppState,
   customSystemPrompt,
   appendSystemPrompt,
+  excludeDynamicSections,
   thinkingConfig,
   agents,
 }: {
@@ -100,6 +129,7 @@ export async function buildSideQuestionFallbackParams({
   setAppState: (f: (prev: AppState) => AppState) => void
   customSystemPrompt: string | undefined
   appendSystemPrompt: string | undefined
+  excludeDynamicSections?: boolean
   thinkingConfig: ThinkingConfig | undefined
   agents: AgentDefinition[]
 }): Promise<CacheSafeParams> {
@@ -114,6 +144,8 @@ export async function buildSideQuestionFallbackParams({
         appState.toolPermissionContext.additionalWorkingDirectories.keys(),
       ),
       customSystemPrompt,
+      excludeDynamicSections,
+      cacheBreakerPhrase: appState.cacheBreakerPhrase,
     })
 
   const systemPrompt = asSystemPrompt([

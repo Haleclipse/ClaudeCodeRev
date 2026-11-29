@@ -88,6 +88,7 @@ import {
   isChainParticipant,
   isLoggableMessage,
   recordTranscript,
+  transcriptCursorEnd,
 } from './utils/sessionStorage.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
 import { resolveThemeSetting } from './utils/systemTheme.js'
@@ -155,6 +156,7 @@ export type QueryEngineConfig = {
   readFileCache: FileStateCache
   customSystemPrompt?: string
   appendSystemPrompt?: string
+  excludeDynamicSections?: boolean
   userSpecifiedModel?: string
   fallbackModel?: string
   thinkingConfig?: ThinkingConfig
@@ -216,6 +218,7 @@ export class QueryEngine {
   // at the start of each submitMessage to avoid unbounded growth across
   // many turns in SDK mode.
   private discoveredSkillNames = new Set<string>()
+  private discoveredRemoteSkills = new Map<string, unknown>()
   private loadedNestedMemoryPaths = new Set<string>()
   private memorySelector = createMemorySelector()
   private bashRerunAliases = createRerunAliasTable()
@@ -250,6 +253,7 @@ export class QueryEngine {
       canUseTool,
       customSystemPrompt,
       appendSystemPrompt,
+      excludeDynamicSections,
       userSpecifiedModel,
       fallbackModel,
       jsonSchema,
@@ -324,6 +328,8 @@ export class QueryEngine {
         initialAppState.toolPermissionContext.additionalWorkingDirectories.keys(),
       ),
       customSystemPrompt: customPrompt,
+      excludeDynamicSections,
+      cacheBreakerPhrase: initialAppState.cacheBreakerPhrase,
     })
     headlessProfilerCheckpoint('after_getSystemPrompt')
     const userContext = {
@@ -399,6 +405,7 @@ export class QueryEngine {
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
+      discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       bashRerunAliases: this.bashRerunAliases,
       setInProgressToolUseIDs: () => {},
@@ -553,13 +560,24 @@ export class QueryEngine {
     // boundaries, so hand recordTranscript just the not-yet-recorded tail
     // plus the parent uuid from the previous slice, instead of re-scanning
     // the whole conversation on every message (quadratic on long sessions).
+    // Assistant messages still streaming (stop_reason null) are held back
+    // until message_delta brings the final usage; `final` writes everything.
     let recordedCount = 0
     let lastParentUuid: UUID | undefined
-    const recordNewMessages = (): Promise<UUID | null> => {
+    let cursorScanStart = messages.length
+    const recordNewMessages = (final = false): Promise<UUID | null> => {
       const start = recordedCount
-      if (start >= messages.length) return Promise.resolve(null)
-      const slice = start === 0 ? messages : messages.slice(start)
-      recordedCount = messages.length
+      const end = transcriptCursorEnd(
+        messages,
+        Math.max(start, cursorScanStart),
+        !final,
+      )
+      if (start >= end) return Promise.resolve(null)
+      const slice =
+        start === 0 && end === messages.length
+          ? messages
+          : messages.slice(start, end)
+      recordedCount = end
       const parentHint = lastParentUuid
       for (let i = slice.length - 1; i >= 0; i--) {
         const m = slice[i]!
@@ -660,6 +678,7 @@ export class QueryEngine {
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
+      discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       bashRerunAliases: this.bashRerunAliases,
       setInProgressToolUseIDs: () => {},
@@ -922,9 +941,22 @@ export class QueryEngine {
       }
 
       switch (message.type) {
-        case 'tombstone':
-          // Tombstone messages are control signals for removing messages, skip them
+        case 'tombstone': {
+          // Tombstone messages are control signals for removing messages
+          const idx = messages.findLastIndex(
+            m => m.uuid === message.message.uuid,
+          )
+          if (idx !== -1) {
+            messages.splice(idx, 1)
+            if (recordedCount > idx) recordedCount--
+            if (cursorScanStart > idx) cursorScanStart--
+          }
+          const mutableIdx = this.mutableMessages.findLastIndex(
+            m => m.uuid === message.message.uuid,
+          )
+          if (mutableIdx !== -1) this.mutableMessages.splice(mutableIdx, 1)
           break
+        }
         case 'assistant':
           // Capture stop_reason if already set (synthetic messages). For
           // streamed responses, this is null at content_block_stop time;
@@ -973,6 +1005,7 @@ export class QueryEngine {
             if (message.event.delta.stop_reason != null) {
               lastStopReason = message.event.delta.stop_reason
             }
+            if (persistSession) void recordNewMessages()
           }
           if (message.event.type === 'message_stop') {
             // Accumulate current message usage into total
@@ -1086,6 +1119,7 @@ export class QueryEngine {
             if (localBoundaryIdx > 0) {
               messages.splice(0, localBoundaryIdx)
               recordedCount = messages.length
+              cursorScanStart = messages.length
             }
 
             yield {
@@ -1127,6 +1161,7 @@ export class QueryEngine {
       // Check if USD budget has been exceeded
       if (maxBudgetUsd !== undefined && getTotalCost() >= maxBudgetUsd) {
         if (persistSession) {
+          await recordNewMessages(true)
           if (
             isEnvTruthy(process.env.CLAUDE_CODE_EAGER_FLUSH) ||
             isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
@@ -1170,6 +1205,7 @@ export class QueryEngine {
         )
         if (callsThisQuery >= maxRetries) {
           if (persistSession) {
+            await recordNewMessages(true)
             if (
               isEnvTruthy(process.env.CLAUDE_CODE_EAGER_FLUSH) ||
               isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
@@ -1227,6 +1263,7 @@ export class QueryEngine {
     // The desktop app kills the CLI process immediately after receiving the
     // result message, so any unflushed writes would be lost.
     if (persistSession) {
+      await recordNewMessages(true)
       if (
         isEnvTruthy(process.env.CLAUDE_CODE_EAGER_FLUSH) ||
         isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
@@ -1416,6 +1453,7 @@ export async function* ask({
   setReadFileCache,
   customSystemPrompt,
   appendSystemPrompt,
+  excludeDynamicSections,
   userSpecifiedModel,
   fallbackModel,
   jsonSchema,
@@ -1447,6 +1485,7 @@ export async function* ask({
   mutableMessages?: Message[]
   customSystemPrompt?: string
   appendSystemPrompt?: string
+  excludeDynamicSections?: boolean
   userSpecifiedModel?: string
   fallbackModel?: string
   jsonSchema?: Record<string, unknown>
@@ -1476,6 +1515,7 @@ export async function* ask({
     readFileCache: cloneFileStateCache(getReadFileCache()),
     customSystemPrompt,
     appendSystemPrompt,
+    excludeDynamicSections,
     userSpecifiedModel,
     fallbackModel,
     thinkingConfig,

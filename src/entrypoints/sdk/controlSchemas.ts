@@ -23,6 +23,7 @@ import {
   PermissionUpdateSchema,
   SDKMessageSchema,
   SDKPostTurnSummaryMessageSchema,
+  SDKTranscriptMirrorMessageSchema,
   SDKUserMessageSchema,
   SettingsErrorSchema,
   SlashCommandSchema,
@@ -64,6 +65,12 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
       jsonSchema: z.record(z.string(), z.unknown()).optional(),
       systemPrompt: z.string().optional(),
       appendSystemPrompt: z.string().optional(),
+      excludeDynamicSections: z
+        .boolean()
+        .optional()
+        .describe(
+          'When true, omit per-user dynamic sections (working directory, auto-memory path) from the cached system prompt and re-inject them as the first user message. Lets cross-user prompt caching hit on a static system prompt prefix. Tradeoff: the model sees this context slightly later in the prompt, so steering on the working directory and memory location is marginally less authoritative. Has no effect when a custom (non-preset) system prompt is in use.',
+        ),
       agents: z.record(z.string(), AgentDefinitionSchema()).optional(),
       promptSuggestions: z.boolean().optional(),
       agentProgressSummaries: z.boolean().optional(),
@@ -278,6 +285,7 @@ export const SDKControlGetContextUsageResponseSchema = lazySchema(() =>
           attachmentTokens: z.number(),
           assistantMessageTokens: z.number(),
           userMessageTokens: z.number(),
+          redirectedContextTokens: z.number(),
           toolCallsByType: z.array(
             z.object({
               name: z.string(),
@@ -666,6 +674,7 @@ export const StdoutMessageSchema = lazySchema(() =>
   z.union([
     SDKMessageSchema(),
     SDKPostTurnSummaryMessageSchema(),
+    SDKTranscriptMirrorMessageSchema(),
     SDKControlResponseSchema(),
     SDKControlRequestSchema(),
     SDKControlCancelRequestSchema(),
