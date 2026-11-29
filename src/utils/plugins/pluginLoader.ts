@@ -95,7 +95,6 @@ import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { checkGitAvailable } from './gitAvailability.js'
 import { getInMemoryInstalledPlugins } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
-import { getPluginManifestPaths } from './pluginManifestPaths.js'
 import {
   formatSourceForDisplay,
   getBlockedMarketplaces,
@@ -1097,7 +1096,7 @@ export async function cachePlugin(
  * uses zod's default strip behavior, not .strict()). Type mismatches and
  * other validation errors still fail.
  *
- * Candidates are tried in order: getPluginManifestPaths(pluginDir), then
+ * Candidates are tried in order: <pluginDir>/.claude-plugin/plugin.json, then
  * `extraManifestPaths`. The first existing candidate is used.
  *
  * Behavior:
@@ -1126,7 +1125,7 @@ export async function loadPluginManifest(
   depConstraints: Map<string, PluginDependencyConstraint> | undefined
 }> {
   const candidates = [
-    ...getPluginManifestPaths(pluginDir),
+    join(pluginDir, '.claude-plugin', 'plugin.json'),
     ...extraManifestPaths,
   ]
   for (const manifestPath of candidates) {

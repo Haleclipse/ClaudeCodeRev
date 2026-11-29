@@ -23,10 +23,6 @@ import {
   jsonStringify,
   writeFileSync_DEPRECATED,
 } from '../slowOperations.js'
-import {
-  getPluginManifestPaths,
-  isPluginManifestDir,
-} from './pluginManifestPaths.js'
 import { getPluginsDirectory } from './pluginDirectories.js'
 import {
   type InstalledPlugin,
@@ -1016,21 +1012,16 @@ function getPluginVersionFromManifest(
   pluginId: string,
 ): string {
   const fs = getFsImplementation()
+  const manifestPath = join(pluginCachePath, '.claude-plugin', 'plugin.json')
 
-  // First readable, parseable manifest candidate wins
-  for (const manifestPath of getPluginManifestPaths(pluginCachePath)) {
-    try {
-      const manifestContent = fs.readFileSync(manifestPath, {
-        encoding: 'utf-8',
-      })
-      const manifest = jsonParse(manifestContent)
-      return manifest.version || 'unknown'
-    } catch {
-      // Try the next candidate
-    }
+  try {
+    const manifestContent = fs.readFileSync(manifestPath, { encoding: 'utf-8' })
+    const manifest = jsonParse(manifestContent)
+    return manifest.version || 'unknown'
+  } catch {
+    logForDebugging(`Could not extract version from manifest for ${pluginId}`)
+    return 'unknown'
   }
-  logForDebugging(`Could not read version from manifest for ${pluginId}`)
-  return 'unknown'
 }
 
 /**
@@ -1223,8 +1214,8 @@ export async function migrateFromEnabledPlugins(): Promise<void> {
 
           installPath = pluginCachePath
 
-          // Only read manifest if a plugin manifest dir is present
-          if (dirEntries.some(isPluginManifestDir)) {
+          // Only read manifest if the .claude-plugin dir is present
+          if (dirEntries.includes('.claude-plugin')) {
             version = getPluginVersionFromManifest(pluginCachePath, pluginId)
           }
 
