@@ -75,6 +75,25 @@ export type Task = {
   kill(taskId: string, setAppState: SetAppState): Promise<void>
 }
 
+const AGENT_TASK_TYPES: ReadonlySet<TaskType> = new Set<TaskType>([
+  'local_agent',
+  'remote_agent',
+  'in_process_teammate',
+  'local_workflow',
+])
+
+/**
+ * True when any agent-type task (local/remote agent, in-process teammate,
+ * workflow) has not reached a terminal state.
+ */
+export function hasRunningAgentTasks(tasks: AppState['tasks']): boolean {
+  for (const task of Object.values(tasks)) {
+    if (AGENT_TASK_TYPES.has(task.type) && !isTerminalTaskStatus(task.status))
+      return true
+  }
+  return false
+}
+
 // Task ID prefixes
 const TASK_ID_PREFIXES: Record<string, string> = {
   local_bash: 'b', // Keep as 'b' for backward compatibility
