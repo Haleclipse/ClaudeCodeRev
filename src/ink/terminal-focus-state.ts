@@ -1,8 +1,12 @@
+import { setTerminalFocusForState } from '../bootstrap/state.js'
+
 // Terminal focus state signal — non-React access to DECSET 1004 focus events.
 // 'unknown' is the default for terminals that don't support focus reporting;
 // consumers treat 'unknown' identically to 'focused' (no throttling).
 // Subscribers are notified synchronously when focus changes, used by
 // TerminalFocusProvider to avoid polling.
+// setTerminalFocused also mirrors the focus into bootstrap/state.
+
 export type TerminalFocusState = 'focused' | 'blurred' | 'unknown'
 
 let focusState: TerminalFocusState = 'unknown'
@@ -11,6 +15,7 @@ const subscribers: Set<() => void> = new Set()
 
 export function setTerminalFocused(v: boolean): void {
   focusState = v ? 'focused' : 'blurred'
+  setTerminalFocusForState(v)
   // Notify useSyncExternalStore subscribers
   for (const cb of subscribers) {
     cb()

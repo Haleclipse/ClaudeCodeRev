@@ -1,7 +1,11 @@
 import axios from 'axios'
 // Import order mirrors the module-init order of the 2.1.92 bundle.
 import { randomUUID } from '../utils/crypto.js'
-import { onInteraction } from '../bootstrap/state.js'
+import {
+  getTerminalFocus,
+  onInteraction,
+  onTerminalFocusChange,
+} from '../bootstrap/state.js'
 import { logForDebugging } from '../utils/debug.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
@@ -11,6 +15,8 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
  * interaction (throttled to one per PRESENCE_PULSE_MS) tells the server this
  * terminal is actively in use, so claude.ai can show the session as attended.
  * Fire-and-forget — failures are logged and ignored.
+ * Terminal focus changes are logged too; regaining focus sends a pulse
+ * right away (still throttled).
  */
 
 type PresenceTarget = {
@@ -38,12 +44,21 @@ export function startClientPresence(
   target = { sessionId, baseUrl, getAuthHeaders }
   lastPulseAt = 0
   unsubscribe = onInteraction(sendPresencePulse)
+  unsubscribeFocus = onTerminalFocusChange(() => {
+    const focused = getTerminalFocus()
+    logForDebugging(
+      `[presence] terminal focus → ${focused === undefined ? 'unknown' : focused ? 'focused' : 'blurred'}`,
+    )
+    if (focused === true) sendPresencePulse()
+  })
   logForDebugging(`[presence] wired for session ${sessionId}`)
 }
 
 export function stopClientPresence(): void {
   unsubscribe?.()
   unsubscribe = null
+  unsubscribeFocus?.()
+  unsubscribeFocus = null
   target = null
   connectedAt = null
 }
@@ -86,5 +101,6 @@ const PRESENCE_PULSE_MS = 5000
 const CLIENT_ID = randomUUID()
 let target: PresenceTarget | null = null
 let unsubscribe: (() => void) | null = null
+let unsubscribeFocus: (() => void) | null = null
 let connectedAt: string | null = null
 let lastPulseAt = 0
