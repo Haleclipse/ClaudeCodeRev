@@ -46,6 +46,13 @@ const DATADOG_ALLOWED_EVENTS = new Set([
   'tengu_oauth_token_refresh_lock_releasing',
   'tengu_oauth_token_refresh_lock_released',
   'tengu_query_error',
+  'tengu_sdk_control_roundtrip',
+  'tengu_sdk_result',
+  'tengu_sdk_schema_violation',
+  'tengu_sdk_session_crash',
+  'tengu_sdk_stall',
+  'tengu_sdk_transport_error',
+  'tengu_sdk_ttft',
   'tengu_session_file_read',
   'tengu_started',
   'tengu_tool_use_error',
@@ -61,11 +68,13 @@ const DATADOG_ALLOWED_EVENTS = new Set([
   'tengu_team_mem_sync_push',
   'tengu_team_mem_sync_started',
   'tengu_team_mem_entries_capped',
+  'tengu_timer',
 ])
 
 const TAG_FIELDS = [
   'arch',
   'clientType',
+  'entrypoint',
   'errorType',
   'http_status_range',
   'http_status',
