@@ -1,4 +1,5 @@
 import type { ConfigScope } from 'src/services/mcp/types.js'
+import { HOOK_EVENTS } from 'src/entrypoints/agentSdkTypes.js'
 import type { ZodError, ZodIssue } from 'zod/v4'
 import { jsonParse } from '../slowOperations.js'
 import { plural } from '../stringUtils.js'
@@ -202,7 +203,13 @@ export function validateSettingsFileContent(content: string):
     const errors = formatZodError(result.error, 'settings')
     const errorMessage =
       'Settings validation failed:\n' +
-      errors.map(err => `- ${err.path}: ${err.message}`).join('\n')
+      errors
+        .map(err => {
+          let line = `- ${err.path}: ${err.message}`
+          if (err.suggestion) line += `. ${err.suggestion}`
+          return line
+        })
+        .join('\n')
 
     return {
       isValid: false,
@@ -267,3 +274,51 @@ export function filterInvalidPermissionRules(
   }
   return warnings
 }
+
+/**
+ * Removes unknown hook event keys from raw parsed JSON data before schema
+ * validation, so one misspelled event name does not invalidate the whole
+ * settings file. Returns a warning for each removed event.
+ */
+function filterUnknownHookEvents(
+  data: unknown,
+  filePath: string,
+): ValidationError[] {
+  if (!data || typeof data !== 'object') return []
+  const obj = data as Record<string, unknown>
+  if (!obj.hooks || typeof obj.hooks !== 'object' || Array.isArray(obj.hooks))
+    return []
+  const hooks = obj.hooks as Record<string, unknown>
+
+  const warnings: ValidationError[] = []
+  for (const event of Object.keys(hooks)) {
+    if (VALID_HOOK_EVENTS.has(event)) continue
+    delete hooks[event]
+    warnings.push({
+      file: filePath,
+      path: `hooks.${event}`,
+      message: `Unknown hook event "${event}" was ignored. Valid events: ${HOOK_EVENTS.join(', ')}`,
+      severity: 'warning',
+      invalidValue: event,
+      docLink: 'https://code.claude.com/docs/en/hooks',
+    })
+  }
+  if (warnings.length > 0 && Object.keys(hooks).length === 0) delete obj.hooks
+  return warnings
+}
+
+/**
+ * Filters invalid permission rules and unknown hook events from raw parsed
+ * JSON data (mutating it in place) and returns the combined warnings.
+ */
+export function filterInvalidSettingsEntries(
+  data: unknown,
+  filePath: string,
+): ValidationError[] {
+  return [
+    ...filterInvalidPermissionRules(data, filePath),
+    ...filterUnknownHookEvents(data, filePath),
+  ]
+}
+
+const VALID_HOOK_EVENTS = new Set<string>(HOOK_EVENTS)

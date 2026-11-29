@@ -31,7 +31,7 @@ import {
 } from '../managedPath.js'
 import { type SettingsJson, SettingsSchema } from '../types.js'
 import {
-  filterInvalidPermissionRules,
+  filterInvalidSettingsEntries,
   formatZodError,
   type ValidationError,
 } from '../validation.js'
@@ -184,12 +184,12 @@ export function parseCommandOutputAsSettings(
   stdout: string,
   sourcePath: string,
 ): { settings: SettingsJson; errors: ValidationError[] } {
-  const data = safeParseJSON(stdout, false)
+  const data = structuredClone(safeParseJSON(stdout, false))
   if (!data || typeof data !== 'object') {
     return { settings: {}, errors: [] }
   }
 
-  const ruleWarnings = filterInvalidPermissionRules(data, sourcePath)
+  const ruleWarnings = filterInvalidSettingsEntries(data, sourcePath)
   const parseResult = SettingsSchema().safeParse(data)
   if (!parseResult.success) {
     const errors = formatZodError(parseResult.error, sourcePath)
@@ -229,6 +229,8 @@ function consumeRawReadResult(raw: RawReadResult): {
   mdm: MdmResult
   hkcu: MdmResult
 } {
+  const errors: ValidationError[] = []
+
   // macOS: plist result (first source wins — already filtered in mdmRawRead)
   if (raw.plistStdouts && raw.plistStdouts.length > 0) {
     const { stdout, label } = raw.plistStdouts[0]!
@@ -236,6 +238,7 @@ function consumeRawReadResult(raw: RawReadResult): {
     if (Object.keys(result.settings).length > 0) {
       return { mdm: result, hkcu: EMPTY_RESULT }
     }
+    errors.push(...result.errors)
   }
 
   // Windows: HKLM result
@@ -249,12 +252,16 @@ function consumeRawReadResult(raw: RawReadResult): {
       if (Object.keys(result.settings).length > 0) {
         return { mdm: result, hkcu: EMPTY_RESULT }
       }
+      errors.push(...result.errors)
     }
   }
 
+  const mdm: MdmResult =
+    errors.length > 0 ? { settings: {}, errors } : EMPTY_RESULT
+
   // No admin MDM — check managed-settings.json before using HKCU
   if (hasManagedSettingsFile()) {
-    return { mdm: EMPTY_RESULT, hkcu: EMPTY_RESULT }
+    return { mdm, hkcu: EMPTY_RESULT }
   }
 
   // Fall through to HKCU (already read in parallel)
@@ -265,24 +272,32 @@ function consumeRawReadResult(raw: RawReadResult): {
         jsonString,
         `Registry: ${WINDOWS_REGISTRY_KEY_PATH_HKCU}\\${WINDOWS_REGISTRY_VALUE_NAME}`,
       )
-      return { mdm: EMPTY_RESULT, hkcu: result }
+      return { mdm, hkcu: result }
     }
   }
 
-  return { mdm: EMPTY_RESULT, hkcu: EMPTY_RESULT }
+  return { mdm, hkcu: EMPTY_RESULT }
 }
 
 /**
  * Check if file-based managed settings (managed-settings.json or any
- * managed-settings.d/*.json) exist and have content. Cheap sync check
- * used to skip HKCU when a higher-priority file-based source exists.
+ * managed-settings.d/*.json) exist and have content once invalid permission
+ * rules and unknown hook events are filtered out. Cheap sync check used to
+ * skip HKCU when a higher-priority file-based source exists.
  */
 function hasManagedSettingsFile(): boolean {
+  function hasSettingsAfterFiltering(filePath: string): boolean {
+    const data = structuredClone(safeParseJSON(readFileSync(filePath), false))
+    if (!data || typeof data !== 'object') return false
+    filterInvalidSettingsEntries(data, filePath)
+    return Object.keys(data).length > 0
+  }
   try {
-    const filePath = join(getManagedFilePath(), 'managed-settings.json')
-    const content = readFileSync(filePath)
-    const data = safeParseJSON(content, false)
-    if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+    if (
+      hasSettingsAfterFiltering(
+        join(getManagedFilePath(), 'managed-settings.json'),
+      )
+    ) {
       return true
     }
   } catch {
@@ -300,9 +315,7 @@ function hasManagedSettingsFile(): boolean {
         continue
       }
       try {
-        const content = readFileSync(join(dropInDir, d.name))
-        const data = safeParseJSON(content, false)
-        if (data && typeof data === 'object' && Object.keys(data).length > 0) {
+        if (hasSettingsAfterFiltering(join(dropInDir, d.name))) {
           return true
         }
       } catch {

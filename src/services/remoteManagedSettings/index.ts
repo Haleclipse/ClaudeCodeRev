@@ -30,6 +30,7 @@ import {
   type SettingsJson,
   SettingsSchema,
 } from '../../utils/settings/types.js'
+import { filterInvalidSettingsEntries } from '../../utils/settings/validation.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
@@ -109,6 +110,19 @@ export function initializeRemoteManagedSettingsLoadingPromise(): void {
  */
 function getRemoteManagedSettingsEndpoint() {
   return `${getOauthConfig().BASE_API_URL}/api/claude_code/settings`
+}
+
+/**
+ * Copy of the settings with invalid permission rules and unknown hook events
+ * filtered out (null/undefined pass through unchanged).
+ */
+function sanitizeRemoteSettings<T extends SettingsJson | null | undefined>(
+  settings: T,
+): T {
+  if (!settings) return settings
+  const sanitized = structuredClone(settings)
+  filterInvalidSettingsEntries(sanitized, 'remote managed settings')
+  return sanitized
 }
 
 function getGatedFetchResult(): RemoteManagedSettingsFetchResult | null {
@@ -329,11 +343,15 @@ async function fetchRemoteManagedSettings(
       return {
         success: false,
         error: 'Invalid remote settings format',
+        skipRetry: true,
       }
     }
 
-    // Full validation of settings structure
-    const settingsValidation = SettingsSchema().safeParse(parsed.data.settings)
+    // Full validation of settings structure, on a copy with invalid permission
+    // rules and unknown hook events filtered out
+    const sanitized = structuredClone(parsed.data.settings)
+    filterInvalidSettingsEntries(sanitized, 'remote managed settings')
+    const settingsValidation = SettingsSchema().safeParse(sanitized)
     if (!settingsValidation.success) {
       logForDebugging(
         `Remote settings: Settings validation failed - ${settingsValidation.error.message}`,
@@ -341,13 +359,14 @@ async function fetchRemoteManagedSettings(
       return {
         success: false,
         error: 'Invalid settings structure',
+        skipRetry: true,
       }
     }
 
     logForDebugging('Remote settings: Fetched successfully')
     return {
       success: true,
-      settings: settingsValidation.data,
+      settings: parsed.data.settings,
       checksum: parsed.data.checksum,
     }
   } catch (error) {
@@ -487,8 +506,8 @@ async function fetchAndLoadRemoteManagedSettings(): Promise<{
     if (hasContent) {
       // Check for dangerous settings changes before applying
       const securityResult = await checkManagedSettingsSecurity(
-        cachedSettings,
-        newSettings,
+        sanitizeRemoteSettings(cachedSettings),
+        sanitizeRemoteSettings(newSettings),
       )
       if (!handleSecurityCheckResult(securityResult)) {
         // User rejected - don't apply settings, return cached or null

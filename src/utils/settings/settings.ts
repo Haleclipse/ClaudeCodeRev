@@ -47,7 +47,7 @@ import {
 import { settingsChanged } from './settingsChanged.js'
 import { type SettingsJson, SettingsSchema } from './types.js'
 import {
-  filterInvalidPermissionRules,
+  filterInvalidSettingsEntries,
   formatZodError,
   type SettingsWithErrors,
   type ValidationError,
@@ -194,6 +194,47 @@ export function parseSettingsFile(path: string): {
   }
 }
 
+/**
+ * Remote managed settings from the sync cache, after filtering invalid
+ * permission rules and unknown hook events and validating against the schema.
+ * Returns null when the cache is empty, invalid, or empty after validation.
+ */
+function getValidatedRemoteManagedSettings(): SettingsJson | null {
+  const remoteSettings = getRemoteManagedSettingsSyncFromCache()
+  if (!remoteSettings || Object.keys(remoteSettings).length === 0) return null
+  const data = structuredClone(remoteSettings)
+  filterInvalidSettingsEntries(data, 'remote managed settings')
+  const result = SettingsSchema().safeParse(data)
+  return result.success && Object.keys(result.data).length > 0
+    ? result.data
+    : null
+}
+
+/**
+ * Parses inline settings set via the SDK (getFlagSettingsInline), filtering
+ * invalid permission rules and unknown hook events before schema validation.
+ */
+function parseFlagSettingsInline(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  const inlineSettings = getFlagSettingsInline()
+  if (!inlineSettings) return { settings: null, errors: [] }
+  const data = structuredClone(inlineSettings)
+  const warnings = filterInvalidSettingsEntries(data, 'SDK inline settings')
+  const result = SettingsSchema().safeParse(data)
+  if (!result.success) {
+    return {
+      settings: null,
+      errors: [
+        ...warnings,
+        ...formatZodError(result.error, 'SDK inline settings'),
+      ],
+    }
+  }
+  return { settings: result.data, errors: warnings }
+}
+
 function parseSettingsFileUncached(path: string): {
   settings: SettingsJson | null
   errors: ValidationError[]
@@ -206,11 +247,12 @@ function parseSettingsFileUncached(path: string): {
       return { settings: {}, errors: [] }
     }
 
-    const data = safeParseJSON(content, false)
+    const data = structuredClone(safeParseJSON(content, false))
 
-    // Filter invalid permission rules before schema validation so one bad
-    // rule doesn't cause the entire settings file to be rejected.
-    const ruleWarnings = filterInvalidPermissionRules(data, path)
+    // Filter invalid permission rules and unknown hook events before schema
+    // validation so one bad entry doesn't cause the entire settings file to
+    // be rejected.
+    const ruleWarnings = filterInvalidSettingsEntries(data, path)
 
     const result = SettingsSchema().safeParse(data)
 
@@ -317,8 +359,8 @@ function getSettingsForSourceUncached(
 ): SettingsJson | null {
   // For policySettings: first source wins (remote > HKLM/plist > file > HKCU)
   if (source === 'policySettings') {
-    const remoteSettings = getRemoteManagedSettingsSyncFromCache()
-    if (remoteSettings && Object.keys(remoteSettings).length > 0) {
+    const remoteSettings = getValidatedRemoteManagedSettings()
+    if (remoteSettings) {
       return remoteSettings
     }
 
@@ -347,16 +389,13 @@ function getSettingsForSourceUncached(
 
   // For flagSettings, merge in any inline settings set via the SDK
   if (source === 'flagSettings') {
-    const inlineSettings = getFlagSettingsInline()
+    const { settings: inlineSettings } = parseFlagSettingsInline()
     if (inlineSettings) {
-      const parsed = SettingsSchema().safeParse(inlineSettings)
-      if (parsed.success) {
-        return mergeWith(
-          fileSettings || {},
-          parsed.data,
-          settingsMergeCustomizer,
-        ) as SettingsJson
-      }
+      return mergeWith(
+        fileSettings || {},
+        inlineSettings,
+        settingsMergeCustomizer,
+      ) as SettingsJson
     }
   }
 
@@ -376,8 +415,7 @@ export function getPolicySettingsOrigin():
   | 'hkcu'
   | null {
   // 1. Remote (highest)
-  const remoteSettings = getRemoteManagedSettingsSyncFromCache()
-  if (remoteSettings && Object.keys(remoteSettings).length > 0) {
+  if (getValidatedRemoteManagedSettings()) {
     return 'remote'
   }
 
@@ -684,9 +722,15 @@ function loadSettingsFromDisk(): SettingsWithErrors {
         // 1. Remote (highest priority)
         const remoteSettings = getRemoteManagedSettingsSyncFromCache()
         if (remoteSettings && Object.keys(remoteSettings).length > 0) {
-          const result = SettingsSchema().safeParse(remoteSettings)
+          const data = structuredClone(remoteSettings)
+          policyErrors.push(
+            ...filterInvalidSettingsEntries(data, 'remote managed settings'),
+          )
+          const result = SettingsSchema().safeParse(data)
           if (result.success) {
-            policySettings = result.data
+            if (Object.keys(result.data).length > 0) {
+              policySettings = result.data
+            }
           } else {
             // Remote exists but is invalid — surface errors even as we fall through
             policyErrors.push(
@@ -772,16 +816,20 @@ function loadSettingsFromDisk(): SettingsWithErrors {
 
       // For flagSettings, also merge any inline settings set via the SDK
       if (source === 'flagSettings') {
-        const inlineSettings = getFlagSettingsInline()
-        if (inlineSettings) {
-          const parsed = SettingsSchema().safeParse(inlineSettings)
-          if (parsed.success) {
-            mergedSettings = mergeWith(
-              mergedSettings,
-              parsed.data,
-              settingsMergeCustomizer,
-            )
+        const { settings: inlineSettings, errors } = parseFlagSettingsInline()
+        for (const error of errors) {
+          const errorKey = `${error.file}:${error.path}:${error.message}`
+          if (!seenErrors.has(errorKey)) {
+            seenErrors.add(errorKey)
+            allErrors.push(error)
           }
+        }
+        if (inlineSettings) {
+          mergedSettings = mergeWith(
+            mergedSettings,
+            inlineSettings,
+            settingsMergeCustomizer,
+          )
         }
       }
     }
