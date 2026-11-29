@@ -108,6 +108,7 @@ function MessageImpl({
           attachment={message.attachment}
           verbose={verbose}
           isTranscriptMode={isTranscriptMode}
+          messageUuid={message.uuid}
         />
       )
     case 'assistant':

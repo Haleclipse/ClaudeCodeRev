@@ -1,40 +1,45 @@
-// biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
-import React, { useMemo } from 'react'
-import { Ansi, Box, Text } from '../../ink.js'
+import { feature } from 'bun:bundle'
+import { basename, sep } from 'path'
+import React from 'react'
 import type { Attachment } from 'src/utils/attachments.js'
-import type { NullRenderingAttachmentType } from './nullRenderingAttachments.js'
-import { useAppState } from '../../state/AppState.js'
 import { getDisplayPath } from 'src/utils/file.js'
 import { formatFileSize } from 'src/utils/format.js'
-import { MessageResponse } from '../MessageResponse.js'
-import { basename, sep } from 'path'
-import { UserTextMessage } from './UserTextMessage.js'
-import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js'
 import { getContentText } from 'src/utils/messages.js'
 import type { Theme } from 'src/utils/theme.js'
-import { UserImageMessage } from './UserImageMessage.js'
+import { BLACK_CIRCLE } from '../../constants/figures.js'
+import { Ansi, Box, Text } from '../../ink.js'
+import { isTinyMemoryEnabled } from '../../memdir/paths.js'
+import { useAppState } from '../../state/AppState.js'
+import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { toInkColor } from '../../utils/ink.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { plural, textBefore } from '../../utils/stringUtils.js'
-import { isEnvTruthy } from '../../utils/envUtils.js'
-import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
-import {
-  tryRenderPlanApprovalMessage,
-  formatTeammateMessageContent,
-} from './PlanApprovalMessage.js'
-import { BLACK_CIRCLE } from '../../constants/figures.js'
-import { TeammateMessageContent } from './UserTeammateMessage.js'
 import { isShutdownApproved } from '../../utils/teammateMailbox.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
+import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js'
 import { FilePathLink } from '../FilePathLink.js'
-import { feature } from 'bun:bundle'
+import { MessageResponse } from '../MessageResponse.js'
 import { useSelectedMessageBg } from '../messageActions.js'
+import type { NullRenderingAttachmentType } from './nullRenderingAttachments.js'
+import {
+  formatTeammateMessageContent,
+  tryRenderPlanApprovalMessage,
+} from './PlanApprovalMessage.js'
+import {
+  isSynthesisMemories,
+  RecalledMemorySynthesis,
+} from './RecalledMemorySynthesis.js'
+import { UserImageMessage } from './UserImageMessage.js'
+import { TeammateMessageContent } from './UserTeammateMessage.js'
+import { UserTextMessage } from './UserTextMessage.js'
 
 type Props = {
   addMargin: boolean
   attachment: Attachment
   verbose: boolean
   isTranscriptMode?: boolean
+  /** uuid of the attachment message (tiny memory ratings). */
+  messageUuid?: string
 }
 
 export function AttachmentMessage({
@@ -42,13 +47,9 @@ export function AttachmentMessage({
   addMargin,
   verbose,
   isTranscriptMode,
+  messageUuid,
 }: Props): React.ReactNode {
   const bg = useSelectedMessageBg()
-  // Hoisted to mount-time — per-message component, re-renders on every scroll.
-  const isDemoEnv = feature('EXPERIMENTAL_SKILL_SEARCH')
-    ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-      useMemo(() => isEnvTruthy(process.env.IS_DEMO), [])
-    : false
   // Handle teammate_mailbox BEFORE switch
   if (isAgentSwarmsEnabled() && attachment.type === 'teammate_mailbox') {
     // Filter out idle notifications BEFORE counting - they are hidden in the UI
@@ -145,7 +146,7 @@ export function AttachmentMessage({
         .join(', ')
       const firstId = attachment.skills[0]?.shortId
       const hint =
-        "external" === 'ant' && !isDemoEnv && firstId
+        "external" === 'ant' && firstId
           ? ` · /skill-feedback ${firstId} 1=wrong 2=noisy 3=good [comment]`
           : ''
       return (
@@ -221,6 +222,18 @@ export function AttachmentMessage({
         </Line>
       )
     case 'relevant_memories':
+      // Tiny memory: synthesized recalls render as fact bullets (ratable)
+      if (isTinyMemoryEnabled() && isSynthesisMemories(attachment.memories)) {
+        return (
+          <RecalledMemorySynthesis
+            memories={attachment.memories}
+            messageUuid={messageUuid}
+            addMargin={addMargin}
+            bg={bg}
+            isTranscriptMode={isTranscriptMode}
+          />
+        )
+      }
       // Usually absorbed into a CollapsedReadSearchGroup (collapseReadSearch.ts)
       // so this only renders when the preceding tool was non-collapsible (Edit,
       // Write) and no group was open. Match CollapsedReadSearchContent's style:

@@ -22,9 +22,17 @@ import {
 
 export type MessageSentiment = 'positive' | 'negative'
 
-export const RateMessageContext = createContext<
-  ((messageUuid: string, sentiment: MessageSentiment) => void) | null
->(null)
+/** Where the rating was given; tengu_message_rated carries it as `surface`. */
+export type MessageRatingSurface = 'tool_use' | 'tiny_memory'
+
+export type RateMessage = (
+  messageUuid: string,
+  sentiment: MessageSentiment,
+  surface?: MessageRatingSurface,
+  extraMetadata?: Record<string, number>,
+) => void
+
+export const RateMessageContext = createContext<RateMessage | null>(null)
 
 const NO_RATINGS: ReadonlyMap<string, MessageSentiment> = new Map()
 const MessageRatingsContext = createContext(NO_RATINGS)
@@ -110,7 +118,12 @@ export function MessageRatingProvider({
   }, [])
 
   const rateMessage = useCallback(
-    (messageUuid: string, sentiment: MessageSentiment) => {
+    (
+      messageUuid: string,
+      sentiment: MessageSentiment,
+      surface: MessageRatingSurface = 'tool_use',
+      extraMetadata?: Record<string, number>,
+    ) => {
       // Rating the same way again clears the rating
       const cleared = ratingsRef.current.get(messageUuid) === sentiment
       setRatings(prev => {
@@ -120,10 +133,13 @@ export function MessageRatingProvider({
         return next
       })
       logEvent('tengu_message_rated', {
+        ...extraMetadata,
         message_uuid:
           messageUuid as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         sentiment:
           sentiment as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        surface:
+          surface as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         cleared,
       })
       if (!cleared) {
