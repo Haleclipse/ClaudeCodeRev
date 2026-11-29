@@ -137,11 +137,25 @@ export async function fetchOfficialMarketplaceFromGcs(
     }
     await writeFile(join(staging, '.gcs-sha'), sha)
 
-    // Atomic swap: rm old, rename staging. Brief window where installLocation
-    // doesn't exist — acceptable for a background refresh (caller retries next
-    // startup if it crashes here).
-    await rm(installLocation, { recursive: true, force: true })
-    await rename(staging, installLocation)
+    // Swap: move the old install aside to <installLocation>.backup, rename
+    // staging into place, then delete the backup. If the second rename fails,
+    // the backup is moved back before rethrowing.
+    const backup = `${installLocation}.backup`
+    await rm(backup, { recursive: true, force: true }).catch(() => {})
+    let movedAside = false
+    try {
+      await rename(installLocation, backup)
+      movedAside = true
+    } catch (e) {
+      if (getErrnoCode(e) !== 'ENOENT') throw e
+    }
+    try {
+      await rename(staging, installLocation)
+    } catch (e) {
+      if (movedAside) await rename(backup, installLocation).catch(() => {})
+      throw e
+    }
+    await rm(backup, { recursive: true, force: true }).catch(() => {})
 
     outcome = 'updated'
     return sha
