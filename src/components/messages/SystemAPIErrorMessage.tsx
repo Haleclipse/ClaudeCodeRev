@@ -2,7 +2,12 @@ import * as React from 'react'
 import { useState } from 'react'
 import { Box, Text } from 'src/ink.js'
 import { formatAPIError } from 'src/services/api/errorUtils.js'
+import {
+  getRateLimitDisplayName,
+  getRateLimitsFromErrorHeaders,
+} from 'src/services/claudeAiLimits.js'
 import type { SystemAPIErrorMessage } from 'src/types/message.js'
+import { formatDuration, formatResetTime } from 'src/utils/format.js'
 import { useInterval } from 'usehooks-ts'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { MessageResponse } from '../MessageResponse.js'
@@ -22,21 +27,54 @@ export function SystemAPIErrorMessage({
   // useInterval so we never register a timer that just drives a null render.
   const hidden = "external" === 'external' && retryAttempt < 4
 
-  const [countdownMs, setCountdownMs] = useState(0)
-  const done = countdownMs >= retryInMs
+  const rateLimit = getRateLimitsFromErrorHeaders(error)
+  const resetTime = rateLimit?.resetsAt
+    ? formatResetTime(rateLimit.resetsAt)
+    : undefined
+
+  const [elapsedMs, setElapsedMs] = useState(0)
+  const remainingMs = Math.max(0, retryInMs - elapsedMs)
+  // Tick once a minute while more than a minute remains, then every second.
+  const tickMs = remainingMs > 60_000 ? 60_000 : 1000
   useInterval(
-    () => setCountdownMs(ms => ms + 1000),
-    hidden || done ? null : 1000,
+    () => setElapsedMs(ms => ms + tickMs),
+    hidden || remainingMs === 0 ? null : tickMs,
   )
 
   if (hidden) {
     return null
   }
 
-  const retryInSecondsLive = Math.max(
-    0,
-    Math.round((retryInMs - countdownMs) / 1000),
+  const retryIn = formatDuration(remainingMs, { mostSignificantOnly: true })
+  const resetSuffix = resetTime ? ` (${resetTime})` : ''
+  const retryLine = (
+    <Text dimColor>
+      Retrying in {retryIn}
+      {resetSuffix} · attempt {retryAttempt}/{maxRetries}
+      {process.env.API_TIMEOUT_MS
+        ? ` · API_TIMEOUT_MS=${process.env.API_TIMEOUT_MS}ms, try increasing it`
+        : ''}
+    </Text>
   )
+
+  if (rateLimit) {
+    const limitName = rateLimit.rateLimitType
+      ? getRateLimitDisplayName(rateLimit.rateLimitType)
+      : 'usage limit'
+    return (
+      <MessageResponse>
+        <Box flexDirection="column">
+          <Text>
+            <Text color="error">
+              {limitName[0]?.toUpperCase()}
+              {limitName.slice(1)} reached
+            </Text>
+          </Text>
+          {retryLine}
+        </Box>
+      </MessageResponse>
+    )
+  }
 
   const formatted = formatAPIError(error)
   const truncated = !verbose && formatted.length > MAX_API_ERROR_CHARS
@@ -50,14 +88,7 @@ export function SystemAPIErrorMessage({
             : formatted}
         </Text>
         {truncated && <CtrlOToExpand />}
-        <Text dimColor>
-          Retrying in {retryInSecondsLive}{' '}
-          {retryInSecondsLive === 1 ? 'second' : 'seconds'}… (attempt{' '}
-          {retryAttempt}/{maxRetries})
-          {process.env.API_TIMEOUT_MS
-            ? ` · API_TIMEOUT_MS=${process.env.API_TIMEOUT_MS}ms, try increasing it`
-            : ''}
-        </Text>
+        {retryLine}
       </Box>
     </MessageResponse>
   )
