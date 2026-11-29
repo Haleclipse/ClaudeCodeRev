@@ -10,6 +10,7 @@
  */
 
 import { getPlatform } from '../platform.js'
+import { textBefore } from '../stringUtils.js'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -896,7 +897,7 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
             seenListFlag = true
           }
           if (token.includes('=')) {
-            lastFlag = token.split('=')[0] || ''
+            lastFlag = textBefore(token, '=')
             i++
           } else if (flagsWithArgs.has(token)) {
             lastFlag = token

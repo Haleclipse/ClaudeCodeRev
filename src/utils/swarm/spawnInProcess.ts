@@ -304,7 +304,7 @@ export function killInProcessTeammate(
           endTime: Date.now(),
           onIdleCallbacks: [], // Clear callbacks to prevent stale references
           messages: teammateTask.messages?.length
-            ? [teammateTask.messages[teammateTask.messages.length - 1]!]
+            ? [teammateTask.messages.at(-1)!]
             : undefined,
           pendingUserMessages: [],
           inProgressToolUseIDs: undefined,
