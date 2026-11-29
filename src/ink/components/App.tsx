@@ -127,6 +127,9 @@ type Props = {
   // Dispatch a keyboard event through the DOM tree. Called for each
   // parsed key alongside the legacy EventEmitter path.
   readonly dispatchKeyboardEvent: (parsedKey: ParsedKey) => void
+  // Dispatch a paste event through the DOM tree. Called for bracketed
+  // paste input instead of dispatchKeyboardEvent.
+  readonly dispatchPasteEvent: (text: string) => void
   // Exposed through AppContext for useFocus. Optional so testing.tsx
   // doesn't stub them.
   readonly focusManager?: FocusManager
@@ -648,12 +651,19 @@ function processKeysInBatch(
       continue
     }
 
-    app.handleInput(sequence)
+    // Pasted text skips the Ctrl+C exit check.
+    if (!item.isPasted) app.handleInput(sequence)
     const event = new InputEvent(item)
     app.internal_eventEmitter.emit('input', event)
 
-    // Also dispatch through the DOM tree so onKeyDown handlers fire.
-    app.props.dispatchKeyboardEvent(item)
+    if (item.isPasted) {
+      // Pasted text is dispatched through the DOM tree as a paste event
+      // (onPaste handlers) instead of a keydown.
+      app.props.dispatchPasteEvent(item.sequence ?? '')
+    } else {
+      // Also dispatch through the DOM tree so onKeyDown handlers fire.
+      app.props.dispatchKeyboardEvent(item)
+    }
   }
 }
 

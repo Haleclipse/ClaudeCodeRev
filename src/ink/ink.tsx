@@ -26,6 +26,7 @@ import type {
 import { FRAME_INTERVAL_MS } from './constants.js'
 import * as dom from './dom.js'
 import { KeyboardEvent } from './events/keyboard-event.js'
+import { PasteEvent } from './events/paste-event.js'
 import { FocusManager } from './focus.js'
 import { emptyFrame, type Frame, type FrameEvent } from './frame.js'
 import { dispatchClick, dispatchHover } from './hit-test.js'
@@ -876,11 +877,11 @@ export default class Ink {
     }
 
     const tWrite = performance.now()
-    writeDiffToTerminal(
-      this.terminal,
-      optimized,
-      this.altScreenActive && !SYNC_OUTPUT_SUPPORTED,
-    )
+    // Non-TTY stdout gets no DEC 2026 sync markers either.
+    const skipSyncMarkers =
+      !this.options.stdout.isTTY ||
+      (this.altScreenActive && !SYNC_OUTPUT_SUPPORTED)
+    writeDiffToTerminal(this.terminal, optimized, skipSyncMarkers)
     const writeMs = performance.now() - tWrite
 
     // Update blit safety for the NEXT frame. The frame just rendered
@@ -1473,6 +1474,11 @@ export default class Ink {
     dispatchHover(this.rootNode, col, row, this.hoveredNodes, blank)
   }
 
+  dispatchPasteEvent(text: string): void {
+    const target = this.focusManager.activeElement ?? this.rootNode
+    dispatcher.dispatchDiscrete(target, new PasteEvent(text))
+  }
+
   dispatchKeyboardEvent(parsedKey: ParsedKey): void {
     const target = this.focusManager.activeElement ?? this.rootNode
     const event = new KeyboardEvent(parsedKey)
@@ -1686,6 +1692,7 @@ export default class Ink {
         onStdinResume={this.reassertTerminalModes}
         onCursorDeclaration={this.setCursorDeclaration}
         dispatchKeyboardEvent={this.dispatchKeyboardEvent}
+        dispatchPasteEvent={this.dispatchPasteEvent}
         focusManager={this.focusManager}
         rootNode={this.rootNode}
       >
@@ -1719,7 +1726,12 @@ export default class Ink {
     // Non-TTY environments don't handle erasing ansi escapes well, so it's better to
     // only render last frame of non-static output
     const diff = this.log.renderPreviousOutput_DEPRECATED(this.frontFrame)
-    writeDiffToTerminal(this.terminal, optimize(diff))
+    writeDiffToTerminal(
+      this.terminal,
+      optimize(diff),
+      !this.options.stdout.isTTY ||
+        (this.altScreenActive && !SYNC_OUTPUT_SUPPORTED),
+    )
 
     // Clean up terminal modes synchronously before process exit.
     // React's componentWillUnmount won't run in time when process.exit() is called,
