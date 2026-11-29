@@ -1,17 +1,29 @@
 import { randomUUID } from 'crypto'
 import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { queryModelWithoutStreaming } from '../../services/api/claude.js'
+import { groupMessagesByApiRound } from '../../services/compact/grouping.js'
+import { roughTokenCountEstimationForContent } from '../../services/tokenEstimation.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import { createAttachmentMessage } from '../attachments.js'
 import { createCombinedAbortSignal } from '../combinedAbortSignal.js'
+import { has1mContext, MODEL_CONTEXT_WINDOW_DEFAULT } from '../context.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import type { HookResult } from '../hooks.js'
 import { safeParseJSON } from '../json.js'
-import { createUserMessage, extractTextContent } from '../messages.js'
+import {
+  createUserMessage,
+  extractTextContent,
+  SYNTHETIC_MODEL,
+} from '../messages.js'
 import { getSmallFastModel } from '../model/model.js'
 import type { PromptHook } from '../settings/types.js'
+import { jsonStringify } from '../slowOperations.js'
 import { asSystemPrompt } from '../systemPromptType.js'
 import { addArgumentsToPrompt, hookResponseSchema } from './hookHelpers.js'
 
@@ -45,11 +57,13 @@ export async function execPromptHook(
     // Create user message directly - no need for processUserInput which would
     // trigger UserPromptSubmit hooks and cause infinite recursion
     const userMessage = createUserMessage({ content: processedPrompt })
+    const evaluatorModel = hook.model ?? getSmallFastModel()
 
-    // Prepend conversation history if provided
+    // Prepend conversation history if provided, truncated to fit the
+    // evaluator's context window
     const messagesToQuery =
       messages && messages.length > 0
-        ? [...messages, userMessage]
+        ? [...truncateTranscriptForEvaluator(messages, evaluatorModel), userMessage]
         : [userMessage]
 
     logForDebugging(
@@ -91,7 +105,7 @@ Always include a "reason" field.`,
             const appState = toolUseContext.getAppState()
             return appState.toolPermissionContext
           },
-          model: hook.model ?? getSmallFastModel(),
+          model: evaluatorModel,
           toolChoice: undefined,
           isNonInteractiveSession: true,
           hasAppendSystemPrompt: false,
@@ -115,6 +129,27 @@ Always include a "reason" field.`,
       })
 
       cleanupSignal()
+
+      // Surface evaluator API errors as-is instead of failing JSON validation
+      if (response.isApiErrorMessage) {
+        const apiError = extractTextContent(response.message.content).trim()
+        logForDebugging(`Hooks: prompt-hook evaluator API error: ${apiError}`, {
+          level: 'error',
+        })
+        return {
+          hook,
+          outcome: 'non_blocking_error',
+          message: createAttachmentMessage({
+            type: 'hook_non_blocking_error',
+            hookName,
+            toolUseID: effectiveToolUseID,
+            hookEvent,
+            stderr: `Hook evaluator API error: ${apiError}`,
+            stdout: '',
+            exitCode: 1,
+          }),
+        }
+      }
 
       // Extract text content from response
       const content = extractTextContent(response.message.content)
@@ -226,3 +261,83 @@ Always include a "reason" field.`,
     }
   }
 }
+
+// Total input + output tokens of the last real (non-synthetic) assistant turn
+function getLastAssistantContextTokens(messages: Message[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!
+    if (
+      message.type === 'assistant' &&
+      'usage' in message.message &&
+      message.message.model !== SYNTHETIC_MODEL
+    ) {
+      const usage = message.message.usage
+      return (
+        usage.input_tokens +
+        (usage.cache_creation_input_tokens ?? 0) +
+        (usage.cache_read_input_tokens ?? 0) +
+        usage.output_tokens
+      )
+    }
+  }
+  return 0
+}
+
+function estimateMessagesTokens(messages: Message[]): number {
+  let tokens = 0
+  for (const message of messages) {
+    tokens +=
+      message.type === 'assistant' || message.type === 'user'
+        ? roughTokenCountEstimationForContent(message.message.content)
+        : jsonStringify(message).length / 4
+  }
+  return Math.ceil(tokens)
+}
+
+/**
+ * Keep the most recent API rounds of the transcript that fit in
+ * STOP_TRANSCRIPT_BUDGET_FRACTION of the evaluator's context window, with a
+ * leading note on how many earlier messages were omitted.
+ */
+function truncateTranscriptForEvaluator(
+  messages: Message[],
+  model: string,
+): Message[] {
+  const contextWindow = has1mContext(model)
+    ? 1_000_000
+    : MODEL_CONTEXT_WINDOW_DEFAULT
+  const budget = Math.floor(contextWindow * STOP_TRANSCRIPT_BUDGET_FRACTION)
+  if (getLastAssistantContextTokens(messages) <= budget) return messages
+
+  const groups = groupMessagesByApiRound(messages)
+  let keptTokens = 0
+  let firstKept = groups.length
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const groupTokens = estimateMessagesTokens(groups[i]!)
+    if (firstKept < groups.length && keptTokens + groupTokens > budget) break
+    keptTokens += groupTokens
+    firstKept = i
+  }
+  const kept = groups.slice(firstKept).flat()
+  const dropped = messages.length - kept.length
+  if (dropped <= 0) return messages
+
+  logForDebugging(
+    `Hooks: truncated Stop transcript ${messages.length}→${kept.length} msgs (budget ${budget}, model ${model})`,
+  )
+  logEvent('tengu_hook_prompt_transcript_truncated', {
+    droppedMessages: dropped,
+    keptMessages: kept.length,
+    budget,
+    evaluatorModel:
+      model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+  return [
+    createUserMessage({
+      content: `[Earlier conversation truncated to fit the hook evaluator's context window — ${dropped} earlier messages omitted. Evaluate the condition against the recent transcript below; if the required evidence may be in the omitted prefix, return {"ok": false, "reason": "insufficient evidence in transcript"}.]`,
+    }),
+    ...kept,
+  ]
+}
+
+const STOP_TRANSCRIPT_BUDGET_FRACTION = 0.7
