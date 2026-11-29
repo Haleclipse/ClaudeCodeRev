@@ -170,15 +170,22 @@ function writeTeamFile(teamName: string, teamFile: TeamFile): void {
 }
 
 /**
- * Writes a team file (async — for tool handlers)
+ * Writes a team file (async — for tool handlers).
+ * With `exclusive`, the file is created with flag 'wx' and the write fails
+ * with EEXIST if it already exists.
  */
 export async function writeTeamFileAsync(
   teamName: string,
   teamFile: TeamFile,
+  options?: { exclusive?: boolean },
 ): Promise<void> {
   const teamDir = getTeamDir(teamName)
   await mkdir(teamDir, { recursive: true })
-  await writeFile(getTeamFilePath(teamName), jsonStringify(teamFile, null, 2))
+  await writeFile(
+    getTeamFilePath(teamName),
+    jsonStringify(teamFile, null, 2),
+    options?.exclusive ? { flag: 'wx' } : undefined,
+  )
 }
 
 /**

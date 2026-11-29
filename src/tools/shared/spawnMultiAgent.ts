@@ -65,7 +65,7 @@ import {
 } from '../../utils/swarm/teammateLayoutManager.js'
 import { getHardcodedTeammateModelFallback } from '../../utils/swarm/teammateModel.js'
 import { registerTask } from '../../utils/task/framework.js'
-import { writeToMailbox } from '../../utils/teammateMailbox.js'
+import { clearMailbox, writeToMailbox } from '../../utils/teammateMailbox.js'
 import type { CustomAgentDefinition } from '../AgentTool/loadAgentsDir.js'
 import { isCustomAgent } from '../AgentTool/loadAgentsDir.js'
 
@@ -439,6 +439,19 @@ async function handleSpawnSplitPane(
   const envStr = buildInheritedEnvVars()
   const spawnCommand = `cd ${quote([workingDir])} && env ${envStr} ${quote([binaryPath])} ${teammateArgs}${flagsStr}`
 
+  // Send initial instructions to teammate via mailbox before launching it.
+  // The teammate's inbox poller will pick this up and submit it as their first turn
+  await clearMailbox(sanitizedName, teamName)
+  await writeToMailbox(
+    sanitizedName,
+    {
+      from: TEAM_LEAD_NAME,
+      text: prompt,
+      timestamp: new Date().toISOString(),
+    },
+    teamName,
+  )
+
   // Send the command to the new pane
   // Use swarm socket when running outside tmux (external swarm session)
   await sendCommandToPane(paneId, spawnCommand, !insideTmux)
@@ -507,18 +520,6 @@ async function handleSpawnSplitPane(
     backendType: detectionResult.backend.type,
   })
   await writeTeamFileAsync(teamName, teamFile)
-
-  // Send initial instructions to teammate via mailbox
-  // The teammate's inbox poller will pick this up and submit it as their first turn
-  await writeToMailbox(
-    sanitizedName,
-    {
-      from: TEAM_LEAD_NAME,
-      text: prompt,
-      timestamp: new Date().toISOString(),
-    },
-    teamName,
-  )
 
   return {
     data: {
@@ -646,6 +647,19 @@ async function handleSpawnSeparateWindow(
   const envStr = buildInheritedEnvVars()
   const spawnCommand = `cd ${quote([workingDir])} && env ${envStr} ${quote([binaryPath])} ${teammateArgs}${flagsStr}`
 
+  // Send initial instructions to teammate via mailbox before launching it.
+  // The teammate's inbox poller will pick this up and submit it as their first turn
+  await clearMailbox(sanitizedName, teamName)
+  await writeToMailbox(
+    sanitizedName,
+    {
+      from: TEAM_LEAD_NAME,
+      text: prompt,
+      timestamp: new Date().toISOString(),
+    },
+    teamName,
+  )
+
   // Send the command to the new window
   const sendKeysResult = await execFileNoThrow(TMUX_COMMAND, [
     'send-keys',
@@ -721,18 +735,6 @@ async function handleSpawnSeparateWindow(
     backendType: 'tmux', // This handler always uses tmux directly
   })
   await writeTeamFileAsync(teamName, teamFile)
-
-  // Send initial instructions to teammate via mailbox
-  // The teammate's inbox poller will pick this up and submit it as their first turn
-  await writeToMailbox(
-    sanitizedName,
-    {
-      from: TEAM_LEAD_NAME,
-      text: prompt,
-      timestamp: new Date().toISOString(),
-    },
-    teamName,
-  )
 
   return {
     data: {
@@ -896,6 +898,7 @@ async function handleSpawnInProcess(
     model,
   }
 
+  await clearMailbox(sanitizedName, teamName)
   const result = await spawnInProcessTeammate(config, context)
 
   if (!result.success) {
