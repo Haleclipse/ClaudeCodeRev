@@ -1,6 +1,6 @@
 import { REMOTE_CONTROL_DISCONNECTED_MSG } from '../bridge/types.js'
 import type { Command } from '../commands.js'
-import { DIAMOND_OPEN } from '../constants/figures.js'
+import { DIAMOND_FILLED, DIAMOND_OPEN, DOWN_ARROW } from '../constants/figures.js'
 import { getRemoteSessionUrl } from '../constants/product.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
@@ -15,8 +15,10 @@ import {
   type RemoteAgentTaskState,
   registerRemoteAgentTask,
 } from '../tasks/RemoteAgentTask/RemoteAgentTask.js'
+import { probeUltraplanSource } from '../utils/ultraplan/sourceViability.js'
 import type { LocalJSXCommandCall } from '../types/command.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
+import { getGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
@@ -177,9 +179,11 @@ function startDetachedPoll(
   url: string,
   getAppState: () => AppState,
   setAppState: (f: (prev: AppState) => AppState) => void,
+  onStatusMessage?: (msg: string) => void,
 ): void {
   const started = Date.now()
   let failed = false
+  let planReadyNotified = false
   void (async () => {
     try {
       const { plan, rejectCount, executionTarget } =
@@ -187,8 +191,18 @@ function startDetachedPoll(
           sessionId,
           getUltraplanTimeoutMs(),
           phase => {
+            if (getAppState().tasks?.[taskId]?.status !== 'running') return
             if (phase === 'needs_input')
               logEvent('tengu_ultraplan_awaiting_input', {})
+            if (phase === 'plan_ready' && !planReadyNotified) {
+              planReadyNotified = true
+              onStatusMessage?.(buildPlanReadyMessage(url))
+              enqueuePendingNotification({
+                value: `The remote ultraplan session produced a plan and is waiting for approval. Tell the user to open ${url} to review it.`,
+                mode: 'task-notification',
+                isMeta: true,
+              })
+            }
             updateTaskState<RemoteAgentTaskState>(taskId, setAppState, t => {
               if (t.status !== 'running') return t
               const next = phase === 'running' ? undefined : phase
@@ -317,6 +331,10 @@ function buildSessionReadyMessage(url: string): string {
   return `${DIAMOND_OPEN} ultraplan · Monitor progress in Claude Code on the web ${url}\nYou can continue working — when the ${DIAMOND_OPEN} fills, press ↓ to view results`
 }
 
+function buildPlanReadyMessage(url: string): string {
+  return `${DIAMOND_FILLED} ultraplan ready · ${url}\nPress ${DOWN_ARROW} to view results`
+}
+
 export function buildAlreadyActiveMessage(url: string | undefined): string {
   return url
     ? `ultraplan: already polling. Open ${url} to check status, or wait for the plan to land here.`
@@ -383,13 +401,14 @@ export async function launchUltraplan(opts: {
   /** True if the caller disconnected Remote Control before launching. */
   disconnectedBridge?: boolean
   /**
-   * Called once teleportToRemote resolves with a session URL. Callers that
-   * have setMessages (REPL) append this as a second transcript message so the
-   * URL is visible without opening the ↓ detail view. Callers without
-   * transcript access (ExitPlanModePermissionRequest) omit this — the pill
-   * still shows live status.
+   * Called once teleportToRemote resolves with a session URL, and again when
+   * the remote plan first reaches plan_ready. Callers that have setMessages
+   * (REPL) append this as a transcript message so the URL is visible without
+   * opening the ↓ detail view. Callers without transcript access
+   * (ExitPlanModePermissionRequest) omit this — the pill still shows live
+   * status.
    */
-  onSessionReady?: (msg: string) => void
+  onStatusMessage?: (msg: string) => void
 }): Promise<string> {
   const {
     arg,
@@ -399,7 +418,7 @@ export async function launchUltraplan(opts: {
     setAppState,
     signal,
     disconnectedBridge,
-    onSessionReady,
+    onStatusMessage,
   } = opts
 
   const { ultraplanSessionUrl: active, ultraplanLaunching } = getAppState()
@@ -438,7 +457,7 @@ export async function launchUltraplan(opts: {
     getAppState,
     setAppState,
     signal,
-    onSessionReady,
+    onStatusMessage,
   })
   return buildLaunchMessage(disconnectedBridge)
 }
@@ -450,9 +469,9 @@ async function launchDetached(opts: {
   getAppState: () => AppState
   setAppState: (f: (prev: AppState) => AppState) => void
   signal: AbortSignal
-  onSessionReady?: (msg: string) => void
+  onStatusMessage?: (msg: string) => void
 }): Promise<void> {
-  const { arg, seedPlan, getAppState, setAppState, signal, onSessionReady } =
+  const { arg, seedPlan, getAppState, setAppState, signal, onStatusMessage } =
     opts
   // Hoisted so the catch block can archive the remote session if an error
   // occurs after teleportToRemote succeeds (avoids 30min orphan).
@@ -522,7 +541,7 @@ async function launchDetached(opts: {
       ultraplanSessionUrl: url,
       ultraplanLaunching: undefined,
     }))
-    onSessionReady?.(buildSessionReadyMessage(url))
+    onStatusMessage?.(buildSessionReadyMessage(url))
     logEvent('tengu_ultraplan_launched', {
       has_seed_plan: Boolean(seedPlan),
       prompt_identifier:
@@ -541,7 +560,14 @@ async function launchDetached(opts: {
       },
       isUltraplan: true,
     })
-    startDetachedPoll(taskId, session.id, url, getAppState, setAppState)
+    startDetachedPoll(
+      taskId,
+      session.id,
+      url,
+      getAppState,
+      setAppState,
+      onStatusMessage,
+    )
     // Archive on exit if this is still the active ultraplan — short timeout
     // so it can't hold up shutdown.
     registerCleanup(async () => {
@@ -622,12 +648,17 @@ const call: LocalJSXCommandCall = async (onDone, context, args) => {
     return null
   }
 
+  // First run: start probing the repo source now so the launch dialog can
+  // say whether it will clone or upload.
+  const sourcePromise = getGlobalConfig().hasSeenUltraplanTerms
+    ? undefined
+    : probeUltraplanSource().catch(() => null)
   // Mount the pre-launch dialog via focusedInputDialog (bottom region, like
   // permission dialogs) rather than returning JSX (transcript area, anchors
   // at top of scrollback). REPL.tsx handles launch/clear/cancel on choice.
   context.setAppState(prev => ({
     ...prev,
-    ultraplanLaunchPending: { ultraplanArg: arg },
+    ultraplanLaunchPending: { ultraplanArg: arg, sourcePromise },
   }))
   // 'skip' suppresses the (no content) echo — the dialog's choice handler
   // adds the real /ultraplan echo + launch confirmation.
