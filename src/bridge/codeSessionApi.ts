@@ -49,7 +49,7 @@ export async function createCodeSession(
     ...(model && { model }),
   }
   if (gitContext) {
-    const { buildGitSessionContext } = await import('./createSession.js')
+    const { buildGitSessionContext } = await import('./gitSessionContext.js')
     const { sources, outcomes } = await buildGitSessionContext(
       gitContext.gitRepoUrl,
       gitContext.branch,
