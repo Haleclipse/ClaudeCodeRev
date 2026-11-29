@@ -3698,6 +3698,7 @@ export function REPL({
       additionalAllowedTools: string[],
       mainLoopModelParam: string,
       effort?: EffortValue,
+      stopHookActive?: boolean,
     ) => {
       // Prepare IDE integration for new prompt. Read mcpClients fresh from
       // store — useManageMCPConnections may have populated it since the
@@ -3901,6 +3902,7 @@ export function REPL({
         canUseTool,
         toolUseContext,
         querySource: getQuerySourceForREPL(),
+        stopHookActive,
       })) {
         onQueryEvent(event)
       }
@@ -3992,6 +3994,7 @@ export function REPL({
       ) => Promise<boolean>,
       input?: string,
       effort?: EffortValue,
+      stopHookActive?: boolean,
     ): Promise<void> => {
       // If this is a teammate, mark them as active when starting a turn
       if (isAgentSwarmsEnabled()) {
@@ -4026,6 +4029,7 @@ export function REPL({
             origin: m.origin,
             isMeta: m.isMeta,
             skipSlashCommands: isChannelOrigin(m.origin),
+            stopHookActive,
           })
           if (!loggedEnqueue) {
             loggedEnqueue = true
@@ -4083,6 +4087,7 @@ export function REPL({
           additionalAllowedTools,
           mainLoopModelParam,
           effort,
+          stopHookActive,
         )
         gatedQueryCompleted = true
       } finally {
