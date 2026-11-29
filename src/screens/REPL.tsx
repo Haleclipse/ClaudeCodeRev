@@ -496,7 +496,7 @@ import { MCPConnectionManager } from 'src/services/mcp/MCPConnectionManager.js'
 import { useFeedbackSurvey } from 'src/components/FeedbackSurvey/useFeedbackSurvey.js'
 import { useMemorySurvey } from 'src/components/FeedbackSurvey/useMemorySurvey.js'
 import { usePostCompactSurvey } from 'src/components/FeedbackSurvey/usePostCompactSurvey.js'
-import { FeedbackSurvey } from 'src/components/FeedbackSurvey/FeedbackSurvey.js'
+import { ActiveFeedbackSurvey } from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
 import { useInstallMessages } from 'src/hooks/notifs/useInstallMessages.js'
 import { useAwaySummary } from 'src/hooks/useAwaySummary.js'
 import { useChromeExtensionNotification } from 'src/hooks/useChromeExtensionNotification.js'
@@ -6929,58 +6929,20 @@ export function REPL({
                           reason={getAutoRunIssueReasonText(autoRunIssueReason)}
                         />
                       )}
-                      {postCompactSurvey.state !== 'closed' ? (
-                        <FeedbackSurvey
-                          state={postCompactSurvey.state}
-                          lastResponse={postCompactSurvey.lastResponse}
-                          handleSelect={postCompactSurvey.handleSelect}
-                          inputValue={inputValue}
-                          setInputValue={setInputValue}
-                          onRequestFeedback={handleSurveyRequestFeedback}
-                        />
-                      ) : memorySurvey.state !== 'closed' ? (
-                        <FeedbackSurvey
-                          state={memorySurvey.state}
-                          lastResponse={memorySurvey.lastResponse}
-                          handleSelect={memorySurvey.handleSelect}
-                          handleTranscriptSelect={
-                            memorySurvey.handleTranscriptSelect
-                          }
-                          inputValue={inputValue}
-                          setInputValue={setInputValue}
-                          onRequestFeedback={handleSurveyRequestFeedback}
-                          message="How well did Claude use its memory? (optional)"
-                        />
-                      ) : (
-                        <FeedbackSurvey
-                          state={feedbackSurvey.state}
-                          lastResponse={feedbackSurvey.lastResponse}
-                          handleSelect={feedbackSurvey.handleSelect}
-                          handleTranscriptSelect={
-                            feedbackSurvey.handleTranscriptSelect
-                          }
-                          inputValue={inputValue}
-                          setInputValue={setInputValue}
-                          onRequestFeedback={
-                            didAutoRunIssueRef.current
-                              ? undefined
-                              : handleSurveyRequestFeedback
-                          }
-                        />
-                      )}
-                      {/* Frustration-triggered transcript sharing prompt */}
-                      {frustrationDetection.state !== 'closed' && (
-                        <FeedbackSurvey
-                          state={frustrationDetection.state}
-                          lastResponse={null}
-                          handleSelect={() => {}}
-                          handleTranscriptSelect={
-                            frustrationDetection.handleTranscriptSelect
-                          }
-                          inputValue={inputValue}
-                          setInputValue={setInputValue}
-                        />
-                      )}
+                      <ActiveFeedbackSurvey
+                        postCompactSurvey={postCompactSurvey}
+                        memorySurvey={memorySurvey}
+                        feedbackSurvey={feedbackSurvey}
+                        frustrationDetection={frustrationDetection}
+                        inputValue={inputValue}
+                        setInputValue={setInputValue}
+                        handleSurveyRequestFeedback={handleSurveyRequestFeedback}
+                        feedbackOnRequestFeedback={
+                          didAutoRunIssueRef.current
+                            ? undefined
+                            : handleSurveyRequestFeedback
+                        }
+                      />
                       {showIssueFlagBanner && <IssueFlagBanner />}
                       {
                       }
