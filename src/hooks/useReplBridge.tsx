@@ -5,6 +5,7 @@ import { isPersistentRemoteSessionEnabled } from '../bridge/bridgeEnabled.js'
 import {
   type BridgePermissionCallbacks,
   type BridgePermissionResponse,
+  formatToolDisplayName,
   isBridgePermissionResponse,
 } from '../bridge/bridgePermissionCallbacks.js'
 import { extractInboundMessageFields } from '../bridge/inboundMessages.js'
