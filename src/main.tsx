@@ -3939,6 +3939,8 @@ async function run(): Promise<CommanderCommand> {
         teamContext: feature('KAIROS')
           ? (assistantTeamContext ?? computeInitialTeamContext?.())
           : computeInitialTeamContext?.(),
+        storedImagePaths: new Map(),
+        classifierApprovals: { approvals: new Map(), checking: new Set() },
       }
 
       // Add CLI initial prompt to history
