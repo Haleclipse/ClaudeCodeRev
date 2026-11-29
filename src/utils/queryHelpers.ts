@@ -21,7 +21,7 @@ import type { OrphanedPermission } from '../types/textInputTypes.js'
 import type { HookDeferredToolAttachment } from './attachments.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
-import { isFsInaccessible } from './errors.js'
+import { getErrnoCode, isFsInaccessible } from './errors.js'
 import { getFileModificationTime, stripLineNumberPrefix } from './file.js'
 import { readFileSyncWithMetadata } from './fileRead.js'
 import {
@@ -559,10 +559,10 @@ export function extractReadFilesFromMessages(
                 limit: undefined,
               })
             } catch (e: unknown) {
-              if (!isFsInaccessible(e)) {
+              if (!isFsInaccessible(e) && getErrnoCode(e) !== 'EISDIR') {
                 throw e
               }
-              // File deleted or inaccessible since the Edit — skip
+              // File deleted, inaccessible or now a directory since the Edit — skip
             }
           }
         }
