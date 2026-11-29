@@ -1,4 +1,3 @@
-import figures from 'figures'
 import { join } from 'path'
 import React, {
   Suspense,
@@ -16,12 +15,16 @@ import type { SettingSource } from 'src/utils/settings/constants.js'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import type { CommandResultDisplay } from '../commands.js'
 import { Pane } from '../components/design-system/Pane.js'
-import { PressEnterToContinue } from '../components/PressEnterToContinue.js'
+import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { SandboxDoctorSection } from '../components/sandbox/SandboxDoctorSection.js'
 import { ValidationErrorsList } from '../components/ValidationErrorsList.js'
 import { useSettingsErrors } from '../hooks/notifs/useSettingsErrors.js'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Text } from '../ink.js'
+import {
+  defaultKeybindingLoaderStore,
+  getKeybindingsPath,
+} from '../keybindings/loadUserBindings.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState } from '../state/AppState.js'
 import { getPluginErrorMessage } from '../types/plugin.js'
@@ -31,6 +34,7 @@ import {
   type NpmDistTags,
 } from '../utils/autoUpdater.js'
 import {
+  type ContextWarning,
   type ContextWarnings,
   checkContextWarnings,
 } from '../utils/doctorContextWarnings.js'
@@ -52,7 +56,6 @@ import {
   BASH_MAX_OUTPUT_DEFAULT,
   BASH_MAX_OUTPUT_UPPER_LIMIT,
 } from '../utils/shell/outputLimits.js'
-import { firstLineOf } from '../utils/stringUtils.js'
 import {
   TASK_MAX_OUTPUT_DEFAULT,
   TASK_MAX_OUTPUT_UPPER_LIMIT,
@@ -62,7 +65,7 @@ import { getXDGStateHome } from '../utils/xdg.js'
 type Props = {
   onDone: (
     result?: string,
-    options?: { display?: CommandResultDisplay },
+    options?: { display?: CommandResultDisplay; shouldQuery?: boolean },
   ) => void
 }
 
@@ -108,14 +111,9 @@ export function DistTagsDisplay({
 
 export function Doctor({ onDone }: Props): React.ReactNode {
   const agentDefinitions = useAppState(s => s.agentDefinitions)
-  const mcpTools = useAppState(s => s.mcp.tools)
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
   const pluginsErrors = useAppState(s => s.plugins.errors)
   useExitOnCtrlCDWithKeybindings()
-
-  const tools = useMemo(() => {
-    return mcpTools || []
-  }, [mcpTools])
 
   const [diagnostic, setDiagnostic] = useState<DiagnosticInfo | null>(null)
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null)
@@ -204,7 +202,6 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       setAgentInfo(agentInfoData)
 
       const warnings = await checkContextWarnings(
-        tools,
         {
           activeAgents,
           allAgents,
@@ -234,11 +231,32 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         })
       }
     })()
-  }, [toolPermissionContext, tools, agentDefinitions])
+  }, [toolPermissionContext, agentDefinitions])
 
   const handleDismiss = useCallback(() => {
     onDone('Claude Code diagnostics dismissed', { display: 'system' })
   }, [onDone])
+
+  // Prompt asking Claude to fix the reported issues; null when there are none
+  const fixPrompt = useMemo(
+    () =>
+      buildDoctorFixPrompt(
+        diagnostic,
+        agentInfo,
+        errorsExcludingMcp.length,
+        pluginsErrors.length,
+        contextWarnings,
+        envValidationErrors,
+      ),
+    [
+      diagnostic,
+      agentInfo,
+      errorsExcludingMcp.length,
+      pluginsErrors.length,
+      contextWarnings,
+      envValidationErrors,
+    ],
+  )
 
   // Handle dismiss via keybindings (Enter, Escape, or Ctrl+C)
   useKeybindings(
@@ -247,6 +265,18 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       'confirm:no': handleDismiss,
     },
     { context: 'Confirmation' },
+  )
+
+  // doctor:fix (f) sends the issues to Claude as a user message
+  useKeybindings(
+    {
+      'doctor:fix': () => {
+        if (fixPrompt) {
+          onDone(fixPrompt, { display: 'user', shouldQuery: true })
+        }
+      },
+    },
+    { context: 'Doctor', isActive: fixPrompt !== null },
   )
 
   // Loading state
@@ -271,7 +301,9 @@ export function Doctor({ onDone }: Props): React.ReactNode {
           <Text>└ Package manager: {diagnostic.packageManager}</Text>
         )}
         <Text>└ Path: {diagnostic.installationPath}</Text>
-        <Text>└ Invoked: {diagnostic.invokedBinary}</Text>
+        {diagnostic.invokedBinary !== diagnostic.installationPath && (
+          <Text>└ Invoked: {diagnostic.invokedBinary}</Text>
+        )}
         <Text>└ Config install method: {diagnostic.configInstallMethod}</Text>
         <Text>
           └ Search: {diagnostic.ripgrepStatus.working ? 'OK' : 'Not working'} (
@@ -282,55 +314,51 @@ export function Doctor({ onDone }: Props): React.ReactNode {
               : diagnostic.ripgrepStatus.systemPath || 'system'}
           )
         </Text>
-
-        {/* Show recommendation if auto-updates are disabled */}
-        {diagnostic.recommendation && (
-          <>
-            <Text></Text>
-            <Text color="warning">
-              Recommendation: {firstLineOf(diagnostic.recommendation)}
-            </Text>
-            <Text dimColor>{diagnostic.recommendation.split('\n')[1]}</Text>
-          </>
-        )}
-
-        {/* Show multiple installations warning */}
-        {diagnostic.multipleInstallations.length > 1 && (
-          <>
-            <Text></Text>
-            <Text color="warning">Warning: Multiple installations found</Text>
-            {diagnostic.multipleInstallations.map((install, i) => (
-              <Text key={i}>
-                └ {install.type} at {install.path}
-              </Text>
-            ))}
-          </>
-        )}
-
-        {/* Show configuration warnings */}
-        {diagnostic.warnings.length > 0 && (
-          <>
-            <Text></Text>
-            {diagnostic.warnings.map((warning, i) => (
-              <Box key={i} flexDirection="column">
-                <Text color="warning">Warning: {warning.issue}</Text>
-                <Text>Fix: {warning.fix}</Text>
-              </Box>
-            ))}
-          </>
-        )}
-
-        {/* Show invalid settings errors */}
-        {errorsExcludingMcp.length > 0 && (
-          <Box flexDirection="column" marginTop={1} marginBottom={1}>
-            <Text bold>Invalid Settings</Text>
-            <ValidationErrorsList errors={errorsExcludingMcp} />
-          </Box>
-        )}
       </Box>
 
+      {/* Show multiple installations warning */}
+      {diagnostic.multipleInstallations.length > 1 && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text>
+            <StatusIcon status="warning" withSpace />
+            Multiple installations found
+          </Text>
+          {diagnostic.multipleInstallations.map((install, i) => (
+            <Text key={i}>
+              └ {install.type} at {install.path}
+            </Text>
+          ))}
+        </Box>
+      )}
+
+      {/* Show configuration warnings */}
+      {diagnostic.warnings.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          {diagnostic.warnings.map((warning, i) => (
+            <Box key={i} flexDirection="column">
+              <Text>
+                <StatusIcon status="warning" withSpace />
+                {warning.issue}
+              </Text>
+              <Text dimColor>
+                {'  └ '}
+                {warning.fix}
+              </Text>
+            </Box>
+          ))}
+        </Box>
+      )}
+
+      {/* Show invalid settings errors */}
+      {errorsExcludingMcp.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text bold>Invalid settings</Text>
+          <ValidationErrorsList errors={errorsExcludingMcp} />
+        </Box>
+      )}
+
       {/* Updates section */}
-      <Box flexDirection="column">
+      <Box flexDirection="column" marginTop={1}>
         <Text bold>Updates</Text>
         <Text>
           └ Auto-updates:{' '}
@@ -358,8 +386,8 @@ export function Doctor({ onDone }: Props): React.ReactNode {
 
       {/* Environment Variables */}
       {envValidationErrors.length > 0 && (
-        <Box flexDirection="column">
-          <Text bold>Environment Variables</Text>
+        <Box flexDirection="column" marginTop={1}>
+          <Text bold>Environment variables</Text>
           {envValidationErrors.map((validation, i) => (
             <Text key={i}>
               └ {validation.name}:{' '}
@@ -374,18 +402,17 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       )}
 
       {/* Version Locks (PID-based locking) */}
-      {versionLockInfo?.enabled && (
-        <Box flexDirection="column">
-          <Text bold>Version Locks</Text>
-          {versionLockInfo.staleLocksCleaned > 0 && (
-            <Text dimColor>
-              └ Cleaned {versionLockInfo.staleLocksCleaned} stale lock(s)
-            </Text>
-          )}
-          {versionLockInfo.locks.length === 0 ? (
-            <Text dimColor>└ No active version locks</Text>
-          ) : (
-            versionLockInfo.locks.map((lock, i) => (
+      {versionLockInfo?.enabled &&
+        (versionLockInfo.locks.length > 0 ||
+          versionLockInfo.staleLocksCleaned > 0) && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text bold>Version locks</Text>
+            {versionLockInfo.staleLocksCleaned > 0 && (
+              <Text dimColor>
+                └ Cleaned {versionLockInfo.staleLocksCleaned} stale lock(s)
+              </Text>
+            )}
+            {versionLockInfo.locks.map((lock, i) => (
               <Text key={i}>
                 └ {lock.version}: PID {lock.pid}{' '}
                 {lock.isProcessRunning ? (
@@ -394,15 +421,15 @@ export function Doctor({ onDone }: Props): React.ReactNode {
                   <Text color="warning">(stale)</Text>
                 )}
               </Text>
-            ))
-          )}
-        </Box>
-      )}
+            ))}
+          </Box>
+        )}
 
       {agentInfo?.failedFiles && agentInfo.failedFiles.length > 0 && (
-        <Box flexDirection="column">
-          <Text bold color="error">
-            Agent Parse Errors
+        <Box flexDirection="column" marginTop={1}>
+          <Text>
+            <StatusIcon status="error" withSpace />
+            <Text bold>Agent parse errors</Text>
           </Text>
           <Text color="error">
             └ Failed to parse {agentInfo.failedFiles.length} agent file(s):
@@ -417,9 +444,10 @@ export function Doctor({ onDone }: Props): React.ReactNode {
 
       {/* Plugin Errors */}
       {pluginsErrors.length > 0 && (
-        <Box flexDirection="column">
-          <Text bold color="error">
-            Plugin Errors
+        <Box flexDirection="column" marginTop={1}>
+          <Text>
+            <StatusIcon status="error" withSpace />
+            <Text bold>Plugin errors</Text>
           </Text>
           <Text color="error">
             └ {pluginsErrors.length} plugin error(s) detected:
@@ -436,16 +464,13 @@ export function Doctor({ onDone }: Props): React.ReactNode {
 
       {/* Unreachable Permission Rules Warning */}
       {contextWarnings?.unreachableRulesWarning && (
-        <Box flexDirection="column">
-          <Text bold color="warning">
-            Unreachable Permission Rules
-          </Text>
+        <Box flexDirection="column" marginTop={1}>
           <Text>
-            └{' '}
-            <Text color="warning">
-              {figures.warning}{' '}
-              {contextWarnings.unreachableRulesWarning.message}
-            </Text>
+            <StatusIcon status="warning" withSpace />
+            <Text bold>Unreachable permission rules</Text>
+          </Text>
+          <Text color="warning">
+            └ {contextWarnings.unreachableRulesWarning.message}
           </Text>
           {contextWarnings.unreachableRulesWarning.details.map((detail, i) => (
             <Text key={i} dimColor>
@@ -457,68 +482,106 @@ export function Doctor({ onDone }: Props): React.ReactNode {
 
       {/* Context Usage Warnings */}
       {contextWarnings &&
-        (contextWarnings.claudeMdWarning ||
-          contextWarnings.agentWarning ||
-          contextWarnings.mcpWarning) && (
-          <Box flexDirection="column">
-            <Text bold>Context Usage Warnings</Text>
-
-            {contextWarnings.claudeMdWarning && (
-              <>
-                <Text>
-                  └{' '}
-                  <Text color="warning">
-                    {figures.warning} {contextWarnings.claudeMdWarning.message}
-                  </Text>
-                </Text>
-                <Text>{'  '}└ Files:</Text>
-                {contextWarnings.claudeMdWarning.details.map((detail, i) => (
-                  <Text key={i} dimColor>
-                    {'    '}└ {detail}
-                  </Text>
-                ))}
-              </>
-            )}
-
-            {contextWarnings.agentWarning && (
-              <>
-                <Text>
-                  └{' '}
-                  <Text color="warning">
-                    {figures.warning} {contextWarnings.agentWarning.message}
-                  </Text>
-                </Text>
-                <Text>{'  '}└ Top contributors:</Text>
-                {contextWarnings.agentWarning.details.map((detail, i) => (
-                  <Text key={i} dimColor>
-                    {'    '}└ {detail}
-                  </Text>
-                ))}
-              </>
-            )}
-
-            {contextWarnings.mcpWarning && (
-              <>
-                <Text>
-                  └{' '}
-                  <Text color="warning">
-                    {figures.warning} {contextWarnings.mcpWarning.message}
-                  </Text>
-                </Text>
-                <Text>{'  '}└ MCP servers:</Text>
-                {contextWarnings.mcpWarning.details.map((detail, i) => (
-                  <Text key={i} dimColor>
-                    {'    '}└ {detail}
-                  </Text>
-                ))}
-              </>
-            )}
+        (contextWarnings.claudeMdWarning || contextWarnings.agentWarning) && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text>
+              <StatusIcon status="warning" withSpace />
+              <Text bold>Context usage warnings</Text>
+            </Text>
+            <ContextWarningSection warning={contextWarnings.claudeMdWarning} />
+            <ContextWarningSection warning={contextWarnings.agentWarning} />
           </Box>
         )}
 
-      <Box>
-        <PressEnterToContinue />
+      <Box marginTop={1}>
+        <Text color="permission">
+          Press <Text bold>Enter</Text> to continue
+          {fixPrompt && (
+            <Text dimColor>
+              {' · '}
+              <Text bold>f</Text> to fix with Claude
+            </Text>
+          )}
+        </Text>
       </Box>
     </Pane>
+  )
+}
+
+/**
+ * Builds the "fix these issues" prompt from everything /doctor reports.
+ * Returns null when there is nothing to fix.
+ */
+function buildDoctorFixPrompt(
+  diagnostic: DiagnosticInfo | null,
+  agentInfo: AgentInfo | null,
+  invalidSettingsCount: number,
+  pluginErrorCount: number,
+  contextWarnings: ContextWarnings | null,
+  envValidationErrors: ReadonlyArray<{ name: string; message: string }>,
+): string | null {
+  const issues: string[] = []
+  for (const warning of diagnostic?.warnings ?? []) {
+    issues.push(`- ${warning.issue}\n  Suggested fix: ${warning.fix}`)
+  }
+  for (const warning of defaultKeybindingLoaderStore.warnings) {
+    issues.push(
+      `- Keybinding (${getKeybindingsPath()}): ${warning.message}${warning.suggestion ? `\n  Suggested fix: ${warning.suggestion}` : ''}`,
+    )
+  }
+  for (const file of agentInfo?.failedFiles ?? []) {
+    issues.push(
+      `- Agent file failed to parse: ${file.path}\n  Error: ${file.error}`,
+    )
+  }
+  if (invalidSettingsCount > 0) {
+    issues.push(
+      `- ${invalidSettingsCount} invalid settings entries (see /doctor output)`,
+    )
+  }
+  if (pluginErrorCount > 0) {
+    issues.push(`- ${pluginErrorCount} plugin error(s) (see /doctor output)`)
+  }
+  for (const warning of [
+    contextWarnings?.claudeMdWarning,
+    contextWarnings?.agentWarning,
+    contextWarnings?.unreachableRulesWarning,
+  ]) {
+    if (warning) {
+      issues.push(`- ${warning.message}\n  ${warning.details.join('\n  ')}`)
+    }
+  }
+  for (const validation of envValidationErrors) {
+    issues.push(
+      `- Environment variable ${validation.name}: ${validation.message}`,
+    )
+  }
+  if (issues.length === 0) return null
+  return [
+    'Help me fix the issues reported by /doctor below.',
+    '',
+    'For each issue: briefly explain what the fix will do, then ask me to confirm before running any shell command that deletes files, modifies global config, or changes my installation. Safe read-only checks are fine without asking. If a suggested fix looks wrong for my setup, say so instead of running it.',
+    '',
+    issues.join('\n'),
+  ].join('\n')
+}
+
+function ContextWarningSection({
+  warning,
+}: {
+  warning: ContextWarning | null
+}): React.ReactNode {
+  if (!warning) return null
+  return (
+    <>
+      <Text color="warning">└ {warning.message}</Text>
+      {warning.details.map((detail, i) => (
+        <Text key={i} dimColor>
+          {'  '}
+          {detail.startsWith('(') ? '  ' : '└ '}
+          {detail}
+        </Text>
+      ))}
+    </>
   )
 }
