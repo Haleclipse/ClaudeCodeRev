@@ -67,7 +67,7 @@ function VerboseToolUse({
   const tool =
     findToolByName(tools, content.name) ??
     findToolByName(getReplPrimitiveTools(), content.name)
-  if (!tool) return null
+  if (!tool || tool.isTransparentWrapper?.()) return null
 
   const isResolved = lookups.resolvedToolUseIDs.has(content.id)
   const isError = lookups.erroredToolUseIDs.has(content.id)
@@ -501,11 +501,11 @@ export function CollapsedReadSearchContent({
     const isFirst = nonMemParts.length === 0
     const verb = isActiveGroup
       ? isFirst
-        ? 'Querying'
-        : 'querying'
+        ? 'Calling'
+        : 'calling'
       : isFirst
-        ? 'Queried'
-        : 'queried'
+        ? 'Called'
+        : 'called'
     if (!isFirst) {
       nonMemParts.push(<Text key="comma-mcp">, </Text>)
     }
