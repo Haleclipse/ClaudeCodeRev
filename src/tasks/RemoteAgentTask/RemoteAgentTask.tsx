@@ -16,6 +16,7 @@ import type {
   SDKAssistantMessage,
   SDKMessage,
 } from '../../entrypoints/agentSdkTypes.js'
+import { logEvent } from '../../services/analytics/index.js'
 import type {
   SetAppState,
   Task,
@@ -1055,6 +1056,7 @@ export const RemoteAgentTask: Task = {
     let description: string | undefined
     let sessionId: string | undefined
     let isUltraplan = false
+    let pollStartedAt = 0
     let killed = false
     updateTaskState<RemoteAgentTaskState>(taskId, setAppState, task => {
       if (task.status !== 'running') {
@@ -1064,6 +1066,7 @@ export const RemoteAgentTask: Task = {
       description = task.description
       sessionId = task.sessionId
       isUltraplan = task.isUltraplan ?? false
+      pollStartedAt = task.pollStartedAt
       killed = true
       return {
         ...task,
@@ -1090,6 +1093,9 @@ export const RemoteAgentTask: Task = {
       // drop its session URL / pending choice, or the "already polling" guard
       // keeps blocking new launches.
       if (isUltraplan) {
+        logEvent('tengu_ultraplan_stopped', {
+          duration_ms: Date.now() - pollStartedAt,
+        })
         setAppState(prev =>
           prev.ultraplanSessionUrl || prev.ultraplanPendingChoice
             ? {
