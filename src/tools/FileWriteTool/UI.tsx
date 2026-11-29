@@ -21,6 +21,7 @@ import { getDisplayPath } from '../../utils/file.js'
 import { logError } from '../../utils/log.js'
 import { getPlansDirectory } from '../../utils/plans.js'
 import { openForScan, readCapped } from '../../utils/readEditContext.js'
+import { firstLineOf } from '../../utils/stringUtils.js'
 import type { Output } from './FileWriteTool.js'
 
 const MAX_LINES_TO_RENDER = 10
@@ -166,7 +167,7 @@ function WriteRejectionDiff({
   verbose: boolean
 }): React.ReactNode {
   const [dataPromise] = useState(() => loadRejectionDiff(filePath, content))
-  const firstLine = content.split('\n')[0] ?? null
+  const firstLine = firstLineOf(content)
   const createFallback = (
     <FileEditToolUseRejectedMessage
       file_path={filePath}
@@ -323,7 +324,7 @@ export function renderToolResultMessage(
         <FileEditToolUpdatedMessage
           filePath={filePath}
           structuredPatch={structuredPatch}
-          firstLine={content.split('\n')[0] ?? null}
+          firstLine={firstLineOf(content)}
           fileContent={originalFile ?? undefined}
           style={style}
           verbose={verbose}

@@ -1,7 +1,6 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { isPDFSupported } from '../../utils/pdfUtils.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
-import { isRelativePathsEnabled } from '../shared/relativePaths.js'
 
 /**
  * No-reread prompting (GrowthBook tengu_noreread_q7m_velvet): discourage
@@ -69,11 +68,7 @@ export function renderPromptTemplate(
 Assume this tool is able to read all files on the machine. If the User provides a path to a file assume that path is valid. It is okay to read a file that does not exist; an error will be returned.
 
 Usage:
-- ${
-    isRelativePathsEnabled()
-      ? 'The file_path parameter can be relative to cwd (preferred for brevity) or absolute'
-      : 'The file_path parameter must be an absolute path, not a relative path'
-  }
+- The file_path parameter must be an absolute path, not a relative path
 - By default, it reads up to ${MAX_LINES_TO_READ} lines starting from the beginning of the file${maxSizeInstruction}
 ${offsetInstruction}
 ${lineFormat}

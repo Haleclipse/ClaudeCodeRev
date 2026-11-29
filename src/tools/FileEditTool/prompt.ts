@@ -3,11 +3,7 @@ import { isCompactLinePrefixEnabled } from '../../utils/file.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 
 function getPreReadInstruction(): string {
-  let instruction = `\n- You must use your \`${FILE_READ_TOOL_NAME}\` tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.`
-  if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_editafterwrite_qpl', false)) {
-    instruction += ' Files you Wrote this session can be Edited without a prior Read.'
-  }
-  return instruction
+  return `\n- You must use your \`${FILE_READ_TOOL_NAME}\` tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.`
 }
 
 export function getEditToolDescription(): string {

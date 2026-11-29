@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, sep } from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
-import { stampMemoryCreated } from '../../memdir/memoryStamps.js'
+import { stampMemoryFileContent } from '../../memdir/memoryStamps.js'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
 import { clearDeliveredDiagnosticsForFile } from '../../services/lsp/LSPDiagnosticRegistry.js'
 import { getLspServerManager } from '../../services/lsp/manager.js'
@@ -15,7 +15,7 @@ import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { countLinesChanged } from '../../utils/diff.js'
+import { countLinesChanged, getPatchFromContents } from '../../utils/diff.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isENOENT } from '../../utils/errors.js'
 import {
@@ -114,7 +114,7 @@ export const FileEditTool = buildTool({
   // Long sessions: drop the original file contents from old results
   stripForStorage(output) {
     if (typeof output !== 'object' || output === null) return output
-    if (output.originalFile === '') return output
+    if ((output.originalFile ?? '') === '') return output
     return { ...output, originalFile: '' }
   },
   toAutoClassifierInput(input) {
@@ -491,13 +491,28 @@ export const FileEditTool = buildTool({
     )
 
     // 4. Generate patch
-    const { patch, updatedFile } = getPatchForEdit({
+    const editResult = getPatchForEdit({
       filePath: absoluteFilePath,
       fileContents: originalFileContents,
       oldString: actualOldString,
       newString: actualNewString,
       replaceAll: replace_all,
     })
+    // Memory files get their frontmatter stamps before the write; re-diff
+    // when stamping changed the content
+    const updatedFile = stampMemoryFileContent(
+      absoluteFilePath,
+      editResult.updatedFile,
+    )
+    const patch =
+      updatedFile === editResult.updatedFile
+        ? editResult.patch
+        : getPatchFromContents({
+            filePath: absoluteFilePath,
+            oldContent: originalFileContents,
+            newContent: updatedFile,
+            convertTabs: true,
+          })
 
     // 5. Write to disk
     writeTextContent(absoluteFilePath, updatedFile, encoding, endings)
@@ -527,7 +542,6 @@ export const FileEditTool = buildTool({
 
     // Notify VSCode about the file change for diff view
     notifyVscodeFileUpdated(absoluteFilePath, originalFileContents, updatedFile)
-    void stampMemoryCreated(absoluteFilePath)
 
     // 6. Update read timestamp, to invalidate stale writes
     readFileState.set(absoluteFilePath, {

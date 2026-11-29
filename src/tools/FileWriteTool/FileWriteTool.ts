@@ -1,7 +1,7 @@
 import { basename, dirname, sep } from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
 import { z } from 'zod/v4'
-import { stampMemoryCreated } from '../../memdir/memoryStamps.js'
+import { stampMemoryFileContent } from '../../memdir/memoryStamps.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
 import { clearDeliveredDiagnosticsForFile } from '../../services/lsp/LSPDiagnosticRegistry.js'
@@ -338,6 +338,8 @@ export const FileWriteTool = buildTool({
     // the old file's line endings (or sampled the repo via ripgrep for new
     // files), which silently corrupted e.g. bash scripts with \r on Linux when
     // overwriting a CRLF file or when binaries in cwd poisoned the repo sample.
+    // Memory files get their frontmatter stamps before the write.
+    content = stampMemoryFileContent(fullFilePath, content)
     writeTextContent(fullFilePath, content, enc, 'LF')
 
     // Notify LSP servers about file modification (didChange) and save (didSave)
@@ -363,7 +365,6 @@ export const FileWriteTool = buildTool({
 
     // Notify VSCode about the file change for diff view
     notifyVscodeFileUpdated(fullFilePath, oldContent, content)
-    void stampMemoryCreated(fullFilePath)
 
     // Update read timestamp, to invalidate stale writes
     readFileState.set(fullFilePath, {
@@ -447,19 +448,12 @@ export const FileWriteTool = buildTool({
   mapToolResultToToolResultBlockParam({ filePath, type }, toolUseID) {
     const suffix = isNoRereadEnabled() ? FILE_STATE_CURRENT_SUFFIX : ''
     switch (type) {
-      case 'create': {
-        let content = `File created successfully at: ${filePath}${suffix}`
-        if (
-          getFeatureValue_CACHED_MAY_BE_STALE('tengu_editafterwrite_qpl', false)
-        ) {
-          content += ' You can Edit this file directly without Reading it first.'
-        }
+      case 'create':
         return {
           tool_use_id: toolUseID,
           type: 'tool_result',
-          content,
+          content: `File created successfully at: ${filePath}${suffix}`,
         }
-      }
       case 'update':
         return {
           tool_use_id: toolUseID,
