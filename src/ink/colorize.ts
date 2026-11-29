@@ -25,6 +25,38 @@ function boostChalkLevelForXtermJs(): boolean {
   return false
 }
 
+const TRUECOLOR_TERMS = new Set([
+  'alacritty',
+  'contour',
+  'foot',
+  'ghostty',
+  'rio',
+  'wezterm',
+  'xterm-ghostty',
+  'xterm-kitty',
+])
+
+/**
+ * Raise chalk to truecolor (level 3) when TERM names a terminal in
+ * TRUECOLOR_TERMS, stdout is a TTY, and neither NO_COLOR nor FORCE_COLOR is
+ * set. Runs after the xterm.js boost and before the tmux clamp.
+ */
+function boostChalkLevelForTruecolorTerm(): boolean {
+  if (
+    !process.stdout.isTTY ||
+    process.env.NO_COLOR ||
+    process.env.FORCE_COLOR !== undefined
+  ) {
+    return false
+  }
+  const term = process.env.TERM
+  if (term && TRUECOLOR_TERMS.has(term) && chalk.level < 3) {
+    chalk.level = 3
+    return true
+  }
+  return false
+}
+
 /**
  * tmux parses truecolor SGR (\e[48;2;r;g;bm) into its cell buffer correctly,
  * but its client-side emitter only re-emits truecolor to the outer terminal if
@@ -56,9 +88,10 @@ function clampChalkLevelForTmux(): boolean {
   return false
 }
 // Computed once at module load — terminal/tmux environment doesn't change mid-session.
-// Order matters: boost first so the tmux clamp can re-clamp if tmux is running
+// Order matters: boosts first so the tmux clamp can re-clamp if tmux is running
 // inside a VS Code terminal. Exported for debugging — tree-shaken if unused.
 export const CHALK_BOOSTED_FOR_XTERMJS = boostChalkLevelForXtermJs()
+export const CHALK_BOOSTED_FOR_TRUECOLOR_TERM = boostChalkLevelForTruecolorTerm()
 export const CHALK_CLAMPED_FOR_TMUX = clampChalkLevelForTmux()
 
 export type ColorType = 'foreground' | 'background'
