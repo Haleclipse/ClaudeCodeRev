@@ -12,6 +12,7 @@ import {
   type ToolDef,
   type Tools,
 } from '../../Tool.js'
+import { count } from '../../utils/array.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { escapeRegExp } from '../../utils/stringUtils.js'
@@ -351,6 +352,7 @@ export const ToolSearchTool = buildTool({
       matches: string[],
       queryType: 'select' | 'keyword',
     ): void {
+      const mcp = getAppState().mcp
       logEvent('tengu_tool_search_outcome', {
         query:
           query as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -360,6 +362,10 @@ export const ToolSearchTool = buildTool({
         totalDeferredTools: deferredTools.length,
         maxResults: max_results,
         hasMatches: matches.length > 0,
+        mcpServersConfigured: mcp.clients.length,
+        mcpServersConnected: count(mcp.clients, c => c.type === 'connected'),
+        mcpServersPending: count(mcp.clients, c => c.type === 'pending'),
+        mcpToolsInPool: count(tools, t => !!t.mcpInfo),
       })
     }
 
