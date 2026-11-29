@@ -31,6 +31,9 @@ import {
 const MAX_TIMEOUT_MS = 3_600_000
 const DEFAULT_TIMEOUT_MS = 300_000
 
+const COMMAND_DESCRIPTION =
+  'Shell command or script. Each stdout line is an event; exit ends the watch.'
+
 function monitorCommonInputFields() {
   return {
     description: z
@@ -56,19 +59,16 @@ function monitorCommonInputFields() {
   }
 }
 
+const timeoutRefinement = {
+  message: `timeout_ms must be ≤ ${MAX_TIMEOUT_MS}`,
+  path: ['timeout_ms'],
+}
+
 function isTimeoutWithinLimit(input: {
   persistent: boolean
   timeout_ms: number
 }): boolean {
   return input.persistent || input.timeout_ms <= MAX_TIMEOUT_MS
-}
-
-const COMMAND_DESCRIPTION =
-  'Shell command or script. Each stdout line is an event; exit ends the watch.'
-
-const timeoutRefinement = {
-  message: `timeout_ms must be ≤ ${MAX_TIMEOUT_MS}`,
-  path: ['timeout_ms'],
 }
 
 const inputSchema = lazySchema(() =>
