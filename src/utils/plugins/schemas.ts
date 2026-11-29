@@ -106,6 +106,42 @@ export function isBlockedOfficialName(name: string): boolean {
  */
 export const OFFICIAL_GITHUB_ORG = 'anthropics'
 
+// URL protocols accepted for an official git source
+const OFFICIAL_GIT_URL_PROTOCOLS = new Set([
+  'https:',
+  'http:',
+  'git:',
+  'git+https:',
+  'git+http:',
+  'git+ssh:',
+  'ssh:',
+])
+
+/**
+ * Whether a git URL points into github.com/anthropics/. The SSH shorthand
+ * `git@github.com:anthropics/<path>` must not contain ".." segments; other
+ * forms are parsed as URLs and need an accepted protocol, host github.com, a
+ * pathname under /anthropics/ and no ".." segments.
+ */
+function isOfficialAnthropicGitUrl(url: string): boolean {
+  const trimmed = url.trim()
+  const ssh = /^git@github\.com:anthropics\/(.+)$/i.exec(trimmed)
+  if (ssh) return !(ssh[1] ?? '').split('/').includes('..')
+  try {
+    const parsed = new URL(trimmed)
+    if (!OFFICIAL_GIT_URL_PROTOCOLS.has(parsed.protocol.toLowerCase())) {
+      return false
+    }
+    if (parsed.pathname.split('/').includes('..')) return false
+    return (
+      parsed.hostname.toLowerCase() === 'github.com' &&
+      parsed.pathname.toLowerCase().startsWith('/anthropics/')
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * Validate that a marketplace with a reserved name comes from the official source.
  *
@@ -129,9 +165,12 @@ export function validateOfficialNameSource(
 
   // Check for GitHub source type
   if (source.source === 'github') {
-    // Verify the repo is from the official org
+    // Verify the repo is from the official org (and has no ".." segments)
     const repo = source.repo || ''
-    if (!repo.toLowerCase().startsWith(`${OFFICIAL_GITHUB_ORG}/`)) {
+    if (
+      !repo.toLowerCase().startsWith(`${OFFICIAL_GITHUB_ORG}/`) ||
+      repo.split('/').includes('..')
+    ) {
       return `The name '${name}' is reserved for official Anthropic marketplaces. Only repositories from 'github.com/${OFFICIAL_GITHUB_ORG}/' can use this name.`
     }
     return null // Valid: reserved name from official GitHub source
@@ -139,13 +178,9 @@ export function validateOfficialNameSource(
 
   // Check for git URL source type
   if (source.source === 'git' && source.url) {
-    const url = source.url.toLowerCase()
-    // Check for HTTPS URL format: https://github.com/anthropics/...
-    // or SSH format: git@github.com:anthropics/...
-    const isHttpsAnthropics = url.includes('github.com/anthropics/')
-    const isSshAnthropics = url.includes('git@github.com:anthropics/')
-
-    if (isHttpsAnthropics || isSshAnthropics) {
+    // URL form (https://github.com/anthropics/...) or SSH form
+    // (git@github.com:anthropics/...)
+    if (isOfficialAnthropicGitUrl(source.url)) {
       return null // Valid: reserved name from official git URL
     }
 
@@ -1068,7 +1103,19 @@ export const PluginSourceSchema = lazySchema(() =>
       .object({
         source: z.literal('npm'),
         package: NpmPackageNameSchema()
-          .or(z.string()) // Allow URLs and local paths as well
+          // Allow URLs and local paths as well; a reference without a
+          // protocol prefix must not contain ".."
+          .or(
+            z
+              .string()
+              .refine(
+                ref =>
+                  /^(?:file|https?|git(?:\+https?|\+ssh)?|ssh|github|gitlab|bitbucket):/i.test(
+                    ref,
+                  ) || !ref.includes('..'),
+                'Package reference cannot contain ".." path segments',
+              ),
+          )
           .describe(
             'Package name (or url, or local path, or anything else that can be passed to `npm` as a package)',
           ),

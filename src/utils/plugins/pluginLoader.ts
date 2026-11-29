@@ -1244,6 +1244,22 @@ async function loadPluginHooks(
 }
 
 /**
+ * Resolve a manifest-relative path inside the plugin root. Returns null when
+ * the result escapes the plugin directory (relative path is empty, starts
+ * with "..", or is absolute); otherwise the resolved absolute path.
+ */
+function resolvePluginRelativePath(
+  pluginPath: string,
+  relPath: string,
+): string | null {
+  const root = resolve(pluginPath)
+  const fullPath = resolve(root, relPath)
+  const rel = relative(root, fullPath)
+  if (rel === '' || rel.startsWith('..') || resolve(rel) === rel) return null
+  return fullPath
+}
+
+/**
  * Validate a list of plugin component relative paths by checking existence in parallel.
  *
  * This helper parallelizes the pathExists checks (the expensive async part) while
@@ -1261,7 +1277,8 @@ async function loadPluginHooks(
  * @param componentLabel - Human-readable label for log messages (e.g. "Agent", "Skill")
  * @param contextLabel - Where the path came from, for log messages
  *   (e.g. "specified in manifest but", "from marketplace entry")
- * @param errors - Error array to push path-not-found errors into (mutated)
+ * @param errors - Error array to push path-not-found / path-traversal
+ *   errors into (mutated)
  * @returns Array of full paths that exist on disk, in original order
  */
 async function validatePluginPaths(
@@ -1277,13 +1294,28 @@ async function validatePluginPaths(
   // Parallelize the async pathExists checks
   const checks = await Promise.all(
     relPaths.map(async relPath => {
-      const fullPath = join(pluginPath, relPath)
+      const fullPath = resolvePluginRelativePath(pluginPath, relPath)
+      if (fullPath === null) return { relPath, fullPath, exists: false }
       return { relPath, fullPath, exists: await pathExists(fullPath) }
     }),
   )
   // Process results in original order to keep error/log ordering deterministic
   const validPaths: string[] = []
   for (const { relPath, fullPath, exists } of checks) {
+    if (fullPath === null) {
+      logForDebugging(
+        `${componentLabel} path ${relPath} ${contextLabel} escapes plugin directory for ${pluginName}`,
+        { level: 'error' },
+      )
+      errors.push({
+        type: 'path-traversal',
+        source,
+        plugin: pluginName,
+        path: relPath,
+        component,
+      })
+      continue
+    }
     if (exists) {
       validPaths.push(fullPath)
     } else {
@@ -1424,13 +1456,16 @@ export async function createPluginFromPath(
             return { commandName, metadata, kind: 'skip' as const }
           }
           if (metadata.source) {
-            const fullPath = join(pluginPath, metadata.source)
+            const fullPath = resolvePluginRelativePath(
+              pluginPath,
+              metadata.source,
+            )
             return {
               commandName,
               metadata,
               kind: 'source' as const,
               fullPath,
-              exists: await pathExists(fullPath),
+              exists: fullPath !== null && (await pathExists(fullPath)),
             }
           }
           if (metadata.content) {
@@ -1447,7 +1482,19 @@ export async function createPluginFromPath(
           continue
         }
         // kind === 'source'
-        if (check.exists) {
+        if (check.fullPath === null) {
+          logForDebugging(
+            `Command ${check.commandName} source ${check.metadata.source} specified in manifest but escapes plugin directory for ${manifest.name}`,
+            { level: 'error' },
+          )
+          errors.push({
+            type: 'path-traversal',
+            source,
+            plugin: manifest.name,
+            path: check.metadata.source ?? '',
+            component: 'commands',
+          })
+        } else if (check.exists) {
           validPaths.push(check.fullPath)
           commandsMetadata[check.commandName] = check.metadata
         } else {
@@ -1490,12 +1537,12 @@ export async function createPluginFromPath(
           if (typeof cmdPath !== 'string') {
             return { cmdPath, kind: 'invalid' as const }
           }
-          const fullPath = join(pluginPath, cmdPath)
+          const fullPath = resolvePluginRelativePath(pluginPath, cmdPath)
           return {
             cmdPath,
             kind: 'path' as const,
             fullPath,
-            exists: await pathExists(fullPath),
+            exists: fullPath !== null && (await pathExists(fullPath)),
           }
         }),
       )
@@ -1506,6 +1553,20 @@ export async function createPluginFromPath(
             `Unexpected command format in manifest for ${manifest.name}`,
             { level: 'error' },
           )
+          continue
+        }
+        if (check.fullPath === null) {
+          logForDebugging(
+            `Command path ${check.cmdPath} specified in manifest but escapes plugin directory for ${manifest.name}`,
+            { level: 'error' },
+          )
+          errors.push({
+            type: 'path-traversal',
+            source,
+            plugin: manifest.name,
+            path: check.cmdPath,
+            component: 'commands',
+          })
           continue
         }
         if (check.exists) {
@@ -1667,7 +1728,21 @@ export async function createPluginFromPath(
     for (const hookSpec of manifestHooksArray) {
       if (typeof hookSpec === 'string') {
         // Path to additional hooks file
-        const hookFilePath = join(pluginPath, hookSpec)
+        const hookFilePath = resolvePluginRelativePath(pluginPath, hookSpec)
+        if (hookFilePath === null) {
+          logForDebugging(
+            `Hooks file ${hookSpec} specified in manifest but escapes plugin directory for ${manifest.name}`,
+            { level: 'error' },
+          )
+          errors.push({
+            type: 'path-traversal',
+            source,
+            plugin: manifest.name,
+            path: hookSpec,
+            component: 'hooks',
+          })
+          continue
+        }
         if (!(await pathExists(hookFilePath))) {
           logForDebugging(
             `Hooks file ${hookSpec} specified in manifest but not found at ${hookFilePath} for ${manifest.name}`,
