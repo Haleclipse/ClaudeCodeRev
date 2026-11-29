@@ -12,6 +12,8 @@ import {
 import { expandPath } from '../../../utils/path.js'
 import type { CompletionType } from '../../../utils/unaryLogging.js'
 import { Select } from '../../CustomSelect/index.js'
+import { Byline } from '../../design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
 import { ShowInIDEPrompt } from '../../ShowInIDEPrompt.js'
 import { usePermissionRequestLogging } from '../hooks.js'
 import { PermissionDialog } from '../PermissionDialog.js'
@@ -261,10 +263,13 @@ export function FilePermissionDialog<T extends ToolInput = ToolInput>({
       </PermissionDialog>
       <Box paddingX={1} marginTop={1}>
         <Text dimColor>
-          Esc to cancel
-          {((focusedOption === 'yes' && !yesInputMode) ||
-            (focusedOption === 'no' && !noInputMode)) &&
-            ' · Tab to amend'}
+          <Byline>
+            <KeyboardShortcutHint chord="escape" action="cancel" />
+            {((focusedOption === 'yes' && !yesInputMode) ||
+              (focusedOption === 'no' && !noInputMode)) && (
+              <KeyboardShortcutHint chord="tab" action="amend" />
+            )}
+          </Byline>
         </Text>
       </Box>
     </>

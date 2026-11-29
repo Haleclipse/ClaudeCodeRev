@@ -8,6 +8,8 @@ import {
 } from '../../services/analytics/index.js'
 import { useSetAppState } from '../../state/AppState.js'
 import { type OptionWithDescription, Select } from '../CustomSelect/select.js'
+import { Byline } from '../design-system/Byline.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 
 export type FeedbackType = 'accept' | 'reject'
 
@@ -260,7 +262,12 @@ export function PermissionPrompt<T extends string>({
         onInputModeToggle={handleInputModeToggle}
       />
       <Box marginTop={1}>
-        <Text dimColor>Esc to cancel{showTabHint && ' · Tab to amend'}</Text>
+        <Text dimColor>
+          <Byline>
+            <KeyboardShortcutHint chord="escape" action="cancel" />
+            {showTabHint && <KeyboardShortcutHint chord="tab" action="amend" />}
+          </Byline>
+        </Text>
       </Box>
     </Box>
   )
