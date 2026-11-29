@@ -51,5 +51,11 @@ function keyFromParsed(parsed: ParsedKey): string {
   // Special keys (arrows, F-keys, return, tab, escape, etc.): sequence is
   // either an escape sequence (\x1b[B) or a control byte (\r, \t), so use
   // the parsed name. Browsers report e.key === 'ArrowDown'.
-  return name || seq
+  if (name) return name
+
+  // Unnamed escape sequences and SGR mouse fragments (ESC-less, run
+  // together, or missing the final M/m) have no key.
+  if (seq.charCodeAt(0) === 0x1b) return ''
+  if (/^(\[<\d[\d;]*[Mm]?)+$/.test(seq)) return ''
+  return seq
 }

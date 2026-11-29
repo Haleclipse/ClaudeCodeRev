@@ -76,6 +76,9 @@ export type Patch =
   | {
       type: 'clearTerminal'
       reason: FlickerReason
+      // Whether the reset happened in alt-screen; terminal.ts preserves
+      // scrollback on the main screen.
+      altScreen: boolean
       // Populated by log-update when a scrollback diff triggers the reset.
       // ink.tsx uses triggerY with findOwnerChainAtRow to attribute the
       // flicker to its source React component.

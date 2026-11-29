@@ -225,7 +225,8 @@ export function writeDiffToTerminal(
         }
         break
       case 'clearTerminal':
-        buffer += getClearTerminalSequence()
+        // Main screen keeps the terminal scrollback.
+        buffer += getClearTerminalSequence(!patch.altScreen)
         break
       case 'cursorHide':
         buffer += HIDE_CURSOR
