@@ -332,6 +332,13 @@ export function isSyntheticMessage(message: Message): boolean {
   )
 }
 
+function isVirtualMessage(message: Message): boolean {
+  return (
+    (message.type === 'user' || message.type === 'assistant') &&
+    message.isVirtual === true
+  )
+}
+
 function isSyntheticApiErrorMessage(
   message: Message,
 ): message is AssistantMessage & { isApiErrorMessage: true } {
@@ -1567,9 +1574,7 @@ export function reorderAttachmentsForAPI(
     const message = messages[i]!
     if (
       message.type === 'attachment' ||
-      (dropVirtual &&
-        (message.type === 'user' || message.type === 'assistant') &&
-        message.isVirtual)
+      (dropVirtual && isVirtualMessage(message))
     ) {
       needsReorder = true
       break
@@ -1600,10 +1605,7 @@ export function reorderAttachmentsForAPI(
         (message.type === 'user' &&
           Array.isArray(message.message.content) &&
           message.message.content[0]?.type === 'tool_result')
-      const isDroppedVirtual =
-        dropVirtual &&
-        (message.type === 'user' || message.type === 'assistant') &&
-        message.isVirtual
+      const isDroppedVirtual = dropVirtual && isVirtualMessage(message)
 
       if (isStoppingPoint && pendingAttachments.length > 0) {
         // Hit a stopping point — attachments stop here (go after the stopping point).
