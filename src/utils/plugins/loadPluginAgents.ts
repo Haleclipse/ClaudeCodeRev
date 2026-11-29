@@ -82,8 +82,10 @@ async function loadAgentFromFile(
       filePath,
     )
 
+    // YAML may parse the name as a non-string (e.g. a boolean keyword)
     const baseAgentName =
-      (frontmatter.name as string) || basename(filePath).replace(/\.md$/, '')
+      (frontmatter.name != null ? String(frontmatter.name) : undefined) ||
+      basename(filePath).replace(/\.md$/, '')
 
     // Apply namespace prefixing like we do for commands
     const nameParts = [pluginName, ...namespace, baseAgentName]
@@ -200,8 +202,8 @@ async function loadAgentFromFile(
       agentType,
       whenToUse,
       tools,
-      ...(disallowedTools !== undefined ? { disallowedTools } : {}),
-      ...(skills !== undefined ? { skills } : {}),
+      ...(disallowedTools !== undefined && { disallowedTools }),
+      ...(skills !== undefined && { skills }),
       getSystemPrompt: () => {
         if (isAutoMemoryEnabled() && memory) {
           const memoryPrompt = loadAgentMemoryPrompt(agentType, memory)
@@ -214,11 +216,11 @@ async function loadAgentFromFile(
       model,
       filename: baseAgentName,
       plugin: sourceName,
-      ...(background ? { background } : {}),
-      ...(memory ? { memory } : {}),
-      ...(isolation ? { isolation } : {}),
-      ...(effort !== undefined ? { effort } : {}),
-      ...(maxTurns !== undefined ? { maxTurns } : {}),
+      ...(background && { background }),
+      ...(memory && { memory }),
+      ...(isolation && { isolation }),
+      ...(effort !== undefined && { effort }),
+      ...(maxTurns !== undefined && { maxTurns }),
     } as AgentDefinition
   } catch (error) {
     logForDebugging(`Failed to load agent from ${filePath}: ${error}`, {

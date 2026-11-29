@@ -51,7 +51,9 @@ async function loadOutputStyleFromFile(
     )
 
     const fileName = basename(filePath, '.md')
-    const baseStyleName = (frontmatter.name as string) || fileName
+    const baseStyleName =
+      (frontmatter.name != null ? String(frontmatter.name) : undefined) ||
+      fileName
     // Namespace output styles with plugin name, consistent with commands and agents
     const name = `${pluginName}:${baseStyleName}`
     const description =

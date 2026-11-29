@@ -41,7 +41,11 @@ export const getOutputStyleDirStyles = memoize(
             const styleName = fileName.replace(/\.md$/, '')
 
             // Get style configuration from frontmatter
-            const name = (frontmatter['name'] || styleName) as string
+            // YAML may parse the name as a non-string (e.g. a boolean keyword)
+            const name =
+              (frontmatter['name'] != null
+                ? String(frontmatter['name'])
+                : undefined) || styleName
             const description =
               coerceDescriptionToString(
                 frontmatter['description'],
