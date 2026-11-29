@@ -12,6 +12,7 @@ import { FileEditToolUseRejectedMessage } from '../../components/FileEditToolUse
 import { FilePathLink } from '../../components/FilePathLink.js'
 import { HighlightedCode } from '../../components/HighlightedCode.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import measureText from '../../ink/measure-text.js'
 import { Box, Text } from '../../ink.js'
 import type { ToolProgressData } from '../../Tool.js'
 import type { ProgressMessage } from '../../types/message.js'
@@ -38,6 +39,15 @@ export function countLines(content: string): number {
   return content.endsWith(EOL) ? parts.length - 1 : parts.length
 }
 
+/**
+ * Count lines after wrapping content to `width` terminal columns. A trailing
+ * newline is a terminator, as in countLines.
+ */
+function countWrappedLines(content: string, width: number): number {
+  const height = measureText(content, width).height
+  return content.endsWith(EOL) ? height - 1 : height
+}
+
 function FileWriteToolCreatedMessage({
   filePath,
   content,
@@ -48,9 +58,23 @@ function FileWriteToolCreatedMessage({
   verbose: boolean
 }): React.ReactNode {
   const { columns } = useTerminalSize()
+  const previewWidth = Math.max(1, columns - 12)
   const contentWithFallback = content || '(No content)'
   const numLines = countLines(content)
-  const plusLines = numLines - MAX_LINES_TO_RENDER
+  // Non-verbose preview: first MAX_LINES_TO_RENDER lines, capped at
+  // MAX_LINES_TO_RENDER × (previewWidth + 1) characters.
+  const code = verbose
+    ? contentWithFallback
+    : contentWithFallback
+        .split(EOL)
+        .slice(0, MAX_LINES_TO_RENDER)
+        .join(EOL)
+        .slice(0, MAX_LINES_TO_RENDER * (previewWidth + 1))
+  // Hidden rows after wrapping, not logical lines
+  const plusLines = verbose
+    ? 0
+    : countWrappedLines(contentWithFallback, previewWidth) -
+      MAX_LINES_TO_RENDER
 
   return (
     <MessageResponse>
@@ -59,19 +83,12 @@ function FileWriteToolCreatedMessage({
           Wrote <Text bold>{numLines}</Text> lines to{' '}
           <Text bold>{verbose ? filePath : relative(getCwd(), filePath)}</Text>
         </Text>
-        <Box flexDirection="column">
-          <HighlightedCode
-            code={
-              verbose
-                ? contentWithFallback
-                : contentWithFallback
-                    .split('\n')
-                    .slice(0, MAX_LINES_TO_RENDER)
-                    .join('\n')
-            }
-            filePath={filePath}
-            width={columns - 12}
-          />
+        <Box
+          flexDirection="column"
+          overflowY={verbose ? undefined : 'hidden'}
+          maxHeight={verbose ? undefined : MAX_LINES_TO_RENDER}
+        >
+          <HighlightedCode code={code} filePath={filePath} width={previewWidth} />
         </Box>
         {!verbose && plusLines > 0 && (
           <Text dimColor>
@@ -94,19 +111,16 @@ export function userFacingName(
 }
 
 /** Gates fullscreen click-to-expand. Only `create` truncates (to
- *  MAX_LINES_TO_RENDER); `update` renders the full diff regardless of verbose.
- *  Called per visible message on hover/scroll, so early-exit after finding the
- *  (MAX+1)th line instead of splitting the whole (possibly huge) content. */
-export function isResultTruncated({ type, content }: Output): boolean {
+ *  MAX_LINES_TO_RENDER wrapped rows at the preview width); `update` renders the
+ *  full diff regardless of verbose. */
+export function isResultTruncated(
+  { type, content }: Output,
+  { columns }: { columns: number },
+): boolean {
   if (type !== 'create') return false
-  let pos = 0
-  for (let i = 0; i < MAX_LINES_TO_RENDER; i++) {
-    pos = content.indexOf(EOL, pos)
-    if (pos === -1) return false
-    pos++
-  }
-  // countLines treats a trailing EOL as a terminator, not a new line
-  return pos < content.length
+  return (
+    countWrappedLines(content, Math.max(1, columns - 12)) > MAX_LINES_TO_RENDER
+  )
 }
 
 export function getToolUseSummary(
