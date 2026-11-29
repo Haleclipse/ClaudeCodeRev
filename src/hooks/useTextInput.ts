@@ -404,7 +404,7 @@ export function useTextInput({
               const text = stripAnsi(input)
                 // eslint-disable-next-line custom-rules/no-lookbehind-regex -- .replace(re, str) on 1-2 char keystrokes: no-match returns same string (Object.is), regex never runs
                 .replace(/(?<=[^\\\r\n])\r$/, '')
-                .replace(/\r/g, '\n')
+                .replaceAll('\r', '\n')
               if (cursor.isAtStart() && isInputModeCharacter(input)) {
                 return cursor.insert(text).left()
               }
@@ -421,7 +421,10 @@ export function useTextInput({
     if (key.ctrl && (input === 'k' || input === 'u' || input === 'w')) {
       return true
     }
-    if (key.meta && (key.backspace || key.delete)) {
+    if (key.backspace && (key.meta || key.super || key.ctrl)) {
+      return true
+    }
+    if (key.delete && (key.meta || key.super)) {
       return true
     }
     return false
