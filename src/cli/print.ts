@@ -304,6 +304,7 @@ import {
   setAllowedChannels,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
+import { extractTextContent } from 'src/utils/messages.js'
 import {
   endInteractionSpan,
   runInInteractionSpan,
@@ -2229,116 +2230,120 @@ function runHeadlessStreaming(
             structuredIO.onCommandLifecycle?.(cmd.uuid, 'completed')
             continue
           }
-          const promptText = typeof input === 'string' ? input : ''
+          const promptText =
+            typeof input === 'string' ? input : extractTextContent(input, '\n')
           await runWithWorkload(cmd.workload ?? options.workload, () =>
             runInInteractionSpan(promptText, async () => {
-              for await (const message of ask({
-                commands: uniqBy(
-                  [...currentCommands, ...appState.mcp.commands],
-                  'name',
-                ),
-                prompt: input,
-                promptUuid: cmd.uuid,
-                isMeta: cmd.isMeta,
-                fileAttachments: cmd.fileAttachments,
-                cwd: cwd(),
-                tools: allTools,
-                verbose: options.verbose,
-                mcpClients: allMcpClients,
-                thinkingConfig,
-                maxTurns: options.maxTurns,
-                maxBudgetUsd: options.maxBudgetUsd,
-                taskBudget: options.taskBudget,
-                canUseTool,
-                userSpecifiedModel: activeUserSpecifiedModel,
-                fallbackModel: options.fallbackModel,
-                jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
-                mutableMessages,
-                getReadFileCache: () =>
-                  pendingSeeds.size === 0
-                    ? readFileState
-                    : mergeFileStateCaches(readFileState, pendingSeeds),
-                setReadFileCache: cache => {
-                  readFileState = cache
-                  for (const [path, seed] of pendingSeeds.entries()) {
-                    const existing = readFileState.get(path)
-                    if (!existing || seed.timestamp > existing.timestamp) {
-                      readFileState.set(path, seed)
-                    }
-                  }
-                  pendingSeeds.clear()
-                },
-                customSystemPrompt: options.systemPrompt,
-                appendSystemPrompt: options.appendSystemPrompt,
-                excludeDynamicSections: options.excludeDynamicSections,
-                getAppState,
-                setAppState,
-                abortController,
-                replayUserMessages: options.replayUserMessages,
-                includePartialMessages: options.includePartialMessages,
-                onCommandLifecycle: structuredIO.onCommandLifecycle,
-                handleElicitation: (serverName, params, elicitSignal) =>
-                  structuredIO.handleElicitation(
-                    serverName,
-                    params.message,
-                    undefined,
-                    elicitSignal,
-                    params.mode,
-                    params.url,
-                    'elicitationId' in params ? params.elicitationId : undefined,
-                    getElicitationPermissionDisplay(params._meta),
+              try {
+                for await (const message of ask({
+                  commands: uniqBy(
+                    [...currentCommands, ...appState.mcp.commands],
+                    'name',
                   ),
-                agents: currentAgents,
-                orphanedPermission: cmd.orphanedPermission,
-                deferredToolUse: pendingDeferredToolUse,
-                setSDKStatus: status => {
-                  output.enqueue({
-                    type: 'system',
-                    subtype: 'status',
-                    status,
-                    session_id: getSessionId(),
-                    uuid: randomUUID(),
-                  })
-                },
-              })) {
-                pendingDeferredToolUse = undefined
-                // Forward messages to bridge incrementally (mid-turn) so
-                // claude.ai sees progress and the connection stays alive
-                // while blocked on permission requests.
-                forwardMessagesToBridge()
+                  prompt: input,
+                  promptUuid: cmd.uuid,
+                  isMeta: cmd.isMeta,
+                  fileAttachments: cmd.fileAttachments,
+                  cwd: cwd(),
+                  tools: allTools,
+                  verbose: options.verbose,
+                  mcpClients: allMcpClients,
+                  thinkingConfig,
+                  maxTurns: options.maxTurns,
+                  maxBudgetUsd: options.maxBudgetUsd,
+                  taskBudget: options.taskBudget,
+                  canUseTool,
+                  userSpecifiedModel: activeUserSpecifiedModel,
+                  fallbackModel: options.fallbackModel,
+                  jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
+                  mutableMessages,
+                  getReadFileCache: () =>
+                    pendingSeeds.size === 0
+                      ? readFileState
+                      : mergeFileStateCaches(readFileState, pendingSeeds),
+                  setReadFileCache: cache => {
+                    readFileState = cache
+                    for (const [path, seed] of pendingSeeds.entries()) {
+                      const existing = readFileState.get(path)
+                      if (!existing || seed.timestamp > existing.timestamp) {
+                        readFileState.set(path, seed)
+                      }
+                    }
+                    pendingSeeds.clear()
+                  },
+                  customSystemPrompt: options.systemPrompt,
+                  appendSystemPrompt: options.appendSystemPrompt,
+                  excludeDynamicSections: options.excludeDynamicSections,
+                  getAppState,
+                  setAppState,
+                  abortController,
+                  replayUserMessages: options.replayUserMessages,
+                  includePartialMessages: options.includePartialMessages,
+                  onCommandLifecycle: structuredIO.onCommandLifecycle,
+                  handleElicitation: (serverName, params, elicitSignal) =>
+                    structuredIO.handleElicitation(
+                      serverName,
+                      params.message,
+                      undefined,
+                      elicitSignal,
+                      params.mode,
+                      params.url,
+                      'elicitationId' in params ? params.elicitationId : undefined,
+                      getElicitationPermissionDisplay(params._meta),
+                    ),
+                  agents: currentAgents,
+                  orphanedPermission: cmd.orphanedPermission,
+                  deferredToolUse: pendingDeferredToolUse,
+                  setSDKStatus: status => {
+                    output.enqueue({
+                      type: 'system',
+                      subtype: 'status',
+                      status,
+                      session_id: getSessionId(),
+                      uuid: randomUUID(),
+                    })
+                  },
+                })) {
+                  pendingDeferredToolUse = undefined
+                  // Forward messages to bridge incrementally (mid-turn) so
+                  // claude.ai sees progress and the connection stays alive
+                  // while blocked on permission requests.
+                  forwardMessagesToBridge()
 
-                if (message.type === 'result') {
-                  // Flush pending SDK events so they appear before result on the stream.
-                  for (const event of drainSdkEvents()) {
-                    output.enqueue(event)
-                  }
+                  if (message.type === 'result') {
+                    // Flush pending SDK events so they appear before result on the stream.
+                    for (const event of drainSdkEvents()) {
+                      output.enqueue(event)
+                    }
 
-                  // Hold-back: don't emit result while background agents are running
-                  const currentState = getAppState()
-                  if (
-                    getRunningTasks(currentState).some(
-                      t =>
-                        (t.type === 'local_agent' ||
-                          t.type === 'local_workflow') &&
-                        isBackgroundTask(t),
-                    )
-                  ) {
-                    heldBackResult = message
+                    // Hold-back: don't emit result while background agents are running
+                    const currentState = getAppState()
+                    if (
+                      getRunningTasks(currentState).some(
+                        t =>
+                          (t.type === 'local_agent' ||
+                            t.type === 'local_workflow') &&
+                          isBackgroundTask(t),
+                      )
+                    ) {
+                      heldBackResult = message
+                    } else {
+                      heldBackResult = null
+                      if (options.sessionMirror) await flushSessionStorage()
+                      output.enqueue(message)
+                    }
                   } else {
-                    heldBackResult = null
-                    if (options.sessionMirror) await flushSessionStorage()
+                    // Flush SDK events (task_started, task_progress) so background
+                    // agent progress is streamed in real-time, not batched until result.
+                    for (const event of drainSdkEvents()) {
+                      output.enqueue(event)
+                    }
                     output.enqueue(message)
                   }
-                } else {
-                  // Flush SDK events (task_started, task_progress) so background
-                  // agent progress is streamed in real-time, not batched until result.
-                  for (const event of drainSdkEvents()) {
-                    output.enqueue(event)
-                  }
-                  output.enqueue(message)
                 }
+              } finally {
+                endInteractionSpan()
               }
-              endInteractionSpan()
             }),
           ) // end runWithWorkload
 

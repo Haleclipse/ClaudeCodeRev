@@ -26,12 +26,16 @@ import type { FileHistoryState } from './fileHistory.js'
 import { fileHistoryEnabled, fileHistoryMakeSnapshot } from './fileHistory.js'
 import { gracefulShutdownSync } from './gracefulShutdown.js'
 import { enqueue } from './messageQueueManager.js'
+import { extractTextContent } from './messages.js'
 import { resolveSkillModelOverride } from './model/model.js'
 import type { ProcessUserInputContext } from './processUserInput/processUserInput.js'
 import { processUserInput } from './processUserInput/processUserInput.js'
 import type { QueryGuard } from './QueryGuard.js'
 import { queryCheckpoint, startQueryProfile } from './queryProfiler.js'
-import { runInInteractionSpan } from './telemetry/sessionTracing.js'
+import {
+  endInteractionSpan,
+  runInInteractionSpan,
+} from './telemetry/sessionTracing.js'
 import { runWithWorkload } from './workloadContext.js'
 
 function exit(): void {
@@ -461,8 +465,13 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
       commands.every(c => c.workload === firstWorkload)
         ? firstWorkload
         : undefined
+    const firstValue = commands[0]?.value
     const interactionPrompt =
-      typeof commands[0]?.value === 'string' ? commands[0].value : ''
+      typeof firstValue === 'string'
+        ? firstValue
+        : firstValue
+          ? extractTextContent(firstValue, '\n')
+          : ''
 
     // Wrap the entire turn (processUserInput loop + onQuery) in an
     // AsyncLocalStorage context. This is the ONLY way to correctly
@@ -589,6 +598,8 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
           })
           resetHistory()
           setAbortController(null)
+          // No query runs for this turn, so close the interaction span here.
+          endInteractionSpan()
         }
 
         // Handle nextInput from commands that want to chain (e.g., /discover activation)
@@ -613,5 +624,6 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
     // turn's resetLoadingState. Harmless when onQuery ran: setMessages grew
     // displayedMessages past the baseline, so REPL.tsx already hid it.
     setUserInputOnProcessing(undefined)
+    endInteractionSpan()
   }
 }
