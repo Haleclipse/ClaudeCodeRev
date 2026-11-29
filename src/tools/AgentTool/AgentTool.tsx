@@ -135,13 +135,6 @@ import {
   userFacingNameBackgroundColor,
 } from './UI.js'
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? (require('../../proactive/index.js') as typeof import('../../proactive/index.js'))
-    : null
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 // Progress display constants (for showing background hint)
 const PROGRESS_THRESHOLD_MS = 2000 // Show background hint after 2 seconds
 
@@ -407,10 +400,7 @@ export const AgentTool = buildTool({
     // Get app state for permission mode and agent filtering
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
-    // In-process teammates get a no-op setAppState; setAppStateForTasks
-    // reaches the root store so task registration/progress/kill stay visible.
-    const rootSetAppState =
-      toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState
+    const { taskRegistry } = toolUseContext
 
     // Check if user is trying to use agent teams without access
     if (team_name && !isAgentSwarmsEnabled()) {
@@ -643,17 +633,8 @@ export const AgentTool = buildTool({
       isForkPath,
     )
 
-    // Record the agent types invoked this session (new Set on first use)
-    rootSetAppState(prev =>
-      prev.agentTypesInvokedThisSession.has(selectedAgent.agentType)
-        ? prev
-        : {
-            ...prev,
-            agentTypesInvokedThisSession: new Set(
-              prev.agentTypesInvokedThisSession,
-            ).add(selectedAgent.agentType),
-          },
-    )
+    // Record the agent types invoked this session
+    toolUseContext.agentLifecycle.markTypeInvoked(selectedAgent.agentType)
 
     logEvent('tengu_agent_tool_selected', {
       agent_type:
@@ -839,8 +820,7 @@ export const AgentTool = buildTool({
         selectedAgent.background === true ||
         isCoordinator ||
         forceAsync ||
-        assistantForceAsync ||
-        (proactiveModule?.isProactiveActive() ?? false)) &&
+        assistantForceAsync) &&
       !isBackgroundTasksDisabled
     // Assemble the worker's tool pool independently of the parent's.
     // Workers always get their tools from assembleToolPool with their own
@@ -955,7 +935,13 @@ export const AgentTool = buildTool({
       if (headCommit) {
         const changed = await hasWorktreeChanges(worktreePath, headCommit)
         if (!changed) {
-          await removeAgentWorktree(worktreePath, worktreeBranch, gitRoot)
+          await removeAgentWorktree(
+            worktreePath,
+            worktreeBranch,
+            gitRoot,
+            false,
+            'agent_tool',
+          )
           // Clear worktreePath from metadata so resume doesn't try to use
           // a deleted directory. Fire-and-forget to match runAgent's
           // writeAgentMetadata handling.
@@ -979,22 +965,22 @@ export const AgentTool = buildTool({
         description,
         prompt,
         selectedAgent,
-        setAppState: rootSetAppState,
+        taskRegistry,
         // Don't link to parent's abort controller -- background agents should
         // survive when the user presses ESC to cancel the main thread.
         // They are killed explicitly via chat:killAgents.
         toolUseId: toolUseContext.toolUseId,
+        cwd: cwdOverridePath,
       })
 
       // Register name → agentId for SendMessage routing. Post-registerAsyncAgent
       // so we don't leave a stale entry if spawn fails. Sync agents skipped —
       // coordinator is blocked, so SendMessage routing doesn't apply.
       if (name) {
-        rootSetAppState(prev => {
-          const next = new Map(prev.agentNameRegistry)
-          next.set(name, asAgentId(asyncAgentId))
-          return { ...prev, agentNameRegistry: next }
-        })
+        toolUseContext.agentLifecycle.registerName(
+          name,
+          asAgentId(asyncAgentId),
+        )
       }
 
       // Wrap async agent execution in agent context for analytics attribution
@@ -1034,7 +1020,7 @@ export const AgentTool = buildTool({
             metadata,
             description,
             toolUseContext,
-            rootSetAppState,
+            taskRegistry,
             agentIdForCleanup: asyncAgentId,
             enableSummarization:
               isCoordinator ||
@@ -1127,9 +1113,10 @@ export const AgentTool = buildTool({
               description,
               prompt,
               selectedAgent,
-              setAppState: rootSetAppState,
+              taskRegistry,
               toolUseId: toolUseContext.toolUseId,
               autoBackgroundMs: getAutoBackgroundMs() || undefined,
+              cwd: cwdOverridePath,
             })
             foregroundTaskId = registration.taskId
             backgroundPromise = registration.backgroundSignal.then(() => ({
@@ -1162,7 +1149,7 @@ export const AgentTool = buildTool({
                       summaryTaskId,
                       syncAgentId,
                       params,
-                      rootSetAppState,
+                      taskRegistry,
                     )
                     stopForegroundSummarization = stop
                   }
@@ -1275,7 +1262,7 @@ export const AgentTool = buildTool({
                                 backgroundedTaskId,
                                 asAgentId(backgroundedTaskId),
                                 params,
-                                rootSetAppState,
+                                taskRegistry,
                               )
                               stopBackgroundedSummarization = stop
                             }
@@ -1293,7 +1280,7 @@ export const AgentTool = buildTool({
                         updateAsyncAgentProgress(
                           backgroundedTaskId,
                           getProgressUpdate(tracker),
-                          rootSetAppState,
+                          taskRegistry,
                         )
 
                         const lastToolName = getLastToolUseName(msg)
@@ -1318,7 +1305,7 @@ export const AgentTool = buildTool({
                       // unblocks immediately. classifyHandoffIfNeeded and
                       // cleanupWorktreeIfNeeded can hang — they must not gate
                       // the status transition (gh-20236).
-                      completeAsyncAgent(agentResult, rootSetAppState)
+                      completeAsyncAgent(agentResult, taskRegistry)
 
                       // Extract text from agent result content for the notification
                       let finalMessage = extractTextContent(
@@ -1350,7 +1337,8 @@ export const AgentTool = buildTool({
                         taskId: backgroundedTaskId,
                         description,
                         status: 'completed',
-                        setAppState: rootSetAppState,
+                        taskRegistry,
+                        abortSpeculation: toolUseContext.abortSpeculation,
                         finalMessage,
                         usage: {
                           totalTokens: getTokenCountFromTracker(tracker),
@@ -1364,7 +1352,7 @@ export const AgentTool = buildTool({
                       if (error instanceof AbortError) {
                         // Transition status BEFORE worktree cleanup so
                         // TaskOutput unblocks even if git hangs (gh-20236).
-                        killAsyncAgent(backgroundedTaskId, rootSetAppState)
+                        killAsyncAgent(backgroundedTaskId, taskRegistry)
                         logEvent('tengu_agent_tool_terminated', {
                           agent_type:
                             metadata.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1383,7 +1371,8 @@ export const AgentTool = buildTool({
                           taskId: backgroundedTaskId,
                           description,
                           status: 'killed',
-                          setAppState: rootSetAppState,
+                          taskRegistry,
+                          abortSpeculation: toolUseContext.abortSpeculation,
                           toolUseId: toolUseContext.toolUseId,
                           finalMessage: partialResult,
                           ...worktreeResult,
@@ -1394,7 +1383,7 @@ export const AgentTool = buildTool({
                       failAsyncAgent(
                         backgroundedTaskId,
                         errMsg,
-                        rootSetAppState,
+                        taskRegistry,
                       )
                       const worktreeResult = await cleanupWorktreeIfNeeded()
                       enqueueAgentNotification({
@@ -1402,7 +1391,8 @@ export const AgentTool = buildTool({
                         description,
                         status: 'failed',
                         error: errMsg,
-                        setAppState: rootSetAppState,
+                        taskRegistry,
+                        abortSpeculation: toolUseContext.abortSpeculation,
                         toolUseId: toolUseContext.toolUseId,
                         finalMessage: extractPartialResult(agentMessages),
                         ...worktreeResult,
@@ -1472,7 +1462,7 @@ export const AgentTool = buildTool({
                     updateAsyncAgentProgress(
                       foregroundTaskId,
                       getProgressUpdate(syncTracker),
-                      rootSetAppState,
+                      taskRegistry,
                     )
                   }
                 }
@@ -1578,7 +1568,7 @@ export const AgentTool = buildTool({
 
             // Unregister foreground task if agent completed without being backgrounded
             if (foregroundTaskId) {
-              unregisterAgentForeground(foregroundTaskId, rootSetAppState)
+              unregisterAgentForeground(foregroundTaskId, taskRegistry)
               // Notify SDK consumers (e.g. VS Code subagent panel) that this
               // foreground agent is done. Goes through drainSdkEvents() — does
               // NOT trigger the print.ts XML task_notification parser or the LLM loop.
