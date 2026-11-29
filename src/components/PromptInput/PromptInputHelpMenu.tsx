@@ -183,7 +183,7 @@ export function PromptInputHelpMenu(props: Props): React.ReactNode {
             />
           </Text>
         </Box>
-        <Box>
+        <Box flexShrink={0}>
           <Text dimColor={dimColor}>
             <KeyboardShortcutHint
               chord={externalEditorShortcut}
