@@ -30,6 +30,7 @@ import {
   isPluginInstalled,
   loadInstalledPluginsV2,
 } from '../../utils/plugins/installedPluginsManager.js'
+import { isPluginManifestDir } from '../../utils/plugins/pluginManifestPaths.js'
 import {
   createPluginId,
   loadMarketplacesWithGracefulDegradation,
@@ -117,7 +118,7 @@ export async function pluginValidateHandler(
     let contentResults: ValidationResult[] = []
     if (result.fileType === 'plugin') {
       const manifestDir = dirname(result.filePath)
-      if (basename(manifestDir) === '.claude-plugin') {
+      if (isPluginManifestDir(basename(manifestDir))) {
         contentResults = await validatePluginContents(dirname(manifestDir))
         for (const r of contentResults) {
           // biome-ignore lint/suspicious/noConsole:: intentional console output
