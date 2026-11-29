@@ -64,21 +64,15 @@ export function shouldInjectAgentListInMessages(): boolean {
 
 /**
  * "Don't spawn agents unless asked" steering. CLAUDE_CODE_AGENT_COST_STEER
- * forces it on/off; otherwise Pro subscribers behind tengu_willow_prism and
- * Max subscribers behind tengu_basalt_kite. Subagents start cold and
- * re-derive context, which is the expensive path on smaller plans.
+ * forces it on/off; otherwise Pro subscribers behind tengu_willow_prism.
+ * Subagents start cold and re-derive context, which is the expensive path on
+ * smaller plans.
  */
 function shouldSteerAgentCost(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return true
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return false
-  const subscriptionType = getSubscriptionType()
-  if (subscriptionType === 'pro') {
-    return getFeatureValue_CACHED_MAY_BE_STALE('tengu_willow_prism', false)
-  }
-  if (subscriptionType === 'max') {
-    return getFeatureValue_CACHED_MAY_BE_STALE('tengu_basalt_kite', false)
-  }
-  return false
+  if (getSubscriptionType() !== 'pro') return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_willow_prism', false)
 }
 
 export async function getPrompt(
@@ -100,11 +94,9 @@ export async function getPrompt(
 
 ## When to fork
 
-Fork yourself (omit \`subagent_type\`) when the intermediate tool output isn't worth keeping in your context. The criterion is qualitative \u2014 "will I need this output again" \u2014 not task size.
-- **Research**: fork open-ended questions. If research can be broken into independent questions, launch parallel forks in one message. A fork beats a fresh subagent for this \u2014 it inherits context and shares your cache.
-- **Implementation**: prefer to fork implementation work that requires more than a couple of edits. Do research before jumping to implementation.
+Fork yourself (omit \`subagent_type\`) when the intermediate tool output isn't worth keeping in your context. The criterion is qualitative \u2014 "will I need this output again" \u2014 not task size. Fork open-ended questions. If research can be broken into independent questions, launch parallel forks in one message. A fork beats a fresh subagent for this \u2014 it inherits context and shares your cache.
 
-Forks are cheap because they share your prompt cache. Don't set \`model\` on a fork \u2014 a different model can't reuse the parent's cache. Pass a short \`name\` (one or two words, lowercase) so the user can see the fork in the teams panel and steer it mid-run.
+Forks are cheap because they share your prompt cache.
 
 **Don't peek.** The tool result includes an \`output_file\` path — do not Read or tail it. You get a completion notification; trust it. Reading the transcript mid-flight pulls the fork's tool noise into your context, which defeats the point of forking.
 
@@ -250,7 +242,7 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
   const concurrencyNote =
     !listViaAttachment && getSubscriptionType() !== 'pro' && !costSteerSection
       ? `
-- Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses`
+- When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently`
       : ''
 
   // Non-coordinator gets the full prompt with all sections
@@ -259,7 +251,8 @@ ${whenNotToUseSection}
 ## Usage notes
 
 - Always include a short description summarizing what the agent will do${concurrencyNote}
-- When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.${
+- When the agent is done, it will return a single message back to you. The result returned by the agent is not visible to the user. To show the user the result, you should send a text message back to the user with a concise summary of the result.
+- Trust but verify: an agent's summary describes what it intended to do, not necessarily what it did. When an agent writes or edits code, check the actual changes before reporting the work as done.${
     // eslint-disable-next-line custom-rules/no-process-env-top-level
     !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS) &&
     !isInProcessTeammate() &&
