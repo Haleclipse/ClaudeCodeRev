@@ -38,30 +38,6 @@ export function AgentDetail({ agent, tools, onBack }: Props): React.ReactNode {
     }
   }
 
-  function renderToolsList(): React.ReactNode {
-    if (resolvedTools.hasWildcard) {
-      return <Text>All tools</Text>
-    }
-
-    if (!agent.tools || agent.tools.length === 0) {
-      return <Text>None</Text>
-    }
-
-    return (
-      <>
-        {resolvedTools.validTools.length > 0 && (
-          <Text>{resolvedTools.validTools.join(', ')}</Text>
-        )}
-        {resolvedTools.invalidTools.length > 0 && (
-          <Text color="warning">
-            {figures.warning} Unrecognized:{' '}
-            {resolvedTools.invalidTools.join(', ')}
-          </Text>
-        )}
-      </>
-    )
-  }
-
   return (
     <Box
       flexDirection="column"
@@ -85,7 +61,7 @@ export function AgentDetail({ agent, tools, onBack }: Props): React.ReactNode {
         <Text>
           <Text bold>Tools</Text>:{' '}
         </Text>
-        {renderToolsList()}
+        <AgentToolsList resolvedTools={resolvedTools} agent={agent} />
       </Box>
 
       <Text>
@@ -144,5 +120,35 @@ export function AgentDetail({ agent, tools, onBack }: Props): React.ReactNode {
         </>
       )}
     </Box>
+  )
+}
+
+function AgentToolsList({
+  resolvedTools,
+  agent,
+}: {
+  resolvedTools: ReturnType<typeof resolveAgentTools>
+  agent: AgentDefinition
+}): React.ReactNode {
+  if (resolvedTools.hasWildcard) {
+    return <Text>All tools</Text>
+  }
+
+  if (!agent.tools || agent.tools.length === 0) {
+    return <Text>None</Text>
+  }
+
+  return (
+    <>
+      {resolvedTools.validTools.length > 0 && (
+        <Text>{resolvedTools.validTools.join(', ')}</Text>
+      )}
+      {resolvedTools.invalidTools.length > 0 && (
+        <Text color="warning">
+          {figures.warning} Unrecognized:{' '}
+          {resolvedTools.invalidTools.join(', ')}
+        </Text>
+      )}
+    </>
   )
 }
