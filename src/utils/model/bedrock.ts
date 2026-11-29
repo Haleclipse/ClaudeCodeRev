@@ -275,3 +275,13 @@ export function applyBedrockRegionPrefix(
   // Not a Bedrock model format, return as-is
   return modelId
 }
+
+export function getInferenceProfilePrefix(
+  region: string | undefined,
+): BedrockRegionPrefix {
+  const value = region ?? ''
+  if (value.startsWith('us-') && !value.startsWith('us-gov-')) return 'us'
+  if (value.startsWith('eu-')) return 'eu'
+  if (value.startsWith('ap-')) return 'apac'
+  return 'global'
+}

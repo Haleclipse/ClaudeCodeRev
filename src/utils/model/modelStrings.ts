@@ -2,10 +2,16 @@ import {
   getModelStrings as getModelStringsState,
   setModelStrings as setModelStringsState,
 } from 'src/bootstrap/state.js'
+import { getAWSRegion } from '../envUtils.js'
 import { logError } from '../log.js'
 import { sequential } from '../sequential.js'
 import { getInitialSettings } from '../settings/settings.js'
-import { findFirstMatch, getBedrockInferenceProfiles } from './bedrock.js'
+import {
+  applyBedrockRegionPrefix,
+  findFirstMatch,
+  getBedrockInferenceProfiles,
+  getInferenceProfilePrefix,
+} from './bedrock.js'
 import {
   ALL_MODEL_CONFIGS,
   CANONICAL_ID_TO_KEY,
@@ -28,13 +34,22 @@ function getBuiltinModelStrings(provider: APIProvider): ModelStrings {
   const firstServed = MODEL_KEYS.find(
     key => ALL_MODEL_CONFIGS[key][provider] !== null,
   )
+  // Bedrock: prefix the built-in ids with the current AWS region's
+  // inference-profile prefix.
+  const regionPrefix =
+    provider === 'bedrock'
+      ? getInferenceProfilePrefix(getAWSRegion())
+      : undefined
   const out = {} as ModelStrings
   for (const key of MODEL_KEYS) {
-    out[key] =
+    const modelString =
       ALL_MODEL_CONFIGS[key][provider] ??
       (firstServed
         ? ALL_MODEL_CONFIGS[firstServed][provider]!
         : ALL_MODEL_CONFIGS[key].firstParty)
+    out[key] = regionPrefix
+      ? applyBedrockRegionPrefix(modelString, regionPrefix)
+      : modelString
   }
   return out
 }
