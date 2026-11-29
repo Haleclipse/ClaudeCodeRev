@@ -18,9 +18,9 @@ import {
   getFileExtensionForAnalytics,
 } from '../../services/analytics/metadata.js'
 import {
-  countTokensWithAPI,
   roughTokenCountEstimationForFileType,
-} from '../../services/tokenEstimation.js'
+} from '../../services/roughTokenEstimation.js'
+import { countTokensWithAPI } from '../../services/tokenEstimation.js'
 import {
   activateConditionalSkillsForPaths,
   addSkillDirectories,

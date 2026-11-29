@@ -3,7 +3,9 @@ import type {
   ContentBlock,
   ContentBlockParam,
 } from '@anthropic-ai/sdk/resources/index.mjs'
-import { roughTokenCountEstimation as countTokens } from '../services/tokenEstimation.js'
+import {
+  roughTokenCountEstimation as countTokens,
+} from '../services/roughTokenEstimation.js'
 import type {
   AssistantMessage,
   Message,

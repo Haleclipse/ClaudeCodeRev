@@ -6,7 +6,9 @@ import {
 } from '../../services/analytics/index.js'
 import { queryModelWithoutStreaming } from '../../services/api/claude.js'
 import { groupMessagesByApiRound } from '../../services/compact/grouping.js'
-import { roughTokenCountEstimationForContent } from '../../services/tokenEstimation.js'
+import {
+  roughTokenCountEstimationForContent,
+} from '../../services/roughTokenEstimation.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import { createAttachmentMessage } from '../attachments.js'

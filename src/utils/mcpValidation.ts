@@ -4,10 +4,8 @@ import type {
   TextBlockParam,
 } from '@anthropic-ai/sdk/resources/index.mjs'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import {
-  countMessagesTokensWithAPI,
-  roughTokenCountEstimation,
-} from '../services/tokenEstimation.js'
+import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
+import { countMessagesTokensWithAPI } from '../services/tokenEstimation.js'
 import { compressImageBlock } from './imageResizer.js'
 import { logError } from './log.js'
 

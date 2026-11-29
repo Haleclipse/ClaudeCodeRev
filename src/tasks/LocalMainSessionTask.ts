@@ -12,7 +12,7 @@
 import type { UUID } from 'crypto'
 import { randomBytes } from 'crypto'
 import { type QueryParams, query } from '../query.js'
-import { roughTokenCountEstimation } from '../services/tokenEstimation.js'
+import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import type { SetAppState } from '../Task.js'
 import { createTaskStateBase } from '../Task.js'
 import type {

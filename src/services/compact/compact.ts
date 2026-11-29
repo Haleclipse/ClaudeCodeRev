@@ -107,10 +107,8 @@ import {
 } from '../api/errors.js'
 import { notifyCompaction } from '../api/promptCacheBreakDetection.js'
 import { logPermissionContextForAnts } from '../internalLogging.js'
-import {
-  roughTokenCountEstimation,
-  roughTokenCountEstimationForMessages,
-} from '../tokenEstimation.js'
+import { roughTokenCountEstimation } from '../roughTokenEstimation.js'
+import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import { groupMessagesByApiRound } from './grouping.js'
 import {
   getCompactPrompt,

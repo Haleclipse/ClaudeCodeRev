@@ -17,10 +17,10 @@ import {
   MANUAL_COMPACT_BUFFER_TOKENS,
   resolveAutoCompactWindow,
 } from '../services/compact/autoCompact.js'
+import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import {
   countMessagesTokensWithAPI,
   countTokensViaHaikuFallback,
-  roughTokenCountEstimation,
 } from '../services/tokenEstimation.js'
 import { estimateSkillFrontmatterTokens } from '../skills/loadSkillsDir.js'
 import {
