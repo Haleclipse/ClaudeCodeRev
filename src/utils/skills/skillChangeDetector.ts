@@ -19,7 +19,7 @@ import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { executeConfigChangeHooks, hasBlockingResult } from '../hooks.js'
-import { createSignal } from '../signal.js'
+import { skillsChanged } from './skillsChangedSignal.js'
 
 /**
  * Time in milliseconds to wait for file writes to stabilize before processing.
@@ -68,7 +68,6 @@ let initialized = false
 let disposed = false
 let dynamicSkillsCallbackRegistered = false
 let unregisterCleanup: (() => void) | null = null
-const skillsChanged = createSignal()
 
 // Test overrides for timing constants
 let testOverrides: {

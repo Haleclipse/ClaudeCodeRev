@@ -28,6 +28,7 @@ import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import { logError } from '../log.js'
 import { clearShellConfigCache } from '../Shell.js'
+import { skillsChanged } from '../skills/skillsChangedSignal.js'
 import { clearAllCaches } from './cacheUtils.js'
 import { getPluginCommands } from './loadPluginCommands.js'
 import { loadPluginHooks } from './loadPluginHooks.js'
@@ -174,6 +175,9 @@ export async function refreshActivePlugins(
       )
     )
   }, 0)
+
+  // Notify listeners that skills changed
+  skillsChanged.emit()
 
   logForDebugging(
     `refreshActivePlugins: ${enabled.length} enabled, ${pluginCommands.length} commands, ${agentDefinitions.allAgents.length} agents, ${hook_count} hooks, ${mcp_count} MCP, ${lsp_count} LSP`,
