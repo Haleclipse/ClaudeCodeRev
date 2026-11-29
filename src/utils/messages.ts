@@ -2973,7 +2973,9 @@ const STRIPPED_TAGS_RE =
   /<(commit_analysis|context|function_analysis|pr_analysis)>.*?<\/\1>\n?/gs
 
 export function stripPromptXMLTags(content: string): string {
-  return content.replace(STRIPPED_TAGS_RE, '').trim()
+  // Only leading newlines are dropped; leading spaces (ASCII art, indented
+  // diagrams) and trailing whitespace are kept
+  return content.replace(STRIPPED_TAGS_RE, '').replace(/^\n+/, '')
 }
 
 export function getToolUseID(message: NormalizedMessage): string | null {
