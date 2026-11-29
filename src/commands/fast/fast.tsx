@@ -46,9 +46,10 @@ function applyFastMode(
       const needsModelSwitch = !isFastModeSupportedByModel(prev.mainLoopModel)
       return {
         ...prev,
-        ...(needsModelSwitch
-          ? { mainLoopModel: getFastModeModel(), mainLoopModelForSession: null }
-          : {}),
+        ...(needsModelSwitch && {
+          mainLoopModel: getFastModeModel(),
+          mainLoopModelForSession: null,
+        }),
         fastMode: true,
       }
     })
