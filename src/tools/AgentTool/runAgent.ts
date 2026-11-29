@@ -25,7 +25,12 @@ import type {
   MCPServerConnection,
   ScopedMcpServerConfig,
 } from '../../services/mcp/types.js'
-import type { Tool, Tools, ToolUseContext } from '../../Tool.js'
+import type {
+  Tool,
+  ToolPermissionContext,
+  Tools,
+  ToolUseContext,
+} from '../../Tool.js'
 import { killShellTasksForAgent } from '../../tasks/LocalShellTask/killShellTasks.js'
 import type { Command } from '../../types/command.js'
 import type { AgentId } from '../../types/ids.js'
@@ -55,7 +60,10 @@ import {
 } from '../../utils/forkedAgent.js'
 import { registerFrontmatterHooks } from '../../utils/hooks/registerFrontmatterHooks.js'
 import { clearSessionHooks } from '../../utils/hooks/sessionHooks.js'
-import { executeSubagentStartHooks } from '../../utils/hooks.js'
+import {
+  executeStopHooks,
+  executeSubagentStartHooks,
+} from '../../utils/hooks.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getAgentModel } from '../../utils/model/agent.js'
 import type { ModelAlias } from '../../utils/model/aliases.js'
@@ -426,19 +434,28 @@ export async function* runAgent({
   // However, don't override if parent is in bypassPermissions or acceptEdits mode - those should always take precedence
   // For async agents, also set shouldAvoidPermissionPrompts since they can't show UI
   const agentPermissionMode = agentDefinition.permissionMode
-  const agentGetAppState = () => {
-    const state = toolUseContext.getAppState()
-    let toolPermissionContext = state.toolPermissionContext
+  // Memoized on the input object: when the parent's toolPermissionContext is
+  // unchanged, return the same derived context object.
+  let lastPermissionContextInput: ToolPermissionContext | undefined
+  let lastPermissionContextOutput: ToolPermissionContext | undefined
+  function deriveAgentPermissionContext(
+    parentContext: ToolPermissionContext,
+  ): ToolPermissionContext {
+    if (
+      parentContext === lastPermissionContextInput &&
+      lastPermissionContextOutput
+    ) {
+      return lastPermissionContextOutput
+    }
+    lastPermissionContextInput = parentContext
+    let toolPermissionContext = parentContext
 
     // Override permission mode if agent defines one (unless parent is bypassPermissions, acceptEdits, or auto)
     if (
       agentPermissionMode &&
-      state.toolPermissionContext.mode !== 'bypassPermissions' &&
-      state.toolPermissionContext.mode !== 'acceptEdits' &&
-      !(
-        feature('TRANSCRIPT_CLASSIFIER') &&
-        state.toolPermissionContext.mode === 'auto'
-      )
+      parentContext.mode !== 'bypassPermissions' &&
+      parentContext.mode !== 'acceptEdits' &&
+      !(feature('TRANSCRIPT_CLASSIFIER') && parentContext.mode === 'auto')
     ) {
       toolPermissionContext = {
         ...toolPermissionContext,
@@ -484,12 +501,35 @@ export async function* runAgent({
         ...toolPermissionContext,
         alwaysAllowRules: {
           // Preserve SDK-level permissions from --allowedTools
-          cliArg: state.toolPermissionContext.alwaysAllowRules.cliArg,
+          cliArg: parentContext.alwaysAllowRules.cliArg,
           // Use the provided allowedTools as session-level permissions
           session: [...allowedTools],
         },
       }
     }
+
+    // Agents running in an isolated worktree get read/write access to it.
+    if (
+      worktreePath &&
+      !toolPermissionContext.additionalWorkingDirectories.has(worktreePath)
+    ) {
+      toolPermissionContext = {
+        ...toolPermissionContext,
+        additionalWorkingDirectories: new Map([
+          ...toolPermissionContext.additionalWorkingDirectories,
+          [worktreePath, { path: worktreePath, source: 'session' as const }],
+        ]),
+      }
+    }
+
+    lastPermissionContextOutput = toolPermissionContext
+    return toolPermissionContext
+  }
+  const agentGetAppState = () => {
+    const state = toolUseContext.getAppState()
+    const toolPermissionContext = deriveAgentPermissionContext(
+      state.toolPermissionContext,
+    )
 
     // Override effort level if agent defines one; otherwise non-fork
     // subagents go through the effort cap (tengu_pyrite_wren)
@@ -772,6 +812,9 @@ export async function* runAgent({
 
   // Track the last recorded message UUID for parent chain continuity
   let lastRecordedUuid: UUID | null = initialMessages.at(-1)?.uuid ?? null
+  // Whether SubagentStop hooks already ran inside the query (or the query
+  // finished normally); if not, finally runs them once.
+  let subagentStopHandled = false
 
   try {
     for await (const message of query({
@@ -785,6 +828,16 @@ export async function* runAgent({
       maxTurns: maxTurns ?? agentDefinition.maxTurns,
     })) {
       onQueryProgress?.()
+      if (
+        (message.type === 'attachment' &&
+          'hookEvent' in message.attachment &&
+          message.attachment.hookEvent === 'SubagentStop') ||
+        (message.type === 'progress' &&
+          message.data?.type === 'hook_progress' &&
+          message.data.hookEvent === 'SubagentStop')
+      ) {
+        subagentStopHandled = true
+      }
       // Forward subagent API request starts to parent's metrics display
       // so TTFT/OTPS update during subagent execution.
       if (
@@ -834,6 +887,7 @@ export async function* runAgent({
       }
     }
 
+    subagentStopHandled = true
     if (agentAbortController.signal.aborted) {
       throw new AbortError()
     }
@@ -843,6 +897,28 @@ export async function* runAgent({
       agentDefinition.callback()
     }
   } finally {
+    // The query threw or the generator was closed early before SubagentStop
+    // ran: run it once here.
+    if (!subagentStopHandled) {
+      try {
+        for await (const _ of executeStopHooks(
+          undefined,
+          undefined,
+          5000,
+          false,
+          agentId,
+          agentToolUseContext,
+          undefined,
+          agentDefinition.agentType,
+        )) {
+          // drain
+        }
+      } catch (error) {
+        logForDebugging(
+          `[runAgent] SubagentStop on interrupted query failed: ${error}`,
+        )
+      }
+    }
     // Clean up agent-specific MCP servers (runs on normal completion, abort, or error)
     await mcpCleanup()
     // Clean up agent's session hooks
