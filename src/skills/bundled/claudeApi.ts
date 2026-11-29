@@ -6,18 +6,6 @@ import { registerBundledSkill } from '../bundledSkills.js'
 // getPromptForCommand so they only enter memory when /claude-api is invoked.
 type SkillContent = typeof import('./claudeApiContent.js')
 
-/**
- * Optional extra doc bundle merged over SKILL_FILES. Its SECTION replaces the
- * `<!-- __S3__ -->` placeholder in SKILL.md; files under SHARED_PREFIX are
- * included only for languages it has docs for. External builds pass null.
- */
-type ExtraSkillContent = {
-  FILES: Record<string, string>
-  SECTION: string
-  SHARED_PREFIX: string
-  hasDocsForLang(lang: DetectedLanguage): boolean
-}
-
 type DetectedLanguage =
   | 'python'
   | 'typescript'
@@ -67,13 +55,9 @@ async function detectLanguage(): Promise<DetectedLanguage | null> {
 function getFilesForLanguage(
   lang: DetectedLanguage,
   files: Record<string, string>,
-  extra: ExtraSkillContent | null,
 ): string[] {
   return Object.keys(files).filter(path => {
     if (path.startsWith(`${lang}/`)) return true
-    if (extra && path.startsWith(extra.SHARED_PREFIX)) {
-      return extra.hasDocsForLang(lang)
-    }
     return path.startsWith('shared/')
   })
 }
@@ -141,8 +125,8 @@ The relevant documentation for your detected language is included below in \`<do
 **Agent design (tool surface, context management, caching strategy):**
 → Refer to \`shared/agent-design.md\`
 
-**Agent with built-in tools (file/web/terminal) (Python & TypeScript only):**
-→ Refer to \`{lang}/agent-sdk/README.md\` + \`{lang}/agent-sdk/patterns.md\`
+**Managed Agents (server-managed stateful agents):**
+→ Refer to \`shared/managed-agents-overview.md\` and the rest of the \`shared/managed-agents-*.md\` files. For Python, TypeScript, and cURL, language-specific code examples live in \`{lang}/managed-agents/README.md\`. Java, Go, Ruby, and PHP also support the API — translate the calls using your SDK's patterns from \`{lang}/claude-api.md\`. C# does not currently have Managed Agents support; use raw HTTP from \`curl/managed-agents.md\` as a reference.
 
 **Error handling:**
 → Refer to \`shared/error-codes.md\`
@@ -154,15 +138,9 @@ function buildPrompt(
   lang: DetectedLanguage | null,
   args: string,
   content: SkillContent,
-  extra: ExtraSkillContent | null,
 ): string {
-  const files = { ...content.SKILL_FILES, ...extra?.FILES }
-  const skillPrompt = content.SKILL_PROMPT.replace(
-    '<!-- __S3__ -->',
-    extra?.SECTION ?? '',
-  )
   // Take the SKILL.md content up to the "Reading Guide" section
-  const cleanPrompt = processContent(skillPrompt, content)
+  const cleanPrompt = processContent(content.SKILL_PROMPT, content)
   const readingGuideIdx = cleanPrompt.indexOf('## Reading Guide')
   const basePrompt =
     readingGuideIdx !== -1
@@ -176,11 +154,11 @@ function buildPrompt(
   )
 
   if (lang) {
-    const filePaths = getFilesForLanguage(lang, files, extra)
+    const filePaths = getFilesForLanguage(lang, content.SKILL_FILES)
     parts.push(readingGuide)
     parts.push(
       '---\n\n## Included Documentation\n\n' +
-        buildInlineReference(filePaths, files, content),
+        buildInlineReference(filePaths, content.SKILL_FILES, content),
     )
   } else {
     // No language detected — include all docs and let the model ask
@@ -190,7 +168,11 @@ function buildPrompt(
     )
     parts.push(
       '---\n\n## Included Documentation\n\n' +
-        buildInlineReference(Object.keys(files), files, content),
+        buildInlineReference(
+          Object.keys(content.SKILL_FILES),
+          content.SKILL_FILES,
+          content,
+        ),
     )
   }
 
@@ -211,17 +193,15 @@ export function registerClaudeApiSkill(): void {
   registerBundledSkill({
     name: 'claude-api',
     description:
-      'Build apps with the Claude API or Anthropic SDK.\n' +
-      'TRIGGER when: code imports `anthropic`/`@anthropic-ai/sdk`/`claude_agent_sdk`, or user asks to use Claude API, Anthropic SDKs, or Agent SDK.\n' +
-      'DO NOT TRIGGER when: code imports `openai`/other AI SDK, general programming, or ML/data-science tasks.',
+      'Build Claude API / Anthropic SDK apps.\n' +
+      'TRIGGER when: code imports `anthropic`/`@anthropic-ai/sdk`; user asks to use the Claude API, Anthropic SDKs, or Managed Agents (`/v1/agents`, `/v1/sessions`); or asks to add a Claude feature (prompt caching, adaptive thinking, compaction, code_execution, batch, files API, citations, memory tool) or a Claude model (Opus/Sonnet/Haiku) to a Claude file.\n' +
+      'DO NOT TRIGGER when: file imports `openai`/non-Anthropic SDK, filename signals another provider (`agent-openai.py`, `*-generic.py`), code is provider-neutral, or task is general programming/ML.',
     allowedTools: ['Read', 'Grep', 'Glob', 'WebFetch'],
     userInvocable: true,
     async getPromptForCommand(args) {
       const content = await import('./claudeApiContent.js')
-      // Extra doc bundle; not shipped in external builds
-      const extra: ExtraSkillContent | null = null
       const lang = await detectLanguage()
-      const prompt = buildPrompt(lang, args, content, extra)
+      const prompt = buildPrompt(lang, args, content)
       return [{ type: 'text', text: prompt }]
     },
   })
