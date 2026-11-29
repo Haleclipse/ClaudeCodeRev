@@ -1,13 +1,5 @@
-import { feature } from 'bun:bundle'
 import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
 import type { Command } from '../../commands.js'
-
-function isEnabled(): boolean {
-  if (!feature('BRIDGE_MODE')) {
-    return false
-  }
-  return isBridgeEnabled()
-}
 
 const bridge = {
   type: 'local-jsx',
@@ -15,9 +7,9 @@ const bridge = {
   aliases: ['rc'],
   description: 'Connect this terminal for remote-control sessions',
   argumentHint: '[name]',
-  isEnabled,
+  isEnabled: isBridgeEnabled,
   get isHidden() {
-    return !isEnabled()
+    return !isBridgeEnabled()
   },
   immediate: true,
   load: () => import('./bridge.js'),
