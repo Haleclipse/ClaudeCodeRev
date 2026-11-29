@@ -155,13 +155,12 @@ export function CoordinatorTaskPanel(): React.ReactNode {
  */
 export function useCoordinatorTaskCount(): number {
   const tasks = useAppState(s => s.tasks)
-  // Read here too; external builds do not use it (the count is 0)
   const taskDecorations = useAppState(s => s.taskDecorations)
   return React.useMemo(() => {
     if ("external" !== 'ant') return 0
-    const count = getVisibleAgentTasks(tasks).length
+    const count = getDisplayedAgentTasks(tasks, taskDecorations).length
     return count > 0 ? count + 1 : 0
-  }, [tasks])
+  }, [tasks, taskDecorations])
 }
 
 function MainLine({
