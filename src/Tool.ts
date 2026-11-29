@@ -606,6 +606,11 @@ export type Tool<
    */
   isTransparentWrapper?(): boolean
   /**
+   * Read by collapseForFocusView: the latest call of such a tool (and its
+   * result) stays visible instead of folding into the focus-view summary.
+   */
+  briefStandalone?: boolean
+  /**
    * Returns a short string summary of this tool use for display in compact views.
    * @param input The tool input
    * @returns A short string summary, or null to not display
