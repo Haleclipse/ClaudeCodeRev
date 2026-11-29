@@ -303,10 +303,15 @@ function getSessionFrameDir(): string {
   return join(getProjectDir(getCwd()), getSessionId(), 'frame') + sep
 }
 
-// Check if file is the frame.html of the current session
-function isSessionFrameHtmlPath(absolutePath: string): boolean {
+// Check if file is a frame source file (frame.html or frame.md) of the current session
+function isSessionFrameSourcePath(absolutePath: string): boolean {
+  const frameDir = getSessionFrameDir()
   // SECURITY: Normalize to prevent path traversal bypasses via .. segments
-  return normalize(absolutePath) === join(getSessionFrameDir(), 'frame.html')
+  const normalizedPath = normalize(absolutePath)
+  return (
+    normalizedPath === join(frameDir, 'frame.html') ||
+    normalizedPath === join(frameDir, 'frame.md')
+  )
 }
 
 /**
@@ -453,6 +458,11 @@ function isScratchpadPath(absolutePath: string): boolean {
   )
 }
 
+// WSL distro shares (\\wsl$\… and \\wsl.localhost\…) are local, not network UNC paths
+function isWslUncPath(path: string): boolean {
+  return /^[\\/]{2}wsl(\$|\.localhost)[\\/]/i.test(path)
+}
+
 /**
  * Check if a file path is dangerous to auto-edit without explicit permission.
  * This includes:
@@ -475,7 +485,10 @@ function isDangerousFilePathToAutoEdit(
 
   // Check for UNC paths (defense-in-depth to catch any patterns that might not be caught by containsVulnerableUncPath)
   // Block anything starting with \\ or // as these are potentially UNC paths that could access network resources
-  if (path.startsWith('\\\\') || path.startsWith('//')) {
+  if (
+    (path.startsWith('\\\\') || path.startsWith('//')) &&
+    !isWslUncPath(path)
+  ) {
     return true
   }
 
@@ -646,7 +659,7 @@ function hasSuspiciousWindowsPathPattern(path: string): boolean {
   // Check for UNC paths (on all platforms for defense-in-depth)
   // Examples: \\server\share, \\foo.com\file, //server/share, \\192.168.1.1\share
   // UNC paths can access remote resources, leak credentials, and bypass working directory restrictions
-  if (containsVulnerableUncPath(path)) {
+  if (containsVulnerableUncPath(path) && !isWslUncPath(path)) {
     return true
   }
 
@@ -1198,7 +1211,10 @@ export function checkReadPermissionForTool(
   // This catches paths starting with \\ or // that could access network resources
   // This may catch some UNC patterns not detected by containsVulnerableUncPath
   for (const pathToCheck of pathsToCheck) {
-    if (pathToCheck.startsWith('\\\\') || pathToCheck.startsWith('//')) {
+    if (
+      (pathToCheck.startsWith('\\\\') || pathToCheck.startsWith('//')) &&
+      !isWslUncPath(pathToCheck)
+    ) {
       return {
         behavior: 'ask',
         message: `Claude requested permissions to read from ${path}, which appears to be a UNC path that could access network resources.`,
@@ -1667,14 +1683,14 @@ export function checkEditableInternalPath(
     }
   }
 
-  // Frame HTML file for current session
-  if (isSessionFrameHtmlPath(normalizedPath)) {
+  // Frame source files (frame.html / frame.md) for current session
+  if (isSessionFrameSourcePath(normalizedPath)) {
     return {
       behavior: 'allow',
       updatedInput: input,
       decisionReason: {
         type: 'other',
-        reason: 'Frame HTML files for current session are allowed for writing',
+        reason: 'Frame source files for current session are allowed for writing',
       },
     }
   }
