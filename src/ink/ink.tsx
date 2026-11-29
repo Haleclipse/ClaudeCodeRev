@@ -1134,6 +1134,20 @@ export default class Ink {
    * as restoring the saved cursor position — clobbering the resume hint.
    */
   detachForShutdown(): void {
+    // Main screen: move the physical cursor from the declared-cursor park
+    // position back to the frame cursor before detaching.
+    if (
+      !this.isUnmounted &&
+      !this.altScreenActive &&
+      this.displayCursor !== null &&
+      this.options.stdout.isTTY
+    ) {
+      const dx = this.frontFrame.cursor.x - this.displayCursor.x
+      const dy = this.frontFrame.cursor.y - this.displayCursor.y
+      // eslint-disable-next-line custom-rules/no-sync-fs -- shutdown path
+      if (dx !== 0 || dy !== 0) writeSync(1, cursorMove(dx, dy))
+      this.displayCursor = null
+    }
     this.isUnmounted = true
     // Cancel any pending throttled render so it doesn't fire between
     // cleanupTerminalModes() and process.exit() and write to main screen.
