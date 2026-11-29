@@ -6890,6 +6890,7 @@ export function REPL({
                   ? focusedInputDialog === 'ultraplan-launch' &&
                     ultraplanLaunchPending && (
                       <UltraplanLaunchDialog
+                        sourcePromise={ultraplanLaunchPending.sourcePromise}
                         onChoice={(choice, opts) => {
                           const ultraplanArg = ultraplanLaunchPending.ultraplanArg
                           setAppState(prev =>
@@ -6915,16 +6916,17 @@ export function REPL({
                             createCommandInputMessage(
                               `<${LOCAL_COMMAND_STDOUT_TAG}>${escapeXml(msg)}</${LOCAL_COMMAND_STDOUT_TAG}>`,
                             )
-                          // uuid of the "Starting…" launch message; the
-                          // session-ready message replaces it in place.
+                          // uuid of the latest ultraplan message (the
+                          // "Starting…" launch message, then each status
+                          // message); a status message replaces it in place.
                           let launchMessageUuid: string | undefined
                           const appendStdout = (msg: string) => {
                             const next = toStdoutMessage(msg)
+                            const replacedUuid = launchMessageUuid
+                            launchMessageUuid = next.uuid
                             setMessages(prev => {
-                              const index = launchMessageUuid
-                                ? prev.findIndex(
-                                    m => m.uuid === launchMessageUuid,
-                                  )
+                              const index = replacedUuid
+                                ? prev.findIndex(m => m.uuid === replacedUuid)
                                 : -1
                               if (index === -1) return [...prev, next]
                               const updated = [...prev]
@@ -6957,7 +6959,7 @@ export function REPL({
                             setAppState,
                             signal: createAbortController().signal,
                             disconnectedBridge: opts?.disconnectedBridge,
-                            onSessionReady: appendWhenIdle,
+                            onStatusMessage: appendWhenIdle,
                           })
                             .then(msg => {
                               const launchMessage = toStdoutMessage(msg)
