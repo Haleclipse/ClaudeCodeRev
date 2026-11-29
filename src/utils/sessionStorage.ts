@@ -159,6 +159,48 @@ export function isTranscriptMessage(entry: Entry): entry is TranscriptMessage {
 }
 
 /**
+ * How Project.appendEntry writes each entry type. Types not listed are not
+ * written.
+ * - always: appended to the session file
+ * - route-by-agent: subagent records go to the sidechain file (for AgentTool
+ *   resume); main-thread records go to the session file (for /resume)
+ * - dedup-transcript: transcript messages (and progress), deduped by uuid
+ *   against the session's messages and persisted remotely
+ *
+ * marble-origami-commit: commit order matters for restore (later commits may
+ * reference earlier commits' summary messages), so these must be written in
+ * the order received and read back sequentially. marble-origami-snapshot:
+ * last-wins on restore — later entries supersede.
+ */
+type AppendEntryPolicy = 'always' | 'route-by-agent' | 'dedup-transcript'
+const APPEND_ENTRY_POLICY: Record<string, AppendEntryPolicy> = {
+  user: 'dedup-transcript',
+  assistant: 'dedup-transcript',
+  attachment: 'dedup-transcript',
+  system: 'dedup-transcript',
+  progress: 'dedup-transcript',
+  summary: 'always',
+  'custom-title': 'always',
+  'ai-title': 'always',
+  'last-prompt': 'always',
+  tag: 'always',
+  'agent-name': 'always',
+  'agent-color': 'always',
+  'agent-setting': 'always',
+  'pr-link': 'always',
+  'file-history-snapshot': 'always',
+  'attribution-snapshot': 'always',
+  'speculation-accept': 'always',
+  mode: 'always',
+  'permission-mode': 'always',
+  'worktree-state': 'always',
+  'queue-operation': 'always',
+  'marble-origami-commit': 'always',
+  'marble-origami-snapshot': 'always',
+  'content-replacement': 'route-by-agent',
+}
+
+/**
  * Entries that participate in the parentUuid chain. Used on the write path
  * (insertMessageChain, useLogMessages) to skip progress when assigning
  * parentUuid. Old transcripts with progress already in the chain are handled
@@ -1272,73 +1314,29 @@ class Project {
       sessionFile = existing
     }
 
-    // Only load current session messages if needed
-    if (entry.type === 'summary') {
-      // Summaries can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'custom-title') {
-      // Custom titles can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'ai-title') {
-      // AI titles can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'last-prompt') {
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'tag') {
-      // Tags can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'agent-name') {
-      // Agent names can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'agent-color') {
-      // Agent colors can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'agent-setting') {
-      // Agent settings can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'pr-link') {
-      // PR links can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'file-history-snapshot') {
-      // File history snapshots can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'attribution-snapshot') {
-      // Attribution snapshots can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'speculation-accept') {
-      // Speculation accept entries can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'mode') {
-      // Mode entries can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'permission-mode') {
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'worktree-state') {
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'content-replacement') {
-      // Content replacement records can always be appended. Subagent records
-      // go to the sidechain file (for AgentTool resume); main-thread
-      // records go to the session file (for /resume).
-      const targetFile = entry.agentId
-        ? getAgentTranscriptPath(entry.agentId)
-        : sessionFile
-      void this.enqueueWrite(targetFile, entry)
-    } else if (entry.type === 'marble-origami-commit') {
-      // Always append. Commit order matters for restore (later commits may
-      // reference earlier commits' summary messages), so these must be
-      // written in the order received and read back sequentially.
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'marble-origami-snapshot') {
-      // Always append. Last-wins on restore — later entries supersede.
-      void this.enqueueWrite(sessionFile, entry)
-    } else {
-      const messageSet = await getSessionMessages(sessionId)
-      if (entry.type === 'queue-operation') {
-        // Queue operations are always appended to the session file
+    switch (APPEND_ENTRY_POLICY[entry.type]) {
+      case 'always': {
         void this.enqueueWrite(sessionFile, entry)
-      } else {
-        // At this point, entry must be a TranscriptMessage (user/assistant/attachment/system)
-        // All other entry types have been handled above
+        return
+      }
+      case 'route-by-agent': {
+        const targetFile =
+          entry.type === 'content-replacement' && entry.agentId
+            ? getAgentTranscriptPath(entry.agentId)
+            : sessionFile
+        void this.enqueueWrite(targetFile, entry)
+        return
+      }
+      case 'dedup-transcript': {
+        if (entry.type !== 'progress' && !isTranscriptMessage(entry)) {
+          logError(
+            new Error(
+              `appendEntry invariant: dedup-transcript policy on non-transcript type '${entry.type}'`,
+            ),
+          )
+          return
+        }
+        const messageSet = await getSessionMessages(sessionId)
         const isAgentSidechain =
           entry.isSidechain && entry.agentId !== undefined
         const targetFile = isAgentSidechain
@@ -1378,6 +1376,7 @@ class Project {
             }
           }
         }
+        return
       }
     }
   }
