@@ -2,13 +2,13 @@ import { feature } from 'bun:bundle'
 import * as React from 'react'
 import { useSyncExternalStore } from 'react'
 import { Box, Text } from '../ink.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   calculateTokenWarningState,
   getEffectiveContextWindowSize,
   isAutoCompactEnabled,
 } from '../services/compact/autoCompact.js'
 import { useCompactWarningSuppression } from '../services/compact/compactWarningHook.js'
+import { isReactiveOnlyMode } from '../services/compact/reactiveCompact.js'
 import { useAppState } from '../state/AppState.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { getUpgradeMessage } from '../utils/model/contextWindowUpgradeCheck.js'
@@ -93,16 +93,11 @@ export function TokenWarning({ tokenUsage, model }: Props): React.ReactNode {
   // threshold) counts down to an event that won't happen. Recompute
   // against the effective window so the percentage is honest.
   //
-  // Each feature() block stands alone so the flag strings DCE from
-  // external builds independently.
+  // The CONTEXT_COLLAPSE feature() block stands alone so its flag strings
+  // DCE from external builds.
   let displayPercentLeft = percentLeft
-  let reactiveOnlyMode = false
+  const reactiveOnlyMode = isReactiveOnlyMode()
   let collapseMode = false
-  if (feature('REACTIVE_COMPACT')) {
-    if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)) {
-      reactiveOnlyMode = true
-    }
-  }
   if (feature('CONTEXT_COLLAPSE')) {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { isContextCollapseEnabled } =
