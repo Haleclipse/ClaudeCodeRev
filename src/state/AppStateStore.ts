@@ -7,6 +7,7 @@ import type { ElicitationRequestEvent } from '../services/mcp/elicitationHandler
 import type {
   MCPServerConnection,
   ServerResource,
+  ServerResourceTemplate,
 } from '../services/mcp/types.js'
 import { shouldEnablePromptSuggestion } from '../services/PromptSuggestion/promptSuggestion.js'
 import {
@@ -187,6 +188,9 @@ export type AppState = DeepImmutable<{
   // Name → AgentId registry populated by Agent tool when `name` is provided.
   // Latest-wins on collision. Used by SendMessage to route by name.
   agentNameRegistry: Map<string, AgentId>
+  // Agent types the Agent tool has selected this session. /agents lists these
+  // first in its Library tab.
+  agentTypesInvokedThisSession: Set<string>
   // Task ID that has been foregrounded - its messages are shown in main view
   foregroundedTaskId?: string
   // Task ID of in-process teammate whose transcript is being viewed (undefined = leader's view)
@@ -199,6 +203,8 @@ export type AppState = DeepImmutable<{
     tools: Tool[]
     commands: Command[]
     resources: Record<string, ServerResource[]>
+    // Resource templates (resources/templates/list), keyed by server name
+    resourceTemplates: Record<string, ServerResourceTemplate[]>
     /**
      * Incremented by /reload-plugins to trigger MCP effects to re-run
      * and pick up newly-enabled plugin MCP servers. Effects read this
@@ -444,7 +450,7 @@ export type AppState = DeepImmutable<{
   ultraplanPendingChoice?: { plan: string; sessionId: string; taskId: string }
   // Pre-launch permission dialog. Set by /ultraplan (slash or keyword);
   // cleared by UltraplanLaunchDialog on choice.
-  ultraplanLaunchPending?: { blurb: string }
+  ultraplanLaunchPending?: { ultraplanArg: string }
   // Remote-harness side: set via set_permission_mode control_request,
   // pushed to CCR external_metadata.is_ultraplan_mode by onChangeAppState.
   isUltraplanMode?: boolean
@@ -474,6 +480,7 @@ export function getDefaultAppState(): AppState {
     settings: getInitialSettings(),
     tasks: {},
     agentNameRegistry: new Map(),
+    agentTypesInvokedThisSession: new Set(),
     verbose: false,
     mainLoopModel: null, // alias, full name (as with --model or env var), or null (default)
     mainLoopModelForSession: null,
@@ -520,6 +527,7 @@ export function getDefaultAppState(): AppState {
       tools: [],
       commands: [],
       resources: {},
+      resourceTemplates: {},
       pluginReconnectKey: 0,
     },
     plugins: {

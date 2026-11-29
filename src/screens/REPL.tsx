@@ -158,6 +158,7 @@ import { getSystemPrompt } from '../constants/prompts.js'
 import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js'
 import { getSystemContext, getUserContext } from '../context.js'
 import { getMemoryFiles } from '../utils/claudemd.js'
+import { getImageLimits } from '../utils/model/imageLimits.js'
 import { startBackgroundHousekeeping } from '../utils/backgroundHousekeeping.js'
 import {
   getTotalCost,
@@ -2106,12 +2107,14 @@ export function REPL({
   const [haveShownCostDialog, setHaveShownCostDialog] = useState(
     getGlobalConfig().hasAcknowledgedCostThreshold,
   )
-  const [vimMode, setVimMode] = useState<VimMode>('INSERT')
   const [showBashesDialog, setShowBashesDialog] = useState<string | boolean>(
     false,
   )
-  const [isSearchingHistory, setIsSearchingHistory] = useState(false)
-  const [isHelpOpen, setIsHelpOpen] = useState(false)
+  // Vim mode, history search and the help menu live in PromptInput; REPL only
+  // tracks whether any of them is an active input overlay (for Esc-to-cancel)
+  // and keeps the vim mode across PromptInput remounts.
+  const [isInputOverlayActive, setIsInputOverlayActive] = useState(false)
+  const vimModeRef = useRef<VimMode>('INSERT')
 
   // showBashesDialog is REPL-level so it survives PromptInput unmounting.
   // When ultraplan approval fires while the pill dialog is open, PromptInput
@@ -2992,10 +2995,8 @@ export function REPL({
     screen,
     abortSignal: abortController?.signal,
     popCommandFromQueue: handleQueuedCommandOnCancel,
-    vimMode,
     isLocalJSXCommand: toolJSX?.isLocalJSXCommand,
-    isSearchingHistory,
-    isHelpOpen,
+    isInputOverlayActive,
     inputMode,
     inputValue,
     streamMode,
@@ -3468,6 +3469,7 @@ export function REPL({
 
       const notificationAttachments = await getQueuedCommandAttachments(
         removedNotifications,
+        getImageLimits(mainLoopModel),
       ).catch(() => [])
       const notificationMessages = notificationAttachments.map(
         createAttachmentMessage,
@@ -6835,7 +6837,7 @@ export function REPL({
                     ultraplanLaunchPending && (
                       <UltraplanLaunchDialog
                         onChoice={(choice, opts) => {
-                          const blurb = ultraplanLaunchPending.blurb
+                          const ultraplanArg = ultraplanLaunchPending.ultraplanArg
                           setAppState(prev =>
                             prev.ultraplanLaunchPending
                               ? { ...prev, ultraplanLaunchPending: undefined }
@@ -6843,7 +6845,7 @@ export function REPL({
                           )
                           if (choice === 'cancel') {
                             // "Not now": put the prompt back in the input box
-                            if (blurb) setInputValue(blurb)
+                            if (ultraplanArg) setInputValue(ultraplanArg)
                             return
                           }
                           // Command's onDone used display:'skip', so add the
@@ -6852,7 +6854,7 @@ export function REPL({
                           setMessages(prev => [
                             ...prev,
                             createCommandInputMessage(
-                              formatCommandInputTags('ultraplan', blurb),
+                              formatCommandInputTags('ultraplan', ultraplanArg),
                             ),
                           ])
                           const toStdoutMessage = (msg: string) =>
@@ -6895,7 +6897,7 @@ export function REPL({
                             })
                           }
                           void launchUltraplan({
-                            blurb,
+                            arg: ultraplanArg,
                             promptIdentifier: opts?.promptIdentifier,
                             getAppState: () => store.getState(),
                             setAppState,
@@ -6959,6 +6961,7 @@ export function REPL({
                         agents={agentDefinitions.activeAgents}
                         isLoading={isLoading}
                         onExit={handleExit}
+                        onLeftArrowOnEmpty={undefined}
                         verbose={verbose}
                         messages={messages}
                         onAutoUpdaterResult={setAutoUpdaterResult}
@@ -6982,16 +6985,15 @@ export function REPL({
                         mcpClients={mcpClients}
                         pastedContents={pastedContents}
                         setPastedContents={setPastedContents}
-                        vimMode={vimMode}
-                        setVimMode={setVimMode}
                         showBashesDialog={showBashesDialog}
                         setShowBashesDialog={setShowBashesDialog}
                         onSubmit={onSubmit}
                         onAgentSubmit={onAgentSubmit}
-                        isSearchingHistory={isSearchingHistory}
-                        setIsSearchingHistory={setIsSearchingHistory}
-                        helpOpen={isHelpOpen}
-                        setHelpOpen={setIsHelpOpen}
+                        onInputOverlayActiveChange={setIsInputOverlayActive}
+                        initialVimMode={vimModeRef.current}
+                        onVimModeChange={mode => {
+                          vimModeRef.current = mode
+                        }}
                         insertTextRef={
                           feature('VOICE_MODE') ? insertTextRef : undefined
                         }
