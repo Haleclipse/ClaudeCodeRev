@@ -77,13 +77,12 @@ export async function clearConversation({
   resultDedupState?: ToolResultDedupState
 }): Promise<void> {
   // Execute SessionEnd hooks before clearing (bounded by
-  // CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS, default 1.5s)
+  // getSessionEndHookTimeoutMs())
   const sessionEndTimeoutMs = getSessionEndHookTimeoutMs()
   await executeSessionEndHooks('clear', {
     getAppState,
     setAppState,
     signal: AbortSignal.timeout(sessionEndTimeoutMs),
-    timeoutMs: sessionEndTimeoutMs,
   })
 
   // Signal to inference that this conversation's cache can be evicted.
