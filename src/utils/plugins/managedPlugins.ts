@@ -1,4 +1,5 @@
 import { getSettingsForSource } from '../settings/settings.js'
+import { textBefore } from '../stringUtils.js'
 
 /**
  * Plugin names locked by org policy (policySettings.enabledPlugins).
@@ -18,7 +19,7 @@ export function getManagedPluginNames(): Set<string> | null {
     if (typeof value !== 'boolean' || !pluginId.includes('@')) {
       continue
     }
-    const name = pluginId.split('@')[0]
+    const name = textBefore(pluginId, '@')
     if (name) {
       names.add(name)
     }
