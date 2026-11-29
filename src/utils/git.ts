@@ -9,6 +9,7 @@ import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
+import { parseConfigString } from './git/gitConfigParser.js'
 import {
   getCachedBranch,
   getCachedDefaultBranch,
@@ -335,6 +336,44 @@ export function normalizeGitRemoteUrl(url: string): string | null {
   }
 
   return null
+}
+
+const REMOTE_SLUG_NOT_FOUND = Symbol('remote-slug-not-found')
+
+/**
+ * Reads the git config text for `dir`: `<dir>/.git/config`, then
+ * `<dir>/config` (bare repository). Returns null when neither is readable.
+ */
+function readRepoConfigText(dir: string): string | null {
+  for (const path of [join(dir, '.git', 'config'), join(dir, 'config')]) {
+    try {
+      return readFileSync(path, 'utf-8')
+    } catch {}
+  }
+  return null
+}
+
+const findRepoRemoteSlugImpl = memoizeWithLRU(
+  (dir: string): string | typeof REMOTE_SLUG_NOT_FOUND => {
+    const config = readRepoConfigText(dir)
+    if (!config) return REMOTE_SLUG_NOT_FOUND
+    const originSlug = (key: string): string | null => {
+      const url = parseConfigString(config, 'remote', 'origin', key)
+      return url ? normalizeGitRemoteUrl(url) : null
+    }
+    return originSlug('pushurl') ?? originSlug('url') ?? REMOTE_SLUG_NOT_FOUND
+  },
+  dir => dir,
+  50,
+)
+
+/**
+ * Normalized origin remote (pushurl, else url) of the repository at `dir`,
+ * read from its config file without spawning git. Cached per dir (LRU, 50).
+ */
+export function findRepoRemoteSlug(dir: string): string | null {
+  const result = findRepoRemoteSlugImpl(dir)
+  return result === REMOTE_SLUG_NOT_FOUND ? null : result
 }
 
 /**

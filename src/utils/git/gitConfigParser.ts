@@ -31,7 +31,7 @@ export async function parseGitConfigValue(
 
 /**
  * Parse a config value from an in-memory config string.
- * Exported for testing.
+ * Exported for testing; git.ts's findRepoRemoteSlug also uses it.
  */
 export function parseConfigString(
   config: string,

@@ -118,6 +118,8 @@ export type PrDetails = {
   state: 'MERGED' | 'CLOSED' | 'DRAFT' | 'OPEN'
   checks: PrChecksSummary
   review: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
+  /** mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE. */
+  mergeable: boolean
 }
 
 type StatusCheck = { conclusion?: string | null; status?: string | null }
@@ -150,8 +152,8 @@ function summarizeStatusChecks(
 }
 
 /**
- * `gh pr view <ref>` with state, check rollup and review decision, cached for
- * 30 seconds per ref. Returns null on any failure.
+ * `gh pr view <ref>` with state, check rollup, review decision and merge state,
+ * cached for 30 seconds per ref. Returns null on any failure.
  */
 export const fetchPrDetails = memoizeWithTTLAsync(
   async (ref: string): Promise<PrDetails | null> => {
@@ -162,7 +164,7 @@ export const fetchPrDetails = memoizeWithTTLAsync(
         'view',
         ref,
         '--json',
-        'number,title,state,isDraft,statusCheckRollup,reviewDecision',
+        'number,title,state,isDraft,statusCheckRollup,reviewDecision,mergeStateStatus',
       ],
       { timeout: GH_TIMEOUT_MS, preserveOutputOnError: false },
     )
@@ -175,6 +177,7 @@ export const fetchPrDetails = memoizeWithTTLAsync(
         isDraft: boolean
         statusCheckRollup: StatusCheck[] | null
         reviewDecision: string
+        mergeStateStatus: string
       }
       return {
         number: data.number,
@@ -194,6 +197,10 @@ export const fetchPrDetails = memoizeWithTTLAsync(
           data.reviewDecision === 'REVIEW_REQUIRED'
             ? data.reviewDecision
             : null,
+        mergeable:
+          data.mergeStateStatus === 'CLEAN' ||
+          data.mergeStateStatus === 'HAS_HOOKS' ||
+          data.mergeStateStatus === 'UNSTABLE',
       }
     } catch {
       return null
