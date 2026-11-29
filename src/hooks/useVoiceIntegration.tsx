@@ -503,12 +503,12 @@ export function useVoiceKeybindingHandler({
   // Reset hold state as soon as we leave 'recording'. The physical hold
   // ends when key-repeat stops (state → 'processing'); keeping the ref
   // set through 'processing' swallows new space presses the user types
-  // while the transcript finalizes.
+  // while the transcript finalizes. The rapid-press count and the chars
+  // let into the input are not cleared here: a re-press during
+  // 'processing' keeps going through the warmup accounting below.
   useEffect(() => {
     if (voiceState !== 'recording') {
       isHoldActiveRef.current = false
-      rapidCountRef.current = 0
-      charsInInputRef.current = 0
       recordingFloorRef.current = 0
       setVoiceState(prev => {
         if (!prev.voiceWarmingUp) return prev
@@ -590,10 +590,18 @@ export function useVoiceKeybindingHandler({
     // Modifier combos must not re-activate: stripTrailing(0,{anchor:true})
     // would overwrite voicePrefixRef with interim text and duplicate the
     // transcript on the next interim update. Pre-#22144, a single tap
-    // hit the warmup else-branch (swallow only). Bare chars flow through
-    // unconditionally — user may be typing during focus-recording.
-    if (currentVoiceState !== 'idle') {
+    // hit the warmup else-branch (swallow only). During recording, bare
+    // chars flow through unconditionally — user may be typing during
+    // focus-recording.
+    if (currentVoiceState === 'recording') {
       if (bareChar === null) e.stopImmediatePropagation()
+      return
+    }
+    // During processing, bare chars go through the warmup accounting below
+    // (the first WARMUP_THRESHOLD flow through, the rest are swallowed and
+    // stripped) but never activate.
+    if (currentVoiceState === 'processing' && bareChar === null) {
+      e.stopImmediatePropagation()
       return
     }
 
@@ -607,7 +615,11 @@ export function useVoiceKeybindingHandler({
     // Modifier combos activate on the first press — they can't be
     // typed accidentally, so the hold threshold (which exists to
     // distinguish typing a space from holding space) doesn't apply.
-    if (bareChar === null || rapidCountRef.current >= HOLD_THRESHOLD) {
+    if (
+      bareChar === null ||
+      (currentVoiceState === 'idle' &&
+        rapidCountRef.current >= HOLD_THRESHOLD)
+    ) {
       e.stopImmediatePropagation()
       if (resetTimerRef.current) {
         clearTimeout(resetTimerRef.current)
@@ -672,8 +684,11 @@ export function useVoiceKeybindingHandler({
       charsInInputRef.current += repeatCount
     }
 
-    // Show warmup feedback once we detect a hold pattern
-    if (rapidCountRef.current >= WARMUP_THRESHOLD) {
+    // Show warmup feedback once we detect a hold pattern (idle only)
+    if (
+      currentVoiceState === 'idle' &&
+      rapidCountRef.current >= WARMUP_THRESHOLD
+    ) {
       setVoiceState(prev => {
         if (prev.voiceWarmingUp) return prev
         return { ...prev, voiceWarmingUp: true }
