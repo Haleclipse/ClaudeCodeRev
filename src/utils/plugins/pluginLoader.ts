@@ -122,6 +122,8 @@ import {
   PluginIdSchema,
   PluginManifestSchema,
   type PluginMarketplaceEntry,
+  type PluginMonitor,
+  PluginMonitorsSchema,
   type PluginSource,
 } from './schemas.js'
 import {
@@ -1244,6 +1246,61 @@ async function loadPluginHooks(
 }
 
 /**
+ * Load a plugin's monitors. manifest.monitors may be an inline array, or a
+ * path (relative to the plugin root) to a JSON file with the array; when
+ * omitted, monitors/monitors.json is read if present. Path traversal and
+ * load failures are recorded in `errors` and yield undefined.
+ */
+async function loadPluginMonitors(
+  pluginPath: string,
+  manifest: PluginManifest,
+  source: string,
+  errors: PluginError[],
+): Promise<PluginMonitor[] | undefined> {
+  let monitorsPath: string | undefined
+  if (manifest.monitors === undefined) {
+    const defaultPath = join(pluginPath, 'monitors', 'monitors.json')
+    if (await pathExists(defaultPath)) monitorsPath = defaultPath
+  } else if (typeof manifest.monitors === 'string') {
+    const resolved = resolvePluginRelativePath(pluginPath, manifest.monitors)
+    if (resolved === null) {
+      errors.push({
+        type: 'path-traversal',
+        source,
+        plugin: manifest.name,
+        path: manifest.monitors,
+        component: 'monitors',
+      })
+      return undefined
+    }
+    monitorsPath = resolved
+  } else {
+    return manifest.monitors
+  }
+  if (monitorsPath === undefined) return undefined
+
+  try {
+    const content = await readFile(monitorsPath, { encoding: 'utf-8' })
+    return PluginMonitorsSchema().parse(jsonParse(content))
+  } catch (error) {
+    const errorMsg = errorMessage(error)
+    logForDebugging(
+      `Failed to load monitors for ${manifest.name} from ${monitorsPath}: ${errorMsg}`,
+      { level: 'error' },
+    )
+    errors.push({
+      type: 'component-load-failed',
+      source,
+      plugin: manifest.name,
+      component: 'monitors',
+      path: monitorsPath,
+      reason: errorMsg,
+    })
+    return undefined
+  }
+}
+
+/**
  * Resolve a manifest-relative path inside the plugin root. Returns null when
  * the result escapes the plugin directory (relative path is empty, starts
  * with "..", or is absolute); otherwise the resolved absolute path.
@@ -1843,7 +1900,18 @@ export async function createPluginFromPath(
     plugin.hooksConfig = mergedHooks
   }
 
-  // Step 6: Load plugin settings
+  // Step 6: Load monitors (manifest.monitors or monitors/monitors.json)
+  const monitors = await loadPluginMonitors(
+    pluginPath,
+    manifest,
+    source,
+    errors,
+  )
+  if (monitors) {
+    plugin.monitors = monitors
+  }
+
+  // Step 7: Load plugin settings
   // Settings can come from settings.json in the plugin directory or from manifest.settings
   // Only allowlisted keys are kept (currently: agent)
   const pluginSettings = await loadPluginSettings(pluginPath, manifest)
