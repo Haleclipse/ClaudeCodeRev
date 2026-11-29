@@ -8,106 +8,91 @@ import {
 
 /**
  * Kill ring for storing killed (cut) text that can be yanked (pasted) with Ctrl+Y.
- * This is global state that shares one kill ring across all input fields.
+ * Each instance created by createKillRing() holds its own ring and yank state;
+ * input fields obtain one from the kill ring context (src/context/killRing.tsx).
  *
  * Consecutive kills accumulate in the kill ring until the user types some
  * other key. Alt+Y cycles through previous kills after a yank.
  */
 const KILL_RING_MAX_SIZE = 10
-let killRing: string[] = []
-let killRingIndex = 0
-let lastActionWasKill = false
 
-// Track yank state for yank-pop (alt-y)
-let lastYankStart = 0
-let lastYankLength = 0
-let lastActionWasYank = false
+export type KillRing = {
+  push(text: string, direction?: 'prepend' | 'append'): void
+  getLastKill(): string
+  getItem(index: number): string
+  size(): number
+  resetKillAccumulation(): void
+  recordYank(start: number, length: number): void
+  canYankPop(): boolean
+  yankPop(): { text: string; start: number; length: number } | null
+  updateYankLength(length: number): void
+  resetYankState(): void
+}
 
-export function pushToKillRing(
-  text: string,
-  direction: 'prepend' | 'append' = 'append',
-): void {
-  if (text.length > 0) {
-    if (lastActionWasKill && killRing.length > 0) {
-      // Accumulate with the most recent kill
-      if (direction === 'prepend') {
-        killRing[0] = text + killRing[0]
+export function createKillRing(): KillRing {
+  const ring: string[] = []
+  let index = 0
+  let lastActionWasKill = false
+  // Track yank state for yank-pop (alt-y)
+  let lastYankStart = 0
+  let lastYankLength = 0
+  let lastActionWasYank = false
+  return {
+    push(text, direction = 'append') {
+      if (text.length === 0) return
+      if (lastActionWasKill && ring.length > 0) {
+        // Accumulate with the most recent kill
+        ring[0] = direction === 'prepend' ? text + ring[0] : ring[0] + text
       } else {
-        killRing[0] = killRing[0] + text
+        // Add new entry to front of ring
+        ring.unshift(text)
+        if (ring.length > KILL_RING_MAX_SIZE) ring.pop()
       }
-    } else {
-      // Add new entry to front of ring
-      killRing.unshift(text)
-      if (killRing.length > KILL_RING_MAX_SIZE) {
-        killRing.pop()
+      lastActionWasKill = true
+      // Reset yank state when killing new text
+      lastActionWasYank = false
+    },
+    getLastKill() {
+      return ring[0] ?? ''
+    },
+    getItem(i) {
+      if (ring.length === 0) return ''
+      const normalizedIndex = ((i % ring.length) + ring.length) % ring.length
+      return ring[normalizedIndex] ?? ''
+    },
+    size() {
+      return ring.length
+    },
+    resetKillAccumulation() {
+      lastActionWasKill = false
+    },
+    // Yank tracking for yank-pop
+    recordYank(start, length) {
+      lastYankStart = start
+      lastYankLength = length
+      lastActionWasYank = true
+      index = 0
+    },
+    canYankPop() {
+      return lastActionWasYank && ring.length > 1
+    },
+    yankPop() {
+      if (!lastActionWasYank || ring.length <= 1) return null
+      // Cycle to next item in kill ring
+      index = (index + 1) % ring.length
+      return {
+        text: ring[index] ?? '',
+        start: lastYankStart,
+        length: lastYankLength,
       }
-    }
-    lastActionWasKill = true
-    // Reset yank state when killing new text
-    lastActionWasYank = false
+    },
+    updateYankLength(length) {
+      lastYankLength = length
+    },
+    resetYankState() {
+      lastActionWasYank = false
+    },
   }
-}
-
-export function getLastKill(): string {
-  return killRing[0] ?? ''
-}
-
-export function getKillRingItem(index: number): string {
-  if (killRing.length === 0) return ''
-  const normalizedIndex =
-    ((index % killRing.length) + killRing.length) % killRing.length
-  return killRing[normalizedIndex] ?? ''
-}
-
-export function getKillRingSize(): number {
-  return killRing.length
-}
-
-export function clearKillRing(): void {
-  killRing = []
-  killRingIndex = 0
-  lastActionWasKill = false
-  lastActionWasYank = false
-  lastYankStart = 0
-  lastYankLength = 0
-}
-
-export function resetKillAccumulation(): void {
-  lastActionWasKill = false
-}
-
-// Yank tracking for yank-pop
-export function recordYank(start: number, length: number): void {
-  lastYankStart = start
-  lastYankLength = length
-  lastActionWasYank = true
-  killRingIndex = 0
-}
-
-export function canYankPop(): boolean {
-  return lastActionWasYank && killRing.length > 1
-}
-
-export function yankPop(): {
-  text: string
-  start: number
-  length: number
-} | null {
-  if (!lastActionWasYank || killRing.length <= 1) {
-    return null
-  }
-  // Cycle to next item in kill ring
-  killRingIndex = (killRingIndex + 1) % killRing.length
-  const text = killRing[killRingIndex] ?? ''
-  return { text, start: lastYankStart, length: lastYankLength }
-}
-
-export function updateYankLength(length: number): void {
-  lastYankLength = length
-}
-
-export function resetYankState(): void {
-  lastActionWasYank = false
 }
 
 /**

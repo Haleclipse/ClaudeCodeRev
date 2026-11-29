@@ -1,6 +1,7 @@
 import { isInputModeCharacter } from 'src/components/PromptInput/inputModes.js'
 import { useNotifications } from 'src/context/notifications.js'
 import { markBackslashReturnUsed } from '../commands/terminalSetup/terminalSetup.js'
+import { useKillRing } from '../context/killRing.js'
 import { addToHistory } from '../history.js'
 import type { Key } from '../ink.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
@@ -8,16 +9,7 @@ import type {
   InlineGhostText,
   TextInputState,
 } from '../types/textInputTypes.js'
-import {
-  Cursor,
-  getLastKill,
-  pushToKillRing,
-  recordYank,
-  resetKillAccumulation,
-  resetYankState,
-  updateYankLength,
-  yankPop,
-} from '../utils/Cursor.js'
+import { Cursor, type KillRing } from '../utils/Cursor.js'
 import { env } from '../utils/env.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
@@ -70,6 +62,7 @@ export type UseTextInputProps = {
   inputFilter?: (input: string, key: Key) => string
   inlineGhostText?: InlineGhostText
   dim?: (text: string) => string
+  killRing?: KillRing
 }
 
 export function useTextInput({
@@ -97,7 +90,10 @@ export function useTextInput({
   inputFilter,
   inlineGhostText,
   dim,
+  killRing: killRingProp,
 }: UseTextInputProps): TextInputState {
+  const contextKillRing = useKillRing()
+  const killRing = killRingProp ?? contextKillRing
   // Pre-warm the modifiers module for Apple Terminal (has internal guard, safe to call multiple times)
   if (env.terminal === 'Apple_Terminal') {
     prewarmModifiers()
@@ -184,35 +180,35 @@ export function useTextInput({
 
   function killToLineEnd(): Cursor {
     const { cursor: newCursor, killed } = cursor.deleteToLineEnd()
-    pushToKillRing(killed, 'append')
+    killRing.push(killed, 'append')
     return newCursor
   }
 
   function killToLineStart(): Cursor {
     const { cursor: newCursor, killed } = cursor.deleteToLineStart()
-    pushToKillRing(killed, 'prepend')
+    killRing.push(killed, 'prepend')
     return newCursor
   }
 
   function killWordBefore(): Cursor {
     const { cursor: newCursor, killed } = cursor.deleteWordBefore()
-    pushToKillRing(killed, 'prepend')
+    killRing.push(killed, 'prepend')
     return newCursor
   }
 
   function yank(): Cursor {
-    const text = getLastKill()
+    const text = killRing.getLastKill()
     if (text.length > 0) {
       const startOffset = cursor.offset
       const newCursor = cursor.insert(text)
-      recordYank(startOffset, text.length)
+      killRing.recordYank(startOffset, text.length)
       return newCursor
     }
     return cursor
   }
 
   function handleYankPop(): Cursor {
-    const popResult = yankPop()
+    const popResult = killRing.yankPop()
     if (!popResult) {
       return cursor
     }
@@ -222,7 +218,7 @@ export function useTextInput({
     const after = cursor.text.slice(start + length)
     const newText = before + text + after
     const newOffset = start + text.length
-    updateYankLength(text.length)
+    killRing.updateYankLength(text.length)
     return Cursor.fromText(newText, columns, newOffset)
   }
 
@@ -478,19 +474,19 @@ export function useTextInput({
         setOffset(currentCursor.offset)
         cursor = currentCursor
       }
-      resetKillAccumulation()
-      resetYankState()
+      killRing.resetKillAccumulation()
+      killRing.resetYankState()
       return
     }
 
     // Reset kill accumulation for non-kill keys
     if (!isKillKey(key, filteredInput)) {
-      resetKillAccumulation()
+      killRing.resetKillAccumulation()
     }
 
     // Reset yank state for non-yank keys (breaks yank-pop chain)
     if (!isYankKey(key, filteredInput)) {
-      resetYankState()
+      killRing.resetYankState()
     }
 
     const nextCursor = mapKey(key)(filteredInput)
