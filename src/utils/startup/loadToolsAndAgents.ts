@@ -52,7 +52,6 @@ export async function loadStartupToolsAndAgents({
   // (mirrors useMergedTools.ts filtering for REPL/interactive path)
   if (
     feature('COORDINATOR_MODE') &&
-    applyCoordinatorFilter &&
     isEnvTruthy(process.env.CLAUDE_CODE_COORDINATOR_MODE)
   ) {
     const { applyCoordinatorToolFilter } = await import('../toolPool.js')
@@ -61,8 +60,6 @@ export async function loadStartupToolsAndAgents({
 
   onToolsLoaded?.()
 
-  // Suppress transient unhandledRejection if these reject before the
-  // Promise.all below joins them.
   commandsPromise?.catch(() => {})
   agentDefsPromise?.catch(() => {})
   // Join the promises kicked before setup() (or start fresh if

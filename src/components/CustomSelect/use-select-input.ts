@@ -196,8 +196,9 @@ export const useSelectInput = <T>({
       }
 
       if (currentIsInInput) {
-        // When in image selection mode, UP leaves it; all other input is left
-        // to the Attachments keybindings (navigation/deletion)
+        // When in image selection mode, UP leaves it (UP isn't bound to
+        // attachments:exit); all other input is left to the Attachments
+        // keybindings (navigation/deletion)
         if (imagesSelected) {
           if (e.key === 'up') {
             e.preventDefault()

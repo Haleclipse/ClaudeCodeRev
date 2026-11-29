@@ -1415,8 +1415,8 @@ async function* queryModel(
   // Gated state; holds its initial value in this build.
   let gatedNullA: unknown = null
 
-  // Only latch from agentic queries. The latch is still set here but is no
-  // longer passed to getAPIContextManagement.
+  // Only latch from agentic queries. The latch is set here but not passed to
+  // getAPIContextManagement.
   let thinkingClearLatched = getThinkingClearLatched() === true
   if (!thinkingClearLatched && isAgenticQuery) {
     const lastCompletion = getLastApiCompletionTimestamp()

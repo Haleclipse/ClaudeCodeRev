@@ -94,7 +94,7 @@ const MAX_RETRIES = 3
 const MAX_CONFLICT_RETRIES = 2
 // Server error fields copied into results and telemetry are capped
 const MAX_SERVER_ERROR_FIELD_LENGTH = 256
-// 404 body error_code: team memory is not available for this organization
+// 404 body error_code that sets teamMemoryServerStatus to 'not-available'
 const TEAM_MEMORY_FEATURE_UNAVAILABLE = 'team_memory_feature_unavailable'
 
 // ─── Sync state ─────────────────────────────────────────────

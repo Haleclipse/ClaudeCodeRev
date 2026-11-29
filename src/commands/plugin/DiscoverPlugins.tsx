@@ -276,6 +276,9 @@ export function DiscoverPlugins({
           )
 
           if (foundPlugin) {
+            // Only block when globally installed (user/managed scope).
+            // Project/local-scope installs don't block — user may want to
+            // promote to user scope so it's available everywhere (gh-29997).
             if (isPluginGloballyInstalled(foundPlugin.pluginId)) {
               setError(
                 `Plugin '${foundPlugin.pluginId}' is already installed. Use '/plugin' to manage existing plugins.`,

@@ -319,7 +319,8 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // This handles cases where permission flow didn't set the mode
     // (e.g., when PermissionRequest hook auto-approves without providing updatedPermissions).
     const appState = context.getAppState()
-    // Compute gate-off fallback before setAppState so we can notify the user.
+    // Compute gate-off fallback before updating the permission context so we
+    // can notify the user.
     // Circuit breaker defense: if prePlanMode was an auto-like mode but the
     // gate is now off (circuit breaker or settings disable), restore to
     // 'default' instead. Without this, ExitPlanMode would bypass the circuit

@@ -222,10 +222,8 @@ type VirtualItemProps = {
 // which lets JIT inline them. The bigger win is inside: MessageRow.memo
 // bails for unchanged msgs, skipping marked.lexer + formatToken.
 //
-// NOT React.memo'd — renderItem captures changing state (cursor, selectedIdx,
-// verbose). Memoing with a comparator that ignores renderItem would use a
-// STALE closure on bail (wrong selection highlight, stale verbose). Including
-// renderItem in the comparator defeats memo since it's fresh each render.
+// NOT React.memo'd. renderItem reaches it through renderItemRef, which the
+// list updates on every render.
 function VirtualItem({
   itemKey: k,
   msg,

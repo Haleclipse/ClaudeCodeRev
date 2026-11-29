@@ -5159,7 +5159,7 @@ export function filterWhitespaceOnlyAssistantMessages(
 export function filterWhitespaceOnlyAssistantMessages(
   messages: Message[],
 ): Message[] {
-  // Scan first so the common case (nothing to filter) returns the input array.
+  // Scan first; when nothing needs filtering, return the input array.
   let hasChanges = false
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i]!

@@ -14,8 +14,8 @@ type Props = {
 /**
  * Dialog shown when settings files have validation errors.
  * User must choose to continue (skipping invalid files) or exit to fix them.
- * When every issue is a warning, the values were skipped but the rest of the
- * file is in effect, so continuing is the first option and Esc continues.
+ * When every issue is a warning, the values were skipped and the rest of the
+ * file is in effect; continuing is the first option and Esc continues.
  */
 export function InvalidSettingsDialog({
   settingsErrors,
