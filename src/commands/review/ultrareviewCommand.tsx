@@ -51,8 +51,8 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   switch (gate.kind) {
     case 'blocked': {
       const actionLink = gate.actionUrl ? `\n  → ${gate.actionUrl}` : ''
-      // Admin-settings links can be requested via /extra-usage by users
-      // without billing access.
+      // admin-settings link + extra usage allowed + no billing access:
+      // point at /extra-usage.
       const adminHint =
         gate.actionUrl?.includes('/admin-settings/') &&
         isExtraUsageAllowed() &&
