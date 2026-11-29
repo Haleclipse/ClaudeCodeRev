@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import { basename } from 'path'
 import React, { useRef } from 'react'
+import { BLACK_CIRCLE } from '../../constants/figures.js'
 import { useMinDisplayTime } from '../../hooks/useMinDisplayTime.js'
 import { Ansi, Box, Text, useTheme } from '../../ink.js'
 import { findToolByName, type Tools } from '../../Tool.js'
@@ -168,6 +169,11 @@ export function CollapsedReadSearchContent({
     maxBashCountRef.current,
     message.bashCount ?? 0,
   )
+  // Focus-view groups carry edit / other-tool counts; read live.
+  const otherToolCount = message.otherToolCount ?? 0
+  const editFileCount = message.editFileCount ?? 0
+  const linesAdded = message.linesAdded ?? 0
+  const linesRemoved = message.linesRemoved ?? 0
   const readCount = maxReadCountRef.current
   const searchCount = maxSearchCountRef.current
   const listCount = maxListCountRef.current
@@ -187,7 +193,9 @@ export function CollapsedReadSearchContent({
     replCount > 0 ||
     mcpCallCount > 0 ||
     bashCount > 0 ||
-    gitOpBashCount > 0
+    gitOpBashCount > 0 ||
+    otherToolCount > 0 ||
+    editFileCount > 0
 
   const readPaths = message.readFilePaths
   const searchArgs = message.searchArgs
@@ -327,6 +335,28 @@ export function CollapsedReadSearchContent({
   // Build non-memory parts first (search, read, repl, mcp, bash) — these render
   // before memory so the line reads "Ran 3 bash commands, recalled 1 memory".
   const nonMemParts: React.ReactNode[] = []
+
+  if (editFileCount > 0) {
+    const verb = isActiveGroup ? 'Editing' : 'Edited'
+    nonMemParts.push(
+      <Text key="edit">
+        {verb} <Text bold>{editFileCount}</Text>{' '}
+        {editFileCount === 1 ? 'file' : 'files'}
+        {linesAdded > 0 && (
+          <>
+            {' '}
+            <Text color="diffAddedWord">+{linesAdded}</Text>
+          </>
+        )}
+        {linesRemoved > 0 && (
+          <>
+            {' '}
+            <Text color="diffRemovedWord">-{linesRemoved}</Text>
+          </>
+        )}
+      </Text>,
+    )
+  }
 
   // Git operations lead the line — they're the load-bearing outcome.
   function pushPart(key: string, verb: string, body: React.ReactNode): void {
@@ -489,6 +519,26 @@ export function CollapsedReadSearchContent({
     )
   }
 
+  if (otherToolCount > 0) {
+    const isFirst = nonMemParts.length === 0
+    const verb = isActiveGroup
+      ? isFirst
+        ? 'Calling'
+        : 'calling'
+      : isFirst
+        ? 'Called'
+        : 'called'
+    if (!isFirst) {
+      nonMemParts.push(<Text key="comma-other">, </Text>)
+    }
+    nonMemParts.push(
+      <Text key="other">
+        {verb} <Text bold>{otherToolCount}</Text>{' '}
+        {otherToolCount === 1 ? 'tool' : 'tools'}
+      </Text>,
+    )
+  }
+
   if (isFullscreenEnvEnabled() && bashCount > 0) {
     const isFirst = nonMemParts.length === 0
     const verb = isActiveGroup
@@ -613,6 +663,14 @@ export function CollapsedReadSearchContent({
           {message.hookCount === 1 ? 'hook' : 'hooks'} (
           {formatSecondsShort(message.hookTotalMs)})
         </Text>
+      )}
+      {isActiveGroup && message.pendingText && (
+        <Box flexDirection="row" marginTop={1}>
+          <Box width={2} flexShrink={0}>
+            <Text dimColor>{BLACK_CIRCLE}</Text>
+          </Box>
+          <Text dimColor>{message.pendingText}</Text>
+        </Box>
       )}
     </Box>
   )
