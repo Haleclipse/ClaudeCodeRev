@@ -9,7 +9,11 @@ export async function maybeRemoveApiKeyFromMacOSKeychainThrows(): Promise<void> 
       { reject: false },
     )
     if (result.exitCode !== 0) {
-      throw new Error('Failed to delete keychain entry')
+      throw new Error(
+        result.stderr
+          ? `Failed to delete keychain entry: ${result.stderr}`
+          : 'Failed to delete keychain entry',
+      )
     }
   }
 }

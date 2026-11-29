@@ -30,6 +30,7 @@ import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import {
   getAPIProvider,
   getAPIProviderForModel,
+  isFirstPartyAnthropicBaseUrl,
   isFirstPartyFeatureProvider,
 } from './model/providers.js'
 import { getInitialSettings } from './settings/settings.js'
@@ -110,9 +111,10 @@ export function modelSupportsISP(model: string): boolean {
   if (isFirstPartyFeatureProvider(provider)) {
     return !canonical.includes('claude-3-')
   }
-  return (
-    canonical.includes('claude-opus-4') || canonical.includes('claude-sonnet-4')
-  )
+  if (canonical.includes('claude-haiku-4') || canonical.includes('claude-3-')) {
+    return false
+  }
+  return true
 }
 
 function vertexModelSupportsWebSearch(model: string): boolean {
@@ -243,6 +245,7 @@ export function shouldIncludeFirstPartyOnlyBetas(): boolean {
  */
 export function shouldUseGlobalCacheScope(): boolean {
   if (!shouldIncludeFirstPartyOnlyBetas()) return false
+  if (!isFirstPartyAnthropicBaseUrl()) return false
   const provider = getAPIProvider()
   return provider === 'firstParty' || provider === 'anthropicAws'
 }
