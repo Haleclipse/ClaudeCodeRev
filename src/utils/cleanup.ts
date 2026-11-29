@@ -206,17 +206,12 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
           result.errors++
         }
       } else if (entry.isDirectory()) {
-        // Session directory — clean up tool-results/<toolDir>/* beneath it
+        // Session directory — clean up tool-results/<toolDir>/* and
+        // frame/*.html beneath it
         const sessionDir = join(projectDir, entry.name)
         const toolResultsDir = join(sessionDir, TOOL_RESULTS_SUBDIR)
-        let toolDirs
-        try {
-          toolDirs = await fsImpl.readdir(toolResultsDir)
-        } catch {
-          // No tool-results dir — still try to remove an empty session dir
-          await tryRmdir(sessionDir, fsImpl)
-          continue
-        }
+        // No tool-results dir — treat as empty
+        const toolDirs = await fsImpl.readdir(toolResultsDir).catch(() => [])
         for (const toolEntry of toolDirs) {
           if (toolEntry.isFile()) {
             try {
@@ -260,6 +255,29 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
           }
         }
         await tryRmdir(toolResultsDir, fsImpl)
+
+        const frameDir = join(sessionDir, 'frame')
+        for (const frameEntry of await fsImpl
+          .readdir(frameDir)
+          .catch(() => [])) {
+          if (!frameEntry.isFile() || !frameEntry.name.endsWith('.html')) {
+            continue
+          }
+          try {
+            if (
+              await unlinkIfOld(
+                join(frameDir, frameEntry.name),
+                cutoffDate,
+                fsImpl,
+              )
+            ) {
+              result.messages++
+            }
+          } catch {
+            result.errors++
+          }
+        }
+        await tryRmdir(frameDir, fsImpl)
         await tryRmdir(sessionDir, fsImpl)
       }
     }
