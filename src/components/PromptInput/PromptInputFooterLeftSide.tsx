@@ -9,13 +9,7 @@ const coordinatorModule = feature('COORDINATOR_MODE')
 import { Box, Text, Link } from '../../ink.js'
 import * as React from 'react'
 import figures from 'figures'
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VimMode, PromptInputMode } from '../../types/textInputTypes.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { isVimModeEnabled } from './utils.js'
@@ -35,6 +29,7 @@ import { shouldHideTasksFooter } from '../tasks/taskStatusUtils.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { TeamStatus } from '../teams/TeamStatus.js'
 import { isInProcessEnabled } from '../../utils/swarm/backends/registry.js'
+import { useSubagentStatusLine } from '../../hooks/useSubagentStatusLine.js'
 import { useAppState, useAppStateStore } from 'src/state/AppState.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import HistorySearchInput from './HistorySearchInput.js'
@@ -43,7 +38,6 @@ import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useTasksV2 } from '../../hooks/useTasksV2.js'
-import { formatDuration } from '../../utils/format.js'
 import { VoiceWarmupHint } from './VoiceIndicator.js'
 import { useVoiceEnabled } from '../../hooks/useVoiceEnabled.js'
 import { useVoiceState } from '../../context/voice.js'
@@ -54,15 +48,6 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { getPlatform } from '../../utils/platform.js'
 import { PrBadge } from '../PrBadge.js'
 
-// Dead code elimination: conditional import for proactive mode
-/* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('../../proactive/index.js')
-    : null
-/* eslint-enable @typescript-eslint/no-require-imports */
-const NO_OP_SUBSCRIBE = (_cb: () => void) => () => {}
-const NULL = () => null
 const MAX_VOICE_HINT_SHOWS = 3
 
 type Props = {
@@ -88,44 +73,6 @@ type Props = {
   onOpenTasksDialog?: (taskId?: string) => void
 }
 
-function ProactiveCountdown(): React.ReactNode {
-  const nextTickAt = useSyncExternalStore(
-    proactiveModule?.subscribeToProactiveChanges ?? NO_OP_SUBSCRIBE,
-    proactiveModule?.getNextTickAt ?? NULL,
-    NULL,
-  )
-
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (nextTickAt === null) {
-      setRemainingSeconds(null)
-      return
-    }
-
-    function update(): void {
-      const remaining = Math.max(
-        0,
-        Math.ceil((nextTickAt! - Date.now()) / 1000),
-      )
-      setRemainingSeconds(remaining)
-    }
-
-    update()
-    const interval = setInterval(update, 1000)
-    return () => clearInterval(interval)
-  }, [nextTickAt])
-
-  if (remainingSeconds === null) return null
-
-  return (
-    <Text dimColor>
-      waiting{' '}
-      {formatDuration(remainingSeconds * 1000, { mostSignificantOnly: true })}
-    </Text>
-  )
-}
-
 export function PromptInputFooterLeftSide({
   exitMessage,
   vimMode,
@@ -144,6 +91,7 @@ export function PromptInputFooterLeftSide({
   historyFailedMatch,
   onOpenTasksDialog,
 }: Props): React.ReactNode {
+  useSubagentStatusLine()
   if (exitMessage.show) {
     return (
       <Text dimColor key="exit-message">
@@ -220,6 +168,8 @@ function ModeIndicator({
     'shift+tab',
   )
   const tasks = useAppState(s => s.tasks)
+  // subagentStatusLine decorations
+  const taskDecorations = useAppState(s => s.taskDecorations)
   const teamContext = useAppState(s => s.teamContext)
   // Set once in initialState (main.tsx --remote mode) and never mutated — lazy
   // init captures the immutable value without a subscription.
@@ -235,11 +185,6 @@ function ModeIndicator({
       "external" === 'ant' && s.tungstenActiveSession !== undefined,
   )
 
-  const nextTickAt = useSyncExternalStore(
-    proactiveModule?.subscribeToProactiveChanges ?? NO_OP_SUBSCRIBE,
-    proactiveModule?.getNextTickAt ?? NULL,
-    NULL,
-  )
   // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const voiceEnabled = feature('VOICE_MODE') ? useVoiceEnabled() : false
   const voiceState = feature('VOICE_MODE')
@@ -252,7 +197,6 @@ function ModeIndicator({
     : false
   const hasSelection = useHasSelection()
   const selGetState = useSelection().getState
-  const hasNextTick = nextTickAt !== null
   const isCoordinator = feature('COORDINATOR_MODE')
     ? coordinatorModule?.isCoordinatorMode() === true
     : false
@@ -467,8 +411,6 @@ function ModeIndicator({
         />
       </Text>,
     )
-  } else if ((feature('PROACTIVE') || feature('KAIROS')) && hasNextTick) {
-    parts.push(<ProactiveCountdown key="proactive" />)
   } else if (!hasTeammatePills && showHint) {
     parts.push(...hintParts)
   }
