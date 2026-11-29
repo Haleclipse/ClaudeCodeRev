@@ -494,6 +494,8 @@ export class Node {
   _cGen = -1
   _cN = 0
   _cWr = 0
+  // Generation of this node's most recent measure call (performLayout=false).
+  _mGen = -1
 
   constructor(config?: Config) {
     this.style = defaultStyle()
@@ -570,6 +572,7 @@ export class Node {
     this._cN = 0
     this._cWr = 0
     this._fbBasis = NaN
+    this._mGen = -1
   }
 
   // -- Dirty tracking
@@ -1084,7 +1087,10 @@ function layoutNode(
   // skip the child-positioning recursion (STEP 5), leaving children at
   // stale positions. Measure calls only need w/h which the cache stores.
   const sameGen = node._cGen === _generation && !performLayout
-  if (!node.isDirty_ || sameGen) {
+  // A layout call on a node already measured in this calculateLayout skips
+  // every cache path below and recomputes in full.
+  const measuredThisGen = performLayout && node._mGen === _generation
+  if ((!node.isDirty_ || sameGen) && !measuredThisGen) {
     if (
       !node.isDirty_ &&
       node._hasL &&
@@ -1184,6 +1190,7 @@ function layoutNode(
     node._mOW = ownerWidth
     node._mOH = ownerHeight
     node._hasM = true
+    node._mGen = _generation
     // Don't clear isDirty_. For DIRTY nodes, invalidate _hasL so the upcoming
     // performLayout=true call recomputes with the new child set (otherwise
     // sticky-scroll never follows new content — the bug from 4557bc9f9c).
