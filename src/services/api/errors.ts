@@ -126,8 +126,9 @@ export function getPromptTooLongTokenGap(
  * strip and retry (media error) or bail (anything else).
  *
  * Patterns MUST stay in sync with the getAssistantMessageFromError branches
- * that populate errorDetails (~L523 PDF, ~L560 image, ~L573 many-image) and
- * the classifyAPIError branches (~L929-946). The closed loop: errorDetails is
+ * that populate errorDetails (~L523 PDF, ~L560 image, ~L573 many-image, and
+ * the 413 branch's "request_too_large: " prefix) and the classifyAPIError
+ * branches (~L929-946). The closed loop: errorDetails is
  * only set after those branches already matched these same substrings, so
  * isMediaSizeError(errorDetails) is tautologically true for that path. API
  * wording drift causes graceful degradation (errorDetails stays undefined,
@@ -137,7 +138,8 @@ export function isMediaSizeError(raw: string): boolean {
   return (
     (raw.includes('image exceeds') && raw.includes('maximum')) ||
     (raw.includes('image dimensions exceed') && raw.includes('many-image')) ||
-    /maximum of \d+ PDF pages/.test(raw)
+    /maximum of \d+ PDF pages/.test(raw) ||
+    raw.includes('request_too_large')
   )
 }
 
