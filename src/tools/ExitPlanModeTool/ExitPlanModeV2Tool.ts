@@ -30,6 +30,7 @@ import {
   getPlanFilePath,
   persistFileSnapshotIfRemote,
 } from '../../utils/plans.js'
+import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import {
   getAgentName,
@@ -298,7 +299,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       const appState = context.getAppState()
       const agentTaskId = findInProcessTeammateTaskId(agentName, appState)
       if (agentTaskId) {
-        setAwaitingPlanApproval(agentTaskId, context.setAppState, true)
+        setAwaitingPlanApproval(agentTaskId, context.taskRegistry, true)
       }
 
       return {
@@ -346,12 +347,22 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       }
     }
     if (gateFallbackNotification) {
+      const text = `plan exit → default · ${gateFallbackNotification}`
       context.addNotification?.({
         key: 'auto-mode-gate-plan-exit-fallback',
-        text: `plan exit → default · ${gateFallbackNotification}`,
+        text,
         priority: 'immediate',
         color: 'warning',
         timeoutMs: 10000,
+      })
+      enqueueSdkEvent({
+        type: 'system',
+        subtype: 'notification',
+        key: 'auto-mode-gate-plan-exit-fallback',
+        text,
+        priority: 'immediate',
+        color: 'warning',
+        timeout_ms: 10000,
       })
     }
 
