@@ -222,6 +222,7 @@ import {
   setSessionMirror,
   searchSessionsByCustomTitle,
   getSessionIdFromLog,
+  getCurrentSessionTitle,
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import {
@@ -270,7 +271,11 @@ import {
   toInternalMessages,
   toSDKRateLimitInfo,
 } from 'src/utils/messages/mappers.js'
-import { createModelSwitchBreadcrumbs } from 'src/utils/messages.js'
+import {
+  createModelSwitchBreadcrumbs,
+  getContentText,
+  isCommandBreadcrumbText,
+} from 'src/utils/messages.js'
 import { collectContextData } from 'src/commands/context/context-noninteractive.js'
 import { LOCAL_COMMAND_STDOUT_TAG } from 'src/constants/xml.js'
 import {
@@ -3043,6 +3048,9 @@ function runHeadlessStreaming(
   // the last generation of the queue has complete.
   void (async () => {
     let initialized = false
+    // Auto-title from the first real user message; not attempted when the
+    // session starts with initialMessages.
+    let autoTitleAttempted = initialMessages.length > 0
     logForDiagnosticsNoPII('info', 'cli_message_loop_started')
     for await (const message of structuredIO.structuredInput) {
       // Non-user events are handled inline (no queue). started→completed in
@@ -4018,6 +4026,8 @@ function runHeadlessStreaming(
           // (which would delay processing of subsequent user messages /
           // interrupts for the duration of the API roundtrip).
           const { description, persist } = message.request
+          // A persisted title request turns off the automatic title
+          if (persist) autoTitleAttempted = true
           // Reuse the live controller only if it has not already been aborted
           // (e.g. by interrupt()); an aborted signal would cause queryHaiku to
           // immediately throw APIUserAbortError → {title: null}.
@@ -4337,6 +4347,36 @@ function runHeadlessStreaming(
 
         // Track this UUID to prevent runtime duplicates
         trackReceivedMessageUuid(message.uuid)
+      }
+
+      if (!autoTitleAttempted) {
+        const text = getContentText(message.message.content)
+        if (text && !isCommandBreadcrumbText(text)) {
+          autoTitleAttempted = true
+          const sessionId = getSessionId()
+          if (!getCurrentSessionTitle(sessionId)) {
+            const titleSignal = (
+              abortController && !abortController.signal.aborted
+                ? abortController
+                : createAbortController()
+            ).signal
+            void generateSessionTitle(text, titleSignal)
+              .then(title => {
+                // Empty result: let the next message try again
+                if (!title) {
+                  autoTitleAttempted = false
+                  return
+                }
+                // A title set while generating wins
+                if (getCurrentSessionTitle(sessionId)) return
+                saveAiGeneratedTitle(sessionId as UUID, title)
+              })
+              .catch(e => {
+                autoTitleAttempted = false
+                logError(e)
+              })
+          }
+        }
       }
 
       const fileAttachments = extractInboundAttachments(message)
