@@ -57,7 +57,6 @@ import {
   writeTeamFileAsync,
 } from '../../utils/swarm/teamHelpers.js'
 import {
-  assignTeammateColor,
   createTeammatePaneInSwarmView,
   enablePaneBorderStatus,
   isInsideTmux,
@@ -379,7 +378,7 @@ async function handleSpawnSplitPane(
   const insideTmux = await isInsideTmux()
 
   // Assign a unique color to this teammate
-  const teammateColor = assignTeammateColor(teammateId)
+  const teammateColor = context.teammateColors.assign(teammateId)
 
   // Create a pane in the swarm view
   // - Inside tmux: splits current window (leader on left, teammates on right)
@@ -582,7 +581,7 @@ async function handleSpawnSeparateWindow(
   await ensureSession(SWARM_SESSION_NAME)
 
   // Assign a unique color to this teammate
-  const teammateColor = assignTeammateColor(teammateId)
+  const teammateColor = context.teammateColors.assign(teammateId)
 
   // Create a new window for this teammate
   const createWindowResult = await execFileNoThrow(TMUX_COMMAND, [
@@ -873,7 +872,7 @@ async function handleSpawnInProcess(
   const teammateId = formatAgentId(sanitizedName, teamName)
 
   // Assign a unique color to this teammate
-  const teammateColor = assignTeammateColor(teammateId)
+  const teammateColor = context.teammateColors.assign(teammateId)
 
   // Look up custom agent definition if agent_type is provided
   let agentDefinition: CustomAgentDefinition | undefined
@@ -955,7 +954,7 @@ async function handleSpawnInProcess(
           [leadAgentId]: {
             name: TEAM_LEAD_NAME,
             agentType: TEAM_LEAD_NAME,
-            color: assignTeammateColor(leadAgentId),
+            color: context.teammateColors.assign(leadAgentId),
             tmuxSessionName: 'in-process',
             tmuxPaneId: 'leader',
             cwd: getCwd(),
