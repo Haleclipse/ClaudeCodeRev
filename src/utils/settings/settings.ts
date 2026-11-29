@@ -44,6 +44,7 @@ import {
   setCachedSettingsForSource,
   setSessionSettingsCache,
 } from './settingsCache.js'
+import { settingsChanged } from './settingsChanged.js'
 import { type SettingsJson, SettingsSchema } from './types.js'
 import {
   filterInvalidPermissionRules,
@@ -513,6 +514,13 @@ export function updateSettingsForSource(
     )
     logError(error)
     return { error }
+  }
+
+  try {
+    settingsChanged.emit(source)
+  } catch (error) {
+    for (const e of error instanceof AggregateError ? error.errors : [error])
+      logError(e)
   }
 
   return { error: null }

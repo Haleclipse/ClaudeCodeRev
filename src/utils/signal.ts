@@ -34,7 +34,19 @@ export function createSignal<Args extends unknown[] = []>(): Signal<Args> {
       }
     },
     emit(...args) {
-      for (const listener of listeners) listener(...args)
+      let errors: unknown[] | undefined
+      for (const listener of listeners) {
+        try {
+          listener(...args)
+        } catch (error) {
+          ;(errors ??= []).push(error)
+        }
+      }
+      if (errors) {
+        throw errors.length === 1
+          ? errors[0]
+          : new AggregateError(errors, 'Signal listener(s) threw')
+      }
     },
     clear() {
       listeners.clear()
