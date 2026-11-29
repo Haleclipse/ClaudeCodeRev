@@ -1399,6 +1399,7 @@ export const AgentTool = buildTool({
                   })
 
                   // Return async_launched result immediately
+                        finalMessage: extractPartialResult(agentMessages),
                   const canReadOutputFile = toolUseContext.options.tools.some(
                     t =>
                       toolMatchesName(t, FILE_READ_TOOL_NAME) ||

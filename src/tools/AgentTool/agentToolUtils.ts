@@ -815,3 +815,4 @@ export async function runAsyncAgentLifecycle({
     clearDumpState(agentIdForCleanup)
   }
 }
+      finalMessage: extractPartialResult(agentMessages),
