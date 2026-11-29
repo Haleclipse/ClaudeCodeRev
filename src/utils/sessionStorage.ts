@@ -2228,6 +2228,8 @@ function findTimestampFallbackParent(
   let bestDelta = Infinity
   for (const candidate of messages.values()) {
     if (seen.has(candidate.uuid)) continue
+    // Don't bridge the main chain onto subagent messages (or vice versa).
+    if (candidate.isSidechain !== child.isSidechain) continue
     const time = new Date(candidate.timestamp).getTime()
     if (Number.isNaN(time)) continue
     const delta = childTime - time
@@ -3704,6 +3706,9 @@ export async function loadTranscriptFile(
   const contextCollapseCommits: ContextCollapseCommitEntry[] = []
   // Last-wins — later entries supersede.
   let contextCollapseSnapshot: ContextCollapseSnapshotEntry | undefined
+  // uuid of the last non-sidechain message written (file order). Anchors
+  // leafUuids below when there are several leaves.
+  let lastMainUuid: UUID | undefined
 
   // Bridge map for legacy progress entries: progress_uuid → progress_parent_uuid.
   // PR #24099 removed progress from isTranscriptMessage, so old transcripts with
@@ -3736,6 +3741,7 @@ export async function loadTranscriptFile(
         entry.parentUuid = progressBridge.get(entry.parentUuid) ?? null
       }
       messages.set(entry.uuid, entry)
+      if (!entry.isSidechain) lastMainUuid = entry.uuid
       // Compact boundary: prior marble-origami-commit entries reference
       // messages that won't be in the post-boundary chain. Both load paths
       // stream pre-boundary entries through here, so discard them here.
@@ -3925,6 +3931,31 @@ export async function loadTranscriptFile(
       logEvent('tengu_transcript_parent_cycle', {})
     }
 
+    // Several leaves: anchor on the last-written main-chain message. Walk up
+    // from it to the first user/assistant message and keep that as the only
+    // leaf, so a large session doesn't resume onto a dead branch.
+    if (
+      !opts?.keepAllLeaves &&
+      leafUuids.size > 1 &&
+      lastMainUuid &&
+      messages.has(lastMainUuid)
+    ) {
+      const seen = new Set<UUID>()
+      let current: TranscriptMessage | undefined = messages.get(lastMainUuid)
+      while (current) {
+        if (seen.has(current.uuid)) break
+        seen.add(current.uuid)
+        if (current.type === 'user' || current.type === 'assistant') {
+          leafUuids.clear()
+          leafUuids.add(current.uuid)
+          break
+        }
+        current = current.parentUuid
+          ? messages.get(current.parentUuid)
+          : undefined
+      }
+    }
+
     return {
       messages,
       summaries,
@@ -3964,6 +3995,7 @@ async function loadSessionFile(sessionId: UUID): Promise<{
   contentReplacements: Map<UUID, ContentReplacementRecord[]>
   contextCollapseCommits: ContextCollapseCommitEntry[]
   contextCollapseSnapshot: ContextCollapseSnapshotEntry | undefined
+  leafUuids: Set<UUID>
 }> {
   const sessionFile = join(
     getSessionProjectDir() ?? getProjectDir(getOriginalCwd()),
@@ -4019,6 +4051,7 @@ export async function getLastSessionLog(
     contentReplacements,
     contextCollapseCommits,
     contextCollapseSnapshot,
+    leafUuids,
   } = await loadSessionFile(sessionId)
   if (messages.size === 0) return null
   // Prime getSessionMessages cache so recordTranscript (called after REPL
@@ -4033,8 +4066,14 @@ export async function getLastSessionLog(
     )
   }
 
-  // Find the most recent non-sidechain message
-  const lastMessage = findLatestMessage(messages.values(), m => !m.isSidechain)
+  // Find the most recent non-sidechain user / assistant message among the leaves
+  const lastMessage = findLatestMessage(
+    messages.values(),
+    m =>
+      leafUuids.has(m.uuid) &&
+      !m.isSidechain &&
+      (m.type === 'user' || m.type === 'assistant'),
+  )
   if (!lastMessage) return null
 
   // Build the transcript chain from the last message
