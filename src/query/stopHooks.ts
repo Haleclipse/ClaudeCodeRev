@@ -5,7 +5,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
-import type { ToolUseContext } from '../Tool.js'
+import { type ToolUseContext, toolMatchesName } from '../Tool.js'
 import type { HookProgress } from '../types/hooks.js'
 import type {
   AssistantMessage,
@@ -46,6 +46,14 @@ const extractMemoriesModule = feature('EXTRACT_MEMORIES')
 const jobClassifierModule = feature('TEMPLATES')
   ? (require('../jobs/classifier.js') as typeof import('../jobs/classifier.js'))
   : null
+const briefGateModule =
+  feature('KAIROS') || feature('KAIROS_BRIEF')
+    ? (require('../tools/BriefTool/briefGate.js') as typeof import('../tools/BriefTool/briefGate.js'))
+    : null
+const briefPromptModule =
+  feature('KAIROS') || feature('KAIROS_BRIEF')
+    ? (require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js'))
+    : null
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -167,8 +175,75 @@ export async function* handleStopHooks(
     await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
   }
 
+  // Brief mode: a main-thread turn that ends without calling the Brief tool
+  // (and hasn't been reminded this turn, tracked by BRIEF_ENFORCE_SENTINEL)
+  // gets one blocking reminder so the model answers again.
+  let briefReminder: Message | null = null
+  if (
+    querySource.startsWith('repl_main_thread') &&
+    briefGateModule?.isBriefEnabled() &&
+    briefPromptModule &&
+    !toolUseContext.agentId &&
+    toolUseContext.options.tools.some(t =>
+      toolMatchesName(t, briefPromptModule.BRIEF_TOOL_NAME),
+    )
+  ) {
+    try {
+      const lastUserIndex = messagesForQuery.findLastIndex(
+        m => m.type === 'user' && !m.isMeta && !m.toolUseResult,
+      )
+      const sinceLastUser = messagesForQuery.slice(lastUserIndex + 1)
+      const calledBriefEarlier = sinceLastUser.some(
+        m =>
+          m.type === 'assistant' &&
+          m.message.content.some(
+            block =>
+              block.type === 'tool_use' &&
+              (block.name === briefPromptModule.BRIEF_TOOL_NAME ||
+                block.name === briefPromptModule.LEGACY_BRIEF_TOOL_NAME),
+          ),
+      )
+      const calledBrief =
+        calledBriefEarlier ||
+        assistantMessages.some(m =>
+          m.message.content.some(
+            block =>
+              block.type === 'tool_use' &&
+              (block.name === briefPromptModule.BRIEF_TOOL_NAME ||
+                block.name === briefPromptModule.LEGACY_BRIEF_TOOL_NAME),
+          ),
+        )
+      const alreadyReminded =
+        !calledBrief &&
+        sinceLastUser.some(
+          m =>
+            m.type === 'user' &&
+            m.isMeta &&
+            typeof m.message.content === 'string' &&
+            m.message.content.includes(
+              briefPromptModule.BRIEF_ENFORCE_SENTINEL,
+            ),
+        )
+      if (!calledBrief && !alreadyReminded) {
+        briefReminder = createUserMessage({
+          content: getStopHookMessage({
+            blockingError: `You ended the turn without calling ${briefPromptModule.BRIEF_TOOL_NAME}. ${briefPromptModule.BRIEF_ENFORCE_SENTINEL}`,
+            command: 'brief-mode-enforce',
+          }),
+          isMeta: true,
+        })
+        yield briefReminder
+      }
+    } catch (error) {
+      logForDebugging(`Brief mode enforcement failed: ${errorMessage(error)}`, {
+        level: 'error',
+      })
+    }
+  }
+
   try {
-    const blockingErrors = []
+    const blockingErrors: Message[] = []
+    if (briefReminder) blockingErrors.push(briefReminder)
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
 
@@ -465,6 +540,9 @@ export async function* handleStopHooks(
       `Stop hook failed: ${errorMessage(error)}`,
       'warning',
     )
-    return { blockingErrors: [], preventContinuation: false }
+    return {
+      blockingErrors: briefReminder ? [briefReminder] : [],
+      preventContinuation: false,
+    }
   }
 }
