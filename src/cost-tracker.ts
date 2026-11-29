@@ -45,6 +45,7 @@ import {
 import { isFastModeEnabled } from './utils/fastMode.js'
 import { formatDuration, formatNumber } from './utils/format.js'
 import type { FpsMetrics } from './utils/fpsTracker.js'
+import { isShuttingDown } from './utils/gracefulShutdown.js'
 import { getCanonicalName } from './utils/model/model.js'
 import { calculateUSDCost } from './utils/modelCost.js'
 export {
@@ -153,6 +154,7 @@ export function saveCurrentSessionCosts(fpsMetrics?: FpsMetrics): void {
     lastTotalWebSearchRequests: getTotalWebSearchRequests(),
     lastFpsAverage: fpsMetrics?.averageFps,
     lastFpsLow1Pct: fpsMetrics?.low1PctFps,
+    lastGracefulShutdown: isShuttingDown(),
     lastModelUsage: mapValues(getModelUsage(), usage => ({
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,

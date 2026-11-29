@@ -90,6 +90,10 @@ export type ProjectConfig = {
   lastTotalWebSearchRequests?: number
   lastFpsAverage?: number
   lastFpsLow1Pct?: number
+  // Written false when useCostSummary mounts and true by
+  // saveCurrentSessionCosts during graceful shutdown; reported as
+  // last_session_graceful_shutdown in the next session's tengu_exit.
+  lastGracefulShutdown?: boolean
   lastSessionId?: string
   lastModelUsage?: Record<
     string,

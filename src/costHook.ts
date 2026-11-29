@@ -1,12 +1,25 @@
 import { useEffect } from 'react'
 import { formatTotalCost, saveCurrentSessionCosts } from './cost-tracker.js'
 import { hasConsoleBillingAccess } from './utils/billing.js'
+import {
+  getCurrentProjectConfig,
+  saveCurrentProjectConfig,
+} from './utils/config.js'
 import type { FpsMetrics } from './utils/fpsTracker.js'
+import { isShuttingDown } from './utils/gracefulShutdown.js'
 
 export function useCostSummary(
   getFpsMetrics?: () => FpsMetrics | undefined,
 ): void {
   useEffect(() => {
+    // Stays false unless this session reaches saveCurrentSessionCosts during
+    // graceful shutdown (which writes it back to true).
+    if (getCurrentProjectConfig().lastGracefulShutdown !== false) {
+      saveCurrentProjectConfig(current => ({
+        ...current,
+        lastGracefulShutdown: false,
+      }))
+    }
     const f = () => {
       if (hasConsoleBillingAccess()) {
         process.stdout.write('\n' + formatTotalCost() + '\n')
@@ -16,6 +29,9 @@ export function useCostSummary(
     }
     process.on('exit', f)
     return () => {
+      if (isShuttingDown()) {
+        saveCurrentSessionCosts(getFpsMetrics?.())
+      }
       process.off('exit', f)
     }
   }, [])
