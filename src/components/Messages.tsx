@@ -992,7 +992,9 @@ const MessagesImpl = ({
       ) {
         const tr = msg.message.content.find(b => b.type === 'tool_result')
         if (tr && 'tool_use_id' in tr) {
-          const tu = lookups.toolUseByToolUseID.get(tr.tool_use_id)
+          const tu = lookupsRef.current.toolUseByToolUseID.get(
+            tr.tool_use_id,
+          )
           const tool = tu && findToolByName(tools, tu.name)
           const extracted = tool?.extractSearchText?.(
             msg.toolUseResult as never,
@@ -1011,7 +1013,7 @@ const MessagesImpl = ({
       searchTextCache.set(msg, lowered)
       return lowered
     },
-    [tools, lookups, searchTextCache],
+    [tools, searchTextCache],
   )
 
   return (
