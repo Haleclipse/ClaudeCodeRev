@@ -51,6 +51,10 @@ export type LogSelectorProps = {
   onLogsChanged?: () => void
   onLoadMore?: (count: number) => void
   initialSearchQuery?: string
+  /** True while the session list is (re)loading; shows " · Refreshing…". */
+  isLoading?: boolean
+  /** Bumped on each reload: in-flight agentic / deep search is cleared, the query is kept. */
+  reloadGeneration?: number
   showAllProjects?: boolean
   onToggleAllProjects?: () => void
   onAgenticSearch?: (
@@ -183,10 +187,13 @@ export function LogSelector({
   onLogsChanged,
   onLoadMore,
   initialSearchQuery,
+  isLoading = false,
+  reloadGeneration = 0,
   showAllProjects = false,
   onToggleAllProjects,
   onAgenticSearch,
 }: LogSelectorProps): React.ReactNode {
+  'use no memo'
   const terminalSize = useModalOrTerminalSize(useTerminalSize())
   const columns = forceWidth === undefined ? terminalSize.columns : forceWidth
   const exitState = useExitOnCtrlCDWithKeybindings(onCancel)
@@ -216,7 +223,7 @@ export function LogSelector({
   const [focusedIndex, setFocusedIndex] = React.useState(1)
   const [viewMode, setViewMode] = React.useState<
     'list' | 'preview' | 'rename' | 'search'
-  >('list')
+  >(initialSearchQuery ? 'search' : 'list')
   const [previewLog, setPreviewLog] = React.useState<LogOption | null>(null)
   const prevFocusedIdRef = React.useRef<string | null>(null)
 
@@ -395,7 +402,8 @@ export function LogSelector({
   React.useEffect(() => {
     if (!isDeepSearchEnabled || !debouncedDeepSearchQuery || !fuseIndex) {
       setDeepSearchResults(null)
-      setIsSearching(false)
+      // Still debouncing a query: keep the searching indicator
+      if (!deferredSearchQuery) setIsSearching(false)
       return
     }
 
@@ -441,7 +449,12 @@ export function LogSelector({
     return () => {
       clearTimeout(timeoutId)
     }
-  }, [debouncedDeepSearchQuery, fuseIndex, isDeepSearchEnabled])
+  }, [
+    debouncedDeepSearchQuery,
+    deferredSearchQuery,
+    fuseIndex,
+    isDeepSearchEnabled,
+  ])
 
   // Merge title matches with async deep search results
   const { filteredLogs, snippets } = React.useMemo(() => {
@@ -661,8 +674,9 @@ export function LogSelector({
 
   const exitSearchMode = React.useCallback(() => {
     setViewMode('list')
+    setSearchQuery('')
     logEvent('tengu_session_search_toggled', { enabled: false })
-  }, [])
+  }, [setSearchQuery])
 
   const enterSearchMode = React.useCallback(() => {
     setViewMode('search')
@@ -714,6 +728,17 @@ export function LogSelector({
       })
     }
   }, [searchQuery, onAgenticSearch, isAgenticSearchEnabled, logs])
+
+  // On reload, cancel and clear agentic / deep search results (keep the query)
+  React.useEffect(() => {
+    if (reloadGeneration === 0) return
+    agenticSearchAbortRef.current?.abort()
+    setAgenticSearchState(prev =>
+      prev.status === 'idle' ? prev : { status: 'idle' },
+    )
+    setIsAgenticSearchOptionFocused(false)
+    setDeepSearchResults(null)
+  }, [reloadGeneration])
 
   // Clear agentic search results/error when query changes
   React.useEffect(() => {
@@ -888,8 +913,9 @@ export function LogSelector({
           return
         } else if (e.key === 'down') {
           e.preventDefault()
-          // Move focus to the session list
+          // Move focus to the session list (back to search when it's empty)
           setIsAgenticSearchOptionFocused(false)
+          if (displayedLogs.length === 0) setViewMode('search')
           return
         } else if (e.key === 'up') {
           e.preventDefault()
@@ -898,6 +924,17 @@ export function LogSelector({
           setIsAgenticSearchOptionFocused(false)
           return
         }
+      }
+
+      // Empty list: navigation keys go to the search box
+      if (
+        displayedLogs.length === 0 &&
+        !isAgenticSearchOptionFocused &&
+        (e.key === 'up' || e.key === 'down' || e.key === 'return')
+      ) {
+        e.preventDefault()
+        setViewMode('search')
+        return
       }
 
       const keyIsNotCtrlOrMeta = !e.ctrl && !e.meta
@@ -926,6 +963,7 @@ export function LogSelector({
       } else if (lowerInput === '/' && keyIsNotCtrlOrMeta) {
         e.preventDefault()
         setViewMode('search')
+        setIsAgenticSearchOptionFocused(false)
         logEvent('tengu_session_search_toggled', { enabled: true })
       } else if (e.ctrl && e.key === 'r' && focusedLog) {
         e.preventDefault()
@@ -940,7 +978,6 @@ export function LogSelector({
           messageCount: focusedLog.messageCount,
         })
       } else if (
-        focusedLog &&
         keyIsNotCtrlOrMeta &&
         e.key.length > 0 &&
         // Named keys (f1, pageup, …) are not text
@@ -950,6 +987,7 @@ export function LogSelector({
         // Any printable character enters search mode and starts typing
         e.preventDefault()
         setViewMode('search')
+        setIsAgenticSearchOptionFocused(false)
         setSearchQuery(e.key)
         logEvent('tengu_session_search_toggled', { enabled: true })
       }
@@ -1027,6 +1065,7 @@ export function LogSelector({
               ({focusedIndex} of {displayedLogs.length})
             </Text>
           )}
+          {isLoading && <Text dimColor> · Refreshing…</Text>}
         </Text>
       </Box>
       <SearchBox
@@ -1083,6 +1122,20 @@ export function LogSelector({
           </Text>
         </Box>
       )}
+
+      {/* Search settled with no matches */}
+      {viewMode === 'search' &&
+        Boolean(searchQuery.trim()) &&
+        filteredLogs.length === 0 &&
+        !isSearching &&
+        !isLoading &&
+        agenticSearchState.status === 'idle' && (
+          <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
+            <Text dimColor italic>
+              No sessions match "{searchQuery}".
+            </Text>
+          </Box>
+        )}
 
       {/* Agentic search option - first item in list when searching */}
       {Boolean(searchQuery.trim()) &&
