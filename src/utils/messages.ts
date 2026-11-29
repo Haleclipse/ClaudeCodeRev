@@ -1546,6 +1546,24 @@ export function reorderAttachmentsForAPI(
   messages: Message[],
   dropVirtual = false,
 ): Message[] {
+  // Nothing to move or drop: return the input array unchanged.
+  let needsReorder = false
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]!
+    if (
+      message.type === 'attachment' ||
+      (dropVirtual &&
+        (message.type === 'user' || message.type === 'assistant') &&
+        message.isVirtual)
+    ) {
+      needsReorder = true
+      break
+    }
+  }
+  if (!needsReorder) {
+    return messages
+  }
+
   // We build `result` backwards (push) and reverse once at the end — O(N).
   // Using unshift inside the loop would be O(N²).
   const result: Message[] = []
@@ -1955,26 +1973,33 @@ function smooshSystemReminderSiblings(
 function sanitizeErrorToolResultContent(
   messages: (UserMessage | AssistantMessage)[],
 ): (UserMessage | AssistantMessage)[] {
-  return messages.map(msg => {
-    if (msg.type !== 'user') return msg
+  // Copy-on-write: block arrays and the message array are copied only when a
+  // block actually changes; otherwise the input array is returned.
+  let result: (UserMessage | AssistantMessage)[] | undefined
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]!
+    if (msg.type !== 'user') continue
     const content = msg.message.content
-    if (!Array.isArray(content)) return msg
+    if (!Array.isArray(content)) continue
 
-    let changed = false
-    const newContent = content.map(b => {
-      if (b.type !== 'tool_result' || !b.is_error) return b
+    let newContent: typeof content | undefined
+    for (let j = 0; j < content.length; j++) {
+      const b = content[j]!
+      if (b.type !== 'tool_result' || !b.is_error) continue
       const trContent = b.content
-      if (!Array.isArray(trContent)) return b
-      if (trContent.every(c => c.type === 'text')) return b
-      changed = true
+      if (!Array.isArray(trContent)) continue
+      if (trContent.every(c => c.type === 'text')) continue
       const texts = trContent.filter(c => c.type === 'text').map(c => c.text)
       const textOnly: TextBlockParam[] =
         texts.length > 0 ? [{ type: 'text', text: texts.join('\n\n') }] : []
-      return { ...b, content: textOnly }
-    })
-    if (!changed) return msg
-    return { ...msg, message: { ...msg.message, content: newContent } }
-  })
+      if (!newContent) newContent = content.slice()
+      newContent[j] = { ...b, content: textOnly }
+    }
+    if (!newContent) continue
+    if (!result) result = messages.slice()
+    result[i] = { ...msg, message: { ...msg.message, content: newContent } }
+  }
+  return result ?? messages
 }
 
 /**
@@ -2269,44 +2294,58 @@ export function normalizeMessagesForAPI(
         // like 'caller' from tool_use blocks, as these are only valid with the
         // tool search beta header
         const toolSearchEnabled = isToolSearchEnabledOptimistic()
-        const normalizedMessage: AssistantMessage = {
-          ...message,
-          message: {
-            ...message.message,
-            content: message.message.content.map(block => {
-              if (block.type === 'tool_use') {
-                const tool = tools.find(t => toolMatchesName(t, block.name))
-                const normalizedInput = tool
-                  ? normalizeToolInputForAPI(
-                      tool,
-                      block.input as Record<string, unknown>,
-                    )
-                  : block.input
-                const canonicalName = tool?.name ?? block.name
+        const content = message.message.content
+        // Copy-on-write: the content array and the message are copied only
+        // when a tool_use block actually changes.
+        let newContent: typeof content | undefined
+        for (let i = 0; i < content.length; i++) {
+          const block = content[i]!
+          if (block.type !== 'tool_use') continue
+          const tool = tools.find(t => toolMatchesName(t, block.name))
+          const normalizedInput = tool
+            ? normalizeToolInputForAPI(
+                tool,
+                block.input as Record<string, unknown>,
+              )
+            : block.input
+          const canonicalName = tool?.name ?? block.name
 
-                // When tool search is enabled, preserve all fields including 'caller'
-                if (toolSearchEnabled) {
-                  return {
-                    ...block,
-                    name: canonicalName,
-                    input: normalizedInput,
-                  }
-                }
+          // When tool search is enabled, preserve all fields including 'caller'
+          // (a block whose input and name are unchanged is kept as-is)
+          if (
+            toolSearchEnabled &&
+            normalizedInput === block.input &&
+            canonicalName === block.name
+          ) {
+            continue
+          }
 
-                // When tool search is NOT enabled, explicitly construct tool_use
-                // block with only standard API fields to avoid sending fields like
-                // 'caller' that may be stored in sessions from tool search runs
-                return {
-                  type: 'tool_use' as const,
-                  id: block.id,
-                  name: canonicalName,
-                  input: normalizedInput,
-                }
+          newContent ??= content.slice()
+          // When tool search is NOT enabled, explicitly construct tool_use
+          // block with only standard API fields to avoid sending fields like
+          // 'caller' that may be stored in sessions from tool search runs
+          newContent[i] = toolSearchEnabled
+            ? {
+                ...block,
+                name: canonicalName,
+                input: normalizedInput,
               }
-              return block
-            }),
-          },
+            : {
+                type: 'tool_use' as const,
+                id: block.id,
+                name: canonicalName,
+                input: normalizedInput,
+              }
         }
+        const normalizedMessage: AssistantMessage = newContent
+          ? {
+              ...message,
+              message: {
+                ...message.message,
+                content: newContent,
+              },
+            }
+          : message
         let merged = false
 
         // Find a previous assistant message with the same message ID and merge.
@@ -2527,6 +2566,18 @@ export function mergeUserMessages(a: UserMessage, b: UserMessage): UserMessage {
 function mergeAdjacentUserMessages(
   msgs: (UserMessage | AssistantMessage)[],
 ): (UserMessage | AssistantMessage)[] {
+  // Nothing to merge: return the input array unchanged.
+  let hasAdjacentUsers = false
+  for (let i = 1; i < msgs.length; i++) {
+    if (msgs[i]!.type === 'user' && msgs[i - 1]!.type === 'user') {
+      hasAdjacentUsers = true
+      break
+    }
+  }
+  if (!hasAdjacentUsers) {
+    return msgs
+  }
+
   const out: (UserMessage | AssistantMessage)[] = []
   for (const m of msgs) {
     const prev = out.at(-1)
@@ -5108,7 +5159,22 @@ export function filterWhitespaceOnlyAssistantMessages(
 export function filterWhitespaceOnlyAssistantMessages(
   messages: Message[],
 ): Message[] {
+  // Scan first so the common case (nothing to filter) returns the input array.
   let hasChanges = false
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]!
+    if (message.type !== 'assistant') continue
+    const content = message.message.content
+    if (!Array.isArray(content) || content.length === 0) continue
+    if (hasOnlyWhitespaceTextContent(content)) {
+      hasChanges = true
+      break
+    }
+  }
+
+  if (!hasChanges) {
+    return messages
+  }
 
   const filtered = messages.filter(message => {
     if (message.type !== 'assistant') {
@@ -5122,7 +5188,6 @@ export function filterWhitespaceOnlyAssistantMessages(
     }
 
     if (hasOnlyWhitespaceTextContent(content)) {
-      hasChanges = true
       logEvent('tengu_filtered_whitespace_only_assistant', {
         messageUUID:
           message.uuid as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -5132,10 +5197,6 @@ export function filterWhitespaceOnlyAssistantMessages(
 
     return true
   })
-
-  if (!hasChanges) {
-    return messages
-  }
 
   // Removing assistant messages may leave adjacent user messages that need
   // merging (the API requires alternating user/assistant roles).
@@ -5166,47 +5227,38 @@ export function filterWhitespaceOnlyAssistantMessages(
 function ensureNonEmptyAssistantContent(
   messages: (UserMessage | AssistantMessage)[],
 ): (UserMessage | AssistantMessage)[] {
-  if (messages.length === 0) {
-    return messages
-  }
-
-  let hasChanges = false
-  const result = messages.map((message, index) => {
+  // Copy-on-write: the array is copied only when the first placeholder is
+  // inserted; otherwise the input array is returned.
+  let result: (UserMessage | AssistantMessage)[] | undefined
+  // Skip the final message (allowed to be empty for prefill)
+  const lastIndex = messages.length - 1
+  for (let index = 0; index < lastIndex; index++) {
+    const message = messages[index]!
     // Skip non-assistant messages
-    if (message.type !== 'assistant') {
-      return message
-    }
-
-    // Skip the final message (allowed to be empty for prefill)
-    if (index === messages.length - 1) {
-      return message
-    }
+    if (message.type !== 'assistant') continue
 
     // Check if content is empty
     const content = message.message.content
-    if (Array.isArray(content) && content.length === 0) {
-      hasChanges = true
-      logEvent('tengu_fixed_empty_assistant_content', {
-        messageUUID:
-          message.uuid as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        messageIndex: index,
-      })
+    if (!Array.isArray(content) || content.length > 0) continue
 
-      return {
-        ...message,
-        message: {
-          ...message.message,
-          content: [
-            { type: 'text' as const, text: NO_CONTENT_MESSAGE, citations: [] },
-          ],
-        },
-      }
+    logEvent('tengu_fixed_empty_assistant_content', {
+      messageUUID:
+        message.uuid as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      messageIndex: index,
+    })
+    if (!result) result = messages.slice()
+    result[index] = {
+      ...message,
+      message: {
+        ...message.message,
+        content: [
+          { type: 'text' as const, text: NO_CONTENT_MESSAGE, citations: [] },
+        ],
+      },
     }
+  }
 
-    return message
-  })
-
-  return hasChanges ? result : messages
+  return result ?? messages
 }
 
 /**
@@ -5247,15 +5299,21 @@ export function filterOrphanedThinkingOnlyMessages(
     }
   }
 
-  // Second pass: filter out thinking-only messages that are truly orphaned
-  const filtered = messages.filter(msg => {
+  // Second pass: filter out thinking-only messages that are truly orphaned.
+  // Copy-on-write: the output array starts at the first removal; until then
+  // the input array is returned unchanged.
+  let filtered: Message[] | undefined
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]!
     if (msg.type !== 'assistant') {
-      return true
+      filtered?.push(msg)
+      continue
     }
 
     const content = msg.message.content
     if (!Array.isArray(content) || content.length === 0) {
-      return true
+      filtered?.push(msg)
+      continue
     }
 
     // Check if ALL content blocks are thinking blocks
@@ -5264,7 +5322,8 @@ export function filterOrphanedThinkingOnlyMessages(
     )
 
     if (!allThinking) {
-      return true // Has non-thinking content, keep it
+      filtered?.push(msg) // Has non-thinking content, keep it
+      continue
     }
 
     // It's thinking-only. Keep it if there's another message with same id
@@ -5273,7 +5332,8 @@ export function filterOrphanedThinkingOnlyMessages(
       msg.message.id &&
       messageIdsWithNonThinkingContent.has(msg.message.id)
     ) {
-      return true
+      filtered?.push(msg)
+      continue
     }
 
     // Truly orphaned - no other message with same id has content to merge with
@@ -5284,10 +5344,10 @@ export function filterOrphanedThinkingOnlyMessages(
         .id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       blockCount: content.length,
     })
-    return false
-  })
+    if (!filtered) filtered = messages.slice(0, i)
+  }
 
-  return filtered
+  return filtered ?? messages
 }
 
 /**
