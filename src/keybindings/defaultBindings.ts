@@ -71,6 +71,7 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       'meta+o': 'chat:fastMode',
       'meta+t': 'chat:thinkingToggle',
       enter: 'chat:submit',
+      'ctrl+j': 'chat:newline',
       up: 'history:previous',
       down: 'history:next',
       // Editing shortcuts (defined here, migration in progress)
@@ -128,6 +129,12 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
     },
   },
   {
+    context: 'Doctor',
+    bindings: {
+      f: 'doctor:fix',
+    },
+  },
+  {
     context: 'Confirmation',
     bindings: {
       y: 'confirm:yes',
@@ -166,6 +173,23 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       // q — pager convention (less, tmux copy-mode). Transcript is a modal
       // reading view with no prompt, so q-as-literal-char has no owner.
       q: 'transcript:exit',
+      // Pager navigation (less / vim style)
+      'ctrl+u': 'scroll:halfPageUp',
+      'ctrl+d': 'scroll:halfPageDown',
+      'ctrl+b': 'scroll:fullPageUp',
+      'ctrl+f': 'scroll:fullPageDown',
+      'ctrl+n': 'scroll:lineDown',
+      'ctrl+p': 'scroll:lineUp',
+      g: 'scroll:top',
+      'shift+g': 'scroll:bottom',
+      j: 'scroll:lineDown',
+      k: 'scroll:lineUp',
+      space: 'scroll:fullPageDown',
+      b: 'scroll:fullPageUp',
+      up: 'scroll:lineUp',
+      down: 'scroll:lineDown',
+      home: 'scroll:top',
+      end: 'scroll:bottom',
     },
   },
   {
@@ -209,6 +233,13 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       // useInput so they can conditionally propagate.
       'ctrl+shift+c': 'selection:copy',
       'cmd+c': 'selection:copy',
+      // Extend the selection
+      'shift+left': 'selection:extendLeft',
+      'shift+right': 'selection:extendRight',
+      'shift+up': 'selection:extendUp',
+      'shift+down': 'selection:extendDown',
+      'shift+home': 'selection:extendLineStart',
+      'shift+end': 'selection:extendLineEnd',
     },
   },
   {

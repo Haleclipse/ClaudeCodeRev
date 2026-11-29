@@ -31,6 +31,7 @@ export const KEYBINDING_CONTEXTS = [
   'Plugin',
   'Scroll',
   'MessageActions',
+  'Doctor',
 ] as const
 
 /**
@@ -67,6 +68,7 @@ export const KEYBINDING_CONTEXT_DESCRIPTIONS: Record<
   Scroll: 'When a scrollable view is focused (fullscreen layout)',
   MessageActions:
     'When the message actions menu is open (fullscreen layout)',
+  Doctor: 'When the /doctor diagnostics screen is open',
 }
 
 /**
@@ -174,6 +176,8 @@ export const KEYBINDING_ACTIONS = [
   // Plugin dialog actions
   'plugin:toggle',
   'plugin:install',
+  // Doctor screen actions
+  'doctor:fix',
   // Permission dialog actions
   'permission:toggleDebug',
   // Settings config panel actions
@@ -196,6 +200,12 @@ export const KEYBINDING_ACTIONS = [
   // Selection actions (fullscreen layout)
   'selection:copy',
   'selection:clear',
+  'selection:extendLeft',
+  'selection:extendRight',
+  'selection:extendUp',
+  'selection:extendDown',
+  'selection:extendLineStart',
+  'selection:extendLineEnd',
 ] as const
 
 /**

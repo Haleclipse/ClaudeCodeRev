@@ -87,12 +87,19 @@ function buildKeystroke(input: string, key: Key): ParsedKeystroke | null {
   // This is legacy terminal behavior - we should NOT record this as a modifier
   // for the escape key itself, otherwise chord matching will fail.
   const effectiveMeta = key.escape ? false : key.meta
+  // A lone uppercase letter counts as shifted even without the shift flag,
+  // so "G" matches a "shift+g" binding.
+  const effectiveShift =
+    key.shift ||
+    (input.length === 1 &&
+      input !== input.toLowerCase() &&
+      input === input.toUpperCase())
 
   return {
     key: keyName,
     ctrl: key.ctrl,
     alt: effectiveMeta,
-    shift: key.shift,
+    shift: effectiveShift,
     meta: effectiveMeta,
     super: key.super,
   }
