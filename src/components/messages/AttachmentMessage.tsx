@@ -15,7 +15,7 @@ import type { Theme } from 'src/utils/theme.js'
 import { UserImageMessage } from './UserImageMessage.js'
 import { toInkColor } from '../../utils/ink.js'
 import { jsonParse } from '../../utils/slowOperations.js'
-import { plural } from '../../utils/stringUtils.js'
+import { plural, textBefore } from '../../utils/stringUtils.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import {
@@ -389,8 +389,18 @@ export function AttachmentMessage({
       ) {
         return null
       }
-      // Full hook output is logged to debug log via hookEvents.ts
-      return <Line color="error">{attachment.hookName} hook error</Line>
+      // Full hook output is logged to debug log via hookEvents.ts; only the
+      // first line of stderr (or stdout) is shown under the error line
+      const firstLine = getHookErrorFirstLine(
+        attachment.stderr,
+        attachment.stdout,
+      )
+      return (
+        <>
+          <Line color="error">{attachment.hookName} hook error</Line>
+          {firstLine ? <Line color="error">{firstLine}</Line> : null}
+        </>
+      )
     }
     case 'hook_error_during_execution':
       // Stop hooks are rendered as a summary in SystemStopHookSummaryMessage
@@ -550,6 +560,32 @@ function TeammateTaskStatus({
       </Text>
     </Box>
   )
+}
+
+/**
+ * First non-empty line of a hook's error output (stderr, falling back to
+ * stdout), with any "Expected schema:" appendix dropped and lines over 200
+ * characters truncated. Empty string when there is nothing to show.
+ */
+function getHookErrorFirstLine(
+  stderr: string | undefined,
+  stdout: string | undefined,
+): string {
+  const output = stderr?.trim() ? stderr : stdout?.trim() ? stdout : ''
+  if (!output) return ''
+  const text = textBefore(output, '\n\nExpected schema:').trim()
+  let start = 0
+  let newline = text.indexOf('\n')
+  while (newline !== -1) {
+    const line = text.slice(start, newline).trim()
+    if (line) {
+      return line.length > 200 ? line.slice(0, 200) + '…' : line
+    }
+    start = newline + 1
+    newline = text.indexOf('\n', start)
+  }
+  const last = text.slice(start).trim()
+  return last.length > 200 ? last.slice(0, 200) + '…' : last
 }
 // We allow setting dimColor to false here to help work around the dim-bold bug.
 // https://github.com/chalk/chalk/issues/290
