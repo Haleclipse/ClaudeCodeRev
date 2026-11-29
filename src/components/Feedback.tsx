@@ -31,7 +31,7 @@ import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import {
   extractTeammateTranscriptsFromTasks,
   getTranscriptPath,
-  loadAllSubagentTranscriptsFromDisk,
+  loadAllSubagentTranscripts,
 } from '../utils/sessionStorage.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { firstLineOf } from '../utils/stringUtils.js'
@@ -235,7 +235,7 @@ export function Feedback({
     const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
 
     const [diskTranscripts, rawTranscriptJsonl] = await Promise.all([
-      loadAllSubagentTranscriptsFromDisk(),
+      loadAllSubagentTranscripts(),
       loadRawTranscriptJsonl(),
     ])
     const teammateTranscripts =
@@ -286,6 +286,10 @@ export function Feedback({
       if (result.feedbackId) {
         setFeedbackId(result.feedbackId)
         logEvent('tengu_bug_report_submitted', {
+          // The first attempt was too large and the stripped retry succeeded
+          retried_after_too_large: String(
+            !initialResult.success && initialResult.payloadTooLarge === true,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           feedback_id:
             result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           last_assistant_message_id:
@@ -302,6 +306,18 @@ export function Feedback({
       }
       setStep('done')
     } else {
+      if (result.failureReason) {
+        logEvent('tengu_bug_report_failed', {
+          reason:
+            result.failureReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          status_code: String(
+            result.statusCode ?? '',
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          first_attempt_too_large: String(
+            !initialResult.success && initialResult.payloadTooLarge === true,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      }
       if (result.isZdrOrg) {
         setError(
           'Feedback collection is not available for organizations with custom data retention policies.',
@@ -705,6 +721,18 @@ function sanitizeAndLogError(err: unknown): void {
   }
 }
 
+type FeedbackFailureReason =
+  | 'payload_too_large_precheck'
+  | 'auth_error'
+  | 'missing_feedback_id'
+  | 'http_error'
+  | 'payload_too_large_range_error'
+  | 'payload_too_large_413'
+  | 'payload_too_large_timeout'
+  | 'zdr_org'
+  | 'timeout'
+  | 'network_error'
+
 async function submitFeedback(
   data: FeedbackData,
   signal?: AbortSignal,
@@ -713,6 +741,8 @@ async function submitFeedback(
   feedbackId?: string
   isZdrOrg?: boolean
   payloadTooLarge?: boolean
+  failureReason?: FeedbackFailureReason
+  statusCode?: number
 }> {
   if (isEssentialTrafficOnly()) {
     return { success: false }
@@ -727,7 +757,11 @@ async function submitFeedback(
     )
     payloadBytes = body.length
     if (payloadBytes > MAX_FEEDBACK_PAYLOAD_BYTES) {
-      return { success: false, payloadTooLarge: true }
+      return {
+        success: false,
+        payloadTooLarge: true,
+        failureReason: 'payload_too_large_precheck',
+      }
     }
 
     // Ensure OAuth token is fresh before getting auth headers
@@ -736,7 +770,7 @@ async function submitFeedback(
 
     const authResult = getAuthHeaders()
     if (authResult.error) {
-      return { success: false }
+      return { success: false, failureReason: 'auth_error' }
     }
 
     const headers: Record<string, string> = {
@@ -765,13 +799,17 @@ async function submitFeedback(
           'Failed to submit feedback: request did not return feedback_id',
         ),
       )
-      return { success: false }
+      return { success: false, failureReason: 'missing_feedback_id' }
     }
 
     sanitizeAndLogError(
       new Error('Failed to submit feedback:' + response.status),
     )
-    return { success: false }
+    return {
+      success: false,
+      failureReason: 'http_error',
+      statusCode: response.status,
+    }
   } catch (err) {
     // Handle cancellation/abort - don't log as error
     if (axios.isCancel(err)) {
@@ -779,17 +817,30 @@ async function submitFeedback(
     }
 
     if (err instanceof RangeError) {
-      return { success: false, payloadTooLarge: true }
+      return {
+        success: false,
+        payloadTooLarge: true,
+        failureReason: 'payload_too_large_range_error',
+      }
     }
     if (axios.isAxiosError(err)) {
       if (err.response?.status === 413) {
-        return { success: false, payloadTooLarge: true }
+        return {
+          success: false,
+          payloadTooLarge: true,
+          failureReason: 'payload_too_large_413',
+          statusCode: 413,
+        }
       }
       if (
         err.code === 'ECONNABORTED' &&
         payloadBytes > MAX_FEEDBACK_PAYLOAD_BYTES / 8
       ) {
-        return { success: false, payloadTooLarge: true }
+        return {
+          success: false,
+          payloadTooLarge: true,
+          failureReason: 'payload_too_large_timeout',
+        }
       }
     }
 
@@ -804,11 +855,29 @@ async function submitFeedback(
             'Cannot submit feedback because custom data retention settings are enabled',
           ),
         )
-        return { success: false, isZdrOrg: true }
+        return {
+          success: false,
+          isZdrOrg: true,
+          failureReason: 'zdr_org',
+          statusCode: 403,
+        }
       }
     }
     // Use our safe error logging function to avoid leaking API keys
     sanitizeAndLogError(err)
-    return { success: false }
+    if (axios.isAxiosError(err) && err.response) {
+      return {
+        success: false,
+        failureReason: 'http_error',
+        statusCode: err.response.status,
+      }
+    }
+    return {
+      success: false,
+      failureReason:
+        axios.isAxiosError(err) && err.code === 'ECONNABORTED'
+          ? 'timeout'
+          : 'network_error',
+    }
   }
 }
