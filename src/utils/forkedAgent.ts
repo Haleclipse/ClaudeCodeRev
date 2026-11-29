@@ -547,18 +547,19 @@ export async function runForkedAgent({
   // same as the main thread — identical post-repair prefix keeps the cache hit.
   const initialMessages: Message[] = [...forkContextMessages, ...promptMessages]
 
-  // Generate agent ID and record initial messages for transcript
+  // Generate agent ID and record the prompt messages for transcript
+  // (forkContextMessages are not recorded)
   // When skipTranscript is set, skip agent ID creation and all transcript I/O
   const agentId = skipTranscript ? undefined : createAgentId(forkLabel)
   let lastRecordedUuid: UUID | null = null
   if (agentId) {
-    await recordSidechainTranscript(initialMessages, agentId).catch(err =>
+    await recordSidechainTranscript(promptMessages, agentId).catch(err =>
       logForDebugging(
         `Forked agent [${forkLabel}] failed to record initial transcript: ${err}`,
       ),
     )
     // Track the last recorded message UUID for parent chain continuity
-    lastRecordedUuid = initialMessages.at(-1)?.uuid ?? null
+    lastRecordedUuid = promptMessages.at(-1)?.uuid ?? null
   }
 
   const turnLimit = maxTurns ?? DEFAULT_FORK_MAX_TURNS
