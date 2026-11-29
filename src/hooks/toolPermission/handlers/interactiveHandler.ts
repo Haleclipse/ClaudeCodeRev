@@ -74,6 +74,9 @@ function handleInteractivePermission(
   // remove the abort listener — not just the timer callback.
   let checkmarkAbortHandler: (() => void) | undefined
   const bridgeRequestId = bridgeCallbacks ? randomUUID() : undefined
+  // Hoisted so every local settle path (not only abort) can drop the bridge
+  // response subscription.
+  let bridgeUnsubscribe: (() => void) | undefined
   // Hoisted so local/hook/classifier wins can remove the pending channel
   // entry. No "tell remote to dismiss" equivalent — the text sits in your
   // phone, and a stale "yes abc123" after local-resolve falls through
@@ -143,6 +146,7 @@ function handleInteractivePermission(
         })
         bridgeCallbacks.cancelRequest(bridgeRequestId)
       }
+      bridgeUnsubscribe?.()
       channelUnsubscribe?.()
       ctx.logCancelled()
       ctx.logDecision(
@@ -167,6 +171,7 @@ function handleInteractivePermission(
         })
         bridgeCallbacks.cancelRequest(bridgeRequestId)
       }
+      bridgeUnsubscribe?.()
       channelUnsubscribe?.()
 
       resolveOnce(
@@ -190,6 +195,7 @@ function handleInteractivePermission(
         })
         bridgeCallbacks.cancelRequest(bridgeRequestId)
       }
+      bridgeUnsubscribe?.()
       channelUnsubscribe?.()
 
       ctx.logDecision(
@@ -223,6 +229,7 @@ function handleInteractivePermission(
         if (bridgeCallbacks && bridgeRequestId) {
           bridgeCallbacks.cancelRequest(bridgeRequestId)
         }
+        bridgeUnsubscribe?.()
         channelUnsubscribe?.()
         ctx.removeFromQueue()
         ctx.logDecision({ decision: 'accept', source: 'config' })
@@ -253,11 +260,13 @@ function handleInteractivePermission(
     )
 
     const signal = ctx.toolUseContext.abortController.signal
-    const unsubscribe = bridgeCallbacks.onResponse(
+    bridgeUnsubscribe = bridgeCallbacks.onResponse(
       bridgeRequestId,
       response => {
         if (!claim()) return // Local user/hook/classifier already responded
-        signal.removeEventListener('abort', unsubscribe)
+        if (bridgeUnsubscribe) {
+          signal.removeEventListener('abort', bridgeUnsubscribe)
+        }
         clearClassifierChecking(ctx.toolUseID)
         clearClassifierIndicator()
         ctx.removeFromQueue()
@@ -294,7 +303,7 @@ function handleInteractivePermission(
       },
     )
 
-    signal.addEventListener('abort', unsubscribe, { once: true })
+    signal.addEventListener('abort', bridgeUnsubscribe, { once: true })
   }
 
   // Channel permission relay — races alongside the bridge block above. Send a
@@ -372,6 +381,7 @@ function handleInteractivePermission(
           if (bridgeCallbacks && bridgeRequestId) {
             bridgeCallbacks.cancelRequest(bridgeRequestId)
           }
+          bridgeUnsubscribe?.()
 
           if (response.behavior === 'allow') {
             ctx.logDecision(
@@ -424,6 +434,7 @@ function handleInteractivePermission(
       if (bridgeCallbacks && bridgeRequestId) {
         bridgeCallbacks.cancelRequest(bridgeRequestId)
       }
+      bridgeUnsubscribe?.()
       channelUnsubscribe?.()
       ctx.removeFromQueue()
       resolveOnce(hookDecision)
@@ -456,6 +467,7 @@ function handleInteractivePermission(
           if (bridgeCallbacks && bridgeRequestId) {
             bridgeCallbacks.cancelRequest(bridgeRequestId)
           }
+          bridgeUnsubscribe?.()
           channelUnsubscribe?.()
           clearClassifierChecking(ctx.toolUseID)
 

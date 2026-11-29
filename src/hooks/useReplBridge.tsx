@@ -435,7 +435,8 @@ export function useReplBridge(
             const handler = pendingPermissionHandlers.get(requestId)
             if (!handler) {
               logForDebugging(
-                `[bridge:repl] No handler for control_response request_id=${requestId}`,
+                `[bridge:repl] No handler for control_response request_id=${requestId} (late response after local resolve, or unknown id)`,
+                { level: 'verbose' },
               )
               return
             }
@@ -659,6 +660,7 @@ export function useReplBridge(
               },
               cancelRequest(requestId) {
                 handle.sendControlCancelRequest(requestId)
+                pendingPermissionHandlers.delete(requestId)
               },
               onResponse(requestId, handler) {
                 pendingPermissionHandlers.set(requestId, handler)
