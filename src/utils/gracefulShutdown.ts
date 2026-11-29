@@ -44,6 +44,7 @@ import { isEnvTruthy } from './envUtils.js'
 import { getCurrentSessionTitle, sessionIdExists } from './sessionStorage.js'
 import { sleep } from './sleep.js'
 import { profileReport } from './startupProfiler.js'
+import { getLastWorktreeName } from './worktreeSession.js'
 
 /**
  * Clean up terminal modes synchronously before process exit.
@@ -172,11 +173,14 @@ function printResumeHint(): void {
       } else {
         resumeArg = sessionId
       }
+      // Include --worktree <name> when the session ran in a worktree
+      const worktreeName = getLastWorktreeName()
+      const worktreeArg = worktreeName ? `--worktree ${worktreeName} ` : ''
 
       writeSync(
         1,
         chalk.dim(
-          `\nResume this session with:\nclaude --resume ${resumeArg}\n`,
+          `\nResume this session with:\nclaude ${worktreeArg}--resume ${resumeArg}\n`,
         ),
       )
       resumeHintPrinted = true

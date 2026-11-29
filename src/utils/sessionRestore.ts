@@ -361,16 +361,36 @@ type ResumeLoadResult = {
  * project.currentSessionWorktree with the stale transcript value, so
  * re-assert the fresh worktree here before adoptResumedSessionFile writes
  * it back to disk.
+ *
+ * Without a worktree session in the log: null (worktree explicitly exited)
+ * leaves the cwd alone; otherwise, when projectPath is given and differs
+ * from the cwd, cd into it so resuming another project's session lands in
+ * that project's directory.
  */
 export function restoreWorktreeForResume(
   worktreeSession: PersistedWorktreeSession | null | undefined,
+  projectPath?: string,
 ): void {
   const fresh = getCurrentWorktreeSession()
   if (fresh) {
     saveWorktreeState(fresh)
     return
   }
-  if (!worktreeSession) return
+  if (!worktreeSession) {
+    if (worktreeSession === null) return
+    if (!projectPath || getCwd() === projectPath) return
+    try {
+      process.chdir(projectPath)
+    } catch {
+      return
+    }
+    setCwd(projectPath)
+    setOriginalCwd(getCwd())
+    clearMemoryFileCaches()
+    clearSystemPromptSections()
+    getPlansDirectory.cache.clear?.()
+    return
+  }
 
   try {
     process.chdir(worktreeSession.worktreePath)
@@ -409,8 +429,11 @@ export function restoreWorktreeForResume(
  * Not needed by CLI --resume/--continue: those run once at startup where
  * getCurrentWorktreeSession() is only truthy if --worktree was used (fresh
  * worktree that should take precedence, handled by the re-assert above).
+ *
+ * When targetPath is the current worktree's path (the session being resumed
+ * is in this worktree), the cwd is left in place.
  */
-export function exitRestoredWorktree(): void {
+export function exitRestoredWorktree(targetPath?: string): void {
   const current = getCurrentWorktreeSession()
   if (!current) return
 
@@ -420,6 +443,7 @@ export function exitRestoredWorktree(): void {
   clearMemoryFileCaches()
   clearSystemPromptSections()
   getPlansDirectory.cache.clear?.()
+  if (current.worktreePath === targetPath) return
 
   try {
     process.chdir(current.originalCwd)

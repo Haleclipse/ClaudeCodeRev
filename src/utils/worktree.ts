@@ -46,6 +46,11 @@ import {
 } from './settings/settings.js'
 import { sleep } from './sleep.js'
 import { isInITerm2 } from './swarm/backends/detection.js'
+import {
+  clearLastWorktreeName,
+  getCurrentWorktreeSession,
+  setCurrentWorktreeSession,
+} from './worktreeSession.js'
 
 const VALID_WORKTREE_SLUG_SEGMENT = /^[a-zA-Z0-9._-]+$/
 const MAX_WORKTREE_SLUG_LENGTH = 64
@@ -155,19 +160,17 @@ export type WorktreeSession = {
   usedSparsePaths?: boolean
 }
 
-let currentWorktreeSession: WorktreeSession | null = null
-
-export function getCurrentWorktreeSession(): WorktreeSession | null {
-  return currentWorktreeSession
-}
+// Session state lives in the worktreeSession leaf module.
+export { getCurrentWorktreeSession }
 
 /**
  * Restore the worktree session on --resume. The caller must have already
  * verified the directory exists (via process.chdir) and set the bootstrap
- * state (cwd, originalCwd).
+ * state (cwd, originalCwd). Also records the worktree name for the exit
+ * resume hint.
  */
 export function restoreWorktreeSession(session: WorktreeSession | null): void {
-  currentWorktreeSession = session
+  setCurrentWorktreeSession(session)
 }
 
 export function generateTmuxSessionName(
@@ -781,6 +784,7 @@ export async function createWorktreeForSession(
   validateWorktreeSlug(slug)
 
   const originalCwd = getCwd()
+  let session: WorktreeSession
 
   // Try hook-based worktree creation first (allows user-configured VCS)
   if (hasWorktreeCreateHook()) {
@@ -789,7 +793,7 @@ export async function createWorktreeForSession(
       `Created hook-based worktree at: ${hookResult.worktreePath}`,
     )
 
-    currentWorktreeSession = {
+    session = {
       originalCwd,
       worktreePath: hookResult.worktreePath,
       worktreeName: slug,
@@ -824,7 +828,7 @@ export async function createWorktreeForSession(
       creationDurationMs = Date.now() - createStart
     }
 
-    currentWorktreeSession = {
+    session = {
       originalCwd,
       worktreePath,
       worktreeName: slug,
@@ -839,28 +843,32 @@ export async function createWorktreeForSession(
     }
   }
 
+  setCurrentWorktreeSession(session)
+
   // Save to project config for persistence
   saveCurrentProjectConfig(current => ({
     ...current,
-    activeWorktreeSession: currentWorktreeSession ?? undefined,
+    activeWorktreeSession: session,
   }))
 
-  return currentWorktreeSession
+  return session
 }
 
 export async function keepWorktree(): Promise<void> {
-  if (!currentWorktreeSession) {
+  const session = getCurrentWorktreeSession()
+  if (!session) {
     return
   }
 
   try {
-    const { worktreePath, originalCwd, worktreeBranch } = currentWorktreeSession
+    const { worktreePath, originalCwd, worktreeBranch } = session
 
     // Change back to original directory first
     process.chdir(originalCwd)
 
-    // Clear the session but keep the worktree intact
-    currentWorktreeSession = null
+    // Clear the session but keep the worktree intact (the last worktree name
+    // stays recorded for the exit resume hint)
+    setCurrentWorktreeSession(null)
 
     // Update config
     saveCurrentProjectConfig(current => ({
@@ -882,13 +890,13 @@ export async function keepWorktree(): Promise<void> {
 }
 
 export async function cleanupWorktree(): Promise<void> {
-  if (!currentWorktreeSession) {
+  const session = getCurrentWorktreeSession()
+  if (!session) {
     return
   }
 
   try {
-    const { worktreePath, originalCwd, worktreeBranch, hookBased } =
-      currentWorktreeSession
+    const { worktreePath, originalCwd, worktreeBranch, hookBased } = session
 
     // Change back to original directory first
     process.chdir(originalCwd)
@@ -925,8 +933,9 @@ export async function cleanupWorktree(): Promise<void> {
       }
     }
 
-    // Clear the session
-    currentWorktreeSession = null
+    // Clear the session and the last worktree name
+    setCurrentWorktreeSession(null)
+    clearLastWorktreeName()
 
     // Update config
     saveCurrentProjectConfig(current => ({
@@ -967,7 +976,7 @@ export async function cleanupWorktree(): Promise<void> {
 /**
  * Create a lightweight worktree for a subagent.
  * Reuses getOrCreateWorktree/performPostCreationSetup but does NOT touch
- * global session state (currentWorktreeSession, process.chdir, project config).
+ * global session state (worktree session, process.chdir, project config).
  * Falls back to hook-based creation if not in a git repository.
  */
 export async function createAgentWorktree(
@@ -1183,7 +1192,7 @@ export async function cleanupStaleAgentWorktrees(
   }
 
   const cutoffMs = cutoffDate.getTime()
-  const currentPath = currentWorktreeSession?.worktreePath
+  const currentPath = getCurrentWorktreeSession()?.worktreePath
   let removed = 0
 
   for (const slug of entries) {
