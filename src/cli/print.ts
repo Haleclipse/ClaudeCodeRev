@@ -5001,6 +5001,8 @@ function emitLoadError(
   message: string,
   outputFormat: string | undefined,
 ): void {
+  process.stderr.write(message + '\n')
+  logForDebugging(message, { level: 'error' })
   if (outputFormat === 'stream-json') {
     const errorResult = {
       type: 'result',
@@ -5019,8 +5021,6 @@ function emitLoadError(
       errors: [message],
     }
     process.stdout.write(jsonStringify(errorResult) + '\n')
-  } else {
-    process.stderr.write(message + '\n')
   }
 }
 
