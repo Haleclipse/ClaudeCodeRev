@@ -5,7 +5,6 @@ import { killTask } from '../../tasks/LocalShellTask/killShellTasks.js'
 import { spawnShellTask } from '../../tasks/LocalShellTask/LocalShellTask.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { exec } from '../../utils/Shell.js'
-import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
 import { bashToolHasPermission } from '../BashTool/bashPermissions.js'
 import { shouldUseSandbox } from '../BashTool/shouldUseSandbox.js'
 import {
@@ -17,6 +16,7 @@ import {
   MAX_SUPPRESSION_MS,
 } from './monitorEvents.js'
 import {
+  getMonitorToolPromptSuffix,
   isMonitorToolEnabled,
   MONITOR_TOOL_NAME,
   MONITOR_TOOL_PROMPT,
@@ -103,8 +103,7 @@ async function runMonitor(
   context: ToolUseContext,
 ): Promise<{ data: Output }> {
   const { description, timeout_ms: timeoutMs, persistent } = input
-  const { abortController, toolUseId, agentId } = context
-  const setAppState = context.setAppStateForTasks ?? context.setAppState
+  const { abortController, toolUseId, agentId, taskRegistry } = context
   const taskRef: { id?: string } = {}
   let suppressedCount = 0
   let suppressionStartedAt: number | undefined
@@ -122,6 +121,7 @@ async function runMonitor(
           description,
           `[${suppressedCount} events suppressed — output rate too high. Consider using TaskStop to restart this monitor with a more selective filter.]`,
           taskRef.id,
+          { isHousekeeping: true },
         )
         suppressedCount = 0
         if (
@@ -145,14 +145,10 @@ async function runMonitor(
         description,
         `[Monitor stopped — your script produced too much output (${suppressedCount} events suppressed over ${Math.round((Date.now() - suppressionStartedAt) / 1000)}s). Write a new monitor command that filters more aggressively — pipe through grep --line-buffered, awk, or a wrapper script that only emits the specific events you need.]`,
         taskRef.id,
+        { isHousekeeping: true },
       )
-      if (taskRef.id) {
-        emitTaskTerminatedSdk(taskRef.id, 'stopped', {
-          toolUseId,
-          summary: description,
-        })
-        killTask(taskRef.id, setAppState)
-      }
+      // killTask emits the SDK 'stopped' event.
+      if (taskRef.id) killTask(taskRef.id, taskRegistry)
     }
   })
   const shellCommand = await exec(command, abortController.signal, 'bash', {
@@ -166,6 +162,7 @@ async function runMonitor(
     }),
     onStdout: batcher.onData,
     sessionEnvVars: context.sessionEnvVars,
+    tmuxSocket: context.tmuxSocket,
   })
   const handle = await spawnShellTask(
     {
@@ -178,8 +175,8 @@ async function runMonitor(
     },
     {
       abortController,
-      getAppState: context.getAppState,
-      setAppState,
+      taskRegistry,
+      abortSpeculation: context.abortSpeculation,
     },
   )
   taskRef.id = handle.taskId
@@ -191,12 +188,9 @@ async function runMonitor(
           description,
           '[Monitor timed out — re-arm if needed.]',
           handle.taskId,
+          { isHousekeeping: true },
         )
-        emitTaskTerminatedSdk(handle.taskId, 'stopped', {
-          toolUseId,
-          summary: description,
-        })
-        killTask(handle.taskId, setAppState)
+        killTask(handle.taskId, taskRegistry)
       }, timeoutMs)
   void shellCommand.result.then(() => {
     if (timeout) clearTimeout(timeout)
@@ -247,10 +241,10 @@ export const MonitorTool = buildTool({
   ...monitorToolBase,
   searchHint: 'stream events from a background script as live notifications',
   async description() {
-    return MONITOR_TOOL_PROMPT
+    return MONITOR_TOOL_PROMPT + getMonitorToolPromptSuffix()
   },
   async prompt() {
-    return MONITOR_TOOL_PROMPT
+    return MONITOR_TOOL_PROMPT + getMonitorToolPromptSuffix()
   },
   get inputSchema(): InputSchema {
     return inputSchema()

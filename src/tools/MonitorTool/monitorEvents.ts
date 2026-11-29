@@ -10,14 +10,17 @@ export function enqueueMonitorEvent(
   description: string,
   content: string,
   taskId?: string,
+  opts?: { isHousekeeping?: boolean },
 ): void {
   const taskIdLine = taskId
     ? `\n<${TASK_ID_TAG}>${escapeXml(taskId)}</${TASK_ID_TAG}>`
     : ''
+  // Housekeeping suffix: opts.isHousekeeping is read, the suffix is '' in this build.
+  const housekeepingSuffix = (opts?.isHousekeeping, '')
   const message = `<${TASK_NOTIFICATION_TAG}>${taskIdLine}
 <${SUMMARY_TAG}>Monitor event: "${escapeXml(description)}"</${SUMMARY_TAG}>
 <event>${escapeXml(content)}</event>
-</${TASK_NOTIFICATION_TAG}>`
+</${TASK_NOTIFICATION_TAG}>${housekeepingSuffix}`
   enqueuePendingNotification({
     value: message,
     mode: 'task-notification',
