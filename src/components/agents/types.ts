@@ -19,6 +19,7 @@ export type ModeState =
   | { mode: 'create-agent' }
   | ({ mode: 'edit-agent' } & WithAgent & WithPreviousMode)
   | ({ mode: 'delete-confirm' } & WithAgent & WithPreviousMode)
+  | ({ mode: 'run-agent' } & WithAgent & WithPreviousMode)
 
 export type AgentValidationResult = {
   isValid: boolean

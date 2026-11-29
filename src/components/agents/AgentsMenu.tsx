@@ -3,10 +3,19 @@ import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import type { CommandResultDisplay } from '../../commands.js'
+import {
+  DOWN_ARROW,
+  LEFT_ARROW,
+  RIGHT_ARROW,
+  UP_ARROW,
+} from '../../constants/figures.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useMergedTools } from '../../hooks/useMergedTools.js'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, Text } from '../../ink.js'
+import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../../state/AppState.js'
+import { enterTeammateView } from '../../state/teammateViewHelpers.js'
 import type { Tools } from '../../Tool.js'
 import {
   type ResolvedAgent,
@@ -20,19 +29,28 @@ import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { Select } from '../CustomSelect/select.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { Pane } from '../design-system/Pane.js'
+import { Tab, Tabs } from '../design-system/Tabs.js'
+import TextInput from '../TextInput.js'
 import { AgentDetail } from './AgentDetail.js'
 import { AgentEditor } from './AgentEditor.js'
 import { AgentNavigationFooter } from './AgentNavigationFooter.js'
 import { AgentsList } from './AgentsList.js'
 import { deleteAgentFromFile } from './agentFileUtils.js'
 import { CreateAgentWizard } from './new-agent-creation/CreateAgentWizard.js'
+import { RunningAgentsTab } from './RunningAgentsTab.js'
 import type { ModeState } from './types.js'
 
 type Props = {
   tools: Tools
   onExit: (
     result?: string,
-    options?: { display?: CommandResultDisplay },
+    options?: {
+      display?: CommandResultDisplay
+      nextInput?: string
+      submitNextInput?: boolean
+    },
   ) => void
 }
 
@@ -41,17 +59,25 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
     mode: 'list-agents',
     source: 'all',
   })
+  const [selectedTab, setSelectedTab] = useState('running')
   const agentDefinitions = useAppState(s => s.agentDefinitions)
   const mcpTools = useAppState(s => s.mcp.tools)
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
   const tasks = useAppState(s => s.tasks)
+  const usedThisSession = useAppState(s => s.agentTypesInvokedThisSession)
   const setAppState = useSetAppState()
+  const { columns } = useTerminalSize()
   const { allAgents, activeAgents: agents } = agentDefinitions
   const [changes, setChanges] = useState<string[]>([])
+  // Prompt being typed in the run-agent dialog
+  const [runPrompt, setRunPrompt] = useState('')
+  const [runPromptCursorOffset, setRunPromptCursorOffset] = useState(0)
 
-  // Live subagent instances per agent type, shown as "● N running" in the list
-  const runningByType = useMemo(() => {
+  // Live subagent instances per agent type, shown as "● N running" in the
+  // list, and the total shown in the Running tab title
+  const { runningByType, runningCount } = useMemo(() => {
     const counts = new Map<string, number>()
+    let total = 0
     for (const task of Object.values(tasks)) {
       if (
         task.type === 'local_agent' &&
@@ -61,15 +87,21 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
         task.status !== 'killed'
       ) {
         counts.set(task.agentType, (counts.get(task.agentType) ?? 0) + 1)
+        total++
       }
     }
-    return counts
+    return { runningByType: counts, runningCount: total }
   }, [tasks])
 
   // Get MCP tools from app state and merge with local tools
   const mergedTools = useMergedTools(tools, mcpTools, toolPermissionContext)
 
-  useExitOnCtrlCDWithKeybindings()
+  // Double-press ctrl+c/d to exit is active only on the tabbed list
+  const exitState = useExitOnCtrlCDWithKeybindings(
+    undefined,
+    undefined,
+    modeState.mode === 'list-agents',
+  )
 
   const agentsBySource: Record<
     SettingSource | 'all' | 'built-in' | 'plugin',
@@ -145,32 +177,60 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
       const allResolved = resolveAgentOverrides(agentsToShow, agents)
       const resolvedAgents: ResolvedAgent[] = allResolved
 
+      const handleClose = () => {
+        const exitMessage =
+          changes.length > 0
+            ? `Agent changes:\n${changes.join('\n')}`
+            : undefined
+        onExit(exitMessage ?? 'Agents dialog dismissed', {
+          display: changes.length === 0 ? 'system' : undefined,
+        })
+      }
+      const runningTabTitle =
+        runningCount > 0 ? `Running (${runningCount})` : 'Running'
+
       return (
         <>
-          <AgentsList
-            source={modeState.source}
-            agents={resolvedAgents}
-            runningByType={runningByType}
-            onBack={() => {
-              const exitMessage =
-                changes.length > 0
-                  ? `Agent changes:\n${changes.join('\n')}`
-                  : undefined
-              onExit(exitMessage ?? 'Agents dialog dismissed', {
-                display: changes.length === 0 ? 'system' : undefined,
-              })
-            }}
-            onSelect={agent =>
-              setModeState({
-                mode: 'agent-menu',
-                agent,
-                previousMode: modeState,
-              })
-            }
-            onCreateNew={() => setModeState({ mode: 'create-agent' })}
-            changes={changes}
-          />
-          <AgentNavigationFooter />
+          <Pane color="permission">
+            <Tabs
+              title="Agents"
+              color="permission"
+              navFromContent
+              selectedTab={selectedTab}
+              onTabChange={setSelectedTab}
+            >
+              <Tab title={runningTabTitle} id="running">
+                <RunningAgentsTab
+                  onExit={() => onExit(undefined, { display: 'skip' })}
+                />
+              </Tab>
+              <Tab title="Library" id="definitions">
+                <AgentsList
+                  source={modeState.source}
+                  agents={resolvedAgents}
+                  runningByType={runningByType}
+                  usedThisSession={usedThisSession}
+                  onSelect={agent =>
+                    setModeState({
+                      mode: 'agent-menu',
+                      agent,
+                      previousMode: modeState,
+                    })
+                  }
+                  onCreateNew={() => setModeState({ mode: 'create-agent' })}
+                  changes={changes}
+                />
+              </Tab>
+            </Tabs>
+            <Box marginTop={1}>
+              <Text dimColor>
+                {exitState.pending
+                  ? `Press ${exitState.keyName} again to exit`
+                  : `${LEFT_ARROW}/${RIGHT_ARROW} switch tabs · ${UP_ARROW}${DOWN_ARROW} navigate · Enter select · Esc close`}
+              </Text>
+            </Box>
+          </Pane>
+          <AgentsMenuCancelHandler onCancel={handleClose} />
         </>
       )
     }
@@ -198,7 +258,13 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
         agentToUse.source !== 'built-in' &&
         agentToUse.source !== 'plugin' &&
         agentToUse.source !== 'flagSettings'
+      const runningInstanceCount =
+        runningByType.get(agentToUse.agentType) ?? 0
       const menuItems = [
+        { label: 'Run agent', value: 'run' },
+        ...(runningInstanceCount > 0
+          ? [{ label: 'View running instance', value: 'view-running' }]
+          : []),
         { label: 'View agent', value: 'view' },
         ...(isEditable
           ? [
@@ -211,6 +277,31 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
 
       const handleMenuSelect = (value: string): void => {
         switch (value) {
+          case 'run':
+            setRunPrompt('')
+            setRunPromptCursorOffset(0)
+            setModeState({
+              mode: 'run-agent',
+              agent: agentToUse,
+              previousMode: modeState,
+            })
+            break
+          case 'view-running': {
+            // Open the first running instance of this agent type
+            const runningTask = Object.values(tasks).find(
+              task =>
+                task.type === 'local_agent' &&
+                task.agentType === agentToUse.agentType &&
+                task.status !== 'completed' &&
+                task.status !== 'failed' &&
+                task.status !== 'killed',
+            )
+            if (runningTask) {
+              enterTeammateView(runningTask.id, setAppState)
+              onExit(undefined, { display: 'skip' })
+            }
+            break
+          }
           case 'view':
             setModeState({
               mode: 'view-agent',
@@ -346,7 +437,62 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
               />
             </Box>
           </Dialog>
-          <AgentNavigationFooter instructions="Press ↑↓ to navigate, Enter to select, Esc to cancel" />
+          <AgentNavigationFooter
+            instructions={
+              <Text>
+                Press{' '}
+                <KeyboardShortcutHint
+                  chord={['up', 'down']}
+                  format={{ arrowSep: '' }}
+                  action="navigate"
+                />
+                {', '}
+                <KeyboardShortcutHint chord="enter" action="select" />
+                {', '}
+                <KeyboardShortcutHint chord="escape" action="cancel" />
+              </Text>
+            }
+          />
+        </>
+      )
+    }
+
+    case 'run-agent': {
+      const agent = modeState.agent
+      return (
+        <>
+          <Dialog
+            title={`Run ${agent.agentType}`}
+            subtitle="Enter a prompt for this subagent"
+            onCancel={() => setModeState(modeState.previousMode)}
+            isCancelActive={false}
+            hideInputGuide
+          >
+            <Box marginTop={1}>
+              <TextInput
+                value={runPrompt}
+                onChange={setRunPrompt}
+                onSubmit={value => {
+                  const prompt = value.trim()
+                  if (!prompt) return
+                  // Close the menu and send "@agent-<type> <prompt>" right away
+                  onExit(undefined, {
+                    display: 'skip',
+                    nextInput: `@agent-${agent.agentType} ${prompt}`,
+                    submitNextInput: true,
+                  })
+                }}
+                onExit={() => setModeState(modeState.previousMode)}
+                focus
+                showCursor
+                columns={columns}
+                cursorOffset={runPromptCursorOffset}
+                onChangeCursorOffset={setRunPromptCursorOffset}
+                placeholder="Describe the task…"
+              />
+            </Box>
+          </Dialog>
+          <AgentNavigationFooter instructions="Enter to run · Esc to go back" />
         </>
       )
     }
@@ -385,4 +531,16 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
     default:
       return null
   }
+}
+
+/**
+ * Esc (confirm:no) on the tabbed agents list closes the menu; renders nothing.
+ */
+function AgentsMenuCancelHandler({
+  onCancel,
+}: {
+  onCancel: () => void
+}): null {
+  useKeybinding('confirm:no', onCancel, { context: 'Confirmation' })
+  return null
 }
