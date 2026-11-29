@@ -1,6 +1,6 @@
 import { feature } from 'bun:bundle'
 import { useEffect, useRef } from 'react'
-import { getSessionCronTasks } from '../bootstrap/state.js'
+import { getProjectRoot, getSessionCronTasks } from '../bootstrap/state.js'
 import { TICK_TAG } from '../constants/xml.js'
 import { useAppStateStore, useSetAppState } from '../state/AppState.js'
 import { isTerminalTaskStatus } from '../Task.js'
@@ -12,7 +12,11 @@ import { isKairosCronEnabled } from '../tools/ScheduleCronTool/prompt.js'
 import type { Message } from '../types/message.js'
 import { getCronJitterConfig } from '../utils/cronJitterConfig.js'
 import { createCronScheduler } from '../utils/cronScheduler.js'
-import { nextCronRunMs, removeCronTasks } from '../utils/cronTasks.js'
+import {
+  type CronTask,
+  nextCronRunMs,
+  removeCronTasks,
+} from '../utils/cronTasks.js'
 import { logForDebugging } from '../utils/debug.js'
 import { enqueuePendingNotification } from '../utils/messageQueueManager.js'
 import { createScheduledTaskFireMessage } from '../utils/messages.js'
@@ -38,6 +42,13 @@ const proactiveModule =
     ? require('../proactive/index.js')
     : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+// Gated; contents not visible in this build.
+const routinesModule: {
+  getRoutineCronTasks: (
+    projectRoot: string,
+    routine: string,
+  ) => Promise<CronTask[]>
+} | null = null
 
 /**
  * REPL wrapper for the cron scheduler. Mounts the scheduler once and tears
@@ -90,6 +101,8 @@ export function useScheduledTasks({
         // waiting on this response.
         workload: WORKLOAD_CRON,
       })
+    // Gated; contents not visible in this build.
+    const routine: string | undefined = undefined
 
     const scheduler = createCronScheduler({
       // Missed-task surfacing (onFire fallback). Teammate crons are always
@@ -134,6 +147,10 @@ export function useScheduledTasks({
       assistantMode,
       getJitterConfig: getCronJitterConfig,
       isKilled: () => !isKairosCronEnabled(),
+      getExtraTasks:
+        routinesModule && routine
+          ? () => routinesModule.getRoutineCronTasks(getProjectRoot(), routine)
+          : undefined,
     })
     scheduler.start()
     // Proactive mode: surface the next tick fire time from session cron tasks.
