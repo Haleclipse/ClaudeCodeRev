@@ -8,6 +8,7 @@ import {
   collectReplIds,
   isChainParticipant,
   recordTranscript,
+  transcriptCursorEnd,
 } from '../utils/sessionStorage.js'
 
 /**
@@ -16,8 +17,14 @@ import {
  *
  * @param messages The current conversation messages
  * @param ignore When true, messages will not be recorded to the transcript
+ * @param isLoading When true, messages are recorded only up to the first
+ *   assistant message whose stop_reason is still null
  */
-export function useLogMessages(messages: Message[], ignore: boolean = false) {
+export function useLogMessages(
+  messages: Message[],
+  ignore: boolean = false,
+  isLoading: boolean = false,
+) {
   const teamContext = useAppState(s => s.teamContext)
 
   // messages is append-only between compactions, so track where we left off
@@ -36,9 +43,13 @@ export function useLogMessages(messages: Message[], ignore: boolean = false) {
   // needs ids from earlier slices; rescanning the full array each render
   // would defeat the incremental slicing above.
   const replIdsRef = useRef(new Set<string>())
+  const scannedLengthRef = useRef(0)
 
   useEffect(() => {
-    if (ignore) return
+    if (ignore) {
+      scannedLengthRef.current = messages.length
+      return
+    }
 
     const currentFirstUuid = messages[0]?.uuid as UUID | undefined
     const prevLength = lastRecordedLengthRef.current
@@ -63,11 +74,22 @@ export function useLogMessages(messages: Message[], ignore: boolean = false) {
       prevLength > messages.length
 
     const startIndex = isIncremental ? prevLength : 0
-    if (startIndex === messages.length) return
+    const scanFrom =
+      isIncremental || wasFirstRender ? scannedLengthRef.current : startIndex
+    const endIndex = transcriptCursorEnd(
+      messages,
+      Math.max(startIndex, scanFrom),
+      isLoading,
+    )
+    if (!isIncremental) scannedLengthRef.current = endIndex
+    if (endIndex === startIndex) return
 
     // Full array on first call + after compaction: recordTranscript's own
     // O(n) dedup loop handles messagesToKeep interleaving correctly there.
-    const slice = startIndex === 0 ? messages : messages.slice(startIndex)
+    const slice =
+      startIndex === 0 && endIndex === messages.length
+        ? messages
+        : messages.slice(startIndex, endIndex)
     const parentHint = isIncremental ? lastParentUuidRef.current : undefined
     // Full-array pass (first render / compaction / shrink) rebuilds the set.
     if (startIndex === 0) replIdsRef.current.clear()
@@ -122,7 +144,13 @@ export function useLogMessages(messages: Message[], ignore: boolean = false) {
       if (last) lastParentUuidRef.current = last.uuid as UUID
     }
 
-    lastRecordedLengthRef.current = messages.length
+    lastRecordedLengthRef.current = endIndex
     firstMessageUuidRef.current = currentFirstUuid
-  }, [messages, ignore, teamContext?.teamName, teamContext?.selfAgentName])
+  }, [
+    messages,
+    ignore,
+    isLoading,
+    teamContext?.teamName,
+    teamContext?.selfAgentName,
+  ])
 }
