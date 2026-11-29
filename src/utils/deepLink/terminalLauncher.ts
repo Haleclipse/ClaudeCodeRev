@@ -517,7 +517,7 @@ function buildShellCommand(
  * Only used by buildShellCommand() for the AppleScript paths.
  */
 function shellQuote(s: string): string {
-  return `'${s.replace(/'/g, "'\\''")}'`
+  return `'${s.replaceAll("'", "'\\''")}'`
 }
 
 /**
@@ -525,10 +525,10 @@ function shellQuote(s: string): string {
  */
 function appleScriptQuote(s: string): string {
   return `"${s
-    .replace(/\\/g, '\\\\')
-    .replace(/"/g, '\\"')
-    .replace(/\n/g, '\\n')
-    .replace(/\t/g, '\\t')}"`
+    .replaceAll('\\', '\\\\')
+    .replaceAll('"', '\\"')
+    .replaceAll('\n', '\\n')
+    .replaceAll('\t', '\\t')}"`
 }
 
 /**
@@ -538,7 +538,7 @@ function appleScriptQuote(s: string): string {
  * strings interpret `n `t `" etc. and can be escaped out of.
  */
 function psQuote(s: string): string {
-  return `'${s.replace(/'/g, "''")}'`
+  return `'${s.replaceAll("'", "''")}'`
 }
 
 /**
@@ -557,8 +557,8 @@ function psQuote(s: string): string {
 function cmdQuote(arg: string): string {
   const stripped = arg
     .replace(/[\n\t]/g, ' ')
-    .replace(/"/g, '')
-    .replace(/%/g, '%%')
+    .replaceAll('"', '')
+    .replaceAll('%', '%%')
   const escaped = stripped.replace(/(\\+)$/, '$1$1')
   return `"${escaped}"`
 }

@@ -1847,7 +1847,7 @@ function generateBarChart(
       // Use LABEL_MAP if available, otherwise clean up underscores and title case
       const cleanLabel =
         LABEL_MAP[label] ||
-        label.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+        label.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase())
       return `<div class="bar-row">
         <div class="bar-label">${escapeHtml(cleanLabel)}</div>
         <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color}"></div></div>
@@ -1953,7 +1953,7 @@ function generateHtmlReport(
         let html = escapeHtml(p)
         html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
         html = html.replace(/^- /gm, '• ')
-        html = html.replace(/\n/g, '<br>')
+        html = html.replaceAll('\n', '<br>')
         return `<p>${html}</p>`
       })
       .join('\n')

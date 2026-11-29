@@ -42,7 +42,7 @@ function getInstallationPath(): string {
     // Convert to Windows-style path
     const windowsPath = join(homeDir, '.local', 'bin', 'claude.exe')
     // Replace forward slashes with backslashes for Windows display
-    return windowsPath.replace(/\//g, '\\')
+    return windowsPath.replaceAll('/', '\\')
   }
 
   return '~/.local/bin/claude'
