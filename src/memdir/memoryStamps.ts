@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { readFile, stat, utimes, writeFile } from 'fs/promises'
+import { getSessionId } from '../bootstrap/state.js'
 import { getLocalISODate } from '../constants/common.js'
 import { logForDebugging } from '../utils/debug.js'
 import { FRONTMATTER_REGEX } from '../utils/frontmatterParser.js'
@@ -11,12 +12,16 @@ const teamMemPaths = feature('TEAMMEM')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-/** Tiny-memory stamps apply to auto-memory .md files, not team memory. */
+/** Memory stamps apply to auto-memory .md files, not team memory. */
 function isStampableMemoryFile(path: string): boolean {
   if (!path.endsWith('.md')) return false
-  if (!isTinyMemoryEnabled()) return false
   if (feature('TEAMMEM') && teamMemPaths!.isTeamMemPath(path)) return false
   return isAutoMemPath(path)
+}
+
+/** `last_read` stamps are tiny-memory only. */
+function shouldStampLastRead(path: string): boolean {
+  return isTinyMemoryEnabled() && isStampableMemoryFile(path)
 }
 
 /**
@@ -56,14 +61,26 @@ async function rewriteFrontmatter(
   }
 }
 
-/** Add `created: <local date>` to a newly written memory file. */
-export async function stampMemoryCreated(path: string): Promise<void> {
-  if (!isStampableMemoryFile(path)) return
-  const today = getLocalISODate()
-  await rewriteFrontmatter(path, frontmatter => {
-    if (/^created:/m.test(frontmatter)) return null
-    return `${frontmatter}created: ${today}\n`
-  })
+/**
+ * Stamp memory file content before it is written: `created: <local date>`
+ * (tiny memory only) and `originSessionId: <session id>`, each added only when
+ * missing from the frontmatter. Returns the content unchanged when the file
+ * is not stampable, has no frontmatter, or needs no stamp.
+ */
+export function stampMemoryFileContent(path: string, content: string): string {
+  if (!isStampableMemoryFile(path)) return content
+  const match = FRONTMATTER_REGEX.exec(content)
+  if (!match) return content
+  const frontmatter = match[1] ?? ''
+  let updated = frontmatter
+  if (isTinyMemoryEnabled() && !/^created:/m.test(updated)) {
+    updated = `${updated}created: ${getLocalISODate()}\n`
+  }
+  if (!/^originSessionId:/m.test(updated)) {
+    updated = `${updated}originSessionId: ${getSessionId()}\n`
+  }
+  if (updated === frontmatter) return content
+  return `---\n${updated}---\n${content.slice(match[0].length)}`
 }
 
 let stampLastReadImpl: (path: string) => Promise<void> = async () => {}
@@ -75,7 +92,7 @@ let stampLastReadImpl: (path: string) => Promise<void> = async () => {}
 export function enableMemoryLastReadStamps(): void {
   const stampedToday = new Map<string, string>()
   stampLastReadImpl = async path => {
-    if (!isStampableMemoryFile(path)) return
+    if (!shouldStampLastRead(path)) return
     const today = getLocalISODate()
     if (stampedToday.get(path) === today) return
     stampedToday.set(path, today)
