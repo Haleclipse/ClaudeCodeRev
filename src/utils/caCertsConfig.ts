@@ -15,6 +15,7 @@
 
 import { getGlobalConfig } from './config.js'
 import { logForDebugging } from './debug.js'
+import { isSettingSourceEnabled } from './settings/constants.js'
 import { getSettingsForSource } from './settings/settings.js'
 
 /**
@@ -62,8 +63,11 @@ function getExtraCertsPathFromConfig(): string | undefined {
     const globalEnv = globalConfig?.env
     // Only read from user-controlled settings (~/.claude/settings.json),
     // not project-level settings, to prevent malicious projects from
-    // injecting CA certs before the trust dialog.
-    const settings = getSettingsForSource('userSettings')
+    // injecting CA certs before the trust dialog. Skipped when userSettings
+    // is disabled via --setting-sources.
+    const settings = isSettingSourceEnabled('userSettings')
+      ? getSettingsForSource('userSettings')
+      : undefined
     const settingsEnv = settings?.env
 
     logForDebugging(
