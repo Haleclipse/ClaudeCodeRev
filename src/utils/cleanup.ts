@@ -331,6 +331,28 @@ async function cleanupSingleDirectory(
   return result
 }
 
+/**
+ * Remove <config home>/hfi-auth.json when it is older than the cleanup
+ * cutoff.
+ */
+async function cleanupOldHfiAuthFile(): Promise<CleanupResult> {
+  const result: CleanupResult = { messages: 0, errors: 0 }
+  const cutoffDate = getCutoffDate()
+  if (cutoffDate === null) return result
+  const filePath = join(getClaudeConfigHomeDir(), 'hfi-auth.json')
+  try {
+    if (await unlinkIfOld(filePath, cutoffDate, getFsImplementation())) {
+      result.messages++
+    }
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logError(error as Error)
+      result.errors++
+    }
+  }
+  return result
+}
+
 export function cleanupOldPlanFiles(): Promise<CleanupResult> {
   const plansDir = join(getClaudeConfigHomeDir(), 'plans')
   return cleanupSingleDirectory(plansDir, '.md')
@@ -647,6 +669,7 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldFileHistoryBackups()
   await cleanupOldSessionEnvDirs()
   await cleanupOldDebugLogs()
+  await cleanupOldHfiAuthFile()
   const cutoffDate = getCutoffDate()
   if (cutoffDate !== null) {
     await cleanupOldPastes(cutoffDate)
