@@ -62,6 +62,7 @@ import {
   hasAutoModeOptIn,
   hasSkipDangerousModePermissionPrompt,
 } from './utils/settings/settings.js'
+import { withTimeout } from './utils/sleep.js'
 
 export function completeOnboarding(): void {
   saveGlobalConfig(current => ({
@@ -285,6 +286,12 @@ export async function showSetupScreens(
   }
 
   if (onboardingShown) {
+    // Wait up to 1s for GrowthBook before reading the discovery arm.
+    if (!isEnvTruthy(process.env.CLAUBBIT)) {
+      await withTimeout(initializeGrowthBook(), 1000, 'cedar-inlet').catch(
+        () => {},
+      )
+    }
     const { resolveTeamOnboardingDiscoveryArm } = await import(
       './commands/team-onboarding/index.js'
     )
