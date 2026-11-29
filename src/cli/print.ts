@@ -5364,6 +5364,9 @@ export async function loadInitialMessages(
   // Handle resume in print mode (accepts session ID or URL)
   // URLs are [ANT-ONLY]
   if (options.resume) {
+    // failure_reason for tengu_session_resumed if an exception escapes
+    let resumeFailurePhase: 'load_error' | 'processing_error' = 'load_error'
+    const resumeStartedAt = performance.now()
     try {
       logEvent('tengu_resume_print', {})
 
@@ -5388,6 +5391,13 @@ export async function loadInitialMessages(
                 `  ${getSessionIdFromLog(log) ?? '(unknown)'}  (modified ${log.modified.toISOString()})`,
             )
             .join('\n')
+          logEvent('tengu_session_resumed', {
+            entrypoint:
+              'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            success: false,
+            failure_reason:
+              'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
           emitLoadError(
             `Error: --resume "${resumeArg}" matches ${titleMatches.length} sessions. Pass one of these session IDs to disambiguate:\n${candidates}`,
             options.outputFormat,
@@ -5402,6 +5412,13 @@ export async function loadInitialMessages(
         if (resumeArg) {
           errorMessage += `. Provided value "${resumeArg}" is not a UUID and does not match any session title.`
         }
+        logEvent('tengu_session_resumed', {
+          entrypoint:
+            'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          success: false,
+          failure_reason:
+            'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
         emitLoadError(errorMessage, options.outputFormat)
         gracefulShutdownSync(1)
         return { messages: [] }
@@ -5438,6 +5455,7 @@ export async function loadInitialMessages(
         parsedSessionId.sessionId,
         parsedSessionId.jsonlFile || undefined,
       )
+      resumeFailurePhase = 'processing_error'
 
       // hydrateFromCCRv2InternalEvents writes an empty transcript file for
       // fresh sessions (writeFile(sessionFile, '') with zero events), so
@@ -5449,12 +5467,61 @@ export async function loadInitialMessages(
           parsedSessionId.isUrl ||
           isEnvTruthy(process.env.CLAUDE_CODE_USE_CCR_V2)
         ) {
+          // Pre-load messages from the source session named by
+          // CLAUDE_CODE_RESUME_FROM_SESSION, ahead of the SessionStart output
+          let sourceMessages: Message[] = []
+          if (isPersistentRemoteSessionEnabled()) {
+            const sourceSessionId = process.env.CLAUDE_CODE_RESUME_FROM_SESSION
+            if (sourceSessionId) {
+              try {
+                logForDebugging(
+                  `[resume-from] Hydrating from source session ${sourceSessionId}`,
+                )
+                const { prepareApiRequest } = await import(
+                  '../utils/teleport/api.js'
+                )
+                const { teleportFromSessionsAPI } = await import(
+                  '../utils/teleport.js'
+                )
+                const { deserializeMessages } = await import(
+                  '../utils/conversationRecovery.js'
+                )
+                const { accessToken, orgUUID } = await prepareApiRequest()
+                const { log } = await teleportFromSessionsAPI(
+                  sourceSessionId,
+                  orgUUID,
+                  accessToken,
+                )
+                sourceMessages = deserializeMessages(log)
+                logForDebugging(
+                  `[resume-from] Loaded ${sourceMessages.length} messages from ${sourceSessionId}`,
+                )
+              } catch (e) {
+                logForDebugging(
+                  `[resume-from] Failed to hydrate from ${sourceSessionId}: ${errorMessage(e)}`,
+                )
+              }
+            }
+          }
           // Execute SessionStart hooks for startup since we're starting a new session
           return {
-            messages: await (options.sessionStartHooksPromise ??
-              runLifecycleHooks({ kind: 'session-start', source: 'startup' })),
+            messages: [
+              ...sourceMessages,
+              ...(await (options.sessionStartHooksPromise ??
+                runLifecycleHooks({
+                  kind: 'session-start',
+                  source: 'startup',
+                }))),
+            ],
           }
         } else {
+          logEvent('tengu_session_resumed', {
+            entrypoint:
+              'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            success: false,
+            failure_reason:
+              'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
           emitLoadError(
             `No conversation found with session ID: ${parsedSessionId.sessionId}`,
             options.outputFormat,
@@ -5470,6 +5537,13 @@ export async function loadInitialMessages(
           m => m.uuid === options.resumeSessionAt,
         )
         if (index < 0) {
+          logEvent('tengu_session_resumed', {
+            entrypoint:
+              'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            success: false,
+            failure_reason:
+              'processing_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
           emitLoadError(
             `No message found with message.uuid of: ${options.resumeSessionAt}`,
             options.outputFormat,
@@ -5536,6 +5610,12 @@ export async function loadInitialMessages(
         )
       }
 
+      logEvent('tengu_session_resumed', {
+        entrypoint:
+          'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        success: true,
+        resume_duration_ms: Math.round(performance.now() - resumeStartedAt),
+      })
       return {
         messages: result.messages,
         turnInterruptionState: result.turnInterruptionState,
@@ -5543,6 +5623,15 @@ export async function loadInitialMessages(
         agentSetting: result.agentSetting,
       }
     } catch (error) {
+      logEvent('tengu_session_resumed', {
+        entrypoint:
+          'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        success: false,
+        failure_reason:
+          resumeFailurePhase as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        error_name: toError(error)
+          .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
       logError(error)
       const errorMessage =
         error instanceof Error
