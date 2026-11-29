@@ -388,6 +388,8 @@ export function createSubagentContext(
     dynamicSkillDirTriggers: new Set<string>(),
     // Per-subagent: tracks skills surfaced by discovery for was_discovered telemetry (SkillTool.ts:116)
     discoveredSkillNames: new Set<string>(),
+    // Same Map as the parent's (new one when the parent has none)
+    discoveredRemoteSkills: parentContext.discoveredRemoteSkills ?? new Map(),
     // Per-subagent relevant-memory selector conversation
     memorySelector: createMemorySelector(),
     bashRerunAliases: { map: new Map(), nextId: 1 },
