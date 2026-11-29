@@ -306,6 +306,7 @@ import {
   getMainThreadAgentType,
   getAllowedChannels,
   setAllowedChannels,
+  setHasStreamingInput,
   setSdkOAuthTokenRefreshCallback,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
@@ -627,6 +628,8 @@ export async function runHeadless(
     return
   }
 
+  // Streaming (stream-json / SDK) input, as opposed to a single -p prompt
+  setHasStreamingInput(typeof inputPrompt !== 'string')
   const structuredIO = getStructuredIO(inputPrompt, options)
 
   // SDK hosts that can refresh OAuth tokens: 401s without a local refresh
@@ -2263,6 +2266,7 @@ function runHeadlessStreaming(
                   prompt: input,
                   promptUuid: cmd.uuid,
                   isMeta: cmd.isMeta,
+                  stopHookActive: cmd.stopHookActive,
                   fileAttachments: cmd.fileAttachments,
                   cwd: cwd(),
                   tools: allTools,
