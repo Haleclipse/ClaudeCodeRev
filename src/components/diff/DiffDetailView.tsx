@@ -6,6 +6,7 @@ import { Box, Text } from '../../ink.js'
 import { getCwd } from '../../utils/cwd.js'
 import { readFileSafe } from '../../utils/file.js'
 import { firstLineOf } from '../../utils/stringUtils.js'
+import { Annotation } from '../design-system/Annotation.js'
 import { Divider } from '../design-system/Divider.js'
 import { StructuredDiff } from '../StructuredDiff.js'
 
@@ -53,7 +54,7 @@ export function DiffDetailView({
       <Box flexDirection="column" width="100%">
         <Box>
           <Text bold>{filePath}</Text>
-          <Text dimColor> (untracked)</Text>
+          <Annotation>untracked</Annotation>
         </Box>
         <Divider padding={4} />
         <Box flexDirection="column">
@@ -109,7 +110,7 @@ export function DiffDetailView({
     <Box flexDirection="column" width="100%">
       <Box>
         <Text bold>{filePath}</Text>
-        {isTruncated && <Text dimColor> (truncated)</Text>}
+        <Annotation when={isTruncated ?? false}>truncated</Annotation>
       </Box>
 
       <Divider padding={4} />

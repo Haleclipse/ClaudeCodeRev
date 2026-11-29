@@ -976,288 +976,6 @@ function ElicitationFormDialog({
     return { start, end }
   }, [schemaFields.length, maxVisibleFields, currentFieldIndex])
 
-  const hasFieldsAbove = scrollWindow.start > 0
-  const hasFieldsBelow = scrollWindow.end < schemaFields.length
-
-  function renderFormFields(): React.ReactNode {
-    if (!schemaFields.length) return null
-
-    return (
-      <Box flexDirection="column">
-        {hasFieldsAbove && (
-          <Box marginLeft={2}>
-            <Text dimColor>
-              {figures.arrowUp} {scrollWindow.start} more above
-            </Text>
-          </Box>
-        )}
-        {schemaFields
-          .slice(scrollWindow.start, scrollWindow.end)
-          .map((field, visibleIdx) => {
-            const index = scrollWindow.start + visibleIdx
-            const { name, schema, isRequired } = field
-            const isActive = index === currentFieldIndex && !focusedButton
-            const value = formValues[name]
-            const hasValue =
-              value !== undefined && (!Array.isArray(value) || value.length > 0)
-            const error = validationErrors[name]
-
-            // Checkbox: spinner → ⚠ error → ✔ set → * required → space
-            const isResolving = resolvingFields.has(name)
-            const checkbox = isResolving ? (
-              <ResolvingSpinner />
-            ) : error ? (
-              <Text color="error">{figures.warning}</Text>
-            ) : hasValue ? (
-              <Text color="success" dimColor={!isActive}>
-                {figures.tick}
-              </Text>
-            ) : isRequired ? (
-              <Text color="error">*</Text>
-            ) : (
-              <Text> </Text>
-            )
-
-            // Selection color matches field status
-            const selectionColor = error
-              ? 'error'
-              : hasValue
-                ? 'success'
-                : isRequired
-                  ? 'error'
-                  : 'suggestion'
-
-            const activeColor = isActive ? selectionColor : undefined
-
-            const label = (
-              <Text color={activeColor} bold={isActive}>
-                {schema.title || name}
-              </Text>
-            )
-
-            // Render the value portion based on field type
-            let valueContent: React.ReactNode
-            let accordionContent: React.ReactNode = null
-
-            if (isMultiSelectEnumSchema(schema)) {
-              const msValues = getMultiSelectValues(schema)
-              const selected = (value as string[] | undefined) ?? []
-              const isExpanded = expandedAccordion === name && isActive
-
-              if (isExpanded) {
-                valueContent = <Text dimColor>{figures.triangleDownSmall}</Text>
-                accordionContent = (
-                  <Box flexDirection="column" marginLeft={6}>
-                    {msValues.map((optVal, optIdx) => {
-                      const optLabel = getMultiSelectLabel(schema, optVal)
-                      const isChecked = selected.includes(optVal)
-                      const isFocused = optIdx === accordionOptionIndex
-                      return (
-                        <Box key={optVal} gap={1}>
-                          <Text color="suggestion">
-                            {isFocused ? figures.pointer : ' '}
-                          </Text>
-                          <Text color={isChecked ? 'success' : undefined}>
-                            {isChecked
-                              ? figures.checkboxOn
-                              : figures.checkboxOff}
-                          </Text>
-                          <Text
-                            color={isFocused ? 'suggestion' : undefined}
-                            bold={isFocused}
-                          >
-                            {optLabel}
-                          </Text>
-                        </Box>
-                      )
-                    })}
-                  </Box>
-                )
-              } else {
-                // Collapsed: ▸ arrow then comma-joined selected items
-                const arrow = isActive ? (
-                  <Text dimColor>{figures.triangleRightSmall} </Text>
-                ) : null
-                if (selected.length > 0) {
-                  const displayLabels = selected.map(v =>
-                    getMultiSelectLabel(schema, v),
-                  )
-                  valueContent = (
-                    <Text>
-                      {arrow}
-                      <Text color={activeColor} bold={isActive}>
-                        {displayLabels.join(', ')}
-                      </Text>
-                    </Text>
-                  )
-                } else {
-                  valueContent = (
-                    <Text>
-                      {arrow}
-                      <Text dimColor italic>
-                        not set
-                      </Text>
-                    </Text>
-                  )
-                }
-              }
-            } else if (isEnumSchema(schema)) {
-              const enumValues = getEnumValues(schema)
-              const isExpanded = expandedAccordion === name && isActive
-
-              if (isExpanded) {
-                valueContent = <Text dimColor>{figures.triangleDownSmall}</Text>
-                accordionContent = (
-                  <Box flexDirection="column" marginLeft={6}>
-                    {enumValues.map((optVal, optIdx) => {
-                      const optLabel = getEnumLabel(schema, optVal)
-                      const isSelected = value === optVal
-                      const isFocused = optIdx === accordionOptionIndex
-                      return (
-                        <Box key={optVal} gap={1}>
-                          <Text color="suggestion">
-                            {isFocused ? figures.pointer : ' '}
-                          </Text>
-                          <Text color={isSelected ? 'success' : undefined}>
-                            {isSelected ? figures.radioOn : figures.radioOff}
-                          </Text>
-                          <Text
-                            color={isFocused ? 'suggestion' : undefined}
-                            bold={isFocused}
-                          >
-                            {optLabel}
-                          </Text>
-                        </Box>
-                      )
-                    })}
-                  </Box>
-                )
-              } else {
-                // Collapsed: ▸ arrow then current value
-                const arrow = isActive ? (
-                  <Text dimColor>{figures.triangleRightSmall} </Text>
-                ) : null
-                if (hasValue) {
-                  valueContent = (
-                    <Text>
-                      {arrow}
-                      <Text color={activeColor} bold={isActive}>
-                        {getEnumLabel(schema, value as string)}
-                      </Text>
-                    </Text>
-                  )
-                } else {
-                  valueContent = (
-                    <Text>
-                      {arrow}
-                      <Text dimColor italic>
-                        not set
-                      </Text>
-                    </Text>
-                  )
-                }
-              }
-            } else if (schema.type === 'boolean') {
-              if (isActive) {
-                valueContent = hasValue ? (
-                  <Text color={activeColor} bold>
-                    {value ? figures.checkboxOn : figures.checkboxOff}
-                  </Text>
-                ) : (
-                  <Text dimColor>{figures.checkboxOff}</Text>
-                )
-              } else {
-                valueContent = hasValue ? (
-                  <Text>
-                    {value ? figures.checkboxOn : figures.checkboxOff}
-                  </Text>
-                ) : (
-                  <Text dimColor italic>
-                    not set
-                  </Text>
-                )
-              }
-            } else if (isTextField(schema)) {
-              if (isActive) {
-                valueContent = (
-                  <TextInput
-                    value={textInputValue}
-                    onChange={handleTextInputChange}
-                    onSubmit={handleTextInputSubmit}
-                    placeholder={`Type something\u{2026}`}
-                    columns={Math.min(columns - 20, 60)}
-                    cursorOffset={textInputCursorOffset}
-                    onChangeCursorOffset={setTextInputCursorOffset}
-                    focus
-                    showCursor
-                  />
-                )
-              } else {
-                const displayValue =
-                  hasValue && isDateTimeSchema(schema)
-                    ? formatDateDisplay(String(value), schema)
-                    : String(value)
-                valueContent = hasValue ? (
-                  <Text>{displayValue}</Text>
-                ) : (
-                  <Text dimColor italic>
-                    not set
-                  </Text>
-                )
-              }
-            } else {
-              valueContent = hasValue ? (
-                <Text>{String(value)}</Text>
-              ) : (
-                <Text dimColor italic>
-                  not set
-                </Text>
-              )
-            }
-
-            return (
-              <Box key={name} flexDirection="column">
-                <Box gap={1}>
-                  <Text color={selectionColor}>
-                    {isActive ? figures.pointer : ' '}
-                  </Text>
-                  {checkbox}
-                  <Box>
-                    {label}
-                    <Text color={activeColor}>: </Text>
-                    {valueContent}
-                  </Box>
-                </Box>
-                {accordionContent}
-                {schema.description && (
-                  <Box marginLeft={6}>
-                    <Text dimColor>{schema.description}</Text>
-                  </Box>
-                )}
-                <Box marginLeft={6} height={1}>
-                  {error ? (
-                    <Text color="error" italic>
-                      {error}
-                    </Text>
-                  ) : (
-                    <Text> </Text>
-                  )}
-                </Box>
-              </Box>
-            )
-          })}
-        {hasFieldsBelow && (
-          <Box marginLeft={2}>
-            <Text dimColor>
-              {figures.arrowDown} {schemaFields.length - scrollWindow.end} more
-              below
-            </Text>
-          </Box>
-        )}
-      </Box>
-    )
-  }
-
   return (
     <Dialog
       title={`MCP server \u201c${serverName}\u201d requests your input`}
@@ -1311,7 +1029,23 @@ function ElicitationFormDialog({
         autoFocus
         onKeyDown={handleKeyDown}
       >
-        {renderFormFields()}
+        <ElicitationFormFields
+          schemaFields={schemaFields}
+          scrollWindow={scrollWindow}
+          currentFieldIndex={currentFieldIndex}
+          focusedButton={focusedButton}
+          formValues={formValues}
+          validationErrors={validationErrors}
+          resolvingFields={resolvingFields}
+          expandedAccordion={expandedAccordion}
+          accordionOptionIndex={accordionOptionIndex}
+          textInputValue={textInputValue}
+          textInputCursorOffset={textInputCursorOffset}
+          setTextInputCursorOffset={setTextInputCursorOffset}
+          handleTextInputChange={handleTextInputChange}
+          handleTextInputSubmit={handleTextInputSubmit}
+          columns={columns}
+        />
         <Box>
           <Text color="success">
             {focusedButton === 'accept' ? figures.pointer : ' '}
@@ -1612,5 +1346,323 @@ function ElicitationURLDialog({
         </Box>
       </Box>
     </Dialog>
+  )
+}
+
+function ElicitationFormFields({
+  schemaFields,
+  scrollWindow,
+  currentFieldIndex,
+  focusedButton,
+  formValues,
+  validationErrors,
+  resolvingFields,
+  expandedAccordion,
+  accordionOptionIndex,
+  textInputValue,
+  textInputCursorOffset,
+  setTextInputCursorOffset,
+  handleTextInputChange,
+  handleTextInputSubmit,
+  columns,
+}: {
+  schemaFields: {
+    name: string
+    schema: PrimitiveSchemaDefinition
+    isRequired: boolean
+  }[]
+  scrollWindow: { start: number; end: number }
+  currentFieldIndex: number | undefined
+  focusedButton: 'accept' | 'decline' | null
+  formValues: Record<string, string | number | boolean | string[]>
+  validationErrors: Record<string, string>
+  resolvingFields: Set<string>
+  expandedAccordion: string | undefined
+  accordionOptionIndex: number
+  textInputValue: string
+  textInputCursorOffset: number
+  setTextInputCursorOffset: (offset: number) => void
+  handleTextInputChange: (newValue: string) => void
+  handleTextInputSubmit: () => void
+  columns: number
+}): React.ReactNode {
+  if (!schemaFields.length) return null
+
+  const hasFieldsAbove = scrollWindow.start > 0
+  const hasFieldsBelow = scrollWindow.end < schemaFields.length
+
+  return (
+    <Box flexDirection="column">
+      {hasFieldsAbove && (
+        <Box marginLeft={2}>
+          <Text dimColor>
+            {figures.arrowUp} {scrollWindow.start} more above
+          </Text>
+        </Box>
+      )}
+      {schemaFields
+        .slice(scrollWindow.start, scrollWindow.end)
+        .map((field, visibleIdx) => {
+          const index = scrollWindow.start + visibleIdx
+          const { name, schema, isRequired } = field
+          const isActive = index === currentFieldIndex && !focusedButton
+          const value = formValues[name]
+          const hasValue =
+            value !== undefined && (!Array.isArray(value) || value.length > 0)
+          const error = validationErrors[name]
+
+          // Checkbox: spinner → ⚠ error → ✔ set → * required → space
+          const isResolving = resolvingFields.has(name)
+          const checkbox = isResolving ? (
+            <ResolvingSpinner />
+          ) : error ? (
+            <Text color="error">{figures.warning}</Text>
+          ) : hasValue ? (
+            <Text color="success" dimColor={!isActive}>
+              {figures.tick}
+            </Text>
+          ) : isRequired ? (
+            <Text color="error">*</Text>
+          ) : (
+            <Text> </Text>
+          )
+
+          // Selection color matches field status
+          const selectionColor = error
+            ? 'error'
+            : hasValue
+              ? 'success'
+              : isRequired
+                ? 'error'
+                : 'suggestion'
+
+          const activeColor = isActive ? selectionColor : undefined
+
+          const label = (
+            <Text color={activeColor} bold={isActive}>
+              {schema.title || name}
+            </Text>
+          )
+
+          // Render the value portion based on field type
+          let valueContent: React.ReactNode
+          let accordionContent: React.ReactNode = null
+
+          if (isMultiSelectEnumSchema(schema)) {
+            const msValues = getMultiSelectValues(schema)
+            const selected = (value as string[] | undefined) ?? []
+            const isExpanded = expandedAccordion === name && isActive
+
+            if (isExpanded) {
+              valueContent = <Text dimColor>{figures.triangleDownSmall}</Text>
+              accordionContent = (
+                <Box flexDirection="column" marginLeft={6}>
+                  {msValues.map((optVal, optIdx) => {
+                    const optLabel = getMultiSelectLabel(schema, optVal)
+                    const isChecked = selected.includes(optVal)
+                    const isFocused = optIdx === accordionOptionIndex
+                    return (
+                      <Box key={optVal} gap={1}>
+                        <Text color="suggestion">
+                          {isFocused ? figures.pointer : ' '}
+                        </Text>
+                        <Text color={isChecked ? 'success' : undefined}>
+                          {isChecked
+                            ? figures.checkboxOn
+                            : figures.checkboxOff}
+                        </Text>
+                        <Text
+                          color={isFocused ? 'suggestion' : undefined}
+                          bold={isFocused}
+                        >
+                          {optLabel}
+                        </Text>
+                      </Box>
+                    )
+                  })}
+                </Box>
+              )
+            } else {
+              // Collapsed: ▸ arrow then comma-joined selected items
+              const arrow = isActive ? (
+                <Text dimColor>{figures.triangleRightSmall} </Text>
+              ) : null
+              if (selected.length > 0) {
+                const displayLabels = selected.map(v =>
+                  getMultiSelectLabel(schema, v),
+                )
+                valueContent = (
+                  <Text>
+                    {arrow}
+                    <Text color={activeColor} bold={isActive}>
+                      {displayLabels.join(', ')}
+                    </Text>
+                  </Text>
+                )
+              } else {
+                valueContent = (
+                  <Text>
+                    {arrow}
+                    <Text dimColor italic>
+                      not set
+                    </Text>
+                  </Text>
+                )
+              }
+            }
+          } else if (isEnumSchema(schema)) {
+            const enumValues = getEnumValues(schema)
+            const isExpanded = expandedAccordion === name && isActive
+
+            if (isExpanded) {
+              valueContent = <Text dimColor>{figures.triangleDownSmall}</Text>
+              accordionContent = (
+                <Box flexDirection="column" marginLeft={6}>
+                  {enumValues.map((optVal, optIdx) => {
+                    const optLabel = getEnumLabel(schema, optVal)
+                    const isSelected = value === optVal
+                    const isFocused = optIdx === accordionOptionIndex
+                    return (
+                      <Box key={optVal} gap={1}>
+                        <Text color="suggestion">
+                          {isFocused ? figures.pointer : ' '}
+                        </Text>
+                        <Text color={isSelected ? 'success' : undefined}>
+                          {isSelected ? figures.radioOn : figures.radioOff}
+                        </Text>
+                        <Text
+                          color={isFocused ? 'suggestion' : undefined}
+                          bold={isFocused}
+                        >
+                          {optLabel}
+                        </Text>
+                      </Box>
+                    )
+                  })}
+                </Box>
+              )
+            } else {
+              // Collapsed: ▸ arrow then current value
+              const arrow = isActive ? (
+                <Text dimColor>{figures.triangleRightSmall} </Text>
+              ) : null
+              if (hasValue) {
+                valueContent = (
+                  <Text>
+                    {arrow}
+                    <Text color={activeColor} bold={isActive}>
+                      {getEnumLabel(schema, value as string)}
+                    </Text>
+                  </Text>
+                )
+              } else {
+                valueContent = (
+                  <Text>
+                    {arrow}
+                    <Text dimColor italic>
+                      not set
+                    </Text>
+                  </Text>
+                )
+              }
+            }
+          } else if (schema.type === 'boolean') {
+            if (isActive) {
+              valueContent = hasValue ? (
+                <Text color={activeColor} bold>
+                  {value ? figures.checkboxOn : figures.checkboxOff}
+                </Text>
+              ) : (
+                <Text dimColor>{figures.checkboxOff}</Text>
+              )
+            } else {
+              valueContent = hasValue ? (
+                <Text>
+                  {value ? figures.checkboxOn : figures.checkboxOff}
+                </Text>
+              ) : (
+                <Text dimColor italic>
+                  not set
+                </Text>
+              )
+            }
+          } else if (isTextField(schema)) {
+            if (isActive) {
+              valueContent = (
+                <TextInput
+                  value={textInputValue}
+                  onChange={handleTextInputChange}
+                  onSubmit={handleTextInputSubmit}
+                  placeholder={`Type something\u{2026}`}
+                  columns={Math.min(columns - 20, 60)}
+                  cursorOffset={textInputCursorOffset}
+                  onChangeCursorOffset={setTextInputCursorOffset}
+                  focus
+                  showCursor
+                />
+              )
+            } else {
+              const displayValue =
+                hasValue && isDateTimeSchema(schema)
+                  ? formatDateDisplay(String(value), schema)
+                  : String(value)
+              valueContent = hasValue ? (
+                <Text>{displayValue}</Text>
+              ) : (
+                <Text dimColor italic>
+                  not set
+                </Text>
+              )
+            }
+          } else {
+            valueContent = hasValue ? (
+              <Text>{String(value)}</Text>
+            ) : (
+              <Text dimColor italic>
+                not set
+              </Text>
+            )
+          }
+
+          return (
+            <Box key={name} flexDirection="column">
+              <Box gap={1}>
+                <Text color={selectionColor}>
+                  {isActive ? figures.pointer : ' '}
+                </Text>
+                {checkbox}
+                <Box>
+                  {label}
+                  <Text color={activeColor}>: </Text>
+                  {valueContent}
+                </Box>
+              </Box>
+              {accordionContent}
+              {schema.description && (
+                <Box marginLeft={6}>
+                  <Text dimColor>{schema.description}</Text>
+                </Box>
+              )}
+              <Box marginLeft={6} height={1}>
+                {error ? (
+                  <Text color="error" italic>
+                    {error}
+                  </Text>
+                ) : (
+                  <Text> </Text>
+                )}
+              </Box>
+            </Box>
+          )
+        })}
+      {hasFieldsBelow && (
+        <Box marginLeft={2}>
+          <Text dimColor>
+            {figures.arrowDown} {schemaFields.length - scrollWindow.end} more
+            below
+          </Text>
+        </Box>
+      )}
+    </Box>
   )
 }

@@ -1,4 +1,3 @@
-import { feature } from 'bun:bundle'
 import * as React from 'react'
 import { memo, type ReactNode, useMemo, useRef } from 'react'
 import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
@@ -248,17 +247,10 @@ type BridgeStatusProps = {
 function BridgeStatusIndicator({
   bridgeSelected,
 }: BridgeStatusProps): React.ReactNode {
-  if (!feature('BRIDGE_MODE')) return null
-
-  // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const enabled = useAppState(s => s.replBridgeEnabled)
-  // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const connected = useAppState(s => s.replBridgeConnected)
-  // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const sessionActive = useAppState(s => s.replBridgeSessionActive)
-  // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const reconnecting = useAppState(s => s.replBridgeReconnecting)
-  // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const explicit = useAppState(s => s.replBridgeExplicit)
 
   // Failed state is surfaced via notification (useReplBridge), not a footer pill.

@@ -112,27 +112,6 @@ export function ListItem({
   disabled = false,
   declareCursor,
 }: ListItemProps): React.ReactNode {
-  // Determine which indicator to show
-  function renderIndicator(): ReactNode {
-    if (disabled) {
-      return <Text> </Text>
-    }
-
-    if (isFocused) {
-      return <Text color="suggestion">{figures.pointer}</Text>
-    }
-
-    if (showScrollDown) {
-      return <Text dimColor>{figures.arrowDown}</Text>
-    }
-
-    if (showScrollUp) {
-      return <Text dimColor>{figures.arrowUp}</Text>
-    }
-
-    return <Text> </Text>
-  }
-
   // Determine text color based on state
   function getTextColor(): 'success' | 'suggestion' | 'inactive' | undefined {
     if (disabled) {
@@ -168,7 +147,12 @@ export function ListItem({
   return (
     <Box ref={cursorRef} flexDirection="column">
       <Box flexDirection="row" gap={1}>
-        {renderIndicator()}
+        <ListItemIndicator
+          disabled={disabled}
+          isFocused={isFocused}
+          showScrollUp={showScrollUp}
+          showScrollDown={showScrollDown}
+        />
         {styled ? (
           <Text color={textColor} dimColor={disabled}>
             {children}
@@ -185,4 +169,35 @@ export function ListItem({
       )}
     </Box>
   )
+}
+
+// Determine which indicator to show
+function ListItemIndicator({
+  disabled,
+  isFocused,
+  showScrollUp,
+  showScrollDown,
+}: {
+  disabled: boolean
+  isFocused: boolean
+  showScrollUp?: boolean
+  showScrollDown?: boolean
+}): ReactNode {
+  if (disabled) {
+    return <Text> </Text>
+  }
+
+  if (isFocused) {
+    return <Text color="suggestion">{figures.pointer}</Text>
+  }
+
+  if (showScrollDown) {
+    return <Text dimColor>{figures.arrowDown}</Text>
+  }
+
+  if (showScrollUp) {
+    return <Text dimColor>{figures.arrowUp}</Text>
+  }
+
+  return <Text> </Text>
 }

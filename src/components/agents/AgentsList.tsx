@@ -12,6 +12,7 @@ import {
   resolveAgentModelDisplay,
 } from '../../tools/AgentTool/agentDisplay.js'
 import type { AgentDefinition } from '../../tools/AgentTool/loadAgentsDir.js'
+import { Annotation } from '../design-system/Annotation.js'
 import { Divider } from '../design-system/Divider.js'
 import { useTabHeaderFocus } from '../design-system/Tabs.js'
 
@@ -56,83 +57,9 @@ export function AgentsList({
     })
   }, [agents, source, usedThisSession])
 
-  const getOverrideInfo = (agent: ResolvedAgent) => {
-    return {
-      isOverridden: !!agent.overriddenBy,
-      overriddenBy: agent.overriddenBy || null,
-    }
-  }
-
-  const renderCreateNewOption = () => {
-    const isHighlighted = isCreateNewSelected && !headerFocused
-    return (
-      <Box>
-        <Text color={isHighlighted ? 'suggestion' : undefined}>
-          {isHighlighted ? `${figures.pointer} ` : '  '}
-        </Text>
-        <Text color={isHighlighted ? 'suggestion' : undefined}>
-          Create new agent
-        </Text>
-      </Box>
-    )
-  }
-
-  const renderAgent = (agent: ResolvedAgent) => {
-    const isBuiltIn = agent.source === 'built-in'
-    const isSelected =
-      !isBuiltIn &&
-      !headerFocused &&
-      !isCreateNewSelected &&
-      selectedAgent?.agentType === agent.agentType &&
-      selectedAgent?.source === agent.source
-
-    const { isOverridden, overriddenBy } = getOverrideInfo(agent)
-    const dimmed = isBuiltIn || isOverridden
-    const textColor = !isBuiltIn && isSelected ? 'suggestion' : undefined
-
-    const resolvedModel = resolveAgentModelDisplay(agent)
-    const runningCount = isOverridden
-      ? 0
-      : (runningByType?.get(agent.agentType) ?? 0)
-
-    return (
-      <Box key={`${agent.agentType}-${agent.source}`}>
-        <Text dimColor={dimmed && !isSelected} color={textColor}>
-          {isBuiltIn ? '' : isSelected ? `${figures.pointer} ` : '  '}
-        </Text>
-        <Text dimColor={dimmed && !isSelected} color={textColor}>
-          {agent.agentType}
-        </Text>
-        {resolvedModel && (
-          <Text dimColor={true} color={textColor}>
-            {' · '}
-            {resolvedModel}
-          </Text>
-        )}
-        {agent.memory && (
-          <Text dimColor={true} color={textColor}>
-            {' · '}
-            {agent.memory} memory
-          </Text>
-        )}
-        {runningCount > 0 && (
-          <Text color="success">
-            {' '}
-            {BLACK_CIRCLE} {runningCount} running
-          </Text>
-        )}
-        {overriddenBy && (
-          <Text
-            dimColor={!isSelected}
-            color={isSelected ? 'warning' : undefined}
-          >
-            {' '}
-            {figures.warning} shadowed by {getOverrideSourceLabel(overriddenBy)}
-          </Text>
-        )}
-      </Box>
-    )
-  }
+  // Nothing is highlighted while the create option or the tab header has focus
+  const activeSelection =
+    headerFocused || isCreateNewSelected ? null : selectedAgent
 
   const selectableAgentsInOrder = React.useMemo(() => {
     const nonBuiltIn = sortedAgents.filter(a => a.source !== 'built-in')
@@ -219,38 +146,6 @@ export function AgentsList({
     }
   }
 
-  const renderBuiltInAgentsSection = (
-    title = 'Built-in (always available):',
-  ) => {
-    const builtInAgents = sortedAgents.filter(a => a.source === 'built-in')
-    return (
-      <Box flexDirection="column" marginBottom={1} paddingLeft={2}>
-        <Text bold dimColor>
-          {title}
-        </Text>
-        {builtInAgents.map(renderAgent)}
-      </Box>
-    )
-  }
-
-  const renderAgentGroup = (title: string, groupAgents: ResolvedAgent[]) => {
-    if (!groupAgents.length) return null
-
-    const folderPath = groupAgents[0]?.baseDir
-
-    return (
-      <Box flexDirection="column" marginBottom={1}>
-        <Box paddingLeft={2}>
-          <Text bold dimColor>
-            {title}
-          </Text>
-          {folderPath && <Text dimColor> ({folderPath})</Text>}
-        </Box>
-        {groupAgents.map(agent => renderAgent(agent))}
-      </Box>
-    )
-  }
-
   const builtInAgents = sortedAgents.filter(a => a.source === 'built-in')
 
   const hasNoAgents =
@@ -266,7 +161,11 @@ export function AgentsList({
         autoFocus
         onKeyDown={handleKeyDown}
       >
-        {onCreateNew && <Box>{renderCreateNewOption()}</Box>}
+        {onCreateNew && (
+          <Box>
+            <CreateNewAgentOption active={isCreateNewSelected && !headerFocused} />
+          </Box>
+        )}
         <Text dimColor>
           No agents found. Create specialized subagents that Claude can delegate
           to.
@@ -279,13 +178,15 @@ export function AgentsList({
           Try creating: Code Reviewer, Code Simplifier, Security Reviewer, Tech
           Lead, or UX Reviewer.
         </Text>
-        {source !== 'built-in' &&
-          sortedAgents.some(a => a.source === 'built-in') && (
-            <>
-              <Divider />
-              {renderBuiltInAgentsSection()}
-            </>
-          )}
+        {source !== 'built-in' && builtInAgents.length > 0 && (
+          <>
+            <Divider />
+            <BuiltInAgentsSection
+              agents={builtInAgents}
+              runningByType={runningByType}
+            />
+          </>
+        )}
       </Box>
     )
   }
@@ -302,17 +203,22 @@ export function AgentsList({
           <Text dimColor>{changes.at(-1)}</Text>
         </Box>
       )}
-      {onCreateNew && <Box marginBottom={1}>{renderCreateNewOption()}</Box>}
+      {onCreateNew && (
+        <Box marginBottom={1}>
+          <CreateNewAgentOption active={isCreateNewSelected && !headerFocused} />
+        </Box>
+      )}
       {source === 'all' ? (
         <>
           {AGENT_SOURCE_GROUPS.filter(g => g.source !== 'built-in').map(
             ({ label, source: groupSource }) => (
-              <React.Fragment key={groupSource}>
-                {renderAgentGroup(
-                  label,
-                  sortedAgents.filter(a => a.source === groupSource),
-                )}
-              </React.Fragment>
+              <AgentGroup
+                key={groupSource}
+                title={label}
+                agents={sortedAgents.filter(a => a.source === groupSource)}
+                activeSelection={activeSelection}
+                runningByType={runningByType}
+              />
             ),
           )}
           {builtInAgents.length > 0 && (
@@ -320,7 +226,14 @@ export function AgentsList({
               <Text dimColor>
                 <Text bold>Built-in agents</Text> (always available)
               </Text>
-              {builtInAgents.map(renderAgent)}
+              {builtInAgents.map(agent => (
+                <AgentRow
+                  key={`${agent.agentType}-${agent.source}`}
+                  agent={agent}
+                  activeSelection={activeSelection}
+                  runningByType={runningByType}
+                />
+              ))}
             </Box>
           )}
         </>
@@ -330,22 +243,170 @@ export function AgentsList({
             Built-in agents are provided by default and cannot be modified.
           </Text>
           <Box marginTop={1} flexDirection="column">
-            {sortedAgents.map(agent => renderAgent(agent))}
+            {sortedAgents.map(agent => (
+              <AgentRow
+                key={`${agent.agentType}-${agent.source}`}
+                agent={agent}
+                activeSelection={activeSelection}
+                runningByType={runningByType}
+              />
+            ))}
           </Box>
         </>
       ) : (
         <>
           {sortedAgents
             .filter(a => a.source !== 'built-in')
-            .map(agent => renderAgent(agent))}
-          {sortedAgents.some(a => a.source === 'built-in') && (
+            .map(agent => (
+              <AgentRow
+                key={`${agent.agentType}-${agent.source}`}
+                agent={agent}
+                activeSelection={activeSelection}
+                runningByType={runningByType}
+              />
+            ))}
+          {builtInAgents.length > 0 && (
             <>
               <Divider />
-              {renderBuiltInAgentsSection()}
+              <BuiltInAgentsSection
+                agents={builtInAgents}
+                runningByType={runningByType}
+              />
             </>
           )}
         </>
       )}
+    </Box>
+  )
+}
+
+function CreateNewAgentOption({ active }: { active: boolean }): React.ReactNode {
+  return (
+    <Box>
+      <Text color={active ? 'suggestion' : undefined}>
+        {active ? `${figures.pointer} ` : '  '}
+      </Text>
+      <Text color={active ? 'suggestion' : undefined}>Create new agent</Text>
+    </Box>
+  )
+}
+
+function AgentRow({
+  agent,
+  activeSelection,
+  runningByType,
+}: {
+  agent: ResolvedAgent
+  activeSelection: ResolvedAgent | null
+  runningByType?: ReadonlyMap<string, number>
+}): React.ReactNode {
+  const isBuiltIn = agent.source === 'built-in'
+  const isSelected =
+    !isBuiltIn &&
+    activeSelection?.agentType === agent.agentType &&
+    activeSelection?.source === agent.source
+
+  const overriddenBy = agent.overriddenBy || null
+  const isOverridden = !!overriddenBy
+  const dimmed = isBuiltIn || isOverridden
+  const textColor = !isBuiltIn && isSelected ? 'suggestion' : undefined
+
+  const resolvedModel = resolveAgentModelDisplay(agent)
+  const runningCount = isOverridden
+    ? 0
+    : (runningByType?.get(agent.agentType) ?? 0)
+
+  return (
+    <Box>
+      <Text dimColor={dimmed && !isSelected} color={textColor}>
+        {isBuiltIn ? '' : isSelected ? `${figures.pointer} ` : '  '}
+      </Text>
+      <Text dimColor={dimmed && !isSelected} color={textColor}>
+        {agent.agentType}
+      </Text>
+      {resolvedModel && (
+        <Text dimColor={true} color={textColor}>
+          {' · '}
+          {resolvedModel}
+        </Text>
+      )}
+      {agent.memory && (
+        <Text dimColor={true} color={textColor}>
+          {' · '}
+          {agent.memory} memory
+        </Text>
+      )}
+      {runningCount > 0 && (
+        <Text color="success">
+          {' '}
+          {BLACK_CIRCLE} {runningCount} running
+        </Text>
+      )}
+      {overriddenBy && (
+        <Text dimColor={!isSelected} color={isSelected ? 'warning' : undefined}>
+          {' '}
+          {figures.warning} shadowed by {getOverrideSourceLabel(overriddenBy)}
+        </Text>
+      )}
+    </Box>
+  )
+}
+
+function BuiltInAgentsSection({
+  agents,
+  runningByType,
+}: {
+  agents: ResolvedAgent[]
+  runningByType?: ReadonlyMap<string, number>
+}): React.ReactNode {
+  return (
+    <Box flexDirection="column" marginBottom={1} paddingLeft={2}>
+      <Text bold dimColor>
+        Built-in (always available):
+      </Text>
+      {agents.map(agent => (
+        <AgentRow
+          key={`${agent.agentType}-${agent.source}`}
+          agent={agent}
+          activeSelection={null}
+          runningByType={runningByType}
+        />
+      ))}
+    </Box>
+  )
+}
+
+function AgentGroup({
+  title,
+  agents,
+  activeSelection,
+  runningByType,
+}: {
+  title: string
+  agents: ResolvedAgent[]
+  activeSelection: ResolvedAgent | null
+  runningByType?: ReadonlyMap<string, number>
+}): React.ReactNode {
+  if (!agents.length) return null
+
+  const folderPath = agents[0]?.baseDir
+
+  return (
+    <Box flexDirection="column" marginBottom={1}>
+      <Box paddingLeft={2}>
+        <Text bold dimColor>
+          {title}
+        </Text>
+        <Annotation when={folderPath ?? false}>{folderPath}</Annotation>
+      </Box>
+      {agents.map(agent => (
+        <AgentRow
+          key={`${agent.agentType}-${agent.source}`}
+          agent={agent}
+          activeSelection={activeSelection}
+          runningByType={runningByType}
+        />
+      ))}
     </Box>
   )
 }

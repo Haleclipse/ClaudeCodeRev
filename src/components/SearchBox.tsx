@@ -1,4 +1,5 @@
 import React from 'react'
+import { SEARCH_ICON } from '../constants/figures.js'
 import { Box, Text } from '../ink.js'
 
 type Props = {
@@ -21,7 +22,7 @@ export function SearchBox({
   placeholder = 'Search…',
   isFocused,
   isTerminalFocused,
-  prefix = '⌕',
+  prefix = SEARCH_ICON,
   width,
   cursorOffset,
   borderless = false,
