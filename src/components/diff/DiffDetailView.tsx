@@ -5,6 +5,7 @@ import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, Text } from '../../ink.js'
 import { getCwd } from '../../utils/cwd.js'
 import { readFileSafe } from '../../utils/file.js'
+import { firstLineOf } from '../../utils/stringUtils.js'
 import { Divider } from '../design-system/Divider.js'
 import { StructuredDiff } from '../StructuredDiff.js'
 
@@ -41,7 +42,7 @@ export function DiffDetailView({
     const fullPath = resolve(getCwd(), filePath)
     const content = readFileSafe(fullPath)
     return {
-      firstLine: content?.split('\n')[0] ?? null,
+      firstLine: content != null ? firstLineOf(content) : null,
       fileContent: content ?? undefined,
     }
   }, [filePath])

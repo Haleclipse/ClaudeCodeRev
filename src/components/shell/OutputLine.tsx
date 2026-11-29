@@ -18,7 +18,7 @@ export function tryFormatJson(line: string): string {
     // This happens when large integers exceed Number.MAX_SAFE_INTEGER
     // We normalize both strings by removing whitespace and unnecessary
     // escapes (\/ is valid but optional in JSON) for comparison
-    const normalizedOriginal = line.replace(/\\\//g, '/').replace(/\s+/g, '')
+    const normalizedOriginal = line.replaceAll('\\/', '/').replace(/\s+/g, '')
     const normalizedStringified = stringified.replace(/\s+/g, '')
 
     if (normalizedOriginal !== normalizedStringified) {

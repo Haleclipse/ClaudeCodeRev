@@ -34,9 +34,9 @@ export function formatAgentAsMarkdown(
   // - Double quotes: " -> \"
   // - Newlines: \n -> \\n (so yaml reads it as literal backslash-n, not newline)
   const escapedWhenToUse = whenToUse
-    .replace(/\\/g, '\\\\') // Escape backslashes first
-    .replace(/"/g, '\\"') // Escape double quotes
-    .replace(/\n/g, '\\\\n') // Escape newlines as \\n so yaml preserves them as \n
+    .replaceAll('\\', '\\\\') // Escape backslashes first
+    .replaceAll('"', '\\"') // Escape double quotes
+    .replaceAll('\n', '\\\\n') // Escape newlines as \\n so yaml preserves them as \n
 
   // Omit tools field entirely when tools is undefined or ['*'] (all tools allowed)
   const isAllTools =
