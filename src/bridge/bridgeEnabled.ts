@@ -144,16 +144,11 @@ export function isCseShimEnabled(): boolean {
  * loaded yet, the default '0.0.0' means the check passes — a safe fallback.
  */
 export function checkBridgeMinVersion(): string | null {
-  // Positive pattern — see docs/feature-gating.md.
-  // Negative pattern (if (!feature(...)) return) does not eliminate
-  // inline string literals from external builds.
-  if (feature('BRIDGE_MODE')) {
-    const config = getDynamicConfig_CACHED_MAY_BE_STALE<{
-      minVersion: string
-    }>('tengu_bridge_min_version', { minVersion: '0.0.0' })
-    if (config.minVersion && lt(MACRO.VERSION, config.minVersion)) {
-      return `Your version of Claude Code (${MACRO.VERSION}) is too old for Remote Control.\nVersion ${config.minVersion} or higher is required. Run \`claude update\` to update.`
-    }
+  const config = getDynamicConfig_CACHED_MAY_BE_STALE<{
+    minVersion: string
+  }>('tengu_bridge_min_version', { minVersion: '0.0.0' })
+  if (config.minVersion && lt(MACRO.VERSION, config.minVersion)) {
+    return `Your version of Claude Code (${MACRO.VERSION}) is too old for Remote Control.\nVersion ${config.minVersion} or higher is required. Run \`claude update\` to update.`
   }
   return null
 }
