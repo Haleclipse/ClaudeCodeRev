@@ -186,6 +186,19 @@ function parseKey(keypress: ParsedKey): [Key, string] {
     key.shift = true
   }
 
+  // CSI u, modifyOtherKeys and SS3 sequences report Shift+letter as the
+  // lowercase key name plus the shift modifier; uppercase it (without Ctrl).
+  if (
+    processedAsSpecialSequence &&
+    key.shift &&
+    !key.ctrl &&
+    input.length === 1 &&
+    input >= 'a' &&
+    input <= 'z'
+  ) {
+    input = input.toUpperCase()
+  }
+
   return [key, input]
 }
 
