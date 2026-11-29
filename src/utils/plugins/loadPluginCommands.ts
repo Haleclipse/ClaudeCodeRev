@@ -1,6 +1,7 @@
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join } from 'path'
 import { getInlinePlugins, getSessionId } from '../../bootstrap/state.js'
+import { internSkillContent } from '../skills/contentIntern.js'
 import type { Command } from '../../types/command.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
 import {
@@ -125,7 +126,7 @@ async function collectMarkdownFiles(
         filePath: fullPath,
         baseDir,
         frontmatter,
-        content: markdownContent,
+        content: internSkillContent(fullPath, markdownContent),
       })
     },
     { stopAtSkillDir: true, logLabel: 'commands' },
@@ -606,7 +607,7 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
                   filePath: commandPath,
                   baseDir: dirname(commandPath),
                   frontmatter: finalFrontmatter,
-                  content: markdownContent,
+                  content: internSkillContent(commandPath, markdownContent),
                 }
 
                 const command = createPluginCommand(
@@ -676,11 +677,12 @@ export const getPluginCommands = memoize(async (): Promise<Command[]> => {
               }
 
               const commandName = `${plugin.name}:${name}`
+              const inlinePath = `<inline:${commandName}>` // Virtual path for inline content
               const file: PluginMarkdownFile = {
-                filePath: `<inline:${commandName}>`, // Virtual path for inline content
+                filePath: inlinePath,
                 baseDir: plugin.path, // Use plugin root as base directory
                 frontmatter: finalFrontmatter,
-                content: markdownContent,
+                content: internSkillContent(inlinePath, markdownContent),
               }
 
               const command = createPluginCommand(
@@ -775,7 +777,7 @@ async function loadSkillsFromDirectory(
         filePath: directSkillPath,
         baseDir: dirname(directSkillPath),
         frontmatter,
-        content: markdownContent,
+        content: internSkillContent(directSkillPath, markdownContent),
       }
 
       const skill = createPluginCommand(
@@ -855,7 +857,7 @@ async function loadSkillsFromDirectory(
           filePath: skillFilePath,
           baseDir: dirname(skillFilePath),
           frontmatter,
-          content: markdownContent,
+          content: internSkillContent(skillFilePath, markdownContent),
         }
 
         const skill = createPluginCommand(
