@@ -117,13 +117,13 @@ export function HelpV2({ onClose, commands }: Props): React.ReactNode {
         >
           {tabs}
         </Tabs>
-        <Box marginTop={1}>
+        <Box marginTop={1} flexShrink={0}>
           <Text>
             For more help:{' '}
             <Link url="https://code.claude.com/docs/en/overview" />
           </Text>
         </Box>
-        <Box marginTop={1}>
+        <Box marginTop={1} flexShrink={0}>
           <Text dimColor>
             {exitState.pending ? (
               <>Press {exitState.keyName} again to exit</>
