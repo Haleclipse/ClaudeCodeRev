@@ -4184,6 +4184,7 @@ async function run(): Promise<CommanderCommand> {
         settings: getInitialSettings(),
         tasks: {},
         agentNameRegistry: new Map(),
+        agentTypesInvokedThisSession: new Set(),
         verbose: verbose ?? getGlobalConfig().verbose ?? false,
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
