@@ -461,6 +461,52 @@ function getCustomHeaders(): Record<string, string> {
 
 export const CLIENT_REQUEST_ID_HEADER = 'x-client-request-id'
 
+export class StreamIdleTimeoutError extends Error {
+  idleMs: number
+  constructor(idleMs: number) {
+    super(`stream idle: no bytes for ${idleMs}ms`)
+    this.name = 'StreamIdleTimeoutError'
+    this.idleMs = idleMs
+  }
+}
+
+/**
+ * Errors the stream with StreamIdleTimeoutError when no bytes arrive for
+ * idleMs (the timer re-arms on every chunk).
+ */
+function withStreamIdleTimeout(
+  body: ReadableStream<Uint8Array>,
+  idleMs: number,
+): ReadableStream<Uint8Array> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const clear = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+  const arm = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    clear()
+    timer = setTimeout(() => {
+      timer = null
+      try {
+        controller.error(new StreamIdleTimeoutError(idleMs))
+      } catch {}
+    }, idleMs)
+    timer.unref?.()
+  }
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      start: arm,
+      transform(chunk, controller) {
+        arm(controller)
+        controller.enqueue(chunk)
+      },
+      flush: clear,
+    }),
+  )
+}
+
 function buildFetch(
   fetchOverride: ClientOptions['fetch'],
   source: string | undefined,
@@ -474,7 +520,7 @@ function buildFetch(
   const injectClientRequestId =
     (provider === 'firstParty' && isFirstPartyAnthropicBaseUrl()) ||
     (provider === 'anthropicAws' && !process.env.ANTHROPIC_AWS_BASE_URL)
-  return (input, init) => {
+  return async (input, init) => {
     // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
     const headers = new Headers(init?.headers)
     // Generate a client-side request ID so timeouts (which return no server
@@ -493,6 +539,27 @@ function buildFetch(
     } catch {
       // never let logging crash the fetch
     }
-    return inner(input, { ...init, headers })
+    const response = await inner(input, { ...init, headers })
+    // Byte-level idle timeout for SSE bodies, on the same endpoints that get
+    // the client request ID.
+    if (
+      injectClientRequestId &&
+      response.body &&
+      response.headers.get('content-type')?.includes('text/event-stream')
+    ) {
+      const idleMs = Math.max(
+        parseInt(process.env.CLAUDE_STREAM_IDLE_TIMEOUT_MS || '', 10) || 90_000,
+        15_000,
+      )
+      // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+      const wrapped = new Response(
+        withStreamIdleTimeout(response.body, idleMs),
+        response,
+      )
+      // new Response() has an empty url; keep the original
+      Object.defineProperty(wrapped, 'url', { value: response.url })
+      return wrapped
+    }
+    return response
   }
 }
