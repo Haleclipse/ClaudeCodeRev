@@ -87,8 +87,9 @@ import type {
 } from './types/hooks.js'
 import type { AgentId } from './types/ids.js'
 import type { DeepImmutable } from './types/utils.js'
-import type { AttributionState } from './utils/commitAttribution.js'
-import type { FileHistoryState } from './utils/fileHistory.js'
+import type { AttributionOp } from './utils/commitAttribution.js'
+import type { FileHistoryOp, FileHistoryState } from './utils/fileHistory.js'
+import type { TaskRegistry } from './utils/task/framework.js'
 import type { Theme, ThemeName } from './utils/theme.js'
 
 export type QueryChainTracking = {
@@ -161,6 +162,18 @@ export type CompactProgressEvent =
   | { type: 'compact_start' }
   | { type: 'compact_end' }
 
+export type InProgressToolUseIDsAction =
+  | { action: 'add' | 'remove'; ids: Iterable<string> }
+  | { action: 'clear' }
+
+export type ToolProgressEvent =
+  | { kind: 'background_hint'; toolUseId: string }
+  | { kind: 'bash_mode_progress'; toolUseId: string }
+  | { kind: 'it2_setup_prompt'; toolUseId: string }
+  | { kind: 'computer_use_approval'; toolUseId: string }
+  | { kind: 'agent_progress'; toolUseId: string }
+  | { kind: 'clear'; toolUseId: string }
+
 export type ToolUseContext = {
   options: {
     commands: Command[]
@@ -187,6 +200,13 @@ export type ToolUseContext = {
   readFileState: FileStateCache
   getAppState(): AppState
   setAppState(f: (prev: AppState) => AppState): void
+  /** Update only toolPermissionContext; accepts a value or an updater. No-op for async subagents. */
+  setToolPermissionContext: (
+    update:
+      | ToolPermissionContext
+      | ((prev: ToolPermissionContext) => ToolPermissionContext),
+  ) => void
+  taskRegistry: TaskRegistry
   /**
    * Always-shared setAppState for session-scoped infrastructure (background
    * tasks, session hooks). Unlike setAppState, which is no-op for async agents
@@ -196,6 +216,9 @@ export type ToolUseContext = {
    * fall back to setAppState.
    */
   setAppStateForTasks?: (f: (prev: AppState) => AppState) => void
+  setComputerUseMcpState?: (
+    f: (prev: AppState['computerUseMcpState']) => AppState['computerUseMcpState'],
+  ) => void
   /**
    * Optional handler for URL elicitations triggered by tool call errors (-32042).
    * In print/SDK mode, this delegates to structuredIO.handleElicitation.
@@ -213,6 +236,8 @@ export type ToolUseContext = {
    */
   onCommandLifecycle?: CommandLifecycleListener
   setToolJSX?: SetToolJSXFn
+  /** Report serializable tool progress keyed by toolUseId; the host decides how to render it. */
+  emitToolProgress?: (event: ToolProgressEvent) => void
   addNotification?: (notif: Notification) => void
   /** Append a UI-only system message to the REPL message list. Stripped at the
    *  normalizeMessagesForAPI boundary — the Exclude<> makes that type-enforced. */
@@ -232,6 +257,8 @@ export type ToolUseContext = {
    * re-inject the same CLAUDE.md dozens of times.
    */
   loadedNestedMemoryPaths?: Set<string>
+  /** Session-scoped environment variables applied to shell commands. */
+  sessionEnvVars?: Map<string, string>
   dynamicSkillDirTriggers?: Set<string>
   /** Skill names surfaced via skill_discovery this session. Telemetry only (feeds was_discovered). */
   discoveredSkillNames?: Set<string>
@@ -243,10 +270,11 @@ export type ToolUseContext = {
    */
   memorySelector?: MemorySelector
   userModified?: boolean
-  setInProgressToolUseIDs: (f: (prev: Set<string>) => Set<string>) => void
+  setInProgressToolUseIDs: (action: InProgressToolUseIDsAction) => void
   /** Only wired in interactive (REPL) contexts; SDK/QueryEngine don't set this. */
   setHasInterruptibleToolInProgress?: (v: boolean) => void
-  setResponseLength: (f: (prev: number) => number) => void
+  addResponseLength: (length: number) => void
+  resetResponseLength: () => void
   /** Ant-only: push a new API metrics entry for OTPS tracking.
    *  Called by subagent streaming when a new API request starts. */
   pushApiMetricsEntry?: (ttftMs: number) => void
@@ -254,12 +282,9 @@ export type ToolUseContext = {
   onCompactProgress?: (event: CompactProgressEvent) => void
   setSDKStatus?: (status: SDKStatus) => void
   openMessageSelector?: () => void
-  updateFileHistoryState: (
-    updater: (prev: FileHistoryState) => FileHistoryState,
-  ) => void
-  updateAttributionState: (
-    updater: (prev: AttributionState) => AttributionState,
-  ) => void
+  getFileHistoryState: () => FileHistoryState | undefined
+  applyFileHistoryOp: (op: FileHistoryOp) => void
+  applyAttributionOp: (op: AttributionOp) => void
   setConversationId?: (id: UUID) => void
   agentId?: AgentId // Only set for subagents; use getSessionId() for session ID. Hooks use this to distinguish subagent calls.
   agentType?: string // Subagent type name. For the main thread's --agent type, hooks fall back to getMainThreadAgentType().

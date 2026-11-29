@@ -40,6 +40,14 @@ export type TaskAttachment = {
 
 type SetAppState = (updater: (prev: AppState) => AppState) => void
 
+export type TaskRegistry = {
+  register(task: TaskState): void
+  update<T extends TaskState>(taskId: string, updater: (task: T) => T): void
+  remove(taskId: string): void
+  get(taskId: string): TaskState | undefined
+  all(): Record<string, TaskState>
+}
+
 /**
  * Update a task's state in AppState.
  * Helper function for task implementations.

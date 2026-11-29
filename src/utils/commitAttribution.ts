@@ -194,6 +194,36 @@ export type AttributionState = {
   escapeCountAtLastCommit: number
 }
 
+// Serializable attribution update, applied by the context owner through
+// ToolUseContext.applyAttributionOp.
+export type AttributionOp =
+  | {
+      kind: 'trackEdit'
+      surface: string
+      filePath: string
+      oldContent: string
+      newContent: string
+      userModified: boolean
+      mtime?: number
+    }
+  | {
+      kind: 'trackBulk'
+      surface: string
+      changes: ReadonlyArray<{
+        path: string
+        type: 'modified' | 'created' | 'deleted'
+        oldContent: string
+        newContent: string
+        mtime?: number
+      }>
+    }
+  | {
+      kind: 'commitBoundary'
+      promptCountAtLastCommit: number
+      permissionPromptCountAtLastCommit: number
+      escapeCountAtLastCommit: number
+    }
+
 /**
  * Summary of Claude's contribution for a commit.
  */

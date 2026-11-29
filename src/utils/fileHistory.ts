@@ -51,6 +51,23 @@ export type FileHistoryState = {
   snapshotSequence: number
 }
 
+// Serializable file-history update, applied by the context owner through
+// ToolUseContext.applyFileHistoryOp.
+export type FileHistoryOp =
+  | {
+      kind: 'track'
+      trackingPath: string
+      filePath: string
+      backup: FileHistoryBackup
+      messageId: UUID
+      isAddingFile: boolean
+    }
+  | {
+      kind: 'snapshot'
+      messageId: UUID
+      trackedFileBackups: Record<string, FileHistoryBackup>
+    }
+
 const MAX_SNAPSHOTS = 100
 export type DiffStats =
   | {
