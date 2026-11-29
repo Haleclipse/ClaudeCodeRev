@@ -1,12 +1,10 @@
-import { join } from 'path'
 import React from 'react'
 import { ExportDialog } from '../../components/ExportDialog.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
-import { getCwd } from '../../utils/cwd.js'
 import { renderMessagesToPlainText } from '../../utils/exportRenderer.js'
-import { writeFileSync_DEPRECATED } from '../../utils/slowOperations.js'
+import { writeExportFile } from '../../utils/exportFile.js'
 
 function formatTimestamp(date: Date): string {
   const year = date.getFullYear()
@@ -74,24 +72,15 @@ export async function call(
   // If args are provided, write directly to file and skip dialog
   const filename = args.trim()
   if (filename) {
-    const finalFilename = filename.endsWith('.txt')
-      ? filename
-      : filename.replace(/\.[^.]+$/, '') + '.txt'
-    const filepath = join(getCwd(), finalFilename)
-
     try {
-      writeFileSync_DEPRECATED(filepath, content, {
-        encoding: 'utf-8',
-        flush: true,
-      })
+      const filepath = await writeExportFile(filename, content)
       onDone(`Conversation exported to: ${filepath}`)
-      return null
     } catch (error) {
       onDone(
         `Failed to export conversation: ${error instanceof Error ? error.message : 'Unknown error'}`,
       )
-      return null
     }
+    return null
   }
 
   // Generate default filename from first prompt or timestamp

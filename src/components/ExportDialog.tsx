@@ -1,12 +1,10 @@
-import { join } from 'path'
 import React, { useCallback, useState } from 'react'
+import { writeExportFile } from '../utils/exportFile.js'
 import type { ExitState } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
-import { getCwd } from '../utils/cwd.js'
-import { writeFileSync_DEPRECATED } from '../utils/slowOperations.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
@@ -53,17 +51,9 @@ export function ExportDialog({
     }
   }
 
-  const handleFilenameSubmit = () => {
-    const finalFilename = filename.endsWith('.txt')
-      ? filename
-      : filename.replace(/\.[^.]+$/, '') + '.txt'
-    const filepath = join(getCwd(), finalFilename)
-
+  const handleFilenameSubmit = async () => {
     try {
-      writeFileSync_DEPRECATED(filepath, content, {
-        encoding: 'utf-8',
-        flush: true,
-      })
+      const filepath = await writeExportFile(filename, content)
       onDone({
         success: true,
         message: `Conversation exported to: ${filepath}`,
