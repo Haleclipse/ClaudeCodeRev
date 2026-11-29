@@ -49,6 +49,36 @@ export type TaskRegistry = {
 }
 
 /**
+ * TaskRegistry backed by AppState.tasks, for ToolUseContext.taskRegistry.
+ */
+export function createTaskRegistry(
+  getAppState: () => AppState,
+  setAppState: SetAppState,
+): TaskRegistry {
+  return {
+    register(task) {
+      registerTask(task, setAppState)
+    },
+    update(taskId, updater) {
+      updateTaskState(taskId, setAppState, updater)
+    },
+    remove(taskId) {
+      setAppState(prev => {
+        if (!(taskId in prev.tasks)) return prev
+        const { [taskId]: _removed, ...tasks } = prev.tasks
+        return { ...prev, tasks }
+      })
+    },
+    get(taskId) {
+      return getAppState().tasks[taskId]
+    },
+    all() {
+      return getAppState().tasks
+    },
+  }
+}
+
+/**
  * Update a task's state in AppState.
  * Helper function for task implementations.
  * Generic to allow type-safe updates for specific task types.

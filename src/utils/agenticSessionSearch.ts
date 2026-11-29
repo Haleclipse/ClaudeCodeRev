@@ -21,6 +21,7 @@ import { hasPermissionsToUseTool } from './permissions/permissions.js'
 import { getSessionIdFromLog } from './sessionStorage.js'
 import { jsonParse } from './slowOperations.js'
 import { asSystemPrompt } from './systemPromptType.js'
+import { NOOP_TASK_REGISTRY } from './task/noopTaskRegistry.js'
 
 const MAX_TURNS = 20
 // Recent sessions listed in the prompt as hints; the match may be older
@@ -90,12 +91,16 @@ function createSearchToolUseContext(
     ),
     getAppState: () => appState,
     setAppState: () => {},
+    setToolPermissionContext: () => {},
+    taskRegistry: NOOP_TASK_REGISTRY,
     messages,
     turnStartIndex: 0,
     setInProgressToolUseIDs: () => {},
-    setResponseLength: () => {},
-    updateFileHistoryState: () => {},
-    updateAttributionState: () => {},
+    addResponseLength: () => {},
+    resetResponseLength: () => {},
+    getFileHistoryState: () => undefined,
+    applyFileHistoryOp: () => {},
+    applyAttributionOp: () => {},
   } as unknown as ToolUseContext
 }
 
