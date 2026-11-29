@@ -2,6 +2,7 @@ import chalk from 'chalk'
 import { logEvent } from 'src/services/analytics/index.js'
 import {
   getLatestVersion,
+  getLatestVersionForHomebrew,
   type InstallStatus,
   installGlobalPackage,
 } from 'src/utils/autoUpdater.js'
@@ -137,8 +138,17 @@ export async function update() {
     if (packageManager === 'homebrew') {
       writeToStdout('Claude is managed by Homebrew.\n')
       const upgradeCommand = `brew upgrade ${homebrewCask ?? 'claude-code'}`
-      const latest = await getLatestVersion(channel)
-      if (latest && !gte(MACRO.VERSION, latest)) {
+      const latest = await getLatestVersionForHomebrew(
+        homebrewCask ?? 'claude-code',
+        channel,
+      )
+      if (latest === null) {
+        writeToStdout(
+          'Could not check for updates (network check skipped or unavailable).\n',
+        )
+        writeToStdout('To update manually, run:\n')
+        writeToStdout(chalk.bold(`  ${upgradeCommand}`) + '\n')
+      } else if (!gte(MACRO.VERSION, latest)) {
         writeToStdout(`Update available: ${MACRO.VERSION} → ${latest}\n`)
         writeToStdout('\n')
         writeToStdout('To update, run:\n')
