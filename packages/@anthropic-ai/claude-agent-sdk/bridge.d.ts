@@ -196,6 +196,15 @@ export type CredentialsFailure = {
  */
 export declare function isCredentialsFailure(r: RemoteCredentials | CredentialsFailure | null): r is CredentialsFailure;
 /**
+ * Git source/outcome context attached to a v2 code session on create.
+ * @alpha
+ */
+export type CodeSessionGitContext = {
+    gitRepoUrl: string;
+    branch: string;
+    defaultBranch?: string;
+};
+/**
  * `POST /v1/code/sessions` — create a fresh CCR session. Returns the `cse_*`
  * session id, or null on any failure (HTTP error, malformed response).
  *
@@ -203,7 +212,7 @@ export declare function isCredentialsFailure(r: RemoteCredentials | CredentialsF
  * implicit auth, so it works from any process (not just the CLI).
  * @alpha
  */
-export declare function createCodeSession(baseUrl: string, accessToken: string, title: string, timeoutMs: number, tags?: string[]): Promise<string | null>;
+export declare function createCodeSession(baseUrl: string, accessToken: string, title: string, timeoutMs: number, tags?: string[], gitContext?: CodeSessionGitContext, cwd?: string, model?: string): Promise<string | null>;
 /**
  * `POST /v1/code/sessions/{id}/bridge` — mint a worker JWT for the session.
  * Returns credentials, a `CredentialsFailure` for terminal authz failures
