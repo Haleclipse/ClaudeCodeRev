@@ -6,11 +6,7 @@
 import { isFsInaccessible } from '../../utils/errors.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import { getSessionMemoryPath } from '../../utils/permissions/filesystem.js'
-import { sleep } from '../../utils/sleep.js'
 import { logEvent } from '../analytics/index.js'
-
-const EXTRACTION_WAIT_TIMEOUT_MS = 15000
-const EXTRACTION_STALE_THRESHOLD_MS = 60000 // 1 minute
 
 /**
  * Configuration for session memory extraction thresholds
@@ -53,13 +49,6 @@ let tokensAtLastExtraction = 0
 let sessionMemoryInitialized = false
 
 /**
- * Get the message ID up to which the session memory is current
- */
-export function getLastSummarizedMessageId(): string | undefined {
-  return lastSummarizedMessageId
-}
-
-/**
  * Set the last summarized message ID (called from sessionMemory.ts)
  */
 export function setLastSummarizedMessageId(
@@ -80,28 +69,6 @@ export function markExtractionStarted(): void {
  */
 export function markExtractionCompleted(): void {
   extractionStartedAt = undefined
-}
-
-/**
- * Wait for any in-progress session memory extraction to complete (with 15s timeout)
- * Returns immediately if no extraction is in progress or if extraction is stale (>1min old).
- */
-export async function waitForSessionMemoryExtraction(): Promise<void> {
-  const startTime = Date.now()
-  while (extractionStartedAt) {
-    const extractionAge = Date.now() - extractionStartedAt
-    if (extractionAge > EXTRACTION_STALE_THRESHOLD_MS) {
-      // Extraction is stale, don't wait
-      return
-    }
-
-    if (Date.now() - startTime > EXTRACTION_WAIT_TIMEOUT_MS) {
-      // Timeout - continue anyway
-      return
-    }
-
-    await sleep(1000)
-  }
 }
 
 /**
