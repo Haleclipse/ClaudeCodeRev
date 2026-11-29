@@ -1415,8 +1415,8 @@ async function* queryModel(
   // Gated state; holds its initial value in this build.
   let gatedNullA: unknown = null
 
-  // Only latch from agentic queries so a classifier call doesn't flip the
-  // main thread's context_management mid-turn.
+  // Only latch from agentic queries. The latch is still set here but is no
+  // longer passed to getAPIContextManagement.
   let thinkingClearLatched = getThinkingClearLatched() === true
   if (!thinkingClearLatched && isAgenticQuery) {
     const lastCompletion = getLastApiCompletionTimestamp()
@@ -1616,8 +1616,6 @@ async function* queryModel(
     // Get API context management strategies if enabled
     const contextManagement = getAPIContextManagement({
       hasThinking,
-      isRedactThinkingActive: betasParams.includes(REDACT_THINKING_BETA_HEADER),
-      clearAllThinking: thinkingClearLatched,
     })
 
     const enablePromptCaching =
