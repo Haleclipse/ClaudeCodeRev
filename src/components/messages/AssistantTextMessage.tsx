@@ -22,6 +22,7 @@ import {
   startsWithApiErrorPrefix,
   TOKEN_REVOKED_ERROR_MESSAGE,
 } from '../../services/api/errors.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import {
   isEmptyMessageText,
@@ -116,10 +117,14 @@ export function AssistantTextMessage({
 
     case PROMPT_TOO_LONG_ERROR_MESSAGE: {
       const upgradeHint = getUpgradeMessage('warning')
+      // With DISABLE_COMPACT, /compact is not offered
+      const continueHint = isEnvTruthy(process.env.DISABLE_COMPACT)
+        ? '/clear to continue'
+        : '/compact or /clear to continue'
       return (
         <MessageResponse height={1}>
           <Text color="error">
-            Context limit reached · /compact or /clear to continue
+            Context limit reached · {continueHint}
             {upgradeHint ? ` · ${upgradeHint}` : ''}
           </Text>
         </MessageResponse>
