@@ -12,8 +12,9 @@ import {
   useAppStateStore,
   useSetAppState,
 } from 'src/state/AppState.js'
+import { useTaskRegistry } from './useTaskRegistry.js'
+import { spinnerStore } from '../components/Spinner/spinnerStore.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
-import type { SpinnerMode } from '../components/Spinner/types.js'
 import { useNotifications } from '../context/notifications.js'
 import { useIsOverlayActive } from '../context/overlayContext.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
@@ -54,7 +55,6 @@ type CancelRequestHandlerProps = {
   isInputOverlayActive?: boolean
   inputMode?: PromptInputMode
   inputValue?: string
-  streamMode?: SpinnerMode
 }
 
 /**
@@ -74,10 +74,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     isInputOverlayActive,
     inputMode,
     inputValue,
-    streamMode,
   } = props
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
   const queuedCommandsLength = useCommandQueue().length
   const { addNotification, removeNotification } = useNotifications()
   const lastKillAgentsPressRef = useRef<number>(0)
@@ -87,8 +87,8 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     const cancelProps = {
       source:
         'escape' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      streamMode:
-        streamMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      streamMode: spinnerStore.getState()
+        .mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }
 
     // Priority 1: If there's an active task running, cancel it first
@@ -117,7 +117,6 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     popCommandFromQueue,
     setToolUseConfirmQueue,
     onCancel,
-    streamMode,
   ])
 
   // Determine if this handler should be active
@@ -172,10 +171,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       ([, t]) => t.type === 'local_agent' && t.status === 'running',
     )
     if (running.length === 0) return false
-    killAllRunningAgentTasks(tasks, setAppState)
+    killAllRunningAgentTasks(tasks, taskRegistry)
     const descriptions: string[] = []
     for (const [taskId, task] of running) {
-      markAgentsNotified(taskId, setAppState)
+      markAgentsNotified(taskId, taskRegistry)
       descriptions.push(task.description)
       emitTaskTerminatedSdk(taskId, 'stopped', {
         toolUseId: task.toolUseId,
@@ -189,7 +188,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     enqueuePendingNotification({ value: summary, mode: 'task-notification' })
     onAgentsKilled()
     return true
-  }, [store, setAppState, onAgentsKilled])
+  }, [store, onAgentsKilled, taskRegistry])
 
   // Ctrl+C (app:interrupt). Scoped to teammate-view: killing agents from the
   // main prompt stays a deliberate gesture (chat:killAgents), not a
