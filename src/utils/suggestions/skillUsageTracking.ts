@@ -10,7 +10,7 @@ const SKILL_USAGE_DEBOUNCE_MS = 60_000
 export const skillInvokedSignal = createSignal<[skillName: string]>()
 
 // Process-lifetime debounce cache — avoids lock + read + parse on debounced
-// calls. Same pattern as lastConfigStatTime / globalConfigWriteCount in config.ts.
+// calls. Same pattern as lastConfigStatTime in config.ts.
 const lastWriteBySkill = new Map<string, number>()
 
 /**
