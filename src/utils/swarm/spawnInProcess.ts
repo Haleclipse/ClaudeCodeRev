@@ -27,6 +27,7 @@ import { createAbortController } from '../abortController.js'
 import { formatAgentId } from '../agentId.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
+import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { emitTaskTerminatedSdk } from '../sdkEventQueue.js'
 import { evictTaskOutput } from '../task/diskOutput.js'
 import {
@@ -50,6 +51,7 @@ type SetAppStateFn = (updater: (prev: AppState) => AppState) => void
  */
 export type SpawnContext = {
   setAppState: SetAppStateFn
+  getAppState: () => AppState
   toolUseId?: string
 }
 
@@ -87,6 +89,19 @@ export type InProcessSpawnOutput = {
   teammateContext?: ReturnType<typeof createTeammateContext>
   /** Error message if spawn failed */
   error?: string
+}
+
+/**
+ * Permission mode for a new teammate: plan when the teammate must plan first;
+ * default when the leader is in plan or dontAsk; otherwise the leader's mode.
+ */
+function teammatePermissionMode(
+  leaderMode: PermissionMode,
+  planModeRequired: boolean,
+): PermissionMode {
+  if (planModeRequired) return 'plan'
+  if (leaderMode === 'plan' || leaderMode === 'dontAsk') return 'default'
+  return leaderMode
 }
 
 /**
@@ -170,7 +185,10 @@ export async function spawnInProcessTeammate(
       awaitingPlanApproval: false,
       spinnerVerb: sample(getSpinnerVerbs()),
       pastTenseVerb: sample(TURN_COMPLETION_VERBS),
-      permissionMode: planModeRequired ? 'plan' : 'default',
+      permissionMode: teammatePermissionMode(
+        context.getAppState().toolPermissionContext.mode,
+        planModeRequired,
+      ),
       isIdle: false,
       shutdownRequested: false,
       lastReportedToolCount: 0,
