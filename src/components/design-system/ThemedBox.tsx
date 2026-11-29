@@ -4,6 +4,7 @@ import type { DOMElement } from '../../ink/dom.js'
 import type { ClickEvent } from '../../ink/events/click-event.js'
 import type { FocusEvent } from '../../ink/events/focus-event.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { PasteEvent } from '../../ink/events/paste-event.js'
 import type { Color, Styles } from '../../ink/styles.js'
 import { getTheme, type Theme } from '../../utils/theme.js'
 import { useTheme } from './ThemeProvider.js'
@@ -42,6 +43,8 @@ export type Props = BaseStylesWithoutColors &
     onBlurCapture?: (event: FocusEvent) => void
     onKeyDown?: (event: KeyboardEvent) => void
     onKeyDownCapture?: (event: KeyboardEvent) => void
+    onPaste?: (event: PasteEvent) => void
+    onPasteCapture?: (event: PasteEvent) => void
     onMouseEnter?: () => void
     onMouseLeave?: () => void
     hoverIgnoresBlankCells?: boolean
