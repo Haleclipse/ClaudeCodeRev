@@ -670,9 +670,8 @@ export function Config({
                 ...prev,
                 useAutoModeDuringPlan,
               }))
-              // Internal writes suppress the file watcher, so
-              // applySettingsChange won't fire. Reconcile directly so
-              // mid-plan toggles take effect immediately.
+              // Reconcile directly so mid-plan toggles take effect
+              // immediately.
               setAppState(prev => {
                 const next = transitionPlanAutoMode(prev.toolPermissionContext)
                 if (next === prev.toolPermissionContext) return prev

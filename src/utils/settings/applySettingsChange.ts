@@ -107,9 +107,8 @@ export function applySettingsChange(
       toolPermissionContext: newContext,
       // Only propagate a defined new value — when the disk key is absent
       // (e.g. /effort max for non-ants writes undefined; --effort CLI flag),
-      // prev.settings.effortLevel can be stale (internal writes suppress the
-      // watcher that would resync AppState.settings), so effortChanged would
-      // be true and we'd wipe a session-scoped value held in effortValue.
+      // prev.settings.effortLevel can be stale, so effortChanged would be
+      // true and we'd wipe a session-scoped value held in effortValue.
       ...(effortChanged && newEffort !== undefined && { effortValue: newEffort }),
     }
   })

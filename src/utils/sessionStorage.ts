@@ -5314,16 +5314,16 @@ export async function getSessionFilesLite(
   return sorted
 }
 
-/**
- * Enriches a lite log with metadata from its JSONL file.
- * Returns the enriched log, or null if the log has no meaningful content
- * (no firstPrompt, no customTitle — e.g., metadata-only session files).
- */
 // Entrypoints of -p / SDK sessions. Interactive /resume filters these
 // sessions out; when the current process itself is one of them (e.g.
 // claude --continue -p), they stay listed.
 const SDK_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
 
+/**
+ * Enriches a lite log with metadata from its JSONL file.
+ * Returns the enriched log, or null if the log has no meaningful content
+ * (no firstPrompt, no customTitle — e.g., metadata-only session files).
+ */
 async function enrichLog(
   log: LogOption,
   readBuf: Buffer,
