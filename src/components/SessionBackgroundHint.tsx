@@ -4,11 +4,13 @@ import { useDoublePress } from '../hooks/useDoublePress.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
+import { abortSpeculation } from '../services/PromptSuggestion/speculation.js'
 import {
   useAppState,
   useAppStateStore,
   useSetAppState,
 } from '../state/AppState.js'
+import { useTaskRegistry } from '../hooks/useTaskRegistry.js'
 import {
   backgroundAll,
   hasForegroundTasks,
@@ -37,6 +39,7 @@ export function SessionBackgroundHint({
 }: Props): React.ReactElement | null {
   const setAppState = useSetAppState()
   const appStateStore = useAppStateStore()
+  const taskRegistry = useTaskRegistry()
 
   const [showSessionHint, setShowSessionHint] = useState(false)
 
@@ -55,7 +58,7 @@ export function SessionBackgroundHint({
     const state = appStateStore.getState()
     if (hasForegroundTasks(state)) {
       // Existing behavior - background running bash/agent tasks
-      backgroundAll(() => appStateStore.getState(), setAppState)
+      backgroundAll(taskRegistry, () => abortSpeculation(setAppState))
       if (!getGlobalConfig().hasUsedBackgroundTask) {
         saveGlobalConfig(c =>
           c.hasUsedBackgroundTask ? c : { ...c, hasUsedBackgroundTask: true },
@@ -68,7 +71,7 @@ export function SessionBackgroundHint({
       // New behavior - double-press to background session (gated)
       handleDoublePress()
     }
-  }, [setAppState, appStateStore, isLoading, handleDoublePress])
+  }, [setAppState, appStateStore, taskRegistry, isLoading, handleDoublePress])
 
   // Only eat ctrl+b when there's something to background. Without this gate
   // the binding double-fires with readline backward-char at an idle prompt.

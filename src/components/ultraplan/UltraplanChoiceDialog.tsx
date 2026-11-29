@@ -3,6 +3,7 @@ import { stat, writeFile } from 'fs/promises'
 import { join } from 'path'
 import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
+import { useTaskRegistry } from 'src/hooks/useTaskRegistry.js'
 import type { UUID } from 'crypto'
 import { getSessionId } from '../../bootstrap/state.js'
 import { clearConversation } from '../../commands/clear/conversation.js'
@@ -26,7 +27,6 @@ import {
 import { createSystemMessage } from '../../utils/messages.js'
 import { getPlansDirectory } from '../../utils/plans.js'
 import { getTranscriptPath } from '../../utils/sessionStorage.js'
-import { updateTaskState } from '../../utils/task/framework.js'
 import { archiveRemoteSession } from '../../utils/teleport.js'
 import { generateWordSlug } from '../../utils/words.js'
 import { Select } from '../CustomSelect/select.js'
@@ -71,6 +71,7 @@ export function UltraplanChoiceDialog({
 }: Props): React.ReactNode {
   useRegisterOverlay('ultraplan-choice')
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
 
   async function handleChoice(choice: Choice): Promise<void> {
     switch (choice) {
@@ -136,7 +137,7 @@ export function UltraplanChoiceDialog({
         ])
       }
     }
-    updateTaskState<RemoteAgentTaskState>(taskId, setAppState, t =>
+    taskRegistry.update<RemoteAgentTaskState>(taskId, t =>
       t.status !== 'running'
         ? t
         : { ...t, status: 'completed', endTime: Date.now() },
