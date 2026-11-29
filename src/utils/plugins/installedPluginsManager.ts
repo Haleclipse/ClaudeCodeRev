@@ -43,7 +43,7 @@ export type PersistableScope = Exclude<PluginScope, never> // All scopes are per
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import { getCwd } from '../cwd.js'
 import { getHeadForDir } from '../git/gitFilesystem.js'
-import type { EditableSettingSource } from '../settings/constants.js'
+import { EDITABLE_SETTING_SOURCES } from '../settings/constants.js'
 import {
   getSettings_DEPRECATED,
   getSettingsForSource,
@@ -1104,13 +1104,7 @@ export async function migrateFromEnabledPlugins(): Promise<void> {
   >()
 
   // Iterate through each editable settings source (order matters: user first)
-  const settingSources: EditableSettingSource[] = [
-    'userSettings',
-    'projectSettings',
-    'localSettings',
-  ]
-
-  for (const source of settingSources) {
+  for (const source of EDITABLE_SETTING_SOURCES) {
     const sourceSettings = getSettingsForSource(source)
     const sourceEnabledPlugins = sourceSettings?.enabledPlugins || {}
 

@@ -76,7 +76,7 @@ export async function getGlobExclusionsForPluginCache(
         ? relative(cachePath, versionDir)
         : versionDir
       // ripgrep glob patterns always use forward slashes, even on Windows
-      const posixRelative = rel.replace(/\\/g, '/')
+      const posixRelative = rel.replaceAll('\\', '/')
       return `!**/${posixRelative}/**`
     })
     return cachedExclusions
