@@ -141,6 +141,65 @@ export type ClaudeAILimits = {
   upgradePaths?: string[]
 }
 
+/**
+ * Build a rejected limits object from a 429 error's unified rate-limit
+ * headers. Returns null when neither the representative-claim nor the
+ * overage-status header is present.
+ */
+export function getRateLimitsFromErrorHeaders(
+  error: APIError,
+): ClaudeAILimits | null {
+  // Check if this is the new API with multiple rate limit headers
+  const rateLimitType = error.headers?.get?.(
+    'anthropic-ratelimit-unified-representative-claim',
+  ) as RateLimitType | null
+
+  const overageStatus = error.headers?.get?.(
+    'anthropic-ratelimit-unified-overage-status',
+  ) as QuotaStatus | null
+
+  if (!rateLimitType && !overageStatus) {
+    return null
+  }
+
+  // Build limits object from error headers to determine the appropriate message
+  const limits: ClaudeAILimits = {
+    status: 'rejected',
+    unifiedRateLimitFallbackAvailable: false,
+    isUsingOverage: false,
+  }
+
+  // Extract rate limit information from headers
+  const resetHeader = error.headers?.get?.('anthropic-ratelimit-unified-reset')
+  if (resetHeader) {
+    limits.resetsAt = Number(resetHeader)
+  }
+
+  if (rateLimitType) {
+    limits.rateLimitType = rateLimitType
+  }
+
+  if (overageStatus) {
+    limits.overageStatus = overageStatus
+  }
+
+  const overageResetHeader = error.headers?.get?.(
+    'anthropic-ratelimit-unified-overage-reset',
+  )
+  if (overageResetHeader) {
+    limits.overageResetsAt = Number(overageResetHeader)
+  }
+
+  const overageDisabledReason = error.headers?.get?.(
+    'anthropic-ratelimit-unified-overage-disabled-reason',
+  ) as OverageDisabledReason | null
+  if (overageDisabledReason) {
+    limits.overageDisabledReason = overageDisabledReason
+  }
+
+  return limits
+}
+
 // Exported for testing only
 export let currentLimits: ClaudeAILimits = {
   status: 'allowed',
