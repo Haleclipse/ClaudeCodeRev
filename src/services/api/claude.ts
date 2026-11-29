@@ -232,6 +232,7 @@ import {
   CUSTOM_OFF_SWITCH_MESSAGE,
   getAssistantMessageFromError,
   getErrorMessageIfRefusal,
+  type RefusalStopDetails,
 } from './errors.js'
 import {
   EMPTY_USAGE,
@@ -2240,6 +2241,9 @@ async function* queryModel(
             // the queued reference; direct mutation ensures the transcript
             // captures the final values.
             stopReason = part.delta.stop_reason
+            const delta = part.delta as typeof part.delta & {
+              stop_details?: RefusalStopDetails | null
+            }
 
             for (const msg of newMessages) {
               msg.message.usage = usage
@@ -2257,6 +2261,7 @@ async function* queryModel(
             const refusalMessage = getErrorMessageIfRefusal(
               part.delta.stop_reason,
               options.model,
+              delta.stop_details,
             )
             if (refusalMessage) {
               yield refusalMessage

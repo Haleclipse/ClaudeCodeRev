@@ -1138,19 +1138,47 @@ export function categorizeRetryableAPIError(
   return 'unknown'
 }
 
+/**
+ * message_delta's stop_details (not in the SDK's delta type). For refusals the
+ * API may include an explanation.
+ */
+export type RefusalStopDetails = {
+  type?: string
+  explanation?: string | null
+}
+
 export function getErrorMessageIfRefusal(
   stopReason: BetaStopReason | null,
   model: string,
+  stopDetails?: RefusalStopDetails | null,
 ): AssistantMessage | undefined {
   if (stopReason !== 'refusal') {
     return
   }
 
-  logEvent('tengu_refusal_api_response', {})
+  const explanation =
+    stopDetails?.type === 'refusal'
+      ? (stopDetails.explanation?.trimEnd() ?? null)
+      : null
 
-  const baseMessage = getIsNonInteractiveSession()
-    ? `${API_ERROR_MESSAGE_PREFIX}: Claude Code is unable to respond to this request, which appears to violate our Usage Policy (https://www.anthropic.com/legal/aup). Try rephrasing the request or attempting a different approach.`
-    : `${API_ERROR_MESSAGE_PREFIX}: Claude Code is unable to respond to this request, which appears to violate our Usage Policy (https://www.anthropic.com/legal/aup). Please double press esc to edit your last message or start a new session for Claude Code to assist with a different task.`
+  logEvent('tengu_refusal_api_response', {
+    has_explanation: Boolean(explanation),
+  })
+
+  // Truncate the API's explanation and make sure it ends with punctuation
+  const MAX_EXPLANATION_LENGTH = 400
+  const truncatedExplanation =
+    explanation && explanation.length > MAX_EXPLANATION_LENGTH
+      ? explanation.slice(0, MAX_EXPLANATION_LENGTH).trimEnd() + '…'
+      : explanation
+  const explanationText = truncatedExplanation
+    ? ` ${truncatedExplanation}${/[.!?…]$/.test(truncatedExplanation) ? '' : '.'}`
+    : ''
+  const policyMessage = `${API_ERROR_MESSAGE_PREFIX}: Claude Code is unable to respond to this request, which appears to violate our Usage Policy (https://www.anthropic.com/legal/aup).${explanationText} `
+  const suggestion = getIsNonInteractiveSession()
+    ? 'Try rephrasing the request or attempting a different approach.'
+    : 'Please double press esc to edit your last message or start a new session for Claude Code to assist with a different task.'
+  const baseMessage = policyMessage + suggestion
 
   const modelSuggestion =
     model !== 'claude-sonnet-4-20250514'
