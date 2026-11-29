@@ -45,7 +45,7 @@ import {
   tokenStatsToStatsigMetrics,
 } from '../../utils/contextAnalysis.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { hasExactErrorMessage } from '../../utils/errors.js'
+import { errorMessage, hasExactErrorMessage } from '../../utils/errors.js'
 import { cacheToObject } from '../../utils/fileStateCache.js'
 import {
   type CacheSafeParams,
@@ -69,6 +69,7 @@ import {
 } from '../../utils/messages.js'
 import { expandPath } from '../../utils/path.js'
 import { getPlan, getPlanFilePath } from '../../utils/plans.js'
+import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js'
 import {
   isSessionActivityTrackingActive,
   sendSessionActivitySignal,
@@ -82,6 +83,7 @@ import { jsonStringify } from '../../utils/slowOperations.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
+import { logCompactionOtelEvent } from '../../utils/telemetry/events.js'
 import {
   getTokenUsage,
   tokenCountFromLastAPIResponse,
@@ -105,7 +107,10 @@ import {
   PROMPT_TOO_LONG_ERROR_MESSAGE,
   startsWithApiErrorPrefix,
 } from '../api/errors.js'
-import { notifyCompaction } from '../api/promptCacheBreakDetection.js'
+import {
+  isPromptCacheBreakDetectionEnabled,
+  notifyCompaction,
+} from '../api/promptCacheBreakDetection.js'
 import { logPermissionContextForAnts } from '../internalLogging.js'
 import { roughTokenCountEstimation } from '../roughTokenEstimation.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
@@ -385,6 +390,10 @@ export function truncateHeadForPTLRetry(
 export const ERROR_MESSAGE_PROMPT_TOO_LONG =
   'Conversation too long. Press esc twice to go up a few messages and try again.'
 export const ERROR_MESSAGE_USER_ABORT = 'API Error: Request was aborted.'
+// Prefix of the CompactionFailedError thrown when a PreCompact hook blocks
+// compaction; callers match it with startsWith.
+export const ERROR_MESSAGE_PRECOMPACT_BLOCKED =
+  'Compaction blocked by PreCompact hook'
 export const ERROR_MESSAGE_INCOMPLETE_RESPONSE =
   'Compaction interrupted · This may be due to network issues — please try again.'
 
@@ -414,6 +423,29 @@ export type RecompactionInfo = {
   previousCompactTurnId?: string
   autoCompactThreshold: number
   querySource?: QuerySource
+}
+
+/**
+ * Throws CompactionFailedError when a PreCompact hook blocked compaction,
+ * first showing a warning notification unless suppressNotification is set.
+ */
+export function throwIfPreCompactBlocked(
+  hookResult: { blockedBy?: string },
+  context: Pick<ToolUseContext, 'addNotification'>,
+  options?: { suppressNotification?: boolean },
+): void {
+  if (!hookResult.blockedBy) return
+  if (!options?.suppressNotification) {
+    context.addNotification?.({
+      key: 'compaction-blocked-by-hook',
+      text: 'compaction blocked by PreCompact hook',
+      priority: 'immediate',
+      color: 'warning',
+    })
+  }
+  throw new CompactionFailedError(
+    `${ERROR_MESSAGE_PRECOMPACT_BLOCKED}: ${hookResult.blockedBy}`,
+  )
 }
 
 /**
@@ -490,12 +522,17 @@ export async function compactConversation(
   // non-essential attachments from what gets summarized
   stripNonEssential: boolean = false,
 ): Promise<CompactionResult> {
+  // For the compaction OTel event and SDK status in finally
+  let compactError: string | undefined
+  let preCompactTokenCount: number | undefined
+  let postCompactTokens: number | undefined
+  const startTime = performance.now()
   try {
     if (messages.length === 0) {
       throw new Error(ERROR_MESSAGE_NOT_ENOUGH_MESSAGES)
     }
 
-    const preCompactTokenCount = tokenCountWithEstimation(messages)
+    preCompactTokenCount = tokenCountWithEstimation(messages)
 
     const appState = context.getAppState()
     void logPermissionContextForAnts(appState.toolPermissionContext, 'summary')
@@ -514,6 +551,10 @@ export async function compactConversation(
       },
       context.abortController.signal,
     )
+    // Auto-compact callers treat a block as "not compacted" without a notification
+    throwIfPreCompactBlocked(hookResult, context, {
+      suppressNotification: isAutoCompact,
+    })
     customInstructions = mergeHookInstructions(
       customInstructions,
       hookResult.newCustomInstructions,
@@ -690,6 +731,7 @@ export async function compactConversation(
     const hookMessages = await processSessionStartHooks('compact', {
       model: context.options.mainLoopModel,
     })
+    const durationMs = Math.round(performance.now() - startTime)
 
     // Create the compact boundary marker and summary messages before the
     // event so we can compute the true resulting-context size.
@@ -740,6 +782,9 @@ export async function compactConversation(
       ...postCompactFileAttachments,
       ...hookMessages,
     ])
+    boundaryMarker.compactMetadata.postTokens = truePostCompactTokenCount
+    boundaryMarker.compactMetadata.durationMs = durationMs
+    postCompactTokens = truePostCompactTokenCount
 
     // Extract compaction API usage metrics
     const compactionUsage = getTokenUsage(summaryResponse)
@@ -796,7 +841,10 @@ export async function compactConversation(
     })
 
     // Reset cache read baseline so the post-compact drop isn't flagged as a break
-    if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
+    if (
+      feature('PROMPT_CACHE_BREAK_DETECTION') &&
+      isPromptCacheBreakDetectionEnabled()
+    ) {
       notifyCompaction(
         context.options.querySource ?? 'compact',
         context.agentId,
@@ -848,6 +896,7 @@ export async function compactConversation(
       compactionUsage,
     }
   } catch (error) {
+    compactError = error instanceof Error ? error.message : 'compaction failed'
     // Only show the error notification for manual /compact.
     // Auto-compact failures are retried on the next turn and the
     // notification is confusing when compaction eventually succeeds.
@@ -859,7 +908,18 @@ export async function compactConversation(
     context.setStreamMode?.('requesting')
     context.resetResponseLength?.()
     context.onCompactProgress?.({ type: 'compact_end' })
-    context.setSDKStatus?.(null)
+    logCompactionOtelEvent({
+      trigger: isAutoCompact ? 'auto' : 'manual',
+      success: !compactError,
+      durationMs: performance.now() - startTime,
+      preTokens: preCompactTokenCount,
+      postTokens: postCompactTokens,
+      error: compactError,
+    })
+    context.setSDKStatus?.(null, {
+      compactResult: compactError ? 'failed' : 'success',
+      ...(compactError && { compactError }),
+    })
   }
 }
 
@@ -878,6 +938,11 @@ export async function partialCompactConversation(
   userFeedback?: string,
   direction: PartialCompactDirection = 'from',
 ): Promise<CompactionResult> {
+  // For the compaction OTel event and SDK status in finally
+  let compactError: string | undefined
+  let preTokens: number | undefined
+  let postTokens: number | undefined
+  const startTime = performance.now()
   try {
     const messagesToSummarize =
       direction === 'up_to'
@@ -909,6 +974,7 @@ export async function partialCompactConversation(
     }
 
     const preCompactTokenCount = tokenCountWithEstimation(allMessages)
+    preTokens = preCompactTokenCount
 
     context.onCompactProgress?.({
       type: 'hooks_start',
@@ -923,6 +989,7 @@ export async function partialCompactConversation(
       },
       context.abortController.signal,
     )
+    throwIfPreCompactBlocked(hookResult, context)
 
     // Merge hook instructions with user feedback
     let customInstructions: string | undefined
@@ -1128,6 +1195,9 @@ export async function partialCompactConversation(
         ...preCompactDiscovered,
       ].sort()
     }
+    boundaryMarker.compactMetadata.durationMs = Math.round(
+      performance.now() - startTime,
+    )
 
     const transcriptPath = getTranscriptPath()
     const summaryMessages: UserMessage[] = [
@@ -1152,7 +1222,10 @@ export async function partialCompactConversation(
       }),
     ]
 
-    if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
+    if (
+      feature('PROMPT_CACHE_BREAK_DETECTION') &&
+      isPromptCacheBreakDetectionEnabled()
+    ) {
       notifyCompaction(
         context.options.querySource ?? 'compact',
         context.agentId,
@@ -1181,6 +1254,14 @@ export async function partialCompactConversation(
       },
       context.abortController.signal,
     )
+    postTokens = roughTokenCountEstimationForMessages([
+      boundaryMarker,
+      ...summaryMessages,
+      ...(messagesToKeep ?? []),
+      ...postCompactFileAttachments,
+      ...hookMessages,
+    ])
+    boundaryMarker.compactMetadata.postTokens = postTokens
 
     // 'from': prefix-preserving → boundary; 'up_to': suffix → last summary
     const anchorUuid =
@@ -1203,13 +1284,26 @@ export async function partialCompactConversation(
       compactionUsage,
     }
   } catch (error) {
+    compactError =
+      error instanceof Error ? error.message : 'partial compaction failed'
     addErrorNotificationIfNeeded(error, context)
     throw error
   } finally {
     context.setStreamMode?.('requesting')
     context.resetResponseLength?.()
     context.onCompactProgress?.({ type: 'compact_end' })
-    context.setSDKStatus?.(null)
+    logCompactionOtelEvent({
+      trigger: 'manual',
+      success: !compactError,
+      durationMs: performance.now() - startTime,
+      preTokens,
+      postTokens,
+      error: compactError,
+    })
+    context.setSDKStatus?.(null, {
+      compactResult: compactError ? 'failed' : 'success',
+      ...(compactError && { compactError }),
+    })
   }
 }
 
@@ -1219,9 +1313,18 @@ function addErrorNotificationIfNeeded(
 ) {
   if (
     !hasExactErrorMessage(error, ERROR_MESSAGE_USER_ABORT) &&
-    !hasExactErrorMessage(error, ERROR_MESSAGE_NOT_ENOUGH_MESSAGES)
+    !hasExactErrorMessage(error, ERROR_MESSAGE_NOT_ENOUGH_MESSAGES) &&
+    !errorMessage(error).startsWith(ERROR_MESSAGE_PRECOMPACT_BLOCKED)
   ) {
     context.addNotification?.({
+      key: 'error-compacting-conversation',
+      text: 'Error compacting conversation',
+      priority: 'immediate',
+      color: 'error',
+    })
+    enqueueSdkEvent({
+      type: 'system',
+      subtype: 'notification',
       key: 'error-compacting-conversation',
       text: 'Error compacting conversation',
       priority: 'immediate',

@@ -3396,17 +3396,19 @@ async function executeHooksOutsideREPL({
           }
           const jsonBlocked =
             httpJson &&
-            !isAsyncHookJSONOutput(httpJson) &&
             isSyncHookJSONOutput(httpJson) &&
             httpJson.decision === 'block'
 
+          // A JSON block reports its reason as the output.
           // WorktreeCreate's consumer reads `output` as the bare filesystem
           // path. Command hooks provide it via stdout; http hooks provide it
           // via hookSpecificOutput.worktreePath. Without worktreePath, emit ''
           // so the consumer's length filter skips it instead of treating the
           // raw '{}' body as a path.
-          const output =
-            hookEvent === 'WorktreeCreate'
+          const output = jsonBlocked
+            ? (httpJson && isSyncHookJSONOutput(httpJson) && httpJson.reason) ||
+              ''
+            : hookEvent === 'WorktreeCreate'
               ? httpJson &&
                 isSyncHookJSONOutput(httpJson) &&
                 httpJson.hookSpecificOutput?.hookEventName === 'WorktreeCreate'
@@ -3488,15 +3490,18 @@ async function executeHooksOutsideREPL({
 
         // Blocked if exit code 2 or JSON decision: 'block'
         const jsonBlocked =
-          json &&
-          !isAsyncHookJSONOutput(json) &&
-          isSyncHookJSONOutput(json) &&
-          json.decision === 'block'
+          json && isSyncHookJSONOutput(json) && json.decision === 'block'
         const blocked = result.status === 2 || !!jsonBlocked
 
-        // For successful hooks (exit code 0), use stdout; for failed hooks, use stderr
-        const output =
-          result.status === 0 ? result.stdout || '' : result.stderr || ''
+        // A JSON block reports its reason (falling back to stderr); otherwise
+        // successful hooks (exit code 0) use stdout and failed hooks use stderr
+        const output = jsonBlocked
+          ? (json && isSyncHookJSONOutput(json) && json.reason) ||
+            result.stderr ||
+            ''
+          : result.status === 0
+            ? result.stdout || ''
+            : result.stderr || ''
 
         const watchPaths =
           json &&
@@ -4145,7 +4150,8 @@ export async function* executeSubagentStartHooks(
  * @param compactData The compact data to pass to hooks
  * @param signal Optional AbortSignal to cancel hook execution
  * @param timeoutMs Optional timeout in milliseconds for hook execution
- * @returns Object with optional newCustomInstructions and userDisplayMessage
+ * @returns Object with optional newCustomInstructions, userDisplayMessage,
+ *   and blockedBy (the blocking hooks, one "[command]: output" per line)
  */
 export async function executePreCompactHooks(
   compactData: {
@@ -4157,6 +4163,7 @@ export async function executePreCompactHooks(
 ): Promise<{
   newCustomInstructions?: string
   userDisplayMessage?: string
+  blockedBy?: string
 }> {
   const hookInput: PreCompactHookInput = {
     ...createBaseHookInput(undefined),
@@ -4176,15 +4183,20 @@ export async function executePreCompactHooks(
     return {}
   }
 
-  // Extract custom instructions from successful hooks with non-empty output
+  // Extract custom instructions from successful, non-blocking hooks with non-empty output
   const successfulOutputs = results
-    .filter(result => result.succeeded && result.output.trim().length > 0)
+    .filter(
+      result =>
+        result.succeeded &&
+        !result.blocked &&
+        result.output.trim().length > 0,
+    )
     .map(result => result.output.trim())
 
   // Build user display messages with command info
   const displayMessages: string[] = []
   for (const result of results) {
-    if (result.succeeded) {
+    if (result.succeeded && !result.blocked) {
       if (result.output.trim()) {
         displayMessages.push(
           `PreCompact [${result.command}] completed successfully: ${result.output.trim()}`,
@@ -4205,11 +4217,21 @@ export async function executePreCompactHooks(
     }
   }
 
+  const blockingResults = results.filter(result => result.blocked)
+
   return {
     newCustomInstructions:
       successfulOutputs.length > 0 ? successfulOutputs.join('\n\n') : undefined,
     userDisplayMessage:
       displayMessages.length > 0 ? displayMessages.join('\n') : undefined,
+    ...(blockingResults.length > 0 && {
+      blockedBy: blockingResults
+        .map(result => {
+          const output = result.output.trim()
+          return `[${result.command}]${output ? `: ${output}` : ''}`
+        })
+        .join('\n'),
+    }),
   }
 }
 

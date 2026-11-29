@@ -11,7 +11,7 @@ import { getContextWindowForModel } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { validateBoundedIntEnvVar } from '../../utils/envValidation.js'
-import { hasExactErrorMessage } from '../../utils/errors.js'
+import { errorMessage, hasExactErrorMessage } from '../../utils/errors.js'
 import { formatTokens } from '../../utils/format.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
@@ -22,6 +22,7 @@ import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.
 import {
   type CompactionResult,
   compactConversation,
+  ERROR_MESSAGE_PRECOMPACT_BLOCKED,
   ERROR_MESSAGE_USER_ABORT,
   type RecompactionInfo,
 } from './compact.js'
@@ -461,6 +462,10 @@ export async function autoCompactIfNeeded(
       consecutiveRapidRefills,
     }
   } catch (error) {
+    // A PreCompact hook block is not a failure: no log, no circuit-breaker count
+    if (errorMessage(error).startsWith(ERROR_MESSAGE_PRECOMPACT_BLOCKED)) {
+      return { wasCompacted: false }
+    }
     if (!hasExactErrorMessage(error, ERROR_MESSAGE_USER_ABORT)) {
       logError(error)
     }
