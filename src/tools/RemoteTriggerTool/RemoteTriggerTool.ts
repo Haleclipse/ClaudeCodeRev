@@ -27,7 +27,7 @@ const inputSchema = lazySchema(() =>
     body: z
       .record(z.string(), z.unknown())
       .optional()
-      .describe('JSON body for create and update'),
+      .describe('Required for create and update; optional for run'),
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
