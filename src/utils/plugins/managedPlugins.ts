@@ -26,3 +26,23 @@ export function getManagedPluginNames(): Set<string> | null {
   }
   return names.size > 0 ? names : null
 }
+
+/**
+ * Plugin IDs (plugin@marketplace) force-enabled by org policy
+ * (policySettings.enabledPlugins entries set to true).
+ *
+ * Returns null when there are none.
+ */
+export function getManagedForceEnabledPluginIds(): Set<string> | null {
+  const enabledPlugins = getSettingsForSource('policySettings')?.enabledPlugins
+  if (!enabledPlugins) {
+    return null
+  }
+  const ids = new Set<string>()
+  for (const [pluginId, value] of Object.entries(enabledPlugins)) {
+    if (value === true && pluginId.includes('@')) {
+      ids.add(pluginId)
+    }
+  }
+  return ids.size > 0 ? ids : null
+}
