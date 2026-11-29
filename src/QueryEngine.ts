@@ -116,6 +116,7 @@ import {
   localCommandOutputToSDKAssistantMessage,
   toSDKCompactMetadata,
 } from './utils/messages/mappers.js'
+import { buildMemoryRecallMessage } from './utils/messages/memoryRecall.js'
 import {
   buildSystemInitMessage,
   sdkCompatToolName,
@@ -1250,7 +1251,11 @@ export class QueryEngine {
           process.env.MAX_STRUCTURED_OUTPUT_RETRIES || '5',
           10,
         )
-        if (callsThisQuery >= maxRetries) {
+        // Already holding structured output from this turn: not a retry overrun
+        if (
+          callsThisQuery >= maxRetries &&
+          structuredOutputFromTool === undefined
+        ) {
           if (persistSession) {
             await recordNewMessages(true)
             if (
