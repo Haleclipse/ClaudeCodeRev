@@ -32,10 +32,10 @@ import { roughTokenCountEstimation } from '../services/tokenEstimation.js'
 import type { Tool, ToolPermissionContext, Tools } from '../Tool.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
+import { BRIEF_TOOL_NAME } from '../tools/BriefTool/prompt.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../tools/ExitPlanModeTool/constants.js'
 import { TASK_OUTPUT_TOOL_NAME } from '../tools/TaskOutputTool/constants.js'
 import type { Message } from '../types/message.js'
-import { getAgentContext, isSubagentContext } from './agentContext.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
 import {
   modelSupportsStructuredOutputs,
@@ -152,16 +152,10 @@ export async function toolToAPISchema(
   // call — name-only keying returned a stale schema (5.4% → 51% err rate, see
   // PR#25424). MCP tools also set inputJSONSchema but each has a stable schema,
   // so including it preserves their GB-flip cache stability.
-  //
-  // Bash in a subagent gets its own key: its schema may be trimmed below.
-  const isSubagentBash =
-    tool.name === BashTool.name && isSubagentContext(getAgentContext())
   const cacheKey =
     'inputJSONSchema' in tool && tool.inputJSONSchema
       ? `${tool.name}:${stringifySchemaCached(tool.inputJSONSchema)}`
-      : isSubagentBash
-        ? `${tool.name}:subagent`
-        : tool.name
+      : tool.name
   const cache = getToolSchemaCache()
   let base = cache.get(cacheKey)
   if (!base) {
@@ -178,18 +172,6 @@ export async function toolToAPISchema(
     // This ensures external non-EAP users don't see swarm features in the schema
     if (!isAgentSwarmsEnabled()) {
       input_schema = filterSwarmFieldsFromSchema(tool.name, input_schema)
-    }
-
-    // Lean subagent schema (tengu_lean_sub_pf7q): drop Bash's description param
-    if (
-      isSubagentBash &&
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_lean_sub_pf7q', false)
-    ) {
-      const bytesBefore = jsonStringify(input_schema).length
-      input_schema = omitSchemaProperties(input_schema, ['description'])
-      logEvent('tengu_subagent_lean_schema_applied', {
-        schemaBytesSaved: bytesBefore - jsonStringify(input_schema).length,
-      })
     }
 
     base = {
@@ -631,7 +613,7 @@ export function normalizeToolInput<T extends Tool>(
       }
 
       // Replace \\; with \; (commonly needed for find -exec commands)
-      normalizedCommand = normalizedCommand.replace(/\\\\;/g, '\\;')
+      normalizedCommand = normalizedCommand.replaceAll('\\\\;', '\\;')
 
       // Logging for commands that are only echoing a string. This is to help us understand how often  Claude talks via bash
       if (/^echo\s+["']?[^|&;><]*["']?$/i.test(normalizedCommand.trim())) {
@@ -712,6 +694,17 @@ export function normalizeToolInput<T extends Tool>(
         task_id: taskId ?? '',
         block: legacyInput.block ?? true,
         timeout: timeout ?? 30000,
+      } as z.infer<T['inputSchema']>
+    }
+    case BRIEF_TOOL_NAME: {
+      // Decode literal \uXXXX escapes in the message
+      const { message } = input as { message?: unknown }
+      if (typeof message !== 'string') return input
+      return {
+        ...input,
+        message: message.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) =>
+          String.fromCharCode(parseInt(hex, 16)),
+        ),
       } as z.infer<T['inputSchema']>
     }
     default:
