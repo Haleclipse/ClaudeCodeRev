@@ -66,8 +66,8 @@ import {
 import { TEAM_LEAD_NAME } from '../utils/swarm/constants.js'
 import {
   applyFileSuggestion,
+  defaultFileSuggestionState,
   findLongestCommonPrefix,
-  onIndexBuildComplete,
   startBackgroundCacheRefresh,
 } from './fileSuggestions.js'
 import {
@@ -172,6 +172,7 @@ type Props = {
   suppressSuggestions?: boolean
   markAccepted: () => void
   onModeChange?: (mode: PromptInputMode) => void
+  sessionEnvVars?: Map<string, string>
 }
 
 type UseTypeaheadResult = {
@@ -300,6 +301,7 @@ let currentShellCompletionAbortController: AbortController | null = null
 async function generateBashSuggestions(
   input: string,
   cursorOffset: number,
+  sessionEnvVars?: Map<string, string>,
 ): Promise<SuggestionItem[]> {
   try {
     if (currentShellCompletionAbortController) {
@@ -311,6 +313,7 @@ async function generateBashSuggestions(
       input,
       cursorOffset,
       currentShellCompletionAbortController.signal,
+      sessionEnvVars,
     )
 
     return suggestions
@@ -477,6 +480,7 @@ export function useTypeahead({
   suppressSuggestions = false,
   markAccepted,
   onModeChange,
+  sessionEnvVars,
 }: Props): UseTypeaheadResult {
   const { addNotification } = useNotifications()
   const thinkingToggleShortcut = useShortcutDisplay(
@@ -594,6 +598,7 @@ export function useTypeahead({
       }
       if (!combinedItems) {
         combinedItems = await generateUnifiedSuggestions(
+          defaultFileSuggestionState,
           searchToken,
           mcpResources,
           agents,
@@ -655,9 +660,9 @@ export function useTypeahead({
   // fileSuggestions tests that trigger a refresh directly work correctly.
   useEffect(() => {
     if ("production" !== 'test') {
-      startBackgroundCacheRefresh()
+      startBackgroundCacheRefresh(defaultFileSuggestionState)
     }
-    return onIndexBuildComplete(() => {
+    return defaultFileSuggestionState.indexBuildComplete.subscribe(() => {
       const token = latestSearchTokenRef.current
       if (token !== null) {
         const isAtSymbol = latestSearchIsAtSymbolRef.current
@@ -1477,6 +1482,7 @@ export function useTypeahead({
         const bashSuggestions = await generateBashSuggestions(
           input,
           cursorOffset,
+          sessionEnvVars,
         )
         if (bashSuggestions.length === 1) {
           // If single suggestion, apply it immediately
@@ -1523,6 +1529,7 @@ export function useTypeahead({
           suggestionItems =
             templateSuggestions ??
             (await generateUnifiedSuggestions(
+              defaultFileSuggestionState,
               searchToken,
               mcpResources,
               agents,
@@ -1572,6 +1579,7 @@ export function useTypeahead({
     debouncedFetchFileSuggestions,
     debouncedFetchSlackChannels,
     effectiveGhostText,
+    sessionEnvVars,
   ])
 
   // Handle enter key press - apply and execute suggestions
