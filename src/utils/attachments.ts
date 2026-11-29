@@ -135,10 +135,7 @@ import {
   matchingRuleForInput,
   pathInAllowedWorkingPath,
 } from './permissions/filesystem.js'
-import {
-  generateTaskAttachments,
-  applyTaskOffsetsAndEvictions,
-} from './task/framework.js'
+import { generateTaskAttachments } from './task/framework.js'
 import { getTaskOutputPath } from './task/diskOutput.js'
 import { drainPendingMessages } from '../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { TaskType, TaskStatus } from '../Task.js'
@@ -1117,11 +1114,7 @@ export function getAgentPendingMessageAttachments(
 ): Attachment[] {
   const agentId = toolUseContext.agentId
   if (!agentId) return []
-  const drained = drainPendingMessages(
-    agentId,
-    toolUseContext.getAppState,
-    toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState,
-  )
+  const drained = drainPendingMessages(agentId, toolUseContext.taskRegistry)
   return drained.map(msg => ({
     type: 'queued_command' as const,
     prompt: msg,
@@ -3474,12 +3467,10 @@ async function getTaskReminderAttachments(
 async function getUnifiedTaskAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  const appState = toolUseContext.getAppState()
   const { attachments, updatedTaskOffsets, evictedTaskIds } =
-    await generateTaskAttachments(appState)
+    await generateTaskAttachments(toolUseContext.taskRegistry.all())
 
-  applyTaskOffsetsAndEvictions(
-    toolUseContext.setAppState,
+  toolUseContext.taskRegistry.applyOffsetsAndEvict(
     updatedTaskOffsets,
     evictedTaskIds,
   )

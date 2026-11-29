@@ -690,11 +690,8 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
 
       // Run the auto mode classifier
       const action = formatActionForClassifier(tool.name, input)
-      // The checking indicator lives in AppState. setAppStateForTasks reaches
-      // the root store even when a subagent's setAppState is a no-op.
-      const setClassifierAppState =
-        context.setAppStateForTasks ?? context.setAppState
-      setClassifierChecking(setClassifierAppState, toolUseID)
+      // The checking indicator lives in AppState.classifierApprovals.
+      setClassifierChecking(context.setClassifierApprovals, toolUseID)
       let classifierResult
       try {
         classifierResult = await classifyYoloAction(
@@ -705,7 +702,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           context.abortController.signal,
         )
       } finally {
-        clearClassifierChecking(setClassifierAppState, toolUseID)
+        clearClassifierChecking(context.setClassifierApprovals, toolUseID)
       }
 
       // Notify ants when classifier error dumped prompts (will be in /share)

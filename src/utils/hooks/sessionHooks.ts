@@ -1,3 +1,4 @@
+import omit from 'lodash-es/omit.js'
 import { HOOK_EVENTS, type HookEvent } from 'src/entrypoints/agentSdkTypes.js'
 import type { AppState } from 'src/state/AppState.js'
 import type { Message } from 'src/types/message.js'
@@ -185,9 +186,7 @@ export function removeFunctionHook(
     const newHooks =
       updatedMatchers.length > 0
         ? { ...store.hooks, [event]: updatedMatchers }
-        : Object.fromEntries(
-            Object.entries(store.hooks).filter(([e]) => e !== event),
-          )
+        : omit(store.hooks, event)
 
     prev.sessionHooks.set(sessionId, { hooks: newHooks })
     return prev
@@ -481,4 +480,72 @@ export function clearSessionHooks(
   })
 
   logForDebugging(`Cleared all session hooks for session ${sessionId}`)
+}
+
+type SetAppState = (updater: (prev: AppState) => AppState) => void
+
+/**
+ * Session hook mutations bound to one store, carried on
+ * ToolUseContext.sessionHooksRegistry.
+ */
+export type SessionHooksRegistry = {
+  add(
+    sessionId: string,
+    event: HookEvent,
+    matcher: string,
+    hook: HookCommand,
+    skillRoot?: string,
+  ): void
+  addFunction(
+    sessionId: string,
+    event: HookEvent,
+    matcher: string,
+    callback: FunctionHookCallback,
+    errorMessage: string,
+    options?: {
+      timeout?: number
+      id?: string
+    },
+  ): string
+  remove(sessionId: string, event: HookEvent, hook: HookCommand): void
+  removeFunction(sessionId: string, event: HookEvent, hookId: string): void
+  clear(sessionId: string): void
+}
+
+export function createSessionHooksRegistry(
+  setAppState: SetAppState,
+): SessionHooksRegistry {
+  return {
+    add(sessionId, event, matcher, hook, skillRoot) {
+      addSessionHook(
+        setAppState,
+        sessionId,
+        event,
+        matcher,
+        hook,
+        undefined,
+        skillRoot,
+      )
+    },
+    addFunction(sessionId, event, matcher, callback, errorMessage, options) {
+      return addFunctionHook(
+        setAppState,
+        sessionId,
+        event,
+        matcher,
+        callback,
+        errorMessage,
+        options,
+      )
+    },
+    remove(sessionId, event, hook) {
+      removeSessionHook(setAppState, sessionId, event, hook)
+    },
+    removeFunction(sessionId, event, hookId) {
+      removeFunctionHook(setAppState, sessionId, event, hookId)
+    },
+    clear(sessionId) {
+      clearSessionHooks(setAppState, sessionId)
+    },
+  }
 }

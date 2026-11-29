@@ -4,7 +4,10 @@ import { clearSystemPromptSections } from '../../constants/systemPromptSections.
 import { getUserContext } from '../../context.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { clearSpeculativeChecks } from '../../tools/BashTool/bashPermissions.js'
-import { clearClassifierApprovals } from '../../utils/classifierApprovals.js'
+import {
+  clearClassifierApprovals,
+  createClassifierApprovalsSetter,
+} from '../../utils/classifierApprovals.js'
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearSessionMessagesCache } from '../../utils/sessionStorage.js'
 import { clearBetaTracingState } from '../../utils/telemetry/betaSessionTracing.js'
@@ -70,7 +73,9 @@ export function runPostCompactCleanup(
     resetGetMemoryFilesCache('compact')
   }
   clearSystemPromptSections()
-  clearClassifierApprovals(setAppState)
+  clearClassifierApprovals(
+    setAppState ? createClassifierApprovalsSetter(setAppState) : undefined,
+  )
   clearSpeculativeChecks()
   // Intentionally NOT calling resetSentSkillNames(): re-injecting the full
   // skill_listing (~4K tokens) post-compact is pure cache_creation. The

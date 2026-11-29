@@ -15,15 +15,22 @@ import {
   getSystemPrompt,
 } from '../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../context.js'
+import { abortSpeculation } from '../services/PromptSuggestion/speculation.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
 import type { AppState } from '../state/AppStateStore.js'
+import { createReplContextSetter } from '../state/replContexts.js'
+import { makeSetWebBrowserSlice } from '../state/webBrowserState.js'
 import type { Tools, ToolUseContext } from '../Tool.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { Message } from '../types/message.js'
 import { createAbortController } from './abortController.js'
+import { createAgentLifecycle } from './agentLifecycle.js'
+import { createClassifierApprovalsSetter } from './classifierApprovals.js'
 import type { FileStateCache } from './fileStateCache.js'
 import type { CacheSafeParams } from './forkedAgent.js'
+import { createSessionHooksRegistry } from './hooks/sessionHooks.js'
 import { getMainLoopModel } from './model/model.js'
+import { createTeammateColors } from './swarm/teammateColors.js'
 import { asSystemPrompt } from './systemPromptType.js'
 import { createTaskRegistry } from './task/framework.js'
 import {
@@ -198,6 +205,13 @@ export async function buildSideQuestionFallbackParams({
           : { ...prev, toolPermissionContext: next }
       }),
     taskRegistry: createTaskRegistry(getAppState, setAppState),
+    sessionHooksRegistry: createSessionHooksRegistry(setAppState),
+    setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+    setReplContext: createReplContextSetter(setAppState),
+    setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
+    abortSpeculation: () => abortSpeculation(setAppState),
+    agentLifecycle: createAgentLifecycle(setAppState),
+    teammateColors: createTeammateColors(getAppState, setAppState),
     messages: forkContextMessages,
     turnStartIndex: 0,
     setInProgressToolUseIDs: () => {},

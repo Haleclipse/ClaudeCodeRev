@@ -1,7 +1,8 @@
 /**
  * Tracks which tool uses were auto-approved by classifiers.
  * Populated from useCanUseTool.ts and permissions.ts, read from UserToolSuccessMessage.tsx.
- * State lives in AppState.classifierApprovals; writers take setAppState.
+ * State lives in AppState.classifierApprovals; writers take a setter scoped
+ * to that slice (createClassifierApprovalsSetter / ToolUseContext.setClassifierApprovals).
  */
 
 import { feature } from 'bun:bundle'
@@ -20,28 +21,41 @@ export type ClassifierApprovalsState = {
 
 type SetAppState = (f: (prev: AppState) => AppState) => void
 
-export function setClassifierApproval(
+export type SetClassifierApprovals = (
+  f: (prev: ClassifierApprovalsState) => ClassifierApprovalsState,
+) => void
+
+/** Wraps setAppState into a setter that only updates AppState.classifierApprovals. */
+export function createClassifierApprovalsSetter(
   setAppState: SetAppState,
+): SetClassifierApprovals {
+  return updater =>
+    setAppState(prev => {
+      const next = updater(prev.classifierApprovals)
+      if (next === prev.classifierApprovals) return prev
+      return { ...prev, classifierApprovals: next }
+    })
+}
+
+export function setClassifierApproval(
+  setClassifierApprovals: SetClassifierApprovals,
   toolUseID: string,
   matchedRule: string,
 ): void {
   if (!feature('BASH_CLASSIFIER')) {
     return
   }
-  setAppState(prev => {
-    const existing = prev.classifierApprovals.approvals.get(toolUseID)
+  setClassifierApprovals(prev => {
+    const existing = prev.approvals.get(toolUseID)
     if (
       existing?.classifier === 'bash' &&
       existing.matchedRule === matchedRule
     ) {
       return prev
     }
-    const approvals = new Map(prev.classifierApprovals.approvals)
+    const approvals = new Map(prev.approvals)
     approvals.set(toolUseID, { classifier: 'bash', matchedRule })
-    return {
-      ...prev,
-      classifierApprovals: { ...prev.classifierApprovals, approvals },
-    }
+    return { ...prev, approvals }
   })
 }
 
@@ -58,24 +72,21 @@ export function getClassifierApproval(
 }
 
 export function setYoloClassifierApproval(
-  setAppState: SetAppState,
+  setClassifierApprovals: SetClassifierApprovals,
   toolUseID: string,
   reason: string,
 ): void {
   if (!feature('TRANSCRIPT_CLASSIFIER')) {
     return
   }
-  setAppState(prev => {
-    const existing = prev.classifierApprovals.approvals.get(toolUseID)
+  setClassifierApprovals(prev => {
+    const existing = prev.approvals.get(toolUseID)
     if (existing?.classifier === 'auto-mode' && existing.reason === reason) {
       return prev
     }
-    const approvals = new Map(prev.classifierApprovals.approvals)
+    const approvals = new Map(prev.approvals)
     approvals.set(toolUseID, { classifier: 'auto-mode', reason })
-    return {
-      ...prev,
-      classifierApprovals: { ...prev.classifierApprovals, approvals },
-    }
+    return { ...prev, approvals }
   })
 }
 
@@ -92,60 +103,52 @@ export function getYoloClassifierApproval(
 }
 
 export function setClassifierChecking(
-  setAppState: SetAppState,
+  setClassifierApprovals: SetClassifierApprovals,
   toolUseID: string,
 ): void {
   if (!feature('BASH_CLASSIFIER') && !feature('TRANSCRIPT_CLASSIFIER')) return
-  setAppState(prev => {
-    if (prev.classifierApprovals.checking.has(toolUseID)) return prev
-    const checking = new Set(prev.classifierApprovals.checking)
+  setClassifierApprovals(prev => {
+    if (prev.checking.has(toolUseID)) return prev
+    const checking = new Set(prev.checking)
     checking.add(toolUseID)
-    return {
-      ...prev,
-      classifierApprovals: { ...prev.classifierApprovals, checking },
-    }
+    return { ...prev, checking }
   })
 }
 
 export function clearClassifierChecking(
-  setAppState: SetAppState,
+  setClassifierApprovals: SetClassifierApprovals,
   toolUseID: string,
 ): void {
   if (!feature('BASH_CLASSIFIER') && !feature('TRANSCRIPT_CLASSIFIER')) return
-  setAppState(prev => {
-    if (!prev.classifierApprovals.checking.has(toolUseID)) return prev
-    const checking = new Set(prev.classifierApprovals.checking)
+  setClassifierApprovals(prev => {
+    if (!prev.checking.has(toolUseID)) return prev
+    const checking = new Set(prev.checking)
     checking.delete(toolUseID)
-    return {
-      ...prev,
-      classifierApprovals: { ...prev.classifierApprovals, checking },
-    }
+    return { ...prev, checking }
   })
 }
 
 export function deleteClassifierApproval(
-  setAppState: SetAppState,
+  setClassifierApprovals: SetClassifierApprovals,
   toolUseID: string,
 ): void {
-  setAppState(prev => {
-    if (!prev.classifierApprovals.approvals.has(toolUseID)) return prev
-    const approvals = new Map(prev.classifierApprovals.approvals)
+  setClassifierApprovals(prev => {
+    if (!prev.approvals.has(toolUseID)) return prev
+    const approvals = new Map(prev.approvals)
     approvals.delete(toolUseID)
-    return {
-      ...prev,
-      classifierApprovals: { ...prev.classifierApprovals, approvals },
-    }
+    return { ...prev, approvals }
   })
 }
 
-export function clearClassifierApprovals(setAppState?: SetAppState): void {
-  if (!setAppState) return
-  setAppState(prev => {
-    const state = prev.classifierApprovals
-    if (state.approvals.size === 0 && state.checking.size === 0) return prev
-    return {
-      ...prev,
-      classifierApprovals: { approvals: new Map(), checking: new Set() },
-    }
+export function clearClassifierApprovals(
+  setClassifierApprovals?: SetClassifierApprovals,
+): void {
+  if (!setClassifierApprovals) return
+  setClassifierApprovals(prev => {
+    if (prev.approvals.size === 0 && prev.checking.size === 0) return prev
+    return { approvals: new Map(), checking: new Set() }
   })
 }
+
+/** For ToolUseContexts with no AppState behind them. */
+export const NOOP_SET_CLASSIFIER_APPROVALS: SetClassifierApprovals = () => {}

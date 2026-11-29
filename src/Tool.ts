@@ -80,6 +80,8 @@ import type { SpinnerMode } from './components/Spinner.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { SDKStatus } from './entrypoints/agentSdkTypes.js'
 import type { AppState } from './state/AppState.js'
+import type { ReplContext } from './state/AppStateStore.js'
+import type { WebBrowserSlice } from './state/webBrowserState.js'
 import type {
   HookProgress,
   PromptRequest,
@@ -87,10 +89,15 @@ import type {
 } from './types/hooks.js'
 import type { AgentId } from './types/ids.js'
 import type { DeepImmutable } from './types/utils.js'
+import type { AgentLifecycle } from './utils/agentLifecycle.js'
+import type { ClassifierApprovalsState } from './utils/classifierApprovals.js'
 import type { AttributionOp } from './utils/commitAttribution.js'
 import type { FileHistoryOp, FileHistoryState } from './utils/fileHistory.js'
+import type { SessionHooksRegistry } from './utils/hooks/sessionHooks.js'
+import type { TeammateColors } from './utils/swarm/teammateColors.js'
 import type { TaskRegistry } from './utils/task/framework.js'
 import type { Theme, ThemeName } from './utils/theme.js'
+import type { TmuxSocket } from './utils/tmuxSocket.js'
 
 export type QueryChainTracking = {
   chainId: string
@@ -207,15 +214,15 @@ export type ToolUseContext = {
       | ((prev: ToolPermissionContext) => ToolPermissionContext),
   ) => void
   taskRegistry: TaskRegistry
-  /**
-   * Always-shared setAppState for session-scoped infrastructure (background
-   * tasks, session hooks). Unlike setAppState, which is no-op for async agents
-   * (see createSubagentContext), this always reaches the root store so agents
-   * at any nesting depth can register/clean up infrastructure that outlives
-   * a single turn. Only set by createSubagentContext; main-thread contexts
-   * fall back to setAppState.
-   */
-  setAppStateForTasks?: (f: (prev: AppState) => AppState) => void
+  sessionHooksRegistry: SessionHooksRegistry
+  setClassifierApprovals: (
+    f: (prev: ClassifierApprovalsState) => ClassifierApprovalsState,
+  ) => void
+  setReplContext: (agentId: string, ctx: ReplContext | undefined) => void
+  setWebBrowserSlice: (f: (prev: WebBrowserSlice) => WebBrowserSlice) => void
+  abortSpeculation?: () => void
+  agentLifecycle: AgentLifecycle
+  teammateColors: TeammateColors
   setComputerUseMcpState?: (
     f: (prev: AppState['computerUseMcpState']) => AppState['computerUseMcpState'],
   ) => void
@@ -259,6 +266,7 @@ export type ToolUseContext = {
   loadedNestedMemoryPaths?: Set<string>
   /** Session-scoped environment variables applied to shell commands. */
   sessionEnvVars?: Map<string, string>
+  tmuxSocket?: TmuxSocket
   dynamicSkillDirTriggers?: Set<string>
   /** Skill names surfaced via skill_discovery this session. Telemetry only (feeds was_discovered). */
   discoveredSkillNames?: Set<string>
@@ -280,7 +288,10 @@ export type ToolUseContext = {
   pushApiMetricsEntry?: (ttftMs: number) => void
   setStreamMode?: (mode: SpinnerMode) => void
   onCompactProgress?: (event: CompactProgressEvent) => void
-  setSDKStatus?: (status: SDKStatus) => void
+  setSDKStatus?: (
+    status: SDKStatus,
+    extra?: { compactResult?: 'success' | 'failed'; compactError?: string },
+  ) => void
   openMessageSelector?: () => void
   getFileHistoryState: () => FileHistoryState | undefined
   applyFileHistoryOp: (op: FileHistoryOp) => void

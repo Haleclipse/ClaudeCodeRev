@@ -1,22 +1,21 @@
 import { HOOK_EVENTS, type HookEvent } from 'src/entrypoints/agentSdkTypes.js'
-import type { AppState } from 'src/state/AppState.js'
 import { logForDebugging } from '../debug.js'
 import type { HooksSettings } from '../settings/types.js'
-import { addSessionHook } from './sessionHooks.js'
+import type { SessionHooksRegistry } from './sessionHooks.js'
 
 /**
  * Register hooks from frontmatter (agent or skill) into session-scoped hooks.
  * These hooks will be active for the duration of the session/agent and cleaned up
  * when the session/agent ends.
  *
- * @param setAppState Function to update app state
+ * @param registry Session hooks registry to register into
  * @param sessionId Session ID to scope the hooks (agent ID for agents, session ID for skills)
  * @param hooks The hooks settings from frontmatter
  * @param sourceName Human-readable source name for logging (e.g., "agent 'my-agent'")
  * @param isAgent If true, converts Stop hooks to SubagentStop (since subagents trigger SubagentStop, not Stop)
  */
 export function registerFrontmatterHooks(
-  setAppState: (updater: (prev: AppState) => AppState) => void,
+  registry: SessionHooksRegistry,
   sessionId: string,
   hooks: HooksSettings,
   sourceName: string,
@@ -53,7 +52,7 @@ export function registerFrontmatterHooks(
       }
 
       for (const hook of hooksArray) {
-        addSessionHook(setAppState, sessionId, targetEvent, matcher, hook)
+        registry.add(sessionId, targetEvent, matcher, hook)
         hookCount++
       }
     }

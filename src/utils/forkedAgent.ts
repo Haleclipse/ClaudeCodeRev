@@ -387,6 +387,7 @@ export function createSubagentContext(
     loadedNestedMemoryPaths: new Set<string>(),
     // Same Map as the parent's
     sessionEnvVars: parentContext.sessionEnvVars,
+    tmuxSocket: parentContext.tmuxSocket,
     dynamicSkillDirTriggers: new Set<string>(),
     // Per-subagent: tracks skills surfaced by discovery for was_discovered telemetry (SkillTool.ts:116)
     discoveredSkillNames: new Set<string>(),
@@ -425,12 +426,16 @@ export function createSubagentContext(
     setToolPermissionContext: overrides?.shareSetAppState
       ? parentContext.setToolPermissionContext
       : () => {},
+    // Registries and slice setters are the parent's, so they reach the root
+    // store even when setAppState is a no-op.
     taskRegistry: parentContext.taskRegistry,
-    // Task registration/kill must always reach the root store, even when
-    // setAppState is a no-op — otherwise async agents' background bash tasks
-    // are never registered and never killed (PPID=1 zombie).
-    setAppStateForTasks:
-      parentContext.setAppStateForTasks ?? parentContext.setAppState,
+    sessionHooksRegistry: parentContext.sessionHooksRegistry,
+    setClassifierApprovals: parentContext.setClassifierApprovals,
+    setReplContext: parentContext.setReplContext,
+    setWebBrowserSlice: parentContext.setWebBrowserSlice,
+    abortSpeculation: parentContext.abortSpeculation,
+    agentLifecycle: parentContext.agentLifecycle,
+    teammateColors: parentContext.teammateColors,
     setComputerUseMcpState: overrides?.shareSetAppState
       ? parentContext.setComputerUseMcpState
       : undefined,

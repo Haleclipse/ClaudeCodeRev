@@ -40,6 +40,7 @@ import type { SettingsJson } from '../utils/settings/types.js'
 import { shouldEnableThinkingByDefault } from '../utils/thinking.js'
 import type { UltraplanSourceInfo } from '../utils/ultraplan/sourceViability.js'
 import type { Store } from './store.js'
+import type { WebBrowserState } from './webBrowserState.js'
 
 export type CompletionBoundary =
   | { type: 'complete'; completedAt: number; outputTokens: number }
@@ -187,6 +188,8 @@ export type AppState = DeepImmutable<{
 }> & {
   // Unified task state - excluded from DeepImmutable because TaskState contains function types
   tasks: { [taskId: string]: TaskState }
+  // Per-task decoration text from the subagentStatusLine command, keyed by task id
+  taskDecorations: { [taskId: string]: string }
   // Name → AgentId registry populated by Agent tool when `name` is provided.
   // Latest-wins on collision. Used by SendMessage to route by name.
   agentNameRegistry: Map<string, AgentId>
@@ -247,6 +250,9 @@ export type AppState = DeepImmutable<{
     needsRefresh: boolean
   }
   agentDefinitions: AgentDefinitionsResult
+  // Skill description truncation stats; initialized to null, no writer in
+  // the external build
+  skillTruncationStats: unknown
   fileHistory: FileHistoryState
   attribution: AttributionState
   todos: { [agentId: string]: TodoList }
@@ -433,8 +439,18 @@ export type AppState = DeepImmutable<{
   fastMode?: boolean
   // Pasted-image id -> on-disk path (imageStore), capped at MAX_STORED_IMAGE_PATHS
   storedImagePaths: Map<number, string>
+  // Pasted-image id -> description shown dimmed after "[Image #N]"
+  imageDescriptions: Map<number, string>
   // Classifier auto-approvals and in-flight classifier checks, keyed by toolUseID
   classifierApprovals: ClassifierApprovalsState
+  // Teammate color assignments (ToolUseContext.teammateColors); index is the
+  // next slot in the color palette
+  teammateColors: {
+    assignments: Map<string, AgentColorName>
+    index: number
+  }
+  // WebBrowser tool panel state (see webBrowserState.ts)
+  webBrowser: WebBrowserState
   // Advisor model for server-side advisor tool (undefined = disabled).
   advisorModel?: string
   // Effort value
@@ -488,6 +504,7 @@ export function getDefaultAppState(): AppState {
   return {
     settings: getInitialSettings(),
     tasks: {},
+    taskDecorations: {},
     agentNameRegistry: new Map(),
     agentTypesInvokedThisSession: new Set(),
     verbose: false,
@@ -525,6 +542,7 @@ export function getDefaultAppState(): AppState {
     },
     agent: undefined,
     agentDefinitions: { activeAgents: [], allAgents: [] },
+    skillTruncationStats: null,
     fileHistory: {
       snapshots: [],
       trackedFiles: new Set(),
@@ -587,6 +605,13 @@ export function getDefaultAppState(): AppState {
     activeOverlays: new Set<string>(),
     fastMode: false,
     storedImagePaths: new Map(),
+    imageDescriptions: new Map(),
     classifierApprovals: { approvals: new Map(), checking: new Set() },
+    teammateColors: { assignments: new Map(), index: 0 },
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    webBrowser: (
+      require('./webBrowserState.js') as typeof import('./webBrowserState.js')
+    ).getDefaultWebBrowserState(),
+    /* eslint-enable @typescript-eslint/no-require-imports */
   }
 }
