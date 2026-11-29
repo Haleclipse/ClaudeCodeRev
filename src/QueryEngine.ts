@@ -36,6 +36,10 @@ import { createMemorySelector } from './memdir/memorySelector.js'
 import { hasAutoMemPathOverride } from './memdir/paths.js'
 import { query } from './query.js'
 import type { Terminal } from './query/transitions.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from './services/analytics/index.js'
 import { categorizeRetryableAPIError } from './services/api/errors.js'
 import type { MCPServerConnection } from './services/mcp/types.js'
 import type { AppState } from './state/AppState.js'
@@ -284,6 +288,8 @@ export class QueryEngine {
     setCwd(cwd)
     const persistSession = !isSessionPersistenceDisabled()
     const startTime = Date.now()
+    // First assistant message of this turn (tengu_sdk_ttft)
+    let firstAssistantMessageAt = 0
 
     // Wrap canUseTool to track permission denials
     const wrappedCanUseTool: CanUseToolFn = async (
@@ -902,6 +908,9 @@ export class QueryEngine {
         message.type === 'user' ||
         (message.type === 'system' && message.subtype === 'compact_boundary')
       ) {
+        if (message.type === 'assistant' && !firstAssistantMessageAt) {
+          firstAssistantMessageAt = Date.now()
+        }
         // Before writing a compact boundary, flush any in-memory-only
         // messages up through the preservedSegment tail. Attachments and
         // progress are now recorded inline (their switch cases below), but
@@ -1417,6 +1426,15 @@ export class QueryEngine {
         textResult = lastContent.text
       }
       isApiError = Boolean(result.isApiErrorMessage)
+    }
+
+    if (!isApiError && firstAssistantMessageAt) {
+      logEvent('tengu_sdk_ttft', {
+        ttft_ms: firstAssistantMessageAt - startTime,
+        model: String(
+          mainLoopModel,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
     }
 
     yield {
