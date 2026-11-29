@@ -85,6 +85,7 @@ import uniqBy from 'lodash-es/uniqBy.js'
 import { getProjectRoot } from '../bootstrap/state.js'
 import { shouldSteerAgentCost } from '../tools/AgentTool/prompt.js'
 import { formatCommandsWithinBudget } from '../tools/SkillTool/prompt.js'
+import { getSkillUsageScore } from './suggestions/skillUsageTracking.js'
 import { getContextWindowForModel } from './context.js'
 import type { DiscoverySignal } from '../services/skillSearch/signals.js'
 import type { InboundAttachment } from '../bridge/inboundAttachments.js'
@@ -2768,7 +2769,11 @@ async function getSkillListingAttachments(
     toolUseContext.options.mainLoopModel,
     getSdkBetas(),
   )
-  const content = formatCommandsWithinBudget(newSkills, contextWindowTokens)
+  const content = formatCommandsWithinBudget(
+    newSkills,
+    contextWindowTokens,
+    cmd => getSkillUsageScore(cmd.name),
+  )
 
   return [
     {
