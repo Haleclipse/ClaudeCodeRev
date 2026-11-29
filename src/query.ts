@@ -88,7 +88,10 @@ import {
   finalContextTokensFromLastResponse,
   tokenCountWithEstimation,
 } from './utils/tokens.js'
-import { ESCALATED_MAX_TOKENS } from './utils/context.js'
+import {
+  getDefaultMaxOutputTokensForModel,
+  getMaxOutputTokensForModel,
+} from './services/api/claude.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './services/analytics/growthbook.js'
 import { executePostSamplingHooks } from './utils/hooks/postSamplingHooks.js'
 import { executeStopFailureHooks } from './utils/hooks.js'
@@ -680,7 +683,13 @@ async function* queryLoop(
       while (attemptWithFallback) {
         attemptWithFallback = false
         try {
-          let streamingFallbackOccured = false
+          let streamingFallbackOccured = false,
+            // Backfilled clones yielded in place of their originals; the final
+            // usage / stop_reason arrive later on the originals (message_delta)
+            backfilledMessagePairs: {
+              src: AssistantMessage['message']
+              dst: AssistantMessage['message']
+            }[] = []
           queryCheckpoint('query_api_streaming_start')
           for await (const message of deps.callModel({
             messages: prependUserContext(messagesForQuery, userContext),
@@ -751,6 +760,7 @@ async function* queryLoop(
               assistantMessages.length = 0
               toolResults.length = 0
               toolUseBlocks.length = 0
+              backfilledMessagePairs.length = 0
               needsFollowUp = false
 
               // Discard pending results from the failed streaming attempt and create
@@ -809,7 +819,21 @@ async function* queryLoop(
                   ...message,
                   message: { ...message.message, content: clonedContent },
                 }
+                backfilledMessagePairs.push({
+                  src: message.message,
+                  dst: yieldMessage.message,
+                })
               }
+            }
+            if (
+              message.type === 'stream_event' &&
+              message.event.type === 'message_delta'
+            ) {
+              for (const { src, dst } of backfilledMessagePairs) {
+                dst.usage = src.usage
+                dst.stop_reason = src.stop_reason
+              }
+              backfilledMessagePairs.length = 0
             }
             // Withhold recoverable errors (prompt-too-long, max-output-tokens)
             // until we know whether recovery (collapse drain / reactive
@@ -922,11 +946,11 @@ async function* queryLoop(
             currentModel = fallbackModel
             attemptWithFallback = true
 
-            // Clear assistant messages since we'll retry the entire request
-            yield* yieldMissingToolResultBlocks(
-              assistantMessages,
-              'Model fallback triggered',
-            )
+            // Clear assistant messages since we'll retry the entire request.
+            // Tombstone them so they're removed from UI and transcript.
+            for (const msg of assistantMessages) {
+              yield { type: 'tombstone' as const, message: msg }
+            }
             assistantMessages.length = 0
             toolResults.length = 0
             toolUseBlocks.length = 0
@@ -1207,37 +1231,37 @@ async function* queryLoop(
       // exhausts.
       if (isWithheldMaxOutputTokens(lastMessage)) {
         // Escalating retry: if we used the capped 8k default and hit the
-        // limit, retry the SAME request at 64k — no meta message, no
-        // multi-turn dance. This fires once per turn (guarded by the
-        // override check), then falls through to multi-turn recovery if
-        // 64k also hits the cap.
+        // limit, retry the SAME request at the model's uncapped output limit
+        // (only when that is higher) — no meta message, no multi-turn dance.
+        // This fires once per turn (guarded by the override check), then
+        // falls through to multi-turn recovery if that also hits the cap.
         // 3P default: false (not validated on Bedrock/Vertex)
         const capEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
           'tengu_otk_slot_v1',
           false,
         )
-        if (
-          capEnabled &&
-          maxOutputTokensOverride === undefined &&
-          !process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS
-        ) {
-          logEvent('tengu_max_tokens_escalate', {
-            escalatedTo: ESCALATED_MAX_TOKENS,
-          })
-          const next: State = {
-            messages: messagesForQuery,
-            toolUseContext,
-            autoCompactTracking: tracking,
-            maxOutputTokensRecoveryCount,
-            hasAttemptedReactiveCompact,
-            maxOutputTokensOverride: ESCALATED_MAX_TOKENS,
-            pendingToolUseSummary: undefined,
-            stopHookActive: undefined,
-            turnCount,
-            transition: { reason: 'max_output_tokens_escalate' },
+        if (capEnabled && maxOutputTokensOverride === undefined) {
+          const model = toolUseContext.options.mainLoopModel
+          const escalatedTo = getDefaultMaxOutputTokensForModel(model)
+          if (escalatedTo > getMaxOutputTokensForModel(model)) {
+            logEvent('tengu_max_tokens_escalate', {
+              escalatedTo,
+            })
+            const next: State = {
+              messages: messagesForQuery,
+              toolUseContext,
+              autoCompactTracking: tracking,
+              maxOutputTokensRecoveryCount,
+              hasAttemptedReactiveCompact,
+              maxOutputTokensOverride: escalatedTo,
+              pendingToolUseSummary: undefined,
+              stopHookActive: undefined,
+              turnCount,
+              transition: { reason: 'max_output_tokens_escalate' },
+            }
+            state = next
+            continue
           }
-          state = next
-          continue
         }
 
         if (maxOutputTokensRecoveryCount < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {

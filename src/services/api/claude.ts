@@ -1406,10 +1406,6 @@ async function* queryModel(
 
   // Gated state; holds its initial value in this build.
   let gatedNullA: unknown = null
-  let gatedNullB: unknown = null
-  let gatedFlag = false
-  let gatedRequestSlot: unknown = null
-  let gatedIndex = -1
 
   // Only latch from agentic queries so a classifier call doesn't flip the
   // main thread's context_management mid-turn.
@@ -1668,7 +1664,6 @@ async function* queryModel(
       )
     }
 
-    gatedRequestSlot = null
     const gatedExtraParams: Record<string, unknown> | null = null
     const simulateProxyUsage = isEnvTruthy(
       process.env.CLAUDE_CODE_SIMULATE_PROXY_USAGE,
@@ -2224,8 +2219,9 @@ async function* queryModel(
               }
             }
 
-            // Write final usage and stop_reason back to the last yielded
-            // message. Messages are created at content_block_stop from
+            // Write final usage and stop_reason back to every message yielded
+            // for this response (one per content block). Messages are created
+            // at content_block_stop from
             // partialMessage, which was set at message_start before any tokens
             // were generated (output_tokens: 0, stop_reason: null).
             // message_delta arrives after content_block_stop with the real
@@ -2239,10 +2235,9 @@ async function* queryModel(
             // captures the final values.
             stopReason = part.delta.stop_reason
 
-            const lastMsg = newMessages.at(-1)
-            if (lastMsg) {
-              lastMsg.message.usage = usage
-              lastMsg.message.stop_reason = stopReason
+            for (const msg of newMessages) {
+              msg.message.usage = usage
+              msg.message.stop_reason = stopReason
             }
 
             // Update cost
@@ -2484,6 +2479,8 @@ async function* queryModel(
         }
       }
 
+      const fallbackCause = streamIdleAborted ? 'watchdog' : 'other'
+
       // When the flag is enabled, skip the non-streaming fallback and let the
       // error propagate to withRetry. The mid-stream fallback causes double tool
       // execution when streaming tool execution is active: the partial stream
@@ -2517,9 +2514,8 @@ async function* queryModel(
           fallback_disabled: true,
           request_id: (streamRequestId ??
             'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          fallback_cause: (streamIdleAborted
-            ? 'watchdog'
-            : 'other') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          fallback_cause:
+          fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
         throw streamingError
       }
@@ -2549,9 +2545,8 @@ async function* queryModel(
         fallback_disabled: false,
         request_id: (streamRequestId ??
           'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        fallback_cause: (streamIdleAborted
-          ? 'watchdog'
-          : 'other') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        fallback_cause:
+          fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
 
       // Fall back to non-streaming mode with retries.
@@ -2567,9 +2562,8 @@ async function* queryModel(
           'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         model:
           options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        fallback_cause: (streamIdleAborted
-          ? 'watchdog'
-          : 'other') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        fallback_cause:
+          fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       const result = yield* executeNonStreamingRequest(
         { model: options.model, source: options.querySource },
@@ -3419,23 +3413,36 @@ function isMaxTokensCapEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_otk_slot_v1', false)
 }
 
+// Max output tokens for the model without the slot-reservation cap:
+// the model default, overridable via CLAUDE_CODE_MAX_OUTPUT_TOKENS up to the
+// model's upper limit.
+export function getDefaultMaxOutputTokensForModel(model: string): number {
+  const maxOutputTokens = getModelMaxOutputTokens(model)
+  const result = validateBoundedIntEnvVar(
+    'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
+    process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
+    maxOutputTokens.default,
+    maxOutputTokens.upperLimit,
+  )
+  return result.effective
+}
+
 export function getMaxOutputTokensForModel(model: string): number {
+  if (!isMaxTokensCapEnabled()) {
+    return getDefaultMaxOutputTokensForModel(model)
+  }
   const maxOutputTokens = getModelMaxOutputTokens(model)
 
   // Slot-reservation cap: drop default to 8k for all models. BQ p99 output
   // = 4,911 tokens; 32k/64k defaults over-reserve 8-16× slot capacity.
-  // Requests hitting the cap get one clean retry at 64k (query.ts
-  // max_output_tokens_escalate). Math.min keeps models with lower native
-  // defaults (e.g. claude-3-opus at 4k) at their native value. Applied
+  // Requests hitting the cap get one clean retry at the uncapped limit
+  // (query.ts max_output_tokens_escalate). Math.min keeps models with lower
+  // native defaults (e.g. claude-3-opus at 4k) at their native value. Applied
   // before the env-var override so CLAUDE_CODE_MAX_OUTPUT_TOKENS still wins.
-  const defaultTokens = isMaxTokensCapEnabled()
-    ? Math.min(maxOutputTokens.default, CAPPED_DEFAULT_MAX_TOKENS)
-    : maxOutputTokens.default
-
   const result = validateBoundedIntEnvVar(
     'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
     process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
-    defaultTokens,
+    Math.min(maxOutputTokens.default, CAPPED_DEFAULT_MAX_TOKENS),
     maxOutputTokens.upperLimit,
   )
   return result.effective
