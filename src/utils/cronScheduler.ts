@@ -125,6 +125,12 @@ type CronSchedulerOptions = {
    * non-permanent tasks in the same scheduled_tasks.json are untouched.
    */
   filter?: (t: CronTask) => boolean
+  /**
+   * Extra tasks loaded alongside scheduled_tasks.json on every (re)load and
+   * merged into the file-backed set. A rejection is logged and treated as no
+   * extra tasks. Providing it makes start() enable the scheduler.
+   */
+  getExtraTasks?: () => Promise<CronTask[]>
 }
 
 export type CronScheduler = {
@@ -153,6 +159,7 @@ export function createCronScheduler(
     getJitterConfig,
     isKilled,
     filter,
+    getExtraTasks,
   } = options
   const lockOpts = dir || lockIdentity ? { dir, lockIdentity } : undefined
 
@@ -178,8 +185,14 @@ export function createCronScheduler(
 
   async function load(initial: boolean) {
     const next = await readCronTasks(dir)
+    const extra = getExtraTasks
+      ? await getExtraTasks().catch(e => {
+          logForDebugging(`[ScheduledTasks] getExtraTasks failed: ${e}`)
+          return []
+        })
+      : []
     if (stopped) return
-    tasks = next
+    tasks = extra.length > 0 ? [...next, ...extra] : next
 
     // Only surface missed tasks on initial load. Chokidar-triggered
     // reloads leave overdue tasks to check() (which anchors from createdAt
@@ -482,7 +495,9 @@ export function createCronScheduler(
       // also sets this when a task is created mid-session.
       if (
         !getScheduledTasksEnabled() &&
-        (assistantMode || hasCronTasksSync())
+        (assistantMode ||
+          getExtraTasks !== undefined ||
+          hasCronTasksSync())
       ) {
         setScheduledTasksEnabled(true)
       }
