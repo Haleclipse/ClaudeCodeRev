@@ -2588,8 +2588,12 @@ export function REPL({
         // in. Same fork skip as processResumedConversation for the adopt —
         // fork materializes its own file via recordTranscript on REPL mount.
         if (entrypoint !== 'fork') {
-          exitRestoredWorktree()
-          restoreWorktreeForResume(log.worktreeSession)
+          exitRestoredWorktree(
+            log.worktreeSession === undefined
+              ? log.projectPath
+              : log.worktreeSession?.worktreePath,
+          )
+          restoreWorktreeForResume(log.worktreeSession, log.projectPath)
           adoptResumedSessionFile()
           void restoreRemoteAgentTasks({
             abortController: new AbortController(),
