@@ -112,7 +112,7 @@ export type SystemMessage =
 // --- Other message types ---
 export type AttachmentMessage = MessageBase & { type: 'attachment'; attachment: { type: string; [key: string]: unknown } }
 export type ProgressMessage<P = unknown> = MessageBase & { type: 'progress'; data: P; toolUseID: string; parentToolUseID: string }
-export type TombstoneMessage = MessageBase & { type: 'tombstone' }
+export type TombstoneMessage = MessageBase & { type: 'tombstone'; message: AssistantMessage }
 export type ToolUseSummaryMessage = MessageBase & { type: 'tool_use_summary' }
 export type StreamEvent = MessageBase & { type: 'stream'; event: unknown }
 export type RequestStartEvent = MessageBase & { type: 'request_start' }
@@ -136,6 +136,8 @@ export type CollapsedReadSearchGroup = {
   replCount?: number; memorySearchCount?: number; memoryReadCount?: number; memoryWriteCount?: number
   relevantMemories?: Array<{ path: string; content?: string }>
   hookInfos?: StopHookInfo[]
+  editFileCount?: number; linesAdded?: number; linesRemoved?: number; otherToolCount?: number
+  pendingText?: string
 }
 export type GroupedToolUseMessage = {
   type: 'grouped_tool_use'; messages: Message[]; uuid: string
