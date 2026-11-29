@@ -16,7 +16,7 @@ import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../../state/AppState.js'
 import { enterTeammateView } from '../../state/teammateViewHelpers.js'
-import type { Tools } from '../../Tool.js'
+import type { Tools, ToolUseContext } from '../../Tool.js'
 import {
   type ResolvedAgent,
   resolveAgentOverrides,
@@ -33,6 +33,7 @@ import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../design-system/Pane.js'
 import { Tab, Tabs } from '../design-system/Tabs.js'
 import TextInput from '../TextInput.js'
+import { BackgroundTasksDialog } from '../tasks/BackgroundTasksDialog.js'
 import { AgentDetail } from './AgentDetail.js'
 import { AgentEditor } from './AgentEditor.js'
 import { AgentNavigationFooter } from './AgentNavigationFooter.js'
@@ -40,6 +41,7 @@ import { AgentsList } from './AgentsList.js'
 import { deleteAgentFromFile } from './agentFileUtils.js'
 import { CreateAgentWizard } from './new-agent-creation/CreateAgentWizard.js'
 import { RunningAgentsTab } from './RunningAgentsTab.js'
+import { isPanelTask } from './AgentPanel.js'
 import type { ModeState } from './types.js'
 
 type Props = {
@@ -52,9 +54,14 @@ type Props = {
       submitNextInput?: boolean
     },
   ) => void
+  toolUseContext: ToolUseContext
 }
 
-export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
+export function AgentsMenu({
+  tools,
+  onExit,
+  toolUseContext,
+}: Props): React.ReactNode {
   const [modeState, setModeState] = useState<ModeState>({
     mode: 'list-agents',
     source: 'all',
@@ -78,19 +85,29 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
   const { runningByType, runningCount } = useMemo(() => {
     const counts = new Map<string, number>()
     let total = 0
+    // Running panel tasks of every type (isPanelTask); external builds
+    // show total
+    let totalPanel = 0
     for (const task of Object.values(tasks)) {
       if (
-        task.type === 'local_agent' &&
-        task.agentType !== 'main-session' &&
-        task.status !== 'completed' &&
-        task.status !== 'failed' &&
-        task.status !== 'killed'
+        task.status === 'completed' ||
+        task.status === 'failed' ||
+        task.status === 'killed'
       ) {
-        counts.set(task.agentType, (counts.get(task.agentType) ?? 0) + 1)
-        total++
+        continue
+      }
+      if (isPanelTask(task)) {
+        totalPanel++
+        if (task.type === 'local_agent') {
+          counts.set(task.agentType, (counts.get(task.agentType) ?? 0) + 1)
+          total++
+        }
       }
     }
-    return { runningByType: counts, runningCount: total }
+    return {
+      runningByType: counts,
+      runningCount: "external" === 'ant' ? totalPanel : total,
+    }
   }, [tasks])
 
   // Get MCP tools from app state and merge with local tools
@@ -159,6 +176,22 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
 
   // Render based on mode
   switch (modeState.mode) {
+    case 'task-detail': {
+      return (
+        <BackgroundTasksDialog
+          toolUseContext={toolUseContext}
+          initialDetailTaskId={modeState.taskId}
+          onBack={() => setModeState({ mode: 'list-agents', source: 'all' })}
+          onDone={result => {
+            if (result === 'Viewing teammate' || result === 'Viewing leader') {
+              onExit(undefined, { display: 'skip' })
+            } else {
+              setModeState({ mode: 'list-agents', source: 'all' })
+            }
+          }}
+        />
+      )
+    }
     case 'list-agents': {
       const agentsToShow =
         modeState.source === 'all'

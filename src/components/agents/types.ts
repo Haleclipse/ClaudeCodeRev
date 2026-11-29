@@ -20,6 +20,7 @@ export type ModeState =
   | ({ mode: 'edit-agent' } & WithAgent & WithPreviousMode)
   | ({ mode: 'delete-confirm' } & WithAgent & WithPreviousMode)
   | ({ mode: 'run-agent' } & WithAgent & WithPreviousMode)
+  | { mode: 'task-detail'; taskId: string }
 
 export type AgentValidationResult = {
   isValid: boolean

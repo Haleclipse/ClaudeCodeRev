@@ -15,6 +15,7 @@ import {
   enterTeammateView,
   exitTeammateView,
 } from 'src/state/teammateViewHelpers.js'
+import { useTaskRegistry } from 'src/hooks/useTaskRegistry.js'
 import type { ToolUseContext } from 'src/Tool.js'
 import {
   DreamTask,
@@ -69,6 +70,8 @@ type Props = {
   ) => void
   toolUseContext: ToolUseContext
   initialDetailTaskId?: string
+  /** Back from a detail view; when set it runs instead of returning to the list. */
+  onBack?: () => void
 }
 
 type ListItem =
@@ -172,11 +175,13 @@ export function BackgroundTasksDialog({
   onDone,
   toolUseContext,
   initialDetailTaskId,
+  onBack,
 }: Props): React.ReactNode {
   const tasks = useAppState(s => s.tasks)
   const foregroundedTaskId = useAppState(s => s.foregroundedTaskId)
   const showSpinnerTree = useAppState(s => s.expandedView) === 'teammates'
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
   const killAgentsShortcut = useShortcutDisplay(
     'chat:killAgents',
     'Chat',
@@ -348,13 +353,13 @@ export function BackgroundTasksDialog({
         currentSelection.status === 'running' &&
         killWorkflowTask
       ) {
-        killWorkflowTask(currentSelection.id, setAppState)
+        killWorkflowTask(currentSelection.id, taskRegistry)
       } else if (
         currentSelection.type === 'monitor_mcp' &&
         currentSelection.status === 'running' &&
         killMonitorMcp
       ) {
-        killMonitorMcp(currentSelection.id, setAppState)
+        killMonitorMcp(currentSelection.id, taskRegistry)
       } else if (
         currentSelection.type === 'dream' &&
         currentSelection.status === 'running'
@@ -368,6 +373,7 @@ export function BackgroundTasksDialog({
           void stopUltraplan(
             currentSelection.id,
             currentSelection.task.sessionId,
+            taskRegistry,
             setAppState,
           )
         } else {
@@ -393,23 +399,23 @@ export function BackgroundTasksDialog({
   }
 
   function killShellTask(taskId: string): Promise<void> {
-    return LocalShellTask.kill(taskId, setAppState)
+    return LocalShellTask.kill(taskId, taskRegistry, setAppState)
   }
 
   function killAgentTask(taskId: string): Promise<void> {
-    return LocalAgentTask.kill(taskId, setAppState)
+    return LocalAgentTask.kill(taskId, taskRegistry, setAppState)
   }
 
   function killTeammateTask(taskId: string): Promise<void> {
-    return InProcessTeammateTask.kill(taskId, setAppState)
+    return InProcessTeammateTask.kill(taskId, taskRegistry, setAppState)
   }
 
   function killDreamTask(taskId: string): Promise<void> {
-    return DreamTask.kill(taskId, setAppState)
+    return DreamTask.kill(taskId, taskRegistry, setAppState)
   }
 
   function killRemoteAgentTask(taskId: string): Promise<void> {
-    return RemoteAgentTask.kill(taskId, setAppState)
+    return RemoteAgentTask.kill(taskId, taskRegistry, setAppState)
   }
 
   // Wrap onDone in useEffectEvent to get a stable reference that always calls
@@ -447,8 +453,11 @@ export function BackgroundTasksDialog({
   // mount AND there's still only ≤1 item). Checking current count prevents
   // the stale-state trap: if you opened with 1 task (auto-skipped to detail),
   // then a second task started, 'back' should show the list — not close.
+  // A caller-provided onBack takes precedence.
   const goBackToList = () => {
-    if (skippedListOnMount.current && allSelectableItems.length <= 1) {
+    if (onBack) {
+      onBack()
+    } else if (skippedListOnMount.current && allSelectableItems.length <= 1) {
       onDone('Background tasks dialog dismissed', { display: 'system' })
     } else {
       skippedListOnMount.current = false
@@ -497,7 +506,12 @@ export function BackgroundTasksDialog({
                 ? undefined
                 : task.isUltraplan
                   ? () =>
-                      void stopUltraplan(task.id, task.sessionId, setAppState)
+                      void stopUltraplan(
+                        task.id,
+                        task.sessionId,
+                        taskRegistry,
+                        setAppState,
+                      )
                   : () => void killRemoteAgentTask(task.id)
             }
             key={`session-${task.id}`}
@@ -533,17 +547,17 @@ export function BackgroundTasksDialog({
             onDone={onDone}
             onKill={
               task.status === 'running' && killWorkflowTask
-                ? () => killWorkflowTask(task.id, setAppState)
+                ? () => killWorkflowTask(task.id, taskRegistry)
                 : undefined
             }
             onSkipAgent={
               task.status === 'running' && skipWorkflowAgent
-                ? agentId => skipWorkflowAgent(task.id, agentId, setAppState)
+                ? agentId => skipWorkflowAgent(task.id, agentId, taskRegistry)
                 : undefined
             }
             onRetryAgent={
               task.status === 'running' && retryWorkflowAgent
-                ? agentId => retryWorkflowAgent(task.id, agentId, setAppState)
+                ? agentId => retryWorkflowAgent(task.id, agentId, taskRegistry)
                 : undefined
             }
             onBack={goBackToList}
@@ -557,7 +571,7 @@ export function BackgroundTasksDialog({
             task={task}
             onKill={
               task.status === 'running' && killMonitorMcp
-                ? () => killMonitorMcp(task.id, setAppState)
+                ? () => killMonitorMcp(task.id, taskRegistry)
                 : undefined
             }
             onBack={goBackToList}
