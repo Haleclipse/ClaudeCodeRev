@@ -7,15 +7,15 @@ type Props = {
   tierLabel: string
   fromName: string
   toName: string
-  toBedrockId: string
+  toProviderId: string
   onDone(accepted: boolean): void
 }
 
-export function BedrockModelUpgradeDialog({
+export function ThirdPartyModelUpgradeDialog({
   tierLabel,
   fromName,
   toName,
-  toBedrockId,
+  toProviderId,
   onDone,
 }: Props): React.ReactNode {
   return (
@@ -31,7 +31,7 @@ export function BedrockModelUpgradeDialog({
           </Text>
           <Text>
             Latest available: <Text bold>{toName}</Text>{' '}
-            <Text dimColor>({toBedrockId})</Text>
+            <Text dimColor>({toProviderId})</Text>
           </Text>
         </Box>
         <Text>

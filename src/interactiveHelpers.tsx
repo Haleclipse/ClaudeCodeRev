@@ -1,6 +1,5 @@
 import { feature } from 'bun:bundle'
 import { appendFileSync } from 'fs'
-import * as os from 'os'
 import React from 'react'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -10,7 +9,6 @@ import {
   gracefulShutdown,
   gracefulShutdownSync,
 } from 'src/utils/gracefulShutdown.js'
-import { getRelaunchCommand } from 'src/utils/relaunchCommand.js'
 import {
   type ChannelEntry,
   getAllowedChannels,
@@ -48,6 +46,7 @@ import {
   getGlobalConfig,
   saveGlobalConfig,
 } from './utils/config.js'
+import { logForDebugging } from './utils/debug.js'
 import { updateDeepLinkTerminalPreference } from './utils/deepLink/terminalPreference.js'
 import { isEnvTruthy, isRunningOnHomespace } from './utils/envUtils.js'
 import { toError } from './utils/errors.js'
@@ -55,6 +54,7 @@ import { type FpsMetrics, FpsTracker } from './utils/fpsTracker.js'
 import { updateGithubRepoPathMapping } from './utils/githubRepoPathMapping.js'
 import { logError } from './utils/log.js'
 import { applyConfigEnvironmentVariables } from './utils/managedEnv.js'
+import { getAPIProvider } from './utils/model/providers.js'
 import type { PermissionMode } from './utils/permissions/PermissionMode.js'
 import { getBaseRenderOptions } from './utils/renderOptions.js'
 import { getSettingsWithAllErrors } from './utils/settings/allErrors.js'
@@ -301,7 +301,11 @@ export async function showSetupScreens(
   // Check for custom API key
   // On homespace, ANTHROPIC_API_KEY is preserved in process.env for child
   // processes but ignored by Claude Code itself (see auth.ts).
-  if (process.env.ANTHROPIC_API_KEY && !isRunningOnHomespace()) {
+  if (
+    process.env.ANTHROPIC_API_KEY &&
+    !isRunningOnHomespace() &&
+    getAPIProvider() === 'firstParty'
+  ) {
     const customApiKeyTruncated = normalizeApiKeyForConfig(
       process.env.ANTHROPIC_API_KEY,
     )
@@ -328,6 +332,16 @@ export async function showSetupScreens(
   }
   try {
     await maybeApplyBedrockDefaultFallback(root)
+  } catch (error) {
+    logError(error)
+  }
+  try {
+    await maybeOfferVertexModelUpgrades(root)
+  } catch (error) {
+    logError(error)
+  }
+  try {
+    await maybeApplyVertexDefaultFallback(root)
   } catch (error) {
     logError(error)
   }
@@ -439,11 +453,44 @@ export async function showSetupScreens(
   return onboardingShown
 }
 
-const BEDROCK_TIER_LABELS = {
+const THIRD_PARTY_TIER_LABELS = {
   sonnet: 'Sonnet',
   opus: 'Opus',
   haiku: 'Haiku',
 } as const
+
+const THIRD_PARTY_PROBE_DEADLINE_MS = 20000
+
+/**
+ * Bound a startup model probe: past the deadline, continue with no results
+ * (the probe keeps running in the background).
+ */
+async function withProbeDeadline<T>(
+  label: string,
+  probe: Promise<T[]>,
+): Promise<T[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      probe,
+      new Promise<T[]>(resolve => {
+        timer = setTimeout(
+          (resolve: (value: T[]) => void, label: string) => {
+            logForDebugging(
+              `[3p-probe] ${label} hit ${THIRD_PARTY_PROBE_DEADLINE_MS}ms deadline; proceeding without it`,
+            )
+            resolve([])
+          },
+          THIRD_PARTY_PROBE_DEADLINE_MS,
+          resolve,
+          label,
+        )
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /**
  * Offer Bedrock users pinned to an older model the newer default, one tier at
@@ -454,7 +501,10 @@ async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
   const { findBedrockUpgradeCandidates, upgradeKey } = await import(
     './utils/model/bedrockUpgrade.js'
   )
-  const candidates = await findBedrockUpgradeCandidates()
+  const candidates = await withProbeDeadline(
+    'bedrock-upgrade',
+    findBedrockUpgradeCandidates(),
+  )
   if (candidates.length === 0) return
   const declined = getGlobalConfig().bedrockDeclinedUpgrades ?? {}
   const pending = candidates.filter(
@@ -465,18 +515,18 @@ async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
   const { updateSettingsForSource } = await import(
     './utils/settings/settings.js'
   )
-  const { BedrockModelUpgradeDialog } = await import(
-    './components/BedrockModelUpgradeDialog.js'
+  const { ThirdPartyModelUpgradeDialog } = await import(
+    './components/ThirdPartyModelUpgradeDialog.js'
   )
   let accepted = false
   for (const upgrade of pending) {
     if (
       await showSetupDialog<boolean>(root, done => (
-        <BedrockModelUpgradeDialog
-          tierLabel={BEDROCK_TIER_LABELS[upgrade.tier]}
+        <ThirdPartyModelUpgradeDialog
+          tierLabel={THIRD_PARTY_TIER_LABELS[upgrade.tier]}
           fromName={upgrade.fromMarketingName}
           toName={upgrade.toMarketingName}
-          toBedrockId={upgrade.toBedrockId}
+          toProviderId={upgrade.toBedrockId}
           onDone={done}
         />
       ))
@@ -484,8 +534,10 @@ async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
       const env: Record<string, string> =
         upgrade.tier === 'haiku'
           ? {
-              ANTHROPIC_SMALL_FAST_MODEL: upgrade.toBedrockId,
               ANTHROPIC_DEFAULT_HAIKU_MODEL: upgrade.toBedrockId,
+              ...(upgrade.envVar === 'ANTHROPIC_SMALL_FAST_MODEL' && {
+                ANTHROPIC_SMALL_FAST_MODEL: upgrade.toBedrockId,
+              }),
             }
           : { [upgrade.envVar]: upgrade.toBedrockId }
       const { error } = updateSettingsForSource('userSettings', { env })
@@ -498,17 +550,14 @@ async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
           setTimeout(done, 2000)
           return (
             <Text color="error">
-              Failed to save {BEDROCK_TIER_LABELS[upgrade.tier]} upgrade to
+              Failed to save {THIRD_PARTY_TIER_LABELS[upgrade.tier]} upgrade to
               settings.
             </Text>
           )
         })
       } else {
-        process.env[upgrade.envVar] = upgrade.toBedrockId
-        if (upgrade.tier === 'haiku') {
-          process.env.ANTHROPIC_SMALL_FAST_MODEL = upgrade.toBedrockId
-          process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = upgrade.toBedrockId
-        }
+        for (const name of Object.keys(env))
+          process.env[name] = upgrade.toBedrockId
         accepted = true
         logEvent('tengu_bedrock_upgrade_accepted', {
           tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -541,10 +590,6 @@ async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
   }
 }
 
-/**
- * Re-execute Claude Code with the same arguments so the new model settings
- * take effect; signals are forwarded and the child's exit code is ours.
- */
 async function relaunchToApplyNewModel(root: Root): Promise<void> {
   const { Text } = await import('./ink.js')
   root.render(
@@ -554,33 +599,8 @@ async function relaunchToApplyNewModel(root: Root): Promise<void> {
   await sleep(250)
   root.unmount()
 
-  const { spawn } = await import('child_process')
-  const { cmd, prefixArgs } = getRelaunchCommand()
-  const args = process.argv.slice(2)
-  const child = spawn(cmd, [...prefixArgs, ...args], {
-    stdio: 'inherit',
-    env: process.env,
-  })
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-  for (const signal of signals) {
-    process.on(signal, () => {
-      try {
-        child.kill(signal)
-      } catch {}
-    })
-  }
-  await new Promise<never>(() => {
-    child.on('close', (code, signal) => {
-      const signalExitCode = signal
-        ? 128 + (os.constants.signals[signal] ?? 0)
-        : 0
-      process.exit(code ?? signalExitCode)
-    })
-    child.on('error', error => {
-      process.stderr.write(`Failed to relaunch Claude Code: ${error.message}\n`)
-      process.exit(1)
-    })
-  })
+  const { execRelaunch } = await import('./utils/execRelaunch.js')
+  await execRelaunch()
 }
 
 /**
@@ -591,14 +611,15 @@ async function maybeApplyBedrockDefaultFallback(root: Root): Promise<void> {
   const { checkBedrockDefaultAvailability } = await import(
     './utils/model/bedrockUpgrade.js'
   )
-  const fallbacks = await checkBedrockDefaultAvailability()
+  const fallbacks = await withProbeDeadline(
+    'bedrock-fallback',
+    checkBedrockDefaultAvailability(),
+  )
   if (fallbacks.length === 0) return
   for (const fallback of fallbacks) {
     process.env[fallback.envVar] = fallback.fallbackBedrockId
-    if (fallback.tier === 'haiku') {
-      process.env.ANTHROPIC_SMALL_FAST_MODEL = fallback.fallbackBedrockId
+    if (fallback.tier === 'haiku')
       process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = fallback.fallbackBedrockId
-    }
     logEvent('tengu_bedrock_default_fallback', {
       tier: fallback.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       default_key:
@@ -610,7 +631,149 @@ async function maybeApplyBedrockDefaultFallback(root: Root): Promise<void> {
   const { Box, Text } = await import('./ink.js')
   const lines = fallbacks.map(
     fallback =>
-      `${BEDROCK_TIER_LABELS[fallback.tier]}: ${fallback.defaultName} not available — using ${fallback.fallbackName} for this session`,
+      `${THIRD_PARTY_TIER_LABELS[fallback.tier]}: ${fallback.defaultName} not available — using ${fallback.fallbackName} for this session`,
+  )
+  await showDialog(root, done => {
+    setTimeout(done, 1500)
+    return (
+      <Box flexDirection="column">
+        {lines.map(line => (
+          <Text key={line} color="warning">
+            {line}
+          </Text>
+        ))}
+      </Box>
+    )
+  })
+}
+
+/**
+ * Offer Vertex users pinned to an older model the newer default, one tier at
+ * a time. Accepted upgrades are written to userSettings and applied by
+ * relaunching; declined ones are remembered and not offered again.
+ */
+async function maybeOfferVertexModelUpgrades(root: Root): Promise<void> {
+  const { findVertexUpgradeCandidates, vertexUpgradeKey } = await import(
+    './utils/model/vertexUpgrade.js'
+  )
+  const candidates = await withProbeDeadline(
+    'vertex-upgrade',
+    findVertexUpgradeCandidates(),
+  )
+  if (candidates.length === 0) return
+  const declined = getGlobalConfig().vertexDeclinedUpgrades ?? {}
+  const pending = candidates.filter(
+    candidate => declined[candidate.tier] !== vertexUpgradeKey(candidate),
+  )
+  if (pending.length === 0) return
+
+  const { updateSettingsForSource } = await import(
+    './utils/settings/settings.js'
+  )
+  const { ThirdPartyModelUpgradeDialog } = await import(
+    './components/ThirdPartyModelUpgradeDialog.js'
+  )
+  let accepted = false
+  for (const upgrade of pending) {
+    if (
+      await showSetupDialog<boolean>(root, done => (
+        <ThirdPartyModelUpgradeDialog
+          tierLabel={THIRD_PARTY_TIER_LABELS[upgrade.tier]}
+          fromName={upgrade.fromMarketingName}
+          toName={upgrade.toMarketingName}
+          toProviderId={upgrade.toVertexId}
+          onDone={done}
+        />
+      ))
+    ) {
+      const env: Record<string, string> =
+        upgrade.tier === 'haiku'
+          ? {
+              ANTHROPIC_DEFAULT_HAIKU_MODEL: upgrade.toVertexId,
+              ...(upgrade.envVar === 'ANTHROPIC_SMALL_FAST_MODEL' && {
+                ANTHROPIC_SMALL_FAST_MODEL: upgrade.toVertexId,
+              }),
+            }
+          : { [upgrade.envVar]: upgrade.toVertexId }
+      const { error } = updateSettingsForSource('userSettings', { env })
+      if (error) {
+        logEvent('tengu_vertex_upgrade_save_failed', {
+          tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        const { Text } = await import('./ink.js')
+        await showDialog(root, done => {
+          setTimeout(done, 2000)
+          return (
+            <Text color="error">
+              Failed to save {THIRD_PARTY_TIER_LABELS[upgrade.tier]} upgrade to
+              settings.
+            </Text>
+          )
+        })
+      } else {
+        for (const name of Object.keys(env))
+          process.env[name] = upgrade.toVertexId
+        accepted = true
+        logEvent('tengu_vertex_upgrade_accepted', {
+          tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          from_key:
+            upgrade.fromKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          to_key:
+            upgrade.toKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      }
+    } else {
+      saveGlobalConfig(current => ({
+        ...current,
+        vertexDeclinedUpgrades: {
+          ...current.vertexDeclinedUpgrades,
+          [upgrade.tier]: vertexUpgradeKey(upgrade),
+        },
+      }))
+      logEvent('tengu_vertex_upgrade_declined', {
+        tier: upgrade.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        from_key:
+          upgrade.fromKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        to_key:
+          upgrade.toKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    }
+  }
+  if (accepted) {
+    logEvent('tengu_vertex_upgrade_relaunch', {})
+    await relaunchToApplyNewModel(root)
+  }
+}
+
+/**
+ * When an unpinned tier's default model is not available on Vertex, use the
+ * previous model of the tier for this session only.
+ */
+async function maybeApplyVertexDefaultFallback(root: Root): Promise<void> {
+  const { checkVertexDefaultAvailability } = await import(
+    './utils/model/vertexUpgrade.js'
+  )
+  const fallbacks = await withProbeDeadline(
+    'vertex-fallback',
+    checkVertexDefaultAvailability(),
+  )
+  if (fallbacks.length === 0) return
+  for (const fallback of fallbacks) {
+    process.env[fallback.envVar] = fallback.fallbackVertexId
+    if (fallback.tier === 'haiku')
+      process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL = fallback.fallbackVertexId
+    logEvent('tengu_vertex_default_fallback', {
+      tier: fallback.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      default_key:
+        fallback.defaultKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      fallback_key:
+        fallback.fallbackKey as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  }
+  const { Box, Text } = await import('./ink.js')
+  const lines = fallbacks.map(
+    fallback =>
+      `${THIRD_PARTY_TIER_LABELS[fallback.tier]}: ${fallback.defaultName} not available — using ${fallback.fallbackName} for this session`,
   )
   await showDialog(root, done => {
     setTimeout(done, 1500)

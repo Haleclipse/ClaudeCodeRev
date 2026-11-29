@@ -3,6 +3,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { refreshAndGetAwsCredentials } from '../auth.js'
+import { logForDebugging } from '../debug.js'
 import { getAWSRegion, isEnvTruthy } from '../envUtils.js'
 import { findFirstMatch, getBedrockInferenceProfiles } from './bedrock.js'
 import { ALL_MODEL_CONFIGS, type ModelKey } from './configs.js'
@@ -103,21 +104,21 @@ export async function findBedrockUpgradeCandidates(): Promise<
     const config = TIERS[tier]
     let envVar: string | undefined
     let pinnedRaw: string | undefined
+    let pinnedKey: ModelKey | undefined
     for (const name of config.envVarPriority) {
       const value = process.env[name]
-      if (value) {
-        envVar = name
-        pinnedRaw = value
-        break
-      }
+      if (!value) continue
+      if (value.includes('application-inference-profile')) continue
+      const key = modelKeyForId(value)
+      if (!key || tierOfModelKey(key) !== tier || key === config.defaultKey)
+        continue
+      envVar = name
+      pinnedRaw = value
+      pinnedKey = key
+      break
     }
-    if (!envVar || !pinnedRaw) continue
-    if (pinnedRaw.includes('application-inference-profile')) continue
-    const pinnedKey = modelKeyForId(pinnedRaw)
-    if (!pinnedKey) continue
-    if (tierOfModelKey(pinnedKey) !== tier) continue
+    if (!envVar || !pinnedRaw || !pinnedKey) continue
     const defaultKey = config.defaultKey
-    if (pinnedKey === defaultKey) continue
     const pinnedIndex = MODEL_KEYS.indexOf(pinnedKey)
     const defaultIndex = MODEL_KEYS.indexOf(defaultKey)
     if (pinnedIndex >= defaultIndex) continue
@@ -160,7 +161,7 @@ export async function findBedrockUpgradeCandidates(): Promise<
       candidates.length,
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  return (
+  const upgrades = (
     await Promise.all(
       candidates.map(async candidate => {
         const accessible = await probeBedrockModel(
@@ -179,6 +180,10 @@ export async function findBedrockUpgradeCandidates(): Promise<
       }),
     )
   ).filter(candidate => candidate !== null)
+  logForDebugging(
+    `[bedrock-upgrade] tiersWithPin=${pinned.length} candidates=${upgrades.length}`,
+  )
+  return upgrades
 }
 
 /**
@@ -198,10 +203,19 @@ export async function checkBedrockDefaultAvailability(): Promise<
   }[] = []
   for (const tier of Object.keys(TIERS) as BedrockModelTier[]) {
     const config = TIERS[tier]
-    if (config.envVarPriority.some(name => process.env[name])) continue
+    if (
+      config.envVarPriority.some(name => {
+        const value = process.env[name]
+        if (!value) return false
+        const key = modelKeyForId(value)
+        if (!key) return true
+        return tierOfModelKey(key) === tier
+      })
+    )
+      continue
     unpinned.push({
       tier,
-      envVar: config.envVarPriority[0]!,
+      envVar: config.envVarPriority.at(-1)!,
       defaultKey: config.defaultKey,
     })
   }
@@ -265,6 +279,9 @@ export async function checkBedrockDefaultAvailability(): Promise<
   for (const result of results) {
     if (result !== null) fallbacks.push(result)
   }
+  logForDebugging(
+    `[bedrock-fallback] unpinnedTiers=${unpinned.length} fallbacks=${fallbacks.length}`,
+  )
   return fallbacks
 }
 
@@ -299,7 +316,7 @@ export async function probeBedrockModel(
           : getAWSRegion(),
       maxRetries: 0,
       timeout: 8000,
-      fetchOptions: getProxyFetchOptions({ forAnthropicAPI: true }),
+      fetchOptions: getProxyFetchOptions(),
     }
     let client: InstanceType<typeof AnthropicBedrock>
     if (process.env.AWS_BEARER_TOKEN_BEDROCK) {

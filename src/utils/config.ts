@@ -345,6 +345,9 @@ export type GlobalConfig = {
   // Bedrock model upgrades declined at startup (tier → `<from>-to-<to>` key)
   bedrockDeclinedUpgrades?: Partial<Record<'sonnet' | 'opus' | 'haiku', string>>
 
+  // Vertex model upgrades declined at startup (tier → `<from>-to-<to>` key)
+  vertexDeclinedUpgrades?: Partial<Record<'sonnet' | 'opus' | 'haiku', string>>
+
   // OpusPlan experiment config
   hasShownOpusPlanWelcome?: Record<string, boolean> // Whether the OpusPlan welcome message has been shown per org
 
