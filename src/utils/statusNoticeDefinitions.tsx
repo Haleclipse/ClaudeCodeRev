@@ -7,6 +7,7 @@ import {
   type MemoryFileInfo,
 } from './claudemd.js'
 import figures from 'figures'
+import { StatusRow } from '../components/design-system/StatusRow.js'
 import { getCwd } from './cwd.js'
 import { relative } from 'path'
 import { formatNumber } from './format.js'
@@ -60,15 +61,12 @@ const largeMemoryFilesNotice: StatusNoticeDefinition = {
             : file.path
 
           return (
-            <Box key={file.path} flexDirection="row">
-              <Text color="warning">{figures.warning}</Text>
-              <Text color="warning">
-                Large <Text bold>{displayPath}</Text> will impact performance (
-                {formatNumber(file.content.length)} chars &gt;{' '}
-                {formatNumber(MAX_MEMORY_CHARACTER_COUNT)})
-                <Text dimColor> · /memory to edit</Text>
-              </Text>
-            </Box>
+            <StatusRow key={file.path} status="warning">
+              Large <Text bold>{displayPath}</Text> will impact performance (
+              {formatNumber(file.content.length)} chars &gt;{' '}
+              {formatNumber(MAX_MEMORY_CHARACTER_COUNT)})
+              <Text dimColor> · /memory to edit</Text>
+            </StatusRow>
           )
         })}
       </>
@@ -90,13 +88,12 @@ const claudeAiSubscriberExternalTokenNotice: StatusNoticeDefinition = {
   render: () => {
     const authTokenInfo = getAuthTokenSource()
     return (
-      <Box flexDirection="row" marginTop={1}>
-        <Text color="warning">{figures.warning}</Text>
-        <Text color="warning">
+      <Box marginTop={1}>
+        <StatusRow status="warning">
           Auth conflict: Using {authTokenInfo.source} instead of Claude account
           subscription token. Either unset {authTokenInfo.source}, or run
           `claude /logout`.
-        </Text>
+        </StatusRow>
       </Box>
     )
   },
@@ -200,15 +197,12 @@ const largeAgentDescriptionsNotice: StatusNoticeDefinition = {
       context.agentDefinitions,
     )
     return (
-      <Box flexDirection="row">
-        <Text color="warning">{figures.warning}</Text>
-        <Text color="warning">
-          Large cumulative agent descriptions will impact performance (~
-          {formatNumber(totalTokens)} tokens &gt;{' '}
-          {formatNumber(AGENT_DESCRIPTIONS_THRESHOLD)})
-          <Text dimColor> · /agents to manage</Text>
-        </Text>
-      </Box>
+      <StatusRow status="warning">
+        Large cumulative agent descriptions will impact performance (~
+        {formatNumber(totalTokens)} tokens &gt;{' '}
+        {formatNumber(AGENT_DESCRIPTIONS_THRESHOLD)})
+        <Text dimColor> · /agents to manage</Text>
+      </StatusRow>
     )
   },
 }

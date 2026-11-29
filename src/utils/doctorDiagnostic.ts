@@ -434,14 +434,14 @@ async function detectConfigurationIssues(
   if (!isEnvTruthy(process.env.DISABLE_INSTALLATION_CHECKS)) {
     if (type === 'npm-local' && config.installMethod !== 'local') {
       warnings.push({
-        issue: `Running from local installation but config install method is '${config.installMethod}'`,
+        issue: `Running from local installation but config install method is '${config.installMethod ?? 'not set'}'`,
         fix: 'Consider using native installation: claude install',
       })
     }
 
     if (type === 'native' && config.installMethod !== 'native') {
       warnings.push({
-        issue: `Running native installation but config install method is '${config.installMethod}'`,
+        issue: `Running native installation but config install method is '${config.installMethod ?? 'not set'}'`,
         fix: 'Run claude install to update configuration',
       })
     }

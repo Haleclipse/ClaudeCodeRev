@@ -45,3 +45,10 @@ export const BRIDGE_SPINNER_FRAMES = [
 ]
 export const BRIDGE_READY_INDICATOR = '\u00b7\u2714\ufe0e\u00b7'
 export const BRIDGE_FAILED_INDICATOR = '\u00d7'
+
+// Tree connectors (design-system Tree, treeify defaults)
+export const TREE_CHARS = {
+  branch: '\u251c', // ├
+  last: '\u2514', // └
+  pipe: '\u2502', // │
+}

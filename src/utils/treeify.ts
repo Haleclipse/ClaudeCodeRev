@@ -1,5 +1,5 @@
-import figures from 'figures'
 import { color } from '../components/design-system/color.js'
+import { TREE_CHARS } from '../constants/figures.js'
 import type { Theme, ThemeName } from './theme.js'
 
 export type TreeNode = {
@@ -26,9 +26,9 @@ type TreeCharacters = {
 }
 
 const DEFAULT_TREE_CHARS: TreeCharacters = {
-  branch: figures.lineUpDownRight, // '├'
-  lastBranch: figures.lineUpRight, // '└'
-  line: figures.lineVertical, // '│'
+  branch: TREE_CHARS.branch, // '├'
+  lastBranch: TREE_CHARS.last, // '└'
+  line: TREE_CHARS.pipe, // '│'
   empty: ' ',
 }
 
