@@ -130,7 +130,7 @@ import {
 } from '../tools/AgentTool/prompt.js'
 import { filterDeniedAgents } from './permissions/permissions.js'
 import { getSubscriptionType } from './auth.js'
-import { mcpInfoFromString } from '../services/mcp/mcpStringUtils.js'
+import { getMcpServerNameForTool } from '../services/mcp/mcpToolName.js'
 import {
   matchingRuleForInput,
   pathInAllowedWorkingPath,
@@ -1533,8 +1533,8 @@ export function getAgentListingDeltaAttachment(
   // allowedAgentTypes restriction. Keep this in sync with AgentTool.tsx.
   const mcpServers = new Set<string>()
   for (const tool of toolUseContext.options.tools) {
-    const info = mcpInfoFromString(tool.name)
-    if (info) mcpServers.add(info.serverName)
+    const serverName = getMcpServerNameForTool(tool)
+    if (serverName) mcpServers.add(serverName)
   }
   const permissionContext = toolUseContext.getAppState().toolPermissionContext
   let filtered = filterDeniedAgents(
