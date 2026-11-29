@@ -485,6 +485,9 @@ export type CollapsedReadSearchGroup = {
   replCount?: number; memorySearchCount?: number; memoryReadCount?: number; memoryWriteCount?: number
   relevantMemories?: Array<{ path: string; content?: string }>
   hookInfos?: StopHookInfo[]
+  editFileCount?: number; linesAdded?: number; linesRemoved?: number; otherToolCount?: number
+  frameCount?: number
+  pendingText?: string
 }
 export type GroupedToolUseMessage = {
   type: 'grouped_tool_use'; messages: Message[]; uuid: string
@@ -849,6 +852,8 @@ type InkElementProps = {
   onMouseLeave?: () => void
   onKeyDown?: (event: any) => void
   onKeyDownCapture?: (event: any) => void
+  onPaste?: (event: any) => void
+  onPasteCapture?: (event: any) => void
   [key: string]: any
 }
 
@@ -874,11 +879,6 @@ declare namespace React {
 // --- ink/cursor.ts ---
 known('ink/cursor.ts', `
 export type Cursor = { x: number; y: number; visible: boolean }
-`)
-
-// --- ink/events/paste-event.ts ---
-known('ink/events/paste-event.ts', `
-export type PasteEvent = { text: string }
 `)
 
 // --- ink/events/resize-event.ts ---

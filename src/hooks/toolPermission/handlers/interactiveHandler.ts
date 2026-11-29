@@ -74,8 +74,8 @@ function handleInteractivePermission(
   // remove the abort listener — not just the timer callback.
   let checkmarkAbortHandler: (() => void) | undefined
   const bridgeRequestId = bridgeCallbacks ? randomUUID() : undefined
-  // Hoisted so every local settle path (not only abort) can drop the bridge
-  // response subscription.
+  // Hoisted so the local, hook and channel settle paths (not only abort) can
+  // drop the bridge response subscription.
   let bridgeUnsubscribe: (() => void) | undefined
   // Hoisted so local/hook/classifier wins can remove the pending channel
   // entry. No "tell remote to dismiss" equivalent — the text sits in your

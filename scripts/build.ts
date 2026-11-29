@@ -113,7 +113,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   KAIROS_PUSH_NOTIFICATION: isDev,
   LODESTONE: true, // official 2.1.88: gated modules present in its sourcemap
   MONITOR_TOOL: true, // official 2.1.98: on (the Monitor tool is in the bundle — MonitorTool definition, "Monitor started", the monitor-kind shell notifications; 2.1.88–2.1.97 off: MonitorTool / MonitorPermissionRequest are null)
-  MONITOR_MCP: isDev, // official 2.1.98: off (MonitorMcpTask / MonitorMcpDetailDialog stay null and runAgent no longer kills monitor-MCP tasks although MONITOR_TOOL is on); flag name invented
+  MONITOR_MCP: isDev, // official 2.1.98: off (MonitorMcpTask / MonitorMcpDetailDialog stay null and runAgent does not call killMonitorMcpTasksForAgent although MONITOR_TOOL is on); flag name invented
   COORDINATOR_MODE: isDev,
   SSH_REMOTE: isDev,
   DIRECT_CONNECT: isDev,
