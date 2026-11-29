@@ -967,7 +967,7 @@ const PluginManifestSettingsSchema = lazySchema(() =>
       .optional()
       .describe(
         'Settings to merge when plugin is enabled. ' +
-          'Only allowlisted keys are kept (currently: agent)',
+          'Only allowlisted keys are kept (currently: agent, subagentStatusLine)',
       ),
   }),
 )

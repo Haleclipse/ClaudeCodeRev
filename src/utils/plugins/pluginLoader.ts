@@ -1913,7 +1913,7 @@ export async function createPluginFromPath(
 
   // Step 7: Load plugin settings
   // Settings can come from settings.json in the plugin directory or from manifest.settings
-  // Only allowlisted keys are kept (currently: agent)
+  // Only allowlisted keys are kept (currently: agent, subagentStatusLine)
   const pluginSettings = await loadPluginSettings(pluginPath, manifest)
   if (pluginSettings) {
     plugin.settings = pluginSettings
@@ -1930,6 +1930,7 @@ const PluginSettingsSchema = lazySchema(() =>
   SettingsSchema()
     .pick({
       agent: true,
+      subagentStatusLine: true,
     })
     .strip(),
 )
