@@ -2341,6 +2341,37 @@ async function processBatched<T>(
   await pMap(items, processor, { concurrency })
 }
 
+/**
+ * Returns how many of the given promises are still unsettled `ms`
+ * milliseconds from now (rejections count as settled).
+ */
+export async function countUnsettledAfter(
+  promises: Promise<unknown>[],
+  ms: number,
+): Promise<number> {
+  if (promises.length === 0) return 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<'deadline'>(resolve => {
+    timer = setTimeout(r => r('deadline'), ms, resolve)
+  })
+  try {
+    const outcomes = await Promise.all(
+      promises.map(p =>
+        Promise.race([
+          p.then(
+            () => 'settled' as const,
+            () => 'settled' as const,
+          ),
+          deadline,
+        ]),
+      ),
+    )
+    return count(outcomes, outcome => outcome === 'deadline')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function getMcpToolsCommandsAndResources(
   onConnectionAttempt: (params: {
     client: MCPServerConnection
