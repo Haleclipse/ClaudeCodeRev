@@ -84,8 +84,10 @@ export function registerLoopSkill(): void {
     },
     userInvocable: true,
     isEnabled: isKairosCronEnabled,
-    async getPromptForCommand(args) {
+    async getPromptForCommand(args, context) {
       const trimmed = args.trim()
+      // Result is not used in this build.
+      const untilMatch = trimmed.match(/^until\s+(.+)$/is)
       if (!trimmed) {
         return [{ type: 'text', text: USAGE_MESSAGE }]
       }
