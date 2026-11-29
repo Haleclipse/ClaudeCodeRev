@@ -62,6 +62,7 @@ export function formatImageRef(id: number): string {
 export function parseReferences(
   input: string,
 ): Array<{ id: number; match: string; index: number }> {
+  if (!input) return []
   const referencePattern =
     /\[(Pasted text|Image|\.\.\.Truncated text) #(\d+)(?: \+\d+ lines)?(\.)*\]/g
   const matches = [...input.matchAll(referencePattern)]
