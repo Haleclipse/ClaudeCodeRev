@@ -83,10 +83,10 @@ export function SystemTextMessage({
         width="100%"
       >
         <Box minWidth={2}>
-          <Text color="subtle">{REFERENCE_MARK}</Text>
+          <Text dimColor>{REFERENCE_MARK}</Text>
         </Box>
         <Text>
-          <Text bold color="subtle">
+          <Text dimColor bold>
             recap:{' '}
           </Text>
           <Text dimColor italic>
