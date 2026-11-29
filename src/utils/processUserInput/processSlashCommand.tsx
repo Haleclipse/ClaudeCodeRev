@@ -704,7 +704,7 @@ async function getMessagesForSlashCommand(
 
   // Track skill usage for ranking (only for prompt commands that are user-invocable)
   if (command.type === 'prompt' && command.userInvocable !== false) {
-    recordSkillUsage(commandName)
+    recordSkillUsage(command.name)
   }
 
   // Check if the command is user-invocable
