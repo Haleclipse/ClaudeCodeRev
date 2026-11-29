@@ -20,6 +20,22 @@ export const EFFORT_LEVELS = [
   'max',
 ] as const satisfies readonly EffortLevel[]
 
+// Models that don't support 'max' effort, by normalized id
+// (see normalizeModelIdForMaxEffort).
+const MAX_EFFORT_UNSUPPORTED_MODELS = new Set([
+  'claude-3-opus',
+  'claude-3-sonnet',
+  'claude-3-5-sonnet',
+  'claude-3-7-sonnet',
+  'claude-sonnet-4',
+  'claude-sonnet-4-0',
+  'claude-sonnet-4-5',
+  'claude-opus-4',
+  'claude-opus-4-0',
+  'claude-opus-4-1',
+  'claude-opus-4-5',
+])
+
 export type EffortValue = EffortLevel | number
 
 // @[MODEL LAUNCH]: Add the new model to the allowlist if it supports the effort parameter.
@@ -51,35 +67,34 @@ export function modelSupportsEffort(model: string): boolean {
   return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
 }
 
-// @[MODEL LAUNCH]: Add the new model to the allowlist if it supports 'max' effort.
-// Known families: Opus / Sonnet 4.6 and later support 'max', Haiku does not.
+/**
+ * Normalizes a model id for the 'max' effort denylist: takes the first
+ * `claude-…` segment (so ARNs, `anthropic.` prefixes and `@date` suffixes
+ * reduce to it), then strips a Bedrock `-vN[:M]` suffix and an 8-digit date
+ * suffix.
+ */
+function normalizeModelIdForMaxEffort(model: string): string {
+  const lower = model.toLowerCase()
+  const match = lower.match(/claude-[a-z0-9-]+/)
+  let id = match ? match[0] : lower
+  id = id.replace(/-v\d+(:\d+)?$/, '')
+  id = id.replace(/-\d{8}$/, '')
+  return id
+}
+
+// @[MODEL LAUNCH]: Add the new model to MAX_EFFORT_UNSUPPORTED_MODELS if it doesn't support 'max' effort.
+// Haiku and the listed older models don't support 'max'; any other model
+// (including unknown / future ids and non-Claude names on 3P) does.
 export function modelSupportsMaxEffort(model: string): boolean {
   const supported3P = get3PModelCapabilityOverride(model, 'max_effort')
   if (supported3P !== undefined) {
     return supported3P
   }
-  const m = model.toLowerCase()
-  if (m.includes('haiku') || m.includes('sonnet') || m.includes('opus')) {
-    const version = parseModelFamilyVersion(model)
-    if (!version || version.family === 'haiku') return false
-    return version.major > 4 || (version.major === 4 && version.minor >= 6)
-  }
+  if (model.toLowerCase().includes('haiku')) return false
   if (process.env.USER_TYPE === 'ant' && resolveAntModel(model)) {
     return true
   }
-  return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
-}
-
-function parseModelFamilyVersion(
-  model: string,
-): { family: string; major: number; minor: number } | undefined {
-  const match = model.toLowerCase().match(/(opus|sonnet|haiku)-(\d+)-(\d+)/)
-  if (!match) return undefined
-  return {
-    family: match[1]!,
-    major: Number(match[2]),
-    minor: Number(match[3]),
-  }
+  return !MAX_EFFORT_UNSUPPORTED_MODELS.has(normalizeModelIdForMaxEffort(model))
 }
 
 export function isEffortLevel(value: string): value is EffortLevel {
