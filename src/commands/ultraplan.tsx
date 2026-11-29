@@ -338,7 +338,6 @@ export async function stopUltraplan(
   // RemoteAgentTask.kill archives the session (with .catch) — no separate
   // archive call needed here.
   await RemoteAgentTask.kill(taskId, setAppState)
-  logEvent('tengu_ultraplan_stopped', {})
   setAppState(prev =>
     prev.ultraplanSessionUrl ||
     prev.ultraplanPendingChoice ||
@@ -367,14 +366,14 @@ export async function stopUltraplan(
 /**
  * Shared entry for the slash command, keyword trigger, and the plan-approval
  * dialog's "Ultraplan" button. When seedPlan is present (dialog path), it is
- * prepended as a draft to refine; blurb may be empty in that case.
+ * prepended as a draft to refine; arg may be empty in that case.
  *
  * Resolves immediately with the user-facing message. Eligibility check,
  * session creation, and task registration run detached and failures surface via
  * enqueuePendingNotification.
  */
 export async function launchUltraplan(opts: {
-  blurb: string
+  arg: string
   seedPlan?: string
   /** Prompt variant; defaults to getUltraplanPromptIdentifier() at launch. */
   promptIdentifier?: UltraplanPromptIdentifier
@@ -393,7 +392,7 @@ export async function launchUltraplan(opts: {
   onSessionReady?: (msg: string) => void
 }): Promise<string> {
   const {
-    blurb,
+    arg,
     seedPlan,
     promptIdentifier,
     getAppState,
@@ -413,7 +412,7 @@ export async function launchUltraplan(opts: {
     return buildAlreadyActiveMessage(active)
   }
 
-  if (!blurb && !seedPlan) {
+  if (!arg && !seedPlan) {
     // No event — bare /ultraplan is a usage query, not an attempt.
     return [
       // Rendered via <Markdown>; raw <message> is tokenized as HTML
@@ -433,7 +432,7 @@ export async function launchUltraplan(opts: {
     prev.ultraplanLaunching ? prev : { ...prev, ultraplanLaunching: true },
   )
   void launchDetached({
-    blurb,
+    arg,
     seedPlan,
     promptIdentifier,
     getAppState,
@@ -445,7 +444,7 @@ export async function launchUltraplan(opts: {
 }
 
 async function launchDetached(opts: {
-  blurb: string
+  arg: string
   seedPlan?: string
   promptIdentifier?: UltraplanPromptIdentifier
   getAppState: () => AppState
@@ -453,7 +452,7 @@ async function launchDetached(opts: {
   signal: AbortSignal
   onSessionReady?: (msg: string) => void
 }): Promise<void> {
-  const { blurb, seedPlan, getAppState, setAppState, signal, onSessionReady } =
+  const { arg, seedPlan, getAppState, setAppState, signal, onSessionReady } =
     opts
   // Hoisted so the catch block can archive the remote session if an error
   // occurs after teleportToRemote succeeds (avoids 30min orphan).
@@ -480,13 +479,13 @@ async function launchDetached(opts: {
 
     const promptIdentifier =
       opts.promptIdentifier ?? getUltraplanPromptIdentifier()
-    const prompt = buildUltraplanPrompt(blurb, seedPlan, promptIdentifier)
+    const prompt = buildUltraplanPrompt(arg, seedPlan, promptIdentifier)
     let bundleFailMsg: string | undefined
     let createFailMsg: string | undefined
     const session = await teleportToRemote({
       initialMessage: prompt,
       source: 'ultraplan',
-      description: blurb || 'Refine local plan',
+      description: arg || 'Refine local plan',
       permissionMode: 'plan',
       ultraplan: true,
       signal,
@@ -531,8 +530,8 @@ async function launchDetached(opts: {
     // ExitPlanModeScanner inside startRemoteSessionPolling.
     const { taskId } = registerRemoteAgentTask({
       remoteTaskType: 'ultraplan',
-      session: { id: session.id, title: blurb || 'Ultraplan' },
-      command: blurb,
+      session: { id: session.id, title: arg || 'Ultraplan' },
+      command: arg,
       context: {
         abortController: new AbortController(),
         getAppState,
@@ -553,6 +552,9 @@ async function launchDetached(opts: {
     logEvent('tengu_ultraplan_create_failed', {
       reason:
         'unexpected_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      error_name: (e instanceof Error
+        ? e.name
+        : undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     enqueuePendingNotification({
       value: `ultraplan: unexpected error — ${errorMessage(e)}`,
@@ -589,12 +591,12 @@ async function launchDetached(opts: {
 }
 
 const call: LocalJSXCommandCall = async (onDone, context, args) => {
-  const blurb = replaceUltraplanKeyword(args).trim()
+  const arg = replaceUltraplanKeyword(args).trim()
 
   // Bare /ultraplan (no args, no seed plan) just shows usage — no dialog.
-  if (!blurb) {
+  if (!arg) {
     const msg = await launchUltraplan({
-      blurb,
+      arg,
       getAppState: context.getAppState,
       setAppState: context.setAppState,
       signal: context.abortController.signal,
@@ -621,7 +623,10 @@ const call: LocalJSXCommandCall = async (onDone, context, args) => {
   // Mount the pre-launch dialog via focusedInputDialog (bottom region, like
   // permission dialogs) rather than returning JSX (transcript area, anchors
   // at top of scrollback). REPL.tsx handles launch/clear/cancel on choice.
-  context.setAppState(prev => ({ ...prev, ultraplanLaunchPending: { blurb } }))
+  context.setAppState(prev => ({
+    ...prev,
+    ultraplanLaunchPending: { ultraplanArg: arg },
+  }))
   // 'skip' suppresses the (no content) echo — the dialog's choice handler
   // adds the real /ultraplan echo + launch confirmation.
   onDone(undefined, { display: 'skip' })
