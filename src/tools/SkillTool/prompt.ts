@@ -2,6 +2,7 @@ import { memoize } from 'lodash-es'
 import type { Command } from 'src/commands.js'
 import {
   getCommandName,
+  getSkillOverride,
   getSkillToolCommands,
   getSlashCommandToolSkills,
 } from 'src/commands.js'
@@ -16,37 +17,17 @@ import { logForDebugging } from '../../utils/debug.js'
 import { toError } from '../../utils/errors.js'
 import { truncate } from '../../utils/format.js'
 import { logError } from '../../utils/log.js'
-
-// Skill listing gets 1% of the context window (in characters)
-export const SKILL_BUDGET_CONTEXT_PERCENT = 0.01
-export const CHARS_PER_TOKEN = 4
-export const DEFAULT_CHAR_BUDGET = 8_000 // Fallback: 1% of 200k × 4
-
-// Per-entry hard cap. The listing is for discovery only — the Skill tool loads
-// full content on invoke, so verbose whenToUse strings waste turn-1 cache_creation
-// tokens without improving match rate. Applies to all entries, including bundled,
-// since the cap is generous enough to preserve the core use case.
-export const MAX_LISTING_DESC_CHARS = 250
-
-export function getCharBudget(contextWindowTokens?: number): number {
-  if (Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET)) {
-    return Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET)
-  }
-  if (contextWindowTokens) {
-    return Math.floor(
-      contextWindowTokens * CHARS_PER_TOKEN * SKILL_BUDGET_CONTEXT_PERCENT,
-    )
-  }
-  return DEFAULT_CHAR_BUDGET
-}
+import {
+  getCharBudget,
+  getFullCommandDescription,
+  getSkillListingMaxDescChars,
+  MIN_DESC_LENGTH,
+} from './listingBudget.js'
 
 function getCommandDescription(cmd: Command): string {
-  const desc = cmd.whenToUse
-    ? `${cmd.description} - ${cmd.whenToUse}`
-    : cmd.description
-  return desc.length > MAX_LISTING_DESC_CHARS
-    ? desc.slice(0, MAX_LISTING_DESC_CHARS - 1) + '\u2026'
-    : desc
+  const desc = getFullCommandDescription(cmd)
+  const maxChars = getSkillListingMaxDescChars()
+  return desc.length > maxChars ? desc.slice(0, maxChars - 1) + '\u2026' : desc
 }
 
 function formatCommandDescription(cmd: Command): string {
@@ -65,21 +46,25 @@ function formatCommandDescription(cmd: Command): string {
   return `- ${cmd.name}: ${getCommandDescription(cmd)}`
 }
 
-const MIN_DESC_LENGTH = 20
-
 export function formatCommandsWithinBudget(
   commands: Command[],
   contextWindowTokens?: number,
+  _usageScore?: (skillName: string) => number,
 ): string {
   if (commands.length === 0) return ''
 
   const budget = getCharBudget(contextWindowTokens)
 
-  // Try full descriptions first
-  const fullEntries = commands.map(cmd => ({
-    cmd,
-    full: formatCommandDescription(cmd),
-  }))
+  // Try full descriptions first; skills overridden to 'name-only' list just
+  // their name and, like bundled skills, are left out of truncation.
+  const nameOnlyIndices = new Set<number>()
+  const fullEntries = commands.map((cmd, i) => {
+    if (getSkillOverride(cmd) === 'name-only') {
+      nameOnlyIndices.add(i)
+      return { cmd, full: `- ${cmd.name}` }
+    }
+    return { cmd, full: formatCommandDescription(cmd) }
+  })
   // join('\n') produces N-1 newlines for N entries
   const fullTotal =
     fullEntries.reduce((sum, e) => sum + stringWidth(e.full), 0) +
@@ -89,14 +74,14 @@ export function formatCommandsWithinBudget(
     return fullEntries.map(e => e.full).join('\n')
   }
 
-  // Partition into bundled (never truncated) and rest
-  const bundledIndices = new Set<number>()
+  // Partition into bundled / name-only (never truncated) and rest
+  const bundledIndices = new Set<number>(nameOnlyIndices)
   const restCommands: Command[] = []
   for (let i = 0; i < commands.length; i++) {
     const cmd = commands[i]!
     if (cmd.type === 'prompt' && cmd.source === 'bundled') {
       bundledIndices.add(i)
-    } else {
+    } else if (!nameOnlyIndices.has(i)) {
       restCommands.push(cmd)
     }
   }

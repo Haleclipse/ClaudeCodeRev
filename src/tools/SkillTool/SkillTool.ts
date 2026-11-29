@@ -7,6 +7,7 @@ import {
   builtInCommandNames,
   findCommand,
   getCommands,
+  isSkillHiddenFromModel,
   type PromptCommand,
 } from 'src/commands.js'
 import type {
@@ -33,7 +34,11 @@ import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
 } from 'src/utils/plugins/pluginIdentifier.js'
-import { buildPluginCommandTelemetryFields } from 'src/utils/telemetry/pluginTelemetry.js'
+import { logOTelEvent } from 'src/utils/telemetry/events.js'
+import {
+  buildPluginCommandTelemetryFields,
+  buildSkillTelemetryFields,
+} from 'src/utils/telemetry/pluginTelemetry.js'
 import { z } from 'zod/v4'
 import {
   addInvokedSkill,
@@ -169,6 +174,11 @@ async function executeForkedSkill(
         parentAgentId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...wasDiscoveredField,
+    ...buildSkillTelemetryFields(
+      command.source,
+      command.loadedFrom,
+      command.kind,
+    ),
     ...(process.env.USER_TYPE === 'ant' && {
       skill_name:
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -202,6 +212,7 @@ async function executeForkedSkill(
       ...buildPluginCommandTelemetryFields(command.pluginInfo),
     }),
   })
+  logSkillActivated(commandName, command)
 
   const { modifiedGetAppState, baseAgent, promptMessages, skillContent } =
     await prepareForkedCommandContext(command, args || '', context)
@@ -415,6 +426,15 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         result: false,
         message: `Skill ${normalizedCommandName} cannot be used with ${SKILL_TOOL_NAME} tool due to disable-model-invocation`,
         errorCode: 4,
+      }
+    }
+
+    // Check if command is turned off for model invocation in skillOverrides
+    if (isSkillHiddenFromModel(foundCommand)) {
+      return {
+        result: false,
+        message: `Skill ${normalizedCommandName} is disabled for model invocation in skillOverrides settings`,
+        errorCode: 7,
       }
     }
 
@@ -692,6 +712,11 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
           parentAgentId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }),
       ...wasDiscoveredField,
+      ...buildSkillTelemetryFields(
+        command?.type === 'prompt' ? command.source : undefined,
+        command?.loadedFrom,
+        command?.kind,
+      ),
       ...(process.env.USER_TYPE === 'ant' && {
         skill_name:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -725,6 +750,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
           ...buildPluginCommandTelemetryFields(command.pluginInfo),
         }),
     })
+    logSkillActivated(commandName, command)
 
     // Get the tool use ID from the parent message for linking newMessages
     const toolUseID = getToolUseIDFromParentMessage(
@@ -929,6 +955,27 @@ function skillHasOnlySafeProperties(command: Command): boolean {
     return false
   }
   return true
+}
+
+/**
+ * OTel skill_activated event, logged after the tengu_skill_tool_invocation
+ * event for both inline and forked invocations.
+ */
+function logSkillActivated(
+  skillName: string,
+  command: Command | undefined,
+): void {
+  const pluginInfo = command?.type === 'prompt' ? command.pluginInfo : undefined
+  const marketplace = pluginInfo
+    ? parsePluginIdentifier(pluginInfo.repository).marketplace
+    : undefined
+  void logOTelEvent('skill_activated', {
+    'skill.name': skillName,
+    ...(command?.type === 'prompt' && { 'skill.source': command.source }),
+    ...(command?.kind && { 'skill.kind': command.kind }),
+    ...(pluginInfo && { 'plugin.name': pluginInfo.pluginManifest.name }),
+    ...(marketplace && { 'marketplace.name': marketplace }),
+  })
 }
 
 function isOfficialMarketplaceSkill(command: PromptCommand): boolean {
