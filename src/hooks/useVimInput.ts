@@ -242,6 +242,24 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       return
     }
 
+    // In idle state, j on the last line / k on the first line fall through
+    // to history navigation (like ↓/↑). With multiline input the logical
+    // line must be at the boundary too.
+    if (state.command.type === 'idle') {
+      if (input === 'j' && cursor.down().equals(cursor)) {
+        if (!props.multiline || cursor.downLogicalLine().equals(cursor)) {
+          props.onHistoryDown?.()
+          return
+        }
+      }
+      if (input === 'k' && cursor.up().equals(cursor)) {
+        if (!props.multiline || cursor.upLogicalLine().equals(cursor)) {
+          props.onHistoryUp?.()
+          return
+        }
+      }
+    }
+
     const ctx: TransitionContext = {
       ...createOperatorContext(cursor, false),
       onUndo: props.onUndo,
