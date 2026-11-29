@@ -330,7 +330,11 @@ export function countToolUses(messages: MessageType[]): number {
   return count
 }
 
-export type AgentToolStats = NonNullable<AgentToolResult['toolStats']>
+// frameCount is not in agentToolResultSchema and has no producer in this
+// build; nested counts are only accumulated.
+export type AgentToolStats = NonNullable<AgentToolResult['toolStats']> & {
+  frameCount?: number
+}
 
 /**
  * Tool-use counts for a finished subagent (edit tools also count added and
@@ -390,6 +394,9 @@ function collectAgentToolStats(
         stats.linesAdded += nested.linesAdded
         stats.linesRemoved += nested.linesRemoved
         stats.otherToolCount += nested.otherToolCount
+        if (nested.frameCount) {
+          stats.frameCount = (stats.frameCount ?? 0) + nested.frameCount
+        }
       }
     }
   }
@@ -397,7 +404,8 @@ function collectAgentToolStats(
     stats.searchCount +
     stats.bashCount +
     stats.editFileCount +
-    stats.otherToolCount >
+    stats.otherToolCount +
+    (stats.frameCount ?? 0) >
     0
     ? stats
     : undefined
@@ -808,6 +816,7 @@ export async function runAsyncAgentLifecycle({
       error: msg,
       setAppState: rootSetAppState,
       toolUseId: toolUseContext.toolUseId,
+      finalMessage: extractPartialResult(agentMessages),
       ...worktreeResult,
     })
   } finally {
@@ -815,4 +824,3 @@ export async function runAsyncAgentLifecycle({
     clearDumpState(agentIdForCleanup)
   }
 }
-      finalMessage: extractPartialResult(agentMessages),
