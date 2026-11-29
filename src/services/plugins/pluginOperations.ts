@@ -841,6 +841,7 @@ export async function updatePluginOp(
   const { name: pluginName, marketplace: marketplaceName } =
     parsePluginIdentifier(plugin)
   const pluginId = marketplaceName ? `${pluginName}@${marketplaceName}` : plugin
+  let refreshWarning: string | undefined
 
   // Refresh remote (git / github / url) marketplaces first so the update sees
   // newer commits; on failure fall back to the cached marketplace data.
@@ -858,6 +859,7 @@ export async function updatePluginOp(
           skipIfRecent: true,
         })
       } catch (error) {
+        refreshWarning = `marketplace not refreshed (${errorMessage(error)})`
         logForDebugging(
           `Failed to refresh marketplace '${marketplaceName}' before update; using cached data: ${errorMessage(error)}`,
           { level: 'warn' },
@@ -926,6 +928,7 @@ export async function updatePluginOp(
     installation,
     scope,
     projectPath: installation.projectPath,
+    refreshWarning,
   })
 }
 
@@ -941,6 +944,7 @@ async function performPluginUpdate({
   installation,
   scope,
   projectPath,
+  refreshWarning,
 }: {
   pluginId: string
   pluginName: string
@@ -949,6 +953,8 @@ async function performPluginUpdate({
   installation: { version?: string; installPath: string }
   scope: PluginScope
   projectPath: string | undefined
+  // Appended to the result message when the marketplace refresh failed
+  refreshWarning?: string
 }): Promise<PluginUpdateResult> {
   const fs = getFsImplementation()
   const oldVersion = installation.version
@@ -1090,9 +1096,12 @@ async function performPluginUpdate({
       installation.installPath === versionedPath ||
       installation.installPath === zipPath
     if (isUpToDate) {
+      const message = `${pluginName} is already at the latest version (${newVersion}).`
       return {
         success: true,
-        message: `${pluginName} is already at the latest version (${newVersion}).`,
+        message: refreshWarning
+          ? `${message} Warning: ${refreshWarning} — version shown may be stale.`
+          : message,
         pluginId,
         newVersion,
         oldVersion,
@@ -1141,7 +1150,7 @@ async function performPluginUpdate({
 
     return {
       success: true,
-      message,
+      message: refreshWarning ? `${message} Warning: ${refreshWarning}.` : message,
       pluginId,
       newVersion,
       oldVersion,
