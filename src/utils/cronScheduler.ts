@@ -356,6 +356,9 @@ export function createCronScheduler(
         // inFlight guards against double-fire during the async
         // removeCronTasks + chokidar reload.
         inFlight.add(t.id)
+        // Infinity (not delete) so a later tick that still sees this task
+        // on disk does not recompute its next fire time.
+        nextFireAt.set(t.id, Infinity)
         void removeCronTasks([t.id], dir)
           .catch(e =>
             logForDebugging(
@@ -363,7 +366,6 @@ export function createCronScheduler(
             ),
           )
           .finally(() => inFlight.delete(t.id))
-        nextFireAt.delete(t.id)
       }
     }
 
