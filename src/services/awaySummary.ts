@@ -1,74 +1,76 @@
-import { APIUserAbortError } from '@anthropic-ai/sdk'
-import { getEmptyToolPermissionContext } from '../Tool.js'
 import type { Message } from '../types/message.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
-  createUserMessage,
-  getAssistantMessageText,
-} from '../utils/messages.js'
-import { getSmallFastModel } from '../utils/model/model.js'
-import { asSystemPrompt } from '../utils/systemPromptType.js'
-import { queryModelWithoutStreaming } from './api/claude.js'
-import { getSessionMemoryContent } from './SessionMemory/sessionMemoryUtils.js'
-
-// Recap only needs recent context — truncate to avoid "prompt too long" on
-// large sessions. 30 messages ≈ ~15 exchanges, plenty for "where we left off."
-const RECENT_MESSAGE_WINDOW = 30
-
-function buildAwaySummaryPrompt(memory: string | null): string {
-  const memoryBlock = memory
-    ? `Session memory (broader context):\n${memory}\n\n`
-    : ''
-  return `${memoryBlock}The user stepped away and is coming back. Write exactly 1-3 short sentences. Start by stating the high-level task — what they are building or debugging, not implementation details. Next: the concrete next step. Skip status reports and commit recaps.`
-}
+  getLastCacheSafeParams,
+  runForkedAgent,
+} from '../utils/forkedAgent.js'
+import { createUserMessage } from '../utils/messages.js'
 
 /**
  * Generates a short session recap for the "while you were away" card.
- * Returns null on abort, empty transcript, or error.
+ * Runs as a single-turn forked agent on the last saved CacheSafeParams, so it
+ * shares the main conversation's prompt cache; tools are always denied.
+ * Returns null when no CacheSafeParams were saved, on abort, empty output, or
+ * error.
  */
 export async function generateAwaySummary(
-  messages: readonly Message[],
   signal: AbortSignal,
 ): Promise<string | null> {
-  if (messages.length === 0) {
+  const cacheSafeParams = getLastCacheSafeParams()
+  if (!cacheSafeParams) {
+    logForDebugging('[awaySummary] no CacheSafeParams saved, skipping')
     return null
   }
 
-  try {
-    const memory = await getSessionMemoryContent()
-    const recent = messages.slice(-RECENT_MESSAGE_WINDOW)
-    recent.push(createUserMessage({ content: buildAwaySummaryPrompt(memory) }))
-    const response = await queryModelWithoutStreaming({
-      messages: recent,
-      systemPrompt: asSystemPrompt([]),
-      thinkingConfig: { type: 'disabled' },
-      tools: [],
-      signal,
-      options: {
-        getToolPermissionContext: async () => getEmptyToolPermissionContext(),
-        model: getSmallFastModel(),
-        toolChoice: undefined,
-        isNonInteractiveSession: false,
-        hasAppendSystemPrompt: false,
-        agents: [],
-        querySource: 'away_summary',
-        mcpTools: [],
-        skipCacheWrite: true,
-      },
-    })
+  const abortController = new AbortController()
+  signal.addEventListener('abort', () => abortController.abort(), {
+    once: true,
+  })
 
-    if (response.isApiErrorMessage) {
-      logForDebugging(
-        `[awaySummary] API error: ${getAssistantMessageText(response)}`,
-      )
+  try {
+    const { messages } = await runForkedAgent({
+      promptMessages: [createUserMessage({ content: AWAY_SUMMARY_PROMPT })],
+      cacheSafeParams,
+      overrides: { abortController },
+      canUseTool: async () => ({
+        behavior: 'deny' as const,
+        message: 'Away summary cannot use tools',
+        decisionReason: { type: 'other' as const, reason: 'away_summary' },
+      }),
+      querySource: 'away_summary',
+      forkLabel: 'away_summary',
+      maxTurns: 1,
+      skipCacheWrite: true,
+      skipTranscript: true,
+    })
+    if (signal.aborted) {
       return null
     }
-    return getAssistantMessageText(response)
+    return extractAwaySummaryText(messages) || null
   } catch (err) {
-    if (err instanceof APIUserAbortError || signal.aborted) {
+    if (signal.aborted) {
       return null
     }
     logForDebugging(`[awaySummary] generation failed: ${err}`)
     return null
   }
 }
+
+/**
+ * Text blocks of the non-error assistant messages, joined and trimmed.
+ */
+function extractAwaySummaryText(messages: Message[]): string {
+  return messages
+    .flatMap(message =>
+      message.type === 'assistant' && !message.isApiErrorMessage
+        ? message.message.content
+        : [],
+    )
+    .filter(block => block.type === 'text')
+    .map(block => ('text' in block ? block.text : ''))
+    .join('')
+    .trim()
+}
+
+const AWAY_SUMMARY_PROMPT =
+  'The user stepped away and is coming back. Under 40 words, 1-2 plain sentences — no markdown. Name the task, then the one next action. They remember the session — skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents.'
