@@ -740,7 +740,7 @@ function TranscriptSearchBar({
   // nearest-ptr, same highlights). User can edit or clear.
   initialQuery: string
 }): React.ReactNode {
-  const { query, cursorOffset } = useSearchInput({
+  const { query, cursorOffset, handleKeyDown, handlePaste } = useSearchInput({
     isActive: true,
     initialQuery,
     onExit: () => onClose(query),
@@ -803,6 +803,10 @@ function TranscriptSearchBar({
       borderStyle="single"
       marginTop={1}
       paddingLeft={2}
+      tabIndex={0}
+      autoFocus
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
       width="100%"
       // applySearchHighlight scans the whole screen buffer. The query
       // text rendered here IS on screen — /foo matches its own 'foo' in
