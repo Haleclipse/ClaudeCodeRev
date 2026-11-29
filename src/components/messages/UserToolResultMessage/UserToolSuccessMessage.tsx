@@ -14,6 +14,7 @@ import type {
   ProgressMessage,
 } from '../../../types/message.js'
 import {
+  createClassifierApprovalsSetter,
   deleteClassifierApproval,
   getClassifierApproval,
   getYoloClassifierApproval,
@@ -67,10 +68,18 @@ export function UserToolSuccessMessage({
     getYoloClassifierApproval(store.getState(), toolUseID),
   )
   React.useEffect(() => {
-    deleteClassifierApproval(store.setState, toolUseID)
+    deleteClassifierApproval(
+      createClassifierApprovalsSetter(store.setState),
+      toolUseID,
+    )
   }, [store, toolUseID])
 
   if (!message.toolUseResult || !tool) {
+    return null
+  }
+
+  // Transparent wrappers (REPL) render nothing for their own result
+  if (tool.isTransparentWrapper?.()) {
     return null
   }
 

@@ -143,7 +143,8 @@ function buildStatusLineCommandInput(
   addedDirs: string[],
   mainLoopModel: ModelName,
   gitWorktree: string | null,
-  vimMode?: VimMode,
+  vimMode: VimMode | undefined,
+  cwd: string,
 ): StatusLineCommandInput {
   const agentType = getMainThreadAgentType()
   const worktreeSession = getCurrentWorktreeSession()
@@ -183,13 +184,14 @@ function buildStatusLineCommandInput(
   }
   return {
     ...createBaseHookInput(),
+    cwd,
     ...(sessionName && { session_name: sessionName }),
     model: {
       id: runtimeModel,
       display_name: renderModelName(runtimeModel),
     },
     workspace: {
-      current_dir: getCwd(),
+      current_dir: cwd,
       project_dir: getOriginalCwd(),
       added_dirs: addedDirs,
       ...(gitWorktree && { git_worktree: gitWorktree }),
@@ -337,7 +339,9 @@ function StatusLineInner({
       previousStateRef.current.exceeds200kTokens = exceeds200kTokens
     }
 
-    const gitWorktree = await getGitWorktreeName(getCwd())
+    // One cwd snapshot for the worktree name, cwd and workspace.current_dir
+    const cwd = getCwd()
+    const gitWorktree = await getGitWorktreeName(cwd)
     await runStatusLineCommand({
       signal: controller.signal,
       executeCommand: () =>
@@ -351,6 +355,7 @@ function StatusLineInner({
             mainLoopModelRef.current,
             gitWorktree,
             vimModeRef.current,
+            cwd,
           ),
           controller.signal,
           undefined,

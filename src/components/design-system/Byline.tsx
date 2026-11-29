@@ -35,8 +35,11 @@ type Props = {
  *
  */
 export function Byline({ children }: Props): React.ReactNode {
-  // Children.toArray already filters out null, undefined, and booleans
-  const validChildren = Children.toArray(children)
+  // Children.toArray already filters out null, undefined, and booleans;
+  // empty strings are dropped too so they don't add a separator
+  const validChildren = Children.toArray(children).filter(
+    child => child !== '',
+  )
 
   if (validChildren.length === 0) {
     return null

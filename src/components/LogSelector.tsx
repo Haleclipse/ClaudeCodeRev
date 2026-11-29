@@ -1452,8 +1452,8 @@ export function LogSelector({
                   chord="ctrl+a"
                   action={
                     showAllProjects
-                      ? 'only show current directory'
-                      : 'show all directories'
+                      ? 'only show current repo'
+                      : 'show all projects'
                   }
                   format={{ modCase: 'title', charCase: 'upper' }}
                 />
