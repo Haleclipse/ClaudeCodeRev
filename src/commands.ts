@@ -66,17 +66,10 @@ import theme from './commands/theme/index.js'
 import { feature } from 'bun:bundle'
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactive =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('./commands/proactive.js').default
-    : null
 const briefCommand =
   feature('KAIROS') || feature('KAIROS_BRIEF')
     ? require('./commands/brief.js').default
     : null
-const assistantCommand = feature('KAIROS')
-  ? require('./commands/assistant/index.js').default
-  : null
 const bridge = feature('BRIDGE_MODE')
   ? require('./commands/bridge/index.js').default
   : null
@@ -89,6 +82,11 @@ const voiceCommand = feature('VOICE_MODE')
   : null
 const forceSnip = feature('HISTORY_SNIP')
   ? require('./commands/force-snip.js').default
+  : null
+const recapCommand = feature('AWAY_SUMMARY')
+  ? (
+      require('./commands/recap/index.js') as typeof import('./commands/recap/index.js')
+    ).default
   : null
 const workflowsCmd = feature('WORKFLOW_SCRIPTS')
   ? (
@@ -116,11 +114,18 @@ const peersCmd = feature('UDS_INBOX')
       require('./commands/peers/index.js') as typeof import('./commands/peers/index.js')
     ).default
   : null
+const assistantCommand = feature('KAIROS')
+  ? require('./commands/assistant/index.js').default
+  : null
 const forkCmd = feature('FORK_SUBAGENT')
   ? (
       require('./commands/fork/index.js') as typeof import('./commands/fork/index.js')
     ).default
   : null
+const proactive =
+  feature('PROACTIVE') || feature('KAIROS')
+    ? require('./commands/proactive.js').default
+    : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 import permissions from './commands/permissions/index.js'
 import plan from './commands/plan/index.js'
@@ -271,6 +276,7 @@ const COMMANDS = memoize((): Command[] => [
   contextNonInteractive,
   cost,
   diff,
+  ...(assistantCommand ? [assistantCommand] : []),
   doctor,
   effort,
   exit,
@@ -321,10 +327,10 @@ const COMMANDS = memoize((): Command[] => [
   ...(forkCmd ? [forkCmd] : []),
   ...(proactive ? [proactive] : []),
   ...(briefCommand ? [briefCommand] : []),
-  ...(assistantCommand ? [assistantCommand] : []),
   ...(bridge ? [bridge] : []),
   ...(remoteControlServerCommand ? [remoteControlServerCommand] : []),
   ...(voiceCommand ? [voiceCommand] : []),
+  ...(recapCommand ? [recapCommand] : []),
   permissions,
   plan,
   powerup,
@@ -689,6 +695,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   summary, // Summarize conversation
   files, // List tracked files
   resetLimitsNonInteractive,
+  ...(recapCommand ? [recapCommand] : []),
 ])
 
 /**

@@ -1,5 +1,5 @@
 import { feature } from 'bun:bundle'
-import { useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useRef } from 'react'
 import {
   getTerminalFocusState,
   subscribeTerminalFocus,
@@ -7,13 +7,21 @@ import {
 // Side-effect import; no visible usage in this build.
 import '../services/sessionState/record.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { logEvent } from '../services/analytics/index.js'
+import { getCacheControl } from '../services/api/claude.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
+import { useAppState } from '../state/AppState.js'
 import type { Message } from '../types/message.js'
 // Side-effect import; no visible usage in this build.
 import '../utils/concurrentSessions.js'
+import { logForDebugging } from '../utils/debug.js'
+import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { createAwaySummaryMessage } from '../utils/messages.js'
 
-const BLUR_DELAY_MS = 5 * 60_000
+// Default blur delay; tengu_sedge_lantern_config.delayMs overrides it (min 30s).
+const DEFAULT_BLUR_DELAY_MS = 3 * 60_000
+// A focus return after at least this long blurred counts as a return to the session.
+const RETURN_TO_SESSION_MIN_BLUR_MS = 5 * 60_000
 // Real user turns required before the first summary, and between summaries.
 const MIN_REAL_USER_TURNS = 3
 const MIN_REAL_USER_TURNS_SINCE_SUMMARY = 2
@@ -57,11 +65,13 @@ function hasEnoughUserTurnsForSummary(messages: readonly Message[]): boolean {
 
 /**
  * Appends a "while you were away" summary message after the terminal has been
- * blurred for 5 minutes. Fires only when (a) 5min since blur, (b) no turn in
- * progress, (c) the session has at least MIN_REAL_USER_TURNS real user turns
- * and, after a previous away_summary, at least MIN_REAL_USER_TURNS_SINCE_SUMMARY
- * more (skipped with { force: true }), and (d) the latest message is not
- * already an away_summary.
+ * blurred for the recap delay. Fires only when (a) the delay (capped at 0.8×
+ * the prompt-cache TTL) has passed since the last turn ended, (b) no turn in
+ * progress, (c) the last turn ended no more than 0.9× the TTL ago, (d) the
+ * session has at least MIN_REAL_USER_TURNS real user turns and, after a
+ * previous away_summary, at least MIN_REAL_USER_TURNS_SINCE_SUMMARY more
+ * (skipped with { force: true }), and (e) the latest message is not already
+ * an away_summary.
  *
  * Focus state 'unknown' (terminal doesn't support DECSET 1004) is a no-op.
  */
@@ -69,105 +79,187 @@ export function useAwaySummary(
   messages: readonly Message[],
   setMessages: SetMessages,
   isLoading: boolean,
+  lastScrollAtRef: RefObject<number>,
 ): void {
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const recapCountRef = useRef(0)
   const messagesRef = useRef(messages)
   const isLoadingRef = useRef(isLoading)
-  const pendingRef = useRef(false)
   const generateRef = useRef<
     ((opts?: { force?: boolean }) => Promise<void>) | null
   >(null)
+  const turnEndedAtRef = useRef<number | null>(null)
+  const cacheTtlMsRef = useRef<number | null>(null)
+  const delayMsRef = useRef(DEFAULT_BLUR_DELAY_MS)
+  const blurredAtRef = useRef<number | null>(null)
+  const returnedAtRef = useRef<number | null>(null)
+  const blurDurationMsRef = useRef<number | null>(null)
+  const pendingReturnRef = useRef(false)
+  const hadRecapRef = useRef(false)
 
   messagesRef.current = messages
+  if (isLoadingRef.current && !isLoading) {
+    turnEndedAtRef.current = Date.now()
+    cacheTtlMsRef.current =
+      getCacheControl({ querySource: 'repl_main_thread' }).ttl === '1h'
+        ? 3_600_000
+        : 300_000
+  }
   isLoadingRef.current = isLoading
 
-  // 3P default: false
-  const gbEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_sedge_lantern',
-    false,
-  )
+  const enabled = useAppState(s => s.awaySummaryEnabled)
+  const configuredDelayMs = getFeatureValue_CACHED_MAY_BE_STALE<{
+    delayMs?: number
+  }>('tengu_sedge_lantern_config', { delayMs: DEFAULT_BLUR_DELAY_MS })?.delayMs
+  delayMsRef.current =
+    typeof configuredDelayMs === 'number' && Number.isFinite(configuredDelayMs)
+      ? Math.max(30_000, configuredDelayMs)
+      : DEFAULT_BLUR_DELAY_MS
 
   useEffect(() => {
-    if (!feature('AWAY_SUMMARY')) return
-    if (!gbEnabled) return
+    if (feature('AWAY_SUMMARY')) {
+      if (!enabled) return
 
-    function clearTimer(): void {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current)
-        timerRef.current = null
+      function abortInFlight(): void {
+        abortRef.current?.abort()
+        abortRef.current = null
       }
-    }
 
-    function abortInFlight(): void {
-      abortRef.current?.abort()
-      abortRef.current = null
-    }
-
-    async function generate(opts?: { force?: boolean }): Promise<void> {
-      pendingRef.current = false
-      if (!opts?.force && !hasEnoughUserTurnsForSummary(messagesRef.current)) {
-        return
-      }
-      if (hasSummarySinceLastUserTurn(messagesRef.current)) return
-      abortInFlight()
-      const controller = new AbortController()
-      abortRef.current = controller
-      const text = await generateAwaySummary(controller.signal)
-      if (controller.signal.aborted || text === null) return
-      setMessages(prev => {
-        const summary = createAwaySummaryMessage(text)
-        const last = prev.at(-1)
-        // Keep a trailing api_metrics message last
-        if (last?.type === 'system' && last.subtype === 'api_metrics') {
-          return [...prev.slice(0, -1), summary, last]
+      async function generate(opts?: { force?: boolean }): Promise<void> {
+        const turnEndedAt = turnEndedAtRef.current
+        const cacheTtlMs = cacheTtlMsRef.current
+        if (turnEndedAt === null || cacheTtlMs === null) {
+          logForDebugging('[awaySummary] skipped: cache age unknown')
+          return
         }
-        return [...prev, summary]
-      })
-    }
-
-    function onBlurTimerFire(): void {
-      timerRef.current = null
-      if (isLoadingRef.current) {
-        pendingRef.current = true
-        return
-      }
-      void generate()
-    }
-
-    function onFocusChange(): void {
-      const state = getTerminalFocusState()
-      if (state === 'blurred') {
-        clearTimer()
-        timerRef.current = setTimeout(onBlurTimerFire, BLUR_DELAY_MS)
-      } else if (state === 'focused') {
-        clearTimer()
+        if (Date.now() - turnEndedAt > cacheTtlMs * 0.9) {
+          logForDebugging('[awaySummary] skipped: cache stale')
+          return
+        }
+        if (
+          !opts?.force &&
+          !hasEnoughUserTurnsForSummary(messagesRef.current)
+        ) {
+          return
+        }
+        if (hasSummarySinceLastUserTurn(messagesRef.current)) return
         abortInFlight()
-        pendingRef.current = false
+        const controller = new AbortController()
+        abortRef.current = controller
+        const text = await generateAwaySummary(controller.signal)
+        if (controller.signal.aborted || text === null) return
+        const content =
+          recapCountRef.current < 3
+            ? `${text} (disable recaps in /config)`
+            : text
+        recapCountRef.current++
+        setMessages(prev => {
+          const summary = createAwaySummaryMessage(content)
+          const last = prev.at(-1)
+          // Keep a trailing api_metrics message last
+          if (last?.type === 'system' && last.subtype === 'api_metrics') {
+            return [...prev.slice(0, -1), summary, last]
+          }
+          return [...prev, summary]
+        })
       }
-      // 'unknown' → no-op
+
+      function onFocusChange(): void {
+        const state = getTerminalFocusState()
+        if (state === 'blurred') {
+          blurredAtRef.current = Date.now()
+          const turnEndedAt = turnEndedAtRef.current
+          const cacheTtlMs = cacheTtlMsRef.current ?? 3_600_000
+          if (
+            turnEndedAt !== null &&
+            Date.now() - turnEndedAt >=
+              Math.min(delayMsRef.current, cacheTtlMs * 0.8) &&
+            !isLoadingRef.current
+          ) {
+            void generate()
+          }
+        } else if (state === 'focused') {
+          abortInFlight()
+          if (blurredAtRef.current !== null) {
+            const now = Date.now()
+            const blurDurationMs = now - blurredAtRef.current
+            if (blurDurationMs >= RETURN_TO_SESSION_MIN_BLUR_MS) {
+              returnedAtRef.current = now
+              blurDurationMsRef.current = blurDurationMs
+              pendingReturnRef.current = true
+              hadRecapRef.current = hasSummarySinceLastUserTurn(
+                messagesRef.current,
+              )
+            }
+            blurredAtRef.current = null
+          }
+        }
+        // 'unknown' → no-op
+      }
+
+      const unsubscribe = subscribeTerminalFocus(onFocusChange)
+      generateRef.current = generate
+      // Handle the case where we're already blurred when the effect mounts
+      onFocusChange()
+
+      return () => {
+        unsubscribe()
+        abortInFlight()
+        generateRef.current = null
+        blurredAtRef.current = null
+        returnedAtRef.current = null
+        blurDurationMsRef.current = null
+        pendingReturnRef.current = false
+        hadRecapRef.current = false
+      }
     }
+  }, [enabled, setMessages])
 
-    const unsubscribe = subscribeTerminalFocus(onFocusChange)
-    // Handle the case where we're already blurred when the effect mounts
-    onFocusChange()
-    generateRef.current = generate
-
-    return () => {
-      unsubscribe()
-      clearTimer()
-      abortInFlight()
-      generateRef.current = null
-    }
-  }, [gbEnabled, setMessages])
-
-  // Timer fired mid-turn → fire when turn ends (if still blurred)
+  // Turn ended → fire once the delay has passed since it ended (if still blurred)
   useEffect(() => {
     if (isLoading) return
-    if (!pendingRef.current) return
-    if (getTerminalFocusState() !== 'blurred') return
-    void generateRef.current?.()
-  }, [isLoading])
+    if (!enabled) return
+    const turnEndedAt = turnEndedAtRef.current
+    if (turnEndedAt === null) return
+    const cacheTtlMs = cacheTtlMsRef.current ?? 3_600_000
+    const delayMs = Math.min(delayMsRef.current, cacheTtlMs * 0.8)
+    const remainingMs = Math.max(0, delayMs - (Date.now() - turnEndedAt))
+    const timer = setTimeout(
+      (generateRef, isLoadingRef) => {
+        if (getTerminalFocusState() === 'blurred' && !isLoadingRef.current) {
+          void generateRef.current?.()
+        }
+      },
+      remainingMs,
+      generateRef,
+      isLoadingRef,
+    )
+    return () => clearTimeout(timer)
+  }, [isLoading, enabled])
 
-  useEffect(() => {}, [gbEnabled])
+  // First real user message after returning → tengu_return_to_session
+  useEffect(() => {
+    if (feature('AWAY_SUMMARY')) {
+      if (!enabled) return
+      if (!pendingReturnRef.current) return
+      const last = messages.at(-1)
+      if (!last || !isRealUserTurn(last)) return
+      const returnedAt = returnedAtRef.current
+      if (returnedAt === null) return
+      logEvent('tengu_return_to_session', {
+        msSinceFocus: Date.now() - returnedAt,
+        blurDurationMs: blurDurationMsRef.current ?? 0,
+        hadRecap: hadRecapRef.current,
+        scrolledBeforeSubmit: lastScrollAtRef.current > returnedAt,
+        isFullscreen: isFullscreenEnvEnabled(),
+      })
+      pendingReturnRef.current = false
+      returnedAtRef.current = null
+      blurredAtRef.current = null
+      blurDurationMsRef.current = null
+      hadRecapRef.current = false
+    }
+  }, [messages, enabled])
+
+  useEffect(() => {}, [enabled])
 }
