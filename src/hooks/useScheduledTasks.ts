@@ -1,7 +1,7 @@
 import { feature } from 'bun:bundle'
 import { useEffect, useRef } from 'react'
-import { getProjectRoot, getSessionCronTasks } from '../bootstrap/state.js'
-import { TICK_TAG } from '../constants/xml.js'
+import { useTaskRegistry } from './useTaskRegistry.js'
+import { getProjectRoot } from '../bootstrap/state.js'
 import { useAppStateStore, useSetAppState } from '../state/AppState.js'
 import { isTerminalTaskStatus } from '../Task.js'
 import {
@@ -12,11 +12,7 @@ import { isKairosCronEnabled } from '../tools/ScheduleCronTool/prompt.js'
 import type { Message } from '../types/message.js'
 import { getCronJitterConfig } from '../utils/cronJitterConfig.js'
 import { createCronScheduler } from '../utils/cronScheduler.js'
-import {
-  type CronTask,
-  nextCronRunMs,
-  removeCronTasks,
-} from '../utils/cronTasks.js'
+import { type CronTask, removeCronTasks } from '../utils/cronTasks.js'
 import { logForDebugging } from '../utils/debug.js'
 import { enqueuePendingNotification } from '../utils/messageQueueManager.js'
 import { createScheduledTaskFireMessage } from '../utils/messages.js'
@@ -37,10 +33,6 @@ type Props = {
 }
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('../proactive/index.js')
-    : null
 const loopFireModule = feature('LOOP_DYNAMIC')
   ? (require('../utils/loopFire.js') as typeof import('../utils/loopFire.js'))
   : null
@@ -73,13 +65,14 @@ export function useScheduledTasks({
 
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
 
   useEffect(() => {
     // Runtime gate checked here (not at the hook call site) so the hook
     // stays unconditionally mounted — rules-of-hooks forbid wrapping the
     // call in a dynamic condition. getFeatureValue_CACHED_WITH_REFRESH
     // reads from disk; the 5-min TTL fires a background refetch but the
-    // effect won't re-run on value flip (assistantMode is the only dep),
+    // effect won't re-run on value flip (none of its deps track it),
     // so this guard alone is launch-grain. The mid-session killswitch is
     // the isKilled option below — check() polls it every tick.
     if (!isKairosCronEnabled()) return
@@ -123,7 +116,7 @@ export function useScheduledTasks({
             store.getState().tasks,
           )
           if (teammate && !isTerminalTaskStatus(teammate.status)) {
-            injectUserMessageToTeammate(teammate.id, task.prompt, setAppState)
+            injectUserMessageToTeammate(teammate.id, task.prompt, taskRegistry)
             return
           }
           // Teammate is gone — clean up the orphaned cron so it doesn't keep
@@ -134,13 +127,6 @@ export function useScheduledTasks({
           )
           void removeCronTasks([task.id])
           return
-        }
-        if (
-          proactiveModule &&
-          task.prompt.startsWith(`<${TICK_TAG}>`) &&
-          proactiveModule.isProactiveActive()
-        ) {
-          proactiveModule.recordTickFired()
         }
         const msg = createScheduledTaskFireMessage(
           `Running scheduled task (${formatCronFireTime(new Date())})`,
@@ -158,43 +144,10 @@ export function useScheduledTasks({
           : undefined,
     })
     scheduler.start()
-    // Proactive mode: surface the next tick fire time from session cron tasks.
-    const tickPrefix = `<${TICK_TAG}>`
-    const tickTimer = proactiveModule
-      ? setInterval(
-          (prefix: string) => {
-            if (
-              !proactiveModule.isProactiveActive() ||
-              proactiveModule.isProactivePaused()
-            ) {
-              proactiveModule.setNextTickAt(null)
-              return
-            }
-            let nextTickAt: number | null = null
-            for (const task of getSessionCronTasks()) {
-              if (!task.prompt.startsWith(prefix)) continue
-              const next = nextCronRunMs(task.cron, task.createdAt)
-              if (next !== null && (nextTickAt === null || next < nextTickAt)) {
-                nextTickAt = next
-              }
-            }
-            proactiveModule.setNextTickAt(nextTickAt)
-          },
-          1000,
-          tickPrefix,
-        )
-      : null
     return () => {
       scheduler.stop()
-      if (tickTimer !== null) {
-        clearInterval(tickTimer)
-        proactiveModule?.setNextTickAt(null)
-      }
     }
-    // assistantMode is stable for the session lifetime; store/setAppState are
-    // stable refs from useSyncExternalStore; setMessages is a stable useCallback.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assistantMode])
+  }, [assistantMode, setMessages, store.getState, taskRegistry])
 }
 
 function formatCronFireTime(d: Date): string {
