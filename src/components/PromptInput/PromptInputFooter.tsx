@@ -21,6 +21,7 @@ import {
   CoordinatorTaskPanel,
   useCoordinatorTaskCount,
 } from '../CoordinatorAgentStatus.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import {
   getLastAssistantMessageId,
   StatusLine,
@@ -123,6 +124,11 @@ function PromptInputFooter({
   const isFullscreen = isFullscreenEnvEnabled()
   const briefTranscript = useAppState(s => s.briefTranscript)
   const isShort = isFullscreen && rows < SHORT_TERMINAL_ROWS
+  // Mode labels shown at the right end of the footer, joined with " & "
+  const modeLabels = [
+    "external" === 'ant' && isUndercover() && 'undercover',
+    isFullscreen && briefTranscript && 'focus',
+  ].filter(label => Boolean(label))
 
   // Pill highlights when tasks is the active footer item AND no specific
   // agent row is selected. When coordinatorTaskIndex >= 0 the pointer has
@@ -222,11 +228,10 @@ function PromptInputFooter({
               isInputWrapped={isInputWrapped}
             />
           )}
-          {"external" === 'ant' && isUndercover() && (
-            <Text dimColor>undercover</Text>
-          )}
           <BridgeStatusIndicator bridgeSelected={bridgeSelected} />
-          {isFullscreen && briefTranscript && <Text dimColor>Focus</Text>}
+          {modeLabels.length > 0 && (
+            <Text dimColor>{modeLabels.join(' & ')}</Text>
+          )}
         </Box>
       </Box>
       {"external" === 'ant' && <CoordinatorTaskPanel />}
@@ -278,7 +283,12 @@ function BridgeStatusIndicator({
       wrap="truncate"
     >
       {status.label}
-      {bridgeSelected && <Text dimColor> · Enter to view</Text>}
+      {bridgeSelected && (
+        <Text dimColor>
+          {' · '}
+          <KeyboardShortcutHint chord="enter" action="view" />
+        </Text>
+      )}
     </Text>
   )
 }
