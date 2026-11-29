@@ -1,6 +1,5 @@
 import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk'
 import { randomUUID } from 'crypto'
-import type { GoogleAuth } from 'google-auth-library'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
   getAnthropicApiKey,
@@ -287,9 +286,9 @@ export async function getAnthropicClient({
       await refreshGcpCredentialsIfNeeded()
     }
 
-    const [{ AnthropicVertex }, { GoogleAuth }] = await Promise.all([
+    const [{ AnthropicVertex }, { buildVertexGoogleAuth }] = await Promise.all([
       import('@anthropic-ai/vertex-sdk'),
-      import('google-auth-library'),
+      import('../../utils/model/vertexAuth.js'),
     ])
     // TODO: Cache either GoogleAuth instance or AuthClient to improve performance
     // Currently we create a new GoogleAuth instance for every getAnthropicClient() call
@@ -325,29 +324,22 @@ export async function getAnthropicClient({
       process.env['GOOGLE_APPLICATION_CREDENTIALS'] ||
       process.env['google_application_credentials']
 
-    const googleAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_VERTEX_AUTH)
-      ? ({
-          // Mock GoogleAuth for testing/proxy scenarios
-          getClient: () => ({
-            getRequestHeaders: () => ({}),
-          }),
-        } as unknown as GoogleAuth)
-      : new GoogleAuth({
-          scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-          // Only use ANTHROPIC_VERTEX_PROJECT_ID as last resort fallback
-          // This prevents the 12-second metadata server timeout when:
-          // - No project env vars are set AND
-          // - No credential keyfile is specified AND
-          // - ADC file exists but lacks project_id field
-          //
-          // Risk: If auth project != API target project, this could cause billing/audit issues
-          // Mitigation: Users can set GOOGLE_CLOUD_PROJECT to override
-          ...(hasProjectEnvVar || hasKeyFile
-            ? {}
-            : {
-                projectId: process.env.ANTHROPIC_VERTEX_PROJECT_ID,
-              }),
-        })
+    const googleAuth = await buildVertexGoogleAuth(
+      isEnvTruthy(process.env.CLAUDE_CODE_SKIP_VERTEX_AUTH)
+        ? { kind: 'skip' }
+        : { kind: 'default' },
+      // Only use ANTHROPIC_VERTEX_PROJECT_ID as last resort fallback
+      // This prevents the 12-second metadata server timeout when:
+      // - No project env vars are set AND
+      // - No credential keyfile is specified AND
+      // - ADC file exists but lacks project_id field
+      //
+      // Risk: If auth project != API target project, this could cause billing/audit issues
+      // Mitigation: Users can set GOOGLE_CLOUD_PROJECT to override
+      hasProjectEnvVar || hasKeyFile
+        ? undefined
+        : process.env.ANTHROPIC_VERTEX_PROJECT_ID,
+    )
 
     const vertexArgs: ConstructorParameters<typeof AnthropicVertex>[0] = {
       ...ARGS,
