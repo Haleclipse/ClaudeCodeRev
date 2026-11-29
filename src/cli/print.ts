@@ -156,11 +156,8 @@ import { createCombinedAbortSignal } from 'src/utils/combinedAbortSignal.js'
 import { generateSessionTitle } from 'src/utils/sessionTitle.js'
 import { buildSideQuestionFallbackParams } from 'src/utils/queryContext.js'
 import { runSideQuestion } from 'src/utils/sideQuestion.js'
-import {
-  processSessionStartHooks,
-  processSetupHooks,
-  takeInitialUserMessage,
-} from 'src/utils/sessionStart.js'
+import { takeInitialUserMessage } from 'src/utils/sessionStart.js'
+import { runLifecycleHooks } from 'src/utils/startup/lifecycleHooks.js'
 import {
   DEFAULT_OUTPUT_STYLE_NAME,
   getAllOutputStyles,
@@ -522,7 +519,7 @@ export async function runHeadless(
     workload: string | undefined
     sessionMirror?: boolean | undefined
     setupTrigger?: 'init' | 'maintenance' | undefined
-    sessionStartHooksPromise?: ReturnType<typeof processSessionStartHooks>
+    sessionStartHooksPromise?: ReturnType<typeof runLifecycleHooks>
     setSDKStatus?: (status: SDKStatus) => void
   },
 ): Promise<void> {
@@ -730,7 +727,7 @@ export async function runHeadless(
   }
 
   if (options.setupTrigger) {
-    await processSetupHooks(options.setupTrigger)
+    await runLifecycleHooks({ kind: 'setup', trigger: options.setupTrigger })
   }
 
   headlessProfilerCheckpoint('before_loadInitialMessages')
@@ -5060,7 +5057,7 @@ export async function loadInitialMessages(
     resumeSessionAt: string | undefined
     forkSession: boolean | undefined
     outputFormat: string | undefined
-    sessionStartHooksPromise?: ReturnType<typeof processSessionStartHooks>
+    sessionStartHooksPromise?: ReturnType<typeof runLifecycleHooks>
     restoredWorkerState: Promise<SessionExternalMetadata | null>
   },
 ): Promise<LoadInitialMessagesResult> {
@@ -5258,7 +5255,7 @@ export async function loadInitialMessages(
           // Execute SessionStart hooks for startup since we're starting a new session
           return {
             messages: await (options.sessionStartHooksPromise ??
-              processSessionStartHooks('startup')),
+              runLifecycleHooks({ kind: 'session-start', source: 'startup' })),
           }
         } else {
           emitLoadError(
@@ -5365,7 +5362,7 @@ export async function loadInitialMessages(
   // here with sessionStartHooksPromise undefined because main.tsx guards on continue)
   return {
     messages: await (options.sessionStartHooksPromise ??
-      processSessionStartHooks('startup')),
+      runLifecycleHooks({ kind: 'session-start', source: 'startup' })),
   }
 }
 
