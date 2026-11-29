@@ -7,13 +7,14 @@ import { installOAuthTokens } from '../cli/handlers/auth.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { useTerminalNotification } from '../ink/useTerminalNotification.js'
-import { Box, Link, Text } from '../ink.js'
+import { Box, Link, Text, useApp } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { getSSLErrorHint } from '../services/api/errorUtils.js'
 import { sendNotification } from '../services/notifier.js'
 import { OAuthService } from '../services/oauth/index.js'
 import { getOauthAccountInfo, validateForceLoginOrg } from '../utils/auth.js'
 import { openBrowser } from '../utils/browser.js'
+import { saveGlobalConfig } from '../utils/config.js'
 import { errorMessage } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import { getSettings_DEPRECATED } from '../utils/settings/settings.js'
@@ -22,6 +23,7 @@ import { Select } from './CustomSelect/select.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { Spinner } from './Spinner.js'
 import TextInput from './TextInput.js'
+import { VertexSetupWizard } from './VertexSetup/VertexSetupWizard.js'
 
 type Props = {
   onDone(): void
@@ -35,6 +37,8 @@ type OAuthStatus =
   | { state: 'platform_setup' } // Show platform setup info (Bedrock/Vertex/Foundry)
   | { state: 'bedrock_wizard' }
   | { state: 'bedrock_done'; message: string }
+  | { state: 'vertex_wizard' }
+  | { state: 'vertex_done'; message: string }
   | { state: 'ready_to_start' } // Flow started, waiting for browser to open
   | { state: 'waiting_for_login'; url: string } // Browser opened, waiting for user to login
   | { state: 'creating_api_key' } // Got access token, creating API key
@@ -126,15 +130,25 @@ export function ConsoleOAuthFlow({
     },
   )
 
-  // Handle Enter to close after the Bedrock wizard saved its settings
+  const app = useApp()
+  // Handle Enter to restart after the Bedrock or Vertex wizard saved its
+  // settings
   useKeybinding(
     'confirm:yes',
     () => {
-      onDone()
+      saveGlobalConfig(current => ({
+        ...current,
+        hasCompletedOnboarding: true,
+        lastOnboardingVersion: MACRO.VERSION,
+      }))
+      app.exit()
+      void import('../utils/execRelaunch.js').then(m => m.execRelaunch())
     },
     {
       context: 'Confirmation',
-      isActive: oauthStatus.state === 'bedrock_done',
+      isActive:
+        oauthStatus.state === 'bedrock_done' ||
+        oauthStatus.state === 'vertex_done',
     },
   )
 
@@ -531,7 +545,7 @@ function OAuthStatusMessage({
               {
                 label: (
                   <Text>
-                    Google Vertex AI · <Text dimColor>opens docs</Text>
+                    Google Vertex AI · <Text dimColor>interactive setup</Text>
                   </Text>
                 ),
                 value: 'vertex',
@@ -557,14 +571,8 @@ function OAuthStatusMessage({
                   break
                 }
                 case 'vertex': {
-                  logEvent('tengu_oauth_platform_docs_opened', {
-                    platform:
-                      'vertex' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-                  })
-                  void openBrowser(
-                    'https://code.claude.com/docs/en/google-vertex-ai',
-                  )
-                  setOAuthStatus({ state: 'idle' })
+                  logEvent('tengu_oauth_vertex_wizard_launched', {})
+                  setOAuthStatus({ state: 'vertex_wizard' })
                   break
                 }
                 default:
@@ -574,13 +582,8 @@ function OAuthStatusMessage({
             onCancel={() => setOAuthStatus({ state: 'idle' })}
           />
           <Text dimColor>
-            Foundry and Vertex AI:{' '}
-            <Link url="https://code.claude.com/docs/en/microsoft-foundry">
+            Foundry: <Link url="https://code.claude.com/docs/en/microsoft-foundry">
               https://code.claude.com/docs/en/microsoft-foundry
-            </Link>
-            {' · '}
-            <Link url="https://code.claude.com/docs/en/google-vertex-ai">
-              https://code.claude.com/docs/en/google-vertex-ai
             </Link>
           </Text>
         </Box>
@@ -597,13 +600,24 @@ function OAuthStatusMessage({
       )
 
     case 'bedrock_done':
+    case 'vertex_done':
       return (
         <Box flexDirection="column" gap={1} marginTop={1}>
           <Text color="success">{oauthStatus.message}</Text>
           <Text dimColor>
-            Press <Text bold>Enter</Text> to close.
+            Press <Text bold>Enter</Text> to restart Claude Code.
           </Text>
         </Box>
+      )
+
+    case 'vertex_wizard':
+      return (
+        <VertexSetupWizard
+          onComplete={message =>
+            setOAuthStatus({ state: 'vertex_done', message })
+          }
+          onCancel={() => setOAuthStatus({ state: 'platform_setup' })}
+        />
       )
 
     case 'waiting_for_login':
