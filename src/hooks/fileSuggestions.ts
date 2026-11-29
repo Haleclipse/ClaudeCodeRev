@@ -500,6 +500,8 @@ async function getProjectFiles(
     `[FileIndex] git ls-files returned null, falling back to ripgrep`,
   )
   const startTime = Date.now()
+  // Search from the session cwd (not the process cwd).
+  const cwd = getCwd()
   const rgArgs = [
     '--files',
     '--follow',
@@ -521,8 +523,8 @@ async function getProjectFiles(
     rgArgs.push('--no-ignore-vcs')
   }
 
-  const files = await ripGrep(rgArgs, '.', abortSignal)
-  const relativePaths = files.map(f => path.relative(getCwd(), f))
+  const files = await ripGrep(rgArgs, cwd, abortSignal)
+  const relativePaths = files.map(f => path.relative(cwd, f))
 
   const duration = Date.now() - startTime
   logForDebugging(
