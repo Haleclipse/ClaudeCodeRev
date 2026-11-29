@@ -55,6 +55,8 @@ export type TaskStateBase = {
   outputFile: string
   outputOffset: number
   notified: boolean
+  /** Carried on task_started / task_notification SDK events as skip_transcript. */
+  skipTranscript?: boolean
 }
 
 export type LocalShellSpawnInput = {
