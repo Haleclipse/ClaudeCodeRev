@@ -424,7 +424,13 @@ export async function fetchProfileInfo(accessToken: string): Promise<{
  * @returns The organization UUID or null if not authenticated
  */
 export async function getOrganizationUUID(): Promise<string | null> {
-  // Check global config first to avoid unnecessary API call
+  // CLAUDE_CODE_ORGANIZATION_UUID takes precedence when set
+  const envOrgUUID = process.env.CLAUDE_CODE_ORGANIZATION_UUID
+  if (envOrgUUID) {
+    return envOrgUUID
+  }
+
+  // Check global config before the profile API to avoid unnecessary API call
   const globalConfig = getGlobalConfig()
   const orgUUID = globalConfig.oauthAccount?.organizationUuid
   if (orgUUID) {
