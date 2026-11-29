@@ -269,9 +269,10 @@ export class StreamingToolExecutor {
    */
   private async executeTool(tool: TrackedTool): Promise<void> {
     tool.status = 'executing'
-    this.toolUseContext.setInProgressToolUseIDs(prev =>
-      new Set(prev).add(tool.id),
-    )
+    this.toolUseContext.setInProgressToolUseIDs({
+      action: 'add',
+      ids: [tool.id],
+    })
     this.updateInterruptibleState()
 
     const messages: Message[] = []
@@ -527,9 +528,5 @@ function markToolUseAsComplete(
   toolUseContext: ToolUseContext,
   toolUseID: string,
 ) {
-  toolUseContext.setInProgressToolUseIDs(prev => {
-    const next = new Set(prev)
-    next.delete(toolUseID)
-    return next
-  })
+  toolUseContext.setInProgressToolUseIDs({ action: 'remove', ids: [toolUseID] })
 }
