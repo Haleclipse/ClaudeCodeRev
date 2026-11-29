@@ -1131,9 +1131,12 @@ export async function verifyAutoModeGateAccess(
   const disabledBySettings = isAutoModeDisabledBySettings()
   // Treat settings-disable the same as GrowthBook 'disabled' for circuit-breaker
   // semantics — blocks SDK/explicit re-entry via isAutoModeGateEnabled().
-  autoModeStateModule?.setAutoModeCircuitBroken(
-    enabledState === 'disabled' || disabledBySettings,
-  )
+  // Once tripped, the breaker stays tripped for the rest of the session.
+  if (!(autoModeStateModule?.isAutoModeCircuitBroken() ?? false)) {
+    autoModeStateModule?.setAutoModeCircuitBroken(
+      enabledState === 'disabled' || disabledBySettings,
+    )
+  }
 
   // Carousel availability: not circuit-broken, not disabled-by-settings,
   // model supports it, disableFastMode breaker not firing, and (enabled or opted-in)
@@ -1542,8 +1545,9 @@ export function transitionPlanAutoMode(
   if (context.mode === 'auto') return stripDangerousPermissionsForAutoMode(context)
   if (context.mode !== 'plan') return context
   // Mirror prepareContextForPlanMode's entry-time exclusion — never activate
-  // auto mid-plan when the user entered from a dangerous mode.
-  if (context.prePlanMode === 'bypassPermissions') {
+  // auto mid-plan when the user entered from a dangerous mode. No prePlanMode
+  // recorded: leave the auto state alone as well.
+  if (!context.prePlanMode || context.prePlanMode === 'bypassPermissions') {
     return context
   }
 
