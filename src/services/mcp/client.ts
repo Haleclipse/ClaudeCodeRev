@@ -32,6 +32,7 @@ import {
   type ListPromptsResult,
   ListPromptsResultSchema,
   ListResourcesResultSchema,
+  ListResourceTemplatesResultSchema,
   ListRootsRequestSchema,
   type ListToolsResult,
   ListToolsResultSchema,
@@ -158,6 +159,7 @@ import type {
   McpSdkServerConfig,
   ScopedMcpServerConfig,
   ServerResource,
+  ServerResourceTemplate,
 } from './types.js'
 
 /**
@@ -1400,6 +1402,7 @@ export const connectToServer = memoize(
         // fetch would return stale tools/resources from the old connection.
         fetchToolsForClient.cache.delete(name)
         fetchResourcesForClient.cache.delete(name)
+        fetchResourceTemplatesForClient.cache.delete(name)
         fetchCommandsForClient.cache.delete(name)
         if (feature('MCP_SKILLS')) {
           fetchMcpSkillsForClient!.cache.delete(name)
@@ -1678,6 +1681,7 @@ export async function clearServerCache(
   connectToServer.cache.delete(key)
   fetchToolsForClient.cache.delete(name)
   fetchResourcesForClient.cache.delete(name)
+  fetchResourceTemplatesForClient.cache.delete(name)
   fetchCommandsForClient.cache.delete(name)
   if (feature('MCP_SKILLS')) {
     fetchMcpSkillsForClient!.cache.delete(name)
@@ -2065,6 +2069,71 @@ export const fetchResourcesForClient = memoizeWithLRU(
   MCP_FETCH_CACHE_SIZE,
 )
 
+export const fetchResourceTemplatesForClient = memoizeWithLRU(
+  async (client: MCPServerConnection): Promise<ServerResourceTemplate[]> => {
+    if (client.type !== 'connected') return []
+
+    try {
+      if (!client.capabilities?.resources) {
+        return []
+      }
+
+      const result = await client.client.request(
+        { method: 'resources/templates/list' },
+        ListResourceTemplatesResultSchema,
+      )
+
+      if (!result.resourceTemplates) return []
+
+      // Add server name to each resource template
+      return result.resourceTemplates.map(template => ({
+        ...template,
+        server: client.name,
+      }))
+    } catch (error) {
+      logMCPDebug(
+        client.name,
+        `Failed to fetch resource templates: ${errorMessage(error)}`,
+      )
+      return []
+    }
+  },
+  (client: MCPServerConnection) => client.name,
+  MCP_FETCH_CACHE_SIZE,
+)
+
+/**
+ * Ask the server for completion values of a resource template variable
+ * (`completion/complete` with a `ref/resource` reference). Returns [] when
+ * the server doesn't advertise the completions capability or the request fails.
+ */
+export async function completeResourceTemplateArgument(
+  client: ConnectedMCPServer,
+  uriTemplate: string,
+  argName: string,
+  argValue: string,
+  resolvedArgs: Record<string, string>,
+): Promise<string[]> {
+  if (!client.capabilities?.completions) return []
+  try {
+    const result = await client.client.complete({
+      ref: { type: 'ref/resource', uri: uriTemplate },
+      argument: { name: argName, value: argValue },
+      context:
+        Object.keys(resolvedArgs).length > 0
+          ? { arguments: resolvedArgs }
+          : undefined,
+    })
+    return result.completion.values
+  } catch (error) {
+    logMCPDebug(
+      client.name,
+      `Failed to complete resource template: ${errorMessage(error)}`,
+    )
+    return []
+  }
+}
+
 export const fetchCommandsForClient = memoizeWithLRU(
   async (client: MCPServerConnection): Promise<Command[]> => {
     if (client.type !== 'connected') return []
@@ -2183,6 +2252,7 @@ export async function reconnectMcpServerImpl(
   tools: Tool[]
   commands: Command[]
   resources?: ServerResource[]
+  resourceTemplates?: ServerResourceTemplate[]
 }> {
   try {
     // Invalidate the keychain cache so we read fresh credentials from disk.
@@ -2209,14 +2279,20 @@ export async function reconnectMcpServerImpl(
 
     const supportsResources = !!client.capabilities?.resources
 
-    const [tools, mcpCommands, mcpSkills, resources] = await Promise.all([
-      fetchToolsForClient(client),
-      fetchCommandsForClient(client),
-      feature('MCP_SKILLS') && supportsResources
-        ? fetchMcpSkillsForClient!(client)
-        : Promise.resolve([]),
-      supportsResources ? fetchResourcesForClient(client) : Promise.resolve([]),
-    ])
+    const [tools, mcpCommands, mcpSkills, resources, resourceTemplates] =
+      await Promise.all([
+        fetchToolsForClient(client),
+        fetchCommandsForClient(client),
+        feature('MCP_SKILLS') && supportsResources
+          ? fetchMcpSkillsForClient!(client)
+          : Promise.resolve([]),
+        supportsResources
+          ? fetchResourcesForClient(client)
+          : Promise.resolve([]),
+        supportsResources
+          ? fetchResourceTemplatesForClient(client)
+          : Promise.resolve([]),
+      ])
     const commands = [...mcpCommands, ...mcpSkills]
 
     // Check if we need to add resource tools
@@ -2236,6 +2312,7 @@ export async function reconnectMcpServerImpl(
       tools: [...tools, ...resourceTools],
       commands,
       resources: resources.length > 0 ? resources : undefined,
+      resourceTemplates,
     }
   } catch (error) {
     // Handle errors gracefully - connection might have closed during fetch
@@ -2270,6 +2347,7 @@ export async function getMcpToolsCommandsAndResources(
     tools: Tool[]
     commands: Command[]
     resources?: ServerResource[]
+    resourceTemplates?: ServerResourceTemplate[]
   }) => void,
   mcpConfigs?: Record<string, ScopedMcpServerConfig>,
 ): Promise<void> {
@@ -2382,18 +2460,23 @@ export async function getMcpToolsCommandsAndResources(
 
       const supportsResources = !!client.capabilities?.resources
 
-      const [tools, mcpCommands, mcpSkills, resources] = await Promise.all([
-        fetchToolsForClient(client),
-        fetchCommandsForClient(client),
-        // Discover skills from skill:// resources
-        feature('MCP_SKILLS') && supportsResources
-          ? fetchMcpSkillsForClient!(client)
-          : Promise.resolve([]),
-        // Fetch resources if supported
-        supportsResources
-          ? fetchResourcesForClient(client)
-          : Promise.resolve([]),
-      ])
+      const [tools, mcpCommands, mcpSkills, resources, resourceTemplates] =
+        await Promise.all([
+          fetchToolsForClient(client),
+          fetchCommandsForClient(client),
+          // Discover skills from skill:// resources
+          feature('MCP_SKILLS') && supportsResources
+            ? fetchMcpSkillsForClient!(client)
+            : Promise.resolve([]),
+          // Fetch resources if supported
+          supportsResources
+            ? fetchResourcesForClient(client)
+            : Promise.resolve([]),
+          // Fetch resource templates if supported
+          supportsResources
+            ? fetchResourceTemplatesForClient(client)
+            : Promise.resolve([]),
+        ])
       const commands = [...mcpCommands, ...mcpSkills]
 
       // If this server resources and we haven't added resource tools yet,
@@ -2409,6 +2492,7 @@ export async function getMcpToolsCommandsAndResources(
         tools: [...tools, ...resourceTools],
         commands,
         resources: resources.length > 0 ? resources : undefined,
+        resourceTemplates,
       })
     } catch (error) {
       // Handle errors gracefully - connection might have closed during fetch

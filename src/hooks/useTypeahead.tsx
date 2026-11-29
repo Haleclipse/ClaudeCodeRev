@@ -70,7 +70,17 @@ import {
   onIndexBuildComplete,
   startBackgroundCacheRefresh,
 } from './fileSuggestions.js'
-import { generateUnifiedSuggestions } from './unifiedSuggestions.js'
+import {
+  generateResourceTemplateSuggestions,
+  generateUnifiedSuggestions,
+} from './unifiedSuggestions.js'
+
+// Metadata on MCP resource template suggestions
+// (see generateResourceTemplateSuggestions)
+type TemplateSuggestionMetadata = {
+  partial?: boolean
+  replacement?: string
+}
 
 // Unicode-aware character class for file path tokens:
 // \p{L} = letters (CJK, Latin, Cyrillic, etc.)
@@ -491,6 +501,7 @@ export function useTypeahead({
     undefined,
   )
   const mcpResources = useAppState(s => s.mcp.resources)
+  const mcpResourceTemplates = useAppState(s => s.mcp.resourceTemplates)
   const store = useAppStateStore()
   const promptSuggestion = useAppState(s => s.promptSuggestion)
   // PromptInput hides suggestion ghost text in teammate view — mirror that
@@ -536,6 +547,9 @@ export function useTypeahead({
 
   // Track the latest search token to discard stale results from slow async operations
   const latestSearchTokenRef = useRef<string | null>(null)
+  // Whether the latest search was an @-mention (re-used when the file index
+  // finishes building and the search is re-fired)
+  const latestSearchIsAtSymbolRef = useRef(false)
   // Track previous input to detect actual text changes vs. callback recreations
   const prevInputRef = useRef('')
   // Track the latest path token to discard stale results from path completion
@@ -566,12 +580,27 @@ export function useTypeahead({
   const fetchFileSuggestions = useCallback(
     async (searchToken: string, isAtSymbol = false): Promise<void> => {
       latestSearchTokenRef.current = searchToken
-      const combinedItems = await generateUnifiedSuggestions(
-        searchToken,
-        mcpResources,
-        agents,
-        isAtSymbol,
-      )
+      latestSearchIsAtSymbolRef.current = isAtSymbol
+      // MCP resource template completion (`server:...`) takes precedence for
+      // @-mentions; null means the token isn't a template reference.
+      let combinedItems: SuggestionItem[] | null = null
+      if (isAtSymbol) {
+        combinedItems = await generateResourceTemplateSuggestions(
+          searchToken,
+          mcpResourceTemplates,
+          store.getState().mcp.clients,
+        )
+        if (latestSearchTokenRef.current !== searchToken) return
+      }
+      if (!combinedItems) {
+        combinedItems = await generateUnifiedSuggestions(
+          searchToken,
+          mcpResources,
+          agents,
+          isAtSymbol,
+          mcpResourceTemplates,
+        )
+      }
       // Discard stale results if a newer query was initiated while waiting
       if (latestSearchTokenRef.current !== searchToken) {
         return
@@ -601,6 +630,8 @@ export function useTypeahead({
     },
     [
       mcpResources,
+      mcpResourceTemplates,
+      store,
       setSuggestionsState,
       setSuggestionType,
       setMaxColumnWidth,
@@ -629,8 +660,9 @@ export function useTypeahead({
     return onIndexBuildComplete(() => {
       const token = latestSearchTokenRef.current
       if (token !== null) {
+        const isAtSymbol = latestSearchIsAtSymbolRef.current
         latestSearchTokenRef.current = null
-        void fetchFileSuggestions(token, token === '')
+        void fetchFileSuggestions(token, isAtSymbol)
       }
     })
   }, [fetchFileSuggestions])
@@ -1356,7 +1388,12 @@ export function useTypeahead({
         }
 
         // Check if all suggestions share a common prefix longer than the current input
-        const commonPrefix = findLongestCommonPrefix(suggestions)
+        // (skipped for template value suggestions, which replace the whole token)
+        const commonPrefix = suggestions.some(
+          s => (s.metadata as TemplateSuggestionMetadata)?.replacement,
+        )
+          ? ''
+          : findLongestCommonPrefix(suggestions)
 
         // Determine if token starts with @ to preserve it during replacement
         const hasAtPrefix = completionToken.token.startsWith('@')
@@ -1403,14 +1440,18 @@ export function useTypeahead({
           // Otherwise, apply the selected suggestion
           const suggestion = suggestions[index]
           if (suggestion) {
-            const needsQuotes = suggestion.displayText.includes(' ')
+            const metadata = suggestion.metadata as
+              | TemplateSuggestionMetadata
+              | undefined
+            const displayText = metadata?.replacement ?? suggestion.displayText
+            const needsQuotes = displayText.includes(' ')
             const replacementValue = formatReplacementValue({
-              displayText: suggestion.displayText,
+              displayText,
               mode,
               hasAtPrefix,
               needsQuotes,
               isQuoted: completionToken.isQuoted,
-              isComplete: true, // complete suggestion
+              isComplete: !metadata?.partial, // partial template suggestions keep the token open
             })
 
             applyFileSuggestion(
@@ -1467,12 +1508,28 @@ export function useTypeahead({
             ? completionInfo.token.substring(1)
             : completionInfo.token
 
-          suggestionItems = await generateUnifiedSuggestions(
-            searchToken,
-            mcpResources,
-            agents,
-            isAtSymbol,
-          )
+          latestSearchTokenRef.current = searchToken
+          latestSearchIsAtSymbolRef.current = isAtSymbol
+          let templateSuggestions: SuggestionItem[] | null = null
+          if (isAtSymbol) {
+            templateSuggestions = await generateResourceTemplateSuggestions(
+              searchToken,
+              mcpResourceTemplates,
+              store.getState().mcp.clients,
+            )
+            if (latestSearchTokenRef.current !== searchToken) return
+          }
+          suggestionItems =
+            templateSuggestions ??
+            (await generateUnifiedSuggestions(
+              searchToken,
+              mcpResources,
+              agents,
+              isAtSymbol,
+              mcpResourceTemplates,
+            ))
+          // Discard stale results if a newer query was initiated while waiting
+          if (latestSearchTokenRef.current !== searchToken) return
         } else {
           suggestionItems = []
         }
@@ -1507,6 +1564,8 @@ export function useTypeahead({
     cursorOffset,
     updateSuggestions,
     mcpResources,
+    mcpResourceTemplates,
+    store,
     setSuggestionsState,
     agents,
     debouncedFetchFileSuggestions,
@@ -1608,15 +1667,19 @@ export function useTypeahead({
       const completionInfo = extractCompletionToken(input, cursorOffset, true)
       if (completionInfo) {
         if (suggestion) {
+          const metadata = suggestion.metadata as
+            | TemplateSuggestionMetadata
+            | undefined
+          const displayText = metadata?.replacement ?? suggestion.displayText
           const hasAtPrefix = completionInfo.token.startsWith('@')
-          const needsQuotes = suggestion.displayText.includes(' ')
+          const needsQuotes = displayText.includes(' ')
           const replacementValue = formatReplacementValue({
-            displayText: suggestion.displayText,
+            displayText,
             mode,
             hasAtPrefix,
             needsQuotes,
             isQuoted: completionInfo.isQuoted,
-            isComplete: true, // complete suggestion
+            isComplete: !metadata?.partial, // partial template suggestions keep the token open
           })
 
           applyFileSuggestion(

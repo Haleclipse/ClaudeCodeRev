@@ -2,7 +2,19 @@ import Fuse from 'fuse.js'
 import { basename } from 'path'
 import type { SuggestionItem } from 'src/components/PromptInput/PromptInputFooterSuggestions.js'
 import { generateFileSuggestions } from 'src/hooks/fileSuggestions.js'
-import type { ServerResource } from 'src/services/mcp/types.js'
+import { completeResourceTemplateArgument } from 'src/services/mcp/client.js'
+import type {
+  ConnectedMCPServer,
+  MCPServerConnection,
+  ServerResource,
+  ServerResourceTemplate,
+} from 'src/services/mcp/types.js'
+import {
+  buildTemplateCompletionText,
+  findBestTemplateMatch,
+  getUriTemplateLiteralPrefix,
+  hasMoreTemplateVariables,
+} from 'src/services/mcp/uriTemplate.js'
 import { getAgentColor } from 'src/tools/AgentTool/agentColorManager.js'
 import type { AgentDefinition } from 'src/tools/AgentTool/loadAgentsDir.js'
 import { truncateToWidth } from 'src/utils/format.js'
@@ -27,6 +39,15 @@ type McpResourceSuggestionSource = {
   name: string
 }
 
+type McpResourceTemplateSuggestionSource = {
+  type: 'mcp_resource_template'
+  displayText: string
+  description: string
+  server: string
+  uriTemplate: string
+  name: string
+}
+
 type AgentSuggestionSource = {
   type: 'agent'
   displayText: string
@@ -38,6 +59,7 @@ type AgentSuggestionSource = {
 type SuggestionSource =
   | FileSuggestionSource
   | McpResourceSuggestionSource
+  | McpResourceTemplateSuggestionSource
   | AgentSuggestionSource
 
 /**
@@ -56,6 +78,13 @@ function createSuggestionFromSource(source: SuggestionSource): SuggestionItem {
         id: `mcp-resource-${source.server}__${source.uri}`,
         displayText: source.displayText,
         description: source.description,
+      }
+    case 'mcp_resource_template':
+      return {
+        id: `mcp-template::${source.server}__${source.uriTemplate}`,
+        displayText: source.displayText,
+        description: source.description,
+        metadata: { partial: true },
       }
     case 'agent':
       return {
@@ -113,6 +142,7 @@ export async function generateUnifiedSuggestions(
   mcpResources: Record<string, ServerResource[]>,
   agents: AgentDefinition[],
   showOnEmpty = false,
+  resourceTemplates: Record<string, ServerResourceTemplate[]> = {},
 ): Promise<SuggestionItem[]> {
   if (!query && !showOnEmpty) {
     return []
@@ -147,14 +177,38 @@ export async function generateUnifiedSuggestions(
       name: resource.name || resource.uri,
     }))
 
+  const templateSources: McpResourceTemplateSuggestionSource[] = Object.values(
+    resourceTemplates,
+  )
+    .flat()
+    .map(template => ({
+      type: 'mcp_resource_template' as const,
+      displayText: `${template.server}:${getUriTemplateLiteralPrefix(template.uriTemplate)}`,
+      description: truncateDescription(
+        template.description || template.name || template.uriTemplate,
+      ),
+      server: template.server,
+      uriTemplate: template.uriTemplate,
+      name: template.name || template.uriTemplate,
+    }))
+
   if (!query) {
-    const allSources = [...fileSources, ...mcpSources, ...agentSources]
+    const allSources = [
+      ...fileSources,
+      ...mcpSources,
+      ...templateSources,
+      ...agentSources,
+    ]
     return allSources
       .slice(0, MAX_UNIFIED_SUGGESTIONS)
       .map(createSuggestionFromSource)
   }
 
-  const nonFileSources: SuggestionSource[] = [...mcpSources, ...agentSources]
+  const nonFileSources: SuggestionSource[] = [
+    ...mcpSources,
+    ...templateSources,
+    ...agentSources,
+  ]
 
   // Score non-file sources with Fuse.js
   // File sources are already scored by Rust/nucleo
@@ -180,6 +234,7 @@ export async function generateUnifiedSuggestions(
         { name: 'server', weight: 1 },
         { name: 'description', weight: 1 },
         { name: 'agentType', weight: 3 },
+        { name: 'uriTemplate', weight: 2 },
       ],
     })
 
@@ -202,4 +257,75 @@ export async function generateUnifiedSuggestions(
     .slice(0, MAX_UNIFIED_SUGGESTIONS)
     .map(r => r.source)
     .map(createSuggestionFromSource)
+}
+
+/**
+ * @-mention suggestions for MCP resource templates, for tokens of the form
+ * `server:rest`. Returns null when the token has no `server:` prefix or the
+ * server has no templates, so the caller falls back to
+ * generateUnifiedSuggestions.
+ *
+ * Before a template matches, lists the server's templates whose URI template
+ * starts with `rest`. Inside a template variable, asks the server
+ * (completion/complete) for values of that variable; each suggestion carries
+ * the full completed text in metadata.replacement, and metadata.partial when
+ * more of the template remains to fill in.
+ */
+export async function generateResourceTemplateSuggestions(
+  token: string,
+  resourceTemplates: Record<string, ServerResourceTemplate[]>,
+  clients: MCPServerConnection[],
+): Promise<SuggestionItem[] | null> {
+  const colonIndex = token.indexOf(':')
+  if (colonIndex === -1) return null
+  const serverName = token.slice(0, colonIndex)
+  const rest = token.slice(colonIndex + 1)
+  const templates = resourceTemplates[serverName]
+  if (!templates || templates.length === 0) return null
+
+  const match = findBestTemplateMatch(rest, templates)
+  if (!match) {
+    if (!rest) return null
+    const matching = templates.filter(template =>
+      template.uriTemplate.startsWith(rest),
+    )
+    if (matching.length === 0) return null
+    return matching.slice(0, MAX_UNIFIED_SUGGESTIONS).map(template => ({
+      id: `mcp-template::${serverName}__${template.uriTemplate}`,
+      displayText: `${serverName}:${getUriTemplateLiteralPrefix(template.uriTemplate)}`,
+      description: truncateDescription(
+        template.description || template.name || template.uriTemplate,
+      ),
+      metadata: { partial: true },
+    }))
+  }
+
+  const client = clients.find(
+    (c): c is ConnectedMCPServer =>
+      c.name === serverName && c.type === 'connected',
+  )
+  if (!client) return []
+  const values = await completeResourceTemplateArgument(
+    client,
+    match.template.uriTemplate,
+    match.argName,
+    match.argValue,
+    match.resolvedArgs,
+  )
+  if (values.length === 0) return []
+
+  const description = truncateDescription(
+    match.template.description || match.template.name || '',
+  )
+  const partial = hasMoreTemplateVariables(match)
+  return values.slice(0, MAX_UNIFIED_SUGGESTIONS).map(value => {
+    const completed = buildTemplateCompletionText(rest, match, value)
+    const replacement = `${serverName}:${completed}`
+    return {
+      id: `mcp-template-value::${serverName}__${completed}`,
+      displayText: completed.slice(match.valueStartIndex),
+      description,
+      metadata: { partial, replacement },
+    }
+  })
 }
