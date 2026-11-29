@@ -87,7 +87,7 @@ export default function TextInput(props: Props): React.ReactNode {
     // Single-bar waveform from the latest audio level
     const smoothed = smoothedRef.current
     const raw =
-      audioLevels.length > 0 ? (audioLevels[audioLevels.length - 1] ?? 0) : 0
+      audioLevels.length > 0 ? (audioLevels.at(-1) ?? 0) : 0
     const target = Math.min(raw * LEVEL_BOOST, 1)
     smoothed[0] = (smoothed[0] ?? 0) * SMOOTH + target * (1 - SMOOTH)
     const displayLevel = smoothed[0] ?? 0
@@ -109,6 +109,7 @@ export default function TextInput(props: Props): React.ReactNode {
     onSubmit: props.onSubmit,
     onExit: props.onExit,
     onExitMessage: props.onExitMessage,
+    onLeftArrowOnEmpty: props.onLeftArrowOnEmpty,
     onHistoryReset: props.onHistoryReset,
     onHistoryUp: props.onHistoryUp,
     onHistoryDown: props.onHistoryDown,
