@@ -16,6 +16,7 @@ import {
   truncateToWidth,
 } from '../../utils/format.js'
 import { toInkColor } from '../../utils/ink.js'
+import { firstLineOf } from '../../utils/stringUtils.js'
 import { TEAMMATE_SELECT_HINT } from './teammateSelectHint.js'
 
 type Props = {
@@ -70,7 +71,7 @@ function getMessagePreview(
             (input.query as string | undefined) ||
             (input.pattern as string | undefined)
           if (desc) {
-            toolLine = desc.split('\n')[0] ?? toolLine
+            toolLine = firstLineOf(desc)
           }
         }
         allLines.push(truncateToWidth(toolLine, maxLineLength))
