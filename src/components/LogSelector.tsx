@@ -1,6 +1,7 @@
 import chalk from 'chalk'
 import figures from 'figures'
 import Fuse from 'fuse.js'
+import { basename, sep } from 'path'
 import React from 'react'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import { useModalOrTerminalSize } from '../context/modalContext.js'
@@ -9,13 +10,14 @@ import { useSearchInput } from '../hooks/useSearchInput.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { applyColor } from '../ink/colorize.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import type { PasteEvent } from '../ink/events/paste-event.js'
 import type { Color } from '../ink/styles.js'
 import { Box, Text, useTerminalFocus, useTheme } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { LogOption, SerializedMessage } from '../types/logs.js'
 import { formatLogMetadata, truncateToWidth } from '../utils/format.js'
-import { getWorktreePaths } from '../utils/getWorktreePaths.js'
+import { getWorktreePathsPortable } from '../utils/getWorktreePathsPortable.js'
 import { getBranch } from '../utils/git.js'
 import { getLogDisplayTitle } from '../utils/log.js'
 import {
@@ -209,9 +211,18 @@ export function LogSelector({
   const isAgenticSearchEnabled = "external" === 'ant'
 
   const [currentBranch, setCurrentBranch] = React.useState<string | null>(null)
-  const [branchFilterEnabled, setBranchFilterEnabled] = React.useState(false)
+  const [showAllBranches, setShowAllBranches] = React.useState(true)
   const [showAllWorktrees, setShowAllWorktrees] = React.useState(false)
   const [hasMultipleWorktrees, setHasMultipleWorktrees] = React.useState(false)
+  // Worktree layout of the repo: main checkout (first porcelain entry), the
+  // worktree containing the cwd, and every worktree path
+  const [mainRepoPath, setMainRepoPath] = React.useState<string | null>(null)
+  const [currentWorktreeRoot, setCurrentWorktreeRoot] = React.useState<
+    string | null
+  >(null)
+  const [worktreePaths, setWorktreePaths] = React.useState<string[]>([])
+  const [isWorktreeDetectionDone, setIsWorktreeDetectionDone] =
+    React.useState(false)
   const currentCwd = React.useMemo(() => getOriginalCwd(), [])
   const [renameValue, setRenameValue] = React.useState('')
   const [renameCursorOffset, setRenameCursorOffset] = React.useState(0)
@@ -283,9 +294,34 @@ export function LogSelector({
 
   React.useEffect(() => {
     void getBranch().then(branch => setCurrentBranch(branch))
-    void getWorktreePaths(currentCwd).then(paths => {
-      setHasMultipleWorktrees(paths.length > 1)
-    })
+    const startTime = Date.now()
+    void getWorktreePathsPortable(currentCwd)
+      .then(paths => {
+        logEvent('tengu_worktree_detection', {
+          duration_ms: Date.now() - startTime,
+          worktree_count: paths.length,
+          success: true,
+        })
+        setHasMultipleWorktrees(paths.length > 1)
+        setWorktreePaths(paths)
+        // Porcelain order: the main checkout comes first
+        setMainRepoPath(paths[0] ?? null)
+        // Innermost worktree containing the cwd
+        const containing = paths.filter(
+          path => currentCwd === path || currentCwd.startsWith(path + sep),
+        )
+        containing.sort((a, b) => b.length - a.length)
+        setCurrentWorktreeRoot(containing[0] ?? null)
+        setIsWorktreeDetectionDone(true)
+      })
+      .catch(() => {
+        logEvent('tengu_worktree_detection', {
+          duration_ms: Date.now() - startTime,
+          worktree_count: 0,
+          success: false,
+        })
+        setIsWorktreeDetectionDone(true)
+      })
   }, [currentCwd])
 
   // Memoize searchable text extraction - only recompute when logs change
@@ -346,23 +382,40 @@ export function LogSelector({
       })
     }
 
-    if (branchFilterEnabled && currentBranch) {
+    if (!showAllBranches && currentBranch) {
       filtered = filtered.filter(log => log.gitBranch === currentBranch)
     }
 
     if (hasMultipleWorktrees && !showAllWorktrees) {
-      filtered = filtered.filter(log => log.projectPath === currentCwd)
+      // Attribute each session to the innermost worktree containing its
+      // projectPath (sessions started in a worktree subdirectory count), then
+      // keep those of the current worktree
+      const worktreeRoot = currentWorktreeRoot ?? currentCwd
+      filtered = filtered.filter(log => {
+        const projectPath = log.projectPath
+        if (projectPath === undefined) return false
+        let owner: string | null = null
+        for (const path of worktreePaths) {
+          if (projectPath === path || projectPath.startsWith(path + sep)) {
+            if (owner === null || path.length > owner.length) owner = path
+          }
+        }
+        if (owner === null) return projectPath === worktreeRoot
+        return owner === worktreeRoot
+      })
     }
 
     return filtered
   }, [
     logs,
     isResumeWithRenameEnabled,
-    branchFilterEnabled,
+    showAllBranches,
     currentBranch,
     hasMultipleWorktrees,
     showAllWorktrees,
     currentCwd,
+    currentWorktreeRoot,
+    worktreePaths,
   ])
 
   // Instant title/branch/tag/PR filtering (runs on every keystroke, but is fast)
@@ -631,7 +684,7 @@ export function LogSelector({
   // Derive the focused log from focusedNode
   const focusedLog = focusedNode?.value.log ?? null
 
-  const getExpandCollapseHint = (): string => {
+  const getExpandCollapseHint = (): React.ReactNode => {
     if (!isResumeWithRenameEnabled || !focusedLog) return ''
     const sessionId = getSessionIdFromLog(focusedLog)
     if (!sessionId) return ''
@@ -646,11 +699,11 @@ export function LogSelector({
     const isExpanded = expandedGroupSessionIds.has(sessionId)
     const isChildNode = sessionLogs.indexOf(focusedLog) > 0
 
-    if (isChildNode) {
-      return '← to collapse'
+    if (isChildNode || isExpanded) {
+      return <KeyboardShortcutHint chord="left" action="collapse" />
     }
 
-    return isExpanded ? '← to collapse' : '→ to expand'
+    return <KeyboardShortcutHint chord="right" action="expand" />
   }
 
   const handleRenameSubmit = React.useCallback(async () => {
@@ -943,22 +996,24 @@ export function LogSelector({
       if (e.ctrl && e.key === 'a' && onToggleAllProjects) {
         e.preventDefault()
         onToggleAllProjects()
+        // enabled: whether the directory filter is on after the toggle
         logEvent('tengu_session_all_projects_toggled', {
-          enabled: !showAllProjects,
+          enabled: showAllProjects,
         })
       } else if (e.ctrl && e.key === 'b') {
         e.preventDefault()
-        const newEnabled = !branchFilterEnabled
-        setBranchFilterEnabled(newEnabled)
+        const newValue = !showAllBranches
+        setShowAllBranches(newValue)
         logEvent('tengu_session_branch_filter_toggled', {
-          enabled: newEnabled,
+          enabled: !newValue,
         })
       } else if (e.ctrl && e.key === 'w' && hasMultipleWorktrees) {
         e.preventDefault()
         const newValue = !showAllWorktrees
         setShowAllWorktrees(newValue)
+        // enabled: whether the worktree filter is on after the toggle
         logEvent('tengu_session_worktree_filter_toggled', {
-          enabled: newValue,
+          enabled: !newValue,
         })
       } else if (lowerInput === '/' && keyIsNotCtrlOrMeta) {
         e.preventDefault()
@@ -977,14 +1032,9 @@ export function LogSelector({
         logEvent('tengu_session_preview_opened', {
           messageCount: focusedLog.messageCount,
         })
-      } else if (
-        keyIsNotCtrlOrMeta &&
-        e.key.length > 0 &&
-        // Named keys (f1, pageup, …) are not text
-        (e.key.length === 1 || !/^[a-z]+\d*$/.test(e.key)) &&
-        !/^\s+$/.test(e.key)
-      ) {
-        // Any printable character enters search mode and starts typing
+      } else if (keyIsNotCtrlOrMeta && e.key.length === 1 && e.key !== ' ') {
+        // A single printable character enters search mode and starts typing
+        // (pasted text arrives via handlePaste)
         e.preventDefault()
         setViewMode('search')
         setIsAgenticSearchOptionFocused(false)
@@ -994,16 +1044,52 @@ export function LogSelector({
     }
   }
 
-  const filterIndicators = []
-  if (branchFilterEnabled && currentBranch) {
+  // Pasting while browsing the list searches for the first pasted line
+  function handlePaste(e: PasteEvent): void {
+    const firstLine = (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '').trim()
+    if (
+      viewMode === 'preview' ||
+      viewMode === 'rename' ||
+      viewMode === 'search' ||
+      agenticSearchState.status === 'searching' ||
+      isAgenticSearchOptionFocused ||
+      !focusedLog ||
+      !firstLine
+    ) {
+      return
+    }
+    e.preventDefault()
+    setViewMode('search')
+    setSearchQuery(firstLine)
+    logEvent('tengu_session_search_toggled', { enabled: true })
+  }
+
+  // Active filters, in order: project (when the all-projects toggle is
+  // available and off), branch, worktree (omitted when it is the project)
+  const filterIndicators: string[] = []
+  const showProjectIndicator =
+    !!onToggleAllProjects && !showAllProjects && isWorktreeDetectionDone
+  const projectRoot = mainRepoPath ?? currentCwd
+  if (showProjectIndicator) {
+    filterIndicators.push(basename(projectRoot))
+  }
+  if (!showAllBranches && currentBranch) {
     filterIndicators.push(currentBranch)
   }
   if (hasMultipleWorktrees && !showAllWorktrees) {
-    filterIndicators.push('current worktree')
+    const worktreeRoot = currentWorktreeRoot ?? currentCwd
+    if (!(showProjectIndicator && projectRoot === worktreeRoot)) {
+      filterIndicators.push(basename(worktreeRoot))
+    }
   }
+  // Keep the filter line's row while worktree detection is still running so
+  // the list doesn't shift when the project indicator appears
+  const isFilterLinePending =
+    !!onToggleAllProjects && !showAllProjects && !isWorktreeDetectionDone
 
   const showAdditionalFilterLine =
-    filterIndicators.length > 0 && viewMode !== 'search'
+    (filterIndicators.length > 0 || isFilterLinePending) &&
+    viewMode !== 'search'
 
   // Search box takes 3 lines (border top, content, border bottom)
   const searchBoxLines = 3
@@ -1048,6 +1134,7 @@ export function LogSelector({
       flexDirection="column"
       height={maxHeight - 1}
       onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
     >
       <Box flexShrink={0}>
         <Divider color="suggestion" width={columns} />
@@ -1074,13 +1161,16 @@ export function LogSelector({
         isTerminalFocused={isTerminalFocused}
         cursorOffset={searchCursorOffset}
       />
-      {filterIndicators.length > 0 && viewMode !== 'search' && (
-        <Box flexShrink={0} paddingLeft={2}>
-          <Text dimColor>
-            <Byline>{filterIndicators}</Byline>
-          </Text>
-        </Box>
-      )}
+      {showAdditionalFilterLine &&
+        (filterIndicators.length > 0 ? (
+          <Box flexShrink={0} paddingLeft={2}>
+            <Text dimColor>
+              <Byline>{filterIndicators}</Byline>
+            </Text>
+          </Box>
+        ) : (
+          <Box flexShrink={0} height={1} />
+        ))}
       <Box flexShrink={0}>
         <Text> </Text>
       </Box>
@@ -1198,7 +1288,7 @@ export function LogSelector({
           hideIndexes={false}
           isNodeExpanded={nodeId => {
             // Always expand if in search or branch filter mode
-            if (viewMode === 'search' || branchFilterEnabled) {
+            if (viewMode === 'search' || !showAllBranches) {
               return true
             }
             // Extract sessionId from node ID (format: "group:sessionId")
@@ -1316,21 +1406,33 @@ export function LogSelector({
               {onToggleAllProjects && (
                 <KeyboardShortcutHint
                   chord="ctrl+a"
-                  action={`show ${showAllProjects ? 'current dir' : 'all projects'}`}
+                  action={
+                    showAllProjects
+                      ? 'only show current directory'
+                      : 'show all directories'
+                  }
                   format={{ modCase: 'title', charCase: 'upper' }}
                 />
               )}
               {currentBranch && (
                 <KeyboardShortcutHint
                   chord="ctrl+b"
-                  action="toggle branch"
+                  action={
+                    showAllBranches
+                      ? 'only show current branch'
+                      : 'show all branches'
+                  }
                   format={{ modCase: 'title', charCase: 'upper' }}
                 />
               )}
               {hasMultipleWorktrees && (
                 <KeyboardShortcutHint
                   chord="ctrl+w"
-                  action={`show ${showAllWorktrees ? 'current worktree' : 'all worktrees'}`}
+                  action={
+                    showAllWorktrees
+                      ? 'only show current worktree'
+                      : 'show all worktrees'
+                  }
                   format={{ modCase: 'title', charCase: 'upper' }}
                 />
               )}
@@ -1351,9 +1453,7 @@ export function LogSelector({
                 fallback="Esc"
                 description="cancel"
               />
-              {getExpandCollapseHint() && (
-                <Text>{getExpandCollapseHint()}</Text>
-              )}
+              {getExpandCollapseHint()}
             </Byline>
           </Text>
         )}
