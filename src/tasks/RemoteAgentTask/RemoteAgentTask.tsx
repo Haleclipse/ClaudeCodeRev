@@ -246,7 +246,11 @@ function enqueueRemoteNotification(
 <${SUMMARY_TAG}>Remote task "${title}" ${statusText}</${SUMMARY_TAG}>
 </${TASK_NOTIFICATION_TAG}>`
 
-  enqueuePendingNotification({ value: message, mode: 'task-notification' })
+  enqueuePendingNotification({
+    value: message,
+    mode: 'task-notification',
+    priority: 'next',
+  })
 }
 
 /**
@@ -436,7 +440,11 @@ The remote review produced the following findings:
 
 ${reviewContent}`
 
-  enqueuePendingNotification({ value: message, mode: 'task-notification' })
+  enqueuePendingNotification({
+    value: message,
+    mode: 'task-notification',
+    priority: 'next',
+  })
 }
 
 /**
@@ -457,7 +465,11 @@ function enqueueRemoteReviewFailureNotification(
 </${TASK_NOTIFICATION_TAG}>
 Remote review did not produce output (${reason}). Tell the user to retry /ultrareview, or use /review for a local review instead.`
 
-  enqueuePendingNotification({ value: message, mode: 'task-notification' })
+  enqueuePendingNotification({
+    value: message,
+    mode: 'task-notification',
+    priority: 'next',
+  })
 }
 
 /**
