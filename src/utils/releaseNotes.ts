@@ -9,6 +9,7 @@ import { toError } from './errors.js'
 import { logError } from './log.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { gt } from './semver.js'
+import { textBefore } from './stringUtils.js'
 
 const MAX_RELEASE_NOTES_SHOWN = 5
 
@@ -90,7 +91,8 @@ export async function fetchAndStoreChangelog(): Promise<void> {
     return
   }
 
-  const response = await axios.get(RAW_CHANGELOG_URL)
+  const url = RAW_CHANGELOG_URL
+  const response = await axios.get(url)
   if (response.status === 200) {
     const changelogContent = response.data
 
@@ -173,7 +175,7 @@ export function parseChangelog(content: string): Record<string, string[]> {
       if (!versionLine) continue
 
       // First part before any dash is the version
-      const version = versionLine.split(' - ')[0]?.trim() || ''
+      const version = textBefore(versionLine, ' - ').trim()
       if (!version) continue
 
       // Extract bullet points
