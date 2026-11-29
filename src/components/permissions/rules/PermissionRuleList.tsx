@@ -10,15 +10,15 @@ import {
 import type { PermissionUpdateDestination } from 'src/utils/permissions/PermissionUpdateSchema.js'
 import type { CommandResultDisplay } from '../../../commands.js'
 import { Select } from '../../../components/CustomSelect/select.js'
+import {
+  type AutoModeDenial,
+  useAutoModeDenials,
+} from '../../../context/autoModeDenials.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useSearchInput } from '../../../hooks/useSearchInput.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text, useTerminalFocus } from '../../../ink.js'
 import { useKeybinding } from '../../../keybindings/useKeybinding.js'
-import {
-  type AutoModeDenial,
-  getAutoModeDenials,
-} from '../../../utils/autoModeDenials.js'
 import type {
   PermissionBehavior,
   PermissionRule,
@@ -270,7 +270,8 @@ export function PermissionRuleList({
   initialTab,
   onRetryDenials,
 }: Props): React.ReactNode {
-  const hasDenials = getAutoModeDenials().length > 0
+  const { getDenials } = useAutoModeDenials()
+  const hasDenials = getDenials().length > 0
   const defaultTab: TabType = initialTab ?? (hasDenials ? 'recent' : 'allow')
   const [changes, setChanges] = useState<string[]>([])
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)

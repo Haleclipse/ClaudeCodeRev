@@ -20,20 +20,6 @@ import { logError } from './utils/log.js'
 
 const MAX_STATUS_CHARS = 2000
 
-// System prompt injection for cache breaking (ant-only, ephemeral debugging state)
-let systemPromptInjection: string | null = null
-
-export function getSystemPromptInjection(): string | null {
-  return systemPromptInjection
-}
-
-export function setSystemPromptInjection(value: string | null): void {
-  systemPromptInjection = value
-  // Clear context caches immediately when injection changes
-  getUserContext.cache.clear?.()
-  getSystemContext.cache.clear?.()
-}
-
 export const getGitStatus = memoize(async (): Promise<string | null> => {
   if (process.env.NODE_ENV === 'test') {
     // Avoid cycles in tests
@@ -115,7 +101,9 @@ export const getGitStatus = memoize(async (): Promise<string | null> => {
  * This context is prepended to each conversation, and cached for the duration of the conversation.
  */
 export const getSystemContext = memoize(
-  async (): Promise<{
+  async (
+    cacheBreakerPhrase?: string,
+  ): Promise<{
     [k: string]: string
   }> => {
     const startTime = Date.now()
@@ -128,22 +116,17 @@ export const getSystemContext = memoize(
         ? null
         : await getGitStatus()
 
-    // Include system prompt injection if set (for cache breaking, ant-only)
-    const injection = feature('BREAK_CACHE_COMMAND')
-      ? getSystemPromptInjection()
-      : null
-
     logForDiagnosticsNoPII('info', 'system_context_completed', {
       duration_ms: Date.now() - startTime,
       has_git_status: gitStatus !== null,
-      has_injection: injection !== null,
+      has_injection: cacheBreakerPhrase !== undefined,
     })
 
     return {
       ...(gitStatus && { gitStatus }),
-      ...(feature('BREAK_CACHE_COMMAND') && injection
+      ...(feature('BREAK_CACHE_COMMAND') && cacheBreakerPhrase
         ? {
-            cacheBreaker: `[CACHE_BREAKER: ${injection}]`,
+            cacheBreaker: `[CACHE_BREAKER: ${cacheBreakerPhrase}]`,
           }
         : {}),
     }

@@ -8,6 +8,7 @@ import {
 } from 'src/services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
+import { useAutoModeDenials } from '../context/autoModeDenials.js'
 import { Text } from '../ink.js'
 import type {
   ToolPermissionContext,
@@ -20,7 +21,6 @@ import {
 } from '../tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import type { AssistantMessage } from '../types/message.js'
-import { recordAutoModeDenial } from '../utils/autoModeDenials.js'
 import {
   clearClassifierChecking,
   setClassifierApproval,
@@ -58,6 +58,7 @@ function useCanUseTool(
   >,
   setToolPermissionContext: (context: ToolPermissionContext) => void,
 ): CanUseToolFn {
+  const { recordDenial } = useAutoModeDenials()
   return useCallback<CanUseToolFn>(
     async (
       tool,
@@ -162,7 +163,7 @@ function useCanUseTool(
                   result.decisionReason?.type === 'classifier' &&
                   result.decisionReason.classifier === 'auto-mode'
                 ) {
-                  recordAutoModeDenial({
+                  recordDenial({
                     toolName: tool.name,
                     display: description,
                     reason: result.decisionReason.reason ?? '',
@@ -347,7 +348,7 @@ function useCanUseTool(
           })
       })
     },
-    [setToolUseConfirmQueue, setToolPermissionContext],
+    [setToolUseConfirmQueue, setToolPermissionContext, recordDenial],
   )
 }
 

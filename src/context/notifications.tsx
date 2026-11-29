@@ -1,5 +1,11 @@
-import type * as React from 'react'
-import { useCallback, useEffect } from 'react'
+import * as React from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+} from 'react'
 import { useAppStateStore, useSetAppState } from 'src/state/AppState.js'
 import type { Theme } from '../utils/theme.js'
 
@@ -40,10 +46,32 @@ export type Notification = TextNotification | JSXNotification
 
 const DEFAULT_TIMEOUT_MS = 8000
 
-// Track current timeout to clear it when immediate notifications arrive
-let currentTimeoutId: NodeJS.Timeout | null = null
-// Mounted useNotifications instances; the last one to unmount clears the timer
-let mountedInstances = 0
+type NotificationTimers = {
+  // Track current timeout to clear it when immediate notifications arrive
+  currentTimeoutId: { current: NodeJS.Timeout | null }
+  // Mounted useNotifications instances; the last one to unmount clears the timer
+  mountCount: { current: number }
+}
+
+const NotificationTimersContext = createContext<NotificationTimers | null>(
+  null,
+)
+
+export function NotificationsProvider({
+  children,
+}: {
+  children: React.ReactNode
+}): React.ReactNode {
+  const timers = useRef<NotificationTimers>({
+    currentTimeoutId: { current: null },
+    mountCount: { current: 0 },
+  }).current
+  return (
+    <NotificationTimersContext.Provider value={timers}>
+      {children}
+    </NotificationTimersContext.Provider>
+  )
+}
 
 export function useNotifications(): {
   addNotification: AddNotificationFn
@@ -51,6 +79,12 @@ export function useNotifications(): {
 } {
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const providedTimers = useContext(NotificationTimersContext)
+  const ownTimers = useRef<NotificationTimers>({
+    currentTimeoutId: { current: null },
+    mountCount: { current: 0 },
+  }).current
+  const { currentTimeoutId, mountCount } = providedTimers ?? ownTimers
 
   // Process queue when current notification finishes or queue changes
   const processQueue = useCallback(() => {
@@ -60,9 +94,9 @@ export function useNotifications(): {
         return prev
       }
 
-      currentTimeoutId = setTimeout(
-        (setAppState, nextKey, processQueue) => {
-          currentTimeoutId = null
+      currentTimeoutId.current = setTimeout(
+        (setAppState, nextKey, processQueue, currentTimeoutId) => {
+          currentTimeoutId.current = null
           setAppState(prev => {
             // Compare by key instead of reference to handle re-created notifications
             if (prev.notifications.current?.key !== nextKey) {
@@ -82,6 +116,7 @@ export function useNotifications(): {
         setAppState,
         next.key,
         processQueue,
+        currentTimeoutId,
       )
 
       return {
@@ -92,22 +127,22 @@ export function useNotifications(): {
         },
       }
     })
-  }, [setAppState])
+  }, [setAppState, currentTimeoutId])
 
   const addNotification = useCallback<AddNotificationFn>(
     (notif: Notification) => {
       // Handle immediate priority notifications
       if (notif.priority === 'immediate') {
         // Clear any existing timeout since we're showing a new immediate notification
-        if (currentTimeoutId) {
-          clearTimeout(currentTimeoutId)
-          currentTimeoutId = null
+        if (currentTimeoutId.current) {
+          clearTimeout(currentTimeoutId.current)
+          currentTimeoutId.current = null
         }
 
         // Set up timeout for the immediate notification
-        currentTimeoutId = setTimeout(
-          (setAppState, notif, processQueue) => {
-            currentTimeoutId = null
+        currentTimeoutId.current = setTimeout(
+          (setAppState, notif, processQueue, currentTimeoutId) => {
+            currentTimeoutId.current = null
             setAppState(prev => {
               // Compare by key instead of reference to handle re-created notifications
               if (prev.notifications.current?.key !== notif.key) {
@@ -129,6 +164,7 @@ export function useNotifications(): {
           setAppState,
           notif,
           processQueue,
+          currentTimeoutId,
         )
 
         // Show the immediate notification right away
@@ -161,13 +197,13 @@ export function useNotifications(): {
           if (prev.notifications.current?.key === notif.key) {
             const folded = notif.fold(prev.notifications.current, notif)
             // Reset timeout for the folded notification
-            if (currentTimeoutId) {
-              clearTimeout(currentTimeoutId)
-              currentTimeoutId = null
+            if (currentTimeoutId.current) {
+              clearTimeout(currentTimeoutId.current)
+              currentTimeoutId.current = null
             }
-            currentTimeoutId = setTimeout(
-              (setAppState, foldedKey, processQueue) => {
-                currentTimeoutId = null
+            currentTimeoutId.current = setTimeout(
+              (setAppState, foldedKey, processQueue, currentTimeoutId) => {
+                currentTimeoutId.current = null
                 setAppState(p => {
                   if (p.notifications.current?.key !== foldedKey) {
                     return p
@@ -186,6 +222,7 @@ export function useNotifications(): {
               setAppState,
               folded.key,
               processQueue,
+              currentTimeoutId,
             )
 
             return {
@@ -230,9 +267,9 @@ export function useNotifications(): {
           prev.notifications.current !== null &&
           notif.invalidates?.includes(prev.notifications.current.key)
 
-        if (invalidatesCurrent && currentTimeoutId) {
-          clearTimeout(currentTimeoutId)
-          currentTimeoutId = null
+        if (invalidatesCurrent && currentTimeoutId.current) {
+          clearTimeout(currentTimeoutId.current)
+          currentTimeoutId.current = null
         }
 
         return {
@@ -254,7 +291,7 @@ export function useNotifications(): {
       // Process queue after adding the notification
       processQueue()
     },
-    [setAppState, processQueue],
+    [setAppState, processQueue, currentTimeoutId],
   )
 
   const removeNotification = useCallback<RemoveNotificationFn>(
@@ -267,9 +304,9 @@ export function useNotifications(): {
           return prev
         }
 
-        if (isCurrent && currentTimeoutId) {
-          clearTimeout(currentTimeoutId)
-          currentTimeoutId = null
+        if (isCurrent && currentTimeoutId.current) {
+          clearTimeout(currentTimeoutId.current)
+          currentTimeoutId.current = null
         }
 
         return {
@@ -283,7 +320,7 @@ export function useNotifications(): {
 
       processQueue()
     },
-    [setAppState, processQueue],
+    [setAppState, processQueue, currentTimeoutId],
   )
 
   // Process queue on mount if there are notifications in the initial state.
@@ -292,15 +329,15 @@ export function useNotifications(): {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only effect, store is a stable context ref
   useEffect(() => {
-    mountedInstances++
+    mountCount.current++
     if (store.getState().notifications.queue.length > 0) {
       processQueue()
     }
     return () => {
-      mountedInstances--
-      if (mountedInstances === 0 && currentTimeoutId) {
-        clearTimeout(currentTimeoutId)
-        currentTimeoutId = null
+      mountCount.current--
+      if (mountCount.current === 0 && currentTimeoutId.current) {
+        clearTimeout(currentTimeoutId.current)
+        currentTimeoutId.current = null
       }
     }
   }, [])

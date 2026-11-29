@@ -2642,6 +2642,7 @@ export function REPL({
   // before onQuery builds its own context, and discovery on turn N must
   // still attribute a SkillTool call on turn N+k. Cleared in clearConversation.
   const discoveredSkillNamesRef = useRef(new Set<string>())
+  const discoveredRemoteSkillsRef = useRef(new Map())
   // Session-level dedup for nested_memory CLAUDE.md attachments.
   // readFileState is a 100-entry LRU; once it evicts a CLAUDE.md path,
   // the next discovery cycle re-injects it. Cleared in clearConversation.
@@ -3338,6 +3339,7 @@ export function REPL({
         loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
         dynamicSkillDirTriggers: new Set<string>(),
         discoveredSkillNames: discoveredSkillNamesRef.current,
+        discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
         bashRerunAliases: bashRerunAliasesRef.current,
         setResponseLength,
@@ -3444,7 +3446,7 @@ export function REPL({
             ),
           ),
           getUserContext(),
-          getSystemContext(),
+          getSystemContext(store.getState().cacheBreakerPhrase),
         ])
 
       const systemPrompt = buildEffectiveSystemPrompt({
@@ -3812,7 +3814,7 @@ export function REPL({
             ),
           ),
           getUserContext(),
-          getSystemContext(),
+          getSystemContext(store.getState().cacheBreakerPhrase),
         ])
       const userContext = {
         ...baseUserContext,
@@ -4207,6 +4209,7 @@ export function REPL({
           setMessages,
           readFileState: readFileState.current,
           discoveredSkillNames: discoveredSkillNamesRef.current,
+          discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
           loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
           memorySelector: memorySelectorRef.current,
           getAppState: () => store.getState(),
@@ -6639,6 +6642,7 @@ export function REPL({
                           setMessages,
                           readFileState: readFileState.current,
                           discoveredSkillNames: discoveredSkillNamesRef.current,
+                          discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
                           loadedNestedMemoryPaths:
                             loadedNestedMemoryPathsRef.current,
                           memorySelector: memorySelectorRef.current,
@@ -7096,7 +7100,7 @@ export function REPL({
                       })
                       const [userContext, systemContext] = await Promise.all([
                         getUserContext(),
-                        getSystemContext(),
+                        getSystemContext(appState.cacheBreakerPhrase),
                       ])
 
                       const result = await partialCompactConversation(
