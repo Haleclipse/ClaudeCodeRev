@@ -99,6 +99,8 @@ import {
   isSourceInBlocklist,
 } from './marketplaceHelpers.js'
 import {
+  GIT_NO_PROMPT_ENV,
+  GIT_SSH_BATCH_MODE_ARGS,
   getMarketplaceCacheOnly,
   getPluginByIdCacheOnly,
   loadKnownMarketplacesConfigSafe,
@@ -555,6 +557,7 @@ export async function gitClone(
   // Use --recurse-submodules to initialize submodules
   // Always start with shallow clone for efficiency
   const args = [
+    ...GIT_SSH_BATCH_MODE_ARGS,
     'clone',
     '--depth',
     '1',
@@ -574,8 +577,14 @@ export async function gitClone(
 
   args.push(gitUrl, targetPath)
 
+  // Never let git prompt (credentials, askpass, stdin)
+  const env = { ...process.env, ...GIT_NO_PROMPT_ENV }
   const cloneStarted = performance.now()
-  const cloneResult = await execFileNoThrow(gitExe(), args)
+  const cloneResult = await execFileNoThrow(gitExe(), args, {
+    useCwd: true,
+    env,
+    stdin: 'ignore',
+  })
 
   if (cloneResult.code !== 0) {
     logPluginFetch(
@@ -593,8 +602,8 @@ export async function gitClone(
     // Try shallow fetch of the specific SHA first (most efficient)
     const shallowFetchResult = await execFileNoThrowWithCwd(
       gitExe(),
-      ['fetch', '--depth', '1', 'origin', sha],
-      { cwd: targetPath },
+      [...GIT_SSH_BATCH_MODE_ARGS, 'fetch', '--depth', '1', 'origin', sha],
+      { cwd: targetPath, env, stdin: 'ignore' },
     )
 
     if (shallowFetchResult.code !== 0) {
@@ -605,8 +614,8 @@ export async function gitClone(
       )
       const unshallowResult = await execFileNoThrowWithCwd(
         gitExe(),
-        ['fetch', '--unshallow'],
-        { cwd: targetPath },
+        [...GIT_SSH_BATCH_MODE_ARGS, 'fetch', '--unshallow'],
+        { cwd: targetPath, env, stdin: 'ignore' },
       )
 
       if (unshallowResult.code !== 0) {
@@ -627,7 +636,7 @@ export async function gitClone(
     const checkoutResult = await execFileNoThrowWithCwd(
       gitExe(),
       ['checkout', sha],
-      { cwd: targetPath },
+      { cwd: targetPath, env, stdin: 'ignore' },
     )
 
     if (checkoutResult.code !== 0) {
@@ -749,6 +758,7 @@ export async function installFromGitSubdir(
   const cloneDir = `${targetPath}.clone`
 
   const cloneArgs = [
+    ...GIT_SSH_BATCH_MODE_ARGS,
     'clone',
     '--depth',
     '1',
@@ -760,7 +770,13 @@ export async function installFromGitSubdir(
   }
   cloneArgs.push(gitUrl, cloneDir)
 
-  const cloneResult = await execFileNoThrow(gitExe(), cloneArgs)
+  // Never let git prompt (credentials, askpass, stdin)
+  const env = { ...process.env, ...GIT_NO_PROMPT_ENV }
+  const cloneResult = await execFileNoThrow(gitExe(), cloneArgs, {
+    useCwd: true,
+    env,
+    stdin: 'ignore',
+  })
   if (cloneResult.code !== 0) {
     throw new Error(
       `Failed to clone repository for git-subdir source: ${cloneResult.stderr}`,
@@ -771,7 +787,7 @@ export async function installFromGitSubdir(
     const sparseResult = await execFileNoThrowWithCwd(
       gitExe(),
       ['sparse-checkout', 'set', '--cone', '--', subdirPath],
-      { cwd: cloneDir },
+      { cwd: cloneDir, env, stdin: 'ignore' },
     )
     if (sparseResult.code !== 0) {
       throw new Error(
@@ -789,8 +805,8 @@ export async function installFromGitSubdir(
     if (sha) {
       const fetchSha = await execFileNoThrowWithCwd(
         gitExe(),
-        ['fetch', '--depth', '1', 'origin', sha],
-        { cwd: cloneDir },
+        [...GIT_SSH_BATCH_MODE_ARGS, 'fetch', '--depth', '1', 'origin', sha],
+        { cwd: cloneDir, env, stdin: 'ignore' },
       )
       if (fetchSha.code !== 0) {
         logForDebugging(
@@ -798,8 +814,8 @@ export async function installFromGitSubdir(
         )
         const unshallow = await execFileNoThrowWithCwd(
           gitExe(),
-          ['fetch', '--unshallow'],
-          { cwd: cloneDir },
+          [...GIT_SSH_BATCH_MODE_ARGS, 'fetch', '--unshallow'],
+          { cwd: cloneDir, env, stdin: 'ignore' },
         )
         if (unshallow.code !== 0) {
           throw new Error(`Failed to fetch commit ${sha}: ${unshallow.stderr}`)
@@ -807,8 +823,8 @@ export async function installFromGitSubdir(
       }
       const checkout = await execFileNoThrowWithCwd(
         gitExe(),
-        ['checkout', sha],
-        { cwd: cloneDir },
+        [...GIT_SSH_BATCH_MODE_ARGS, 'checkout', sha],
+        { cwd: cloneDir, env, stdin: 'ignore' },
       )
       if (checkout.code !== 0) {
         throw new Error(`Failed to checkout commit ${sha}: ${checkout.stderr}`)
@@ -821,11 +837,15 @@ export async function installFromGitSubdir(
       // purely read-only ref lookup (no index lock), so it runs safely in
       // parallel with checkout and we avoid waiting on the network for it.
       const [checkout, revParse] = await Promise.all([
-        execFileNoThrowWithCwd(gitExe(), ['checkout', 'HEAD'], {
-          cwd: cloneDir,
-        }),
+        execFileNoThrowWithCwd(
+          gitExe(),
+          [...GIT_SSH_BATCH_MODE_ARGS, 'checkout', 'HEAD'],
+          { cwd: cloneDir, env, stdin: 'ignore' },
+        ),
         execFileNoThrowWithCwd(gitExe(), ['rev-parse', 'HEAD'], {
           cwd: cloneDir,
+          env,
+          stdin: 'ignore',
         }),
       ])
       if (checkout.code !== 0) {
