@@ -39,11 +39,16 @@ function hljs(): HLJSApi {
   // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it
   // in .default; under node CJS the module IS the API. Check at runtime.
   cachedHljs = 'default' in mod && mod.default ? mod.default : mod
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ;(
+    require('../../utils/highlight/extraLanguages.js') as typeof import('../../utils/highlight/extraLanguages.js')
+  ).registerExtraLanguages(cachedHljs!)
   return cachedHljs!
 }
 
 import { stringWidth } from '../../ink/stringWidth.js'
 import { logError } from '../../utils/log.js'
+import { textBefore } from '../../utils/stringUtils.js'
 
 // ---------------------------------------------------------------------------
 // Public API types (match vendor/color-diff-src/index.d.ts)
@@ -427,7 +432,7 @@ function detectLanguage(
   const ext = extname(filePath).slice(1)
 
   // Filename-based lookup (handles Dockerfile, Makefile, CMakeLists.txt, etc.)
-  const stem = base.split('.')[0] ?? ''
+  const stem = textBefore(base, '.')
   const byName = FILENAME_LANGS[base] ?? FILENAME_LANGS[stem]
   if (byName && hljs().getLanguage(byName)) return byName
   if (ext) {
@@ -461,7 +466,7 @@ function scopeColor(
   }
   return (
     theme.scopes[scope] ??
-    theme.scopes[scope.split('.')[0]!] ??
+    theme.scopes[textBefore(scope, '.')] ??
     theme.foreground
   )
 }
@@ -946,7 +951,7 @@ export class ColorFile {
     const theme = buildTheme(themeName, mode)
     const lines = this.code.split('\n')
     // Rust .lines() drops trailing empty line from trailing \n
-    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+    if (lines.at(-1) === '') lines.pop()
     const firstLine = lines[0] ?? null
     const lang = detectLanguage(this.filePath, firstLine)
     const hlState = { lang, stack: null }
