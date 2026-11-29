@@ -116,6 +116,8 @@ import { validatePathWithinBase } from './pluginInstallationHelpers.js'
 import { calculatePluginVersion } from './pluginVersioning.js'
 import {
   type CommandMetadata,
+  isLocalMarketplaceSource,
+  type MarketplaceSource,
   PluginHooksSchema,
   PluginIdSchema,
   PluginManifestSchema,
@@ -302,9 +304,17 @@ export async function resolvePluginPath(
 export async function copyDir(src: string, dest: string): Promise<void> {
   await getFsImplementation().mkdir(dest)
 
+  // When dest is inside src, skip the top-level entry that leads to dest so
+  // the copy doesn't recurse into itself (ENAMETOOLONG)
+  const resolvedSrcDir = resolve(src)
+  const resolvedDestDir = resolve(dest)
+  const skipEntryName = resolvedDestDir.startsWith(resolvedSrcDir + sep)
+    ? relative(resolvedSrcDir, resolvedDestDir).split(sep)[0]
+    : undefined
   const entries = await readdir(src, { withFileTypes: true })
 
   for (const entry of entries) {
+    if (skipEntryName !== undefined && entry.name === skipEntryName) continue
     const srcPath = join(src, entry.name)
     const destPath = join(dest, entry.name)
 
@@ -2044,6 +2054,7 @@ async function loadPluginsFromMarketplaces({
         ? loadPluginFromMarketplaceEntryCacheOnly(
             result.entry,
             result.marketplaceInstallLocation,
+            marketplaceConfig?.source,
             pluginId,
             enabledValue === true,
             errors,
@@ -2052,6 +2063,7 @@ async function loadPluginsFromMarketplaces({
         : loadPluginFromMarketplaceEntry(
             result.entry,
             result.marketplaceInstallLocation,
+            marketplaceConfig?.source,
             pluginId,
             enabledValue === true,
             errors,
@@ -2085,10 +2097,14 @@ async function loadPluginsFromMarketplaces({
  * Skips network (cachePlugin) and disk-copy (copyPluginToVersionedCache).
  * Reads directly from the recorded installPath; if missing, emits
  * 'plugin-cache-miss'. Still extracts ZIP-cached plugins (local, fast).
+ * Relative-path plugins of local (file / directory) marketplaces ignore
+ * installPath and resolve against the marketplace directory; missing
+ * directories there are reported as 'generic-error'.
  */
 async function loadPluginFromMarketplaceEntryCacheOnly(
   entry: PluginMarketplaceEntry,
   marketplaceInstallLocation: string,
+  marketplaceSource: MarketplaceSource | undefined,
   pluginId: string,
   enabled: boolean,
   errorsOut: PluginError[],
@@ -2097,9 +2113,13 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
   let pluginPath: string
 
   if (typeof entry.source === 'string') {
+    // Local-directory marketplaces are loaded from the marketplace dir, not
+    // from the versioned cache.
+    const isLocalMarketplace =
+      marketplaceSource && isLocalMarketplaceSource(marketplaceSource)
     // Prefer the installed cache copy so ${CLAUDE_PLUGIN_ROOT} points at it,
     // not at the marketplace source dir.
-    if (installPath && (await pathExists(installPath))) {
+    if (!isLocalMarketplace && installPath && (await pathExists(installPath))) {
       pluginPath = installPath
     } else {
       // Local relative path — read from the marketplace source dir directly.
@@ -2110,17 +2130,40 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
           ? marketplaceInstallLocation
           : join(marketplaceInstallLocation, '..')
       } catch {
-        errorsOut.push({
-          type: 'plugin-cache-miss',
-          source: pluginId,
-          plugin: entry.name,
-          installPath: marketplaceInstallLocation,
-        })
+        errorsOut.push(
+          isLocalMarketplace
+            ? {
+                type: 'generic-error',
+                source: pluginId,
+                error: `Marketplace directory not found at path: ${marketplaceInstallLocation}`,
+              }
+            : {
+                type: 'plugin-cache-miss',
+                source: pluginId,
+                plugin: entry.name,
+                installPath: marketplaceInstallLocation,
+              },
+        )
         return null
       }
       pluginPath = join(marketplaceDir, entry.source)
-      // finishLoadingPluginFromPath reads pluginPath — its error handling
-      // surfaces ENOENT as a load failure, no need to pre-check here.
+      if (!(await pathExists(pluginPath))) {
+        errorsOut.push(
+          isLocalMarketplace
+            ? {
+                type: 'generic-error',
+                source: pluginId,
+                error: `Plugin directory not found at path: ${pluginPath}. Check that the marketplace entry has the correct path.`,
+              }
+            : {
+                type: 'plugin-cache-miss',
+                source: pluginId,
+                plugin: entry.name,
+                installPath: pluginPath,
+              },
+        )
+        return null
+      }
     }
   } else {
     // External source (npm/github/url/git-subdir) — use recorded installPath.
@@ -2177,6 +2220,11 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
  * - Relative path: Loads from marketplace repo directory
  * - npm/github/url: Caches then loads from cache
  *
+ * @param marketplaceSource - Source of the plugin's marketplace. Relative-path
+ *   plugins of local (file / directory) marketplaces load straight from the
+ *   marketplace directory; other relative-path plugins are copied to the
+ *   versioned cache.
+ *
  * @param installedVersion - Version from installed_plugins.json, used as a
  *   first-pass hint for the versioned cache lookup when the marketplace entry
  *   omits `version`. Avoids re-cloning external plugins just to discover the
@@ -2188,6 +2236,7 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
 async function loadPluginFromMarketplaceEntry(
   entry: PluginMarketplaceEntry,
   marketplaceInstallLocation: string,
+  marketplaceSource: MarketplaceSource | undefined,
   pluginId: string,
   enabled: boolean,
   errorsOut: PluginError[],
@@ -2221,55 +2270,53 @@ async function loadPluginFromMarketplaceEntry(
       return null
     }
 
-    // Always copy local plugins to versioned cache
-    try {
-      // Try to load manifest from plugin directory to check for version field first
-      const manifestPath = join(
-        sourcePluginPath,
-        '.claude-plugin',
-        'plugin.json',
-      )
-      let pluginManifest: PluginManifest | undefined
-      try {
-        pluginManifest = await loadPluginManifest(
-          manifestPath,
-          entry.name,
-          entry.source,
-        )
-      } catch {
-        // Manifest loading failed - will fall back to provided version or git SHA
-      }
-
-      // Calculate version with fallback order:
-      // 1. Plugin manifest version, 2. Marketplace entry version, 3. Git SHA, 4. 'unknown'
-      const version = await calculatePluginVersion(
-        pluginId,
-        entry.source,
-        pluginManifest,
-        marketplaceDir,
-        entry.version, // Marketplace entry version as fallback
-      )
-
-      // Copy to versioned cache
-      pluginPath = await copyPluginToVersionedCache(
-        sourcePluginPath,
-        pluginId,
-        version,
-        entry,
-        marketplaceDir,
-      )
-
-      logForDebugging(
-        `Resolved local plugin ${entry.name} to versioned cache: ${pluginPath}`,
-      )
-    } catch (error) {
-      // If copy fails, fall back to loading from marketplace directly
-      const errorMsg = errorMessage(error)
-      logForDebugging(
-        `Failed to copy plugin ${entry.name} to versioned cache: ${errorMsg}. Using marketplace path.`,
-        { level: 'warn' },
-      )
+    if (marketplaceSource && isLocalMarketplaceSource(marketplaceSource)) {
+      // Local-directory marketplace: load straight from the marketplace dir
       pluginPath = sourcePluginPath
+    } else {
+      // Copy other local plugins to versioned cache
+      try {
+        // Try to load manifest from plugin directory to check for version field first
+        let pluginManifest: PluginManifest | undefined
+        try {
+          pluginManifest = (
+            await loadPluginManifest(sourcePluginPath, entry.name, entry.source)
+          ).manifest
+        } catch {
+          // Manifest loading failed - will fall back to provided version or git SHA
+        }
+
+        // Calculate version with fallback order:
+        // 1. Plugin manifest version, 2. Marketplace entry version, 3. Git SHA, 4. 'unknown'
+        const version = await calculatePluginVersion(
+          pluginId,
+          entry.source,
+          pluginManifest,
+          marketplaceDir,
+          entry.version, // Marketplace entry version as fallback
+        )
+
+        // Copy to versioned cache
+        pluginPath = await copyPluginToVersionedCache(
+          sourcePluginPath,
+          pluginId,
+          version,
+          entry,
+          marketplaceDir,
+        )
+
+        logForDebugging(
+          `Copied plugin ${entry.name} to versioned cache: ${pluginPath}`,
+        )
+      } catch (error) {
+        // If copy fails, fall back to loading from marketplace directly
+        const errorMsg = errorMessage(error)
+        logForDebugging(
+          `Failed to copy plugin ${entry.name} to versioned cache: ${errorMsg}. Using marketplace path.`,
+          { level: 'warn' },
+        )
+        pluginPath = sourcePluginPath
+      }
     }
   } else {
     // External source (npm, github, url, pip) - always use versioned cache
