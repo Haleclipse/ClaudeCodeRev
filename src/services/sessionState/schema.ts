@@ -23,7 +23,6 @@ export const sessionStateRecordSchema = lazySchema(() =>
       template: z.string(),
       intent: z.string(),
       initialPrompt: z.string().optional(),
-      proactive: z.boolean().optional(),
       name: z.string().optional(),
       sessionId: z.string(),
       cwd: z.string(),
@@ -34,6 +33,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       worktreeBranch: z.string().optional(),
       worktreeHookBased: z.boolean().optional(),
       originCwd: z.string().optional(),
+      sortOrder: z.number().optional(),
     })
     .transform(({ needs_you, ...rest }) => ({
       ...rest,
