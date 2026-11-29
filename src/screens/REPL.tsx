@@ -142,11 +142,7 @@ import { useSSHSession } from '../hooks/useSSHSession.js'
 import { useAssistantHistory } from '../hooks/useAssistantHistory.js'
 import type { SSHSession } from '../ssh/createSSHSession.js'
 import { useMoreRight } from '../moreright/useMoreRight.js'
-import {
-  SpinnerWithVerb,
-  BriefIdleStatus,
-  type SpinnerMode,
-} from '../components/Spinner.js'
+import { SpinnerWithVerb, BriefIdleStatus } from '../components/Spinner.js'
 import {
   clearSpinnerOverrides,
   setSpinnerMode,
@@ -501,7 +497,6 @@ import {
   getTipToShowOnSpinner,
   recordShownTip,
 } from 'src/services/tips/tipScheduler.js'
-import type { Theme } from 'src/utils/theme.js'
 import {
   checkAndDisableBypassPermissionsIfNeeded,
   checkAndDisableAutoModeIfNeeded,
