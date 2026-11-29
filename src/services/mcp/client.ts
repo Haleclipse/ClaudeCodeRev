@@ -1327,6 +1327,18 @@ export const connectToServer = memoize(
           }
         }
 
+        // For stdio transports, close on any transport error so pending
+        // requests reject (Connection closed) instead of hanging.
+        if (transportType === 'stdio') {
+          closeTransportAndRejectPending(
+            `stdio transport error: ${error.name || 'Error'}`,
+          )
+          if (originalOnerror) {
+            originalOnerror(error)
+          }
+          return
+        }
+
         // For HTTP transports, detect session expiry (404 + JSON-RPC -32001)
         // and close the transport so pending tool calls reject and the next
         // call reconnects with a fresh session ID.
@@ -1624,6 +1636,15 @@ export const connectToServer = memoize(
       const connectionDurationMs = Date.now() - connectStartTime
       logEvent('tengu_mcp_server_connection_failed', {
         connectionDurationMs,
+        errorCode:
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          error.code !== undefined
+            ? (String(
+                error.code,
+              ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+            : undefined,
         totalServers: serverStats?.totalServers || 1,
         stdioCount:
           serverStats?.stdioCount || (serverRef.type === 'stdio' ? 1 : 0),
