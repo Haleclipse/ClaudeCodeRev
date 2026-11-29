@@ -4208,6 +4208,7 @@ async function run(): Promise<CommanderCommand> {
           tools: [],
           commands: [],
           resources: {},
+          resourceTemplates: {},
           pluginReconnectKey: 0,
         },
         plugins: {
