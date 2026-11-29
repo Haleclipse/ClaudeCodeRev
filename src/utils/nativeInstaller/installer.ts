@@ -882,7 +882,7 @@ export async function checkInstall(
   if (!isInCurrentPath) {
     if (isWindows) {
       // Windows-specific PATH instructions
-      const windowsBinPath = localBinDir.replace(/\//g, '\\')
+      const windowsBinPath = localBinDir.replaceAll('/', '\\')
       messages.push({
         message: `Native installation exists but ${windowsBinPath} is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add the path above. Then restart your terminal.`,
         userActionRequired: true,

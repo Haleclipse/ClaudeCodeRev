@@ -88,7 +88,7 @@ export function normalizeFullWidthDigits(input: string): string {
  * Useful for accepting input from Japanese/CJK IMEs (U+3000 → U+0020).
  */
 export function normalizeFullWidthSpace(input: string): string {
-  return input.replace(/\u3000/g, ' ')
+  return input.replaceAll('\u3000', ' ')
 }
 
 // Keep in-memory accumulation modest to avoid blowing up RSS.

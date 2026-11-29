@@ -280,8 +280,8 @@ export function isAutoManagedMemoryPattern(pattern: string): boolean {
   }
   if (
     isAutoMemoryEnabled() &&
-    (pattern.replace(/\\/g, '/').includes('agent-memory/') ||
-      pattern.replace(/\\/g, '/').includes('agent-memory-local/'))
+    (pattern.replaceAll('\\', '/').includes('agent-memory/') ||
+      pattern.replaceAll('\\', '/').includes('agent-memory-local/'))
   ) {
     return true
   }

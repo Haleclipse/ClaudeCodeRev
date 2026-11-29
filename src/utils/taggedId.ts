@@ -34,7 +34,7 @@ function base58Encode(n: bigint): string {
  * Parse a UUID string (with or without hyphens) into a 128-bit bigint.
  */
 function uuidToBigInt(uuid: string): bigint {
-  const hex = uuid.replace(/-/g, '')
+  const hex = uuid.replaceAll('-', '')
   if (hex.length !== 32) {
     throw new Error(`Invalid UUID hex length: ${hex.length}`)
   }

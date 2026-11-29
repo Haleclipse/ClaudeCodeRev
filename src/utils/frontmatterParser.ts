@@ -108,7 +108,7 @@ function quoteProblematicValues(frontmatterText: string): string {
       // Quote if contains special YAML characters
       if (YAML_SPECIAL_CHARS.test(value)) {
         // Use double quotes and escape any existing double quotes
-        const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+        const escaped = value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
         result.push(`${key}: "${escaped}"`)
         continue
       }

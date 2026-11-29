@@ -167,7 +167,7 @@ function printResumeHint(): void {
       let resumeArg: string
       if (customTitle) {
         // Wrap in double quotes, escape backslashes first then quotes
-        const escaped = customTitle.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+        const escaped = customTitle.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
         resumeArg = `"${escaped}"`
       } else {
         resumeArg = sessionId

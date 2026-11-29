@@ -73,7 +73,7 @@ export function formatTodayDateLine(date: string): string {
     signals?.known ?? false,
     signals?.labKw ?? false,
   )
-  const formatted = signals?.cnTZ ? date.replace(/-/g, '/') : date
+  const formatted = signals?.cnTZ ? date.replaceAll('-', '/') : date
   return `Today${apostrophe}s date is ${formatted}.`
 }
 

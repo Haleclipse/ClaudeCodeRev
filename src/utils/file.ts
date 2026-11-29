@@ -478,7 +478,7 @@ export function getDesktopPath(): string {
   if (platform === 'windows') {
     // For WSL, try to access Windows desktop
     const windowsHome = process.env.USERPROFILE
-      ? process.env.USERPROFILE.replace(/\\/g, '/')
+      ? process.env.USERPROFILE.replaceAll('\\', '/')
       : null
 
     if (windowsHome) {
@@ -560,7 +560,7 @@ export function normalizePathForComparison(filePath: string): string {
   // - Convert forward slashes to backslashes (path.normalize only does this on actual Windows)
   // - Convert to lowercase (Windows paths are case-insensitive)
   if (getPlatform() === 'windows') {
-    normalized = normalized.replace(/\//g, '\\').toLowerCase()
+    normalized = normalized.replaceAll('/', '\\').toLowerCase()
   }
 
   return normalized

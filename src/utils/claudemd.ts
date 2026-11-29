@@ -464,7 +464,7 @@ function extractIncludePathsFromTokens(
       if (!path) continue
 
       // Unescape the spaces in the path
-      path = path.replace(/\\ /g, ' ')
+      path = path.replaceAll('\\ ', ' ')
 
       // Accept @path, @./path, @~/path, or @/path
       if (path) {
