@@ -46,13 +46,15 @@ type BundleCreateResult =
 // Bundle --all → HEAD → squashed-root. HEAD drops side branches/tags but
 // keeps full current-branch history. Squashed-root is a single parentless
 // commit of HEAD's tree (or the stash tree if WIP exists) — no history,
-// just the snapshot. Receiver needs refs/seed/root handling for that tier.
+// just the snapshot; with baseRef, the commit's parent is a commit of
+// baseRef's tree. Receiver needs refs/seed/root handling for that tier.
 async function _bundleWithFallback(
   gitRoot: string,
   bundlePath: string,
   maxBytes: number,
   hasStash: boolean,
   signal: AbortSignal | undefined,
+  baseRef?: string,
 ): Promise<BundleCreateResult> {
   // --all picks up refs/seed/stash; HEAD needs it explicit.
   const extra = hasStash ? ['refs/seed/stash'] : []
@@ -95,16 +97,32 @@ async function _bundleWithFallback(
     return { ok: true, size: headSize, scope: 'head' }
   }
 
-  // Last resort: squash to a single parentless commit. Uses the stash tree
-  // when WIP exists (bakes uncommitted changes in — can't bundle the stash
-  // ref separately since its parents would drag history back).
+  // Last resort: squash to a single commit. Uses the stash tree when WIP
+  // exists (bakes uncommitted changes in — can't bundle the stash ref
+  // separately since its parents would drag history back). Parentless unless
+  // baseRef is given: then its parent is a commit of baseRef's tree.
   logForDebugging(
     `[gitBundle] HEAD bundle is ${(headSize / 1024 / 1024).toFixed(1)}MB, retrying squashed-root`,
   )
   const treeRef = hasStash ? 'refs/seed/stash^{tree}' : 'HEAD^{tree}'
+  let parentArgs: string[] = []
+  if (baseRef) {
+    const baseCommit = await execFileNoThrowWithCwd(
+      gitExe(),
+      ['commit-tree', `${baseRef}^{tree}`, '-m', 'seed-base'],
+      { cwd: gitRoot, abortSignal: signal },
+    )
+    if (baseCommit.code === 0) {
+      parentArgs = ['-p', baseCommit.stdout.trim()]
+    } else {
+      logForDebugging(
+        `[gitBundle] baseRef commit-tree failed (${baseCommit.code}), squashing without parent: ${baseCommit.stderr.slice(0, 200)}`,
+      )
+    }
+  }
   const commitTree = await execFileNoThrowWithCwd(
     gitExe(),
-    ['commit-tree', treeRef, '-m', 'seed'],
+    ['commit-tree', treeRef, ...parentArgs, '-m', 'seed'],
     { cwd: gitRoot, abortSignal: signal },
   )
   if (commitTree.code !== 0) {
@@ -151,7 +169,7 @@ async function _bundleWithFallback(
 // squashed tree); untracked not captured.
 export async function createAndUploadGitBundle(
   config: FilesApiConfig,
-  opts?: { cwd?: string; signal?: AbortSignal },
+  opts?: { cwd?: string; signal?: AbortSignal; baseRef?: string },
 ): Promise<BundleUploadResult> {
   const workdir = opts?.cwd ?? getCwd()
   const gitRoot = findGitRoot(workdir)
@@ -228,6 +246,7 @@ export async function createAndUploadGitBundle(
       maxBytes,
       hasWip,
       opts?.signal,
+      opts?.baseRef,
     )
 
     if (!bundle.ok) {

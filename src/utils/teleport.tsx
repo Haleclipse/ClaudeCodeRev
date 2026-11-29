@@ -1030,6 +1030,11 @@ export async function teleportToRemote(options: {
    */
   useBundle?: boolean
   /**
+   * With useBundle: passed to createAndUploadGitBundle as baseRef (parent of
+   * the squashed-root seed commit when the bundle falls back to squashing).
+   */
+  bundleBaseRef?: string
+  /**
    * Called with a user-facing message when the bundle path is attempted but
    * fails (kind 'bundle'), or when no environment exists and creating the
    * default cloud environment fails (kind 'env_create'). The wrapper stderr.writes it (pre-REPL). Remote-agent callers
@@ -1109,7 +1114,7 @@ export async function teleportToRemote(options: {
             sessionId: getSessionId(),
             baseUrl: getOauthConfig().BASE_API_URL,
           },
-          { signal },
+          { signal, baseRef: options.bundleBaseRef },
         )
         if (!bundle.success) {
           logError(new Error(`Bundle upload failed: ${bundle.error}`))
