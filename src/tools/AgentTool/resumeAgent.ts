@@ -3,6 +3,7 @@ import { getSdkAgentProgressSummariesEnabled } from '../../bootstrap/state.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
+import { isMcpTool } from '../../services/mcp/mcpToolName.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { registerAsyncAgent } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { assembleToolPool } from '../../tools.js'
@@ -159,11 +160,16 @@ export async function resumeAgentBackground({
     ...appState.toolPermissionContext,
     mode: selectedAgent.permissionMode ?? 'acceptEdits',
   }
+  const parentMcpTools = toolUseContext.options.tools.filter(isMcpTool)
   const workerTools = isResumedFork
     ? toolUseContext.options.tools
-    : assembleToolPool(workerPermissionContext, appState.mcp.tools, {
-        skipReplFilter: true,
-      })
+    : assembleToolPool(
+        workerPermissionContext,
+        toolUseContext.getAppState().mcp.tools.concat(parentMcpTools),
+        {
+          skipReplFilter: true,
+        },
+      )
 
   const runAgentParams: Parameters<typeof runAgent>[0] = {
     agentDefinition: selectedAgent,

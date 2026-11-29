@@ -24,6 +24,10 @@ import {
 } from '../../services/analytics/index.js'
 import { clearDumpState } from '../../services/api/dumpPrompts.js'
 import {
+  getMcpServerNameForTool,
+  isMcpTool,
+} from '../../services/mcp/mcpToolName.js'
+import {
   completeAgentTask as completeAsyncAgent,
   createActivityDescriptionResolver,
   createProgressTracker,
@@ -342,12 +346,9 @@ export const AgentTool = buildTool({
     // Get MCP servers that have tools available
     const mcpServersWithTools: string[] = []
     for (const tool of tools) {
-      if (tool.name?.startsWith('mcp__')) {
-        const parts = tool.name.split('__')
-        const serverName = parts[1]
-        if (serverName && !mcpServersWithTools.includes(serverName)) {
-          mcpServersWithTools.push(serverName)
-        }
+      const serverName = getMcpServerNameForTool(tool)
+      if (serverName && !mcpServersWithTools.includes(serverName)) {
+        mcpServersWithTools.push(serverName)
       }
     }
 
@@ -554,6 +555,9 @@ export const AgentTool = buildTool({
     // Capture for type narrowing — `let selectedAgent` prevents TS from
     // narrowing property types across the if-else assignment above.
     const requiredMcpServers = selectedAgent.requiredMcpServers
+    // MCP tools in the parent's options.tools, including dynamically injected
+    // servers that are not in appState.mcp.tools.
+    const parentMcpTools = toolUseContext.options.tools.filter(isMcpTool)
 
     // Check if required MCP servers have tools available
     // A server that's connected but not authenticated won't have any tools
@@ -603,14 +607,10 @@ export const AgentTool = buildTool({
 
       // Get servers that actually have tools (meaning they're connected AND authenticated)
       const serversWithTools: string[] = []
-      for (const tool of currentAppState.mcp.tools) {
-        if (tool.name?.startsWith('mcp__')) {
-          // Extract server name from tool name (format: mcp__serverName__toolName)
-          const parts = tool.name.split('__')
-          const serverName = parts[1]
-          if (serverName && !serversWithTools.includes(serverName)) {
-            serversWithTools.push(serverName)
-          }
+      for (const tool of currentAppState.mcp.tools.concat(parentMcpTools)) {
+        const serverName = getMcpServerNameForTool(tool)
+        if (serverName && !serversWithTools.includes(serverName)) {
+          serversWithTools.push(serverName)
         }
       }
 
@@ -853,7 +853,7 @@ export const AgentTool = buildTool({
     }
     const workerTools = assembleToolPool(
       workerPermissionContext,
-      appState.mcp.tools,
+      toolUseContext.getAppState().mcp.tools.concat(parentMcpTools),
       { skipReplFilter: true },
     )
 

@@ -14,6 +14,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { clearDumpState } from '../../services/api/dumpPrompts.js'
+import { isMcpTool } from '../../services/mcp/mcpToolName.js'
 import type { AppState } from '../../state/AppState.js'
 import type {
   Tool,
@@ -114,7 +115,7 @@ export function filterToolsForAgent({
 }): Tools {
   return tools.filter(tool => {
     // Allow MCP tools for all agents
-    if (tool.name.startsWith('mcp__')) {
+    if (isMcpTool(tool)) {
       return true
     }
     // Allow ExitPlanMode for agents in plan mode (e.g., in-process teammates)
