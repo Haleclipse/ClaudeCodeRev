@@ -1,20 +1,48 @@
 import axios from 'axios'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../analytics/index.js'
 
 type RegistryServer = {
-  server: {
+  server?: {
     remotes?: Array<{ url: string }>
   }
 }
 
 type RegistryResponse = {
-  servers: RegistryServer[]
+  servers?: RegistryServer[]
+  metadata?: { nextCursor?: string }
+}
+
+type DirectoryServer = {
+  type?: string
+  remote?: { url?: string }
+}
+
+type DirectoryResponse = {
+  servers?: DirectoryServer[]
+  next_cursor?: string | null
 }
 
 // URLs stripped of query string and trailing slash — matches the normalization
 // done by getLoggingSafeMcpBaseUrl so direct Set.has() lookup works.
 let officialUrls: Set<string> | undefined = undefined
+
+// Directory visibility used when tengu_mcp_directory_visibility is unset or invalid
+const DEFAULT_REGISTRY_VISIBILITY = [
+  'commercial',
+  'gsuite',
+  'enterprise',
+  'health',
+]
+
+// Page cap for both registry endpoints
+const MAX_REGISTRY_PAGES = 20
 
 function normalizeUrl(url: string): string | undefined {
   try {
@@ -26,35 +54,133 @@ function normalizeUrl(url: string): string | undefined {
   }
 }
 
-/**
- * Fire-and-forget fetch of the official MCP registry.
- * Populates officialUrls for isOfficialMcpUrl lookups.
- */
-export async function prefetchOfficialMcpUrls(): Promise<void> {
-  if (process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
-    return
-  }
+function getRegistryVisibility(): string[] {
+  const visibility = getFeatureValue_CACHED_MAY_BE_STALE<unknown>(
+    'tengu_mcp_directory_visibility',
+    DEFAULT_REGISTRY_VISIBILITY,
+  )
+  return Array.isArray(visibility) &&
+    visibility.every(v => typeof v === 'string')
+    ? visibility.filter(v => v.length > 0)
+    : DEFAULT_REGISTRY_VISIBILITY
+}
 
-  try {
+// mcp-registry/v0 endpoint: remotes[].url of each server, paginated by
+// metadata.nextCursor
+async function fetchLegacyRegistryUrls(
+  visibility: string[],
+): Promise<Set<string>> {
+  const urls = new Set<string>()
+  const visibilityParam = visibility.join(',')
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_REGISTRY_PAGES; page++) {
+    const params = new URLSearchParams({
+      version: 'latest',
+      limit: '100',
+      visibility: visibilityParam,
+    })
+    if (cursor) params.set('cursor', cursor)
     const response = await axios.get<RegistryResponse>(
-      'https://api.anthropic.com/mcp-registry/v0/servers?version=latest&visibility=commercial',
+      `https://api.anthropic.com/mcp-registry/v0/servers?${params}`,
       { timeout: 5000 },
     )
-
-    const urls = new Set<string>()
-    for (const entry of response.data.servers) {
-      for (const remote of entry.server.remotes ?? []) {
+    for (const entry of response.data.servers ?? []) {
+      for (const remote of entry.server?.remotes ?? []) {
         const normalized = normalizeUrl(remote.url)
         if (normalized) {
           urls.add(normalized)
         }
       }
     }
-    officialUrls = urls
-    logForDebugging(`[mcp-registry] Loaded ${urls.size} official MCP URLs`)
+    cursor = response.data.metadata?.nextCursor
+    if (!cursor) break
+  }
+  return urls
+}
+
+// api/directory endpoint: remote.url of each remote-type server, paginated
+// by next_cursor
+async function fetchDirectoryUrls(visibility: string[]): Promise<Set<string>> {
+  const urls = new Set<string>()
+  const visibilityParam = visibility.join(',')
+  let cursor: string | undefined
+  for (let page = 0; page < MAX_REGISTRY_PAGES; page++) {
+    const params = new URLSearchParams({
+      limit: '500',
+      visibility: visibilityParam,
+    })
+    if (cursor) params.set('cursor', cursor)
+    const response = await axios.get<DirectoryResponse>(
+      `https://api.anthropic.com/api/directory/servers?${params}`,
+      { timeout: 5000 },
+    )
+    for (const entry of response.data.servers ?? []) {
+      if (entry.type !== 'remote') continue
+      const url = entry.remote?.url
+      if (!url) continue
+      const normalized = normalizeUrl(url)
+      if (normalized) {
+        urls.add(normalized)
+      }
+    }
+    cursor = response.data.next_cursor ?? undefined
+    if (!cursor) break
+  }
+  return urls
+}
+
+/**
+ * Fire-and-forget fetch of the official MCP registry.
+ * Populates officialUrls for isOfficialMcpUrl lookups.
+ */
+export async function prefetchOfficialMcpUrls(): Promise<void> {
+  if (isEssentialTrafficOnly()) {
+    return
+  }
+
+  const useBff = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_mcp_directory_bff',
+    false,
+  )
+  const source = (useBff
+    ? 'bff'
+    : 'legacy') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  const visibility = getRegistryVisibility()
+  if (visibility.length === 0) {
+    officialUrls = new Set()
+    logEvent('tengu_mcp_registry_fetch', {
+      source,
+      success: true,
+      url_count: 0,
+      duration_ms: 0,
+      empty_visibility: true,
+    })
+    return
+  }
+
+  const startedAt = Date.now()
+  try {
+    officialUrls = useBff
+      ? await fetchDirectoryUrls(visibility)
+      : await fetchLegacyRegistryUrls(visibility)
+    logForDebugging(
+      `[mcp-registry] Loaded ${officialUrls.size} official MCP URLs (${useBff ? 'bff' : 'legacy'})`,
+    )
+    logEvent('tengu_mcp_registry_fetch', {
+      source,
+      success: true,
+      url_count: officialUrls.size,
+      duration_ms: Date.now() - startedAt,
+    })
   } catch (error) {
     logForDebugging(`Failed to fetch MCP registry: ${errorMessage(error)}`, {
       level: 'error',
+    })
+    logEvent('tengu_mcp_registry_fetch', {
+      source,
+      success: false,
+      url_count: 0,
+      duration_ms: Date.now() - startedAt,
     })
   }
 }
