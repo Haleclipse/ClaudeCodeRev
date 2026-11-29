@@ -1,5 +1,6 @@
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { getBranch, getDefaultBranch, getIsGit } from './git.js'
+import { memoizeWithTTLAsync } from './memoize.js'
 import { jsonParse } from './slowOperations.js'
 
 export type PrReviewState =
@@ -104,3 +105,99 @@ export async function fetchPrStatus(): Promise<PrStatus | null> {
     return null
   }
 }
+
+export type PrChecksSummary = {
+  passed: number
+  failed: number
+  pending: number
+}
+
+export type PrDetails = {
+  number: number
+  title: string
+  state: 'MERGED' | 'CLOSED' | 'DRAFT' | 'OPEN'
+  checks: PrChecksSummary
+  review: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
+}
+
+type StatusCheck = { conclusion?: string | null; status?: string | null }
+
+function summarizeStatusChecks(
+  rollup: StatusCheck[] | null | undefined,
+): PrChecksSummary {
+  let passed = 0
+  let failed = 0
+  let pending = 0
+  for (const check of rollup ?? []) {
+    const conclusion = check.conclusion?.toUpperCase()
+    if (
+      conclusion === 'SUCCESS' ||
+      conclusion === 'NEUTRAL' ||
+      conclusion === 'SKIPPED'
+    ) {
+      passed++
+    } else if (
+      conclusion == null ||
+      conclusion === 'ACTION_REQUIRED' ||
+      check.status?.toUpperCase() !== 'COMPLETED'
+    ) {
+      pending++
+    } else {
+      failed++
+    }
+  }
+  return { passed, failed, pending }
+}
+
+/**
+ * `gh pr view <ref>` with state, check rollup and review decision, cached for
+ * 30 seconds per ref. Returns null on any failure.
+ */
+export const fetchPrDetails = memoizeWithTTLAsync(
+  async (ref: string): Promise<PrDetails | null> => {
+    const { stdout, code } = await execFileNoThrow(
+      'gh',
+      [
+        'pr',
+        'view',
+        ref,
+        '--json',
+        'number,title,state,isDraft,statusCheckRollup,reviewDecision',
+      ],
+      { timeout: GH_TIMEOUT_MS, preserveOutputOnError: false },
+    )
+    if (code !== 0 || !stdout.trim()) return null
+    try {
+      const data = jsonParse(stdout) as {
+        number: number
+        title: string
+        state: string
+        isDraft: boolean
+        statusCheckRollup: StatusCheck[] | null
+        reviewDecision: string
+      }
+      return {
+        number: data.number,
+        title: data.title,
+        state:
+          data.state === 'MERGED'
+            ? 'MERGED'
+            : data.state === 'CLOSED'
+              ? 'CLOSED'
+              : data.isDraft
+                ? 'DRAFT'
+                : 'OPEN',
+        checks: summarizeStatusChecks(data.statusCheckRollup),
+        review:
+          data.reviewDecision === 'APPROVED' ||
+          data.reviewDecision === 'CHANGES_REQUESTED' ||
+          data.reviewDecision === 'REVIEW_REQUIRED'
+            ? data.reviewDecision
+            : null,
+      }
+    } catch {
+      return null
+    }
+  },
+  30_000,
+)
