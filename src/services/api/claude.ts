@@ -198,8 +198,10 @@ import {
 import { count } from '../../utils/array.js'
 import { insertBlockAfterToolResults } from '../../utils/contentArray.js'
 import { validateBoundedIntEnvVar } from '../../utils/envValidation.js'
+import { validateImagesForAPI } from '../../utils/imageValidation.js'
 import { safeParseJSON } from '../../utils/json.js'
 import { getInferenceProfileBackingModel } from '../../utils/model/bedrock.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { normalizeModelStringForAPI } from '../../utils/model/model.js'
 import {
   startSessionActivity,
@@ -1229,6 +1231,11 @@ async function* queryModel(
   queryCheckpoint('query_message_normalization_start')
   let inputMessages = messages
   let messagesForAPI = normalizeMessagesForAPI(inputMessages, filteredTools)
+  // Validate all images are within API size limits before sending
+  validateImagesForAPI(
+    messagesForAPI,
+    getImageLimits(options.model).maxBase64Size,
+  )
   queryCheckpoint('query_message_normalization_end')
 
   // Model-specific post-processing: strip tool-search-specific fields if the

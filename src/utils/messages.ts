@@ -150,7 +150,6 @@ import { logAntError, logForDebugging } from './debug.js'
 import { stripIdeContextTags } from './displayTags.js'
 import { hasEmbeddedSearchTools } from './embeddedTools.js'
 import { formatFileSize } from './format.js'
-import { validateImagesForAPI } from './imageValidation.js'
 import { safeParseJSON } from './json.js'
 import { logError, logMCPDebug } from './log.js'
 import { normalizeLegacyToolName } from './permissions/permissionRuleParser.js'
@@ -2430,9 +2429,6 @@ export function normalizeMessagesForAPI(
       }
     }
   }
-
-  // Validate all images are within API size limits before sending
-  validateImagesForAPI(sanitized)
 
   return sanitized
 }

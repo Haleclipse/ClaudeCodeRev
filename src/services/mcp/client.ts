@@ -45,6 +45,10 @@ import zipObject from 'lodash-es/zipObject.js'
 import pMap from 'p-map'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { Command } from '../../commands.js'
+import {
+  DEFAULT_IMAGE_LIMITS,
+  type ImageLimits,
+} from '../../constants/apiLimits.js'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { PRODUCT_URL } from '../../constants/product.js'
 import { MAX_MCP_RESULT_SIZE_CHARS_OVERRIDE } from '../../constants/toolLimits.js'
@@ -91,6 +95,7 @@ import {
 } from '../../utils/mcpValidation.js'
 import { WebSocketTransport } from '../../utils/mcpWebSocketTransport.js'
 import { memoizeWithLRU } from '../../utils/memoize.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { getWebSocketTLSOptions } from '../../utils/mtls.js'
 import {
   getProxyFetchOptions,
@@ -1893,6 +1898,9 @@ export const fetchToolsForClient = memoizeWithLRU(
                     meta,
                     signal: context.abortController.signal,
                     setAppState: context.setAppState,
+                    imageLimits: getImageLimits(
+                      context.options.mainLoopModel,
+                    ),
                     onProgress:
                       onProgress && toolUseId
                         ? progressData => {
@@ -2097,7 +2105,7 @@ export const fetchCommandsForClient = memoizeWithLRU(
           },
           argNames,
           source: 'mcp',
-          async getPromptForCommand(args: string) {
+          async getPromptForCommand(args: string, context) {
             const argsArray = args.split(' ')
             try {
               const connectedClient = await ensureConnectedClient(client)
@@ -2105,9 +2113,14 @@ export const fetchCommandsForClient = memoizeWithLRU(
                 name: prompt.name,
                 arguments: zipObject(argNames, argsArray),
               })
+              const imageLimits = getImageLimits(context.options.mainLoopModel)
               const transformed = await Promise.all(
                 result.messages.map(message =>
-                  transformResultContent(message.content, connectedClient.name),
+                  transformResultContent(
+                    message.content,
+                    connectedClient.name,
+                    imageLimits,
+                  ),
                 ),
               )
               return transformed.flat()
@@ -2150,6 +2163,7 @@ export async function callIdeRpc(
     tool: toolName,
     args,
     signal: createAbortController().signal,
+    imageLimits: DEFAULT_IMAGE_LIMITS,
   })
   return result.content
 }
@@ -2505,6 +2519,7 @@ export function prefetchAllMcpResources(
 export async function transformResultContent(
   resultContent: PromptMessage['content'],
   serverName: string,
+  imageLimits: ImageLimits,
 ): Promise<Array<ContentBlockParam>> {
   switch (resultContent.type) {
     case 'text':
@@ -2532,6 +2547,7 @@ export async function transformResultContent(
       const { block } = await maybeResizeAndDownsampleImageBlock({
         data: String(resultContent.data),
         mediaType: resultContent.mimeType,
+        limits: imageLimits,
       })
       return [block]
     }
@@ -2554,6 +2570,7 @@ export async function transformResultContent(
           const { block } = await maybeResizeAndDownsampleImageBlock({
             data: resource.blob,
             mediaType: resource.mimeType,
+            limits: imageLimits,
           })
           const content: MessageParam['content'] = []
           if (prefix) {
@@ -2666,6 +2683,7 @@ export async function transformMCPResult(
   result: unknown,
   tool: string, // Tool name for validation (e.g., "search")
   name: string, // Server name for transformation (e.g., "slack")
+  imageLimits: ImageLimits,
 ): Promise<TransformedMCPResult> {
   if (result && typeof result === 'object') {
     if ('toolResult' in result) {
@@ -2689,7 +2707,9 @@ export async function transformMCPResult(
     if ('content' in result && Array.isArray(result.content)) {
       const transformedContent = (
         await Promise.all(
-          result.content.map(item => transformResultContent(item, name)),
+          result.content.map(item =>
+            transformResultContent(item, name, imageLimits),
+          ),
         )
       ).flat()
       return {
@@ -2724,9 +2744,15 @@ export async function processMCPResult(
   result: unknown,
   tool: string, // Tool name for validation (e.g., "search")
   name: string, // Server name for IDE check and transformation (e.g., "slack")
+  imageLimits: ImageLimits,
   hasResultSizeAnnotation = false,
 ): Promise<MCPToolResult> {
-  const { content, type, schema } = await transformMCPResult(result, tool, name)
+  const { content, type, schema } = await transformMCPResult(
+    result,
+    tool,
+    name,
+    imageLimits,
+  )
 
   // IDE tools are not going to the model directly, so we don't need to
   // handle large output.
@@ -2832,6 +2858,7 @@ export async function callMCPToolWithUrlElicitationRetry({
   callToolFn = callMCPTool,
   handleElicitation,
   hasResultSizeAnnotation = false,
+  imageLimits,
 }: {
   client: ConnectedMCPServer
   clientConnection: MCPServerConnection
@@ -2850,6 +2877,7 @@ export async function callMCPToolWithUrlElicitationRetry({
     signal: AbortSignal
     onProgress?: (data: MCPProgress) => void
     hasResultSizeAnnotation?: boolean
+    imageLimits: ImageLimits
   }) => Promise<MCPToolCallResult>
   /** Handler for URL elicitations when no hook handles them.
    * In print/SDK mode, delegates to structuredIO. In REPL, falls back to queue. */
@@ -2860,6 +2888,7 @@ export async function callMCPToolWithUrlElicitationRetry({
   ) => Promise<ElicitResult>
   /** Tool declares anthropic/maxResultSizeChars; passed through to processMCPResult. */
   hasResultSizeAnnotation?: boolean
+  imageLimits: ImageLimits
 }): Promise<MCPToolCallResult> {
   const MAX_URL_ELICITATION_RETRIES = 3
   for (let attempt = 0; ; attempt++) {
@@ -2872,6 +2901,7 @@ export async function callMCPToolWithUrlElicitationRetry({
         signal,
         onProgress,
         hasResultSizeAnnotation,
+        imageLimits,
       })
     } catch (error) {
       // The MCP SDK's Protocol creates plain McpError (not UrlElicitationRequiredError)
@@ -3041,6 +3071,7 @@ async function callMCPTool({
   signal,
   onProgress,
   hasResultSizeAnnotation = false,
+  imageLimits,
 }: {
   client: ConnectedMCPServer
   tool: string
@@ -3049,6 +3080,7 @@ async function callMCPTool({
   signal: AbortSignal
   onProgress?: (data: MCPProgress) => void
   hasResultSizeAnnotation?: boolean
+  imageLimits: ImageLimits
 }): Promise<{
   content: MCPToolResult
   _meta?: Record<string, unknown>
@@ -3184,6 +3216,7 @@ async function callMCPTool({
       result,
       tool,
       name,
+      imageLimits,
       hasResultSizeAnnotation,
     )
     return {

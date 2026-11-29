@@ -24,7 +24,10 @@ import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
-import { ImageSizeError } from './utils/imageValidation.js'
+import {
+  ImageSizeError,
+  validateImagesForAPI,
+} from './utils/imageValidation.js'
 import { ImageResizeError } from './utils/imageResizer.js'
 import { findToolByName, type ToolUseContext } from './Tool.js'
 import { asSystemPrompt, type SystemPrompt } from './utils/systemPromptType.js'
@@ -83,6 +86,7 @@ import {
   getRuntimeMainLoopModel,
   renderModelName,
 } from './utils/model/model.js'
+import { getImageLimits } from './utils/model/imageLimits.js'
 import {
   doesMostRecentAssistantMessageExceed200k,
   finalContextTokensFromLastResponse,
@@ -901,12 +905,16 @@ async function* queryLoop(
               for (const result of streamingToolExecutor.getCompletedResults()) {
                 if (result.message) {
                   yield result.message
-                  toolResults.push(
-                    ...normalizeMessagesForAPI(
-                      [result.message],
-                      toolUseContext.options.tools,
-                    ).filter(_ => _.type === 'user'),
+                  const normalized = normalizeMessagesForAPI(
+                    [result.message],
+                    toolUseContext.options.tools,
                   )
+                  validateImagesForAPI(
+                    normalized,
+                    getImageLimits(toolUseContext.options.mainLoopModel)
+                      .maxBase64Size,
+                  )
+                  toolResults.push(...normalized.filter(_ => _.type === 'user'))
                 }
               }
             }
@@ -1445,12 +1453,15 @@ async function* queryLoop(
           toolDeferred = true
         }
 
-        toolResults.push(
-          ...normalizeMessagesForAPI(
-            [update.message],
-            toolUseContext.options.tools,
-          ).filter(_ => _.type === 'user'),
+        const normalized = normalizeMessagesForAPI(
+          [update.message],
+          toolUseContext.options.tools,
         )
+        validateImagesForAPI(
+          normalized,
+          getImageLimits(toolUseContext.options.mainLoopModel).maxBase64Size,
+        )
+        toolResults.push(...normalized.filter(_ => _.type === 'user'))
       }
       if (update.newContext) {
         updatedToolUseContext = {

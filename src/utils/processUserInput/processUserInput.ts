@@ -51,6 +51,7 @@ import {
   createSystemMessage,
   createUserMessage,
 } from '../messages.js'
+import { getImageLimits } from '../model/imageLimits.js'
 import { queryCheckpoint } from '../queryProfiler.js'
 import { parseSlashCommand } from '../slashCommandParsing.js'
 import { isUltraplanEnabled } from '../ultraplan/config.js'
@@ -295,6 +296,7 @@ async function processUserInputBase(
 
   // Collect image metadata texts for isMeta message
   const imageMetadataTexts: string[] = []
+  const imageLimits = getImageLimits(context.options.mainLoopModel)
 
   // Normalized view of `input` with image blocks resized. For string input
   // this is just `input`; for array input it's the processed blocks. We pass
@@ -311,7 +313,10 @@ async function processUserInputBase(
     const processedBlocks: ContentBlockParam[] = []
     for (const block of input) {
       if (block.type === 'image') {
-        const resized = await maybeResizeAndDownsampleImageContentBlock(block)
+        const resized = await maybeResizeAndDownsampleImageContentBlock(
+          block,
+          imageLimits,
+        )
         // Collect image metadata for isMeta message
         if (resized.dimensions) {
           const metadataText = createImageMetadataText(resized.dimensions)
@@ -365,6 +370,7 @@ async function processUserInputBase(
         resized: await maybeResizeAndDownsampleImageBlock({
           data: pastedImage.content,
           mediaType: pastedImage.mediaType,
+          limits: imageLimits,
         }),
         originalDimensions: pastedImage.dimensions,
         sourcePath:

@@ -70,6 +70,7 @@ import type {
   ImageBlockParam,
 } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { maybeResizeAndDownsampleImageBlock } from './imageResizer.js'
+import { getImageLimits } from './model/imageLimits.js'
 import type { PastedContent } from './config.js'
 import { getGlobalConfig } from './config.js'
 import {
@@ -229,7 +230,10 @@ import { jsonStringify } from './slowOperations.js'
 import { isPDFExtension } from './pdfUtils.js'
 import { getLocalISODate } from '../constants/common.js'
 import { getPDFPageCount } from './pdf.js'
-import { PDF_AT_MENTION_INLINE_THRESHOLD } from '../constants/apiLimits.js'
+import {
+  type ImageLimits,
+  PDF_AT_MENTION_INLINE_THRESHOLD,
+} from '../constants/apiLimits.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
 import {
   findRelevantMemories,
@@ -773,6 +777,7 @@ export async function getAttachments(
   querySource?: QuerySource,
   options?: { skipSkillDiscovery?: boolean },
 ): Promise<Attachment[]> {
+  const imageLimits = getImageLimits(toolUseContext.options.mainLoopModel)
   if (
     isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ATTACHMENTS) ||
     isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)
@@ -781,7 +786,7 @@ export async function getAttachments(
     // getAttachmentMessages runs — returning [] here silently drops them.
     // Coworker runs with --bare and depends on task-notification for
     // mid-tool-call notifications from Local*Task/Remote*Task.
-    return getQueuedCommandAttachments(queuedCommands)
+    return getQueuedCommandAttachments(queuedCommands, imageLimits)
   }
 
   // This will slow down submissions
@@ -850,7 +855,9 @@ export async function getAttachments(
     // main thread gets agentId===undefined, subagents get their own agentId.
     // Must run for all threads or subagent notifications drain into the void
     // (removed from queue by removeFromQueue but never attached).
-    maybe('queued_commands', () => getQueuedCommandAttachments(queuedCommands)),
+    maybe('queued_commands', () =>
+      getQueuedCommandAttachments(queuedCommands, imageLimits),
+    ),
     maybe('date_change', () =>
       Promise.resolve(getDateChangeAttachments(messages)),
     ),
@@ -1063,6 +1070,7 @@ const INLINE_NOTIFICATION_MODES = new Set(['prompt', 'task-notification'])
 
 export async function getQueuedCommandAttachments(
   queuedCommands: QueuedCommand[],
+  imageLimits: ImageLimits,
 ): Promise<Attachment[]> {
   if (!queuedCommands) {
     return []
@@ -1077,7 +1085,10 @@ export async function getQueuedCommandAttachments(
   )
   return Promise.all(
     filtered.map(async _ => {
-      const imageBlocks = await buildImageContentBlocks(_.pastedContents)
+      const imageBlocks = await buildImageContentBlocks(
+        _.pastedContents,
+        imageLimits,
+      )
       let prompt: string | Array<ContentBlockParam> = _.value
       if (imageBlocks.length > 0) {
         // Build content block array with text + images so the model sees them
@@ -1121,6 +1132,7 @@ export function getAgentPendingMessageAttachments(
 
 async function buildImageContentBlocks(
   pastedContents: Record<number, PastedContent> | undefined,
+  imageLimits: ImageLimits,
 ): Promise<ImageBlockParam[]> {
   if (!pastedContents) {
     return []
@@ -1134,6 +1146,7 @@ async function buildImageContentBlocks(
       const { block } = await maybeResizeAndDownsampleImageBlock({
         data: img.content,
         mediaType: img.mediaType,
+        limits: imageLimits,
       })
       return block
     }),
@@ -2143,7 +2156,12 @@ export async function getChangedFiles(
         // For non-text files (images), apply the same token limit logic as FileReadTool
         if (result.data.type === 'image') {
           try {
-            const data = await readImageWithTokenBudget(normalizedPath)
+            const data = await readImageWithTokenBudget(
+              normalizedPath,
+              undefined,
+              undefined,
+              getImageLimits(toolUseContext.options.mainLoopModel),
+            )
             return {
               type: 'edited_image_file' as const,
               filename: normalizedPath,

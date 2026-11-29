@@ -1,11 +1,7 @@
 import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
 import { basename, extname, isAbsolute, join } from 'path'
-import {
-  IMAGE_MAX_HEIGHT,
-  IMAGE_MAX_WIDTH,
-  IMAGE_TARGET_RAW_SIZE,
-} from '../constants/apiLimits.js'
+import type { ImageLimits } from '../constants/apiLimits.js'
 import { getImageProcessor } from '../tools/FileReadTool/imageProcessor.js'
 import { logForDebugging } from './debug.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
@@ -114,7 +110,9 @@ export async function hasImageInClipboard(): Promise<boolean> {
   return result.code === 0
 }
 
-export async function getImageFromClipboard(): Promise<ImageWithDimensions | null> {
+export async function getImageFromClipboard(
+  limits: ImageLimits,
+): Promise<ImageWithDimensions | null> {
   // Fast path: native NSPasteboard reader (macOS only). Reads PNG bytes
   // directly in-process and downsamples via CoreGraphics if over the
   // dimension cap. ~5ms cold, sub-ms warm — vs. ~1.5s for the osascript
@@ -128,7 +126,7 @@ export async function getImageFromClipboard(): Promise<ImageWithDimensions | nul
       if (!readClipboard) {
         throw new Error('native clipboard reader unavailable')
       }
-      const native = readClipboard(IMAGE_MAX_WIDTH, IMAGE_MAX_HEIGHT)
+      const native = readClipboard(limits.maxWidth, limits.maxHeight)
       if (!native) {
         return null
       }
@@ -138,11 +136,12 @@ export async function getImageFromClipboard(): Promise<ImageWithDimensions | nul
       // the osascript path uses (degrades to JPEG if needed). Cheap if
       // already under: just a sharp metadata read.
       const buffer: Buffer = native.png
-      if (buffer.length > IMAGE_TARGET_RAW_SIZE) {
+      if (buffer.length > limits.targetRawSize) {
         const resized = await maybeResizeAndDownsampleImageBuffer(
           buffer,
           buffer.length,
           'png',
+          limits,
         )
         return {
           base64: resized.buffer.toString('base64'),
@@ -209,6 +208,7 @@ export async function getImageFromClipboard(): Promise<ImageWithDimensions | nul
       imageBuffer,
       imageBuffer.length,
       'png',
+      limits,
     )
     const base64Image = resized.buffer.toString('base64')
 
@@ -336,6 +336,7 @@ export function asImageFilePath(text: string): string | null {
  */
 export async function tryReadImageFromPath(
   text: string,
+  limits: ImageLimits,
 ): Promise<(ImageWithDimensions & { path: string }) | null> {
   // Strip terminal added spaces or quotes to dragged in paths
   const cleanedPath = asImageFilePath(text)
@@ -388,6 +389,7 @@ export async function tryReadImageFromPath(
     imageBuffer,
     imageBuffer.length,
     ext,
+    limits,
   )
   const base64Image = resized.buffer.toString('base64')
 

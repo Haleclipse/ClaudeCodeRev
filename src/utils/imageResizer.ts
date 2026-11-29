@@ -3,11 +3,8 @@ import type {
   ImageBlockParam,
 } from '@anthropic-ai/sdk/resources/messages.mjs'
 import {
-  API_IMAGE_MAX_BASE64_SIZE,
-  IMAGE_MAX_HEIGHT,
-  IMAGE_MAX_WIDTH,
-  IMAGE_TARGET_RAW_SIZE,
   IMAGE_TOKEN_BUDGET,
+  type ImageLimits,
 } from '../constants/apiLimits.js'
 import { logEvent } from '../services/analytics/index.js'
 import {
@@ -171,6 +168,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
   imageBuffer: Buffer,
   originalSize: number,
   ext: string,
+  limits: ImageLimits,
 ): Promise<ResizeResult> {
   if (imageBuffer.length === 0) {
     // Empty buffer would fall through the catch block below (sharp throws
@@ -190,7 +188,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
 
     // If dimensions aren't available from metadata
     if (!metadata.width || !metadata.height) {
-      if (originalSize > IMAGE_TARGET_RAW_SIZE) {
+      if (originalSize > limits.targetRawSize) {
         logEvent('tengu_image_resize', {
           over_byte_limit: true,
           over_dimension_limit: false,
@@ -216,9 +214,9 @@ export async function maybeResizeAndDownsampleImageBuffer(
 
     // Check if the original file just works
     if (
-      originalSize <= IMAGE_TARGET_RAW_SIZE &&
-      width <= IMAGE_MAX_WIDTH &&
-      height <= IMAGE_MAX_HEIGHT
+      originalSize <= limits.targetRawSize &&
+      width <= limits.maxWidth &&
+      height <= limits.maxHeight
     ) {
       return {
         buffer: imageBuffer,
@@ -233,11 +231,11 @@ export async function maybeResizeAndDownsampleImageBuffer(
     }
 
     const needsDimensionResize =
-      width > IMAGE_MAX_WIDTH || height > IMAGE_MAX_HEIGHT
+      width > limits.maxWidth || height > limits.maxHeight
     const isPng = normalizedMediaType === 'png'
 
     logEvent('tengu_image_resize', {
-      over_byte_limit: originalSize > IMAGE_TARGET_RAW_SIZE,
+      over_byte_limit: originalSize > limits.targetRawSize,
       over_dimension_limit: needsDimensionResize,
       original_size_bytes: originalSize,
       original_width: originalWidth,
@@ -246,14 +244,14 @@ export async function maybeResizeAndDownsampleImageBuffer(
 
     // If dimensions are within limits but file is too large, try compression first
     // This preserves full resolution when possible
-    if (!needsDimensionResize && originalSize > IMAGE_TARGET_RAW_SIZE) {
+    if (!needsDimensionResize && originalSize > limits.targetRawSize) {
       // For PNGs, try PNG compression first to preserve transparency
       if (isPng) {
         // Create fresh sharp instance for each compression attempt
         const pngCompressed = await sharp(imageBuffer)
           .png({ compressionLevel: 9, palette: true })
           .toBuffer()
-        if (pngCompressed.length <= IMAGE_TARGET_RAW_SIZE) {
+        if (pngCompressed.length <= limits.targetRawSize) {
           return {
             buffer: pngCompressed,
             mediaType: 'png',
@@ -272,7 +270,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
         const compressedBuffer = await sharp(imageBuffer)
           .jpeg({ quality })
           .toBuffer()
-        if (compressedBuffer.length <= IMAGE_TARGET_RAW_SIZE) {
+        if (compressedBuffer.length <= limits.targetRawSize) {
           return {
             buffer: compressedBuffer,
             mediaType: 'jpeg',
@@ -289,14 +287,14 @@ export async function maybeResizeAndDownsampleImageBuffer(
     }
 
     // Constrain dimensions if needed
-    if (width > IMAGE_MAX_WIDTH) {
-      height = Math.round((height * IMAGE_MAX_WIDTH) / width)
-      width = IMAGE_MAX_WIDTH
+    if (width > limits.maxWidth) {
+      height = Math.round((height * limits.maxWidth) / width)
+      width = limits.maxWidth
     }
 
-    if (height > IMAGE_MAX_HEIGHT) {
-      width = Math.round((width * IMAGE_MAX_HEIGHT) / height)
-      height = IMAGE_MAX_HEIGHT
+    if (height > limits.maxHeight) {
+      width = Math.round((width * limits.maxHeight) / height)
+      height = limits.maxHeight
     }
 
     // IMPORTANT: Always create fresh sharp(imageBuffer) instances for each operation.
@@ -312,7 +310,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
       .toBuffer()
 
     // If still too large after resize, try compression
-    if (resizedImageBuffer.length > IMAGE_TARGET_RAW_SIZE) {
+    if (resizedImageBuffer.length > limits.targetRawSize) {
       // For PNGs, try PNG compression first to preserve transparency
       if (isPng) {
         const pngCompressed = await sharp(imageBuffer)
@@ -322,7 +320,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
           })
           .png({ compressionLevel: 9, palette: true })
           .toBuffer()
-        if (pngCompressed.length <= IMAGE_TARGET_RAW_SIZE) {
+        if (pngCompressed.length <= limits.targetRawSize) {
           return {
             buffer: pngCompressed,
             mediaType: 'png',
@@ -345,7 +343,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
           })
           .jpeg({ quality })
           .toBuffer()
-        if (compressedBuffer.length <= IMAGE_TARGET_RAW_SIZE) {
+        if (compressedBuffer.length <= limits.targetRawSize) {
           return {
             buffer: compressedBuffer,
             mediaType: 'jpeg',
@@ -421,11 +419,11 @@ export async function maybeResizeAndDownsampleImageBuffer(
       imageBuffer[1] === 0x50 &&
       imageBuffer[2] === 0x4e &&
       imageBuffer[3] === 0x47 &&
-      (imageBuffer.readUInt32BE(16) > IMAGE_MAX_WIDTH ||
-        imageBuffer.readUInt32BE(20) > IMAGE_MAX_HEIGHT)
+      (imageBuffer.readUInt32BE(16) > limits.maxWidth ||
+        imageBuffer.readUInt32BE(20) > limits.maxHeight)
 
     // If original image's base64 encoding is within API limit, allow it through uncompressed
-    if (base64Size <= API_IMAGE_MAX_BASE64_SIZE && !overDim) {
+    if (base64Size <= limits.maxBase64Size && !overDim) {
       logEvent('tengu_image_resize_fallback', {
         original_size_bytes: originalSize,
         base64_size_bytes: base64Size,
@@ -437,10 +435,10 @@ export async function maybeResizeAndDownsampleImageBuffer(
     // Image is too large and we failed to compress it - fail with user-friendly error
     throw new ImageResizeError(
       overDim
-        ? `Unable to resize image — dimensions exceed the ${IMAGE_MAX_WIDTH}x${IMAGE_MAX_HEIGHT}px limit and image processing failed. ` +
+        ? `Unable to resize image — dimensions exceed the ${limits.maxWidth}x${limits.maxHeight}px limit and image processing failed. ` +
             `Please resize the image to reduce its pixel dimensions.`
         : `Unable to resize image (${formatFileSize(originalSize)} raw, ${formatFileSize(base64Size)} base64). ` +
-            `The image exceeds the 5MB API limit and compression failed. ` +
+            `The image exceeds the ${formatFileSize(limits.maxBase64Size)} API limit and compression failed. ` +
             `Please resize the image manually or use a smaller image.`,
     )
   }
@@ -462,9 +460,11 @@ export interface ImageBlockWithDimensions {
 export async function maybeResizeAndDownsampleImageBlock({
   data,
   mediaType,
+  limits,
 }: {
   data: Buffer | string
   mediaType: string | undefined
+  limits: ImageLimits
 }): Promise<ImageBlockWithDimensions> {
   // Decode base64 to buffer
   const imageBuffer = Buffer.isBuffer(data) ? data : Buffer.from(data, 'base64')
@@ -479,6 +479,7 @@ export async function maybeResizeAndDownsampleImageBlock({
     imageBuffer,
     imageBuffer.length,
     ext,
+    limits,
   )
   const base64 = resized.buffer.toString('base64')
   const resizedMediaType =
@@ -529,6 +530,7 @@ export async function maybeResizeAndDownsampleImageBlock({
  */
 export async function maybeResizeAndDownsampleImageContentBlock(
   imageBlock: ImageBlockParam,
+  limits: ImageLimits,
 ): Promise<ImageBlockWithDimensions> {
   // Only process base64 images
   if (imageBlock.source.type !== 'base64') {
@@ -537,6 +539,7 @@ export async function maybeResizeAndDownsampleImageContentBlock(
   return maybeResizeAndDownsampleImageBlock({
     data: imageBlock.source.data,
     mediaType: imageBlock.source.media_type,
+    limits,
   })
 }
 
@@ -557,7 +560,7 @@ export async function maybeResizeAndDownsampleImageContentBlock(
  */
 export async function compressImageBuffer(
   imageBuffer: Buffer,
-  maxBytes: number = IMAGE_TARGET_RAW_SIZE,
+  maxBytes: number,
   originalMediaType?: string,
 ): Promise<CompressedImageResult> {
   // Extract format from originalMediaType if provided (e.g., "image/png" -> "png")
@@ -659,7 +662,7 @@ export async function compressImageBufferWithTokenLimit(
  */
 export async function compressImageBlock(
   imageBlock: ImageBlockParam,
-  maxBytes: number = IMAGE_TARGET_RAW_SIZE,
+  maxBytes: number,
 ): Promise<ImageBlockParam> {
   // Only process base64 images
   if (imageBlock.source.type !== 'base64') {
