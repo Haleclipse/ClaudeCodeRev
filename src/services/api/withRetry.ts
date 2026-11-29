@@ -12,6 +12,7 @@ import { logForDebugging } from 'src/utils/debug.js'
 import { logError } from 'src/utils/log.js'
 import { createSystemAPIErrorMessage } from 'src/utils/messages.js'
 import { getAPIProviderForStatsig } from 'src/utils/model/providers.js'
+import { getSdkOAuthTokenRefreshCallback } from '../../bootstrap/state.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
@@ -52,6 +53,9 @@ const abortError = () => new APIUserAbortError()
 const DEFAULT_MAX_RETRIES = 10
 const FLOOR_OUTPUT_TOKENS = 3000
 const MAX_529_RETRIES = 3
+// CCR (CLAUDE_CODE_REMOTE) 401/403: bounded retries at a fixed delay
+const MAX_REMOTE_AUTH_RETRIES = 2
+const REMOTE_AUTH_RETRY_DELAY_MS = 1000
 export const BASE_DELAY_MS = 500
 // Without persistent retry, a computed retry delay above this fails the request
 // instead of waiting
@@ -109,6 +113,14 @@ function isPersistentRetryEnabled(): boolean {
 function isTransientCapacityError(error: unknown): boolean {
   return (
     is529Error(error) || (error instanceof APIError && error.status === 429)
+  )
+}
+
+function isRemoteAuthError(error: unknown): boolean {
+  return (
+    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+    error instanceof APIError &&
+    (error.status === 401 || error.status === 403)
   )
 }
 
@@ -194,6 +206,7 @@ export async function* withRetry<T>(
   let consecutive529Errors = options.initialConsecutive529Errors ?? 0
   let lastError: unknown
   let persistentAttempt = 0
+  let remoteAuthRetries = 0
   let onErrorRetried = false
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     if (options.signal?.aborted) {
@@ -254,6 +267,14 @@ export async function* withRetry<T>(
           const failedAccessToken = getClaudeAIOAuthTokens()?.accessToken
           if (failedAccessToken) {
             await handleOAuth401Error(failedAccessToken)
+            // With an SDK OAuth refresh callback registered, an unchanged
+            // token after the refresh attempt fails without retrying it
+            if (
+              getSdkOAuthTokenRefreshCallback() !== null &&
+              getClaudeAIOAuthTokens()?.accessToken === failedAccessToken
+            ) {
+              throw new CannotRetryError(lastError, retryContext)
+            }
           }
         }
         client = await getClient()
@@ -261,6 +282,9 @@ export async function* withRetry<T>(
 
       return await operation(client, attempt, retryContext)
     } catch (error) {
+      if (error instanceof CannotRetryError) {
+        throw error
+      }
       lastError = error
       logForDebugging(
         `API error (attempt ${attempt}/${maxRetries + 1}): ${error instanceof APIError ? `${error.status} ${error.message}` : errorMessage(error)}`,
@@ -386,6 +410,13 @@ export async function* withRetry<T>(
         throw new CannotRetryError(error, retryContext)
       }
 
+      if (isRemoteAuthError(error)) {
+        if (remoteAuthRetries >= MAX_REMOTE_AUTH_RETRIES) {
+          throw new CannotRetryError(error, retryContext)
+        }
+        remoteAuthRetries++
+      }
+
       // AWS/GCP errors aren't always APIError, but can be retried
       const handledCloudAuthError =
         handleAwsCredentialError(error) || handleGcpCredentialError(error)
@@ -473,6 +504,8 @@ export async function* withRetry<T>(
           ),
           PERSISTENT_RESET_CAP_MS,
         )
+      } else if (isRemoteAuthError(error)) {
+        delayMs = REMOTE_AUTH_RETRY_DELAY_MS
       } else {
         delayMs = getRetryDelay(attempt, retryAfter)
         if (!isPersistentRetryEnabled() && delayMs > MAX_RETRY_AFTER_WAIT_MS) {
@@ -734,10 +767,7 @@ function shouldRetry(error: APIError): boolean {
   // transient blip (auth service flap, network hiccup) rather than bad
   // credentials. Bypass x-should-retry:false — the server assumes we'd retry
   // the same bad key, but our key is fine.
-  if (
-    isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
-    (error.status === 401 || error.status === 403)
-  ) {
+  if (isRemoteAuthError(error)) {
     return true
   }
 
@@ -750,6 +780,16 @@ function shouldRetry(error: APIError): boolean {
 
   // Check for max tokens context overflow errors that we can handle
   if (parseMaxTokensContextOverflowError(error)) {
+    return true
+  }
+
+  // With an SDK OAuth refresh callback, 401 / token revoked are retryable
+  // (the main retry loop refreshes the token first)
+  if (
+    getSdkOAuthTokenRefreshCallback() !== null &&
+    getClaudeAIOAuthTokens()?.accessToken &&
+    (error.status === 401 || isOAuthTokenRevokedError(error))
+  ) {
     return true
   }
 
@@ -787,12 +827,6 @@ function shouldRetry(error: APIError): boolean {
   // Retry on lock timeouts.
   if (error.status === 409) return true
 
-  // Retry on rate limits, but not for ClaudeAI Subscription users
-  // Enterprise users can retry because they typically use PAYG instead of rate limits
-  if (error.status === 429) {
-    return !isClaudeAISubscriber() || isEnterpriseSubscriber()
-  }
-
   // Clear API key cache on 401 and allow retry.
   // OAuth token handling is done in the main retry loop via handleOAuth401Error.
   if (error.status === 401) {
@@ -803,6 +837,12 @@ function shouldRetry(error: APIError): boolean {
   // Retry on 403 "token revoked" (same refresh logic as 401, see above)
   if (isOAuthTokenRevokedError(error)) {
     return true
+  }
+
+  // Retry on rate limits, but not for ClaudeAI Subscription users
+  // Enterprise users can retry because they typically use PAYG instead of rate limits
+  if (error.status === 429) {
+    return !isClaudeAISubscriber() || isEnterpriseSubscriber()
   }
 
   // Retry internal errors.

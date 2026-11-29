@@ -12,6 +12,7 @@ import { getModelStrings } from 'src/utils/model/modelStrings.js'
 import { getAPIProvider } from 'src/utils/model/providers.js'
 import {
   getIsNonInteractiveSession,
+  getSdkOAuthTokenRefreshCallback,
   preferThirdPartyAuthentication,
 } from '../bootstrap/state.js'
 import {
@@ -95,6 +96,17 @@ function isManagedOAuthContext(): boolean {
     process.env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop'
   )
 }
+
+/**
+ * Entrypoints whose SDK host can refresh OAuth tokens: with
+ * CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH set, headless mode registers a callback
+ * that requests a new token over the oauth_token_refresh control request.
+ */
+export const SDK_OAUTH_REFRESH_ENTRYPOINTS = new Set([
+  'claude-desktop',
+  'local-agent',
+  'claude-vscode',
+])
 
 /** Whether we are supporting direct 1P auth. */
 // this code is closely related to getAuthTokenSource
@@ -1380,6 +1392,31 @@ async function handleOAuth401ErrorImpl(
   const currentTokens = await getClaudeAIOAuthTokensAsync()
 
   if (!currentTokens?.refreshToken) {
+    // No local refresh token: ask the SDK host for a new token if it
+    // registered a getOAuthToken callback
+    const sdkRefresh = getSdkOAuthTokenRefreshCallback()
+    if (sdkRefresh) {
+      try {
+        const newToken = await sdkRefresh()
+        if (newToken && newToken !== failedAccessToken) {
+          process.env.CLAUDE_CODE_OAUTH_TOKEN = newToken
+          clearOAuthTokenCache()
+          logEvent('tengu_oauth_401_sdk_callback_refreshed', {})
+          return true
+        }
+        logForDebugging(
+          newToken === null
+            ? 'SDK getOAuthToken callback returned null (no token available)'
+            : 'SDK getOAuthToken callback returned the same expired token; treating as no refresh',
+          { level: newToken === null ? 'debug' : 'error' },
+        )
+      } catch (error) {
+        logForDebugging(
+          `SDK getOAuthToken callback failed: ${error instanceof Error ? error.message : String(error)}`,
+          { level: 'error' },
+        )
+      }
+    }
     return false
   }
 
