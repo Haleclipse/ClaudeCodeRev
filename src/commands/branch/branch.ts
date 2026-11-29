@@ -1,5 +1,5 @@
 import { randomUUID, type UUID } from 'crypto'
-import { mkdir, readFile, writeFile } from 'fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'fs/promises'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { logEvent } from '../../services/analytics/index.js'
@@ -19,6 +19,7 @@ import {
   getTranscriptPath,
   getTranscriptPathForSession,
   isTranscriptMessage,
+  MAX_TRANSCRIPT_READ_BYTES,
   saveCustomTitle,
   searchSessionsByCustomTitle,
 } from '../../utils/sessionStorage.js'
@@ -75,6 +76,23 @@ async function createFork(customTitle?: string): Promise<{
 
   // Ensure project directory exists
   await mkdir(projectDir, { recursive: true, mode: 0o700 })
+
+  // Check the transcript size before reading it
+  let transcriptSize: number
+  try {
+    transcriptSize = (await stat(currentTranscriptPath)).size
+  } catch (error) {
+    if (isENOENT(error)) {
+      throw new Error('No conversation to branch')
+    }
+    logError(error)
+    throw error
+  }
+  if (transcriptSize > MAX_TRANSCRIPT_READ_BYTES) {
+    throw new Error(
+      `Conversation transcript is too large to branch (${transcriptSize} bytes)`,
+    )
+  }
 
   // Read current transcript file
   let transcriptContent: Buffer
