@@ -76,6 +76,7 @@ export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
  */
 export async function createDefaultCloudEnvironment(
   name = 'Default',
+  signal?: AbortSignal,
 ): Promise<EnvironmentResource> {
   const accessToken = getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
@@ -115,6 +116,7 @@ export async function createDefaultCloudEnvironment(
         'x-organization-uuid': orgUUID,
       },
       timeout: 15000,
+      signal,
     },
   )
   return response.data

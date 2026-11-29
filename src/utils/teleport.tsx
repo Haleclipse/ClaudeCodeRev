@@ -45,7 +45,7 @@ import {
   parseGitRemote,
 } from './detectRepository.js'
 import { isEnvTruthy } from './envUtils.js'
-import { TeleportOperationError, toError } from './errors.js'
+import { errorMessage, TeleportOperationError, toError } from './errors.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { truncateToWidth } from './format.js'
 import { findGitRoot, getDefaultBranch, getIsClean, gitExe } from './git.js'
@@ -66,7 +66,10 @@ import {
   getOAuthHeaders,
   type SessionResource,
 } from './teleport/api.js'
-import { fetchEnvironments } from './teleport/environments.js'
+import {
+  createDefaultCloudEnvironment,
+  fetchEnvironments,
+} from './teleport/environments.js'
 import { createAndUploadGitBundle } from './teleport/gitBundle.js'
 
 export type TeleportResult = {
@@ -1010,10 +1013,11 @@ export async function teleportToRemote(options: {
   useBundle?: boolean
   /**
    * Called with a user-facing message when the bundle path is attempted but
-   * fails. The wrapper stderr.writes it (pre-REPL). Remote-agent callers
+   * fails (kind 'bundle'), or when no environment exists and creating the
+   * default cloud environment fails (kind 'env_create'). The wrapper stderr.writes it (pre-REPL). Remote-agent callers
    * capture it to include in their throw (in-REPL, Ink-rendered).
    */
-  onBundleFail?: (message: string) => void
+  onBundleFail?: (message: string, kind?: 'env_create' | 'bundle') => void
   /**
    * Called with "<status> <statusText>: <body>" when the create-session
    * request returns a non-success status.
@@ -1151,6 +1155,89 @@ export async function teleportToRemote(options: {
         title: sessionData.title || requestBody.title,
       }
     }
+
+    // Fetch available environments. Selected before source detection, title
+    // generation and bundling. An empty list auto-creates the default cloud
+    // environment.
+    let environments = await fetchEnvironments()
+    if (environments.length === 0) {
+      try {
+        environments = [await createDefaultCloudEnvironment(undefined, signal)]
+        logForDebugging('[teleportToRemote] Auto-created default cloud env')
+      } catch (err) {
+        logForDebugging(
+          `[teleportToRemote] auto-create env failed: ${errorMessage(err)}`,
+          { level: 'warn' },
+        )
+        options.onBundleFail?.(
+          'Could not create a cloud environment. Set one up at https://claude.ai/code/onboarding?magic=env-setup',
+          'env_create',
+        )
+        return null
+      }
+    }
+
+    logForDebugging(
+      `Available environments: ${environments.map(e => `${e.environment_id} (${e.name}, ${e.kind})`).join(', ')}`,
+    )
+
+    // Select environment based on settings, then anthropic_cloud preference, then first available.
+    // Prefer anthropic_cloud environments over byoc: anthropic_cloud environments (e.g. "Default")
+    // are the standard compute environments with full repo access, whereas byoc environments
+    // (e.g. "monorepo") are user-owned compute that may not support the current repository.
+    const defaultEnvironmentId =
+      getSettings_DEPRECATED()?.remote?.defaultEnvironmentId
+    let defaultEnv = defaultEnvironmentId
+      ? environments.find(env => env.environment_id === defaultEnvironmentId)
+      : undefined
+    let cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
+    // With useDefaultEnvironment, do not fall through to a BYOC env that may
+    // not support the current repo or the requested permission mode when
+    // neither the configured default nor an anthropic_cloud env is listed.
+    // Retry once for eventual consistency, then fail loudly.
+    if (options.useDefaultEnvironment && !defaultEnv && !cloudEnv) {
+      logForDebugging(
+        `No configured default or anthropic_cloud in env list (${environments.length} envs); retrying fetchEnvironments`,
+      )
+      environments = await fetchEnvironments()
+      defaultEnv = defaultEnvironmentId
+        ? environments.find(env => env.environment_id === defaultEnvironmentId)
+        : undefined
+      cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
+      if (!defaultEnv && !cloudEnv) {
+        logError(
+          new Error(
+            `No configured default or anthropic_cloud environment available after retry (got: ${environments.map(e => `${e.name} (${e.kind})`).join(', ')}${defaultEnvironmentId ? `; configured default ${defaultEnvironmentId} not in list` : ''}). Silent byoc fallthrough would launch into a dead env — fail fast instead.`,
+          ),
+        )
+        return null
+      }
+    }
+    const selectedEnvironment =
+      defaultEnv ||
+      cloudEnv ||
+      environments.find(env => env.kind !== 'bridge') ||
+      environments[0]
+
+    if (!selectedEnvironment) {
+      logError(new Error('No environments available for session creation'))
+      return null
+    }
+
+    if (defaultEnvironmentId) {
+      const matchedDefault =
+        selectedEnvironment.environment_id === defaultEnvironmentId
+      logForDebugging(
+        matchedDefault
+          ? `Using configured default environment: ${defaultEnvironmentId}`
+          : `Configured default environment ${defaultEnvironmentId} not found, using first available`,
+      )
+    }
+
+    const environmentId = selectedEnvironment.environment_id
+    logForDebugging(
+      `Selected environment: ${environmentId} (${selectedEnvironment.name}, ${selectedEnvironment.kind})`,
+    )
 
     let gitSource: GitSource | null = null
     let gitOutcome: GitRepositoryOutcome | null = null
@@ -1312,7 +1399,7 @@ export async function teleportToRemote(options: {
             msg = `Bundle upload failed: ${bundle.error}`
           }
         }
-        options.onBundleFail?.(msg)
+        options.onBundleFail?.(msg, 'bundle')
         return null
       }
       seedBundleFileId = bundle.fileId
@@ -1341,75 +1428,6 @@ export async function teleportToRemote(options: {
         '[teleportToRemote] No repository detected — session will have an empty sandbox',
       )
     }
-
-    // Fetch available environments
-    let environments = await fetchEnvironments()
-    if (!environments || environments.length === 0) {
-      logError(new Error('No environments available for session creation'))
-      return null
-    }
-
-    logForDebugging(
-      `Available environments: ${environments.map(e => `${e.environment_id} (${e.name}, ${e.kind})`).join(', ')}`,
-    )
-
-    // Select environment based on settings, then anthropic_cloud preference, then first available.
-    // Prefer anthropic_cloud environments over byoc: anthropic_cloud environments (e.g. "Default")
-    // are the standard compute environments with full repo access, whereas byoc environments
-    // (e.g. "monorepo") are user-owned compute that may not support the current repository.
-    const defaultEnvironmentId =
-      getSettings_DEPRECATED()?.remote?.defaultEnvironmentId
-    let defaultEnv = defaultEnvironmentId
-      ? environments.find(env => env.environment_id === defaultEnvironmentId)
-      : undefined
-    let cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
-    // With useDefaultEnvironment, do not fall through to a BYOC env that may
-    // not support the current repo or the requested permission mode when
-    // neither the configured default nor an anthropic_cloud env is listed.
-    // Retry once for eventual consistency, then fail loudly.
-    if (options.useDefaultEnvironment && !defaultEnv && !cloudEnv) {
-      logForDebugging(
-        `No configured default or anthropic_cloud in env list (${environments.length} envs); retrying fetchEnvironments`,
-      )
-      environments = await fetchEnvironments()
-      defaultEnv = defaultEnvironmentId
-        ? environments.find(env => env.environment_id === defaultEnvironmentId)
-        : undefined
-      cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
-      if (!defaultEnv && !cloudEnv) {
-        logError(
-          new Error(
-            `No configured default or anthropic_cloud environment available after retry (got: ${environments.map(e => `${e.name} (${e.kind})`).join(', ')}${defaultEnvironmentId ? `; configured default ${defaultEnvironmentId} not in list` : ''}). Silent byoc fallthrough would launch into a dead env — fail fast instead.`,
-          ),
-        )
-        return null
-      }
-    }
-    const selectedEnvironment =
-      defaultEnv ||
-      cloudEnv ||
-      environments.find(env => env.kind !== 'bridge') ||
-      environments[0]
-
-    if (!selectedEnvironment) {
-      logError(new Error('No environments available for session creation'))
-      return null
-    }
-
-    if (defaultEnvironmentId) {
-      const matchedDefault =
-        selectedEnvironment.environment_id === defaultEnvironmentId
-      logForDebugging(
-        matchedDefault
-          ? `Using configured default environment: ${defaultEnvironmentId}`
-          : `Configured default environment ${defaultEnvironmentId} not found, using first available`,
-      )
-    }
-
-    const environmentId = selectedEnvironment.environment_id
-    logForDebugging(
-      `Selected environment: ${environmentId} (${selectedEnvironment.name}, ${selectedEnvironment.kind})`,
-    )
 
     // Prepare API request for Sessions API
     const url = `${getOauthConfig().BASE_API_URL}/v1/sessions`

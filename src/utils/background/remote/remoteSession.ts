@@ -32,7 +32,6 @@ export type BackgroundRemoteSession = {
  */
 export type BackgroundRemoteSessionPrecondition =
   | { type: 'not_logged_in' }
-  | { type: 'no_remote_environment' }
   | { type: 'not_in_git_repo' }
   | { type: 'no_git_remote' }
   | { type: 'github_app_not_installed' }
@@ -70,10 +69,9 @@ export async function checkBackgroundRemoteSessionEligibility({
     // fetchRemoteEnvironmentsForEligibility rethrows 401s, which are reported
     // as not_logged_in.
     try {
+      // An empty list is not a failure: teleportToRemote auto-creates the
+      // default cloud environment.
       environments = await fetchRemoteEnvironmentsForEligibility()
-      if (!environments || environments.length === 0) {
-        errors.push({ type: 'no_remote_environment' })
-      }
     } catch {
       errors.push({ type: 'not_logged_in' })
     }
