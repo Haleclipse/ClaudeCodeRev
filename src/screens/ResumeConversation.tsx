@@ -8,6 +8,7 @@ import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortc
 import { LogSelector } from '../components/LogSelector.js'
 import { Spinner } from '../components/Spinner.js'
 import { restoreCostStateForSession } from '../cost-tracker.js'
+import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
@@ -31,6 +32,7 @@ import { renameRecordingForSession } from '../utils/asciicast.js'
 import { updateSessionName } from '../utils/concurrentSessions.js'
 import { loadConversationForResume } from '../utils/conversationRecovery.js'
 import { checkCrossProjectResume } from '../utils/crossProjectResume.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import type { FileHistorySnapshot } from '../utils/fileHistory.js'
 import { logError } from '../utils/log.js'
 import { createSystemMessage } from '../utils/messages.js'
@@ -44,7 +46,6 @@ import {
   enrichLogs,
   isCustomTitleEnabled,
   loadAllProjectsMessageLogsProgressive,
-  loadSameRepoMessageLogsProgressive,
   recordContentReplacement,
   resetSessionFilePointer,
   restoreSessionMetadata,
@@ -113,7 +114,7 @@ export function ResumeConversation({
   const [logs, setLogs] = React.useState<LogOption[]>([])
   const [loading, setLoading] = React.useState(true)
   const [resuming, setResuming] = React.useState(false)
-  const [showAllProjects, setShowAllProjects] = React.useState(false)
+  const [showAllProjects, setShowAllProjects] = React.useState(true)
   const [resumeData, setResumeData] = React.useState<{
     messages: Message[]
     fileHistorySnapshots?: FileHistorySnapshot[]
@@ -149,9 +150,18 @@ export function ResumeConversation({
     return result
   }, [logs, filterByPr])
   const isResumeWithRenameEnabled = isCustomTitleEnabled()
+  const terminalTitleDisabled = React.useMemo(
+    () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE),
+    [],
+  )
+  // Set the title while the picker is showing; null (after a session is
+  // chosen, or when disabled) leaves the title untouched.
+  useTerminalTitle(
+    resumeData || terminalTitleDisabled ? null : 'claude · resume',
+  )
 
   React.useEffect(() => {
-    loadSameRepoMessageLogsProgressive(worktreePaths)
+    loadAllProjectsMessageLogsProgressive()
       .then(result => {
         sessionLogResultRef.current = result
         logCountRef.current = result.logs.length
@@ -162,68 +172,73 @@ export function ResumeConversation({
         logError(error)
         setLoading(false)
       })
-  }, [worktreePaths])
+  }, [])
 
+  // In-flight guard: one enrichLogs batch at a time.
+  const loadingMoreRef = React.useRef(false)
   const loadMoreLogs = React.useCallback((count: number) => {
+    if (loadingMoreRef.current) return
     const ref = sessionLogResultRef.current
     if (!ref || ref.nextIndex >= ref.allStatLogs.length) return
 
-    void enrichLogs(ref.allStatLogs, ref.nextIndex, count).then(result => {
-      if (sessionLogResultRef.current !== ref) return
-      ref.nextIndex = result.nextIndex
-      if (result.logs.length > 0) {
-        // enrichLogs returns fresh unshared objects — safe to mutate in place.
-        // Offset comes from logCountRef so the setLogs updater stays pure.
-        const offset = logCountRef.current
-        result.logs.forEach((log, i) => {
-          log.value = offset + i
-        })
-        setLogs(prev => prev.concat(result.logs))
-        logCountRef.current += result.logs.length
-      } else if (ref.nextIndex < ref.allStatLogs.length) {
-        loadMoreLogs(count)
-      }
-    })
+    loadingMoreRef.current = true
+    let loadAgain = false
+    void enrichLogs(ref.allStatLogs, ref.nextIndex, count)
+      .then(result => {
+        if (sessionLogResultRef.current !== ref) return
+        ref.nextIndex = result.nextIndex
+        if (result.logs.length > 0) {
+          // enrichLogs returns fresh unshared objects — safe to mutate in place.
+          // Offset comes from logCountRef so the setLogs updater stays pure.
+          const offset = logCountRef.current
+          result.logs.forEach((log, i) => {
+            log.value = offset + i
+          })
+          setLogs(prev => prev.concat(result.logs))
+          logCountRef.current += result.logs.length
+        } else if (ref.nextIndex < ref.allStatLogs.length) {
+          loadAgain = true
+        }
+      })
+      .finally(() => {
+        loadingMoreRef.current = false
+        if (loadAgain) loadMoreLogs(count)
+      })
   }, [])
 
-  const loadLogs = React.useCallback(
-    (allProjects: boolean) => {
-      setLoading(true)
-      const requestId = ++loadRequestIdRef.current
-      const previousResult = sessionLogResultRef.current
-      sessionLogResultRef.current = null
-      setReloadGeneration(n => n + 1)
-      const promise = allProjects
-        ? loadAllProjectsMessageLogsProgressive()
-        : loadSameRepoMessageLogsProgressive(worktreePaths)
-      promise
-        .then(result => {
-          if (loadRequestIdRef.current !== requestId) return
-          sessionLogResultRef.current = result
-          logCountRef.current = result.logs.length
-          setLogs(result.logs)
-        })
-        .catch(error => {
-          if (loadRequestIdRef.current !== requestId) return
-          if (previousResult !== null) {
-            sessionLogResultRef.current = previousResult
-          }
-          setLogs(prev => prev.slice())
-          logError(error)
-        })
-        .finally(() => {
-          if (loadRequestIdRef.current !== requestId) return
-          setLoading(false)
-        })
-    },
-    [worktreePaths],
-  )
+  const loadLogs = React.useCallback(() => {
+    setLoading(true)
+    const requestId = ++loadRequestIdRef.current
+    const previousResult = sessionLogResultRef.current
+    sessionLogResultRef.current = null
+    setReloadGeneration(n => n + 1)
+    loadAllProjectsMessageLogsProgressive()
+      .then(result => {
+        if (loadRequestIdRef.current !== requestId) return
+        sessionLogResultRef.current = result
+        logCountRef.current = result.logs.length
+        setLogs(result.logs)
+      })
+      .catch(error => {
+        if (loadRequestIdRef.current !== requestId) return
+        if (previousResult !== null) {
+          sessionLogResultRef.current = previousResult
+        }
+        setLogs(prev => prev.slice())
+        logError(error)
+      })
+      .finally(() => {
+        if (loadRequestIdRef.current !== requestId) return
+        setLoading(false)
+      })
+  }, [])
 
+  // All projects are always loaded; the toggle only flips the view (the
+  // selector filters by worktree) and bumps reloadGeneration.
   const handleToggleAllProjects = React.useCallback(() => {
-    const newValue = !showAllProjects
-    setShowAllProjects(newValue)
-    loadLogs(newValue)
-  }, [showAllProjects, loadLogs])
+    setShowAllProjects(prev => !prev)
+    setReloadGeneration(n => n + 1)
+  }, [])
 
   function onCancel() {
     // eslint-disable-next-line custom-rules/no-process-exit
@@ -231,7 +246,6 @@ export function ResumeConversation({
   }
 
   async function onSelect(log: LogOption) {
-    setResuming(true)
     const resumeStart = performance.now()
 
     const crossProjectCheck = checkCrossProjectResume(
@@ -248,6 +262,7 @@ export function ResumeConversation({
       }
     }
 
+    setResuming(true)
     try {
       const result = await loadConversationForResume(log, undefined)
       if (!result) {
@@ -427,15 +442,14 @@ export function ResumeConversation({
       maxHeight={rows}
       onCancel={onCancel}
       onSelect={onSelect}
-      onLogsChanged={
-        isResumeWithRenameEnabled ? () => loadLogs(showAllProjects) : undefined
-      }
+      onLogsChanged={isResumeWithRenameEnabled ? () => loadLogs() : undefined}
       onLoadMore={loadMoreLogs}
       initialSearchQuery={initialSearchQuery}
       isLoading={loading}
       reloadGeneration={reloadGeneration}
       showAllProjects={showAllProjects}
       onToggleAllProjects={handleToggleAllProjects}
+      initialShowAllWorktrees={true}
       onAgenticSearch={agenticSessionSearch}
     />
   )
