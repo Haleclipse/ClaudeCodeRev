@@ -125,9 +125,11 @@ export function ResumeConversation({
     string | null
   >(null)
   const sessionLogResultRef = React.useRef<SessionLogResult | null>(null)
+  const [reloadGeneration, setReloadGeneration] = React.useState(0)
   // Mirror of logs.length so loadMoreLogs can compute value indices outside
   // the setLogs updater (keeping it pure per React's contract).
   const logCountRef = React.useRef(0)
+  const loadRequestIdRef = React.useRef(0)
 
   const filteredLogs = React.useMemo(() => {
     let result = logs.filter(l => !l.isSidechain)
@@ -166,6 +168,7 @@ export function ResumeConversation({
     if (!ref || ref.nextIndex >= ref.allStatLogs.length) return
 
     void enrichLogs(ref.allStatLogs, ref.nextIndex, count).then(result => {
+      if (sessionLogResultRef.current !== ref) return
       ref.nextIndex = result.nextIndex
       if (result.logs.length > 0) {
         // enrichLogs returns fresh unshared objects — safe to mutate in place.
@@ -185,19 +188,30 @@ export function ResumeConversation({
   const loadLogs = React.useCallback(
     (allProjects: boolean) => {
       setLoading(true)
+      const requestId = ++loadRequestIdRef.current
+      const previousResult = sessionLogResultRef.current
+      sessionLogResultRef.current = null
+      setReloadGeneration(n => n + 1)
       const promise = allProjects
         ? loadAllProjectsMessageLogsProgressive()
         : loadSameRepoMessageLogsProgressive(worktreePaths)
       promise
         .then(result => {
+          if (loadRequestIdRef.current !== requestId) return
           sessionLogResultRef.current = result
           logCountRef.current = result.logs.length
           setLogs(result.logs)
         })
         .catch(error => {
+          if (loadRequestIdRef.current !== requestId) return
+          if (previousResult !== null) {
+            sessionLogResultRef.current = previousResult
+          }
+          setLogs(prev => prev.slice())
           logError(error)
         })
         .finally(() => {
+          if (loadRequestIdRef.current !== requestId) return
           setLoading(false)
         })
     },
@@ -384,7 +398,7 @@ export function ResumeConversation({
     )
   }
 
-  if (loading) {
+  if (loading && (logs.length === 0 || filteredLogs.length === 0)) {
     return (
       <Box>
         <Spinner />
@@ -402,7 +416,7 @@ export function ResumeConversation({
     )
   }
 
-  if (filteredLogs.length === 0) {
+  if (filteredLogs.length === 0 && !loading) {
     return <NoConversationsMessage />
   }
 
@@ -417,6 +431,8 @@ export function ResumeConversation({
       }
       onLoadMore={loadMoreLogs}
       initialSearchQuery={initialSearchQuery}
+      isLoading={loading}
+      reloadGeneration={reloadGeneration}
       showAllProjects={showAllProjects}
       onToggleAllProjects={handleToggleAllProjects}
       onAgenticSearch={agenticSessionSearch}
