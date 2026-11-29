@@ -77,7 +77,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   TRANSCRIPT_CLASSIFIER: true,
   WORKFLOW_SCRIPTS: false, // official 2.1.88: gated modules absent from its sourcemap
   AGENT_MEMORY_SNAPSHOT: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
-  AWAY_SUMMARY: false, // official 2.1.89: off (re-checked after porting: the bundle displays away_summary messages but has no code that generates them)
+  AWAY_SUMMARY: true, // official 2.1.101: on (the away-summary hook and generator are in the bundle — useAwaySummary, "[awaySummary] generation failed: ", tengu_sedge_lantern; 2.1.89–2.1.100 off: the bundle displays away_summary messages but has no code that generates them)
   AGENT_TRIGGERS: true,
   AGENT_TRIGGERS_REMOTE: true,
   POWERSHELL_AUTO_MODE: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
@@ -114,6 +114,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   LODESTONE: true, // official 2.1.88: gated modules present in its sourcemap
   MONITOR_TOOL: true, // official 2.1.98: on (the Monitor tool is in the bundle — MonitorTool definition, "Monitor started", the monitor-kind shell notifications; 2.1.88–2.1.97 off: MonitorTool / MonitorPermissionRequest are null)
   MONITOR_MCP: isDev, // official 2.1.98: off (MonitorMcpTask / MonitorMcpDetailDialog stay null and runAgent does not call killMonitorMcpTasksForAgent although MONITOR_TOOL is on); flag name invented
+  LOOP_DYNAMIC: true, // official 2.1.101: on (ScheduleWakeupTool fills the tool slot after the cron tools and the loop-fire module is required by print / useScheduledTasks / cronScheduler / postCompactCleanup / the /loop skill; 2.1.94–2.1.100 off: that slot is null and autonomousLoopDefault is constant false); flag name invented
   COORDINATOR_MODE: isDev,
   SSH_REMOTE: isDev,
   DIRECT_CONNECT: isDev,
