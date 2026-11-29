@@ -15,6 +15,7 @@ import {
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getEnterpriseMcpFilePath, getMcpConfigByName } from './config.js'
 import { mcpInfoFromString } from './mcpStringUtils.js'
+import { isMcpTool } from './mcpToolName.js'
 import { normalizeNameForMCP } from './normalization.js'
 import {
   type ConfigScope,
@@ -28,6 +29,8 @@ import {
   type ScopedMcpServerConfig,
   type ServerResource,
 } from './types.js'
+
+export { isMcpTool }
 
 /**
  * Filters tools by MCP server name
@@ -221,15 +224,6 @@ export function excludeStalePluginClients(
     resources,
     stale,
   }
-}
-
-/**
- * Checks if a tool belongs to any MCP server
- * @param tool The tool to check
- * @returns True if the tool is from an MCP server
- */
-export function isMcpTool(tool: Tool): boolean {
-  return tool.name?.startsWith('mcp__') || tool.isMcp === true
 }
 
 /**
