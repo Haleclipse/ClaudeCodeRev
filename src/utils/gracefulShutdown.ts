@@ -394,6 +394,24 @@ export function getPendingShutdownForTesting(): Promise<void> | undefined {
   return pendingShutdown
 }
 
+/** Stop the orphan-check interval, if running. */
+export function clearOrphanCheckInterval(): void {
+  if (orphanCheckInterval !== undefined) {
+    clearInterval(orphanCheckInterval)
+    orphanCheckInterval = undefined
+  }
+}
+
+/**
+ * Enter the shutting-down state without running gracefulShutdown: sets
+ * shutdownInProgress and clears the orphan-check interval. Used by /update
+ * before it hands the session to a new process.
+ */
+export function markShutdownInProgress(): void {
+  shutdownInProgress = true
+  clearOrphanCheckInterval()
+}
+
 // Graceful shutdown function that drains the event loop
 export async function gracefulShutdown(
   exitCode = 0,
