@@ -20,6 +20,7 @@ import {
 } from './git/gitFilesystem.js'
 import { logError } from './log.js'
 import { memoizeWithLRU } from './memoize.js'
+import { textBefore } from './stringUtils.js'
 import { whichSync } from './which.js'
 
 const GIT_ROOT_NOT_FOUND = Symbol('git-root-not-found')
@@ -106,6 +107,22 @@ function createFindGitRoot(): {
   }
   wrapper.cache = findGitRootImpl.cache
   return wrapper
+}
+
+/**
+ * Name of the linked worktree that `cwd` is in — the basename of its git dir
+ * when that dir sits under `.../worktrees/` — or null otherwise.
+ */
+export async function getGitWorktreeName(cwd: string): Promise<string | null> {
+  const gitDir = await resolveGitDir(cwd)
+  if (
+    !gitDir ||
+    basename(gitDir) === '.git' ||
+    basename(dirname(gitDir)) !== 'worktrees'
+  ) {
+    return null
+  }
+  return basename(gitDir)
 }
 
 /**
@@ -845,7 +862,7 @@ export async function preserveGitStateForIssue(): Promise<PreservedGitState | nu
 }
 
 function isLocalHost(host: string): boolean {
-  const hostWithoutPort = host.split(':')[0] ?? ''
+  const hostWithoutPort = textBefore(host, ':')
   return (
     hostWithoutPort === 'localhost' ||
     /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostWithoutPort)

@@ -38,6 +38,7 @@ import {
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
+import { getGitWorktreeName } from '../utils/git.js'
 import {
   createBaseHookInput,
   executeStatusLineCommand,
@@ -70,6 +71,7 @@ function buildStatusLineCommandInput(
   messages: Message[],
   addedDirs: string[],
   mainLoopModel: ModelName,
+  gitWorktree: string | null,
   vimMode?: VimMode,
 ): StatusLineCommandInput {
   const agentType = getMainThreadAgentType()
@@ -119,6 +121,7 @@ function buildStatusLineCommandInput(
       current_dir: getCwd(),
       project_dir: getOriginalCwd(),
       added_dirs: addedDirs,
+      ...(gitWorktree && { git_worktree: gitWorktree }),
     },
     version: MACRO.VERSION,
     output_style: {
@@ -267,6 +270,7 @@ function StatusLineInner({
         msgs,
         Array.from(addedDirsRef.current.keys()),
         mainLoopModelRef.current,
+        await getGitWorktreeName(getCwd()),
         vimModeRef.current,
       )
 
@@ -325,6 +329,15 @@ function StatusLineInner({
     mainLoopModel,
     scheduleUpdate,
   ])
+
+  // Re-run the command every refreshInterval seconds (statusLine.refreshInterval)
+  const refreshInterval = settings?.statusLine?.refreshInterval
+  useEffect(() => {
+    if (refreshInterval === undefined) return
+    const intervalMs = Math.max(1, refreshInterval) * 1000
+    const timer = setInterval(scheduleUpdate, intervalMs)
+    return () => clearInterval(timer)
+  }, [refreshInterval, scheduleUpdate])
 
   // When the statusLine command changes (hot reload), log the next result
   const statusLineCommand = settings?.statusLine?.command
