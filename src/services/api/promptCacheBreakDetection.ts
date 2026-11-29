@@ -4,8 +4,13 @@ import { createPatch } from 'diff'
 import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { AgentId } from 'src/types/ids.js'
-import type { Message } from 'src/types/message.js'
+import type {
+  AssistantMessage,
+  Message,
+  UserMessage,
+} from 'src/types/message.js'
 import { logForDebugging } from 'src/utils/debug.js'
+import { isEnvTruthy } from 'src/utils/envUtils.js'
 import { djb2Hash } from 'src/utils/hash.js'
 import { logError } from 'src/utils/log.js'
 import { getClaudeTempDir } from 'src/utils/permissions/filesystem.js'
@@ -15,6 +20,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+
+export function isPromptCacheBreakDetectionEnabled(): boolean {
+  return isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
+}
 
 function getCacheBreakDiffPath(): string {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -65,7 +74,10 @@ type PreviousState = {
   /** Set when cached microcompact sends cache_edits deletions. Cache reads
    *  will legitimately drop — this is expected, not a break. */
   cacheDeletionsPending: boolean
+  messageHashes: number[]
   buildDiffableContent: () => string
+  perBlockHashes: number[]
+  perBlockLengths: number[]
 }
 
 type PendingChanges = {
@@ -81,12 +93,19 @@ type PendingChanges = {
   cachedMCChanged: boolean
   effortChanged: boolean
   extraBodyChanged: boolean
+  messagesHistoryChanged: boolean
+  firstChangedMessageIndex: number
+  prevMessageCount: number
   addedToolCount: number
   removedToolCount: number
   systemCharDelta: number
   addedTools: string[]
   removedTools: string[]
   changedToolSchemas: string[]
+  prevBlockCount: number
+  newBlockCount: number
+  changedBlockIndices: number[]
+  changedBlockLengthDeltas: number[]
   previousModel: string
   newModel: string
   prevGlobalCacheStrategy: string
@@ -167,6 +186,17 @@ function stripCacheControl(
   })
 }
 
+const BILLING_HEADER_PREFIX = 'x-anthropic-billing-header:'
+
+function getBlockText(block: unknown): string | undefined {
+  const text = (block as { text?: unknown }).text
+  return typeof text === 'string' ? text : undefined
+}
+
+function isBillingHeaderBlock(block: unknown): boolean {
+  return getBlockText(block)?.startsWith(BILLING_HEADER_PREFIX) ?? false
+}
+
 function computeHash(data: unknown): number {
   const str = jsonStringify(data)
   if (typeof Bun !== 'undefined') {
@@ -184,6 +214,36 @@ function sanitizeToolName(name: string): string {
   return name.startsWith('mcp__') ? 'mcp' : name
 }
 
+function normalizeContentBlockForHash(block: unknown): unknown {
+  if (!block || typeof block !== 'object') return block
+  const { cache_control: _, ...rest } = block as Record<string, unknown>
+  const source = rest.source
+  if (source && typeof source === 'object') {
+    const src = source as Record<string, unknown>
+    if (typeof src.data === 'string' && src.data.length > 256) {
+      return { ...rest, source: { ...src, data: src.data.length } }
+    }
+  }
+  if (Array.isArray(rest.content)) {
+    return { ...rest, content: rest.content.map(normalizeContentBlockForHash) }
+  }
+  return rest
+}
+
+function computeMessageHashes(
+  messages: ReadonlyArray<UserMessage | AssistantMessage>,
+): number[] {
+  return messages.map(m => {
+    const content = m.message.content
+    return computeHash({
+      role: m.message.role,
+      content: Array.isArray(content)
+        ? content.map(normalizeContentBlockForHash)
+        : content,
+    })
+  })
+}
+
 function computePerToolHashes(
   strippedTools: ReadonlyArray<unknown>,
   names: string[],
@@ -195,10 +255,10 @@ function computePerToolHashes(
   return hashes
 }
 
-function getSystemCharCount(system: TextBlockParam[]): number {
+function getSystemCharCount(system: ReadonlyArray<unknown>): number {
   let total = 0
   for (const block of system) {
-    total += block.text.length
+    total += getBlockText(block)?.length ?? 0
   }
   return total
 }
@@ -238,6 +298,7 @@ export type PromptStateSnapshot = {
   cachedMCEnabled?: boolean
   effortValue?: string | number
   extraBodyParams?: unknown
+  messagesForAPI?: ReadonlyArray<UserMessage | AssistantMessage>
 }
 
 /**
@@ -260,13 +321,14 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       cachedMCEnabled = false,
       effortValue,
       extraBodyParams,
+      messagesForAPI,
     } = snapshot
     const key = getTrackingKey(querySource, agentId)
     if (!key) return
 
     const strippedSystem = stripCacheControl(
       system as unknown as ReadonlyArray<Record<string, unknown>>,
-    )
+    ).filter(b => !isBillingHeaderBlock(b))
     const strippedTools = stripCacheControl(
       toolSchemas as unknown as ReadonlyArray<Record<string, unknown>>,
     )
@@ -277,14 +339,19 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     // scope flips (global↔org/none) and TTL flips (1h↔5m) that the stripped
     // hash can't see because the text content is identical.
     const cacheControlHash = computeHash(
-      system.map(b => ('cache_control' in b ? b.cache_control : null)),
+      system
+        .filter(b => !isBillingHeaderBlock(b))
+        .map(b => ('cache_control' in b ? b.cache_control : null)),
     )
     const toolNames = toolSchemas.map(t => ('name' in t ? t.name : 'unknown'))
     // Only compute per-tool hashes when the aggregate changed — common case
     // (tools unchanged) skips N extra jsonStringify calls.
     const computeToolHashes = () =>
       computePerToolHashes(strippedTools, toolNames)
-    const systemCharCount = getSystemCharCount(system)
+    const computeBlockHashes = () => strippedSystem.map(b => computeHash(b))
+    const computeBlockLengths = () =>
+      strippedSystem.map(b => getBlockText(b)?.length ?? 0)
+    const systemCharCount = getSystemCharCount(strippedSystem)
     const lazyDiffableContent = () =>
       buildDiffableContent(system, toolSchemas, model)
     const isFastMode = fastMode ?? false
@@ -292,6 +359,9 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     const effortStr = effortValue === undefined ? '' : String(effortValue)
     const extraBodyHash =
       extraBodyParams === undefined ? 0 : computeHash(extraBodyParams)
+    const messageHashes = messagesForAPI
+      ? computeMessageHashes(messagesForAPI)
+      : []
 
     const prev = previousStateBySource.get(key)
 
@@ -321,8 +391,11 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         pendingChanges: null,
         prevCacheReadTokens: null,
         cacheDeletionsPending: false,
+        messageHashes,
         buildDiffableContent: lazyDiffableContent,
         perToolHashes: computeToolHashes(),
+        perBlockHashes: computeBlockHashes(),
+        perBlockLengths: computeBlockLengths(),
       })
       return
     }
@@ -344,6 +417,12 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     const cachedMCChanged = cachedMCEnabled !== prev.cachedMCEnabled
     const effortChanged = effortStr !== prev.effortValue
     const extraBodyChanged = extraBodyHash !== prev.extraBodyHash
+    // Only indices present in the previous call are compared; newly appended
+    // messages don't count as a mutation.
+    const firstChangedMessageIndex = prev.messageHashes.findIndex(
+      (h, i) => messageHashes[i] !== h,
+    )
+    const messagesHistoryChanged = firstChangedMessageIndex !== -1
 
     if (
       systemPromptChanged ||
@@ -357,7 +436,8 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       overageChanged ||
       cachedMCChanged ||
       effortChanged ||
-      extraBodyChanged
+      extraBodyChanged ||
+      messagesHistoryChanged
     ) {
       const prevToolSet = new Set(prev.toolNames)
       const newToolSet = new Set(toolNames)
@@ -376,6 +456,26 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         }
         prev.perToolHashes = newHashes
       }
+      const prevBlockCount = prev.perBlockHashes.length
+      const newBlockCount = strippedSystem.length
+      const changedBlockIndices: number[] = []
+      const changedBlockLengthDeltas: number[] = []
+      if (systemPromptChanged) {
+        const newBlockHashes = computeBlockHashes()
+        const newBlockLengths = computeBlockLengths()
+        if (newBlockCount === prevBlockCount) {
+          for (let i = 0; i < newBlockCount; i++) {
+            if (newBlockHashes[i] !== prev.perBlockHashes[i]) {
+              changedBlockIndices.push(i)
+              changedBlockLengthDeltas.push(
+                newBlockLengths[i]! - prev.perBlockLengths[i]!,
+              )
+            }
+          }
+        }
+        prev.perBlockHashes = newBlockHashes
+        prev.perBlockLengths = newBlockLengths
+      }
       prev.pendingChanges = {
         systemPromptChanged,
         toolSchemasChanged,
@@ -389,11 +489,18 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         cachedMCChanged,
         effortChanged,
         extraBodyChanged,
+        messagesHistoryChanged,
+        firstChangedMessageIndex,
+        prevMessageCount: prev.messageHashes.length,
         addedToolCount: addedTools.length,
         removedToolCount: removedTools.length,
         addedTools,
         removedTools,
         changedToolSchemas,
+        prevBlockCount,
+        newBlockCount,
+        changedBlockIndices,
+        changedBlockLengthDeltas,
         systemCharDelta: systemCharCount - prev.systemCharCount,
         previousModel: prev.model,
         newModel: model,
@@ -423,6 +530,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     prev.cachedMCEnabled = cachedMCEnabled
     prev.effortValue = effortStr
     prev.extraBodyHash = extraBodyHash
+    prev.messageHashes = messageHashes
     prev.buildDiffableContent = lazyDiffableContent
   } catch (e: unknown) {
     logError(e)
@@ -547,7 +655,7 @@ export async function checkResponseForCacheBreak(
         parts.push('auto mode toggled')
       }
       if (changes.overageChanged) {
-        parts.push('overage state changed (TTL latched, no flip)')
+        parts.push('overage state changed (TTL flip expected)')
       }
       if (changes.cachedMCChanged) {
         parts.push('cached microcompact toggled')
@@ -559,6 +667,11 @@ export async function checkResponseForCacheBreak(
       }
       if (changes.extraBodyChanged) {
         parts.push('extra body params changed')
+      }
+      if (changes.messagesHistoryChanged) {
+        parts.push(
+          `message history mutated at index ${changes.firstChangedMessageIndex}/${changes.prevMessageCount}`,
+        )
       }
     }
 
@@ -600,9 +713,19 @@ export async function checkResponseForCacheBreak(
       cachedMCChanged: changes?.cachedMCChanged ?? false,
       effortChanged: changes?.effortChanged ?? false,
       extraBodyChanged: changes?.extraBodyChanged ?? false,
+      messagesHistoryChanged: changes?.messagesHistoryChanged ?? false,
+      firstChangedMessageIndex: changes?.firstChangedMessageIndex ?? -1,
       addedToolCount: changes?.addedToolCount ?? 0,
       removedToolCount: changes?.removedToolCount ?? 0,
       systemCharDelta: changes?.systemCharDelta ?? 0,
+      prevBlockCount: changes?.prevBlockCount ?? 0,
+      newBlockCount: changes?.newBlockCount ?? 0,
+      changedBlockIndices: (changes?.changedBlockIndices ?? []).join(
+        ',',
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      changedBlockLengthDeltas: (changes?.changedBlockLengthDeltas ?? []).join(
+        ',',
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       // Tool names are sanitized: built-in names are a fixed vocabulary,
       // MCP tools collapse to 'mcp' (user-configured, could leak paths).
       addedTools: (changes?.addedTools ?? [])
@@ -639,6 +762,7 @@ export async function checkResponseForCacheBreak(
       timeSinceLastAssistantMsg: timeSinceLastAssistantMsg ?? -1,
       lastAssistantMsgOver5minAgo,
       lastAssistantMsgOver1hAgo,
+      isCowork: isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK),
       requestId: (requestId ??
         '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
@@ -690,7 +814,7 @@ export function notifyCompaction(
   querySource: QuerySource,
   agentId?: AgentId,
 ): void {
-  const key = getTrackingKey(querySource, agentId)
+  const key = agentId ?? getTrackingKey(querySource)
   const state = key ? previousStateBySource.get(key) : undefined
   if (state) {
     state.prevCacheReadTokens = null

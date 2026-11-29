@@ -249,6 +249,7 @@ import {
 import {
   CACHE_TTL_1HOUR_MS,
   checkResponseForCacheBreak,
+  isPromptCacheBreakDetectionEnabled,
   recordPromptState,
 } from './promptCacheBreakDetection.js'
 import {
@@ -1435,7 +1436,10 @@ async function* queryModel(
 
   const effort = resolveAppliedEffort(options.model, options.effortValue)
 
-  if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
+  if (
+    feature('PROMPT_CACHE_BREAK_DETECTION') &&
+    isPromptCacheBreakDetectionEnabled()
+  ) {
     // Exclude defer_loading tools from the hash -- the API strips them from the
     // prompt, so they never affect the actual cache key. Including them creates
     // false-positive "tool schemas changed" breaks when tools are discovered or
@@ -1460,6 +1464,7 @@ async function* queryModel(
       cachedMCEnabled: cacheEditingHeaderLatched,
       effortValue: effort,
       extraBodyParams: getExtraBodyParams(),
+      messagesForAPI,
     })
   }
 
@@ -2387,7 +2392,10 @@ async function* queryModel(
       }
 
       // Check if the cache actually broke based on response tokens
-      if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
+      if (
+        feature('PROMPT_CACHE_BREAK_DETECTION') &&
+        isPromptCacheBreakDetectionEnabled()
+      ) {
         void checkResponseForCacheBreak(
           options.querySource,
           usage.cache_read_input_tokens,
