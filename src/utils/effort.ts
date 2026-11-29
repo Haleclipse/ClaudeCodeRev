@@ -20,22 +20,6 @@ export const EFFORT_LEVELS = [
   'max',
 ] as const satisfies readonly EffortLevel[]
 
-// Models that don't support 'max' effort, by normalized id
-// (see normalizeModelIdForMaxEffort).
-const MAX_EFFORT_UNSUPPORTED_MODELS = new Set([
-  'claude-3-opus',
-  'claude-3-sonnet',
-  'claude-3-5-sonnet',
-  'claude-3-7-sonnet',
-  'claude-sonnet-4',
-  'claude-sonnet-4-0',
-  'claude-sonnet-4-5',
-  'claude-opus-4',
-  'claude-opus-4-0',
-  'claude-opus-4-1',
-  'claude-opus-4-5',
-])
-
 export type EffortValue = EffortLevel | number
 
 // @[MODEL LAUNCH]: Add the new model to the allowlist if it supports the effort parameter.
@@ -66,6 +50,22 @@ export function modelSupportsEffort(model: string): boolean {
   // model strings (ex. anthropics/claude-code#30795)
   return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
 }
+
+// Models that don't support 'max' effort, by normalized id
+// (see normalizeModelIdForMaxEffort).
+const MAX_EFFORT_UNSUPPORTED_MODELS = new Set([
+  'claude-3-opus',
+  'claude-3-sonnet',
+  'claude-3-5-sonnet',
+  'claude-3-7-sonnet',
+  'claude-sonnet-4',
+  'claude-sonnet-4-0',
+  'claude-sonnet-4-5',
+  'claude-opus-4',
+  'claude-opus-4-0',
+  'claude-opus-4-1',
+  'claude-opus-4-5',
+])
 
 /**
  * Normalizes a model id for the 'max' effort denylist: takes the first
