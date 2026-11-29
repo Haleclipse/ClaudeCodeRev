@@ -561,25 +561,49 @@ export function getMcpSkillCommands(
   return []
 }
 
+export type SkillOverride = 'on' | 'name-only' | 'user-invocable-only' | 'off'
+
+/**
+ * Per-skill override from the skillOverrides setting. Always 'on' in this
+ * build.
+ */
+export function getSkillOverride(_cmd: Command): SkillOverride {
+  return 'on'
+}
+
+/** Overridden to 'user-invocable-only' or 'off': not model-invocable. */
+export function isSkillHiddenFromModel(cmd: Command): boolean {
+  const override = getSkillOverride(cmd)
+  return override === 'user-invocable-only' || override === 'off'
+}
+
+export function isSkillOff(cmd: Command): boolean {
+  return getSkillOverride(cmd) === 'off'
+}
+
+function isSkillToolCommand(cmd: Command): boolean {
+  return (
+    cmd.type === 'prompt' &&
+    !cmd.disableModelInvocation &&
+    !isSkillHiddenFromModel(cmd) &&
+    cmd.source !== 'builtin' &&
+    // Always include skills from /skills/ dirs, bundled skills, and legacy /commands/ entries
+    // (they all get an auto-derived description from the first line if frontmatter is missing).
+    // Plugin/MCP commands still require an explicit description to appear in the listing.
+    (cmd.loadedFrom === 'bundled' ||
+      cmd.loadedFrom === 'skills' ||
+      cmd.loadedFrom === 'commands_DEPRECATED' ||
+      cmd.hasUserSpecifiedDescription ||
+      !!cmd.whenToUse)
+  )
+}
+
 // SkillTool shows ALL prompt-based commands that the model can invoke
 // This includes both skills (from /skills/) and commands (from /commands/)
 export const getSkillToolCommands = memoize(
   async (cwd: string): Promise<Command[]> => {
     const allCommands = await getCommands(cwd)
-    return allCommands.filter(
-      cmd =>
-        cmd.type === 'prompt' &&
-        !cmd.disableModelInvocation &&
-        cmd.source !== 'builtin' &&
-        // Always include skills from /skills/ dirs, bundled skills, and legacy /commands/ entries
-        // (they all get an auto-derived description from the first line if frontmatter is missing).
-        // Plugin/MCP commands still require an explicit description to appear in the listing.
-        (cmd.loadedFrom === 'bundled' ||
-          cmd.loadedFrom === 'skills' ||
-          cmd.loadedFrom === 'commands_DEPRECATED' ||
-          cmd.hasUserSpecifiedDescription ||
-          cmd.whenToUse),
-    )
+    return allCommands.filter(isSkillToolCommand)
   },
 )
 
@@ -594,6 +618,7 @@ export const getSlashCommandToolSkills = memoize(
         cmd =>
           cmd.type === 'prompt' &&
           cmd.source !== 'builtin' &&
+          !isSkillOff(cmd) &&
           (cmd.hasUserSpecifiedDescription || cmd.whenToUse) &&
           (cmd.loadedFrom === 'skills' ||
             cmd.loadedFrom === 'plugin' ||
