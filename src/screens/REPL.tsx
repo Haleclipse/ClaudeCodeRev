@@ -235,6 +235,7 @@ import {
   applyPermissionUpdates,
   persistPermissionUpdate,
 } from '../utils/permissions/PermissionUpdate.js'
+import { getSandboxNetworkDecisionForMode } from '../utils/permissions/PermissionMode.js'
 import { buildPermissionUpdates } from '../components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.js'
 import { stripDangerousPermissionsForAutoMode } from '../utils/permissions/permissionSetup.js'
 import {
@@ -3016,6 +3017,13 @@ export function REPL({
 
   const sandboxAskCallback: SandboxAskCallback = useCallback(
     async (hostPattern: NetworkHostPattern) => {
+      const { mode, isBypassPermissionsModeAvailable } =
+        store.getState().toolPermissionContext
+      const autoDecision = getSandboxNetworkDecisionForMode(
+        mode,
+        isBypassPermissionsModeAvailable,
+      )
+      if (autoDecision !== null) return autoDecision
       // If running as a swarm worker, forward the request to the leader via mailbox
       if (isAgentSwarmsEnabled() && isSwarmWorker()) {
         const requestId = generateSandboxRequestId()

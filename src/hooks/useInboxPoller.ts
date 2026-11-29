@@ -22,6 +22,7 @@ import {
 } from '../utils/inProcessTeammateHelpers.js'
 import { createAssistantMessage } from '../utils/messages.js'
 import {
+  getSandboxNetworkDecisionForMode,
   permissionModeFromString,
   toExternalPermissionMode,
 } from '../utils/permissions/PermissionMode.js'
@@ -35,7 +36,10 @@ import {
 import type { PaneBackendType } from '../utils/swarm/backends/types.js'
 import { TEAM_LEAD_NAME } from '../utils/swarm/constants.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
-import { sendPermissionResponseViaMailbox } from '../utils/swarm/permissionSync.js'
+import {
+  sendPermissionResponseViaMailbox,
+  sendSandboxPermissionResponseViaMailbox,
+} from '../utils/swarm/permissionSync.js'
 import {
   removeTeammateFromTeamFile,
   setMemberMode,
@@ -405,6 +409,13 @@ export function useInboxPoller({
         `[InboxPoller] Found ${sandboxPermissionRequests.length} sandbox permission request(s)`,
       )
 
+      const { mode, isBypassPermissionsModeAvailable } =
+        currentAppState.toolPermissionContext
+      const autoDecision = getSandboxNetworkDecisionForMode(
+        mode,
+        isBypassPermissionsModeAvailable,
+      )
+      const teamName = currentAppState.teamContext?.teamName
       const newSandboxRequests: Array<{
         requestId: string
         workerId: string
@@ -422,6 +433,20 @@ export function useInboxPoller({
         if (!parsed.hostPattern?.host) {
           logForDebugging(
             `[InboxPoller] Invalid sandbox permission request: missing hostPattern.host`,
+          )
+          continue
+        }
+
+        if (autoDecision !== null) {
+          logForDebugging(
+            `[InboxPoller] Auto-resolving sandbox request ${parsed.requestId} (mode=${mode}, allow=${autoDecision})`,
+          )
+          void sendSandboxPermissionResponseViaMailbox(
+            parsed.workerName,
+            parsed.requestId,
+            parsed.hostPattern.host,
+            autoDecision,
+            teamName,
           )
           continue
         }
