@@ -71,6 +71,12 @@ export type CronTask = {
 
 type CronFile = { tasks: CronTask[] }
 
+// Anthropic prompt cache TTL. Recurring `*/N * * * *` tasks whose period is
+// just over this window fire early by cacheLeadMs (see jitteredNextCronRunMs);
+// loop wakeups (loopWakeup.ts) use the same window.
+export const PROMPT_CACHE_TTL_MS = 5 * 60 * 1000
+const EVERY_N_MINUTES_CRON = /^\*\/\d+ \* \* \* \*$/
+
 const CRON_FILE_REL = join('.claude', 'scheduled_tasks.json')
 
 /**
@@ -344,6 +350,13 @@ export type CronJitterConfig = {
    * `0` = unlimited (tasks never auto-expire).
    */
   recurringMaxAgeMs: number
+  /**
+   * Recurring every-N-minutes tasks whose period is at least
+   * {@link PROMPT_CACHE_TTL_MS} but less than PROMPT_CACHE_TTL_MS +
+   * cacheLeadMs (at the default, every 5 minutes) fire this many ms before
+   * the period elapses, without jitter. `0` disables the lead.
+   */
+  cacheLeadMs: number
 }
 
 export const DEFAULT_CRON_JITTER_CONFIG: CronJitterConfig = {
@@ -353,6 +366,7 @@ export const DEFAULT_CRON_JITTER_CONFIG: CronJitterConfig = {
   oneShotFloorMs: 0,
   oneShotMinuteMod: 30,
   recurringMaxAgeMs: 7 * 24 * 60 * 60 * 1000,
+  cacheLeadMs: 15 * 1000,
 }
 
 /**
@@ -391,8 +405,20 @@ export function jitteredNextCronRunMs(
   // No second match in the next year (e.g. pinned date) → nothing to
   // proportion against, and near-certainly not a herd risk. Fire on t1.
   if (t2 === null) return t1
+  const period = t2 - t1
+  // Every-N-minutes tasks with a period just over the prompt cache TTL fire
+  // cacheLeadMs early (from fromMs, not t1) and skip the jitter.
+  if (
+    EVERY_N_MINUTES_CRON.test(cron) &&
+    cfg.cacheLeadMs > 0 &&
+    cfg.cacheLeadMs < period &&
+    period >= PROMPT_CACHE_TTL_MS &&
+    period - cfg.cacheLeadMs < PROMPT_CACHE_TTL_MS
+  ) {
+    return fromMs + period - cfg.cacheLeadMs
+  }
   const jitter = Math.min(
-    jitterFrac(taskId) * cfg.recurringFrac * (t2 - t1),
+    jitterFrac(taskId) * cfg.recurringFrac * period,
     cfg.recurringCapMs,
   )
   return t1 + jitter

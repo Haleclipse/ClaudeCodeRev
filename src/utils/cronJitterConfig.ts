@@ -29,9 +29,10 @@ const JITTER_CONFIG_REFRESH_MS = 60 * 1000
 // to DEFAULT_CRON_JITTER_CONFIG entirely. oneShotFloorMs shares oneShotMaxMs's
 // ceiling (floor > max would invert the jitter range) and is cross-checked in
 // the refine; the shared ceiling keeps the individual bound explicit in the
-// error path. recurringMaxAgeMs uses .default() so a pre-existing GB config
-// without the field doesn't get wholesale-rejected — the other fields were
-// added together at config inception and don't need this.
+// error path. recurringMaxAgeMs and cacheLeadMs use .default() so a
+// pre-existing GB config without the field doesn't get wholesale-rejected —
+// the other fields were added together at config inception and don't need
+// this.
 const HALF_HOUR_MS = 30 * 60 * 1000
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 const cronJitterConfigSchema = lazySchema(() =>
@@ -48,6 +49,12 @@ const cronJitterConfigSchema = lazySchema(() =>
         .min(0)
         .max(THIRTY_DAYS_MS)
         .default(DEFAULT_CRON_JITTER_CONFIG.recurringMaxAgeMs),
+      cacheLeadMs: z
+        .number()
+        .int()
+        .min(0)
+        .max(60_000)
+        .default(DEFAULT_CRON_JITTER_CONFIG.cacheLeadMs),
     })
     .refine(c => c.oneShotFloorMs <= c.oneShotMaxMs),
 )
