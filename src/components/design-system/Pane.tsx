@@ -4,6 +4,13 @@ import { Box } from '../../ink.js'
 import type { Theme } from '../../utils/theme.js'
 import { Divider } from './Divider.js'
 
+/** Inner horizontal padding of a Pane outside the modal slot. */
+export const PANE_PADDING_X = 2
+/** Horizontal padding of a Pane rendered inside FullscreenLayout's modal slot. */
+export const MODAL_PANE_PADDING_X = 1
+/** Horizontal padding of FullscreenLayout's modal slot. */
+export const MODAL_PADDING_X = 2
+
 type PaneProps = {
   children: React.ReactNode
   /**
@@ -41,7 +48,11 @@ export function Pane({ children, color }: PaneProps): React.ReactNode {
     // yoga to resolve this Box's height to 0 against the undetermined
     // parent — /permissions body blanks on Down arrow. See #23592.
     return (
-      <Box flexDirection="column" paddingX={1} flexShrink={0}>
+      <Box
+        flexDirection="column"
+        paddingX={MODAL_PANE_PADDING_X}
+        flexShrink={0}
+      >
         {children}
       </Box>
     )
@@ -49,7 +60,7 @@ export function Pane({ children, color }: PaneProps): React.ReactNode {
   return (
     <Box flexDirection="column" paddingTop={1}>
       <Divider color={color} />
-      <Box flexDirection="column" paddingX={2}>
+      <Box flexDirection="column" paddingX={PANE_PADDING_X}>
         {children}
       </Box>
     </Box>

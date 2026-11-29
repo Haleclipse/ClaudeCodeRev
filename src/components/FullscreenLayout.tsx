@@ -26,6 +26,7 @@ import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { plural } from '../utils/stringUtils.js'
+import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
 import PromptInputFooterSuggestions from './PromptInput/PromptInputFooterSuggestions.js'
 import type { StickyPrompt } from './VirtualMessageList.js'
@@ -420,7 +421,7 @@ export function FullscreenLayout({
           <ModalContext
             value={{
               rows: terminalRows - MODAL_TRANSCRIPT_PEEK - 1,
-              columns: columns - 4,
+              columns: columns - 2 * MODAL_PADDING_X,
               scrollRef: modalScrollRef ?? null,
             }}
           >
@@ -458,7 +459,7 @@ export function FullscreenLayout({
               </Box>
               <Box
                 flexDirection="column"
-                paddingX={2}
+                paddingX={MODAL_PADDING_X}
                 flexShrink={0}
                 overflow="hidden"
               >

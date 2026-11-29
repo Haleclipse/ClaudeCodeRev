@@ -9,6 +9,11 @@ import type { LocalJSXCommandContext } from '../../commands.js'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { ConsoleOAuthFlow } from '../../components/ConsoleOAuthFlow.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import {
+  MODAL_PANE_PADDING_X,
+  PANE_PADDING_X,
+} from '../../components/design-system/Pane.js'
+import { useIsInsideModal } from '../../context/modalContext.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { Text } from '../../ink.js'
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js'
@@ -85,6 +90,7 @@ export function Login(props: {
   startingMessage?: string
 }): React.ReactNode {
   const mainLoopModel = useMainLoopModel()
+  const isInsideModal = useIsInsideModal()
 
   return (
     <Dialog
@@ -107,6 +113,8 @@ export function Login(props: {
       <ConsoleOAuthFlow
         onDone={() => props.onDone(true, mainLoopModel)}
         startingMessage={props.startingMessage}
+        // Pull the OAuth URL out past the surrounding Pane's padding.
+        urlOutdent={isInsideModal ? MODAL_PANE_PADDING_X : PANE_PADDING_X}
       />
     </Dialog>
   )

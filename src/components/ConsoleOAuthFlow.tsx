@@ -4,6 +4,7 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { installOAuthTokens } from '../cli/handlers/auth.js'
+import { useIsInsideModal } from '../context/modalContext.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { useTerminalNotification } from '../ink/useTerminalNotification.js'
@@ -21,6 +22,7 @@ import { getSettings_DEPRECATED } from '../utils/settings/settings.js'
 import { BedrockSetupWizard } from './BedrockSetup/BedrockSetupWizard.js'
 import { Select } from './CustomSelect/select.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
+import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { Spinner } from './Spinner.js'
 import TextInput from './TextInput.js'
 import { VertexSetupWizard } from './VertexSetup/VertexSetupWizard.js'
@@ -30,6 +32,12 @@ type Props = {
   startingMessage?: string
   mode?: 'login' | 'setup-token'
   forceLoginMethod?: 'claudeai' | 'console'
+  /**
+   * Horizontal padding of the caller's container around this flow. The OAuth
+   * URL is pulled out by this much (plus the modal slot's padding when inside
+   * a modal) so it starts at the terminal's left edge.
+   */
+  urlOutdent?: number
 }
 
 type OAuthStatus =
@@ -57,7 +65,9 @@ export function ConsoleOAuthFlow({
   startingMessage,
   mode = 'login',
   forceLoginMethod: forceLoginMethodProp,
+  urlOutdent = 0,
 }: Props): React.ReactNode {
+  const urlMarginX = (useIsInsideModal() ? MODAL_PADDING_X : 0) + urlOutdent
   const settings = getSettings_DEPRECATED() || {}
   const forceLoginMethod = forceLoginMethodProp ?? settings.forceLoginMethod
   // Only a single required org can be pre-selected for login; a list of
@@ -363,9 +373,11 @@ export function ConsoleOAuthFlow({
               </Text>
             )}
           </Box>
-          <Link url={oauthStatus.url}>
-            <Text dimColor>{oauthStatus.url}</Text>
-          </Link>
+          <Box marginX={urlMarginX ? -urlMarginX : undefined}>
+            <Link url={oauthStatus.url}>
+              <Text dimColor>{oauthStatus.url}</Text>
+            </Link>
+          </Box>
         </Box>
       )}
       {mode === 'setup-token' &&
