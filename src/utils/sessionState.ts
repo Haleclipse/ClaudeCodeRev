@@ -1,4 +1,4 @@
-export type SessionState = 'idle' | 'running' | 'requires_action'
+export type SessionStateValue = 'idle' | 'running' | 'requires_action'
 
 /**
  * Context carried with requires_action transitions so downstream
@@ -36,7 +36,7 @@ export type SessionExternalMetadata = {
   pending_action?: RequiresActionDetails | null
   // Opaque — typed at the emit site. Importing PostTurnSummaryOutput here
   // would leak the import path string into sdk.d.ts via agentSdkBridge's
-  // re-export of SessionState.
+  // re-export of SessionStateValue.
   post_turn_summary?: unknown
   // Mid-turn progress line from the forked-agent summarizer — fires every
   // ~5 steps / 2min so long-running turns still surface "what's happening
@@ -45,7 +45,7 @@ export type SessionExternalMetadata = {
 }
 
 type SessionStateChangedListener = (
-  state: SessionState,
+  state: SessionStateValue,
   details?: RequiresActionDetails,
 ) => void
 type SessionMetadataChangedListener = (
@@ -53,102 +53,87 @@ type SessionMetadataChangedListener = (
 ) => void
 type PermissionModeChangedListener = (mode: PermissionMode) => void
 
-let stateListener: SessionStateChangedListener | null = null
-let metadataListener: SessionMetadataChangedListener | null = null
-let permissionModeListener: PermissionModeChangedListener | null = null
-
-export function setSessionStateChangedListener(
-  cb: SessionStateChangedListener | null,
-): void {
-  stateListener = cb
-}
-
-export function setSessionMetadataChangedListener(
-  cb: SessionMetadataChangedListener | null,
-): void {
-  metadataListener = cb
-}
-
 /**
- * Register a listener for permission-mode changes from onChangeAppState.
- * Wired by print.ts to emit an SDK system:status message so CCR/IDE clients
- * see mode transitions in real time — regardless of which code path mutated
- * toolPermissionContext.mode (Shift+Tab, ExitPlanMode dialog, slash command,
- * bridge set_permission_mode, etc.).
+ * Session state tracker. StructuredIO owns an instance; print / main create
+ * one per headless session and hand it to the AppState onChange and RemoteIO.
  */
-export function setPermissionModeChangedListener(
-  cb: PermissionModeChangedListener | null,
-): void {
-  permissionModeListener = cb
-}
+export class SessionState {
+  onStateChanged?: SessionStateChangedListener
+  onMetadataChanged?: SessionMetadataChangedListener
+  /**
+   * Listener for permission-mode changes from onChangeAppState.
+   * Wired by print.ts to emit an SDK system:status message so CCR/IDE clients
+   * see mode transitions in real time — regardless of which code path mutated
+   * toolPermissionContext.mode (Shift+Tab, ExitPlanMode dialog, slash command,
+   * bridge set_permission_mode, etc.).
+   */
+  onPermissionModeChanged?: PermissionModeChangedListener
+  private currentState: SessionStateValue = 'idle'
+  private hasPendingAction = false
 
-let hasPendingAction = false
-let currentState: SessionState = 'idle'
-
-export function getSessionState(): SessionState {
-  return currentState
-}
-
-export function notifySessionStateChanged(
-  state: SessionState,
-  details?: RequiresActionDetails,
-): void {
-  currentState = state
-  stateListener?.(state, details)
-
-  // Mirror details into external_metadata so GetSession carries the
-  // pending-action context without proto changes. Cleared via RFC 7396
-  // null on the next non-blocked transition.
-  if (state === 'requires_action' && details) {
-    hasPendingAction = true
-    metadataListener?.({
-      pending_action: details,
-    })
-  } else if (hasPendingAction) {
-    hasPendingAction = false
-    metadataListener?.({ pending_action: null })
+  getState(): SessionStateValue {
+    return this.currentState
   }
 
-  // A new turn starts: drop the previous turn's summary.
-  if (state === 'running') {
-    metadataListener?.({ post_turn_summary: null })
+  notifyStateChanged(
+    state: SessionStateValue,
+    details?: RequiresActionDetails,
+  ): void {
+    this.currentState = state
+    this.onStateChanged?.(state, details)
+
+    // Mirror details into external_metadata so GetSession carries the
+    // pending-action context without proto changes. Cleared via RFC 7396
+    // null on the next non-blocked transition.
+    if (state === 'requires_action' && details) {
+      this.hasPendingAction = true
+      this.onMetadataChanged?.({
+        pending_action: details,
+      })
+    } else if (this.hasPendingAction) {
+      this.hasPendingAction = false
+      this.onMetadataChanged?.({ pending_action: null })
+    }
+
+    // A new turn starts: drop the previous turn's summary.
+    if (state === 'running') {
+      this.onMetadataChanged?.({ post_turn_summary: null })
+    }
+
+    // The turn is over: drop the mid-turn progress line as well.
+    if (state === 'idle') {
+      this.onMetadataChanged?.({ task_summary: null })
+    }
+
+    // Mirror to the SDK event stream so non-CCR consumers (scmuxd, VS Code)
+    // see the same authoritative idle/running signal the CCR bridge does.
+    // 'idle' fires after heldBackResult flushes — lets scmuxd flip IDLE and
+    // show the bg-task dot instead of a stuck generating spinner.
+    //
+    // Opt-in until CCR web + mobile clients learn to ignore this subtype in
+    // their isWorking() last-message heuristics — the trailing idle event
+    // currently pins them at "Running...".
+    // https://anthropic.slack.com/archives/C093BJBD1CP/p1774152406752229
+    if (isEnvTruthy(process.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS)) {
+      enqueueSdkEvent({
+        type: 'system',
+        subtype: 'session_state_changed',
+        state,
+      })
+    }
   }
 
-  // The turn is over: drop the mid-turn progress line as well.
-  if (state === 'idle') {
-    metadataListener?.({ task_summary: null })
+  notifyMetadataChanged(metadata: SessionExternalMetadata): void {
+    this.onMetadataChanged?.(metadata)
   }
 
-  // Mirror to the SDK event stream so non-CCR consumers (scmuxd, VS Code)
-  // see the same authoritative idle/running signal the CCR bridge does.
-  // 'idle' fires after heldBackResult flushes — lets scmuxd flip IDLE and
-  // show the bg-task dot instead of a stuck generating spinner.
-  //
-  // Opt-in until CCR web + mobile clients learn to ignore this subtype in
-  // their isWorking() last-message heuristics — the trailing idle event
-  // currently pins them at "Running...".
-  // https://anthropic.slack.com/archives/C093BJBD1CP/p1774152406752229
-  if (isEnvTruthy(process.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS)) {
-    enqueueSdkEvent({
-      type: 'system',
-      subtype: 'session_state_changed',
-      state,
-    })
+  /**
+   * Fired by onChangeAppState when toolPermissionContext.mode changes.
+   * Downstream listeners (CCR external_metadata PUT, SDK status stream) are
+   * both wired through this single choke point so no mode-mutation path can
+   * silently bypass them.
+   */
+  notifyPermissionModeChanged(mode: PermissionMode): void {
+    this.onPermissionModeChanged?.(mode)
   }
-}
-
-export function notifySessionMetadataChanged(
-  metadata: SessionExternalMetadata,
-): void {
-  metadataListener?.(metadata)
-}
-
-/**
- * Fired by onChangeAppState when toolPermissionContext.mode changes.
- * Downstream listeners (CCR external_metadata PUT, SDK status stream) are
- * both wired through this single choke point so no mode-mutation path can
- * silently bypass them.
- */
-export function notifyPermissionModeChanged(mode: PermissionMode): void {
-  permissionModeListener?.(mode)
 }

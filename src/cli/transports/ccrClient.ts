@@ -18,7 +18,7 @@ import {
 } from '../../utils/sessionIngressAuth.js'
 import type {
   RequiresActionDetails,
-  SessionState,
+  SessionStateValue,
 } from '../../utils/sessionState.js'
 import { sleep } from '../../utils/sleep.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
@@ -267,7 +267,7 @@ export class CCRClient {
   private heartbeatInFlight = false
   private closed = false
   private consecutiveAuthFailures = 0
-  private currentState: SessionState | null = null
+  private currentState: SessionStateValue | null = null
   private readonly sessionBaseUrl: string
   private readonly sessionId: string
   private readonly http = createAxiosInstance({ keepAlive: true })
@@ -642,7 +642,10 @@ export class CCRClient {
   }
 
   /** Report worker state to CCR via PUT /sessions/{id}/worker. */
-  reportState(state: SessionState, details?: RequiresActionDetails): void {
+  reportState(
+    state: SessionStateValue,
+    details?: RequiresActionDetails,
+  ): void {
     if (state === this.currentState && !details) return
     this.currentState = state
     this.workerState.enqueue({

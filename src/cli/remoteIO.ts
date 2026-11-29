@@ -12,15 +12,13 @@ import { gracefulShutdown } from '../utils/gracefulShutdown.js'
 import { logError } from '../utils/log.js'
 import { writeToStdout } from '../utils/process.js'
 import { getSessionIngressAuthToken } from '../utils/sessionIngressAuth.js'
-import {
-  setSessionMetadataChangedListener,
-  setSessionStateChangedListener,
-} from '../utils/sessionState.js'
+import type { SessionState } from '../utils/sessionState.js'
 import {
   setInternalEventReader,
   setInternalEventWriter,
 } from '../utils/sessionStorage.js'
 import { ndjsonSafeStringify } from './ndjsonSafeStringify.js'
+import { startRepoBranchTracking } from './repoCheckouts.js'
 import { StructuredIO } from './structuredIO.js'
 import { CCRClient, CCRInitError } from './transports/ccrClient.js'
 import { SSETransport } from './transports/SSETransport.js'
@@ -44,9 +42,10 @@ export class RemoteIO extends StructuredIO {
     streamUrl: string,
     initialPrompt?: AsyncIterable<string>,
     replayUserMessages?: boolean,
+    sessionState?: SessionState,
   ) {
     const inputStream = new PassThrough({ encoding: 'utf8' })
-    super(inputStream, replayUserMessages)
+    super(inputStream, replayUserMessages, sessionState)
     this.inputStream = inputStream
     this.url = new URL(streamUrl)
 
@@ -158,12 +157,16 @@ export class RemoteIO extends StructuredIO {
       this.onCommandLifecycle = (uuid, state) => {
         this.ccrClient?.reportDelivery(uuid, LIFECYCLE_TO_DELIVERY[state])
       }
-      setSessionStateChangedListener((state, details) => {
+      this.sessionState.onStateChanged = (state, details) => {
         this.ccrClient?.reportState(state, details)
-      })
-      setSessionMetadataChangedListener(metadata => {
+      }
+      this.sessionState.onMetadataChanged = metadata => {
         this.ccrClient?.reportMetadata(metadata)
-      })
+      }
+      // Report each repo checkout's current branch as session metadata
+      void startRepoBranchTracking(metadata =>
+        this.sessionState.notifyMetadataChanged(metadata),
+      )
     }
 
     // Start connection only after all callbacks are wired (setOnData above,

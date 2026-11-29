@@ -52,13 +52,10 @@ import {
   getCommandsByMaxPriority,
   markCommandCompleted,
 } from 'src/utils/messageQueueManager.js'
-import {
-  getSessionState,
-  notifySessionStateChanged,
-  notifySessionMetadataChanged,
-  setPermissionModeChangedListener,
-  type RequiresActionDetails,
-  type SessionExternalMetadata,
+import type {
+  RequiresActionDetails,
+  SessionExternalMetadata,
+  SessionState,
 } from 'src/utils/sessionState.js'
 import { externalMetadataToAppState } from 'src/state/onChangeAppState.js'
 import { getInMemoryErrors, logError, logMCPDebug } from 'src/utils/log.js'
@@ -535,6 +532,7 @@ export async function runHeadless(
     setupTrigger?: 'init' | 'maintenance' | undefined
     sessionStartHooksPromise?: ReturnType<typeof runLifecycleHooks>
     setSDKStatus?: (status: SDKStatus) => void
+    sessionState?: SessionState
   },
 ): Promise<void> {
   if (
@@ -910,7 +908,7 @@ export async function runHeadless(
         },
       }))
     }
-    notifySessionStateChanged('requires_action', details)
+    structuredIO.sessionState.notifyStateChanged('requires_action', details)
   }
 
   const canUseTool = getCanUseToolFn(
@@ -1143,7 +1141,7 @@ function runHeadlessStreaming(
     logForDiagnosticsNoPII('info', 'run_state_at_shutdown', {
       run_active: running,
       run_phase: runPhase,
-      worker_status: getSessionState(),
+      worker_status: structuredIO.sessionState.getState(),
       internal_events_pending: structuredIO.internalEventsPending,
       bg_tasks: bg,
     })
@@ -1157,7 +1155,7 @@ function runHeadlessStreaming(
   // The wrapper's body was fully redundant (it enqueued here AND called
   // notifySessionMetadataChanged, both of which onChangeAppState now covers);
   // keeping it would double-emit status messages.
-  setPermissionModeChangedListener(newMode => {
+  structuredIO.sessionState.onPermissionModeChanged = newMode => {
     // Only emit for SDK-exposed modes.
     if (
       newMode === 'default' ||
@@ -1176,7 +1174,7 @@ function runHeadlessStreaming(
         session_id: getSessionId(),
       })
     }
-  })
+  }
 
   // Prompt suggestion tracking (push model)
   const suggestionState: {
@@ -1986,7 +1984,7 @@ function runHeadlessStreaming(
 
     running = true
     runPhase = undefined
-    notifySessionStateChanged('running')
+    structuredIO.sessionState.notifyStateChanged('running')
     idleTimeout.stop()
 
     headlessProfilerCheckpoint('run_entry')
@@ -2321,6 +2319,7 @@ function runHeadlessStreaming(
                   replayUserMessages: options.replayUserMessages,
                   includePartialMessages: options.includePartialMessages,
                   onCommandLifecycle: structuredIO.onCommandLifecycle,
+                  sessionState: structuredIO.sessionState,
                   handleElicitation: (serverName, params, elicitSignal) =>
                     structuredIO.handleElicitation(
                       serverName,
@@ -2648,7 +2647,7 @@ function runHeadlessStreaming(
         ])
       }
       if (!isShuttingDown()) {
-        notifySessionStateChanged('idle')
+        structuredIO.sessionState.notifyStateChanged('idle')
         // Drain so the idle session_state_changed SDK event (plus any
         // terminal task_notification bookends emitted during bg-agent
         // teardown) reach the output stream before we block on the next
@@ -3145,7 +3144,7 @@ function runHeadlessStreaming(
             isUltraplanMode: m.ultraplan ?? prev.isUltraplanMode,
           }))
           // handleSetPermissionMode sends the control_response; the
-          // notifySessionMetadataChanged that used to follow here is
+          // metadata notification that used to follow here is
           // now fired by onChangeAppState (with externalized mode name).
         } else if (message.request.subtype === 'set_model') {
           const requestedModel = message.request.model ?? 'default'
@@ -3155,7 +3154,7 @@ function runHeadlessStreaming(
               : requestedModel
           activeUserSpecifiedModel = model
           setMainLoopModelOverride(model)
-          notifySessionMetadataChanged({ model })
+          structuredIO.sessionState.notifyMetadataChanged({ model })
           injectModelSwitchBreadcrumbs(requestedModel, model)
 
           sendControlResponseSuccess(message)
@@ -3956,7 +3955,7 @@ function runHeadlessStreaming(
           if (newModel !== prevModel) {
             activeUserSpecifiedModel = newModel
             const modelArg = incoming.model ? String(incoming.model) : 'default'
-            notifySessionMetadataChanged({ model: newModel })
+            structuredIO.sessionState.notifyMetadataChanged({ model: newModel })
             injectModelSwitchBreadcrumbs(modelArg, newModel)
           }
 
@@ -5468,6 +5467,7 @@ function getStructuredIO(
   options: {
     sdkUrl: string | undefined
     replayUserMessages?: boolean
+    sessionState?: SessionState
   },
 ): StructuredIO {
   let inputStream: AsyncIterable<string>
@@ -5495,8 +5495,17 @@ function getStructuredIO(
 
   // Use RemoteIO if sdkUrl is provided, otherwise use regular StructuredIO
   return options.sdkUrl
-    ? new RemoteIO(options.sdkUrl, inputStream, options.replayUserMessages)
-    : new StructuredIO(inputStream, options.replayUserMessages)
+    ? new RemoteIO(
+        options.sdkUrl,
+        inputStream,
+        options.replayUserMessages,
+        options.sessionState,
+      )
+    : new StructuredIO(
+        inputStream,
+        options.replayUserMessages,
+        options.sessionState,
+      )
 }
 
 /**

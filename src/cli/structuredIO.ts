@@ -60,9 +60,9 @@ import {
   persistPermissionUpdates,
 } from '../utils/permissions/PermissionUpdate.js'
 import {
-  notifySessionStateChanged,
   type RequiresActionDetails,
   type SessionExternalMetadata,
+  SessionState,
 } from '../utils/sessionState.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import { Stream } from '../utils/stream.js'
@@ -189,6 +189,7 @@ export class StructuredIO {
   private onControlRequestSent?: (request: SDKControlRequest) => void
   private onControlRequestResolved?: (requestId: string) => void
   onCommandLifecycle?: CommandLifecycleListener
+  readonly sessionState: SessionState
 
   // sendRequest() and print.ts both enqueue here; the drain loop is the
   // only writer. Prevents control_request from overtaking queued stream_events.
@@ -197,8 +198,10 @@ export class StructuredIO {
   constructor(
     private readonly input: AsyncIterable<string>,
     private readonly replayUserMessages?: boolean,
+    sessionState?: SessionState,
   ) {
     this.input = input
+    this.sessionState = sessionState ?? new SessionState()
     this.structuredInput = this.read()
   }
 
@@ -740,7 +743,7 @@ export class StructuredIO {
         // Only transition back to 'running' if no other permission prompts
         // are pending (concurrent tool execution can have multiple in-flight).
         if (this.getPendingPermissionRequests().length === 0) {
-          notifySessionStateChanged('running')
+          this.sessionState.notifyStateChanged('running')
         }
         parentSignal.removeEventListener('abort', onParentAbort)
       }
