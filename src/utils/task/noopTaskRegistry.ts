@@ -8,6 +8,8 @@ export const NOOP_TASK_REGISTRY: TaskRegistry = {
   register() {},
   update() {},
   remove() {},
+  evictTerminal() {},
+  applyOffsetsAndEvict() {},
   get() {
     return undefined
   },
