@@ -3,7 +3,14 @@ import chalk from 'chalk'
 import type { UUID } from 'crypto'
 import type { RefObject } from 'react'
 import * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { every } from 'src/utils/set.js'
 import { getIsRemoteMode } from '../bootstrap/state.js'
 import type { Command } from '../commands.js'
@@ -101,12 +108,7 @@ const LogoHeader = React.memo(function LogoHeader({
   )
 })
 
-// Dead code elimination: conditional import for proactive mode
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('../proactive/index.js')
-    : null
 const BRIEF_TOOL_NAME: string | null =
   feature('KAIROS') || feature('KAIROS_BRIEF')
     ? (
@@ -833,6 +835,10 @@ const MessagesImpl = ({
   // every new message.
   const lookupsRef = useRef(lookups)
   lookupsRef.current = lookups
+  // Terminal width for isResultTruncated (wrapped-line count), also read
+  // via ref.
+  const columnsRef = useRef(columns)
+  columnsRef.current = columns
   const isItemClickable = useCallback(
     (msg: RenderableMessage): boolean => {
       if (msg.type === 'collapsed_read_search') return true
@@ -853,7 +859,11 @@ const MessagesImpl = ({
         b.tool_use_id,
       )?.name
       const tool = name ? findToolByName(tools, name) : undefined
-      return tool?.isResultTruncated?.(msg.toolUseResult as never) ?? false
+      return (
+        tool?.isResultTruncated?.(msg.toolUseResult as never, {
+          columns: columnsRef.current,
+        }) ?? false
+      )
     },
     [tools],
   )
@@ -869,9 +879,7 @@ const MessagesImpl = ({
   const { progress } = useTerminalNotification()
   const prevProgressState = useRef<string | null>(null)
   const progressEnabled =
-    getGlobalConfig().terminalProgressBarEnabled &&
-    !getIsRemoteMode() &&
-    !(proactiveModule?.isProactiveActive() ?? false)
+    getGlobalConfig().terminalProgressBarEnabled && !getIsRemoteMode()
   useEffect(() => {
     const state = progressEnabled
       ? hasToolsInProgress
@@ -1138,7 +1146,7 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   return true
 }
 
-export const Messages = React.memo(MessagesImpl, (prev, next) => {
+const MessagesMemo = React.memo(MessagesImpl, (prev, next) => {
   const keys = Object.keys(prev) as (keyof typeof prev)[]
   for (const key of keys) {
     if (
@@ -1196,6 +1204,49 @@ export const Messages = React.memo(MessagesImpl, (prev, next) => {
   }
   return true
 })
+
+// Use the deferred array only when it starts with the same message as the
+// current one; otherwise render the current array.
+function pickDeferredMessages(
+  deferred: Props['messages'],
+  current: Props['messages'],
+  defer: boolean | undefined,
+): Props['messages'] {
+  return defer && deferred[0] === current[0] ? deferred : current
+}
+
+type MessagesProps = Props & {
+  /** Render useDeferredValue(messages) instead of messages. */
+  deferMessages?: boolean
+  /** Message count at submit time; placeholderElement shows while the
+   *  rendered list has not grown past it. */
+  placeholderBaseline?: number
+  /** Rendered after the list (the in-flight user input). */
+  placeholderElement?: React.ReactNode
+}
+
+export function Messages({
+  deferMessages,
+  placeholderBaseline,
+  placeholderElement,
+  ...props
+}: MessagesProps): React.ReactNode {
+  const deferredMessages = useDeferredValue(props.messages)
+  const messages = pickDeferredMessages(
+    deferredMessages,
+    props.messages,
+    deferMessages,
+  )
+  return (
+    <>
+      <MessagesMemo {...props} messages={messages} />
+      {placeholderElement &&
+        placeholderBaseline !== undefined &&
+        messages.length <= placeholderBaseline &&
+        placeholderElement}
+    </>
+  )
+}
 
 export function shouldRenderStatically(
   message: RenderableMessage,

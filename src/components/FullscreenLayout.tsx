@@ -111,6 +111,10 @@ export function useUnseenDivider(messageCount: number): {
   shiftDivider: (indexDelta: number, heightDelta: number) => void
 } {
   const [dividerIndex, setDividerIndex] = useState<number | null>(null)
+  // Current dividerIndex for onRepin, so repinning while already cleared
+  // doesn't set state again.
+  const dividerIndexRef = useRef(dividerIndex)
+  dividerIndexRef.current = dividerIndex
   // Ref holds the current count for onScrollAway to snapshot. Written in
   // the render body (not useEffect) so wheel events arriving between a
   // message-append render and its effect flush don't capture a stale
@@ -130,7 +134,7 @@ export function useUnseenDivider(messageCount: number): {
     // overriding the setDividerIndex(null) below. The useEffect below
     // clears the ref after React commits the null dividerIndex, so the
     // ref stays non-null until the state settles.
-    setDividerIndex(null)
+    if (dividerIndexRef.current !== null) setDividerIndex(null)
   }, [])
 
   const onScrollAway = useCallback((handle: ScrollBoxHandle) => {
@@ -594,6 +598,7 @@ function SuggestionsOverlay(): React.ReactNode {
         selectedSuggestion={data.selectedSuggestion}
         maxColumnWidth={data.maxColumnWidth}
         overlay
+        noPad
       />
     </Box>
   )
