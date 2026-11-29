@@ -12,5 +12,7 @@ export async function call(
   const permissionContext = appState.toolPermissionContext
   const tools = getTools(permissionContext)
 
-  return <AgentsMenu tools={tools} onExit={onDone} />
+  return (
+    <AgentsMenu tools={tools} onExit={onDone} toolUseContext={context} />
+  )
 }
