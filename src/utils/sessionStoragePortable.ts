@@ -308,7 +308,8 @@ function simpleHash(str: string): string {
  * where characters like colons are reserved.
  *
  * For deeply nested paths that would exceed filesystem limits (255 bytes),
- * truncates and appends a hash suffix for uniqueness.
+ * truncates and appends a hash suffix for uniqueness. The suffix is always
+ * simpleHash, so the CLI and the SDK under Node.js agree.
  *
  * @param name - The string to make safe (e.g., '/Users/foo/my-project' or 'plugin:name:server')
  * @returns A safe name (e.g., '-Users-foo-my-project' or 'plugin-name-server')
@@ -318,9 +319,7 @@ export function sanitizePath(name: string): string {
   if (sanitized.length <= MAX_SANITIZED_LENGTH) {
     return sanitized
   }
-  const hash =
-    typeof Bun !== 'undefined' ? Bun.hash(name).toString(36) : simpleHash(name)
-  return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${hash}`
+  return `${sanitized.slice(0, MAX_SANITIZED_LENGTH)}-${simpleHash(name)}`
 }
 
 // ---------------------------------------------------------------------------
@@ -351,10 +350,10 @@ export async function canonicalizePath(dir: string): Promise<string> {
 
 /**
  * Finds the project directory for a given path, tolerating hash mismatches
- * for long paths (>200 chars). The CLI uses Bun.hash while the SDK under
- * Node.js uses simpleHash — for paths that exceed MAX_SANITIZED_LENGTH,
- * these produce different directory suffixes. This function falls back to
- * prefix-based scanning when the exact match doesn't exist.
+ * for long paths (>200 chars). Directories whose suffix was hashed with
+ * Bun.hash instead of simpleHash differ for paths that exceed
+ * MAX_SANITIZED_LENGTH. This function falls back to prefix-based scanning
+ * when the exact match doesn't exist.
  */
 export async function findProjectDir(
   projectPath: string,
