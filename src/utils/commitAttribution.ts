@@ -575,6 +575,36 @@ export function trackBulkFileChanges(
 }
 
 /**
+ * Applies an AttributionOp to the state (the reducer behind
+ * ToolUseContext.applyAttributionOp).
+ */
+export function applyAttributionOpToState(
+  state: AttributionState,
+  op: AttributionOp,
+): AttributionState {
+  switch (op.kind) {
+    case 'trackEdit':
+      return trackFileModification(
+        { ...state, surface: op.surface },
+        op.filePath,
+        op.oldContent,
+        op.newContent,
+        op.userModified,
+        op.mtime,
+      )
+    case 'trackBulk':
+      return trackBulkFileChanges({ ...state, surface: op.surface }, op.changes)
+    case 'commitBoundary':
+      return {
+        ...state,
+        promptCountAtLastCommit: op.promptCountAtLastCommit,
+        permissionPromptCountAtLastCommit: op.permissionPromptCountAtLastCommit,
+        escapeCountAtLastCommit: op.escapeCountAtLastCommit,
+      }
+  }
+}
+
+/**
  * Calculate final attribution for staged files.
  * Compares session baseline to committed state.
  */

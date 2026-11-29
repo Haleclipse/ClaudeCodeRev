@@ -22,8 +22,11 @@ import { createAbortController } from './abortController.js'
 import type { PastedContent } from './config.js'
 import { logForDebugging } from './debug.js'
 import type { EffortValue } from './effort.js'
-import type { FileHistoryState } from './fileHistory.js'
-import { fileHistoryEnabled, fileHistoryMakeSnapshot } from './fileHistory.js'
+import {
+  applyFileHistoryOpToState,
+  fileHistoryEnabled,
+  fileHistoryMakeSnapshot,
+} from './fileHistory.js'
 import { gracefulShutdownSync } from './gracefulShutdown.js'
 import { enqueue } from './messageQueueManager.js'
 import { extractTextContent } from './messages.js'
@@ -76,6 +79,7 @@ type BaseExecutionParams = {
     input?: string,
     effort?: EffortValue,
   ) => Promise<void>
+  getAppState: () => AppState
   setAppState: (updater: (prev: AppState) => AppState) => void
   onBeforeQuery?: (input: string, newMessages: Message[]) => Promise<boolean>
   canUseTool?: CanUseToolFn
@@ -141,6 +145,7 @@ export async function handlePromptSubmit(
     setUserInputOnProcessing,
     setAbortController,
     onQuery,
+    getAppState,
     setAppState,
     onBeforeQuery,
     canUseTool,
@@ -168,6 +173,7 @@ export async function handlePromptSubmit(
       setUserInputOnProcessing,
       setAbortController,
       onQuery,
+      getAppState,
       setAppState,
       onBeforeQuery,
       resetHistory,
@@ -383,6 +389,7 @@ export async function handlePromptSubmit(
     setUserInputOnProcessing,
     setAbortController,
     onQuery,
+    getAppState,
     setAppState,
     onBeforeQuery,
     resetHistory,
@@ -410,6 +417,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
     setUserInputOnProcessing,
     setAbortController,
     onQuery,
+    getAppState,
     setAppState,
     onBeforeQuery,
     resetHistory,
@@ -541,12 +549,16 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
           queryCheckpoint('query_file_history_snapshot_start')
           newMessages.filter(selectableUserMessagesFilter).forEach(message => {
             void fileHistoryMakeSnapshot(
-              (updater: (prev: FileHistoryState) => FileHistoryState) => {
-                setAppState(prev => ({
-                  ...prev,
-                  fileHistory: updater(prev.fileHistory),
-                }))
-              },
+              () => getAppState().fileHistory,
+              op =>
+                setAppState(prev => {
+                  const fileHistory = applyFileHistoryOpToState(
+                    prev.fileHistory,
+                    op,
+                  )
+                  if (fileHistory === prev.fileHistory) return prev
+                  return { ...prev, fileHistory }
+                }),
               message.uuid,
             )
           })

@@ -317,7 +317,7 @@ async function executeForkedSlashCommand(
         // Increment token count in spinner for assistant messages
         const contentLength = getAssistantMessageContentLength(message)
         if (contentLength > 0) {
-          context.setResponseLength(len => len + contentLength)
+          context.addResponseLength(contentLength)
         }
 
         const normalizedMsg = normalizedNew[0]

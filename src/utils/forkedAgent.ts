@@ -284,7 +284,7 @@ export type SubagentContextOverrides = {
    */
   shareSetAppState?: boolean
   /**
-   * Explicit opt-in to share parent's setResponseLength callback.
+   * Explicit opt-in to share parent's addResponseLength / resetResponseLength callbacks.
    * Use for subagents that contribute to parent's response metrics.
    * @default false (isolated no-op)
    */
@@ -385,6 +385,8 @@ export function createSubagentContext(
     ),
     nestedMemoryAttachmentTriggers: new Set<string>(),
     loadedNestedMemoryPaths: new Set<string>(),
+    // Same Map as the parent's
+    sessionEnvVars: parentContext.sessionEnvVars,
     dynamicSkillDirTriggers: new Set<string>(),
     // Per-subagent: tracks skills surfaced by discovery for was_discovered telemetry (SkillTool.ts:116)
     discoveredSkillNames: new Set<string>(),
@@ -420,11 +422,18 @@ export function createSubagentContext(
     setAppState: overrides?.shareSetAppState
       ? parentContext.setAppState
       : () => {},
+    setToolPermissionContext: overrides?.shareSetAppState
+      ? parentContext.setToolPermissionContext
+      : () => {},
+    taskRegistry: parentContext.taskRegistry,
     // Task registration/kill must always reach the root store, even when
     // setAppState is a no-op — otherwise async agents' background bash tasks
     // are never registered and never killed (PPID=1 zombie).
     setAppStateForTasks:
       parentContext.setAppStateForTasks ?? parentContext.setAppState,
+    setComputerUseMcpState: overrides?.shareSetAppState
+      ? parentContext.setComputerUseMcpState
+      : undefined,
     // Async subagents whose setAppState is a no-op need local denial tracking
     // so the denial counter actually accumulates across retries.
     localDenialTracking: overrides?.shareSetAppState
@@ -433,16 +442,20 @@ export function createSubagentContext(
 
     // Mutation callbacks - no-op by default
     setInProgressToolUseIDs: () => {},
-    setResponseLength: overrides?.shareSetResponseLength
-      ? parentContext.setResponseLength
+    addResponseLength: overrides?.shareSetResponseLength
+      ? parentContext.addResponseLength
+      : () => {},
+    resetResponseLength: overrides?.shareSetResponseLength
+      ? parentContext.resetResponseLength
       : () => {},
     pushApiMetricsEntry: overrides?.shareSetResponseLength
       ? parentContext.pushApiMetricsEntry
       : undefined,
-    updateFileHistoryState: () => {},
-    // Attribution is scoped and functional (prev => next) — safe to share even
-    // when setAppState is stubbed. Concurrent calls compose via React's state queue.
-    updateAttributionState: parentContext.updateAttributionState,
+    getFileHistoryState: () => undefined,
+    applyFileHistoryOp: () => {},
+    // Attribution updates are ops applied by the parent's reducer — safe to
+    // share even when setAppState is stubbed.
+    applyAttributionOp: parentContext.applyAttributionOp,
 
     // UI callbacks - undefined for subagents (can't control parent UI)
     addNotification: undefined,
