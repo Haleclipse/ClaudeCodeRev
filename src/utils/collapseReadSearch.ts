@@ -1,6 +1,10 @@
 import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
 import { findToolByName, type Tools } from '../Tool.js'
+import {
+  AGENT_TOOL_NAME,
+  LEGACY_AGENT_TOOL_NAME,
+} from '../tools/AgentTool/constants.js'
 import { extractBashCommentLabel } from '../tools/BashTool/commentLabel.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
@@ -21,6 +25,8 @@ import type {
   StopHookInfo,
   SystemStopHookSummaryMessage,
 } from '../types/message.js'
+import { uniq } from './array.js'
+import { countEditLines, EDIT_TOOL_NAMES } from './editDiffStats.js'
 import { getDisplayPath } from './file.js'
 import { isFullscreenEnvEnabled } from './fullscreen.js'
 import {
@@ -40,6 +46,17 @@ const SNIP_TOOL_NAME = feature('HISTORY_SNIP')
     ).SNIP_TOOL_NAME
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+// Per-agent tool counts carried on Agent tool results (AgentTool toolStats).
+type AgentToolStats = {
+  readCount: number
+  searchCount: number
+  bashCount: number
+  editFileCount: number
+  linesAdded: number
+  linesRemoved: number
+  otherToolCount: number
+}
 
 /**
  * Result of checking if a tool use is a search or read operation.
@@ -945,6 +962,245 @@ export function collapseReadSearchGroups(
 
   flushGroup()
   return result
+}
+
+/** A user message typed by a human (not a tool result, no non-human origin). */
+function isHumanPrompt(msg: RenderableMessage): boolean {
+  if (msg.type !== 'user') return false
+  if (msg.message.content[0]?.type === 'tool_result') return false
+  const originKind = msg.origin?.kind
+  return originKind === undefined || originKind === 'human'
+}
+
+/** Fold the counts and messages of `source` into `target`. */
+function mergeCollapsedGroups(
+  target: CollapsedReadSearchGroup,
+  source: CollapsedReadSearchGroup,
+): void {
+  target.searchCount += source.searchCount
+  target.readCount += source.readCount
+  target.listCount += source.listCount
+  target.replCount += source.replCount
+  target.memorySearchCount += source.memorySearchCount
+  target.memoryReadCount += source.memoryReadCount
+  target.memoryWriteCount += source.memoryWriteCount
+  if (source.mcpCallCount) {
+    target.mcpCallCount = (target.mcpCallCount ?? 0) + source.mcpCallCount
+    target.mcpServerNames = uniq([
+      ...(target.mcpServerNames ?? []),
+      ...(source.mcpServerNames ?? []),
+    ])
+  }
+  if (source.bashCount) {
+    target.bashCount = (target.bashCount ?? 0) + source.bashCount
+  }
+  if (source.gitOpBashCount) {
+    target.gitOpBashCount = (target.gitOpBashCount ?? 0) + source.gitOpBashCount
+  }
+  if (source.otherToolCount) {
+    target.otherToolCount = (target.otherToolCount ?? 0) + source.otherToolCount
+  }
+  if (source.editFileCount) {
+    target.editFileCount = (target.editFileCount ?? 0) + source.editFileCount
+  }
+  if (source.linesAdded) {
+    target.linesAdded = (target.linesAdded ?? 0) + source.linesAdded
+  }
+  if (source.linesRemoved) {
+    target.linesRemoved = (target.linesRemoved ?? 0) + source.linesRemoved
+  }
+  if (source.commits?.length) {
+    target.commits = [...(target.commits ?? []), ...source.commits]
+  }
+  if (source.pushes?.length) {
+    target.pushes = [...(target.pushes ?? []), ...source.pushes]
+  }
+  if (source.branches?.length) {
+    target.branches = [...(target.branches ?? []), ...source.branches]
+  }
+  if (source.prs?.length) {
+    target.prs = [...(target.prs ?? []), ...source.prs]
+  }
+  if (source.readFilePaths?.length) {
+    target.readFilePaths = [
+      ...(target.readFilePaths ?? []),
+      ...source.readFilePaths,
+    ]
+  }
+  if (source.searchArgs?.length) {
+    target.searchArgs = [...(target.searchArgs ?? []), ...source.searchArgs]
+  }
+  if (source.hookCount) {
+    target.hookCount = (target.hookCount ?? 0) + source.hookCount
+    target.hookTotalMs = (target.hookTotalMs ?? 0) + (source.hookTotalMs ?? 0)
+    target.hookInfos = [...(target.hookInfos ?? []), ...(source.hookInfos ?? [])]
+  }
+  target.latestDisplayHint = source.latestDisplayHint ?? target.latestDisplayHint
+  target.messages.push(...source.messages)
+}
+
+/**
+ * Focus view: after each human prompt, fold every tool call up to the last
+ * text breaker into one summary group (uuid prefixed `brief-`) and keep that
+ * final reply. Async agents contribute their toolStats via `getAgentToolStats`.
+ * While loading, the latest non-empty assistant text of the open turn is
+ * kept as the group's pendingText.
+ */
+export function collapseForFocusView(
+  messages: RenderableMessage[],
+  tools: Tools,
+  getAgentToolStats?: (agentId: string) => AgentToolStats | undefined,
+  isLoading = false,
+): RenderableMessage[] {
+  const result: RenderableMessage[] = []
+  let i = 0
+  while (i < messages.length) {
+    const msg = messages[i]!
+    if (!isHumanPrompt(msg)) {
+      result.push(msg)
+      i++
+      continue
+    }
+    result.push(msg)
+    i++
+    let turnEnd = i
+    while (turnEnd < messages.length && !isHumanPrompt(messages[turnEnd]!)) {
+      turnEnd++
+    }
+    const isOpenTurn = isLoading && turnEnd === messages.length
+    let breakerIndex = -1
+    if (!isOpenTurn) {
+      for (let j = turnEnd - 1; j >= i; j--) {
+        if (isTextBreaker(messages[j]!)) {
+          breakerIndex = j
+          break
+        }
+      }
+    }
+    const summaryEnd = breakerIndex === -1 ? turnEnd : breakerIndex
+    let summary: CollapsedReadSearchGroup | null = null
+    let pendingText: string | undefined
+    for (let j = i; j < summaryEnd; j++) {
+      const m = messages[j]!
+      let group: CollapsedReadSearchGroup | null = null
+      if (m.type === 'collapsed_read_search') {
+        group = m
+      } else if (m.type === 'grouped_tool_use') {
+        group = toolUseToCollapsedGroup(
+          m,
+          m.toolName,
+          m.messages.map(t => t.message.content[0]?.input),
+          tools,
+        )
+      } else if (m.type === 'assistant') {
+        const block = m.message.content[0]
+        if (block?.type === 'tool_use') {
+          group = toolUseToCollapsedGroup(m, block.name, [block.input], tools)
+        } else if (
+          isOpenTurn &&
+          block?.type === 'text' &&
+          block.text.trim().length > 0
+        ) {
+          pendingText = block.text
+        }
+      } else if (m.type === 'user') {
+        if (summary) {
+          summary.messages.push(m)
+          const toolUseResult = m.toolUseResult
+          const stats =
+            toolUseResult?.toolStats ??
+            (toolUseResult?.status === 'async_launched' && toolUseResult.agentId
+              ? getAgentToolStats?.(toolUseResult.agentId)
+              : undefined)
+          if (stats) {
+            summary.readCount += stats.readCount
+            summary.searchCount += stats.searchCount
+            if (stats.bashCount) {
+              summary.bashCount = (summary.bashCount ?? 0) + stats.bashCount
+            }
+            if (stats.editFileCount) {
+              summary.editFileCount =
+                (summary.editFileCount ?? 0) + stats.editFileCount
+            }
+            if (stats.linesAdded) {
+              summary.linesAdded = (summary.linesAdded ?? 0) + stats.linesAdded
+            }
+            if (stats.linesRemoved) {
+              summary.linesRemoved =
+                (summary.linesRemoved ?? 0) + stats.linesRemoved
+            }
+            if (stats.otherToolCount) {
+              summary.otherToolCount =
+                (summary.otherToolCount ?? 0) + stats.otherToolCount
+            }
+          }
+        }
+      }
+      if (group) {
+        if (summary) {
+          mergeCollapsedGroups(summary, group)
+        } else {
+          summary = { ...group, messages: [...group.messages] }
+        }
+      }
+    }
+    if (summary) {
+      summary.uuid = `brief-${summary.uuid}`
+      if (pendingText) summary.pendingText = pendingText
+      result.push(summary)
+    }
+    if (breakerIndex !== -1) result.push(messages[breakerIndex]!)
+    i = turnEnd
+  }
+  return result
+}
+
+/** One tool call (or a run of the same tool) as a collapsed summary group. */
+function toolUseToCollapsedGroup(
+  msg: RenderableMessage,
+  toolName: string,
+  inputs: unknown[],
+  tools: Tools,
+): CollapsedReadSearchGroup {
+  const tool = findToolByName(tools, toolName)
+  const callCount = inputs.length
+  const group: CollapsedReadSearchGroup = {
+    type: 'collapsed_read_search',
+    searchCount: 0,
+    readCount: 0,
+    listCount: 0,
+    replCount: 0,
+    memorySearchCount: 0,
+    memoryReadCount: 0,
+    memoryWriteCount: 0,
+    messages: [msg],
+    displayMessage: msg,
+    uuid: msg.uuid,
+    timestamp: msg.timestamp,
+  }
+  if (toolName === AGENT_TOOL_NAME || toolName === LEGACY_AGENT_TOOL_NAME) {
+    return group
+  }
+  if (tool?.isMcp) {
+    group.mcpCallCount = callCount
+    if (tool.mcpInfo?.serverName) {
+      group.mcpServerNames = [tool.mcpInfo.serverName]
+    }
+  } else if (EDIT_TOOL_NAMES.has(toolName)) {
+    group.editFileCount = callCount
+    let linesAdded = 0
+    let linesRemoved = 0
+    for (const input of inputs) {
+      const lines = countEditLines(toolName, input)
+      linesAdded += lines.added
+      linesRemoved += lines.removed
+    }
+    if (linesAdded > 0) group.linesAdded = linesAdded
+    if (linesRemoved > 0) group.linesRemoved = linesRemoved
+  } else {
+    group.otherToolCount = callCount
+  }
+  return group
 }
 
 /**

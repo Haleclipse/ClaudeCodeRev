@@ -14,6 +14,7 @@ import { useTerminalNotification } from '../ink/useTerminalNotification.js'
 import { Box, Text } from '../ink.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { Screen } from '../screens/REPL.js'
+import { useAppState, useAppStateStore } from '../state/AppState.js'
 import type { Tools } from '../Tool.js'
 import { findToolByName } from '../Tool.js'
 import type { AgentDefinitionsResult } from '../tools/AgentTool/loadAgentsDir.js'
@@ -27,7 +28,10 @@ import type {
 import { type AdvisorBlock, isAdvisorBlock } from '../utils/advisor.js'
 import { collapseBackgroundBashNotifications } from '../utils/collapseBackgroundBashNotifications.js'
 import { collapseHookSummaries } from '../utils/collapseHookSummaries.js'
-import { collapseReadSearchGroups } from '../utils/collapseReadSearch.js'
+import {
+  collapseForFocusView,
+  collapseReadSearchGroups,
+} from '../utils/collapseReadSearch.js'
 import { collapseTeammateShutdowns } from '../utils/collapseTeammateShutdowns.js'
 import { getGlobalConfig } from '../utils/config.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
@@ -453,6 +457,10 @@ const MessagesImpl = ({
     () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL),
     [],
   )
+  // Focus view (fullscreen only): each turn collapses to prompt, one tool
+  // summary and the final reply.
+  const briefTranscript = useAppState(s => s.briefTranscript)
+  const appStateStore = useAppStateStore()
   // Gated state; holds its initial value in this build.
   const gatedFlag = false
   const gatedMessagesView = useMemo(() => null, [messages, gatedFlag])
@@ -492,11 +500,20 @@ const MessagesImpl = ({
       ? computeSliceStart(messages, rawSliceAnchorRef, renderCap * 2)
       : 0
 
+  // Per-message normalize cache, kept for the component's lifetime.
+  const normalizeCacheRef = useRef<NonNullable<
+    Parameters<typeof normalizeMessages>[2]
+  > | null>(null)
+  normalizeCacheRef.current ??= new WeakMap()
+  const normalizeCache = normalizeCacheRef.current
+
   const normalizedMessages = useMemo(() => {
     const capped = rawSliceStart > 0
     const window = capped ? messages.slice(rawSliceStart) : messages
-    return normalizeMessages(window, capped).filter(isNotEmptyMessage)
-  }, [messages, rawSliceStart])
+    return normalizeMessages(window, capped, normalizeCache).filter(
+      isNotEmptyMessage,
+    )
+  }, [messages, rawSliceStart, normalizeCache])
 
   // Check if streaming thinking should be visible (streaming or within 30s timeout)
   const isStreamingThinkingVisible = useMemo(() => {
@@ -572,15 +589,21 @@ const MessagesImpl = ({
     [normalizedMessages],
   )
 
-  const streamingToolUsesWithoutInProgress = useMemo(
-    () =>
-      streamingToolUses.filter(
-        stu =>
-          !inProgressToolUseIDs.has(stu.contentBlock.id) &&
-          !normalizedToolUseIDs.has(stu.contentBlock.id),
-      ),
-    [streamingToolUses, inProgressToolUseIDs, normalizedToolUseIDs],
-  )
+  const streamingToolUsesWithoutInProgress = useMemo(() => {
+    // Also drop repeated entries for the same tool_use id.
+    const seen = new Set<string>()
+    return streamingToolUses.filter(stu => {
+      if (
+        inProgressToolUseIDs.has(stu.contentBlock.id) ||
+        normalizedToolUseIDs.has(stu.contentBlock.id) ||
+        seen.has(stu.contentBlock.id)
+      ) {
+        return false
+      }
+      seen.add(stu.contentBlock.id)
+      return true
+    })
+  }, [streamingToolUses, inProgressToolUseIDs, normalizedToolUseIDs])
 
   const syntheticStreamingToolUseMessages = useMemo(
     () =>
@@ -690,6 +713,21 @@ const MessagesImpl = ({
         verbose,
       )
 
+      const displayed =
+        isFullscreenEnvEnabled() && briefTranscript && !isTranscriptMode
+          ? collapseForFocusView(
+              collapsed,
+              tools,
+              agentId => {
+                const task = appStateStore.getState().tasks[agentId]
+                return task?.type === 'local_agent'
+                  ? task.result?.toolStats
+                  : undefined
+              },
+              isLoading,
+            )
+          : collapsed
+
       const lookups = buildMessageLookups(normalizedMessages, messagesToShow)
 
       const hiddenMessageCount =
@@ -697,7 +735,7 @@ const MessagesImpl = ({
         MAX_MESSAGES_TO_SHOW_IN_TRANSCRIPT_MODE
 
       return {
-        collapsed,
+        collapsed: displayed,
         lookups,
         hasTruncatedMessages,
         hiddenMessageCount,
@@ -710,6 +748,9 @@ const MessagesImpl = ({
       shouldTruncate,
       tools,
       isBriefOnly,
+      briefTranscript,
+      appStateStore,
+      isLoading,
     ])
 
   // Cheap slice — only runs when scroll range or slice config changes.
@@ -931,10 +972,14 @@ const MessagesImpl = ({
   // A second-React-root reconcile approach was tried and ruled out
   // (measured 3.1ms/msg, growing — flushSyncWork processes all roots;
   // component hooks mutate shared state → main root accumulates updates).
-  const searchTextCache = useRef(new WeakMap<RenderableMessage, string>())
+  const searchTextCacheRef = useRef<WeakMap<RenderableMessage, string> | null>(
+    null,
+  )
+  searchTextCacheRef.current ??= new WeakMap()
+  const searchTextCache = searchTextCacheRef.current
   const extractSearchText = useCallback(
     (msg: RenderableMessage): string => {
-      const cached = searchTextCache.current.get(msg)
+      const cached = searchTextCache.get(msg)
       if (cached !== undefined) return cached
       let text = renderableSearchText(msg)
       // If this is a tool_result message and the tool implements
@@ -963,10 +1008,10 @@ const MessagesImpl = ({
       // GC's with messages on transcript exit. Tool methods return raw;
       // renderableSearchText already lowercases (redundant but cheap).
       const lowered = text.toLowerCase()
-      searchTextCache.current.set(msg, lowered)
+      searchTextCache.set(msg, lowered)
       return lowered
     },
-    [tools, lookups],
+    [tools, lookups, searchTextCache],
   )
 
   return (
