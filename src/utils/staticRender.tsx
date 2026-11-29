@@ -14,7 +14,7 @@ import { render, useApp } from '../ink.js'
  * before exiting. This is more robust than process.nextTick() for React 19's
  * async render cycle.
  */
-function RenderOnceAndExit({
+export function RenderOnceAndExit({
   children,
 }: {
   children: React.ReactNode

@@ -347,6 +347,18 @@ function packWord1(
   return (styleId << STYLE_SHIFT) | (hyperlinkId << HYPERLINK_SHIFT) | width
 }
 
+// Same size and identical cell words (2 Int32 per cell).
+export function screensEqual(a: Screen, b: Screen): boolean {
+  if (a.width !== b.width || a.height !== b.height) return false
+  const len = a.width * a.height * 2
+  const aCells = a.cells
+  const bCells = b.cells
+  for (let i = 0; i < len; i++) {
+    if (aCells[i] !== bCells[i]) return false
+  }
+  return true
+}
+
 // Pack a soft-wrap marker: previous row's content end in the high 16 bits,
 // this row's start column in the low 16 bits (see Screen.softWrap).
 export function packSoftWrap(contentEnd: number, startCol: number): number {

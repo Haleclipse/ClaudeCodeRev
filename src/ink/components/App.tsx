@@ -178,7 +178,11 @@ export default class App extends PureComponent<Props, State> {
 
   // Terminal query/response dispatch. Responses arrive on stdin (parsed
   // out by parse-keypress) and are routed to pending promise resolvers.
-  querier = new TerminalQuerier(this.props.stdout)
+  // Only created when both stdout and stdin are TTYs.
+  querier: TerminalQuerier | null =
+    this.props.stdout.isTTY && this.props.stdin.isTTY
+      ? new TerminalQuerier(this.props.stdout)
+      : null
 
   // Multi-click tracking for double/triple-click text selection. A click
   // within MULTI_CLICK_TIMEOUT_MS and MULTI_CLICK_DISTANCE of the previous
@@ -331,6 +335,7 @@ export default class App extends PureComponent<Props, State> {
         // init sequence completes — avoids interleaving with alt-screen/mouse
         // tracking enable writes that may happen in the same render cycle.
         setImmediate(() => {
+          if (!this.querier) return
           void Promise.all([
             this.querier.send(xtversion()),
             this.querier.flush(),
@@ -601,7 +606,7 @@ function processKeysInBatch(
         notifyTerminalThemeChange()
         continue
       }
-      app.querier.onResponse(item.response)
+      app.querier?.onResponse(item.response)
       continue
     }
 

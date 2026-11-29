@@ -16,6 +16,7 @@ import {
   isEmptyCellAt,
   type Screen,
   type StylePool,
+  screensEqual,
   shiftRows,
   visibleCellAtIndex,
 } from './screen.js'
@@ -127,6 +128,8 @@ export class LogUpdate {
     decstbmSafe = true,
   ): Diff {
     if (!this.options.isTTY) {
+      // Non-TTY: an unchanged screen writes nothing
+      if (screensEqual(prev.screen, next.screen)) return []
       return this.renderFullFrame(next)
     }
 

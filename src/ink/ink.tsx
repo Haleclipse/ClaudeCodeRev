@@ -219,6 +219,8 @@ export default class Ink {
   // Set after the first onRender. ensureInteractive() runs from the second
   // render on (unless exiting), on raw-mode entry, and on alt-screen entry.
   private hasRendered = false
+  // Set by render(); unmount() writes the last frame only if render() ran.
+  private renderCalled = false
   // Set at the start of unmount() so its final onRender doesn't enter the
   // interactive state.
   private isExiting = false
@@ -332,8 +334,15 @@ export default class Ink {
 
       if (this.rootNode.yogaNode) {
         const t0 = performance.now()
-        this.rootNode.yogaNode.setWidth(this.terminalColumns)
-        this.rootNode.yogaNode.calculateLayout(this.terminalColumns)
+        // Non-TTY stdout without columns: auto width, laid out with no
+        // width constraint.
+        if (this.options.stdout.isTTY || this.options.stdout.columns) {
+          this.rootNode.yogaNode.setWidth(this.terminalColumns)
+          this.rootNode.yogaNode.calculateLayout(this.terminalColumns)
+        } else {
+          this.rootNode.yogaNode.setWidthAuto()
+          this.rootNode.yogaNode.calculateLayout()
+        }
         const ms = performance.now() - t0
         recordYogaMs(ms)
         const c = getYogaCounters()
@@ -1729,6 +1738,7 @@ export default class Ink {
   }
 
   render(node: ReactNode): void {
+    this.renderCalled = true
     this.currentNode = node
 
     const tree = (
@@ -1786,9 +1796,11 @@ export default class Ink {
     this.unsubscribeTTYHandlers?.()
 
     // Non-TTY environments don't handle erasing ansi escapes well, so it's better to
-    // only render last frame of non-static output
-    const diff = this.log.renderPreviousOutput_DEPRECATED(this.frontFrame)
-    writeDiffToTerminal(this.terminal, optimize(diff), this.skipSyncMarkers())
+    // only render last frame of non-static output (only if render() was called)
+    if (this.renderCalled) {
+      const diff = this.log.renderPreviousOutput_DEPRECATED(this.frontFrame)
+      writeDiffToTerminal(this.terminal, optimize(diff), this.skipSyncMarkers())
+    }
 
     // Clean up terminal modes synchronously before process exit.
     // React's componentWillUnmount won't run in time when process.exit() is called,
