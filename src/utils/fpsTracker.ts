@@ -37,8 +37,7 @@ export class FpsTracker {
       return undefined
     }
 
-    const totalFrames = this.totalFrames
-    const averageFps = totalFrames / (totalTimeMs / 1000)
+    const averageFps = this.totalFrames / (totalTimeMs / 1000)
 
     const sorted = this.frameDurations.slice().sort((a, b) => b - a)
     const p99Index = Math.max(0, Math.ceil(sorted.length * 0.01) - 1)
