@@ -1848,9 +1848,6 @@ function isGitInternalPath(path: string): boolean {
 // Commands that only delete or modify in-place (don't create new files at new paths)
 const NON_CREATING_WRITE_COMMANDS = new Set(['rm', 'rmdir', 'sed'])
 
-// Input redirections read but never write
-const INPUT_REDIRECT_OPS = new Set(['<', '<<', '<&', '<<<'])
-
 /**
  * Extracts write paths from a subcommand using PATH_EXTRACTORS.
  * Only returns paths for commands that can create new files/directories
@@ -1921,6 +1918,10 @@ function commandWritesToGitInternalPaths(command: string): boolean {
 
   return false
 }
+
+
+// Input redirections read but never write
+const INPUT_REDIRECT_OPS = new Set(['<', '<<', '<&', '<<<'])
 
 /**
  * Checks read-only constraints for bash commands.

@@ -353,10 +353,10 @@ export const PATH_EXTRACTORS: Record<
     ])
     const programFileFlags = new Set(['-f', '--file', '-E', '--exec'])
     const paths: string[] = []
-    let programFound = false
     // SECURITY: Track `--` end-of-options delimiter. After `--`, all args are
     // positional regardless of leading `-`. See filterOutFlags() doc comment.
     let afterDoubleDash = false
+    let programFound = false
 
     for (let i = 0; i < args.length; i++) {
       const arg = args[i]
