@@ -40,6 +40,7 @@ const ccrAutoConnect = feature('CCR_AUTO_CONNECT')
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 import type { ImageDimensions } from './imageResizer.js'
+import type { ModelCosts } from './modelCost.js'
 import type { ModelOption } from './model/modelOptions.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 
@@ -264,10 +265,6 @@ export type GlobalConfig = {
     [tipId: string]: number // Key is tipId, value is the numStartups when tip was last shown
   }
 
-  // /buddy companion soul — bones regenerated from userId on read. See src/buddy/.
-  companion?: import('../buddy/types.js').StoredCompanion
-  companionMuted?: boolean
-
   // /powerup lesson ids the user has marked done. See src/components/Powerup/.
   powerupsUnlocked?: string[]
 
@@ -336,7 +333,6 @@ export type GlobalConfig = {
   hasVisitedExtraUsage?: boolean // Whether the user has visited /extra-usage — hides credit upsells
 
   // Voice mode notice tracking
-  voiceNoticeSeenCount?: number // Number of times the voice-mode-available notice has been shown
   voiceLangHintShownCount?: number // Number of times the /voice dictation-language hint has been shown
   voiceLangHintLastLanguage?: string // Resolved STT language code when the hint was last shown — reset count when it changes
   voiceFooterHintSeenCount?: number // Number of sessions the "hold X to speak" footer hint has been shown
@@ -370,6 +366,7 @@ export type GlobalConfig = {
   // Todo feature configuration
   todoFeatureEnabled: boolean // Whether the todo feature is enabled
   showExpandedTodos?: boolean // Whether to show todos expanded, even when empty
+  briefTranscript?: boolean // Whether the fullscreen focus view (brief transcript) is on
   showSpinnerTree?: boolean // Whether to show the teammate spinner tree instead of pills
 
   // First start time tracking
@@ -571,6 +568,9 @@ export type GlobalConfig = {
   // Additional model options for the model picker (fetched during bootstrap).
   additionalModelOptionsCache?: ModelOption[]
 
+  // Additional per-model costs (fetched during bootstrap), keyed by model name.
+  additionalModelCostsCache?: Record<string, ModelCosts>
+
   // Disk cache for /api/claude_code/organizations/metrics_enabled.
   // Org-level settings change rarely; persisting across processes avoids a
   // cold API call on every `claude -p` invocation.
@@ -617,6 +617,7 @@ function createDefaultGlobalConfig(): GlobalConfig {
     btwUseCount: 0,
     todoFeatureEnabled: true,
     showExpandedTodos: false,
+    briefTranscript: false,
     messageIdleNotifThresholdMs: 60000,
     autoConnectIde: false,
     autoInstallIdeExtension: true,
@@ -650,6 +651,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'tipsHistory',
   'todoFeatureEnabled',
   'showExpandedTodos',
+  'briefTranscript',
   'messageIdleNotifThresholdMs',
   'autoConnectIde',
   'autoInstallIdeExtension',
@@ -983,14 +985,20 @@ function migrateConfigFields(config: GlobalConfig): GlobalConfig {
  * @internal
  */
 function removeOpus1mMergeNoticeSeenCount(config: GlobalConfig): GlobalConfig {
-  // opus1mMergeNoticeSeenCount is removed from the type but may exist in old configs
+  // opus1mMergeNoticeSeenCount and voiceNoticeSeenCount are removed from the
+  // type but may exist in old configs
   const legacy = config as GlobalConfig & {
     opus1mMergeNoticeSeenCount?: number
+    voiceNoticeSeenCount?: number
   }
-  if (legacy.opus1mMergeNoticeSeenCount === undefined) {
+  if (
+    legacy.opus1mMergeNoticeSeenCount === undefined &&
+    legacy.voiceNoticeSeenCount === undefined
+  ) {
     return config
   }
-  const { opus1mMergeNoticeSeenCount, ...cleanedConfig } = legacy
+  const { opus1mMergeNoticeSeenCount, voiceNoticeSeenCount, ...cleanedConfig } =
+    legacy
   return cleanedConfig
 }
 
