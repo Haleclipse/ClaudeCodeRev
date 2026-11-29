@@ -1,5 +1,6 @@
 import { pickBy } from 'lodash-es'
 import { homedir } from 'os'
+import { dirname, posix } from 'path'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { jsonParse } from './slowOperations.js'
@@ -39,18 +40,27 @@ const DOTENV_FILES = [
   '.env.production',
   '.env.production.local',
 ]
+// Writable roots of the scrub-mode sandbox (scrubSandboxConfig's allowWrite);
+// PATH entries under these are latched and denied for writes.
+const SANDBOX_WRITABLE_ROOTS = [
+  'home',
+  'root',
+  'tmp',
+  'var',
+  'opt',
+  'run',
+  'mnt',
+].map(dir => `/${dir}`)
 
 type ScrubLatchedPaths = {
   home: string
   originalCwd: string
   claudeConfigDir: string | undefined
-  GITHUB_PATH: string | undefined
-  GITHUB_ENV: string | undefined
-  GITHUB_OUTPUT: string | undefined
-  GITHUB_STEP_SUMMARY: string | undefined
-  GITHUB_STATE: string | undefined
+  runnerFileCommandsDir: string | undefined
+  workspace: string | undefined
   GITHUB_ACTION_PATH: string | undefined
   GITHUB_EVENT_PATH: string | undefined
+  pathDirs?: string[]
 }
 
 let scrubSandboxAvailable: boolean | undefined
@@ -71,19 +81,26 @@ export async function assertScrubSandboxAvailable(): Promise<void> {
   if (!isScrubEnabled()) return
   const home = homedir()
   const cwd = getOriginalCwd()
+  const runnerFileCommandsDir = process.env.GITHUB_ENV
+    ? dirname(process.env.GITHUB_ENV)
+    : undefined
+  const workspace = process.env.GITHUB_WORKSPACE
   scrubSandboxAvailable = process.platform === 'linux' && !!whichSync('bwrap')
   latchedPaths = {
     home,
     originalCwd: cwd,
     claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
-    GITHUB_PATH: process.env.GITHUB_PATH,
-    GITHUB_ENV: process.env.GITHUB_ENV,
-    GITHUB_OUTPUT: process.env.GITHUB_OUTPUT,
-    GITHUB_STEP_SUMMARY: process.env.GITHUB_STEP_SUMMARY,
-    GITHUB_STATE: process.env.GITHUB_STATE,
+    runnerFileCommandsDir,
+    workspace,
     GITHUB_ACTION_PATH: process.env.GITHUB_ACTION_PATH,
     GITHUB_EVENT_PATH: process.env.GITHUB_EVENT_PATH,
   }
+  latchedPaths.pathDirs = (process.env.PATH ?? '')
+    .split(':')
+    .map(dir => (dir ? posix.normalize(dir).replace(/\/+$/, '') : dir))
+    .filter(
+      dir => dir && SANDBOX_WRITABLE_ROOTS.some(root => dir.startsWith(`${root}/`)),
+    )
   loadScriptCaps()
   if (process.platform !== 'linux') return
   if (!whichSync('bwrap')) {
@@ -92,7 +109,7 @@ export async function assertScrubSandboxAvailable(): Promise<void> {
     )
   }
   const { appendFile, mkdir, open } = await import('fs/promises')
-  const { dirname, join } = await import('path')
+  const { join } = await import('path')
   await mkdir(join(getTempDir(), `claude-${process.getuid?.() ?? 0}`), {
     recursive: true,
   }).catch(() => {})
@@ -117,6 +134,7 @@ export async function assertScrubSandboxAvailable(): Promise<void> {
     `${cwd}/package-lock.json`,
     `${cwd}/yarn.lock`,
     `${cwd}/pnpm-lock.yaml`,
+    '/tmp/inline-comments-buffer.jsonl',
     ...DOTENV_FILES.map(name => `${cwd}/${name}`),
   ]) {
     try {
@@ -132,10 +150,29 @@ export async function assertScrubSandboxAvailable(): Promise<void> {
     `${cwd}/.claude/commands`,
     `${cwd}/.claude/agents`,
     `${cwd}/node_modules/.bin`,
+    ...(runnerFileCommandsDir ? [runnerFileCommandsDir] : []),
+    ...latchedPaths.pathDirs,
   ]) {
     try {
       await mkdir(dir, { recursive: true })
     } catch {}
+  }
+  // A workspace other than the original cwd: pre-create its git paths and
+  // .github (scrubSandboxConfig denies writes to them).
+  if (workspace && posix.resolve(workspace) !== posix.resolve(cwd)) {
+    await mkdir(`${workspace}/.git/hooks`).catch(() => {})
+    await mkdir(`${workspace}/.git/modules`).catch(() => {})
+    await mkdir(`${workspace}/.git/info`).catch(() => {})
+    await mkdir(`${workspace}/.github`, { recursive: true }).catch(() => {})
+    for (const file of [
+      `${workspace}/.git/config`,
+      `${workspace}/.git/info/exclude`,
+      `${workspace}/.gitmodules`,
+    ]) {
+      try {
+        await (await open(file, 'a')).close()
+      } catch {}
+    }
   }
   const projectStubs = [
     'bunfig.toml',
@@ -359,16 +396,31 @@ export function scrubSandboxConfig(): {
   const cwd = latchedPaths?.originalCwd ?? getOriginalCwd()
   const actionPath =
     latchedPaths?.GITHUB_ACTION_PATH ?? process.env.GITHUB_ACTION_PATH
+  const runnerFileCommandsDir =
+    latchedPaths?.runnerFileCommandsDir ??
+    (process.env.GITHUB_ENV ? dirname(process.env.GITHUB_ENV) : undefined)
+  const workspace = latchedPaths?.workspace ?? process.env.GITHUB_WORKSPACE
+  const workspaceDenyWrite =
+    workspace && posix.resolve(workspace) !== posix.resolve(cwd)
+      ? [
+          `${workspace}/.git/hooks`,
+          `${workspace}/.git/config`,
+          `${workspace}/.git/modules`,
+          `${workspace}/.git/info/exclude`,
+          `${workspace}/.gitmodules`,
+          `${workspace}/.github`,
+        ]
+      : []
   return {
     filesystem: {
-      allowWrite: ['home', 'root', 'tmp', 'var', 'opt', 'run', 'mnt'].map(
-        dir => `/${dir}`,
-      ),
+      allowWrite: SANDBOX_WRITABLE_ROOTS,
       denyRead: [
         '/run/docker.sock',
         '/run/containerd/containerd.sock',
         '/run/podman/podman.sock',
         '/run/buildkit/buildkitd.sock',
+        '/run/dbus',
+        '/run/user',
       ],
       denyWrite: [
         `${home}/.bash_profile`,
@@ -408,11 +460,11 @@ export function scrubSandboxConfig(): {
         `${cwd}/.claude`,
         `${cwd}/.github`,
         `${home}/.local/bin`,
-        latchedPaths?.GITHUB_PATH ?? process.env.GITHUB_PATH,
-        latchedPaths?.GITHUB_ENV ?? process.env.GITHUB_ENV,
-        latchedPaths?.GITHUB_OUTPUT ?? process.env.GITHUB_OUTPUT,
-        latchedPaths?.GITHUB_STEP_SUMMARY ?? process.env.GITHUB_STEP_SUMMARY,
-        latchedPaths?.GITHUB_STATE ?? process.env.GITHUB_STATE,
+        `${home}/runners`,
+        `${home}/actions-runner`,
+        '/tmp/inline-comments-buffer.jsonl',
+        ...(latchedPaths?.pathDirs ?? []),
+        runnerFileCommandsDir,
         actionPath,
         actionPath && actionPath.includes('/_actions/')
           ? actionPath.slice(0, actionPath.indexOf('/_actions/') + 9)
@@ -425,6 +477,7 @@ export function scrubSandboxConfig(): {
         `${cwd}/.git/config`,
         `${cwd}/.gitmodules`,
         `${cwd}/.git/info/exclude`,
+        ...workspaceDenyWrite,
       ].filter((path): path is string => !!path),
     },
   }
