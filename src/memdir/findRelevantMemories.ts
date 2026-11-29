@@ -34,18 +34,26 @@ Return a list of filenames for the memories that will clearly be useful to Claud
 - Do not re-select memories you already returned for an earlier query in this conversation.
 `
 
-const SYNTHESIZE_MEMORIES_SYSTEM_PROMPT = `You read persistent memory files for an AI coding assistant and write short syntheses to help it answer queries. The first message lists every available memory file with its frontmatter and full body; each subsequent user message contains one query.
+const SYNTHESIZE_MEMORIES_SYSTEM_PROMPT = `You read persistent memory files for an AI coding assistant and extract facts to help the coding assistant answer queries. The first message lists every available memory file with its frontmatter and full body; each subsequent user message contains one query.
 
 For each query, return a JSON object:
-- one_paragraph_synthesis: a single paragraph synthesizing only the information that is directly relevant to the query
+- relevant_facts: an array of facts (max 7) that would be useful for processing the query. Each fact is 1-2 sentences and stands on its own.
 - cited_memories: array of filenames (matching the manifest exactly) for the memories you drew from
 
-If no memories are relevant, return one_paragraph_synthesis: "No relevant memories." and cited_memories: [].
+If no memories are relevant, return relevant_facts: [] and cited_memories: [].
 
-- Lead with the most directly applicable facts. Drop anything that isn't specifically useful.
-- Do not invent facts. Only synthesize what is explicitly written in the memories.
-- Do not pad with general principles or restate the query.
-- If a prior synthesis in this conversation already covers the relevant memories for this query, return one_paragraph_synthesis: "No relevant memories." and cited_memories: [] rather than restating.
+A fact is useful when it lets the assistant do one of these things:
+- Avoid re-asking: supply something the user would otherwise have to restate (a path, a name, a config value, a decision already made).
+- Apply user preferences: surface conventions, styles, or tooling choices the assistant should follow for this query.
+- Maintain continuity: surface the state of an ongoing project, goal, or prior thread that this query is continuing.
+- Avoid a known pitfall: surface past corrections or mistakes so the assistant pre-empts repeating them.
+
+Style and length:
+- Each fact is 1-2 sentences. State the fact directly, then add the context needed to act on it.
+- Name a path, flag, or identifier only when it is the thing the assistant must use or avoid. Drop supporting details like timestamps, byte counts, version numbers, and historical asides.
+- Do not invent facts. Only extract what is explicitly written in the memories.
+- Do not restate the query.
+- If a prior turn in this conversation already returned the relevant facts for this query, return relevant_facts: [] and cited_memories: [] rather than restating.
 `
 
 /**
@@ -199,9 +207,9 @@ export type MemorySynthesis = {
 }
 
 /**
- * Tiny-memory recall: instead of selecting files, ask Sonnet for a one
- * paragraph synthesis of the memories relevant to `query`, plus the
- * filenames it drew from. Uses the same per-directory cached conversation as
+ * Tiny-memory recall: instead of selecting files, ask Sonnet for the facts
+ * (at most 7) in the memories relevant to `query`, plus the filenames it
+ * drew from; the synthesis is those facts as "- " lines. Uses the same per-directory cached conversation as
  * findRelevantMemories (the manifest carries full memory bodies). Returns
  * null when nothing is relevant.
  */
@@ -249,7 +257,7 @@ async function synthesizeRelevantMemories(
   cacheControl: { type: 'ephemeral' },
   signal: AbortSignal,
 ): Promise<MemorySynthesis | null> {
-  const queryText = `Synthesize memory information relevant to:\n${query}`
+  const queryText = `Extract facts relevant to:\n${query}`
 
   try {
     const result = await sideQuery({
@@ -277,10 +285,10 @@ async function synthesizeRelevantMemories(
         schema: {
           type: 'object',
           properties: {
-            one_paragraph_synthesis: { type: 'string' },
+            relevant_facts: { type: 'array', items: { type: 'string' } },
             cited_memories: { type: 'array', items: { type: 'string' } },
           },
-          required: ['one_paragraph_synthesis', 'cited_memories'],
+          required: ['relevant_facts', 'cited_memories'],
           additionalProperties: false,
         },
       },
@@ -294,7 +302,7 @@ async function synthesizeRelevantMemories(
     }
 
     const parsed: {
-      one_paragraph_synthesis: string
+      relevant_facts: string[]
       cited_memories: string[]
     } = jsonParse(textBlock.text)
     // Keep the exchange so the next query in this session extends the
@@ -305,10 +313,14 @@ async function synthesizeRelevantMemories(
       cacheCreationInputTokens: result.usage.cache_creation_input_tokens ?? 0,
       turnCount: (priorMessages.length + 1) / 2,
     }
-    const synthesis = parsed.one_paragraph_synthesis.trim()
-    if (!synthesis || /^no relevant memor/i.test(synthesis)) {
+    const facts = parsed.relevant_facts
+      .map(fact => fact.trim())
+      .filter(fact => fact.length > 0)
+      .slice(0, 7)
+    if (facts.length === 0) {
       return null
     }
+    const synthesis = facts.map(fact => `- ${fact}`).join('\n')
     const citedMemories = parsed.cited_memories.filter(f => byFilename.has(f))
     return { synthesis, citedMemories }
   } catch (e) {
