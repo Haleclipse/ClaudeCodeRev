@@ -56,10 +56,15 @@ export default function wrapText(
     })
   }
 
-  if (wrapType!.startsWith('truncate')) {
+  // 'end' / 'middle' truncate like 'truncate-end' / 'truncate-middle'.
+  if (
+    wrapType === 'end' ||
+    wrapType === 'middle' ||
+    wrapType!.startsWith('truncate')
+  ) {
     let position: 'end' | 'middle' | 'start' = 'end'
 
-    if (wrapType === 'truncate-middle') {
+    if (wrapType === 'truncate-middle' || wrapType === 'middle') {
       position = 'middle'
     }
 
