@@ -1599,6 +1599,12 @@ async function run(): Promise<CommanderCommand> {
     )
     .addOption(
       new Option(
+        '--exclude-dynamic-system-prompt-sections',
+        'Move per-machine sections (cwd, env info, memory paths, git status) from the system prompt into the first user message. Improves cross-user prompt-cache reuse. Only applies with the default system prompt (ignored with --system-prompt).',
+      ).default(false),
+    )
+    .addOption(
+      new Option(
         '--permission-mode <mode>',
         'Permission mode to use for the session',
       )
@@ -1907,9 +1913,18 @@ async function run(): Promise<CommanderCommand> {
       let inputFormat = options.inputFormat
       // settings.viewMode picks the startup transcript view; --verbose wins
       const viewMode = getInitialSettings().viewMode
+      const initialBriefTranscript = viewMode
+        ? viewMode === 'focus'
+        : (getGlobalConfig().briefTranscript ?? false)
+      // Without settings.viewMode, a global briefTranscript also keeps the
+      // global verbose setting from applying.
       let verbose =
         options.verbose ??
-        (viewMode ? viewMode === 'verbose' : getGlobalConfig().verbose)
+        (viewMode
+          ? viewMode === 'verbose'
+          : initialBriefTranscript
+            ? false
+            : getGlobalConfig().verbose)
       let print = options.print
       const init = options.init ?? false
       const initOnly = options.initOnly ?? false
@@ -4064,7 +4079,8 @@ async function run(): Promise<CommanderCommand> {
               : undefined,
             systemPrompt,
             appendSystemPrompt,
-            excludeDynamicSections: undefined,
+            excludeDynamicSections:
+              options.excludeDynamicSystemPromptSections || undefined,
             userSpecifiedModel: effectiveModel,
             fallbackModel: userSpecifiedFallbackModel,
             teleport,
@@ -4172,11 +4188,7 @@ async function run(): Promise<CommanderCommand> {
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
         isBriefOnly: initialIsBriefOnly,
-        briefTranscript: verbose
-          ? false
-          : viewMode
-            ? viewMode === 'focus'
-            : (getGlobalConfig().briefTranscript ?? false),
+        briefTranscript: verbose ? false : initialBriefTranscript,
         expandedView: getGlobalConfig().showSpinnerTree
           ? 'teammates'
           : getGlobalConfig().showExpandedTodos
