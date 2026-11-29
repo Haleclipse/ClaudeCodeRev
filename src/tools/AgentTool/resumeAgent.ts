@@ -55,10 +55,7 @@ export async function resumeAgentBackground({
 }): Promise<ResumeAgentResult> {
   const startTime = Date.now()
   const appState = toolUseContext.getAppState()
-  // In-process teammates get a no-op setAppState; setAppStateForTasks
-  // reaches the root store so task registration/progress/kill stay visible.
-  const rootSetAppState =
-    toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState
+  const { taskRegistry } = toolUseContext
   const permissionMode = appState.toolPermissionContext.mode
 
   const [transcript, meta] = await Promise.all([
@@ -208,8 +205,9 @@ export async function resumeAgentBackground({
     description: uiDescription,
     prompt,
     selectedAgent,
-    setAppState: rootSetAppState,
+    taskRegistry,
     toolUseId: toolUseContext.toolUseId,
+    cwd: resumedWorktreePath,
   })
 
   const metadata = {
@@ -250,7 +248,7 @@ export async function resumeAgentBackground({
         metadata,
         description: uiDescription,
         toolUseContext,
-        rootSetAppState,
+        taskRegistry,
         agentIdForCleanup: agentId,
         enableSummarization:
           isCoordinatorMode() ||

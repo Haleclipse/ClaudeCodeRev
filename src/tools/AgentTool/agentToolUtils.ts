@@ -31,8 +31,8 @@ import {
   failAgentTask as failAsyncAgent,
   getProgressUpdate,
   getTokenCountFromTracker,
-  isLocalAgentTask,
   killAsyncAgent,
+  type LocalAgentTaskState,
   type ProgressTracker,
   updateAgentProgress as updateAsyncAgentProgress,
   updateProgressFromMessage,
@@ -56,6 +56,7 @@ import {
   buildTranscriptForClassifier,
   classifyYoloAction,
 } from '../../utils/permissions/yoloClassifier.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import { emitTaskProgress as emitTaskProgressEvent } from '../../utils/task/sdkProgress.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
 import { getTokenCountFromUsage } from '../../utils/tokens.js'
@@ -639,8 +640,6 @@ export function extractPartialResult(
   return undefined
 }
 
-type SetAppState = (f: (prev: AppState) => AppState) => void
-
 /**
  * Drives a background agent from spawn to terminal notification.
  * Shared between AgentTool's async-from-start path and resumeAgentBackground.
@@ -652,7 +651,7 @@ export async function runAsyncAgentLifecycle({
   metadata,
   description,
   toolUseContext,
-  rootSetAppState,
+  taskRegistry,
   agentIdForCleanup,
   enableSummarization,
   getWorktreeResult,
@@ -665,7 +664,7 @@ export async function runAsyncAgentLifecycle({
   metadata: Parameters<typeof finalizeAgentTool>[2]
   description: string
   toolUseContext: ToolUseContext
-  rootSetAppState: SetAppState
+  taskRegistry: TaskRegistry
   agentIdForCleanup: string
   enableSummarization: boolean
   getWorktreeResult: () => Promise<{
@@ -686,7 +685,7 @@ export async function runAsyncAgentLifecycle({
             taskId,
             asAgentId(taskId),
             params,
-            rootSetAppState,
+            taskRegistry,
           )
           stopSummarization = stop
         }
@@ -696,17 +695,10 @@ export async function runAsyncAgentLifecycle({
       // Append immediately when UI holds the task (retain). Bootstrap reads
       // disk in parallel and UUID-merges the prefix — disk-write-before-yield
       // means live is always a suffix of disk, so merge is order-correct.
-      rootSetAppState(prev => {
-        const t = prev.tasks[taskId]
-        if (!isLocalAgentTask(t) || !t.retain) return prev
+      taskRegistry.update<LocalAgentTaskState>(taskId, t => {
+        if (!t.retain) return t
         const base = t.messages ?? []
-        return {
-          ...prev,
-          tasks: {
-            ...prev.tasks,
-            [taskId]: { ...t, messages: [...base, message] },
-          },
-        }
+        return { ...t, messages: [...base, message] }
       })
       updateProgressFromMessage(
         tracker,
@@ -717,7 +709,7 @@ export async function runAsyncAgentLifecycle({
       updateAsyncAgentProgress(
         taskId,
         getProgressUpdate(tracker),
-        rootSetAppState,
+        taskRegistry,
       )
       const lastToolName = getLastToolUseName(message)
       if (lastToolName) {
@@ -740,7 +732,7 @@ export async function runAsyncAgentLifecycle({
     // immediately. classifyHandoffIfNeeded (API call) and getWorktreeResult
     // (git exec) are notification embellishments that can hang — they must
     // not gate the status transition (gh-20236).
-    completeAsyncAgent(agentResult, rootSetAppState)
+    completeAsyncAgent(agentResult, taskRegistry)
 
     let finalMessage = extractTextContent(agentResult.content, '\n')
 
@@ -765,7 +757,8 @@ export async function runAsyncAgentLifecycle({
       taskId,
       description,
       status: 'completed',
-      setAppState: rootSetAppState,
+      taskRegistry,
+      abortSpeculation: toolUseContext.abortSpeculation,
       finalMessage,
       usage: {
         totalTokens: getTokenCountFromTracker(tracker),
@@ -782,7 +775,7 @@ export async function runAsyncAgentLifecycle({
       // but only this catch handler has agentMessages, so the notification
       // must fire unconditionally. Transition status BEFORE worktree cleanup
       // so TaskOutput unblocks even if git hangs (gh-20236).
-      killAsyncAgent(taskId, rootSetAppState)
+      killAsyncAgent(taskId, taskRegistry)
       logEvent('tengu_agent_tool_terminated', {
         agent_type:
           metadata.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -800,7 +793,8 @@ export async function runAsyncAgentLifecycle({
         taskId,
         description,
         status: 'killed',
-        setAppState: rootSetAppState,
+        taskRegistry,
+      abortSpeculation: toolUseContext.abortSpeculation,
         toolUseId: toolUseContext.toolUseId,
         finalMessage: partialResult,
         ...worktreeResult,
@@ -808,14 +802,15 @@ export async function runAsyncAgentLifecycle({
       return
     }
     const msg = errorMessage(error)
-    failAsyncAgent(taskId, msg, rootSetAppState)
+    failAsyncAgent(taskId, msg, taskRegistry)
     const worktreeResult = await getWorktreeResult()
     enqueueAgentNotification({
       taskId,
       description,
       status: 'failed',
       error: msg,
-      setAppState: rootSetAppState,
+      taskRegistry,
+      abortSpeculation: toolUseContext.abortSpeculation,
       toolUseId: toolUseContext.toolUseId,
       finalMessage: extractPartialResult(agentMessages),
       ...worktreeResult,
