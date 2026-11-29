@@ -1158,9 +1158,8 @@ const EPHEMERAL_WORKTREE_PATTERNS = [
  * Safety:
  * - Only touches slugs matching ephemeral patterns (never user-named worktrees)
  * - Skips the current session's worktree
- * - Fail-closed: skips if git status fails or shows tracked changes
- *   (-uno: untracked files in a 30-day-old crashed agent worktree are build
- *   artifacts; skipping the untracked scan is 5-10× faster on large repos)
+ * - Fail-closed: skips if git status fails or shows any changes, untracked
+ *   files included
  * - Fail-closed: skips if any commits aren't reachable from a remote
  *
  * `git worktree remove --force` handles both the directory and git's internal
@@ -1213,7 +1212,7 @@ export async function cleanupStaleAgentWorktrees(
     const [status, unpushed] = await Promise.all([
       execFileNoThrowWithCwd(
         gitExe(),
-        ['--no-optional-locks', 'status', '--porcelain', '-uno'],
+        ['--no-optional-locks', 'status', '--porcelain'],
         { cwd: worktreePath },
       ),
       execFileNoThrowWithCwd(
