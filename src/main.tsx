@@ -42,6 +42,7 @@ import { readFileSync } from 'fs'
 import mapValues from 'lodash-es/mapValues.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
+import { cliError, cliWarn } from './cli/exit.js'
 import { getOauthConfig } from './constants/oauth.js'
 import { getRemoteSessionUrl } from './constants/product.js'
 import { getSystemContext, getUserContext } from './context.js'
@@ -344,7 +345,7 @@ import {
 } from 'src/utils/gracefulShutdown.js'
 import { setAllHookEventsEnabled } from 'src/utils/hooks/hookEvents.js'
 import { refreshModelCapabilities } from 'src/utils/model/modelCapabilities.js'
-import { peekForStdinData, writeToStderr } from 'src/utils/process.js'
+import { peekForStdinData } from 'src/utils/process.js'
 import { setCwd } from 'src/utils/Shell.js'
 import {
   type ProcessedResume,
@@ -729,10 +730,7 @@ function loadSettingsFromFlag(settingsFile: string): void {
       // It's a JSON string - validate and create temp file
       const parsedJson = safeParseJSON(trimmedSettings)
       if (!parsedJson) {
-        process.stderr.write(
-          chalk.red('Error: Invalid JSON provided to --settings\n'),
-        )
-        process.exit(1)
+        return cliError('Error: Invalid JSON provided to --settings')
       }
 
       // Create a temporary file and write the JSON to it.
@@ -758,12 +756,7 @@ function loadSettingsFromFlag(settingsFile: string): void {
         readFileSync(resolvedSettingsPath, 'utf8')
       } catch (e) {
         if (isENOENT(e)) {
-          process.stderr.write(
-            chalk.red(
-              `Error: Settings file not found: ${resolvedSettingsPath}\n`,
-            ),
-          )
-          process.exit(1)
+          return cliError(`Error: Settings file not found: ${resolvedSettingsPath}`)
         }
         throw e
       }
@@ -776,10 +769,7 @@ function loadSettingsFromFlag(settingsFile: string): void {
     if (error instanceof Error) {
       logError(error)
     }
-    process.stderr.write(
-      chalk.red(`Error processing settings: ${errorMessage(error)}\n`),
-    )
-    process.exit(1)
+    return cliError(`Error processing settings: ${errorMessage(error)}`)
   }
 }
 
@@ -792,10 +782,7 @@ function loadSettingSourcesFromFlag(settingSourcesArg: string): void {
     if (error instanceof Error) {
       logError(error)
     }
-    process.stderr.write(
-      chalk.red(`Error processing --setting-sources: ${errorMessage(error)}\n`),
-    )
-    process.exit(1)
+    return cliError(`Error processing --setting-sources: ${errorMessage(error)}`)
   }
 }
 
@@ -1221,9 +1208,9 @@ async function getInputPrompt(
     const timedOut = await peekForStdinData(process.stdin, 3000)
     process.stdin.off('data', onData)
     if (timedOut) {
-      process.stderr.write(
+      cliWarn(
         'Warning: no stdin data received in 3s, proceeding without it. ' +
-          'If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n',
+          'If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.',
       )
     }
     return [prompt, data].filter(Boolean).join('\n')
@@ -1319,8 +1306,7 @@ async function run(): Promise<CommanderCommand> {
         loadRemoteManagedSettings,
       )
       if (!remoteSettings.valid) {
-        process.stderr.write(remoteSettings.message + '\n')
-        process.exit(1)
+        return cliError(remoteSettings.message)
       }
     } else {
       void loadRemoteManagedSettings()
@@ -1761,10 +1747,7 @@ async function run(): Promise<CommanderCommand> {
       // Ignore "code" as a prompt - treat it the same as no prompt
       if (prompt === 'code') {
         logEvent('tengu_code_prompt_ignored', {})
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.warn(
-          chalk.yellow('Tip: You can launch Claude Code with just `claude`'),
-        )
+        cliWarn('Tip: You can launch Claude Code with just `claude`')
         prompt = undefined
       }
 
@@ -1952,22 +1935,15 @@ async function run(): Promise<CommanderCommand> {
       // Validate tmux option
       if (tmuxEnabled) {
         if (!worktreeEnabled) {
-          process.stderr.write(chalk.red('Error: --tmux requires --worktree\n'))
-          process.exit(1)
+          return cliError('Error: --tmux requires --worktree')
         }
         if (getPlatform() === 'windows') {
-          process.stderr.write(
-            chalk.red('Error: --tmux is not supported on Windows\n'),
-          )
-          process.exit(1)
+          return cliError('Error: --tmux is not supported on Windows')
         }
         if (!(await isTmuxAvailable())) {
-          process.stderr.write(
-            chalk.red(
-              `Error: tmux is not installed.\n${getTmuxInstallInstructions()}\n`,
-            ),
+          return cliError(
+            `Error: tmux is not installed.\n${getTmuxInstallInstructions()}`,
           )
-          process.exit(1)
         }
       }
 
@@ -1991,12 +1967,9 @@ async function run(): Promise<CommanderCommand> {
           teammateOpts.teamName
 
         if (hasAnyTeammateOpt && !hasAllRequiredTeammateOpts) {
-          process.stderr.write(
-            chalk.red(
-              'Error: --agent-id, --agent-name, and --team-name must all be provided together\n',
-            ),
+          return cliError(
+            'Error: --agent-id, --agent-name, and --team-name must all be provided together',
           )
-          process.exit(1)
         }
 
         // If teammate identity is provided via CLI, set up dynamicTeamContext
@@ -2092,12 +2065,7 @@ async function run(): Promise<CommanderCommand> {
         // --session-id can be used with --continue or --resume when --fork-session is also provided
         // (to specify a custom ID for the forked session)
         if ((options.continue || options.resume) && !options.forkSession) {
-          process.stderr.write(
-            chalk.red(
-              'Error: --session-id can only be used with --continue or --resume if --fork-session is also specified.\n',
-            ),
-          )
-          process.exit(1)
+          return cliError('Error: --session-id can only be used with --continue or --resume if --fork-session is also specified.')
         }
 
         // When --sdk-url is provided (bridge/remote mode), the session ID is a
@@ -2106,20 +2074,12 @@ async function run(): Promise<CommanderCommand> {
         if (!sdkUrl) {
           const validatedSessionId = validateUuid(sessionId)
           if (!validatedSessionId) {
-            process.stderr.write(
-              chalk.red('Error: Invalid session ID. Must be a valid UUID.\n'),
-            )
-            process.exit(1)
+            return cliError('Error: Invalid session ID. Must be a valid UUID.')
           }
 
           // Check if session ID already exists
           if (sessionIdExists(validatedSessionId)) {
-            process.stderr.write(
-              chalk.red(
-                `Error: Session ID ${validatedSessionId} is already in use.\n`,
-              ),
-            )
-            process.exit(1)
+            return cliError(`Error: Session ID ${validatedSessionId} is already in use.`)
           }
         }
       }
@@ -2130,12 +2090,7 @@ async function run(): Promise<CommanderCommand> {
         // Get session ingress token (provided by EnvManager via CLAUDE_CODE_SESSION_ACCESS_TOKEN)
         const sessionToken = getSessionIngressAuthToken()
         if (!sessionToken) {
-          process.stderr.write(
-            chalk.red(
-              'Error: Session token required for file downloads. CLAUDE_CODE_SESSION_ACCESS_TOKEN must be set.\n',
-            ),
-          )
-          process.exit(1)
+          return cliError('Error: Session token required for file downloads. CLAUDE_CODE_SESSION_ACCESS_TOKEN must be set.')
         }
 
         // Resolve session ID: prefer remote session ID, fall back to internal session ID
@@ -2163,24 +2118,14 @@ async function run(): Promise<CommanderCommand> {
 
       // Validate that fallback model is different from main model
       if (fallbackModel && options.model && fallbackModel === options.model) {
-        process.stderr.write(
-          chalk.red(
-            'Error: Fallback model cannot be the same as the main model. Please specify a different model for --fallback-model.\n',
-          ),
-        )
-        process.exit(1)
+        return cliError('Error: Fallback model cannot be the same as the main model. Please specify a different model for --fallback-model.')
       }
 
       // Handle system prompt options
       let systemPrompt = options.systemPrompt
       if (options.systemPromptFile) {
         if (options.systemPrompt) {
-          process.stderr.write(
-            chalk.red(
-              'Error: Cannot use both --system-prompt and --system-prompt-file. Please use only one.\n',
-            ),
-          )
-          process.exit(1)
+          return cliError('Error: Cannot use both --system-prompt and --system-prompt-file. Please use only one.')
         }
 
         try {
@@ -2189,19 +2134,9 @@ async function run(): Promise<CommanderCommand> {
         } catch (error) {
           const code = getErrnoCode(error)
           if (code === 'ENOENT') {
-            process.stderr.write(
-              chalk.red(
-                `Error: System prompt file not found: ${resolve(options.systemPromptFile)}\n`,
-              ),
-            )
-            process.exit(1)
+            return cliError(`Error: System prompt file not found: ${resolve(options.systemPromptFile)}`)
           }
-          process.stderr.write(
-            chalk.red(
-              `Error reading system prompt file: ${errorMessage(error)}\n`,
-            ),
-          )
-          process.exit(1)
+          return cliError(`Error reading system prompt file: ${errorMessage(error)}`)
         }
       }
 
@@ -2209,12 +2144,7 @@ async function run(): Promise<CommanderCommand> {
       let appendSystemPrompt = options.appendSystemPrompt
       if (options.appendSystemPromptFile) {
         if (options.appendSystemPrompt) {
-          process.stderr.write(
-            chalk.red(
-              'Error: Cannot use both --append-system-prompt and --append-system-prompt-file. Please use only one.\n',
-            ),
-          )
-          process.exit(1)
+          return cliError('Error: Cannot use both --append-system-prompt and --append-system-prompt-file. Please use only one.')
         }
 
         try {
@@ -2223,19 +2153,9 @@ async function run(): Promise<CommanderCommand> {
         } catch (error) {
           const code = getErrnoCode(error)
           if (code === 'ENOENT') {
-            process.stderr.write(
-              chalk.red(
-                `Error: Append system prompt file not found: ${resolve(options.appendSystemPromptFile)}\n`,
-              ),
-            )
-            process.exit(1)
+            return cliError(`Error: Append system prompt file not found: ${resolve(options.appendSystemPromptFile)}`)
           }
-          process.stderr.write(
-            chalk.red(
-              `Error reading append system prompt file: ${errorMessage(error)}\n`,
-            ),
-          )
-          process.exit(1)
+          return cliError(`Error reading append system prompt file: ${errorMessage(error)}`)
         }
       }
 
@@ -2339,10 +2259,9 @@ async function run(): Promise<CommanderCommand> {
             `--mcp-config validation failed (${allErrors.length} errors): ${formattedErrors}`,
             { level: 'error' },
           )
-          process.stderr.write(
-            `Error: Invalid MCP configuration:\n${formattedErrors}\n`,
+          return cliError(
+            `Error: Invalid MCP configuration:\n${formattedErrors}`,
           )
-          process.exit(1)
         }
 
         if (Object.keys(allConfigs).length > 0) {
@@ -2362,10 +2281,9 @@ async function run(): Promise<CommanderCommand> {
             reservedNameError = `Invalid MCP configuration: "${COMPUTER_USE_MCP_SERVER_NAME}" is a reserved MCP name.`
           }
           if (reservedNameError) {
-            // stderr+exit(1) — a throw here becomes a silent unhandled
-            // rejection in stream-json mode (void main() in cli.tsx).
-            process.stderr.write(`Error: ${reservedNameError}\n`)
-            process.exit(1)
+            // cliError (stderr + exit(1)) — a throw here becomes a silent
+            // unhandled rejection in stream-json mode (void main() in cli.tsx).
+            return cliError(`Error: ${reservedNameError}`)
           }
 
           // Add dynamic scope to all configs. type:'sdk' entries pass through
@@ -2388,8 +2306,8 @@ async function run(): Promise<CommanderCommand> {
           // downstream consumers see the policy-filtered set.
           const { allowed, blocked } = filterMcpServersByPolicy(scopedConfigs)
           if (blocked.length > 0) {
-            process.stderr.write(
-              `Warning: MCP ${plural(blocked.length, 'server')} blocked by enterprise policy: ${blocked.join(', ')}\n`,
+            cliWarn(
+              `Warning: MCP ${plural(blocked.length, 'server')} blocked by enterprise policy: ${blocked.join(', ')}`,
             )
           }
           dynamicMcpConfig = { ...dynamicMcpConfig, ...allowed }
@@ -2433,9 +2351,7 @@ async function run(): Promise<CommanderCommand> {
           })
           logForDebugging(`[Claude in Chrome] Error: ${error}`)
           logError(error)
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.error(`Error: Failed to run with Claude in Chrome.`)
-          process.exit(1)
+          return cliError(`Error: Failed to run with Claude in Chrome.`)
         }
       } else if (autoEnableClaudeInChrome) {
         try {
@@ -2464,12 +2380,7 @@ async function run(): Promise<CommanderCommand> {
       // configs that contain special server types (sdk)
       if (doesEnterpriseMcpConfigExist()) {
         if (strictMcpConfig) {
-          process.stderr.write(
-            chalk.red(
-              'You cannot use --strict-mcp-config when an enterprise MCP config is present',
-            ),
-          )
-          process.exit(1)
+          return cliError('You cannot use --strict-mcp-config when an enterprise MCP config is present')
         }
 
         // For --mcp-config, allow if all servers are internal types (sdk)
@@ -2477,12 +2388,7 @@ async function run(): Promise<CommanderCommand> {
           dynamicMcpConfig &&
           !areMcpConfigsAllowedWithEnterpriseMcpConfig(dynamicMcpConfig)
         ) {
-          process.stderr.write(
-            chalk.red(
-              'You cannot dynamically configure MCP servers when an enterprise MCP config is present',
-            ),
-          )
-          process.exit(1)
+          return cliError('You cannot dynamically configure MCP servers when an enterprise MCP config is present')
         }
       }
 
@@ -2564,14 +2470,11 @@ async function run(): Promise<CommanderCommand> {
             }
           }
           if (bad.length > 0) {
-            process.stderr.write(
-              chalk.red(
-                `${flag} entries must be tagged: ${bad.join(', ')}\n` +
-                  `  plugin:<name>@<marketplace>  — plugin-provided channel (allowlist enforced)\n` +
-                  `  server:<name>                — manually configured MCP server\n`,
-              ),
+            cliError(
+              `${flag} entries must be tagged: ${bad.join(', ')}\n` +
+                `  plugin:<name>@<marketplace>  — plugin-provided channel (allowlist enforced)\n` +
+                `  server:<name>                — manually configured MCP server`,
             )
-            process.exit(1)
           }
           return entries
         }
@@ -2665,10 +2568,7 @@ async function run(): Promise<CommanderCommand> {
         })
 
       // Print any warnings from initialization
-      warnings.forEach(warning => {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.error(warning)
-      })
+      warnings.forEach(cliWarn)
 
       void assertMinVersion()
 
@@ -2689,8 +2589,8 @@ async function run(): Promise<CommanderCommand> {
           ? fetchClaudeAIMcpConfigsIfEligible().then(configs => {
               const { allowed, blocked } = filterMcpServersByPolicy(configs)
               if (blocked.length > 0) {
-                process.stderr.write(
-                  `Warning: claude.ai MCP ${plural(blocked.length, 'server')} blocked by enterprise policy: ${blocked.join(', ')}\n`,
+                cliWarn(
+                  `Warning: claude.ai MCP ${plural(blocked.length, 'server')} blocked by enterprise policy: ${blocked.join(', ')}`,
                 )
               }
               return allowed
@@ -2725,56 +2625,46 @@ async function run(): Promise<CommanderCommand> {
         inputFormat !== 'text' &&
         inputFormat !== 'stream-json'
       ) {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.error(`Error: Invalid input format "${inputFormat}".`)
-        process.exit(1)
+        return cliError(`Error: Invalid input format "${inputFormat}".`)
       }
       if (inputFormat === 'stream-json' && outputFormat !== 'stream-json') {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.error(
+        return cliError(
           `Error: --input-format=stream-json requires output-format=stream-json.`,
         )
-        process.exit(1)
       }
 
       // Validate sdkUrl is only used with appropriate formats (formats are auto-set above)
       if (sdkUrl) {
         if (inputFormat !== 'stream-json' || outputFormat !== 'stream-json') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.error(
+          return cliError(
             `Error: --sdk-url requires both --input-format=stream-json and --output-format=stream-json.`,
           )
-          process.exit(1)
         }
       }
 
       // Validate replayUserMessages is only used with stream-json formats
       if (options.replayUserMessages) {
         if (inputFormat !== 'stream-json' || outputFormat !== 'stream-json') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.error(
+          return cliError(
             `Error: --replay-user-messages requires both --input-format=stream-json and --output-format=stream-json.`,
           )
-          process.exit(1)
         }
       }
 
       // Validate includePartialMessages is only used with print mode and stream-json output
       if (effectiveIncludePartialMessages) {
         if (!isNonInteractiveSession || outputFormat !== 'stream-json') {
-          writeToStderr(
+          return cliError(
             `Error: --include-partial-messages requires --print and --output-format=stream-json.`,
           )
-          process.exit(1)
         }
       }
 
       // Validate --no-session-persistence is only used with print mode
       if (options.sessionPersistence === false && !isNonInteractiveSession) {
-        writeToStderr(
+        return cliError(
           `Error: --no-session-persistence can only be used with --print mode.`,
         )
-        process.exit(1)
       }
 
       const effectivePrompt = prompt || ''
@@ -3062,23 +2952,13 @@ async function run(): Promise<CommanderCommand> {
         if (advisorOption) {
           logForDebugging(`[AdvisorTool] --advisor ${advisorOption}`)
           if (!modelSupportsAdvisor(resolvedInitialModel)) {
-            process.stderr.write(
-              chalk.red(
-                `Error: The model "${resolvedInitialModel}" does not support the advisor tool.\n`,
-              ),
-            )
-            process.exit(1)
+            return cliError(`Error: The model "${resolvedInitialModel}" does not support the advisor tool.`)
           }
           const normalizedAdvisorModel = normalizeModelStringForAPI(
             parseUserSpecifiedModel(advisorOption),
           )
           if (!isValidAdvisorModel(normalizedAdvisorModel)) {
-            process.stderr.write(
-              chalk.red(
-                `Error: The model "${advisorOption}" cannot be used as an advisor.\n`,
-              ),
-            )
-            process.exit(1)
+            return cliError(`Error: The model "${advisorOption}" cannot be used as an advisor.`)
           }
         }
         advisorModel = advisorOption ?? getInitialAdvisorSetting()
@@ -3250,9 +3130,7 @@ async function run(): Promise<CommanderCommand> {
           const disabledReason = await getBridgeDisabledReason()
           remoteControl = disabledReason === null
           if (disabledReason) {
-            process.stderr.write(
-              chalk.yellow(`${disabledReason}\n--rc flag ignored.\n`),
-            )
+            cliWarn(`${disabledReason}\n--rc flag ignored.`)
           }
         }
 
@@ -3694,8 +3572,7 @@ async function run(): Promise<CommanderCommand> {
         // Validate org restriction for non-interactive sessions
         const orgValidation = await validateForceLoginOrg()
         if (!orgValidation.valid) {
-          process.stderr.write(orgValidation.message + '\n')
-          process.exit(1)
+          return cliError(orgValidation.message)
         }
 
         // Headless mode supports all prompt commands and some local commands
@@ -4962,10 +4839,8 @@ async function run(): Promise<CommanderCommand> {
             const results = await fileDownloadPromise
             const failedCount = count(results, r => !r.success)
             if (failedCount > 0) {
-              process.stderr.write(
-                chalk.yellow(
-                  `Warning: ${failedCount}/${results.length} file(s) failed to download.\n`,
-                ),
+              cliWarn(
+                `Warning: ${failedCount}/${results.length} file(s) failed to download.`,
               )
             }
           } catch (error) {
