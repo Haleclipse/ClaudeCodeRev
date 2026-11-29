@@ -10,7 +10,7 @@ import { generateTaskId } from '../Task.js'
 import { uniq } from './array.js'
 import { isInCwdOverride, pwd, updateCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
-import { errorMessage, isENOENT } from './errors.js'
+import { errorMessage, getErrnoCode, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 import {
@@ -316,19 +316,29 @@ export async function exec(
         },
       }
     }
+    // Create sandbox temp directory for sandboxed processes with secure permissions
+    // (before wrapping; an existing directory counts as ready)
+    let sandboxTmpDirReady = false
+    try {
+      const fs = getFsImplementation()
+      await fs.mkdir(sandboxTmpDir, { mode: 0o700 })
+      sandboxTmpDirReady = true
+    } catch (error) {
+      if (getErrnoCode(error) === 'EEXIST') {
+        sandboxTmpDirReady = true
+      } else {
+        logForDebugging(`Failed to create ${sandboxTmpDir} directory: ${error}`)
+      }
+    }
+    if (sandboxTmpDirReady && !process.env.CLAUDE_TMPDIR) {
+      process.env.CLAUDE_TMPDIR = sandboxTmpDir
+    }
     commandString = await SandboxManager.wrapWithSandbox(
       commandString,
       sandboxBinShell,
       customConfig,
       abortSignal,
     )
-    // Create sandbox temp directory for sandboxed processes with secure permissions
-    try {
-      const fs = getFsImplementation()
-      await fs.mkdir(sandboxTmpDir, { mode: 0o700 })
-    } catch (error) {
-      logForDebugging(`Failed to create ${sandboxTmpDir} directory: ${error}`)
-    }
   }
 
   // Linux native builds pass the embedded apply-seccomp helper to sandboxed
