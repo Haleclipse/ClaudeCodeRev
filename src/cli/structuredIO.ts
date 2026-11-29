@@ -39,6 +39,7 @@ import { writeToStdout } from 'src/utils/process.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
 import { notifyCommandLifecycle } from '../utils/commandLifecycle.js'
+import { formatToolDisplayName } from '../bridge/bridgePermissionCallbacks.js'
 import { normalizeControlMessageKeys } from '../utils/controlMessageCompat.js'
 import { executePermissionRequestHooks } from '../utils/hooks.js'
 import {
@@ -603,6 +604,7 @@ export class StructuredIO {
           {
             subtype: 'can_use_tool',
             tool_name: tool.name,
+            display_name: formatToolDisplayName(tool.name),
             input,
             permission_suggestions: mainPermissionResult.suggestions,
             blocked_path: mainPermissionResult.blockedPath,
@@ -754,6 +756,7 @@ export class StructuredIO {
           {
             subtype: 'can_use_tool',
             tool_name: SANDBOX_NETWORK_ACCESS_TOOL_NAME,
+            display_name: formatToolDisplayName(SANDBOX_NETWORK_ACCESS_TOOL_NAME),
             input: { host: hostPattern.host },
             tool_use_id: randomUUID(),
             description: `Allow network connection to ${hostPattern.host}?`,

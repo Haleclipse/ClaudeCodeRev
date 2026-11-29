@@ -121,11 +121,6 @@ const forkCmd = feature('FORK_SUBAGENT')
       require('./commands/fork/index.js') as typeof import('./commands/fork/index.js')
     ).default
   : null
-const buddy = feature('BUDDY')
-  ? (
-      require('./commands/buddy/index.js') as typeof import('./commands/buddy/index.js')
-    ).default
-  : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 import thinkback from './commands/thinkback/index.js'
 import thinkbackPlay from './commands/thinkback-play/index.js'
@@ -322,7 +317,6 @@ const COMMANDS = memoize((): Command[] => [
   usageReport,
   ...(webCmd ? [webCmd] : []),
   ...(forkCmd ? [forkCmd] : []),
-  ...(buddy ? [buddy] : []),
   ...(proactive ? [proactive] : []),
   ...(briefCommand ? [briefCommand] : []),
   ...(assistantCommand ? [assistantCommand] : []),
@@ -661,6 +655,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   cost, // Show session cost
   summary, // Summarize conversation
   files, // List tracked files
+  resetLimitsNonInteractive,
 ])
 
 /**
@@ -677,6 +672,28 @@ export function isBridgeSafeCommand(cmd: Command): boolean {
   if (cmd.type === 'local-jsx') return false
   if (cmd.type === 'prompt') return true
   return BRIDGE_SAFE_COMMANDS.has(cmd)
+}
+
+/**
+ * For a 'local-jsx' command, the same-named 'local' command in
+ * BRIDGE_SAFE_COMMANDS that Remote Control input runs instead.
+ */
+export function getBridgeLocalCommand(cmd: Command): Command | undefined {
+  if (cmd.type !== 'local-jsx') return undefined
+  for (const candidate of BRIDGE_SAFE_COMMANDS) {
+    if (candidate.name === cmd.name && candidate.type === 'local') {
+      return candidate
+    }
+  }
+  return undefined
+}
+
+/**
+ * Whether a slash command can run over the Remote Control bridge: bridge-safe
+ * itself, or has a local stand-in (getBridgeLocalCommand).
+ */
+export function isBridgeExecutableCommand(cmd: Command): boolean {
+  return isBridgeSafeCommand(cmd) || getBridgeLocalCommand(cmd) !== undefined
 }
 
 /**

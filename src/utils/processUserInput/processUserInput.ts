@@ -6,6 +6,7 @@ import { logEvent } from 'src/services/analytics/index.js'
 import { getContentText } from 'src/utils/messages.js'
 import {
   findCommand,
+  getBridgeLocalCommand,
   getCommandName,
   isBridgeSafeCommand,
   type LocalJSXCommandContext,
@@ -387,7 +388,7 @@ async function processUserInputBase(
       if (metadataText) {
         imageMetadataTexts.push(metadataText)
       }
-    } else if (originalDimensions) {
+    } else if (originalDimensions && !resized.tokenCompressed) {
       // Fall back to original dimensions if resize didn't provide them
       const metadataText = createImageMetadataText(
         originalDimensions,
@@ -410,7 +411,11 @@ async function processUserInputBase(
   // isBridgeSafeCommand, clear the skip so the gate below opens. If it's a
   // known-but-unsafe command (local-jsx UI or terminal-only), short-circuit
   // with a helpful message rather than letting the model see raw "/config".
+  // A local-jsx command with a same-named local stand-in in
+  // BRIDGE_SAFE_COMMANDS runs as that stand-in instead.
   let effectiveSkipSlash = skipSlashCommands
+  let slashCommandContext = context
+  let slashCommandInput = inputString
   if (bridgeOrigin && inputString !== null && inputString.startsWith('/')) {
     const parsed = parseSlashCommand(inputString)
     const cmd = parsed
@@ -420,16 +425,32 @@ async function processUserInputBase(
       if (isBridgeSafeCommand(cmd)) {
         effectiveSkipSlash = false
       } else {
-        const msg = `/${getCommandName(cmd)} isn't available over Remote Control.`
-        return {
-          messages: [
-            createUserMessage({ content: inputString, uuid }),
-            createCommandInputMessage(
-              `<local-command-stdout>${msg}</local-command-stdout>`,
-            ),
-          ],
-          shouldQuery: false,
-          resultText: msg,
+        const localCmd = getBridgeLocalCommand(cmd)
+        if (localCmd) {
+          effectiveSkipSlash = false
+          slashCommandInput = inputString.replace(
+            /^\/\S+/,
+            `/${localCmd.name}`,
+          )
+          slashCommandContext = {
+            ...context,
+            options: {
+              ...context.options,
+              commands: [localCmd, ...context.options.commands],
+            },
+          }
+        } else {
+          const msg = `/${getCommandName(cmd)} isn't available over Remote Control.`
+          return {
+            messages: [
+              createUserMessage({ content: inputString, uuid }),
+              createCommandInputMessage(
+                `<local-command-stdout>${msg}</local-command-stdout>`,
+              ),
+            ],
+            shouldQuery: false,
+            resultText: msg,
+          }
         }
       }
     }
@@ -517,17 +538,17 @@ async function processUserInputBase(
   // Slash commands
   // Skip for remote bridge messages — input from CCR clients is plain text
   if (
-    inputString !== null &&
+    slashCommandInput !== null &&
     !effectiveSkipSlash &&
-    inputString.startsWith('/')
+    slashCommandInput.startsWith('/')
   ) {
     const { processSlashCommand } = await import('./processSlashCommand.js')
     const slashResult = await processSlashCommand(
-      inputString,
+      slashCommandInput,
       precedingInputBlocks,
       imageContentBlocks,
       attachmentMessages,
-      context,
+      slashCommandContext,
       setToolJSX,
       uuid,
       isAlreadyProcessing,

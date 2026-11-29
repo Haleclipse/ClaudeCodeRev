@@ -39,5 +39,14 @@ function isBridgePermissionResponse(
   )
 }
 
-export { isBridgePermissionResponse }
+/** Human-readable tool name for permission prompts: the last `__`
+ *  segment, underscores as spaces, words capitalized
+ *  (mcp__server__do_thing → "Do Thing"). */
+function formatToolDisplayName(toolName: string): string {
+  return (toolName.split('__').pop() || toolName)
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase())
+}
+
+export { formatToolDisplayName, isBridgePermissionResponse }
 export type { BridgePermissionCallbacks, BridgePermissionResponse }
