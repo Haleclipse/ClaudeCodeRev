@@ -1,13 +1,11 @@
 import figures from 'figures'
 import React, { useCallback, useState } from 'react'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { PasteEvent } from '../../ink/events/paste-event.js'
 import { stringWidth } from '../../ink/stringWidth.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- raw text input for config dialog
-import { Box, Text, useInput } from '../../ink.js'
-import {
-  useKeybinding,
-  useKeybindings,
-} from '../../keybindings/useKeybinding.js'
+import { Box, Text } from '../../ink.js'
+import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import type {
   PluginOptionSchema,
@@ -141,27 +139,41 @@ export function PluginOptionsDialog({
     initialValues,
   ])
 
-  useKeybindings(
-    {
-      'confirm:nextField': handleNextField,
-      'confirm:yes': handleConfirm,
-    },
-    { context: 'Confirmation' },
-  )
+  // Enter saves, Tab moves to the next field; other keys edit the input
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'return') {
+      e.preventDefault()
+      handleConfirm()
+      return
+    }
+    if (e.key === 'tab') {
+      e.preventDefault()
+      handleNextField()
+      return
+    }
 
-  // Character input handling (backspace, typing)
-  useInput((char, key) => {
     // Backspace
-    if (key.backspace || key.delete) {
+    if (e.key === 'backspace' || e.key === 'delete') {
+      e.preventDefault()
       setCurrentInput(prev => prev.slice(0, -1))
       return
     }
 
     // Regular character input
-    if (char && !key.ctrl && !key.meta && !key.tab && !key.return) {
-      setCurrentInput(prev => prev + char)
+    if (e.ctrl || e.meta) return
+    if (e.key.length === 1) {
+      e.preventDefault()
+      setCurrentInput(prev => prev + e.key)
     }
-  })
+  }
+
+  // Paste appends the first pasted line
+  function handlePaste(e: PasteEvent): void {
+    e.preventDefault()
+    setCurrentInput(
+      prev => prev + (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '').trim(),
+    )
+  }
 
   if (!fieldSchema || !currentField) {
     return null
@@ -180,7 +192,13 @@ export function PluginOptionsDialog({
       onCancel={onCancel}
       isCancelActive={false}
     >
-      <Box flexDirection="column">
+      <Box
+        flexDirection="column"
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+      >
         <Text bold={true}>
           {fieldSchema.title || currentField}
           {isRequired && <Text color="error"> *</Text>}

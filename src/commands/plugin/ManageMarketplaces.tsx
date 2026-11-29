@@ -8,8 +8,8 @@ import {
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- useInput needed for marketplace-specific u/r shortcuts and y/n confirmation not in keybinding schema
-import { Box, Text, useInput } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { Box, Text } from '../../ink.js'
 import {
   useKeybinding,
   useKeybindings,
@@ -561,35 +561,35 @@ export function ManageMarketplaces({
   )
 
   // List view — marketplace-specific actions (u/r shortcuts)
-  useInput(
-    input => {
-      const marketplaceIndex = selectedIndex - 1
-      if ((input === 'u' || input === 'U') && marketplaceIndex >= 0) {
+  function handleListKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta || isProcessing) return
+    const marketplaceIndex = selectedIndex - 1
+    if ((e.key === 'u' || e.key === 'U') && marketplaceIndex >= 0) {
+      e.preventDefault()
+      clearTimeout(menuTimerRef.current)
+      setMarketplaceStates(prev =>
+        prev.map((state, idx) =>
+          idx === marketplaceIndex
+            ? {
+                ...state,
+                pendingUpdate: !state.pendingUpdate,
+                pendingRemove: state.pendingUpdate
+                  ? state.pendingRemove
+                  : false,
+              }
+            : state,
+        ),
+      )
+    } else if ((e.key === 'r' || e.key === 'R') && marketplaceIndex >= 0) {
+      const marketplace = marketplaceStates[marketplaceIndex]
+      if (marketplace) {
+        e.preventDefault()
+        setSelectedMarketplace(marketplace)
         clearTimeout(menuTimerRef.current)
-        setMarketplaceStates(prev =>
-          prev.map((state, idx) =>
-            idx === marketplaceIndex
-              ? {
-                  ...state,
-                  pendingUpdate: !state.pendingUpdate,
-                  pendingRemove: state.pendingUpdate
-                    ? state.pendingRemove
-                    : false,
-                }
-              : state,
-          ),
-        )
-      } else if ((input === 'r' || input === 'R') && marketplaceIndex >= 0) {
-        const marketplace = marketplaceStates[marketplaceIndex]
-        if (marketplace) {
-          setSelectedMarketplace(marketplace)
-          clearTimeout(menuTimerRef.current)
-          setInternalView('confirm-remove')
-        }
+        setInternalView('confirm-remove')
       }
-    },
-    { isActive: !isProcessing && internalView === 'list' },
-  )
+    }
+  }
 
   // Details view — navigation
   useKeybindings(
@@ -632,19 +632,19 @@ export function ManageMarketplaces({
   )
 
   // Confirm-remove view — y/n input
-  useInput(
-    input => {
-      if (input === 'y' || input === 'Y') {
-        clearTimeout(menuTimerRef.current)
-        void confirmRemove()
-      } else if (input === 'n' || input === 'N') {
-        clearTimeout(menuTimerRef.current)
-        setInternalView('list')
-        setSelectedMarketplace(null)
-      }
-    },
-    { isActive: !isProcessing && internalView === 'confirm-remove' },
-  )
+  function handleConfirmRemoveKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta || isProcessing) return
+    if (e.key === 'y' || e.key === 'Y') {
+      e.preventDefault()
+      clearTimeout(menuTimerRef.current)
+      void confirmRemove()
+    } else if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault()
+      clearTimeout(menuTimerRef.current)
+      setInternalView('list')
+      setSelectedMarketplace(null)
+    }
+  }
 
   if (loading) {
     return <Text>Loading marketplaces…</Text>
@@ -695,7 +695,12 @@ export function ManageMarketplaces({
   if (internalView === 'confirm-remove' && selectedMarketplace) {
     const pluginCount = selectedMarketplace.installedPlugins?.length || 0
     return (
-      <Box flexDirection="column">
+      <Box
+        flexDirection="column"
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleConfirmRemoveKeyDown}
+      >
         <Text bold color="warning">
           Remove marketplace <Text italic>{selectedMarketplace.name}</Text>?
         </Text>
@@ -854,7 +859,12 @@ export function ManageMarketplaces({
   const { updateCount, removeCount } = getPendingCounts()
 
   return (
-    <Box flexDirection="column">
+    <Box
+      flexDirection="column"
+      tabIndex={0}
+      autoFocus
+      onKeyDown={handleListKeyDown}
+    >
       <Box marginBottom={1}>
         <Text bold>Manage marketplaces</Text>
       </Box>
