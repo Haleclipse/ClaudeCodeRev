@@ -11,6 +11,8 @@ export type BashTaskKind = 'bash' | 'monitor'
 export type LocalShellTaskState = TaskStateBase & {
   type: 'local_bash' // Keep as 'local_bash' for backward compatibility with persisted session state
   command: string
+  // getCwd() when the task was registered.
+  cwd?: string
   result?: {
     code: number
     interrupted: boolean

@@ -8,7 +8,6 @@ import {
 } from 'fs/promises'
 import * as React from 'react'
 import type { CanUseToolFn } from 'src/hooks/useCanUseTool.js'
-import type { AppState } from 'src/state/AppState.js'
 import { z } from 'zod/v4'
 import { getKairosActive } from '../../bootstrap/state.js'
 import { TOOL_SUMMARY_MAX_LENGTH } from '../../constants/toolLimits.js'
@@ -26,8 +25,9 @@ import type {
 import { buildTool, type ToolDef } from '../../Tool.js'
 import {
   backgroundExistingForegroundTask,
-  markTaskNotified,
+  finalizeBackgroundedShellTask,
   registerForeground,
+  shellResultToSdkStatus,
   spawnShellTask,
   unregisterForeground,
 } from '../../tasks/LocalShellTask/LocalShellTask.js'
@@ -49,6 +49,7 @@ import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js
 import { exec } from '../../utils/Shell.js'
 import type { ExecResult } from '../../utils/ShellCommand.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
 import { semanticBoolean } from '../../utils/semanticBoolean.js'
 import { semanticNumber } from '../../utils/semanticNumber.js'
 import {
@@ -57,6 +58,7 @@ import {
 } from '../../utils/shell/powershellDetection.js'
 import { EndTruncatingAccumulator } from '../../utils/stringUtils.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import { TaskOutput } from '../../utils/task/TaskOutput.js'
 import { isOutputLineTruncated } from '../../utils/terminal.js'
 import {
@@ -614,8 +616,7 @@ export const PowerShellTool = buildTool({
       throw new Error(WINDOWS_SANDBOX_POLICY_REFUSAL)
     }
 
-    const { abortController, setAppState, setToolJSX, emitToolProgress } =
-      toolUseContext
+    const { abortController, setToolJSX, emitToolProgress } = toolUseContext
 
     const isMainThread = !toolUseContext.agentId
 
@@ -625,9 +626,8 @@ export const PowerShellTool = buildTool({
       const commandGenerator = runPowerShellCommand({
         input,
         abortController,
-        // Use the always-shared task channel so async agents' background
-        // shell tasks are actually registered (and killable on agent exit).
-        setAppState: toolUseContext.setAppStateForTasks ?? setAppState,
+        taskRegistry: toolUseContext.taskRegistry,
+        abortSpeculation: toolUseContext.abortSpeculation,
         setToolJSX,
         emitToolProgress,
         preventCwdChanges: !isMainThread,
@@ -882,7 +882,8 @@ export const PowerShellTool = buildTool({
 async function* runPowerShellCommand({
   input,
   abortController,
-  setAppState,
+  taskRegistry,
+  abortSpeculation,
   setToolJSX,
   emitToolProgress,
   preventCwdChanges,
@@ -893,7 +894,8 @@ async function* runPowerShellCommand({
 }: {
   input: PowerShellToolInput
   abortController: AbortController
-  setAppState: (f: (prev: AppState) => AppState) => void
+  taskRegistry: TaskRegistry
+  abortSpeculation?: () => void
   setToolJSX?: SetToolJSXFn
   emitToolProgress?: ToolUseContext['emitToolProgress']
   preventCwdChanges?: boolean
@@ -1009,15 +1011,7 @@ async function* runPowerShellCommand({
         toolUseId,
         agentId,
       },
-      {
-        abortController,
-        getAppState: () => {
-          throw new Error(
-            'getAppState not available in runPowerShellCommand context',
-          )
-        },
-        setAppState,
-      },
+      { abortController, taskRegistry, abortSpeculation },
     )
     return handle.taskId
   }
@@ -1037,7 +1031,8 @@ async function* runPowerShellCommand({
           foregroundTaskId,
           shellCommand,
           description || command,
-          setAppState,
+          taskRegistry,
+          abortSpeculation,
           toolUseId,
         )
       ) {
@@ -1134,6 +1129,7 @@ async function* runPowerShellCommand({
   const startTime = Date.now()
   let nextProgressTime = startTime + PROGRESS_THRESHOLD_MS
   let foregroundTaskId: string | undefined = undefined
+  let completedResult: ExecResult | null = null
 
   // Progress loop: wrap in try/finally so stopPolling is called on every exit
   // path — normal completion, timeout/interrupt backgrounding, and Ctrl+B
@@ -1153,17 +1149,31 @@ async function* runPowerShellCommand({
       ])
 
       if (result !== null) {
+        completedResult = result
         // Race: backgrounding fired (15s timer / onTimeout / Ctrl+B) but the
         // command completed before the next poll tick. #handleExit sets
         // backgroundTaskId but skips outputFilePath (it assumes the background
         // message or <task_notification> will carry the path). Strip
         // backgroundTaskId so the model sees a clean completed command,
         // reconstruct outputFilePath for large outputs, and suppress the
-        // redundant <task_notification> from the .then() handler.
+        // redundant <task_notification> from the .then() handler. The task
+        // is finalized here instead, so emit its terminal SDK event.
         // Check result.backgroundTaskId (not the closure var) to also cover
         // Ctrl+B, which calls shellCommand.background() directly.
         if (result.backgroundTaskId !== undefined) {
-          markTaskNotified(result.backgroundTaskId, setAppState)
+          if (
+            finalizeBackgroundedShellTask(
+              result.backgroundTaskId,
+              result,
+              taskRegistry,
+            )
+          ) {
+            emitTaskTerminatedSdk(
+              result.backgroundTaskId,
+              shellResultToSdkStatus(result),
+              { toolUseId, summary: description || command },
+            )
+          }
           const fixedResult: ExecResult = {
             ...result,
             backgroundTaskId: undefined,
@@ -1176,11 +1186,6 @@ async function* runPowerShellCommand({
             fixedResult.outputFileSize = taskOutput.outputFileSize
             fixedResult.outputTaskId = taskOutput.taskId
           }
-          // Command completed — cleanup stream listeners here. The finally
-          // block's guard (!backgroundShellId && status !== 'backgrounded')
-          // correctly skips cleanup for *running* backgrounded tasks, but
-          // in this race the process is done. Matches BashTool.tsx:1399.
-          shellCommand.cleanup()
           return fixedResult
         }
         // Command has completed
@@ -1249,7 +1254,7 @@ async function* runPowerShellCommand({
               shellCommand,
               agentId,
             },
-            setAppState,
+            taskRegistry,
             toolUseId,
           )
         }
@@ -1285,7 +1290,11 @@ async function* runPowerShellCommand({
     // Matches main #21105.
     if (!backgroundShellId && shellCommand.status !== 'backgrounded') {
       if (foregroundTaskId) {
-        unregisterForeground(foregroundTaskId, setAppState)
+        unregisterForeground(
+          foregroundTaskId,
+          completedResult ? shellResultToSdkStatus(completedResult) : 'stopped',
+          taskRegistry,
+        )
       }
       shellCommand.cleanup()
     }

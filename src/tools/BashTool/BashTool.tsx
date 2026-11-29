@@ -9,7 +9,6 @@ import {
 import { relative } from 'path'
 import * as React from 'react'
 import type { CanUseToolFn } from 'src/hooks/useCanUseTool.js'
-import type { AppState } from 'src/state/AppState.js'
 import { z } from 'zod/v4'
 import { getKairosActive } from '../../bootstrap/state.js'
 import { TOOL_SUMMARY_MAX_LENGTH } from '../../constants/toolLimits.js'
@@ -27,8 +26,9 @@ import type {
 import { buildTool, type ToolDef } from '../../Tool.js'
 import {
   backgroundExistingForegroundTask,
-  markTaskNotified,
+  finalizeBackgroundedShellTask,
   registerForeground,
+  shellResultToSdkStatus,
   spawnShellTask,
   unregisterForeground,
 } from '../../tasks/LocalShellTask/LocalShellTask.js'
@@ -62,6 +62,7 @@ import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js
 import { exec } from '../../utils/Shell.js'
 import type { ExecResult } from '../../utils/ShellCommand.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
 import { semanticBoolean } from '../../utils/semanticBoolean.js'
 import { semanticNumber } from '../../utils/semanticNumber.js'
 import {
@@ -70,8 +71,10 @@ import {
   textBefore,
 } from '../../utils/stringUtils.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import { TaskOutput } from '../../utils/task/TaskOutput.js'
 import { isOutputLineTruncated } from '../../utils/terminal.js'
+import type { TmuxSocket } from '../../utils/tmuxSocket.js'
 import {
   buildLargeToolResultMessage,
   ensureToolResultsDir,
@@ -905,13 +908,8 @@ export const BashTool = buildTool({
     // must still compare as modified.
     const commandStartMs = Math.floor(Date.now() / 1000) * 1000
 
-    const {
-      abortController,
-      getAppState,
-      setAppState,
-      setToolJSX,
-      emitToolProgress,
-    } = toolUseContext
+    const { abortController, getAppState, setToolJSX, emitToolProgress } =
+      toolUseContext
 
     const stdoutAccumulator = new EndTruncatingAccumulator()
     let stderrForShellReset = ''
@@ -931,9 +929,8 @@ export const BashTool = buildTool({
       const commandGenerator = runShellCommand({
         input,
         abortController,
-        // Use the always-shared task channel so async agents' background
-        // bash tasks are actually registered (and killable on agent exit).
-        setAppState: toolUseContext.setAppStateForTasks ?? setAppState,
+        taskRegistry: toolUseContext.taskRegistry,
+        abortSpeculation: toolUseContext.abortSpeculation,
         setToolJSX,
         emitToolProgress,
         preventCwdChanges,
@@ -941,6 +938,7 @@ export const BashTool = buildTool({
         toolUseId: toolUseContext.toolUseId,
         agentId: toolUseContext.agentId,
         sessionEnvVars: toolUseContext.sessionEnvVars,
+        tmuxSocket: toolUseContext.tmuxSocket,
       })
 
       // Consume the generator and capture the return value
@@ -1198,7 +1196,8 @@ export const BashTool = buildTool({
 async function* runShellCommand({
   input,
   abortController,
-  setAppState,
+  taskRegistry,
+  abortSpeculation,
   setToolJSX,
   emitToolProgress,
   preventCwdChanges,
@@ -1206,10 +1205,12 @@ async function* runShellCommand({
   toolUseId,
   agentId,
   sessionEnvVars,
+  tmuxSocket,
 }: {
   input: BashToolInput
   abortController: AbortController
-  setAppState: (f: (prev: AppState) => AppState) => void
+  taskRegistry: TaskRegistry
+  abortSpeculation?: () => void
   setToolJSX?: SetToolJSXFn
   emitToolProgress?: ToolUseContext['emitToolProgress']
   preventCwdChanges?: boolean
@@ -1217,6 +1218,7 @@ async function* runShellCommand({
   toolUseId?: string
   agentId?: AgentId
   sessionEnvVars?: ReadonlyMap<string, string>
+  tmuxSocket?: TmuxSocket
 }): AsyncGenerator<
   {
     type: 'progress'
@@ -1274,6 +1276,7 @@ async function* runShellCommand({
     shouldUseSandbox: shouldUseSandbox(input),
     shouldAutoBackground,
     sessionEnvVars,
+    tmuxSocket,
   })
 
   // Start the command execution
@@ -1289,17 +1292,7 @@ async function* runShellCommand({
         toolUseId,
         agentId,
       },
-      {
-        abortController,
-        getAppState: () => {
-          // We don't have direct access to getAppState here, but spawn doesn't
-          // actually use it during the spawn process
-          throw new Error(
-            'getAppState not available in runShellCommand context',
-          )
-        },
-        setAppState,
-      },
+      { abortController, taskRegistry, abortSpeculation },
     )
     return handle.taskId
   }
@@ -1319,7 +1312,8 @@ async function* runShellCommand({
           foregroundTaskId,
           shellCommand,
           description || command,
-          setAppState,
+          taskRegistry,
+          abortSpeculation,
           toolUseId,
         )
       ) {
@@ -1451,23 +1445,38 @@ async function* runShellCommand({
 
   // Progress loop: wake is driven by the shared poller calling onProgress,
   // which resolves the progressSignal.
+  let completedResult: ExecResult | null = null
   try {
     while (true) {
       const progressSignal = createProgressSignal()
       const result = await Promise.race([resultPromise, progressSignal])
 
       if (result !== null) {
+        completedResult = result
         // Race: backgrounding fired (15s timer / onTimeout / Ctrl+B) but the
         // command completed before the next poll tick. #handleExit sets
         // backgroundTaskId but skips outputFilePath (it assumes the background
         // message or <task_notification> will carry the path). Strip
         // backgroundTaskId so the model sees a clean completed command,
         // reconstruct outputFilePath for large outputs, and suppress the
-        // redundant <task_notification> from the .then() handler.
+        // redundant <task_notification> from the .then() handler. The task
+        // is finalized here instead, so emit its terminal SDK event.
         // Check result.backgroundTaskId (not the closure var) to also cover
         // Ctrl+B, which calls shellCommand.background() directly.
         if (result.backgroundTaskId !== undefined) {
-          markTaskNotified(result.backgroundTaskId, setAppState)
+          if (
+            finalizeBackgroundedShellTask(
+              result.backgroundTaskId,
+              result,
+              taskRegistry,
+            )
+          ) {
+            emitTaskTerminatedSdk(
+              result.backgroundTaskId,
+              shellResultToSdkStatus(result),
+              { toolUseId, summary: description || command },
+            )
+          }
           const fixedResult: ExecResult = {
             ...result,
             backgroundTaskId: undefined,
@@ -1480,17 +1489,9 @@ async function* runShellCommand({
             fixedResult.outputFileSize = taskOutput.outputFileSize
             fixedResult.outputTaskId = taskOutput.taskId
           }
-          shellCommand.cleanup()
           return fixedResult
         }
         // Command has completed - return the actual result
-        // If we registered as a foreground task, unregister it
-        if (foregroundTaskId) {
-          unregisterForeground(foregroundTaskId, setAppState)
-        }
-        // Clean up stream resources for foreground commands
-        // (backgrounded commands are cleaned up by LocalShellTask)
-        shellCommand.cleanup()
         return result
       }
 
@@ -1541,7 +1542,7 @@ async function* runShellCommand({
               shellCommand,
               agentId,
             },
-            setAppState,
+            taskRegistry,
             toolUseId,
           )
         }
@@ -1569,5 +1570,18 @@ async function* runShellCommand({
     }
   } finally {
     TaskOutput.stopPolling(shellCommand.taskOutput.taskId)
+    if (!backgroundShellId && shellCommand.status !== 'backgrounded') {
+      // If we registered as a foreground task, unregister it
+      if (foregroundTaskId) {
+        unregisterForeground(
+          foregroundTaskId,
+          completedResult ? shellResultToSdkStatus(completedResult) : 'stopped',
+          taskRegistry,
+        )
+      }
+      // Clean up stream resources for foreground commands
+      // (backgrounded commands are cleaned up by LocalShellTask)
+      shellCommand.cleanup()
+    }
   }
 }

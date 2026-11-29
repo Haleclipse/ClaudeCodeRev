@@ -8,11 +8,9 @@ import {
   TASK_NOTIFICATION_TAG,
   TOOL_USE_ID_TAG,
 } from '../../constants/xml.js'
-import { abortSpeculation } from '../../services/PromptSuggestion/speculation.js'
 import type { AppState } from '../../state/AppState.js'
 import type {
   LocalShellSpawnInput,
-  SetAppState,
   Task,
   TaskContext,
   TaskHandle,
@@ -20,15 +18,17 @@ import type {
 import { createTaskStateBase } from '../../Task.js'
 import type { AgentId } from '../../types/ids.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
+import { getCwd } from '../../utils/cwd.js'
 import { tailFile } from '../../utils/fsOperations.js'
 import { logError } from '../../utils/log.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
-import type { ShellCommand } from '../../utils/ShellCommand.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
+import type { ExecResult, ShellCommand } from '../../utils/ShellCommand.js'
 import {
   evictTaskOutput,
   getTaskOutputPath,
 } from '../../utils/task/diskOutput.js'
-import { registerTask, updateTaskState } from '../../utils/task/framework.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import { escapeXml } from '../../utils/xml.js'
 import {
   backgroundAgentTask,
@@ -148,7 +148,8 @@ function enqueueShellNotification(
   description: string,
   status: 'completed' | 'failed' | 'killed',
   exitCode: number | undefined,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
+  abortSpeculation: (() => void) | undefined,
   toolUseId?: string,
   kind: BashTaskKind = 'bash',
   agentId?: AgentId,
@@ -157,7 +158,7 @@ function enqueueShellNotification(
   // If the task was already marked as notified (e.g., by TaskStopTool), skip
   // enqueueing to avoid sending redundant messages to the model.
   let shouldEnqueue = false
-  updateTaskState(taskId, setAppState, task => {
+  taskRegistry.update(taskId, task => {
     if (task.notified) {
       return task
     }
@@ -172,7 +173,7 @@ function enqueueShellNotification(
   // Abort any active speculation — background task state changed, so speculated
   // results may reference stale task output. The prompt suggestion text is
   // preserved; only the pre-computed response is discarded.
-  abortSpeculation(setAppState)
+  abortSpeculation?.()
 
   let summary: string
   if (feature('MONITOR_TOOL') && kind === 'monitor') {
@@ -227,8 +228,8 @@ function enqueueShellNotification(
 export const LocalShellTask: Task = {
   name: 'LocalShellTask',
   type: 'local_bash',
-  async kill(taskId, setAppState) {
-    killTask(taskId, setAppState)
+  async kill(taskId, taskRegistry) {
+    killTask(taskId, taskRegistry)
   },
 }
 
@@ -237,14 +238,14 @@ export async function spawnShellTask(
   context: TaskContext,
 ): Promise<TaskHandle> {
   const { command, description, shellCommand, toolUseId, agentId, kind } = input
-  const { setAppState } = context
+  const { taskRegistry, abortSpeculation } = context
 
   // TaskOutput owns the data — use its taskId so disk writes are consistent
   const { taskOutput } = shellCommand
   const taskId = taskOutput.taskId
 
   const unregisterCleanup = registerCleanup(async () => {
-    killTask(taskId, setAppState)
+    killTask(taskId, taskRegistry)
   })
 
   const taskState: LocalShellTaskState = {
@@ -252,6 +253,7 @@ export async function spawnShellTask(
     type: 'local_bash',
     status: 'running',
     command,
+    cwd: getCwd(),
     completionStatusSentInAttachment: false,
     shellCommand,
     unregisterCleanup,
@@ -261,7 +263,7 @@ export async function spawnShellTask(
     kind,
   }
 
-  registerTask(taskState, setAppState)
+  taskRegistry.register(taskState)
 
   // Data flows through TaskOutput automatically — no stream listeners needed.
   // Just transition to backgrounded state so the process keeps running.
@@ -280,15 +282,19 @@ export async function spawnShellTask(
     await flushAndCleanup(shellCommand)
     let wasKilled = false
 
-    updateTaskState<LocalShellTaskState>(taskId, setAppState, task => {
+    taskRegistry.update<LocalShellTaskState>(taskId, task => {
       if (task.status === 'killed') {
         wasKilled = true
+        return task
+      }
+      // Already notified (e.g. finalized by finalizeBackgroundedShellTask).
+      if (task.notified) {
         return task
       }
 
       return {
         ...task,
-        status: result.code === 0 ? 'completed' : 'failed',
+        status: shellResultToTaskStatus(result),
         result: { code: result.code, interrupted: result.interrupted },
         shellCommand: null,
         unregisterCleanup: undefined,
@@ -299,9 +305,10 @@ export async function spawnShellTask(
     enqueueShellNotification(
       taskId,
       description,
-      wasKilled ? 'killed' : result.code === 0 ? 'completed' : 'failed',
+      wasKilled ? 'killed' : shellResultToTaskStatus(result),
       result.code,
-      setAppState,
+      taskRegistry,
+      abortSpeculation,
       toolUseId,
       kind,
       agentId,
@@ -325,7 +332,7 @@ export async function spawnShellTask(
  */
 export function registerForeground(
   input: LocalShellSpawnInput & { shellCommand: ShellCommand },
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
   toolUseId?: string,
 ): string {
   const { command, description, shellCommand, agentId } = input
@@ -333,7 +340,7 @@ export function registerForeground(
   const taskId = shellCommand.taskOutput.taskId
 
   const unregisterCleanup = registerCleanup(async () => {
-    killTask(taskId, setAppState)
+    killTask(taskId, taskRegistry)
   })
 
   const taskState: LocalShellTaskState = {
@@ -341,6 +348,7 @@ export function registerForeground(
     type: 'local_bash',
     status: 'running',
     command,
+    cwd: getCwd(),
     completionStatusSentInAttachment: false,
     shellCommand,
     unregisterCleanup,
@@ -349,7 +357,7 @@ export function registerForeground(
     agentId,
   }
 
-  registerTask(taskState, setAppState)
+  taskRegistry.register(taskState)
   return taskId
 }
 
@@ -359,18 +367,16 @@ export function registerForeground(
  */
 function backgroundTask(
   taskId: string,
-  getAppState: () => AppState,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
+  abortSpeculation: (() => void) | undefined,
 ): boolean {
   // Step 1: Get the task and shell command from current state
-  const state = getAppState()
-  const task = state.tasks[taskId]
+  const task = taskRegistry.get(taskId)
   if (!isLocalShellTask(task) || task.isBackgrounded || !task.shellCommand) {
     return false
   }
 
-  const shellCommand = task.shellCommand
-  const description = task.description
+  const { shellCommand, description } = task
   const { toolUseId, kind, agentId } = task
 
   // Transition to backgrounded — TaskOutput continues receiving data automatically
@@ -378,18 +384,11 @@ function backgroundTask(
     return false
   }
 
-  setAppState(prev => {
-    const prevTask = prev.tasks[taskId]
-    if (!isLocalShellTask(prevTask) || prevTask.isBackgrounded) {
-      return prev
+  taskRegistry.update<LocalShellTaskState>(taskId, prevTask => {
+    if (prevTask.isBackgrounded) {
+      return prevTask
     }
-    return {
-      ...prev,
-      tasks: {
-        ...prev.tasks,
-        [taskId]: { ...prevTask, isBackgrounded: true },
-      },
-    }
+    return { ...prevTask, isBackgrounded: true }
   })
 
   const cancelStallWatchdog = startStallWatchdog(
@@ -407,9 +406,13 @@ function backgroundTask(
     let wasKilled = false
     let cleanupFn: (() => void) | undefined
 
-    updateTaskState<LocalShellTaskState>(taskId, setAppState, t => {
+    taskRegistry.update<LocalShellTaskState>(taskId, t => {
       if (t.status === 'killed') {
         wasKilled = true
+        return t
+      }
+      // Already notified (e.g. finalized by finalizeBackgroundedShellTask).
+      if (t.notified) {
         return t
       }
 
@@ -418,7 +421,7 @@ function backgroundTask(
 
       return {
         ...t,
-        status: result.code === 0 ? 'completed' : 'failed',
+        status: shellResultToTaskStatus(result),
         result: { code: result.code, interrupted: result.interrupted },
         shellCommand: null,
         unregisterCleanup: undefined,
@@ -429,30 +432,17 @@ function backgroundTask(
     // Call cleanup outside of the state updater (avoid side effects in updater)
     cleanupFn?.()
 
-    if (wasKilled) {
-      enqueueShellNotification(
-        taskId,
-        description,
-        'killed',
-        result.code,
-        setAppState,
-        toolUseId,
-        kind,
-        agentId,
-      )
-    } else {
-      const finalStatus = result.code === 0 ? 'completed' : 'failed'
-      enqueueShellNotification(
-        taskId,
-        description,
-        finalStatus,
-        result.code,
-        setAppState,
-        toolUseId,
-        kind,
-        agentId,
-      )
-    }
+    enqueueShellNotification(
+      taskId,
+      description,
+      wasKilled ? 'killed' : shellResultToTaskStatus(result),
+      result.code,
+      taskRegistry,
+      abortSpeculation,
+      toolUseId,
+      kind,
+      agentId,
+    )
 
     void evictTaskOutput(taskId)
   })
@@ -486,27 +476,27 @@ export function hasForegroundTasks(state: AppState): boolean {
 }
 
 export function backgroundAll(
-  getAppState: () => AppState,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
+  abortSpeculation?: () => void,
 ): void {
-  const state = getAppState()
+  const tasks = taskRegistry.all()
 
   // Background all foreground bash tasks
-  const foregroundBashTaskIds = Object.keys(state.tasks).filter(id => {
-    const task = state.tasks[id]
+  const foregroundBashTaskIds = Object.keys(tasks).filter(id => {
+    const task = tasks[id]
     return isLocalShellTask(task) && !task.isBackgrounded && task.shellCommand
   })
   for (const taskId of foregroundBashTaskIds) {
-    backgroundTask(taskId, getAppState, setAppState)
+    backgroundTask(taskId, taskRegistry, abortSpeculation)
   }
 
   // Background all foreground agent tasks
-  const foregroundAgentTaskIds = Object.keys(state.tasks).filter(id => {
-    const task = state.tasks[id]
+  const foregroundAgentTaskIds = Object.keys(tasks).filter(id => {
+    const task = tasks[id]
     return isLocalAgentTask(task) && !task.isBackgrounded
   })
   for (const taskId of foregroundAgentTaskIds) {
-    backgroundAgentTask(taskId, getAppState, setAppState)
+    backgroundAgentTask(taskId, taskRegistry)
   }
 }
 
@@ -522,7 +512,8 @@ export function backgroundExistingForegroundTask(
   taskId: string,
   shellCommand: ShellCommand,
   description: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
+  abortSpeculation: (() => void) | undefined,
   toolUseId?: string,
 ): boolean {
   if (!shellCommand.background(taskId)) {
@@ -530,19 +521,12 @@ export function backgroundExistingForegroundTask(
   }
 
   let agentId: AgentId | undefined
-  setAppState(prev => {
-    const prevTask = prev.tasks[taskId]
-    if (!isLocalShellTask(prevTask) || prevTask.isBackgrounded) {
-      return prev
+  taskRegistry.update<LocalShellTaskState>(taskId, prevTask => {
+    if (prevTask.isBackgrounded) {
+      return prevTask
     }
     agentId = prevTask.agentId
-    return {
-      ...prev,
-      tasks: {
-        ...prev.tasks,
-        [taskId]: { ...prevTask, isBackgrounded: true },
-      },
-    }
+    return { ...prevTask, isBackgrounded: true }
   })
 
   const cancelStallWatchdog = startStallWatchdog(
@@ -560,15 +544,19 @@ export function backgroundExistingForegroundTask(
     let wasKilled = false
     let cleanupFn: (() => void) | undefined
 
-    updateTaskState<LocalShellTaskState>(taskId, setAppState, t => {
+    taskRegistry.update<LocalShellTaskState>(taskId, t => {
       if (t.status === 'killed') {
         wasKilled = true
+        return t
+      }
+      // Already notified (e.g. finalized by finalizeBackgroundedShellTask).
+      if (t.notified) {
         return t
       }
       cleanupFn = t.unregisterCleanup
       return {
         ...t,
-        status: result.code === 0 ? 'completed' : 'failed',
+        status: shellResultToTaskStatus(result),
         result: { code: result.code, interrupted: result.interrupted },
         shellCommand: null,
         unregisterCleanup: undefined,
@@ -578,17 +566,13 @@ export function backgroundExistingForegroundTask(
 
     cleanupFn?.()
 
-    const finalStatus = wasKilled
-      ? 'killed'
-      : result.code === 0
-        ? 'completed'
-        : 'failed'
     enqueueShellNotification(
       taskId,
       description,
-      finalStatus,
+      wasKilled ? 'killed' : shellResultToTaskStatus(result),
       result.code,
-      setAppState,
+      taskRegistry,
+      abortSpeculation,
       toolUseId,
       undefined,
       agentId,
@@ -601,44 +585,75 @@ export function backgroundExistingForegroundTask(
 }
 
 /**
- * Mark a task as notified to suppress a pending enqueueShellNotification.
- * Used when backgrounding raced with completion — the tool result already
- * carries the full output, so the <task_notification> would be redundant.
+ * Finalize a backgrounded task whose command completed inside the foreground
+ * loop (backgrounding raced with completion): mark it notified so the pending
+ * <task_notification> is suppressed — the tool result already carries the full
+ * output — and record the terminal status and result.
+ * @returns true if this call finalized the task (it was not yet notified)
  */
-export function markTaskNotified(
+export function finalizeBackgroundedShellTask(
   taskId: string,
-  setAppState: SetAppState,
-): void {
-  updateTaskState(taskId, setAppState, t =>
-    t.notified ? t : { ...t, notified: true },
-  )
+  result: ExecResult,
+  taskRegistry: TaskRegistry,
+): boolean {
+  let cleanupFn: (() => void) | undefined
+  let finalized = false
+  taskRegistry.update<LocalShellTaskState>(taskId, t => {
+    if (t.notified) return t
+    // Capture cleanup function to call outside of updater
+    cleanupFn = t.unregisterCleanup
+    finalized = true
+    return {
+      ...t,
+      notified: true,
+      status: shellResultToTaskStatus(result),
+      result: { code: result.code, interrupted: result.interrupted },
+      shellCommand: null,
+      unregisterCleanup: undefined,
+      endTime: Date.now(),
+    }
+  })
+  cleanupFn?.()
+  return finalized
 }
 
 /**
- * Unregister a foreground task when the command completes without being backgrounded.
+ * Unregister a foreground task when the command completes without being
+ * backgrounded, and emit its terminal SDK event.
  */
 export function unregisterForeground(
   taskId: string,
-  setAppState: SetAppState,
+  status: 'completed' | 'failed' | 'stopped',
+  taskRegistry: TaskRegistry,
 ): void {
-  let cleanupFn: (() => void) | undefined
-
-  setAppState(prev => {
-    const task = prev.tasks[taskId]
-    // Only remove if it's a foreground task (not backgrounded)
-    if (!isLocalShellTask(task) || task.isBackgrounded) {
-      return prev
-    }
-
-    // Capture cleanup function to call outside of updater
-    cleanupFn = task.unregisterCleanup
-
-    const { [taskId]: removed, ...rest } = prev.tasks
-    return { ...prev, tasks: rest }
-  })
-
-  // Call cleanup outside of the state updater (avoid side effects in updater)
+  const task = taskRegistry.get(taskId)
+  // Only remove if it's a foreground task (not backgrounded, not finalized)
+  if (!isLocalShellTask(task) || task.isBackgrounded || task.notified) {
+    return
+  }
+  const cleanupFn = task.unregisterCleanup
+  taskRegistry.remove(taskId)
   cleanupFn?.()
+  emitTaskTerminatedSdk(taskId, status, {
+    toolUseId: task.toolUseId,
+    summary: task.description,
+  })
+}
+
+/** SDK terminal status for a finished shell command. */
+export function shellResultToSdkStatus(
+  result: ExecResult,
+): 'completed' | 'failed' | 'stopped' {
+  if (result.interrupted) return 'stopped'
+  return result.code === 0 ? 'completed' : 'failed'
+}
+
+/** Task status for a finished shell command. */
+function shellResultToTaskStatus(
+  result: ExecResult,
+): 'completed' | 'failed' | 'killed' {
+  if (result.interrupted) return 'killed'
+  return result.code === 0 ? 'completed' : 'failed'
 }
 
 async function flushAndCleanup(shellCommand: ShellCommand): Promise<void> {

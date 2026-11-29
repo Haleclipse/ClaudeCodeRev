@@ -38,8 +38,8 @@ export type SetAppState = (f: (prev: AppState) => AppState) => void
 
 export type TaskContext = {
   abortController: AbortController
-  getAppState: () => AppState
-  setAppState: SetAppState
+  taskRegistry: TaskRegistry
+  abortSpeculation?: () => void
 }
 
 // Base fields shared by all task states

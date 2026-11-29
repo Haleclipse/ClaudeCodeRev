@@ -2,19 +2,18 @@
 // Extracted so runAgent.ts can kill agent-scoped bash tasks without pulling
 // React/Ink into its module graph (same rationale as guards.ts).
 
-import type { AppState } from '../../state/AppState.js'
 import type { AgentId } from '../../types/ids.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { dequeueAllMatching } from '../../utils/messageQueueManager.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
 import { evictTaskOutput } from '../../utils/task/diskOutput.js'
-import { updateTaskState } from '../../utils/task/framework.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import { isLocalShellTask } from './guards.js'
 
-type SetAppStateFn = (updater: (prev: AppState) => AppState) => void
-
-export function killTask(taskId: string, setAppState: SetAppStateFn): void {
-  updateTaskState(taskId, setAppState, task => {
+export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
+  let killed: { toolUseId?: string; description: string } | undefined
+  taskRegistry.update(taskId, task => {
     if (task.status !== 'running' || !isLocalShellTask(task)) {
       return task
     }
@@ -32,6 +31,7 @@ export function killTask(taskId: string, setAppState: SetAppStateFn): void {
       clearTimeout(task.cleanupTimeoutId)
     }
 
+    killed = { toolUseId: task.toolUseId, description: task.description }
     return {
       ...task,
       status: 'killed',
@@ -42,6 +42,12 @@ export function killTask(taskId: string, setAppState: SetAppStateFn): void {
       endTime: Date.now(),
     }
   })
+  if (killed) {
+    emitTaskTerminatedSdk(taskId, 'stopped', {
+      toolUseId: killed.toolUseId,
+      summary: killed.description,
+    })
+  }
   void evictTaskOutput(taskId)
 }
 
@@ -52,11 +58,9 @@ export function killTask(taskId: string, setAppState: SetAppStateFn): void {
  */
 export function killShellTasksForAgent(
   agentId: AgentId,
-  getAppState: () => AppState,
-  setAppState: SetAppStateFn,
+  taskRegistry: TaskRegistry,
 ): void {
-  const tasks = getAppState().tasks ?? {}
-  for (const [taskId, task] of Object.entries(tasks)) {
+  for (const [taskId, task] of Object.entries(taskRegistry.all())) {
     if (
       isLocalShellTask(task) &&
       task.agentId === agentId &&
@@ -65,7 +69,7 @@ export function killShellTasksForAgent(
       logForDebugging(
         `killShellTasksForAgent: killing orphaned shell task ${taskId} (agent ${agentId} exiting)`,
       )
-      killTask(taskId, setAppState)
+      killTask(taskId, taskRegistry)
     }
   }
   // Purge any queued notifications addressed to this agent — its query loop
