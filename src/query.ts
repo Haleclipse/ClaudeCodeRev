@@ -59,6 +59,7 @@ import {
   getMessagesAfterCompactBoundary,
   createToolUseSummaryMessage,
   createMicrocompactBoundaryMessage,
+  isVirtualMessage,
   stripSignatureBlocks,
 } from './utils/messages.js'
 import { generateToolUseSummary } from './services/toolUseSummary/toolUseSummaryGenerator.js'
@@ -593,6 +594,8 @@ async function* queryLoop(
     // loop-exit signal. If false after streaming, we're done (modulo stop-hook retry).
     const toolUseBlocks: ToolUseBlock[] = []
     let needsFollowUp = false
+    // stop_reason from the last message_delta of this response
+    let streamStopReason: string | null = null
 
     queryCheckpoint('query_setup_start')
     const useStreamingToolExecution = config.gates.streamingToolExecution
@@ -835,6 +838,7 @@ async function* queryLoop(
               message.type === 'stream_event' &&
               message.event.type === 'message_delta'
             ) {
+              streamStopReason = message.event.delta.stop_reason
               for (const { src, dst } of backfilledMessagePairs) {
                 dst.usage = src.usage
                 dst.stop_reason = src.stop_reason
@@ -904,16 +908,21 @@ async function* queryLoop(
               for (const result of streamingToolExecutor.getCompletedResults()) {
                 if (result.message) {
                   yield result.message
-                  const normalized = normalizeMessagesForAPI(
-                    [result.message],
-                    toolUseContext.options.tools,
-                  )
-                  validateImagesForAPI(
-                    normalized,
-                    getImageLimits(toolUseContext.options.mainLoopModel)
-                      .maxBase64Size,
-                  )
-                  toolResults.push(...normalized.filter(_ => _.type === 'user'))
+                  // Virtual messages are yielded but not sent to the API
+                  if (!isVirtualMessage(result.message)) {
+                    const normalized = normalizeMessagesForAPI(
+                      [result.message],
+                      toolUseContext.options.tools,
+                    )
+                    validateImagesForAPI(
+                      normalized,
+                      getImageLimits(toolUseContext.options.mainLoopModel)
+                        .maxBase64Size,
+                    )
+                    toolResults.push(
+                      ...normalized.filter(_ => _.type === 'user'),
+                    )
+                  }
                 }
               }
             }
@@ -1298,6 +1307,51 @@ async function* queryLoop(
         yield lastMessage
       }
 
+      // stop_reason says tool_use but no tool_use block was parsed: retry
+      // once with a meta prompt, then surface an API error.
+      if (
+        (lastMessage?.message.stop_reason ?? streamStopReason) === 'tool_use' &&
+        toolUseBlocks.length === 0 &&
+        !lastMessage?.isApiErrorMessage
+      ) {
+        const willRetry =
+          state.transition?.reason !== 'malformed_tool_use_retry'
+        logEvent('tengu_malformed_tool_use_response', {
+          will_retry: willRetry,
+          model:
+            currentModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        if (willRetry) {
+          const retryPrompt = createUserMessage({
+            content:
+              'Your tool call was malformed and could not be parsed. Please retry.',
+            isMeta: true,
+          })
+          yield retryPrompt
+          const next: State = {
+            messages: [...messagesForQuery, ...assistantMessages, retryPrompt],
+            toolUseContext,
+            autoCompactTracking: tracking,
+            maxOutputTokensRecoveryCount: 0,
+            hasAttemptedReactiveCompact: false,
+            maxOutputTokensOverride: undefined,
+            pendingToolUseSummary: undefined,
+            stopHookActive,
+            turnCount,
+            transition: { reason: 'malformed_tool_use_retry' },
+          }
+          state = next
+          continue
+        }
+        const parseFailure = createAssistantAPIErrorMessage({
+          content:
+            "The model's tool call could not be parsed (retry also failed).",
+        })
+        yield parseFailure
+        void executeStopFailureHooks(parseFailure, toolUseContext)
+        return { reason: 'completed' }
+      }
+
       // Skip stop hooks when the last message is an API error (rate limit,
       // prompt-too-long, auth failure, etc.). The model never produced a
       // real response — hooks evaluating it create a death spiral:
@@ -1454,15 +1508,18 @@ async function* queryLoop(
           toolDeferred = true
         }
 
-        const normalized = normalizeMessagesForAPI(
-          [update.message],
-          toolUseContext.options.tools,
-        )
-        validateImagesForAPI(
-          normalized,
-          getImageLimits(toolUseContext.options.mainLoopModel).maxBase64Size,
-        )
-        toolResults.push(...normalized.filter(_ => _.type === 'user'))
+        // Virtual messages are yielded but not sent to the API
+        if (!isVirtualMessage(update.message)) {
+          const normalized = normalizeMessagesForAPI(
+            [update.message],
+            toolUseContext.options.tools,
+          )
+          validateImagesForAPI(
+            normalized,
+            getImageLimits(toolUseContext.options.mainLoopModel).maxBase64Size,
+          )
+          toolResults.push(...normalized.filter(_ => _.type === 'user'))
+        }
       }
       if (update.newContext) {
         updatedToolUseContext = {
