@@ -24,8 +24,12 @@ const CAFFEINATE_TIMEOUT_SECONDS = 300 // 5 minutes
 // Use 4 minutes to give plenty of buffer before the 5 minute timeout.
 const RESTART_INTERVAL_MS = 4 * 60 * 1000
 
+// Delay between the reference count reaching zero and stopping caffeinate.
+const STOP_DELAY_MS = 30_000
+
 let caffeinateProcess: ChildProcess | null = null
 let restartInterval: ReturnType<typeof setInterval> | null = null
+let stopTimer: ReturnType<typeof setTimeout> | null = null
 let refCount = 0
 let cleanupRegistered = false
 
@@ -37,13 +41,19 @@ export function startPreventSleep(): void {
   refCount++
 
   if (refCount === 1) {
+    // Cancel a pending delayed stop
+    if (stopTimer !== null) {
+      clearTimeout(stopTimer)
+      stopTimer = null
+    }
     spawnCaffeinate()
     startRestartInterval()
   }
 }
 
 /**
- * Decrement the reference count and allow sleep if no more work is pending.
+ * Decrement the reference count. When no more work is pending, allow sleep
+ * after STOP_DELAY_MS (cancelled if work starts again before then).
  * Call this when work completes.
  */
 export function stopPreventSleep(): void {
@@ -51,9 +61,14 @@ export function stopPreventSleep(): void {
     refCount--
   }
 
-  if (refCount === 0) {
-    stopRestartInterval()
-    killCaffeinate()
+  if (refCount === 0 && stopTimer === null) {
+    stopTimer = setTimeout(() => {
+      stopTimer = null
+      stopRestartInterval()
+      killCaffeinate()
+    }, STOP_DELAY_MS)
+    // Don't let the timer keep the Node process alive
+    stopTimer.unref()
   }
 }
 
@@ -63,6 +78,10 @@ export function stopPreventSleep(): void {
  */
 export function forceStopPreventSleep(): void {
   refCount = 0
+  if (stopTimer !== null) {
+    clearTimeout(stopTimer)
+    stopTimer = null
+  }
   stopRestartInterval()
   killCaffeinate()
 }
@@ -79,8 +98,9 @@ function startRestartInterval(): void {
   }
 
   restartInterval = setInterval(() => {
-    // Only restart if we still need sleep prevention
-    if (refCount > 0) {
+    // Only restart if we still need sleep prevention (including the delayed
+    // stop window)
+    if (refCount > 0 || stopTimer !== null) {
       logForDebugging('Restarting caffeinate to maintain sleep prevention')
       killCaffeinate()
       spawnCaffeinate()
