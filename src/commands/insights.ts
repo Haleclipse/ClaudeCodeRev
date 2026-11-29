@@ -3030,7 +3030,7 @@ function safeKeys(obj: Record<string, unknown> | undefined | null): string[] {
   return obj ? Object.keys(obj) : []
 }
 
-function buildInsightsPrompt({
+export function buildInsightsResponsePrompt({
   insightsJson,
   reportUrl,
   uploadHint,
@@ -3189,7 +3189,7 @@ ${remoteInfo}
     return [
       {
         type: 'text',
-        text: buildInsightsPrompt({
+        text: buildInsightsResponsePrompt({
           insightsJson: jsonStringify(insights, null, 2),
           reportUrl,
           uploadHint,

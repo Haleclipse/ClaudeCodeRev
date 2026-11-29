@@ -85,7 +85,7 @@ type VersionLockInfo = {
   staleLocksCleaned: number
 }
 
-function DistTagsDisplay({
+export function DistTagsDisplay({
   promise,
 }: {
   promise: Promise<{ tags: NpmDistTags; isNative: boolean }>

@@ -42,7 +42,7 @@ export function isTrustedDeviceGateEnabled(): boolean {
 //
 // Only the storage read is memoized — the GrowthBook gate is checked live so
 // that a gate flip after GrowthBook refresh takes effect without a restart.
-const readStoredToken = memoize((): string | undefined => {
+export const readStoredTrustedDeviceToken = memoize((): string | undefined => {
   // Env var takes precedence for testing/canary.
   const envToken = process.env.CLAUDE_TRUSTED_DEVICE_TOKEN
   if (envToken) {
@@ -55,11 +55,11 @@ export function getTrustedDeviceToken(): string | undefined {
   if (!isTrustedDeviceGateEnabled()) {
     return undefined
   }
-  return readStoredToken()
+  return readStoredTrustedDeviceToken()
 }
 
 export function clearTrustedDeviceTokenCache(): void {
-  readStoredToken.cache?.clear?.()
+  readStoredTrustedDeviceToken.cache?.clear?.()
 }
 
 /**
@@ -81,7 +81,7 @@ export function clearTrustedDeviceToken(): void {
   } catch {
     // Best-effort — don't block login if storage is inaccessible
   }
-  readStoredToken.cache?.clear?.()
+  readStoredTrustedDeviceToken.cache?.clear?.()
 }
 
 /**
@@ -105,7 +105,7 @@ export async function enrollTrustedDevice(): Promise<void> {
       return
     }
     // If CLAUDE_TRUSTED_DEVICE_TOKEN is set (e.g. by an enterprise wrapper),
-    // skip enrollment — the env var takes precedence in readStoredToken() so
+    // skip enrollment — the env var takes precedence in readStoredTrustedDeviceToken() so
     // any enrolled token would be shadowed and never used.
     if (process.env.CLAUDE_TRUSTED_DEVICE_TOKEN) {
       logForDebugging(
@@ -193,7 +193,7 @@ export async function enrollTrustedDevice(): Promise<void> {
         )
         return
       }
-      readStoredToken.cache?.clear?.()
+      readStoredTrustedDeviceToken.cache?.clear?.()
       logForDebugging(
         `[trusted-device] Enrolled device_id=${response.data.device_id ?? 'unknown'}`,
       )

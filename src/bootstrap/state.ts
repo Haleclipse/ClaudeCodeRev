@@ -812,7 +812,7 @@ export function getLastInteractionTime(): number {
   return STATE.lastInteractionTime
 }
 
-const USER_ACTIVE_WINDOW_MS = 30_000
+export const NOTIF_ACTIVE_THRESHOLD_MS = 30_000
 // Terminal focus as last reported by Ink; undefined until the terminal
 // reports a focus event.
 let terminalFocus: boolean | undefined = undefined
@@ -832,7 +832,7 @@ export function getTerminalFocus(): boolean | undefined {
 export function isUserActiveForNotifications(): boolean {
   const focused = getTerminalFocus()
   if (focused !== undefined) return focused
-  return Date.now() - getLastInteractionTime() < USER_ACTIVE_WINDOW_MS
+  return Date.now() - getLastInteractionTime() < NOTIF_ACTIVE_THRESHOLD_MS
 }
 
 // Scroll drain suspension — background intervals check this before doing work
