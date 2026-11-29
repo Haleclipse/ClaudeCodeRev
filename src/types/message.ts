@@ -137,6 +137,7 @@ export type CollapsedReadSearchGroup = {
   relevantMemories?: Array<{ path: string; content?: string }>
   hookInfos?: StopHookInfo[]
   editFileCount?: number; linesAdded?: number; linesRemoved?: number; otherToolCount?: number
+  frameCount?: number
   pendingText?: string
 }
 export type GroupedToolUseMessage = {

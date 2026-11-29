@@ -37,6 +37,11 @@ export type BaseTextInputProps = {
   readonly onHistoryDown?: () => void
 
   /**
+   * Optional callback for left arrow (without shift) when the input is empty
+   */
+  readonly onLeftArrowOnEmpty?: () => void
+
+  /**
    * Text to display when `value` is empty.
    */
   readonly placeholder?: string

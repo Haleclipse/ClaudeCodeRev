@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react'
-import { writeExportFile } from '../utils/exportFile.js'
+import { writeExportFile } from '../commands/export/exportFile.js'
 import type { ExitState } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'

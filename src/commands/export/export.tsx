@@ -4,7 +4,7 @@ import type { ToolUseContext } from '../../Tool.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
 import { renderMessagesToPlainText } from '../../utils/exportRenderer.js'
-import { writeExportFile } from '../../utils/exportFile.js'
+import { writeExportFile } from './exportFile.js'
 
 function formatTimestamp(date: Date): string {
   const year = date.getFullYear()

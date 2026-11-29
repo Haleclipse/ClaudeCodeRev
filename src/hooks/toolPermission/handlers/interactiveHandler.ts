@@ -467,7 +467,6 @@ function handleInteractivePermission(
           if (bridgeCallbacks && bridgeRequestId) {
             bridgeCallbacks.cancelRequest(bridgeRequestId)
           }
-          bridgeUnsubscribe?.()
           channelUnsubscribe?.()
           clearClassifierChecking(ctx.toolUseID)
 

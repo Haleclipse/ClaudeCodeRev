@@ -1,7 +1,7 @@
 import { mkdir } from 'fs/promises'
 import { dirname, extname } from 'path'
-import { expandPath } from './path.js'
-import { writeFileSync_DEPRECATED } from './slowOperations.js'
+import { expandPath } from '../../utils/path.js'
+import { writeFileSync_DEPRECATED } from '../../utils/slowOperations.js'
 
 /**
  * Resolves the target path for an exported conversation: appends `.txt` only
