@@ -59,6 +59,8 @@ export type LogSelectorProps = {
   reloadGeneration?: number
   showAllProjects?: boolean
   onToggleAllProjects?: () => void
+  /** Initial state of the "all worktrees" toggle (ctrl+w). */
+  initialShowAllWorktrees?: boolean
   onAgenticSearch?: (
     query: string,
     logs: LogOption[],
@@ -193,6 +195,7 @@ export function LogSelector({
   reloadGeneration = 0,
   showAllProjects = false,
   onToggleAllProjects,
+  initialShowAllWorktrees = false,
   onAgenticSearch,
 }: LogSelectorProps): React.ReactNode {
   'use no memo'
@@ -212,7 +215,9 @@ export function LogSelector({
 
   const [currentBranch, setCurrentBranch] = React.useState<string | null>(null)
   const [showAllBranches, setShowAllBranches] = React.useState(true)
-  const [showAllWorktrees, setShowAllWorktrees] = React.useState(false)
+  const [showAllWorktrees, setShowAllWorktrees] = React.useState(
+    initialShowAllWorktrees,
+  )
   const [hasMultipleWorktrees, setHasMultipleWorktrees] = React.useState(false)
   // Worktree layout of the repo: main checkout (first porcelain entry), the
   // worktree containing the cwd, and every worktree path
@@ -251,6 +256,8 @@ export function LogSelector({
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    handleKeyDown: handleSearchKeyDown,
+    handlePaste: handleSearchPaste,
   } = useSearchInput({
     isActive:
       viewMode === 'search' && agenticSearchState.status !== 'searching',
@@ -330,25 +337,6 @@ export function LogSelector({
     [logs],
   )
 
-  // Pre-build Fuse index once when logs change (not on every search query)
-  const fuseIndex = React.useMemo(() => {
-    if (!isDeepSearchEnabled) return null
-
-    const logsWithText = logs
-      .map(log => ({
-        log,
-        searchableText: searchableTextByLog.get(log) ?? '',
-      }))
-      .filter(item => item.searchableText)
-
-    return new Fuse(logsWithText, {
-      keys: ['searchableText'],
-      threshold: FUSE_THRESHOLD,
-      ignoreLocation: true,
-      includeScore: true,
-    })
-  }, [logs, searchableTextByLog, isDeepSearchEnabled])
-
   // Base filtering (instant) - applies branch and resume filters
   const baseFilteredLogs = React.useMemo(() => {
     let filtered = logs
@@ -386,6 +374,19 @@ export function LogSelector({
       filtered = filtered.filter(log => log.gitBranch === currentBranch)
     }
 
+    // Not showing all projects: keep sessions of this repo (any of its
+    // worktrees, or the cwd when detection found none)
+    if (!showAllProjects && onToggleAllProjects && isWorktreeDetectionDone) {
+      const repoPaths = worktreePaths.length > 0 ? worktreePaths : [currentCwd]
+      filtered = filtered.filter(log => {
+        const projectPath = log.projectPath
+        if (projectPath === undefined) return false
+        return repoPaths.some(
+          path => projectPath === path || projectPath.startsWith(path + sep),
+        )
+      })
+    }
+
     if (hasMultipleWorktrees && !showAllWorktrees) {
       // Attribute each session to the innermost worktree containing its
       // projectPath (sessions started in a worktree subdirectory count), then
@@ -416,7 +417,29 @@ export function LogSelector({
     currentCwd,
     currentWorktreeRoot,
     worktreePaths,
+    showAllProjects,
+    onToggleAllProjects,
+    isWorktreeDetectionDone,
   ])
+
+  // Pre-build Fuse index once when logs change (not on every search query)
+  const fuseIndex = React.useMemo(() => {
+    if (!isDeepSearchEnabled) return null
+
+    const logsWithText = logs
+      .map(log => ({
+        log,
+        searchableText: searchableTextByLog.get(log) ?? '',
+      }))
+      .filter(item => item.searchableText)
+
+    return new Fuse(logsWithText, {
+      keys: ['searchableText'],
+      threshold: FUSE_THRESHOLD,
+      ignoreLocation: true,
+      includeScore: true,
+    })
+  }, [logs, searchableTextByLog, isDeepSearchEnabled])
 
   // Instant title/branch/tag/PR filtering (runs on every keystroke, but is fast)
   const titleFilteredLogs = React.useMemo(() => {
@@ -507,6 +530,7 @@ export function LogSelector({
     deferredSearchQuery,
     fuseIndex,
     isDeepSearchEnabled,
+    reloadGeneration,
   ])
 
   // Merge title matches with async deep search results
@@ -536,16 +560,26 @@ export function LogSelector({
         }
       }
 
-      // Add transcript-only matches (not already in title matches)
+      // Add transcript-only matches (not already in title matches) that pass
+      // the current filters
       const titleMatchIds = new Set(filtered.map(log => log.messages[0]?.uuid))
+      const visibleLogs = new Set(baseFilteredLogs)
       const transcriptOnlyMatches = deepSearchResults.results
         .map(r => r.log)
-        .filter(log => !titleMatchIds.has(log.messages[0]?.uuid))
+        .filter(
+          log =>
+            !titleMatchIds.has(log.messages[0]?.uuid) && visibleLogs.has(log),
+        )
       filtered = [...filtered, ...transcriptOnlyMatches]
     }
 
     return { filteredLogs: filtered, snippets: snippetMap }
-  }, [titleFilteredLogs, deepSearchResults, debouncedDeepSearchQuery])
+  }, [
+    titleFilteredLogs,
+    deepSearchResults,
+    debouncedDeepSearchQuery,
+    baseFilteredLogs,
+  ])
 
   // Use agentic search results when available and non-empty, otherwise use regular filtered logs
   const displayedLogs = React.useMemo(() => {
@@ -553,10 +587,12 @@ export function LogSelector({
       agenticSearchState.status === 'results' &&
       agenticSearchState.results.length > 0
     ) {
-      return agenticSearchState.results
+      // Only sessions that pass the current filters
+      const visibleLogs = new Set(baseFilteredLogs)
+      return agenticSearchState.results.filter(log => visibleLogs.has(log))
     }
     return filteredLogs
-  }, [agenticSearchState, filteredLogs])
+  }, [agenticSearchState, filteredLogs, baseFilteredLogs])
 
   // Calculate available width for the summary text
   const maxLabelWidth = Math.max(30, columns - 4)
@@ -940,7 +976,8 @@ export function LogSelector({
       // Rename mode escape is now handled via keybinding
       // This branch only handles non-escape input in rename mode (via TextInput)
     } else if (viewMode === 'search') {
-      // Text input is handled by useSearchInput hook
+      // Text input goes to useSearchInput's handleKeyDown
+      handleSearchKeyDown(e)
       if (e.ctrl && e.key === 'n') {
         e.preventDefault()
         exitSearchMode()
@@ -1025,7 +1062,11 @@ export function LogSelector({
         setViewMode('rename')
         setRenameValue('')
         logEvent('tengu_session_rename_started', {})
-      } else if (e.ctrl && e.key === 'v' && focusedLog) {
+      } else if (
+        ((e.key === ' ' && keyIsNotCtrlOrMeta) || (e.ctrl && e.key === 'v')) &&
+        focusedLog &&
+        !isAgenticSearchOptionFocused
+      ) {
         e.preventDefault()
         setPreviewLog(focusedLog)
         setViewMode('preview')
@@ -1046,11 +1087,14 @@ export function LogSelector({
 
   // Pasting while browsing the list searches for the first pasted line
   function handlePaste(e: PasteEvent): void {
+    if (viewMode === 'search') {
+      handleSearchPaste(e)
+      return
+    }
     const firstLine = (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '').trim()
     if (
       viewMode === 'preview' ||
       viewMode === 'rename' ||
-      viewMode === 'search' ||
       agenticSearchState.status === 'searching' ||
       isAgenticSearchOptionFocused ||
       !focusedLog ||
@@ -1436,11 +1480,7 @@ export function LogSelector({
                   format={{ modCase: 'title', charCase: 'upper' }}
                 />
               )}
-              <KeyboardShortcutHint
-                chord="ctrl+v"
-                action="preview"
-                format={{ modCase: 'title', charCase: 'upper' }}
-              />
+              <KeyboardShortcutHint chord="space" action="preview" />
               <KeyboardShortcutHint
                 chord="ctrl+r"
                 action="rename"

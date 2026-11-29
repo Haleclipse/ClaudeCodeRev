@@ -15,6 +15,7 @@ import type { LocalJSXCommandCall } from '../../types/command.js'
 import type { LogOption } from '../../types/logs.js'
 import { agenticSessionSearch } from '../../utils/agenticSessionSearch.js'
 import { checkCrossProjectResume } from '../../utils/crossProjectResume.js'
+import { errorMessage } from '../../utils/errors.js'
 import { getWorktreePaths } from '../../utils/getWorktreePaths.js'
 import { logError } from '../../utils/log.js'
 import {
@@ -86,17 +87,40 @@ function ResumeCommand({
   const [worktreePaths, setWorktreePaths] = React.useState<string[]>([])
   const [loading, setLoading] = React.useState(true)
   const [resuming, setResuming] = React.useState(false)
-  const [showAllProjects, setShowAllProjects] = React.useState(false)
+  const [showAllProjects, setShowAllProjects] = React.useState(true)
+  // Bumped on every reload and on the all-projects toggle
+  // (LogSelector's reloadGeneration).
+  const [reloadGeneration, setReloadGeneration] = React.useState(0)
   const { rows } = useTerminalSize()
   const insideModal = useIsInsideModal()
 
-  const loadLogs = React.useCallback(
-    async (allProjects: boolean, paths: string[]) => {
+  // Always loads every project's sessions; same-repo filtering happens in
+  // LogSelector.
+  const reloadLogs = React.useCallback(async () => {
+    setReloadGeneration(g => g + 1)
+    setLoading(true)
+    try {
+      const allLogs = await loadAllProjectsMessageLogs()
+      const resumable = filterResumableSessions(allLogs, getSessionId())
+      if (resumable.length === 0) {
+        onDone('No conversations found to resume')
+        return
+      }
+      setLogs(resumable)
+    } catch (_err) {
+      onDone('Failed to load conversations')
+    } finally {
+      setLoading(false)
+    }
+  }, [onDone])
+
+  React.useEffect(() => {
+    async function init() {
+      const paths = await getWorktreePaths(getOriginalCwd())
+      setWorktreePaths(paths)
       setLoading(true)
       try {
-        const allLogs = allProjects
-          ? await loadAllProjectsMessageLogs()
-          : await loadSameRepoMessageLogs(paths)
+        const allLogs = await loadAllProjectsMessageLogs()
         const resumable = filterResumableSessions(allLogs, getSessionId())
         if (resumable.length === 0) {
           onDone('No conversations found to resume')
@@ -108,24 +132,14 @@ function ResumeCommand({
       } finally {
         setLoading(false)
       }
-    },
-    [onDone],
-  )
-
-  React.useEffect(() => {
-    async function init() {
-      const paths = await getWorktreePaths(getOriginalCwd())
-      setWorktreePaths(paths)
-      void loadLogs(false, paths)
     }
     void init()
-  }, [loadLogs])
+  }, [onDone])
 
   const handleToggleAllProjects = React.useCallback(() => {
-    const newValue = !showAllProjects
-    setShowAllProjects(newValue)
-    void loadLogs(newValue, worktreePaths)
-  }, [showAllProjects, loadLogs, worktreePaths])
+    setShowAllProjects(prev => !prev)
+    setReloadGeneration(g => g + 1)
+  }, [])
 
   async function handleSelect(log: LogOption) {
     const sessionId = validateUuid(getSessionIdFromLog(log))
@@ -204,9 +218,11 @@ function ResumeCommand({
       maxHeight={insideModal ? Math.floor(rows / 2) : rows - 2}
       onCancel={handleCancel}
       onSelect={handleSelect}
-      onLogsChanged={() => loadLogs(showAllProjects, worktreePaths)}
+      onLogsChanged={() => reloadLogs()}
+      reloadGeneration={reloadGeneration}
       showAllProjects={showAllProjects}
       onToggleAllProjects={handleToggleAllProjects}
+      initialShowAllWorktrees
       onAgenticSearch={agenticSessionSearch}
     />
   )
@@ -232,7 +248,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       onDone(undefined, { display: 'skip' })
     } catch (error) {
       logError(error as Error)
-      onDone(`Failed to resume: ${(error as Error).message}`)
+      onDone(`Failed to resume: ${errorMessage(error)}`)
     }
   }
 
