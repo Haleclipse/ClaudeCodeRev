@@ -11,7 +11,7 @@
         "@ant/computer-use-mcp": "file:packages/@ant/computer-use-mcp",
         "@ant/computer-use-swift": "file:packages/@ant/computer-use-swift",
         "@anthropic-ai/aws-sdk": "0.2.0",
-        "@anthropic-ai/bedrock-sdk": "0.28.0",
+        "@anthropic-ai/bedrock-sdk": "0.28.1",
         "@anthropic-ai/foundry-sdk": "0.2.3",
         "@anthropic-ai/mcpb": "1.1.1",
         "@anthropic-ai/sandbox-runtime": "0.0.49",
@@ -176,7 +176,7 @@
   "overrides": {
     "@alcalzone/ansi-tokenize": "0.2.2",
     "@anthropic-ai/aws-sdk": "0.2.0",
-    "@anthropic-ai/bedrock-sdk": "0.28.0",
+    "@anthropic-ai/bedrock-sdk": "0.28.1",
     "@anthropic-ai/foundry-sdk": "0.2.3",
     "@anthropic-ai/mcpb": "1.1.1",
     "@anthropic-ai/sandbox-runtime": "0.0.49",
@@ -463,7 +463,7 @@
 
     "@anthropic-ai/aws-sdk": ["@anthropic-ai/aws-sdk@0.2.0", "", { "dependencies": { "@anthropic-ai/sdk": ">=0.50.3 <1", "@aws-crypto/sha256-js": "^4.0.0", "@aws-sdk/credential-providers": "^3.796.0", "@smithy/fetch-http-handler": "^5.0.4", "@smithy/protocol-http": "^3.0.6", "@smithy/signature-v4": "^3.1.1", "@smithy/types": "^2.3.4" } }, "sha512-yiMaSpyPmWRP7A+lLY8ZNSuIbt0SiW/tnaVOFJMvVcSW9/Tino/QwJOrz5NGMKQI0vwayTbVWzzJD/kAZbgWRA=="],
 
-    "@anthropic-ai/bedrock-sdk": ["@anthropic-ai/bedrock-sdk@0.28.0", "", { "dependencies": { "@anthropic-ai/sdk": ">=0.50.3 <1", "@aws-crypto/sha256-js": "^4.0.0", "@aws-sdk/client-bedrock-runtime": "^3.797.0", "@aws-sdk/credential-providers": "^3.796.0", "@smithy/eventstream-serde-node": "^2.0.10", "@smithy/fetch-http-handler": "^5.0.4", "@smithy/protocol-http": "^3.0.6", "@smithy/signature-v4": "^3.1.1", "@smithy/smithy-client": "^2.1.9", "@smithy/types": "^2.3.4", "@smithy/util-base64": "^2.0.0" } }, "sha512-Vh0S9i2uRPOQmFBvVpgwnmYrD+lE0Z54FG+8BgaAhWa2uZ9D9h0+GOhZ7SHcPtaDvAaEc6O0Nln6Qb3yvGh7Ww=="],
+    "@anthropic-ai/bedrock-sdk": ["@anthropic-ai/bedrock-sdk@0.28.1", "", { "dependencies": { "@anthropic-ai/sdk": ">=0.50.3 <1", "@aws-crypto/sha256-js": "^4.0.0", "@aws-sdk/client-bedrock-runtime": "^3.797.0", "@aws-sdk/credential-providers": "^3.796.0", "@smithy/eventstream-serde-node": "^2.0.10", "@smithy/fetch-http-handler": "^5.0.4", "@smithy/protocol-http": "^3.0.6", "@smithy/signature-v4": "^3.1.1", "@smithy/smithy-client": "^2.1.9", "@smithy/types": "^2.3.4", "@smithy/util-base64": "^2.0.0" } }, "sha512-aoDcMjeRBZK+f8nIUquJE/7pyanFKbnv99kF3k0RRpron+W745M9MhNAbTc7tjMQ9y4ETVwQqdc94/aCOGtxcQ=="],
 
     "@anthropic-ai/claude-agent-sdk": ["@anthropic-ai/claude-agent-sdk@file:packages/@anthropic-ai/claude-agent-sdk", { "dependencies": { "@anthropic-ai/sdk": "^0.80.0", "@modelcontextprotocol/sdk": "^1.27.1" }, "peerDependencies": { "zod": "^4.0.0" } }],
 
