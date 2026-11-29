@@ -953,6 +953,10 @@ export function collapseReadSearchGroups(
       // memoryReadCount after the readCount subtraction instead.
       currentGroup.relevantMemories ??= []
       currentGroup.relevantMemories.push(...msg.attachment.memories)
+    } else if (isQueuedPromptAttachment(msg)) {
+      // A queued prompt ends the group and stays visible on its own
+      flushGroup()
+      result.push(msg)
     } else if (shouldSkipMessage(msg)) {
       // Don't flush the group for skippable messages (thinking, attachments, system)
       // If a group is in progress, defer these messages to output after the collapsed group
@@ -985,12 +989,35 @@ export function collapseReadSearchGroups(
   return result
 }
 
-/** A user message typed by a human (not a tool result, no non-human origin). */
-function isHumanPrompt(msg: RenderableMessage): boolean {
-  if (msg.type !== 'user') return false
-  if (msg.message.content[0]?.type === 'tool_result') return false
-  const originKind = msg.origin?.kind
-  return originKind === undefined || originKind === 'human'
+/**
+ * A prompt queued while the model was busy (queued_command in prompt mode):
+ * typed by the user (not meta, no origin) or delivered from a channel.
+ */
+function isQueuedPromptAttachment(msg: RenderableMessage): boolean {
+  if (msg.type !== 'attachment') return false
+  const attachment = msg.attachment
+  if (
+    attachment.type !== 'queued_command' ||
+    attachment.commandMode !== 'prompt'
+  ) {
+    return false
+  }
+  const origin = attachment.origin
+  if (!attachment.isMeta && origin === undefined) return true
+  if (origin?.kind === 'channel') return true
+  // Gated remnant in the shipped build: only the origin kind read is left
+  return (void origin?.kind, false)
+}
+
+/**
+ * Focus-view segment boundary: a user message that is not a tool result
+ * (any origin), or a queued prompt attachment.
+ */
+function isFocusViewBoundary(msg: RenderableMessage): boolean {
+  if (msg.type === 'user') {
+    return msg.message.content[0]?.type !== 'tool_result'
+  }
+  return isQueuedPromptAttachment(msg)
 }
 
 /** Fold the counts and messages of `source` into `target`. */
@@ -1064,11 +1091,13 @@ function mergeCollapsedGroups(
 }
 
 /**
- * Focus view: after each human prompt, fold every tool call up to the last
- * text breaker into one summary group (uuid prefixed `brief-`) and keep that
- * final reply. Async agents contribute their toolStats via `getAgentToolStats`.
- * While loading, the latest non-empty assistant text of the open turn is
- * kept as the group's pendingText.
+ * Focus view: after each prompt boundary, fold the turn's tool calls into one
+ * summary group (uuid prefixed `brief-`). Kept as-is, in original order around
+ * the group: the last text breaker, the latest call (and its result) of each
+ * briefStandalone tool, and tiny-memory synthesis attachments. Async agents
+ * contribute their toolStats via `getAgentToolStats`. While loading, the
+ * latest non-empty assistant text of the open turn is kept as the group's
+ * pendingText.
  */
 export function collapseForFocusView(
   messages: RenderableMessage[],
@@ -1080,7 +1109,7 @@ export function collapseForFocusView(
   let i = 0
   while (i < messages.length) {
     const msg = messages[i]!
-    if (!isHumanPrompt(msg)) {
+    if (!isFocusViewBoundary(msg)) {
       result.push(msg)
       i++
       continue
@@ -1088,7 +1117,10 @@ export function collapseForFocusView(
     result.push(msg)
     i++
     let turnEnd = i
-    while (turnEnd < messages.length && !isHumanPrompt(messages[turnEnd]!)) {
+    while (
+      turnEnd < messages.length &&
+      !isFocusViewBoundary(messages[turnEnd]!)
+    ) {
       turnEnd++
     }
     const isOpenTurn = isLoading && turnEnd === messages.length
@@ -1101,10 +1133,37 @@ export function collapseForFocusView(
         }
       }
     }
-    const summaryEnd = breakerIndex === -1 ? turnEnd : breakerIndex
+    // Indices shown as-is instead of folding into the summary group
+    const keptIndices = new Set<number>()
+    const seenToolNames = new Set<string>()
+    for (let j = turnEnd - 1; !isOpenTurn && j >= i; j--) {
+      const m = messages[j]!
+      if (m.type !== 'assistant') continue
+      const block = m.message.content[0]
+      if (block?.type !== 'tool_use' || seenToolNames.has(block.name)) continue
+      seenToolNames.add(block.name)
+      if (findToolByName(tools, block.name)?.briefStandalone) {
+        keptIndices.add(j)
+        for (let k = j + 1; k < turnEnd; k++) {
+          const next = messages[k]!
+          if (next.type === 'assistant') break
+          if (next.type !== 'user') continue
+          const resultBlock = next.message.content[0]
+          if (
+            resultBlock?.type === 'tool_result' &&
+            resultBlock.tool_use_id === block.id
+          ) {
+            keptIndices.add(k)
+            break
+          }
+        }
+      }
+    }
     let summary: CollapsedReadSearchGroup | null = null
+    let summaryIndex = turnEnd
     let pendingText: string | undefined
-    for (let j = i; j < summaryEnd; j++) {
+    for (let j = i; j < turnEnd; j++) {
+      if (j === breakerIndex || keptIndices.has(j)) continue
       const m = messages[j]!
       let group: CollapsedReadSearchGroup | null = null
       if (m.type === 'collapsed_read_search') {
@@ -1163,20 +1222,34 @@ export function collapseForFocusView(
           }
         }
       }
+      if (
+        m.type === 'attachment' &&
+        m.attachment.type === 'relevant_memories' &&
+        isTinyMemoryEnabled() &&
+        isAllMemorySyntheses(m.attachment.memories)
+      ) {
+        keptIndices.add(j)
+      }
       if (group) {
         if (summary) {
           mergeCollapsedGroups(summary, group)
         } else {
           summary = { ...group, messages: [...group.messages] }
+          summaryIndex = j
         }
       }
     }
+    if (breakerIndex !== -1) keptIndices.add(breakerIndex)
+    const ordered: [number, RenderableMessage][] = [...keptIndices].map(
+      index => [index, messages[index]!],
+    )
     if (summary) {
       summary.uuid = `brief-${summary.uuid}`
       if (pendingText) summary.pendingText = pendingText
-      result.push(summary)
+      ordered.push([summaryIndex, summary])
     }
-    if (breakerIndex !== -1) result.push(messages[breakerIndex]!)
+    ordered.sort((a, b) => a[0] - b[0])
+    for (const [, m] of ordered) result.push(m)
     i = turnEnd
   }
   return result
