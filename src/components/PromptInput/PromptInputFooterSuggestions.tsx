@@ -1,9 +1,14 @@
 import * as React from 'react'
 import { memo, type ReactNode } from 'react'
+import { DIAMOND_OPEN } from '../../constants/figures.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
-import { truncatePathMiddle, truncateToWidth } from '../../utils/format.js'
+import {
+  truncatePathMiddle,
+  truncateStartToWidth,
+  truncateToWidth,
+} from '../../utils/format.js'
 import type { Theme } from '../../utils/theme.js'
 
 export type SuggestionItem = {
@@ -29,22 +34,25 @@ export const OVERLAY_MAX_ITEMS = 5
 
 /**
  * Get the icon for a suggestion based on its type
- * Icons: + for files, ◇ for MCP resources, * for agents
+ * Icons: + for files, ◇ for MCP resources and resource templates, * for agents
  */
 function getIcon(itemId: string): string {
   if (itemId.startsWith('file-')) return '+'
-  if (itemId.startsWith('mcp-resource-')) return '◇'
+  if (itemId.startsWith('mcp-resource-')) return DIAMOND_OPEN
+  if (itemId.startsWith('mcp-template')) return DIAMOND_OPEN
   if (itemId.startsWith('agent-')) return '*'
   return '+'
 }
 
 /**
- * Check if an item is a unified suggestion type (file, mcp-resource, or agent)
+ * Check if an item is a unified suggestion type (file, mcp-resource,
+ * mcp-template, or agent)
  */
 function isUnifiedSuggestion(itemId: string): boolean {
   return (
     itemId.startsWith('file-') ||
     itemId.startsWith('mcp-resource-') ||
+    itemId.startsWith('mcp-template') ||
     itemId.startsWith('agent-')
   )
 }
@@ -61,7 +69,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
   const columns = useTerminalSize().columns
   const isUnified = isUnifiedSuggestion(item.id)
 
-  // For unified suggestions (file, mcp-resource, agent), use single-line layout with icon
+  // For unified suggestions (file, mcp-resource, mcp-template, agent), use single-line layout with icon
   if (isUnified) {
     const icon = getIcon(item.id)
     const textColor: keyof Theme | undefined = isSelected
@@ -71,6 +79,8 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
 
     const isFile = item.id.startsWith('file-')
     const isMcpResource = item.id.startsWith('mcp-resource-')
+    const isMcpTemplateValue = item.id.startsWith('mcp-template-value::')
+    const isMcpTemplate = item.id.startsWith('mcp-template::')
 
     // Calculate layout widths
     // Layout: "X " (2) + displayText + " – " (3) + description + padding (4)
@@ -78,18 +88,22 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
     const paddingWidth = 4
     const separatorWidth = item.description ? 3 : 0 // ' – ' separator
 
-    // For files, truncate middle of path to show both directory context and filename
+    // For files and MCP resource templates, truncate middle of path to show
+    // both directory context and filename; template values keep their tail
+    // (truncated from the start)
     // For MCP resources, limit displayText to 30 chars (truncate from end)
     // For agents, no truncation
     let displayText: string
-    if (isFile) {
+    if (isFile || isMcpTemplate || isMcpTemplateValue) {
       // Reserve space for description if present, otherwise use all available space
       const descReserve = item.description
         ? Math.min(20, stringWidth(item.description))
         : 0
       const maxPathLength =
         columns - iconWidth - paddingWidth - separatorWidth - descReserve
-      displayText = truncatePathMiddle(item.displayText, maxPathLength)
+      displayText = isMcpTemplateValue
+        ? truncateStartToWidth(item.displayText, maxPathLength)
+        : truncatePathMiddle(item.displayText, maxPathLength)
     } else if (isMcpResource) {
       const maxDisplayTextLength = 30
       displayText = truncateToWidth(item.displayText, maxDisplayTextLength)
@@ -220,6 +234,9 @@ export function PromptInputFooterSuggestions({
   )
   const endIndex = Math.min(startIndex + maxVisibleItems, suggestions.length)
   const visibleItems = suggestions.slice(startIndex, endIndex)
+  // Pad with blank rows so the suggestion area always spans maxVisibleItems
+  // rows, whatever the number of matches
+  const paddingRows = Math.max(0, maxVisibleItems - visibleItems.length)
 
   // In non-overlay (inline) mode, justifyContent keeps suggestions
   // anchored to the bottom (near the prompt). In overlay mode we omit
@@ -240,6 +257,9 @@ export function PromptInputFooterSuggestions({
           maxColumnWidth={maxColumnWidth}
           isSelected={item.id === suggestions[selectedSuggestion]?.id}
         />
+      ))}
+      {Array.from({ length: paddingRows }, (_, i) => (
+        <Text key={`pad-${i}`}> </Text>
       ))}
     </Box>
   )
