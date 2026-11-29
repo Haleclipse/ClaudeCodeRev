@@ -611,11 +611,16 @@ const RECENT_SCROLL_REPIN_WINDOW_MS = 3000
 // after its afterMs of continuous thinking.
 const THINKING_HINTS = [
   { afterMs: 30_000, text: 'Thinking a bit longer… still working on it…' },
+  { afterMs: 60_000, text: 'Hang tight… really working through this one…' },
   {
     afterMs: 90_000,
-    text: 'This is a harder one… it might take a few more minutes…',
+    text: 'This is a harder one… it might take another minute…',
   },
-  { afterMs: 270_000, text: 'Hang tight… really working through this one…' },
+  { afterMs: 150_000, text: 'Still going… thanks for hanging in there…' },
+  {
+    afterMs: 240_000,
+    text: 'Taking the time to get this right… thanks for your patience…',
+  },
 ]
 
 // Use LRU cache to prevent unbounded memory growth
