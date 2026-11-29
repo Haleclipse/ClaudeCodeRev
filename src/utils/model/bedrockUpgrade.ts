@@ -258,7 +258,11 @@ export async function checkBedrockDefaultAvailability(): Promise<
         fallbackConfig.firstParty,
       )
       if (!fallbackBedrockId) return null
-      if (!(await probeBedrockModel(fallbackBedrockId, entry.tier))) return null
+      const fallbackAccessible = await probeBedrockModel(
+        fallbackBedrockId,
+        entry.tier,
+      )
+      if (!fallbackAccessible) return null
       const defaultName = getMarketingNameForModel(defaultConfig.firstParty)
       const fallbackName = getMarketingNameForModel(fallbackConfig.firstParty)
       if (!defaultName || !fallbackName) return null
