@@ -549,8 +549,8 @@ function logSessionTelemetry(): void {
     .catch(err => logError(err))
 }
 
-function getCertEnvVarTelemetry(): Record<string, boolean> {
-  const result: Record<string, boolean> = {}
+function getCertEnvVarTelemetry(): Record<string, boolean | string> {
+  const result: Record<string, boolean | string> = {}
   if (process.env.NODE_EXTRA_CA_CERTS) {
     result.has_node_extra_ca_certs = true
   }
@@ -562,6 +562,9 @@ function getCertEnvVarTelemetry(): Record<string, boolean> {
   }
   if (hasNodeOption('--use-openssl-ca')) {
     result.has_use_openssl_ca = true
+  }
+  if (process.env.CLAUDE_CODE_CERT_STORE) {
+    result.cert_store = process.env.CLAUDE_CODE_CERT_STORE
   }
   return result
 }
