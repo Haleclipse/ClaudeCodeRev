@@ -14,7 +14,7 @@ import { dirname, join } from 'path'
 import { getTempDir } from '../utils/tempfile.js'
 import figures from 'figures'
 // eslint-disable-next-line custom-rules/prefer-use-keybindings -- / n N Esc [ v are bare letters in transcript modal context, same class as g/G/j/k in ScrollKeybindingHandler
-import { useInput } from '../ink.js'
+import { getFocusManager } from '../ink/focus.js'
 import { useSearchInput } from '../hooks/useSearchInput.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { useSearchHighlight } from '../ink/hooks/use-search-highlight.js'
@@ -31,6 +31,8 @@ import {
   useTerminalTitle,
   useTabStatus,
 } from '../ink.js'
+import type { DOMElement } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { TabStatusKind } from '../ink/hooks/use-tab-status.js'
 import { CostThresholdDialog } from '../components/CostThresholdDialog.js'
 import { IdleReturnDialog } from '../components/IdleReturnDialog.js'
@@ -42,7 +44,6 @@ import {
   useRef,
   useState,
   useCallback,
-  useDeferredValue,
   useLayoutEffect,
   type RefObject,
 } from 'react'
@@ -68,15 +69,6 @@ import {
   getSessionId,
   switchSession,
   setCostStateForRestore,
-  getTurnHookDurationMs,
-  getTurnHookCount,
-  resetTurnHookDuration,
-  getTurnToolDurationMs,
-  getTurnToolCount,
-  resetTurnToolDuration,
-  getTurnClassifierDurationMs,
-  getTurnClassifierCount,
-  resetTurnClassifierDuration,
 } from '../bootstrap/state.js'
 import { asSessionId, asAgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -155,6 +147,14 @@ import {
   BriefIdleStatus,
   type SpinnerMode,
 } from '../components/Spinner.js'
+import {
+  clearSpinnerOverrides,
+  setSpinnerMode,
+  setSpinnerOverrideColor,
+  setSpinnerOverrideMessage,
+  spinnerStore,
+  useIsSpinnerThinking,
+} from '../components/Spinner/spinnerStore.js'
 import { getSystemPrompt } from '../constants/prompts.js'
 import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js'
 import { getSystemContext, getUserContext } from '../context.js'
@@ -170,6 +170,8 @@ import {
 import { useCostSummary } from '../costHook.js'
 import { useFpsMetrics } from '../context/fpsMetrics.js'
 import { MessageRatingProvider } from '../components/messageRating.js'
+import { TinyMemoryRatingHandler } from '../components/messages/RecalledMemorySynthesis.js'
+import { isTinyMemoryEnabled } from '../memdir/paths.js'
 import { useAfterFirstRender } from '../hooks/useAfterFirstRender.js'
 import { useDeferredHookMessages } from '../hooks/useDeferredHookMessages.js'
 import {
@@ -190,9 +192,10 @@ import { CancelRequestHandler } from '../hooks/useCancelRequest.js'
 import { useBackgroundTaskNavigation } from '../hooks/useBackgroundTaskNavigation.js'
 import { useSwarmInitialization } from '../hooks/useSwarmInitialization.js'
 import { useTeammateViewAutoExit } from '../hooks/useTeammateViewAutoExit.js'
-import { errorMessage } from '../utils/errors.js'
+import { errorMessage, toError } from '../utils/errors.js'
 import { isHumanTurn } from '../utils/messagePredicates.js'
 import { logError } from '../utils/log.js'
+import { createReplContextSetter } from '../state/replContexts.js'
 // Dead code elimination: conditional imports
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 const useVoiceIntegration: typeof import('../hooks/useVoiceIntegration.js').useVoiceIntegration =
@@ -203,10 +206,10 @@ const useVoiceIntegration: typeof import('../hooks/useVoiceIntegration.js').useV
         handleKeyEvent: () => {},
         resetAnchor: () => {},
       })
-const VoiceKeybindingHandler: typeof import('../hooks/useVoiceIntegration.js').VoiceKeybindingHandler =
+const useVoiceKeybindingHandler: typeof import('../hooks/useVoiceIntegration.js').useVoiceKeybindingHandler =
   feature('VOICE_MODE')
-    ? require('../hooks/useVoiceIntegration.js').VoiceKeybindingHandler
-    : () => null
+    ? require('../hooks/useVoiceIntegration.js').useVoiceKeybindingHandler
+    : () => ({ handleKeyDown: () => {} })
 // Frustration detection is ant-only (dogfooding). Conditional require so external
 // builds eliminate the module entirely (including its two O(n) useMemos that run
 // on every messages change, plus the GrowthBook fetch).
@@ -253,11 +256,7 @@ import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js'
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js'
 import { createRerunAliasTable } from '../tools/BashTool/rerunAliases.js'
 import type { AutoUpdaterResult } from '../utils/autoUpdater.js'
-import {
-  getGlobalConfig,
-  saveGlobalConfig,
-  getGlobalConfigWriteCount,
-} from '../utils/config.js'
+import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { hasConsoleBillingAccess } from '../utils/billing.js'
 import {
   logEvent,
@@ -283,14 +282,10 @@ import {
   createCommandInputMessage,
   formatCommandInputTags,
   stripOldToolResultsForStorage,
+  isCommandBreadcrumbText,
 } from '../utils/messages.js'
 import { generateSessionTitle } from '../utils/sessionTitle.js'
-import {
-  BASH_INPUT_TAG,
-  COMMAND_MESSAGE_TAG,
-  COMMAND_NAME_TAG,
-  LOCAL_COMMAND_STDOUT_TAG,
-} from '../constants/xml.js'
+import { LOCAL_COMMAND_STDOUT_TAG } from '../constants/xml.js'
 import { escapeXml } from '../utils/xml.js'
 import type { ThinkingConfig } from '../utils/thinking.js'
 import { gracefulShutdownSync } from '../utils/gracefulShutdown.js'
@@ -319,6 +314,7 @@ import { mergeAndFilterTools } from '../utils/toolPool.js'
 import { useMergedCommands } from '../hooks/useMergedCommands.js'
 import { useSkillsChange } from '../hooks/useSkillsChange.js'
 import { useManagePlugins } from '../hooks/useManagePlugins.js'
+import { usePluginMonitors } from '../hooks/usePluginMonitors.js'
 import { Messages } from '../components/Messages.js'
 import { TaskListV2 } from '../components/TaskListV2.js'
 import { TeammateViewHeader } from '../components/TeammateViewHeader.js'
@@ -422,25 +418,13 @@ import {
 } from '../tasks/InProcessTeammateTask/types.js'
 import { restoreRemoteAgentTasks } from '../tasks/RemoteAgentTask/RemoteAgentTask.js'
 import { useInboxPoller } from '../hooks/useInboxPoller.js'
-// Dead code elimination: conditional import for loop mode
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('../proactive/index.js')
-    : null
-const PROACTIVE_NO_OP_SUBSCRIBE = (_cb: () => void) => () => {}
-const PROACTIVE_FALSE = () => false
 const SUGGEST_BG_PR_NOOP = (_p: string, _n: string): boolean => false
-const useProactive =
-  feature('PROACTIVE') || feature('KAIROS')
-    ? require('../proactive/useProactive.js').useProactive
-    : null
 const useScheduledTasks = feature('AGENT_TRIGGERS')
   ? require('../hooks/useScheduledTasks.js').useScheduledTasks
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { isAgentSwarmsEnabled } from '../utils/agentSwarmsEnabled.js'
-import { useTaskListWatcher } from '../hooks/useTaskListWatcher.js'
 import type {
   SandboxAskCallback,
   NetworkHostPattern,
@@ -455,6 +439,7 @@ import {
 import { useIDEIntegration } from '../hooks/useIDEIntegration.js'
 import exit from '../commands/exit/index.js'
 import { ExitFlow } from '../components/ExitFlow.js'
+import { collectBackgroundWorkItems } from '../utils/backgroundWorkItems.js'
 import { getCurrentWorktreeSession } from '../utils/worktree.js'
 import {
   popAllEditable,
@@ -466,6 +451,7 @@ import {
 } from '../utils/messageQueueManager.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { SessionBackgroundHint } from '../components/SessionBackgroundHint.js'
+import { reduceToolProgressSlots } from '../utils/toolProgressSlots.js'
 import { UltraplanChoiceDialog } from '../components/ultraplan/UltraplanChoiceDialog.js'
 import { UltraplanLaunchDialog } from '../components/ultraplan/UltraplanLaunchDialog.js'
 import { launchUltraplan } from '../commands/ultraplan.js'
@@ -473,6 +459,7 @@ import { startBackgroundSession } from '../tasks/LocalMainSessionTask.js'
 import { useSessionBackgrounding } from '../hooks/useSessionBackgrounding.js'
 import { diagnosticTracker } from '../services/diagnosticTracking.js'
 import {
+  abortSpeculation,
   handleSpeculationAccept,
   type ActiveSpeculationState,
 } from '../services/PromptSuggestion/speculation.js'
@@ -547,6 +534,7 @@ import { AwsAuthStatusBox } from '../components/AwsAuthStatusBox.js'
 import { useRateLimitWarningNotification } from 'src/hooks/notifs/useRateLimitWarningNotification.js'
 import { useDeprecationWarningNotification } from 'src/hooks/notifs/useDeprecationWarningNotification.js'
 import { useNpmDeprecationNotification } from 'src/hooks/notifs/useNpmDeprecationNotification.js'
+import { useSkillTruncationNotification } from 'src/hooks/notifs/useSkillTruncationNotification.js'
 import { useIDEStatusIndicator } from 'src/hooks/notifs/useIDEStatusIndicator.js'
 import { useModelMigrationNotifications } from 'src/hooks/notifs/useModelMigrationNotifications.js'
 import { useCanSwitchToExistingSubscription } from 'src/hooks/notifs/useCanSwitchToExistingSubscription.js'
@@ -581,6 +569,7 @@ import {
 import {
   isFullscreenEnvEnabled,
   maybeGetTmuxMouseHint,
+  maybeGetTmuxFocusHint,
   isMouseTrackingEnabled,
 } from '../utils/fullscreen.js'
 import { AlternateScreen } from '../ink/components/AlternateScreen.js'
@@ -599,7 +588,13 @@ import {
   createAttachmentMessage,
   getQueuedCommandAttachments,
 } from '../utils/attachments.js'
+import { createAgentLifecycle } from '../utils/agentLifecycle.js'
+import { createTeammateColors } from '../utils/swarm/teammateColors.js'
 import { createTaskRegistry } from '../utils/task/framework.js'
+import { createSessionHooksRegistry } from '../utils/hooks/sessionHooks.js'
+import { createClassifierApprovalsSetter } from '../utils/classifierApprovals.js'
+import { makeSetWebBrowserSlice } from '../state/webBrowserState.js'
+import type { TmuxSocket } from '../utils/tmuxSocket.js'
 
 // Stable empty array for hooks that accept MCPServerConnection[] — avoids
 // creating a new [] literal on every render in remote mode, which would
@@ -931,8 +926,6 @@ export type Props = {
   mainThreadAgentDefinition?: AgentDefinition
   // When true, disables all slash commands
   disableSlashCommands?: boolean
-  // Task list id: when set, enables tasks mode that watches a task list and auto-processes tasks.
-  taskListId?: string
   // Remote session config for --remote mode (uses CCR as execution engine)
   remoteSessionConfig?: RemoteSessionConfig
   // Direct connect config for `claude connect` mode (connects to a claude server)
@@ -966,7 +959,6 @@ export function REPL({
   disabled = false,
   mainThreadAgentDefinition: initialMainThreadAgentDefinition,
   disableSlashCommands = false,
-  taskListId,
   remoteSessionConfig,
   directConnectConfig,
   sshSession,
@@ -1014,13 +1006,8 @@ export function REPL({
   const mcp = useAppState(s => s.mcp)
   const plugins = useAppState(s => s.plugins)
   const agentDefinitions = useAppState(s => s.agentDefinitions)
-  const fileHistory = useAppState(s => s.fileHistory)
   const initialMessage = useAppState(s => s.initialMessage)
   const queuedCommands = useCommandQueue()
-  // feature() is a build-time constant — dead code elimination removes the hook
-  // call entirely in external builds, so this is safe despite looking conditional.
-  // These fields contain excluded strings that must not appear in external builds.
-  const spinnerTip = useAppState(s => s.spinnerTip)
   const showExpandedTodos = useAppState(s => s.expandedView) === 'tasks'
   const pendingWorkerRequest = useAppState(s => s.pendingWorkerRequest)
   const pendingSandboxRequest = useAppState(s => s.pendingSandboxRequest)
@@ -1072,6 +1059,15 @@ export function REPL({
   }, [viewingAgentTaskId, needsBootstrap, setAppState])
 
   const store = useAppStateStore()
+  // Built once per store: ToolUseContext.taskRegistry and teammateColors
+  const taskRegistry = useMemo(
+    () => createTaskRegistry(() => store.getState(), setAppState),
+    [store, setAppState],
+  )
+  const teammateColors = useMemo(
+    () => createTeammateColors(() => store.getState(), setAppState),
+    [store, setAppState],
+  )
   const terminal = useTerminalNotification()
   const mainLoopModel = useMainLoopModel()
 
@@ -1088,12 +1084,6 @@ export function REPL({
     setLocalCommands,
   )
 
-  // Track proactive mode for tools dependency - SleepTool filters by proactive state
-  const proactiveActive = React.useSyncExternalStore(
-    proactiveModule?.subscribeToProactiveChanges ?? PROACTIVE_NO_OP_SUBSCRIBE,
-    proactiveModule?.isProactiveActive ?? PROACTIVE_FALSE,
-  )
-
   // BriefTool.isEnabled() reads getUserMsgOptIn() from bootstrap state, which
   // /brief flips mid-session alongside isBriefOnly. The memo below needs a
   // React-visible dep to re-run getTools() when that happens; isBriefOnly is
@@ -1104,7 +1094,7 @@ export function REPL({
 
   const localTools = useMemo(
     () => getTools(toolPermissionContext),
-    [toolPermissionContext, proactiveActive, isBriefOnly],
+    [toolPermissionContext, isBriefOnly],
   )
 
   useKickOffCheckAndDisableBypassPermissionsIfNeeded()
@@ -1183,6 +1173,7 @@ export function REPL({
   useFastModeNotification()
   useDeprecationWarningNotification(mainLoopModel)
   useNpmDeprecationNotification()
+  useSkillTruncationNotification()
   useAntOrgWarningNotification()
   useInstallMessages()
   useChromeExtensionNotification()
@@ -1205,6 +1196,8 @@ export function REPL({
 
   // Initialize plugin management
   useManagePlugins({ enabled: !isRemoteSession })
+  // Arm plugin monitors (when "always" now, "on-skill-invoke:<skill>" on invoke)
+  usePluginMonitors({ enabled: !isRemoteSession })
 
   const tasksV2 = useTasksV2WithCollapseEffect()
 
@@ -1297,17 +1290,6 @@ export function REPL({
     setIDESelection,
   )
 
-  const [streamMode, setStreamMode] = useState<SpinnerMode>('responding')
-  // Ref mirror so onSubmit can read the latest value without adding
-  // streamMode to its deps. streamMode flips between
-  // requesting/responding/tool-use ~10x per turn during streaming; having it
-  // in onSubmit's deps was recreating onSubmit on every flip, which
-  // cascaded into PromptInput prop churn and downstream useCallback/useMemo
-  // invalidation. The only consumers inside callbacks are debug logging and
-  // telemetry (handlePromptSubmit.ts), so a stale-by-one-render value is
-  // harmless — but ref mirrors sync on every render anyway so it's fresh.
-  const streamModeRef = useRef(streamMode)
-  streamModeRef.current = streamMode
   const [streamingToolUses, setStreamingToolUses] = useState<
     StreamingToolUse[]
   >([])
@@ -1491,6 +1473,16 @@ export function REPL({
         }
       })
     }
+    // tmux with focus-events off: hint how to enable them.
+    void maybeGetTmuxFocusHint().then(hint => {
+      if (hint) {
+        addNotification({
+          key: 'tmux-focus-hint',
+          text: hint,
+          priority: 'low',
+        })
+      }
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -1588,20 +1580,7 @@ export function REPL({
     Map<string, ToolProgressEvent>
   >(() => new Map())
   const emitToolProgress = useCallback((event: ToolProgressEvent) => {
-    setToolProgressSlots(prev => {
-      if (event.kind === 'clear') {
-        if (!prev.has(event.toolUseId)) return prev
-        const next = new Map(prev)
-        next.delete(event.toolUseId)
-        return next
-      }
-      // Same kind already shown for this tool use: nothing to update
-      const current = prev.get(event.toolUseId)
-      if (current && current.kind === event.kind) return prev
-      const next = new Map(prev)
-      next.set(event.toolUseId, event)
-      return next
-    })
+    setToolProgressSlots(prev => reduceToolProgressSlots(prev, event))
   }, [])
   const [toolUseConfirmQueue, setToolUseConfirmQueueState] = useState<
     ToolUseConfirm[]
@@ -1781,9 +1760,11 @@ export function REPL({
         typeof action === 'function' ? action(messagesRef.current) : action
       messagesRef.current = next
       if (next.length < userInputBaselineRef.current) {
-        // Shrank (compact/rewind/clear) — clamp so placeholderText's length
-        // check can't go stale.
+        // Shrank (compact/rewind/clear) — reset the baseline and drop the
+        // processing placeholder.
         userInputBaselineRef.current = 0
+        userMessagePendingRef.current = false
+        setUserInputOnProcessingRaw(undefined)
       } else if (next.length > prev.length && userMessagePendingRef.current) {
         // Grew while the submitted user message hasn't landed yet. If the
         // added messages don't include it (bridge status, hook results,
@@ -1831,9 +1812,12 @@ export function REPL({
   } = useUnseenDivider(messages.length)
   if (feature('AWAY_SUMMARY')) {
     // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-    useAwaySummary(messages, setMessages, isLoading)
+    useAwaySummary(messages, setMessages, isLoading, lastUserScrollTsRef)
   }
   const [cursor, setCursor] = useState<MessageActionsState | null>(null)
+  // Ref mirror so repinScroll can skip the setState when there's no cursor
+  const cursorRef = useRef(cursor)
+  cursorRef.current = cursor
   const cursorNavRef = useRef<MessageActionsNav | null>(null)
   // Memoized so Messages' React.memo holds.
   const unseenDivider = useMemo(
@@ -1847,8 +1831,8 @@ export function REPL({
   const repinScroll = useCallback(() => {
     scrollRef.current?.scrollToBottom()
     onRepin()
-    setCursor(null)
-  }, [onRepin, setCursor])
+    if (cursorRef.current !== null) setCursor(null)
+  }, [onRepin])
   // Backstop for the submit-handler repin at onSubmit. If a buffered stdin
   // event (wheel/drag) races between handler-fire and state-commit, the
   // handler's scrollToBottom can be undone. This effect fires on the render
@@ -1895,17 +1879,6 @@ export function REPL({
     pendingHookMessages,
     setMessages,
   )
-
-  // Deferred messages for the Messages component — renders at transition
-  // priority so the reconciler yields every 5ms, keeping input responsive
-  // while the expensive message processing pipeline runs.
-  const deferredMessages = useDeferredValue(messages)
-  const deferredBehind = messages.length - deferredMessages.length
-  if (deferredBehind > 0) {
-    logForDebugging(
-      `[useDeferredValue] Messages deferred by ${deferredBehind} (${deferredMessages.length}→${messages.length})`,
-    )
-  }
 
   // Frozen state for transcript mode - stores lengths instead of cloning arrays for memory efficiency
   const [frozenTranscriptState, setFrozenTranscriptState] = useState<{
@@ -2029,7 +2002,7 @@ export function REPL({
     setToolUseConfirmQueue,
     tools: combinedInitialTools,
     setStreamingToolUses,
-    setStreamMode,
+    setStreamMode: setSpinnerMode,
     setInProgressToolUseIDs,
   })
 
@@ -2071,6 +2044,7 @@ export function REPL({
   // Accumulates metrics from all API requests in a turn for P50 aggregation.
   const apiMetricsRef = useRef<
     Array<{
+      id?: string
       ttftMs: number
       firstTokenTime: number
       lastTokenTime: number
@@ -2080,8 +2054,13 @@ export function REPL({
       // lastTokenTime is also updated at the same time, so the OTPS
       // denominator correctly includes subagent processing time.
       endResponseLength: number
+      // Set by the request's end event; the entry stops tracking content
+      // additions after that.
+      outputTokens?: number
     }>
   >([])
+  // Incremented each time apiMetricsRef is reset.
+  const apiMetricsGenerationRef = useRef(0)
   const addResponseLength = useCallback((length: number) => {
     responseLengthRef.current += length
     // When content is added, update the latest metrics entry so OTPS
@@ -2091,17 +2070,51 @@ export function REPL({
     const entries = apiMetricsRef.current
     if (length > 0 && entries.length > 0) {
       const lastEntry = entries.at(-1)!
-      lastEntry.lastTokenTime = Date.now()
-      lastEntry.endResponseLength = responseLengthRef.current
+      if (lastEntry.outputTokens == null) {
+        lastEntry.lastTokenTime = Date.now()
+        lastEntry.endResponseLength = responseLengthRef.current
+      }
     }
   }, [])
   const resetResponseLength = useCallback(() => {
     responseLengthRef.current = 0
   }, [])
+  // Per-request API metrics from the stream: start (TTFT) and end (output
+  // tokens) events, matched by request id.
+  const onApiMetrics = useCallback(
+    (
+      event:
+        | { type: 'start'; id?: string; ttftMs: number }
+        | { type: 'end'; id?: string; outputTokens: number },
+    ) => {
+      if (event.type === 'start') {
+        const now = Date.now()
+        const baseline = responseLengthRef.current
+        apiMetricsRef.current.push({
+          id: event.id,
+          ttftMs: event.ttftMs,
+          firstTokenTime: now,
+          lastTokenTime: now,
+          responseLengthBaseline: baseline,
+          endResponseLength: baseline,
+        })
+      } else {
+        const entry =
+          event.id != null
+            ? apiMetricsRef.current.find(e => e.id === event.id)
+            : apiMetricsRef.current.at(-1)
+        if (entry) {
+          entry.outputTokens = event.outputTokens
+          entry.lastTokenTime = Date.now()
+        }
+      }
+    },
+    [],
+  )
 
   // Streaming text display: set state directly per delta (Ink's 16ms render
   // throttle batches rapid updates). Cleared on message arrival (messages.ts)
-  // so displayedMessages switches from deferredMessages to messages atomically.
+  // so Messages shows the final message in the same frame.
   const [streamingText, setStreamingText] = useState<string | null>(null)
   const reducedMotion =
     useAppState(s => s.settings.prefersReducedMotion) ?? false
@@ -2124,11 +2137,6 @@ export function REPL({
       : null
 
   const [lastQueryCompletionTime, setLastQueryCompletionTime] = useState(0)
-  const [spinnerMessage, setSpinnerMessage] = useState<string | null>(null)
-  const [spinnerColor, setSpinnerColor] = useState<keyof Theme | null>(null)
-  const [spinnerShimmerColor, setSpinnerShimmerColor] = useState<
-    keyof Theme | null
-  >(null)
   const [isMessageSelectorVisible, setIsMessageSelectorVisible] =
     useState(false)
   const [messageSelectorPreselect, setMessageSelectorPreselect] = useState<
@@ -2247,11 +2255,10 @@ export function REPL({
     setUserInputOnProcessing(undefined)
     responseLengthRef.current = 0
     apiMetricsRef.current = []
+    apiMetricsGenerationRef.current++
     setStreamingText(null)
     setStreamingToolUses([])
-    setSpinnerMessage(null)
-    setSpinnerColor(null)
-    setSpinnerShimmerColor(null)
+    clearSpinnerOverrides()
     pickNewSpinnerTip()
     endInteractionSpan()
     // Speculative bash classifier checks are only valid for the current
@@ -2329,11 +2336,14 @@ export function REPL({
     }
   }, [toolPermissionContext.mode, setMessages])
 
+  const isSpinnerThinking = useIsSpinnerThinking()
   // Index into THINKING_HINTS of the hint currently shown; -1 = none.
   const [thinkingHintIndex, setThinkingHintIndex] = useState(-1)
+  const thinkingHintIndexRef = useRef(thinkingHintIndex)
+  thinkingHintIndexRef.current = thinkingHintIndex
   useEffect(() => {
-    if (streamMode !== 'thinking' || !isLoading) {
-      setThinkingHintIndex(-1)
+    if (!isSpinnerThinking || !isLoading) {
+      if (thinkingHintIndexRef.current !== -1) setThinkingHintIndex(-1)
       return
     }
     const timers = THINKING_HINTS.map((hint, index) =>
@@ -2342,7 +2352,7 @@ export function REPL({
     return () => {
       for (const timer of timers) clearTimeout(timer)
     }
-  }, [streamMode, isLoading])
+  }, [isSpinnerThinking, isLoading])
 
   // Gated state; holds its initial value in this build.
   const gatedRef = useRef(false)
@@ -2375,6 +2385,7 @@ export function REPL({
     inputValue,
     setInputValue,
     setToolJSX,
+    resultDedupState: resultDedupStateRef.current,
   })
 
   const showSpinner =
@@ -2474,7 +2485,6 @@ export function REPL({
 
   useFileHistorySnapshotInit(
     initialFileHistorySnapshots,
-    fileHistory,
     fileHistoryState =>
       setAppState(prev => ({
         ...prev,
@@ -2531,7 +2541,6 @@ export function REPL({
           getAppState: () => store.getState(),
           setAppState,
           signal: AbortSignal.timeout(sessionEndTimeoutMs),
-          timeoutMs: sessionEndTimeoutMs,
         })
 
         // Process session start hooks for resume
@@ -2646,8 +2655,7 @@ export function REPL({
           adoptResumedSessionFile()
           void restoreRemoteAgentTasks({
             abortController: new AbortController(),
-            getAppState: () => store.getState(),
-            setAppState,
+            taskRegistry,
           })
         } else {
           // Fork: same re-persist as /clear (conversation.ts). The clear
@@ -2712,11 +2720,15 @@ export function REPL({
           entrypoint:
             entrypoint as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           success: false,
+          failure_reason:
+            'processing_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          error_name: toError(error)
+            .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
         throw error
       }
     },
-    [resetLoadingState, setAppState],
+    [resetLoadingState, setAppState, taskRegistry],
   )
 
   // Lazy init: useRef(createX()) would call createX on every render and
@@ -2743,6 +2755,8 @@ export function REPL({
   // Session-scoped environment variables for shell commands, handed to tools
   // as ToolUseContext.sessionEnvVars. Cleared in clearConversation.
   const sessionEnvVarsRef = useRef(new Map<string, string>())
+  // ToolUseContext.tmuxSocket; never assigned in this build.
+  const tmuxSocketRef = useRef<TmuxSocket | undefined>(undefined)
   // Session-level relevant-memory selector conversation (cached manifest +
   // prior selections). Reset in clearConversation and on compaction.
   const memorySelectorRef = useRef(createMemorySelector())
@@ -2776,8 +2790,7 @@ export function REPL({
       restoreReadFileState(initialMessages, getOriginalCwd())
       void restoreRemoteAgentTasks({
         abortController: new AbortController(),
-        getAppState: () => store.getState(),
-        setAppState,
+        taskRegistry,
       })
       // Resuming an old, large session re-sends the whole history against a
       // cold prompt cache. Offer to resume from a summary instead.
@@ -2992,6 +3005,14 @@ export function REPL({
     prevDialogRef.current = focusedInputDialog
   }, [focusedInputDialog, repinScroll])
 
+  // Same re-pin when tool JSX appears or goes away.
+  const hasToolJSX = toolJSX?.jsx != null
+  const prevHasToolJSXRef = useRef(hasToolJSX)
+  useLayoutEffect(() => {
+    if (prevHasToolJSXRef.current !== hasToolJSX) repinScroll()
+    prevHasToolJSXRef.current = hasToolJSX
+  }, [hasToolJSX, repinScroll])
+
   function onCancel() {
     if (focusedInputDialog === 'elicitation') {
       // Elicitation dialog handles its own Escape, and closing it shouldn't affect any loading state.
@@ -2999,14 +3020,8 @@ export function REPL({
     }
 
     logForDebugging(
-      `[onCancel] focusedInputDialog=${focusedInputDialog} streamMode=${streamMode}`,
+      `[onCancel] focusedInputDialog=${focusedInputDialog} streamMode=${spinnerStore.getState().mode}`,
     )
-
-    // Pause proactive mode so the user gets control back.
-    // It will resume when they submit their next input (see onSubmit).
-    if (feature('PROACTIVE') || feature('KAIROS')) {
-      proactiveModule?.pauseProactive()
-    }
 
     queryGuard.forceEnd()
     skipIdleCheckRef.current = false
@@ -3091,7 +3106,6 @@ export function REPL({
     isInputOverlayActive,
     inputMode,
     inputValue,
-    streamMode,
   }
 
   useEffect(() => {
@@ -3342,6 +3356,9 @@ export function REPL({
       abortController: AbortController,
       mainLoopModel: string,
     ): ProcessUserInputContext => {
+      // apiMetricsRef generation this context was built in (ant-only
+      // pushApiMetricsEntry drops entries from an older generation).
+      const apiMetricsGeneration = apiMetricsGenerationRef.current
       // Read mutable values fresh from the store rather than closure-capturing
       // useAppState() snapshots. Same values today (closure is refreshed by the
       // render between turns); decouples freshness from React's render cycle for
@@ -3413,7 +3430,14 @@ export function REPL({
             return { ...prev, computerUseMcpState: next }
           })
         },
-        taskRegistry: createTaskRegistry(() => store.getState(), setAppState),
+        setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
+        setReplContext: createReplContextSetter(setAppState),
+        taskRegistry,
+        sessionHooksRegistry: createSessionHooksRegistry(setAppState),
+        setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+        abortSpeculation: () => abortSpeculation(setAppState),
+        agentLifecycle: createAgentLifecycle(setAppState),
+        teammateColors,
         messages,
         turnStartIndex: 0,
         replHydration: { kind: 'resume' },
@@ -3455,6 +3479,7 @@ export function REPL({
         nestedMemoryAttachmentTriggers: new Set<string>(),
         loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
         sessionEnvVars: sessionEnvVarsRef.current,
+        tmuxSocket: tmuxSocketRef.current,
         dynamicSkillDirTriggers: new Set<string>(),
         discoveredSkillNames: discoveredSkillNamesRef.current,
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
@@ -3465,6 +3490,8 @@ export function REPL({
         pushApiMetricsEntry:
           "external" === 'ant'
             ? (ttftMs: number) => {
+                if (apiMetricsGenerationRef.current !== apiMetricsGeneration)
+                  return
                 const now = Date.now()
                 const baseline = responseLengthRef.current
                 apiMetricsRef.current.push({
@@ -3476,13 +3503,15 @@ export function REPL({
                 })
               }
             : undefined,
-        setStreamMode,
+        setStreamMode: setSpinnerMode,
         onCompactProgress: event => {
           switch (event.type) {
             case 'hooks_start':
-              setSpinnerColor('claudeBlue_FOR_SYSTEM_SPINNER')
-              setSpinnerShimmerColor('claudeBlueShimmer_FOR_SYSTEM_SPINNER')
-              setSpinnerMessage(
+              setSpinnerOverrideColor(
+                'claudeBlue_FOR_SYSTEM_SPINNER',
+                'claudeBlueShimmer_FOR_SYSTEM_SPINNER',
+              )
+              setSpinnerOverrideMessage(
                 event.hookType === 'pre_compact'
                   ? 'Running PreCompact hooks\u2026'
                   : event.hookType === 'post_compact'
@@ -3491,12 +3520,10 @@ export function REPL({
               )
               break
             case 'compact_start':
-              setSpinnerMessage('Compacting conversation')
+              setSpinnerOverrideMessage('Compacting conversation')
               break
             case 'compact_end':
-              setSpinnerMessage(null)
-              setSpinnerColor(null)
-              setSpinnerShimmerColor(null)
+              clearSpinnerOverrides()
               break
           }
         },
@@ -3533,6 +3560,7 @@ export function REPL({
       customSystemPrompt,
       appendSystemPrompt,
       setConversationId,
+      taskRegistry,
     ],
   )
 
@@ -3619,7 +3647,7 @@ export function REPL({
           querySource: getQuerySourceForREPL(),
         },
         description: terminalTitle,
-        setAppState,
+        taskRegistry,
         agentDefinition: mainThreadAgentDefinition,
       })
     })()
@@ -3632,7 +3660,7 @@ export function REPL({
     customSystemPrompt,
     appendSystemPrompt,
     canUseTool,
-    setAppState,
+    taskRegistry,
   ])
 
   const { handleBackgroundSession } = useSessionBackgrounding({
@@ -3670,10 +3698,6 @@ export function REPL({
             // Bump conversationId so Messages.tsx row keys change and
             // stale memoized rows remount with post-compact content.
             setConversationId(randomUUID())
-            // Compaction succeeded — clear the context-blocked flag so ticks resume
-            if (feature('PROACTIVE') || feature('KAIROS')) {
-              proactiveModule?.setContextBlocked(false)
-            }
           } else if (
             newMessage.type === 'progress' &&
             isEphemeralToolProgress(newMessage.data.type)
@@ -3709,20 +3733,6 @@ export function REPL({
                 : [...oldMessages, newMessage],
             )
           }
-          // Block ticks on API errors to prevent tick → error → tick
-          // runaway loops (e.g., auth failure, rate limit, blocking limit).
-          // Cleared on compact boundary (above) or successful response (below).
-          if (feature('PROACTIVE') || feature('KAIROS')) {
-            if (
-              newMessage.type === 'assistant' &&
-              'isApiErrorMessage' in newMessage &&
-              newMessage.isApiErrorMessage
-            ) {
-              proactiveModule?.setContextBlocked(true)
-            } else if (newMessage.type === 'assistant') {
-              proactiveModule?.setContextBlocked(false)
-            }
-          }
         },
         newContent => {
           // addResponseLength handles updating both responseLengthRef (for
@@ -3730,7 +3740,7 @@ export function REPL({
           // for OTPS). No separate metrics update needed here.
           addResponseLength(newContent.length)
         },
-        setStreamMode,
+        setSpinnerMode,
         setStreamingToolUses,
         tombstonedMessage => {
           setMessages(oldMessages =>
@@ -3739,24 +3749,13 @@ export function REPL({
           void removeTranscriptMessage(tombstonedMessage.uuid)
         },
         setStreamingThinking,
-        metrics => {
-          const now = Date.now()
-          const baseline = responseLengthRef.current
-          apiMetricsRef.current.push({
-            ...metrics,
-            firstTokenTime: now,
-            lastTokenTime: now,
-            responseLengthBaseline: baseline,
-            endResponseLength: baseline,
-          })
-        },
+        onApiMetrics,
         onStreamingText,
       )
     },
     [
       setMessages,
       addResponseLength,
-      setStreamMode,
       setStreamingToolUses,
       setStreamingThinking,
       onStreamingText,
@@ -3816,13 +3815,7 @@ export function REPL({
         // expansions (/commit → <command-message>), local-command headers
         // (/help → <command-name>), and bash-mode (!cmd → <bash-input>).
         // None of these are the user's topic; wait for real prose.
-        if (
-          text &&
-          !text.startsWith(`<${LOCAL_COMMAND_STDOUT_TAG}>`) &&
-          !text.startsWith(`<${COMMAND_MESSAGE_TAG}>`) &&
-          !text.startsWith(`<${COMMAND_NAME_TAG}>`) &&
-          !text.startsWith(`<${BASH_INPUT_TAG}>`)
-        ) {
+        if (text && !isCommandBreadcrumbText(text)) {
           haikuTitleAttemptedRef.current = true
           void generateSessionTitle(text, new AbortController().signal).then(
             title => {
@@ -3871,15 +3864,11 @@ export function REPL({
       // or if the user input was an invalid slash command.
       if (!shouldQuery) {
         // Manual /compact sets messages directly (shouldQuery=false) bypassing
-        // handleMessageFromStream. Clear context-blocked if a compact boundary
-        // is present so proactive ticks resume after compaction.
+        // handleMessageFromStream.
         if (newMessages.some(isCompactBoundaryMessage)) {
           // Bump conversationId so Messages.tsx row keys change and
           // stale memoized rows remount with post-compact content.
           setConversationId(randomUUID())
-          if (feature('PROACTIVE') || feature('KAIROS')) {
-            proactiveModule?.setContextBlocked(false)
-          }
         }
         resetLoadingState()
         setAbortController(null)
@@ -3943,14 +3932,6 @@ export function REPL({
           freshMcpClients,
           isScratchpadEnabled() ? getScratchpadDir() : undefined,
         ),
-        ...((feature('PROACTIVE') || feature('KAIROS')) &&
-        proactiveModule?.isProactiveActive() &&
-        !terminalFocusRef.current
-          ? {
-              terminalFocus:
-                'The terminal is unfocused \u2014 the user is not actively watching.',
-            }
-          : {}),
       }
       queryCheckpoint('query_context_loading_end')
 
@@ -3964,9 +3945,6 @@ export function REPL({
       toolUseContext.renderedSystemPrompt = systemPrompt
 
       queryCheckpoint('query_query_start')
-      resetTurnHookDuration()
-      resetTurnToolDuration()
-      resetTurnClassifierDuration()
 
       for await (const event of query({
         messages: messagesIncludingNewMessages,
@@ -4005,12 +3983,6 @@ export function REPL({
         })
 
         const isMultiRequest = entries.length > 1
-        const hookMs = getTurnHookDurationMs()
-        const hookCount = getTurnHookCount()
-        const toolMs = getTurnToolDurationMs()
-        const toolCount = getTurnToolCount()
-        const classifierMs = getTurnClassifierDurationMs()
-        const classifierCount = getTurnClassifierCount()
         const turnMs = Date.now() - loadingStartTimeRef.current
         setMessages(prev => [
           ...prev,
@@ -4018,14 +3990,7 @@ export function REPL({
             ttftMs: isMultiRequest ? median(ttfts) : ttfts[0]!,
             otps: isMultiRequest ? median(otpsValues) : otpsValues[0]!,
             isP50: isMultiRequest,
-            hookDurationMs: hookMs > 0 ? hookMs : undefined,
-            hookCount: hookCount > 0 ? hookCount : undefined,
             turnDurationMs: turnMs > 0 ? turnMs : undefined,
-            toolDurationMs: toolMs > 0 ? toolMs : undefined,
-            toolCount: toolCount > 0 ? toolCount : undefined,
-            classifierDurationMs: classifierMs > 0 ? classifierMs : undefined,
-            classifierCount: classifierCount > 0 ? classifierCount : undefined,
-            configWriteCount: getGlobalConfigWriteCount(),
           }),
         ])
       }
@@ -4128,6 +4093,7 @@ export function REPL({
           )
         }
         apiMetricsRef.current = []
+        apiMetricsGenerationRef.current++
         setStreamingToolUses([])
         setStreamingText(null)
 
@@ -4222,14 +4188,13 @@ export function REPL({
           }
 
           // Add turn duration message for turns longer than 30s or with a budget
-          // Skip if user aborted or if in loop mode (too noisy between ticks)
+          // Skip if user aborted
           // Defer if swarm teammates are still running (show when they finish)
           const turnDurationMs =
             Date.now() - loadingStartTimeRef.current - totalPausedMsRef.current
           if (
             (turnDurationMs > 30000 || budgetInfo !== undefined) &&
-            !abortController.signal.aborted &&
-            !proactiveActive
+            !abortController.signal.aborted
           ) {
             const hasRunningSwarmAgents = getAllInProcessTeammateTasks(
               store.getState().tasks,
@@ -4484,11 +4449,6 @@ export function REPL({
       // Typing past the resume-return dialog answers it implicitly
       setResumeReturnPrompt(prev => (prev === null ? prev : null))
 
-      // Resume loop mode if paused
-      if (feature('PROACTIVE') || feature('KAIROS')) {
-        proactiveModule?.resumeProactive()
-      }
-
       // Handle immediate commands - these bypass the queue and execute right away
       // even while Claude is processing. Commands opt-in via `immediate: true`.
       // Commands triggered via keybindings are always treated as immediate.
@@ -4655,6 +4615,7 @@ export function REPL({
                 jsx,
                 shouldHidePromptInput: false,
                 isLocalJSXCommand: true,
+                isImmediate: true,
               })
             }
           }
@@ -4926,9 +4887,9 @@ export function REPL({
         canUseTool,
         addNotification,
         setMessages,
-        // Read via ref so streamMode can be dropped from onSubmit deps —
+        // Read from the spinner store so streamMode isn't an onSubmit dep —
         // handlePromptSubmit only uses it for debug log + telemetry event.
-        streamMode: streamModeRef.current,
+        streamMode: spinnerStore.getState().mode,
         hasInterruptibleToolInProgress:
           hasInterruptibleToolInProgressRef.current,
       })
@@ -4999,10 +4960,10 @@ export function REPL({
         appendMessageToLocalAgent(
           task.id,
           createUserMessage({ content: input }),
-          setAppState,
+          taskRegistry,
         )
         if (task.status === 'running') {
-          queuePendingMessage(task.id, input, setAppState)
+          queuePendingMessage(task.id, input, taskRegistry)
         } else {
           void resumeAgentBackground({
             agentId: task.id,
@@ -5030,14 +4991,14 @@ export function REPL({
           })
         }
       } else {
-        injectUserMessageToTeammate(task.id, input, setAppState)
+        injectUserMessageToTeammate(task.id, input, taskRegistry)
       }
       setInputValue('')
       helpers.setCursorOffset(0)
       helpers.clearBuffer()
     },
     [
-      setAppState,
+      taskRegistry,
       setInputValue,
       getToolUseContext,
       canUseTool,
@@ -5111,10 +5072,13 @@ export function REPL({
       return
     }
     const showWorktree = getCurrentWorktreeSession() !== null
-    if (showWorktree) {
+    // Background work that stops on exit (session cron tasks)
+    const backgroundItems = collectBackgroundWorkItems()
+    if (showWorktree || backgroundItems.length > 0) {
       setExitFlow(
         <ExitFlow
-          showWorktree
+          showWorktree={showWorktree}
+          backgroundItems={backgroundItems}
           onDone={() => {}}
           onCancel={() => {
             setExitFlow(null)
@@ -5282,7 +5246,7 @@ export function REPL({
       const raw = rawIdx >= 0 ? messages[rawIdx] : undefined
       if (!raw || !selectableUserMessagesFilter(raw)) return
       const noFileChanges = !(await fileHistoryHasAnyChanges(
-        fileHistory,
+        store.getState().fileHistory,
         raw.uuid,
       ))
       const onlySynthetic = messagesAfterAreOnlySynthetic(messages, rawIdx)
@@ -5669,33 +5633,6 @@ export function REPL({
   // - Workers receive permission responses via mailbox messages
   // - Leaders receive permission requests via mailbox messages
 
-  if ("external" === 'ant') {
-    // Tasks mode: watch for tasks and auto-process them
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    // biome-ignore lint/correctness/useHookAtTopLevel: conditional for dead code elimination in external builds
-    useTaskListWatcher({
-      taskListId,
-      isLoading,
-      onSubmitTask: handleIncomingPrompt,
-    })
-
-    // Loop mode: auto-tick when enabled (via /job command)
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    // biome-ignore lint/correctness/useHookAtTopLevel: conditional for dead code elimination in external builds
-    useProactive?.({
-      // Suppress ticks while an initial message is pending — the initial
-      // message will be processed asynchronously and a premature tick would
-      // race with it, causing concurrent-query enqueue of expanded skill text.
-      isLoading: isLoading || initialMessage !== null,
-      queuedCommandsLength: queuedCommands.length,
-      hasActiveLocalJsxUI: isShowingLocalJSXCommand,
-      isInPlanMode: toolPermissionContext.mode === 'plan',
-      onSubmitTick: (prompt: string) =>
-        handleIncomingPrompt(prompt, { isMeta: true }),
-      onQueueTick: (prompt: string) =>
-        enqueue({ mode: 'prompt', value: prompt, isMeta: true }),
-    })
-  }
 
   // Abort the current operation when a 'now' priority message arrives
   // (e.g. from a chat UI client via UDS).
@@ -5833,9 +5770,9 @@ export function REPL({
   const virtualScrollActive = isFullscreenEnvEnabled() && !disableVirtualScroll
 
   // Transcript search state. Hooks must be unconditional so they live here
-  // (not inside the `if (screen === 'transcript')` branch below); isActive
-  // gates the useInput. Query persists across bar open/close so n/N keep
-  // working after Enter dismisses the bar (less semantics).
+  // (not inside the `if (screen === 'transcript')` branch below). Query
+  // persists across bar open/close so n/N keep working after Enter dismisses
+  // the bar (less semantics).
   const jumpRef = useRef<JumpHandle | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -5849,46 +5786,6 @@ export function REPL({
     [],
   )
 
-  useInput(
-    (input, key, event) => {
-      if (key.ctrl || key.meta) return
-      // No Esc handling here — less has no navigating mode. Search state
-      // (highlights, n/N) is just state. Esc/q/ctrl+c → transcript:exit
-      // (ungated). Highlights clear on exit via the screen-change effect.
-      if (input === '/') {
-        // Capture scrollTop NOW — typing is a preview, 0-matches snaps
-        // back here. Synchronous ref write, fires before the bar's
-        // mount-effect calls setSearchQuery.
-        jumpRef.current?.setAnchor()
-        setSearchOpen(true)
-        event.stopImmediatePropagation()
-        return
-      }
-      // Held-key batching: tokenizer coalesces to 'nnn'. Same uniform-batch
-      // pattern as modalPagerAction in ScrollKeybindingHandler.tsx. Each
-      // repeat is a step (n isn't idempotent like g).
-      const c = input[0]
-      if (
-        (c === 'n' || c === 'N') &&
-        input === c.repeat(input.length) &&
-        searchCount > 0
-      ) {
-        const fn =
-          c === 'n' ? jumpRef.current?.nextMatch : jumpRef.current?.prevMatch
-        if (fn) for (let i = 0; i < input.length; i++) fn()
-        event.stopImmediatePropagation()
-      }
-    },
-    // Search needs virtual scroll (jumpRef drives VirtualMessageList). [
-    // kills it, so !dumpMode — after [ there's nothing to jump in.
-    {
-      isActive:
-        screen === 'transcript' &&
-        virtualScrollActive &&
-        !searchOpen &&
-        !dumpMode,
-    },
-  )
   const {
     setQuery: setHighlight,
     scanElement,
@@ -5916,85 +5813,117 @@ export function REPL({
     }
   }, [transcriptCols, searchQuery, searchOpen, setHighlight])
 
-  // Transcript escape hatches. Bare letters in modal context (no prompt
-  // competing for input) — same class as g/G/j/k in ScrollKeybindingHandler.
-  useInput(
-    (input, key, event) => {
-      if (key.ctrl || key.meta) return
-      if (input === 'q') {
-        // less: q quits the pager. ctrl+o toggles; q is the lineage exit.
-        handleExitTranscript()
-        event.stopImmediatePropagation()
-        return
+  // Transcript keys (/, n/N, [, v) go to a focusable Box that takes focus
+  // while the transcript is open and the search bar is closed. Bare letters
+  // in modal context (no prompt competing for input) — same class as
+  // g/G/j/k in ScrollKeybindingHandler. q exits via the Transcript
+  // keybinding (transcript:exit).
+  const transcriptKeysRef = useRef<DOMElement>(null)
+  const transcriptKeysActive = screen === 'transcript' && !searchOpen
+  useEffect(() => {
+    if (transcriptKeysActive && transcriptKeysRef.current) {
+      getFocusManager(transcriptKeysRef.current).focus(
+        transcriptKeysRef.current,
+      )
+    }
+  }, [transcriptKeysActive, dumpMode])
+
+  function handleTranscriptKeyDown(e: KeyboardEvent): void {
+    // Search needs virtual scroll (jumpRef drives VirtualMessageList).
+    if (!transcriptKeysActive || !virtualScrollActive) return
+    if (e.ctrl || e.meta) return
+    // No Esc handling here — less has no navigating mode. Search state
+    // (highlights, n/N) is just state. Esc/q/ctrl+c → transcript:exit
+    // (ungated). Highlights clear on exit via the screen-change effect.
+    // [ kills virtual scroll, so after [ there's nothing to search or jump in.
+    if (e.key === '/' && !dumpMode) {
+      // Capture scrollTop NOW — typing is a preview, 0-matches snaps
+      // back here. Synchronous ref write, fires before the bar's
+      // mount-effect calls setSearchQuery.
+      jumpRef.current?.setAnchor()
+      setSearchOpen(true)
+      e.preventDefault()
+      return
+    }
+    // Held-key batching: tokenizer coalesces to 'nnn'. Same uniform-batch
+    // pattern as modalPagerAction in ScrollKeybindingHandler.tsx. Each
+    // repeat is a step (n isn't idempotent like g).
+    const c = e.key[0]
+    if (
+      !dumpMode &&
+      (c === 'n' || c === 'N') &&
+      e.key === c.repeat(e.key.length) &&
+      searchCount > 0
+    ) {
+      const fn =
+        c === 'n' ? jumpRef.current?.nextMatch : jumpRef.current?.prevMatch
+      if (fn) for (let i = 0; i < e.key.length; i++) fn()
+      e.preventDefault()
+      return
+    }
+    if (e.key === '[' && !dumpMode) {
+      // Force dump-to-scrollback. Also expand + uncap — no point dumping
+      // a subset. Terminal/tmux cmd-F can now find anything.
+      setDumpMode(true)
+      setShowAllInTranscript(true)
+      e.preventDefault()
+      return
+    }
+    if (e.key === 'v') {
+      // less-style: v opens the file in $VISUAL/$EDITOR (also after [).
+      // Render the full transcript (same path /export uses), write to tmp,
+      // hand off. openFileInExternalEditor handles alt-screen
+      // suspend/resume for terminal editors; GUI editors spawn detached.
+      e.preventDefault()
+      // Drop double-taps: the render is async and a second press before it
+      // completes would run a second parallel render (double memory, two
+      // tempfiles, two editor spawns). editorGenRef only guards
+      // transcript-exit staleness, not same-session concurrency.
+      if (editorRenderingRef.current) return
+      editorRenderingRef.current = true
+      // Capture generation + make a staleness-aware setter. Each write
+      // checks gen (transcript exit bumps it → late writes from the
+      // async render go silent).
+      const gen = editorGenRef.current
+      const setStatus = (s: string): void => {
+        if (gen !== editorGenRef.current) return
+        clearTimeout(editorTimerRef.current)
+        setEditorStatus(s)
       }
-      if (input === '[' && !dumpMode) {
-        // Force dump-to-scrollback. Also expand + uncap — no point dumping
-        // a subset. Terminal/tmux cmd-F can now find anything. Guard here
-        // (not in isActive) so v still works post-[ — dump-mode footer at
-        // ~4898 wires editorStatus, confirming v is meant to stay live.
-        setDumpMode(true)
-        setShowAllInTranscript(true)
-        event.stopImmediatePropagation()
-      } else if (input === 'v') {
-        // less-style: v opens the file in $VISUAL/$EDITOR. Render the full
-        // transcript (same path /export uses), write to tmp, hand off.
-        // openFileInExternalEditor handles alt-screen suspend/resume for
-        // terminal editors; GUI editors spawn detached.
-        event.stopImmediatePropagation()
-        // Drop double-taps: the render is async and a second press before it
-        // completes would run a second parallel render (double memory, two
-        // tempfiles, two editor spawns). editorGenRef only guards
-        // transcript-exit staleness, not same-session concurrency.
-        if (editorRenderingRef.current) return
-        editorRenderingRef.current = true
-        // Capture generation + make a staleness-aware setter. Each write
-        // checks gen (transcript exit bumps it → late writes from the
-        // async render go silent).
-        const gen = editorGenRef.current
-        const setStatus = (s: string): void => {
-          if (gen !== editorGenRef.current) return
-          clearTimeout(editorTimerRef.current)
-          setEditorStatus(s)
+      setStatus(`rendering ${messages.length} messages…`)
+      void (async () => {
+        try {
+          // Width = terminal minus vim's line-number gutter (4 digits +
+          // space + slack). Floor at 80. PassThrough has no .columns so
+          // without this Ink defaults to 80. Trailing-space strip: right-
+          // aligned timestamps still leave a flexbox spacer run at EOL.
+          // eslint-disable-next-line custom-rules/prefer-use-terminal-size -- one-shot at keypress time, not a reactive render dep
+          const w = Math.max(80, (process.stdout.columns ?? 80) - 6)
+          const raw = await renderMessagesToPlainText(
+            messages,
+            renderTools,
+            w,
+          )
+          const text = raw.replace(/[ \t]+$/gm, '')
+          const path = join(getTempDir(), `cc-transcript-${Date.now()}.txt`)
+          await writeFile(path, text)
+          const opened = openFileInExternalEditor(path)
+          setStatus(
+            opened
+              ? `opening ${path}`
+              : `wrote ${path} · no $VISUAL/$EDITOR set`,
+          )
+        } catch (e) {
+          setStatus(
+            `render failed: ${e instanceof Error ? e.message : String(e)}`,
+          )
         }
-        setStatus(`rendering ${deferredMessages.length} messages…`)
-        void (async () => {
-          try {
-            // Width = terminal minus vim's line-number gutter (4 digits +
-            // space + slack). Floor at 80. PassThrough has no .columns so
-            // without this Ink defaults to 80. Trailing-space strip: right-
-            // aligned timestamps still leave a flexbox spacer run at EOL.
-            // eslint-disable-next-line custom-rules/prefer-use-terminal-size -- one-shot at keypress time, not a reactive render dep
-            const w = Math.max(80, (process.stdout.columns ?? 80) - 6)
-            const raw = await renderMessagesToPlainText(
-              deferredMessages,
-              renderTools,
-              w,
-            )
-            const text = raw.replace(/[ \t]+$/gm, '')
-            const path = join(getTempDir(), `cc-transcript-${Date.now()}.txt`)
-            await writeFile(path, text)
-            const opened = openFileInExternalEditor(path)
-            setStatus(
-              opened
-                ? `opening ${path}`
-                : `wrote ${path} · no $VISUAL/$EDITOR set`,
-            )
-          } catch (e) {
-            setStatus(
-              `render failed: ${e instanceof Error ? e.message : String(e)}`,
-            )
-          }
-          editorRenderingRef.current = false
-          if (gen !== editorGenRef.current) return
-          editorTimerRef.current = setTimeout(s => s(''), 4000, setEditorStatus)
-        })()
-      }
-    },
-    // !searchOpen: typing 'v' or '[' in the search bar is search input, not
-    // a command. No !dumpMode here — v should work after [ (the [ handler
-    // guards itself inline).
-    { isActive: screen === 'transcript' && virtualScrollActive && !searchOpen },
-  )
+        editorRenderingRef.current = false
+        if (gen !== editorGenRef.current) return
+        editorTimerRef.current = setTimeout(s => s(''), 4000, setEditorStatus)
+      })()
+    }
+  }
 
   // Fresh `less` per transcript entry. Prevents stale highlights matching
   // unrelated normal-mode text (overlay is alt-screen-global) and avoids
@@ -6041,8 +5970,8 @@ export function REPL({
 
   // Use frozen lengths to slice arrays, avoiding memory overhead of cloning
   const transcriptMessages = frozenTranscriptState
-    ? deferredMessages.slice(0, frozenTranscriptState.messagesLength)
-    : deferredMessages
+    ? messages.slice(0, frozenTranscriptState.messagesLength)
+    : messages
   const transcriptStreamingToolUses = frozenTranscriptState
     ? streamingToolUses.slice(0, frozenTranscriptState.streamingToolUsesLength)
     : streamingToolUses
@@ -6050,11 +5979,37 @@ export function REPL({
   // Handle shift+down for teammate navigation and background task management.
   // Guard onOpenBackgroundTasks when a local-jsx dialog (e.g. /mcp) is open —
   // otherwise Shift+Down stacks BackgroundTasksDialog on top and deadlocks input.
-  useBackgroundTaskNavigation({
-    onOpenBackgroundTasks: isShowingLocalJSXCommand
-      ? undefined
-      : () => setShowBashesDialog(true),
+  const { handleKeyDown: handleBackgroundTaskKeyDown } =
+    useBackgroundTaskNavigation({
+      onOpenBackgroundTasks: isShowingLocalJSXCommand
+        ? undefined
+        : () => setShowBashesDialog(true),
+    })
+  // Hold-to-talk voice key handling (VOICE_MODE builds only)
+  const { handleKeyDown: handleVoiceKeyDown } = useVoiceKeybindingHandler({
+    voiceHandleKeyEvent: voice.handleKeyEvent,
+    voiceCancelRecording: voice.cancelRecording,
+    stripTrailing: voice.stripTrailing,
+    resetAnchor: voice.resetAnchor,
+    isActive: !toolJSX?.isLocalJSXCommand,
+    inputValueRef,
   })
+
+  // Wraps the whole REPL so background-task navigation (bubble) and voice
+  // hold-to-talk (capture, ahead of the text input) see every keydown.
+  function withKeyHandlers(children: React.ReactNode): React.ReactNode {
+    return (
+      <Box
+        flexDirection="column"
+        flexGrow={1}
+        width="100%"
+        onKeyDownCapture={handleVoiceKeyDown}
+        onKeyDown={handleBackgroundTaskKeyDown}
+      >
+        {children}
+      </Box>
+    )
+  }
   // Auto-exit viewing mode when teammate completes or errors
   useTeammateViewAutoExit()
 
@@ -6114,16 +6069,6 @@ export function REPL({
           noPrefix={showStatusInTerminalTab}
         />
         <GlobalKeybindingHandlers {...globalKeybindingProps} />
-        {feature('VOICE_MODE') ? (
-          <VoiceKeybindingHandler
-            voiceHandleKeyEvent={voice.handleKeyEvent}
-            voiceCancelRecording={voice.cancelRecording}
-            stripTrailing={voice.stripTrailing}
-            resetAnchor={voice.resetAnchor}
-            isActive={!toolJSX?.isLocalJSXCommand}
-            inputValueRef={inputValueRef}
-          />
-        ) : null}
         <CommandKeybindingHandlers
           onSubmit={onSubmit}
           isActive={!toolJSX?.isLocalJSXCommand}
@@ -6149,6 +6094,11 @@ export function REPL({
           />
         ) : null}
         <CancelRequestHandler {...cancelRequestProps} />
+        <Box
+          ref={transcriptKeysRef}
+          tabIndex={0}
+          onKeyDown={handleTranscriptKeyDown}
+        />
         {transcriptScrollRef ? (
           <FullscreenLayout
             scrollRef={scrollRef}
@@ -6242,11 +6192,11 @@ export function REPL({
     if (transcriptScrollRef) {
       return (
         <AlternateScreen mouseTracking={isMouseTrackingEnabled()}>
-          {transcriptReturn}
+          {withKeyHandlers(transcriptReturn)}
         </AlternateScreen>
       )
     }
-    return transcriptReturn
+    return withKeyHandlers(transcriptReturn)
   }
 
   // Get viewed agent task (inlined from selectors for explicit data flow).
@@ -6260,34 +6210,11 @@ export function REPL({
     viewedTeammateTask ??
     (viewedTask && isLocalAgentTask(viewedTask) ? viewedTask : undefined)
 
-  // Bypass useDeferredValue when streaming text is showing so Messages renders
-  // the final message in the same frame streaming text clears. Also bypass when
-  // not loading — deferredMessages only matters during streaming (keeps input
-  // responsive); after the turn ends, showing messages immediately prevents a
-  // jitter gap where the spinner is gone but the answer hasn't appeared yet.
-  // Only reducedMotion users keep the deferred path during loading.
-  const usesSyncMessages = showStreamingText || !isLoading
   // When viewing an agent, never fall through to leader — empty until
   // bootstrap/stream fills. Closes the see-leader-type-agent footgun.
   const displayedMessages = viewedAgentTask
     ? (viewedAgentTask.messages ?? [])
-    : usesSyncMessages
-      ? messages
-      : deferredMessages
-  // Show the placeholder until the real user message appears in
-  // displayedMessages. userInputOnProcessing stays set for the whole turn
-  // (cleared in resetLoadingState); this length check hides it once
-  // displayedMessages grows past the baseline captured at submit time.
-  // Covers both gaps: before setMessages is called (processUserInput), and
-  // while deferredMessages lags behind messages. Suppressed when viewing an
-  // agent — displayedMessages is a different array there, and onAgentSubmit
-  // doesn't use the placeholder anyway.
-  const placeholderText =
-    userInputOnProcessing &&
-    !viewedAgentTask &&
-    displayedMessages.length <= userInputBaselineRef.current
-      ? userInputOnProcessing
-      : undefined
+    : messages
 
   const toolPermissionOverlay =
     focusedInputDialog === 'tool-permission' ? (
@@ -6335,16 +6262,6 @@ export function REPL({
         noPrefix={showStatusInTerminalTab}
       />
       <GlobalKeybindingHandlers {...globalKeybindingProps} />
-      {feature('VOICE_MODE') ? (
-        <VoiceKeybindingHandler
-          voiceHandleKeyEvent={voice.handleKeyEvent}
-          voiceCancelRecording={voice.cancelRecording}
-          stripTrailing={voice.stripTrailing}
-          resetAnchor={voice.resetAnchor}
-          isActive={!toolJSX?.isLocalJSXCommand}
-          inputValueRef={inputValueRef}
-        />
-      ) : null}
       <CommandKeybindingHandlers
         onSubmit={onSubmit}
         isActive={!toolJSX?.isLocalJSXCommand}
@@ -6402,8 +6319,27 @@ export function REPL({
             <>
               <TeammateViewHeader />
               <MessageRatingProvider>
+              {/* deferMessages: Messages defers the list while streaming
+                  (keeps input responsive). placeholderElement echoes the
+                  submitted input until the list grows past
+                  placeholderBaseline; hidden while a modal is showing (the
+                  modal IS the command's UI) and when viewing an agent. */}
               <Messages
                 messages={displayedMessages}
+                deferMessages={!viewedAgentTask && !showStreamingText && isLoading}
+                placeholderBaseline={userInputBaselineRef.current}
+                placeholderElement={
+                  !disabled &&
+                  !viewedAgentTask &&
+                  !centeredModal &&
+                  userInputOnProcessing ? (
+                    <UserTextMessage
+                      param={{ text: userInputOnProcessing, type: 'text' }}
+                      addMargin={true}
+                      verbose={verbose}
+                    />
+                  ) : null
+                }
                 tools={renderTools}
                 commands={commands}
                 verbose={verbose}
@@ -6433,23 +6369,19 @@ export function REPL({
                 setCursor={setCursor}
                 cursorNavRef={cursorNavRef}
               />
-              </MessageRatingProvider>
-              <AwsAuthStatusBox />
-              {/* Hide the processing placeholder while a modal is showing —
-                  it would sit at the last visible transcript row right above
-                  the ▔ divider, showing "❯ /config" as redundant clutter
-                  (the modal IS the /config UI). Outside modals it stays so
-                  the user sees their input echoed while Claude processes. */}
-              {!disabled && placeholderText && !centeredModal && (
-                <UserTextMessage
-                  param={{ text: placeholderText, type: 'text' }}
-                  addMargin={true}
-                  verbose={verbose}
+              {isTinyMemoryEnabled() && isFullscreenEnvEnabled() && (
+                <TinyMemoryRatingHandler
+                  messages={messages}
+                  inputValue={inputValue}
+                  setInputValue={setInputValue}
+                  enabled={!isLoading && !focusedInputDialog && !viewedAgentTask}
                 />
               )}
+              </MessageRatingProvider>
+              <AwsAuthStatusBox />
               {showSpinner &&
                 thinkingHintIndex >= 0 &&
-                streamMode === 'thinking' && (
+                isSpinnerThinking && (
                   <Box marginTop={1} paddingLeft={2}>
                     <Text dimColor>
                       {figures.pointerSmall} {THINKING_HINTS[thinkingHintIndex]!.text}
@@ -6467,7 +6399,10 @@ export function REPL({
                 <Box flexDirection="column" width="100%">
                   {Array.from(toolProgressSlots.values()).map(event => (
                     <React.Fragment key={event.toolUseId}>
-                      {renderToolProgress(event)}
+                      {renderToolProgress(event, {
+                        tools: mergedTools,
+                        verbose,
+                      })}
                     </React.Fragment>
                   ))}
                 </Box>
@@ -6481,18 +6416,13 @@ export function REPL({
               <Box flexGrow={1} />
               {showSpinner && (
                 <SpinnerWithVerb
-                  mode={streamMode}
-                  spinnerTip={spinnerTip}
                   responseLengthRef={responseLengthRef}
                   apiMetricsRef={apiMetricsRef}
-                  overrideMessage={spinnerMessage}
                   spinnerSuffix={stopHookSpinnerSuffix}
                   verbose={verbose}
                   loadingStartTimeRef={loadingStartTimeRef}
                   totalPausedMsRef={totalPausedMsRef}
                   pauseStartTimeRef={pauseStartTimeRef}
-                  overrideColor={spinnerColor}
-                  overrideShimmerColor={spinnerShimmerColor}
                   hasActiveTools={inProgressToolUseIDs.size > 0}
                   leaderIsIdle={!isLoading}
                 />
@@ -7260,11 +7190,6 @@ export function REPL({
                       } else {
                         setMessages(postCompact)
                       }
-                      // Partial compact bypasses handleMessageFromStream — clear
-                      // the context-blocked flag so proactive ticks resume.
-                      if (feature('PROACTIVE') || feature('KAIROS')) {
-                        proactiveModule?.setContextBlocked(false)
-                      }
                       setConversationId(randomUUID())
                       runPostCompactCleanup(
                         context.options.querySource,
@@ -7310,9 +7235,9 @@ export function REPL({
   if (isFullscreenEnvEnabled()) {
     return (
       <AlternateScreen mouseTracking={isMouseTrackingEnabled()}>
-        {mainReturn}
+        {withKeyHandlers(mainReturn)}
       </AlternateScreen>
     )
   }
-  return mainReturn
+  return withKeyHandlers(mainReturn)
 }
