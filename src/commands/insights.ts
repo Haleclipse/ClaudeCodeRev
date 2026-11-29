@@ -3030,6 +3030,45 @@ function safeKeys(obj: Record<string, unknown> | undefined | null): string[] {
   return obj ? Object.keys(obj) : []
 }
 
+function buildInsightsPrompt({
+  insightsJson,
+  reportUrl,
+  uploadHint,
+  htmlPath,
+  facetsDir,
+  header,
+  summaryText,
+}: {
+  insightsJson: string
+  reportUrl: string
+  uploadHint: string
+  htmlPath: string
+  facetsDir: string
+  header: string
+  summaryText: string
+}): string {
+  return `The user just ran /insights to generate a usage report analyzing their Claude Code sessions.
+
+Here is the full insights data:
+${insightsJson}
+
+Report URL: ${reportUrl}
+HTML file: ${htmlPath}
+Facets directory: ${facetsDir}
+
+At-a-glance summary (for your context only — the user has not seen any output yet):
+${header}${summaryText}
+
+Output the text between <message> tags verbatim as your entire response. Do not omit any line:
+
+<message>
+Your shareable insights report is ready:
+${reportUrl}${uploadHint}
+
+Want to dig into any section or try one of the suggestions?
+</message>`
+}
+
 // ============================================================================
 // Command Definition
 // ============================================================================
@@ -3146,34 +3185,19 @@ ${data.date_range.start} to ${data.date_range.end}
 ${remoteInfo}
 `
 
-    const userSummary = `${header}${summaryText}
-
-Your full shareable insights report is ready: ${reportUrl}${uploadHint}`
-
     // Return prompt for Claude to respond to
     return [
       {
         type: 'text',
-        text: `The user just ran /insights to generate a usage report analyzing their Claude Code sessions.
-
-Here is the full insights data:
-${jsonStringify(insights, null, 2)}
-
-Report URL: ${reportUrl}
-HTML file: ${htmlPath}
-Facets directory: ${getFacetsDir()}
-
-Here is what the user sees:
-${userSummary}
-
-Now output the following message exactly:
-
-<message>
-Your shareable insights report is ready:
-${reportUrl}${uploadHint}
-
-Want to dig into any section or try one of the suggestions?
-</message>`,
+        text: buildInsightsPrompt({
+          insightsJson: jsonStringify(insights, null, 2),
+          reportUrl,
+          uploadHint,
+          htmlPath,
+          facetsDir: getFacetsDir(),
+          header,
+          summaryText,
+        }),
       },
     ]
   },
