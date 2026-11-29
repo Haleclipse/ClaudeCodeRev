@@ -5005,7 +5005,7 @@ type ThinkingBlockType =
   | BetaThinkingBlock
   | BetaRedactedThinkingBlock
 
-function isThinkingBlock(
+export function isThinkingBlock(
   block: ContentBlockParam | ContentBlock | BetaContentBlock,
 ): block is ThinkingBlockType {
   return block.type === 'thinking' || block.type === 'redacted_thinking'
