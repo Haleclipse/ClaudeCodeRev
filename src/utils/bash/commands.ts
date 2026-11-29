@@ -225,11 +225,13 @@ export function extractOutputRedirections(cmd: string): {
   commandWithoutRedirections: string
   redirections: Array<{ target: string; operator: '>' | '>>' }>
   hasDangerousRedirection: boolean
+  dangerousRedirectionReason?: 'network_device' | 'shell_expansion'
 } {
   const empty = {
     commandWithoutRedirections: cmd,
     redirections: [],
     hasDangerousRedirection: false,
+    dangerousRedirectionReason: undefined,
   }
   if (!cmd || cmd.length > MAX_COMMAND_LENGTH) return empty
   const root = getParserModule().parse(cmd)
@@ -237,6 +239,7 @@ export function extractOutputRedirections(cmd: string): {
 
   const redirections: Array<{ target: string; operator: '>' | '>>' }> = []
   let hasDangerousRedirection = false
+  let dangerousRedirectionReason: 'network_device' | 'shell_expansion' | undefined
 
   const visit = (node: TsNode): void => {
     if (node.type === 'file_redirect') {
@@ -254,7 +257,21 @@ export function extractOutputRedirections(cmd: string): {
         } else if (child.type === '>&') {
           operator = '>'
         } else if (child.type === '<') {
-          // Input redirection — nothing is written
+          // Input redirection — nothing is written, but reading from
+          // /dev/tcp or /dev/udp opens a network connection
+          const source = node.children.find(
+            c => c !== child && c.type !== 'file_descriptor',
+          )
+          if (source) {
+            const sourcePath =
+              source.type === 'string' || source.type === 'raw_string'
+                ? source.text.slice(1, -1)
+                : source.text
+            if (/^\/dev\/(tcp|udp)\//.test(sourcePath)) {
+              hasDangerousRedirection = true
+              dangerousRedirectionReason = 'network_device'
+            }
+          }
           return
         } else if (child.type !== 'file_descriptor') {
           target = child
@@ -277,6 +294,9 @@ export function extractOutputRedirections(cmd: string): {
           ))
       ) {
         hasDangerousRedirection = true
+        if (dangerousRedirectionReason !== 'network_device') {
+          dangerousRedirectionReason = 'shell_expansion'
+        }
         return
       }
 
@@ -287,6 +307,15 @@ export function extractOutputRedirections(cmd: string): {
       // Tilde and glob expansion happen in the shell, not in path validation
       if (/^~|[*?[]/.test(path)) {
         hasDangerousRedirection = true
+        if (dangerousRedirectionReason !== 'network_device') {
+          dangerousRedirectionReason = 'shell_expansion'
+        }
+        return
+      }
+      // Writing to /dev/tcp or /dev/udp opens a network connection
+      if (/^\/dev\/(tcp|udp)\//.test(path)) {
+        hasDangerousRedirection = true
+        dangerousRedirectionReason = 'network_device'
         return
       }
       redirections.push({ target: path, operator })
@@ -296,10 +325,27 @@ export function extractOutputRedirections(cmd: string): {
   }
   visit(root)
 
-  const parts = splitCommand_DEPRECATED(cmd)
+  // Rebuild the command text from the AST without the redirect nodes
+  const parts: string[] = []
+  const collect = (node: TsNode): void => {
+    if (node.type === 'comment') return
+    if (node.type === 'redirected_statement') {
+      for (const child of node.children) {
+        if (!child.type.endsWith('_redirect')) collect(child)
+      }
+      return
+    }
+    if (LIST_NODE_TYPES.has(node.type)) {
+      for (const child of node.children) collect(child)
+      return
+    }
+    parts.push(node.text)
+  }
+  collect(root)
   return {
     commandWithoutRedirections: parts.length > 0 ? parts.join(' ') : cmd,
     redirections,
     hasDangerousRedirection,
+    dangerousRedirectionReason,
   }
 }

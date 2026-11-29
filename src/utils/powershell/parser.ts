@@ -1688,7 +1688,7 @@ export function commandHasArgAbbreviation(
     // Strip backtick escapes — PowerShell resolves `-Member`Name` to
     // `-MemberName` but Extent.Text preserves the backtick, causing
     // prefix-comparison misses on the raw text.
-    const lower = paramPart.replace(/`/g, '').toLowerCase()
+    const lower = paramPart.replaceAll('`', '').toLowerCase()
     return (
       lower.startsWith(lowerMin) &&
       lowerFull.startsWith(lower) &&

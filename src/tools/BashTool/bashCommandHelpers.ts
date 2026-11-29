@@ -24,6 +24,41 @@ async function segmentedCommandPermissionResult(
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
 ): Promise<PermissionResult> {
+  const segmentResults = new Map<string, PermissionResult>()
+
+  // Check each segment through the full permission system
+  for (const segment of segments) {
+    const trimmedSegment = segment.trim()
+    if (!trimmedSegment) continue // Skip empty segments
+
+    const segmentResult = await bashToolHasPermissionFn({
+      ...input,
+      command: trimmedSegment,
+    })
+    segmentResults.set(trimmedSegment, segmentResult)
+  }
+
+  // Check if any segment is denied (after evaluating all). Deny wins over
+  // the cd / cd+git asks below.
+  const deniedSegment = Array.from(segmentResults.entries()).find(
+    ([, result]) => result.behavior === 'deny',
+  )
+
+  if (deniedSegment) {
+    const [segmentCommand, segmentResult] = deniedSegment
+    return {
+      behavior: 'deny',
+      message:
+        segmentResult.behavior === 'deny'
+          ? segmentResult.message
+          : `Permission denied for: ${segmentCommand}`,
+      decisionReason: {
+        type: 'subcommandResults',
+        reasons: segmentResults,
+      },
+    }
+  }
+
   // Check for multiple cd commands across all segments
   const cdCommands = segments.filter(segment => {
     const trimmed = segment.trim()
@@ -74,40 +109,6 @@ async function segmentedCommandPermissionResult(
         decisionReason,
         message: createPermissionRequestMessage(BashTool.name, decisionReason),
       }
-    }
-  }
-
-  const segmentResults = new Map<string, PermissionResult>()
-
-  // Check each segment through the full permission system
-  for (const segment of segments) {
-    const trimmedSegment = segment.trim()
-    if (!trimmedSegment) continue // Skip empty segments
-
-    const segmentResult = await bashToolHasPermissionFn({
-      ...input,
-      command: trimmedSegment,
-    })
-    segmentResults.set(trimmedSegment, segmentResult)
-  }
-
-  // Check if any segment is denied (after evaluating all)
-  const deniedSegment = Array.from(segmentResults.entries()).find(
-    ([, result]) => result.behavior === 'deny',
-  )
-
-  if (deniedSegment) {
-    const [segmentCommand, segmentResult] = deniedSegment
-    return {
-      behavior: 'deny',
-      message:
-        segmentResult.behavior === 'deny'
-          ? segmentResult.message
-          : `Permission denied for: ${segmentCommand}`,
-      decisionReason: {
-        type: 'subcommandResults',
-        reasons: segmentResults,
-      },
     }
   }
 

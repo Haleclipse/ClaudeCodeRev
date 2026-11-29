@@ -3,6 +3,7 @@ import type { ToolPermissionContext } from '../../Tool.js'
 import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
 import type { BashTool } from './BashTool.js'
+import { stripSafeWrappers } from './bashPermissions.js'
 
 const ACCEPT_EDITS_ALLOWED_COMMANDS = [
   'mkdir',
@@ -24,8 +25,10 @@ function validateCommandForMode(
   cmd: string,
   toolPermissionContext: ToolPermissionContext,
 ): PermissionResult {
-  const trimmedCmd = cmd.trim()
-  const [baseCmd] = trimmedCmd.split(/\s+/)
+  // Look past safe env var prefixes and process wrappers (`LANG=C rm foo`,
+  // `timeout 5 mkdir out`) to the actual command
+  const strippedCmd = stripSafeWrappers(cmd)
+  const [baseCmd] = strippedCmd.split(/\s+/)
 
   if (!baseCmd) {
     return {

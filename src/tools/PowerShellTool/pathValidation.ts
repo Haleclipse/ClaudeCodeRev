@@ -1026,7 +1026,7 @@ function validatePath(
   // platforms, but path.resolve on Linux/Mac treats them as literal characters.
   // Normalize before resolution so traversal patterns like dir\..\..\etc\shadow
   // are correctly detected.
-  const normalizedPath = cleanPath.replace(/\\/g, '/')
+  const normalizedPath = cleanPath.replaceAll('\\', '/')
 
   // SECURITY: Backtick (`) is PowerShell's escape character. It is a no-op in
   // many positions (e.g., `/ === /) but defeats Node.js path checks like
@@ -1038,7 +1038,7 @@ function validatePath(
     // targets which use raw .Extent.Text. Strip is a no-op for most special
     // escapes (`n → n) but that's fine — wrong guess → no deny match →
     // falls to ask.
-    const backtickStripped = normalizedPath.replace(/`/g, '')
+    const backtickStripped = normalizedPath.replaceAll('`', '')
     const denyHit = checkDenyRuleForGuessedPath(
       backtickStripped,
       cwd,
@@ -1827,7 +1827,13 @@ function checkPathConstraintsForStatement(
           }
         }
 
-        if (operationType === 'write' || operationType === 'create') {
+        // Only from default or plan, so accepting it never downgrades
+        // bypassPermissions
+        if (
+          (operationType === 'write' || operationType === 'create') &&
+          (toolPermissionContext.mode === 'default' ||
+            toolPermissionContext.mode === 'plan')
+        ) {
           suggestions.push({
             type: 'setMode',
             mode: 'acceptEdits',
@@ -1940,7 +1946,11 @@ function checkPathConstraintsForStatement(
             }
           }
 
-          if (operationType === 'write' || operationType === 'create') {
+          if (
+            (operationType === 'write' || operationType === 'create') &&
+            (toolPermissionContext.mode === 'default' ||
+              toolPermissionContext.mode === 'plan')
+          ) {
             suggestions.push({
               type: 'setMode',
               mode: 'acceptEdits',

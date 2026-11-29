@@ -597,7 +597,7 @@ function checkStartProcess(
     if (
       cmd.args.some(a => {
         // Strip backticks before matching (bug #14 / review nit #2)
-        const clean = a.replace(/`/g, '')
+        const clean = a.replaceAll('`', '')
         return /^[-\u2013\u2014\u2015/]v[a-z]*:['"` ]*runas['"` ]*$/i.test(
           clean,
         )

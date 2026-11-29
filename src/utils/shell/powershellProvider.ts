@@ -51,7 +51,7 @@ export function createPowerShellProvider(shellPath: string): ShellProvider {
         opts.useSandbox && opts.sandboxTmpDir
           ? posixJoin(opts.sandboxTmpDir, `claude-pwd-ps-${opts.id}`)
           : join(getTempDir(), `claude-pwd-ps-${opts.id}`)
-      const escapedCwdFilePath = cwdFilePath.replace(/'/g, "''")
+      const escapedCwdFilePath = cwdFilePath.replaceAll("'", "''")
       // Exit-code capture: prefer $LASTEXITCODE when a native exe ran.
       // On PS 5.1, a native command that writes to stderr while the stream
       // is PS-redirected (e.g. `git push 2>&1`) sets $? = $false even when

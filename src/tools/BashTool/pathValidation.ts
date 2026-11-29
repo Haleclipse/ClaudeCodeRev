@@ -138,6 +138,33 @@ function filterOutFlags(args: string[]): string[] {
   return result
 }
 
+/**
+ * Like filterOutFlags, but the given flags take a separate value argument
+ * that is skipped too (e.g. `cut -d , file` — `,` is not a path).
+ */
+function filterOutFlagsWithValues(
+  flagsWithValues: Set<string>,
+): (args: string[]) => string[] {
+  return args => {
+    const result: string[] = []
+    let afterDoubleDash = false
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]
+      if (arg === undefined || arg === null) continue
+      if (afterDoubleDash) {
+        result.push(arg)
+      } else if (arg === '--') {
+        afterDoubleDash = true
+      } else if (arg.startsWith('-')) {
+        if (flagsWithValues.has(arg)) i++
+      } else {
+        result.push(arg)
+      }
+    }
+    return result
+  }
+}
+
 // Helper: Parse grep/rg style commands (pattern then paths)
 function parsePatternCommand(
   args: string[],
@@ -160,13 +187,19 @@ function parsePatternCommand(
     }
 
     if (!afterDoubleDash && arg.startsWith('-')) {
-      const flag = arg.split('=')[0]
+      const eqIndex = arg.indexOf('=')
+      const flag = eqIndex >= 0 ? arg.slice(0, eqIndex) : arg
       // Pattern flags mark that we've found the pattern
-      if (flag && ['-e', '--regexp', '-f', '--file'].includes(flag)) {
+      if (['-e', '--regexp', '-f', '--file'].includes(flag)) {
         patternFound = true
+        // A pattern file is read, so it is a path
+        if (flag === '-f' || flag === '--file') {
+          const patternFile = eqIndex >= 0 ? arg.slice(eqIndex + 1) : args[i + 1]
+          if (patternFile) paths.push(patternFile)
+        }
       }
       // Skip next arg if flag needs it
-      if (flag && flagsWithArgs.has(flag) && !arg.includes('=')) {
+      if (flagsWithArgs.has(flag) && eqIndex < 0) {
         i++
       }
       continue
@@ -281,13 +314,93 @@ export const PATH_EXTRACTORS: Record<
   sort: filterOutFlags,
   uniq: filterOutFlags,
   wc: filterOutFlags,
-  cut: filterOutFlags,
-  paste: filterOutFlags,
-  column: filterOutFlags,
+  cut: filterOutFlagsWithValues(
+    new Set([
+      '-d',
+      '--delimiter',
+      '-f',
+      '--fields',
+      '-b',
+      '--bytes',
+      '-c',
+      '--characters',
+      '--output-delimiter',
+    ]),
+  ),
+  paste: filterOutFlagsWithValues(new Set(['-d', '--delimiters'])),
+  column: filterOutFlagsWithValues(
+    new Set([
+      '-s',
+      '--separator',
+      '-o',
+      '--output-separator',
+      '-c',
+      '--output-width',
+    ]),
+  ),
   file: filterOutFlags,
   stat: filterOutFlags,
   diff: filterOutFlags,
-  awk: filterOutFlags,
+  // awk: [flags] program [files...]; -f/-E name a program file instead
+  awk: args => {
+    const flagsWithValues = new Set([
+      '-F',
+      '--field-separator',
+      '-v',
+      '--assign',
+      '-e',
+      '--source',
+    ])
+    const programFileFlags = new Set(['-f', '--file', '-E', '--exec'])
+    const paths: string[] = []
+    let programFound = false
+    // SECURITY: Track `--` end-of-options delimiter. After `--`, all args are
+    // positional regardless of leading `-`. See filterOutFlags() doc comment.
+    let afterDoubleDash = false
+
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i]
+      if (arg === undefined || arg === null) continue
+
+      if (!afterDoubleDash && arg === '--') {
+        afterDoubleDash = true
+        continue
+      }
+
+      if (!afterDoubleDash && arg.startsWith('-')) {
+        const eqIndex = arg.indexOf('=')
+        const flag = eqIndex >= 0 ? arg.slice(0, eqIndex) : arg
+        if (flagsWithValues.has(flag)) {
+          if (flag === '-e' || flag === '--source') programFound = true
+          if (eqIndex < 0) i++
+          continue
+        }
+        if (programFileFlags.has(flag)) {
+          programFound = true
+          if (eqIndex >= 0) {
+            paths.push(arg.slice(eqIndex + 1))
+          } else {
+            const programFile = args[i + 1]
+            if (programFile !== undefined) {
+              paths.push(programFile)
+              i++
+            }
+          }
+          continue
+        }
+        continue
+      }
+
+      // First non-flag is the program (unless -e/-f gave one), rest are files
+      if (!programFound) {
+        programFound = true
+        continue
+      }
+      paths.push(arg)
+    }
+
+    return paths
+  },
   strings: filterOutFlags,
   hexdump: filterOutFlags,
   od: filterOutFlags,
@@ -435,12 +548,8 @@ export const PATH_EXTRACTORS: Record<
     const flagsWithArgs = new Set([
       '-e',
       '--expression',
-      '-f',
-      '--from-file',
       '--arg',
       '--argjson',
-      '--slurpfile',
-      '--rawfile',
       '--args',
       '--jsonargs',
       '-L',
@@ -463,13 +572,35 @@ export const PATH_EXTRACTORS: Record<
       }
 
       if (!afterDoubleDash && arg.startsWith('-')) {
-        const flag = arg.split('=')[0]
+        const eqIndex = arg.indexOf('=')
+        const flag = eqIndex >= 0 ? arg.slice(0, eqIndex) : arg
         // Pattern flags mark that we've found the filter
-        if (flag && ['-e', '--expression'].includes(flag)) {
+        if (['-e', '--expression'].includes(flag)) {
           filterFound = true
         }
+        // -f/--from-file reads the filter from a file, so it is a path
+        if (['-f', '--from-file'].includes(flag)) {
+          filterFound = true
+          if (eqIndex >= 0) {
+            paths.push(arg.slice(eqIndex + 1))
+          } else {
+            const filterFile = args[i + 1]
+            if (filterFile !== undefined) {
+              paths.push(filterFile)
+              i++
+            }
+          }
+          continue
+        }
+        // --slurpfile/--rawfile <name> <file>: the file is read
+        if (['--slurpfile', '--rawfile'].includes(flag)) {
+          const file = args[i + 2]
+          if (file !== undefined) paths.push(file)
+          i += 2
+          continue
+        }
         // Skip next arg if flag needs it
-        if (flag && flagsWithArgs.has(flag) && !arg.includes('=')) {
+        if (flagsWithArgs.has(flag) && eqIndex < 0) {
           i++
         }
         continue
@@ -766,8 +897,12 @@ export function createPathChecker(
         }
       }
 
-      // For write operations, also suggest enabling accept-edits mode
-      if (operationType === 'write' || operationType === 'create') {
+      // For write operations, also suggest enabling accept-edits mode — only
+      // from default or plan, so accepting it never downgrades bypassPermissions
+      if (
+        (operationType === 'write' || operationType === 'create') &&
+        (context.mode === 'default' || context.mode === 'plan')
+      ) {
         suggestions.push({
           type: 'setMode',
           mode: 'acceptEdits',
@@ -1018,19 +1153,25 @@ export function checkPathConstraints(
   // garbled tokens on a successful parse (not a parse failure, so the
   // fail-closed guard doesn't help). The AST already resolved targets
   // correctly and checkSemantics validated them.
-  const { redirections, hasDangerousRedirection } = astRedirects
-    ? astRedirectsToOutputRedirections(astRedirects)
-    : extractOutputRedirections(input.command)
+  const { redirections, hasDangerousRedirection, dangerousRedirectionReason } =
+    astRedirects
+      ? astRedirectsToOutputRedirections(astRedirects)
+      : extractOutputRedirections(input.command)
 
   // SECURITY: If we found a redirection operator with a target containing shell expansion
   // syntax ($VAR or %VAR%), require manual approval since the target can't be safely validated.
+  // Redirects to /dev/tcp or /dev/udp open a network connection and also need approval.
   if (hasDangerousRedirection) {
+    const reason =
+      dangerousRedirectionReason === 'network_device'
+        ? 'Redirect involving /dev/tcp or /dev/udp opens a network connection'
+        : 'Shell expansion syntax in paths requires manual approval'
     return {
       behavior: 'ask',
-      message: 'Shell expansion syntax in paths requires manual approval',
+      message: reason,
       decisionReason: {
         type: 'other',
-        reason: 'Shell expansion syntax in paths requires manual approval',
+        reason,
       },
     }
   }
@@ -1091,9 +1232,20 @@ export function checkPathConstraints(
 function astRedirectsToOutputRedirections(redirects: Redirect[]): {
   redirections: Array<{ target: string; operator: '>' | '>>' }>
   hasDangerousRedirection: boolean
+  dangerousRedirectionReason?: 'network_device'
 } {
   const redirections: Array<{ target: string; operator: '>' | '>>' }> = []
+  // AST targets are fully resolved (no shell expansion) — checkSemantics
+  // already validated them. The remaining dangerous targets are /dev/tcp and
+  // /dev/udp, which open a network connection in either direction.
+  let hasDangerousRedirection = false
+  let dangerousRedirectionReason: 'network_device' | undefined
   for (const r of redirects) {
+    if (/^\/dev\/(tcp|udp)\//.test(r.target)) {
+      hasDangerousRedirection = true
+      dangerousRedirectionReason = 'network_device'
+      continue
+    }
     switch (r.op) {
       case '>':
       case '>|':
@@ -1112,16 +1264,14 @@ function astRedirectsToOutputRedirections(redirects: Redirect[]): {
         }
         break
       case '<':
-      case '<<':
       case '<&':
+      case '<<':
       case '<<<':
         // input redirects — skip
         break
     }
   }
-  // AST targets are fully resolved (no shell expansion) — checkSemantics
-  // already validated them. No dangerous redirections are possible.
-  return { redirections, hasDangerousRedirection: false }
+  return { redirections, hasDangerousRedirection, dangerousRedirectionReason }
 }
 
 // ───────────────────────────────────────────────────────────────────────────

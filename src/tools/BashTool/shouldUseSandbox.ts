@@ -3,12 +3,18 @@ import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import {
-  BINARY_HIJACK_VARS,
   bashPermissionRule,
   matchWildcardPattern,
   stripAllLeadingEnvVars,
   stripSafeWrappers,
 } from './bashPermissions.js'
+
+/**
+ * Env vars that make a *different binary* run (injection or resolution hijack).
+ * Heuristic only — export-&& form bypasses this, and excludedCommands isn't a
+ * security boundary anyway.
+ */
+const BINARY_HIJACK_VARS = /^(LD_|DYLD_|PATH$)/
 
 type SandboxInput = {
   command?: string

@@ -24,7 +24,7 @@ import {
   validateFlags,
 } from '../../utils/shell/readOnlyCommandValidation.js'
 import type { BashTool } from './BashTool.js'
-import { isNormalizedGitCommand } from './bashPermissions.js'
+import { isNormalizedGitCommand, isSafeEnvVarName } from './bashPermissions.js'
 import {
   COMMAND_OPERATION_TYPE,
   PATH_EXTRACTORS,
@@ -1848,6 +1848,9 @@ function isGitInternalPath(path: string): boolean {
 // Commands that only delete or modify in-place (don't create new files at new paths)
 const NON_CREATING_WRITE_COMMANDS = new Set(['rm', 'rmdir', 'sed'])
 
+// Input redirections read but never write
+const INPUT_REDIRECT_OPS = new Set(['<', '<<', '<&', '<<<'])
+
 /**
  * Extracts write paths from a subcommand using PATH_EXTRACTORS.
  * Only returns paths for commands that can create new files/directories
@@ -2028,14 +2031,23 @@ export function checkReadOnlyConstraints(
   const allSubcommandsReadOnly =
     parsed.commands.length > 0 &&
     parsed.commands.every(cmd => {
-      // Writing redirects (other than to /dev/null) make any command a write
+      // Writing redirects (anything but input redirects, /dev/null and fd
+      // duplication like >&2) make any command a write
       if (
         cmd.redirects.some(
-          r => (r.op === '>' || r.op === '>>') && r.target !== '/dev/null',
+          r =>
+            !INPUT_REDIRECT_OPS.has(r.op) &&
+            r.target !== '/dev/null' &&
+            !(r.op === '>&' && /^\d+$/.test(r.target)),
         )
       ) {
         return false
       }
+      // /dev/tcp and /dev/udp open a network connection
+      if (cmd.redirects.some(r => /^\/dev\/(tcp|udp)\//.test(r.target))) {
+        return false
+      }
+      if (cmd.envVars.some(v => !isSafeEnvVarName(v.name))) return false
       if (cmd.argv.some(arg => containsVulnerableUncPath(arg))) return false
       const argvReadOnly = isArgvReadOnly(cmd.argv)
       if (argvReadOnly !== null) return argvReadOnly

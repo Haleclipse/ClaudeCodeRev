@@ -18,6 +18,7 @@ import { AbortError, toError } from '../errors.js'
 import { logError } from '../log.js'
 import { SandboxManager } from '../sandbox/sandbox-adapter.js'
 import {
+  EDITABLE_SETTING_SOURCES,
   getSettingSourceDisplayNameLowercase,
   SETTING_SOURCES,
 } from '../settings/constants.js'
@@ -70,7 +71,10 @@ import {
   getTotalInputTokens,
   getTotalOutputTokens,
 } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_WITH_REFRESH } from '../../services/analytics/growthbook.js'
+import {
+  getFeatureValue_CACHED_MAY_BE_STALE,
+  getFeatureValue_CACHED_WITH_REFRESH,
+} from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -530,8 +534,10 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // through to the classifier — the fast-paths below naturally don't fire
       // because the tool's own checkPermissions still returns 'ask'.
       if (
-        result.decisionReason?.type === 'safetyCheck' &&
-        !result.decisionReason.classifierApprovable
+        findSafetyCheckReason(
+          result.decisionReason,
+          reason => !reason.classifierApprovable,
+        )
       ) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
@@ -735,6 +741,10 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           yoloDecision as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         toolName: sanitizeToolNameForAnalytics(tool.name),
         inProtectedNamespace: isInProtectedNamespace(),
+        stripAllBashFlag: getFeatureValue_CACHED_MAY_BE_STALE(
+          'tengu_bash_allowlist_strip_all',
+          false,
+        ),
         // Why the tool needed approval in the first place (rule, mode,
         // safetyCheck, ...), before the classifier decided.
         originalDecisionReasonType: result.decisionReason
@@ -1062,6 +1072,27 @@ function handleDenialLimitExceeded(
 }
 
 /**
+ * Whether a decision reason is an ask rule, directly or nested in the
+ * subcommand results of a compound command.
+ */
+function isAskRuleDecisionReason(
+  reason: PermissionDecisionReason | undefined,
+): boolean {
+  if (reason?.type === 'rule' && reason.rule.ruleBehavior === 'ask') return true
+  if (reason?.type === 'subcommandResults') {
+    for (const result of reason.reasons.values()) {
+      if (
+        result.behavior === 'ask' &&
+        isAskRuleDecisionReason(result.decisionReason)
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+/**
  * Check only the rule-based steps of the permission pipeline — the subset
  * that bypassPermissions mode respects (everything that fires before step 2a).
  *
@@ -1136,11 +1167,11 @@ export async function checkRuleBasedPermissions(
   }
 
   // 1f. Content-specific ask rules from tool.checkPermissions
-  // (e.g. Bash(npm publish:*) → {ask, type:'rule', ruleBehavior:'ask'})
+  // (e.g. Bash(npm publish:*) → {ask, type:'rule', ruleBehavior:'ask'}),
+  // including those inside a compound command's subcommand results
   if (
     toolPermissionResult?.behavior === 'ask' &&
-    toolPermissionResult.decisionReason?.type === 'rule' &&
-    toolPermissionResult.decisionReason.rule.ruleBehavior === 'ask'
+    isAskRuleDecisionReason(toolPermissionResult.decisionReason)
   ) {
     return toolPermissionResult
   }
@@ -1150,7 +1181,7 @@ export async function checkRuleBasedPermissions(
   // allow. checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these.
   if (
     toolPermissionResult?.behavior === 'ask' &&
-    toolPermissionResult.decisionReason?.type === 'safetyCheck'
+    findSafetyCheckReason(toolPermissionResult.decisionReason)
   ) {
     return toolPermissionResult
   }
@@ -1247,8 +1278,7 @@ async function hasPermissionsToUseToolInner(
   // just as deny rules are respected at step 1d.
   if (
     toolPermissionResult?.behavior === 'ask' &&
-    toolPermissionResult.decisionReason?.type === 'rule' &&
-    toolPermissionResult.decisionReason.rule.ruleBehavior === 'ask'
+    isAskRuleDecisionReason(toolPermissionResult.decisionReason)
   ) {
     return toolPermissionResult
   }
@@ -1258,7 +1288,7 @@ async function hasPermissionsToUseToolInner(
   // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these paths.
   if (
     toolPermissionResult?.behavior === 'ask' &&
-    toolPermissionResult.decisionReason?.type === 'safetyCheck'
+    findSafetyCheckReason(toolPermissionResult.decisionReason)
   ) {
     return toolPermissionResult
   }
@@ -1429,9 +1459,7 @@ export function syncPermissionRulesFromDisk(
   // When allowManagedPermissionRulesOnly is enabled, clear all non-policy sources
   if (shouldAllowManagedPermissionRulesOnly()) {
     const sourcesToClear: PermissionUpdateDestination[] = [
-      'userSettings',
-      'projectSettings',
-      'localSettings',
+      ...EDITABLE_SETTING_SOURCES,
       'cliArg',
       'session',
     ]
@@ -1453,13 +1481,9 @@ export function syncPermissionRulesFromDisk(
   // Without this, removing a rule from settings (e.g. deleting a deny entry)
   // would leave the old rule in the context because convertRulesToUpdates
   // only generates replaceRules for source:behavior pairs that have rules —
-  // an empty group produces no update, so stale rules persist.
-  const diskSources: PermissionUpdateDestination[] = [
-    'userSettings',
-    'projectSettings',
-    'localSettings',
-  ]
-  for (const diskSource of diskSources) {
+  // an empty group produces no update, so stale rules persist. This covers
+  // every setting source, including flagSettings and policySettings.
+  for (const diskSource of SETTING_SOURCES as readonly PermissionUpdateDestination[]) {
     for (const behavior of ['allow', 'deny', 'ask'] as PermissionBehavior[]) {
       context = applyPermissionUpdate(context, {
         type: 'replaceRules',
@@ -1487,4 +1511,27 @@ function getUpdatedInputOrFallback(
       ? permissionResult.updatedInput
       : undefined) ?? fallback
   )
+}
+
+/**
+ * Find a safetyCheck decision reason (optionally matching `predicate`),
+ * directly or nested in the subcommand results of a compound command.
+ */
+function findSafetyCheckReason(
+  reason: PermissionDecisionReason | undefined,
+  predicate: (
+    reason: Extract<PermissionDecisionReason, { type: 'safetyCheck' }>,
+  ) => boolean = () => true,
+): Extract<PermissionDecisionReason, { type: 'safetyCheck' }> | undefined {
+  if (!reason) return undefined
+  if (reason.type === 'safetyCheck') {
+    return predicate(reason) ? reason : undefined
+  }
+  if (reason.type === 'subcommandResults') {
+    for (const result of reason.reasons.values()) {
+      const found = findSafetyCheckReason(result.decisionReason, predicate)
+      if (found) return found
+    }
+  }
+  return undefined
 }

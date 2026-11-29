@@ -236,7 +236,7 @@ function filterRulesByContentsMatchingInput(
             if (matchMode === 'exact') {
               return false
             }
-            return matchWildcardPattern(rule.pattern, cmd, true)
+            return matchWildcardPattern(rule.pattern, cmd, true, true)
         }
       }
 
@@ -317,7 +317,9 @@ function filterRulesByContentsMatchingInput(
             .slice(rawRuleCmdName.length)
             .replace(/^\s+/, ' ')
           const canonicalPattern = inputCanonical + ruleRest
-          if (matchWildcardPattern(canonicalPattern, canonicalCommand, true)) {
+          if (
+            matchWildcardPattern(canonicalPattern, canonicalCommand, true, true)
+          ) {
             return true
           }
         }
@@ -782,7 +784,7 @@ export async function powershellToolHasPermission(
     const backtickStripped = command
       .replace(/<#[\s\S]*?#>/g, ' ')
       .replace(/`[\r\n]+\s*/g, '')
-      .replace(/`/g, '')
+      .replaceAll('`', '')
     for (const fragment of backtickStripped.split(/[;|\n\r{}()&]+/)) {
       const trimmedFrag = fragment.trim()
       if (!trimmedFrag) continue // skip empty fragments
@@ -993,7 +995,7 @@ export async function powershellToolHasPermission(
     // Strip backtick escapes before matching: `Registry`::HKLM\...` has a
     // backtick before `::` that the PS tokenizer removes at runtime but that
     // would otherwise prevent the ^-anchored pattern from matching.
-    return s.replace(/`/g, '')
+    return s.replaceAll('`', '')
   }
   function providerOrUncDecisionForArg(arg: string): PermissionResult | null {
     const value = extractProviderPathFromArg(arg)

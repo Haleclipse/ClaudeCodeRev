@@ -185,6 +185,15 @@ export type EditableSettingSource = Exclude<
 >
 
 /**
+ * The editable setting sources in SETTING_SOURCES order (user, project, local).
+ */
+export const EDITABLE_SETTING_SOURCES = [
+  'userSettings',
+  'projectSettings',
+  'localSettings',
+] as const satisfies readonly EditableSettingSource[]
+
+/**
  * List of sources where permission rules can be saved, in display order.
  * Used by permission-rule and hook-save UIs to present source options.
  */

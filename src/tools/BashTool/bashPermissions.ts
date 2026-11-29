@@ -62,7 +62,7 @@ import {
 import { getPlatform } from '../../utils/platform.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
-import { firstLineOf } from '../../utils/stringUtils.js'
+import { firstLineOf, textBefore } from '../../utils/stringUtils.js'
 import { windowsPathToPosixPath } from '../../utils/windowsPaths.js'
 import { BashTool } from './BashTool.js'
 import { checkCommandOperatorPermissions } from './bashCommandHelpers.js'
@@ -142,7 +142,7 @@ export function getSimpleCommandPrefix(command: string): string | null {
   // at allow-rule check time, because stripSafeWrappers only strips safe vars.
   let i = 0
   while (i < tokens.length && ENV_VAR_ASSIGN_RE.test(tokens[i]!)) {
-    const varName = tokens[i]!.split('=')[0]!
+    const varName = textBefore(tokens[i]!, '=')
     const isAntOnlySafe =
       process.env.USER_TYPE === 'ant' && ANT_ONLY_SAFE_ENV_VARS.has(varName)
     if (!SAFE_ENV_VARS.has(varName) && !isAntOnlySafe) {
@@ -218,7 +218,7 @@ export function getFirstWordPrefix(command: string): string | null {
 
   let i = 0
   while (i < tokens.length && ENV_VAR_ASSIGN_RE.test(tokens[i]!)) {
-    const varName = tokens[i]!.split('=')[0]!
+    const varName = textBefore(tokens[i]!, '=')
     const isAntOnlySafe =
       process.env.USER_TYPE === 'ant' && ANT_ONLY_SAFE_ENV_VARS.has(varName)
     if (!SAFE_ENV_VARS.has(varName) && !isAntOnlySafe) {
@@ -297,7 +297,7 @@ function extractPrefixBeforeHeredoc(command: string): string | null {
   const tokens = before.split(/\s+/).filter(Boolean)
   let i = 0
   while (i < tokens.length && ENV_VAR_ASSIGN_RE.test(tokens[i]!)) {
-    const varName = tokens[i]!.split('=')[0]!
+    const varName = textBefore(tokens[i]!, '=')
     const isAntOnlySafe =
       process.env.USER_TYPE === 'ant' && ANT_ONLY_SAFE_ENV_VARS.has(varName)
     if (!SAFE_ENV_VARS.has(varName) && !isAntOnlySafe) {
@@ -320,14 +320,14 @@ function suggestionForPrefix(prefix: string): PermissionUpdate[] {
 export const permissionRuleExtractPrefix = sharedPermissionRuleExtractPrefix
 
 /**
- * Match a command against a wildcard pattern (case-sensitive for Bash).
- * Delegates to shared implementation.
+ * Match a command against a wildcard pattern (case-sensitive for Bash, runs
+ * of spaces/tabs collapsed). Delegates to shared implementation.
  */
 export function matchWildcardPattern(
   pattern: string,
   command: string,
 ): boolean {
-  return sharedMatchWildcardPattern(pattern, command)
+  return sharedMatchWildcardPattern(pattern, command, false, true)
 }
 
 /**
@@ -400,6 +400,15 @@ const SAFE_ENV_VARS = new Set([
   'TIME_STYLE', // time display format for ls
   'BLOCK_SIZE', // block size for du/df
   'BLOCKSIZE', // alternative block size
+
+  // Terminal size, color toggles and non-interactive flags
+  'COLUMNS', // terminal width
+  'LINES', // terminal height
+  'CLICOLOR', // enable color output (BSD/macOS)
+  'CLICOLOR_FORCE', // force color output (BSD/macOS)
+  'CI', // CI environment indicator
+  'DEBIAN_FRONTEND', // apt/dpkg frontend selection
+  'GIT_TERMINAL_PROMPT', // git credential prompting
 ])
 
 /**
@@ -469,6 +478,37 @@ const ANT_ONLY_SAFE_ENV_VARS = new Set([
   'GROWTHBOOK_API_KEY', // self-hosted growthbook
 ])
 
+export function isSafeEnvVarName(name: string): boolean {
+  return (
+    SAFE_ENV_VARS.has(name) ||
+    (process.env.USER_TYPE === 'ant' && ANT_ONLY_SAFE_ENV_VARS.has(name))
+  )
+}
+
+/**
+ * Whether the command starts with an env var assignment whose name isn't in
+ * the safe-list (or whose value can't be read without expansion). Uses the
+ * parsed command's envVars when available, otherwise scans the leading
+ * `NAME=` / `NAME+=` words.
+ */
+function hasUnsafeEnvVarPrefix(
+  input: { command: string },
+  astCommand?: SimpleCommand,
+): boolean {
+  if (astCommand) return astCommand.envVars.some(v => !isSafeEnvVarName(v.name))
+  const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
+  const simpleAssignRe =
+    /^[A-Za-z_][A-Za-z0-9_]*\+?=(?:"[^"$`\\]*"|'[^']*'|[A-Za-z0-9_./:+-]*)[ \t]+/
+  let rest = input.command
+  for (;;) {
+    const nameMatch = rest.match(assignNameRe)
+    if (!nameMatch) return false
+    if (!isSafeEnvVarName(nameMatch[1]!)) return true
+    const assignMatch = rest.match(simpleAssignRe)
+    if (!assignMatch) return true
+    rest = rest.slice(assignMatch[0].length)
+  }
+}
 /**
  * Strips full-line comments from a command.
  * This handles cases where Claude adds comments in bash commands, e.g.:
@@ -674,13 +714,6 @@ export function stripWrappersFromArgv(argv: string[]): string[] {
 }
 
 /**
- * Env vars that make a *different binary* run (injection or resolution hijack).
- * Heuristic only — export-&& form bypasses this, and excludedCommands isn't a
- * security boundary anyway.
- */
-export const BINARY_HIJACK_VARS = /^(LD_|DYLD_|PATH$)/
-
-/**
  * Strip ALL leading env var prefixes from a command, regardless of whether the
  * var name is in the safe-list.
  *
@@ -848,11 +881,14 @@ function filterRulesByContentsMatchingInput(
         switch (bashRule.type) {
           case 'exact':
             return bashRule.command === cmdToMatch
-          case 'prefix':
+          case 'prefix': {
+            // Runs of spaces/tabs compare as a single space
+            const prefix = bashRule.prefix.replace(/[ \t]+/g, ' ')
+            const cmd = cmdToMatch.replace(/[ \t]+/g, ' ')
             switch (matchMode) {
               // In 'exact' mode, only return true if the command exactly matches the prefix rule
               case 'exact':
-                return bashRule.prefix === cmdToMatch
+                return prefix === cmd
               case 'prefix': {
                 // SECURITY: Don't allow prefix rules to match compound commands.
                 // e.g., Bash(cd:*) must NOT match "cd /path && python3 evil.py".
@@ -866,10 +902,10 @@ function filterRulesByContentsMatchingInput(
                 }
                 // Ensure word boundary: prefix must be followed by space or end of string
                 // This prevents "ls:*" from matching "lsof" or "lsattr"
-                if (cmdToMatch === bashRule.prefix) {
+                if (cmd === prefix) {
                   return true
                 }
-                if (cmdToMatch.startsWith(bashRule.prefix + ' ')) {
+                if (cmd.startsWith(prefix + ' ')) {
                   return true
                 }
                 // Also match "xargs <prefix>" for bare xargs with no flags.
@@ -877,14 +913,15 @@ function filterRulesByContentsMatchingInput(
                 // and deny rules like Bash(rm:*) to block "xargs rm file".
                 // Natural word-boundary: "xargs -n1 grep" does NOT start with
                 // "xargs grep " so flagged xargs invocations are not matched.
-                const xargsPrefix = 'xargs ' + bashRule.prefix
-                if (cmdToMatch === xargsPrefix) {
+                const xargsPrefix = 'xargs ' + prefix
+                if (cmd === xargsPrefix) {
                   return true
                 }
-                return cmdToMatch.startsWith(xargsPrefix + ' ')
+                return cmd.startsWith(xargsPrefix + ' ')
               }
             }
             break
+          }
           case 'wildcard':
             // SECURITY FIX: In exact match mode, wildcards must NOT match because we're
             // checking the full unparsed command. Wildcard matching on unparsed commands
@@ -1123,8 +1160,8 @@ export const bashToolCheckPermission = (
     return modeResult
   }
 
-  // 7. Check read-only rules
-  if (BashTool.isReadOnly(input)) {
+  // 7. Check read-only rules (not when an unsafe env var prefixes the command)
+  if (BashTool.isReadOnly(input) && !hasUnsafeEnvVarPrefix(input, astCommand)) {
     return {
       behavior: 'allow',
       updatedInput: input,
@@ -1158,6 +1195,7 @@ export async function checkCommandAndSuggestRules(
   toolPermissionContext: ToolPermissionContext,
   commandPrefixResult: CommandPrefixResult | null | undefined,
   compoundCommandHasCd?: boolean,
+  astCommand?: SimpleCommand,
 ): Promise<PermissionResult> {
   // 1. Check exact match first
   const exactMatchResult = bashToolCheckExactMatchPermission(
@@ -1173,6 +1211,7 @@ export async function checkCommandAndSuggestRules(
     input,
     toolPermissionContext,
     compoundCommandHasCd,
+    astCommand,
   )
   // 2a. Deny/ask if command was explictly denied/asked
   if (
@@ -1702,7 +1741,23 @@ export async function bashToolHasPermission(
       appState.toolPermissionContext,
     )
     if (sandboxAutoAllowResult.behavior !== 'passthrough') {
-      return sandboxAutoAllowResult
+      // Not auto-allowed when a subcommand sets an unsafe env var or
+      // redirects to /dev/tcp or /dev/udp
+      const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
+      const hasUnsafeEnvVar = astCommands.some(
+        c =>
+          c.envVars.some(v => !isSafeEnvVarName(v.name)) ||
+          c.argv.some(arg => {
+            const m = arg.match(assignNameRe)
+            return m !== null && !isSafeEnvVarName(m[1]!)
+          }),
+      )
+      const hasNetworkRedirect = astCommands.some(c =>
+        c.redirects.some(r => /^\/dev\/(tcp|udp)\//.test(r.target)),
+      )
+      if (!hasUnsafeEnvVar && !hasNetworkRedirect) {
+        return sandboxAutoAllowResult
+      }
     }
   }
 
@@ -2110,6 +2165,7 @@ export async function bashToolHasPermission(
       appState.toolPermissionContext,
       commandSubcommandPrefix,
       compoundCommandHasCd,
+      astCommandsByIdx[0],
     )
     // If command wasn't allowed, attach pending classifier check.
     // At this point, 'ask' can only come from bashCommandIsSafe (security check inside
@@ -2133,7 +2189,8 @@ export async function bashToolHasPermission(
 
   // Check subcommand permission results
   const subcommandResults: Map<string, PermissionResult> = new Map()
-  for (const subcommand of subcommands) {
+  for (let i = 0; i < subcommands.length; i++) {
+    const subcommand = subcommands[i]!
     subcommandResults.set(
       subcommand,
       await checkCommandAndSuggestRules(
@@ -2145,6 +2202,7 @@ export async function bashToolHasPermission(
         appState.toolPermissionContext,
         commandSubcommandPrefix?.subcommandPrefixes.get(subcommand),
         compoundCommandHasCd,
+        astCommandsByIdx[i],
       ),
     )
   }

@@ -185,17 +185,26 @@ export function extractCommandArguments(commandNode: Node): string[] {
 
     // Arguments
     if (ARGUMENT_TYPES.has(child.type)) {
-      args.push(stripQuotes(child.text))
+      args.push(argumentValue(child))
     } else if (child.type === 'concatenation') {
       // `--flag="x"` / `a'b'c`: join the unquoted pieces, unless a piece is
       // a substitution whose value can't be known statically.
       if (child.children.some(c => SUBSTITUTION_TYPES.has(c.type))) break
-      args.push(child.children.map(c => stripQuotes(c.text)).join(''))
+      args.push(child.children.map(argumentValue).join(''))
     } else if (SUBSTITUTION_TYPES.has(child.type)) {
       break
     }
   }
   return args
+}
+
+/**
+ * The shell value of an argument node: bare words drop backslash escapes
+ * (`\-rf` is `-rf`), quoted strings drop their quotes.
+ */
+function argumentValue(node: Node): string {
+  if (node.type === 'word') return node.text.replace(/\\(.)/g, '$1')
+  return stripQuotes(node.text)
 }
 
 function stripQuotes(text: string): string {
