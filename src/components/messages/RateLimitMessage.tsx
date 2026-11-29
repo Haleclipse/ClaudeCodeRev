@@ -22,6 +22,8 @@ type UpsellParams = {
   hasBillingAccess: boolean
   /** Server sent upgrade paths without 'upgrade_plan' */
   serverHidesUpgrade: boolean
+  /** Server sent upgrade paths without 'overage' */
+  serverHidesOverage: boolean
 }
 
 export function getUpsellMessage({
@@ -32,6 +34,7 @@ export function getUpsellMessage({
   isTeamOrEnterprise,
   hasBillingAccess,
   serverHidesUpgrade,
+  serverHidesOverage,
 }: UpsellParams): string | null {
   if (!shouldShowUpsell) return null
 
@@ -39,15 +42,18 @@ export function getUpsellMessage({
     return 'Opening your options\u2026'
   }
 
+  // /extra-usage is only offered when the server doesn't hide overage
+  const canUseExtraUsage = isExtraUsageCommandEnabled && !serverHidesOverage
+
   if (isMax20x) {
-    if (isExtraUsageCommandEnabled) {
+    if (canUseExtraUsage) {
       return '/extra-usage to finish what you\u2019re working on.'
     }
     return '/login to switch to an API usage-billed account.'
   }
 
   if (isTeamOrEnterprise) {
-    if (!isExtraUsageCommandEnabled) return null
+    if (!canUseExtraUsage) return null
 
     if (hasBillingAccess) {
       return '/extra-usage to finish what you\u2019re working on.'
@@ -57,13 +63,13 @@ export function getUpsellMessage({
   }
 
   if (serverHidesUpgrade) {
-    if (isExtraUsageCommandEnabled) {
+    if (canUseExtraUsage) {
       return '/extra-usage to finish what you\u2019re working on.'
     }
     return null
   }
 
-  if (!isExtraUsageCommandEnabled) {
+  if (!canUseExtraUsage) {
     return '/upgrade to increase your usage limit.'
   }
 
@@ -72,7 +78,8 @@ export function getUpsellMessage({
 
 type RateLimitMessageProps = {
   text: string
-  onOpenRateLimitOptions?: () => void
+  /** Returns whether the options menu was opened. */
+  onOpenRateLimitOptions?: () => boolean
 }
 
 export function RateLimitMessage({
@@ -99,16 +106,37 @@ export function RateLimitMessage({
     () => upgradePaths !== undefined && !upgradePaths.includes('upgrade_plan'),
     [upgradePaths],
   )
+  // Without 'overage' the /extra-usage upsell is hidden.
+  const serverHidesOverage = useMemo(
+    () => upgradePaths !== undefined && !upgradePaths.includes('overage'),
+    [upgradePaths],
+  )
 
   const teamUpgradeEnabled =
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_lantern', false) &&
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_coral_beacon', false) &&
     !isTeamOrEnterprise &&
     !isEnvTruthy(process.env.DISABLE_UPGRADE_COMMAND)
+  const isExtraUsageCommandEnabled = extraUsage.isEnabled()
+  const hasBillingAccess = hasClaudeAiBillingAccess()
+  // When the server lists upgrade paths, auto-open only if one of them is
+  // available here: upgrade_plan (upgrade command not disabled, not
+  // enterprise) or overage (with /extra-usage enabled).
+  const serverOffersActionableOption =
+    upgradePaths !== undefined &&
+    ((upgradePaths.includes('upgrade_plan') &&
+      !isEnvTruthy(process.env.DISABLE_UPGRADE_COMMAND) &&
+      subscriptionType !== 'enterprise') ||
+      (upgradePaths.includes('overage') && isExtraUsageCommandEnabled))
   const canSeeRateLimitOptionsUpsell =
-    shouldShowUpsell && (!isMax20x || teamUpgradeEnabled)
+    shouldShowUpsell &&
+    (upgradePaths !== undefined
+      ? serverOffersActionableOption || teamUpgradeEnabled
+      : !isMax20x || teamUpgradeEnabled)
 
-  const [hasOpenedInteractiveMenu, setHasOpenedInteractiveMenu] =
-    useState(false)
+  // pending → opened (menu shown) or blocked (the open callback declined)
+  const [interactiveMenuState, setInteractiveMenuState] = useState<
+    'pending' | 'opened' | 'blocked'
+  >('pending')
 
   const isCurrentlyRateLimited =
     claudeAiLimits.status === 'rejected' &&
@@ -117,14 +145,13 @@ export function RateLimitMessage({
 
   const shouldAutoOpenRateLimitOptionsMenu =
     canSeeRateLimitOptionsUpsell &&
-    !hasOpenedInteractiveMenu &&
+    interactiveMenuState === 'pending' &&
     isCurrentlyRateLimited &&
     onOpenRateLimitOptions
 
   useEffect(() => {
     if (shouldAutoOpenRateLimitOptionsMenu) {
-      setHasOpenedInteractiveMenu(true)
-      onOpenRateLimitOptions()
+      setInteractiveMenuState(onOpenRateLimitOptions() ? 'opened' : 'blocked')
     }
   }, [shouldAutoOpenRateLimitOptionsMenu, onOpenRateLimitOptions])
 
@@ -132,11 +159,12 @@ export function RateLimitMessage({
     const message = getUpsellMessage({
       shouldShowUpsell,
       isMax20x,
-      isExtraUsageCommandEnabled: extraUsage.isEnabled(),
+      isExtraUsageCommandEnabled,
       shouldAutoOpenRateLimitOptionsMenu: !!shouldAutoOpenRateLimitOptionsMenu,
       isTeamOrEnterprise,
-      hasBillingAccess: hasClaudeAiBillingAccess(),
+      hasBillingAccess,
       serverHidesUpgrade,
+      serverHidesOverage,
     })
     if (!message) return null
     return <Text dimColor>{message}</Text>
@@ -146,13 +174,16 @@ export function RateLimitMessage({
     isTeamOrEnterprise,
     shouldAutoOpenRateLimitOptionsMenu,
     serverHidesUpgrade,
+    serverHidesOverage,
+    isExtraUsageCommandEnabled,
+    hasBillingAccess,
   ])
 
   return (
     <MessageResponse>
       <Box flexDirection="column">
         <Text color="error">{text}</Text>
-        {hasOpenedInteractiveMenu ? null : upsell}
+        {interactiveMenuState === 'opened' ? null : upsell}
       </Box>
     </MessageResponse>
   )
