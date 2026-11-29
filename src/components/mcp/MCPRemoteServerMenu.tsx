@@ -720,7 +720,7 @@ export function MCPRemoteServerMenu({
         value: 'claudeai-auth',
       })
     }
-  } else {
+  } else if (!server.config.headersHelper) {
     if (isEffectivelyAuthenticated) {
       menuOptions.push({
         label: 'Re-authenticate',
@@ -740,8 +740,10 @@ export function MCPRemoteServerMenu({
     }
   }
 
+  const hasHeadersHelper =
+    server.config.type !== 'claudeai-proxy' && !!server.config.headersHelper
   if (server.client.type !== 'disabled') {
-    if (server.client.type !== 'needs-auth') {
+    if (server.client.type !== 'needs-auth' || hasHeadersHelper) {
       menuOptions.push({
         label: 'Reconnect',
         value: 'reconnectMcpServer',
@@ -875,6 +877,7 @@ export function MCPRemoteServerMenu({
                       const { message } = handleReconnectResult(
                         result,
                         server.name,
+                        { hasHeadersHelper },
                       )
                       onComplete?.(message)
                     } catch (err) {
