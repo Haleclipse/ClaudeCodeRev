@@ -61,6 +61,8 @@ export function getContentSizeEstimate(content: MCPToolResult): number {
     return roughTokenCountEstimation(content)
   }
 
+  if (!Array.isArray(content)) return 0
+
   return content.reduce((total, block) => {
     if (isTextBlock(block)) {
       return total + roughTokenCountEstimation(block.text)

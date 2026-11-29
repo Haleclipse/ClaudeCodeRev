@@ -141,7 +141,6 @@ const fetchMcpSkillsForClient = feature('MCP_SKILLS')
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js'
 import type { AssistantMessage } from 'src/types/message.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
-import { classifyMcpToolForCollapse } from '../../tools/MCPTool/classifyForCollapse.js'
 import {
   getSlackSendToolOverrides,
   isSlackSendTool,
@@ -150,6 +149,7 @@ import { clearKeychainCache } from '../../utils/secureStorage/macOsKeychainHelpe
 import { sleep } from '../../utils/sleep.js'
 import {
   ClaudeAuthProvider,
+  clearTokenlessOAuthEntry,
   hasMcpDiscoveryButNoToken,
   wrapFetchWithStepUpDetection,
 } from './auth.js'
@@ -1866,9 +1866,6 @@ export const fetchToolsForClient = memoizeWithLRU(
             persistenceThresholdCeiling: hasMaxResultSizeOverride
               ? MAX_MCP_RESULT_SIZE_CHARS_OVERRIDE
               : undefined,
-            isSearchOrReadCommand() {
-              return classifyMcpToolForCollapse(client.name, tool.name)
-            },
             inputJSONSchema: tool.inputSchema as Tool['inputJSONSchema'],
             async checkPermissions() {
               return {
@@ -2298,6 +2295,10 @@ export async function reconnectMcpServerImpl(
       }
     }
 
+    if (config.type === 'http' || config.type === 'sse') {
+      clearTokenlessOAuthEntry(name, config)
+    }
+
     if (config.type === 'claudeai-proxy') {
       markClaudeAiMcpConnected(name)
     }
@@ -2514,6 +2515,10 @@ export async function getMcpToolsCommandsAndResources(
           commands: [],
         })
         return
+      }
+
+      if (config.type === 'http' || config.type === 'sse') {
+        clearTokenlessOAuthEntry(name, config)
       }
 
       if (config.type === 'claudeai-proxy') {

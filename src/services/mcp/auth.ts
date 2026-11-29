@@ -376,7 +376,8 @@ export function getServerKey(
 
 /**
  * True when we have probed this server before (OAuth discovery state is
- * stored) but hold no credentials to try. A connection attempt in this
+ * stored and found authorization server metadata) but hold no credentials
+ * to try. A connection attempt in this
  * state is guaranteed to 401 — the only way out is the user running
  * /mcp to authenticate.
  */
@@ -393,7 +394,27 @@ export function hasMcpDiscoveryButNoToken(
   }
   const serverKey = getServerKey(serverName, serverConfig)
   const entry = getSecureStorage().read()?.mcpOAuth?.[serverKey]
-  return entry !== undefined && !entry.accessToken && !entry.refreshToken
+  return (
+    entry !== undefined &&
+    !entry.accessToken &&
+    !entry.refreshToken &&
+    entry.discoveryState?.oauthMetadataFound === true
+  )
+}
+
+/**
+ * Clears a stored entry that holds neither an access nor a refresh token
+ * (left over from discovery). Called after an HTTP / SSE server connects.
+ */
+export function clearTokenlessOAuthEntry(
+  serverName: string,
+  serverConfig: McpSSEServerConfig | McpHTTPServerConfig,
+): void {
+  const serverKey = getServerKey(serverName, serverConfig)
+  const entry = getSecureStorage().read()?.mcpOAuth?.[serverKey]
+  if (entry && !entry.accessToken && !entry.refreshToken) {
+    clearServerTokensFromLocalStorage(serverName, serverConfig)
+  }
 }
 
 /**
@@ -637,6 +658,7 @@ export async function revokeServerTokens(
                 tokenData.discoveryState.authorizationServerUrl,
               resourceMetadataUrl:
                 tokenData.discoveryState.resourceMetadataUrl,
+              oauthMetadataFound: tokenData.discoveryState.oauthMetadataFound,
             },
           }),
         },
@@ -2079,6 +2101,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           discoveryState: {
             authorizationServerUrl: state.authorizationServerUrl,
             resourceMetadataUrl: state.resourceMetadataUrl,
+            oauthMetadataFound: !!state.authorizationServerMetadata,
           },
         },
       },
