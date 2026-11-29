@@ -81,6 +81,36 @@ export function getTelemetryPluginScope(
 }
 
 /**
+ * skill_source / skill_loaded_from / skill_kind telemetry fields, each only
+ * when its value is set. Shared by tengu_skill_loaded, tengu_input_command
+ * and tengu_slash_command_forked.
+ */
+export function buildSkillTelemetryFields(
+  source: string | undefined,
+  loadedFrom: string | undefined,
+  kind: string | undefined,
+): {
+  skill_source?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  skill_loaded_from?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  skill_kind?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+} {
+  return {
+    ...(source && {
+      skill_source:
+        source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(loadedFrom && {
+      skill_loaded_from:
+        loadedFrom as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(kind && {
+      skill_kind:
+        kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+  }
+}
+
+/**
  * How a plugin arrived in the session. Splits self-selected from org-pushed
  * — plugin_scope alone doesn't (an official plugin can be user-installed OR
  * org-pushed; both are scope='official').

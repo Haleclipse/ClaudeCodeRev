@@ -73,3 +73,29 @@ export async function logOTelEvent(
     attributes,
   })
 }
+
+/**
+ * OTel "compaction" event: trigger, success, duration_ms, and pre_tokens /
+ * post_tokens / error when present.
+ */
+export function logCompactionOtelEvent(params: {
+  trigger: string
+  success: boolean
+  durationMs: number
+  preTokens?: number
+  postTokens?: number
+  error?: string
+}): void {
+  void logOTelEvent('compaction', {
+    trigger: params.trigger,
+    success: String(params.success),
+    duration_ms: String(Math.round(params.durationMs)),
+    ...(params.preTokens !== undefined && {
+      pre_tokens: String(params.preTokens),
+    }),
+    ...(params.postTokens !== undefined && {
+      post_tokens: String(params.postTokens),
+    }),
+    ...(params.error && { error: params.error }),
+  })
+}
