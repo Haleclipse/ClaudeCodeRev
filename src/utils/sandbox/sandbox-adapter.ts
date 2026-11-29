@@ -359,8 +359,8 @@ export function convertToSandboxRuntimeConfig(
   }
 
   return {
-    // Scrub mode with sandbox.enabled unset: isolation only, no network
-    // restriction (allowedDomains undefined).
+    // Scrub mode with bwrap and sandbox.enabled not set to true: isolation
+    // only, no network restriction (allowedDomains undefined).
     network:
       isScrubEnabled() && isScrubSandboxAvailable() && !getSandboxEnabledSetting()
         ? {
@@ -547,8 +547,8 @@ function isPlatformInEnabledList(): boolean {
  * This checks the user's enabled setting, platform support, and enabledPlatforms restriction
  */
 function isSandboxingEnabled(): boolean {
-  // Scrub mode on Linux: bwrap availability alone enables the sandbox when
-  // sandbox.enabled is not set.
+  // Scrub mode on Linux with sandbox.enabled not set to true: bwrap
+  // availability alone decides.
   if (
     isScrubEnabled() &&
     process.platform === 'linux' &&
@@ -977,7 +977,7 @@ export const SandboxManager: ISandboxManager = {
   getFsReadConfig: BaseSandboxManager.getFsReadConfig,
   getFsWriteConfig: BaseSandboxManager.getFsWriteConfig,
   // No network restriction when the runtime config leaves allowedDomains
-  // undefined (scrub-mode isolation without sandbox.enabled).
+  // undefined (see the scrub-mode branch in convertToSandboxRuntimeConfig).
   getNetworkRestrictionConfig: (): NetworkRestrictionConfig => {
     if (BaseSandboxManager.getConfig()?.network?.allowedDomains === undefined) {
       return {}
