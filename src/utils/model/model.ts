@@ -267,12 +267,8 @@ export function firstPartyNameToCanonical(name: ModelName): ModelShortName {
   if (name.includes('claude-3-haiku')) {
     return 'claude-3-haiku'
   }
-  const match = name.match(/(claude-(\d+-\d+-)?\w+)/)
-  if (match && match[1]) {
-    return match[1]
-  }
-  // Fall back to the original name if no pattern matches
-  return name
+  // Fall back to the name without a trailing -YYYYMMDD date suffix
+  return name.replace(/-\d{8}$/, '')
 }
 
 /**

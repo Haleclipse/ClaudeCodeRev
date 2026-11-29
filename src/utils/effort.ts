@@ -52,19 +52,34 @@ export function modelSupportsEffort(model: string): boolean {
 }
 
 // @[MODEL LAUNCH]: Add the new model to the allowlist if it supports 'max' effort.
-// Per API docs, 'max' is Opus 4.6 only for public models — other models return an error.
+// Known families: Opus / Sonnet 4.6 and later support 'max', Haiku does not.
 export function modelSupportsMaxEffort(model: string): boolean {
   const supported3P = get3PModelCapabilityOverride(model, 'max_effort')
   if (supported3P !== undefined) {
     return supported3P
   }
-  if (model.toLowerCase().includes('opus-4-6')) {
-    return true
+  const m = model.toLowerCase()
+  if (m.includes('haiku') || m.includes('sonnet') || m.includes('opus')) {
+    const version = parseModelFamilyVersion(model)
+    if (!version || version.family === 'haiku') return false
+    return version.major > 4 || (version.major === 4 && version.minor >= 6)
   }
   if (process.env.USER_TYPE === 'ant' && resolveAntModel(model)) {
     return true
   }
-  return false
+  return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
+}
+
+function parseModelFamilyVersion(
+  model: string,
+): { family: string; major: number; minor: number } | undefined {
+  const match = model.toLowerCase().match(/(opus|sonnet|haiku)-(\d+)-(\d+)/)
+  if (!match) return undefined
+  return {
+    family: match[1]!,
+    major: Number(match[2]),
+    minor: Number(match[3]),
+  }
 }
 
 export function isEffortLevel(value: string): value is EffortLevel {
@@ -202,6 +217,24 @@ export function isValidNumericEffort(value: number): boolean {
   return Number.isInteger(value)
 }
 
+/**
+ * Cap a subagent's effort at `cap` when tengu_pyrite_wren is on; otherwise
+ * the effort is returned unchanged.
+ */
+export function capEffortForSubagent(
+  effort: EffortValue | undefined,
+  cap: EffortLevel,
+): EffortValue | undefined {
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_pyrite_wren', false)) {
+    return effort
+  }
+  if (effort === undefined) return undefined
+  const level = convertEffortValueToLevel(effort)
+  return EFFORT_LEVELS.indexOf(level) > EFFORT_LEVELS.indexOf(cap)
+    ? cap
+    : effort
+}
+
 export function convertEffortValueToLevel(value: EffortValue): EffortLevel {
   if (typeof value === 'string') {
     // Runtime guard: value may come from remote config (GrowthBook) where
@@ -233,7 +266,7 @@ export function getEffortLevelDescription(level: EffortLevel): string {
     case 'high':
       return 'Comprehensive implementation with extensive testing and documentation'
     case 'max':
-      return 'Maximum capability with deepest reasoning (Opus 4.6 only)'
+      return 'Maximum capability with deepest reasoning'
   }
 }
 

@@ -60,6 +60,15 @@ export const CLAUDE_SONNET_4_5_CONFIG = {
   mantle: null,
 } as const satisfies ModelConfig
 
+export const CLAUDE_SONNET_4_6_CONFIG = {
+  firstParty: 'claude-sonnet-4-6',
+  bedrock: 'us.anthropic.claude-sonnet-4-6',
+  vertex: 'claude-sonnet-4-6',
+  foundry: 'claude-sonnet-4-6',
+  anthropicAws: 'claude-sonnet-4-6',
+  mantle: null,
+} as const satisfies ModelConfig
+
 export const CLAUDE_OPUS_4_CONFIG = {
   firstParty: 'claude-opus-4-20250514',
   bedrock: 'us.anthropic.claude-opus-4-20250514-v1:0',
@@ -93,15 +102,6 @@ export const CLAUDE_OPUS_4_6_CONFIG = {
   vertex: 'claude-opus-4-6',
   foundry: 'claude-opus-4-6',
   anthropicAws: 'claude-opus-4-6',
-  mantle: null,
-} as const satisfies ModelConfig
-
-export const CLAUDE_SONNET_4_6_CONFIG = {
-  firstParty: 'claude-sonnet-4-6',
-  bedrock: 'us.anthropic.claude-sonnet-4-6',
-  vertex: 'claude-sonnet-4-6',
-  foundry: 'claude-sonnet-4-6',
-  anthropicAws: 'claude-sonnet-4-6',
   mantle: null,
 } as const satisfies ModelConfig
 

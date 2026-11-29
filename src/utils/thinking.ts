@@ -104,13 +104,8 @@ export function modelSupportsThinking(model: string): boolean {
   }
   // IMPORTANT: Do not change thinking support without notifying the model
   // launch DRI and research. This can greatly affect model quality and bashing.
-  const canonical = getCanonicalName(model)
-  // 1P and Foundry: all Claude 4+ models (including Haiku 4.5)
-  if (isFirstPartyFeatureProvider(getAPIProviderForModel(model))) {
-    return !canonical.includes('claude-3-')
-  }
-  // 3P (Bedrock/Vertex): only Opus 4+ and Sonnet 4+
-  return canonical.includes('sonnet-4') || canonical.includes('opus-4')
+  // All Claude 4+ models (including Haiku 4.5), on every provider
+  return !getCanonicalName(model).includes('claude-3-')
 }
 
 // @[MODEL LAUNCH]: Add the new model to the allowlist if it supports adaptive thinking.
