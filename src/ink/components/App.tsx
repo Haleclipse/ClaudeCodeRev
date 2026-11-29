@@ -130,6 +130,9 @@ type Props = {
   // Dispatch a paste event through the DOM tree. Called for bracketed
   // paste input instead of dispatchKeyboardEvent.
   readonly dispatchPasteEvent: (text: string) => void
+  // Dispatch a wheel event (wheelup / wheeldown keys) through the DOM tree
+  // instead of dispatchKeyboardEvent.
+  readonly dispatchWheelEvent: (parsedKey: ParsedKey) => void
   // Called right before raw mode is first enabled.
   readonly onRawModeEnter?: () => void
   // Exposed through AppContext for useFocus. Optional so testing.tsx
@@ -575,10 +578,13 @@ function processKeysInBatch(
   // Terminal responses (kind: 'response') are automated, not user input.
   // Mode-1003 no-button motion is also excluded — passive cursor drift is
   // not engagement (would suppress idle notifications + defer housekeeping).
+  // Focus in/out reports (DECSET 1004) are not counted either.
   if (
     items.some(
       i =>
-        i.kind === 'key' ||
+        (i.kind === 'key' &&
+          i.sequence !== FOCUS_IN &&
+          i.sequence !== FOCUS_OUT) ||
         (i.kind === 'mouse' &&
           !((i.button & 0x20) !== 0 && (i.button & 0x03) === 3)),
     )
@@ -653,7 +659,13 @@ function processKeysInBatch(
       // Pasted text is dispatched through the DOM tree as a paste event
       // (onPaste handlers) instead of a keydown.
       app.props.dispatchPasteEvent(item.sequence ?? '')
-    } else {
+    } else if (
+      item.name === 'wheelup' ||
+      item.name === 'wheeldown' ||
+      item.name === 'mouse'
+    ) {
+      if (item.name !== 'mouse') app.props.dispatchWheelEvent(item)
+    } else if (!event.didStopImmediatePropagation()) {
       // Also dispatch through the DOM tree so onKeyDown handlers fire.
       app.props.dispatchKeyboardEvent(item)
     }

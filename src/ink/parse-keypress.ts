@@ -682,16 +682,11 @@ function parseKeypress(s: string = ''): ParsedKey {
 
   // SGR mouse wheel events. Click/drag/release events are handled
   // earlier by parseMouseEvent and emitted as ParsedMouse, so they
-  // never reach here. Mask with 0x43 (bits 6+1+0) to check wheel-flag
-  // + direction while ignoring modifier bits (Shift=0x04, Meta=0x08,
-  // Ctrl=0x10) — modified wheel events (e.g. Ctrl+scroll, button=80)
-  // should still be recognized as wheelup/wheeldown.
+  // never reach here. See parseWheelKey for the wheel decoding.
   if ((match = SGR_MOUSE_RE.exec(s))) {
     const button = parseInt(match[1]!, 10)
-    if ((button & 0x43) === 0x40) return createNavKey(s, 'wheelup', false)
-    if ((button & 0x43) === 0x41) return createNavKey(s, 'wheeldown', false)
-    // Shouldn't reach here (parseMouseEvent catches non-wheel) but be safe
-    return createNavKey(s, 'mouse', false)
+    // Non-wheel shouldn't reach here (parseMouseEvent catches it) but be safe
+    return parseWheelKey(s, button) ?? createNavKey(s, 'mouse', false)
   }
 
   // X10 mouse: CSI M + 3 raw bytes (Cb+32, Cx+32, Cy+32). Terminals that
@@ -701,9 +696,7 @@ function parseKeypress(s: string = ''): ParsedKey {
   // tracking in alt-screen and only need wheel for ScrollBox.
   if (s.length === 6 && s.startsWith('\x1b[M')) {
     const button = s.charCodeAt(3) - 32
-    if ((button & 0x43) === 0x40) return createNavKey(s, 'wheelup', false)
-    if ((button & 0x43) === 0x41) return createNavKey(s, 'wheeldown', false)
-    return createNavKey(s, 'mouse', false)
+    return parseWheelKey(s, button) ?? createNavKey(s, 'mouse', false)
   }
 
   if (s === '\r') {
@@ -799,6 +792,31 @@ function parseKeypress(s: string = ''): ParsedKey {
   }
 
   return key
+}
+
+/**
+ * Decode a mouse button code (SGR or X10) as a wheel key. Mask with 0x43
+ * (bits 6+1+0) to check wheel-flag + direction while ignoring modifier
+ * bits — modified wheel events (e.g. Ctrl+scroll, button=80) are still
+ * wheelup/wheeldown, with the modifiers carried on the key: Shift=0x04,
+ * Meta=0x08, Ctrl=0x10. Returns null for non-wheel buttons.
+ */
+function parseWheelKey(s: string, button: number): ParsedKey | null {
+  const wheel = button & 0x43
+  if (wheel !== 0x40 && wheel !== 0x41) return null
+  return {
+    kind: 'key',
+    name: wheel === 0x40 ? 'wheelup' : 'wheeldown',
+    ctrl: (button & 0x10) !== 0,
+    meta: (button & 0x08) !== 0,
+    shift: (button & 0x04) !== 0,
+    option: false,
+    super: false,
+    fn: false,
+    sequence: s,
+    raw: s,
+    isPasted: false,
+  }
 }
 
 function createNavKey(s: string, name: string, ctrl: boolean): ParsedKey {

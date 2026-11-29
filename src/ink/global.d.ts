@@ -17,6 +17,8 @@ type InkElementProps = {
   onKeyDownCapture?: (event: any) => void
   onPaste?: (event: any) => void
   onPasteCapture?: (event: any) => void
+  onWheel?: (event: any) => void
+  onWheelCapture?: (event: any) => void
   [key: string]: any
 }
 

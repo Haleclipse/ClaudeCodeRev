@@ -28,6 +28,7 @@ import { FRAME_INTERVAL_MS } from './constants.js'
 import * as dom from './dom.js'
 import { KeyboardEvent } from './events/keyboard-event.js'
 import { PasteEvent } from './events/paste-event.js'
+import { WheelEvent } from './events/wheel-event.js'
 import { FocusManager } from './focus.js'
 import { emptyFrame, type Frame, type FrameEvent } from './frame.js'
 import { dispatchClick, dispatchHover } from './hit-test.js'
@@ -1510,6 +1511,19 @@ export default class Ink {
     dispatcher.dispatchDiscrete(target, new PasteEvent(text))
   }
 
+  dispatchWheelEvent(parsedKey: ParsedKey): void {
+    const target = this.focusManager.activeElement ?? this.rootNode
+    const deltaY = parsedKey.name === 'wheeldown' ? 1 : -1
+    dispatcher.dispatchContinuous(
+      target,
+      new WheelEvent(deltaY, {
+        ctrl: parsedKey.ctrl,
+        shift: parsedKey.shift,
+        meta: parsedKey.meta || parsedKey.option,
+      }),
+    )
+  }
+
   dispatchKeyboardEvent(parsedKey: ParsedKey): void {
     const target = this.focusManager.activeElement ?? this.rootNode
     const event = new KeyboardEvent(parsedKey)
@@ -1725,6 +1739,7 @@ export default class Ink {
         onCursorDeclaration={this.setCursorDeclaration}
         dispatchKeyboardEvent={this.dispatchKeyboardEvent}
         dispatchPasteEvent={this.dispatchPasteEvent}
+        dispatchWheelEvent={this.dispatchWheelEvent}
         focusManager={this.focusManager}
         rootNode={this.rootNode}
       >

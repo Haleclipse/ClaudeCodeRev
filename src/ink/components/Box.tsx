@@ -6,6 +6,7 @@ import type { ClickEvent } from '../events/click-event.js'
 import type { FocusEvent } from '../events/focus-event.js'
 import type { KeyboardEvent } from '../events/keyboard-event.js'
 import type { PasteEvent } from '../events/paste-event.js'
+import type { WheelEvent } from '../events/wheel-event.js'
 import type { Styles } from '../styles.js'
 import * as warn from '../warn.js'
 
@@ -37,6 +38,12 @@ export type Props = Except<Styles, 'textWrap'> & {
   onKeyDownCapture?: (event: KeyboardEvent) => void
   onPaste?: (event: PasteEvent) => void
   onPasteCapture?: (event: PasteEvent) => void
+  /**
+   * Fired for mouse-wheel input (wheelup / wheeldown) on the focused
+   * element; bubbles like onKeyDown.
+   */
+  onWheel?: (event: WheelEvent) => void
+  onWheelCapture?: (event: WheelEvent) => void
   /**
    * Fired when the mouse moves into this Box's rendered rect. Like DOM
    * `mouseenter`, does NOT bubble — moving between children does not
@@ -78,6 +85,8 @@ function Box({
   onKeyDownCapture,
   onPaste,
   onPasteCapture,
+  onWheel,
+  onWheelCapture,
   ...style
 }: PropsWithChildren<Props>): React.ReactNode {
   // Warn if spacing values are not integers to prevent fractional layout dimensions
@@ -120,6 +129,8 @@ function Box({
       onKeyDownCapture={onKeyDownCapture}
       onPaste={onPaste}
       onPasteCapture={onPasteCapture}
+      onWheel={onWheel}
+      onWheelCapture={onWheelCapture}
       style={{
         flexWrap,
         flexDirection,
