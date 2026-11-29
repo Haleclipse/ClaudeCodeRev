@@ -109,6 +109,7 @@ import {
   getPluginByIdCacheOnly,
   loadKnownMarketplacesConfigSafe,
 } from './marketplaceManager.js'
+import { installPluginDependencies } from './pluginDependencies.js'
 import { getPluginSeedDirs, getPluginsDirectory } from './pluginDirectories.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
 import { validatePathWithinBase } from './pluginInstallationHelpers.js'
@@ -479,6 +480,15 @@ export async function copyPluginToVersionedCache(
   if (cacheEntries.length === 0) {
     throw new Error(
       `Failed to copy plugin ${pluginId} to versioned cache: destination is empty after copy`,
+    )
+  }
+
+  // Install npm dependencies (failures are logged, not thrown)
+  const depsResult = await installPluginDependencies(cachePath)
+  if (depsResult.error) {
+    logForDebugging(
+      `Plugin dependency install warning for ${pluginId}: ${depsResult.error}`,
+      { level: 'warn' },
     )
   }
 

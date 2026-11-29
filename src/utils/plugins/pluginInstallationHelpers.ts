@@ -14,6 +14,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import { getCwd } from '../cwd.js'
+import { logForDebugging } from '../debug.js'
 import { toError } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { logError } from '../log.js'
@@ -35,6 +36,7 @@ import {
 } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import { getMarketplaceCacheOnly, getPluginById } from './marketplaceManager.js'
+import { installPluginDependencies } from './pluginDependencies.js'
 import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
@@ -199,6 +201,15 @@ export async function cacheAndRegisterPlugin(
       await rename(cacheResult.path, versionedPath)
     }
     finalPath = versionedPath
+  }
+
+  // Install npm dependencies (failures are logged, not thrown)
+  const depsResult = await installPluginDependencies(finalPath)
+  if (depsResult.error) {
+    logForDebugging(
+      `Plugin dependency install warning for ${pluginId}: ${depsResult.error}`,
+      { level: 'warn' },
+    )
   }
 
   // Zip cache mode: convert directory to ZIP and remove the directory
