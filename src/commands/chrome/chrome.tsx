@@ -16,6 +16,7 @@ import { isChromeExtensionInstalled } from '../../utils/claudeInChrome/setup.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
 import { isRunningOnHomespace } from '../../utils/envUtils.js'
+import { logError } from '../../utils/log.js'
 
 const CHROME_EXTENSION_URL = 'https://claude.ai/chrome'
 const CHROME_PERMISSIONS_URL = 'https://clau.de/chrome/permissions'
@@ -61,7 +62,7 @@ function ClaudeInChromeMenu({
     if (isHomespace) {
       void openBrowser(url)
     } else {
-      void openInChrome(url)
+      openInChrome(url).catch(logError)
     }
   }
 
@@ -74,12 +75,14 @@ function ClaudeInChromeMenu({
         break
       case 'reconnect':
         setSelectKey(k => k + 1)
-        void isChromeExtensionInstalled().then(installed => {
-          setIsExtensionInstalled(installed)
-          if (installed) {
-            setShowInstallHint(false)
-          }
-        })
+        isChromeExtensionInstalled()
+          .then(installed => {
+            setIsExtensionInstalled(installed)
+            if (installed) {
+              setShowInstallHint(false)
+            }
+          })
+          .catch(logError)
         openUrl(CHROME_RECONNECT_URL)
         break
       case 'manage-permissions':
@@ -223,7 +226,12 @@ function ClaudeInChromeMenu({
 export const call = async function (
   onDone: (result?: string) => void,
 ): Promise<React.ReactNode> {
-  const isExtensionInstalled = await isChromeExtensionInstalled()
+  const isExtensionInstalled = await isChromeExtensionInstalled().catch(
+    err => {
+      logError(err)
+      return false
+    },
+  )
   const config = getGlobalConfig()
   const isSubscriber = isClaudeAISubscriber()
   const isWSL = env.isWslEnvironment()

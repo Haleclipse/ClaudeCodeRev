@@ -1302,6 +1302,7 @@ export async function initializeIdeIntegration(
   onInstallationComplete: (
     status: IDEExtensionInstallationStatus | null,
   ) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   // Don't await so we don't block startup, but return a promise that resolves with the status
   void findAvailableIDE().then(onIdeDetected)
@@ -1328,7 +1329,7 @@ export async function initializeIdeIntegration(
             .then(status => {
               onInstallationComplete(status)
 
-              if (status?.installed) {
+              if (status?.installed && !signal?.aborted) {
                 // If we installed and don't yet have an IDE, search again.
                 void findAvailableIDE().then(onIdeDetected)
               }
