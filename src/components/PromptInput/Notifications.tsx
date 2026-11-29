@@ -19,6 +19,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/gr
 import { CACHE_TTL_1HOUR_MS } from '../../services/api/promptCacheBreakDetection.js'
 import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js'
 import { calculateTokenWarningState } from '../../services/compact/autoCompact.js'
+import { useCompactWarningSuppression } from '../../services/compact/compactWarningHook.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import type { Message } from '../../types/message.js'
 import {
@@ -64,7 +65,6 @@ type Props = {
   ideSelection: IDESelection | undefined
   mcpClients?: MCPServerConnection[]
   isInputWrapped?: boolean
-  isNarrow?: boolean
 }
 
 export function Notifications({
@@ -79,7 +79,6 @@ export function Notifications({
   ideSelection,
   mcpClients,
   isInputWrapped = false,
-  isNarrow = false,
 }: Props): ReactNode {
   const tokenUsage = useMemo(() => {
     const messagesForTokenCount = getMessagesAfterCompactBoundary(messages)
@@ -96,6 +95,12 @@ export function Notifications({
     mainLoopModel,
     autoCompactWindow,
   ).isAboveWarningThreshold
+  const suppressCompactWarning = useCompactWarningSuppression()
+  const isBriefOnly =
+    feature('KAIROS') || feature('KAIROS_BRIEF')
+      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
+        useAppState(s => s.isBriefOnly)
+      : false
   const { status: ideStatus } = useIdeConnectionStatus(mcpClients)
   const notifications = useAppState(s => s.notifications)
   const { addNotification, removeNotification } = useNotifications()
@@ -171,11 +176,33 @@ export function Notifications({
     removeNotification,
   ])
 
+  useEffect(() => {
+    if (isShowingCompactMessage && !suppressCompactWarning && !isBriefOnly) {
+      addNotification({
+        key: 'token-warning',
+        jsx: <TokenWarning tokenUsage={tokenUsage} model={mainLoopModel} />,
+        priority: 'medium',
+        timeoutMs: 18_000_000,
+        fold: (_accumulator, incoming) => incoming,
+      })
+    } else {
+      removeNotification('token-warning')
+    }
+  }, [
+    isShowingCompactMessage,
+    suppressCompactWarning,
+    isBriefOnly,
+    tokenUsage,
+    mainLoopModel,
+    addNotification,
+    removeNotification,
+  ])
+
   return (
     <SentryErrorBoundary>
       <Box
         flexDirection="column"
-        alignItems={isNarrow ? 'flex-start' : 'flex-end'}
+        alignItems="flex-end"
         flexShrink={0}
         overflowX="hidden"
       >
@@ -189,7 +216,6 @@ export function Notifications({
           debug={debug}
           verbose={verbose}
           tokenUsage={tokenUsage}
-          mainLoopModel={mainLoopModel}
           shouldShowAutoUpdater={shouldShowAutoUpdater}
           autoUpdaterResult={autoUpdaterResult}
           isAutoUpdating={isAutoUpdating}
@@ -212,7 +238,6 @@ function NotificationContent({
   debug,
   verbose,
   tokenUsage,
-  mainLoopModel,
   shouldShowAutoUpdater,
   autoUpdaterResult,
   isAutoUpdating,
@@ -232,7 +257,6 @@ function NotificationContent({
   debug: boolean
   verbose: boolean
   tokenUsage: number
-  mainLoopModel: string
   shouldShowAutoUpdater: boolean
   autoUpdaterResult: AutoUpdaterResult | null
   isAutoUpdating: boolean
@@ -292,11 +316,6 @@ function NotificationContent({
     ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
       useVoiceState(s => s.voiceError)
     : null
-  const isBriefOnly =
-    feature('KAIROS') || feature('KAIROS_BRIEF')
-      ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-        useAppState(s => s.isBriefOnly)
-      : false
 
   // When voice is actively recording or processing, replace all
   // notifications with just the voice indicator.
@@ -311,20 +330,6 @@ function NotificationContent({
   return (
     <>
       <IdeStatusIndicator ideSelection={ideSelection} mcpClients={mcpClients} />
-      {notifications.current &&
-        ('jsx' in notifications.current ? (
-          <Text wrap="truncate" key={notifications.current.key}>
-            {notifications.current.jsx}
-          </Text>
-        ) : (
-          <Text
-            color={notifications.current.color}
-            dimColor={!notifications.current.color}
-            wrap="truncate"
-          >
-            {notifications.current.text}
-          </Text>
-        ))}
       {isInOverageMode && !isTeamOrEnterprise && (
         <Box>
           <Text dimColor wrap="truncate">
@@ -372,9 +377,6 @@ function NotificationContent({
           </Text>
         </Box>
       )}
-      {!isBriefOnly && (
-        <TokenWarning tokenUsage={tokenUsage} model={mainLoopModel} />
-      )}
       {shouldShowAutoUpdater && (
         <AutoUpdaterWrapper
           verbose={verbose}
@@ -397,6 +399,20 @@ function NotificationContent({
         : null}
       <MemoryUsageIndicator />
       <SandboxPromptFooterHint />
+      {notifications.current &&
+        ('jsx' in notifications.current ? (
+          <Text wrap="truncate" key={notifications.current.key}>
+            {notifications.current.jsx}
+          </Text>
+        ) : (
+          <Text
+            color={notifications.current.color}
+            dimColor={!notifications.current.color}
+            wrap="truncate"
+          >
+            {notifications.current.text}
+          </Text>
+        ))}
     </>
   )
 }
