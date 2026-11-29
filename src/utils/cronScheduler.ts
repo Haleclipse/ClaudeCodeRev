@@ -6,6 +6,7 @@
 // file + start a 1s check timer → on fire, call onFire(prompt). stop()
 // tears everything down.
 
+import { feature } from 'bun:bundle'
 import type { FSWatcher } from 'chokidar'
 import {
   getScheduledTasksEnabled,
@@ -36,6 +37,12 @@ import {
   tryAcquireSchedulerLock,
 } from './cronTasksLock.js'
 import { logForDebugging } from './debug.js'
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const loopFireModule = feature('LOOP_DYNAMIC')
+  ? (require('./loopFire.js') as typeof import('./loopFire.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 const CHECK_INTERVAL_MS = 1000
 const FILE_STABILITY_MS = 300
@@ -302,7 +309,9 @@ export function createCronScheduler(
         recurring: t.recurring ?? false,
         taskId:
           t.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        autonomousLoopDefault: false,
+        autonomousLoopDefault: feature('LOOP_DYNAMIC')
+          ? loopFireModule!.isLoopDefaultSentinel(t.prompt)
+          : false,
       })
       if (onFireTask) {
         onFireTask(t)

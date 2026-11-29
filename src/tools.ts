@@ -31,7 +31,10 @@ const cronTools = feature('AGENT_TRIGGERS')
   : []
 // Gated; contents not visible in this build.
 const gatedToolsAfterCron: Tool[] = []
-const GatedToolAfterCron: Tool | null = null
+const ScheduleWakeupTool = feature('LOOP_DYNAMIC')
+  ? require('./tools/ScheduleWakeupTool/ScheduleWakeupTool.js')
+      .ScheduleWakeupTool
+  : null
 const RemoteTriggerTool = feature('AGENT_TRIGGERS_REMOTE')
   ? require('./tools/RemoteTriggerTool/RemoteTriggerTool.js').RemoteTriggerTool
   : null
@@ -237,7 +240,7 @@ export function getAllBaseTools(): Tools {
     ...(WorkflowTool ? [WorkflowTool] : []),
     ...cronTools,
     ...gatedToolsAfterCron,
-    ...(GatedToolAfterCron ? [GatedToolAfterCron] : []),
+    ...(ScheduleWakeupTool ? [ScheduleWakeupTool] : []),
     ...(RemoteTriggerTool ? [RemoteTriggerTool] : []),
     ...(MonitorTool ? [MonitorTool] : []),
     BriefTool,
