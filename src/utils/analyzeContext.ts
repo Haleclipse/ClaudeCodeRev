@@ -220,6 +220,8 @@ export interface ContextData {
     userMessageTokens: number
     /** Dynamic sections moved out of the system prompt (excludeDynamicSections) */
     redirectedContextTokens: number
+    /** Messages tokens not attributed to any of the categories above */
+    unattributedTokens: number
     toolCallsByType: Array<{
       name: string
       callTokens: number
@@ -1047,7 +1049,7 @@ export async function analyzeContextUsage(
     0,
   )
 
-  const messageTokens = messageBreakdown.totalTokens + redirectedContextTokens
+  let messageTokens = messageBreakdown.totalTokens + redirectedContextTokens
 
   // Check if autocompact is enabled and calculate threshold
   const isAutoCompact = isAutoCompactEnabled()
@@ -1139,20 +1141,17 @@ export async function analyzeContextUsage(
     })
   }
 
-  if (messageTokens !== null && messageTokens > 0) {
-    cats.push({
-      name: 'Messages',
-      tokens: messageTokens,
-      color: 'purple_FOR_SUBAGENTS_ONLY',
-    })
-  }
+  // Extract API usage from original messages (if provided) to match status line
+  // This uses the same source of truth as the status line for consistency
+  const apiUsage = getCurrentUsage(originalMessages ?? messages)
 
-  // Calculate actual content usage (before adding reserved buffers)
-  // Exclude deferred categories from the usage calculation
-  const actualUsage = cats.reduce(
-    (sum, cat) => sum + (cat.isDeferred ? 0 : cat.tokens),
-    0,
-  )
+  // When API usage is available, use it for total to match status line calculation
+  // Status line uses: input_tokens + cache_creation_input_tokens + cache_read_input_tokens
+  const totalFromAPI = apiUsage
+    ? apiUsage.input_tokens +
+      apiUsage.cache_creation_input_tokens +
+      apiUsage.cache_read_input_tokens
+    : null
 
   // Reserved space after messages (not counted in actualUsage shown to user).
   // Under reactive-only mode (cobalt_raccoon), proactive autocompact never
@@ -1162,6 +1161,7 @@ export async function analyzeContextUsage(
   // owns the threshold ladder and autocompact is suppressed in
   // shouldAutoCompact, so the 33k buffer shown here would be a lie too.
   let reservedTokens = 0
+  let reservedCategoryName: string | undefined
   let skipReservedBuffer = false
   if (feature('REACTIVE_COMPACT')) {
     if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)) {
@@ -1177,22 +1177,65 @@ export async function analyzeContextUsage(
       skipReservedBuffer = true
     }
   }
-  if (skipReservedBuffer) {
-    // No buffer category pushed — reactive compaction is transparent and
-    // doesn't need a visible reservation in the grid.
-  } else if (isAutoCompact && autoCompactThreshold !== undefined) {
-    // Autocompact buffer (from effective context)
-    reservedTokens = contextWindow - autoCompactThreshold
+  // When skipped, no buffer category is pushed — reactive compaction is
+  // transparent and doesn't need a visible reservation in the grid.
+  if (!skipReservedBuffer) {
+    if (isAutoCompact && autoCompactThreshold !== undefined) {
+      // Autocompact buffer (from effective context)
+      reservedTokens = contextWindow - autoCompactThreshold
+      reservedCategoryName = RESERVED_CATEGORY_NAME
+    } else if (!isAutoCompact) {
+      // Compact buffer reserve (3k from actual context limit)
+      reservedTokens = MANUAL_COMPACT_BUFFER_TOKENS
+      reservedCategoryName = MANUAL_COMPACT_BUFFER_NAME
+    }
+  }
+
+  // With API usage available, raise Messages to the API total minus the other
+  // categories (capped so it fits beside them and the reserved buffer), so
+  // Messages and Free space agree with the header percentage.
+  if (totalFromAPI !== null) {
+    const otherTokens = cats.reduce(
+      (sum, cat) => sum + (cat.isDeferred ? 0 : cat.tokens),
+      0,
+    )
+    const maxMessageTokens = contextWindow - otherTokens - reservedTokens
+    messageTokens = Math.max(
+      messageTokens,
+      Math.min(totalFromAPI - otherTokens, maxMessageTokens),
+    )
+  }
+
+  // Messages tokens not covered by the per-kind breakdown
+  const unattributedTokens = Math.max(
+    0,
+    messageTokens -
+      messageBreakdown.toolCallTokens -
+      messageBreakdown.toolResultTokens -
+      messageBreakdown.attachmentTokens -
+      messageBreakdown.assistantMessageTokens -
+      messageBreakdown.userMessageTokens -
+      redirectedContextTokens,
+  )
+
+  if (messageTokens > 0) {
     cats.push({
-      name: RESERVED_CATEGORY_NAME,
-      tokens: reservedTokens,
-      color: 'inactive',
+      name: 'Messages',
+      tokens: messageTokens,
+      color: 'purple_FOR_SUBAGENTS_ONLY',
     })
-  } else if (!isAutoCompact) {
-    // Compact buffer reserve (3k from actual context limit)
-    reservedTokens = MANUAL_COMPACT_BUFFER_TOKENS
+  }
+
+  // Calculate actual content usage (before adding reserved buffers)
+  // Exclude deferred categories from the usage calculation
+  const actualUsage = cats.reduce(
+    (sum, cat) => sum + (cat.isDeferred ? 0 : cat.tokens),
+    0,
+  )
+
+  if (reservedCategoryName) {
     cats.push({
-      name: MANUAL_COMPACT_BUFFER_NAME,
+      name: reservedCategoryName,
       tokens: reservedTokens,
       color: 'inactive',
     })
@@ -1207,23 +1250,9 @@ export async function analyzeContextUsage(
     color: 'promptBorder',
   })
 
-  // Total for display (everything except free space)
-  const totalIncludingReserved = actualUsage
-
-  // Extract API usage from original messages (if provided) to match status line
-  // This uses the same source of truth as the status line for consistency
-  const apiUsage = getCurrentUsage(originalMessages ?? messages)
-
-  // When API usage is available, use it for total to match status line calculation
-  // Status line uses: input_tokens + cache_creation_input_tokens + cache_read_input_tokens
-  const totalFromAPI = apiUsage
-    ? apiUsage.input_tokens +
-      apiUsage.cache_creation_input_tokens +
-      apiUsage.cache_read_input_tokens
-    : null
-
   // Use API total if available, otherwise fall back to estimated total
-  const finalTotalTokens = totalFromAPI ?? totalIncludingReserved
+  // (everything except free space)
+  const finalTotalTokens = totalFromAPI ?? actualUsage
 
   // Pre-calculate grid based on model context window and terminal width
   // For narrow screens (< 80 cols), use 5x5 for 200k models, 5x10 for 1M+ models
@@ -1389,6 +1418,7 @@ export async function analyzeContextUsage(
     assistantMessageTokens: messageBreakdown.assistantMessageTokens,
     userMessageTokens: messageBreakdown.userMessageTokens,
     redirectedContextTokens,
+    unattributedTokens,
     toolCallsByType: toolsByTypeArray,
     attachmentsByType: attachmentsByTypeArray,
   }
