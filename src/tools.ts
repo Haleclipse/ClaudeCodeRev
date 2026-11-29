@@ -124,6 +124,8 @@ const coordinatorModeModule = feature('COORDINATOR_MODE')
 const SnipTool = feature('HISTORY_SNIP')
   ? require('./tools/SnipTool/SnipTool.js').SnipTool
   : null
+// Gated; contents not visible in this build.
+const getGatedToolAfterSnip: (() => Tool) | null = null
 const ListPeersTool = feature('UDS_INBOX')
   ? require('./tools/ListPeersTool/ListPeersTool.js').ListPeersTool
   : null
@@ -244,6 +246,7 @@ export function getAllBaseTools(): Tools {
     ...(SubscribePRTool ? [SubscribePRTool] : []),
     ...(getPowerShellTool() ? [getPowerShellTool()] : []),
     ...(SnipTool ? [SnipTool] : []),
+    ...(getGatedToolAfterSnip ? [getGatedToolAfterSnip()] : []),
     ...(process.env.NODE_ENV === 'test' ? [TestingPermissionTool] : []),
     ListMcpResourcesTool,
     ReadMcpResourceTool,
@@ -271,14 +274,18 @@ export function filterToolsByDenyRules<
   return tools.filter(tool => !getDenyRuleForTool(permissionContext, tool))
 }
 
-export const getTools = (permissionContext: ToolPermissionContext): Tools => {
+export const getTools = (
+  permissionContext: ToolPermissionContext,
+  options?: { skipReplFilter?: boolean },
+): Tools => {
   // Simple mode: only Bash, Read, and Edit tools
   if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) {
-    // --bare + REPL mode: REPL wraps Bash/Read/Edit/etc inside the VM, so
-    // return REPL instead of the raw primitives. Matches the non-bare path
-    // below which also hides REPL_ONLY_TOOLS when REPL is enabled.
-    if (isReplModeEnabled() && REPLTool) {
-      const replSimple: Tool[] = [REPLTool]
+    // --bare + REPL mode: REPL wraps Bash/Read/etc inside the VM, so
+    // return REPL (plus Edit and Write, which REPL mode leaves direct)
+    // instead of the raw primitives. Matches the non-bare path below which
+    // also hides REPL_ONLY_TOOLS when REPL is enabled.
+    if (isReplModeEnabled() && !options?.skipReplFilter && REPLTool) {
+      const replSimple: Tool[] = [REPLTool, FileEditTool, FileWriteTool]
       if (
         feature('COORDINATOR_MODE') &&
         coordinatorModeModule?.isCoordinatorMode()
@@ -314,7 +321,7 @@ export const getTools = (permissionContext: ToolPermissionContext): Tools => {
 
   // When REPL mode is enabled, hide primitive tools from direct use.
   // They're still accessible inside REPL via the VM context.
-  if (isReplModeEnabled()) {
+  if (isReplModeEnabled() && !options?.skipReplFilter) {
     const replEnabled = allowedTools.some(tool =>
       toolMatchesName(tool, REPL_TOOL_NAME),
     )
@@ -343,13 +350,15 @@ export const getTools = (permissionContext: ToolPermissionContext): Tools => {
  *
  * @param permissionContext - Permission context for filtering built-in tools
  * @param mcpTools - MCP tools from appState.mcp.tools
+ * @param options - skipReplFilter keeps the REPL-only primitives (subagents)
  * @returns Combined, deduplicated array of built-in and MCP tools
  */
 export function assembleToolPool(
   permissionContext: ToolPermissionContext,
   mcpTools: Tools,
+  options?: { skipReplFilter?: boolean },
 ): Tools {
-  const builtInTools = getTools(permissionContext)
+  const builtInTools = getTools(permissionContext, options)
 
   // Filter out MCP tools that are in the deny list
   const allowedMcpTools = filterToolsByDenyRules(mcpTools, permissionContext)
