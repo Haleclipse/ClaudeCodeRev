@@ -1,7 +1,6 @@
 import { execFileSync } from 'child_process'
 import { execa } from 'execa'
-import { dirname, join, resolve, sep } from 'path'
-import { execSync_DEPRECATED } from './execSyncWrapper.js'
+import { dirname, isAbsolute, join, resolve, sep } from 'path'
 
 /**
  * SECURITY: Drop results inside the current working directory. Windows
@@ -39,11 +38,11 @@ async function whichNodeAsync(command: string): Promise<string | null> {
     return filterOutCwdPaths(paths)[0] || null
   }
 
-  // On POSIX systems (macOS, Linux, WSL), use which
+  // On POSIX systems (macOS, Linux, WSL), use which — without a shell, so the
+  // command name is never interpreted
   // Cross-platform safe: Windows is handled above
   // eslint-disable-next-line custom-rules/no-cross-platform-process-issues
-  const result = await execa(`which ${command}`, {
-    shell: true,
+  const result = await execa('which', [command], {
     stderr: 'ignore',
     reject: false,
   })
@@ -70,11 +69,13 @@ function whichNodeSync(command: string): string | null {
   }
 
   try {
-    const result = execSync_DEPRECATED(`which ${command}`, {
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-    return result.toString().trim() || null
+    // No shell: the command name is passed as an argument
+    return (
+      execFileSync('which', [command], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim() || null
+    )
   } catch {
     return null
   }
@@ -89,6 +90,8 @@ const bunWhich =
 function bunWhichSafe(command: string): string | null {
   const result = bunWhich!(command)
   if (!result || process.platform !== 'win32') return result
+  // An absolute command path is returned as resolved, without cwd filtering
+  if (isAbsolute(command)) return result
   return filterOutCwdPaths([result])[0] ?? null
 }
 
