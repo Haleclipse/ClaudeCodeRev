@@ -15,7 +15,7 @@ import {
 } from '../../Task.js'
 import type { TaskState } from '../../tasks/types.js'
 import { enqueuePendingNotification } from '../messageQueueManager.js'
-import { enqueueSdkEvent } from '../sdkEventQueue.js'
+import { enqueueSdkEvent, type TaskUpdatedPatch } from '../sdkEventQueue.js'
 import { getTaskOutputDelta, getTaskOutputPath } from './diskOutput.js'
 
 // Standard polling interval for all tasks
@@ -58,6 +58,7 @@ export function updateTaskState<T extends TaskState>(
   setAppState: SetAppState,
   updater: (task: T) => T,
 ): void {
+  let patch: TaskUpdatedPatch | null = null
   setAppState(prev => {
     const task = prev.tasks?.[taskId] as T | undefined
     if (!task) {
@@ -69,6 +70,7 @@ export function updateTaskState<T extends TaskState>(
       // spread so s.tasks subscribers don't re-render on unchanged state.
       return prev
     }
+    patch = computeTaskUpdatedPatch(task, updated)
     return {
       ...prev,
       tasks: {
@@ -77,6 +79,48 @@ export function updateTaskState<T extends TaskState>(
       },
     }
   })
+  if (patch !== null) {
+    enqueueSdkEvent({
+      type: 'system',
+      subtype: 'task_updated',
+      task_id: taskId,
+      patch,
+    })
+  }
+}
+
+/**
+ * Wire-safe fields that differ between two task states, or null when none
+ * changed. error / is_backgrounded are included only when the new value is
+ * defined.
+ */
+function computeTaskUpdatedPatch(
+  prev: TaskState,
+  next: TaskState,
+): TaskUpdatedPatch | null {
+  const patch: TaskUpdatedPatch = {}
+  if (next.status !== prev.status) patch.status = next.status
+  if (next.description !== prev.description)
+    patch.description = next.description
+  if (next.endTime !== prev.endTime) patch.end_time = next.endTime
+  if (next.totalPausedMs !== prev.totalPausedMs)
+    patch.total_paused_ms = next.totalPausedMs
+  const prevError = 'error' in prev ? prev.error : undefined
+  const nextError = 'error' in next ? next.error : undefined
+  if (nextError !== prevError && nextError !== undefined) {
+    patch.error = nextError
+  }
+  const prevBackgrounded =
+    'isBackgrounded' in prev ? prev.isBackgrounded : undefined
+  const nextBackgrounded =
+    'isBackgrounded' in next ? next.isBackgrounded : undefined
+  if (
+    nextBackgrounded !== prevBackgrounded &&
+    nextBackgrounded !== undefined
+  ) {
+    patch.is_backgrounded = nextBackgrounded
+  }
+  return Object.keys(patch).length > 0 ? patch : null
 }
 
 /**

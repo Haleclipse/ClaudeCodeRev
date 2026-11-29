@@ -1,6 +1,7 @@
 import type { UUID } from 'crypto'
 import { randomUUID } from 'crypto'
 import { getIsNonInteractiveSession, getSessionId } from '../bootstrap/state.js'
+import type { TaskStatus } from '../Task.js'
 import type { SdkWorkflowProgress } from '../types/tools.js'
 
 type TaskStartedEvent = {
@@ -12,6 +13,26 @@ type TaskStartedEvent = {
   task_type?: string
   workflow_name?: string
   prompt?: string
+}
+
+// Wire-safe subset of TaskState fields that changed. Excludes
+// abortController, unregisterCleanup, messages, result. Clients merge it into
+// their local task map.
+export type TaskUpdatedPatch = {
+  status?: TaskStatus
+  description?: string
+  end_time?: number
+  total_paused_ms?: number
+  error?: string
+  is_backgrounded?: boolean
+}
+
+// Emitted by updateTaskState() when an update changes any patch field.
+type TaskUpdatedEvent = {
+  type: 'system'
+  subtype: 'task_updated'
+  task_id: string
+  patch: TaskUpdatedPatch
 }
 
 type TaskProgressEvent = {
@@ -67,6 +88,7 @@ type SessionStateChangedEvent = {
 
 export type SdkEvent =
   | TaskStartedEvent
+  | TaskUpdatedEvent
   | TaskProgressEvent
   | TaskNotificationSdkEvent
   | SessionStateChangedEvent
