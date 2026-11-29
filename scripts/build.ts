@@ -108,7 +108,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   KAIROS: isDev,
   KAIROS_BRIEF: true, // official 2.1.88: gates commands/brief.ts, present in its sourcemap (KAIROS itself is off)
   KAIROS_CHANNELS: true, // official 2.1.88: gates the channel components present in its sourcemap
-  KAIROS_DREAM: isDev,
+  KAIROS_DREAM: true, // official 2.1.97: on (the /dream skill module is in the bundle — registerDreamSkill, tengu_kairos_dream, tengu_dream_invoked; 2.1.88–2.1.96 off: dream.ts is a generated stub)
   KAIROS_GITHUB_WEBHOOKS: isDev,
   KAIROS_PUSH_NOTIFICATION: isDev,
   LODESTONE: true, // official 2.1.88: gated modules present in its sourcemap
