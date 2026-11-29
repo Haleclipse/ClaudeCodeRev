@@ -40,7 +40,6 @@ import {
 import chalk from 'chalk'
 import { readFileSync } from 'fs'
 import mapValues from 'lodash-es/mapValues.js'
-import pickBy from 'lodash-es/pickBy.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
 import { getOauthConfig } from './constants/oauth.js'
@@ -86,7 +85,6 @@ import {
   createSyntheticOutputTool,
   isSyntheticOutputToolEnabled,
 } from './tools/SyntheticOutputTool/SyntheticOutputTool.js'
-import { getTools } from './tools.js'
 import {
   getInitialAdvisorSetting,
   isAdvisorEnabled,
@@ -164,14 +162,15 @@ import {
 } from 'src/services/analytics/index.js'
 import { getCooAnalyticsFields } from 'src/services/analytics/metadataCoo.js'
 import { initializeAnalyticsGates } from 'src/services/analytics/sink.js'
+import { initStartupToolPermissionContext } from 'src/utils/startup/initToolPermissions.js'
+import { loadStartupToolsAndAgents } from 'src/utils/startup/loadToolsAndAgents.js'
 import {
   getOriginalCwd,
   setAdditionalDirectoriesForClaudeMd,
   setIsRemoteMode,
-  setMainLoopModelOverride,
-  setMainThreadAgentType,
   setTeleportedSessionInfo,
 } from './bootstrap/state.js'
+import { runLifecycleHooks } from './utils/startup/lifecycleHooks.js'
 import { filterCommandsForRemoteMode, getCommands } from './commands.js'
 import type { StatsStore } from './context/stats.js'
 import {
@@ -194,24 +193,19 @@ import {
 import { initBuiltinPlugins } from './plugins/bundled/index.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { checkQuotaStatus } from './services/claudeAiLimits.js'
-import {
-  countUnsettledAfter,
-  getMcpToolsCommandsAndResources,
-  prefetchAllMcpResources,
-} from './services/mcp/client.js'
+import { prefetchAllMcpResources } from './services/mcp/client.js'
 import {
   VALID_INSTALLABLE_SCOPES,
   VALID_UPDATE_SCOPES,
 } from './services/plugins/pluginCliCommands.js'
 import { initBundledSkills } from './skills/bundled/index.js'
+import { resolveInitialModels } from './utils/startup/initialModels.js'
 import { getTeamOnboardingDiscoveryMessages } from './teamOnboarding.js'
 import type { AgentColorName } from './tools/AgentTool/agentColorManager.js'
 import {
-  getActiveAgentsFromList,
   getAgentDefinitionsWithOverrides,
   isBuiltInAgent,
   isCustomAgent,
-  parseAgentsFromJson,
 } from './tools/AgentTool/loadAgentsDir.js'
 import type { LogOption } from './types/logs.js'
 import type { Message as MessageType } from './types/message.js'
@@ -250,7 +244,6 @@ import { logError } from './utils/log.js'
 import { getModelDeprecationWarning } from './utils/model/deprecation.js'
 import {
   getDefaultMainLoopModel,
-  getUserSpecifiedModelSetting,
   normalizeModelStringForAPI,
   parseUserSpecifiedModel,
 } from './utils/model/model.js'
@@ -259,12 +252,9 @@ import { PERMISSION_MODES } from './utils/permissions/PermissionMode.js'
 import {
   checkAndDisableBypassPermissions,
   getAutoModeEnabledStateIfCached,
-  initializeToolPermissionContext,
   initialPermissionModeFromCLI,
   isDefaultPermissionModeAuto,
   parseToolListFromCLI,
-  removeDangerousPermissions,
-  stripDangerousPermissionsForAutoMode,
   verifyAutoModeGateAccess,
 } from './utils/permissions/permissionSetup.js'
 import { cleanupOrphanedPluginVersionsInBackground } from './utils/plugins/cacheUtils.js'
@@ -275,10 +265,6 @@ import { loadPluginMcpServers } from './utils/plugins/mcpPluginIntegration.js'
 import { getGlobExclusionsForPluginCache } from './utils/plugins/orphanedPluginFilter.js'
 import { getPluginSeedDirs } from './utils/plugins/pluginDirectories.js'
 import { countFilesRoundedRg } from './utils/ripgrep.js'
-import {
-  processSessionStartHooks,
-  processSetupHooks,
-} from './utils/sessionStart.js'
 import {
   cacheSessionTitle,
   getSessionIdFromLog,
@@ -314,21 +300,14 @@ import { registerMcpAddCommand } from 'src/commands/mcp/addCommand.js'
 import { registerMcpXaaIdpCommand } from 'src/commands/mcp/xaaIdpCommand.js'
 import { logPermissionContextForAnts } from 'src/services/internalLogging.js'
 import { fetchClaudeAIMcpConfigsIfEligible } from 'src/services/mcp/claudeai.js'
-import { clearServerCache } from 'src/services/mcp/client.js'
 import {
   areMcpConfigsAllowedWithEnterpriseMcpConfig,
-  dedupClaudeAiMcpServers,
   doesEnterpriseMcpConfigExist,
   filterMcpServersByPolicy,
   getClaudeCodeMcpConfigs,
-  getMcpServerSignature,
   parseMcpConfig,
   parseMcpConfigFromFilePath,
 } from 'src/services/mcp/config.js'
-import {
-  excludeCommandsByServer,
-  excludeResourcesByServer,
-} from 'src/services/mcp/utils.js'
 import { isXaaEnabled } from 'src/services/mcp/xaaIdpLogin.js'
 import { getRelevantTips } from 'src/services/tips/tipRegistry.js'
 import { logContextMetrics } from 'src/utils/api.js'
@@ -372,6 +351,7 @@ import {
   processResumedConversation,
 } from 'src/utils/sessionRestore.js'
 import { parseSettingSourcesFlag } from 'src/utils/settings/constants.js'
+import { createHeadlessMcpConnector } from 'src/utils/startup/headlessMcpConnect.js'
 import { plural } from 'src/utils/stringUtils.js'
 import {
   type ChannelEntry,
@@ -387,7 +367,6 @@ import {
   setCwdState,
   setDirectConnectServerUrl,
   setFlagSettingsPath,
-  setInitialMainLoopModel,
   setInlinePlugins,
   setIsInteractive,
   setKairosActive,
@@ -2675,42 +2654,15 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      // This await replaces blocking existsSync/statSync calls that were already in
-      // the startup path. Wall-clock time is unchanged; we just yield to the event
-      // loop during the fs I/O instead of blocking it. See #19661.
-      const initResult = await initializeToolPermissionContext({
-        allowedToolsCli: allowedTools,
-        disallowedToolsCli: disallowedTools,
-        baseToolsCli: baseTools,
-        permissionMode,
-        allowDangerouslySkipPermissions,
-        addDirs: addDir,
-      })
-      let toolPermissionContext = initResult.toolPermissionContext
-      const { warnings, dangerousPermissions, overlyBroadBashPermissions } =
-        initResult
-
-      // Handle overly broad shell allow rules for ant users (Bash(*), PowerShell(*))
-      if (
-        "external" === 'ant' &&
-        overlyBroadBashPermissions.length > 0
-      ) {
-        for (const permission of overlyBroadBashPermissions) {
-          logForDebugging(
-            `Ignoring overly broad shell permission ${permission.ruleDisplay} from ${permission.sourceDisplay}`,
-          )
-        }
-        toolPermissionContext = removeDangerousPermissions(
-          toolPermissionContext,
-          overlyBroadBashPermissions,
-        )
-      }
-
-      if (feature('TRANSCRIPT_CLASSIFIER') && dangerousPermissions.length > 0) {
-        toolPermissionContext = stripDangerousPermissionsForAutoMode(
-          toolPermissionContext,
-        )
-      }
+      const { toolPermissionContext, warnings, overlyBroadBashPermissions } =
+        await initStartupToolPermissionContext({
+          allowedTools,
+          disallowedTools,
+          baseTools,
+          permissionMode,
+          allowDangerouslySkipPermissions,
+          addDirs: addDir,
+        })
 
       // Print any warnings from initialization
       warnings.forEach(warning => {
@@ -2837,53 +2789,12 @@ async function run(): Promise<CommanderCommand> {
       // The later REPL-path maybeActivateProactive() calls are idempotent.
       maybeActivateProactive(options)
 
-      let tools = getTools(toolPermissionContext)
-
-      // Apply coordinator mode tool filtering for headless path
-      // (mirrors useMergedTools.ts filtering for REPL/interactive path)
-      if (
-        feature('COORDINATOR_MODE') &&
-        isEnvTruthy(process.env.CLAUDE_CODE_COORDINATOR_MODE)
-      ) {
-        const { applyCoordinatorToolFilter } = await import(
-          './utils/toolPool.js'
-        )
-        tools = applyCoordinatorToolFilter(tools)
-      }
-
-      profileCheckpoint('action_tools_loaded')
-
       let jsonSchema: ToolInputJSONSchema | undefined
       if (
         isSyntheticOutputToolEnabled({ isNonInteractiveSession }) &&
         options.jsonSchema
       ) {
         jsonSchema = jsonParse(options.jsonSchema) as ToolInputJSONSchema
-      }
-
-      if (jsonSchema) {
-        const syntheticOutputResult = createSyntheticOutputTool(jsonSchema)
-        if ('tool' in syntheticOutputResult) {
-          // Add SyntheticOutputTool to the tools array AFTER getTools() filtering.
-          // This tool is excluded from normal filtering (see tools.ts) because it's
-          // an implementation detail for structured output, not a user-controlled tool.
-          tools = [...tools, syntheticOutputResult.tool]
-
-          logEvent('tengu_structured_output_enabled', {
-            schema_property_count: Object.keys(
-              (jsonSchema.properties as Record<string, unknown>) || {},
-            )
-              .length as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            has_required_fields: Boolean(
-              jsonSchema.required,
-            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          })
-        } else {
-          logEvent('tengu_structured_output_failure', {
-            error:
-              'Invalid JSON schema' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          })
-        }
       }
 
       // IMPORTANT: setup() must be called before any other code that depends on the cwd or worktree setup
@@ -3033,58 +2944,50 @@ async function run(): Promise<CommanderCommand> {
       const currentCwd = worktreeEnabled ? getCwd() : preSetupCwd
       logForDebugging('[STARTUP] Loading commands and agents...')
       const commandsStart = Date.now()
-      // Join the promises kicked before setup() (or start fresh if
-      // worktreeEnabled gated the early kick). Both memoized by cwd.
-      const [commands, agentDefinitionsResult] = await Promise.all([
-        commandsPromise ?? getCommands(currentCwd),
-        agentDefsPromise ?? getAgentDefinitionsWithOverrides(currentCwd),
-      ])
+      // Look up main thread agent from CLI flag or settings
+      const agentSetting = agentCli ?? getInitialSettings().agent
+      const startupLoad = await loadStartupToolsAndAgents({
+        cwd: currentCwd,
+        toolPermissionContext,
+        applyCoordinatorFilter: true,
+        agentsJson,
+        agentSetting,
+        commandsPromise,
+        agentDefsPromise,
+        onToolsLoaded: () => profileCheckpoint('action_tools_loaded'),
+      })
+      let tools = startupLoad.tools
+      let mainThreadAgentDefinition = startupLoad.mainThreadAgentDefinition
+      const { commands, agentDefinitions, cliAgents } = startupLoad
       logForDebugging(
         `[STARTUP] Commands and agents loaded in ${Date.now() - commandsStart}ms`,
       )
       profileCheckpoint('action_commands_loaded')
 
-      // Parse CLI agents if provided via --agents flag
-      let cliAgents: typeof agentDefinitionsResult.activeAgents = []
-      if (agentsJson) {
-        try {
-          const parsedAgents = safeParseJSON(agentsJson)
-          if (parsedAgents) {
-            cliAgents = parseAgentsFromJson(parsedAgents, 'flagSettings')
-          }
-        } catch (error) {
-          logError(error)
+      if (jsonSchema) {
+        const syntheticOutputResult = createSyntheticOutputTool(jsonSchema)
+        if ('tool' in syntheticOutputResult) {
+          // Add SyntheticOutputTool to the tools array AFTER getTools() filtering.
+          // This tool is excluded from normal filtering (see tools.ts) because it's
+          // an implementation detail for structured output, not a user-controlled tool.
+          tools = [...tools, syntheticOutputResult.tool]
+
+          logEvent('tengu_structured_output_enabled', {
+            schema_property_count: Object.keys(
+              (jsonSchema.properties as Record<string, unknown>) || {},
+            )
+              .length as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            has_required_fields: Boolean(
+              jsonSchema.required,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+        } else {
+          logEvent('tengu_structured_output_failure', {
+            error:
+              'Invalid JSON schema' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
         }
       }
-
-      // Merge CLI agents with existing ones
-      const allAgents = [...agentDefinitionsResult.allAgents, ...cliAgents]
-      const agentDefinitions = {
-        ...agentDefinitionsResult,
-        allAgents,
-        activeAgents: getActiveAgentsFromList(allAgents),
-      }
-
-      // Look up main thread agent from CLI flag or settings
-      const agentSetting = agentCli ?? getInitialSettings().agent
-      let mainThreadAgentDefinition:
-        | (typeof agentDefinitions.activeAgents)[number]
-        | undefined
-      if (agentSetting) {
-        mainThreadAgentDefinition = agentDefinitions.activeAgents.find(
-          agent => agent.agentType === agentSetting,
-        )
-        if (!mainThreadAgentDefinition) {
-          logForDebugging(
-            `Warning: agent "${agentSetting}" not found. ` +
-              `Available agents: ${agentDefinitions.activeAgents.map(a => a.agentType).join(', ')}. ` +
-              `Using default behavior.`,
-          )
-        }
-      }
-
-      // Store the main thread agent type in bootstrap state so hooks can access it
-      setMainThreadAgentType(mainThreadAgentDefinition?.agentType)
 
       // Log agent flag usage — only log agent name for built-in agents to avoid leaking custom agent names
       if (mainThreadAgentDefinition) {
@@ -3147,26 +3050,11 @@ async function run(): Promise<CommanderCommand> {
       }
 
       // Compute effective model early so hooks can run in parallel with MCP
-      // If user didn't specify a model but agent has one, use the agent's model
-      let effectiveModel = userSpecifiedModel
-      if (
-        !effectiveModel &&
-        mainThreadAgentDefinition?.model &&
-        mainThreadAgentDefinition.model !== 'inherit'
-      ) {
-        effectiveModel = parseUserSpecifiedModel(
-          mainThreadAgentDefinition.model,
-        )
-      }
-
-      setMainLoopModelOverride(effectiveModel)
-
-      // Compute resolved model for hooks (use user-specified model at launch)
-      setInitialMainLoopModel(getUserSpecifiedModelSetting() || null)
-      const initialMainLoopModel = getInitialMainLoopModel()
-      const resolvedInitialModel = parseUserSpecifiedModel(
-        initialMainLoopModel ?? getDefaultMainLoopModel(),
-      )
+      const { effectiveModel, initialMainLoopModel, resolvedInitialModel } =
+        resolveInitialModels({
+          userSpecifiedModel,
+          agentModel: mainThreadAgentDefinition?.model,
+        })
 
       let advisorModel: string | undefined
       if (isAdvisorEnabled()) {
@@ -3596,7 +3484,9 @@ async function run(): Promise<CommanderCommand> {
         options.continue ||
         options.resume
           ? null
-          : processSessionStartHooks('startup', {
+          : runLifecycleHooks({
+              kind: 'session-start',
+              source: 'startup',
               agentType: mainThreadAgentDefinition?.agentType,
               model: resolvedInitialModel,
             })
@@ -3754,8 +3644,16 @@ async function run(): Promise<CommanderCommand> {
         initOnly || init ? 'init' : maintenance ? 'maintenance' : null
       if (initOnly) {
         applyConfigEnvironmentVariables()
-        await processSetupHooks('init', { forceSyncExecution: true })
-        await processSessionStartHooks('startup', { forceSyncExecution: true })
+        await runLifecycleHooks({
+          kind: 'setup',
+          trigger: 'init',
+          forceSyncExecution: true,
+        })
+        await runLifecycleHooks({
+          kind: 'session-start',
+          source: 'startup',
+          forceSyncExecution: true,
+        })
         gracefulShutdownSync(0)
         return
       }
@@ -3786,7 +3684,7 @@ async function run(): Promise<CommanderCommand> {
         const sessionStartHooksPromise =
           options.continue || options.resume || teleport || setupTrigger
             ? undefined
-            : processSessionStartHooks('startup')
+            : runLifecycleHooks({ kind: 'session-start', source: 'startup' })
         // Suppress transient unhandledRejection if this rejects before
         // loadInitialMessages awaits it. Downstream await still observes the
         // rejection — this just prevents the spurious global handler fire.
@@ -3880,197 +3778,22 @@ async function run(): Promise<CommanderCommand> {
         // Only store allowed betas (filters by allowlist and subscriber status)
         setSdkBetas(filterAllowedSdkBetas(betas))
 
-        // Print-mode MCP: per-server incremental push into headlessStore.
-        // Mirrors useManageMCPConnections — push pending first (so ToolSearch's
-        // pending-check at ToolSearchTool.ts:334 sees them), then replace with
-        // connected/failed as each server settles.
-        // Returns one promise per server, resolved when that server first
-        // reports (or when the whole batch ends).
-        const connectMcpBatch = (
-          configs: Record<string, ScopedMcpServerConfig>,
-          label: string,
-        ): Promise<void>[] => {
-          const names = Object.keys(configs)
-          if (names.length === 0) return []
-          headlessStore.setState(prev => ({
-            ...prev,
-            mcp: {
-              ...prev.mcp,
-              clients: [
-                ...prev.mcp.clients,
-                ...Object.entries(configs).map(([name, config]) => ({
-                  name,
-                  type: 'pending' as const,
-                  config,
-                })),
-              ],
-            },
-          }))
-          const markReady = new Map<string, () => void>()
-          const serverReady = names.map(
-            name => new Promise<void>(resolve => markReady.set(name, resolve)),
-          )
-          void getMcpToolsCommandsAndResources(
-            ({ client, tools, commands }) => {
+        // Print-mode MCP: per-server incremental push into headlessStore
+        // (--mcp-config servers, then claude.ai connectors; bounded wait).
+        const headlessMcp = createHeadlessMcpConnector({
+          regularMcpConfigs,
+          claudeaiConfigPromise,
+          state: {
+            getClients: () => headlessStore.getState().mcp.clients,
+            applyMcpUpdate: update =>
               headlessStore.setState(prev => ({
                 ...prev,
-                mcp: {
-                  ...prev.mcp,
-                  clients: prev.mcp.clients.some(c => c.name === client.name)
-                    ? prev.mcp.clients.map(c =>
-                        c.name === client.name ? client : c,
-                      )
-                    : [...prev.mcp.clients, client],
-                  tools: uniqBy([...prev.mcp.tools, ...tools], 'name'),
-                  commands: uniqBy([...prev.mcp.commands, ...commands], 'name'),
-                },
-              }))
-              markReady.get(client.name)?.()
-            },
-            configs,
-          )
-            .catch(err =>
-              logForDebugging(`[MCP] ${label} connect error: ${err}`),
-            )
-            .finally(() => {
-              for (const resolve of markReady.values()) resolve()
-            })
-          return serverReady
-        }
-        // MCP_CONNECTION_NONBLOCKING: don't wait for MCP at all; servers keep
-        // connecting in the background and show up on a later turn.
-        const mcpNonBlocking = isEnvTruthy(
-          process.env.MCP_CONNECTION_NONBLOCKING,
-        )
-        const MCP_CONNECT_TIMEOUT_MS = 5_000
-        // Bounded wait — #23725 made MCP connect blocking so single-turn -p
-        // sees configured tools (SDK init message and turn-1 tool list both
-        // need them), but with 40+ slow connectors tengu_startup_perf p99
-        // climbed to 76s. Servers that haven't reported by the deadline are
-        // counted and skipped; their connections keep running and update
-        // headlessStore in the background so turn 2+ still sees those servers.
-        // One deadline covers both resolving the batch and the servers in it.
-        async function awaitMcpConnect(
-          connect: Promise<void>[] | Promise<Promise<void>[]>,
-          label: string,
-        ): Promise<void> {
-          if (mcpNonBlocking) {
-            Promise.resolve(connect).catch(() => {})
-            logForDebugging(
-              `[MCP] ${label} running fully async (MCP_CONNECTION_NONBLOCKING)`,
-            )
-            return
-          }
-          const startedAt = Date.now()
-          let serverReady: Promise<void>[]
-          if (Array.isArray(connect)) {
-            serverReady = connect
-          } else {
-            let timer: ReturnType<typeof setTimeout> | undefined
-            const result = await Promise.race([
-              connect,
-              new Promise<'deadline'>(resolve => {
-                timer = setTimeout(
-                  r => r('deadline'),
-                  MCP_CONNECT_TIMEOUT_MS,
-                  resolve,
-                )
-              }),
-            ])
-            clearTimeout(timer)
-            if (result === 'deadline') {
-              connect.catch(() => {})
-              logForDebugging(
-                `[MCP] ${label} not ready after ${MCP_CONNECT_TIMEOUT_MS}ms — proceeding; background connection continues`,
-              )
-              return
-            }
-            serverReady = result
-          }
-          const remainingMs = Math.max(
-            0,
-            MCP_CONNECT_TIMEOUT_MS - (Date.now() - startedAt),
-          )
-          const notReady = await countUnsettledAfter(serverReady, remainingMs)
-          if (notReady > 0) {
-            logForDebugging(
-              `[MCP] ${label}: ${notReady}/${serverReady.length} not ready after ${MCP_CONNECT_TIMEOUT_MS}ms — proceeding; background connection continues`,
-            )
-          }
-        }
-        // Zero-server case is free via the early return in connectMcpBatch.
-        // Connectors parallelize inside getMcpToolsCommandsAndResources
-        // (processBatched with Promise.all). claude.ai's fetch was kicked off
-        // early (line ~2558) so only residual time blocks below. --bare skips
-        // claude.ai entirely for perf-sensitive scripts.
-        profileCheckpoint('before_connectMcp')
-        await awaitMcpConnect(
-          connectMcpBatch(regularMcpConfigs, 'regular'),
-          '--mcp-config servers',
-        )
-        profileCheckpoint('after_connectMcp')
-        // Dedup: suppress plugin MCP servers that duplicate a claude.ai
-        // connector (connector wins), then connect claude.ai servers.
-        const claudeaiConnect = claudeaiConfigPromise.then(claudeaiConfigs => {
-          if (Object.keys(claudeaiConfigs).length > 0) {
-            const claudeaiSigs = new Set<string>()
-            for (const config of Object.values(claudeaiConfigs)) {
-              const sig = getMcpServerSignature(config)
-              if (sig) claudeaiSigs.add(sig)
-            }
-            const suppressed = new Set<string>()
-            for (const [name, config] of Object.entries(regularMcpConfigs)) {
-              if (!name.startsWith('plugin:')) continue
-              const sig = getMcpServerSignature(config)
-              if (sig && claudeaiSigs.has(sig)) suppressed.add(name)
-            }
-            if (suppressed.size > 0) {
-              logForDebugging(
-                `[MCP] Lazy dedup: suppressing ${suppressed.size} plugin server(s) that duplicate claude.ai connectors: ${[...suppressed].join(', ')}`,
-              )
-              // Disconnect before filtering from state. Only connected
-              // servers need cleanup — clearServerCache on a never-connected
-              // server triggers a real connect just to kill it (memoize
-              // cache-miss path, see useManageMCPConnections.ts:870).
-              for (const c of headlessStore.getState().mcp.clients) {
-                if (!suppressed.has(c.name) || c.type !== 'connected') continue
-                c.client.onclose = undefined
-                void clearServerCache(c.name, c.config).catch(() => {})
-              }
-              headlessStore.setState(prev => {
-                let { clients, tools, commands, resources } = prev.mcp
-                clients = clients.filter(c => !suppressed.has(c.name))
-                tools = tools.filter(
-                  t => !t.mcpInfo || !suppressed.has(t.mcpInfo.serverName),
-                )
-                for (const name of suppressed) {
-                  commands = excludeCommandsByServer(commands, name)
-                  resources = excludeResourcesByServer(resources, name)
-                }
-                return {
-                  ...prev,
-                  mcp: { ...prev.mcp, clients, tools, commands, resources },
-                }
-              })
-            }
-          }
-          // Suppress claude.ai connectors that duplicate an enabled
-          // manual server (URL-signature match). Plugin dedup above only
-          // handles `plugin:*` keys; this catches manual `.mcp.json` entries.
-          // plugin:* must be excluded here — step 1 already suppressed
-          // those (claude.ai wins); leaving them in suppresses the
-          // connector too, and neither survives (gh-39974).
-          const nonPluginConfigs = pickBy(
-            regularMcpConfigs,
-            (_, n) => !n.startsWith('plugin:'),
-          )
-          const { servers: dedupedClaudeAi } = dedupClaudeAiMcpServers(
-            claudeaiConfigs,
-            nonPluginConfigs,
-          )
-          return connectMcpBatch(dedupedClaudeAi, 'claudeai')
+                mcp: update(prev.mcp),
+              })),
+          },
         })
-        await awaitMcpConnect(claudeaiConnect, 'claude.ai connectors')
+        profileCheckpoint('before_connectMcp')
+        await headlessMcp.connect()
         profileCheckpoint('after_connectMcp_claudeai')
 
         // In headless mode, start deferred prefetches immediately (no user typing delay)
