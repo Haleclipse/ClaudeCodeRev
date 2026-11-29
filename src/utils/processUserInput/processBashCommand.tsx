@@ -52,8 +52,18 @@ export async function processBashCommand(
 
   // ctrl+b to background indicator
   let jsx: React.ReactNode
+  // Progress is also reported as a serializable event keyed by this id
+  const toolUseId = randomUUID()
+  const { emitToolProgress } = context
 
   // Just show initial UI
+  emitToolProgress?.({
+    kind: 'bash_mode_progress',
+    toolUseId,
+    input: inputString,
+    progress: null,
+    verbose: context.options.verbose,
+  })
   setToolJSX({
     jsx: (
       <BashModeProgress
@@ -68,6 +78,7 @@ export async function processBashCommand(
   try {
     const bashModeContext: ProcessUserInputContext = {
       ...context,
+      toolUseId: `${toolUseId}:inner`,
       // TODO: Clean up this hack
       setToolJSX: _ => {
         jsx = _?.jsx
@@ -76,6 +87,13 @@ export async function processBashCommand(
 
     // Progress UI — shared across both shell backends (both emit ShellProgress)
     const onProgress = (progress: { data: ShellProgress }) => {
+      emitToolProgress?.({
+        kind: 'bash_mode_progress',
+        toolUseId,
+        input: inputString,
+        progress: progress.data,
+        verbose: context.options.verbose,
+      })
       setToolJSX({
         jsx: (
           <>
@@ -195,6 +213,7 @@ export async function processBashCommand(
       shouldQuery: false,
     }
   } finally {
+    emitToolProgress?.({ kind: 'clear', toolUseId })
     setToolJSX(null)
   }
 }

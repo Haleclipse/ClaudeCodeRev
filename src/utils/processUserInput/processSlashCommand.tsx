@@ -278,7 +278,8 @@ async function executeForkedSlashCommand(
     }
   }
 
-  // Helper to update progress display using agent progress UI
+  // Helper to update progress display using agent progress UI; the same
+  // progress is also reported as a serializable event
   const updateProgress = (): void => {
     setToolJSX({
       jsx: renderToolUseProgressMessage(progressMessages, {
@@ -288,6 +289,11 @@ async function executeForkedSlashCommand(
       shouldHidePromptInput: false,
       shouldContinueAnimation: true,
       showSpinner: true,
+    })
+    context.emitToolProgress?.({
+      kind: 'agent_progress',
+      toolUseId: parentToolUseID,
+      progressMessages: [...progressMessages],
     })
   }
 
@@ -339,6 +345,7 @@ async function executeForkedSlashCommand(
   } finally {
     // Clear the progress display
     setToolJSX(null)
+    context.emitToolProgress?.({ kind: 'clear', toolUseId: parentToolUseID })
   }
 
   let resultText = extractResultText(agentMessages, 'Command completed')

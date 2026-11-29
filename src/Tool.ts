@@ -51,6 +51,7 @@ import type {
   BashProgress,
   MCPProgress,
   REPLToolProgress,
+  ShellProgress,
   SkillToolProgress,
   TaskOutputProgress,
   ToolProgressData,
@@ -175,10 +176,20 @@ export type InProgressToolUseIDsAction =
 
 export type ToolProgressEvent =
   | { kind: 'background_hint'; toolUseId: string }
-  | { kind: 'bash_mode_progress'; toolUseId: string }
+  | {
+      kind: 'bash_mode_progress'
+      toolUseId: string
+      input: string
+      progress: ShellProgress | null
+      verbose: boolean
+    }
   | { kind: 'it2_setup_prompt'; toolUseId: string }
   | { kind: 'computer_use_approval'; toolUseId: string }
-  | { kind: 'agent_progress'; toolUseId: string }
+  | {
+      kind: 'agent_progress'
+      toolUseId: string
+      progressMessages: ProgressMessage<ToolProgressData>[]
+    }
   | { kind: 'clear'; toolUseId: string }
 
 export type ToolUseContext = {
