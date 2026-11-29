@@ -491,14 +491,13 @@ export async function gracefulShutdown(
     clearTimeout(cleanupTimeoutId)
   }
 
-  // Execute SessionEnd hooks. Bound both the per-hook default timeout and the
-  // overall execution via a single budget (CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS,
-  // default 1.5s). hook.timeout in settings is respected up to this cap.
+  // Execute SessionEnd hooks. The overall execution is bounded by the
+  // getSessionEndHookTimeoutMs budget; the per-hook default timeout is set
+  // inside executeSessionEndHooks.
   try {
     await executeSessionEndHooks(reason, {
       ...options,
       signal: AbortSignal.timeout(sessionEndTimeoutMs),
-      timeoutMs: sessionEndTimeoutMs,
     })
   } catch {
     // Ignore SessionEnd hook exceptions (including AbortError on timeout)
