@@ -17,9 +17,7 @@ import {
   useIsModalOverlayActive,
   useRegisterOverlay,
 } from '../context/overlayContext.js'
-import { KeyboardEvent } from '../ink/events/keyboard-event.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- backward-compat bridge until consumers wire handleKeyDown to <Box onKeyDown>
-import { useInput } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import {
   useOptionalKeybindingContext,
   useRegisterKeybindingContext,
@@ -1928,18 +1926,6 @@ export function useTypeahead({
       handleEnter()
     }
   }
-
-  // Backward-compat bridge: PromptInput doesn't yet wire handleKeyDown to
-  // <Box onKeyDown>. Subscribe via useInput and adapt InputEvent →
-  // KeyboardEvent until the consumer is migrated (separate PR).
-  // TODO(onKeyDown-migration): remove once PromptInput passes handleKeyDown.
-  useInput((_input, _key, event) => {
-    const kbEvent = new KeyboardEvent(event.keypress)
-    handleKeyDown(kbEvent)
-    if (kbEvent.didStopImmediatePropagation()) {
-      event.stopImmediatePropagation()
-    }
-  })
 
   return {
     suggestions,

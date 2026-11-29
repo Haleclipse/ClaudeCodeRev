@@ -2,8 +2,6 @@ import { useCallback, useState } from 'react'
 import { useKillRing } from '../context/killRing.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- no-op handler; keys arrive via handleKeyDown on <Box onKeyDown>
-import { useInput } from '../ink.js'
 import { Cursor, type KillRing } from '../utils/Cursor.js'
 import { useTerminalSize } from './useTerminalSize.js'
 
@@ -363,8 +361,10 @@ export function useSearchInput({
       return
     }
 
-    // Tab: ignore
+    // Tab: ignore (preventDefault so the focus manager doesn't treat it as
+    // focus navigation)
     if (e.key === 'tab') {
+      e.preventDefault()
       return
     }
 
@@ -399,9 +399,6 @@ export function useSearchInput({
   }
 
   // Keys and pastes reach this hook only through handleKeyDown / handlePaste,
-  // which callers attach to their focused <Box onKeyDown onPaste>; useInput
-  // gets a no-op handler.
-  useInput(() => {}, { isActive })
-
+  // which callers attach to their focused <Box onKeyDown onPaste>.
   return { query, setQuery, cursorOffset, handleKeyDown, handlePaste }
 }

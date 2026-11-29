@@ -4,6 +4,7 @@ import { markBackslashReturnUsed } from '../commands/terminalSetup/terminalSetup
 import { useKillRing } from '../context/killRing.js'
 import { addToHistory } from '../history.js'
 import type { Key } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
 import type {
   InlineGhostText,
@@ -26,6 +27,28 @@ function mapInput(input_map: Array<[string, InputHandler]>): InputMapper {
     return (map.get(input) ?? NOOP_HANDLER)(input)
   }
 }
+
+// Keydown keys that never edit the text (handleKeyDown leaves them unhandled).
+const IGNORED_KEYDOWN_KEYS = new Set([
+  'insert',
+  'clear',
+  'enter',
+  'center',
+  'undefined',
+  'mouse',
+  'f1',
+  'f2',
+  'f3',
+  'f4',
+  'f5',
+  'f6',
+  'f7',
+  'f8',
+  'f9',
+  'f10',
+  'f11',
+  'f12',
+])
 
 export type UseTextInputProps = {
   value: string
@@ -101,9 +124,11 @@ export function useTextInput({
 
   const offset = externalOffset
   const setOffset = onOffsetChange
-  // Reassigned in onInput after DEL batches and backspace/delete, so later
-  // keys in the same input batch (before a re-render) see the updated text.
+  // Reassigned after every edit in onInput / handleKeyDown, so later keys in
+  // the same input batch (before a re-render) see the updated text.
   let cursor = Cursor.fromText(originalValue, columns, offset)
+  // Set when Enter submits; the local cursor is then reset to empty text.
+  let submitted = false
   const { addNotification, removeNotification } = useNotifications()
 
   const handleCtrlC = useDoublePress(
@@ -225,7 +250,13 @@ export function useTextInput({
   const handleCtrl = mapInput([
     ['a', () => cursor.startOfLine()],
     ['b', () => cursor.left()],
-    ['c', handleCtrlC],
+    [
+      'c',
+      () => {
+        handleCtrlC()
+        return cursor
+      },
+    ],
     ['d', handleCtrlD],
     ['e', () => cursor.endOfLine()],
     ['f', () => cursor.right()],
@@ -245,7 +276,7 @@ export function useTextInput({
     ['y', handleYankPop],
   ])
 
-  function handleEnter(key: Key) {
+  function handleEnter({ meta, shift }: { meta: boolean; shift: boolean }) {
     if (
       multiline &&
       cursor.offset > 0 &&
@@ -256,7 +287,7 @@ export function useTextInput({
       return cursor.backspace().insert('\n')
     }
     // Meta+Enter or Shift+Enter inserts a newline
-    if (key.meta || key.shift) {
+    if (meta || shift) {
       return cursor.insert('\n')
     }
     // Apple Terminal doesn't support custom Shift+Enter keybindings,
@@ -264,7 +295,11 @@ export function useTextInput({
     if (env.terminal === 'Apple_Terminal' && isModifierPressed('shift')) {
       return cursor.insert('\n')
     }
-    onSubmit?.(cursor.text)
+    if (onSubmit) {
+      onSubmit(cursor.text)
+      submitted = true
+    }
+    return cursor
   }
 
   function upOrHistoryUp() {
@@ -496,9 +531,7 @@ export function useTextInput({
           onChange(nextCursor.text)
         }
         setOffset(nextCursor.offset)
-        if (key.backspace || key.delete) {
-          cursor = nextCursor
-        }
+        cursor = nextCursor
       }
       // SSH-coalesced Enter: on slow links, "o" + Enter can arrive as one
       // chunk "o\r". parseKeypress only matches s === '\r', so it hit the
@@ -513,8 +546,122 @@ export function useTextInput({
         // coalesced Enter. See default handler above.
         filteredInput[filteredInput.length - 2] !== '\\'
       ) {
-        onSubmit?.(nextCursor.text)
+        if (onSubmit) {
+          onSubmit(nextCursor.text)
+          submitted = true
+        }
       }
+      if (submitted) {
+        submitted = false
+        cursor = Cursor.fromText('', columns, 0)
+      }
+    }
+  }
+
+  // KeyboardEvent counterparts of isKillKey / isYankKey / mapKey, for
+  // handleKeyDown (focus-based onKeyDown).
+  function isKillKeyDown(e: KeyboardEvent): boolean {
+    if (e.ctrl && (e.key === 'k' || e.key === 'u' || e.key === 'w')) {
+      return true
+    }
+    if (e.key === 'backspace' && (e.meta || e.superKey || e.ctrl)) {
+      return true
+    }
+    if (e.key === 'delete' && (e.meta || e.superKey)) {
+      return true
+    }
+    return false
+  }
+
+  function isYankKeyDown(e: KeyboardEvent): boolean {
+    return (e.ctrl || e.meta) && e.key === 'y'
+  }
+
+  // Returns the next cursor, or undefined when the key is not handled here.
+  function mapKeyDown(e: KeyboardEvent): Cursor | undefined {
+    switch (e.key) {
+      case 'escape':
+        if (disableEscapeDoublePress) return
+        handleEscape()
+        return cursor
+      case 'left':
+        if (e.ctrl || e.meta || e.fn) return cursor.prevWord()
+        if (onLeftArrowOnEmpty && !e.shift && cursor.text === '') {
+          onLeftArrowOnEmpty()
+          return cursor
+        }
+        return cursor.left()
+      case 'right':
+        if (e.ctrl || e.meta || e.fn) return cursor.nextWord()
+        return cursor.right()
+      case 'up':
+        if (e.shift || e.ctrl || e.meta) return
+        return upOrHistoryUp()
+      case 'down':
+        if (e.shift || e.ctrl || e.meta) return
+        return downOrHistoryDown()
+      case 'backspace':
+        if (e.superKey) return killToLineStart()
+        if (e.meta || e.ctrl) return killWordBefore()
+        return cursor.deleteTokenBefore() ?? cursor.backspace()
+      case 'delete':
+        if (e.superKey) return killToLineEnd()
+        if (e.meta) return killToLineEnd()
+        return cursor.del()
+      case 'home':
+        if (e.ctrl) return
+        return cursor.startOfLine()
+      case 'end':
+        if (e.ctrl) return
+        return cursor.endOfLine()
+      case 'pagedown':
+        // In fullscreen mode PgUp/PgDn scroll the message viewport.
+        if (isFullscreenEnvEnabled() || e.ctrl) return
+        return cursor.endOfLine()
+      case 'pageup':
+        if (isFullscreenEnvEnabled() || e.ctrl) return
+        return cursor.startOfLine()
+      case 'return':
+        if (e.ctrl) return
+        return handleEnter(e)
+      case 'enter':
+        // Ctrl+J (LF) inserts a newline
+        return cursor.insert('\n')
+      case 'tab':
+        return
+    }
+    if (e.ctrl) return handleCtrl(e.key) as Cursor | undefined
+    if (e.meta) return handleMeta(e.key) as Cursor | undefined
+    if (IGNORED_KEYDOWN_KEYS.has(e.key)) return
+    if (e.key.length === 0) return
+    if (cursor.isAtStart() && isInputModeCharacter(e.key)) {
+      return cursor.insert(e.key).left()
+    }
+    return cursor.insert(e.key)
+  }
+
+  function handleKeyDown(e: KeyboardEvent): void {
+    // Reset kill accumulation for non-kill keys
+    if (!isKillKeyDown(e)) {
+      killRing.resetKillAccumulation()
+    }
+    // Reset yank state for non-yank keys (breaks yank-pop chain)
+    if (!isYankKeyDown(e)) {
+      killRing.resetYankState()
+    }
+    const nextCursor = mapKeyDown(e)
+    if (nextCursor === undefined) return
+    e.preventDefault()
+    if (!cursor.equals(nextCursor)) {
+      if (cursor.text !== nextCursor.text) {
+        onChange(nextCursor.text)
+      }
+      setOffset(nextCursor.offset)
+      cursor = nextCursor
+    }
+    if (submitted) {
+      submitted = false
+      cursor = Cursor.fromText('', columns, 0)
     }
   }
 
@@ -530,6 +677,7 @@ export function useTextInput({
 
   return {
     onInput,
+    handleKeyDown,
     renderedValue: cursor.render(
       cursorChar,
       mask,

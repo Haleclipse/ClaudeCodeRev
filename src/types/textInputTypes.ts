@@ -4,6 +4,7 @@ import type React from 'react'
 import type { InboundAttachment } from '../bridge/inboundAttachments.js'
 import type { PermissionResult } from '../entrypoints/agentSdkTypes.js'
 import type { Key } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PastedContent } from '../utils/config.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
 import type { TextHighlight } from '../utils/textHighlighting.js'
@@ -205,6 +206,13 @@ export type BaseTextInputProps = {
    * input drops the event.
    */
   readonly inputFilter?: (input: string, key: Key) => string
+
+  /**
+   * Optional keydown handler that runs before the input's own handling.
+   * Calling preventDefault() or stopImmediatePropagation() skips the
+   * input's handler for that key.
+   */
+  readonly onKeyDownBefore?: (e: KeyboardEvent) => void
 }
 
 /**
@@ -232,6 +240,8 @@ export type VimMode = 'INSERT' | 'NORMAL'
  */
 export type BaseInputState = {
   onInput: (input: string, key: Key) => void
+  /** Keydown handler for focus-based onKeyDown; handled keys are preventDefault'ed. */
+  handleKeyDown: (e: KeyboardEvent) => void
   renderedValue: string
   offset: number
   setOffset: (offset: number) => void
@@ -246,10 +256,6 @@ export type BaseInputState = {
 
   // For paste handling
   isPasting?: boolean
-  pasteState?: {
-    chunks: string[]
-    timeoutId: ReturnType<typeof setTimeout> | null
-  }
 }
 
 /**

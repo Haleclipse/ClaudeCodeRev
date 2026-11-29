@@ -58,7 +58,7 @@ export function useVoiceState<T>(selector: (state: VoiceState) => T): T {
 /**
  * Get the voice state setter. Stable reference — never causes re-renders.
  * store.setState is synchronous: callers can read getVoiceState() immediately
- * after to observe the new value (VoiceKeybindingHandler relies on this).
+ * after to observe the new value (useVoiceKeybindingHandler relies on this).
  */
 export function useSetVoiceState(): (
   updater: (prev: VoiceState) => VoiceState,

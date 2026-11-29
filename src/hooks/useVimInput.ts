@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react'
 import type { Key } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { VimInputState, VimMode } from '../types/textInputTypes.js'
 import { Cursor } from '../utils/Cursor.js'
 import { lastGrapheme } from '../utils/intl.js'
@@ -310,6 +311,148 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     }
   }
 
+  // KeyboardEvent counterpart of handleVimInput, for focus-based onKeyDown.
+  // Keys the vim layer consumes are preventDefault'ed; the rest go to
+  // textInput.handleKeyDown.
+  function handleVimKeyDown(e: KeyboardEvent): void {
+    const state = vimStateRef.current
+    const cursor = Cursor.fromText(props.value, props.columns, textInput.offset)
+
+    if (e.ctrl || e.meta) {
+      textInput.handleKeyDown(e)
+      return
+    }
+
+    // NOTE(keybindings): see handleVimInput — Esc always exits INSERT mode.
+    if (e.key === 'escape' && state.mode === 'INSERT') {
+      switchToNormalMode()
+      if (!props.disableEscapeDoublePress) e.preventDefault()
+      return
+    }
+
+    // Escape in NORMAL mode cancels any pending command (replace, operator, etc.)
+    if (e.key === 'escape' && state.mode === 'NORMAL') {
+      vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
+      if (!props.disableEscapeDoublePress) e.preventDefault()
+      return
+    }
+
+    // Pass Enter to base handler regardless of mode (allows submission from NORMAL)
+    if (e.key === 'return') {
+      textInput.handleKeyDown(e)
+      return
+    }
+
+    if (state.mode === 'INSERT') {
+      // Track inserted text for dot-repeat
+      if (e.key === 'backspace' || e.key === 'delete') {
+        if (state.insertedText.length > 0) {
+          vimStateRef.current = {
+            mode: 'INSERT',
+            insertedText: state.insertedText.slice(
+              0,
+              -(lastGrapheme(state.insertedText).length || 1),
+            ),
+          }
+        }
+      } else if ([...e.key].length === 1) {
+        vimStateRef.current = {
+          mode: 'INSERT',
+          insertedText: state.insertedText + e.key,
+        }
+      }
+      textInput.handleKeyDown(e)
+      return
+    }
+
+    if (state.mode !== 'NORMAL') {
+      return
+    }
+
+    // In idle state, delegate ↑/↓ to base handler for cursor movement
+    // and history fallback.
+    if (
+      state.command.type === 'idle' &&
+      (e.key === 'up' || e.key === 'down') &&
+      !e.shift
+    ) {
+      textInput.handleKeyDown(e)
+      return
+    }
+
+    // In idle state, j on the last line / k on the first line fall through
+    // to history navigation (like ↓/↑).
+    if (state.command.type === 'idle') {
+      if (e.key === 'j' && cursor.down().equals(cursor)) {
+        if (!props.multiline || cursor.downLogicalLine().equals(cursor)) {
+          props.onHistoryDown?.()
+          e.preventDefault()
+          return
+        }
+      }
+      if (e.key === 'k' && cursor.up().equals(cursor)) {
+        if (!props.multiline || cursor.upLogicalLine().equals(cursor)) {
+          props.onHistoryUp?.()
+          e.preventDefault()
+          return
+        }
+      }
+    }
+
+    const ctx: TransitionContext = {
+      ...createOperatorContext(cursor, false),
+      onUndo: props.onUndo,
+      onDotRepeat: replayLastChange,
+    }
+
+    // Backspace/Delete are only mapped in motion-expecting states (see
+    // handleVimInput).
+    const expectsMotion =
+      state.command.type === 'idle' ||
+      state.command.type === 'count' ||
+      state.command.type === 'operator' ||
+      state.command.type === 'operatorCount'
+
+    // Map arrow keys to vim motions in NORMAL mode
+    let vimInput = e.key
+    if (e.key === 'left') vimInput = 'h'
+    else if (e.key === 'right') vimInput = 'l'
+    else if (e.key === 'up') vimInput = 'k'
+    else if (e.key === 'down') vimInput = 'j'
+    else if (expectsMotion && e.key === 'backspace') vimInput = 'h'
+    else if (
+      expectsMotion &&
+      state.command.type !== 'count' &&
+      e.key === 'delete'
+    )
+      vimInput = 'x'
+    else if ([...e.key].length !== 1) return
+
+    const result = transition(state.command, vimInput, ctx)
+
+    if (result.execute) {
+      result.execute()
+    }
+
+    // Update command state (only if execute didn't switch to INSERT)
+    if (vimStateRef.current.mode === 'NORMAL') {
+      if (result.next) {
+        vimStateRef.current = { mode: 'NORMAL', command: result.next }
+      } else if (result.execute) {
+        vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
+      }
+    }
+
+    if (
+      e.key === '?' &&
+      state.mode === 'NORMAL' &&
+      state.command.type === 'idle'
+    ) {
+      props.onChange('?')
+    }
+    e.preventDefault()
+  }
+
   const setModeExternal = useCallback(
     (newMode: VimMode) => {
       if (newMode === 'INSERT') {
@@ -326,6 +469,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
   return {
     ...textInput,
     onInput: handleVimInput,
+    handleKeyDown: handleVimKeyDown,
     mode,
     setMode: setModeExternal,
   }

@@ -1,7 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { KeyboardEvent } from '../ink/events/keyboard-event.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- backward-compat bridge until REPL wires handleKeyDown to <Box onKeyDown>
-import { useInput } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import {
   type AppState,
   useAppState,
@@ -11,6 +9,7 @@ import {
   enterTeammateView,
   exitTeammateView,
 } from '../state/teammateViewHelpers.js'
+import { useTaskRegistry } from './useTaskRegistry.js'
 import {
   getRunningTeammatesSorted,
   InProcessTeammateTask,
@@ -72,6 +71,7 @@ export function useBackgroundTaskNavigation(options?: {
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   const selectedIPAgentIndex = useAppState(s => s.selectedIPAgentIndex)
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
 
   // Filter to running teammates and sort alphabetically to match TeammateSpinnerTree display
   const teammateTasks = getRunningTeammatesSorted(tasks)
@@ -237,19 +237,15 @@ export function useBackgroundTaskNavigation(options?: {
       e.preventDefault()
       const selected = getSelectedTeammate()
       if (selected && selected.task.status === 'running') {
-        void InProcessTeammateTask.kill(selected.taskId, setAppState)
+        void InProcessTeammateTask.kill(
+          selected.taskId,
+          taskRegistry,
+          setAppState,
+        )
       }
       return
     }
   }
-
-  // Backward-compat bridge: REPL.tsx doesn't yet wire handleKeyDown to
-  // <Box onKeyDown>. Subscribe via useInput and adapt InputEvent →
-  // KeyboardEvent until the consumer is migrated (separate PR).
-  // TODO(onKeyDown-migration): remove once REPL passes handleKeyDown.
-  useInput((_input, _key, event) => {
-    handleKeyDown(new KeyboardEvent(event.keypress))
-  })
 
   return { handleKeyDown }
 }
