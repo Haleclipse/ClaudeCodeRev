@@ -198,6 +198,8 @@ type Props = {
    * renderer doesn't push fewer items down into the prompt area.
    */
   overlay?: boolean
+  /** When true, no blank padding rows are added after the suggestions. */
+  noPad?: boolean
 }
 
 export function PromptInputFooterSuggestions({
@@ -205,6 +207,7 @@ export function PromptInputFooterSuggestions({
   selectedSuggestion,
   maxColumnWidth: maxColumnWidthProp,
   overlay,
+  noPad,
 }: Props): ReactNode {
   const { rows } = useTerminalSize()
   // Maximum number of suggestions to show at once (leaving space for prompt).
@@ -235,8 +238,10 @@ export function PromptInputFooterSuggestions({
   const endIndex = Math.min(startIndex + maxVisibleItems, suggestions.length)
   const visibleItems = suggestions.slice(startIndex, endIndex)
   // Pad with blank rows so the suggestion area always spans maxVisibleItems
-  // rows, whatever the number of matches
-  const paddingRows = Math.max(0, maxVisibleItems - visibleItems.length)
+  // rows, whatever the number of matches (unless noPad)
+  const paddingRows = noPad
+    ? 0
+    : Math.max(0, maxVisibleItems - visibleItems.length)
 
   // In non-overlay (inline) mode, justifyContent keeps suggestions
   // anchored to the bottom (near the prompt). In overlay mode we omit
