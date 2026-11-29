@@ -64,7 +64,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   BUILDING_CLAUDE_APPS: true,
   UNATTENDED_RETRY: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   COMMIT_ATTRIBUTION: false, // official 2.1.88: gated modules absent from its sourcemap
-  PROMPT_CACHE_BREAK_DETECTION: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
+  PROMPT_CACHE_BREAK_DETECTION: true, // official 2.1.105: on (promptCacheBreakDetection is in the bundle — tengu_prompt_cache_break, "[PROMPT CACHE BREAK]", the createPatch options it passes to diff; 2.1.88–2.1.104 off: only its init remains)
   DOWNLOAD_USER_SETTINGS: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   UPLOAD_USER_SETTINGS: false, // official 2.1.88: bundle token-distance search; module-presence evidence was a false positive
   SKIP_DETECTION_WHEN_AUTOUPDATES_DISABLED: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
@@ -204,9 +204,10 @@ const ENABLED_FEATURES = Object.entries(FEATURE_FLAGS)
 // its bundler/installer changes vs. the public 1.3.11 release are comments only
 // plus a CSS-only-entry chunking fix that doesn't apply here). Other versions
 // change minifier/bundler output and add noise to bundle comparisons.
-// 2.1.89–2.1.100 stayed on 1.3.11; 2.1.101–2.1.104 were built with 1.3.12 (the
-// "Bun v" string embedded in the native release binaries).
-const EXPECTED_BUN = '1.3.12'
+// 2.1.89–2.1.100 stayed on 1.3.11; 2.1.101–2.1.104 were built with 1.3.12 and
+// 2.1.105 with 1.3.13 (the "Bun v" string embedded in the native release
+// binaries).
+const EXPECTED_BUN = '1.3.13'
 
 // ---------------------------------------------------------------------------
 // React Compiler — first-party .tsx goes through Babel before Bun bundles it.
