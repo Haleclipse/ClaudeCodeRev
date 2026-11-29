@@ -21,6 +21,8 @@ export type TeammateIdentity = {
 
 export type InProcessTeammateTaskState = TaskStateBase & {
   type: 'in_process_teammate'
+  // Working directory; set for out-of-process (pane) teammates at registration.
+  cwd?: string
 
   // Identity as sub-object (matches TeammateContext shape for consistency)
   // Stored as plain data in AppState, NOT a reference to AsyncLocalStorage

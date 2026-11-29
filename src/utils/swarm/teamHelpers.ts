@@ -9,6 +9,7 @@ import { errorMessage, getErrnoCode } from '../errors.js'
 import { execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { gitExe } from '../git.js'
 import { lazySchema } from '../lazySchema.js'
+import { lock } from '../lockfile.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { getTasksDir, notifyTasksUpdated } from '../tasks.js'
@@ -167,6 +168,78 @@ function writeTeamFile(teamName: string, teamFile: TeamFile): void {
   const teamDir = getTeamDir(teamName)
   mkdirSync(teamDir, { recursive: true })
   writeFileSync(getTeamFilePath(teamName), jsonStringify(teamFile, null, 2))
+}
+
+function teamNotFoundError(teamName: string): Error {
+  return new Error(
+    `Team "${teamName}" does not exist. Call spawnTeam first to create the team.`,
+  )
+}
+
+// proper-lockfile options for updateTeamFile's read-modify-write.
+const TEAM_FILE_LOCK_OPTIONS = {
+  realpath: false,
+  retries: { retries: 10, minTimeout: 5, maxTimeout: 100 },
+}
+
+/**
+ * Read-modify-write a team file under a lock on `<file>.lock`.
+ * The mutator edits the team file in place; returning false skips the write.
+ * Throws when the team file does not exist.
+ * @returns the mutator's result, or undefined when it returned false
+ */
+export async function updateTeamFile<T>(
+  teamName: string,
+  mutator: (teamFile: TeamFile) => T | false,
+): Promise<T | undefined> {
+  const filePath = getTeamFilePath(teamName)
+  let release: () => Promise<void>
+  try {
+    release = await lock(filePath, {
+      lockfilePath: `${filePath}.lock`,
+      ...TEAM_FILE_LOCK_OPTIONS,
+    })
+  } catch (e) {
+    if (getErrnoCode(e) === 'ENOENT') throw teamNotFoundError(teamName)
+    throw e
+  }
+  try {
+    const teamFile = await readTeamFileAsync(teamName)
+    if (!teamFile) throw teamNotFoundError(teamName)
+    const result = mutator(teamFile)
+    if (result === false) return
+    await writeTeamFileAsync(teamName, teamFile)
+    return result
+  } finally {
+    try {
+      await release()
+    } catch (e) {
+      logForDebugging(
+        `[TeammateTool] updateTeamFile lock release failed: ${errorMessage(e)}`,
+      )
+    }
+  }
+}
+
+/**
+ * Removes a member by agent ID under the team file lock.
+ * No-op when the member is not in the team; failures are logged.
+ */
+export async function removeTeamMember(
+  teamName: string,
+  agentId: string,
+): Promise<void> {
+  try {
+    await updateTeamFile(teamName, teamFile => {
+      const index = teamFile.members.findIndex(m => m.agentId === agentId)
+      if (index === -1) return false
+      teamFile.members.splice(index, 1)
+    })
+  } catch (e) {
+    logForDebugging(
+      `[TeammateTool] removeTeamMember(${agentId}) failed: ${errorMessage(e)}`,
+    )
+  }
 }
 
 /**
@@ -463,32 +536,31 @@ export async function setMemberActive(
   memberName: string,
   isActive: boolean,
 ): Promise<void> {
-  const teamFile = await readTeamFileAsync(teamName)
-  if (!teamFile) {
+  try {
+    await updateTeamFile(teamName, teamFile => {
+      const member = teamFile.members.find(m => m.name === memberName)
+      if (!member) {
+        logForDebugging(
+          `[TeammateTool] Cannot set member active: member ${memberName} not found in team ${teamName}`,
+        )
+        return false
+      }
+
+      // Only write if the value is actually changing
+      if (member.isActive === isActive) {
+        return false
+      }
+
+      member.isActive = isActive
+      logForDebugging(
+        `[TeammateTool] Set member ${memberName} in team ${teamName} to ${isActive ? 'active' : 'idle'}`,
+      )
+    })
+  } catch (e) {
     logForDebugging(
-      `[TeammateTool] Cannot set member active: team ${teamName} not found`,
+      `[TeammateTool] Cannot set member active: ${errorMessage(e)}`,
     )
-    return
   }
-
-  const member = teamFile.members.find(m => m.name === memberName)
-  if (!member) {
-    logForDebugging(
-      `[TeammateTool] Cannot set member active: member ${memberName} not found in team ${teamName}`,
-    )
-    return
-  }
-
-  // Only write if the value is actually changing
-  if (member.isActive === isActive) {
-    return
-  }
-
-  member.isActive = isActive
-  await writeTeamFileAsync(teamName, teamFile)
-  logForDebugging(
-    `[TeammateTool] Set member ${memberName} in team ${teamName} to ${isActive ? 'active' : 'idle'}`,
-  )
 }
 
 /**
