@@ -1068,7 +1068,7 @@ export const AgentTool = buildTool({
       }
 
       // Wrap entire sync agent execution in context for analytics attribution
-      // and optionally in a worktree cwd override for filesystem isolation
+      // and in its own cwd scope (the worktree / cwd override, or the current cwd)
       return runWithAgentContext(syncAgentContext, () =>
         runWithCwdScope(cwdOverridePath, async () => {
           const agentMessages: MessageType[] = []

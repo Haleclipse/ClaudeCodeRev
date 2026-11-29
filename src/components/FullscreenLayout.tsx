@@ -427,7 +427,7 @@ export function FullscreenLayout({
             {/* Bottom-anchored, grows upward to fit content. maxHeight keeps a
                 few rows of transcript peek above the ▔ divider. Short modals
                 (/model) sit small at the bottom with lots of transcript above;
-                tall modals (/buddy Card) grow as needed, clipped by overflow.
+                tall modals grow as needed, clipped by overflow.
                 Previously fixed-height (top+bottom anchored) — any fixed cap
                 either clipped tall content or left short content floating in
                 a mostly-empty pane.

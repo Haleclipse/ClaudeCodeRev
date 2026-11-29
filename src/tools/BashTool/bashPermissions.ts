@@ -486,30 +486,6 @@ export function isSafeEnvVarName(name: string): boolean {
 }
 
 /**
- * Whether the command starts with an env var assignment whose name isn't in
- * the safe-list (or whose value can't be read without expansion). Uses the
- * parsed command's envVars when available, otherwise scans the leading
- * `NAME=` / `NAME+=` words.
- */
-function hasUnsafeEnvVarPrefix(
-  input: { command: string },
-  astCommand?: SimpleCommand,
-): boolean {
-  if (astCommand) return astCommand.envVars.some(v => !isSafeEnvVarName(v.name))
-  const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
-  const simpleAssignRe =
-    /^[A-Za-z_][A-Za-z0-9_]*\+?=(?:"[^"$`\\]*"|'[^']*'|[A-Za-z0-9_./:+-]*)[ \t]+/
-  let rest = input.command
-  for (;;) {
-    const nameMatch = rest.match(assignNameRe)
-    if (!nameMatch) return false
-    if (!isSafeEnvVarName(nameMatch[1]!)) return true
-    const assignMatch = rest.match(simpleAssignRe)
-    if (!assignMatch) return true
-    rest = rest.slice(assignMatch[0].length)
-  }
-}
-/**
  * Strips full-line comments from a command.
  * This handles cases where Claude adds comments in bash commands, e.g.:
  *   "# Check the logs directory\nls /home/user/logs"
@@ -710,6 +686,31 @@ export function stripWrappersFromArgv(argv: string[]): string[] {
     } else {
       return a
     }
+  }
+}
+
+/**
+ * Whether the command starts with an env var assignment whose name isn't in
+ * the safe-list (or whose value can't be read without expansion). Uses the
+ * parsed command's envVars when available, otherwise scans the leading
+ * `NAME=` / `NAME+=` words.
+ */
+function hasUnsafeEnvVarPrefix(
+  input: { command: string },
+  astCommand?: SimpleCommand,
+): boolean {
+  if (astCommand) return astCommand.envVars.some(v => !isSafeEnvVarName(v.name))
+  const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
+  const simpleAssignRe =
+    /^[A-Za-z_][A-Za-z0-9_]*\+?=(?:"[^"$`\\]*"|'[^']*'|[A-Za-z0-9_./:+-]*)[ \t]+/
+  let rest = input.command
+  for (;;) {
+    const nameMatch = rest.match(assignNameRe)
+    if (!nameMatch) return false
+    if (!isSafeEnvVarName(nameMatch[1]!)) return true
+    const assignMatch = rest.match(simpleAssignRe)
+    if (!assignMatch) return true
+    rest = rest.slice(assignMatch[0].length)
   }
 }
 

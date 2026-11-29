@@ -358,7 +358,8 @@ export function CollapsedReadSearchContent({
     )
   }
 
-  // Git operations lead the line — they're the load-bearing outcome.
+  // Edit counts lead the line, followed by git operations (the load-bearing
+  // outcome).
   function pushPart(key: string, verb: string, body: React.ReactNode): void {
     const isFirst = nonMemParts.length === 0
     if (!isFirst) nonMemParts.push(<Text key={`comma-${key}`}>, </Text>)

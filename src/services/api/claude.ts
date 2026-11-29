@@ -2221,11 +2221,10 @@ async function* queryModel(
 
             // Write final usage and stop_reason back to every message yielded
             // for this response (one per content block). Messages are created
-            // at content_block_stop from
-            // partialMessage, which was set at message_start before any tokens
-            // were generated (output_tokens: 0, stop_reason: null).
-            // message_delta arrives after content_block_stop with the real
-            // values.
+            // at content_block_stop from partialMessage, which was set at
+            // message_start before any tokens were generated (output_tokens: 0,
+            // stop_reason: null). message_delta arrives after content_block_stop
+            // with the real values.
             //
             // IMPORTANT: Use direct property mutation, not object replacement.
             // The transcript write queue holds a reference to message.message
@@ -2515,7 +2514,7 @@ async function* queryModel(
           request_id: (streamRequestId ??
             'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           fallback_cause:
-          fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
         throw streamingError
       }

@@ -1919,7 +1919,6 @@ function commandWritesToGitInternalPaths(command: string): boolean {
   return false
 }
 
-
 // Input redirections read but never write
 const INPUT_REDIRECT_OPS = new Set(['<', '<<', '<&', '<<<'])
 

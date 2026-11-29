@@ -104,8 +104,8 @@ export type MidInputSlashCommand = {
 
 /**
  * Finds a slash command token that appears mid-input (not at position 0).
- * A mid-input slash command is a "/" preceded by whitespace, where the cursor
- * is at or after the "/".
+ * A mid-input slash command is a "/" preceded by whitespace or CJK sentence
+ * punctuation (。、？！), where the cursor is at or after the "/".
  *
  * @param input The full input string
  * @param cursorOffset The current cursor position
@@ -120,7 +120,8 @@ export function findMidInputSlashCommand(
     return null
   }
 
-  // Look backwards from cursor to find a "/" preceded by whitespace
+  // Look backwards from cursor to find a "/" preceded by whitespace or CJK
+  // sentence punctuation
   const beforeCursor = input.slice(0, cursorOffset)
 
   // Find the last "/" in the text before cursor
@@ -547,20 +548,21 @@ function cleanWord(word: string) {
 /**
  * Find all /command patterns in text for highlighting.
  * Returns array of {start, end} positions.
- * Requires whitespace or start-of-string before the slash to avoid
- * matching paths like /usr/bin.
+ * Requires whitespace, CJK sentence punctuation (。、？！) or start-of-string
+ * before the slash to avoid matching paths like /usr/bin.
  */
 export function findSlashCommandPositions(
   text: string,
 ): Array<{ start: number; end: number }> {
   const positions: Array<{ start: number; end: number }> = []
-  // Match /command patterns preceded by whitespace or start-of-string
+  // Match /command patterns preceded by whitespace, CJK sentence punctuation
+  // or start-of-string
   const regex = /(^|[\s。、？！])(\/[a-zA-Z][a-zA-Z0-9:\-_]*)/g
   let match: RegExpExecArray | null = null
   while ((match = regex.exec(text)) !== null) {
     const precedingChar = match[1] ?? ''
     const commandName = match[2] ?? ''
-    // Start position is after the whitespace (if any)
+    // Start position is after the preceding character (if any)
     const start = match.index + precedingChar.length
     positions.push({ start, end: start + commandName.length })
   }

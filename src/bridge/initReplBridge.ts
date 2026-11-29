@@ -5,9 +5,7 @@
  *
  * Split out of replBridge.ts because the sessionStorage import
  * (getCurrentSessionTitle) transitively pulls in src/commands.ts → the
- * entire slash command + React component tree (~1300 modules). Keeping
- * initBridgeCore in a file that doesn't touch sessionStorage lets
- * daemonBridge.ts import the core without bloating the Agent SDK bundle.
+ * entire slash command + React component tree (~1300 modules).
  *
  * Called via dynamic import by useReplBridge (auto-start) and print.ts
  * (SDK -p mode via query.enableRemoteControl).
@@ -176,9 +174,8 @@ export async function initReplBridge(
     return null
   }
 
-  // 1b. Minimum version check — deferred to after the v1/v2 branch below,
-  // since each implementation has its own floor (tengu_bridge_min_version
-  // for v1, tengu_bridge_repl_v2_config.min_version for v2).
+  // 1b. Minimum version check — deferred to below
+  // (tengu_bridge_repl_v2_config.min_version).
 
   // 2. Check OAuth — must be signed in with claude.ai. Runs before the
   // policy check so console-auth users get the actionable "/login" hint
@@ -412,15 +409,13 @@ export async function initReplBridge(
         : text
       generateAndPatch(input, bridgeSessionId)
     }
-    // Also re-latches if v1 env-lost resets the transport's done flag past 3.
     return userMessageCount >= 3
   }
 
   const initialHistoryCap = 200
 
-  // Fetch orgUUID before the v1/v2 branch — both paths need it. v1 for
-  // environment registration; v2 for archive (which lives at the compat
-  // /v1/sessions/{id}/archive, not /v1/code/sessions). Without it, v2
+  // Fetch orgUUID — needed for archive (which lives at the compat
+  // /v1/sessions/{id}/archive, not /v1/code/sessions). Without it,
   // archive 404s and sessions stay alive in CCR after /exit.
   const orgUUID = await getOrganizationUUID()
   if (!orgUUID) {

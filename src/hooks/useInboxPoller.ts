@@ -400,7 +400,8 @@ export function useInboxPoller({
       }
     }
 
-    // Handle sandbox permission requests (leader side) - add to workerSandboxPermissions queue
+    // Handle sandbox permission requests (leader side) - auto-resolve by permission
+    // mode when possible, otherwise add to workerSandboxPermissions queue
     if (
       sandboxPermissionRequests.length > 0 &&
       isTeamLead(currentAppState.teamContext)

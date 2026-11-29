@@ -3,11 +3,11 @@
  * Env-less Remote Control bridge core.
  *
  * "Env-less" = no Environments API layer. Distinct from "CCR v2" (the
- * /worker/* transport protocol) — the env-based path (replBridge.ts) can also
- * use CCR v2 transport via CLAUDE_CODE_USE_CCR_V2. This file is about removing
+ * /worker/* transport protocol) — the env-based path can also use CCR v2
+ * transport via CLAUDE_CODE_USE_CCR_V2. This file is about removing
  * the poll/dispatch layer, not about which transport protocol is underneath.
  *
- * Unlike initBridgeCore (env-based, ~2400 lines), this connects directly
+ * Unlike the env-based path, this connects directly
  * to the session-ingress layer without the Environments API work-dispatch
  * layer:
  *
@@ -24,7 +24,7 @@
  * layer could mint. Server PR #292605 (renamed in #293280) adds the /bridge endpoint as a direct
  * OAuth→worker_jwt exchange, making the env layer optional for REPL sessions.
  *
- * Gated by `tengu_bridge_repl_v2` GrowthBook flag in initReplBridge.ts.
+ * initReplBridge always uses this path.
  * REPL-only — daemon/print stay on env-based.
  */
 
@@ -111,7 +111,7 @@ export type EnvLessBridgeParams = {
   onInboundMessage?: (msg: SDKMessage) => void | Promise<void>
   /**
    * Fired on each title-worthy user message seen in writeMessages() until
-   * the callback returns true (done). Mirrors replBridge.ts's onUserMessage —
+   * the callback returns true (done). The
    * caller derives a title and PATCHes /v1/sessions/{id} so auto-started
    * sessions don't stay at the generic fallback. The caller owns the
    * derive-at-count-1-and-3 policy; the transport just keeps calling until
@@ -119,7 +119,7 @@ export type EnvLessBridgeParams = {
    * retags internally.
    */
   onUserMessage?: (text: string, sessionId: string) => boolean
-  /** Called once credentials for the new session are in hand (see replBridge.ts). */
+  /** Called once credentials for the new session are in hand. */
   onSessionEstablished?: (sessionId: string) => void
   onPermissionResponse?: (response: SDKControlResponse) => void
   onInterrupt?: () => void
@@ -310,7 +310,7 @@ export async function initEnvLessBridgeCore(
   // initial message UUIDs so server echoes of flushed history are recognized.
   // Both sets cover initial UUIDs — recentPostedUUIDs is a 2000-cap ring buffer
   // and could evict them after enough live writes; initialMessageUUIDs is the
-  // unbounded fallback. Defense-in-depth; mirrors replBridge.ts.
+  // unbounded fallback. Defense-in-depth.
   const recentPostedUUIDs = new BoundedUUIDSet(cfg.uuid_dedup_buffer_size)
   const initialMessageUUIDs = new Set<string>()
   if (initialMessages) {
@@ -450,17 +450,15 @@ export async function initEnvLessBridgeCore(
         initialFlushDone = true
         // Capture current transport — if 401/teardown happens mid-flush,
         // the stale .finally() must not drain the gate or signal connected.
-        // (Same guard pattern as replBridge.ts:1119.)
         const flushTransport = transport
         void flushHistory(initialMessages)
           .catch(e =>
             logForDebugging(`[remote-bridge] flushHistory failed: ${e}`),
           )
           .finally(() => {
-            // authRecoveryInFlight catches the v1-vs-v2 asymmetry: v1 nulls
-            // transport synchronously in setOnClose (replBridge.ts:1175), so
-            // transport !== flushTransport trips immediately. v2 doesn't null —
-            // transport reassigned only at rebuildTransport:346, 3 awaits deep.
+            // transport isn't nulled on close — it's reassigned only at
+            // rebuildTransport, 3 awaits deep — so transport !== flushTransport
+            // alone doesn't catch an in-flight 401 recovery.
             // authRecoveryInFlight is set synchronously at rebuildTransport entry.
             if (
               transport !== flushTransport ||
@@ -632,9 +630,8 @@ export async function initEnvLessBridgeCore(
       }
       // If 401 interrupted the initial flush, writeBatch may have silently
       // no-op'd on the closed uploader (ccr.close() ran in the SSE wrapper
-      // before our setOnClose callback). Reset so the new onConnect re-flushes.
-      // (v1 scopes initialFlushDone inside the per-transport closure at
-      // replBridge.ts:1027 so it resets naturally; v2 has it at outer scope.)
+      // before our setOnClose callback). Reset so the new onConnect re-flushes
+      // (initialFlushDone is outer-scope, so it doesn't reset with the transport).
       initialFlushDone = false
       await rebuildTransport(fresh, 'auth_401_recovery')
       logForDebugging('[remote-bridge] Transport rebuilt after 401')

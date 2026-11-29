@@ -156,10 +156,10 @@ export class LogUpdate {
     // homes cursor per spec but terminal implementations vary.
     //
     // decstbmSafe: caller passes false when the DECSTBM→diff sequence
-    // can't be made atomic (no DEC 2026 / BSU/ESU). Without atomicity the
-    // outer terminal renders the intermediate state — region scrolled,
-    // edge rows not yet painted — a visible vertical jump on every frame
-    // where scrollTop moves. Falling through to the diff loop writes all
+    // can't be made atomic (no DEC 2026 / BSU/ESU), and inside zellij.
+    // Without atomicity the outer terminal renders the intermediate state —
+    // region scrolled, edge rows not yet painted — a visible vertical jump on
+    // every frame where scrollTop moves. Falling through to the diff loop writes all
     // shifted rows: more bytes, no intermediate state. next.screen from
     // render-node-to-output's blit+shift is correct either way.
     let scrollPatch: Diff = []

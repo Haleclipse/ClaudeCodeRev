@@ -76,6 +76,7 @@ function cachedLexer(content: string): Token[] {
 /**
  * Renders markdown content using a hybrid approach:
  * - Tables are rendered as React components with proper flexbox layout
+ * - Blockquotes are rendered as a Box with a quote border
  * - Other content is rendered as ANSI strings via formatToken
  */
 export function Markdown(props: Props): React.ReactNode {

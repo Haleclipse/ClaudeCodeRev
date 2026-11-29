@@ -90,7 +90,8 @@ export function GlobalKeybindingHandlers({
     })
   }, [expandedView, setAppState])
 
-  // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript.
+  // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript; in fullscreen,
+  // transcript → prompt with the focus view (briefTranscript) on → prompt.
   // Brief view has its own dedicated toggle on ctrl+shift+b.
   const briefTranscript = useAppState(s => s.briefTranscript)
   const isBriefOnly =

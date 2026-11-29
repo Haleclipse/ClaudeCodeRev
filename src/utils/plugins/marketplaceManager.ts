@@ -1068,7 +1068,8 @@ export async function reconcileSparseCheckout(
  *
  * Clones or updates a git repository containing marketplace data.
  * If the repository already exists at cachePath, pulls the latest changes.
- * If pulling fails, removes the directory and re-clones.
+ * If pulling fails, moves the directory aside to <dir>.bak and re-clones,
+ * restoring the backup if the clone fails.
  *
  * Example repository structure:
  * ```
@@ -1105,7 +1106,7 @@ async function cacheMarketplaceFromGit(
 
   // Reconcile sparse-checkout config before pulling. If this requires a re-clone
   // (Sparse→Full transition) or fails (missing dir, not a repo), skip straight
-  // to the rm+clone fallback.
+  // to the re-clone fallback.
   const reconcileResult = await reconcileSparseCheckout(cachePath, sparsePaths)
   if (reconcileResult.code === 0) {
     const pullStarted = performance.now()

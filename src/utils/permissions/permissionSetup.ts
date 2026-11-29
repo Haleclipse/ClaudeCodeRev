@@ -1516,8 +1516,8 @@ export function prepareContextForPlanMode(
 /**
  * Reconciles auto-mode state during plan mode after a settings change.
  * Compares desired state (shouldPlanUseAutoMode) against actual state
- * (isAutoModeActive) and activates/deactivates auto accordingly. No-op when
- * not in plan mode. Called from applySettingsChange so that toggling
+ * (isAutoModeActive) and activates/deactivates auto accordingly. No-op
+ * outside plan and auto mode. Called from applySettingsChange so that toggling
  * useAutoModeDuringPlan mid-plan takes effect immediately. In auto mode it
  * re-strips dangerous rules that a settings reload brought back from disk.
  */

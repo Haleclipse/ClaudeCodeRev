@@ -631,7 +631,7 @@ function PromptInput({
   // ─── Footer pill navigation ─────────────────────────────────────────────
   // Which pills render below the input box. Order here IS the nav order
   // (down/right = forward, up/left = back). Selection lives in AppState so
-  // pills rendered outside PromptInput (CompanionSprite) can read focus.
+  // pills rendered outside PromptInput can read focus.
   const runningTaskCount = useMemo(
     () => count(Object.values(tasks), t => t.status === 'running'),
     [tasks],

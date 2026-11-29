@@ -408,9 +408,10 @@ export type Screen = Size & {
    * first row). Selection copy checks softWrap[r]>0 to join row r onto
    * row r-1 without a newline, reads softWrap[r+1] to know row r's
    * content end when row r+1 continues from it, and skips row r's cells
-   * before its start column (indentation of the wrapping box). The content-end column is needed because an
-   * unwritten cell and a written-unstyled-space are indistinguishable in
-   * the packed typed array (both all-zero) — without it we'd either drop
+   * before its start column (indentation of the wrapping box). The
+   * content-end column is needed because an unwritten cell and a
+   * written-unstyled-space are indistinguishable in the packed typed array
+   * (both all-zero) — without it we'd either drop
    * the word-separator space (trim) or include trailing padding (no
    * trim). This encoding (continuation-on-self, prev-content-end-here)
    * is chosen so shiftRows preserves the is-continuation semantics: when

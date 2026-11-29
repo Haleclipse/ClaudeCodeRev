@@ -1373,12 +1373,12 @@ async function streamCompactSummary({
     const useToolSearch =
       !stripNonEssential &&
       (await isToolSearchEnabled(
-      context.options.mainLoopModel,
-      context.options.tools,
-      async () => appState.toolPermissionContext,
-      context.options.agentDefinitions.activeAgents,
-      'compact',
-    ))
+        context.options.mainLoopModel,
+        context.options.tools,
+        async () => appState.toolPermissionContext,
+        context.options.agentDefinitions.activeAgents,
+        'compact',
+      ))
 
     // When tool search is enabled, include ToolSearchTool and MCP tools. They get
     // defer_loading: true and don't count against context - the API filters them out

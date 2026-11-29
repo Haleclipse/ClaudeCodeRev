@@ -2218,7 +2218,8 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
         // Priority:
         // 1. In-memory cache (same-session refreshes)
         // 2. Persisted discovery state from initial auth (cross-session) —
-        //    avoids re-running RFC 9728 discovery on every refresh.
+        //    avoids re-running RFC 9728 discovery on every refresh. When
+        //    oauth.authServerMetadataUrl is configured, only that URL is used.
         // 3. Full RFC 9728 → RFC 8414 re-discovery via fetchAuthServerMetadata.
         let metadata = this._metadata
         if (!metadata) {
