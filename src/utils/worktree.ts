@@ -6,6 +6,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -52,6 +53,18 @@ import {
   getCurrentWorktreeSession,
   setCurrentWorktreeSession,
 } from './worktreeSession.js'
+
+/**
+ * Set the current worktree session and persist it as the project config's
+ * activeWorktreeSession (null clears both).
+ */
+function setActiveWorktreeSession(session: WorktreeSession | null): void {
+  setCurrentWorktreeSession(session)
+  saveCurrentProjectConfig(current => ({
+    ...current,
+    activeWorktreeSession: session ?? undefined,
+  }))
+}
 
 const VALID_WORKTREE_SLUG_SEGMENT = /^[a-zA-Z0-9._-]+$/
 const MAX_WORKTREE_SLUG_LENGTH = 64
@@ -159,6 +172,11 @@ export type WorktreeSession = {
   creationDurationMs?: number
   /** True if git sparse-checkout was applied via settings.worktree.sparsePaths. */
   usedSparsePaths?: boolean
+  /**
+   * True when the session entered an existing linked worktree (EnterWorktree
+   * with `path`) instead of creating one.
+   */
+  enteredExisting?: boolean
 }
 
 // Session state lives in the worktreeSession leaf module.
@@ -905,14 +923,113 @@ export async function createWorktreeForSession(
     }
   }
 
-  setCurrentWorktreeSession(session)
-
   // Save to project config for persistence
-  saveCurrentProjectConfig(current => ({
-    ...current,
-    activeWorktreeSession: session,
-  }))
+  setActiveWorktreeSession(session)
 
+  return session
+}
+
+/**
+ * List the worktrees registered with the repository at repoRoot
+ * (`git worktree list --porcelain`).
+ */
+export async function listRegisteredWorktrees(
+  repoRoot: string,
+): Promise<Array<{ worktreePath: string; worktreeBranch?: string }>> {
+  const { code, stdout, stderr, error } = await execFileNoThrow(
+    gitExe(),
+    ['-C', repoRoot, 'worktree', 'list', '--porcelain'],
+    { timeout: 10000 },
+  )
+  if (code !== 0) {
+    throw new Error(
+      `\`git -C ${repoRoot} worktree list\` failed: ${stderr.trim() || errorMessage(error) || `exit ${code}`}`,
+    )
+  }
+  const worktrees: Array<{ worktreePath: string; worktreeBranch?: string }> =
+    []
+  let current: { worktreePath: string; worktreeBranch?: string } | null = null
+  for (const line of stdout.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      if (current) worktrees.push(current)
+      current = { worktreePath: line.slice('worktree '.length) }
+    } else if (line.startsWith('branch ') && current) {
+      current.worktreeBranch = line
+        .slice('branch '.length)
+        .replace(/^refs\/heads\//, '')
+    }
+  }
+  if (current) worktrees.push(current)
+  return worktrees
+}
+
+/**
+ * Enter an existing linked worktree of the current repository as this
+ * session's worktree. The worktree is not created and is left in place when
+ * the session exits it.
+ */
+export async function enterExistingWorktreeForSession(
+  sessionId: string,
+  worktreePath: string,
+): Promise<WorktreeSession> {
+  const originalCwd = getCwd()
+  const gitRoot = findCanonicalGitRoot(originalCwd)
+  if (!gitRoot) {
+    throw new Error(
+      'Cannot enter an existing worktree: the current directory is not in a git repository.',
+    )
+  }
+
+  let resolvedPath: string
+  let resolvedRoot: string
+  let resolvedCwd: string
+  try {
+    resolvedPath = await realpath(resolve(originalCwd, worktreePath))
+    resolvedRoot = await realpath(gitRoot)
+    resolvedCwd = await realpath(originalCwd)
+  } catch (error) {
+    throw new Error(
+      `Cannot enter worktree: ${worktreePath}: ${errorMessage(error)}`,
+    )
+  }
+  if (resolvedPath === resolvedRoot) {
+    throw new Error(
+      `Cannot enter worktree: ${worktreePath} is the main working tree, not a linked worktree.`,
+    )
+  }
+  if (resolvedPath === resolvedCwd) {
+    throw new Error(
+      `Cannot enter worktree: ${worktreePath} is the current working directory.`,
+    )
+  }
+
+  const registered = await listRegisteredWorktrees(gitRoot)
+  let match: (typeof registered)[number] | undefined
+  for (const entry of registered) {
+    try {
+      if ((await realpath(entry.worktreePath)) === resolvedPath) {
+        match = entry
+        break
+      }
+    } catch {
+      // Skip entries whose path can't be resolved
+    }
+  }
+  if (!match) {
+    throw new Error(
+      `Cannot enter worktree: ${worktreePath} is not a registered worktree of ${gitRoot}. Run 'git -C ${gitRoot} worktree list' to see registered worktrees.`,
+    )
+  }
+
+  const session: WorktreeSession = {
+    originalCwd,
+    worktreePath: resolvedPath,
+    worktreeName: basename(resolvedPath),
+    worktreeBranch: match.worktreeBranch,
+    sessionId,
+    enteredExisting: true,
+  }
+  setActiveWorktreeSession(session)
   return session
 }
 
@@ -930,13 +1047,7 @@ export async function keepWorktree(): Promise<void> {
 
     // Clear the session but keep the worktree intact (the last worktree name
     // stays recorded for the exit resume hint)
-    setCurrentWorktreeSession(null)
-
-    // Update config
-    saveCurrentProjectConfig(current => ({
-      ...current,
-      activeWorktreeSession: undefined,
-    }))
+    setActiveWorktreeSession(null)
 
     logForDebugging(
       `Linked worktree preserved at: ${worktreePath}${worktreeBranch ? ` on branch: ${worktreeBranch}` : ''}`,
@@ -962,6 +1073,12 @@ export async function cleanupWorktree(): Promise<void> {
 
     // Change back to original directory first
     process.chdir(originalCwd)
+
+    // An existing worktree the session entered is left in place
+    if (session.enteredExisting) {
+      setActiveWorktreeSession(null)
+      return
+    }
 
     if (hookBased) {
       // Hook-based worktree: delegate cleanup to WorktreeRemove hook
@@ -1010,15 +1127,9 @@ export async function cleanupWorktree(): Promise<void> {
       }
     }
 
-    // Clear the session and the last worktree name
-    setCurrentWorktreeSession(null)
+    // Clear the last worktree name and the session
     clearLastWorktreeName()
-
-    // Update config
-    saveCurrentProjectConfig(current => ({
-      ...current,
-      activeWorktreeSession: undefined,
-    }))
+    setActiveWorktreeSession(null)
 
     // Delete the temporary worktree branch (git-based only)
     if (!hookBased && worktreeBranch) {
