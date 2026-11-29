@@ -99,6 +99,7 @@ import {
   injectUserMessageToTeammate,
   getAllInProcessTeammateTasks,
 } from '../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
+import { hasRunningAgentTasks } from '../Task.js'
 import {
   isLocalAgentTask,
   queuePendingMessage,
@@ -1660,8 +1661,15 @@ export function REPL({
   // aren't deadlocked by a phantom overlay.
   const isShowingLocalJSXCommand =
     toolJSX?.isLocalJSXCommand === true && toolJSX?.jsx != null
-  const titleIsAnimating =
-    isLoading && !isWaitingForApproval && !isShowingLocalJSXCommand
+  // Busy while a turn is loading or a background agent task (local / remote
+  // agent, in-process teammate, local workflow) is still running.
+  const sessionStatus: TabStatusKind =
+    isWaitingForApproval || isShowingLocalJSXCommand
+      ? 'waiting'
+      : isLoading || hasRunningAgentTasks(tasks)
+        ? 'busy'
+        : 'idle'
+  const titleIsAnimating = sessionStatus === 'busy'
   // Title animation state lives in <AnimatedTerminalTitle> so the 960ms tick
   // doesn't re-render REPL. titleDisabled/terminalTitle are still computed
   // here because onQueryImpl reads them (background session description,
@@ -1669,18 +1677,11 @@ export function REPL({
 
   // Prevent macOS from sleeping while Claude is working
   useEffect(() => {
-    if (isLoading && !isWaitingForApproval && !isShowingLocalJSXCommand) {
+    if (sessionStatus === 'busy') {
       startPreventSleep()
       return () => stopPreventSleep()
     }
-  }, [isLoading, isWaitingForApproval, isShowingLocalJSXCommand])
-
-  const sessionStatus: TabStatusKind =
-    isWaitingForApproval || isShowingLocalJSXCommand
-      ? 'waiting'
-      : isLoading
-        ? 'busy'
-        : 'idle'
+  }, [sessionStatus])
 
   const waitingFor =
     sessionStatus !== 'waiting'
