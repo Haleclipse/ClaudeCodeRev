@@ -556,7 +556,7 @@ function buildFetch(
         withStreamIdleTimeout(response.body, idleMs),
         response,
       )
-      // new Response() has an empty url; keep the original
+      // keep the original response's url on the wrapped Response
       Object.defineProperty(wrapped, 'url', { value: response.url })
       return wrapped
     }
