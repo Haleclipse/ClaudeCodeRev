@@ -144,6 +144,7 @@ type State = {
   // SessionCronTask below (not importing from cronTasks.ts keeps
   // bootstrap a leaf of the import DAG).
   sessionCronTasks: SessionCronTask[]
+  loopChainStartedAt: Record<string, number>
   // Teams created this session via TeamCreate. cleanupSessionTeams()
   // removes these on gracefulShutdown so subagent-created teams don't
   // persist on disk forever (gh-32730). TeamDelete removes entries to
@@ -202,6 +203,7 @@ type State = {
   isRemoteMode: boolean
   // Direct connect server URL (for display in header)
   directConnectServerUrl: string | undefined
+  activeRoutine: string | undefined
   // System prompt section cache state
   systemPromptSectionCache: Map<string, string | null>
   // Last date emitted to the model (for detecting midnight date changes)
@@ -358,6 +360,7 @@ function getInitialState(): State {
     // Scheduled tasks disabled until flag or dialog enables them
     scheduledTasksEnabled: false,
     sessionCronTasks: [],
+    loopChainStartedAt: Object.create(null),
     sessionCreatedTeams: new Set(),
     // Session-only trust flag (not persisted to disk)
     sessionTrustAccepted: false,
@@ -393,6 +396,7 @@ function getInitialState(): State {
     }),
     // Direct connect server URL
     directConnectServerUrl: undefined,
+    activeRoutine: undefined,
     // System prompt section cache state
     systemPromptSectionCache: new Map(),
     // Last date emitted to the model
@@ -537,6 +541,14 @@ export function getDirectConnectServerUrl(): string | undefined {
 
 export function setDirectConnectServerUrl(url: string): void {
   STATE.directConnectServerUrl = url
+}
+
+export function getActiveRoutine(): string | undefined {
+  return STATE.activeRoutine
+}
+
+export function setActiveRoutine(routine: string | undefined): void {
+  STATE.activeRoutine = routine
 }
 
 export function addToTotalDurationState(
@@ -1313,6 +1325,18 @@ export function getSessionCronTasks(): SessionCronTask[] {
 
 export function addSessionCronTask(task: SessionCronTask): void {
   STATE.sessionCronTasks.push(task)
+}
+
+export function getLoopChainStartedAt(key: string): number | undefined {
+  return STATE.loopChainStartedAt[key]
+}
+
+export function setLoopChainStartedAt(key: string, startedAt: number): void {
+  STATE.loopChainStartedAt[key] = startedAt
+}
+
+export function deleteLoopChainStartedAt(key: string): void {
+  delete STATE.loopChainStartedAt[key]
 }
 
 /**
