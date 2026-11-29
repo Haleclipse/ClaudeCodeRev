@@ -724,7 +724,7 @@ export function parseAgentFromMarkdown(
     let outputs: Record<string, string> | undefined
     let appendSystemPrompt = false
     // Not assigned in this build; the field is only spread when true.
-    let proactive = false
+    let proactive = false as boolean
     if (feature('WORKFLOW_SCRIPTS')) {
       const statesResult = AgentStatesSchema().safeParse(frontmatter['states'])
       if (statesResult.success) {
