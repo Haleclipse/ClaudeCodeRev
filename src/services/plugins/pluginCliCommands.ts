@@ -314,7 +314,7 @@ export async function updatePluginCli(
 
     writeToStdout(`${figures.tick} ${result.message}\n`)
 
-    if (!result.alreadyUpToDate) {
+    if (!result.alreadyUpToDate && !result.skipped) {
       const { name, marketplace } = parsePluginIdentifier(
         result.pluginId || plugin,
       )

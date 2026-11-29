@@ -67,6 +67,14 @@ export type LoadedPlugin = {
   mcpServers?: Record<string, McpServerConfig>
   lspServers?: Record<string, LspServerConfig>
   settings?: Record<string, unknown>
+  // Version / sha constraints from object-form manifest dependencies, keyed by
+  // the dependency name as written ("name" or "name@marketplace")
+  depConstraints?: Map<string, PluginDependencyConstraint>
+}
+
+export type PluginDependencyConstraint = {
+  version?: string
+  sha?: string
 }
 
 export type PluginComponent =
@@ -270,6 +278,14 @@ export type PluginError =
       reason: 'not-enabled' | 'not-found'
     }
   | {
+      type: 'dependency-version-unsatisfied'
+      source: string
+      plugin: string
+      dependency: string
+      required: string
+      installed?: string
+    }
+  | {
       type: 'plugin-cache-miss'
       source: string
       plugin: string
@@ -357,6 +373,8 @@ export function getPluginErrorMessage(error: PluginError): string {
           : 'not found in any configured marketplace'
       return `Dependency "${error.dependency}" is ${hint}`
     }
+    case 'dependency-version-unsatisfied':
+      return `Requires "${error.dependency}" ${error.required}, installed ${error.installed ?? 'version unknown'}`
     case 'plugin-cache-miss':
       return `Plugin "${error.plugin}" not cached at ${error.installPath} — run /plugins to refresh`
   }

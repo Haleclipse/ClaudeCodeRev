@@ -12,6 +12,7 @@
  * - Can throw errors for unexpected failures
  */
 import { dirname, join } from 'path'
+import { coerce, satisfies, valid } from 'semver'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import { isBuiltinPluginId } from '../../plugins/builtinPlugins.js'
 import type { LoadedPlugin, PluginManifest } from '../../types/plugin.js'
@@ -24,6 +25,7 @@ import {
   markPluginVersionOrphaned,
 } from '../../utils/plugins/cacheUtils.js'
 import {
+  findDependentsWithConstraints,
   findReverseDependents,
   formatReverseDependentsSuffix,
 } from '../../utils/plugins/dependencyResolver.js'
@@ -160,6 +162,9 @@ export type PluginUpdateResult = {
   newVersion?: string
   oldVersion?: string
   alreadyUpToDate?: boolean
+  // Update skipped: a dependent's version constraint rejects the new version
+  skipped?: boolean
+  blockedBy?: string[]
   scope?: PluginScope
 }
 
@@ -950,6 +955,8 @@ async function performPluginUpdate({
 
   let sourcePath: string
   let newVersion: string
+  // Version from the new plugin's manifest (for dependents' constraints)
+  let manifestVersion: string | undefined
   let shouldCleanupSource = false
   let gitCommitSha: string | undefined
 
@@ -962,6 +969,7 @@ async function performPluginUpdate({
     sourcePath = cacheResult.path
     shouldCleanupSource = true
     gitCommitSha = cacheResult.gitCommitSha
+    manifestVersion = cacheResult.manifest?.version
 
     // Calculate version from downloaded plugin. For git-subdir sources,
     // cachePlugin captured the commit SHA before discarding the ephemeral
@@ -1044,6 +1052,36 @@ async function performPluginUpdate({
 
   // Use try/finally to ensure temp directory cleanup on any error
   try {
+    // Skip the update when a dependent's version constraint rejects the new version
+    const { enabled, disabled } = await loadAllPlugins()
+    const dependents = findDependentsWithConstraints(pluginId, [
+      ...enabled,
+      ...disabled,
+    ])
+    if (dependents.length > 0) {
+      const normalizedVersion =
+        valid(manifestVersion) ?? coerce(manifestVersion)?.version
+      const blockedBy = dependents
+        .filter(
+          ({ constraint }) =>
+            constraint.version !== undefined &&
+            normalizedVersion !== undefined &&
+            !satisfies(normalizedVersion, constraint.version),
+        )
+        .map(({ plugin }) => plugin.source)
+      if (blockedBy.length > 0) {
+        return {
+          success: true,
+          skipped: true,
+          message: `Skipped — ${blockedBy.join(', ')} requires ${pluginName} at a version range that ${manifestVersion ?? newVersion} does not satisfy`,
+          pluginId,
+          scope,
+          blockedBy,
+          oldVersion,
+        }
+      }
+    }
+
     // Check if this version already exists in cache
     let versionedPath = getVersionedCachePath(pluginId, newVersion)
 

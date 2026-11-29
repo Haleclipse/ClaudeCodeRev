@@ -11,7 +11,12 @@
  *    unsatisfied deps (session-local, does NOT write settings)
  */
 
-import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
+import { coerce, satisfies, valid } from 'semver'
+import type {
+  LoadedPlugin,
+  PluginDependencyConstraint,
+  PluginError,
+} from '../../types/plugin.js'
 import type { EditableSettingSource } from '../settings/constants.js'
 import { getSettingsForSource } from '../settings/settings.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
@@ -23,6 +28,40 @@ import type { PluginId } from './schemas.js'
  * these plugins cannot meaningfully inherit it.
  */
 const INLINE_MARKETPLACE = 'inline'
+
+/**
+ * Read version / sha constraints from the raw manifest's object-form
+ * dependency entries ({name, version?, sha?, marketplace?}). Keyed by "name"
+ * or "name@marketplace"; entries without version or sha are skipped.
+ * Returns undefined when there are none.
+ */
+export function parseDependencyConstraints(
+  rawManifest: unknown,
+): Map<string, PluginDependencyConstraint> | undefined {
+  if (rawManifest === null || typeof rawManifest !== 'object') return undefined
+  const deps =
+    'dependencies' in rawManifest ? rawManifest.dependencies : undefined
+  if (!Array.isArray(deps)) return undefined
+  const constraints = new Map<string, PluginDependencyConstraint>()
+  for (const dep of deps) {
+    if (dep === null || typeof dep !== 'object') continue
+    const name = 'name' in dep ? dep.name : undefined
+    if (typeof name !== 'string' || name.length === 0) continue
+    const version =
+      'version' in dep && typeof dep.version === 'string'
+        ? dep.version
+        : undefined
+    const sha = 'sha' in dep && typeof dep.sha === 'string' ? dep.sha : undefined
+    if (version === undefined && sha === undefined) continue
+    const marketplace =
+      'marketplace' in dep && typeof dep.marketplace === 'string'
+        ? dep.marketplace
+        : undefined
+    const key = marketplace ? `${name}@${marketplace}` : name
+    constraints.set(key, { version, sha })
+  }
+  return constraints.size > 0 ? constraints : undefined
+}
 
 /**
  * Normalize a dependency reference to fully-qualified "name@marketplace" form.
@@ -43,6 +82,32 @@ export function qualifyDependency(
   const mkt = parsePluginIdentifier(declaringPluginId).marketplace
   if (!mkt || mkt === INLINE_MARKETPLACE) return dep
   return `${dep}@${mkt}`
+}
+
+/**
+ * Find plugins whose dependency constraints point at `pluginId`.
+ * Used before updating a plugin to check dependents' version ranges.
+ *
+ * @returns One {plugin, constraint} per dependent (first matching constraint)
+ */
+export function findDependentsWithConstraints(
+  pluginId: PluginId,
+  plugins: readonly LoadedPlugin[],
+): { plugin: LoadedPlugin; constraint: PluginDependencyConstraint }[] {
+  const dependents: {
+    plugin: LoadedPlugin
+    constraint: PluginDependencyConstraint
+  }[] = []
+  for (const p of plugins) {
+    if (!p.depConstraints) continue
+    for (const [dep, constraint] of p.depConstraints) {
+      if (qualifyDependency(dep, p.source) === pluginId) {
+        dependents.push({ plugin: p, constraint })
+        break
+      }
+    }
+  }
+  return dependents
 }
 
 /**
@@ -160,7 +225,9 @@ export async function resolveDependencyClosure(
 
 /**
  * Load-time safety net: for each enabled plugin, verify all manifest
- * dependencies are also in the enabled set. Demote any that fail.
+ * dependencies are also in the enabled set, and that a dependency with a
+ * version constraint (depConstraints) has a manifest version satisfying it.
+ * Demote any that fail.
  *
  * Fixed-point loop: demoting plugin A may break plugin B that depends on A,
  * so we iterate until nothing changes.
@@ -168,6 +235,8 @@ export async function resolveDependencyClosure(
  * The `reason` field distinguishes:
  *  - `'not-enabled'` — dep exists in the loaded set but is disabled
  *  - `'not-found'` — dep is entirely absent (not in any marketplace)
+ * Version mismatches (or unknown versions) are reported as
+ * `dependency-version-unsatisfied` errors.
  *
  * Does NOT mutate input. Returns the set of plugin IDs (sources) to demote.
  *
@@ -180,6 +249,7 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
 } {
   const known = new Set(plugins.map(p => p.source))
   const enabled = new Set(plugins.filter(p => p.enabled).map(p => p.source))
+  const bySource = new Map(plugins.map(p => [p.source, p]))
   // Name-only indexes for bare deps from --plugin-dir (@inline) plugins:
   // the real marketplace is unknown, so match "B" against any enabled "B@*".
   // enabledByName is a multiset: if B@epic AND B@other are both enabled,
@@ -206,12 +276,9 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
         const satisfied = isBare
           ? (enabledByName.get(dep) ?? 0) > 0
           : enabled.has(dep)
+        let error: PluginError | undefined
         if (!satisfied) {
-          enabled.delete(p.source)
-          const count = enabledByName.get(p.name) ?? 0
-          if (count <= 1) enabledByName.delete(p.name)
-          else enabledByName.set(p.name, count - 1)
-          errors.push({
+          error = {
             type: 'dependency-unsatisfied',
             source: p.source,
             plugin: p.name,
@@ -219,7 +286,31 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
             reason: (isBare ? knownByName.has(dep) : known.has(dep))
               ? 'not-enabled'
               : 'not-found',
-          })
+          }
+        } else if (!isBare) {
+          // Enabled dep with a version range: check the dep's manifest version
+          const required = p.depConstraints?.get(rawDep)?.version
+          if (required !== undefined) {
+            const installed = bySource.get(dep)?.manifest.version
+            const normalized = valid(installed) ?? coerce(installed)?.version
+            if (normalized === undefined || !satisfies(normalized, required)) {
+              error = {
+                type: 'dependency-version-unsatisfied',
+                source: p.source,
+                plugin: p.name,
+                dependency: dep,
+                required,
+                installed,
+              }
+            }
+          }
+        }
+        if (error) {
+          enabled.delete(p.source)
+          const count = enabledByName.get(p.name) ?? 0
+          if (count <= 1) enabledByName.delete(p.name)
+          else enabledByName.set(p.name, count - 1)
+          errors.push(error)
           changed = true
           break
         }
