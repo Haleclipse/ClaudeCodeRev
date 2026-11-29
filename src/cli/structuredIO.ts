@@ -38,7 +38,7 @@ import { hasPermissionsToUseTool } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
-import { notifyCommandLifecycle } from '../utils/commandLifecycle.js'
+import type { CommandLifecycleListener } from '../utils/commandLifecycle.js'
 import { formatToolDisplayName } from '../bridge/bridgePermissionCallbacks.js'
 import { normalizeControlMessageKeys } from '../utils/controlMessageCompat.js'
 import { executePermissionRequestHooks } from '../utils/hooks.js'
@@ -164,6 +164,7 @@ export class StructuredIO {
   private prependedLines: string[] = []
   private onControlRequestSent?: (request: SDKControlRequest) => void
   private onControlRequestResolved?: (requestId: string) => void
+  onCommandLifecycle?: CommandLifecycleListener
 
   // sendRequest() and print.ts both enqueue here; the drain loop is the
   // only writer. Prevents control_request from overtaking queued stream_events.
@@ -382,7 +383,7 @@ export class StructuredIO {
             ? message.uuid
             : undefined
         if (uuid) {
-          notifyCommandLifecycle(uuid, 'completed')
+          this.onCommandLifecycle?.(uuid, 'completed')
         }
         const request = this.pendingRequests.get(message.response.request_id)
         if (!request) {

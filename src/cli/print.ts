@@ -51,7 +51,6 @@ import {
   getCommandsByMaxPriority,
   markCommandCompleted,
 } from 'src/utils/messageQueueManager.js'
-import { notifyCommandLifecycle } from 'src/utils/commandLifecycle.js'
 import {
   getSessionState,
   notifySessionStateChanged,
@@ -2086,7 +2085,7 @@ function runHeadlessStreaming(
           const allTools = buildAllTools(appState)
 
           for (const uuid of batchUuids) {
-            notifyCommandLifecycle(uuid, 'started')
+            structuredIO.onCommandLifecycle?.(uuid, 'started')
           }
 
           // Task notifications arrive when background agents complete.
@@ -2227,7 +2226,7 @@ function runHeadlessStreaming(
           const cmd = command
           // Completed elsewhere (e.g. cancelled) before it was dequeued
           if (cmd.uuid !== undefined && consumeCompletedCommand(cmd.uuid)) {
-            notifyCommandLifecycle(cmd.uuid, 'completed')
+            structuredIO.onCommandLifecycle?.(cmd.uuid, 'completed')
             continue
           }
           const promptText = typeof input === 'string' ? input : ''
@@ -2277,6 +2276,7 @@ function runHeadlessStreaming(
                 abortController,
                 replayUserMessages: options.replayUserMessages,
                 includePartialMessages: options.includePartialMessages,
+                onCommandLifecycle: structuredIO.onCommandLifecycle,
                 handleElicitation: (serverName, params, elicitSignal) =>
                   structuredIO.handleElicitation(
                     serverName,
@@ -2343,7 +2343,7 @@ function runHeadlessStreaming(
           ) // end runWithWorkload
 
           for (const uuid of batchUuids) {
-            notifyCommandLifecycle(uuid, 'completed')
+            structuredIO.onCommandLifecycle?.(uuid, 'completed')
           }
 
           // Forward messages to bridge after each turn
@@ -2951,7 +2951,7 @@ function runHeadlessStreaming(
         message.type !== 'user' &&
         message.type !== 'control_response'
       ) {
-        notifyCommandLifecycle(eventId, 'completed')
+        structuredIO.onCommandLifecycle?.(eventId, 'completed')
       }
 
       if (message.type === 'control_request') {
@@ -4232,7 +4232,7 @@ function runHeadlessStreaming(
           // ran but its lifecycle was never closed (interrupted before ack).
           // Runtime dups don't need this — the original enqueue path closes them.
           if (existsInSession) {
-            notifyCommandLifecycle(message.uuid, 'completed')
+            structuredIO.onCommandLifecycle?.(message.uuid, 'completed')
           }
           // Don't enqueue duplicate messages for execution
           continue

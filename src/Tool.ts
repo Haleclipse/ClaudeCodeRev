@@ -56,6 +56,7 @@ import type {
   ToolProgressData,
   WebSearchProgress,
 } from './types/tools.js'
+import type { CommandLifecycleListener } from './utils/commandLifecycle.js'
 import type { FileStateCache } from './utils/fileStateCache.js'
 import type { MemorySelector } from './memdir/memorySelector.js'
 import type { DenialTrackingState } from './utils/permissions/denialTracking.js'
@@ -205,6 +206,12 @@ export type ToolUseContext = {
     params: ElicitRequestURLParams,
     signal: AbortSignal,
   ) => Promise<ElicitResult>
+  /**
+   * Notified when a queued command's uuid is started / completed. In
+   * print/SDK mode this is the StructuredIO instance's onCommandLifecycle,
+   * passed down via ask() and the QueryEngine config.
+   */
+  onCommandLifecycle?: CommandLifecycleListener
   setToolJSX?: SetToolJSXFn
   addNotification?: (notif: Notification) => void
   /** Append a UI-only system message to the REPL message list. Stripped at the
