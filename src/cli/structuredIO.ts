@@ -33,6 +33,8 @@ import {
 } from 'src/services/analytics/index.js'
 import { classifyToolError } from 'src/services/tools/toolExecution.js'
 import type { Tool, ToolUseContext } from 'src/Tool.js'
+import { BASH_TOOL_NAME } from 'src/tools/BashTool/toolName.js'
+import { POWERSHELL_TOOL_NAME } from 'src/tools/PowerShellTool/toolName.js'
 import { type HookCallback, hookJSONOutputSchema } from 'src/types/hooks.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { logForDiagnosticsNoPII } from 'src/utils/diagLogs.js'
@@ -115,15 +117,36 @@ function buildRequiresActionDetails(
   let description: string
   try {
     description =
-      tool.getActivityDescription?.(input) ??
       tool.getToolUseSummary?.(input) ??
+      tool.getActivityDescription?.(input) ??
       tool.userFacingName(input)
-  } catch {
+  } catch (e) {
+    logForDebugging(`buildRequiresActionDetails: description failed: ${e}`, {
+      level: 'error',
+    })
     description = tool.name
+  }
+  // Raw command text: Bash / PowerShell command, or the MCP tool input JSON
+  // (truncated to 200 chars).
+  let rawCommand: string | undefined
+  try {
+    if (tool.name === BASH_TOOL_NAME || tool.name === POWERSHELL_TOOL_NAME) {
+      rawCommand =
+        typeof input.command === 'string' ? input.command : undefined
+    } else if (tool.isMcp) {
+      const json = JSON.stringify(input)
+      rawCommand = json.length > 200 ? json.slice(0, 197) + '...' : json
+    }
+  } catch (e) {
+    logForDebugging(`buildRequiresActionDetails: rawCommand failed: ${e}`, {
+      level: 'error',
+    })
+    rawCommand = undefined
   }
   return {
     tool_name: tool.name,
     action_description: description,
+    raw_command: rawCommand,
     tool_use_id: toolUseID,
     request_id: requestId,
     input,

@@ -654,6 +654,7 @@ export class CCRClient {
         ? {
             tool_name: details.tool_name,
             action_description: details.action_description,
+            raw_command: details.raw_command,
             request_id: details.request_id,
           }
         : null,

@@ -16,6 +16,8 @@ export type RequiresActionDetails = {
   tool_name: string
   /** Human-readable summary, e.g. "Editing src/foo.ts", "Running npm test" */
   action_description: string
+  /** Bash / PowerShell command text, or the MCP tool input JSON (truncated) */
+  raw_command?: string
   tool_use_id: string
   request_id: string
   /** Raw tool input — the frontend reads from external_metadata.pending_action.input

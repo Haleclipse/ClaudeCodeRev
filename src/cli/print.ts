@@ -979,6 +979,7 @@ export async function runHeadless(
           message.subtype === 'task_started' ||
           message.subtype === 'task_updated' ||
           message.subtype === 'task_progress' ||
+          message.subtype === 'notification' ||
           message.subtype === 'post_turn_summary')
       ) &&
       message.type !== 'stream_event' &&
@@ -2334,11 +2335,17 @@ function runHeadlessStreaming(
                   agents: currentAgents,
                   orphanedPermission: cmd.orphanedPermission,
                   deferredToolUse: pendingDeferredToolUse,
-                  setSDKStatus: status => {
+                  setSDKStatus: (status, extra) => {
                     output.enqueue({
                       type: 'system',
                       subtype: 'status',
                       status,
+                      ...(extra?.compactResult !== undefined && {
+                        compact_result: extra.compactResult,
+                      }),
+                      ...(extra?.compactError !== undefined && {
+                        compact_error: extra.compactError,
+                      }),
                       session_id: getSessionId(),
                       uuid: randomUUID(),
                     })
