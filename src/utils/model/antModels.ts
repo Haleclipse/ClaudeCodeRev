@@ -1,4 +1,5 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
+import type { ImageLimits } from '../../constants/apiLimits.js'
 import type { EffortLevel } from '../effort.js'
 
 export type AntModel = {
@@ -13,6 +14,7 @@ export type AntModel = {
   upperMaxTokensLimit?: number
   /** Model defaults to adaptive thinking and rejects `thinking: { type: 'disabled' }`. */
   alwaysOnThinking?: boolean
+  imageLimits?: Partial<ImageLimits>
 }
 
 export type AntModelSwitchCalloutConfig = {

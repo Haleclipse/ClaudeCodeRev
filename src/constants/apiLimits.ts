@@ -42,6 +42,20 @@ export const IMAGE_TARGET_RAW_SIZE = (API_IMAGE_MAX_BASE64_SIZE * 3) / 4 // 3.75
 export const IMAGE_MAX_WIDTH = 2000
 export const IMAGE_MAX_HEIGHT = 2000
 
+export type ImageLimits = {
+  maxWidth: number
+  maxHeight: number
+  maxBase64Size: number
+  targetRawSize: number
+}
+
+export const DEFAULT_IMAGE_LIMITS: ImageLimits = {
+  maxWidth: 2000,
+  maxHeight: 2000,
+  maxBase64Size: 5 * 1024 * 1024, // 5 MB
+  targetRawSize: (5 * 1024 * 1024 * 3) / 4, // 3.75 MB
+}
+
 /**
  * Token budget for pasted / attached images (estimated as base64 length
  * × 0.125). Larger images are compressed to fit, the same budget images read
