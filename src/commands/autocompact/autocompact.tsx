@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { useState } from 'react'
+import { Byline } from '../../components/design-system/Byline.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
@@ -115,7 +117,13 @@ function AutoCompactDialog({ onDone, context }: Props): React.ReactNode {
       subtitle={subtitle}
       onCancel={() => onDone(`Auto-compact window unchanged: ${currentLabel}`)}
       inputGuide={() => (
-        <Text dimColor>↑/↓ to change · Enter to apply · Esc to cancel</Text>
+        <Text dimColor>
+          <Byline>
+            <KeyboardShortcutHint chord={['up', 'down']} action="change" />
+            <KeyboardShortcutHint chord="enter" action="apply" />
+            <KeyboardShortcutHint chord="escape" action="cancel" />
+          </Byline>
+        </Text>
       )}
     >
       <Box flexDirection="column" gap={1}>

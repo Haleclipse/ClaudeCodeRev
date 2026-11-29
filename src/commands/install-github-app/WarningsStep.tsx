@@ -1,5 +1,6 @@
 import figures from 'figures'
 import React from 'react'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
@@ -44,7 +45,13 @@ export function WarningsStep({ warnings, onContinue }: WarningsStepProps) {
 
         <Box marginTop={1}>
           <Text bold color="permission">
-            Press Enter to continue anyway, or Ctrl+C to exit and fix issues
+            Press{' '}
+            <KeyboardShortcutHint chord="enter" action="continue anyway" />, or{' '}
+            <KeyboardShortcutHint
+              chord="ctrl+c"
+              action="exit and fix issues"
+              format={{ modCase: 'title', charCase: 'upper' }}
+            />
           </Text>
         </Box>
         <Box marginTop={1}>

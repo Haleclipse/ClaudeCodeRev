@@ -1,4 +1,6 @@
 import React, { useCallback, useState } from 'react'
+import { Byline } from '../../components/design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import TextInput from '../../components/TextInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, Text } from '../../ink.js'
@@ -117,7 +119,12 @@ export function ChooseRepoStep({
       )}
       <Box marginLeft={3}>
         <Text dimColor>
-          {currentRepo ? '↑/↓ to select · ' : ''}Enter to continue
+          <Byline>
+            {currentRepo ? (
+              <KeyboardShortcutHint chord={['up', 'down']} action="select" />
+            ) : null}
+            <KeyboardShortcutHint chord="enter" action="continue" />
+          </Byline>
         </Text>
       </Box>
     </>

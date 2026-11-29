@@ -1,4 +1,6 @@
 import React, { useCallback, useState } from 'react'
+import { Byline } from '../../components/design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import TextInput from '../../components/TextInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, color, Text, useTheme } from '../../ink.js'
@@ -145,7 +147,12 @@ export function ApiKeyStep({
         )}
       </Box>
       <Box marginLeft={3}>
-        <Text dimColor>↑/↓ to select · Enter to continue</Text>
+        <Text dimColor>
+          <Byline>
+            <KeyboardShortcutHint chord={['up', 'down']} action="select" />
+            <KeyboardShortcutHint chord="enter" action="continue" />
+          </Byline>
+        </Text>
       </Box>
     </>
   )

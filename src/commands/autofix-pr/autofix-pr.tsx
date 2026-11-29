@@ -283,7 +283,9 @@ function AutofixPr({
                 PR: <Link url={pr.url}>{pr.ref}</Link>
               </Text>
             )}
-            <Text dimColor>Esc to cancel</Text>
+            <Text dimColor>
+              <KeyboardShortcutHint chord="escape" action="cancel" />
+            </Text>
           </>
         )}
       </Box>

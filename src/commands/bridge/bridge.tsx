@@ -8,7 +8,9 @@ import {
   BRIDGE_LOGIN_INSTRUCTION,
   REMOTE_CONTROL_DISCONNECTED_MSG,
 } from '../../bridge/types.js'
+import { Byline } from '../../components/design-system/Byline.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { ListItem } from '../../components/design-system/ListItem.js'
 import { shouldShowRemoteCallout } from '../../components/RemoteCallout.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
@@ -227,7 +229,12 @@ function BridgeDisconnectDialog({ onDone }: Props): React.ReactNode {
             <Text>Continue</Text>
           </ListItem>
         </Box>
-        <Text dimColor>Enter to select · Esc to continue</Text>
+        <Text dimColor>
+          <Byline>
+            <KeyboardShortcutHint chord="enter" action="select" />
+            <KeyboardShortcutHint chord="escape" action="continue" />
+          </Byline>
+        </Text>
       </Box>
     </Dialog>
   )
