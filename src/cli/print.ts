@@ -370,13 +370,17 @@ import {
 } from '../utils/teammateMailbox.js'
 import { removeTeammateFromTeamFile } from '../utils/swarm/teamHelpers.js'
 import { unassignTeammateTasks } from '../utils/tasks.js'
-import { getRunningTasks } from '../utils/task/framework.js'
+import {
+  createTaskRegistry,
+  getRunningTasks,
+} from '../utils/task/framework.js'
 import { isBackgroundTask } from '../tasks/types.js'
 import { stopTask } from '../tasks/stopTask.js'
 import { drainSdkEvents } from '../utils/sdkEventQueue.js'
 import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import { errorMessage, toError } from '../utils/errors.js'
 import { sleep } from '../utils/sleep.js'
+import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 
 // Dead code elimination: conditional imports
@@ -1262,6 +1266,9 @@ function runHeadlessStreaming(
   // Session-scoped env vars for shell commands, shared across ask() calls
   // (ToolUseContext.sessionEnvVars)
   const sessionEnvVars = new Map<string, string>()
+
+  // Passed to ask() as ToolUseContext.tmuxSocket; nothing here assigns it.
+  let tmuxSocket: TmuxSocket | undefined = undefined
 
   // Client-supplied readFileState seeds (via seed_read_state control request).
   // The stdin IIFE runs concurrently with ask() — a seed arriving mid-turn
@@ -2310,6 +2317,7 @@ function runHeadlessStreaming(
                   jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
                   mutableMessages,
                   sessionEnvVars,
+                  tmuxSocket,
                   getReadFileCache: () =>
                     pendingSeeds.size === 0
                       ? readFileState
@@ -4014,7 +4022,7 @@ function runHeadlessStreaming(
           const { task_id: taskId } = message.request
           try {
             await stopTask(taskId, {
-              getAppState,
+              taskRegistry: createTaskRegistry(getAppState, setAppState),
               setAppState,
             })
             sendControlResponseSuccess(message, {})
