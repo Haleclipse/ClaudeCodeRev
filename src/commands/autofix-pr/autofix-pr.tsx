@@ -164,6 +164,7 @@ function AutofixPr({
         setPhase('spawning')
         const initialMessage =
           prompt || defaultAutofixPrompt(owner, repo, prNumber)
+        let createError: string | undefined
         const session = await teleportToRemote({
           initialMessage,
           source: 'autofix_pr',
@@ -174,9 +175,15 @@ function AutofixPr({
           skipBundle: true,
           signal: context.abortController.signal,
           githubPr: { owner, repo, number: prNumber },
+          onBundleFail: msg => {
+            createError = msg
+          },
         })
         if (!session)
-          return fail('remote session creation failed.', 'session_create_failed')
+          return fail(
+            createError ?? 'remote session creation failed.',
+            'session_create_failed',
+          )
         pendingSessionIdRef.current = session.id
         if (cancelledRef.current) {
           void archiveRemoteSession(session.id)

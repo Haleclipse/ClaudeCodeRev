@@ -481,6 +481,7 @@ async function launchDetached(opts: {
       opts.promptIdentifier ?? getUltraplanPromptIdentifier()
     const prompt = buildUltraplanPrompt(arg, seedPlan, promptIdentifier)
     let bundleFailMsg: string | undefined
+    let bundleFailKind: 'env_create' | 'bundle' | undefined
     let createFailMsg: string | undefined
     const session = await teleportToRemote({
       initialMessage: prompt,
@@ -490,8 +491,9 @@ async function launchDetached(opts: {
       ultraplan: true,
       signal,
       useDefaultEnvironment: true,
-      onBundleFail: msg => {
+      onBundleFail: (msg, kind) => {
         bundleFailMsg = msg
+        bundleFailKind = kind
       },
       onCreateFail: msg => {
         createFailMsg = msg
@@ -500,14 +502,14 @@ async function launchDetached(opts: {
     if (!session) {
       const failMsg = bundleFailMsg ?? createFailMsg
       logEvent('tengu_ultraplan_create_failed', {
-        reason: (bundleFailMsg
-          ? 'bundle_fail'
+        reason: (bundleFailKind
+          ? `${bundleFailKind}_fail`
           : createFailMsg
             ? 'create_api_fail'
             : 'teleport_null') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       enqueuePendingNotification({
-        value: `ultraplan: session creation failed${failMsg ? ` — ${failMsg}` : ''}. See --debug for details.`,
+        value: `ultraplan: session creation failed${failMsg ? ` — ${failMsg}` : '. See --debug for details.'}`,
         mode: 'task-notification',
       })
       return

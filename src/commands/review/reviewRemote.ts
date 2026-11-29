@@ -132,13 +132,10 @@ export async function launchRemoteReview(
 ): Promise<ContentBlockParam[] | null> {
   const eligibility = await checkRemoteAgentEligibility()
   // Synthetic DEFAULT_CODE_REVIEW_ENVIRONMENT_ID works without per-org CCR
-  // setup, so no_remote_environment isn't a blocker. Server-side quota
-  // consume at session creation routes billing: first N zero-rate, then
-  // anthropic:cccr org-service-key (overage-only).
+  // setup. Server-side quota consume at session creation routes billing:
+  // first N zero-rate, then anthropic:cccr org-service-key (overage-only).
   if (!eligibility.eligible) {
-    const blockers = eligibility.errors.filter(
-      e => e.type !== 'no_remote_environment',
-    )
+    const blockers = eligibility.errors
     if (blockers.length > 0) {
       logEvent('tengu_review_remote_precondition_failed', {
         precondition_errors: blockers
