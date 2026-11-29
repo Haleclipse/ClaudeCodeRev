@@ -898,10 +898,19 @@ export function createPathChecker(
       }
 
       // For write operations, also suggest enabling accept-edits mode — only
-      // from default or plan, so accepting it never downgrades bypassPermissions
+      // from default or plan, so accepting it never downgrades bypassPermissions.
+      // Plan mode entered from auto / bypassPermissions / acceptEdits / dontAsk
+      // is excluded too.
+      const enteredPlanFromHigherMode =
+        context.mode === 'plan' &&
+        (context.prePlanMode === 'auto' ||
+          context.prePlanMode === 'bypassPermissions' ||
+          context.prePlanMode === 'acceptEdits' ||
+          context.prePlanMode === 'dontAsk')
       if (
         (operationType === 'write' || operationType === 'create') &&
-        (context.mode === 'default' || context.mode === 'plan')
+        (context.mode === 'default' || context.mode === 'plan') &&
+        !enteredPlanFromHigherMode
       ) {
         suggestions.push({
           type: 'setMode',
