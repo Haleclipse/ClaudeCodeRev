@@ -567,6 +567,15 @@ export const SettingsSchema = lazySchema(() =>
         })
         .optional()
         .describe('Custom status line display configuration'),
+      subagentStatusLine: z
+        .object({
+          type: z.literal('command'),
+          command: z.string(),
+        })
+        .optional()
+        .describe(
+          'Custom per-subagent status line shown in the agent panel; receives row context as JSON on stdin',
+        ),
       // Enabled plugins using marketplace-first format
       enabledPlugins: z
         .record(
