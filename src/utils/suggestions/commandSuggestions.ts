@@ -124,11 +124,12 @@ export function findMidInputSlashCommand(
   const beforeCursor = input.slice(0, cursorOffset)
 
   // Find the last "/" in the text before cursor
-  // Pattern: whitespace followed by "/" then optional alphanumeric/dash characters.
+  // Pattern: whitespace or CJK sentence punctuation (。、？！) followed by "/"
+  // then optional alphanumeric/dash characters.
   // Lookbehind (?<=\s) is avoided — it defeats YARR JIT in JSC, and the
-  // interpreter scans O(n) even with the $ anchor. Capture the whitespace
-  // instead and offset match.index by 1.
-  const match = beforeCursor.match(/\s\/([a-zA-Z0-9_:-]*)$/)
+  // interpreter scans O(n) even with the $ anchor. Capture the preceding
+  // character instead and offset match.index by 1.
+  const match = beforeCursor.match(/[\s。、？！]\/([a-zA-Z0-9_:-]*)$/)
   if (!match || match.index === undefined) {
     return null
   }
@@ -554,7 +555,7 @@ export function findSlashCommandPositions(
 ): Array<{ start: number; end: number }> {
   const positions: Array<{ start: number; end: number }> = []
   // Match /command patterns preceded by whitespace or start-of-string
-  const regex = /(^|[\s])(\/[a-zA-Z][a-zA-Z0-9:\-_]*)/g
+  const regex = /(^|[\s。、？！])(\/[a-zA-Z][a-zA-Z0-9:\-_]*)/g
   let match: RegExpExecArray | null = null
   while ((match = regex.exec(text)) !== null) {
     const precedingChar = match[1] ?? ''
