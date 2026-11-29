@@ -76,7 +76,11 @@ export class StreamingToolExecutor {
   addTool(block: ToolUseBlock, assistantMessage: AssistantMessage): void {
     const toolDefinition = findToolByName(this.toolDefinitions, block.name)
     if (!toolDefinition) {
-      const replHint = getReplOnlyToolHint(block.name, this.toolDefinitions)
+      const replHint = getReplOnlyToolHint(
+        block.name,
+        this.toolDefinitions,
+        this.toolUseContext.agentId,
+      )
       this.tools.push({
         id: block.id,
         block,

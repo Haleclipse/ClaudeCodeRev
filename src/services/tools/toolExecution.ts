@@ -23,6 +23,7 @@ import {
   getCodeEditToolDecisionCounter,
   getStatsStore,
 } from '../../bootstrap/state.js'
+import { ALL_AGENT_DISALLOWED_TOOLS } from '../../constants/tools.js'
 import {
   buildCodeEditToolAttributes,
   isCodeEditingTool,
@@ -267,13 +268,31 @@ function decisionReasonToOTelSource(
 /**
  * In REPL mode some tools are only callable from inside the REPL tool. When the
  * model calls one of them directly, point it at the REPL instead of a bare
- * "No such tool" error. Returns '' when not applicable.
+ * "No such tool" error. Otherwise, for a tool that exists in the base tool set
+ * but not in this context, say it is unavailable inside subagents (agentId set
+ * and the tool is in ALL_AGENT_DISALLOWED_TOOLS) or not enabled here.
+ * Returns '' when not applicable.
  */
-export function getReplOnlyToolHint(toolName: string, tools: Tools): string {
-  if (!isReplModeEnabled()) return ''
-  if (!REPL_ONLY_TOOLS.has(toolName)) return ''
-  if (!findToolByName(tools, REPL_TOOL_NAME)) return ''
-  return `. ${toolName} is only available inside ${REPL_TOOL_NAME}. Use ${REPL_TOOL_NAME} with code: await ${toolName}({...}).`
+export function getReplOnlyToolHint(
+  toolName: string,
+  tools: Tools,
+  agentId?: string,
+): string {
+  if (
+    isReplModeEnabled() &&
+    REPL_ONLY_TOOLS.has(toolName) &&
+    findToolByName(tools, REPL_TOOL_NAME)
+  ) {
+    return `. ${toolName} is only available inside ${REPL_TOOL_NAME}. Use ${REPL_TOOL_NAME} with code: await ${toolName}({...}).`
+  }
+  const baseTool = findToolByName(getAllBaseTools(), toolName)
+  if (agentId && baseTool && ALL_AGENT_DISALLOWED_TOOLS.has(baseTool.name)) {
+    return `. ${toolName} is not available inside subagents. Complete the task with the tools provided and return findings to the orchestrator.`
+  }
+  if (baseTool) {
+    return `. ${toolName} exists but is not enabled in this context. Use one of the available tools instead.`
+  }
+  return ''
 }
 
 function getNextImagePasteId(messages: Message[]): number {
@@ -398,6 +417,7 @@ export async function* runToolUse(
     const replHint = getReplOnlyToolHint(
       toolName,
       toolUseContext.options.tools,
+      toolUseContext.agentId,
     )
     logForDebugging(`Unknown tool ${toolName}: ${toolUse.id}`)
     logEvent('tengu_tool_use_error', {
