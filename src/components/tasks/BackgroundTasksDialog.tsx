@@ -146,11 +146,11 @@ const retryWorkflowAgent = workflowTaskModule?.retryWorkflowAgent ?? null
 // Relative path, not `src/...` path-mapping — Bun's DCE can statically
 // resolve + eliminate `./` requires, but path-mapped strings stay opaque
 // and survive as dead literals in the bundle. Matches tasks.ts pattern.
-const monitorMcpModule = feature('MONITOR_TOOL')
+const monitorMcpModule = feature('MONITOR_MCP')
   ? (require('../../tasks/MonitorMcpTask/MonitorMcpTask.js') as typeof import('../../tasks/MonitorMcpTask/MonitorMcpTask.js'))
   : null
 const killMonitorMcp = monitorMcpModule?.killMonitorMcp ?? null
-const MonitorMcpDetailDialog = feature('MONITOR_TOOL')
+const MonitorMcpDetailDialog = feature('MONITOR_MCP')
   ? (
       require('./MonitorMcpDetailDialog.js') as typeof import('./MonitorMcpDetailDialog.js')
     ).MonitorMcpDetailDialog
