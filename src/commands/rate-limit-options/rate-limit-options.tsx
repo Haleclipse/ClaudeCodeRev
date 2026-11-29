@@ -64,7 +64,7 @@ function RateLimitOptionsMenu({
     false,
   )
   const teamUpgradeEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_amber_lantern',
+    'tengu_coral_beacon',
     false,
   )
   // Upgrade paths the server offers (rate-limit response header); when
@@ -132,7 +132,7 @@ function RateLimitOptionsMenu({
 
     if (teamUpgradeEnabled && !isTeamOrEnterprise && upgrade.isEnabled()) {
       actionOptions.push({
-        label: 'Upgrade to Team plan',
+        label: isMax20x ? 'Switch to Team plan' : 'Upgrade to Team plan',
         value: 'team',
       })
     }

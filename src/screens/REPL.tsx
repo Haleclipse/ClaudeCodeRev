@@ -4960,14 +4960,16 @@ export function REPL({
   onSubmitRef.current = onSubmit
   // Auto-open the rate-limit options at most once per session.
   const rateLimitOptionsOpenedRef = useRef(false)
-  const handleOpenRateLimitOptions = useCallback(() => {
-    if (rateLimitOptionsOpenedRef.current) return
+  // Returns whether this call opened the options (false once already opened).
+  const handleOpenRateLimitOptions = useCallback((): boolean => {
+    if (rateLimitOptionsOpenedRef.current) return false
     rateLimitOptionsOpenedRef.current = true
     void onSubmitRef.current('/rate-limit-options', {
       setCursorOffset: () => {},
       clearBuffer: () => {},
       resetHistory: () => {},
     })
+    return true
   }, [])
 
   const handleExit = useCallback(async () => {
