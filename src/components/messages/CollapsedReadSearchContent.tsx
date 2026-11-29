@@ -172,6 +172,7 @@ export function CollapsedReadSearchContent({
   // Focus-view groups carry edit / other-tool counts; read live.
   const otherToolCount = message.otherToolCount ?? 0
   const editFileCount = message.editFileCount ?? 0
+  const frameCount = message.frameCount ?? 0
   const linesAdded = message.linesAdded ?? 0
   const linesRemoved = message.linesRemoved ?? 0
   const readCount = maxReadCountRef.current
@@ -195,7 +196,8 @@ export function CollapsedReadSearchContent({
     bashCount > 0 ||
     gitOpBashCount > 0 ||
     otherToolCount > 0 ||
-    editFileCount > 0
+    editFileCount > 0 ||
+    frameCount > 0
 
   const readPaths = message.readFilePaths
   const searchArgs = message.searchArgs

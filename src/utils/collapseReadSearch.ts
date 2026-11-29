@@ -1000,6 +1000,9 @@ function mergeCollapsedGroups(
   if (source.otherToolCount) {
     target.otherToolCount = (target.otherToolCount ?? 0) + source.otherToolCount
   }
+  if (source.frameCount) {
+    target.frameCount = (target.frameCount ?? 0) + source.frameCount
+  }
   if (source.editFileCount) {
     target.editFileCount = (target.editFileCount ?? 0) + source.editFileCount
   }
@@ -1132,6 +1135,9 @@ export function collapseForFocusView(
             if (stats.otherToolCount) {
               summary.otherToolCount =
                 (summary.otherToolCount ?? 0) + stats.otherToolCount
+            }
+            if (stats.frameCount) {
+              summary.frameCount = (summary.frameCount ?? 0) + stats.frameCount
             }
           }
         }
