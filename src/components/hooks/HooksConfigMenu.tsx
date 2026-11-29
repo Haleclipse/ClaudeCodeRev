@@ -32,6 +32,7 @@ import {
 } from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { SelectEventMode } from './SelectEventMode.js'
 import { SelectHookMode } from './SelectHookMode.js'
 import { SelectMatcherMode } from './SelectMatcherMode.js'
@@ -214,7 +215,9 @@ export function HooksConfigMenu({ toolNames, onExit }: Props): React.ReactNode {
       <Dialog
         title="Hook Configuration - Disabled"
         onCancel={handleExit}
-        inputGuide={() => <Text>Esc to close</Text>}
+        inputGuide={() => (
+          <KeyboardShortcutHint chord="escape" action="close" />
+        )}
       >
         <Box flexDirection="column" gap={1}>
           <Box flexDirection="column">

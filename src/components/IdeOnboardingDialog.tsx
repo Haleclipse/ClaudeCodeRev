@@ -11,6 +11,7 @@ import {
   toIDEDisplayName,
 } from '../utils/ide.js'
 import { Dialog } from './design-system/Dialog.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 interface Props {
   onDone: () => void
@@ -80,7 +81,7 @@ export function IdeOnboardingDialog({
       </Dialog>
       <Box paddingX={1}>
         <Text dimColor italic>
-          Press Enter to continue
+          Press <KeyboardShortcutHint chord="enter" action="continue" />
         </Text>
       </Box>
     </>

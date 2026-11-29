@@ -538,8 +538,8 @@ export function MCPRemoteServerMenu({
         )}
         <Box marginLeft={3}>
           <Text dimColor>
-            Return here after authenticating in your browser. Press Esc to go
-            back.
+            Return here after authenticating in your browser. Press{' '}
+            <KeyboardShortcutHint chord="escape" action="go back" />.
           </Text>
         </Box>
       </Box>
@@ -653,7 +653,13 @@ export function MCPRemoteServerMenu({
             </Text>
             <Box marginLeft={3} flexDirection="column">
               <Text color="permission">
-                Press <Text bold>Enter</Text> to open the browser.
+                Press{' '}
+                <KeyboardShortcutHint
+                  chord="enter"
+                  action="open the browser"
+                  bold
+                />
+                .
               </Text>
               <Text dimColor italic>
                 <ConfigurableShortcutHint

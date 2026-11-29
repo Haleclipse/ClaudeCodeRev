@@ -264,7 +264,13 @@ export function ModelPicker({
               <EffortLevelIndicator effort={displayEffort} />{' '}
               {capitalize(displayEffort)} effort
               {displayEffort === focusedDefaultEffort ? ` (default)` : ``}{' '}
-              <Text color="subtle">← → to adjust</Text>
+              <Text color="subtle">
+                <KeyboardShortcutHint
+                  chord={['left', 'right']}
+                  action="adjust"
+                  format={{ arrowSep: ' ' }}
+                />
+              </Text>
             </Text>
           ) : (
             <Text color="subtle">

@@ -4,6 +4,8 @@ import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { SettingsJson } from '../../utils/settings/types.js'
 import { Select } from '../CustomSelect/index.js'
+import { Byline } from '../design-system/Byline.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
 import {
   extractDangerousSettings,
@@ -79,7 +81,10 @@ export function ManagedSettingsSecurityDialog({
           {exitState.pending ? (
             <>Press {exitState.keyName} again to exit</>
           ) : (
-            <>Enter to confirm · Esc to exit</>
+            <Byline>
+              <KeyboardShortcutHint chord="enter" action="confirm" />
+              <KeyboardShortcutHint chord="escape" action="exit" />
+            </Byline>
           )}
         </Text>
       </Box>

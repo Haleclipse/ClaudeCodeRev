@@ -19,6 +19,8 @@ import type {
 } from '../../services/oauth/types.js'
 import { count } from '../../utils/array.js'
 import { logError } from '../../utils/log.js'
+import { Byline } from '../design-system/Byline.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../design-system/Pane.js'
 
 type PassStatus = {
@@ -135,7 +137,7 @@ export function Passes({ onDone }: Props): React.ReactNode {
             {exitState.pending ? (
               <>Press {exitState.keyName} again to exit</>
             ) : (
-              <>Esc to cancel</>
+              <KeyboardShortcutHint chord="escape" action="cancel" />
             )}
           </Text>
         </Box>
@@ -152,7 +154,7 @@ export function Passes({ onDone }: Props): React.ReactNode {
             {exitState.pending ? (
               <>Press {exitState.keyName} again to exit</>
             ) : (
-              <>Esc to cancel</>
+              <KeyboardShortcutHint chord="escape" action="cancel" />
             )}
           </Text>
         </Box>
@@ -232,7 +234,10 @@ export function Passes({ onDone }: Props): React.ReactNode {
             {exitState.pending ? (
               <>Press {exitState.keyName} again to exit</>
             ) : (
-              <>Enter to copy link · Esc to cancel</>
+              <Byline>
+                <KeyboardShortcutHint chord="enter" action="copy link" />
+                <KeyboardShortcutHint chord="escape" action="cancel" />
+              </Byline>
             )}
           </Text>
         </Box>

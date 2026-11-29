@@ -4,6 +4,7 @@ import { Box, Text, type TextProps } from '../../ink.js'
 import { useAppState } from '../../state/AppState.js'
 import { getRunningTeammatesSorted } from '../../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
 import { formatNumber } from '../../utils/format.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { TeammateSpinnerLine } from './TeammateSpinnerLine.js'
 import { TEAMMATE_SELECT_HINT } from './teammateSelectHint.js'
 
@@ -91,7 +92,14 @@ export function TeammateSpinnerTree({
             <Text dimColor> · {TEAMMATE_SELECT_HINT}</Text>
           )}
           {isLeaderSelected && !isLeaderForegrounded && (
-            <Text dimColor> · enter to view</Text>
+            <Text dimColor>
+              {' · '}
+              <KeyboardShortcutHint
+                chord="enter"
+                action="view"
+                format={{ keyCase: 'lower' }}
+              />
+            </Text>
           )}
         </Box>
       }
@@ -124,7 +132,16 @@ function HideRow({ isSelected }: { isSelected: boolean }): React.ReactNode {
       <Text dimColor={!isSelected} bold={isSelected}>
         hide
       </Text>
-      {isSelected && <Text dimColor> · enter to collapse</Text>}
+      {isSelected && (
+        <Text dimColor>
+          {' · '}
+          <KeyboardShortcutHint
+            chord="enter"
+            action="collapse"
+            format={{ keyCase: 'lower' }}
+          />
+        </Text>
+      )}
     </Box>
   )
 }

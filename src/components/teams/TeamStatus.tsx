@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { Text } from '../../ink.js'
 import { useAppState } from '../../state/AppState.js'
+import { count } from '../../utils/array.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 
 type Props = {
   teamsSelected: boolean
@@ -19,8 +21,7 @@ export function TeamStatus({
 
   // Derive teammate count from teamContext (no filesystem I/O needed)
   const totalTeammates = teamContext
-    ? Object.values(teamContext.teammates).filter(t => t.name !== 'team-lead')
-        .length
+    ? count(Object.values(teamContext.teammates), t => t.name !== 'team-lead')
     : 0
 
   if (totalTeammates === 0) {
@@ -31,7 +32,9 @@ export function TeamStatus({
     showHint && teamsSelected ? (
       <>
         <Text dimColor>· </Text>
-        <Text dimColor>Enter to view</Text>
+        <Text dimColor>
+          <KeyboardShortcutHint chord="enter" action="view" />
+        </Text>
       </>
     ) : null
 

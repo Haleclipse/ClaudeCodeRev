@@ -20,7 +20,9 @@ import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../state/AppState.js'
 import { saveGlobalConfig } from '../utils/config.js'
 import { getBranch } from '../utils/git.js'
+import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 type Props = {
   onDone: () => void
@@ -152,7 +154,11 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
         )}
         {footerText && <Text dimColor>{footerText}</Text>}
         <Text dimColor>
-          d to disconnect · space for QR code · Enter/Esc to close
+          <Byline>
+            <KeyboardShortcutHint chord="d" action="disconnect" />
+            <Text>space for QR code</Text>
+            <KeyboardShortcutHint chord={['enter', 'escape']} action="close" />
+          </Byline>
         </Text>
       </Box>
     </Dialog>

@@ -11,6 +11,7 @@ import {
   type IndividualHookConfig,
 } from '../../utils/hooks/hooksSettings.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 
 type Props = {
   selectedHook: IndividualHookConfig
@@ -27,7 +28,9 @@ export function ViewHookMode({
     <Dialog
       title="Hook details"
       onCancel={onCancel}
-      inputGuide={() => <Text>Esc to go back</Text>}
+      inputGuide={() => (
+        <KeyboardShortcutHint chord="escape" action="go back" />
+      )}
     >
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">

@@ -4,6 +4,8 @@ import { Box, Text } from '../ink.js'
 import { getCwd } from '../utils/cwd.js'
 import { isSupportedVSCodeTerminal } from '../utils/ide.js'
 import { Select } from './CustomSelect/index.js'
+import { Byline } from './design-system/Byline.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { Pane } from './design-system/Pane.js'
 import type {
   PermissionOption,
@@ -90,10 +92,13 @@ export function ShowInIDEPrompt<A>({
         </Box>
         <Box marginTop={1}>
           <Text dimColor>
-            Esc to cancel
-            {((focusedOption === 'yes' && !yesInputMode) ||
-              (focusedOption === 'no' && !noInputMode)) &&
-              ' · Tab to amend'}
+            <Byline>
+              <KeyboardShortcutHint chord="escape" action="cancel" />
+              {((focusedOption === 'yes' && !yesInputMode) ||
+                (focusedOption === 'no' && !noInputMode)) && (
+                <KeyboardShortcutHint chord="tab" action="amend" />
+              )}
+            </Byline>
           </Text>
         </Box>
       </Box>

@@ -58,7 +58,9 @@ import {
 import { count } from '../utils/array.js'
 import { formatRelativeTimeAgo, truncate } from '../utils/format.js'
 import type { Theme } from '../utils/theme.js'
+import { Byline } from './design-system/Byline.js'
 import { Divider } from './design-system/Divider.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 type RestoreOption =
   | 'both'
@@ -614,10 +616,12 @@ export function MessageSelector({
             {exitState.pending ? (
               <>Press {exitState.keyName} again to exit</>
             ) : (
-              <>
-                {!error && hasMessagesToSelect && 'Enter to continue · '}Esc to
-                exit
-              </>
+              <Byline>
+                {!error && hasMessagesToSelect && (
+                  <KeyboardShortcutHint chord="enter" action="continue" />
+                )}
+                <KeyboardShortcutHint chord="escape" action="exit" />
+              </Byline>
             )}
           </Text>
         )}

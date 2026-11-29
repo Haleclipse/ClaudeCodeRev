@@ -6,6 +6,7 @@ import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import TextInput from '../TextInput.js'
 
 type Props = {
@@ -67,10 +68,21 @@ export function StopHookDialog({
     }
     return (
       <Byline>
-        <Text>
-          Enter to {focus === 'delete' ? 'delete hook' : deleting ? 'delete hook' : existingHookPresent ? 'update hook' : 'add hook'}
-        </Text>
-        {existingHookPresent ? <Text>Tab to switch focus</Text> : null}
+        <KeyboardShortcutHint
+          chord="enter"
+          action={
+            focus === 'delete'
+              ? 'delete hook'
+              : deleting
+                ? 'delete hook'
+                : existingHookPresent
+                  ? 'update hook'
+                  : 'add hook'
+          }
+        />
+        {existingHookPresent ? (
+          <KeyboardShortcutHint chord="tab" action="switch focus" />
+        ) : null}
         <ConfigurableShortcutHint
           action="confirm:no"
           context="Settings"

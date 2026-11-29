@@ -7,6 +7,7 @@
 import * as React from 'react'
 import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js'
 import { Box, Text } from '../../ink.js'
+import { uniq } from '../../utils/array.js'
 import {
   type HookSource,
   hookSourceInlineDisplayString,
@@ -15,6 +16,7 @@ import {
 import { plural } from '../../utils/stringUtils.js'
 import { Select } from '../CustomSelect/select.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 
 type MatcherWithSource = {
   matcher: string
@@ -46,7 +48,7 @@ export function SelectMatcherMode({
   const matchersWithSources: MatcherWithSource[] = React.useMemo(() => {
     return matchersForSelectedEvent.map(matcher => {
       const hooks = hooksByEventAndMatcher[selectedEvent]?.[matcher] || []
-      const sources = Array.from(new Set(hooks.map(h => h.source)))
+      const sources = uniq(hooks.map(h => h.source))
       return {
         matcher,
         sources,
@@ -61,7 +63,9 @@ export function SelectMatcherMode({
         title={`${selectedEvent} - Matchers`}
         subtitle={eventDescription}
         onCancel={onCancel}
-        inputGuide={() => <Text>Esc to go back</Text>}
+        inputGuide={() => (
+          <KeyboardShortcutHint chord="escape" action="go back" />
+        )}
       >
         <Box flexDirection="column" gap={1}>
           <Text dimColor>No hooks configured for this event.</Text>
