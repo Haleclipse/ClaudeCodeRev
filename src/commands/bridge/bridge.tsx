@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { getBridgeAccessToken } from '../../bridge/bridgeConfig.js'
 import { getBridgeDisabledReason } from '../../bridge/bridgeEnabled.js'
-import { checkReplBridgeMinVersion } from '../../bridge/envLessBridgeConfig.js'
+import { checkReplBridgeMinVersion } from '../../bridge/replBridgeConfig.js'
 import {
   BRIDGE_LOGIN_INSTRUCTION,
   REMOTE_CONTROL_DISCONNECTED_MSG,

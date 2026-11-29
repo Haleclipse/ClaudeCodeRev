@@ -137,7 +137,7 @@ export function isCseShimEnabled(): boolean {
  * Returns an error message if the current CLI version is below the
  * minimum required for the v1 (env-based) Remote Control path, or null if the
  * version is fine. The v2 (env-less) path uses checkReplBridgeMinVersion()
- * in envLessBridgeConfig.ts instead — the two implementations have independent
+ * in replBridgeConfig.ts instead — the two implementations have independent
  * version floors.
  *
  * Uses cached (non-blocking) GrowthBook config. If GrowthBook hasn't

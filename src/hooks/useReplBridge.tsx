@@ -191,7 +191,7 @@ export function useReplBridge(
           // Dynamic import so the module is tree-shaken in external builds
           const { initReplBridge } = await import('../bridge/initReplBridge.js')
           const { shouldShowAppUpgradeMessage } = await import(
-            '../bridge/envLessBridgeConfig.js'
+            '../bridge/replBridgeConfig.js'
           )
 
           // When a user message arrives from claude.ai, inject it into the REPL.

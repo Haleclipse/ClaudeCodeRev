@@ -63,10 +63,10 @@ import {
 import { isBridgeEnabledBlocking, isCseShimEnabled } from './bridgeEnabled.js'
 import { updateBridgeSessionTitle } from './createSession.js'
 import { logBridgeSkip } from './debugUtils.js'
-import { checkReplBridgeMinVersion } from './envLessBridgeConfig.js'
 import { syncTranscriptToServer } from './persistenceSync.js'
 import { initEnvLessBridgeCore } from './remoteBridgeCore.js'
 import type { BridgeState, ReplBridgeHandle } from './replBridge.js'
+import { checkReplBridgeMinVersion } from './replBridgeConfig.js'
 import type {
   InternalEventReaders,
   InternalEventWriter,

@@ -47,7 +47,7 @@ import {
 import {
   getReplBridgeConfig,
   type EnvLessBridgeConfig,
-} from './envLessBridgeConfig.js'
+} from './replBridgeConfig.js'
 import {
   handleIngressMessage,
   handleServerControlRequest,
