@@ -238,7 +238,10 @@ import {
   setMcpServerEnabled,
 } from 'src/services/mcp/config.js'
 import {
+  getOAuthCallbackSubmitter,
+  getPendingOAuthFlow,
   performMCPOAuthFlow,
+  registerPendingOAuthFlow,
   revokeServerTokens,
 } from 'src/services/mcp/auth.js'
 import {
@@ -2913,15 +2916,10 @@ function runHeadlessStreaming(
     })
   })
 
-  // Track active OAuth flows per server so we can abort a previous flow
-  // when a new mcp_authenticate request arrives for the same server.
-  const activeOAuthFlows = new Map<string, AbortController>()
-  // Track manual callback URL submit functions for active OAuth flows.
-  // Used when localhost is not reachable (e.g., browser-based IDEs).
-  const oauthCallbackSubmitters = new Map<
-    string,
-    (callbackUrl: string) => void
-  >()
+  // In-flight OAuth flows and their manual callback URL submitters are
+  // tracked by services/mcp/auth.ts (performMCPOAuthFlow aborts a previous
+  // flow on the same redirect port; getOAuthCallbackSubmitter /
+  // getPendingOAuthFlow look them up per server).
   // Track servers where the manual callback was actually invoked (so the
   // automatic reconnect path knows to skip — the extension will reconnect).
   const oauthManualCallbackUsed = new Set<string>()
@@ -3460,11 +3458,6 @@ function runHeadlessStreaming(
             )
           } else {
             try {
-              // Abort any previous in-flight OAuth flow for this server
-              activeOAuthFlows.get(serverName)?.abort()
-              const controller = new AbortController()
-              activeOAuthFlows.set(serverName, controller)
-
               // Capture the auth URL from the callback
               let resolveAuthUrl: (url: string) => void
               const authUrlPromise = new Promise<string>(resolve => {
@@ -3476,12 +3469,9 @@ function runHeadlessStreaming(
                 serverName,
                 config,
                 url => resolveAuthUrl!(url),
-                controller.signal,
+                undefined,
                 {
                   skipBrowserOpen: true,
-                  onWaitingForCallback: submit => {
-                    oauthCallbackSubmitters.set(serverName, submit)
-                  },
                 },
               )
 
@@ -3506,6 +3496,7 @@ function runHeadlessStreaming(
               // Don't swallow errors — the callback handler needs to detect
               // auth failures and report them to the caller.
               oauthAuthPromises.set(serverName, oauthPromise)
+              registerPendingOAuthFlow(serverName, oauthPromise)
 
               // Handle background completion — reconnect after auth.
               // When manual callback is used, skip the reconnect here;
@@ -3583,9 +3574,7 @@ function runHeadlessStreaming(
                 })
                 .finally(() => {
                   // Clean up only if this is still the active flow
-                  if (activeOAuthFlows.get(serverName) === controller) {
-                    activeOAuthFlows.delete(serverName)
-                    oauthCallbackSubmitters.delete(serverName)
+                  if (oauthAuthPromises.get(serverName) === oauthPromise) {
                     oauthManualCallbackUsed.delete(serverName)
                     oauthAuthPromises.delete(serverName)
                   }
@@ -3597,7 +3586,7 @@ function runHeadlessStreaming(
           }
         } else if (message.request.subtype === 'mcp_oauth_callback_url') {
           const { serverName, callbackUrl } = message.request
-          const submit = oauthCallbackSubmitters.get(serverName)
+          const submit = getOAuthCallbackSubmitter(serverName)
           if (submit) {
             // Validate the callback URL before submitting. The submit
             // callback in auth.ts silently ignores URLs missing a code
@@ -3623,7 +3612,9 @@ function runHeadlessStreaming(
               // Wait for auth (token exchange) to complete before responding.
               // Reconnect is handled by the extension via handleAuthDone →
               // mcp_reconnect (which updates dynamicMcpState for tools).
-              const authPromise = oauthAuthPromises.get(serverName)
+              const authPromise =
+                oauthAuthPromises.get(serverName) ??
+                getPendingOAuthFlow(serverName)
               if (authPromise) {
                 try {
                   await authPromise
