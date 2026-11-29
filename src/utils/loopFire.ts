@@ -26,17 +26,28 @@ import { getErrnoCode, isFsInaccessible } from './errors.js'
 
 export const AUTONOMOUS_LOOP_PREAMBLE: string = autonomousLoopMd
 
-const AUTONOMOUS_TICK = `# Autonomous loop tick
+// Suffix appended to every tick text; returns ''.
+function getTickSuffix(): string {
+  return ''
+}
 
-Run the autonomous check using the loop instructions established earlier in this conversation. If you cannot find them, treat this as a no-op tick. The recurring cron will fire the next tick automatically — do not call ${SCHEDULE_WAKEUP_TOOL_NAME} from this tick.`
+function getAutonomousTick(): string {
+  return `# Autonomous loop tick
+
+Run the autonomous check using the loop instructions established earlier in this conversation. If you cannot find them, treat this as a no-op tick. The recurring cron will fire the next tick automatically — do not call ${SCHEDULE_WAKEUP_TOOL_NAME} from this tick.${getTickSuffix()}`
+}
+
 const DYNAMIC_MONITOR_HINT = `
 
 If a ${MONITOR_TOOL_NAME} is armed (check ${TASK_LIST_TOOL_NAME}), keep \`delaySeconds\` at 1200–1800s — the ${MONITOR_TOOL_NAME} is the wake signal and this is only the fallback heartbeat. If you were woken by a \`<task-notification>\`, handle the event before rescheduling. To stop the loop, also ${TASK_STOP_TOOL_NAME} the monitor (use ${TASK_LIST_TOOL_NAME} to find its task ID if no longer in context).`
-const AUTONOMOUS_TICK_DYNAMIC = `# Autonomous loop tick (dynamic pacing)
+
+function getAutonomousTickDynamic(): string {
+  return `# Autonomous loop tick (dynamic pacing)
 
 Run the autonomous check using the loop instructions established earlier in this conversation. If you cannot find them, treat this as a no-op tick.
 
-You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive, call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${AUTONOMOUS_LOOP_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}`
+You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive, call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${AUTONOMOUS_LOOP_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}${getTickSuffix()}`
+}
 
 // Whether the autonomous-loop preamble has been delivered, and the last long
 // text (loop.md contents or the preamble) delivered by resolveLoopFileFire.
@@ -60,8 +71,8 @@ export function resolveAutonomousLoopFire(prompt: string): string | null {
   if (!isLoopDefaultPromptEnabled()) return null
   const tick =
     prompt === AUTONOMOUS_LOOP_DYNAMIC_SENTINEL
-      ? AUTONOMOUS_TICK_DYNAMIC
-      : AUTONOMOUS_TICK
+      ? getAutonomousTickDynamic()
+      : getAutonomousTick()
   if (autonomousPreambleDelivered || lastDeliveredLoopContent !== null) {
     return tick
   }
@@ -75,19 +86,29 @@ ${tick}`
 
 export const LOOP_FILE_SENTINEL = '<<loop.md>>'
 export const LOOP_FILE_DYNAMIC_SENTINEL = '<<loop.md-dynamic>>'
-const LOOP_FILE_TICK = `# /loop tick — loop.md tasks
 
-Work the tasks from the loop.md contents established earlier in this conversation. If you cannot find them, treat this as a no-op tick. The recurring cron will fire the next tick automatically — do not call ${SCHEDULE_WAKEUP_TOOL_NAME} from this tick.`
-const LOOP_FILE_TICK_DYNAMIC = `# /loop tick — loop.md tasks (dynamic pacing)
+function getLoopFileTick(): string {
+  return `# /loop tick — loop.md tasks
+
+Work the tasks from the loop.md contents established earlier in this conversation. If you cannot find them, treat this as a no-op tick. The recurring cron will fire the next tick automatically — do not call ${SCHEDULE_WAKEUP_TOOL_NAME} from this tick.${getTickSuffix()}`
+}
+
+function getLoopFileTickDynamic(): string {
+  return `# /loop tick — loop.md tasks (dynamic pacing)
 
 Work the tasks from the loop.md contents established earlier in this conversation. If you cannot find them, treat this as a no-op tick.
 
-You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive, call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${LOOP_FILE_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}`
-const LOOP_FILE_ABSENT_TICK_DYNAMIC = `# /loop tick — loop.md absent (dynamic pacing)
+You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive, call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${LOOP_FILE_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}${getTickSuffix()}`
+}
+
+function getLoopFileAbsentTickDynamic(): string {
+  return `# /loop tick — loop.md absent (dynamic pacing)
 
 loop.md is not currently present. Run the autonomous check using the loop instructions established earlier in this conversation.
 
-You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive — and to pick up loop.md if it is recreated — call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${LOOP_FILE_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}`
+You scheduled this tick via the ${SCHEDULE_WAKEUP_TOOL_NAME} tool (not a recurring cron). To keep the loop alive — and to pick up loop.md if it is recreated — call ${SCHEDULE_WAKEUP_TOOL_NAME} again at the end of this turn with \`prompt\` set to the literal sentinel \`${LOOP_FILE_DYNAMIC_SENTINEL}\` — otherwise the loop ends after this tick.${DYNAMIC_MONITOR_HINT}${getTickSuffix()}`
+}
+
 const MAX_LOOP_FILE_CHARS = 25_000
 
 function truncateLoopFile(content: string): string {
@@ -134,7 +155,7 @@ export function resolveLoopFileFire(prompt: string): string | null {
   const dynamic = prompt === LOOP_FILE_DYNAMIC_SENTINEL
   const loopFile = readLoopFile()
   if (loopFile) {
-    const reminder = dynamic ? LOOP_FILE_TICK_DYNAMIC : LOOP_FILE_TICK
+    const reminder = dynamic ? getLoopFileTickDynamic() : getLoopFileTick()
     if (lastDeliveredLoopContent === loopFile.content) return reminder
     lastDeliveredLoopContent = loopFile.content
     return `# /loop tick — tasks from ${loopFile.path}
@@ -150,7 +171,7 @@ ${loopFile.content}
 ${reminder}`
   }
   // loop.md is absent: fall back to the autonomous default.
-  const tick = dynamic ? LOOP_FILE_ABSENT_TICK_DYNAMIC : AUTONOMOUS_TICK
+  const tick = dynamic ? getLoopFileAbsentTickDynamic() : getAutonomousTick()
   if (
     lastDeliveredLoopContent === AUTONOMOUS_LOOP_PREAMBLE ||
     autonomousPreambleDelivered

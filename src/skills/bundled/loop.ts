@@ -30,6 +30,12 @@ const loopWakeupModule = feature('LOOP_DYNAMIC')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
+// Suffix appended to step 5 ("To stop the loop") of the dynamic prompts;
+// returns ''.
+function getStopLoopSuffix(): string {
+  return ''
+}
+
 const DEFAULT_INTERVAL = '10m'
 // The whole input is a bare interval (rule 1 with no prompt) or a bare
 // "every N <unit>" clause (rule 2 with no prompt).
@@ -205,7 +211,7 @@ function buildDynamicPrompt(args: string): string {
    - \`reason\`: one short sentence on why you picked that delay.
    - \`prompt\`: the full original /loop input verbatim, prefixed with \`/loop \` so the next firing re-enters this skill and continues the loop. For example, if the user typed \`/loop check the deploy\`, pass \`/loop check the deploy\` as the prompt.
 4. **If you were woken by a \`<task-notification>\`** rather than this prompt: handle the event in the context of the loop task, then call ${SCHEDULE_WAKEUP_TOOL_NAME} again with the same \`prompt\` and the same 1200–1800s \`delaySeconds\` from step 3 — the ${MONITOR_TOOL_NAME} remains the wake signal; this only resets the safety net.
-5. **To stop the loop**, omit the ${SCHEDULE_WAKEUP_TOOL_NAME} call and ${TASK_STOP_TOOL_NAME} any ${MONITOR_TOOL_NAME} you armed (use ${TASK_LIST_TOOL_NAME} to find the task ID if it is no longer in context).
+5. **To stop the loop**, omit the ${SCHEDULE_WAKEUP_TOOL_NAME} call and ${TASK_STOP_TOOL_NAME} any ${MONITOR_TOOL_NAME} you armed (use ${TASK_LIST_TOOL_NAME} to find the task ID if it is no longer in context).${getStopLoopSuffix()}
 6. Briefly confirm: that you're self-pacing, whether a ${MONITOR_TOOL_NAME} is the primary wake signal, that you ran the task now, and what fallback delay you picked.`
   return `# /loop — schedule a recurring or self-paced prompt
 
@@ -315,7 +321,7 @@ The user invoked \`/loop\` with no prompt and no interval. Run the autonomous ch
    - \`reason\`: one short sentence on why you picked that delay.
    - \`prompt\`: the literal string \`${sentinel}\` — the dynamic-mode sentinel expands at fire time to the full instructions (first fire / first fire post-compact / loop.md edited) or a dynamic-pacing-specific short reminder (subsequent fires). Do not pass the full instructions; that is handled automatically.
 4. **If woken by a \`<task-notification>\`** rather than this prompt: handle the event, then call ${SCHEDULE_WAKEUP_TOOL_NAME} again with \`${sentinel}\` and the same 1200–1800s \`delaySeconds\` — the ${MONITOR_TOOL_NAME} remains the wake signal; this only resets the safety net.
-5. **To stop the loop**, omit the ${SCHEDULE_WAKEUP_TOOL_NAME} call and ${TASK_STOP_TOOL_NAME} any ${MONITOR_TOOL_NAME} you armed (use ${TASK_LIST_TOOL_NAME} to find the task ID if it is no longer in context).
+5. **To stop the loop**, omit the ${SCHEDULE_WAKEUP_TOOL_NAME} call and ${TASK_STOP_TOOL_NAME} any ${MONITOR_TOOL_NAME} you armed (use ${TASK_LIST_TOOL_NAME} to find the task ID if it is no longer in context).${getStopLoopSuffix()}
 6. Briefly confirm: ${confirmation}, whether a ${MONITOR_TOOL_NAME} is the primary wake signal, and what fallback delay you picked.`
                 return `${header}
 
