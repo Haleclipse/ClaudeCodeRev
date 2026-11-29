@@ -607,6 +607,17 @@ const HISTORY_STUB = { maybeLoadOlder: (_: ScrollBoxHandle) => {} }
 // https://anthropic.slack.com/archives/C07VBSHV7EV/p1773545449871739
 const RECENT_SCROLL_REPIN_WINDOW_MS = 3000
 
+// Hints shown under the transcript while the model keeps thinking, each
+// after its afterMs of continuous thinking.
+const THINKING_HINTS = [
+  { afterMs: 30_000, text: 'Thinking a bit longer… still working on it…' },
+  {
+    afterMs: 90_000,
+    text: 'This is a harder one… it might take a few more minutes…',
+  },
+  { afterMs: 270_000, text: 'Hang tight… really working through this one…' },
+]
+
 // Use LRU cache to prevent unbounded memory growth
 // 100 files should be sufficient for most coding sessions while preventing
 // memory issues when working across many files in large projects
@@ -2258,6 +2269,21 @@ export function REPL({
       return () => clearTimeout(timer)
     }
   }, [toolPermissionContext.mode, setMessages])
+
+  // Index into THINKING_HINTS of the hint currently shown; -1 = none.
+  const [thinkingHintIndex, setThinkingHintIndex] = useState(-1)
+  useEffect(() => {
+    if (streamMode !== 'thinking' || !isLoading) {
+      setThinkingHintIndex(-1)
+      return
+    }
+    const timers = THINKING_HINTS.map((hint, index) =>
+      setTimeout(setThinkingHintIndex, hint.afterMs, index),
+    )
+    return () => {
+      for (const timer of timers) clearTimeout(timer)
+    }
+  }, [streamMode, isLoading])
 
   // Gated state; holds its initial value in this build.
   const gatedRef = useRef(false)
@@ -6328,6 +6354,15 @@ export function REPL({
                   verbose={verbose}
                 />
               )}
+              {showSpinner &&
+                thinkingHintIndex >= 0 &&
+                streamMode === 'thinking' && (
+                  <Box marginTop={1} paddingLeft={2}>
+                    <Text dimColor>
+                      {figures.pointerSmall} {THINKING_HINTS[thinkingHintIndex]!.text}
+                    </Text>
+                  </Box>
+                )}
               {toolJSX &&
                 !(toolJSX.isLocalJSXCommand && toolJSX.isImmediate) &&
                 !toolJsxCentered && (

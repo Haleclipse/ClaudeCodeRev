@@ -38,10 +38,10 @@ export function useStalledAnimation(
   }
 
   // Calculate stalled intensity based on time since last token
-  // Start showing red after 3 seconds of no new tokens (only when no tools are active)
-  const isStalled = timeSinceLastToken > 3000 && !hasActiveTools
+  // Start showing red after 10 seconds of no new tokens (only when no tools are active)
+  const isStalled = timeSinceLastToken > 10_000 && !hasActiveTools
   const intensity = isStalled
-    ? Math.min((timeSinceLastToken - 3000) / 2000, 1) // Fade over 2 seconds
+    ? Math.min((timeSinceLastToken - 10_000) / 10_000, 1) // Fade over 10 seconds
     : 0
 
   // Smooth intensity transition driven by animation frame ticks

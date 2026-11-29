@@ -17,7 +17,7 @@ import { interpolateColor, toRGBColor } from './utils.js'
 
 const SEP_WIDTH = stringWidth(' · ')
 const THINKING_BARE_WIDTH = stringWidth('thinking')
-const SHOW_TOKENS_AFTER_MS = 30_000
+const SHOW_TOKENS_AFTER_MS = 16_000
 
 // Thinking shimmer constants. Previously lived in a separate ThinkingShimmerText
 // component with its own useAnimationFrame(50) — inlined here to reuse our
@@ -122,12 +122,13 @@ export function SpinnerAnimationRow({
 
   // Suppress stall detection when leader is idle — responseLengthRef and
   // hasActiveTools both track leader state. When viewing an active teammate
-  // while leader is idle, they'd otherwise flag a false stall after 3s.
-  // Treating leaderIsIdle like hasActiveTools resets the stall timer.
+  // while leader is idle, they'd otherwise flag a false stall after 10s.
+  // Treating leaderIsIdle like hasActiveTools resets the stall timer; the
+  // thinking mode is treated the same way.
   const { isStalled, stalledIntensity } = useStalledAnimation(
     time,
     currentResponseLength,
-    hasActiveTools || leaderIsIdle,
+    hasActiveTools || leaderIsIdle || mode === 'thinking',
     reducedMotion,
   )
 
