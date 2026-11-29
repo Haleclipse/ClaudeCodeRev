@@ -60,7 +60,8 @@ import { useTypeahead } from '../../hooks/useTypeahead.js'
 import type { BorderTextOptions } from '../../ink/render-border.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
-import { Box, type ClickEvent, type Key, Text, useInput } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { Box, type ClickEvent, type Key, Text } from '../../ink.js'
 import { useOptionalKeybindingContext } from '../../keybindings/KeybindingContext.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import {
@@ -193,7 +194,8 @@ import { AutoModeOptInDialog } from '../AutoModeOptInDialog.js'
 import { BridgeDialog } from '../BridgeDialog.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import {
-  getVisibleAgentTasks,
+  getDisplayedAgentTasks,
+  remapSelectedIndex,
   useCoordinatorTaskCount,
 } from '../CoordinatorAgentStatus.js'
 import { getEffortNotificationText } from '../EffortIndicator.js'
@@ -519,8 +521,13 @@ function PromptInput({
     }
     return toolPermissionContext
   }, [viewedTeammate, toolPermissionContext])
-  const { historyQuery, setHistoryQuery, historyMatch, historyFailedMatch } =
-    useHistorySearch(
+  const {
+    historyQuery,
+    setHistoryQuery,
+    historyMatch,
+    historyFailedMatch,
+    handleKeyDown: handleHistorySearchKeyDown,
+  } = useHistorySearch(
       entry => {
         setPastedContents(entry.pastedContents)
         void onSubmit(entry.display)
@@ -557,6 +564,7 @@ function PromptInput({
   // First ↓ selects the pill, second ↓ moves to row 0. Prevents double-select
   // of pill + row when both bg tasks (pill) and forked agents (rows) are visible.
   const coordinatorTaskIndex = useAppState(s => s.coordinatorTaskIndex)
+  const taskDecorations = useAppState(s => s.taskDecorations)
   const setCoordinatorTaskIndex = useCallback(
     (v: number | ((prev: number) => number)) =>
       setAppState(prev => {
@@ -581,16 +589,39 @@ function PromptInput({
     [tasks],
   )
   const minCoordinatorIndex = hasBgTaskPill ? -1 : 0
-  // Clamp index when tasks complete and the list shrinks beneath the cursor
+  // Agent rows as shown (subagentStatusLine can hide rows); used to keep the
+  // selection on the same agent when rows come and go.
+  const displayedAgentIds = useMemo(
+    () => getDisplayedAgentTasks(tasks, taskDecorations).map(t => t.id),
+    [tasks, taskDecorations],
+  )
+  const prevDisplayedAgentIdsRef = useRef(displayedAgentIds)
+  // Follow the selected agent when rows change; otherwise clamp index when
+  // tasks complete and the list shrinks beneath the cursor
   useEffect(() => {
-    if (coordinatorTaskIndex >= coordinatorTaskCount) {
+    const prevIds = prevDisplayedAgentIdsRef.current
+    prevDisplayedAgentIdsRef.current = displayedAgentIds
+    const remapped = remapSelectedIndex(
+      coordinatorTaskIndex,
+      prevIds,
+      displayedAgentIds,
+    )
+    if (remapped !== coordinatorTaskIndex) {
+      setCoordinatorTaskIndex(remapped)
+    } else if (coordinatorTaskIndex >= coordinatorTaskCount) {
       setCoordinatorTaskIndex(
         Math.max(minCoordinatorIndex, coordinatorTaskCount - 1),
       )
     } else if (coordinatorTaskIndex < minCoordinatorIndex) {
       setCoordinatorTaskIndex(minCoordinatorIndex)
     }
-  }, [coordinatorTaskCount, coordinatorTaskIndex, minCoordinatorIndex])
+  }, [
+    displayedAgentIds,
+    coordinatorTaskCount,
+    coordinatorTaskIndex,
+    minCoordinatorIndex,
+    setCoordinatorTaskIndex,
+  ])
   const [isPasting, setIsPasting] = useState(false)
   const [isExternalEditorActive, setIsExternalEditorActive] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
@@ -1351,8 +1382,8 @@ function PromptInput({
       }
 
       // Enter in selection modes confirms selection (useBackgroundTaskNavigation).
-      // BaseTextInput's useInput registers before that hook (child effects fire first),
-      // so without this guard Enter would double-fire and auto-submit the suggestion.
+      // BaseTextInput's key handling also sees Enter, so without this guard
+      // Enter would double-fire and auto-submit the suggestion.
       if (state.viewSelectionMode === 'selecting-agent') {
         return
       }
@@ -1512,6 +1543,7 @@ function PromptInput({
     commandArgumentHint,
     inlineGhostText,
     maxColumnWidth,
+    handleKeyDown: handleTypeaheadKeyDown,
   } = useTypeahead({
     commands,
     onInputChange: trackAndSetInput,
@@ -1528,6 +1560,157 @@ function PromptInput({
     onModeChange,
     sessionEnvVars,
   })
+
+  // TextInput's onKeyDownBefore: runs before the input's own key handling.
+  function handleKeyDownBefore(e: KeyboardEvent): void {
+    // Skip all input handling when a full-screen dialog is open. These dialogs
+    // render via early return, but hooks run unconditionally — so without this
+    // guard, Escape inside a dialog leaks to the double-press message-selector.
+    if (
+      showTeamsDialog ||
+      showQuickOpen ||
+      showGlobalSearch ||
+      showHistoryPicker
+    ) {
+      return
+    }
+
+    // History search and typeahead get the key first; stop if they took it
+    handleHistorySearchKeyDown(e)
+    if (e.defaultPrevented || e.didStopImmediatePropagation()) return
+    handleTypeaheadKeyDown(e)
+    if (e.defaultPrevented || e.didStopImmediatePropagation()) return
+
+    // Detect failed Alt shortcuts on macOS (Option key produces special characters)
+    if (getPlatform() === 'macos' && isMacosOptionChar(e.key)) {
+      const shortcut = MACOS_OPTION_SPECIAL_CHARS[e.key]
+      const terminalName = getNativeCSIuTerminalDisplayName()
+      const jsx = terminalName ? (
+        <Text dimColor>
+          To enable {shortcut}, set <Text bold>Option as Meta</Text> in{' '}
+          {terminalName} preferences (⌘,)
+        </Text>
+      ) : (
+        <Text dimColor>To enable {shortcut}, run /terminal-setup</Text>
+      )
+      addNotification({
+        key: 'option-meta-hint',
+        jsx,
+        priority: 'immediate',
+        timeoutMs: 5000,
+      })
+      // Don't return - let the character be typed so user sees the issue
+    }
+
+    // NOTE: ctrl+_, ctrl+g, ctrl+s are handled via Chat context keybindings
+
+    exitSpecialModesOnKey(e)
+
+    // esc is a little overloaded:
+    // - when we're loading a response, it's used to cancel the request
+    // - otherwise, it's used to show the message selector
+    // - when double pressed, it's used to clear the input
+    // - when input is empty, pop from command queue
+
+    // Handle ESC key press
+    if (e.key === 'escape') {
+      if (handleEscapeDismiss()) return
+
+      // If there's an editable queued command, move it to the input for editing when ESC is pressed
+      const hasEditableCommand = queuedCommands.some(isQueuedCommandEditable)
+      if (hasEditableCommand) {
+        void popAllCommandsFromQueue()
+        return
+      }
+
+      if (messages.length > 0 && !input && !isLoading) {
+        doublePressEscFromEmpty()
+      }
+    }
+
+    if (e.key === 'return' && helpOpen) {
+      setHelpOpen(false)
+    }
+  }
+
+  function exitSpecialModesOnKey(e: KeyboardEvent): void {
+    // Exit special modes when backspace/escape/delete/ctrl+u is pressed at cursor position 0
+    if (
+      cursorOffset === 0 &&
+      (e.key === 'escape' ||
+        e.key === 'backspace' ||
+        e.key === 'delete' ||
+        (e.ctrl && e.key === 'u'))
+    ) {
+      onModeChange('prompt')
+      setHelpOpen(false)
+    }
+
+    // Exit help mode when backspace is pressed and input is empty
+    if (helpOpen && input === '' && (e.key === 'backspace' || e.key === 'delete')) {
+      setHelpOpen(false)
+    }
+  }
+
+  // The first steps of the ESC chain; returns true when one of them handled it.
+  function handleEscapeDismiss(): boolean {
+    // Abort active speculation
+    if (speculation.status === 'active') {
+      abortSpeculation(setAppState)
+      return true
+    }
+
+    // Dismiss side question response if visible
+    if (isSideQuestionVisible && onDismissSideQuestion) {
+      onDismissSideQuestion()
+      return true
+    }
+
+    // Close help menu if open
+    if (helpOpen) {
+      setHelpOpen(false)
+      return true
+    }
+
+    return false
+  }
+
+  // Keys while a footer pill is selected (the footer focus Box below).
+  function handleFooterKeyDown(e: KeyboardEvent): void {
+    exitSpecialModesOnKey(e)
+    if (e.ctrl || e.meta) return
+
+    // Vim NORMAL mode with a pill selected: j/k/l/h navigate the footer
+    // instead of typing into the input
+    if (isVimModeEnabled() && vimMode === 'NORMAL') {
+      if (e.key === 'j') {
+        e.preventDefault()
+        return handleFooterDown()
+      }
+      if (e.key === 'k') {
+        e.preventDefault()
+        return handleFooterUp()
+      }
+      if (e.key === 'l') {
+        e.preventDefault()
+        return handleFooterNext()
+      }
+      if (e.key === 'h') {
+        e.preventDefault()
+        return handleFooterPrevious()
+      }
+    }
+
+    // Type-to-exit footer: printable chars while a pill is selected refocus
+    // the input and type the char. Nav keys are captured by useKeybindings,
+    // so anything reaching here is genuinely not a footer action.
+    // onChange clears footerSelection, so no explicit deselect.
+    if ([...e.key].length === 1) {
+      e.preventDefault()
+      onChange(input.slice(0, cursorOffset) + e.key + input.slice(cursorOffset))
+      setCursorOffset(cursorOffset + e.key.length)
+    }
+  }
 
   // Track if prompt suggestion should be shown (computed later with terminal width).
   // Hidden in teammate view — suggestion is leader-context only.
@@ -1604,7 +1787,13 @@ function PromptInput({
   // Covers pill backspace, Ctrl+U, char-by-char deletion — any edit that drops
   // the ref. onImagePaste batches setPastedContents + insertTextAtCursor in the
   // same event, so this effect sees the placeholder already present.
+  // Only runs while an image is pasted.
+  const hasImagePaste = useMemo(
+    () => Object.values(pastedContents).some(c => c.type === 'image'),
+    [pastedContents],
+  )
   useEffect(() => {
+    if (!hasImagePaste) return
     const referencedIds = new Set(parseReferences(input).map(r => r.id))
     setPastedContents(prev => {
       const orphaned = Object.values(prev).filter(
@@ -1615,7 +1804,7 @@ function PromptInput({
       for (const img of orphaned) delete next[img.id]
       return next
     })
-  }, [input, setPastedContents])
+  }, [input, hasImagePaste, setPastedContents])
 
   function onTextPaste(rawText: string) {
     pendingSpaceAfterPillRef.current = false
@@ -2289,8 +2478,8 @@ function PromptInput({
 
   // Footer indicator navigation keybindings. ↑/↓ live here (not in
   // handleHistoryUp/Down) because TextInput focus=false when a pill is
-  // selected — its useInput is inactive, so this is the only path.
-  // The handlers are also used by vim NORMAL-mode j/k/l/h (see useInput below).
+  // selected — it gets no keys, so this is the only path.
+  // The handlers are also used by vim NORMAL-mode j/k/l/h (handleFooterKeyDown).
   function handleFooterUp() {
     // ↑ scrolls within the coordinator task list before leaving the pill
     if (
@@ -2351,6 +2540,7 @@ function PromptInput({
       'footer:next': handleFooterNext,
       'footer:previous': handleFooterPrevious,
       'footer:openSelected': () => {
+        if (helpOpen) setHelpOpen(false)
         if (viewSelectionMode === 'selecting-agent') {
           return
         }
@@ -2367,8 +2557,10 @@ function PromptInput({
             } else if (coordinatorTaskIndex === 0 && coordinatorTaskCount > 0) {
               exitTeammateView(setAppState)
             } else {
-              const selectedTaskId =
-                getVisibleAgentTasks(tasks)[coordinatorTaskIndex - 1]?.id
+              const selectedTaskId = getDisplayedAgentTasks(
+                tasks,
+                taskDecorations,
+              )[coordinatorTaskIndex - 1]?.id
               if (selectedTaskId) {
                 enterTeammateView(selectedTaskId, setAppState)
               } else {
@@ -2404,11 +2596,14 @@ function PromptInput({
         }
       },
       'footer:clearSelection': () => {
+        handleEscapeDismiss()
         selectFooterItem(null)
       },
       'footer:close': () => {
         if (tasksSelected && coordinatorTaskIndex >= 1) {
-          const task = getVisibleAgentTasks(tasks)[coordinatorTaskIndex - 1]
+          const task = getDisplayedAgentTasks(tasks, taskDecorations)[
+            coordinatorTaskIndex - 1
+          ]
           if (!task) return false
           // When the selected row IS the viewed agent, 'x' types into the
           // steering input. Any other row — dismiss it.
@@ -2437,139 +2632,6 @@ function PromptInput({
       isActive: !!footerItemSelected && !isModalOverlayActive,
     },
   )
-
-  useInput((char, key) => {
-    // Skip all input handling when a full-screen dialog is open. These dialogs
-    // render via early return, but hooks run unconditionally — so without this
-    // guard, Escape inside a dialog leaks to the double-press message-selector.
-    if (
-      showTeamsDialog ||
-      showQuickOpen ||
-      showGlobalSearch ||
-      showHistoryPicker
-    ) {
-      return
-    }
-
-    // Detect failed Alt shortcuts on macOS (Option key produces special characters)
-    if (getPlatform() === 'macos' && isMacosOptionChar(char)) {
-      const shortcut = MACOS_OPTION_SPECIAL_CHARS[char]
-      const terminalName = getNativeCSIuTerminalDisplayName()
-      const jsx = terminalName ? (
-        <Text dimColor>
-          To enable {shortcut}, set <Text bold>Option as Meta</Text> in{' '}
-          {terminalName} preferences (⌘,)
-        </Text>
-      ) : (
-        <Text dimColor>To enable {shortcut}, run /terminal-setup</Text>
-      )
-      addNotification({
-        key: 'option-meta-hint',
-        jsx,
-        priority: 'immediate',
-        timeoutMs: 5000,
-      })
-      // Don't return - let the character be typed so user sees the issue
-    }
-
-    // Footer navigation is handled via useKeybindings above (Footer context)
-
-    // Vim NORMAL mode with a pill selected: j/k/l/h navigate the footer
-    // instead of typing into the input
-    if (
-      footerItemSelected &&
-      !isModalOverlayActive &&
-      isVimModeEnabled() &&
-      vimMode === 'NORMAL'
-    ) {
-      if (char === 'j') return handleFooterDown()
-      if (char === 'k') return handleFooterUp()
-      if (char === 'l') return handleFooterNext()
-      if (char === 'h') return handleFooterPrevious()
-    }
-
-    // NOTE: ctrl+_, ctrl+g, ctrl+s are handled via Chat context keybindings above
-
-    // Type-to-exit footer: printable chars while a pill is selected refocus
-    // the input and type the char. Nav keys are captured by useKeybindings
-    // above, so anything reaching here is genuinely not a footer action.
-    // onChange clears footerSelection, so no explicit deselect.
-    if (
-      footerItemSelected &&
-      char &&
-      !key.ctrl &&
-      !key.meta &&
-      !key.escape &&
-      !key.return
-    ) {
-      onChange(input.slice(0, cursorOffset) + char + input.slice(cursorOffset))
-      setCursorOffset(cursorOffset + char.length)
-      return
-    }
-
-    // Exit special modes when backspace/escape/delete/ctrl+u is pressed at cursor position 0
-    if (
-      cursorOffset === 0 &&
-      (key.escape || key.backspace || key.delete || (key.ctrl && char === 'u'))
-    ) {
-      onModeChange('prompt')
-      setHelpOpen(false)
-    }
-
-    // Exit help mode when backspace is pressed and input is empty
-    if (helpOpen && input === '' && (key.backspace || key.delete)) {
-      setHelpOpen(false)
-    }
-
-    // esc is a little overloaded:
-    // - when we're loading a response, it's used to cancel the request
-    // - otherwise, it's used to show the message selector
-    // - when double pressed, it's used to clear the input
-    // - when input is empty, pop from command queue
-
-    // Handle ESC key press
-    if (key.escape) {
-      // Abort active speculation
-      if (speculation.status === 'active') {
-        abortSpeculation(setAppState)
-        return
-      }
-
-      // Dismiss side question response if visible
-      if (isSideQuestionVisible && onDismissSideQuestion) {
-        onDismissSideQuestion()
-        return
-      }
-
-      // Close help menu if open
-      if (helpOpen) {
-        setHelpOpen(false)
-        return
-      }
-
-      // Footer selection clearing is now handled via Footer context keybindings
-      // (footer:clearSelection action bound to escape)
-      // If a footer item is selected, let the Footer keybinding handle it
-      if (footerItemSelected) {
-        return
-      }
-
-      // If there's an editable queued command, move it to the input for editing when ESC is pressed
-      const hasEditableCommand = queuedCommands.some(isQueuedCommandEditable)
-      if (hasEditableCommand) {
-        void popAllCommandsFromQueue()
-        return
-      }
-
-      if (messages.length > 0 && !input && !isLoading) {
-        doublePressEscFromEmpty()
-      }
-    }
-
-    if (key.return && helpOpen) {
-      setHelpOpen(false)
-    }
-  })
 
   const swarmBanner = useSwarmBanner()
 
@@ -2917,6 +2979,7 @@ function PromptInput({
 
   const baseProps: BaseTextInputProps = {
     multiline: true,
+    onKeyDownBefore: handleKeyDownBefore,
     onSubmit,
     onChange,
     value: historyMatch
@@ -3025,6 +3088,10 @@ function PromptInput({
 
   return (
     <Box flexDirection="column" marginTop={briefOwnsGap ? 0 : 1}>
+      {/* Takes focus while a footer pill is selected (the input has focus=false) */}
+      {footerItemSelected && !isModalOverlayActive && (
+        <Box tabIndex={0} autoFocus onKeyDown={handleFooterKeyDown} />
+      )}
       {!isFullscreenEnvEnabled() && <PromptInputQueuedCommands />}
       {hasSuppressedDialogs && (
         <Box marginTop={1} marginLeft={2}>

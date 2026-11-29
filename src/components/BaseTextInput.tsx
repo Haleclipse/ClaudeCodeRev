@@ -1,8 +1,10 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { renderPlaceholder } from '../hooks/renderPlaceholder.js'
 import { usePasteHandler } from '../hooks/usePasteHandler.js'
+import type { DOMElement } from '../ink/dom.js'
+import { getFocusManager } from '../ink/focus.js'
 import { useDeclaredCursor } from '../ink/hooks/use-declared-cursor.js'
-import { Ansi, Box, Text, useInput } from '../ink.js'
+import { Ansi, Box, Text } from '../ink.js'
 import type {
   BaseInputState,
   BaseTextInputProps,
@@ -30,7 +32,12 @@ export function BaseTextInput({
   hidePlaceholderText,
   ...props
 }: BaseTextInputComponentProps): React.ReactNode {
-  const { onInput, renderedValue, cursorLine, cursorColumn } = inputState
+  const {
+    handleKeyDown: handleInputKeyDown,
+    renderedValue,
+    cursorLine,
+    cursorColumn,
+  } = inputState
 
   // Park the native terminal cursor at the input caret. Terminal emulators
   // position IME preedit text at the physical cursor, and screen readers /
@@ -44,15 +51,21 @@ export function BaseTextInput({
     column: cursorColumn,
     active: Boolean(props.focus && props.showCursor && terminalFocus),
   })
+  // The same Box is also the focus target for keyboard and paste events.
+  const boxRef = useRef<DOMElement | null>(null)
+  const setBoxRef = (node: DOMElement | null) => {
+    boxRef.current = node
+    cursorRef(node)
+  }
 
-  const { wrappedOnInput, isPasting } = usePasteHandler({
+  // onKeyDownBefore runs first; if it prevents default or stops immediate
+  // propagation, the input state never sees the key.
+  const { handleKeyDown, handlePaste, isPasting } = usePasteHandler({
     onPaste: props.onPaste,
-    onInput: (input, key) => {
-      // Prevent Enter key from triggering submission during paste
-      if (isPasting && key.return) {
-        return
-      }
-      onInput(input, key)
+    handleKeyDown: e => {
+      props.onKeyDownBefore?.(e)
+      if (e.defaultPrevented || e.didStopImmediatePropagation()) return
+      handleInputKeyDown(e)
     },
     onImagePaste: props.onImagePaste,
   })
@@ -65,6 +78,14 @@ export function BaseTextInput({
     }
   }, [isPasting, onIsPastingChange])
 
+  // Take focus whenever the input becomes focused
+  const isFocused = props.focus !== false
+  useEffect(() => {
+    if (isFocused && boxRef.current) {
+      getFocusManager(boxRef.current).focus(boxRef.current)
+    }
+  }, [isFocused])
+
   const { showPlaceholder, renderedPlaceholder } = renderPlaceholder({
     placeholder: props.placeholder,
     value: props.value,
@@ -75,7 +96,9 @@ export function BaseTextInput({
     hidePlaceholderText,
   })
 
-  useInput(wrappedOnInput, { isActive: props.focus })
+  const focusProps = isFocused
+    ? { tabIndex: 0, autoFocus: true, onKeyDown: handleKeyDown, onPaste: handlePaste }
+    : {}
 
   // Show argument hint only when we have a value and the hint is provided
   // Only show the argument hint when:
@@ -123,7 +146,7 @@ export function BaseTextInput({
 
   if (hasHighlights) {
     return (
-      <Box ref={cursorRef}>
+      <Box ref={setBoxRef} {...focusProps}>
         <HighlightedInput
           text={renderedValue}
           highlights={filteredHighlights}
@@ -140,7 +163,7 @@ export function BaseTextInput({
   }
 
   return (
-    <Box ref={cursorRef}>
+    <Box ref={setBoxRef} {...focusProps}>
       <Text wrap="truncate-end" dimColor={props.dimColor}>
         {showPlaceholder && props.placeholderElement ? (
           props.placeholderElement

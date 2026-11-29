@@ -222,7 +222,9 @@ export function Tabs({
       <Box
         flexDirection="column"
         tabIndex={0}
-        autoFocus
+        // With initialHeaderFocused=false the container doesn't take focus
+        // on mount.
+        autoFocus={initialHeaderFocused}
         onKeyDown={handleKeyDown}
         // flexShrink=0 inside modal slot — the modal's absolute Box has no
         // explicit height (grows to fit, maxHeight cap), so flexGrow=1 here
