@@ -6,6 +6,7 @@ import { useSettings } from '../../hooks/useSettings.js'
 import { Text, useAnimationFrame } from '../../ink.js'
 import { count } from '../../utils/array.js'
 import { getRainbowColor } from '../../utils/thinking.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 
 const TICK_MS = 80
 
@@ -127,7 +128,10 @@ function ReviewRainbowLine({
       <>
         <Text color="background">{DIAMOND_FILLED} </Text>
         <RainbowText text="ultrareview" phase={0} />
-        <Text dimColor> ready · shift+↓ to view</Text>
+        <Text dimColor>
+          {' ready · '}
+          <KeyboardShortcutHint chord="shift+down" action="view" />
+        </Text>
       </>
     )
   }

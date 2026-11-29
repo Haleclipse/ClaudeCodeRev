@@ -3,6 +3,7 @@ import {
   type OptionWithDescription,
   Select,
 } from '../../components/CustomSelect/index.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import { Spinner } from '../../components/Spinner.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
@@ -375,7 +376,7 @@ export function It2SetupPrompt({
               {exitState.pending ? (
                 <>Press {exitState.keyName} again to exit</>
               ) : (
-                <>Esc to cancel</>
+                <KeyboardShortcutHint chord="escape" action="cancel" />
               )}
             </Text>
           )}

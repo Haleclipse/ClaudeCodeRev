@@ -1,5 +1,6 @@
 import React from 'react'
 import { z } from 'zod/v4'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js'
 import { FallbackToolUseRejectedMessage } from '../../components/FallbackToolUseRejectedMessage.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
@@ -382,7 +383,7 @@ export const TaskOutputTool: Tool<InputSchema, TaskOutputToolOutput> =
     },
 
     renderToolUseProgressMessage(progressMessages) {
-      const lastProgress = progressMessages[progressMessages.length - 1]
+      const lastProgress = progressMessages.at(-1)
       const progressData = lastProgress?.data as
         | { taskDescription?: string; taskType?: string }
         | undefined
@@ -394,7 +395,14 @@ export const TaskOutputTool: Tool<InputSchema, TaskOutputToolOutput> =
           )}
           <Text>
             &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Waiting for task{' '}
-            <Text dimColor>(esc to give additional instructions)</Text>
+            <Text dimColor>
+              <KeyboardShortcutHint
+                chord="escape"
+                action="give additional instructions"
+                parens
+                format={{ keyCase: 'lower' }}
+              />
+            </Text>
           </Text>
         </Box>
       )
