@@ -45,7 +45,7 @@ export function UserTextMessage({
   isTranscriptMode,
   timestamp,
 }: Props): React.ReactNode {
-  if (param.text.trim() === NO_CONTENT_MESSAGE) {
+  if (!param.text || param.text.trim() === NO_CONTENT_MESSAGE) {
     return null
   }
 
