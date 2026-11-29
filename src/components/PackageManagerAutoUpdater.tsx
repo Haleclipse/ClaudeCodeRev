@@ -4,6 +4,7 @@ import { useInterval } from 'usehooks-ts'
 import { Text } from '../ink.js'
 import {
   type AutoUpdaterResult,
+  getLatestVersionForHomebrew,
   getLatestVersionFromGcs,
   getMaxVersion,
   shouldSkipVersion,
@@ -54,13 +55,17 @@ export function PackageManagerAutoUpdater({ verbose }: Props): React.ReactNode {
     // Homebrew installs follow the cask's channel: claude-code@latest →
     // latest, any other cask → stable
     let channel = configuredChannel
+    let cask: string | null = null
     if (pm === 'homebrew') {
-      const cask = getHomebrewCaskName()
+      cask = getHomebrewCaskName()
       setHomebrewCask(cask)
       channel = cask === 'claude-code@latest' ? 'latest' : 'stable'
     }
 
-    let latest = await getLatestVersionFromGcs(channel)
+    let latest =
+      pm === 'homebrew'
+        ? await getLatestVersionForHomebrew(cask ?? 'claude-code', channel)
+        : await getLatestVersionFromGcs(channel)
 
     // Check if max version is set (server-side kill switch for auto-updates)
     const maxVersion = await getMaxVersion()
