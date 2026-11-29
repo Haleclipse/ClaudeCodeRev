@@ -14,6 +14,13 @@
 // IMAGE LIMITS
 // =============================================================================
 
+/**
+ * Token budget for pasted / attached images (estimated as base64 length
+ * × 0.125). Larger images are compressed to fit, the same budget images read
+ * via the Read tool are held to.
+ */
+export const IMAGE_TOKEN_BUDGET = 25000
+
 export type ImageLimits = {
   /**
    * Client-side maximum dimensions for image resizing.
@@ -50,13 +57,6 @@ export const DEFAULT_IMAGE_LIMITS: ImageLimits = {
   maxBase64Size: 5 * 1024 * 1024, // 5 MB
   targetRawSize: (5 * 1024 * 1024 * 3) / 4, // 3.75 MB
 }
-
-/**
- * Token budget for pasted / attached images (estimated as base64 length
- * × 0.125). Larger images are compressed to fit, the same budget images read
- * via the Read tool are held to.
- */
-export const IMAGE_TOKEN_BUDGET = 25000
 
 // =============================================================================
 // PDF LIMITS

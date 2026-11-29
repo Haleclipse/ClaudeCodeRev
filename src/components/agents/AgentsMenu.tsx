@@ -71,7 +71,7 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
   const [changes, setChanges] = useState<string[]>([])
   // Prompt being typed in the run-agent dialog
   const [runPrompt, setRunPrompt] = useState('')
-  const [runPromptCursorOffset, setRunPromptCursorOffset] = useState(0)
+  const [runCursorOffset, setRunCursorOffset] = useState(0)
 
   // Live subagent instances per agent type, shown as "● N running" in the
   // list, and the total shown in the Running tab title
@@ -279,7 +279,7 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
         switch (value) {
           case 'run':
             setRunPrompt('')
-            setRunPromptCursorOffset(0)
+            setRunCursorOffset(0)
             setModeState({
               mode: 'run-agent',
               agent: agentToUse,
@@ -486,8 +486,8 @@ export function AgentsMenu({ tools, onExit }: Props): React.ReactNode {
                 focus
                 showCursor
                 columns={columns}
-                cursorOffset={runPromptCursorOffset}
-                onChangeCursorOffset={setRunPromptCursorOffset}
+                cursorOffset={runCursorOffset}
+                onChangeCursorOffset={setRunCursorOffset}
                 placeholder="Describe the task…"
               />
             </Box>
