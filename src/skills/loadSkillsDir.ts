@@ -238,12 +238,12 @@ export function parseSkillFrontmatterFields(
       ? true
       : parseBooleanFrontmatter(frontmatter['user-invocable'])
 
-  const model =
-    frontmatter.model === 'inherit'
-      ? undefined
-      : frontmatter.model
-        ? parseUserSpecifiedModel(frontmatter.model as string)
-        : undefined
+  const modelRaw = frontmatter.model
+  let model: ReturnType<typeof parseUserSpecifiedModel> | undefined
+  if (typeof modelRaw === 'string' && modelRaw.trim().length > 0) {
+    const trimmed = modelRaw.trim()
+    model = trimmed === 'inherit' ? undefined : parseUserSpecifiedModel(trimmed)
+  }
 
   const effortRaw = frontmatter['effort']
   const effort =
@@ -269,8 +269,12 @@ export function parseSkillFrontmatterFields(
     argumentNames: parseArgumentNames(
       frontmatter.arguments as string | string[] | undefined,
     ),
-    whenToUse: frontmatter.when_to_use as string | undefined,
-    version: frontmatter.version as string | undefined,
+    whenToUse:
+      frontmatter.when_to_use != null
+        ? String(frontmatter.when_to_use)
+        : undefined,
+    version:
+      frontmatter.version != null ? String(frontmatter.version) : undefined,
     model,
     disableModelInvocation: parseBooleanFrontmatter(
       frontmatter['disable-model-invocation'],
@@ -278,7 +282,7 @@ export function parseSkillFrontmatterFields(
     userInvocable,
     hooks: parseHooksFromFrontmatter(frontmatter, resolvedName),
     executionContext: frontmatter.context === 'fork' ? 'fork' : undefined,
-    agent: frontmatter.agent as string | undefined,
+    agent: frontmatter.agent != null ? String(frontmatter.agent) : undefined,
     effort,
     shell: parseShellFrontmatter(frontmatter.shell, resolvedName),
   }
@@ -378,8 +382,8 @@ export function createSkillCommand({
       // to forward slashes on Windows so shell commands don't treat them as escapes.
       if (baseDir) {
         const skillDir =
-          process.platform === 'win32' ? baseDir.replace(/\\/g, '/') : baseDir
-        finalContent = finalContent.replace(/\$\{CLAUDE_SKILL_DIR\}/g, skillDir)
+          process.platform === 'win32' ? baseDir.replaceAll('\\', '/') : baseDir
+        finalContent = finalContent.replaceAll('${CLAUDE_SKILL_DIR}', skillDir)
       }
 
       // Replace ${CLAUDE_SESSION_ID} with the current session ID
