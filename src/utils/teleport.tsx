@@ -10,6 +10,7 @@ import {
 } from 'src/services/analytics/index.js'
 import { isPolicyAllowed } from 'src/services/policyLimits/index.js'
 import { z } from 'zod/v4'
+import { isPersistentRemoteSessionEnabled } from '../bridge/bridgeEnabled.js'
 import {
   getTeleportErrors,
   TeleportError,
@@ -788,8 +789,15 @@ export async function teleportFromSessionsAPI(
     // (endpoint not yet deployed, or transient error). Once session-ingress
     // is gone, the fallback becomes a no-op — getSessionLogsViaOAuth will
     // return null too and we fail with "Failed to fetch session logs".
-    // Trusted-device token for getTeleportEvents; never assigned here.
+    // Trusted-device token for getTeleportEvents, read only for persistent
+    // remote sessions.
     let trustedDeviceToken: string | undefined
+    if (isPersistentRemoteSessionEnabled()) {
+      const { readStoredTrustedDeviceToken } = await import(
+        '../bridge/trustedDevice.js'
+      )
+      trustedDeviceToken = readStoredTrustedDeviceToken()
+    }
     let logs = await getTeleportEvents(
       sessionId,
       accessToken,
@@ -818,7 +826,6 @@ export async function teleportFromSessionsAPI(
     logForDebugging(
       `[teleport] Filtered ${logs.length} entries to ${messages.length} messages in ${Date.now() - filterStartTime}ms`,
     )
-    logs.length
 
     // Extract branch info from session data
     onProgress?.('fetching_branch')
@@ -877,7 +884,7 @@ export type PollRemoteSessionResponse = {
 export async function pollRemoteSessionEvents(
   sessionId: string,
   afterId: string | null = null,
-  opts?: { skipMetadata?: boolean; trustedDeviceToken?: string },
+  opts?: { skipMetadata?: boolean },
 ): Promise<PollRemoteSessionResponse> {
   // Long-running local pollers (ultraplan, remote agent tasks) can outlive
   // the access token; refresh before reading it.
@@ -896,9 +903,6 @@ export async function pollRemoteSessionEvents(
     ...getOAuthHeaders(accessToken),
     'anthropic-beta': 'ccr-byoc-2025-07-29',
     'x-organization-uuid': orgUUID,
-  }
-  if (opts?.trustedDeviceToken) {
-    headers['X-Trusted-Device-Token'] = opts.trustedDeviceToken
   }
   const eventsUrl = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}/events`
 

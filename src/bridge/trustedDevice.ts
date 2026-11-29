@@ -31,9 +31,24 @@ import { jsonStringify } from '../utils/slowOperations.js'
  */
 
 const TRUSTED_DEVICE_GATE = 'tengu_sessions_elevated_auth_enforcement'
+const REQUIRE_TRUSTED_DEVICES_POLICY = 'require_trusted_devices'
 
+// Lazy require of the policy limits module (not a static import).
+function getPolicyLimitsModule(): typeof import('../services/policyLimits/index.js') {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  return require('../services/policyLimits/index.js') as typeof import('../services/policyLimits/index.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+}
+
+/**
+ * GrowthBook gate on, and the org's require_trusted_devices policy allowed
+ * (isPolicyAllowed fails open when the policy is unknown or not loaded).
+ */
 export function isTrustedDeviceGateEnabled(): boolean {
-  return getFeatureValue_CACHED_MAY_BE_STALE(TRUSTED_DEVICE_GATE, false)
+  if (!getFeatureValue_CACHED_MAY_BE_STALE(TRUSTED_DEVICE_GATE, false)) {
+    return false
+  }
+  return getPolicyLimitsModule().isPolicyAllowed(REQUIRE_TRUSTED_DEVICES_POLICY)
 }
 
 // Memoized — secureStorage.read() spawns a macOS `security` subprocess (~40ms).
@@ -110,6 +125,14 @@ export async function enrollTrustedDevice(): Promise<void> {
     if (process.env.CLAUDE_TRUSTED_DEVICE_TOKEN) {
       logForDebugging(
         '[trusted-device] CLAUDE_TRUSTED_DEVICE_TOKEN env var is set, skipping enrollment (env var takes precedence)',
+      )
+      return
+    }
+    const policyLimits = getPolicyLimitsModule()
+    await policyLimits.waitForPolicyLimitsToLoad()
+    if (!policyLimits.isPolicyAllowed(REQUIRE_TRUSTED_DEVICES_POLICY)) {
+      logForDebugging(
+        `[trusted-device] Org has not enabled ${REQUIRE_TRUSTED_DEVICES_POLICY}, skipping enrollment`,
       )
       return
     }
