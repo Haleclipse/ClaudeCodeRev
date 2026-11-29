@@ -791,7 +791,7 @@ export function LogSelector({
     try {
       const results = await onAgenticSearch(
         searchQuery,
-        logs,
+        baseFilteredLogs,
         abortController.signal,
       )
       // Check if aborted before updating state
@@ -816,7 +816,7 @@ export function LogSelector({
         query_length: searchQuery.length,
       })
     }
-  }, [searchQuery, onAgenticSearch, isAgenticSearchEnabled, logs])
+  }, [searchQuery, onAgenticSearch, isAgenticSearchEnabled, baseFilteredLogs])
 
   // On reload, cancel and clear agentic / deep search results (keep the query)
   React.useEffect(() => {
