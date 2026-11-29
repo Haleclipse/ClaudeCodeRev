@@ -23,8 +23,9 @@ import {
 } from '../../context/modalContext.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- useInput needed for raw search mode text input
-import { Box, Text, useInput, useTerminalFocus } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { PasteEvent } from '../../ink/events/paste-event.js'
+import { Box, Text, useTerminalFocus } from '../../ink.js'
 import {
   useKeybinding,
   useKeybindings,
@@ -555,6 +556,8 @@ export function ManagePlugins({
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    handleKeyDown: handleSearchKeyDown,
+    handlePaste: handleSearchPaste,
   } = useSearchInput({
     isActive: viewState === 'plugin-list' && isSearchMode,
     onExit: () => {
@@ -648,7 +651,7 @@ export function ManagePlugins({
   // Escape when not in search mode - go back.
   // Excludes confirm-project-uninstall (has its own confirm:no handler in
   // Confirmation context — letting this fire would create competing handlers)
-  // and confirm-data-cleanup (uses raw useInput where n and escape are
+  // and confirm-data-cleanup (uses raw key handling where n and escape are
   // DIFFERENT actions: keep-data vs cancel).
   useKeybinding('confirm:no', handleBack, {
     context: 'Confirmation',
@@ -1306,11 +1309,9 @@ export function ManagePlugins({
           if (!result.success) {
             throw new Error(result.message)
           }
-          // If already up to date, show message and exit
-          if (result.alreadyUpToDate) {
-            setResult(
-              `${selectedPlugin.plugin.name} is already at the latest version (${result.newVersion}).`,
-            )
+          // If already up to date (or skipped), show message and exit
+          if (result.alreadyUpToDate || result.skipped) {
+            setResult(result.message)
             if (onManageComplete) {
               await onManageComplete()
             }
@@ -1852,99 +1853,97 @@ export function ManagePlugins({
   )
 
   // Confirm-data-cleanup: y uninstalls + deletes data dir, n uninstalls + keeps,
-  // esc cancels. Raw useInput because: (1) the Confirmation context maps
+  // esc cancels. Raw key handling because: (1) the Confirmation context maps
   // enter→confirm:yes, which would make Enter delete the data directory — a
   // destructive default the UI text ("y to delete · n to keep") doesn't
   // advertise; (2) unlike confirm-project-uninstall (which uses useKeybindings
   // where n and escape both map to confirm:no), here n and escape are DIFFERENT
-  // actions (keep-data vs cancel), so this deliberately stays on raw useInput.
-  // eslint-disable-next-line custom-rules/prefer-use-keybindings -- raw y/n/esc; Enter must not trigger destructive delete
-  useInput(
-    (input, key) => {
-      if (!selectedPlugin) return
-      const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
-      const pluginScope = selectedPlugin.scope
-      // Dialog is only reachable from the uninstall case (which guards on
-      // isBuiltin), but TS can't track that across viewState transitions.
-      if (
-        !pluginScope ||
-        pluginScope === 'builtin' ||
-        !isInstallableScope(pluginScope)
-      )
-        return
-      const doUninstall = async (deleteDataDir: boolean) => {
-        setIsProcessing(true)
-        setProcessError(null)
-        try {
-          const result = await uninstallPluginOp(
-            pluginId,
-            pluginScope,
-            deleteDataDir,
-          )
-          if (!result.success) throw new Error(result.message)
-          clearAllCaches()
-          const suffix = deleteDataDir ? '' : ' · data preserved'
-          setResult(`${figures.tick} ${result.message}${suffix}`)
-          if (onManageComplete) void onManageComplete()
-          setParentViewState({ type: 'menu' })
-        } catch (e) {
-          setIsProcessing(false)
-          setProcessError(e instanceof Error ? e.message : String(e))
-        }
+  // actions (keep-data vs cancel), so this deliberately stays on raw keys.
+  function handleDataCleanupKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta || isProcessing) return
+    if (!selectedPlugin) return
+    const pluginId = `${selectedPlugin.plugin.name}@${selectedPlugin.marketplace}`
+    const pluginScope = selectedPlugin.scope
+    // Dialog is only reachable from the uninstall case (which guards on
+    // isBuiltin), but TS can't track that across viewState transitions.
+    if (
+      !pluginScope ||
+      pluginScope === 'builtin' ||
+      !isInstallableScope(pluginScope)
+    )
+      return
+    const doUninstall = async (deleteDataDir: boolean) => {
+      setIsProcessing(true)
+      setProcessError(null)
+      try {
+        const result = await uninstallPluginOp(
+          pluginId,
+          pluginScope,
+          deleteDataDir,
+        )
+        if (!result.success) throw new Error(result.message)
+        clearAllCaches()
+        const suffix = deleteDataDir ? '' : ' · data preserved'
+        setResult(`${figures.tick} ${result.message}${suffix}`)
+        if (onManageComplete) void onManageComplete()
+        setParentViewState({ type: 'menu' })
+      } catch (e) {
+        setIsProcessing(false)
+        setProcessError(e instanceof Error ? e.message : String(e))
       }
-      if (input === 'y' || input === 'Y') {
-        void doUninstall(true)
-      } else if (input === 'n' || input === 'N') {
-        void doUninstall(false)
-      } else if (key.escape) {
-        setViewState('plugin-details')
-        setProcessError(null)
-      }
-    },
-    {
-      isActive:
-        typeof viewState === 'object' &&
-        viewState.type === 'confirm-data-cleanup' &&
-        !!selectedPlugin &&
-        !isProcessing,
-    },
-  )
+    }
+    if (e.key === 'y' || e.key === 'Y') {
+      e.preventDefault()
+      void doUninstall(true)
+    } else if (e.key === 'n' || e.key === 'N') {
+      e.preventDefault()
+      void doUninstall(false)
+    } else if (e.key === 'escape') {
+      e.preventDefault()
+      setViewState('plugin-details')
+      setProcessError(null)
+    }
+  }
 
   // Reset selection when search query changes
   React.useEffect(() => {
     setSelectedIndex(0)
   }, [searchQuery])
 
-  // Handle input for entering search mode (text input handled by useSearchInput hook)
-  // eslint-disable-next-line custom-rules/prefer-use-keybindings -- useInput needed for raw search mode text input
-  useInput(
-    (input, key) => {
-      const keyIsNotCtrlOrMeta = !key.ctrl && !key.meta
-      if (isSearchMode) {
-        // Text input is handled by useSearchInput hook
-        return
-      }
+  // Search mode gets every key; otherwise '/' or any printable character
+  // enters search mode
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (isSearchMode) {
+      handleSearchKeyDown(e)
+      return
+    }
+    if (e.ctrl || e.meta) return
+    if (e.key === '/') {
+      e.preventDefault()
+      setIsSearchMode(true)
+      setSearchQuery('')
+      setSelectedIndex(0)
+    } else if (e.key.length === 1 && e.key !== ' ') {
+      e.preventDefault()
+      setIsSearchMode(true)
+      setSearchQuery(e.key)
+      setSelectedIndex(0)
+    }
+  }
 
-      // Enter search mode with '/' or any printable character (except navigation keys)
-      if (input === '/' && keyIsNotCtrlOrMeta) {
-        setIsSearchMode(true)
-        setSearchQuery('')
-        setSelectedIndex(0)
-      } else if (
-        keyIsNotCtrlOrMeta &&
-        input.length > 0 &&
-        !/^\s+$/.test(input) &&
-        input !== 'j' &&
-        input !== 'k' &&
-        input !== ' '
-      ) {
-        setIsSearchMode(true)
-        setSearchQuery(input)
-        setSelectedIndex(0)
-      }
-    },
-    { isActive: viewState === 'plugin-list' },
-  )
+  // Pasting outside search mode searches for the first pasted line
+  function handlePaste(e: PasteEvent): void {
+    if (isSearchMode) {
+      handleSearchPaste(e)
+      return
+    }
+    const firstLine = (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '').trim()
+    if (!firstLine) return
+    e.preventDefault()
+    setIsSearchMode(true)
+    setSearchQuery(firstLine)
+    setSelectedIndex(0)
+  }
 
   // Loading state
   if (loading) {
@@ -2221,7 +2220,12 @@ export function ManagePlugins({
     selectedPlugin
   ) {
     return (
-      <Box flexDirection="column">
+      <Box
+        flexDirection="column"
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleDataCleanupKeyDown}
+      >
         <Text bold>
           {selectedPlugin.plugin.name} has {viewState.size.human} of persistent
           data
@@ -2702,7 +2706,13 @@ export function ManagePlugins({
   const visibleItems = pagination.getVisibleItems(filteredItems)
 
   return (
-    <Box flexDirection="column">
+    <Box
+      flexDirection="column"
+      tabIndex={0}
+      autoFocus
+      onKeyDown={handleKeyDown}
+      onPaste={handlePaste}
+    >
       {/* Search box */}
       <Box marginBottom={1}>
         <SearchBox
