@@ -216,6 +216,19 @@ export function getToolSearchOrReadInfo(
   const tool =
     findToolByName(tools, toolName) ??
     findToolByName(getReplPrimitiveTools(), toolName)
+  // MCP tool calls are always collapsible, grouped by server
+  if (tool?.isMcp) {
+    return {
+      isCollapsible: true,
+      isSearch: false,
+      isRead: false,
+      isList: false,
+      isREPL: false,
+      isMemoryWrite: false,
+      isAbsorbedSilently: false,
+      mcpServerName: tool.mcpInfo?.serverName,
+    }
+  }
   if (!tool?.isSearchOrReadCommand) {
     return {
       isCollapsible: false,
@@ -247,7 +260,6 @@ export function getToolSearchOrReadInfo(
     isREPL: false,
     isMemoryWrite: false,
     isAbsorbedSilently: false,
-    ...(tool.isMcp && { mcpServerName: tool.mcpInfo?.serverName }),
     isBash: isFullscreenEnvEnabled()
       ? !isCollapsible && toolName === BASH_TOOL_NAME
       : undefined,
