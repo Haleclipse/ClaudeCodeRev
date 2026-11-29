@@ -347,6 +347,12 @@ function packWord1(
   return (styleId << STYLE_SHIFT) | (hyperlinkId << HYPERLINK_SHIFT) | width
 }
 
+// Pack a soft-wrap marker: previous row's content end in the high 16 bits,
+// this row's start column in the low 16 bits (see Screen.softWrap).
+export function packSoftWrap(contentEnd: number, startCol: number): number {
+  return (contentEnd << 16) | (startCol & 0xffff)
+}
+
 // Unwritten cell as BigInt64 — both words are 0, so the 64-bit value is 0n.
 // Used by BigInt64Array.fill() for bulk clears (resetScreen, clearRegion).
 // Not used for comparison — BigInt element reads cause heap allocation.
@@ -394,13 +400,15 @@ export type Screen = Size & {
   /**
    * Per-ROW soft-wrap continuation marker. softWrap[r]=N>0 means row r
    * is a word-wrap continuation of row r-1 (the `\n` before it was
-   * inserted by wrapAnsi, not in the source), and row r-1's written
-   * content ends at absolute column N (exclusive — cells [0..N) are the
-   * fragment, past N is unwritten padding). 0 means row r is NOT a
-   * continuation (hard newline or first row). Selection copy checks
-   * softWrap[r]>0 to join row r onto row r-1 without a newline, and
-   * reads softWrap[r+1] to know row r's content end when row r+1
-   * continues from it. The content-end column is needed because an
+   * inserted by wrapAnsi, not in the source). N packs two columns
+   * (packSoftWrap): the high 16 bits are where row r-1's written
+   * content ends (exclusive — cells [0..end) are the fragment, past end
+   * is unwritten padding), the low 16 bits are the column where row r's
+   * text starts. 0 means row r is NOT a continuation (hard newline or
+   * first row). Selection copy checks softWrap[r]>0 to join row r onto
+   * row r-1 without a newline, reads softWrap[r+1] to know row r's
+   * content end when row r+1 continues from it, and skips row r's cells
+   * before its start column (indentation of the wrapping box). The content-end column is needed because an
    * unwritten cell and a written-unstyled-space are indistinguishable in
    * the packed typed array (both all-zero) — without it we'd either drop
    * the word-separator space (trim) or include trailing padding (no

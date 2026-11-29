@@ -716,7 +716,8 @@ export function isCellSelected(
 /** Extract text from one screen row. When the next row is a soft-wrap
  *  continuation (screen.softWrap[row+1]>0), clamp to that content-end
  *  column and skip the trailing trim so the word-separator space survives
- *  the join. See Screen.softWrap for why the clamp is necessary. */
+ *  the join. When this row is itself a continuation, start at its recorded
+ *  start column. See Screen.softWrap for why the clamp is necessary. */
 function extractRowText(
   screen: Screen,
   row: number,
@@ -725,10 +726,13 @@ function extractRowText(
 ): string {
   const noSelect = screen.noSelect
   const rowOff = row * screen.width
-  const contentEnd = row + 1 < screen.height ? screen.softWrap[row + 1]! : 0
+  const sw = screen.softWrap[row]!
+  const contentEnd =
+    (row + 1 < screen.height ? screen.softWrap[row + 1]! : 0) >>> 16
   const lastCol = contentEnd > 0 ? Math.min(colEnd, contentEnd - 1) : colEnd
+  const firstCol = sw !== 0 ? Math.max(colStart, sw & 0xffff) : colStart
   let line = ''
-  for (let col = colStart; col <= lastCol; col++) {
+  for (let col = firstCol; col <= lastCol; col++) {
     // Skip cells marked noSelect (gutters, line numbers, diff sigils).
     // Check before cellAt to avoid the decode cost for excluded cells.
     if (noSelect[rowOff + col] === 1) continue
