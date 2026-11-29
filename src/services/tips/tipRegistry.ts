@@ -20,6 +20,7 @@ import {
   modelSupportsEffort,
 } from '../../utils/effort.js'
 import { env } from '../../utils/env.js'
+import { isEnvTruthy, isRunningOnHomespace } from '../../utils/envUtils.js'
 import { cacheKeys } from '../../utils/fileStateCache.js'
 import { getWorktreeCount } from '../../utils/git.js'
 import {
@@ -53,6 +54,7 @@ import {
   formatCreditAmount,
   getCachedReferrerReward,
 } from '../api/referral.js'
+import { isVoiceModeEnabled } from '../../voice/voiceModeEnabled.js'
 import { getSessionsSinceLastShown } from './tipHistory.js'
 import type { Tip, TipContext } from './types.js'
 
@@ -469,6 +471,17 @@ const externalTips: Tip[] = [
       '/mobile to use Claude Code from the Claude app on your phone',
     cooldownSessions: 15,
     isRelevant: async () => true,
+  },
+  {
+    id: 'voice-mode',
+    content: async () => 'Use /voice to enable push-to-talk dictation',
+    cooldownSessions: 10,
+    isRelevant: async () =>
+      isVoiceModeEnabled() &&
+      getInitialSettings().voiceEnabled === undefined &&
+      !isRunningOnHomespace() &&
+      !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+      !env.isSSH(),
   },
   {
     id: 'opusplan-mode-reminder',
