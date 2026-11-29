@@ -4,9 +4,10 @@
 // surfacing via the existing task registry.
 
 import { rollbackConsolidationLock } from '../../services/autoDream/consolidationLock.js'
-import type { SetAppState, Task, TaskStateBase } from '../../Task.js'
+import type { Task, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
-import { registerTask, updateTaskState } from '../../utils/task/framework.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 
 // Keep only the N most recent turns for live display.
 const MAX_TURNS = 30
@@ -50,7 +51,7 @@ export function isDreamTask(task: unknown): task is DreamTaskState {
 }
 
 export function registerDreamTask(
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
   opts: {
     sessionsReviewing: number
     priorMtime: number
@@ -62,6 +63,7 @@ export function registerDreamTask(
     ...createTaskStateBase(id, 'dream', 'dreaming'),
     type: 'dream',
     status: 'running',
+    skipTranscript: true,
     phase: 'starting',
     sessionsReviewing: opts.sessionsReviewing,
     filesTouched: [],
@@ -69,7 +71,7 @@ export function registerDreamTask(
     abortController: opts.abortController,
     priorMtime: opts.priorMtime,
   }
-  registerTask(task, setAppState)
+  taskRegistry.register(task)
   return id
 }
 
@@ -77,9 +79,9 @@ export function addDreamTurn(
   taskId: string,
   turn: DreamTurn,
   touchedPaths: string[],
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<DreamTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<DreamTaskState>(taskId, task => {
     const seen = new Set(task.filesTouched)
     const newTouched = touchedPaths.filter(p => !seen.has(p) && seen.add(p))
     // Skip the update entirely if the turn is empty AND nothing new was
@@ -105,37 +107,42 @@ export function addDreamTurn(
 
 export function completeDreamTask(
   taskId: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
   // notified: true immediately — dream has no model-facing notification path
   // (it's UI-only), and eviction requires terminal + notified. The inline
   // appendSystemMessage completion note IS the user surface.
-  updateTaskState<DreamTaskState>(taskId, setAppState, task => ({
+  taskRegistry.update<DreamTaskState>(taskId, task => ({
     ...task,
     status: 'completed',
     endTime: Date.now(),
     notified: true,
     abortController: undefined,
   }))
+  emitTaskTerminatedSdk(taskId, 'completed', { skipTranscript: true })
 }
 
-export function failDreamTask(taskId: string, setAppState: SetAppState): void {
-  updateTaskState<DreamTaskState>(taskId, setAppState, task => ({
+export function failDreamTask(
+  taskId: string,
+  taskRegistry: TaskRegistry,
+): void {
+  taskRegistry.update<DreamTaskState>(taskId, task => ({
     ...task,
     status: 'failed',
     endTime: Date.now(),
     notified: true,
     abortController: undefined,
   }))
+  emitTaskTerminatedSdk(taskId, 'failed', { skipTranscript: true })
 }
 
 export const DreamTask: Task = {
   name: 'DreamTask',
   type: 'dream',
 
-  async kill(taskId, setAppState) {
+  async kill(taskId, taskRegistry) {
     let priorMtime: number | undefined
-    updateTaskState<DreamTaskState>(taskId, setAppState, task => {
+    taskRegistry.update<DreamTaskState>(taskId, task => {
       if (task.status !== 'running') return task
       task.abortController?.abort()
       priorMtime = task.priorMtime
@@ -148,9 +155,10 @@ export const DreamTask: Task = {
       }
     })
     // Rewind the lock mtime so the next session can retry. Same path as the
-    // fork-failure catch in autoDream.ts. If updateTaskState was a no-op
+    // fork-failure catch in autoDream.ts. If the update was a no-op
     // (already terminal), priorMtime stays undefined and we skip.
     if (priorMtime !== undefined) {
+      emitTaskTerminatedSdk(taskId, 'stopped', { skipTranscript: true })
       await rollbackConsolidationLock(priorMtime)
     }
   },
