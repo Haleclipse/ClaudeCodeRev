@@ -733,10 +733,13 @@ export function isNotEmptyMessage(message: Message): boolean {
     return true
   }
 
+  const text = message.message.content[0]!.text
+  // Malformed text blocks (e.g. from resumed sessions) have no string text
+  if (typeof text !== 'string') return false
   return (
-    message.message.content[0]!.text.trim().length > 0 &&
-    message.message.content[0]!.text !== NO_CONTENT_MESSAGE &&
-    message.message.content[0]!.text !== INTERRUPT_MESSAGE_FOR_TOOL_USE
+    text.trim().length > 0 &&
+    text !== NO_CONTENT_MESSAGE &&
+    text !== INTERRUPT_MESSAGE_FOR_TOOL_USE
   )
 }
 
