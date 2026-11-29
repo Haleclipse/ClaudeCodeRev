@@ -1,10 +1,31 @@
+import { getIsNonInteractiveSession } from '../bootstrap/state.js'
 import type { Message } from '../types/message.js'
 import { logForDebugging } from '../utils/debug.js'
+import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 import {
   getLastCacheSafeParams,
   runForkedAgent,
 } from '../utils/forkedAgent.js'
 import { createUserMessage } from '../utils/messages.js'
+import { getInitialSettings } from '../utils/settings/settings.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
+
+/**
+ * Whether the session recap is enabled. CLAUDE_CODE_ENABLE_AWAY_SUMMARY set
+ * to a falsy / truthy value decides directly; otherwise requires GrowthBook
+ * tengu_sedge_lantern, an interactive session, and
+ * settings.awaySummaryEnabled !== false.
+ */
+export function isAwaySummaryEnabled(): boolean {
+  const env = process.env.CLAUDE_CODE_ENABLE_AWAY_SUMMARY
+  if (isEnvDefinedFalsy(env)) return false
+  if (isEnvTruthy(env)) return true
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', false)) {
+    return false
+  }
+  if (getIsNonInteractiveSession()) return false
+  return getInitialSettings()?.awaySummaryEnabled !== false
+}
 
 /**
  * Generates a short session recap for the "while you were away" card.
@@ -73,4 +94,4 @@ function extractAwaySummaryText(messages: Message[]): string {
 }
 
 const AWAY_SUMMARY_PROMPT =
-  'The user stepped away and is coming back. Under 40 words, 1-2 plain sentences — no markdown. Name the task, then the one next action. They remember the session — skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents.'
+  'The user stepped away and is coming back. Recap in under 40 words, 1-2 plain sentences, no markdown. Lead with the overall goal and current task, then the one next action. Skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents.'

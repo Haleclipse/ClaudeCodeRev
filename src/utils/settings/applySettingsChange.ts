@@ -1,4 +1,6 @@
 import { resolve } from 'path'
+import { clearCommandMemoizationCaches } from '../../commands.js'
+import { isAwaySummaryEnabled } from '../../services/awaySummary.js'
 import type { AppState } from '../../state/AppState.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
@@ -44,6 +46,7 @@ export function applySettingsChange(
 
   const updatedRules = loadAllPermissionRulesFromDisk()
   updateHooksConfigSnapshot()
+  clearCommandMemoizationCaches()
 
   setAppState(prev => {
     let newContext = syncPermissionRulesFromDisk(
@@ -100,6 +103,7 @@ export function applySettingsChange(
     const prevEffort = prev.settings.effortLevel
     const newEffort = newSettings.effortLevel
     const effortChanged = prevEffort !== newEffort
+    const awaySummaryEnabled = isAwaySummaryEnabled()
 
     return {
       ...prev,
@@ -110,6 +114,9 @@ export function applySettingsChange(
       // prev.settings.effortLevel can be stale, so effortChanged would be
       // true and we'd wipe a session-scoped value held in effortValue.
       ...(effortChanged && newEffort !== undefined && { effortValue: newEffort }),
+      ...(prev.awaySummaryEnabled !== awaySummaryEnabled && {
+        awaySummaryEnabled,
+      }),
     }
   })
 }
