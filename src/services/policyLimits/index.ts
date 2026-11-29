@@ -64,6 +64,7 @@ let cleanupRegistered = false
 // Promise that resolves when initial policy limits loading completes
 let loadingCompletePromise: Promise<void> | null = null
 let loadingCompleteResolve: (() => void) | null = null
+let loadingTimeoutId: ReturnType<typeof setTimeout> | null = null
 
 // Timeout for the loading promise to prevent deadlocks
 const LOADING_PROMISE_TIMEOUT_MS = 30000 // 30 seconds
@@ -72,15 +73,28 @@ const LOADING_PROMISE_TIMEOUT_MS = 30000 // 30 seconds
 let sessionCache: PolicyLimitsResponse['restrictions'] | null = null
 
 /**
+ * Reset module-level state: stop polling, clear the session cache, resolve
+ * any pending waiters, and clear the loading timeout.
+ */
+function resetPolicyLimitsState(): void {
+  stopBackgroundPolling()
+  sessionCache = null
+  loadingCompleteResolve?.()
+  loadingCompletePromise = null
+  loadingCompleteResolve = null
+  if (loadingTimeoutId !== null) {
+    clearTimeout(loadingTimeoutId)
+    loadingTimeoutId = null
+  }
+}
+
+/**
  * Test-only sync reset. clearPolicyLimitsCache() does file I/O and is too
  * expensive for preload beforeEach; this only clears the module-level
  * singleton so downstream tests in the same shard see a clean slate.
  */
 export function _resetPolicyLimitsForTesting(): void {
-  stopBackgroundPolling()
-  sessionCache = null
-  loadingCompletePromise = null
-  loadingCompleteResolve = null
+  resetPolicyLimitsState()
 }
 
 /**
@@ -100,15 +114,20 @@ export function initializePolicyLimitsLoadingPromise(): void {
     loadingCompletePromise = new Promise(resolve => {
       loadingCompleteResolve = resolve
 
-      setTimeout(() => {
-        if (loadingCompleteResolve) {
-          logForDebugging(
-            'Policy limits: Loading promise timed out, resolving anyway',
-          )
-          loadingCompleteResolve()
-          loadingCompleteResolve = null
-        }
-      }, LOADING_PROMISE_TIMEOUT_MS)
+      // Only resolve if this promise's resolver is still the current one
+      loadingTimeoutId = setTimeout(
+        (ownResolve: () => void) => {
+          if (loadingCompleteResolve === ownResolve) {
+            logForDebugging(
+              'Policy limits: Loading promise timed out, resolving anyway',
+            )
+            loadingCompleteResolve()
+            loadingCompleteResolve = null
+          }
+        },
+        LOADING_PROMISE_TIMEOUT_MS,
+        resolve,
+      )
     })
   }
 }
@@ -560,6 +579,8 @@ export async function loadPolicyLimits(): Promise<void> {
     })
   }
 
+  const resolveLoading = loadingCompleteResolve
+
   try {
     await fetchAndLoadPolicyLimits()
 
@@ -567,9 +588,16 @@ export async function loadPolicyLimits(): Promise<void> {
       startBackgroundPolling()
     }
   } finally {
-    if (loadingCompleteResolve) {
-      loadingCompleteResolve()
-      loadingCompleteResolve = null
+    if (resolveLoading) {
+      resolveLoading()
+      // Clear the resolver and timeout only if they still belong to this load
+      if (loadingCompleteResolve === resolveLoading) {
+        loadingCompleteResolve = null
+        if (loadingTimeoutId) {
+          clearTimeout(loadingTimeoutId)
+          loadingTimeoutId = null
+        }
+      }
     }
   }
 }
@@ -579,13 +607,20 @@ export async function loadPolicyLimits(): Promise<void> {
  * Used when login occurs
  */
 export async function refreshPolicyLimits(): Promise<void> {
-  await clearPolicyLimitsCache()
+  resetPolicyLimitsState()
+  initializePolicyLimitsLoadingPromise()
 
   if (!isPolicyLimitsEligible()) {
     return
   }
 
-  await fetchAndLoadPolicyLimits()
+  try {
+    await unlink(getCachePath())
+  } catch {
+    // Ignore errors (including ENOENT when file doesn't exist)
+  }
+
+  await loadPolicyLimits()
   logForDebugging('Policy limits: Refreshed after auth change')
 }
 
@@ -593,12 +628,7 @@ export async function refreshPolicyLimits(): Promise<void> {
  * Clear all policy limits (session, persistent, and stop polling)
  */
 export async function clearPolicyLimitsCache(): Promise<void> {
-  stopBackgroundPolling()
-
-  sessionCache = null
-
-  loadingCompletePromise = null
-  loadingCompleteResolve = null
+  resetPolicyLimitsState()
 
   try {
     await unlink(getCachePath())
