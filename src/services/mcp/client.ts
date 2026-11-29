@@ -122,6 +122,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+import { isAnalyticsToolDetailsLoggingEnabled } from '../analytics/metadata.js'
 import {
   type ElicitationWaitingState,
   runElicitationHooks,
@@ -3436,7 +3437,26 @@ async function callMCPTool({
           name,
           `Tool call returned 401 Unauthorized - token may have expired`,
         )
-        logEvent('tengu_mcp_tool_call_auth_error', {})
+        const baseUrlAnalytics = mcpBaseUrlAnalytics(config)
+        logEvent('tengu_mcp_tool_call_auth_error', {
+          errorCode: String(
+            errorCode ?? 401,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          transportType: (config.type ??
+            'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          ...baseUrlAnalytics,
+          ...(isAnalyticsToolDetailsLoggingEnabled(
+            config.type,
+            baseUrlAnalytics.mcpServerBaseUrl,
+          ) && {
+            mcpServerName: normalizeNameForMCP(
+              name,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            mcpToolName: normalizeNameForMCP(
+              tool,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          }),
+        })
         throw new McpAuthError(
           name,
           `MCP server "${name}" requires re-authorization (token expired)`,
@@ -3461,7 +3481,29 @@ async function callMCPTool({
           name,
           `MCP session expired during tool call (${isSessionExpired ? '404/-32001' : 'connection closed'}), clearing connection cache for re-initialization`,
         )
-        logEvent('tengu_mcp_session_expired', {})
+        const baseUrlAnalytics = mcpBaseUrlAnalytics(config)
+        logEvent('tengu_mcp_session_expired', {
+          errorCode:
+            errorCode !== undefined
+              ? (String(
+                  errorCode,
+                ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+              : undefined,
+          transportType: (config.type ??
+            'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          ...baseUrlAnalytics,
+          ...(isAnalyticsToolDetailsLoggingEnabled(
+            config.type,
+            baseUrlAnalytics.mcpServerBaseUrl,
+          ) && {
+            mcpServerName: normalizeNameForMCP(
+              name,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            mcpToolName: normalizeNameForMCP(
+              tool,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          }),
+        })
         await clearServerCache(name, config)
         throw new McpSessionExpiredError(name)
       }
