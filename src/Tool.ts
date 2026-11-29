@@ -696,8 +696,10 @@ export type Tool<
    * (i.e., clicking to expand would reveal more content). Gates
    * click-to-expand in fullscreen — only messages where verbose actually
    * shows more get a hover/click affordance. Unset means never truncated.
+   * `columns` is the terminal width, for tools whose truncation depends on
+   * wrapping.
    */
-  isResultTruncated?(output: Output): boolean
+  isResultTruncated?(output: Output, options: { columns: number }): boolean
   /**
    * Renders an optional tag to display after the tool use message.
    * Used for additional metadata like timeout, model, resume ID, etc.
