@@ -832,7 +832,6 @@ export async function runHeadless(
     const result = await handleRewindFiles(
       options.rewindFiles as UUID,
       currentAppState,
-      setAppState,
       false,
     )
     if (!result.canRewind) {
@@ -1241,6 +1240,10 @@ function runHeadlessStreaming(
     cwd(),
     READ_FILE_STATE_CACHE_SIZE,
   )
+
+  // Session-scoped env vars for shell commands, shared across ask() calls
+  // (ToolUseContext.sessionEnvVars)
+  const sessionEnvVars = new Map<string, string>()
 
   // Client-supplied readFileState seeds (via seed_read_state control request).
   // The stdin IIFE runs concurrently with ask() — a seed arriving mid-turn
@@ -2270,6 +2273,7 @@ function runHeadlessStreaming(
                   fileAttachments: cmd.fileAttachments,
                   cwd: cwd(),
                   tools: allTools,
+                  refreshTools: () => buildAllTools(getAppState()),
                   verbose: options.verbose,
                   mcpClients: allMcpClients,
                   thinkingConfig,
@@ -2281,6 +2285,7 @@ function runHeadlessStreaming(
                   fallbackModel: options.fallbackModel,
                   jsonSchema: getInitJsonSchema() ?? options.jsonSchema,
                   mutableMessages,
+                  sessionEnvVars,
                   getReadFileCache: () =>
                     pendingSeeds.size === 0
                       ? readFileState
@@ -3148,7 +3153,6 @@ function runHeadlessStreaming(
           const result = await handleRewindFiles(
             message.request.user_message_id as UUID,
             appState,
-            setAppState,
             message.request.dry_run ?? false,
           )
           if (result.canRewind || message.request.dry_run) {
@@ -4694,7 +4698,6 @@ async function handleInitializeRequest(
 async function handleRewindFiles(
   userMessageId: UUID,
   appState: AppState,
-  setAppState: (updater: (prev: AppState) => AppState) => void,
   dryRun: boolean,
 ): Promise<RewindFilesResult> {
   if (!fileHistoryEnabled()) {
@@ -4721,14 +4724,7 @@ async function handleRewindFiles(
   }
 
   try {
-    await fileHistoryRewind(
-      updater =>
-        setAppState(prev => ({
-          ...prev,
-          fileHistory: updater(prev.fileHistory),
-        })),
-      userMessageId,
-    )
+    await fileHistoryRewind(() => appState.fileHistory, userMessageId)
   } catch (error) {
     return {
       canRewind: false,

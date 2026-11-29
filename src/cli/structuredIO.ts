@@ -857,16 +857,10 @@ async function executePermissionRequestHooksForSDK(
         const permissionUpdates = decision.updatedPermissions ?? []
         if (permissionUpdates.length > 0) {
           persistPermissionUpdates(permissionUpdates)
-          const currentAppState = toolUseContext.getAppState()
-          const updatedContext = applyPermissionUpdates(
-            currentAppState.toolPermissionContext,
-            permissionUpdates,
+          // Update permission context via setToolPermissionContext
+          toolUseContext.setToolPermissionContext(ctx =>
+            applyPermissionUpdates(ctx, permissionUpdates),
           )
-          // Update permission context via setAppState
-          toolUseContext.setAppState(prev => {
-            if (prev.toolPermissionContext === updatedContext) return prev
-            return { ...prev, toolPermissionContext: updatedContext }
-          })
         }
 
         return {
