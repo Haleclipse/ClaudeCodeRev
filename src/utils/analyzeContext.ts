@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import type { Anthropic } from '@anthropic-ai/sdk'
 import {
+  getExcludedDynamicSectionsContent,
   getSystemPrompt,
   SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
 } from 'src/constants/prompts.js'
@@ -217,6 +218,8 @@ export interface ContextData {
     attachmentTokens: number
     assistantMessageTokens: number
     userMessageTokens: number
+    /** Dynamic sections moved out of the system prompt (excludeDynamicSections) */
+    redirectedContextTokens: number
     toolCallsByType: Array<{
       name: string
       callTokens: number
@@ -273,12 +276,18 @@ function extractSectionName(content: string): string {
 
 async function countSystemTokens(
   effectiveSystemPrompt: readonly string[],
+  model: string,
+  /** excludeDynamicSections without a custom system prompt: the dynamic
+   * sections and system context are sent as the first user message */
+  redirectDynamicSections?: boolean,
 ): Promise<{
   systemPromptTokens: number
   systemPromptSections: SystemPromptSectionDetail[]
+  redirectedContextTokens: number
 }> {
   // Get system context (gitStatus, etc.) which is always included
   const systemContext = await getSystemContext()
+  const sectionSystemContext = redirectDynamicSections ? {} : systemContext
 
   // Build named entries: system prompt parts + system context values
   // Skip empty strings and the global-cache boundary marker
@@ -289,13 +298,35 @@ async function countSystemTokens(
           content.length > 0 && content !== SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
       )
       .map(content => ({ name: extractSectionName(content), content })),
-    ...Object.entries(systemContext)
+    ...Object.entries(sectionSystemContext)
       .filter(([, content]) => content.length > 0)
       .map(([name, content]) => ({ name, content })),
   ]
 
+  let redirectedContextTokens = 0
+  if (redirectDynamicSections) {
+    const excludedSections = await getExcludedDynamicSectionsContent(model)
+    const redirectedContent = [
+      ...Object.values(systemContext),
+      ...Object.values(excludedSections),
+    ]
+      .filter(content => content.length > 0)
+      .join('\n')
+    if (redirectedContent.length > 0) {
+      redirectedContextTokens =
+        (await countTokensWithFallback(
+          [{ role: 'user', content: redirectedContent }],
+          [],
+        )) || 0
+    }
+  }
+
   if (namedEntries.length < 1) {
-    return { systemPromptTokens: 0, systemPromptSections: [] }
+    return {
+      systemPromptTokens: 0,
+      systemPromptSections: [],
+      redirectedContextTokens,
+    }
   }
 
   const systemTokenCounts = await Promise.all(
@@ -316,7 +347,7 @@ async function countSystemTokens(
     0,
   )
 
-  return { systemPromptTokens, systemPromptSections }
+  return { systemPromptTokens, systemPromptSections, redirectedContextTokens }
 }
 
 async function countMemoryFileTokens(): Promise<{
@@ -930,6 +961,8 @@ export async function analyzeContextUsage(
   originalMessages?: Message[],
   /** AppState.autoCompactWindow (ignored when auto-compact is off) */
   autoCompactWindow?: number,
+  /** SDK excludeDynamicSections: dynamic sections are counted as redirected */
+  excludeDynamicSections?: boolean,
 ): Promise<ContextData> {
   const runtimeModel = getRuntimeMainLoopModel({
     permissionMode: (await getToolPermissionContext()).mode,
@@ -943,7 +976,12 @@ export async function analyzeContextUsage(
     resolveAutoCompactWindow(runtimeModel, configuredWindow)
 
   // Build the effective system prompt using the shared utility
-  const defaultSystemPrompt = await getSystemPrompt(tools, runtimeModel)
+  const defaultSystemPrompt = await getSystemPrompt(
+    tools,
+    runtimeModel,
+    undefined,
+    { excludeDynamicSections },
+  )
   const effectiveSystemPrompt = buildEffectiveSystemPrompt({
     mainThreadAgentDefinition,
     toolUseContext: toolUseContext ?? {
@@ -956,7 +994,7 @@ export async function analyzeContextUsage(
 
   // Critical operations that should not fail due to skills
   const [
-    { systemPromptTokens, systemPromptSections },
+    { systemPromptTokens, systemPromptSections, redirectedContextTokens },
     { claudeMdTokens, memoryFileDetails },
     {
       builtInToolTokens,
@@ -969,7 +1007,12 @@ export async function analyzeContextUsage(
     { slashCommandTokens, commandInfo },
     messageBreakdown,
   ] = await Promise.all([
-    countSystemTokens(effectiveSystemPrompt),
+    countSystemTokens(
+      effectiveSystemPrompt,
+      runtimeModel,
+      excludeDynamicSections &&
+        toolUseContext?.options.customSystemPrompt === undefined,
+    ),
     countMemoryFileTokens(),
     countBuiltInToolTokens(
       tools,
@@ -1004,7 +1047,7 @@ export async function analyzeContextUsage(
     0,
   )
 
-  const messageTokens = messageBreakdown.totalTokens
+  const messageTokens = messageBreakdown.totalTokens + redirectedContextTokens
 
   // Check if autocompact is enabled and calculate threshold
   const isAutoCompact = isAutoCompactEnabled()
@@ -1345,6 +1388,7 @@ export async function analyzeContextUsage(
     attachmentTokens: messageBreakdown.attachmentTokens,
     assistantMessageTokens: messageBreakdown.assistantMessageTokens,
     userMessageTokens: messageBreakdown.userMessageTokens,
+    redirectedContextTokens,
     toolCallsByType: toolsByTypeArray,
     attachmentsByType: attachmentsByTypeArray,
   }
