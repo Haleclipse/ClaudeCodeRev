@@ -26,6 +26,7 @@ import {
   substituteUserConfigVariables,
 } from './plugins/pluginOptionsStorage.js'
 import { getPluginDataDir } from './plugins/pluginDirectories.js'
+import { getManagedForceEnabledPluginIds } from './plugins/managedPlugins.js'
 import {
   getSessionId,
   getProjectRoot,
@@ -1593,14 +1594,23 @@ function getHooksConfig(
 
   // Check if only managed hooks should run (used for both registered and session hooks)
   const managedOnly = shouldAllowManagedHooksOnly()
+  // Plugins force-enabled by managed settings keep their hooks in managed-only mode
+  const managedPluginIds = managedOnly
+    ? getManagedForceEnabledPluginIds()
+    : null
 
   // Process registered hooks (SDK callbacks and plugin native hooks)
   const registeredHooks = getRegisteredHooks()?.[hookEvent]
   if (registeredHooks) {
     for (const matcher of registeredHooks) {
-      // Skip plugin hooks when restricted to managed hooks only
+      // Skip plugin hooks when restricted to managed hooks only, unless the
+      // plugin is force-enabled by managed settings.
       // Plugin hooks have pluginRoot set, SDK callbacks do not
-      if (managedOnly && 'pluginRoot' in matcher) {
+      if (
+        managedOnly &&
+        'pluginRoot' in matcher &&
+        !managedPluginIds?.has(matcher.pluginId)
+      ) {
         continue
       }
       hooks.push(matcher)
@@ -5085,7 +5095,8 @@ async function executeHookCallback({
  *
  * Must mirror the managedOnly filtering in getHooksConfig() — when
  * shouldAllowManagedHooksOnly() is true, plugin hooks (pluginRoot set) are
- * skipped at execution, so we must also skip them here. Otherwise this returns
+ * skipped at execution unless the plugin is force-enabled by managed
+ * settings, so we must also skip them here. Otherwise this returns
  * true but executeWorktreeCreateHook() finds no matching hooks and throws,
  * blocking the git-worktree fallback.
  */
@@ -5094,10 +5105,19 @@ export function hasWorktreeCreateHook(): boolean {
   if (snapshotHooks && snapshotHooks.length > 0) return true
   const registeredHooks = getRegisteredHooks()?.['WorktreeCreate']
   if (!registeredHooks || registeredHooks.length === 0) return false
-  // Mirror getHooksConfig(): skip plugin hooks in managed-only mode
+  // Mirror getHooksConfig(): skip plugin hooks in managed-only mode unless
+  // the plugin is force-enabled by managed settings
   const managedOnly = shouldAllowManagedHooksOnly()
+  const managedPluginIds = managedOnly
+    ? getManagedForceEnabledPluginIds()
+    : null
   return registeredHooks.some(
-    matcher => !(managedOnly && 'pluginRoot' in matcher),
+    matcher =>
+      !(
+        managedOnly &&
+        'pluginRoot' in matcher &&
+        !managedPluginIds?.has(matcher.pluginId)
+      ),
   )
 }
 

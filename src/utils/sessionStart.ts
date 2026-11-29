@@ -9,6 +9,7 @@ import { shouldAllowManagedHooksOnly } from './hooks/hooksConfigSnapshot.js'
 import { executeSessionStartHooks, executeSetupHooks } from './hooks.js'
 import { logError } from './log.js'
 import { loadPluginHooks } from './plugins/loadPluginHooks.js'
+import { getManagedForceEnabledPluginIds } from './plugins/managedPlugins.js'
 
 type SessionStartHooksOptions = {
   sessionId?: string
@@ -51,10 +52,17 @@ export async function processSessionStartHooks(
   const additionalContexts: string[] = []
   const allWatchPaths: string[] = []
 
-  // Skip loading plugin hooks if restricted to managed hooks only
+  // Skip loading plugin hooks if restricted to managed hooks only and no
+  // plugin is force-enabled by managed settings (getHooksConfig filters the
+  // loaded plugin hooks per plugin).
   // Plugin hooks are untrusted external code that should be blocked by policy
-  if (shouldAllowManagedHooksOnly()) {
-    logForDebugging('Skipping plugin hooks - allowManagedHooksOnly is enabled')
+  if (
+    shouldAllowManagedHooksOnly() &&
+    getManagedForceEnabledPluginIds() === null
+  ) {
+    logForDebugging(
+      'Skipping plugin hooks - allowManagedHooksOnly is enabled and no managed plugins',
+    )
   } else {
     // Ensure plugin hooks are loaded before executing SessionStart hooks.
     // loadPluginHooks() may be called early during startup (fire-and-forget, non-blocking)
@@ -185,8 +193,13 @@ export async function processSetupHooks(
   const hookMessages: HookResultMessage[] = []
   const additionalContexts: string[] = []
 
-  if (shouldAllowManagedHooksOnly()) {
-    logForDebugging('Skipping plugin hooks - allowManagedHooksOnly is enabled')
+  if (
+    shouldAllowManagedHooksOnly() &&
+    getManagedForceEnabledPluginIds() === null
+  ) {
+    logForDebugging(
+      'Skipping plugin hooks - allowManagedHooksOnly is enabled and no managed plugins',
+    )
   } else {
     try {
       await loadPluginHooks()
