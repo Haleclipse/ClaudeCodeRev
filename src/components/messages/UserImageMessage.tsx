@@ -25,9 +25,16 @@ export function UserImageMessage({
     useAppStateMaybeOutsideOfProvider(s =>
       imageId !== undefined ? (s.storedImagePaths.get(imageId) ?? null) : null,
     ) ?? null
+  // Shown dim after the label when present (AppState.imageDescriptions)
+  const description =
+    useAppStateMaybeOutsideOfProvider(s =>
+      imageId !== undefined
+        ? (s.imageDescriptions.get(imageId) ?? null)
+        : null,
+    ) ?? null
   const label = imageId ? `[Image #${imageId}]` : '[Image]'
 
-  const content =
+  const labelElement =
     imagePath && supportsHyperlinks() ? (
       <Link url={pathToFileURL(imagePath).href}>
         <Text>{label}</Text>
@@ -35,6 +42,13 @@ export function UserImageMessage({
     ) : (
       <Text>{label}</Text>
     )
+
+  const content = (
+    <Text>
+      {labelElement}
+      {description ? <Text dimColor> {description}</Text> : null}
+    </Text>
+  )
 
   // When this image starts a new user turn (no text before it),
   // show with margin instead of the connected line style
