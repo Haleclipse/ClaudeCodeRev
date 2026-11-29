@@ -1,7 +1,10 @@
 import * as React from 'react'
 import { useState } from 'react'
 import { Box, Text } from 'src/ink.js'
-import { formatAPIError } from 'src/services/api/errorUtils.js'
+import {
+  formatAPIError,
+  isConnectionError,
+} from 'src/services/api/errorUtils.js'
 import {
   getRateLimitDisplayName,
   getRateLimitsFromErrorHeaders,
@@ -23,9 +26,11 @@ export function SystemAPIErrorMessage({
   message: { retryAttempt, error, retryInMs, maxRetries },
   verbose,
 }: Props): React.ReactNode {
-  // Hidden for early retries on external builds to avoid noise. Compute before
-  // useInterval so we never register a timer that just drives a null render.
-  const hidden = "external" === 'external' && retryAttempt < 4
+  // Hidden for early retries on external builds to avoid noise; connection
+  // errors show from the first retry. Compute before useInterval so we never
+  // register a timer that just drives a null render.
+  const hidden =
+    "external" === 'external' && retryAttempt < 4 && !isConnectionError(error)
 
   const rateLimit = getRateLimitsFromErrorHeaders(error)
   const resetTime = rateLimit?.resetsAt
