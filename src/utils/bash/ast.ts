@@ -2430,14 +2430,18 @@ const PROC_ENVIRON_RE = /\/proc\/.*\/environ/
  */
 const NEWLINE_HASH_RE = /\n[ \t]*#/
 
-export type SemanticCheckResult = { ok: true } | { ok: false; reason: string }
+export type SemanticCheckResult =
+  | { ok: true }
+  | { ok: false; reason: string; kind?: 'newline-hash' }
 
 /**
  * Post-argv semantic checks. Run after parseForSecurity returns 'simple' to
  * catch commands that tokenize fine but are dangerous by name or argument
- * content. Returns the first failure or {ok: true}.
+ * content. Returns the first failure or {ok: true}; a newline-hash failure
+ * (kind 'newline-hash') is returned only when no other check fails.
  */
 export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
+  let newlineHashFailure: SemanticCheckResult | null = null
   for (const cmd of commands) {
     // Strip safe wrapper commands (nohup, time, timeout N, nice -n N) so
     // `nohup eval "..."` and `timeout 5 jq 'system(...)'` are checked
@@ -2778,40 +2782,6 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
       }
     }
 
-    // Check argv (not .text) to catch both single-quote (`'\n#'`) and
-    // double-quote (`"\n#"`) variants. Env vars and redirects are also
-    // part of the .text span so the same downstream bug applies.
-    // Heredoc bodies are excluded from argv so markdown `##` headers
-    // don't trigger this.
-    // TODO: remove once downstream path validation operates on argv.
-    for (const arg of cmd.argv) {
-      if (arg.includes('\n') && NEWLINE_HASH_RE.test(arg)) {
-        return {
-          ok: false,
-          reason:
-            'Newline followed by # inside a quoted argument can hide arguments from path validation',
-        }
-      }
-    }
-    for (const ev of cmd.envVars) {
-      if (ev.value.includes('\n') && NEWLINE_HASH_RE.test(ev.value)) {
-        return {
-          ok: false,
-          reason:
-            'Newline followed by # inside an env var value can hide arguments from path validation',
-        }
-      }
-    }
-    for (const r of cmd.redirects) {
-      if (r.target.includes('\n') && NEWLINE_HASH_RE.test(r.target)) {
-        return {
-          ok: false,
-          reason:
-            'Newline followed by # inside a redirect target can hide arguments from path validation',
-        }
-      }
-    }
-
     // jq's system() built-in executes arbitrary shell commands, and flags
     // like --from-file can read arbitrary files into jq variables. On the
     // legacy path these are caught by validateJqCommand in bashSecurity.ts,
@@ -2901,6 +2871,45 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
         }
       }
     }
+
+    // Check argv (not .text) to catch both single-quote (`'\n#'`) and
+    // double-quote (`"\n#"`) variants. Env vars and redirects are also
+    // part of the .text span so the same downstream bug applies.
+    // Heredoc bodies are excluded from argv so markdown `##` headers
+    // don't trigger this. Only the first such failure is kept, and it is
+    // returned only when no other check fails.
+    // TODO: remove once downstream path validation operates on argv.
+    for (const arg of cmd.argv) {
+      if (arg.includes('\n') && NEWLINE_HASH_RE.test(arg)) {
+        newlineHashFailure ??= {
+          ok: false,
+          kind: 'newline-hash',
+          reason:
+            'Newline followed by # inside a quoted argument can hide arguments from path validation',
+        }
+      }
+    }
+    for (const ev of cmd.envVars) {
+      if (ev.value.includes('\n') && NEWLINE_HASH_RE.test(ev.value)) {
+        newlineHashFailure ??= {
+          ok: false,
+          kind: 'newline-hash',
+          reason:
+            'Newline followed by # inside an env var value can hide arguments from path validation',
+        }
+      }
+    }
+    for (const r of cmd.redirects) {
+      if (r.target.includes('\n') && NEWLINE_HASH_RE.test(r.target)) {
+        newlineHashFailure ??= {
+          ok: false,
+          kind: 'newline-hash',
+          reason:
+            'Newline followed by # inside a redirect target can hide arguments from path validation',
+        }
+      }
+    }
   }
+  if (newlineHashFailure) return newlineHashFailure
   return { ok: true }
 }

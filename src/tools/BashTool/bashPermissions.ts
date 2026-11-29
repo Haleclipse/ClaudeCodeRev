@@ -1239,6 +1239,48 @@ export async function checkCommandAndSuggestRules(
 }
 
 /**
+ * Sandbox auto-allow: when sandboxing and autoAllowBashIfSandboxed are both
+ * enabled and the command runs sandboxed, return checkSandboxAutoAllow's
+ * decision unless it is passthrough or a subcommand sets an unsafe env var or
+ * redirects to /dev/tcp or /dev/udp. Returns null when auto-allow does not
+ * apply.
+ */
+function trySandboxAutoAllow(
+  input: z.infer<typeof BashTool.inputSchema>,
+  toolPermissionContext: ToolPermissionContext,
+  astCommands: SimpleCommand[],
+): PermissionResult | null {
+  if (
+    !SandboxManager.isSandboxingEnabled() ||
+    !SandboxManager.isAutoAllowBashIfSandboxedEnabled() ||
+    !shouldUseSandbox(input)
+  ) {
+    return null
+  }
+  const sandboxAutoAllowResult = checkSandboxAutoAllow(
+    input,
+    toolPermissionContext,
+  )
+  if (sandboxAutoAllowResult.behavior === 'passthrough') return null
+  // Not auto-allowed when a subcommand sets an unsafe env var or
+  // redirects to /dev/tcp or /dev/udp
+  const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
+  const hasUnsafeEnvVar = astCommands.some(
+    c =>
+      c.envVars.some(v => !isSafeEnvVarName(v.name)) ||
+      c.argv.some(arg => {
+        const m = arg.match(assignNameRe)
+        return m !== null && !isSafeEnvVarName(m[1]!)
+      }),
+  )
+  const hasNetworkRedirect = astCommands.some(c =>
+    c.redirects.some(r => /^\/dev\/(tcp|udp)\//.test(r.target)),
+  )
+  if (hasUnsafeEnvVar || hasNetworkRedirect) return null
+  return sandboxAutoAllowResult
+}
+
+/**
  * Checks if a command should be auto-allowed when sandboxed.
  * Returns early if there are explicit deny/ask rules that should be respected.
  *
@@ -1697,16 +1739,26 @@ export async function bashToolHasPermission(
 
   // Clean parse: check semantic-level concerns (zsh builtins, eval, etc.)
   // that tokenize fine but are dangerous by name.
-  const sem = checkSemantics(astResult.commands)
+  const astCommands = astResult.commands
+  const sem = checkSemantics(astCommands)
   if (!sem.ok) {
     // Same deny-rule enforcement as the too-complex path: a user with
     // `Bash(eval:*)` deny expects `eval "rm"` blocked, not downgraded.
     const earlyExit = checkSemanticsDeny(
       input,
       appState.toolPermissionContext,
-      astResult.commands,
+      astCommands,
     )
     if (earlyExit !== null) return earlyExit
+    // A newline-hash failure can still be auto-allowed by the sandbox.
+    if (sem.kind === 'newline-hash') {
+      const sandboxResult = trySandboxAutoAllow(
+        input,
+        appState.toolPermissionContext,
+        astCommands,
+      )
+      if (sandboxResult) return sandboxResult
+    }
     const decisionReason: PermissionDecisionReason = {
       type: 'other' as const,
       reason: sem.reason,
@@ -1726,41 +1778,17 @@ export async function bashToolHasPermission(
   // mishandles newlines inside quotes), but checkSemantics already caught
   // any argv element containing a newline, so those bugs can't bite here.
   // Migrating downstream to operate on argv directly is a later commit.
-  const astSubcommands = astResult.commands.map(c => c.text)
-  const astRedirects = astResult.commands.flatMap(c => c.redirects)
-  const astCommands = astResult.commands
+  const astSubcommands = astCommands.map(c => c.text)
+  const astRedirects = astCommands.flatMap(c => c.redirects)
 
   // Check sandbox auto-allow (which respects explicit deny/ask rules)
-  // Only call this if sandboxing and auto-allow are both enabled
-  if (
-    SandboxManager.isSandboxingEnabled() &&
-    SandboxManager.isAutoAllowBashIfSandboxedEnabled() &&
-    shouldUseSandbox(input)
-  ) {
-    const sandboxAutoAllowResult = checkSandboxAutoAllow(
-      input,
-      appState.toolPermissionContext,
-    )
-    if (sandboxAutoAllowResult.behavior !== 'passthrough') {
-      // Not auto-allowed when a subcommand sets an unsafe env var or
-      // redirects to /dev/tcp or /dev/udp
-      const assignNameRe = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/
-      const hasUnsafeEnvVar = astCommands.some(
-        c =>
-          c.envVars.some(v => !isSafeEnvVarName(v.name)) ||
-          c.argv.some(arg => {
-            const m = arg.match(assignNameRe)
-            return m !== null && !isSafeEnvVarName(m[1]!)
-          }),
-      )
-      const hasNetworkRedirect = astCommands.some(c =>
-        c.redirects.some(r => /^\/dev\/(tcp|udp)\//.test(r.target)),
-      )
-      if (!hasUnsafeEnvVar && !hasNetworkRedirect) {
-        return sandboxAutoAllowResult
-      }
-    }
-  }
+  // Only applies if sandboxing and auto-allow are both enabled
+  const sandboxAutoAllowResult = trySandboxAutoAllow(
+    input,
+    appState.toolPermissionContext,
+    astCommands,
+  )
+  if (sandboxAutoAllowResult) return sandboxAutoAllowResult
 
   // Check exact match first
   const exactMatchResult = bashToolCheckExactMatchPermission(
