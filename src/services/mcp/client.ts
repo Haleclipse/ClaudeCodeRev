@@ -532,28 +532,24 @@ export function wrapFetchWithTimeout(baseFetch: FetchLike): FetchLike {
     timer.unref?.()
 
     const parentSignal = init?.signal
-    const abort = () => controller.abort(parentSignal?.reason)
-    parentSignal?.addEventListener('abort', abort)
     if (parentSignal?.aborted) {
       controller.abort(parentSignal.reason)
-    }
-
-    const cleanup = () => {
-      clearTimeout(timer)
-      parentSignal?.removeEventListener('abort', abort)
+    } else {
+      parentSignal?.addEventListener(
+        'abort',
+        () => controller.abort(parentSignal.reason),
+        { once: true },
+      )
     }
 
     try {
-      const response = await baseFetch(url, {
+      return await baseFetch(url, {
         ...init,
         headers,
         signal: controller.signal,
       })
-      cleanup()
-      return response
-    } catch (error) {
-      cleanup()
-      throw error
+    } finally {
+      clearTimeout(timer)
     }
   }
 }
@@ -1907,6 +1903,7 @@ export const fetchToolsForClient = memoizeWithLRU(
                           }
                         : undefined,
                     handleElicitation: context.handleElicitation,
+                    hasResultSizeAnnotation: hasMaxResultSizeOverride,
                   })
 
                   // Emit progress when tool completes successfully
@@ -2727,12 +2724,19 @@ export async function processMCPResult(
   result: unknown,
   tool: string, // Tool name for validation (e.g., "search")
   name: string, // Server name for IDE check and transformation (e.g., "slack")
+  hasResultSizeAnnotation = false,
 ): Promise<MCPToolResult> {
   const { content, type, schema } = await transformMCPResult(result, tool, name)
 
   // IDE tools are not going to the model directly, so we don't need to
   // handle large output.
   if (name === 'ide') {
+    return content
+  }
+
+  // Tools that declare anthropic/maxResultSizeChars skip large-output
+  // truncation here unless the result contains images.
+  if (hasResultSizeAnnotation && !contentContainsImages(content)) {
     return content
   }
 
@@ -2827,6 +2831,7 @@ export async function callMCPToolWithUrlElicitationRetry({
   onProgress,
   callToolFn = callMCPTool,
   handleElicitation,
+  hasResultSizeAnnotation = false,
 }: {
   client: ConnectedMCPServer
   clientConnection: MCPServerConnection
@@ -2844,6 +2849,7 @@ export async function callMCPToolWithUrlElicitationRetry({
     meta?: Record<string, unknown>
     signal: AbortSignal
     onProgress?: (data: MCPProgress) => void
+    hasResultSizeAnnotation?: boolean
   }) => Promise<MCPToolCallResult>
   /** Handler for URL elicitations when no hook handles them.
    * In print/SDK mode, delegates to structuredIO. In REPL, falls back to queue. */
@@ -2852,6 +2858,8 @@ export async function callMCPToolWithUrlElicitationRetry({
     params: ElicitRequestURLParams,
     signal: AbortSignal,
   ) => Promise<ElicitResult>
+  /** Tool declares anthropic/maxResultSizeChars; passed through to processMCPResult. */
+  hasResultSizeAnnotation?: boolean
 }): Promise<MCPToolCallResult> {
   const MAX_URL_ELICITATION_RETRIES = 3
   for (let attempt = 0; ; attempt++) {
@@ -2863,6 +2871,7 @@ export async function callMCPToolWithUrlElicitationRetry({
         meta,
         signal,
         onProgress,
+        hasResultSizeAnnotation,
       })
     } catch (error) {
       // The MCP SDK's Protocol creates plain McpError (not UrlElicitationRequiredError)
@@ -3031,6 +3040,7 @@ async function callMCPTool({
   meta,
   signal,
   onProgress,
+  hasResultSizeAnnotation = false,
 }: {
   client: ConnectedMCPServer
   tool: string
@@ -3038,6 +3048,7 @@ async function callMCPTool({
   meta?: Record<string, unknown>
   signal: AbortSignal
   onProgress?: (data: MCPProgress) => void
+  hasResultSizeAnnotation?: boolean
 }): Promise<{
   content: MCPToolResult
   _meta?: Record<string, unknown>
@@ -3169,7 +3180,12 @@ async function callMCPTool({
       })
     }
 
-    const content = await processMCPResult(result, tool, name)
+    const content = await processMCPResult(
+      result,
+      tool,
+      name,
+      hasResultSizeAnnotation,
+    )
     return {
       content,
       _meta: result._meta as Record<string, unknown> | undefined,
