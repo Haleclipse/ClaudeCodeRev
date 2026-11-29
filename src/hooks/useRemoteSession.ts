@@ -235,7 +235,8 @@ export function useRemoteSession({
           }
           if (
             sdkMessage.subtype === 'task_progress' ||
-            sdkMessage.subtype === 'task_updated'
+            sdkMessage.subtype === 'task_updated' ||
+            sdkMessage.subtype === 'notification'
           ) {
             return
           }
