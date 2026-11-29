@@ -55,6 +55,11 @@ export const OFFSET_INSTRUCTION_DEFAULT =
 export const OFFSET_INSTRUCTION_TARGETED =
   '- When you already know which part of the file you need, only read that part. This can be important for larger files.'
 
+/** Appended to the end of the Read tool prompt; returns '' in this build. */
+function getReadPromptSuffix(): string {
+  return ''
+}
+
 /**
  * Renders the Read tool prompt template.  The caller (FileReadTool) supplies
  * the runtime-computed parts.
@@ -82,5 +87,5 @@ ${lineFormat}
 - You will regularly be asked to read screenshots. If the user provides a path to a screenshot, ALWAYS use this tool to view the file at the path. This tool will work with all temporary file paths.
 - If you read a file that exists but has empty contents you will receive a system reminder warning in place of file contents.${
     isNoRereadEnabled() ? NO_REREAD_INSTRUCTION : ''
-  }`
+  }${getReadPromptSuffix()}`
 }
