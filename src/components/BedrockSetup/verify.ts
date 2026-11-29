@@ -121,7 +121,7 @@ async function createClient(data: BedrockWizardData) {
   const options = {
     awsRegion: data.region,
     maxRetries: 0,
-    fetchOptions: getProxyFetchOptions({ forAnthropicAPI: true }),
+    fetchOptions: getProxyFetchOptions(),
   }
   const auth = await toBedrockAuth(data)
   switch (auth.kind) {

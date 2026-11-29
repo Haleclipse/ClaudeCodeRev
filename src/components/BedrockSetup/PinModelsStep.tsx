@@ -101,6 +101,7 @@ export function PinModelsStep(): ReactNode {
     const tier = view.picking
     return (
       <TierModelPicker
+        key={tier}
         tier={tier}
         wizardData={wizardData}
         profiles={profiles}

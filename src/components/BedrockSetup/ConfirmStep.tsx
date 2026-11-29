@@ -16,6 +16,9 @@ function buildBedrockEnv(
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {
     CLAUDE_CODE_USE_BEDROCK: '1',
+    CLAUDE_CODE_USE_VERTEX: undefined,
+    CLAUDE_CODE_USE_FOUNDRY: undefined,
+    CLAUDE_CODE_USE_ANTHROPIC_AWS: undefined,
     AWS_REGION: data.region,
     AWS_PROFILE: undefined,
     AWS_BEARER_TOKEN_BEDROCK: undefined,
@@ -25,6 +28,7 @@ function buildBedrockEnv(
     ANTHROPIC_DEFAULT_SONNET_MODEL: undefined,
     ANTHROPIC_DEFAULT_OPUS_MODEL: undefined,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: undefined,
+    ANTHROPIC_SMALL_FAST_MODEL: undefined,
   }
   switch (data.authMethod) {
     case 'profile':
@@ -86,7 +90,7 @@ export function ConfirmStep({
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     onComplete(
-      `Bedrock configuration saved to ~/.claude/settings.json. Restart Claude Code to apply.${wizardData.authMethod === 'profile' ? ` When your SSO session expires (typically 8 hours), run \`aws sso login --profile ${wizardData.awsProfile}\` — Claude Code picks up refreshed credentials automatically.` : ''}`,
+      `Bedrock configuration saved to ~/.claude/settings.json.${wizardData.authMethod === 'profile' ? ` When your SSO session expires (typically 8 hours), run \`aws sso login --profile ${wizardData.awsProfile}\` — Claude Code picks up refreshed credentials automatically.` : ''}`,
     )
   }
 

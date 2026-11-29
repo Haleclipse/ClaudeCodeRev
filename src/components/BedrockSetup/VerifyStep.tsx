@@ -27,6 +27,11 @@ export function VerifyStep(): ReactNode {
           verifiedIdentity: result.identity,
           discoveredProfiles: result.profiles,
         })
+      else
+        updateWizardData({
+          verifiedIdentity: undefined,
+          discoveredProfiles: undefined,
+        })
       setState({ phase: 'done', result })
     })
     return () => {
