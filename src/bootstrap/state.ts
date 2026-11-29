@@ -42,6 +42,8 @@ export type AttributedCounter = {
   add(value: number, additionalAttributes?: Attributes): void
 }
 
+export type TeamMemoryServerStatus = 'not-available' | 'empty' | 'has-content'
+
 type State = {
   originalCwd: string
   // Stable project root - set once at startup (including by --worktree flag),
@@ -69,6 +71,7 @@ type State = {
   initialMainLoopModel: ModelSetting
   modelStrings: ModelStrings | null
   isInteractive: boolean
+  hasStreamingInput: boolean
   kairosActive: boolean
   // When true, ensureToolResultPairing throws on mismatch instead of
   // repairing with synthetic placeholders. HFI opts in at startup so
@@ -78,6 +81,7 @@ type State = {
   // /toggle-memory: automemory is off for this session (no reads or writes of
   // the memory directory, no extraction).
   memoryToggledOff: boolean
+  teamMemoryServerStatus: TeamMemoryServerStatus | undefined
   sdkAgentProgressSummariesEnabled: boolean
   userMsgOptIn: boolean
   clientType: string
@@ -144,7 +148,7 @@ type State = {
   // SessionCronTask below (not importing from cronTasks.ts keeps
   // bootstrap a leaf of the import DAG).
   sessionCronTasks: SessionCronTask[]
-  loopChainStartedAt: Record<string, number>
+  loopChainStartedAt: Record<string, LoopChainState>
   // Teams created this session via TeamCreate. cleanupSessionTeams()
   // removes these on gracefulShutdown so subagent-created teams don't
   // persist on disk forever (gh-32730). TeamDelete removes entries to
@@ -197,6 +201,7 @@ type State = {
   }>
   // SDK-provided betas (e.g., context-1m-2025-08-07)
   sdkBetas: string[] | undefined
+  sdkOAuthTokenRefreshCallback: (() => Promise<string | null>) | null
   // Main thread agent type (from --agent flag or settings)
   mainThreadAgentType: string | undefined
   // Remote mode (--remote flag)
@@ -299,9 +304,11 @@ function getInitialState(): State {
     initialMainLoopModel: null,
     modelStrings: null,
     isInteractive: false,
+    hasStreamingInput: false,
     kairosActive: false,
     strictToolResultPairing: false,
     memoryToggledOff: false,
+    teamMemoryServerStatus: undefined,
     sdkAgentProgressSummariesEnabled: false,
     userMsgOptIn: false,
     clientType: 'cli',
@@ -387,6 +394,7 @@ function getInitialState(): State {
     slowOperations: [],
     // SDK-provided betas
     sdkBetas: undefined,
+    sdkOAuthTokenRefreshCallback: null,
     // Main thread agent type
     mainThreadAgentType: undefined,
     // Remote mode
@@ -804,6 +812,29 @@ export function getLastInteractionTime(): number {
   return STATE.lastInteractionTime
 }
 
+const USER_ACTIVE_WINDOW_MS = 30_000
+// Terminal focus as last reported by Ink; undefined until the terminal
+// reports a focus event.
+let terminalFocus: boolean | undefined = undefined
+const terminalFocusChanged = createSignal()
+
+export function setTerminalFocusForState(focused: boolean): void {
+  terminalFocus = focused
+  terminalFocusChanged.emit()
+}
+
+export const onTerminalFocusChange = terminalFocusChanged.subscribe
+
+export function getTerminalFocus(): boolean | undefined {
+  return terminalFocus
+}
+
+export function isUserActiveForNotifications(): boolean {
+  const focused = getTerminalFocus()
+  if (focused !== undefined) return focused
+  return Date.now() - getLastInteractionTime() < USER_ACTIVE_WINDOW_MS
+}
+
 // Scroll drain suspension — background intervals check this before doing work
 // so they don't compete with scroll frames for the event loop. Set by
 // ScrollBox scrollBy/scrollTo, cleared SCROLL_DRAIN_IDLE_MS after the last
@@ -879,6 +910,18 @@ export function getSdkBetas(): string[] | undefined {
 
 export function setSdkBetas(betas: string[] | undefined): void {
   STATE.sdkBetas = betas
+}
+
+export function getSdkOAuthTokenRefreshCallback():
+  | (() => Promise<string | null>)
+  | null {
+  return STATE.sdkOAuthTokenRefreshCallback
+}
+
+export function setSdkOAuthTokenRefreshCallback(
+  callback: (() => Promise<string | null>) | null,
+): void {
+  STATE.sdkOAuthTokenRefreshCallback = callback
 }
 
 export function resetCostState(): void {
@@ -1086,6 +1129,14 @@ export function setIsInteractive(value: boolean): void {
   STATE.isInteractive = value
 }
 
+export function getHasStreamingInput(): boolean {
+  return STATE.hasStreamingInput
+}
+
+export function setHasStreamingInput(value: boolean): void {
+  STATE.hasStreamingInput = value
+}
+
 export function getClientType(): string {
   return STATE.clientType
 }
@@ -1124,6 +1175,16 @@ export function getMemoryToggledOff(): boolean {
 
 export function setMemoryToggledOff(value: boolean): void {
   STATE.memoryToggledOff = value
+}
+
+export function getTeamMemoryServerStatus(): TeamMemoryServerStatus | undefined {
+  return STATE.teamMemoryServerStatus
+}
+
+export function setTeamMemoryServerStatus(
+  status: TeamMemoryServerStatus | undefined,
+): void {
+  STATE.teamMemoryServerStatus = status
 }
 
 // Field name 'userMsgOptIn' avoids excluded-string substrings ('BriefTool',
@@ -1317,6 +1378,13 @@ export type SessionCronTask = {
    * instead of the main REPL command queue. Session-only — never written to disk.
    */
   agentId?: string
+  kind?: 'loop'
+}
+
+export type LoopChainState = {
+  startedAt: number
+  lastScheduledFor: number
+  agedOut?: boolean
 }
 
 export function getSessionCronTasks(): SessionCronTask[] {
@@ -1327,11 +1395,16 @@ export function addSessionCronTask(task: SessionCronTask): void {
   STATE.sessionCronTasks.push(task)
 }
 
-export function getLoopChainStartedAt(key: string): number | undefined {
+export function getLoopChainStartedAt(
+  key: string,
+): LoopChainState | undefined {
   return STATE.loopChainStartedAt[key]
 }
 
-export function setLoopChainStartedAt(key: string, startedAt: number): void {
+export function setLoopChainStartedAt(
+  key: string,
+  startedAt: LoopChainState,
+): void {
   STATE.loopChainStartedAt[key] = startedAt
 }
 
