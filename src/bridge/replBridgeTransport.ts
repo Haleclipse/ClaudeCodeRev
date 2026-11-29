@@ -1,6 +1,5 @@
 import type { StdoutMessage } from 'src/entrypoints/sdk/controlTypes.js'
 import { CCRClient, type InternalEvent } from '../cli/transports/ccrClient.js'
-import type { HybridTransport } from '../cli/transports/HybridTransport.js'
 import { SSETransport } from '../cli/transports/SSETransport.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
@@ -85,39 +84,6 @@ export type InternalEventWriter = (
 export type InternalEventReaders = {
   readMain: () => Promise<InternalEvent[] | null>
   readSubagents: () => Promise<InternalEvent[] | null>
-}
-
-/**
- * v1 adapter: HybridTransport already has the full surface (it extends
- * WebSocketTransport which has setOnConnect + getStateLabel). This is a
- * no-op wrapper that exists only so replBridge's `transport` variable
- * has a single type.
- */
-export function createV1ReplTransport(
-  hybrid: HybridTransport,
-): ReplBridgeTransport {
-  return {
-    write: msg => hybrid.write(msg),
-    writeBatch: msgs => hybrid.writeBatch(msgs),
-    close: () => hybrid.close(),
-    isConnectedStatus: () => hybrid.isConnectedStatus(),
-    getStateLabel: () => hybrid.getStateLabel(),
-    setOnData: cb => hybrid.setOnData(cb),
-    setOnClose: cb => hybrid.setOnClose(cb),
-    setOnConnect: cb => hybrid.setOnConnect(cb),
-    connect: () => void hybrid.connect(),
-    // v1 Session-Ingress WS doesn't use SSE sequence numbers; replay
-    // semantics are different. Always return 0 so the seq-num carryover
-    // logic in replBridge is a no-op for v1.
-    getLastSequenceNum: () => 0,
-    get droppedBatchCount() {
-      return hybrid.droppedBatchCount
-    },
-    reportState: () => {},
-    reportMetadata: () => {},
-    reportDelivery: () => {},
-    flush: () => Promise.resolve(),
-  }
 }
 
 /**

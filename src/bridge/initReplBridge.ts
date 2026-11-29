@@ -1,5 +1,5 @@
 /**
- * REPL-specific wrapper around initBridgeCore. Owns the parts that read
+ * REPL-specific wrapper around initEnvLessBridgeCore. Owns the parts that read
  * bootstrap state — gates, cwd, session ID, git context, OAuth, title
  * derivation — then delegates to the bootstrap-free core.
  *
@@ -13,9 +13,7 @@
  * (SDK -p mode via query.enableRemoteControl).
  */
 
-import { feature } from 'bun:bundle'
-import { hostname } from 'os'
-import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
+import { getSessionId } from '../bootstrap/state.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
 import {
@@ -45,7 +43,6 @@ import {
   isSyntheticMessage,
 } from '../utils/messages.js'
 import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
-import { getSessionIngressAuthHeaders } from '../utils/sessionIngressAuth.js'
 import {
   clearInternalEventWriter,
   getCurrentSessionTitle,
@@ -63,30 +60,18 @@ import {
   getBridgeSessionNamePrefix,
   getBridgeTokenOverride,
 } from './bridgeConfig.js'
-import {
-  checkBridgeMinVersion,
-  isBridgeEnabledBlocking,
-  isCseShimEnabled,
-  isEnvLessBridgeEnabled,
-} from './bridgeEnabled.js'
-import {
-  archiveBridgeSession,
-  createBridgeSession,
-  updateBridgeSessionTitle,
-} from './createSession.js'
+import { isBridgeEnabledBlocking, isCseShimEnabled } from './bridgeEnabled.js'
+import { updateBridgeSessionTitle } from './createSession.js'
 import { logBridgeSkip } from './debugUtils.js'
 import { checkEnvLessBridgeMinVersion } from './envLessBridgeConfig.js'
 import { syncTranscriptToServer } from './persistenceSync.js'
-import { getPollIntervalConfig } from './pollConfig.js'
+import { initEnvLessBridgeCore } from './remoteBridgeCore.js'
 import type { BridgeState, ReplBridgeHandle } from './replBridge.js'
 import type {
   InternalEventReaders,
   InternalEventWriter,
 } from './replBridgeTransport.js'
-import { initBridgeCore } from './replBridge.js'
 import { setCseShimGate, toInfraSessionId } from './sessionIdCompat.js'
-import { getTrustedDeviceToken } from './trustedDevice.js'
-import type { BridgeWorkerType } from './types.js'
 
 export type InitBridgeOptions = {
   onInboundMessage?: (msg: SDKMessage) => void | Promise<void>
@@ -107,13 +92,6 @@ export type InitBridgeOptions = {
   // Optional — print.ts's SDK enableRemoteControl path has no REPL message
   // array; count-3 falls back to the single message text when absent.
   getMessages?: () => Message[]
-  // UUIDs already flushed in a prior bridge session. Messages with these
-  // UUIDs are excluded from the initial flush to avoid poisoning the
-  // server (duplicate UUIDs across sessions cause the WS to be killed).
-  // Mutated in place — newly flushed UUIDs are added after each flush.
-  previouslyFlushedUUIDs?: Set<string>
-  /** See BridgeCoreParams.perpetual. */
-  perpetual?: boolean
   /**
    * When true, the bridge only forwards events outbound (no SSE inbound
    * stream). Used by CCR mirror mode — local sessions visible on claude.ai
@@ -142,9 +120,7 @@ export async function initReplBridge(
     onStateChange,
     initialMessages,
     getMessages,
-    previouslyFlushedUUIDs,
     initialName,
-    perpetual,
     outboundOnly,
     tags,
     enableSessionPersistence,
@@ -453,170 +429,49 @@ export async function initReplBridge(
     return null
   }
 
-  // ── GrowthBook gate: env-less bridge ──────────────────────────────────
-  // When enabled, skips the Environments API layer entirely (no register/
-  // poll/ack/heartbeat) and connects directly via POST /bridge → worker_jwt.
-  // See server PR #292605 (renamed in #293280). REPL-only — daemon/print stay
-  // on env-based.
-  //
-  // NAMING: "env-less" is distinct from "CCR v2" (the /worker/* transport).
-  // The env-based path below can ALSO use CCR v2 via CLAUDE_CODE_USE_CCR_V2.
-  // tengu_bridge_repl_v2 gates env-less (no poll loop), not transport version.
-  //
-  // perpetual (assistant-mode session continuity via bridge-pointer.json) is
-  // env-coupled and not yet implemented here — fall back to env-based when set
-  // so KAIROS users don't silently lose cross-restart continuity.
-  if (isEnvLessBridgeEnabled() && !perpetual) {
-    const versionError = await checkEnvLessBridgeMinVersion()
-    if (versionError) {
-      logBridgeSkip(
-        'version_too_old',
-        `[bridge:repl] Skipping: ${versionError}`,
-        true,
-      )
-      onStateChange?.('failed', 'run `claude update` to upgrade')
-      return null
-    }
-    logForDebugging(
-      '[bridge:repl] Using env-less bridge path (tengu_bridge_repl_v2)',
-    )
-    const { initEnvLessBridgeCore } = await import('./remoteBridgeCore.js')
-    const handle = await initEnvLessBridgeCore({
-      baseUrl,
-      orgUUID,
-      title,
-      getAccessToken: getBridgeAccessToken,
-      onAuth401: handleOAuth401Error,
-      toSDKMessages,
-      initialHistoryCap,
-      initialMessages,
-      // v2 always creates a fresh server session (new cse_* id), so
-      // previouslyFlushedUUIDs is not passed — there's no cross-session
-      // UUID collision risk, and the ref persists across enable→disable→
-      // re-enable cycles which would cause the new session to receive zero
-      // history (all UUIDs already in the set from the prior enable).
-      // v1 handles this by calling previouslyFlushedUUIDs.clear() on fresh
-      // session creation (replBridge.ts:768); v2 skips the param entirely.
-      onInboundMessage,
-      onUserMessage,
-      // v2 sessions authenticate with the bridge OAuth token
-      onSessionEstablished: sessionId =>
-        startClientPresence(toInfraSessionId(sessionId), baseUrl, () => {
-          const token = getBridgeAccessToken()
-          if (!token) return {}
-          return { Authorization: `Bearer ${token}` }
-        }),
-      onPermissionResponse,
-      onInterrupt,
-      onSetModel,
-      onSetMaxThinkingTokens,
-      onSetPermissionMode,
-      onStateChange,
-      outboundOnly,
-      tags,
-      ...(enableSessionPersistence ? persistenceCallbacks : {}),
-    })
-    return wrapBridgeHandleTeardown(handle)
-  }
-
-  // ── v1 path: env-based (register/poll/ack/heartbeat) ──────────────────
-
-  const versionError = checkBridgeMinVersion()
+  const versionError = await checkEnvLessBridgeMinVersion()
   if (versionError) {
-    logBridgeSkip('version_too_old', `[bridge:repl] Skipping: ${versionError}`)
+    logBridgeSkip(
+      'version_too_old',
+      `[bridge:repl] Skipping: ${versionError}`,
+      true,
+    )
     onStateChange?.('failed', 'run `claude update` to upgrade')
     return null
   }
 
   // Gather git context — this is the bootstrap-read boundary.
-  // Everything from here down is passed explicitly to bridgeCore.
   const branch = await getBranch()
   const gitRepoUrl = await getRemoteUrl()
-  const sessionIngressUrl =
-    process.env.USER_TYPE === 'ant' &&
-    process.env.CLAUDE_BRIDGE_SESSION_INGRESS_URL
-      ? process.env.CLAUDE_BRIDGE_SESSION_INGRESS_URL
-      : baseUrl
 
-  // Assistant-mode sessions advertise a distinct worker_type so the web UI
-  // can filter them into a dedicated picker. KAIROS guard keeps the
-  // assistant module out of external builds entirely.
-  let workerType: BridgeWorkerType = 'claude_code'
-  if (feature('KAIROS')) {
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    const { isAssistantMode } =
-      require('../assistant/index.js') as typeof import('../assistant/index.js')
-    /* eslint-enable @typescript-eslint/no-require-imports */
-    if (isAssistantMode()) {
-      workerType = 'claude_code_assistant'
-    }
-  }
-
-  // 6. Delegate. BridgeCoreHandle is a structural superset of
-  // ReplBridgeHandle (adds writeSdkMessages which REPL callers don't use),
-  // so no adapter needed — just the narrower type on the way out.
-  const handle = await initBridgeCore({
-    dir: getOriginalCwd(),
-    machineName: hostname(),
-    branch,
-    gitRepoUrl,
-    title,
+  const handle = await initEnvLessBridgeCore({
     baseUrl,
-    sessionIngressUrl,
-    // v1 sessions authenticate with the session-ingress token
-    onSessionEstablished: sessionId =>
-      startClientPresence(
-        toInfraSessionId(sessionId),
-        sessionIngressUrl,
-        getSessionIngressAuthHeaders,
-      ),
-    workerType,
+    orgUUID,
+    title,
     getAccessToken: getBridgeAccessToken,
-    createSession: opts =>
-      createBridgeSession({
-        ...opts,
-        events: [],
-        baseUrl,
-        getAccessToken: getBridgeAccessToken,
-      }),
-    archiveSession: sessionId =>
-      archiveBridgeSession(sessionId, {
-        baseUrl,
-        getAccessToken: getBridgeAccessToken,
-        // gracefulShutdown.ts:407 races runCleanupFunctions against 2s.
-        // Teardown also does stopWork (parallel) + deregister (sequential),
-        // so archive can't have the full budget. 1.5s matches v2's
-        // teardown_archive_timeout_ms default.
-        timeoutMs: 1500,
-      }).catch((err: unknown) => {
-        // archiveBridgeSession has no try/catch — 5xx/timeout/network throw
-        // straight through. Previously swallowed silently, making archive
-        // failures BQ-invisible and undiagnosable from debug logs.
-        logForDebugging(
-          `[bridge:repl] archiveBridgeSession threw: ${errorMessage(err)}`,
-          { level: 'error' },
-        )
-      }),
-    // getCurrentTitle is read on reconnect-after-env-lost to re-title the new
-    // session. /rename writes to session storage; onUserMessage mutates
-    // `title` directly — both paths are picked up here.
-    getCurrentTitle: () => getCurrentSessionTitle(getSessionId()) ?? title,
-    onUserMessage,
-    toSDKMessages,
     onAuth401: handleOAuth401Error,
-    getTrustedDeviceToken,
-    getPollIntervalConfig,
+    toSDKMessages,
     initialHistoryCap,
     initialMessages,
-    previouslyFlushedUUIDs,
+    gitRepoUrl,
+    branch,
     onInboundMessage,
+    onUserMessage,
+    // v2 sessions authenticate with the bridge OAuth token
+    onSessionEstablished: sessionId =>
+      startClientPresence(toInfraSessionId(sessionId), baseUrl, () => {
+        const token = getBridgeAccessToken()
+        if (!token) return {}
+        return { Authorization: `Bearer ${token}` }
+      }),
     onPermissionResponse,
     onInterrupt,
     onSetModel,
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onStateChange,
-    perpetual,
+    outboundOnly,
+    tags,
     ...(enableSessionPersistence ? persistenceCallbacks : {}),
   })
   return wrapBridgeHandleTeardown(handle)

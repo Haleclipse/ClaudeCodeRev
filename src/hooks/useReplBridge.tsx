@@ -7,12 +7,14 @@ import {
   type BridgePermissionResponse,
   isBridgePermissionResponse,
 } from '../bridge/bridgePermissionCallbacks.js'
-import { buildBridgeConnectUrl } from '../bridge/bridgeStatusUtil.js'
 import { extractInboundMessageFields } from '../bridge/inboundMessages.js'
 import type { BridgeState, ReplBridgeHandle } from '../bridge/replBridge.js'
 import { setReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import type { Command } from '../commands.js'
-import { getSlashCommandToolSkills, isBridgeSafeCommand } from '../commands.js'
+import {
+  getSlashCommandToolSkills,
+  isBridgeExecutableCommand,
+} from '../commands.js'
 import { getRemoteSessionUrl } from '../constants/product.js'
 import { useNotifications } from '../context/notifications.js'
 import type {
@@ -81,10 +83,6 @@ export function useReplBridge(
   const handleRef = useRef<ReplBridgeHandle | null>(null)
   const teardownPromiseRef = useRef<Promise<void> | undefined>(undefined)
   const lastWrittenIndexRef = useRef(0)
-  // Tracks UUIDs already flushed as initial messages. Persists across
-  // bridge reconnections so Bridge #2+ only sends new messages — sending
-  // duplicate UUIDs causes the server to kill the WebSocket.
-  const flushedUUIDsRef = useRef(new Set<string>())
   const failureTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   )
@@ -195,21 +193,6 @@ export function useReplBridge(
             '../bridge/envLessBridgeConfig.js'
           )
 
-          // Assistant mode: perpetual bridge session — claude.ai shows one
-          // continuous conversation across CLI restarts instead of a new
-          // session per invocation. initBridgeCore reads bridge-pointer.json
-          // (the same crash-recovery file #20735 added) and reuses its
-          // {environmentId, sessionId} via reuseEnvironmentId +
-          // api.reconnectSession(). Teardown skips archive/deregister/
-          // pointer-clear so the session survives clean exits, not just
-          // crashes. Non-assistant bridges clear the pointer on teardown
-          // (crash-recovery only).
-          let perpetual = false
-          if (feature('KAIROS')) {
-            const { isAssistantMode } = await import('../assistant/index.js')
-            perpetual = isAssistantMode()
-          }
-
           // When a user message arrives from claude.ai, inject it into the REPL.
           // Preserves the original UUID so that when the message is forwarded
           // back to CCR, it matches the original — avoiding duplicate messages.
@@ -305,13 +288,6 @@ export function useReplBridge(
             switch (state) {
               case 'ready':
                 setAppState(prev => {
-                  const connectUrl =
-                    handle && handle.environmentId !== ''
-                      ? buildBridgeConnectUrl(
-                          handle.environmentId,
-                          handle.sessionIngressUrl,
-                        )
-                      : prev.replBridgeConnectUrl
                   const sessionUrl = handle
                     ? getRemoteSessionUrl(
                         handle.bridgeSessionId,
@@ -324,7 +300,6 @@ export function useReplBridge(
                     prev.replBridgeConnected &&
                     !prev.replBridgeSessionActive &&
                     !prev.replBridgeReconnecting &&
-                    prev.replBridgeConnectUrl === connectUrl &&
                     prev.replBridgeSessionUrl === sessionUrl &&
                     prev.replBridgeEnvironmentId === envId &&
                     prev.replBridgeSessionId === sessionId
@@ -336,7 +311,6 @@ export function useReplBridge(
                     replBridgeConnected: true,
                     replBridgeSessionActive: false,
                     replBridgeReconnecting: false,
-                    replBridgeConnectUrl: connectUrl,
                     replBridgeSessionUrl: sessionUrl,
                     replBridgeEnvironmentId: envId,
                     replBridgeSessionId: sessionId,
@@ -391,7 +365,7 @@ export function useReplBridge(
                           // advertising unsafe ones (local-jsx, unallowed local)
                           // would let mobile/web attempt them and hit errors.
                           commands:
-                            commandsRef.current.filter(isBridgeSafeCommand),
+                            commandsRef.current.filter(isBridgeExecutableCommand),
                           agents: state.agentDefinitions.activeAgents,
                           skills,
                           plugins: [],
@@ -571,9 +545,7 @@ export function useReplBridge(
             onStateChange: handleStateChange,
             initialMessages: messages.length > 0 ? messages : undefined,
             getMessages: () => messagesRef.current,
-            previouslyFlushedUUIDs: flushedUUIDsRef.current,
             initialName: replBridgeInitialName,
-            perpetual,
             enableSessionPersistence: isPersistentRemoteSessionEnabled(),
           })
           if (cancelled) {
@@ -581,7 +553,7 @@ export function useReplBridge(
             // Tear down the handle to avoid leaking resources (poll loop,
             // WebSocket, registered environment, cleanup callback).
             logForDebugging(
-              `[bridge:repl] Hook: init cancelled during flight, tearing down${handle ? ` env=${handle.environmentId}` : ''}`,
+              '[bridge:repl] Hook: init cancelled during flight, tearing down',
             )
             if (handle) {
               void handle.teardown()
@@ -662,6 +634,7 @@ export function useReplBridge(
                   request: {
                     subtype: 'can_use_tool',
                     tool_name: toolName,
+                    display_name: formatToolDisplayName(toolName),
                     input,
                     tool_use_id: toolUseId,
                     description,
@@ -701,15 +674,6 @@ export function useReplBridge(
               handle.bridgeSessionId,
               handle.sessionIngressUrl,
             )
-            // environmentId === '' signals the v2 env-less path. buildBridgeConnectUrl
-            // builds an env-specific connect URL, which doesn't exist without an env.
-            const hasEnv = handle.environmentId !== ''
-            const connectUrl = hasEnv
-              ? buildBridgeConnectUrl(
-                  handle.environmentId,
-                  handle.sessionIngressUrl,
-                )
-              : undefined
             setAppState(prev => {
               if (
                 prev.replBridgeConnected &&
@@ -721,20 +685,18 @@ export function useReplBridge(
                 ...prev,
                 replBridgeConnected: true,
                 replBridgeSessionUrl: url,
-                replBridgeConnectUrl: connectUrl ?? prev.replBridgeConnectUrl,
                 replBridgeEnvironmentId: handle.environmentId,
                 replBridgeSessionId: handle.bridgeSessionId,
                 replBridgeError: undefined,
               }
             })
 
-            // Show bridge status with URL in the transcript. perpetual (KAIROS
-            // assistant mode) falls back to v1 at initReplBridge.ts — skip the
-            // v2-only upgrade nudge for them. Own try/catch so a cosmetic
-            // GrowthBook hiccup doesn't hit the outer init-failure handler.
-            const upgradeNudge = !perpetual
-              ? await shouldShowAppUpgradeMessage().catch(() => false)
-              : false
+            // Show bridge status with URL in the transcript. Own try/catch so a
+            // cosmetic GrowthBook hiccup doesn't hit the outer init-failure
+            // handler.
+            const upgradeNudge = await shouldShowAppUpgradeMessage().catch(
+              () => false,
+            )
             if (cancelled) return
             setMessages(prev => [
               ...prev,
@@ -799,7 +761,7 @@ export function useReplBridge(
         failureTimeoutRef.current = undefined
         if (handleRef.current) {
           logForDebugging(
-            `[bridge:repl] Hook cleanup: starting teardown for env=${handleRef.current.environmentId} session=${handleRef.current.bridgeSessionId}`,
+            `[bridge:repl] Hook cleanup: starting teardown for session=${handleRef.current.bridgeSessionId}`,
           )
           teardownPromiseRef.current = handleRef.current.teardown()
           handleRef.current = null

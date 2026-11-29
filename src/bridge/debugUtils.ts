@@ -35,7 +35,7 @@ export function redactSecrets(s: string): string {
 
 /** Truncate a string for debug logging, collapsing newlines. */
 export function debugTruncate(s: string): string {
-  const flat = s.replace(/\n/g, '\\n')
+  const flat = s.replaceAll('\n', '\\n')
   if (flat.length <= DEBUG_MSG_LIMIT) {
     return flat
   }
@@ -79,24 +79,6 @@ export function describeAxiosError(err: unknown): string {
     }
   }
   return msg
-}
-
-/**
- * Extract the HTTP status code from an axios error, if present.
- * Returns undefined for non-HTTP errors (e.g. network failures).
- */
-export function extractHttpStatus(err: unknown): number | undefined {
-  if (
-    err &&
-    typeof err === 'object' &&
-    'response' in err &&
-    (err as { response?: { status?: unknown } }).response &&
-    typeof (err as { response: { status?: unknown } }).response.status ===
-      'number'
-  ) {
-    return (err as { response: { status: number } }).response.status
-  }
-  return undefined
 }
 
 /**
