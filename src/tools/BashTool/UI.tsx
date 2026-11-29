@@ -4,10 +4,12 @@ import { KeyboardShortcutHint } from '../../components/design-system/KeyboardSho
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { ShellProgressMessage } from '../../components/shell/ShellProgressMessage.js'
+import { useTaskRegistry } from '../../hooks/useTaskRegistry.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
-import { useAppStateStore, useSetAppState } from '../../state/AppState.js'
+import { abortSpeculation } from '../../services/PromptSuggestion/speculation.js'
+import { useSetAppState } from '../../state/AppState.js'
 import type { Tool } from '../../Tool.js'
 import { backgroundAll } from '../../tasks/LocalShellTask/LocalShellTask.js'
 import type { ProgressMessage } from '../../types/message.js'
@@ -32,16 +34,16 @@ export function BackgroundHint({
 }: {
   onBackground?: () => void
 } = {}): React.ReactElement | null {
-  const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
 
   // Handler for task:background - background all foreground tasks
   const handleBackground = React.useCallback(() => {
     // Background ALL foreground bash tasks
-    backgroundAll(() => store.getState(), setAppState)
+    backgroundAll(taskRegistry, () => abortSpeculation(setAppState))
     // Also call the optional callback (used for non-bash tasks like agents)
     onBackground?.()
-  }, [store, setAppState, onBackground])
+  }, [taskRegistry, setAppState, onBackground])
 
   useKeybinding('task:background', handleBackground, {
     context: 'Task',
