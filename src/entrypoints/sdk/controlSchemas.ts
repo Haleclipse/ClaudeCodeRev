@@ -286,6 +286,7 @@ export const SDKControlGetContextUsageResponseSchema = lazySchema(() =>
           assistantMessageTokens: z.number(),
           userMessageTokens: z.number(),
           redirectedContextTokens: z.number(),
+          unattributedTokens: z.number(),
           toolCallsByType: z.array(
             z.object({
               name: z.string(),
@@ -575,6 +576,61 @@ export const SDKControlElicitationResponseSchema = lazySchema(() =>
     .describe('Response from the SDK consumer for an elicitation request.'),
 )
 
+export const SDKControlRequestUserDialogRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('request_user_dialog'),
+      dialog_kind: z
+        .string()
+        .describe(
+          'Identifier for the dialog the host should render. Open string union — known kinds include "it2_setup" and "computer_use_approval"; new kinds may be added without bumping the protocol.',
+        ),
+      payload: z
+        .record(z.string(), z.unknown())
+        .describe(
+          'Dialog-specific data passed to the host renderer. Shape is defined per dialog_kind; the protocol transports it opaquely.',
+        ),
+      tool_use_id: z.string().optional(),
+    })
+    .describe(
+      'Requests the SDK consumer to render a tool-driven blocking dialog and return the user choice. Used by tools that previously rendered Ink JSX via setToolJSX with an onDone callback.',
+    ),
+)
+
+export const SDKControlRequestUserDialogResponseSchema = lazySchema(() =>
+  z
+    .object({
+      behavior: z.enum(['completed', 'cancelled']),
+      result: z
+        .unknown()
+        .optional()
+        .describe(
+          'Dialog-specific result payload. Opaque to the protocol; the caller and dialog renderer agree on the shape per dialog_kind.',
+        ),
+    })
+    .describe('Response from the SDK consumer for a request_user_dialog request.'),
+)
+
+export const SDKControlOAuthTokenRefreshRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('oauth_token_refresh'),
+    })
+    .describe(
+      '@internal Request from the CLI subprocess to the SDK host for a fresh OAuth access token after a 401 with no local refresh token.',
+    ),
+)
+
+export const SDKControlOAuthTokenRefreshResponseSchema = lazySchema(() =>
+  z
+    .object({
+      accessToken: z.string().nullable(),
+    })
+    .describe(
+      '@internal Fresh OAuth access token returned by the SDK host getOAuthToken callback, or null when the host has no token available.',
+    ),
+)
+
 
 // ============================================================================
 // Control Request/Response Wrappers
@@ -599,10 +655,12 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlReloadPluginsRequestSchema(),
     SDKControlMcpReconnectRequestSchema(),
     SDKControlMcpToggleRequestSchema(),
+    SDKControlOAuthTokenRefreshRequestSchema(),
     SDKControlStopTaskRequestSchema(),
     SDKControlApplyFlagSettingsRequestSchema(),
     SDKControlGetSettingsRequestSchema(),
     SDKControlElicitationRequestSchema(),
+    SDKControlRequestUserDialogRequestSchema(),
   ]),
 )
 
