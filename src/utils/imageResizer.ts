@@ -7,6 +7,7 @@ import {
   IMAGE_MAX_HEIGHT,
   IMAGE_MAX_WIDTH,
   IMAGE_TARGET_RAW_SIZE,
+  IMAGE_TOKEN_BUDGET,
 } from '../constants/apiLimits.js'
 import { logEvent } from '../services/analytics/index.js'
 import {
@@ -190,6 +191,11 @@ export async function maybeResizeAndDownsampleImageBuffer(
     // If dimensions aren't available from metadata
     if (!metadata.width || !metadata.height) {
       if (originalSize > IMAGE_TARGET_RAW_SIZE) {
+        logEvent('tengu_image_resize', {
+          over_byte_limit: true,
+          over_dimension_limit: false,
+          original_size_bytes: originalSize,
+        })
         // Create fresh sharp instance for compression
         const compressedBuffer = await sharp(imageBuffer)
           .jpeg({ quality: 80 })
@@ -229,6 +235,14 @@ export async function maybeResizeAndDownsampleImageBuffer(
     const needsDimensionResize =
       width > IMAGE_MAX_WIDTH || height > IMAGE_MAX_HEIGHT
     const isPng = normalizedMediaType === 'png'
+
+    logEvent('tengu_image_resize', {
+      over_byte_limit: originalSize > IMAGE_TARGET_RAW_SIZE,
+      over_dimension_limit: needsDimensionResize,
+      original_size_bytes: originalSize,
+      original_width: originalWidth,
+      original_height: originalHeight,
+    })
 
     // If dimensions are within limits but file is too large, try compression first
     // This preserves full resolution when possible
@@ -435,6 +449,8 @@ export async function maybeResizeAndDownsampleImageBuffer(
 export interface ImageBlockWithDimensions {
   block: ImageBlockParam
   dimensions?: ImageDimensions
+  /** Compressed to IMAGE_TOKEN_BUDGET (dimensions are then not reported) */
+  tokenCompressed?: boolean
 }
 
 /**
@@ -464,6 +480,34 @@ export async function maybeResizeAndDownsampleImageBlock({
     imageBuffer.length,
     ext,
   )
+  const base64 = resized.buffer.toString('base64')
+  const resizedMediaType =
+    `image/${resized.mediaType}` as Base64ImageSource['media_type']
+
+  // Still over the image token budget: compress to fit (falls back to the
+  // resized image if compression fails)
+  if (Math.ceil(base64.length * 0.125) > IMAGE_TOKEN_BUDGET) {
+    try {
+      const compressed = await compressImageBufferWithTokenLimit(
+        imageBuffer,
+        IMAGE_TOKEN_BUDGET,
+        `image/${ext}`,
+      )
+      return {
+        block: {
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: compressed.mediaType,
+            data: compressed.base64,
+          },
+        },
+        tokenCompressed: true,
+      }
+    } catch {
+      // keep the resized image
+    }
+  }
 
   // Return resized image block with dimension info
   return {
@@ -471,9 +515,8 @@ export async function maybeResizeAndDownsampleImageBlock({
       type: 'image',
       source: {
         type: 'base64',
-        media_type:
-          `image/${resized.mediaType}` as Base64ImageSource['media_type'],
-        data: resized.buffer.toString('base64'),
+        media_type: resizedMediaType,
+        data: base64,
       },
     },
     dimensions: resized.dimensions,
