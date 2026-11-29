@@ -11,7 +11,6 @@
 
 import {
   isTerminalTaskStatus,
-  type SetAppState,
   type Task,
   type TaskStateBase,
 } from '../../Task.js'
@@ -19,7 +18,7 @@ import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { killInProcessTeammate } from '../../utils/swarm/spawnInProcess.js'
-import { updateTaskState } from '../../utils/task/framework.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import type { InProcessTeammateTaskState } from './types.js'
 import { appendCappedMessage, isInProcessTeammateTask } from './types.js'
 
@@ -29,8 +28,8 @@ import { appendCappedMessage, isInProcessTeammateTask } from './types.js'
 export const InProcessTeammateTask: Task = {
   name: 'InProcessTeammateTask',
   type: 'in_process_teammate',
-  async kill(taskId, setAppState) {
-    killInProcessTeammate(taskId, setAppState)
+  async kill(taskId, taskRegistry, setAppState) {
+    killInProcessTeammate(taskId, taskRegistry, setAppState)
   },
 }
 
@@ -39,9 +38,9 @@ export const InProcessTeammateTask: Task = {
  */
 export function requestTeammateShutdown(
   taskId: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<InProcessTeammateTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<InProcessTeammateTaskState>(taskId, task => {
     if (task.status !== 'running' || task.shutdownRequested) {
       return task
     }
@@ -60,9 +59,9 @@ export function requestTeammateShutdown(
 export function appendTeammateMessage(
   taskId: string,
   message: Message,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<InProcessTeammateTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<InProcessTeammateTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -82,9 +81,9 @@ export function appendTeammateMessage(
 export function injectUserMessageToTeammate(
   taskId: string,
   message: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<InProcessTeammateTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<InProcessTeammateTaskState>(taskId, task => {
     // Allow message injection when teammate is running or idle (waiting for input)
     // Only reject if teammate is in a terminal state
     if (isTerminalTaskStatus(task.status)) {

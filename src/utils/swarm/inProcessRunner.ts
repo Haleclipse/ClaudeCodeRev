@@ -28,6 +28,7 @@ import { getAutoCompactThreshold } from '../../services/compact/autoCompact.js'
 import {
   buildPostCompactMessages,
   compactConversation,
+  ERROR_MESSAGE_PRECOMPACT_BLOCKED,
   ERROR_MESSAGE_USER_ABORT,
 } from '../../services/compact/compact.js'
 import { resetMicrocompactState } from '../../services/compact/microCompact.js'
@@ -63,7 +64,6 @@ import {
   createUserMessage,
 } from '../../utils/messages.js'
 import { evictTaskOutput } from '../../utils/task/diskOutput.js'
-import { evictTerminalTask } from '../../utils/task/framework.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { createAbortController } from '../abortController.js'
 import { type AgentContext, runWithAgentContext } from '../agentContext.js'
@@ -900,7 +900,7 @@ export async function runInProcessTeammate(
     allowPermissionPrompts,
     invokingRequestId,
   } = config
-  const { setAppState } = toolUseContext
+  const { setAppState, taskRegistry } = toolUseContext
 
   logForDebugging(
     `[inProcessRunner] Starting agent loop for ${identity.agentId}`,
@@ -1086,42 +1086,56 @@ export async function runInProcessTeammate(
           onCompactProgress: undefined,
           setStreamMode: undefined,
         }
-        const compactedSummary = await compactConversation(
-          allMessages,
-          isolatedContext,
-          {
-            systemPrompt: asSystemPrompt([]),
-            userContext: {},
-            systemContext: {},
-            toolUseContext: isolatedContext,
-            forkContextMessages: [],
-          },
-          true, // suppressFollowUpQuestions
-          undefined, // customInstructions
-          true, // isAutoCompact
-        )
-        contextMessages = buildPostCompactMessages(compactedSummary)
-        // Reset microcompact state since full compact replaces all
-        // messages — old tool IDs are no longer relevant
-        resetMicrocompactState()
-        // Reset content replacement state — compact replaces all messages
-        // so old tool_use_ids are gone. Stale Map entries are harmless
-        // (UUID keys never match) but accumulate memory over long runs.
-        if (teammateReplacementState) {
-          teammateReplacementState = createContentReplacementState()
-        }
-        // Update allMessages in place with compacted version
-        allMessages.length = 0
-        allMessages.push(...contextMessages)
+        try {
+          const compactedSummary = await compactConversation(
+            allMessages,
+            isolatedContext,
+            {
+              systemPrompt: asSystemPrompt([]),
+              userContext: {},
+              systemContext: {},
+              toolUseContext: isolatedContext,
+              forkContextMessages: [],
+            },
+            true, // suppressFollowUpQuestions
+            undefined, // customInstructions
+            true, // isAutoCompact
+          )
+          contextMessages = buildPostCompactMessages(compactedSummary)
+          // Reset microcompact state since full compact replaces all
+          // messages — old tool IDs are no longer relevant
+          resetMicrocompactState()
+          // Reset content replacement state — compact replaces all messages
+          // so old tool_use_ids are gone. Stale Map entries are harmless
+          // (UUID keys never match) but accumulate memory over long runs.
+          if (teammateReplacementState) {
+            teammateReplacementState = createContentReplacementState()
+          }
+          // Update allMessages in place with compacted version
+          allMessages.length = 0
+          allMessages.push(...contextMessages)
 
-        // Mirror compaction into task.messages — otherwise the AppState
-        // mirror grows unbounded (500 turns = 500+ messages, 10-50MB).
-        // Replace with the compacted messages, matching allMessages.
-        updateTaskState(
-          taskId,
-          task => ({ ...task, messages: [...contextMessages, userMessage] }),
-          setAppState,
-        )
+          // Mirror compaction into task.messages — otherwise the AppState
+          // mirror grows unbounded (500 turns = 500+ messages, 10-50MB).
+          // Replace with the compacted messages, matching allMessages.
+          updateTaskState(
+            taskId,
+            task => ({ ...task, messages: [...contextMessages, userMessage] }),
+            setAppState,
+          )
+        } catch (error) {
+          // A PreCompact hook blocked compaction: continue uncompacted.
+          if (
+            error instanceof Error &&
+            error.message.startsWith(ERROR_MESSAGE_PRECOMPACT_BLOCKED)
+          ) {
+            logForDebugging(
+              `[inProcessRunner] ${identity.agentId} compaction blocked by PreCompact hook; continuing uncompacted`,
+            )
+          } else {
+            throw error
+          }
+        }
       }
 
       // Pass previous messages as context to preserve conversation history
@@ -1376,7 +1390,7 @@ export async function runInProcessTeammate(
           appendTeammateMessage(
             taskId,
             createUserMessage({ content: currentPrompt }),
-            setAppState,
+            taskRegistry,
           )
           break
 
@@ -1402,7 +1416,7 @@ export async function runInProcessTeammate(
             appendTeammateMessage(
               taskId,
               createUserMessage({ content: currentPrompt }),
-              setAppState,
+              taskRegistry,
             )
           }
           break
@@ -1450,7 +1464,7 @@ export async function runInProcessTeammate(
     )
     void evictTaskOutput(taskId)
     // Eagerly evict task from AppState since it's been consumed
-    evictTerminalTask(taskId, setAppState)
+    taskRegistry.evictTerminal(taskId)
     // notified:true pre-set → no XML notification → print.ts won't emit
     // the SDK task_notification. Close the task_started bookend directly.
     if (!alreadyTerminal) {
@@ -1503,7 +1517,7 @@ export async function runInProcessTeammate(
     )
     void evictTaskOutput(taskId)
     // Eagerly evict task from AppState since it's been consumed
-    evictTerminalTask(taskId, setAppState)
+    taskRegistry.evictTerminal(taskId)
     // notified:true pre-set → no XML notification → close SDK bookend directly.
     if (!alreadyTerminal) {
       emitTaskTerminatedSdk(taskId, 'failed', {

@@ -807,11 +807,7 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
           const task = appState.tasks[agentId]
           if (isLocalAgentTask(task) && !isMainSessionTask(task)) {
             if (task.status === 'running') {
-              queuePendingMessage(
-                agentId,
-                input.message,
-                context.setAppStateForTasks ?? context.setAppState,
-              )
+              queuePendingMessage(agentId, input.message, context.taskRegistry)
               return {
                 data: {
                   success: true,

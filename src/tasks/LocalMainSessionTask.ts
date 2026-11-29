@@ -38,7 +38,7 @@ import {
   evictTaskOutput,
   initTaskOutputAsSymlink,
 } from '../utils/task/diskOutput.js'
-import { registerTask, updateTaskState } from '../utils/task/framework.js'
+import type { TaskRegistry } from '../utils/task/framework.js'
 import type { LocalAgentTaskState } from './LocalAgentTask/LocalAgentTask.js'
 
 // Main session tasks use LocalAgentTaskState with agentType='main-session'
@@ -76,14 +76,14 @@ function generateMainSessionTaskId(): string {
  * Called when the user backgrounds the current session query.
  *
  * @param description - Description of the task
- * @param setAppState - State setter function
+ * @param taskRegistry - Task registry to register the task in
  * @param mainThreadAgentDefinition - Optional agent definition if running with --agent
  * @param existingAbortController - Optional abort controller to reuse (for backgrounding an active query)
  * @returns Object with task ID and abort signal for stopping the background query
  */
 export function registerMainSessionTask(
   description: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
   mainThreadAgentDefinition?: AgentDefinition,
   existingAbortController?: AbortController,
 ): { taskId: string; abortSignal: AbortSignal } {
@@ -105,10 +105,7 @@ export function registerMainSessionTask(
 
   const unregisterCleanup = registerCleanup(async () => {
     // Clean up on process exit
-    setAppState(prev => {
-      const { [taskId]: removed, ...rest } = prev.tasks
-      return { ...prev, tasks: rest }
-    })
+    taskRegistry.remove(taskId)
   })
 
   // Use provided agent definition or default
@@ -137,16 +134,12 @@ export function registerMainSessionTask(
   logForDebugging(
     `[LocalMainSessionTask] Registering task ${taskId} with description: ${description}`,
   )
-  registerTask(taskState, setAppState)
+  taskRegistry.register(taskState)
 
   // Verify task was registered by checking state
-  setAppState(prev => {
-    const hasTask = taskId in prev.tasks
-    logForDebugging(
-      `[LocalMainSessionTask] After registration, task ${taskId} exists in state: ${hasTask}`,
-    )
-    return prev
-  })
+  logForDebugging(
+    `[LocalMainSessionTask] After registration, task ${taskId} exists in state: ${taskRegistry.get(taskId) !== undefined}`,
+  )
 
   return { taskId, abortSignal: abortController.signal }
 }
@@ -158,13 +151,13 @@ export function registerMainSessionTask(
 export function completeMainSessionTask(
   taskId: string,
   success: boolean,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
   const status = success ? 'completed' : 'failed'
   let toolUseId: string | undefined
   let description: string | undefined
 
-  updateTaskState<LocalMainSessionTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalMainSessionTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -274,18 +267,18 @@ export function startBackgroundSession({
   messages,
   queryParams,
   description,
-  setAppState,
+  taskRegistry,
   agentDefinition,
 }: {
   messages: Message[]
   queryParams: Omit<QueryParams, 'messages'>
   description: string
-  setAppState: SetAppState
+  taskRegistry: TaskRegistry
   agentDefinition?: AgentDefinition
 }): string {
   const { taskId, abortSignal } = registerMainSessionTask(
     description,
-    setAppState,
+    taskRegistry,
     agentDefinition,
   )
 
@@ -323,7 +316,7 @@ export function startBackgroundSession({
           // Aborted mid-stream — completeMainSessionTask won't be reached.
           // chat:killAgents path already marked notified + emitted; stopTask path did not.
           let alreadyNotified = false
-          updateTaskState(taskId, setAppState, task => {
+          taskRegistry.update(taskId, task => {
             alreadyNotified = task.notified === true
             return alreadyNotified ? task : { ...task, notified: true }
           })
@@ -371,42 +364,34 @@ export function startBackgroundSession({
           }
         }
 
-        setAppState(prev => {
-          const task = prev.tasks[taskId]
-          if (!task || task.type !== 'local_agent') return prev
+        taskRegistry.update<LocalMainSessionTaskState>(taskId, task => {
           const prevProgress = task.progress
           if (
             prevProgress?.tokenCount === tokenCount &&
             prevProgress.toolUseCount === toolCount &&
             task.messages === bgMessages
           ) {
-            return prev
+            return task
           }
           return {
-            ...prev,
-            tasks: {
-              ...prev.tasks,
-              [taskId]: {
-                ...task,
-                progress: {
-                  tokenCount,
-                  toolUseCount: toolCount,
-                  recentActivities:
-                    prevProgress?.toolUseCount === toolCount
-                      ? prevProgress.recentActivities
-                      : [...recentActivities],
-                },
-                messages: bgMessages,
-              },
+            ...task,
+            progress: {
+              tokenCount,
+              toolUseCount: toolCount,
+              recentActivities:
+                prevProgress?.toolUseCount === toolCount
+                  ? prevProgress.recentActivities
+                  : [...recentActivities],
             },
+            messages: bgMessages,
           }
         })
       }
 
-      completeMainSessionTask(taskId, true, setAppState)
+      completeMainSessionTask(taskId, true, taskRegistry)
     } catch (error) {
       logError(error)
-      completeMainSessionTask(taskId, false, setAppState)
+      completeMainSessionTask(taskId, false, taskRegistry)
     }
   })
 

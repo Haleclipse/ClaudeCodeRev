@@ -17,12 +17,7 @@ import type {
   SDKMessage,
 } from '../../entrypoints/agentSdkTypes.js'
 import { logEvent } from '../../services/analytics/index.js'
-import type {
-  SetAppState,
-  Task,
-  TaskContext,
-  TaskStateBase,
-} from '../../Task.js'
+import type { Task, TaskContext, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
 import { TodoWriteTool } from '../../tools/TodoWriteTool/TodoWriteTool.js'
 import {
@@ -47,7 +42,7 @@ import {
   getTaskOutputPath,
   initTaskOutput,
 } from '../../utils/task/diskOutput.js'
-import { registerTask, updateTaskState } from '../../utils/task/framework.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 import { fetchSession } from '../../utils/teleport/api.js'
 import {
   archiveRemoteSession,
@@ -220,11 +215,11 @@ function enqueueRemoteNotification(
   taskId: string,
   title: string,
   status: 'completed' | 'failed' | 'killed',
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
   toolUseId?: string,
 ): void {
   // Atomically check and set notified flag to prevent duplicate notifications.
-  if (!markTaskNotified(taskId, setAppState)) return
+  if (!markTaskNotified(taskId, taskRegistry)) return
 
   const statusText =
     status === 'completed'
@@ -257,9 +252,12 @@ function enqueueRemoteNotification(
  * Atomically mark a task as notified. Returns true if this call flipped the
  * flag (caller should enqueue), false if already notified (caller should skip).
  */
-function markTaskNotified(taskId: string, setAppState: SetAppState): boolean {
+function markTaskNotified(
+  taskId: string,
+  taskRegistry: TaskRegistry,
+): boolean {
   let shouldEnqueue = false
-  updateTaskState(taskId, setAppState, task => {
+  taskRegistry.update(taskId, task => {
     if (task.notified) {
       return task
     }
@@ -294,9 +292,9 @@ export function enqueueUltraplanFailureNotification(
   taskId: string,
   sessionId: string,
   reason: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  if (!markTaskNotified(taskId, setAppState)) return
+  if (!markTaskNotified(taskId, taskRegistry)) return
 
   const sessionUrl = getRemoteTaskSessionUrl(sessionId)
   const message = `<${TASK_NOTIFICATION_TAG}>
@@ -426,9 +424,9 @@ function extractReviewTagFromLog(log: SDKMessage[]): string | null {
 function enqueueRemoteReviewNotification(
   taskId: string,
   reviewContent: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  if (!markTaskNotified(taskId, setAppState)) return
+  if (!markTaskNotified(taskId, taskRegistry)) return
 
   const message = `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${taskId}</${TASK_ID_TAG}>
@@ -453,9 +451,9 @@ ${reviewContent}`
 function enqueueRemoteReviewFailureNotification(
   taskId: string,
   reason: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  if (!markTaskNotified(taskId, setAppState)) return
+  if (!markTaskNotified(taskId, taskRegistry)) return
 
   const message = `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${taskId}</${TASK_ID_TAG}>
@@ -558,7 +556,7 @@ export function registerRemoteAgentTask(options: {
     remoteTaskMetadata,
   }
 
-  registerTask(taskState, context.setAppState)
+  context.taskRegistry.register(taskState)
 
   // Persist identity to the session sidecar so --resume can reconnect to
   // still-running remote sessions. Status is not stored — it's fetched
@@ -672,7 +670,7 @@ async function restoreRemoteAgentTasksImpl(
         | undefined,
     }
 
-    registerTask(taskState, context.setAppState)
+    context.taskRegistry.register(taskState)
     void initTaskOutput(meta.taskId)
     startRemoteSessionPolling(meta.taskId, context)
   }
@@ -704,8 +702,9 @@ function startRemoteSessionPolling(
     if (!isRunning) return
 
     try {
-      const appState = context.getAppState()
-      const task = appState.tasks?.[taskId] as RemoteAgentTaskState | undefined
+      const task = context.taskRegistry.get(taskId) as
+        | RemoteAgentTaskState
+        | undefined
       if (!task || task.status !== 'running') {
         // Task was killed externally (TaskStopTool) or already terminal.
         // Session left alive so the claude.ai URL stays valid — the run_hunt.sh
@@ -739,7 +738,7 @@ function startRemoteSessionPolling(
       }
 
       if (response.sessionStatus === 'archived') {
-        updateTaskState<RemoteAgentTaskState>(taskId, context.setAppState, t =>
+        context.taskRegistry.update<RemoteAgentTaskState>(taskId, t =>
           t.status === 'running'
             ? { ...t, status: 'completed', endTime: Date.now() }
             : t,
@@ -748,7 +747,7 @@ function startRemoteSessionPolling(
           taskId,
           task.title,
           'completed',
-          context.setAppState,
+          context.taskRegistry,
           task.toolUseId,
         )
         void evictTaskOutput(taskId)
@@ -760,9 +759,8 @@ function startRemoteSessionPolling(
       if (checker) {
         const completionResult = await checker(task.remoteTaskMetadata)
         if (completionResult !== null) {
-          updateTaskState<RemoteAgentTaskState>(
+          context.taskRegistry.update<RemoteAgentTaskState>(
             taskId,
-            context.setAppState,
             t =>
               t.status === 'running'
                 ? { ...t, status: 'completed', endTime: Date.now() }
@@ -772,7 +770,7 @@ function startRemoteSessionPolling(
             taskId,
             completionResult,
             'completed',
-            context.setAppState,
+            context.taskRegistry,
             task.toolUseId,
           )
           void evictTaskOutput(taskId)
@@ -904,9 +902,8 @@ function startRemoteSessionPolling(
       // notified set to true), bail without overwriting status or proceeding to
       // side effects (notification, permission-mode flip).
       let raceTerminated = false
-      updateTaskState<RemoteAgentTaskState>(
+      context.taskRegistry.update<RemoteAgentTaskState>(
         taskId,
-        context.setAppState,
         prevTask => {
           if (prevTask.status !== 'running') {
             raceTerminated = true
@@ -961,7 +958,7 @@ function startRemoteSessionPolling(
             enqueueRemoteReviewNotification(
               taskId,
               reviewContent,
-              context.setAppState,
+              context.taskRegistry,
             )
             void evictTaskOutput(taskId)
             void removeRemoteAgentMetadata(taskId)
@@ -969,7 +966,7 @@ function startRemoteSessionPolling(
           }
 
           // No output or remote error — mark failed with a review-specific message.
-          updateTaskState(taskId, context.setAppState, t => ({
+          context.taskRegistry.update(taskId, t => ({
             ...t,
             status: 'failed',
           }))
@@ -982,7 +979,7 @@ function startRemoteSessionPolling(
           enqueueRemoteReviewFailureNotification(
             taskId,
             reason,
-            context.setAppState,
+            context.taskRegistry,
           )
           void evictTaskOutput(taskId)
           void removeRemoteAgentMetadata(taskId)
@@ -993,7 +990,7 @@ function startRemoteSessionPolling(
           taskId,
           task.title,
           finalStatus,
-          context.setAppState,
+          context.taskRegistry,
           task.toolUseId,
         )
         void evictTaskOutput(taskId)
@@ -1008,8 +1005,7 @@ function startRemoteSessionPolling(
       // Check review timeout even when the API call fails — without this,
       // persistent API errors skip the timeout check and poll forever.
       try {
-        const appState = context.getAppState()
-        const task = appState.tasks?.[taskId] as
+        const task = context.taskRegistry.get(taskId) as
           | RemoteAgentTaskState
           | undefined
         if (
@@ -1017,7 +1013,7 @@ function startRemoteSessionPolling(
           task.status === 'running' &&
           Date.now() - task.pollStartedAt > REMOTE_REVIEW_TIMEOUT_MS
         ) {
-          updateTaskState(taskId, context.setAppState, t => ({
+          context.taskRegistry.update(taskId, t => ({
             ...t,
             status: 'failed',
             endTime: Date.now(),
@@ -1025,14 +1021,14 @@ function startRemoteSessionPolling(
           enqueueRemoteReviewFailureNotification(
             taskId,
             'remote session exceeded 30 minutes',
-            context.setAppState,
+            context.taskRegistry,
           )
           void evictTaskOutput(taskId)
           void removeRemoteAgentMetadata(taskId)
           return // Stop polling
         }
       } catch {
-        // Best effort — if getAppState fails, continue polling
+        // Best effort — if the task lookup fails, continue polling
       }
     }
 
@@ -1061,14 +1057,14 @@ function startRemoteSessionPolling(
 export const RemoteAgentTask: Task = {
   name: 'RemoteAgentTask',
   type: 'remote_agent',
-  async kill(taskId, setAppState) {
+  async kill(taskId, taskRegistry, setAppState) {
     let toolUseId: string | undefined
     let description: string | undefined
     let sessionId: string | undefined
     let isUltraplan = false
     let pollStartedAt = 0
     let killed = false
-    updateTaskState<RemoteAgentTaskState>(taskId, setAppState, task => {
+    taskRegistry.update<RemoteAgentTaskState>(taskId, task => {
       if (task.status !== 'running') {
         return task
       }

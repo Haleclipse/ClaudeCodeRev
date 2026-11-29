@@ -106,7 +106,7 @@ export const TaskStopTool = buildTool({
   renderToolResultMessage,
   async call(
     { task_id, shell_id },
-    { getAppState, setAppState, abortController },
+    { taskRegistry, setAppState, abortController },
   ) {
     // Support both task_id and shell_id (deprecated KillShell compat)
     const id = task_id ?? shell_id
@@ -115,7 +115,7 @@ export const TaskStopTool = buildTool({
     }
 
     const result = await stopTask(id, {
-      getAppState,
+      taskRegistry,
       setAppState,
     })
 

@@ -1,10 +1,10 @@
 // Shared logic for stopping a running task.
 // Used by TaskStopTool (LLM-invoked) and SDK stop_task control request.
 
-import type { AppState } from '../state/AppState.js'
-import type { TaskStateBase } from '../Task.js'
+import type { SetAppState } from '../Task.js'
 import { getTaskByType } from '../tasks.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
+import type { TaskRegistry } from '../utils/task/framework.js'
 import { isLocalShellTask } from './LocalShellTask/guards.js'
 
 export class StopTaskError extends Error {
@@ -18,8 +18,8 @@ export class StopTaskError extends Error {
 }
 
 type StopTaskContext = {
-  getAppState: () => AppState
-  setAppState: (f: (prev: AppState) => AppState) => void
+  taskRegistry: TaskRegistry
+  setAppState: SetAppState
 }
 
 type StopTaskResult = {
@@ -39,9 +39,8 @@ export async function stopTask(
   taskId: string,
   context: StopTaskContext,
 ): Promise<StopTaskResult> {
-  const { getAppState, setAppState } = context
-  const appState = getAppState()
-  const task = appState.tasks?.[taskId] as TaskStateBase | undefined
+  const { taskRegistry, setAppState } = context
+  const task = taskRegistry.get(taskId)
 
   if (!task) {
     throw new StopTaskError(`No task found with ID: ${taskId}`, 'not_found')
@@ -62,26 +61,19 @@ export async function stopTask(
     )
   }
 
-  await taskImpl.kill(taskId, setAppState)
+  await taskImpl.kill(taskId, taskRegistry, setAppState)
 
   // Bash: suppress the "exit code 137" notification (noise). Agent tasks: don't
   // suppress — the AbortError catch sends a notification carrying
   // extractPartialResult(agentMessages), which is the payload not noise.
   if (isLocalShellTask(task)) {
     let suppressed = false
-    setAppState(prev => {
-      const prevTask = prev.tasks[taskId]
-      if (!prevTask || prevTask.notified) {
-        return prev
+    taskRegistry.update(taskId, prevTask => {
+      if (prevTask.notified) {
+        return prevTask
       }
       suppressed = true
-      return {
-        ...prev,
-        tasks: {
-          ...prev.tasks,
-          [taskId]: { ...prevTask, notified: true },
-        },
-      }
+      return { ...prevTask, notified: true }
     })
     // Suppressing the XML notification also suppresses print.ts's parsed
     // task_notification SDK event — emit it directly so SDK consumers see

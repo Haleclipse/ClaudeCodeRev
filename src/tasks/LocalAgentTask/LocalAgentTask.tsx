@@ -10,9 +10,7 @@ import {
   WORKTREE_PATH_TAG,
   WORKTREE_TAG,
 } from '../../constants/xml.js'
-import { abortSpeculation } from '../../services/PromptSuggestion/speculation.js'
-import type { AppState } from '../../state/AppState.js'
-import type { SetAppState, Task, TaskStateBase } from '../../Task.js'
+import type { Task, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase } from '../../Task.js'
 import type { Tools } from '../../Tool.js'
 import { findToolByName } from '../../Tool.js'
@@ -36,8 +34,7 @@ import {
 } from '../../utils/task/diskOutput.js'
 import {
   PANEL_GRACE_MS,
-  registerTask,
-  updateTaskState,
+  type TaskRegistry,
 } from '../../utils/task/framework.js'
 import { emitTaskProgress } from '../../utils/task/sdkProgress.js'
 import { escapeXml } from '../../utils/xml.js'
@@ -161,6 +158,8 @@ export type LocalAgentTaskState = TaskStateBase & {
   type: 'local_agent'
   agentId: string
   prompt: string
+  // Working directory passed in at registration.
+  cwd?: string
   selectedAgent?: AgentDefinition
   agentType: string
   model?: string
@@ -213,9 +212,9 @@ export function isPanelAgentTask(t: unknown): t is LocalAgentTaskState {
 export function queuePendingMessage(
   taskId: string,
   msg: string,
-  setAppState: (f: (prev: AppState) => AppState) => void,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => ({
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => ({
     ...task,
     pendingMessages: [...task.pendingMessages, msg],
   }))
@@ -230,9 +229,9 @@ export function queuePendingMessage(
 export function appendMessageToLocalAgent(
   taskId: string,
   message: Message,
-  setAppState: (f: (prev: AppState) => AppState) => void,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => ({
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => ({
     ...task,
     messages: [...(task.messages ?? []), message],
   }))
@@ -240,15 +239,14 @@ export function appendMessageToLocalAgent(
 
 export function drainPendingMessages(
   taskId: string,
-  getAppState: () => AppState,
-  setAppState: (f: (prev: AppState) => AppState) => void,
+  taskRegistry: TaskRegistry,
 ): string[] {
-  const task = getAppState().tasks[taskId]
+  const task = taskRegistry.get(taskId)
   if (!isLocalAgentTask(task) || task.pendingMessages.length === 0) {
     return []
   }
   const drained = task.pendingMessages
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, t => ({
+  taskRegistry.update<LocalAgentTaskState>(taskId, t => ({
     ...t,
     pendingMessages: [],
   }))
@@ -263,7 +261,8 @@ export function enqueueAgentNotification({
   description,
   status,
   error,
-  setAppState,
+  taskRegistry,
+  abortSpeculation,
   finalMessage,
   usage,
   toolUseId,
@@ -274,7 +273,8 @@ export function enqueueAgentNotification({
   description: string
   status: 'completed' | 'failed' | 'killed'
   error?: string
-  setAppState: SetAppState
+  taskRegistry: TaskRegistry
+  abortSpeculation?: () => void
   finalMessage?: string
   usage?: {
     totalTokens: number
@@ -289,7 +289,7 @@ export function enqueueAgentNotification({
   // If the task was already marked as notified (e.g., by TaskStopTool), skip
   // enqueueing to avoid sending redundant messages to the model.
   let shouldEnqueue = false
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.notified) {
       return task
     }
@@ -307,7 +307,7 @@ export function enqueueAgentNotification({
   // Abort any active speculation — background task state changed, so speculated
   // results may reference stale task output. The prompt suggestion text is
   // preserved; only the pre-computed response is discarded.
-  abortSpeculation(setAppState)
+  abortSpeculation?.()
 
   const summary =
     status === 'completed'
@@ -354,17 +354,20 @@ export const LocalAgentTask: Task = {
   name: 'LocalAgentTask',
   type: 'local_agent',
 
-  async kill(taskId, setAppState) {
-    killAsyncAgent(taskId, setAppState)
+  async kill(taskId, taskRegistry) {
+    killAsyncAgent(taskId, taskRegistry)
   },
 }
 
 /**
  * Kill an agent task. No-op if already killed/completed.
  */
-export function killAsyncAgent(taskId: string, setAppState: SetAppState): void {
+export function killAsyncAgent(
+  taskId: string,
+  taskRegistry: TaskRegistry,
+): void {
   let killed = false
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -392,11 +395,11 @@ export function killAsyncAgent(taskId: string, setAppState: SetAppState): void {
  */
 export function killAllRunningAgentTasks(
   tasks: Record<string, TaskState>,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
   for (const [taskId, task] of Object.entries(tasks)) {
     if (task.type === 'local_agent' && task.status === 'running') {
-      killAsyncAgent(taskId, setAppState)
+      killAsyncAgent(taskId, taskRegistry)
     }
   }
 }
@@ -408,9 +411,9 @@ export function killAllRunningAgentTasks(
  */
 export function markAgentsNotified(
   taskId: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.notified) {
       return task
     }
@@ -429,9 +432,9 @@ export function markAgentsNotified(
 export function updateAgentProgress(
   taskId: string,
   progress: AgentProgress,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -453,7 +456,7 @@ export function updateAgentProgress(
 export function updateAgentSummary(
   taskId: string,
   summary: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
   let captured: {
     tokenCount: number
@@ -462,7 +465,7 @@ export function updateAgentSummary(
     toolUseId: string | undefined
   } | null = null
 
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -507,10 +510,10 @@ export function updateAgentSummary(
  */
 export function completeAgentTask(
   result: AgentToolResult,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
   const taskId = result.agentId
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -538,9 +541,9 @@ export function completeAgentTask(
 export function failAgentTask(
   taskId: string,
   error: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
-  updateTaskState<LocalAgentTaskState>(taskId, setAppState, task => {
+  taskRegistry.update<LocalAgentTaskState>(taskId, task => {
     if (task.status !== 'running') {
       return task
     }
@@ -575,17 +578,19 @@ export function registerAsyncAgent({
   description,
   prompt,
   selectedAgent,
-  setAppState,
+  taskRegistry,
   parentAbortController,
   toolUseId,
+  cwd,
 }: {
   agentId: string
   description: string
   prompt: string
   selectedAgent: AgentDefinition
-  setAppState: SetAppState
+  taskRegistry: TaskRegistry
   parentAbortController?: AbortController
   toolUseId?: string
+  cwd?: string
 }): LocalAgentTaskState {
   void initTaskOutputAsSymlink(
     agentId,
@@ -603,6 +608,7 @@ export function registerAsyncAgent({
     status: 'running',
     agentId,
     prompt,
+    cwd,
     selectedAgent,
     agentType: selectedAgent.agentType ?? 'general-purpose',
     abortController,
@@ -617,13 +623,13 @@ export function registerAsyncAgent({
 
   // Register cleanup handler
   const unregisterCleanup = registerCleanup(async () => {
-    killAsyncAgent(agentId, setAppState)
+    killAsyncAgent(agentId, taskRegistry)
   })
 
   taskState.unregisterCleanup = unregisterCleanup
 
   // Register task in AppState
-  registerTask(taskState, setAppState)
+  taskRegistry.register(taskState)
 
   return taskState
 }
@@ -642,17 +648,19 @@ export function registerAgentForeground({
   description,
   prompt,
   selectedAgent,
-  setAppState,
+  taskRegistry,
   autoBackgroundMs,
   toolUseId,
+  cwd,
 }: {
   agentId: string
   description: string
   prompt: string
   selectedAgent: AgentDefinition
-  setAppState: SetAppState
+  taskRegistry: TaskRegistry
   autoBackgroundMs?: number
   toolUseId?: string
+  cwd?: string
 }): {
   taskId: string
   backgroundSignal: Promise<void>
@@ -666,7 +674,7 @@ export function registerAgentForeground({
   const abortController = createAbortController()
 
   const unregisterCleanup = registerCleanup(async () => {
-    killAsyncAgent(agentId, setAppState)
+    killAsyncAgent(agentId, taskRegistry)
   })
 
   const taskState: LocalAgentTaskState = {
@@ -675,6 +683,7 @@ export function registerAgentForeground({
     status: 'running',
     agentId,
     prompt,
+    cwd,
     selectedAgent,
     agentType: selectedAgent.agentType ?? 'general-purpose',
     abortController,
@@ -695,26 +704,19 @@ export function registerAgentForeground({
   })
   backgroundSignalResolvers.set(agentId, resolveBackgroundSignal!)
 
-  registerTask(taskState, setAppState)
+  taskRegistry.register(taskState)
 
   // Auto-background after timeout if configured
   let cancelAutoBackground: (() => void) | undefined
   if (autoBackgroundMs !== undefined && autoBackgroundMs > 0) {
     const timer = setTimeout(
-      (setAppState, agentId) => {
+      (taskRegistry, agentId) => {
         // Mark task as backgrounded and resolve the signal
-        setAppState(prev => {
-          const prevTask = prev.tasks[agentId]
-          if (!isLocalAgentTask(prevTask) || prevTask.isBackgrounded) {
-            return prev
+        taskRegistry.update<LocalAgentTaskState>(agentId, prevTask => {
+          if (prevTask.isBackgrounded) {
+            return prevTask
           }
-          return {
-            ...prev,
-            tasks: {
-              ...prev.tasks,
-              [agentId]: { ...prevTask, isBackgrounded: true },
-            },
-          }
+          return { ...prevTask, isBackgrounded: true }
         })
         const resolver = backgroundSignalResolvers.get(agentId)
         if (resolver) {
@@ -723,7 +725,7 @@ export function registerAgentForeground({
         }
       },
       autoBackgroundMs,
-      setAppState,
+      taskRegistry,
       agentId,
     )
     cancelAutoBackground = () => clearTimeout(timer)
@@ -738,29 +740,18 @@ export function registerAgentForeground({
  */
 export function backgroundAgentTask(
   taskId: string,
-  getAppState: () => AppState,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): boolean {
-  const state = getAppState()
-  const task = state.tasks[taskId]
+  const task = taskRegistry.get(taskId)
   if (!isLocalAgentTask(task) || task.isBackgrounded) {
     return false
   }
 
   // Update state to mark as backgrounded
-  setAppState(prev => {
-    const prevTask = prev.tasks[taskId]
-    if (!isLocalAgentTask(prevTask)) {
-      return prev
-    }
-    return {
-      ...prev,
-      tasks: {
-        ...prev.tasks,
-        [taskId]: { ...prevTask, isBackgrounded: true },
-      },
-    }
-  })
+  taskRegistry.update<LocalAgentTaskState>(taskId, prevTask => ({
+    ...prevTask,
+    isBackgrounded: true,
+  }))
 
   // Resolve the background signal to interrupt the agent loop
   const resolver = backgroundSignalResolvers.get(taskId)
@@ -777,27 +768,18 @@ export function backgroundAgentTask(
  */
 export function unregisterAgentForeground(
   taskId: string,
-  setAppState: SetAppState,
+  taskRegistry: TaskRegistry,
 ): void {
   // Clean up the background signal resolver
   backgroundSignalResolvers.delete(taskId)
 
-  let cleanupFn: (() => void) | undefined
+  const task = taskRegistry.get(taskId)
+  // Only remove if it's a foreground task (not backgrounded)
+  if (!isLocalAgentTask(task) || task.isBackgrounded) {
+    return
+  }
 
-  setAppState(prev => {
-    const task = prev.tasks[taskId]
-    // Only remove if it's a foreground task (not backgrounded)
-    if (!isLocalAgentTask(task) || task.isBackgrounded) {
-      return prev
-    }
-
-    // Capture cleanup function to call outside of updater
-    cleanupFn = task.unregisterCleanup
-
-    const { [taskId]: removed, ...rest } = prev.tasks
-    return { ...prev, tasks: rest }
-  })
-
-  // Call cleanup outside of the state updater (avoid side effects in updater)
+  const cleanupFn = task.unregisterCleanup
+  taskRegistry.remove(taskId)
   cleanupFn?.()
 }

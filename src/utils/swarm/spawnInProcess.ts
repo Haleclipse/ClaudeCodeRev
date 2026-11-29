@@ -30,11 +30,7 @@ import { logForDebugging } from '../debug.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { emitTaskTerminatedSdk } from '../sdkEventQueue.js'
 import { evictTaskOutput } from '../task/diskOutput.js'
-import {
-  evictTerminalTask,
-  registerTask,
-  STOPPED_DISPLAY_MS,
-} from '../task/framework.js'
+import { STOPPED_DISPLAY_MS, type TaskRegistry } from '../task/framework.js'
 import { createTeammateContext } from '../teammateContext.js'
 import {
   isPerfettoTracingEnabled,
@@ -50,7 +46,7 @@ type SetAppStateFn = (updater: (prev: AppState) => AppState) => void
  * This is a subset of ToolUseContext - only what spawnInProcessTeammate actually uses.
  */
 export type SpawnContext = {
-  setAppState: SetAppStateFn
+  taskRegistry: TaskRegistry
   getAppState: () => AppState
   toolUseId?: string
 }
@@ -113,7 +109,7 @@ function teammatePermissionMode(
  * execute the agent loop with proper identity isolation.
  *
  * @param config - Spawn configuration
- * @param context - Context with setAppState for registering task
+ * @param context - Context with taskRegistry for registering task
  * @returns Spawn result with teammate info
  */
 export async function spawnInProcessTeammate(
@@ -121,7 +117,7 @@ export async function spawnInProcessTeammate(
   context: SpawnContext,
 ): Promise<InProcessSpawnOutput> {
   const { name, teamName, prompt, color, planModeRequired, model } = config
-  const { setAppState } = context
+  const { taskRegistry } = context
 
   // Generate deterministic agent ID
   const agentId = formatAgentId(name, teamName)
@@ -206,7 +202,7 @@ export async function spawnInProcessTeammate(
     taskState.unregisterCleanup = unregisterCleanup
 
     // Register task in AppState
-    registerTask(taskState, setAppState)
+    taskRegistry.register(taskState)
 
     logForDebugging(
       `[spawnInProcessTeammate] Registered ${agentId} in AppState`,
@@ -239,11 +235,13 @@ export async function spawnInProcessTeammate(
  * Note: This is the implementation called by InProcessBackend.kill().
  *
  * @param taskId - Task ID of the teammate to kill
- * @param setAppState - AppState setter
+ * @param taskRegistry - Task registry holding the teammate task
+ * @param setAppState - AppState setter (for teamContext)
  * @returns true if killed successfully
  */
 export function killInProcessTeammate(
   taskId: string,
+  taskRegistry: TaskRegistry,
   setAppState: SetAppStateFn,
 ): boolean {
   let killed = false
@@ -252,16 +250,9 @@ export function killInProcessTeammate(
   let toolUseId: string | undefined
   let description: string | undefined
 
-  setAppState((prev: AppState) => {
-    const task = prev.tasks[taskId]
-    if (!task || task.type !== 'in_process_teammate') {
-      return prev
-    }
-
-    const teammateTask = task as InProcessTeammateTaskState
-
+  taskRegistry.update<InProcessTeammateTaskState>(taskId, teammateTask => {
     if (teammateTask.status !== 'running') {
-      return prev
+      return teammateTask
     }
 
     // Capture identity for cleanup after state update
@@ -276,45 +267,46 @@ export function killInProcessTeammate(
     // Call cleanup handler
     teammateTask.unregisterCleanup?.()
 
-    // Update task state and remove from teamContext.teammates
+    // Update task state
     killed = true
 
     // Call pending idle callbacks to unblock any waiters (e.g., engine.waitForIdle)
     teammateTask.onIdleCallbacks?.forEach(cb => cb())
 
-    // Remove from teamContext.teammates using the agentId
-    let updatedTeamContext = prev.teamContext
-    if (prev.teamContext && prev.teamContext.teammates && agentId) {
-      const { [agentId]: _, ...remainingTeammates } = prev.teamContext.teammates
-      updatedTeamContext = {
-        ...prev.teamContext,
-        teammates: remainingTeammates,
-      }
-    }
-
     return {
-      ...prev,
-      teamContext: updatedTeamContext,
-      tasks: {
-        ...prev.tasks,
-        [taskId]: {
-          ...teammateTask,
-          status: 'killed' as const,
-          notified: true,
-          endTime: Date.now(),
-          onIdleCallbacks: [], // Clear callbacks to prevent stale references
-          messages: teammateTask.messages?.length
-            ? [teammateTask.messages.at(-1)!]
-            : undefined,
-          pendingUserMessages: [],
-          inProgressToolUseIDs: undefined,
-          abortController: undefined,
-          unregisterCleanup: undefined,
-          currentWorkAbortController: undefined,
-        },
-      },
+      ...teammateTask,
+      status: 'killed' as const,
+      notified: true,
+      endTime: Date.now(),
+      onIdleCallbacks: [], // Clear callbacks to prevent stale references
+      messages: teammateTask.messages?.length
+        ? [teammateTask.messages.at(-1)!]
+        : undefined,
+      pendingUserMessages: [],
+      inProgressToolUseIDs: undefined,
+      abortController: undefined,
+      unregisterCleanup: undefined,
+      currentWorkAbortController: undefined,
     }
   })
+
+  // Remove from teamContext.teammates using the agentId
+  if (killed && agentId) {
+    setAppState((prev: AppState) => {
+      if (!prev.teamContext?.teammates?.[agentId!]) {
+        return prev
+      }
+      const { [agentId!]: _, ...remainingTeammates } =
+        prev.teamContext.teammates
+      return {
+        ...prev,
+        teamContext: {
+          ...prev.teamContext,
+          teammates: remainingTeammates,
+        },
+      }
+    })
+  }
 
   // Remove from team file (outside state updater to avoid file I/O in callback)
   if (teamName && agentId) {
@@ -332,8 +324,10 @@ export function killInProcessTeammate(
       summary: description,
     })
     setTimeout(
-      evictTerminalTask.bind(null, taskId, setAppState),
+      (registry: TaskRegistry, id: string) => registry.evictTerminal(id),
       STOPPED_DISPLAY_MS,
+      taskRegistry,
+      taskId,
     )
   }
 
