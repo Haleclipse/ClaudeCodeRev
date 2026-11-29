@@ -33,9 +33,6 @@ export type BtwHistoryEntry = {
   response: string
 }
 
-// Earlier /btw rounds of this session, replayed as context for the next one
-let btwHistory: BtwHistoryEntry[] = []
-
 /**
  * Find positions of "/btw" keyword at the start of text for highlighting.
  * Similar to findThinkingTriggerPositions in thinking.ts.
@@ -60,6 +57,9 @@ export function findBtwTriggerPositions(text: string): Array<{
 
   return positions
 }
+
+// Earlier /btw rounds of this session, replayed as context for the next one
+let btwHistory: BtwHistoryEntry[] = []
 
 export function getBtwHistory(): BtwHistoryEntry[] {
   return btwHistory
