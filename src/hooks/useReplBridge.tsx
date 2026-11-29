@@ -91,6 +91,9 @@ export function useReplBridge(
   // only on successful init. Hits MAX_CONSECUTIVE_INIT_FAILURES → fuse blown
   // for the session, regardless of replBridgeEnabled re-toggling.
   const consecutiveFailuresRef = useRef(0)
+  // Detail of the last connect failure written to the transcript; the same
+  // detail is not written twice until an init succeeds.
+  const lastFailureDetailRef = useRef<string | undefined>(undefined)
   const setAppState = useSetAppState()
   const commandsRef = useRef(commands)
   commandsRef.current = commands
@@ -128,21 +131,41 @@ export function useReplBridge(
       if (!replBridgeEnabled) return
 
       const outboundOnly = replBridgeOutboundOnly
-      function notifyBridgeFailed(detail?: string): void {
+      function notifyBridgeFailed(detail?: string, wasConnected = false): void {
         logForDebugging(
-          `[bridge:repl] notifyBridgeFailed detail="${detail}" outboundOnly=${outboundOnly}`,
+          `[bridge:repl] notifyBridgeFailed detail="${detail}" outboundOnly=${outboundOnly} wasConnected=${wasConnected}`,
         )
         if (outboundOnly) return
         addNotification({
           key: 'bridge-failed',
           jsx: (
             <>
-              <Text color="error">Remote Control failed</Text>
-              {detail && <Text dimColor> · {detail}</Text>}
+              <Text color="error">
+                Remote Control {wasConnected ? 'disconnected' : 'failed'}
+              </Text>
+              <Text dimColor>
+                {' '}
+                · {wasConnected && detail ? detail : '/remote-control'}
+              </Text>
             </>
           ),
           priority: 'immediate',
         })
+        // Also record the failure in the transcript.
+        const detailKey = detail ?? ''
+        if (!wasConnected && lastFailureDetailRef.current === detailKey) return
+        if (!wasConnected) lastFailureDetailRef.current = detailKey
+        setMessages(prev => [
+          ...prev,
+          createSystemMessage(
+            wasConnected
+              ? `Remote Control disconnected${detail ? `: ${detail}` : ''}`
+              : detail
+                ? `Remote Control failed to connect: ${detail}`
+                : 'Remote Control failed to connect. Run /remote-control to retry.',
+            wasConnected ? 'info' : 'warning',
+          ),
+        ])
       }
 
       if (consecutiveFailuresRef.current >= MAX_CONSECUTIVE_INIT_FAILURES) {
@@ -152,7 +175,18 @@ export function useReplBridge(
         // Clear replBridgeEnabled so /remote-control doesn't mistakenly show
         // BridgeDisconnectDialog for a bridge that never connected.
         const fuseHint = 'disabled after repeated failures · restart to retry'
-        notifyBridgeFailed(fuseHint)
+        if (!outboundOnly) {
+          addNotification({
+            key: 'bridge-failed',
+            jsx: (
+              <>
+                <Text color="error">Remote Control failed</Text>
+                <Text dimColor> · {fuseHint}</Text>
+              </>
+            ),
+            priority: 'immediate',
+          })
+        }
         setAppState(prev => {
           if (prev.replBridgeError === fuseHint && !prev.replBridgeEnabled)
             return prev
@@ -396,7 +430,7 @@ export function useReplBridge(
               case 'failed':
                 // Clear any previous failure dismiss timer
                 clearTimeout(failureTimeoutRef.current)
-                notifyBridgeFailed(detail)
+                notifyBridgeFailed(detail, handle !== null)
                 setAppState(prev => ({
                   ...prev,
                   replBridgeError: detail,
@@ -594,6 +628,7 @@ export function useReplBridge(
           handleRef.current = handle
           setReplBridgeHandle(handle)
           consecutiveFailuresRef.current = 0
+          lastFailureDetailRef.current = undefined
           // Skip initial messages in the forwarding effect — they were
           // already loaded as session events during creation.
           lastWrittenIndexRef.current = initialMessageCount
@@ -746,15 +781,6 @@ export function useReplBridge(
               }
             })
           }, BRIDGE_FAILURE_DISMISS_MS)
-          if (!outboundOnly) {
-            setMessages(prev => [
-              ...prev,
-              createSystemMessage(
-                `Remote Control failed to connect: ${errMsg}`,
-                'warning',
-              ),
-            ])
-          }
         }
       })()
 

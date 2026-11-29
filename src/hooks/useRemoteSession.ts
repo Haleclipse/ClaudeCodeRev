@@ -17,7 +17,7 @@ import {
 } from '../remote/sdkMessageAdapter.js'
 import { useSetAppState } from '../state/AppState.js'
 import type { AppState } from '../state/AppStateStore.js'
-import type { Tool } from '../Tool.js'
+import type { InProgressToolUseIDsAction, Tool } from '../Tool.js'
 import { findToolByName } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
 import type { PermissionAskDecision } from '../types/permissions.js'
@@ -51,7 +51,7 @@ type UseRemoteSessionProps = {
     React.SetStateAction<StreamingToolUse[]>
   >
   setStreamMode?: React.Dispatch<React.SetStateAction<SpinnerMode>>
-  setInProgressToolUseIDs?: (f: (prev: Set<string>) => Set<string>) => void
+  setInProgressToolUseIDs?: (action: InProgressToolUseIDsAction) => void
 }
 
 type UseRemoteSessionResult = {
@@ -120,6 +120,10 @@ export function useRemoteSession({
 
   const managerRef = useRef<RemoteSessionManager | null>(null)
 
+  // Set once a config has been seen; the no-config reset below only runs
+  // after an initialized session.
+  const wasInitializedRef = useRef(false)
+
   // Track whether we've already updated the session title (for no-initial-prompt sessions)
   const hasUpdatedTitleRef = useRef(false)
 
@@ -144,19 +148,24 @@ export function useRemoteSession({
 
   // Initialize and connect to remote session
   useEffect(() => {
-    // Not in remote mode (or the config went away): reset connection state
-    // so nothing stale from a previous session lingers.
+    // The config went away after a session was initialized: reset connection
+    // state (back to 'connecting') so nothing stale from the previous session
+    // lingers. Without a prior config (local session) nothing is written.
     if (!config) {
-      setConnStatus('disconnected')
-      setIsLoading(false)
-      hasUpdatedTitleRef.current = false
-      isCompactingRef.current = false
-      runningTaskIdsRef.current.clear()
-      writeTaskCount()
-      setInProgressToolUseIDs?.(prev => (prev.size > 0 ? new Set() : prev))
+      if (wasInitializedRef.current) {
+        wasInitializedRef.current = false
+        setConnStatus('connecting')
+        setIsLoading(false)
+        hasUpdatedTitleRef.current = false
+        isCompactingRef.current = false
+        runningTaskIdsRef.current.clear()
+        writeTaskCount()
+        setInProgressToolUseIDs?.({ action: 'clear' })
+      }
       return
     }
 
+    wasInitializedRef.current = true
     logForDebugging(
       `[useRemoteSession] Initializing for session ${config.sessionId}`,
     )
@@ -224,7 +233,10 @@ export function useRemoteSession({
             writeTaskCount()
             return
           }
-          if (sdkMessage.subtype === 'task_progress') {
+          if (
+            sdkMessage.subtype === 'task_progress' ||
+            sdkMessage.subtype === 'task_updated'
+          ) {
             return
           }
           // Track compaction state. The CLI emits status='compacting' at
@@ -265,11 +277,7 @@ export function useRemoteSession({
               }
             }
             if (resultIds.length > 0) {
-              setInProgressToolUseIDs(prev => {
-                const next = new Set(prev)
-                for (const id of resultIds) next.delete(id)
-                return next.size === prev.size ? prev : next
-              })
+              setInProgressToolUseIDs({ action: 'remove', ids: resultIds })
             }
           }
         }
@@ -302,13 +310,7 @@ export function useRemoteSession({
               .filter(block => block.type === 'tool_use')
               .map(block => block.id)
             if (toolUseIds.length > 0) {
-              setInProgressToolUseIDs(prev => {
-                const next = new Set(prev)
-                for (const id of toolUseIds) {
-                  next.add(id)
-                }
-                return next
-              })
+              setInProgressToolUseIDs({ action: 'add', ids: toolUseIds })
             }
           }
 
@@ -435,7 +437,7 @@ export function useRemoteSession({
         writeTaskCount()
         // Same for tool_use IDs: missed tool_result during the gap would
         // leave stale spinner state forever.
-        setInProgressToolUseIDs?.(prev => (prev.size > 0 ? new Set() : prev))
+        setInProgressToolUseIDs?.({ action: 'clear' })
       },
       onDisconnected: () => {
         logForDebugging('[useRemoteSession] Disconnected')
@@ -443,7 +445,7 @@ export function useRemoteSession({
         setIsLoading(false)
         runningTaskIdsRef.current.clear()
         writeTaskCount()
-        setInProgressToolUseIDs?.(prev => (prev.size > 0 ? new Set() : prev))
+        setInProgressToolUseIDs?.({ action: 'clear' })
       },
       onError: error => {
         logForDebugging(`[useRemoteSession] Error: ${error.message}`)
