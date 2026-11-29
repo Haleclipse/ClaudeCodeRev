@@ -1,0 +1,94 @@
+/**
+ * WorktreeCreate / WorktreeRemove hooks.
+ */
+import { getRegisteredHooks } from '../../../bootstrap/state.js'
+import { logForDebugging } from '../../debug.js'
+import {
+  createBaseHookInput,
+  executeHooksOutsideREPL,
+  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+} from '../../hooks.js'
+import { getHooksConfigFromSnapshot } from '../hooksConfigSnapshot.js'
+
+/**
+ * Execute WorktreeCreate hooks.
+ * Returns the worktree path from hook stdout.
+ * Throws if hooks fail or produce no output.
+ * Callers should check hasWorktreeCreateHook() before calling this.
+ */
+export async function executeWorktreeCreateHook(
+  name: string,
+): Promise<{ worktreePath: string }> {
+  const hookInput = {
+    ...createBaseHookInput(undefined),
+    hook_event_name: 'WorktreeCreate' as const,
+    name,
+  }
+
+  const results = await executeHooksOutsideREPL({
+    hookInput,
+    timeoutMs: TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+  })
+
+  // Find the first successful result with non-empty output
+  const successfulResult = results.find(
+    r => r.succeeded && r.output.trim().length > 0,
+  )
+
+  if (!successfulResult) {
+    const failedOutputs = results
+      .filter(r => !r.succeeded)
+      .map(r => `${r.command}: ${r.output.trim() || 'no output'}`)
+    throw new Error(
+      `WorktreeCreate hook failed: ${failedOutputs.join('; ') || 'no successful output'}`,
+    )
+  }
+
+  const worktreePath = successfulResult.output.trim()
+  return { worktreePath }
+}
+
+/**
+ * Execute WorktreeRemove hooks if configured.
+ * Returns true if hooks were configured and ran, false if no hooks are configured.
+ *
+ * Checks both settings-file hooks (getHooksConfigFromSnapshot) and registered
+ * hooks (plugin hooks + SDK callback hooks via registerHookCallbacks).
+ */
+export async function executeWorktreeRemoveHook(
+  worktreePath: string,
+): Promise<boolean> {
+  const snapshotHooks = getHooksConfigFromSnapshot()?.['WorktreeRemove']
+  const registeredHooks = getRegisteredHooks()?.['WorktreeRemove']
+  const hasSnapshotHooks = snapshotHooks && snapshotHooks.length > 0
+  const hasRegisteredHooks = registeredHooks && registeredHooks.length > 0
+  if (!hasSnapshotHooks && !hasRegisteredHooks) {
+    return false
+  }
+
+  const hookInput = {
+    ...createBaseHookInput(undefined),
+    hook_event_name: 'WorktreeRemove' as const,
+    worktree_path: worktreePath,
+  }
+
+  const results = await executeHooksOutsideREPL({
+    hookInput,
+    timeoutMs: TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+  })
+
+  // The worktree counts as removed only if at least one hook succeeded
+  let anySucceeded = false
+  for (const result of results) {
+    if (result.succeeded) {
+      anySucceeded = true
+    } else {
+      logForDebugging(
+        `WorktreeRemove hook failed [${result.command}]: ${result.output.trim()}`,
+        { level: 'error' },
+      )
+    }
+  }
+
+  return anySucceeded
+}
