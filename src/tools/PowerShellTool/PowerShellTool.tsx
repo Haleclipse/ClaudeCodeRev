@@ -75,6 +75,7 @@ import {
   stripEmptyLines,
 } from '../BashTool/utils.js'
 import { trackGitOperations } from '../shared/gitOperationTracking.js'
+import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
 import { interpretCommandResult } from './commandSemantics.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
 import { getDefaultTimeoutMs, getMaxTimeoutMs, getPrompt } from './prompt.js'
@@ -503,6 +504,7 @@ export const PowerShellTool = buildTool({
     if (
       feature('MONITOR_TOOL') &&
       !isBackgroundTasksDisabled &&
+      isMonitorToolEnabled() &&
       !input.run_in_background
     ) {
       const sleepPattern = detectBlockedSleepPattern(input.command)

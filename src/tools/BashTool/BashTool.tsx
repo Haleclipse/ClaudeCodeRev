@@ -80,6 +80,7 @@ import {
 } from '../../utils/toolResultStorage.js'
 import { userFacingName as fileEditUserFacingName } from '../FileEditTool/UI.js'
 import { trackGitOperations } from '../shared/gitOperationTracking.js'
+import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
 import {
   bashToolHasPermission,
   commandHasAnyCd,
@@ -769,6 +770,7 @@ export const BashTool = buildTool({
     if (
       feature('MONITOR_TOOL') &&
       !isBackgroundTasksDisabled &&
+      isMonitorToolEnabled() &&
       !input.run_in_background
     ) {
       const sleepPattern = detectBlockedSleepPattern(input.command)

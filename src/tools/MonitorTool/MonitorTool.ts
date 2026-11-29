@@ -1,3 +1,269 @@
-// @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
+import { z } from 'zod/v4'
+import type { ToolUseContext } from '../../Tool.js'
+import { buildTool, type ToolDef } from '../../Tool.js'
+import { killTask } from '../../tasks/LocalShellTask/killShellTasks.js'
+import { spawnShellTask } from '../../tasks/LocalShellTask/LocalShellTask.js'
+import { lazySchema } from '../../utils/lazySchema.js'
+import { exec } from '../../utils/Shell.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
+import { bashToolHasPermission } from '../BashTool/bashPermissions.js'
+import { shouldUseSandbox } from '../BashTool/shouldUseSandbox.js'
+import {
+  createLineBatcher,
+  createTokenBucket,
+  EVENT_BUCKET_CAPACITY,
+  EVENT_REFILL_INTERVAL_MS,
+  enqueueMonitorEvent,
+  MAX_SUPPRESSION_MS,
+} from './monitorEvents.js'
+import {
+  isMonitorToolEnabled,
+  MONITOR_TOOL_NAME,
+  MONITOR_TOOL_PROMPT,
+} from './prompt.js'
+import {
+  getToolUseSummary,
+  renderToolResultMessage,
+  renderToolUseMessage,
+  userFacingName,
+} from './UI.js'
 
-export {}
+const MAX_TIMEOUT_MS = 3_600_000
+const DEFAULT_TIMEOUT_MS = 300_000
+
+function monitorCommonInputFields() {
+  return {
+    description: z
+      .string()
+      .describe(
+        'Short human-readable description of what you are monitoring (shown in notifications).',
+      ),
+    timeout_ms: z
+      .number()
+      .min(1000)
+      .optional()
+      .default(DEFAULT_TIMEOUT_MS)
+      .describe(
+        `Kill the monitor after this deadline. Default ${DEFAULT_TIMEOUT_MS}ms, max ${MAX_TIMEOUT_MS}ms. Ignored when persistent is true.`,
+      ),
+    persistent: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        'Run for the lifetime of the session (no timeout). Use for session-length watches like PR monitoring or log tails. Stop with TaskStop.',
+      ),
+  }
+}
+
+function isTimeoutWithinLimit(input: {
+  persistent: boolean
+  timeout_ms: number
+}): boolean {
+  return input.persistent || input.timeout_ms <= MAX_TIMEOUT_MS
+}
+
+const COMMAND_DESCRIPTION =
+  'Shell command or script. Each stdout line is an event; exit ends the watch.'
+
+const timeoutRefinement = {
+  message: `timeout_ms must be ≤ ${MAX_TIMEOUT_MS}`,
+  path: ['timeout_ms'],
+}
+
+const inputSchema = lazySchema(() =>
+  z
+    .strictObject({
+      ...monitorCommonInputFields(),
+      command: z.string().describe(COMMAND_DESCRIPTION),
+    })
+    .refine(isTimeoutWithinLimit, timeoutRefinement),
+)
+type InputSchema = ReturnType<typeof inputSchema>
+export type Input = z.infer<InputSchema>
+
+const outputSchema = lazySchema(() =>
+  z.object({
+    taskId: z.string().describe('ID of the background monitor task.'),
+    timeoutMs: z
+      .number()
+      .describe('Timeout deadline in milliseconds (0 when persistent).'),
+    persistent: z
+      .boolean()
+      .optional()
+      .describe('No timeout — runs until TaskStop or session end.'),
+  }),
+)
+type OutputSchema = ReturnType<typeof outputSchema>
+export type Output = z.infer<OutputSchema>
+
+async function runMonitor(
+  command: string,
+  input: Input,
+  context: ToolUseContext,
+): Promise<{ data: Output }> {
+  const { description, timeout_ms: timeoutMs, persistent } = input
+  const { abortController, toolUseId, agentId } = context
+  const setAppState = context.setAppStateForTasks ?? context.setAppState
+  const taskRef: { id?: string } = {}
+  let suppressedCount = 0
+  let suppressionStartedAt: number | undefined
+  let lastSuppressedAt: number | undefined
+  let stopped = false
+  const bucket = createTokenBucket(
+    EVENT_BUCKET_CAPACITY,
+    EVENT_REFILL_INTERVAL_MS,
+  )
+  const batcher = createLineBatcher(batch => {
+    if (stopped) return
+    if (bucket.tryConsume()) {
+      if (suppressedCount > 0) {
+        enqueueMonitorEvent(
+          description,
+          `[${suppressedCount} events suppressed — output rate too high. Consider using TaskStop to restart this monitor with a more selective filter.]`,
+          taskRef.id,
+        )
+        suppressedCount = 0
+        if (
+          lastSuppressedAt !== undefined &&
+          Date.now() - lastSuppressedAt > EVENT_REFILL_INTERVAL_MS * 3
+        ) {
+          suppressionStartedAt = undefined
+        }
+      }
+      enqueueMonitorEvent(description, batch, taskRef.id)
+      return
+    }
+    suppressedCount++
+    lastSuppressedAt = Date.now()
+    if (suppressionStartedAt === undefined) {
+      suppressionStartedAt = Date.now()
+    }
+    if (Date.now() - suppressionStartedAt > MAX_SUPPRESSION_MS) {
+      stopped = true
+      enqueueMonitorEvent(
+        description,
+        `[Monitor stopped — your script produced too much output (${suppressedCount} events suppressed over ${Math.round((Date.now() - suppressionStartedAt) / 1000)}s). Write a new monitor command that filters more aggressively — pipe through grep --line-buffered, awk, or a wrapper script that only emits the specific events you need.]`,
+        taskRef.id,
+      )
+      if (taskRef.id) {
+        emitTaskTerminatedSdk(taskRef.id, 'stopped', {
+          toolUseId,
+          summary: description,
+        })
+        killTask(taskRef.id, setAppState)
+      }
+    }
+  })
+  const shellCommand = await exec(command, abortController.signal, 'bash', {
+    preventCwdChanges: true,
+    shouldUseSandbox: shouldUseSandbox({
+      command,
+      // Not part of the input schema; read as given.
+      dangerouslyDisableSandbox: (
+        input as { dangerouslyDisableSandbox?: boolean }
+      ).dangerouslyDisableSandbox,
+    }),
+    onStdout: batcher.onData,
+  })
+  const handle = await spawnShellTask(
+    {
+      command,
+      description,
+      shellCommand,
+      toolUseId,
+      agentId,
+      kind: 'monitor',
+    },
+    {
+      abortController,
+      getAppState: context.getAppState,
+      setAppState,
+    },
+  )
+  taskRef.id = handle.taskId
+  const timeout = persistent
+    ? undefined
+    : setTimeout(() => {
+        if (stopped) return
+        enqueueMonitorEvent(
+          description,
+          '[Monitor timed out — re-arm if needed.]',
+          handle.taskId,
+        )
+        emitTaskTerminatedSdk(handle.taskId, 'stopped', {
+          toolUseId,
+          summary: description,
+        })
+        killTask(handle.taskId, setAppState)
+      }, timeoutMs)
+  void shellCommand.result.then(() => {
+    if (timeout) clearTimeout(timeout)
+    batcher.flush(true)
+    stopped = true
+  })
+  return {
+    data: {
+      taskId: handle.taskId,
+      timeoutMs: persistent ? 0 : timeoutMs,
+      persistent,
+    },
+  }
+}
+
+const monitorToolBase = {
+  name: MONITOR_TOOL_NAME,
+  maxResultSizeChars: 10_000,
+  shouldDefer: true,
+  userFacingName,
+  getToolUseSummary,
+  getActivityDescription(input: Partial<Input> | undefined) {
+    return input?.description
+      ? `Monitoring: ${input.description}`
+      : 'Monitoring'
+  },
+  isEnabled() {
+    return isMonitorToolEnabled()
+  },
+  isConcurrencySafe() {
+    return true
+  },
+  renderToolUseMessage,
+  renderToolResultMessage,
+  get outputSchema(): OutputSchema {
+    return outputSchema()
+  },
+  mapToolResultToToolResultBlockParam(output: Output, toolUseID: string) {
+    return {
+      tool_use_id: toolUseID,
+      type: 'tool_result' as const,
+      content: `Monitor started (task ${output.taskId}, ${output.persistent ? 'persistent — runs until TaskStop or session end' : `timeout ${output.timeoutMs}ms`}). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply.`,
+    }
+  },
+}
+
+export const MonitorTool = buildTool({
+  ...monitorToolBase,
+  searchHint: 'stream events from a background script as live notifications',
+  async description() {
+    return MONITOR_TOOL_PROMPT
+  },
+  async prompt() {
+    return MONITOR_TOOL_PROMPT
+  },
+  get inputSchema(): InputSchema {
+    return inputSchema()
+  },
+  toAutoClassifierInput(input) {
+    return input.command
+  },
+  async checkPermissions(input, context) {
+    return bashToolHasPermission(
+      input as unknown as Parameters<typeof bashToolHasPermission>[0],
+      context,
+    )
+  },
+  async call(input, context) {
+    return runMonitor(input.command, input, context)
+  },
+} satisfies ToolDef<InputSchema, Output>)
