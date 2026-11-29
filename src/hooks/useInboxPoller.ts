@@ -11,6 +11,7 @@ import {
   useAppStateStore,
   useSetAppState,
 } from '../state/AppState.js'
+import { useTaskRegistry } from './useTaskRegistry.js'
 import { findToolByName } from '../Tool.js'
 import { isInProcessTeammateTask } from '../tasks/InProcessTeammateTask/types.js'
 import { getAllBaseTools } from '../tools.js'
@@ -137,6 +138,7 @@ export function useInboxPoller({
   const onSubmitTeammateMessage = onSubmitMessage
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
   const inboxMessageCount = useAppState(s => s.inbox.messages.length)
   const terminal = useTerminalNotification()
 
@@ -673,7 +675,7 @@ export function useInboxPoller({
               timestamp: new Date().toISOString(),
               permissionMode: modeToInherit,
             },
-            setAppState,
+            taskRegistry,
           )
         }
 
@@ -896,6 +898,7 @@ export function useInboxPoller({
     setAppState,
     terminal,
     store,
+    taskRegistry,
   ])
 
   // When session becomes idle, deliver any pending messages and clean up processed ones
@@ -971,7 +974,6 @@ export function useInboxPoller({
     focusedInputDialog,
     onSubmitTeammateMessage,
     setAppState,
-    inboxMessageCount,
     store,
   ])
 

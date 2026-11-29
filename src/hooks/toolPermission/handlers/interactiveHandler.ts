@@ -85,8 +85,7 @@ function handleInteractivePermission(
 
   const permissionPromptStartTimeMs = Date.now()
   const displayInput = result.updatedInput ?? ctx.input
-  const setAppState =
-    ctx.toolUseContext.setAppStateForTasks ?? ctx.toolUseContext.setAppState
+  const { setClassifierApprovals } = ctx.toolUseContext
 
   function clearClassifierIndicator(): void {
     if (feature('BASH_CLASSIFIER')) {
@@ -122,7 +121,7 @@ function handleInteractivePermission(
         return
       }
       userInteracted = true
-      clearClassifierChecking(setAppState, ctx.toolUseID)
+      clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
       clearClassifierIndicator()
     },
     onDismissCheckmark() {
@@ -269,7 +268,7 @@ function handleInteractivePermission(
         if (bridgeUnsubscribe) {
           signal.removeEventListener('abort', bridgeUnsubscribe)
         }
-        clearClassifierChecking(setAppState, ctx.toolUseID)
+        clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
         clearClassifierIndicator()
         ctx.removeFromQueue()
         channelUnsubscribe?.()
@@ -376,7 +375,7 @@ function handleInteractivePermission(
         response => {
           if (!claim()) return // Another racer won
           channelUnsubscribe?.() // both: map delete + listener remove
-          clearClassifierChecking(setAppState, ctx.toolUseID)
+          clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
           clearClassifierIndicator()
           ctx.removeFromQueue()
           // Bridge is the other remote — tell it we're done.
@@ -453,7 +452,7 @@ function handleInteractivePermission(
     // UI indicator for "classifier running" — set here (not in
     // toolExecution.ts) so commands that auto-allow via prefix rules
     // don't flash the indicator for a split second before allow returns.
-    setClassifierChecking(setAppState, ctx.toolUseID)
+    setClassifierChecking(setClassifierApprovals, ctx.toolUseID)
     void executeAsyncClassifierCheck(
       result.pendingClassifierCheck,
       ctx.toolUseContext.abortController.signal,
@@ -461,7 +460,7 @@ function handleInteractivePermission(
       {
         shouldContinue: () => !isResolved() && !userInteracted,
         onComplete: () => {
-          clearClassifierChecking(setAppState, ctx.toolUseID)
+          clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
           clearClassifierIndicator()
         },
         onAllow: decisionReason => {
@@ -470,7 +469,7 @@ function handleInteractivePermission(
             bridgeCallbacks.cancelRequest(bridgeRequestId)
           }
           channelUnsubscribe?.()
-          clearClassifierChecking(setAppState, ctx.toolUseID)
+          clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
 
           const matchedRule =
             decisionReason.type === 'classifier'
@@ -494,12 +493,12 @@ function handleInteractivePermission(
           ) {
             if (decisionReason.classifier === 'auto-mode') {
               setYoloClassifierApproval(
-                setAppState,
+                setClassifierApprovals,
                 ctx.toolUseID,
                 decisionReason.reason,
               )
             } else if (matchedRule) {
-              setClassifierApproval(setAppState, ctx.toolUseID, matchedRule)
+              setClassifierApproval(setClassifierApprovals, ctx.toolUseID, matchedRule)
             }
           }
 
