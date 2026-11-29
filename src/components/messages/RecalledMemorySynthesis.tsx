@@ -70,7 +70,7 @@ type Props = {
   memories: RelevantMemory[]
   messageUuid: string | undefined
   addMargin: boolean
-  bg: string | undefined
+  bg: React.ComponentProps<typeof Box>['backgroundColor']
   isTranscriptMode?: boolean
 }
 
@@ -236,13 +236,15 @@ export function TinyMemoryRatingListener({
       m =>
         m.type === 'attachment' &&
         m.attachment.type === 'relevant_memories' &&
-        isSynthesisMemories(m.attachment.memories),
+        isSynthesisMemories(m.attachment.memories as RelevantMemory[]),
     )
     if (last?.type !== 'attachment') return null
     if (last.attachment.type !== 'relevant_memories') return null
     return {
       uuid: last.uuid,
-      scopeCounts: countCitedSources(last.attachment.memories),
+      scopeCounts: countCitedSources(
+        last.attachment.memories as RelevantMemory[],
+      ),
     }
   }, [enabled, messages])
 
