@@ -12,7 +12,6 @@
  * isImage}, so local-terminal and same-machine-desktop render unaffected.
  */
 
-import { feature } from 'bun:bundle'
 import axios from 'axios'
 import { randomUUID } from 'crypto'
 import { readFile } from 'fs/promises'
@@ -103,81 +102,76 @@ export async function uploadBriefAttachment(
   size: number,
   ctx: BriefUploadContext,
 ): Promise<string | undefined> {
-  // Positive pattern so bun:bundle eliminates the entire body from
-  // non-BRIDGE_MODE builds (negative `if (!feature(...)) return` does not).
-  if (feature('BRIDGE_MODE')) {
-    if (!ctx.replBridgeEnabled) return undefined
+  if (!ctx.replBridgeEnabled) return undefined
 
-    if (size > MAX_UPLOAD_BYTES) {
-      debug(`skip ${fullPath}: ${size} bytes exceeds ${MAX_UPLOAD_BYTES} limit`)
-      return undefined
-    }
-
-    const token = getBridgeAccessToken()
-    if (!token) {
-      debug('skip: no oauth token')
-      return undefined
-    }
-
-    let content: Buffer
-    try {
-      content = await readFile(fullPath)
-    } catch (e) {
-      debug(`read failed for ${fullPath}: ${e}`)
-      return undefined
-    }
-
-    const baseUrl = getBridgeBaseUrl()
-    const url = `${baseUrl}/api/oauth/file_upload`
-    const filename = basename(fullPath)
-    const mimeType = guessMimeType(filename)
-    const boundary = `----FormBoundary${randomUUID()}`
-
-    // Manual multipart — same pattern as filesApi.ts. The oauth endpoint takes
-    // a single "file" part (no "purpose" field like the public Files API).
-    const body = Buffer.concat([
-      Buffer.from(
-        `--${boundary}\r\n` +
-          `Content-Disposition: form-data; name="file"; filename="${escapeContentDispositionFilename(filename)}"\r\n` +
-          `Content-Type: ${mimeType}\r\n\r\n`,
-      ),
-      content,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ])
-
-    try {
-      const response = await axios.post(url, body, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': body.length.toString(),
-        },
-        timeout: UPLOAD_TIMEOUT_MS,
-        signal: ctx.signal,
-        validateStatus: () => true,
-      })
-
-      if (response.status !== 201) {
-        debug(
-          `upload failed for ${fullPath}: status=${response.status} body=${jsonStringify(response.data).slice(0, 200)}`,
-        )
-        return undefined
-      }
-
-      const parsed = uploadResponseSchema().safeParse(response.data)
-      if (!parsed.success) {
-        debug(
-          `unexpected response shape for ${fullPath}: ${parsed.error.message}`,
-        )
-        return undefined
-      }
-
-      debug(`uploaded ${fullPath} → ${parsed.data.file_uuid} (${size} bytes)`)
-      return parsed.data.file_uuid
-    } catch (e) {
-      debug(`upload threw for ${fullPath}: ${e}`)
-      return undefined
-    }
+  if (size > MAX_UPLOAD_BYTES) {
+    debug(`skip ${fullPath}: ${size} bytes exceeds ${MAX_UPLOAD_BYTES} limit`)
+    return undefined
   }
-  return undefined
+
+  const token = getBridgeAccessToken()
+  if (!token) {
+    debug('skip: no oauth token')
+    return undefined
+  }
+
+  let content: Buffer
+  try {
+    content = await readFile(fullPath)
+  } catch (e) {
+    debug(`read failed for ${fullPath}: ${e}`)
+    return undefined
+  }
+
+  const baseUrl = getBridgeBaseUrl()
+  const url = `${baseUrl}/api/oauth/file_upload`
+  const filename = basename(fullPath)
+  const mimeType = guessMimeType(filename)
+  const boundary = `----FormBoundary${randomUUID()}`
+
+  // Manual multipart — same pattern as filesApi.ts. The oauth endpoint takes
+  // a single "file" part (no "purpose" field like the public Files API).
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="file"; filename="${escapeContentDispositionFilename(filename)}"\r\n` +
+        `Content-Type: ${mimeType}\r\n\r\n`,
+    ),
+    content,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+
+  try {
+    const response = await axios.post(url, body, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': body.length.toString(),
+      },
+      timeout: UPLOAD_TIMEOUT_MS,
+      signal: ctx.signal,
+      validateStatus: () => true,
+    })
+
+    if (response.status !== 201) {
+      debug(
+        `upload failed for ${fullPath}: status=${response.status} body=${jsonStringify(response.data).slice(0, 200)}`,
+      )
+      return undefined
+    }
+
+    const parsed = uploadResponseSchema().safeParse(response.data)
+    if (!parsed.success) {
+      debug(
+        `unexpected response shape for ${fullPath}: ${parsed.error.message}`,
+      )
+      return undefined
+    }
+
+    debug(`uploaded ${fullPath} → ${parsed.data.file_uuid} (${size} bytes)`)
+    return parsed.data.file_uuid
+  } catch (e) {
+    debug(`upload threw for ${fullPath}: ${e}`)
+    return undefined
+  }
 }
