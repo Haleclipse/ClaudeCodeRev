@@ -21,7 +21,6 @@ import {
 } from 'src/services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import type { AgentId } from 'src/types/ids.js'
-import { companionIntroText } from '../buddy/prompt.js'
 import { NO_CONTENT_MESSAGE } from '../constants/messages.js'
 import { OUTPUT_STYLE_CONFIG } from '../constants/outputStyles.js'
 import { isAutoMemoryEnabled } from '../memdir/paths.js'
@@ -143,6 +142,7 @@ import { SEND_MESSAGE_TOOL_NAME } from '../tools/SendMessageTool/constants.js'
 import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
 import { TASK_OUTPUT_TOOL_NAME } from '../tools/TaskOutputTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../tools/TaskUpdateTool/constants.js'
+import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/constants.js'
 import type { PermissionMode } from '../types/permissions.js'
 import { normalizeToolInput, normalizeToolInputForAPI } from './api.js'
 import { getCurrentProjectConfig } from './config.js'
@@ -727,6 +727,27 @@ export function deriveUUID(parentUUID: UUID, index: number): UUID {
   return `${parentUUID.slice(0, 24)}${hex}` as UUID
 }
 
+function hasMultipleContentBlocks(message: Message): boolean {
+  if (message.type === 'assistant') return message.message.content.length > 1
+  if (message.type === 'user' && typeof message.message.content !== 'string')
+    return message.message.content.length > 1
+  return false
+}
+
+// Whether the normalized output of `message` depends on the incoming
+// isNewChain state (single-block user/assistant messages).
+function dependsOnChainState(message: Message): boolean {
+  return (
+    (message.type === 'assistant' || message.type === 'user') &&
+    !hasMultipleContentBlocks(message)
+  )
+}
+
+export type NormalizeMessagesCache = WeakMap<
+  Message,
+  { isNewChain: boolean; normalized: NormalizedMessage[] }
+>
+
 // Split messages, so each content block gets its own message
 export function normalizeMessages(
   messages: AssistantMessage[],
@@ -740,10 +761,12 @@ export function normalizeMessages(
 export function normalizeMessages(
   messages: Message[],
   startNewChain?: boolean,
+  cache?: NormalizeMessagesCache,
 ): NormalizedMessage[]
 export function normalizeMessages(
   messages: Message[],
   startNewChain = false,
+  cache?: NormalizeMessagesCache,
 ): NormalizedMessage[] {
   // isNewChain tracks whether we need to generate new UUIDs for messages when normalizing.
   // When a message has multiple content blocks, we split it into multiple messages,
@@ -754,80 +777,102 @@ export function normalizeMessages(
   // startNewChain: the input is a tail slice whose earlier (dropped) messages
   // may already have split, so derive UUIDs from the start.
   let isNewChain = startNewChain
-  return messages.flatMap(message => {
-    switch (message.type) {
-      case 'assistant': {
-        isNewChain = isNewChain || message.message.content.length > 1
-        return message.message.content.map((_, index) => {
-          const uuid = isNewChain
-            ? deriveUUID(message.uuid, index)
-            : message.uuid
-          return {
-            type: 'assistant' as const,
-            timestamp: message.timestamp,
-            message: {
-              ...message.message,
-              content: [_],
-              context_management: message.message.context_management ?? null,
-            },
-            isMeta: message.isMeta,
-            isVirtual: message.isVirtual,
-            requestId: message.requestId,
-            uuid,
-            error: message.error,
-            isApiErrorMessage: message.isApiErrorMessage,
-            advisorModel: message.advisorModel,
-          } as NormalizedAssistantMessage
-        })
-      }
-      case 'attachment':
-        return [message]
-      case 'progress':
-        return [message]
-      case 'system':
-        return [message]
-      case 'user': {
-        if (typeof message.message.content === 'string') {
-          const uuid = isNewChain ? deriveUUID(message.uuid, 0) : message.uuid
-          return [
-            {
-              ...message,
-              uuid,
-              message: {
-                ...message.message,
-                content: [{ type: 'text', text: message.message.content }],
-              },
-            } as NormalizedMessage,
-          ]
-        }
-        isNewChain = isNewChain || message.message.content.length > 1
-        let imageIndex = 0
-        return message.message.content.map((_, index) => {
-          const isImage = _.type === 'image'
-          // For image content blocks, extract just the ID for this image
-          const imageId =
-            isImage && message.imagePasteIds
-              ? message.imagePasteIds[imageIndex]
-              : undefined
-          if (isImage) imageIndex++
-          return {
-            ...createUserMessage({
-              content: [_],
-              toolUseResult: message.toolUseResult,
-              mcpMeta: message.mcpMeta,
-              isMeta: message.isMeta,
-              isVisibleInTranscriptOnly: message.isVisibleInTranscriptOnly,
-              isVirtual: message.isVirtual,
-              timestamp: message.timestamp,
-              imagePasteIds: imageId !== undefined ? [imageId] : undefined,
-              origin: message.origin,
-            }),
-            uuid: isNewChain ? deriveUUID(message.uuid, index) : message.uuid,
-          } as NormalizedMessage
-        })
+  const result: NormalizedMessage[] = []
+  for (const message of messages) {
+    const chainIn = isNewChain
+    const cacheKey = dependsOnChainState(message) ? chainIn : false
+    if (cache) {
+      const cached = cache.get(message)
+      if (cached && cached.isNewChain === cacheKey) {
+        result.push(...cached.normalized)
+        if (hasMultipleContentBlocks(message)) isNewChain = true
+        continue
       }
     }
-  })
+    const normalized = normalizeMessage(message, chainIn)
+    cache?.set(message, { isNewChain: cacheKey, normalized })
+    result.push(...normalized)
+    if (hasMultipleContentBlocks(message)) isNewChain = true
+  }
+  return result
+}
+
+function normalizeMessage(
+  message: Message,
+  isNewChainIn: boolean,
+): NormalizedMessage[] {
+  switch (message.type) {
+    case 'assistant': {
+      const isNewChain = isNewChainIn || hasMultipleContentBlocks(message)
+      return message.message.content.map((_, index) => {
+        const uuid = isNewChain ? deriveUUID(message.uuid, index) : message.uuid
+        return {
+          type: 'assistant' as const,
+          timestamp: message.timestamp,
+          message: {
+            ...message.message,
+            content: [_],
+            context_management: message.message.context_management ?? null,
+          },
+          isMeta: message.isMeta,
+          isVirtual: message.isVirtual,
+          requestId: message.requestId,
+          uuid,
+          error: message.error,
+          isApiErrorMessage: message.isApiErrorMessage,
+          advisorModel: message.advisorModel,
+        } as NormalizedAssistantMessage
+      })
+    }
+    case 'attachment':
+      return [message]
+    case 'progress':
+      return [message]
+    case 'system':
+      return [message]
+    case 'user': {
+      if (typeof message.message.content === 'string') {
+        const uuid = isNewChainIn ? deriveUUID(message.uuid, 0) : message.uuid
+        return [
+          {
+            ...message,
+            uuid,
+            message: {
+              ...message.message,
+              content: [{ type: 'text', text: message.message.content }],
+            },
+          } as NormalizedMessage,
+        ]
+      }
+      const isNewChain = isNewChainIn || hasMultipleContentBlocks(message)
+      let imageIndex = 0
+      return message.message.content.map((_, index) => {
+        const isImage = _.type === 'image'
+        // For image content blocks, extract just the ID for this image
+        const imageId =
+          isImage && message.imagePasteIds
+            ? message.imagePasteIds[imageIndex]
+            : undefined
+        if (isImage) imageIndex++
+        return {
+          ...createUserMessage({
+            content: [_],
+            toolUseResult: message.toolUseResult,
+            mcpMeta: message.mcpMeta,
+            isMeta: message.isMeta,
+            isVisibleInTranscriptOnly: message.isVisibleInTranscriptOnly,
+            isVirtual: message.isVirtual,
+            timestamp: message.timestamp,
+            imagePasteIds: imageId !== undefined ? [imageId] : undefined,
+            origin: message.origin,
+          }),
+          uuid: isNewChain ? deriveUUID(message.uuid, index) : message.uuid,
+        } as NormalizedMessage
+      })
+    }
+    default:
+      return message
+  }
 }
 
 type ToolUseRequestMessage = NormalizedAssistantMessage & {
@@ -3099,6 +3144,10 @@ export function handleMessageFromStream(
     if (message.ttftMs != null) {
       onApiMetrics?.({ ttftMs: message.ttftMs })
     }
+    // A new request (e.g. a retry) starts: drop streaming state left over
+    // from the previous attempt.
+    onStreamingToolUses(_ => (_.length > 0 ? [] : _))
+    onStreamingText?.(current => (current !== null ? null : current))
   }
 
   if (message.event.type === 'message_stop') {
@@ -3129,14 +3178,15 @@ export function handleMessageFromStream(
           onSetStreamMode('tool-input')
           const contentBlock = message.event.content_block
           const index = message.event.index
-          onStreamingToolUses(_ => [
-            ..._,
-            {
+          onStreamingToolUses(_ => {
+            const existing = _.findIndex(t => t.index === index)
+            const entry = {
               index,
               contentBlock,
               unparsedToolInput: '',
-            },
-          ])
+            }
+            return existing === -1 ? [..._, entry] : _.with(existing, entry)
+          })
           return
         }
         case 'server_tool_use':
@@ -4282,12 +4332,12 @@ You have exited auto mode. The user may now want to interact more directly. You 
       const parts: string[] = []
       if (attachment.addedLines.length > 0) {
         parts.push(
-          `The following deferred tools are now available via ToolSearch:\n${attachment.addedLines.join('\n')}`,
+          `The following deferred tools are now available via ${TOOL_SEARCH_TOOL_NAME}. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ${TOOL_SEARCH_TOOL_NAME} with query "select:<name>[,<name>...]" to load tool schemas before calling them:\n${attachment.addedLines.join('\n')}`,
         )
       }
       if (attachment.removedNames.length > 0) {
         parts.push(
-          `The following deferred tools are no longer available (their MCP server disconnected). Do not search for them — ToolSearch will return no match:\n${attachment.removedNames.join('\n')}`,
+          `The following deferred tools are no longer available (their MCP server disconnected). Do not search for them — ${TOOL_SEARCH_TOOL_NAME} will return no match:\n${attachment.removedNames.join('\n')}`,
         )
       }
       return wrapMessagesInSystemReminder([
@@ -4332,14 +4382,6 @@ You have exited auto mode. The user may now want to interact more directly. You 
         createUserMessage({ content: parts.join('\n\n'), isMeta: true }),
       ])
     }
-    case 'companion_intro': {
-      return wrapMessagesInSystemReminder([
-        createUserMessage({
-          content: companionIntroText(attachment.name, attachment.species),
-          isMeta: true,
-        }),
-      ])
-    }
     case 'verify_plan_reminder': {
       // Dead code elimination: CLAUDE_CODE_VERIFY_PLAN='false' in external builds, so === 'true' check allows Bun to eliminate the string
       /* eslint-disable-next-line custom-rules/no-process-env-top-level */
@@ -4376,6 +4418,7 @@ You have exited auto mode. The user may now want to interact more directly. You 
     'task_progress', // removed in PR #19337
     'ultramemory', // removed in PR #23596
     'compaction_reminder',
+    'companion_intro',
   ]
   if (LEGACY_ATTACHMENT_TYPES.includes((attachment as { type: string }).type)) {
     return []
@@ -4388,6 +4431,25 @@ You have exited auto mode. The user may now want to interact more directly. You 
     ),
   )
   return []
+}
+
+// Edit results above this many characters of pre-edit content are written to
+// the transcript without the originalFile copy.
+const MAX_TRANSCRIPT_ORIGINAL_FILE_CHARS = 10_000
+
+export function truncateOriginalFileForTranscript(
+  toolUseResult: unknown,
+): unknown {
+  if (typeof toolUseResult !== 'object' || toolUseResult === null)
+    return toolUseResult
+  const result = toolUseResult as { originalFile?: unknown }
+  if (
+    typeof result.originalFile === 'string' &&
+    result.originalFile.length > MAX_TRANSCRIPT_ORIGINAL_FILE_CHARS
+  ) {
+    return { ...result, originalFile: null }
+  }
+  return toolUseResult
 }
 
 /**
