@@ -11,7 +11,7 @@ import {
   DESCRIPTION,
   LEGACY_BRIEF_TOOL_NAME,
 } from './prompt.js'
-import { isBriefEnabled } from './briefGate.js'
+import { isBriefEnabled } from './status.js'
 import { renderToolResultMessage, renderToolUseMessage } from './UI.js'
 
 const inputSchema = lazySchema(() =>

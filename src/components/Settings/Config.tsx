@@ -223,7 +223,7 @@ export function Config({
   const showDefaultViewPicker =
     feature('KAIROS') || feature('KAIROS_BRIEF')
       ? (
-          require('../../tools/BriefTool/briefGate.js') as typeof import('../../tools/BriefTool/briefGate.js')
+          require('../../tools/BriefTool/status.js') as typeof import('../../tools/BriefTool/status.js')
         ).isBriefEntitled()
       : false
   /* eslint-enable @typescript-eslint/no-require-imports */

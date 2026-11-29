@@ -2548,7 +2548,7 @@ async function run(): Promise<CommanderCommand> {
         const { BRIEF_TOOL_NAME, LEGACY_BRIEF_TOOL_NAME } =
           require('./tools/BriefTool/prompt.js') as typeof import('./tools/BriefTool/prompt.js')
         const { isBriefEntitled } =
-          require('./tools/BriefTool/briefGate.js') as typeof import('./tools/BriefTool/briefGate.js')
+          require('./tools/BriefTool/status.js') as typeof import('./tools/BriefTool/status.js')
         /* eslint-enable @typescript-eslint/no-require-imports */
         const parsed = parseToolListFromCLI(baseTools)
         if (
@@ -3041,7 +3041,7 @@ async function run(): Promise<CommanderCommand> {
       ) {
         /* eslint-disable @typescript-eslint/no-require-imports */
         const { isBriefEntitled } =
-          require('./tools/BriefTool/briefGate.js') as typeof import('./tools/BriefTool/briefGate.js')
+          require('./tools/BriefTool/status.js') as typeof import('./tools/BriefTool/status.js')
         /* eslint-enable @typescript-eslint/no-require-imports */
         if (isBriefEntitled()) {
           setUserMsgOptIn(true)
@@ -3060,7 +3060,7 @@ async function run(): Promise<CommanderCommand> {
         const briefVisibility =
           feature('KAIROS') || feature('KAIROS_BRIEF')
             ? (
-                require('./tools/BriefTool/briefGate.js') as typeof import('./tools/BriefTool/briefGate.js')
+                require('./tools/BriefTool/status.js') as typeof import('./tools/BriefTool/status.js')
               ).isBriefEnabled()
               ? 'Call SendUserMessage at checkpoints to mark where things stand.'
               : 'The user will see any text you output.'
@@ -6361,7 +6361,7 @@ function maybeActivateBrief(options: unknown): void {
   // into external builds via BriefTool.ts → prompt.ts.
   /* eslint-disable @typescript-eslint/no-require-imports */
   const { isBriefEntitled } =
-    require('./tools/BriefTool/briefGate.js') as typeof import('./tools/BriefTool/briefGate.js')
+    require('./tools/BriefTool/status.js') as typeof import('./tools/BriefTool/status.js')
   /* eslint-enable @typescript-eslint/no-require-imports */
   const entitled = isBriefEntitled()
   if (entitled) {

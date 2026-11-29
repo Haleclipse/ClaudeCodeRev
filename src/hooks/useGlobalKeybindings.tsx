@@ -108,7 +108,7 @@ export function GlobalKeybindingHandlers({
       // isBriefOnly (Messages.tsx filter is gated on !isTranscriptMode).
       /* eslint-disable @typescript-eslint/no-require-imports */
       const { isBriefEnabled } =
-        require('../tools/BriefTool/briefGate.js') as typeof import('../tools/BriefTool/briefGate.js')
+        require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
       /* eslint-enable @typescript-eslint/no-require-imports */
       if (!isBriefEnabled() && isBriefOnly && screen !== 'transcript') {
         setAppState(prev => {
@@ -202,7 +202,7 @@ export function GlobalKeybindingHandlers({
     if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
       /* eslint-disable @typescript-eslint/no-require-imports */
       const { isBriefEnabled } =
-        require('../tools/BriefTool/briefGate.js') as typeof import('../tools/BriefTool/briefGate.js')
+        require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
       /* eslint-enable @typescript-eslint/no-require-imports */
       if (!isBriefEnabled() && !isBriefOnly) return
       const next = !isBriefOnly
