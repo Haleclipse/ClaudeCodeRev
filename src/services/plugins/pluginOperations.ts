@@ -383,6 +383,7 @@ export async function installPluginOp(
     entry,
     scope,
     marketplaceInstallLocation,
+    trigger: 'cli',
   })
 
   if (!result.ok) {

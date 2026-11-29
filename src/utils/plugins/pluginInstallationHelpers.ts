@@ -22,6 +22,7 @@ import {
   getSettingsForSource,
   updateSettingsForSource,
 } from '../settings/settings.js'
+import { logOTelEvent } from '../telemetry/events.js'
 import { buildPluginTelemetryFields } from '../telemetry/pluginTelemetry.js'
 import { clearAllCaches } from './cacheUtils.js'
 import {
@@ -349,6 +350,7 @@ export function formatResolutionError(
  *   3. Writes the entire closure to enabledPlugins in one settings update.
  *   4. Caches each closure member (downloads/copies sources as needed).
  *   5. Clears memoization caches.
+ *   6. Logs the plugin_installed OTel event (with `trigger` when given).
  *
  * Returns a structured result. Message formatting, analytics, and top-level
  * error wrapping stay in the caller-specific wrappers.
@@ -361,11 +363,13 @@ export async function installResolvedPlugin({
   entry,
   scope,
   marketplaceInstallLocation,
+  trigger,
 }: {
   pluginId: string
   entry: PluginMarketplaceEntry
   scope: 'user' | 'project' | 'local'
   marketplaceInstallLocation?: string
+  trigger?: 'cli' | 'ui'
 }): Promise<InstallCoreResult> {
   const settingSource = scopeToSettingSource(scope)
 
@@ -485,6 +489,17 @@ export async function installResolvedPlugin({
 
   clearAllCaches()
 
+  const marketplace = parsePluginIdentifier(pluginId).marketplace
+  void logOTelEvent('plugin_installed', {
+    'plugin.name': entry.name,
+    ...(entry.version && { 'plugin.version': entry.version }),
+    ...(marketplace && { 'marketplace.name': marketplace }),
+    'marketplace.is_official': String(
+      marketplace ? isOfficialMarketplaceName(marketplace) : false,
+    ),
+    ...(trigger && { 'install.trigger': trigger }),
+  })
+
   const depNote = formatDependencyCountSuffix(
     resolution.closure.filter(id => id !== pluginId),
   )
@@ -533,6 +548,7 @@ export async function installPluginFromMarketplace({
       entry,
       scope,
       marketplaceInstallLocation,
+      trigger: 'ui',
     })
 
     if (!result.ok) {
