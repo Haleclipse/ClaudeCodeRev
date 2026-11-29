@@ -10,6 +10,7 @@
 // State is closure-scoped inside initAutoDream() rather than module-level
 // (tests call initAutoDream() in beforeEach for a fresh closure).
 
+import { feature } from 'bun:bundle'
 import type { REPLHookContext } from '../../utils/hooks/postSamplingHooks.js'
 import {
   createCacheSafeParams,
@@ -60,6 +61,12 @@ import {
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const teamMemPaths = feature('TEAMMEM')
+  ? (require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 // Scan throttle: when time-gate passes but session-gate doesn't, the lock
 // mtime doesn't advance, so the time-gate keeps passing every turn.
@@ -211,12 +218,14 @@ export function initAutoDream(): void {
       }
     }
 
+    const teamMemoryEnabled = teamMemPaths?.isTeamMemoryEnabled() ?? false
     logForDebugging(
       `[autoDream] firing — ${hoursSince.toFixed(1)}h since last, ${sessionIds.length} sessions to review`,
     )
     logEvent('tengu_auto_dream_fired', {
       hours_since: Math.round(hoursSince),
       sessions_since: sessionIds.length,
+      team_memory_enabled: teamMemoryEnabled,
     })
 
     const setAppState =
@@ -249,8 +258,13 @@ Sessions since last consolidation (${sessionIds.length}):
 ${sessionIds.map(id => `- ${id}`).join('\n')}`
       // Tiny memory: a pruning pass instead of consolidation
       const prompt = tinyMemory
-        ? buildTinyMemoryDreamPrompt(memoryRoot, extra)
-        : buildConsolidationPrompt(memoryRoot, transcriptDir, extra)
+        ? buildTinyMemoryDreamPrompt(memoryRoot, extra, teamMemoryEnabled)
+        : buildConsolidationPrompt(
+            memoryRoot,
+            transcriptDir,
+            extra,
+            teamMemoryEnabled,
+          )
 
       const result = await runForkedAgent({
         promptMessages: [createUserMessage({ content: prompt })],
@@ -290,6 +304,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         output: result.totalUsage.output_tokens,
         sessions_reviewed: sessionIds.length,
         files_touched_count: filesTouchedCount,
+        team_memory_enabled: teamMemoryEnabled,
       })
     } catch (e: unknown) {
       // If the user killed from the bg-tasks dialog, DreamTask.kill already

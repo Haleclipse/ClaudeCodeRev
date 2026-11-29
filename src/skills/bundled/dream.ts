@@ -1,3 +1,4 @@
+import { feature } from 'bun:bundle'
 import { getKairosActive, getOriginalCwd } from '../../bootstrap/state.js'
 import { getAutoMemPath, isAutoMemoryEnabled } from '../../memdir/paths.js'
 import { getFeatureValue_CACHED_WITH_REFRESH } from '../../services/analytics/growthbook.js'
@@ -16,6 +17,12 @@ import {
 } from '../../tools/ScheduleCronTool/prompt.js'
 import { getProjectDir } from '../../utils/sessionStorage.js'
 import { registerBundledSkill } from '../bundledSkills.js'
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const teamMemPaths = feature('TEAMMEM')
+  ? (require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 const SCHEDULE_ARG_RE = /^(nightly|schedule|overnight)\b/i
 const CONSOLIDATE_ARG = 'consolidate'
@@ -43,6 +50,7 @@ function buildSchedulePrompt(
   transcriptDir: string,
   cron: string,
   extra: string,
+  teamMemoryEnabled: boolean,
 ): string {
   const [minute = '0', hour = '3'] = cron.split(' ')
   const h = parseInt(hour, 10)
@@ -77,7 +85,7 @@ Tell the user:
 
 **Step 4 — Run an immediate consolidation**
 
-${buildConsolidationPrompt(memoryRoot, transcriptDir, extra)}`
+${buildConsolidationPrompt(memoryRoot, transcriptDir, extra, teamMemoryEnabled)}`
 }
 
 export function registerDreamSkill(): void {
@@ -95,6 +103,7 @@ export function registerDreamSkill(): void {
     async getPromptForCommand(args) {
       const memoryRoot = getAutoMemPath()
       const transcriptDir = getProjectDir(getOriginalCwd())
+      const teamMemoryEnabled = teamMemPaths?.isTeamMemoryEnabled() ?? false
       let trimmed = args.trim()
       if (trimmed === CONSOLIDATE_ARG) trimmed = ''
       const scheduleMatch = SCHEDULE_ARG_RE.exec(trimmed)
@@ -117,23 +126,36 @@ export function registerDreamSkill(): void {
           mode: 'schedule' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           cron_hour: parseInt(hour, 10),
           cron_minute: parseInt(minute, 10),
+          team_memory_enabled: teamMemoryEnabled,
         })
         return [
           {
             type: 'text',
-            text: buildSchedulePrompt(memoryRoot, transcriptDir, cron, extra),
+            text: buildSchedulePrompt(
+              memoryRoot,
+              transcriptDir,
+              cron,
+              extra,
+              teamMemoryEnabled,
+            ),
           },
         ]
       }
       logEvent('tengu_dream_invoked', {
         mode: 'consolidate' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         has_args: trimmed.length > 0,
+        team_memory_enabled: teamMemoryEnabled,
       })
       void recordConsolidation()
       return [
         {
           type: 'text',
-          text: buildConsolidationPrompt(memoryRoot, transcriptDir, trimmed),
+          text: buildConsolidationPrompt(
+            memoryRoot,
+            transcriptDir,
+            trimmed,
+            teamMemoryEnabled,
+          ),
         },
       ]
     },
