@@ -2473,8 +2473,9 @@ async function* queryModel(
             })
           }
           throw streamingError
-        } else {
+        } else if (!streamIdleAborted) {
           // The SDK threw APIUserAbortError but our signal wasn't aborted
+          // and the stream idle watchdog didn't fire.
           // This means it's a timeout from the SDK's internal timeout
           logForDebugging(
             `Streaming timeout (SDK abort): ${streamingError.message}`,
@@ -2498,20 +2499,24 @@ async function* queryModel(
           'tengu_disable_streaming_to_non_streaming_fallback',
           false,
         )
+      // Watchdog aborts are reported as the idle timeout.
+      const fallbackError = streamIdleAborted
+        ? new Error('Stream idle timeout - no chunks received')
+        : streamingError
 
       if (disableFallback) {
         logForDebugging(
-          `Error streaming (non-streaming fallback disabled): ${errorMessage(streamingError)}`,
+          `Error streaming (non-streaming fallback disabled): ${errorMessage(fallbackError)}`,
           { level: 'error' },
         )
         logEvent('tengu_streaming_fallback_to_non_streaming', {
           model:
             options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           error:
-            streamingError instanceof Error
-              ? (streamingError.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+            fallbackError instanceof Error
+              ? (fallbackError.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
               : (String(
-                  streamingError,
+                  fallbackError,
                 ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS),
           attemptNumber,
           maxOutputTokens,
@@ -2523,11 +2528,11 @@ async function* queryModel(
           fallback_cause:
             fallbackCause as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
-        throw streamingError
+        throw fallbackError
       }
 
       logForDebugging(
-        `Error streaming, falling back to non-streaming mode: ${errorMessage(streamingError)}`,
+        `Error streaming, falling back to non-streaming mode: ${errorMessage(fallbackError)}`,
         { level: 'error' },
       )
       didFallBackToNonStreaming = true
@@ -2539,10 +2544,10 @@ async function* queryModel(
         model:
           options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         error:
-          streamingError instanceof Error
-            ? (streamingError.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+          fallbackError instanceof Error
+            ? (fallbackError.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
             : (String(
-                streamingError,
+                fallbackError,
               ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS),
         attemptNumber,
         maxOutputTokens,
