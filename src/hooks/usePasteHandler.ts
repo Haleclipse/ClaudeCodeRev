@@ -10,10 +10,17 @@ import {
   tryReadImageFromPath,
 } from '../utils/imagePaste.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
+import { getImageLimits } from '../utils/model/imageLimits.js'
+import { getMainLoopModel } from '../utils/model/model.js'
 import { getPlatform } from '../utils/platform.js'
 
 const CLIPBOARD_CHECK_DEBOUNCE_MS = 50
 const PASTE_COMPLETION_TIMEOUT_MS = 100
+
+/** Image size limits of the current main loop model, for pasted images. */
+function getPasteImageLimits() {
+  return getImageLimits(getMainLoopModel())
+}
 
 type PasteHandlerProps = {
   onPaste?: (text: string) => void
@@ -70,7 +77,7 @@ export function usePasteHandler({
   const checkClipboardForImageImpl = React.useCallback(() => {
     if (!onImagePaste || !isMountedRef.current) return
 
-    void getImageFromClipboard()
+    void getImageFromClipboard(getPasteImageLimits())
       .then(imageData => {
         if (imageData && isMountedRef.current) {
           onImagePaste(
@@ -141,10 +148,13 @@ export function usePasteHandler({
                 /\/TemporaryItems\/.*screencaptureui.*\/Screenshot/i.test(
                   pastedText,
                 )
+              const imageLimits = getPasteImageLimits()
 
               // Process all image paths
               void Promise.all(
-                imagePaths.map(imagePath => tryReadImageFromPath(imagePath)),
+                imagePaths.map(imagePath =>
+                  tryReadImageFromPath(imagePath, imageLimits),
+                ),
               ).then(results => {
                 const validImages = results.filter(
                   (r): r is NonNullable<typeof r> => r !== null,

@@ -29,6 +29,7 @@ import {
 } from '../../../bootstrap/state.js'
 import { generateSessionName } from '../../../commands/rename/generateSessionName.js'
 import { launchUltraplan } from '../../../commands/ultraplan.js'
+import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../../ink.js'
 import type { AppState } from '../../../state/AppStateStore.js'
@@ -47,6 +48,7 @@ import { toIDEDisplayName } from '../../../utils/ide.js'
 import { logError } from '../../../utils/log.js'
 import { enqueuePendingNotification } from '../../../utils/messageQueueManager.js'
 import { createUserMessage } from '../../../utils/messages.js'
+import { getImageLimits } from '../../../utils/model/imageLimits.js'
 import {
   getMainLoopModel,
   getRuntimeMainLoopModel,
@@ -214,6 +216,8 @@ export function ExitPlanModePermissionRequest({
     useAppState(s => s.settings.showClearContextOnPlanAccept) ?? false
   const ultraplanSessionUrl = useAppState(s => s.ultraplanSessionUrl)
   const ultraplanLaunching = useAppState(s => s.ultraplanLaunching)
+  // Pasted images are resized to the main loop model's limits
+  const mainLoopModel = useMainLoopModel()
   // Hide the Ultraplan button while a session is active or launching —
   // selecting it would dismiss the dialog and reject locally before
   // launchUltraplan can notice the session exists and return "already polling".
@@ -402,7 +406,7 @@ export function ExitPlanModePermissionRequest({
         'Plan being refined via Ultraplan — please wait for the result.',
       )
       void launchUltraplan({
-        blurb: '',
+        arg: '',
         seedPlan: currentPlan,
         getAppState: store.getState,
         setAppState: store.setState,
@@ -652,6 +656,7 @@ export function ExitPlanModePermissionRequest({
             const { block } = await maybeResizeAndDownsampleImageBlock({
               data: img.content,
               mediaType: img.mediaType,
+              limits: getImageLimits(mainLoopModel),
             })
             return block
           }),

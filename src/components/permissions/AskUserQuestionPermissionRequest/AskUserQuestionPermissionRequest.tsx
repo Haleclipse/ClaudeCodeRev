@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react'
+import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import { useSettings } from '../../../hooks/useSettings.js'
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../../ink/stringWidth.js'
@@ -24,11 +25,13 @@ import {
   getCliHighlightPromise,
 } from '../../../utils/cliHighlight.js'
 import type { PastedContent } from '../../../utils/config.js'
+import type { ImageLimits } from '../../../constants/apiLimits.js'
 import type { ImageDimensions } from '../../../utils/imageResizer.js'
 import { maybeResizeAndDownsampleImageBlock } from '../../../utils/imageResizer.js'
 import { cacheImagePath, storeImage } from '../../../utils/imageStore.js'
 import { logError } from '../../../utils/log.js'
 import { applyMarkdown } from '../../../utils/markdown.js'
+import { getImageLimits } from '../../../utils/model/imageLimits.js'
 import { isPlanModeInterviewPhaseEnabled } from '../../../utils/planModeV2.js'
 import { getPlanFilePath } from '../../../utils/plans.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
@@ -221,6 +224,9 @@ function AskUserQuestionPermissionRequestBody({
   const toolPermissionContextMode = useAppState(
     s => s.toolPermissionContext.mode,
   )
+  // Pasted images are resized to the main loop model's limits
+  const mainLoopModel = useMainLoopModel()
+  const imageLimits = getImageLimits(mainLoopModel)
   const isInPlanMode = toolPermissionContextMode === 'plan'
   const planFilePath = isInPlanMode ? getPlanFilePath() : undefined
 
@@ -303,7 +309,10 @@ function AskUserQuestionPermissionRequestBody({
       })
     }
 
-    const imageBlocks = await convertImagesToBlocks(allImageAttachments)
+    const imageBlocks = await convertImagesToBlocks(
+      allImageAttachments,
+      imageLimits,
+    )
 
     onDone()
     toolUseConfirm.onReject(
@@ -318,6 +327,7 @@ function AskUserQuestionPermissionRequestBody({
     metadataSource,
     isInPlanMode,
     allImageAttachments,
+    imageLimits,
   ])
 
   const handleFinishPlanInterview = useCallback(async () => {
@@ -347,7 +357,10 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
       })
     }
 
-    const imageBlocks = await convertImagesToBlocks(allImageAttachments)
+    const imageBlocks = await convertImagesToBlocks(
+      allImageAttachments,
+      imageLimits,
+    )
 
     onDone()
     toolUseConfirm.onReject(
@@ -362,6 +375,7 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
     metadataSource,
     isInPlanMode,
     allImageAttachments,
+    imageLimits,
   ])
 
   const submitAnswers = useCallback(
@@ -403,7 +417,10 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
         ...(Object.keys(annotations).length > 0 && { annotations }),
       }
 
-      const contentBlocks = await convertImagesToBlocks(allImageAttachments)
+      const contentBlocks = await convertImagesToBlocks(
+        allImageAttachments,
+        imageLimits,
+      )
 
       onDone()
       toolUseConfirm.onAllow(
@@ -421,6 +438,7 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
       questionStates,
       isInPlanMode,
       allImageAttachments,
+      imageLimits,
     ],
   )
 
@@ -582,6 +600,7 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
 
 async function convertImagesToBlocks(
   images: PastedContent[],
+  limits: ImageLimits,
 ): Promise<ImageBlockParam[] | undefined> {
   if (images.length === 0) return undefined
   return Promise.all(
@@ -589,6 +608,7 @@ async function convertImagesToBlocks(
       const { block } = await maybeResizeAndDownsampleImageBlock({
         data: img.content,
         mediaType: img.mediaType,
+        limits,
       })
       return block
     }),

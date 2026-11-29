@@ -8,9 +8,12 @@ import {
 import type { PastedContent } from '../../utils/config.js'
 import { getImageFromClipboard } from '../../utils/imagePaste.js'
 import type { ImageDimensions } from '../../utils/imageResizer.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
+import { getMainLoopModel } from '../../utils/model/model.js'
 import { ClickableImageRef } from '../ClickableImageRef.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import TextInput from '../TextInput.js'
 import type { OptionWithDescription } from './select.js'
 import { SelectOption } from './select-option.js'
@@ -152,16 +155,18 @@ export function SelectInputOption<T>({
     'chat:imagePaste',
     () => {
       if (!onImagePaste) return
-      void getImageFromClipboard().then(imageData => {
-        if (imageData) {
-          onImagePaste(
-            imageData.base64,
-            imageData.mediaType,
-            undefined,
-            imageData.dimensions,
-          )
-        }
-      })
+      void getImageFromClipboard(getImageLimits(getMainLoopModel())).then(
+        imageData => {
+          if (imageData) {
+            onImagePaste(
+              imageData.base64,
+              imageData.mediaType,
+              undefined,
+              imageData.dimensions,
+            )
+          }
+        },
+      )
     },
     { context: 'Chat', isActive: isFocused && !!onImagePaste },
   )
@@ -400,7 +405,7 @@ export function SelectInputOption<T>({
                   />
                 </Byline>
               ) : isFocused ? (
-                '(↓ to select)'
+                <KeyboardShortcutHint chord="down" action="select" parens />
               ) : null}
             </Text>
           </Box>
