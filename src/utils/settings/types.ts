@@ -429,6 +429,16 @@ export const SettingsSchema = lazySchema(() =>
         .array(z.string())
         .optional()
         .describe('List of rejected MCP servers from .mcp.json'),
+      skillOverrides: z
+        .record(
+          z.string(),
+          z.enum(['on', 'name-only', 'user-invocable-only', 'off']),
+        )
+        .optional()
+        .describe(
+          'Per-skill listing overrides keyed by skill name. "name-only" lists the skill without its description; ' +
+            '"user-invocable-only" hides it from the model but keeps /name; "off" hides it from both. Absent = on.',
+        ),
       // Enterprise allowlist of MCP servers
       allowedMcpServers: z
         .array(AllowedMcpServerEntrySchema())

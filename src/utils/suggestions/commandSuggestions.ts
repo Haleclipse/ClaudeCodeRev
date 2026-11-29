@@ -4,6 +4,7 @@ import {
   formatDescriptionWithSource,
   getCommand,
   getCommandName,
+  isSkillOff,
 } from '../../commands.js'
 import type { SuggestionItem } from '../../components/PromptInput/PromptInputFooterSuggestions.js'
 import { getSkillUsageScore } from './skillUsageTracking.js'
@@ -333,7 +334,9 @@ export function generateCommandSuggestions(
 
   // When just typing '/' without additional text
   if (query === '') {
-    const visibleCommands = commands.filter(cmd => !cmd.isHidden)
+    const visibleCommands = commands.filter(
+      cmd => !cmd.isHidden && !isSkillOff(cmd),
+    )
 
     // Find recently used skills (only prompt commands have usage tracking)
     const recentlyUsed: Command[] = []
@@ -429,7 +432,10 @@ export function generateCommandSuggestions(
   }
 
   const fuse = getCommandFuse(commands)
-  const searchResults = fuse.search(query)
+  // skillOverrides "off" hides a skill from the / menu as well
+  const searchResults = fuse
+    .search(query)
+    .filter(r => !isSkillOff(r.item.command))
 
   // Sort results prioritizing exact/prefix command name matches over fuzzy description matches
   // Priority order:
