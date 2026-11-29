@@ -4,9 +4,9 @@
  * Loads keybindings from ~/.claude/keybindings.json and watches
  * for changes to reload them automatically.
  *
- * NOTE: User keybinding customization is currently only available for
- * Anthropic employees (USER_TYPE === 'ant'). External users always
- * use the default bindings.
+ * NOTE: User keybinding customization is gated by
+ * isKeybindingCustomizationEnabled(); when it is disabled, the default
+ * bindings are used.
  */
 
 import chokidar, { type FSWatcher } from 'chokidar'
@@ -19,7 +19,7 @@ import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
-import { createSignal } from '../utils/signal.js'
+import { createSignal, type Signal } from '../utils/signal.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import { DEFAULT_BINDINGS } from './defaultBindings.js'
 import { parseBindings } from './parser.js'
@@ -34,7 +34,8 @@ import {
 /**
  * Check if keybinding customization is enabled.
  *
- * Returns true if the tengu_keybinding_customization_release GrowthBook gate is enabled.
+ * Returns the tengu_keybinding_customization_release GrowthBook gate, which
+ * defaults to true when GrowthBook has no value (e.g. Bedrock, Vertex).
  *
  * This function is exported so other parts of the codebase (e.g., /doctor)
  * can check the same condition consistently.
@@ -42,7 +43,7 @@ import {
 export function isKeybindingCustomizationEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_keybinding_customization_release',
-    false,
+    true,
   )
 }
 
@@ -64,27 +65,49 @@ export type KeybindingsLoadResult = {
   warnings: KeybindingWarning[]
 }
 
-let watcher: FSWatcher | null = null
-let initialized = false
-let disposed = false
-let cachedBindings: ParsedBinding[] | null = null
-let cachedWarnings: KeybindingWarning[] = []
-const keybindingsChanged = createSignal<[result: KeybindingsLoadResult]>()
-
 /**
- * Tracks the date (YYYY-MM-DD) when we last logged a custom keybindings load event.
- * Used to ensure we fire the event at most once per day.
+ * Loader state: the file watcher, cached bindings / warnings and the change
+ * signal. Listeners on `changed` receive the full result when the file changes.
  */
-let lastCustomBindingsLogDate: string | null = null
+export type KeybindingLoaderStore = {
+  bindings: ParsedBinding[] | null
+  warnings: KeybindingWarning[]
+  watcher: FSWatcher | null
+  initialized: boolean
+  disposed: boolean
+  /**
+   * Tracks the date (YYYY-MM-DD) when we last logged a custom keybindings load event.
+   * Used to ensure we fire the event at most once per day.
+   */
+  lastCustomBindingsLogDate: string | null
+  changed: Signal<[result: KeybindingsLoadResult]>
+}
+
+export function createKeybindingLoaderStore(): KeybindingLoaderStore {
+  return {
+    bindings: null,
+    warnings: [],
+    watcher: null,
+    initialized: false,
+    disposed: false,
+    lastCustomBindingsLogDate: null,
+    changed: createSignal<[result: KeybindingsLoadResult]>(),
+  }
+}
+
+export const defaultKeybindingLoaderStore = createKeybindingLoaderStore()
 
 /**
  * Log a telemetry event when custom keybindings are loaded, at most once per day.
  * This lets us estimate the percentage of users who customize their keybindings.
  */
-function logCustomBindingsLoadedOncePerDay(userBindingCount: number): void {
+function logCustomBindingsLoadedOncePerDay(
+  store: KeybindingLoaderStore,
+  userBindingCount: number,
+): void {
   const today = new Date().toISOString().slice(0, 10)
-  if (lastCustomBindingsLogDate === today) return
-  lastCustomBindingsLogDate = today
+  if (store.lastCustomBindingsLogDate === today) return
+  store.lastCustomBindingsLogDate = today
   logEvent('tengu_custom_keybindings_loaded', {
     user_binding_count: userBindingCount,
   })
@@ -108,13 +131,14 @@ function getDefaultParsedBindings(): ParsedBinding[] {
  * Load and parse keybindings from user config file.
  * Returns merged default + user bindings along with validation warnings.
  *
- * For external users, always returns default bindings only.
- * User customization is currently gated to Anthropic employees.
+ * Returns default bindings only when keybinding customization is disabled.
  */
-export async function loadKeybindings(): Promise<KeybindingsLoadResult> {
+export async function loadKeybindings(
+  store: KeybindingLoaderStore,
+): Promise<KeybindingsLoadResult> {
   const defaultBindings = getDefaultParsedBindings()
 
-  // Skip user config loading for external users
+  // Skip user config loading when customization is disabled
   if (!isKeybindingCustomizationEnabled()) {
     return { bindings: defaultBindings, warnings: [] }
   }
@@ -177,7 +201,7 @@ export async function loadKeybindings(): Promise<KeybindingsLoadResult> {
     // User bindings come after defaults, so they override
     const mergedBindings = [...defaultBindings, ...userParsed]
 
-    logCustomBindingsLoadedOncePerDay(userParsed.length)
+    logCustomBindingsLoadedOncePerDay(store, userParsed.length)
 
     // Run validation on user config
     // First check for duplicate keys in raw JSON (JSON.parse silently drops earlier values)
@@ -221,12 +245,14 @@ export async function loadKeybindings(): Promise<KeybindingsLoadResult> {
  * Load keybindings synchronously (for initial render).
  * Uses cached value if available.
  */
-export function loadKeybindingsSync(): ParsedBinding[] {
-  if (cachedBindings) {
-    return cachedBindings
+export function loadKeybindingsSync(
+  store: KeybindingLoaderStore,
+): ParsedBinding[] {
+  if (store.bindings) {
+    return store.bindings
   }
 
-  const result = loadKeybindingsSyncWithWarnings()
+  const result = loadKeybindingsSyncWithWarnings(store)
   return result.bindings
 }
 
@@ -234,21 +260,22 @@ export function loadKeybindingsSync(): ParsedBinding[] {
  * Load keybindings synchronously with validation warnings.
  * Uses cached values if available.
  *
- * For external users, always returns default bindings only.
- * User customization is currently gated to Anthropic employees.
+ * Returns default bindings only when keybinding customization is disabled.
  */
-export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
-  if (cachedBindings) {
-    return { bindings: cachedBindings, warnings: cachedWarnings }
+export function loadKeybindingsSyncWithWarnings(
+  store: KeybindingLoaderStore,
+): KeybindingsLoadResult {
+  if (store.bindings) {
+    return { bindings: store.bindings, warnings: store.warnings }
   }
 
   const defaultBindings = getDefaultParsedBindings()
 
-  // Skip user config loading for external users
+  // Skip user config loading when customization is disabled
   if (!isKeybindingCustomizationEnabled()) {
-    cachedBindings = defaultBindings
-    cachedWarnings = []
-    return { bindings: cachedBindings, warnings: cachedWarnings }
+    store.bindings = defaultBindings
+    store.warnings = []
+    return { bindings: store.bindings, warnings: store.warnings }
   }
 
   const userPath = getKeybindingsPath()
@@ -264,8 +291,8 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
       userBlocks = (parsed as { bindings: unknown }).bindings
     } else {
       // Invalid format - missing bindings property
-      cachedBindings = defaultBindings
-      cachedWarnings = [
+      store.bindings = defaultBindings
+      store.warnings = [
         {
           type: 'parse_error',
           severity: 'error',
@@ -273,7 +300,7 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
           suggestion: 'Use format: { "bindings": [ ... ] }',
         },
       ]
-      return { bindings: cachedBindings, warnings: cachedWarnings }
+      return { bindings: store.bindings, warnings: store.warnings }
     }
 
     // Validate structure - bindings must be an array of valid keybinding blocks
@@ -284,8 +311,8 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
       const suggestion = !Array.isArray(userBlocks)
         ? 'Set "bindings" to an array of keybinding blocks'
         : 'Each block must have "context" (string) and "bindings" (object)'
-      cachedBindings = defaultBindings
-      cachedWarnings = [
+      store.bindings = defaultBindings
+      store.warnings = [
         {
           type: 'parse_error',
           severity: 'error',
@@ -293,36 +320,36 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
           suggestion,
         },
       ]
-      return { bindings: cachedBindings, warnings: cachedWarnings }
+      return { bindings: store.bindings, warnings: store.warnings }
     }
 
     const userParsed = parseBindings(userBlocks)
     logForDebugging(
       `[keybindings] Loaded ${userParsed.length} user bindings from ${userPath}`,
     )
-    cachedBindings = [...defaultBindings, ...userParsed]
+    store.bindings = [...defaultBindings, ...userParsed]
 
-    logCustomBindingsLoadedOncePerDay(userParsed.length)
+    logCustomBindingsLoadedOncePerDay(store, userParsed.length)
 
     // Run validation - check for duplicate keys in raw JSON first
     const duplicateKeyWarnings = checkDuplicateKeysInJson(content)
-    cachedWarnings = [
+    store.warnings = [
       ...duplicateKeyWarnings,
-      ...validateBindings(userBlocks, cachedBindings),
+      ...validateBindings(userBlocks, store.bindings),
     ]
-    if (cachedWarnings.length > 0) {
+    if (store.warnings.length > 0) {
       logForDebugging(
-        `[keybindings] Found ${cachedWarnings.length} validation issue(s)`,
+        `[keybindings] Found ${store.warnings.length} validation issue(s)`,
       )
     }
 
-    return { bindings: cachedBindings, warnings: cachedWarnings }
+    return { bindings: store.bindings, warnings: store.warnings }
   } catch (error) {
     // File doesn't exist - use defaults (user can run /keybindings to create)
     if (isENOENT(error)) {
-      cachedBindings = defaultBindings
-      cachedWarnings = []
-      return { bindings: cachedBindings, warnings: cachedWarnings }
+      store.bindings = defaultBindings
+      store.warnings = []
+      return { bindings: store.bindings, warnings: store.warnings }
     }
 
     // Other error - log and return defaults with warning (same as the async
@@ -330,15 +357,15 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
     logForDebugging(
       `[keybindings] Error loading ${userPath}: ${errorMessage(error)}`,
     )
-    cachedBindings = defaultBindings
-    cachedWarnings = [
+    store.bindings = defaultBindings
+    store.warnings = [
       {
         type: 'parse_error',
         severity: 'error',
         message: `Failed to parse keybindings.json: ${errorMessage(error)}`,
       },
     ]
-    return { bindings: cachedBindings, warnings: cachedWarnings }
+    return { bindings: store.bindings, warnings: store.warnings }
   }
 }
 
@@ -346,12 +373,14 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
  * Initialize file watching for keybindings.json.
  * Call this once when the app starts.
  *
- * For external users, this is a no-op since user customization is disabled.
+ * This is a no-op when user customization is disabled.
  */
-export async function initializeKeybindingWatcher(): Promise<void> {
-  if (initialized || disposed) return
+export async function initializeKeybindingWatcher(
+  store: KeybindingLoaderStore,
+): Promise<void> {
+  if (store.initialized || store.disposed) return
 
-  // Skip file watching for external users
+  // Skip file watching when customization is disabled
   if (!isKeybindingCustomizationEnabled()) {
     logForDebugging(
       '[keybindings] Skipping file watcher - user customization disabled',
@@ -377,11 +406,11 @@ export async function initializeKeybindingWatcher(): Promise<void> {
   }
 
   // Set initialized only after we've confirmed we can watch
-  initialized = true
+  store.initialized = true
 
   logForDebugging(`[keybindings] Watching for changes to ${userPath}`)
 
-  watcher = chokidar.watch(userPath, {
+  store.watcher = chokidar.watch(userPath, {
     persistent: true,
     ignoreInitial: true,
     awaitWriteFinish: {
@@ -393,78 +422,76 @@ export async function initializeKeybindingWatcher(): Promise<void> {
     atomic: true,
   })
 
-  watcher.on('add', handleChange)
-  watcher.on('change', handleChange)
-  watcher.on('unlink', handleDelete)
+  store.watcher.on('add', path => handleChange(store, path))
+  store.watcher.on('change', path => handleChange(store, path))
+  store.watcher.on('unlink', path => handleDelete(store, path))
 
   // Register cleanup
-  registerCleanup(async () => disposeKeybindingWatcher())
+  registerCleanup(async () => disposeKeybindingWatcher(store))
 }
 
 /**
  * Clean up the file watcher.
  */
-export function disposeKeybindingWatcher(): void {
-  disposed = true
-  if (watcher) {
-    void watcher.close()
-    watcher = null
+export function disposeKeybindingWatcher(store: KeybindingLoaderStore): void {
+  store.disposed = true
+  if (store.watcher) {
+    void store.watcher.close()
+    store.watcher = null
   }
-  keybindingsChanged.clear()
+  store.changed.clear()
 }
 
-/**
- * Subscribe to keybinding changes.
- * The listener receives the new parsed bindings when the file changes.
- */
-export const subscribeToKeybindingChanges = keybindingsChanged.subscribe
-
-async function handleChange(path: string): Promise<void> {
+async function handleChange(
+  store: KeybindingLoaderStore,
+  path: string,
+): Promise<void> {
   logForDebugging(`[keybindings] Detected change to ${path}`)
 
   try {
-    const result = await loadKeybindings()
-    cachedBindings = result.bindings
-    cachedWarnings = result.warnings
+    const result = await loadKeybindings(store)
+    store.bindings = result.bindings
+    store.warnings = result.warnings
 
     // Notify all listeners with the full result
-    keybindingsChanged.emit(result)
+    store.changed.emit(result)
   } catch (error) {
     logForDebugging(`[keybindings] Error reloading: ${errorMessage(error)}`)
   }
 }
 
-function handleDelete(path: string): void {
+function handleDelete(store: KeybindingLoaderStore, path: string): void {
   logForDebugging(`[keybindings] Detected deletion of ${path}`)
 
   // Reset to defaults when file is deleted
   const defaultBindings = getDefaultParsedBindings()
-  cachedBindings = defaultBindings
-  cachedWarnings = []
+  store.bindings = defaultBindings
+  store.warnings = []
 
-  keybindingsChanged.emit({ bindings: defaultBindings, warnings: [] })
+  store.changed.emit({ bindings: defaultBindings, warnings: [] })
 }
 
 /**
- * Get the cached keybinding warnings.
+ * Get the cached keybinding warnings of the default store.
  * Returns empty array if no warnings or bindings haven't been loaded yet.
  */
 export function getCachedKeybindingWarnings(): KeybindingWarning[] {
-  return cachedWarnings
+  return defaultKeybindingLoaderStore.warnings
 }
 
 /**
- * Reset internal state for testing.
+ * Reset the default store's state for testing.
  */
 export function resetKeybindingLoaderForTesting(): void {
-  initialized = false
-  disposed = false
-  cachedBindings = null
-  cachedWarnings = []
-  lastCustomBindingsLogDate = null
-  if (watcher) {
-    void watcher.close()
-    watcher = null
+  const store = defaultKeybindingLoaderStore
+  store.initialized = false
+  store.disposed = false
+  store.bindings = null
+  store.warnings = []
+  store.lastCustomBindingsLogDate = null
+  if (store.watcher) {
+    void store.watcher.close()
+    store.watcher = null
   }
-  keybindingsChanged.clear()
+  store.changed.clear()
 }

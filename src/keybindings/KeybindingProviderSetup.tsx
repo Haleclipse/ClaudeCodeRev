@@ -18,10 +18,10 @@ import { logForDebugging } from '../utils/debug.js'
 import { plural } from '../utils/stringUtils.js'
 import { KeybindingProvider } from './KeybindingContext.js'
 import {
+  defaultKeybindingLoaderStore,
   initializeKeybindingWatcher,
   type KeybindingsLoadResult,
   loadKeybindingsSyncWithWarnings,
-  subscribeToKeybindingChanges,
 } from './loadUserBindings.js'
 import { resolveKeyWithChordState } from './resolver.js'
 import type {
@@ -107,7 +107,7 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
   // Load bindings synchronously for initial render
   const [{ bindings, warnings }, setLoadResult] =
     useState<KeybindingsLoadResult>(() => {
-      const result = loadKeybindingsSyncWithWarnings()
+      const result = loadKeybindingsSyncWithWarnings(defaultKeybindingLoaderStore)
       logForDebugging(
         `[keybindings] KeybindingSetup initialized with ${result.bindings.length} bindings, ${result.warnings.length} warnings`,
       )
@@ -197,10 +197,10 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
 
   useEffect(() => {
     // Initialize file watcher (idempotent - only runs once)
-    void initializeKeybindingWatcher()
+    void initializeKeybindingWatcher(defaultKeybindingLoaderStore)
 
     // Subscribe to changes
-    const unsubscribe = subscribeToKeybindingChanges(result => {
+    const unsubscribe = defaultKeybindingLoaderStore.changed.subscribe(result => {
       // Any callback invocation is a reload since initial load happens
       // synchronously in useState, not via this subscription
       setIsReload(true)

@@ -2,7 +2,10 @@ import React, { useRef } from 'react'
 import { Messages } from '../components/Messages.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
 import { KeybindingProvider } from '../keybindings/KeybindingContext.js'
-import { loadKeybindingsSyncWithWarnings } from '../keybindings/loadUserBindings.js'
+import {
+  defaultKeybindingLoaderStore,
+  loadKeybindingsSyncWithWarnings,
+} from '../keybindings/loadUserBindings.js'
 import type { KeybindingContextName } from '../keybindings/types.js'
 import { AppStateProvider } from '../state/AppState.js'
 import type { Tools } from '../Tool.js'
@@ -19,7 +22,7 @@ function StaticKeybindingProvider({
 }: {
   children: React.ReactNode
 }): React.ReactNode {
-  const { bindings } = loadKeybindingsSyncWithWarnings()
+  const { bindings } = loadKeybindingsSyncWithWarnings(defaultKeybindingLoaderStore)
   const pendingChordRef = useRef(null)
   const handlerRegistryRef = useRef(new Map())
   const activeContexts = useRef(new Set<KeybindingContextName>()).current
