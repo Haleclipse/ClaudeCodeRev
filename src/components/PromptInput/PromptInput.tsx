@@ -32,11 +32,6 @@ import {
   isQueuedCommandEditable,
   popAllEditable,
 } from 'src/utils/messageQueueManager.js'
-import { companionReservedColumns } from '../../buddy/CompanionSprite.js'
-import {
-  findBuddyTriggerPositions,
-  useBuddyNotification,
-} from '../../buddy/useBuddyNotification.js'
 import { FastModePicker } from '../../commands/fast/fast.js'
 import { isUltrareviewEnabled } from '../../commands/review/ultrareviewEnabled.js'
 import { getNativeCSIuTerminalDisplayName } from '../../commands/terminalSetup/terminalSetup.js'
@@ -452,10 +447,6 @@ function PromptInput({
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   const viewSelectionMode = useAppState(s => s.viewSelectionMode)
   const showSpinnerTree = useAppState(s => s.expandedView) === 'teammates'
-  const { companion: _companion, companionMuted } = feature('BUDDY')
-    ? getGlobalConfig()
-    : { companion: undefined, companionMuted: undefined }
-  const companionFooterVisible = !!_companion && !companionMuted
   // Brief mode: BriefSpinner/BriefIdleStatus own the 2-row footprint above
   // the input. Dropping marginTop here lets the spinner sit flush against
   // the input bar. viewingAgentTaskId mirrors the gate on both (Spinner.tsx,
@@ -662,7 +653,6 @@ function PromptInput({
         bagelFooterVisible && 'bagel',
         teamsFooterVisible && 'teams',
         bridgeFooterVisible && 'bridge',
-        companionFooterVisible && 'companion',
       ].filter(Boolean) as FooterItem[],
     [
       tasksFooterVisible,
@@ -670,7 +660,6 @@ function PromptInput({
       bagelFooterVisible,
       teamsFooterVisible,
       bridgeFooterVisible,
-      companionFooterVisible,
     ],
   )
 
@@ -779,11 +768,6 @@ function PromptInput({
 
   const btwTriggers = useMemo(
     () => findBtwTriggerPositions(displayedValue),
-    [displayedValue],
-  )
-
-  const buddyTriggers = useMemo(
-    () => findBuddyTriggerPositions(displayedValue),
     [displayedValue],
   )
 
@@ -1016,19 +1000,6 @@ function PromptInput({
       }
     }
 
-    // Rainbow for /buddy
-    for (const trigger of buddyTriggers) {
-      for (let i = trigger.start; i < trigger.end; i++) {
-        highlights.push({
-          start: i,
-          end: i + 1,
-          color: getRainbowColor(i - trigger.start),
-          shimmerColor: getRainbowColor(i - trigger.start, true),
-          priority: 10,
-        })
-      }
-    }
-
     return highlights
   }, [
     isSearchingHistory,
@@ -1047,7 +1018,6 @@ function PromptInput({
     thinkTriggers,
     ultraplanTriggers,
     ultrareviewTriggers,
-    buddyTriggers,
   ])
 
   const { addNotification, removeNotification } = useNotifications()
@@ -2350,12 +2320,6 @@ function PromptInput({
           return
         }
         switch (footerItemSelected) {
-          case 'companion':
-            if (feature('BUDDY')) {
-              selectFooterItem(null)
-              void onSubmit('/buddy')
-            }
-            break
           case 'tasks':
             if (isTeammateMode) {
               // Enter switches to the selected agent's view
@@ -2586,17 +2550,8 @@ function PromptInput({
     })
   }, [effortNotificationText, addNotification, removeNotification])
 
-  useBuddyNotification()
-
-  const companionSpeaking = feature('BUDDY')
-    ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-      useAppState(s => s.companionReaction !== undefined)
-    : false
   const { columns, rows } = useTerminalSize()
-  const companionColumns = companionReservedColumns(columns, companionSpeaking)
-  const textInputColumns = columns - PROMPT_PREFIX_WIDTH - companionColumns
-  // Full-width rules (swarm banner) stop short of the companion sprite too
-  const ruleColumns = columns - companionColumns
+  const textInputColumns = columns - PROMPT_PREFIX_WIDTH
 
   // POC: click-to-position-cursor. Mouse tracking is only enabled inside
   // <AlternateScreen>, so this is dormant in the normal main-screen REPL.
@@ -3033,7 +2988,7 @@ function PromptInput({
             {swarmBanner.text ? (
               <>
                 {'─'.repeat(
-                  Math.max(0, ruleColumns - stringWidth(swarmBanner.text) - 4),
+                  Math.max(0, columns - stringWidth(swarmBanner.text) - 4),
                 )}
                 <Text backgroundColor={swarmBanner.bgColor} color="inverseText">
                   {' '}
@@ -3042,7 +2997,7 @@ function PromptInput({
                 {'──'}
               </>
             ) : (
-              '─'.repeat(ruleColumns)
+              '─'.repeat(columns)
             )}
           </Text>
           <Box flexDirection="row" width="100%">
@@ -3056,7 +3011,7 @@ function PromptInput({
               {textInputElement}
             </Box>
           </Box>
-          <Text color={swarmBanner.bgColor}>{'─'.repeat(ruleColumns)}</Text>
+          <Text color={swarmBanner.bgColor}>{'─'.repeat(columns)}</Text>
         </>
       ) : (
         <Box
