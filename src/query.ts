@@ -78,6 +78,10 @@ const jobClassifier = feature('TEMPLATES')
   ? (require('./jobs/classifier.js') as typeof import('./jobs/classifier.js'))
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+// Passed to handleStopHooks on every turn
+const classifierJobState = jobClassifier
+  ? jobClassifier.createClassifierJobState()
+  : null
 import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
 import {
   remove as removeFromQueue,
@@ -1370,6 +1374,7 @@ async function* queryLoop(
         toolUseContext,
         querySource,
         stopHookActive,
+        classifierJobState,
       )
 
       if (stopHookResult.preventContinuation) {

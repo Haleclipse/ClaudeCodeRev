@@ -35,6 +35,7 @@ import {
   createUserInterruptionMessage,
   createUserMessage,
 } from '../utils/messages.js'
+import { enqueueSdkEvent } from '../utils/sdkEventQueue.js'
 import type { SystemPrompt } from '../utils/systemPromptType.js'
 import { getTaskListId, listTasks } from '../utils/tasks.js'
 import { getAgentName, getTeamName, isTeammate } from '../utils/teammate.js'
@@ -80,6 +81,8 @@ export async function* handleStopHooks(
   toolUseContext: ToolUseContext,
   querySource: QuerySource,
   stopHookActive?: boolean,
+  // Job classifier state from queryLoop (TEMPLATES); no visible use here
+  _classifierJobState?: unknown,
 ): AsyncGenerator<
   | StreamEvent
   | RequestStartEvent
@@ -391,6 +394,16 @@ export async function* handleStopHooks(
           text: `Stop hook error occurred \u00b7 ${expandShortcut} to see`,
           priority: 'immediate',
         })
+        // Mirror the notification to SDK consumers
+        if (!stopHookActive) {
+          enqueueSdkEvent({
+            type: 'system',
+            subtype: 'notification',
+            key: 'stop-hook-error',
+            text: 'Stop hook error occurred',
+            priority: 'immediate',
+          })
+        }
       }
     }
 
