@@ -29,10 +29,6 @@ type DirectoryResponse = {
   next_cursor?: string | null
 }
 
-// URLs stripped of query string and trailing slash — matches the normalization
-// done by getLoggingSafeMcpBaseUrl so direct Set.has() lookup works.
-let officialUrls: Set<string> | undefined = undefined
-
 // Directory visibility used when tengu_mcp_directory_visibility is unset or invalid
 const DEFAULT_REGISTRY_VISIBILITY = [
   'commercial',
@@ -43,6 +39,10 @@ const DEFAULT_REGISTRY_VISIBILITY = [
 
 // Page cap for both registry endpoints
 const MAX_REGISTRY_PAGES = 20
+
+// URLs stripped of query string and trailing slash — matches the normalization
+// done by getLoggingSafeMcpBaseUrl so direct Set.has() lookup works.
+let officialUrls: Set<string> | undefined = undefined
 
 function normalizeUrl(url: string): string | undefined {
   try {
