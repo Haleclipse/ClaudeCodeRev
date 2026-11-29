@@ -45,6 +45,7 @@ import type { MCPServerConnection } from './services/mcp/types.js'
 import type { AppState } from './state/AppState.js'
 import {
   findToolByName,
+  type Tool,
   type Tools,
   type ToolUseContext,
   toolMatchesName,
@@ -57,6 +58,7 @@ import type { OrphanedPermission } from './types/textInputTypes.js'
 import type { InboundAttachment } from './bridge/inboundAttachments.js'
 import type { HookDeferredToolAttachment } from './utils/attachments.js'
 import { createAbortController } from './utils/abortController.js'
+import { createAgentLifecycle } from './utils/agentLifecycle.js'
 import {
   type AttributionOp,
   applyAttributionOpToState,
@@ -78,6 +80,7 @@ import {
 } from './utils/fileStateCache.js'
 import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import { registerStructuredOutputEnforcement } from './utils/hooks/hookHelpers.js'
+import { createSessionHooksRegistry } from './utils/hooks/sessionHooks.js'
 import { getInMemoryErrors } from './utils/log.js'
 import { countToolCalls, SYNTHETIC_MESSAGES } from './utils/messages.js'
 import {
@@ -98,6 +101,7 @@ import {
   recordTranscript,
   transcriptCursorEnd,
 } from './utils/sessionStorage.js'
+import { createTeammateColors } from './utils/swarm/teammateColors.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
 import { resolveThemeSetting } from './utils/systemTheme.js'
 import { createTaskRegistry } from './utils/task/framework.js'
@@ -105,6 +109,12 @@ import {
   shouldEnableThinkingByDefault,
   type ThinkingConfig,
 } from './utils/thinking.js'
+import { abortSpeculation } from './services/PromptSuggestion/speculation.js'
+import { createReplContextSetter } from './state/replContexts.js'
+import { makeSetWebBrowserSlice } from './state/webBrowserState.js'
+import { createClassifierApprovalsSetter } from './utils/classifierApprovals.js'
+import type { SessionState } from './utils/sessionState.js'
+import type { TmuxSocket } from './utils/tmuxSocket.js'
 
 // Lazy: MessageSelector.tsx pulls React/ink; only needed for message filtering at query time
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -167,6 +177,8 @@ export type QueryEngineConfig = {
   readFileCache: FileStateCache
   /** Session-scoped env vars for shell commands (ToolUseContext.sessionEnvVars). */
   sessionEnvVars?: Map<string, string>
+  /** ToolUseContext.tmuxSocket for shell commands. */
+  tmuxSocket?: TmuxSocket
   customSystemPrompt?: string
   appendSystemPrompt?: string
   excludeDynamicSections?: boolean
@@ -182,8 +194,9 @@ export type QueryEngineConfig = {
   /** Handler for URL elicitations triggered by MCP tool -32042 errors. */
   handleElicitation?: ToolUseContext['handleElicitation']
   onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
+  sessionState?: SessionState
   includePartialMessages?: boolean
-  setSDKStatus?: (status: SDKStatus) => void
+  setSDKStatus?: ToolUseContext['setSDKStatus']
   abortController?: AbortController
   orphanedPermission?: OrphanedPermission
   /**
@@ -235,6 +248,7 @@ export class QueryEngine {
   private discoveredRemoteSkills = new Map<string, unknown>()
   private loadedNestedMemoryPaths = new Set<string>()
   private sessionEnvVars: Map<string, string>
+  private tmuxSocket: TmuxSocket | undefined
   private memorySelector = createMemorySelector()
   private bashRerunAliases = createRerunAliasTable()
 
@@ -245,6 +259,7 @@ export class QueryEngine {
     this.permissionDenials = []
     this.readFileState = config.readFileCache
     this.sessionEnvVars = config.sessionEnvVars ?? new Map()
+    this.tmuxSocket = config.tmuxSocket
     this.totalUsage = EMPTY_USAGE
   }
 
@@ -292,6 +307,22 @@ export class QueryEngine {
     // First assistant message of this turn (tengu_sdk_ttft)
     let firstAssistantMessageAt = 0
 
+    // Track denials for SDK reporting, once per tool_use_id. Shared by the
+    // canUseTool wrapper and ToolUseContext.onPermissionDenial (non-allow
+    // decisions from toolExecution, including PreToolUse hook denials).
+    const recordPermissionDenial = (
+      tool: Tool,
+      toolUseID: string,
+      input: Record<string, unknown>,
+    ) => {
+      if (this.permissionDenials.some(d => d.tool_use_id === toolUseID)) return
+      this.permissionDenials.push({
+        tool_name: sdkCompatToolName(tool.name),
+        tool_use_id: toolUseID,
+        tool_input: input,
+      })
+    }
+
     // Wrap canUseTool to track permission denials
     const wrappedCanUseTool: CanUseToolFn = async (
       tool,
@@ -310,13 +341,8 @@ export class QueryEngine {
         forceDecision,
       )
 
-      // Track denials for SDK reporting
       if (result.behavior !== 'allow') {
-        this.permissionDenials.push({
-          tool_name: sdkCompatToolName(tool.name),
-          tool_use_id: toolUseID,
-          tool_input: input,
-        })
+        recordPermissionDenial(tool, toolUseID, input)
       }
 
       return result
@@ -399,8 +425,10 @@ export class QueryEngine {
         this.mutableMessages = fn(this.mutableMessages)
       },
       onChangeAPIKey: () => {},
+      onPermissionDenial: recordPermissionDenial,
       handleElicitation: this.config.handleElicitation,
       onCommandLifecycle: this.config.onCommandLifecycle,
+      sessionState: this.config.sessionState,
       options: {
         commands,
         debug: false, // we use stdout, so don't want to clobber it
@@ -432,11 +460,19 @@ export class QueryEngine {
             : { ...prev, toolPermissionContext: next }
         }),
       taskRegistry: createTaskRegistry(getAppState, setAppState),
+      sessionHooksRegistry: createSessionHooksRegistry(setAppState),
+      setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+      setReplContext: createReplContextSetter(setAppState),
+      setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
+      abortSpeculation: () => abortSpeculation(setAppState),
+      agentLifecycle: createAgentLifecycle(setAppState),
+      teammateColors: createTeammateColors(getAppState, setAppState),
       abortController: this.abortController,
       readFileState: this.readFileState,
       nestedMemoryAttachmentTriggers: new Set<string>(),
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       sessionEnvVars: this.sessionEnvVars,
+      tmuxSocket: this.tmuxSocket,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
@@ -684,8 +720,10 @@ export class QueryEngine {
       turnStartIndex: 0,
       setMessages: () => {},
       onChangeAPIKey: () => {},
+      onPermissionDenial: recordPermissionDenial,
       handleElicitation: this.config.handleElicitation,
       onCommandLifecycle: this.config.onCommandLifecycle,
+      sessionState: this.config.sessionState,
       options: {
         commands,
         debug: false,
@@ -717,11 +755,19 @@ export class QueryEngine {
             : { ...prev, toolPermissionContext: next }
         }),
       taskRegistry: createTaskRegistry(getAppState, setAppState),
+      sessionHooksRegistry: createSessionHooksRegistry(setAppState),
+      setClassifierApprovals: createClassifierApprovalsSetter(setAppState),
+      setReplContext: createReplContextSetter(setAppState),
+      setWebBrowserSlice: makeSetWebBrowserSlice(setAppState),
+      abortSpeculation: () => abortSpeculation(setAppState),
+      agentLifecycle: createAgentLifecycle(setAppState),
+      teammateColors: createTeammateColors(getAppState, setAppState),
       abortController: this.abortController,
       readFileState: this.readFileState,
       nestedMemoryAttachmentTriggers: new Set<string>(),
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       sessionEnvVars: this.sessionEnvVars,
+      tmuxSocket: this.tmuxSocket,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
@@ -1082,8 +1128,15 @@ export class QueryEngine {
             void recordNewMessages()
           }
 
+          // Surface recalled memories to SDK consumers
+          if (message.attachment.type === 'relevant_memories') {
+            const recall = buildMemoryRecallMessage(message.attachment.memories)
+            if (recall) {
+              yield recall
+            }
+          }
           // Extract structured output from StructuredOutput tool calls
-          if (message.attachment.type === 'structured_output') {
+          else if (message.attachment.type === 'structured_output') {
             structuredOutputFromTool = message.attachment.data
           }
           // A PreToolUse hook deferred a tool call; query.ts ends the turn
@@ -1515,6 +1568,7 @@ export async function* ask({
   getReadFileCache,
   setReadFileCache,
   sessionEnvVars,
+  tmuxSocket,
   customSystemPrompt,
   appendSystemPrompt,
   excludeDynamicSections,
@@ -1528,6 +1582,7 @@ export async function* ask({
   includePartialMessages = false,
   handleElicitation,
   onCommandLifecycle,
+  sessionState,
   agents = [],
   setSDKStatus,
   orphanedPermission,
@@ -1561,13 +1616,15 @@ export async function* ask({
   getReadFileCache: () => FileStateCache
   setReadFileCache: (cache: FileStateCache) => void
   sessionEnvVars?: Map<string, string>
+  tmuxSocket?: TmuxSocket
   abortController?: AbortController
   replayUserMessages?: boolean
   includePartialMessages?: boolean
   handleElicitation?: ToolUseContext['handleElicitation']
   onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
+  sessionState?: SessionState
   agents?: AgentDefinition[]
-  setSDKStatus?: (status: SDKStatus) => void
+  setSDKStatus?: ToolUseContext['setSDKStatus']
   orphanedPermission?: OrphanedPermission
   deferredToolUse?: HookDeferredToolAttachment
 }): AsyncGenerator<SDKMessage, void, unknown> {
@@ -1584,6 +1641,7 @@ export async function* ask({
     initialMessages: mutableMessages,
     readFileCache: cloneFileStateCache(getReadFileCache()),
     sessionEnvVars,
+    tmuxSocket,
     customSystemPrompt,
     appendSystemPrompt,
     excludeDynamicSections,
@@ -1597,6 +1655,7 @@ export async function* ask({
     verbose,
     handleElicitation,
     onCommandLifecycle,
+    sessionState,
     replayUserMessages,
     includePartialMessages,
     setSDKStatus,
