@@ -19,13 +19,14 @@ import type { ToolPermissionContext } from 'src/Tool.js'
 import type { ThinkingConfig, ThinkingDisplay } from 'src/utils/thinking.js'
 import { assembleToolPool, filterToolsByDenyRules } from 'src/tools.js'
 import uniqBy from 'lodash-es/uniqBy.js'
-import { uniq } from 'src/utils/array.js'
+import { count, uniq } from 'src/utils/array.js'
 import { mergeAndFilterTools } from 'src/utils/toolPool.js'
 import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
+import { isPersistentRemoteSessionEnabled } from 'src/bridge/bridgeEnabled.js'
 import { classifyToolError } from 'src/services/tools/toolExecution.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
@@ -2036,6 +2037,8 @@ function runHeadlessStreaming(
     try {
       let command: QueuedCommand | undefined
       let waitingForAgents = false
+      // MCP pre-wait runs once per run(), before the first command
+      let isFirstCommand = true
 
       // Extract command processing into a named function for the do-while pattern.
       // Drains the queue, batching consecutive prompt-mode commands into one
@@ -2093,6 +2096,11 @@ function runHeadlessStreaming(
                 } satisfies SDKUserMessageReplay)
               }
             }
+          }
+
+          if (isFirstCommand) {
+            isFirstCommand = false
+            await waitForPendingMcpTools(getAppState)
           }
 
           // Combine all MCP clients. appState.mcp is populated incrementally
@@ -4383,6 +4391,42 @@ function runHeadlessStreaming(
 }
 
 /**
+ * Headless MCP pre-wait: when MCP servers are still pending and no MCP tools
+ * have arrived yet, poll every 50 ms until no client is pending, for at most
+ * maxWaitMs, then log tengu_headless_mcp_prewait.
+ */
+async function waitForPendingMcpTools(
+  getAppState: () => AppState,
+  maxWaitMs = 2000,
+): Promise<void> {
+  const mcpBefore = getAppState().mcp
+  const pendingBefore = count(
+    mcpBefore.clients,
+    client => client.type === 'pending',
+  )
+  const toolsBefore = mcpBefore.tools.length
+  if (pendingBefore === 0 || toolsBefore > 0) return
+
+  const startedAt = Date.now()
+  const deadline = startedAt + maxWaitMs
+  while (Date.now() < deadline) {
+    if (getAppState().mcp.clients.every(client => client.type !== 'pending')) {
+      break
+    }
+    await sleep(50)
+  }
+  const mcpAfter = getAppState().mcp
+  logEvent('tengu_headless_mcp_prewait', {
+    pendingBefore,
+    toolsBefore,
+    waitedMs: Date.now() - startedAt,
+    pendingAfter: count(mcpAfter.clients, client => client.type === 'pending'),
+    toolsAfter: mcpAfter.tools.length,
+    mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
+  })
+}
+
+/**
  * Creates a CanUseToolFn that incorporates a custom permission prompt tool.
  * This function converts the permissionPromptTool into a CanUseToolFn that can be used in ask.tsx
  */
@@ -4739,6 +4783,16 @@ async function handleInitializeRequest(
       request_id: requestId,
       response: initResponse,
     },
+  })
+
+  const mcpState = getAppState().mcp
+  logEvent('tengu_sdk_init_handshake', {
+    uptime_ms: Math.round(process.uptime() * 1000),
+    mcp_client_count: mcpState.clients.length,
+    mcp_pending_count: count(
+      mcpState.clients,
+      client => client.type === 'pending',
+    ),
   })
 
   // After the initialize message, check the auth status-
