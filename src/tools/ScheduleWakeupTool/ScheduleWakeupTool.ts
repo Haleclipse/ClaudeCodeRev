@@ -2,7 +2,6 @@ import { feature } from 'bun:bundle'
 import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import type { LoopWakeupResult } from '../../utils/loopWakeup.js'
 import {
   AUTONOMOUS_LOOP_DYNAMIC_SENTINEL,
   AUTONOMOUS_LOOP_SENTINEL,
@@ -17,12 +16,6 @@ const loopWakeupModule = feature('LOOP_DYNAMIC')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-const promptField = z
-  .string()
-  .describe(
-    `The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel \`${AUTONOMOUS_LOOP_DYNAMIC_SENTINEL}\` instead (the dynamic-pacing variant, not the CronCreate-mode \`${AUTONOMOUS_LOOP_SENTINEL}\`).`,
-  )
-
 const inputSchema = lazySchema(() =>
   z.strictObject({
     delaySeconds: z
@@ -35,7 +28,11 @@ const inputSchema = lazySchema(() =>
       .describe(
         'One short sentence explaining the chosen delay. Goes to telemetry and is shown to the user. Be specific.',
       ),
-    prompt: promptField,
+    prompt: z
+      .string()
+      .describe(
+        `The /loop input to fire on wake-up. Pass the same /loop input verbatim each turn so the next firing re-enters the skill and continues the loop. For autonomous /loop (no user prompt), pass the literal sentinel \`${AUTONOMOUS_LOOP_DYNAMIC_SENTINEL}\` instead (the dynamic-pacing variant, not the CronCreate-mode \`${AUTONOMOUS_LOOP_SENTINEL}\`).`,
+      ),
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
@@ -84,19 +81,13 @@ export const ScheduleWakeupTool = buildTool({
     return null
   },
   async call({ delaySeconds, reason, prompt }) {
-    // With the runtime gate off, a wakeup carrying a prompt is not scheduled.
+    // With the runtime gate off, the wakeup is not scheduled.
     const gateOff =
-      prompt !== undefined &&
-      loopWakeupModule !== null &&
-      !loopWakeupModule.isLoopDynamicEnabled()
-    let result: LoopWakeupResult | null = null
-    if (!gateOff) {
-      if (prompt !== undefined) {
-        result =
-          loopWakeupModule?.scheduleLoopWakeup(delaySeconds, prompt, reason) ??
-          null
-      }
-    }
+      loopWakeupModule !== null && !loopWakeupModule.isLoopDynamicEnabled()
+    const result = gateOff
+      ? null
+      : (loopWakeupModule?.scheduleLoopWakeup(delaySeconds, prompt, reason) ??
+        null)
     if (result === null) {
       return {
         data: { scheduledFor: 0, clampedDelaySeconds: 0, wasClamped: false },
@@ -115,9 +106,12 @@ export const ScheduleWakeupTool = buildTool({
     toolUseID,
   ) {
     if (scheduledFor === 0) {
-      let content: string
-      content = `Wakeup not scheduled. If your ${SCHEDULE_WAKEUP_TOOL_NAME} call had the \`prompt\` field set, either the /loop dynamic runtime gate is off or the loop reached its maximum duration — the loop has ended; do not re-issue. If it did not have \`prompt\` set, /loop dynamic mode requires the \`prompt\` field so the next firing can re-enter the skill — re-issue with \`prompt\` set: pass the original /loop input verbatim for user-supplied /loop prompts, or the literal sentinel \`${AUTONOMOUS_LOOP_DYNAMIC_SENTINEL}\` for an empty /loop (autonomous default in dynamic-pacing mode).`
-      return { tool_use_id: toolUseID, type: 'tool_result', content }
+      return {
+        tool_use_id: toolUseID,
+        type: 'tool_result',
+        content:
+          'Wakeup not scheduled. Either the /loop dynamic runtime gate is off or the loop reached its maximum duration — the loop has ended; do not re-issue.',
+      }
     }
     const time = new Date(scheduledFor).toTimeString().slice(0, 8)
     const inSeconds = Math.max(
