@@ -88,12 +88,26 @@ type SessionStateChangedEvent = {
   state: 'idle' | 'running' | 'requires_action'
 }
 
+// Loop-side text notification. Mirrors the interactive REPL notification
+// queue (key/priority/timeout). JSX notifications are not emitted on this
+// channel.
+type NotificationSdkEvent = {
+  type: 'system'
+  subtype: 'notification'
+  key: string
+  text: string
+  priority: 'low' | 'medium' | 'high' | 'immediate'
+  color?: string
+  timeout_ms?: number
+}
+
 export type SdkEvent =
   | TaskStartedEvent
   | TaskUpdatedEvent
   | TaskProgressEvent
   | TaskNotificationSdkEvent
   | SessionStateChangedEvent
+  | NotificationSdkEvent
 
 const MAX_QUEUE_SIZE = 1000
 const queue: SdkEvent[] = []
