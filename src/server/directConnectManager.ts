@@ -104,6 +104,7 @@ export class DirectConnectSessionManager {
           parsed.type !== 'control_response' &&
           parsed.type !== 'keep_alive' &&
           parsed.type !== 'control_cancel_request' &&
+          parsed.type !== 'transcript_mirror' &&
           !(parsed.type === 'system' && parsed.subtype === 'post_turn_summary')
         ) {
           this.callbacks.onMessage(parsed)

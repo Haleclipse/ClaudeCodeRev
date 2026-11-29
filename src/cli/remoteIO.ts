@@ -233,6 +233,8 @@ export class RemoteIO extends StructuredIO {
    * in debug mode.
    */
   async write(message: StdoutMessage): Promise<void> {
+    // transcript_mirror frames are for the local SDK parent only
+    if (message.type === 'transcript_mirror') return
     if (this.ccrClient) {
       await this.ccrClient.writeEvent(message)
     } else {

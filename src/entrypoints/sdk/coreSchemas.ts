@@ -1599,6 +1599,18 @@ export const SDKPostTurnSummaryMessageSchema = lazySchema(() =>
     ),
 )
 
+export const SDKTranscriptMirrorMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('transcript_mirror'),
+      filePath: z.string(),
+      entries: z.array(z.unknown()),
+    })
+    .describe(
+      '@internal Emitted after each successful local transcript write. The parent peels these off the stdout stream and batches them to the SessionStore adapter. Not exposed to public SDK consumers.',
+    ),
+)
+
 export const SDKAPIRetryMessageSchema = lazySchema(() =>
   z
     .object({
