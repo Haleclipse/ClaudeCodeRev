@@ -14,7 +14,11 @@ export const sessionStateRecordSchema = lazySchema(() =>
       needs_you: z.boolean().optional(),
       needs: z.string().optional(),
       output: z.record(z.string(), z.string()).nullable().default(null),
-      headlineField: z.string().nullable().default(null),
+      children: z
+        .array(z.object({ id: z.string(), href: z.string() }))
+        .nullable()
+        .default(null),
+      linkScanOffset: z.number().default(0),
       template: z.string(),
       intent: z.string(),
       initialPrompt: z.string().optional(),
