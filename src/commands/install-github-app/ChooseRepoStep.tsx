@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react'
 import { Byline } from '../../components/design-system/Byline.js'
+import { Heading } from '../../components/design-system/Heading.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import TextInput from '../../components/TextInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -69,9 +70,8 @@ export function ChooseRepoStep({
   return (
     <>
       <Box flexDirection="column" borderStyle="round" paddingX={1}>
-        <Box flexDirection="column" marginBottom={1}>
-          <Text bold>Install GitHub App</Text>
-          <Text dimColor>Select GitHub repository</Text>
+        <Box marginBottom={1}>
+          <Heading subtitle="Select GitHub repository">Install GitHub App</Heading>
         </Box>
         {currentRepo && (
           <Box marginBottom={1}>

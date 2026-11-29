@@ -207,91 +207,6 @@ export function OAuthFlowStep({
     }
   }, [oauthService])
 
-  // Helper function to render the appropriate status message
-  function renderStatusMessage(): React.ReactNode {
-    switch (oauthStatus.state) {
-      case 'starting':
-        return (
-          <Box>
-            <Spinner />
-            <Text>Starting authentication…</Text>
-          </Box>
-        )
-
-      case 'waiting_for_login':
-        return (
-          <Box flexDirection="column" gap={1}>
-            {!showPastePrompt && (
-              <Box>
-                <Spinner />
-                <Text>
-                  Opening browser to sign in with your Claude account…
-                </Text>
-              </Box>
-            )}
-
-            {showPastePrompt && (
-              <Box>
-                <Text>{PASTE_HERE_MSG}</Text>
-                <TextInput
-                  value={pastedCode}
-                  onChange={setPastedCode}
-                  onSubmit={(value: string) =>
-                    handleSubmitCode(value, oauthStatus.url)
-                  }
-                  cursorOffset={cursorOffset}
-                  onChangeCursorOffset={setCursorOffset}
-                  columns={textInputColumns}
-                />
-              </Box>
-            )}
-          </Box>
-        )
-
-      case 'processing':
-        return (
-          <Box>
-            <Spinner />
-            <Text>Processing authentication…</Text>
-          </Box>
-        )
-
-      case 'success':
-        return (
-          <Box flexDirection="column" gap={1}>
-            <Text color="success">
-              ✓ Authentication token created successfully!
-            </Text>
-            <Text dimColor>Using token for GitHub Actions setup…</Text>
-          </Box>
-        )
-
-      case 'error':
-        return (
-          <Box flexDirection="column" gap={1}>
-            <Text color="error">OAuth error: {oauthStatus.message}</Text>
-            {oauthStatus.toRetry ? (
-              <Text dimColor>
-                Press Enter to try again, or any other key to cancel
-              </Text>
-            ) : (
-              <Text dimColor>Press any key to return to API key selection</Text>
-            )}
-          </Box>
-        )
-
-      case 'about_to_retry':
-        return (
-          <Box flexDirection="column" gap={1}>
-            <Text color="permission">Retrying…</Text>
-          </Box>
-        )
-
-      default:
-        return null
-    }
-  }
-
   return (
     <Box
       flexDirection="column"
@@ -337,8 +252,120 @@ export function OAuthFlowStep({
         </Box>
       )}
       <Box paddingLeft={1} flexDirection="column" gap={1}>
-        {renderStatusMessage()}
+        <OAuthStatusMessage
+          oauthStatus={oauthStatus}
+          showPastePrompt={showPastePrompt}
+          pastedCode={pastedCode}
+          setPastedCode={setPastedCode}
+          cursorOffset={cursorOffset}
+          setCursorOffset={setCursorOffset}
+          textInputColumns={textInputColumns}
+          onSubmitCode={handleSubmitCode}
+        />
       </Box>
     </Box>
   )
+}
+
+// Renders the appropriate status message for the current OAuth state
+function OAuthStatusMessage({
+  oauthStatus,
+  showPastePrompt,
+  pastedCode,
+  setPastedCode,
+  cursorOffset,
+  setCursorOffset,
+  textInputColumns,
+  onSubmitCode,
+}: {
+  oauthStatus: OAuthStatus
+  showPastePrompt: boolean
+  pastedCode: string
+  setPastedCode: (value: string) => void
+  cursorOffset: number
+  setCursorOffset: (offset: number) => void
+  textInputColumns: number
+  onSubmitCode: (value: string, url: string) => void
+}): React.ReactNode {
+  switch (oauthStatus.state) {
+    case 'starting':
+      return (
+        <Box>
+          <Spinner />
+          <Text>Starting authentication…</Text>
+        </Box>
+      )
+
+    case 'waiting_for_login':
+      return (
+        <Box flexDirection="column" gap={1}>
+          {!showPastePrompt && (
+            <Box>
+              <Spinner />
+              <Text>
+                Opening browser to sign in with your Claude account…
+              </Text>
+            </Box>
+          )}
+
+          {showPastePrompt && (
+            <Box>
+              <Text>{PASTE_HERE_MSG}</Text>
+              <TextInput
+                value={pastedCode}
+                onChange={setPastedCode}
+                onSubmit={(value: string) =>
+                  onSubmitCode(value, oauthStatus.url)
+                }
+                cursorOffset={cursorOffset}
+                onChangeCursorOffset={setCursorOffset}
+                columns={textInputColumns}
+              />
+            </Box>
+          )}
+        </Box>
+      )
+
+    case 'processing':
+      return (
+        <Box>
+          <Spinner />
+          <Text>Processing authentication…</Text>
+        </Box>
+      )
+
+    case 'success':
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Text color="success">
+            ✓ Authentication token created successfully!
+          </Text>
+          <Text dimColor>Using token for GitHub Actions setup…</Text>
+        </Box>
+      )
+
+    case 'error':
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Text color="error">OAuth error: {oauthStatus.message}</Text>
+          {oauthStatus.toRetry ? (
+            <Text dimColor>
+              Press Enter to try again, or any other key to cancel
+            </Text>
+          ) : (
+            <Text dimColor>Press any key to return to API key selection</Text>
+          )}
+        </Box>
+      )
+
+    case 'about_to_retry':
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Text color="permission">Retrying…</Text>
+        </Box>
+      )
+
+    default:
+      return null
+  }
 }

@@ -1,4 +1,5 @@
 import React from 'react'
+import { Heading } from '../../components/design-system/Heading.js'
 import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
 import { Box, Text } from '../../ink.js'
 
@@ -16,8 +17,8 @@ export function ErrorStep({
   return (
     <>
       <Box flexDirection="column" borderStyle="round" paddingX={1}>
-        <Box flexDirection="column" marginBottom={1}>
-          <Text bold>Install GitHub App</Text>
+        <Box marginBottom={1}>
+          <Heading>Install GitHub App</Heading>
         </Box>
         <Text color="error">Error: {error}</Text>
         {errorReason && (

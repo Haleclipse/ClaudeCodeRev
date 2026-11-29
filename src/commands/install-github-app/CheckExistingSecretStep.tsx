@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react'
 import { Byline } from '../../components/design-system/Byline.js'
+import { Heading } from '../../components/design-system/Heading.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import TextInput from '../../components/TextInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -55,9 +56,8 @@ export function CheckExistingSecretStep({
   return (
     <>
       <Box flexDirection="column" borderStyle="round" paddingX={1}>
-        <Box flexDirection="column" marginBottom={1}>
-          <Text bold>Install GitHub App</Text>
-          <Text dimColor>Setup API key secret</Text>
+        <Box marginBottom={1}>
+          <Heading subtitle="Setup API key secret">Install GitHub App</Heading>
         </Box>
         <Box marginBottom={1}>
           <Text color="warning">

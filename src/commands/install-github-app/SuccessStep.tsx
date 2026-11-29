@@ -1,4 +1,5 @@
 import React from 'react'
+import { Heading } from '../../components/design-system/Heading.js'
 import { Box, Text } from '../../ink.js'
 
 type SuccessStepProps = {
@@ -17,9 +18,8 @@ export function SuccessStep({
   return (
     <>
       <Box flexDirection="column" borderStyle="round" paddingX={1}>
-        <Box flexDirection="column" marginBottom={1}>
-          <Text bold>Install GitHub App</Text>
-          <Text dimColor>Success</Text>
+        <Box marginBottom={1}>
+          <Heading subtitle="Success">Install GitHub App</Heading>
         </Box>
         {!skipWorkflow && (
           <Text color="success">✓ GitHub Actions workflow created!</Text>

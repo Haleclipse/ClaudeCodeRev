@@ -1,4 +1,5 @@
 import React from 'react'
+import { Heading } from '../../components/design-system/Heading.js'
 import { Box, Text } from '../../ink.js'
 import type { Workflow } from './types.js'
 
@@ -41,9 +42,8 @@ export function CreatingStep({
   return (
     <>
       <Box flexDirection="column" borderStyle="round" paddingX={1}>
-        <Box flexDirection="column" marginBottom={1}>
-          <Text bold>Install GitHub App</Text>
-          <Text dimColor>Create GitHub Actions workflow</Text>
+        <Box marginBottom={1}>
+          <Heading subtitle="Create GitHub Actions workflow">Install GitHub App</Heading>
         </Box>
         {progressSteps.map((stepText, index) => {
           let status: 'completed' | 'in-progress' | 'pending' = 'pending'
