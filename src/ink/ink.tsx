@@ -15,6 +15,7 @@ import { onExit } from 'signal-exit'
 import { flushInteractionTime } from 'src/bootstrap/state.js'
 import { getYogaCounters } from 'src/native-ts/yoga-layout/index.js'
 import { logForDebugging } from 'src/utils/debug.js'
+import { isEnvTruthy } from 'src/utils/envUtils.js'
 import { logError } from 'src/utils/log.js'
 import { format } from 'util'
 import { colorize } from './colorize.js'
@@ -110,6 +111,7 @@ import {
   ENABLE_MOUSE_TRACKING,
   ENTER_ALT_SCREEN,
   EXIT_ALT_SCREEN,
+  HIDE_CURSOR,
   SHOW_CURSOR,
 } from './termio/dec.js'
 import {
@@ -170,7 +172,8 @@ export default class Ink {
   private exitPromise?: Promise<void>
   private restoreConsole?: () => void
   private restoreStderr?: () => void
-  private readonly unsubscribeTTYHandlers?: () => void
+  // Set once by ensureInteractive() (TTY only).
+  private unsubscribeTTYHandlers?: () => void
   private terminalColumns: number
   private terminalRows: number
   private currentNode: ReactNode = null
@@ -212,6 +215,12 @@ export default class Ink {
   // so App.tsx's handleMouseEvent is stateless — dispatchHover diffs
   // against this set and mutates it in place.
   private readonly hoveredNodes = new Set<dom.DOMElement>()
+  // Set after the first onRender. ensureInteractive() runs from the second
+  // render on (unless exiting), on raw-mode entry, and on alt-screen entry.
+  private hasRendered = false
+  // Set at the start of unmount() so its final onRender doesn't enter the
+  // interactive state.
+  private isExiting = false
   // Set by <AlternateScreen> via setAltScreenActive(). Controls the
   // renderer's cursor.y clamping (keeps cursor in-viewport to avoid
   // LF-induced scroll when screen.height === terminalRows) and gates
@@ -303,16 +312,6 @@ export default class Ink {
 
     // Unmount when process exits
     this.unsubscribeExit = onExit(this.unmount, { alwaysLast: false })
-
-    if (options.stdout.isTTY) {
-      options.stdout.on('resize', this.handleResize)
-      process.on('SIGCONT', this.handleResume)
-
-      this.unsubscribeTTYHandlers = () => {
-        options.stdout.off('resize', this.handleResize)
-        process.off('SIGCONT', this.handleResume)
-      }
-    }
 
     this.rootNode = dom.createNode('ink-root')
     this.focusManager = new FocusManager((target, event) =>
@@ -520,10 +519,45 @@ export default class Ink {
     )
   }
 
+  /**
+   * Enter the interactive state once: hide the cursor (unless in
+   * accessibility mode) and attach the resize / SIGCONT handlers. TTY only.
+   * Called from the second onRender on, on raw-mode entry (App's
+   * onRawModeEnter), and on alt-screen entry.
+   */
+  ensureInteractive = (): void => {
+    if (this.unsubscribeTTYHandlers || !this.options.stdout.isTTY) return
+    // In accessibility mode, keep the native cursor visible for screen magnifiers and other tools
+    if (!isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)) {
+      this.options.stdout.write(HIDE_CURSOR)
+    }
+    this.options.stdout.on('resize', this.handleResize)
+    process.on('SIGCONT', this.handleResume)
+
+    this.unsubscribeTTYHandlers = () => {
+      this.options.stdout.off('resize', this.handleResize)
+      process.off('SIGCONT', this.handleResume)
+    }
+  }
+
+  /**
+   * Whether to omit DEC 2026 sync markers (BSU/ESU): non-TTY stdout, alt
+   * screen without synchronized-output support, or not yet interactive.
+   */
+  private skipSyncMarkers(): boolean {
+    // Non-TTY stdout gets no DEC 2026 sync markers either.
+    if (!this.options.stdout.isTTY) return true
+    if (this.altScreenActive && !SYNC_OUTPUT_SUPPORTED) return true
+    if (!this.unsubscribeTTYHandlers) return true
+    return false
+  }
+
   onRender() {
     if (this.isUnmounted || this.isPaused) {
       return
     }
+    if (this.hasRendered && !this.isExiting) this.ensureInteractive()
+    this.hasRendered = true
     // Entering a render cancels any pending drain tick — this render will
     // handle the drain (and re-schedule below if needed). Prevents a
     // wheel-event-triggered render AND a drain-timer render both firing.
@@ -877,11 +911,7 @@ export default class Ink {
     }
 
     const tWrite = performance.now()
-    // Non-TTY stdout gets no DEC 2026 sync markers either.
-    const skipSyncMarkers =
-      !this.options.stdout.isTTY ||
-      (this.altScreenActive && !SYNC_OUTPUT_SUPPORTED)
-    writeDiffToTerminal(this.terminal, optimized, skipSyncMarkers)
+    writeDiffToTerminal(this.terminal, optimized, this.skipSyncMarkers())
     const writeMs = performance.now() - tWrite
 
     // Update blit safety for the NEXT frame. The frame just rendered
@@ -1030,6 +1060,7 @@ export default class Ink {
     this.altScreenActive = active
     this.altScreenMouseTracking = active && mouseTracking
     if (active) {
+      this.ensureInteractive()
       this.resetFramesForAltScreen()
     } else {
       this.repaint()
@@ -1690,6 +1721,7 @@ export default class Ink {
         onMultiClick={this.handleMultiClick}
         onSelectionDrag={this.handleSelectionDrag}
         onStdinResume={this.reassertTerminalModes}
+        onRawModeEnter={this.ensureInteractive}
         onCursorDeclaration={this.setCursorDeclaration}
         dispatchKeyboardEvent={this.dispatchKeyboardEvent}
         dispatchPasteEvent={this.dispatchPasteEvent}
@@ -1713,6 +1745,7 @@ export default class Ink {
       return
     }
 
+    this.isExiting = true
     this.onRender()
     this.unsubscribeExit()
 
@@ -1726,12 +1759,7 @@ export default class Ink {
     // Non-TTY environments don't handle erasing ansi escapes well, so it's better to
     // only render last frame of non-static output
     const diff = this.log.renderPreviousOutput_DEPRECATED(this.frontFrame)
-    writeDiffToTerminal(
-      this.terminal,
-      optimize(diff),
-      !this.options.stdout.isTTY ||
-        (this.altScreenActive && !SYNC_OUTPUT_SUPPORTED),
-    )
+    writeDiffToTerminal(this.terminal, optimize(diff), this.skipSyncMarkers())
 
     // Clean up terminal modes synchronously before process exit.
     // React's componentWillUnmount won't run in time when process.exit() is called,

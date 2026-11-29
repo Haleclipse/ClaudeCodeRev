@@ -130,6 +130,8 @@ type Props = {
   // Dispatch a paste event through the DOM tree. Called for bracketed
   // paste input instead of dispatchKeyboardEvent.
   readonly dispatchPasteEvent: (text: string) => void
+  // Called right before raw mode is first enabled.
+  readonly onRawModeEnter?: () => void
   // Exposed through AppContext for useFocus. Optional so testing.tsx
   // doesn't stub them.
   readonly focusManager?: FocusManager
@@ -249,16 +251,6 @@ export default class App extends PureComponent<Props, State> {
     )
   }
 
-  override componentDidMount() {
-    // In accessibility mode, keep the native cursor visible for screen magnifiers and other tools
-    if (
-      this.props.stdout.isTTY &&
-      !isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)
-    ) {
-      this.props.stdout.write(HIDE_CURSOR)
-    }
-  }
-
   override componentWillUnmount() {
     if (this.props.stdout.isTTY) {
       this.props.stdout.write(SHOW_CURSOR)
@@ -308,6 +300,7 @@ export default class App extends PureComponent<Props, State> {
         // coexist -- our handler would drain stdin before Ink's can see it.
         // The buffered text is preserved for REPL.tsx via consumeEarlyInput().
         stopCapturingEarlyInput()
+        this.props.onRawModeEnter?.()
         stdin.ref()
         stdin.setRawMode(true)
         stdin.addListener('readable', this.handleReadable)
