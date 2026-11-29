@@ -7,7 +7,9 @@ type Props = Omit<BoxProps, 'noSelect'> & {
    * for every row this box occupies. Use for gutters rendered inside a
    * wider indented container (e.g. a diff inside a tool message row):
    * without this, a multi-row drag picks up the container's leading
-   * indent on rows below the prefix.
+   * indent on rows below the prefix. Also sets alignSelf="stretch" (before
+   * the passed props, which can override it), so the box spans the full
+   * height of a multi-row row.
    *
    * @default false
    */
@@ -38,7 +40,11 @@ export function NoSelect({
   ...boxProps
 }: PropsWithChildren<Props>): React.ReactNode {
   return (
-    <Box {...boxProps} noSelect={fromLeftEdge ? 'from-left-edge' : true}>
+    <Box
+      alignSelf={fromLeftEdge ? 'stretch' : undefined}
+      {...boxProps}
+      noSelect={fromLeftEdge ? 'from-left-edge' : true}
+    >
       {children}
     </Box>
   )
