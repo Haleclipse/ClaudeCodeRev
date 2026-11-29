@@ -54,6 +54,7 @@ import {
 import type {
   LoadedPlugin,
   PluginComponent,
+  PluginDependencyConstraint,
   PluginError,
   PluginLoadResult,
   PluginManifest,
@@ -86,11 +87,15 @@ import { SettingsSchema } from '../settings/types.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
 import { textBefore } from '../stringUtils.js'
 import { getAddDirEnabledPlugins } from './addDirPluginSettings.js'
-import { verifyAndDemote } from './dependencyResolver.js'
+import {
+  parseDependencyConstraints,
+  verifyAndDemote,
+} from './dependencyResolver.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { checkGitAvailable } from './gitAvailability.js'
 import { getInMemoryInstalledPlugins } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
+import { getPluginManifestPaths } from './pluginManifestPaths.js'
 import {
   formatSourceForDisplay,
   getBlockedMarketplaces,
@@ -1011,107 +1016,21 @@ export async function cachePlugin(
     throw error
   }
 
-  const manifestPath = join(tempPath, '.claude-plugin', 'plugin.json')
-  const legacyManifestPath = join(tempPath, 'plugin.json')
-  let manifest: PluginManifest
-
-  if (await pathExists(manifestPath)) {
-    try {
-      const content = await readFile(manifestPath, { encoding: 'utf-8' })
-      const parsed = jsonParse(content)
-      const result = PluginManifestSchema().safeParse(parsed)
-
-      if (result.success) {
-        manifest = result.data
-      } else {
-        // Manifest exists but is invalid - throw error
-        const errors = result.error.issues
-          .map(err => `${err.path.join('.')}: ${err.message}`)
-          .join(', ')
-
-        logForDebugging(`Invalid manifest at ${manifestPath}: ${errors}`, {
-          level: 'error',
-        })
-
-        throw new Error(
-          `Plugin has an invalid manifest file at ${manifestPath}. Validation errors: ${errors}`,
-        )
-      }
-    } catch (error) {
-      // Check if this is a validation error we just threw
-      if (
-        error instanceof Error &&
-        error.message.includes('invalid manifest file')
-      ) {
-        throw error
-      }
-
-      // JSON parse error
-      const errorMsg = errorMessage(error)
-      logForDebugging(
-        `Failed to parse manifest at ${manifestPath}: ${errorMsg}`,
-        {
-          level: 'error',
-        },
-      )
-
-      throw new Error(
-        `Plugin has a corrupt manifest file at ${manifestPath}. JSON parse error: ${errorMsg}`,
-      )
-    }
-  } else if (await pathExists(legacyManifestPath)) {
-    try {
-      const content = await readFile(legacyManifestPath, {
-        encoding: 'utf-8',
-      })
-      const parsed = jsonParse(content)
-      const result = PluginManifestSchema().safeParse(parsed)
-
-      if (result.success) {
-        manifest = result.data
-      } else {
-        // Manifest exists but is invalid - throw error
-        const errors = result.error.issues
-          .map(err => `${err.path.join('.')}: ${err.message}`)
-          .join(', ')
-
-        logForDebugging(
-          `Invalid legacy manifest at ${legacyManifestPath}: ${errors}`,
-          { level: 'error' },
-        )
-
-        throw new Error(
-          `Plugin has an invalid manifest file at ${legacyManifestPath}. Validation errors: ${errors}`,
-        )
-      }
-    } catch (error) {
-      // Check if this is a validation error we just threw
-      if (
-        error instanceof Error &&
-        error.message.includes('invalid manifest file')
-      ) {
-        throw error
-      }
-
-      // JSON parse error
-      const errorMsg = errorMessage(error)
-      logForDebugging(
-        `Failed to parse legacy manifest at ${legacyManifestPath}: ${errorMsg}`,
-        {
-          level: 'error',
-        },
-      )
-
-      throw new Error(
-        `Plugin has a corrupt manifest file at ${legacyManifestPath}. JSON parse error: ${errorMsg}`,
-      )
-    }
-  } else {
-    manifest = options?.manifest || {
-      name: tempName,
-      description: `Plugin cached from ${typeof source === 'string' ? source : source.source}`,
-    }
-  }
+  const sourceDescription = typeof source === 'string' ? source : source.source
+  // Standard manifest candidates first, then the legacy root-level plugin.json
+  const { manifest: loadedManifest, manifestPath } = await loadPluginManifest(
+    tempPath,
+    tempName,
+    sourceDescription,
+    [join(tempPath, 'plugin.json')],
+  )
+  const manifest: PluginManifest =
+    manifestPath !== null
+      ? loadedManifest
+      : options?.manifest || {
+          name: tempName,
+          description: `Plugin cached from ${sourceDescription}`,
+        }
 
   const finalName = manifest.name.replace(/[^a-zA-Z0-9-_]/g, '-')
   const finalPath = join(cachePath, finalName)
@@ -1168,43 +1087,82 @@ export async function cachePlugin(
  * uses zod's default strip behavior, not .strict()). Type mismatches and
  * other validation errors still fail.
  *
+ * Candidates are tried in order: getPluginManifestPaths(pluginDir), then
+ * `extraManifestPaths`. The first existing candidate is used.
+ *
  * Behavior:
- * - Missing file: Creates default with provided name and source
+ * - Missing candidate (ENOENT / ENOTDIR): Tries the next one
+ * - No candidate exists: Creates default with provided name and source
+ * - Other read error: Throws error with read details
  * - Invalid JSON: Throws error with parse details
  * - Schema validation failure: Throws error with validation details
  *
- * @param manifestPath - Full path to the plugin.json file
+ * @param pluginDir - Plugin directory to look up manifest candidates in
  * @param pluginName - Name to use in default manifest (e.g., "my-plugin")
  * @param source - Source description for default manifest (e.g., "git:repo" or ".claude-plugin/name")
- * @returns A valid PluginManifest object (either loaded or default)
- * @throws Error if manifest exists but is invalid (corrupt JSON or schema validation failure)
+ * @param extraManifestPaths - Additional manifest paths tried after the standard candidates
+ * @returns The manifest (loaded or default), the path it was loaded from
+ *   (null for the default), and dependency constraints from the raw manifest
+ * @throws Error if a manifest exists but is unreadable or invalid (corrupt JSON or schema validation failure)
  */
 export async function loadPluginManifest(
-  manifestPath: string,
+  pluginDir: string,
   pluginName: string,
   source: string,
-): Promise<PluginManifest> {
-  // Check if manifest file exists
-  // If not, create a minimal manifest to allow plugin to function
-  if (!(await pathExists(manifestPath))) {
-    // Return default manifest with provided name and source
-    return {
-      name: pluginName,
-      description: `Plugin from ${source}`,
-    }
-  }
+  extraManifestPaths: string[] = [],
+): Promise<{
+  manifest: PluginManifest
+  manifestPath: string | null
+  depConstraints: Map<string, PluginDependencyConstraint> | undefined
+}> {
+  const candidates = [
+    ...getPluginManifestPaths(pluginDir),
+    ...extraManifestPaths,
+  ]
+  for (const manifestPath of candidates) {
+    let content: string
+    try {
+      content = await readFile(manifestPath, { encoding: 'utf-8' })
+    } catch (error) {
+      if (isENOENT(error) || getErrnoCode(error) === 'ENOTDIR') continue
 
-  try {
-    // Read and parse the manifest JSON file
-    const content = await readFile(manifestPath, { encoding: 'utf-8' })
-    const parsedJson = jsonParse(content)
+      const errorMsg = errorMessage(error)
+      logForDebugging(
+        `Plugin ${pluginName}: failed to read manifest file at ${manifestPath}. Read error: ${errorMsg}`,
+        { level: 'error' },
+      )
+      throw new Error(
+        `Plugin ${pluginName}: failed to read manifest file at ${manifestPath}.\n\nRead error: ${errorMsg}`,
+      )
+    }
+
+    // Parse the manifest JSON file
+    let parsedJson: unknown
+    try {
+      parsedJson = jsonParse(content)
+    } catch (error) {
+      const errorMsg = errorMessage(error)
+
+      logForDebugging(
+        `Plugin ${pluginName} has a corrupt manifest file at ${manifestPath}. Parse error: ${errorMsg}`,
+        { level: 'error' },
+      )
+
+      throw new Error(
+        `Plugin ${pluginName} has a corrupt manifest file at ${manifestPath}.\n\nJSON parse error: ${errorMsg}`,
+      )
+    }
 
     // Validate against the PluginManifest schema
     const result = PluginManifestSchema().safeParse(parsedJson)
 
     if (result.success) {
       // Valid manifest - return the validated data
-      return result.data
+      return {
+        manifest: result.data,
+        manifestPath,
+        depConstraints: parseDependencyConstraints(parsedJson),
+      }
     }
 
     // Schema validation failed but JSON was valid
@@ -1224,26 +1182,16 @@ export async function loadPluginManifest(
     throw new Error(
       `Plugin ${pluginName} has an invalid manifest file at ${manifestPath}.\n\nValidation errors: ${errors}`,
     )
-  } catch (error) {
-    // Check if this is the error we just threw (validation error)
-    if (
-      error instanceof Error &&
-      error.message.includes('invalid manifest file')
-    ) {
-      throw error
-    }
+  }
 
-    // JSON parsing failed or file read error
-    const errorMsg = errorMessage(error)
-
-    logForDebugging(
-      `Plugin ${pluginName} has a corrupt manifest file at ${manifestPath}. Parse error: ${errorMsg}`,
-      { level: 'error' },
-    )
-
-    throw new Error(
-      `Plugin ${pluginName} has a corrupt manifest file at ${manifestPath}.\n\nJSON parse error: ${errorMsg}`,
-    )
+  // No manifest: create a minimal one to allow the plugin to function
+  return {
+    manifest: {
+      name: pluginName,
+      description: `Plugin from ${source}`,
+    },
+    manifestPath: null,
+    depConstraints: undefined,
   }
 }
 
@@ -1386,13 +1334,20 @@ export async function createPluginFromPath(
   enabled: boolean,
   fallbackName: string,
   strict = true,
-): Promise<{ plugin: LoadedPlugin; errors: PluginError[] }> {
+): Promise<{
+  plugin: LoadedPlugin
+  errors: PluginError[]
+  hasManifest: boolean
+}> {
   const errors: PluginError[] = []
 
   // Step 1: Load or create the plugin manifest
   // This provides metadata about the plugin (name, version, etc.)
-  const manifestPath = join(pluginPath, '.claude-plugin', 'plugin.json')
-  const manifest = await loadPluginManifest(manifestPath, fallbackName, source)
+  const { manifest, manifestPath, depConstraints } = await loadPluginManifest(
+    pluginPath,
+    fallbackName,
+    source,
+  )
 
   // Step 2: Create the base plugin object
   // Start with required fields from manifest and parameters
@@ -1403,6 +1358,7 @@ export async function createPluginFromPath(
     source, // Source identifier (e.g., "git:repo" or ".claude-plugin/name")
     repository: source, // For backward compatibility with Plugin Repository
     enabled, // Current enabled state
+    depConstraints,
   }
 
   // Step 3: Auto-detect optional directories in parallel
@@ -1801,7 +1757,7 @@ export async function createPluginFromPath(
     plugin.settings = pluginSettings
   }
 
-  return { plugin, errors }
+  return { plugin, errors, hasManifest: manifestPath !== null }
 }
 
 /**
@@ -2467,11 +2423,12 @@ async function finishLoadingPluginFromPath(
 ): Promise<LoadedPlugin | null> {
   const errors: PluginError[] = []
 
-  // Check if plugin.json exists to determine if we should use marketplace manifest
-  const manifestPath = join(pluginPath, '.claude-plugin', 'plugin.json')
-  const hasManifest = await pathExists(manifestPath)
-
-  const { plugin, errors: pluginErrors } = await createPluginFromPath(
+  // hasManifest (plugin.json found) decides whether to use the marketplace manifest
+  const {
+    plugin,
+    errors: pluginErrors,
+    hasManifest,
+  } = await createPluginFromPath(
     pluginPath,
     pluginId,
     enabled,

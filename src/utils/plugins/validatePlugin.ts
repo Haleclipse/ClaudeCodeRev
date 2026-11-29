@@ -7,6 +7,10 @@ import { FRONTMATTER_REGEX } from '../frontmatterParser.js'
 import { jsonParse } from '../slowOperations.js'
 import { parseYaml } from '../yaml.js'
 import {
+  getPluginManifestPaths,
+  isPluginManifestDir,
+} from './pluginManifestPaths.js'
+import {
   PluginHooksSchema,
   PluginManifestSchema,
   PluginMarketplaceEntrySchema,
@@ -61,8 +65,8 @@ function detectManifestType(
   if (fileName === 'plugin.json') return 'plugin'
   if (fileName === 'marketplace.json') return 'marketplace'
 
-  // Check if it's in .claude-plugin directory
-  if (dirName === '.claude-plugin') {
+  // Check if it's in a plugin manifest directory (.claude-plugin)
+  if (isPluginManifestDir(dirName)) {
     return 'plugin' // Most likely plugin.json
   }
 
@@ -458,28 +462,50 @@ export async function validateMarketplaceManifest(
         ) {
           continue
         }
-        const pluginJsonPath = path.join(
-          marketplaceRoot,
-          entry.source,
-          '.claude-plugin',
-          'plugin.json',
-        )
+        const pluginDir = path.join(marketplaceRoot, entry.source)
         let manifestVersion: string | undefined
-        try {
-          const raw = await readFile(pluginJsonPath, { encoding: 'utf-8' })
-          const parsed = jsonParse(raw) as { version?: unknown }
-          if (typeof parsed.version === 'string') {
-            manifestVersion = parsed.version
+        let pluginJsonPath: string | undefined
+        // First existing manifest candidate is the one checked
+        for (const candidate of getPluginManifestPaths(pluginDir)) {
+          let raw: string
+          try {
+            raw = await readFile(candidate, { encoding: 'utf-8' })
+          } catch (e: unknown) {
+            // Missing plugin.json is someone else's error to report
+            if (isENOENT(e) || getErrnoCode(e) === 'ENOTDIR') continue
+            warnings.push({
+              path: `plugins[${i}].source`,
+              message: `Could not read ${path.relative(marketplaceRoot, candidate)} for version cross-check: ${errorMessage(e)}`,
+            })
+            break
           }
-        } catch {
-          // Missing/unreadable plugin.json is someone else's error to report
-          continue
+          try {
+            const parsed = jsonParse(raw) as { version?: unknown }
+            if (typeof parsed.version === 'string') {
+              manifestVersion = parsed.version
+            }
+            pluginJsonPath = candidate
+          } catch (e: unknown) {
+            warnings.push({
+              path: `plugins[${i}].source`,
+              message: `Could not parse ${path.relative(marketplaceRoot, candidate)} for version cross-check: ${errorMessage(e)}`,
+            })
+          }
+          break
         }
-        if (manifestVersion && manifestVersion !== entry.version) {
+        if (
+          pluginJsonPath &&
+          manifestVersion &&
+          manifestVersion !== entry.version
+        ) {
+          const relativeManifestPath = path.relative(
+            marketplaceRoot,
+            pluginJsonPath,
+          )
           warnings.push({
             path: `plugins[${i}].version`,
             message:
-              `Entry declares version "${entry.version}" but ${entry.source}/.claude-plugin/plugin.json says "${manifestVersion}". ` +
+              `Entry declares version "${entry.version}" but ${relativeManifestPath} says "${manifestVersion}". ` +
               `At install time, plugin.json wins (calculatePluginVersion precedence) — the entry version is silently ignored. ` +
               `Update this entry to "${manifestVersion}" to match.`,
           })
@@ -835,15 +861,22 @@ export async function validateManifest(
       'marketplace.json',
     )
     const marketplaceResult = await validateMarketplaceManifest(marketplacePath)
-    // Only fall through if the marketplace file was not found (ENOENT)
-    if (marketplaceResult.errors[0]?.code !== 'ENOENT') {
+    // Only fall through if the marketplace file was not found (ENOENT / ENOTDIR)
+    const marketplaceErrorCode = marketplaceResult.errors[0]?.code
+    if (
+      marketplaceErrorCode !== 'ENOENT' &&
+      marketplaceErrorCode !== 'ENOTDIR'
+    ) {
       return marketplaceResult
     }
 
-    const pluginPath = path.join(absolutePath, '.claude-plugin', 'plugin.json')
-    const pluginResult = await validatePluginManifest(pluginPath)
-    if (pluginResult.errors[0]?.code !== 'ENOENT') {
-      return pluginResult
+    const pluginPaths = getPluginManifestPaths(absolutePath)
+    for (const pluginPath of pluginPaths) {
+      const pluginResult = await validatePluginManifest(pluginPath)
+      const pluginErrorCode = pluginResult.errors[0]?.code
+      if (pluginErrorCode !== 'ENOENT' && pluginErrorCode !== 'ENOTDIR') {
+        return pluginResult
+      }
     }
 
     return {
@@ -851,7 +884,7 @@ export async function validateManifest(
       errors: [
         {
           path: 'directory',
-          message: `No manifest found in directory. Expected .claude-plugin/marketplace.json or .claude-plugin/plugin.json`,
+          message: `No manifest found in directory. Expected ${['.claude-plugin/marketplace.json', ...pluginPaths.map(p => path.relative(absolutePath, p))].join(' or ')}`,
         },
       ],
       warnings: [],

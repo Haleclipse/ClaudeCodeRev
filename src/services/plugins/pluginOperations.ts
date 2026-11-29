@@ -1029,16 +1029,14 @@ async function performPluginUpdate({
 
     // Try to load manifest from plugin directory (for version info)
     let pluginManifest: PluginManifest | undefined
-    const manifestPath = join(sourcePath, '.claude-plugin', 'plugin.json')
     try {
-      pluginManifest = await loadPluginManifest(
-        manifestPath,
-        entry.name,
-        entry.source,
-      )
+      pluginManifest = (
+        await loadPluginManifest(sourcePath, entry.name, entry.source)
+      ).manifest
     } catch {
       // Failed to load - will use other version sources
     }
+    manifestVersion = pluginManifest?.version
 
     // Calculate version from plugin source path
     newVersion = await calculatePluginVersion(
