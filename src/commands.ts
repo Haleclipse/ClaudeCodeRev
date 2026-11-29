@@ -132,6 +132,7 @@ import passes from './commands/passes/index.js'
 import privacySettings from './commands/privacy-settings/index.js'
 import hooks from './commands/hooks/index.js'
 import stopHook from './commands/stop-hook/index.js'
+import loops from './commands/loops/index.js'
 import files from './commands/files/index.js'
 import branch from './commands/branch/index.js'
 import agents from './commands/agents/index.js'
@@ -174,6 +175,7 @@ import { isUsing3PServices, isClaudeAISubscriber } from './utils/auth.js'
 import { isFirstPartyAnthropicBaseUrl } from './utils/model/providers.js'
 import env from './commands/env/index.js'
 import exit from './commands/exit/index.js'
+import update from './commands/update/index.js'
 import exportCommand from './commands/export/index.js'
 import model from './commands/model/index.js'
 import remoteEnv from './commands/remote-env/index.js'
@@ -311,6 +313,7 @@ const COMMANDS = memoize((): Command[] => [
   rewind,
   securityReview,
   terminalSetup,
+  update,
   upgrade,
   extraUsage,
   extraUsageNonInteractive,
@@ -334,6 +337,7 @@ const COMMANDS = memoize((): Command[] => [
   privacySettings,
   hooks,
   stopHook,
+  loops,
   exportCommand,
   sandboxToggle,
   ...(!isUsing3PServices() ? [logout, login()] : []),
@@ -623,20 +627,27 @@ export const getSlashCommandToolSkills = memoize(
 export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   session, // Shows QR code / URL for remote session
   exit, // Exit the TUI
-  clear, // Clear screen
   help, // Show help
   theme, // Change terminal theme
   color, // Change agent color
-  cost, // Show session cost (local cost tracking)
   usage, // Show usage info
   copy, // Copy last message
-  btw, // Quick note
   feedback, // Send feedback
-  plan, // Plan mode toggle
-  keybindings, // Keybinding management
-  statusline, // Status line toggle
-  stickers, // Stickers
+  goodClaude,
+  issue,
   mobile, // Mobile QR code
+  releaseNotes,
+  exportCommand,
+  doctor,
+  terminalSetup,
+  privacySettings,
+  stats,
+  clear, // Clear screen
+  cost, // Show session cost (local cost tracking)
+  compact,
+  files,
+  summary,
+  version,
 ])
 
 /**
