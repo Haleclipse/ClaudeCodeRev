@@ -35,6 +35,7 @@ import {
 } from 'src/utils/model/providers.js'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import {
+  API_MAX_REQUEST_SIZE,
   API_PDF_MAX_PAGES,
   PDF_TARGET_RAW_SIZE,
 } from '../../constants/apiLimits.js'
@@ -194,7 +195,7 @@ export function getImageTooLargeErrorMessage(): string {
     : 'Image was too large. Double press esc to go back and try again with a smaller image.'
 }
 export function getRequestTooLargeErrorMessage(): string {
-  const limits = `max ${formatFileSize(PDF_TARGET_RAW_SIZE)}`
+  const limits = `max ${formatFileSize(API_MAX_REQUEST_SIZE)}`
   return getIsNonInteractiveSession()
     ? `Request too large (${limits}). Try with a smaller file.`
     : `Request too large (${limits}). Double press esc to go back and try with a smaller file.`
@@ -621,9 +622,18 @@ export function getAssistantMessageFromError(
   // Check for request too large errors (413 status)
   // This typically happens when a large PDF + conversation context exceeds the 32MB API limit
   if (error instanceof APIError && error.status === 413) {
+    // A 413 that mentions the context window is a prompt-too-long rejection
+    if (error.message.toLowerCase().includes('context window')) {
+      return createAssistantAPIErrorMessage({
+        content: PROMPT_TOO_LONG_ERROR_MESSAGE,
+        error: 'invalid_request',
+        errorDetails: error.message,
+      })
+    }
     return createAssistantAPIErrorMessage({
       content: getRequestTooLargeErrorMessage(),
       error: 'invalid_request',
+      errorDetails: `request_too_large: ${error.message}`,
     })
   }
 
@@ -1014,6 +1024,13 @@ export function classifyAPIError(error: unknown): string {
     error.message.includes('many-image')
   ) {
     return 'image_too_large'
+  }
+
+  // Request too large (413): context-window overflow vs. oversized request
+  if (error instanceof APIError && error.status === 413) {
+    return error.message.toLowerCase().includes('context window')
+      ? 'prompt_too_long'
+      : 'request_too_large'
   }
 
   // Tool use errors (400)
