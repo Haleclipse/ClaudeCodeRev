@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
+import { isTinyMemoryEnabled } from '../memdir/paths.js'
 import { findToolByName, type Tools } from '../Tool.js'
 import {
   AGENT_TOOL_NAME,
@@ -403,6 +404,13 @@ function isPreToolHookSummary(
     msg.type === 'system' &&
     msg.subtype === 'stop_hook_summary' &&
     msg.hookLabel === 'PreToolUse'
+  )
+}
+
+/** Every recalled memory is a tiny-memory synthesis ("<synthesis:" path). */
+function isAllMemorySyntheses(memories: { path: string }[]): boolean {
+  return (
+    memories.length > 0 && memories.every(m => m.path.startsWith('<synthesis:'))
   )
 }
 
@@ -933,7 +941,8 @@ export function collapseReadSearchGroups(
     } else if (
       currentGroup.messages.length > 0 &&
       msg.type === 'attachment' &&
-      msg.attachment.type === 'relevant_memories'
+      msg.attachment.type === 'relevant_memories' &&
+      !(isTinyMemoryEnabled() && isAllMemorySyntheses(msg.attachment.memories))
     ) {
       // Absorb auto-injected memory attachments so "recalled N memories"
       // renders inline with "ran N bash commands" instead of as a separate
