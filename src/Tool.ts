@@ -96,6 +96,7 @@ import type { AttributionOp } from './utils/commitAttribution.js'
 import type { FileHistoryOp, FileHistoryState } from './utils/fileHistory.js'
 import type { SessionHooksRegistry } from './utils/hooks/sessionHooks.js'
 import type { TeammateColors } from './utils/swarm/teammateColors.js'
+import type { ApiMetricsEvent } from './utils/messages.js'
 import type { TaskRegistry } from './utils/task/framework.js'
 import type { Theme, ThemeName } from './utils/theme.js'
 import type { TmuxSocket } from './utils/tmuxSocket.js'
@@ -294,9 +295,10 @@ export type ToolUseContext = {
   setHasInterruptibleToolInProgress?: (v: boolean) => void
   addResponseLength: (length: number) => void
   resetResponseLength: () => void
-  /** Ant-only: push a new API metrics entry for OTPS tracking.
-   *  Called by subagent streaming when a new API request starts. */
-  pushApiMetricsEntry?: (ttftMs: number) => void
+  /** Ant-only: push API metrics entries for OTPS tracking.
+   *  Called by subagent streaming: a 'start' entry when a new API request
+   *  starts and an 'end' entry with its output token count; `id` pairs them. */
+  pushApiMetricsEntry?: (entry: ApiMetricsEvent & { id: string }) => void
   setStreamMode?: (mode: SpinnerMode) => void
   onCompactProgress?: (event: CompactProgressEvent) => void
   setSDKStatus?: (
