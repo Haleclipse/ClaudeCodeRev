@@ -5,6 +5,7 @@ import * as React from 'react'
 import { ExitFlow } from '../../components/ExitFlow.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
+import { collectBackgroundWorkItems } from '../../utils/backgroundWorkItems.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { getCurrentWorktreeSession } from '../../utils/worktree.js'
 
@@ -27,11 +28,14 @@ export async function call(
   }
 
   const showWorktree = getCurrentWorktreeSession() !== null
+  // Background work that stops on exit (session cron tasks)
+  const backgroundItems = collectBackgroundWorkItems()
 
-  if (showWorktree) {
+  if (showWorktree || backgroundItems.length > 0) {
     return (
       <ExitFlow
         showWorktree={showWorktree}
+        backgroundItems={backgroundItems}
         onDone={onDone}
         onCancel={() => onDone()}
       />
