@@ -890,10 +890,19 @@ export async function updatePluginOp(
   // Determine projectPath based on scope
   const projectPath = getProjectPathForScope(scope)
 
-  // Find the installation for this scope
-  const installation = installations.find(
-    inst => inst.scope === scope && inst.projectPath === projectPath,
+  // Find the installation for this scope: the one for the current project
+  // path, otherwise the scope's first installation
+  const scopeInstallations = installations.filter(inst => inst.scope === scope)
+  const matchingInstallation = scopeInstallations.find(
+    inst => inst.projectPath === projectPath,
   )
+  if (!matchingInstallation && scopeInstallations.length > 1) {
+    logForDebugging(
+      `updatePluginOp: ${scopeInstallations.length} ${scope}-scope installs, none match CWD '${projectPath}'; updating '${scopeInstallations[0]?.projectPath}' only`,
+      { level: 'warn' },
+    )
+  }
+  const installation = matchingInstallation ?? scopeInstallations[0]
   if (!installation) {
     const scopeDesc = projectPath ? `${scope} (${projectPath})` : scope
     return {
@@ -911,7 +920,7 @@ export async function updatePluginOp(
     marketplaceInstallLocation,
     installation,
     scope,
-    projectPath,
+    projectPath: installation.projectPath,
   })
 }
 
