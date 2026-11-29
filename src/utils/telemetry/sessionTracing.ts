@@ -18,6 +18,7 @@ import {
   trace,
 } from '@opentelemetry/api'
 import { AsyncLocalStorage } from 'async_hooks'
+import { isToolContentLoggingEnabled } from '../../services/analytics/metadata.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { getTelemetryAttributes } from '../telemetryAttributes.js'
@@ -795,10 +796,6 @@ export function endToolSpan(
   activeSpans.delete(spanId)
   strongSpans.delete(spanId)
   if (isCurrent) toolContext.enterWith(undefined)
-}
-
-function isToolContentLoggingEnabled(): boolean {
-  return isEnvTruthy(process.env.OTEL_LOG_TOOL_CONTENT)
 }
 
 /**

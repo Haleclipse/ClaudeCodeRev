@@ -18,6 +18,14 @@
  * | Tools            | ✅                  | ✅   |
  * | new_context      | ✅                  | ✅   |
  *
+ * Content switches (both external and ant):
+ * - OTEL_LOG_USER_PROMPTS: user prompts, system prompt preview / full text
+ *   events, new_context, system_reminders, model output
+ * - OTEL_LOG_TOOL_DETAILS: tool input
+ * - OTEL_LOG_TOOL_CONTENT: tool results
+ * system_prompt_hash / length, tool definitions, new_context_message_count and
+ * system_reminders_count are always recorded.
+ *
  * Features:
  * - Per-agent message tracking with hash-based deduplication
  * - System prompt logging (once per unique hash)
@@ -29,7 +37,11 @@ import type { Span } from '@opentelemetry/api'
 import { createHash } from 'crypto'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { sanitizeToolNameForAnalytics } from '../../services/analytics/metadata.js'
+import {
+  isToolContentLoggingEnabled,
+  isToolDetailsLoggingEnabled,
+  sanitizeToolNameForAnalytics,
+} from '../../services/analytics/metadata.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { jsonParse, jsonStringify } from '../slowOperations.js'
@@ -57,6 +69,10 @@ const seenHashes = new Set<string>()
  * (main thread, subagents, warmup requests) have independent conversation contexts.
  */
 const lastReportedMessageHash = new Map<string, string>()
+
+function isUserPromptLoggingEnabled(): boolean {
+  return isEnvTruthy(process.env.OTEL_LOG_USER_PROMPTS)
+}
 
 /**
  * Clear tracking state after compaction.
@@ -224,7 +240,7 @@ export function addBetaInteractionAttributes(
   span: Span,
   userPrompt: string,
 ): void {
-  if (!isBetaTracingEnabled()) {
+  if (!isBetaTracingEnabled() || !isUserPromptLoggingEnabled()) {
     return
   }
 
@@ -258,13 +274,15 @@ export function addBetaLLMRequestAttributes(
     const promptHash = hashSystemPrompt(newContext.systemPrompt)
     const preview = newContext.systemPrompt.slice(0, 500)
 
-    // Always add hash, preview, and length to the span
+    // Always add hash and length to the span; preview only with user prompt logging
     span.setAttribute('system_prompt_hash', promptHash)
-    span.setAttribute('system_prompt_preview', preview)
+    if (isUserPromptLoggingEnabled()) {
+      span.setAttribute('system_prompt_preview', preview)
+    }
     span.setAttribute('system_prompt_length', newContext.systemPrompt.length)
 
     // Log the full system prompt only once per unique hash this session
-    if (!seenHashes.has(promptHash)) {
+    if (isUserPromptLoggingEnabled() && !seenHashes.has(promptHash)) {
       seenHashes.add(promptHash)
 
       // Truncate for the log if needed
@@ -358,15 +376,20 @@ export function addBetaLLMRequestAttributes(
       const { contextParts, systemReminders } =
         formatMessagesForContext(newMessages)
 
+      // Counts are always recorded
+      span.setAttribute('new_context_message_count', newMessages.length)
+      if (systemReminders.length > 0) {
+        span.setAttribute('system_reminders_count', systemReminders.length)
+      }
+
       // Set new_context (regular user content and tool results)
-      if (contextParts.length > 0) {
+      if (contextParts.length > 0 && isUserPromptLoggingEnabled()) {
         const fullContext = contextParts.join('\n\n---\n\n')
         const { content: truncatedContext, truncated } =
           truncateContent(fullContext)
 
         span.setAttributes({
           new_context: truncatedContext,
-          new_context_message_count: newMessages.length,
           ...(truncated && {
             new_context_truncated: true,
             new_context_original_length: fullContext.length,
@@ -375,14 +398,13 @@ export function addBetaLLMRequestAttributes(
       }
 
       // Set system_reminders as a separate attribute
-      if (systemReminders.length > 0) {
+      if (systemReminders.length > 0 && isUserPromptLoggingEnabled()) {
         const fullReminders = systemReminders.join('\n\n---\n\n')
         const { content: truncatedReminders, truncated: remindersTruncated } =
           truncateContent(fullReminders)
 
         span.setAttributes({
           system_reminders: truncatedReminders,
-          system_reminders_count: systemReminders.length,
           ...(remindersTruncated && {
             system_reminders_truncated: true,
             system_reminders_original_length: fullReminders.length,
@@ -391,9 +413,11 @@ export function addBetaLLMRequestAttributes(
       }
 
       // Update last reported hash to the last message in the array
-      const lastMessage = messagesForAPI.at(-1)
-      if (lastMessage) {
-        lastReportedMessageHash.set(querySource, hashMessage(lastMessage))
+      if (isUserPromptLoggingEnabled()) {
+        const lastMessage = messagesForAPI.at(-1)
+        if (lastMessage) {
+          lastReportedMessageHash.set(querySource, hashMessage(lastMessage))
+        }
       }
     }
   }
@@ -410,7 +434,7 @@ export function addBetaLLMResponseAttributes(
     thinkingOutput?: string
   },
 ): void {
-  if (!isBetaTracingEnabled() || !metadata) {
+  if (!isBetaTracingEnabled() || !isUserPromptLoggingEnabled() || !metadata) {
     return
   }
 
@@ -451,7 +475,7 @@ export function addBetaToolInputAttributes(
   toolName: string,
   toolInput: string,
 ): void {
-  if (!isBetaTracingEnabled()) {
+  if (!isBetaTracingEnabled() || !isToolDetailsLoggingEnabled()) {
     return
   }
 
@@ -476,7 +500,7 @@ export function addBetaToolResultAttributes(
   toolName: string | number | boolean,
   toolResult: string,
 ): void {
-  if (!isBetaTracingEnabled()) {
+  if (!isBetaTracingEnabled() || !isToolContentLoggingEnabled()) {
     return
   }
 
