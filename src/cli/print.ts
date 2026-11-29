@@ -189,7 +189,10 @@ import {
   type PromptVariant,
 } from 'src/services/PromptSuggestion/promptSuggestion.js'
 import { getLastCacheSafeParams } from 'src/utils/forkedAgent.js'
-import { getAccountInformation } from 'src/utils/auth.js'
+import {
+  getAccountInformation,
+  SDK_OAUTH_REFRESH_ENTRYPOINTS,
+} from 'src/utils/auth.js'
 import { OAuthService } from 'src/services/oauth/index.js'
 import { installOAuthTokens } from 'src/cli/handlers/auth.js'
 import { getAPIProvider } from 'src/utils/model/providers.js'
@@ -303,6 +306,7 @@ import {
   getMainThreadAgentType,
   getAllowedChannels,
   setAllowedChannels,
+  setSdkOAuthTokenRefreshCallback,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
 import { extractTextContent } from 'src/utils/messages.js'
@@ -624,6 +628,17 @@ export async function runHeadless(
   }
 
   const structuredIO = getStructuredIO(inputPrompt, options)
+
+  // SDK hosts that can refresh OAuth tokens: 401s without a local refresh
+  // token ask the host over the oauth_token_refresh control request
+  if (
+    isEnvTruthy(process.env.CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH) &&
+    SDK_OAUTH_REFRESH_ENTRYPOINTS.has(process.env.CLAUDE_CODE_ENTRYPOINT ?? '')
+  ) {
+    setSdkOAuthTokenRefreshCallback(() =>
+      structuredIO.requestOAuthTokenRefresh(),
+    )
+  }
 
   // When emitting NDJSON for SDK clients, any stray write to stdout (debug
   // prints, dependency console.log, library banners) breaks the client's

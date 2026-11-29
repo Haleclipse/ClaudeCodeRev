@@ -12,7 +12,10 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from 'src/entrypoints/agentSdkTypes.js'
-import { SDKControlElicitationResponseSchema } from 'src/entrypoints/sdk/controlSchemas.js'
+import {
+  SDKControlElicitationResponseSchema,
+  SDKControlOAuthTokenRefreshResponseSchema,
+} from 'src/entrypoints/sdk/controlSchemas.js'
 import type {
   SDKControlRequest,
   SDKControlResponse,
@@ -133,6 +136,8 @@ type PendingRequest<T> = {
 // enough history to catch duplicate control_response deliveries.
 const MAX_RESOLVED_TOOL_USE_IDS = 1000
 
+// Timeout for the oauth_token_refresh control request
+const OAUTH_TOKEN_REFRESH_TIMEOUT_MS = 30_000
 /** Permission prompt display hints an MCP server attaches to an elicitation. */
 export type ElicitationPermissionDisplay = {
   title?: string
@@ -790,6 +795,19 @@ export class StructuredIO {
       }),
     )
     return response.mcp_response
+  }
+
+  /**
+   * Asks the SDK host for a fresh OAuth access token (oauth_token_refresh);
+   * null when the host has none. Times out after 30s.
+   */
+  async requestOAuthTokenRefresh(): Promise<string | null> {
+    const response = await this.sendRequest<{ accessToken: string | null }>(
+      { subtype: 'oauth_token_refresh' },
+      SDKControlOAuthTokenRefreshResponseSchema(),
+      AbortSignal.timeout(OAUTH_TOKEN_REFRESH_TIMEOUT_MS),
+    )
+    return response.accessToken
   }
 }
 
