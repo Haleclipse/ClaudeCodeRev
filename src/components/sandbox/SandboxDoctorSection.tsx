@@ -1,6 +1,8 @@
 import React from 'react'
 import { Box, Text } from '../../ink.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
+import { Tree } from '../design-system/Tree.js'
 
 export function SandboxDoctorSection(): React.ReactNode {
   if (!SandboxManager.isSupportedPlatform()) {
@@ -25,24 +27,31 @@ export function SandboxDoctorSection(): React.ReactNode {
     : 'Available (with warnings)'
 
   return (
-    <Box flexDirection="column">
-      <Text bold>Sandbox</Text>
+    <Box flexDirection="column" marginTop={1}>
       <Text>
-        └ Status: <Text color={statusColor}>{statusText}</Text>
+        <StatusIcon status={hasErrors ? 'error' : 'warning'} withSpace />
+        <Text bold>Sandbox</Text>
       </Text>
-      {depCheck.errors.map((e, i) => (
-        <Text key={i} color="error">
-          └ {e}
-        </Text>
-      ))}
-      {depCheck.warnings.map((w, i) => (
-        <Text key={i} color="warning">
-          └ {w}
-        </Text>
-      ))}
-      {hasErrors && (
-        <Text dimColor>└ Run /sandbox for install instructions</Text>
-      )}
+      <Tree>
+        <Tree.Node>
+          <Text>
+            Status: <Text color={statusColor}>{statusText}</Text>
+          </Text>
+        </Tree.Node>
+        {depCheck.errors.map((e, i) => (
+          <Tree.Node key={i} color="error">
+            {e}
+          </Tree.Node>
+        ))}
+        {depCheck.warnings.map((w, i) => (
+          <Tree.Node key={i} color="warning">
+            {w}
+          </Tree.Node>
+        ))}
+        {hasErrors && (
+          <Tree.Node dimColor>Run /sandbox for install instructions</Tree.Node>
+        )}
+      </Tree>
     </Box>
   )
 }

@@ -2,7 +2,7 @@ import figures from 'figures'
 import React from 'react'
 import { Text } from '../../ink.js'
 
-type Status = 'success' | 'error' | 'warning' | 'info' | 'pending' | 'loading'
+export type Status = 'success' | 'error' | 'warning' | 'info' | 'pending' | 'loading'
 
 type Props = {
   /**
@@ -23,7 +23,7 @@ type Props = {
   withSpace?: boolean
 }
 
-const STATUS_CONFIG: Record<
+export const STATUS_CONFIG: Record<
   Status,
   {
     icon: string

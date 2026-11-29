@@ -5,6 +5,7 @@ import {
   getKeybindingsPath,
   isKeybindingCustomizationEnabled,
 } from '../keybindings/loadUserBindings.js'
+import { StatusIcon } from './design-system/StatusIcon.js'
 
 /**
  * Displays keybinding validation warnings in the UI.
@@ -25,48 +26,35 @@ export function KeybindingWarnings(): React.ReactNode {
     return null
   }
 
-  const errors = warnings.filter(w => w.severity === 'error')
-  const warns = warnings.filter(w => w.severity === 'warning')
+  // Errors first
+  const sorted = [...warnings].sort((a, b) =>
+    a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1,
+  )
+  const hasErrors = sorted[0]?.severity === 'error'
 
   return (
-    <Box flexDirection="column" marginTop={1} marginBottom={1}>
-      <Text bold color={errors.length > 0 ? 'error' : 'warning'}>
-        Keybinding Configuration Issues
+    <Box flexDirection="column" marginTop={1}>
+      <Text>
+        <StatusIcon status={hasErrors ? 'error' : 'warning'} withSpace />
+        <Text bold>Keybinding configuration issues</Text>
+        <Text dimColor> · {getKeybindingsPath()}</Text>
       </Text>
-      <Box>
-        <Text dimColor>Location: </Text>
-        <Text dimColor>{getKeybindingsPath()}</Text>
-      </Box>
-      <Box marginLeft={1} flexDirection="column" marginTop={1}>
-        {errors.map((error, i) => (
-          <Box key={`error-${i}`} flexDirection="column">
-            <Box>
-              <Text dimColor>└ </Text>
-              <Text color="error">[Error]</Text>
-              <Text dimColor> {error.message}</Text>
-            </Box>
-            {error.suggestion && (
-              <Box marginLeft={3}>
-                <Text dimColor>→ {error.suggestion}</Text>
-              </Box>
-            )}
-          </Box>
-        ))}
-        {warns.map((warning, i) => (
-          <Box key={`warning-${i}`} flexDirection="column">
-            <Box>
-              <Text dimColor>└ </Text>
-              <Text color="warning">[Warning]</Text>
-              <Text dimColor> {warning.message}</Text>
-            </Box>
-            {warning.suggestion && (
-              <Box marginLeft={3}>
-                <Text dimColor>→ {warning.suggestion}</Text>
-              </Box>
-            )}
-          </Box>
-        ))}
-      </Box>
+      {sorted.map((warning, i) => (
+        <Box key={i} flexDirection="column">
+          <Text>
+            └{' '}
+            <Text color={warning.severity === 'error' ? 'error' : 'warning'}>
+              {warning.message}
+            </Text>
+          </Text>
+          {warning.suggestion && (
+            <Text dimColor>
+              {'  └ '}
+              {warning.suggestion}
+            </Text>
+          )}
+        </Box>
+      ))}
     </Box>
   )
 }
