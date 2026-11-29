@@ -16,10 +16,25 @@ import {
   createChildAbortController,
 } from './abortController.js'
 import { type CacheSafeParams, runForkedAgent } from './forkedAgent.js'
-import { createUserMessage, extractTextContent } from './messages.js'
+import {
+  createAssistantMessage,
+  createUserMessage,
+  extractTextContent,
+} from './messages.js'
 
 // Pattern to detect "/btw" at start of input (case-insensitive, word boundary)
 const BTW_PATTERN = /^\/btw\b/gi
+
+// /btw thread history keeps at most this many question/answer rounds
+const MAX_BTW_HISTORY = 20
+
+export type BtwHistoryEntry = {
+  question: string
+  response: string
+}
+
+// Earlier /btw rounds of this session, replayed as context for the next one
+let btwHistory: BtwHistoryEntry[] = []
 
 /**
  * Find positions of "/btw" keyword at the start of text for highlighting.
@@ -46,8 +61,22 @@ export function findBtwTriggerPositions(text: string): Array<{
   return positions
 }
 
+export function getBtwHistory(): BtwHistoryEntry[] {
+  return btwHistory
+}
+
+export function clearBtwHistory(): void {
+  btwHistory = []
+}
+
+export function setBtwHistory(history: BtwHistoryEntry[]): void {
+  btwHistory = history
+}
+
 export type SideQuestionResult = {
   response: string | null
+  /** True when response is a placeholder (tool-use attempt, API error), not a model answer */
+  synthetic: boolean
   usage: NonNullableUsage
   aborted?: boolean
 }
@@ -63,17 +92,21 @@ export type SideQuestionRetry = {
  * Run a side question using a forked agent.
  * Shares the parent's prompt cache — no thinking override, no cache write.
  * All tools are blocked and we cap at 1 turn.
+ * With threadHistory (default), earlier /btw rounds are sent before the
+ * question and a real (non-synthetic) answer is appended to the history.
  */
 export async function runSideQuestion({
   question,
   cacheSafeParams,
   parentController,
   onRetry,
+  threadHistory = true,
 }: {
   question: string
   cacheSafeParams: CacheSafeParams
   parentController?: AbortController
   onRetry?: (retry: SideQuestionRetry) => void
+  threadHistory?: boolean
 }): Promise<SideQuestionResult> {
   // Wrap the question with instructions to answer without tools
   const wrappedQuestion = `<system-reminder>This is a side question from the user. You must answer this question directly in a single response.
@@ -99,9 +132,19 @@ ${question}`
     ? createChildAbortController(parentController)
     : createAbortController()
 
+  const historyMessages = threadHistory
+    ? btwHistory.flatMap(entry => [
+        createUserMessage({ content: entry.question }),
+        createAssistantMessage({ content: entry.response }),
+      ])
+    : []
+
   try {
     const agentResult = await runForkedAgent({
-      promptMessages: [createUserMessage({ content: wrappedQuestion })],
+      promptMessages: [
+        ...historyMessages,
+        createUserMessage({ content: wrappedQuestion }),
+      ],
       // Do NOT override thinkingConfig — thinking is part of the API cache key,
       // and diverging from the main thread's config busts the prompt cache.
       // Adaptive thinking on a quick Q&A has negligible overhead.
@@ -133,20 +176,36 @@ ${question}`
         : undefined,
     })
 
+    const { response, synthetic } = extractSideQuestionResponse(
+      agentResult.messages,
+    )
+    if (threadHistory && response && !synthetic) {
+      btwHistory = [...btwHistory, { question, response }].slice(
+        -MAX_BTW_HISTORY,
+      )
+    }
+
     return {
-      response: extractSideQuestionResponse(agentResult.messages),
+      response,
+      synthetic,
       usage: agentResult.totalUsage,
     }
   } catch (error) {
     if (error instanceof APIUserAbortError || abortController.signal.aborted) {
-      return { response: null, usage: EMPTY_USAGE, aborted: true }
+      return {
+        response: null,
+        synthetic: false,
+        usage: EMPTY_USAGE,
+        aborted: true,
+      }
     }
     throw error
   }
 }
 
 /**
- * Extract a display string from forked agent messages.
+ * Extract a display string from forked agent messages; synthetic marks the
+ * placeholder texts (tool-use attempt, API error) rather than a model answer.
  *
  * IMPORTANT: claude.ts yields one AssistantMessage PER CONTENT BLOCK, not one
  * per API response. With adaptive thinking enabled (inherited from the main
@@ -166,7 +225,10 @@ ${question}`
  *   - API error exhausts retries → query yields system api_error + user
  *     interruption, no assistant message at all.
  */
-function extractSideQuestionResponse(messages: Message[]): string | null {
+function extractSideQuestionResponse(messages: Message[]): {
+  response: string | null
+  synthetic: boolean
+} {
   // Flatten all assistant content blocks across the per-block messages.
   const assistantBlocks = messages.flatMap(m =>
     m.type === 'assistant' ? m.message.content : [],
@@ -175,13 +237,16 @@ function extractSideQuestionResponse(messages: Message[]): string | null {
   if (assistantBlocks.length > 0) {
     // Concatenate all text blocks (there's normally at most one, but be safe).
     const text = extractTextContent(assistantBlocks, '\n\n').trim()
-    if (text) return text
+    if (text) return { response: text, synthetic: false }
 
     // No text — check if the model tried to call a tool despite instructions.
     const toolUse = assistantBlocks.find(b => b.type === 'tool_use')
     if (toolUse) {
       const toolName = 'name' in toolUse ? toolUse.name : 'a tool'
-      return `(The model tried to call ${toolName} instead of answering directly. Try rephrasing or ask in the main conversation.)`
+      return {
+        response: `(The model tried to call ${toolName} instead of answering directly. Try rephrasing or ask in the main conversation.)`,
+        synthetic: true,
+      }
     }
   }
 
@@ -189,10 +254,13 @@ function extractSideQuestionResponse(messages: Message[]): string | null {
   // first system api_error message so the user sees what happened.
   const apiErr = messages.find(isApiErrorMessage)
   if (apiErr) {
-    return `(API error: ${formatAPIError(apiErr.error)})`
+    return {
+      response: `(API error: ${formatAPIError(apiErr.error)})`,
+      synthetic: true,
+    }
   }
 
-  return null
+  return { response: null, synthetic: false }
 }
 
 function isApiErrorMessage(message: Message): message is SystemAPIErrorMessage {
