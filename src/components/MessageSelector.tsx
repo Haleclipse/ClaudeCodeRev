@@ -10,6 +10,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import { CompactionFailedError } from 'src/services/compact/compact.js'
 import { useAppState } from 'src/state/AppState.js'
 import {
   type DiffStats,
@@ -283,7 +284,11 @@ export function MessageSelector({
         setMessageToRestore(undefined)
         onClose()
       } catch (error) {
-        logError(error as Error)
+        // CompactionFailedError (including a PreCompact hook block) is
+        // shown below without logging
+        if (!(error instanceof CompactionFailedError)) {
+          logError(error as Error)
+        }
         setIsRestoring(false)
         setRestoringOption(null)
         setMessageToRestore(undefined)
