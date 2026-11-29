@@ -1352,7 +1352,7 @@ async function validatePluginPaths(
   const checks = await Promise.all(
     relPaths.map(async relPath => {
       const fullPath = resolvePluginRelativePath(pluginPath, relPath)
-      if (fullPath === null) return { relPath, fullPath, exists: false }
+      if (fullPath === null) return { relPath, fullPath: null, exists: false }
       return { relPath, fullPath, exists: await pathExists(fullPath) }
     }),
   )
