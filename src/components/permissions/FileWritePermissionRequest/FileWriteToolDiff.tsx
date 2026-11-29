@@ -4,6 +4,7 @@ import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
 import { Box, NoSelect, Text } from '../../../ink.js'
 import { intersperse } from '../../../utils/array.js'
 import { getPatchForDisplay } from '../../../utils/diff.js'
+import { firstLineOf } from '../../../utils/stringUtils.js'
 import { HighlightedCode } from '../../HighlightedCode.js'
 import { StructuredDiff } from '../../StructuredDiff.js'
 
@@ -38,7 +39,7 @@ export function FileWriteToolDiff({
     })
   }, [fileExists, file_path, oldContent, content])
 
-  const firstLine = content.split('\n')[0] ?? null
+  const firstLine = firstLineOf(content)
   const paddingX = 1
 
   return (

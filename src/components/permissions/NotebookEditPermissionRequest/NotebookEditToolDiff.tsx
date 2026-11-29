@@ -12,6 +12,7 @@ import { getPatchForDisplay } from '../../../utils/diff.js'
 import { getFsImplementation } from '../../../utils/fsOperations.js'
 import { safeParseJSON } from '../../../utils/json.js'
 import { parseCellId } from '../../../utils/notebook.js'
+import { firstLineOf } from '../../../utils/stringUtils.js'
 import { HighlightedCode } from '../../HighlightedCode.js'
 import { StructuredDiff } from '../../StructuredDiff.js'
 
@@ -150,7 +151,7 @@ function NotebookEditToolDiffInner({
                 dim={false}
                 width={width}
                 filePath={notebook_path}
-                firstLine={new_source.split('\n')[0] ?? null}
+                firstLine={firstLineOf(new_source)}
                 fileContent={oldSource}
               />
             )),

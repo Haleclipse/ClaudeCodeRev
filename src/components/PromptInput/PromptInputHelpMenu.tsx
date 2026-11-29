@@ -10,7 +10,7 @@ import { getNewlineInstructions } from './utils.js'
 
 /** Format a shortcut for display in the help menu (e.g., "ctrl+o" → "ctrl + o") */
 function formatShortcut(shortcut: string): string {
-  return shortcut.replace(/\+/g, ' + ')
+  return shortcut.replaceAll('+', ' + ')
 }
 
 type Props = {
