@@ -54,7 +54,7 @@ type Props = {
   shouldShowDot: boolean
   verbose: boolean
   width?: number | string
-  onOpenRateLimitOptions?: () => void
+  onOpenRateLimitOptions?: () => boolean
   /** Assistant message uuid, for rating */
   messageUuid?: string
 }

@@ -271,7 +271,7 @@ type Props = {
   streamingToolUses: StreamingToolUse[]
   showAllInTranscript?: boolean
   agentDefinitions?: AgentDefinitionsResult
-  onOpenRateLimitOptions?: () => void
+  onOpenRateLimitOptions?: () => boolean
   /** Hide the logo/header - used for subagent zoom view */
   hideLogo?: boolean
   isLoading: boolean
