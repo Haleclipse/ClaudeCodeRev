@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/gen-stubs.ts",
-  "version": "2.1.98",
+  "version": "2.1.100",
   "summary": {
     "sourceFiles": 1976,
     "stubFiles": 161,
@@ -594,8 +594,8 @@
         "src/components/PromptInput/PromptInputFooterLeftSide.tsx:6",
         "src/main.tsx:146",
         "src/screens/REPL.tsx:229",
-        "src/screens/REPL.tsx:2412",
-        "src/screens/REPL.tsx:2576",
+        "src/screens/REPL.tsx:2438",
+        "src/screens/REPL.tsx:2602",
         "src/screens/ResumeConversation.tsx:260",
         "src/screens/ResumeConversation.tsx:307",
         "src/tools.ts:122",
@@ -884,7 +884,7 @@
         "src/components/ContextVisualization.tsx:29",
         "src/components/TokenWarning.tsx:109",
         "src/query.ts:20",
-        "src/screens/REPL.tsx:5056",
+        "src/screens/REPL.tsx:5082",
         "src/services/compact/autoCompact.ts:345",
         "src/services/compact/postCompactCleanup.ts:46",
         "src/setup.ts:298",
@@ -1254,7 +1254,7 @@
       "sites": [
         "src/cli/print.ts:5089",
         "src/cli/print.ts:5298",
-        "src/screens/REPL.tsx:2423",
+        "src/screens/REPL.tsx:2449",
         "src/screens/ResumeConversation.tsx:266"
       ]
     },
@@ -1935,7 +1935,7 @@
       "env": [],
       "sites": [
         "src/commands/clear/conversation.ts:251",
-        "src/screens/REPL.tsx:2574",
+        "src/screens/REPL.tsx:2600",
         "src/screens/ResumeConversation.tsx:305"
       ]
     },
@@ -3085,8 +3085,8 @@
         "src/components/TokenWarning.tsx:34 (require)",
         "src/query.ts:20 (dynamic)",
         "src/query.ts:20 (require)",
-        "src/screens/REPL.tsx:5056 (dynamic)",
-        "src/screens/REPL.tsx:5056 (require)",
+        "src/screens/REPL.tsx:5082 (dynamic)",
+        "src/screens/REPL.tsx:5082 (require)",
         "src/services/compact/autoCompact.ts:345 (dynamic)",
         "src/services/compact/autoCompact.ts:345 (require)",
         "src/services/compact/postCompactCleanup.ts:46 (dynamic)",
