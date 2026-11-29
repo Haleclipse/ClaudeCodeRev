@@ -231,7 +231,12 @@ const getCoordinatorUserContext: (
   : () => ({})
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import useCanUseTool from '../hooks/useCanUseTool.js'
-import type { ToolPermissionContext, Tool } from '../Tool.js'
+import type {
+  InProgressToolUseIDsAction,
+  ToolPermissionContext,
+  Tool,
+  ToolProgressEvent,
+} from '../Tool.js'
 import {
   applyPermissionUpdate,
   applyPermissionUpdates,
@@ -331,6 +336,7 @@ import { type IDESelection, useIdeSelection } from '../hooks/useIdeSelection.js'
 import { getTools, assembleToolPool } from '../tools.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import { resolveAgentTools } from '../tools/AgentTool/agentToolUtils.js'
+import { renderToolProgress } from '../components/ToolProgressSlot.js'
 import { resumeAgentBackground } from '../tools/AgentTool/resumeAgent.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { getReplPrimitiveTools } from '../tools/REPLTool/primitiveTools.js'
@@ -386,15 +392,15 @@ import type { LogOption } from '../types/logs.js'
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js'
 import {
   fileHistoryMakeSnapshot,
-  type FileHistoryState,
   fileHistoryRewind,
   type FileHistorySnapshot,
   copyFileHistoryForResume,
   fileHistoryEnabled,
   fileHistoryHasAnyChanges,
+  applyFileHistoryOpToState,
 } from '../utils/fileHistory.js'
 import {
-  type AttributionState,
+  applyAttributionOpToState,
   incrementPromptCount,
 } from '../utils/commitAttribution.js'
 import { recordAttributionSnapshot } from '../utils/sessionStorage.js'
@@ -593,6 +599,7 @@ import {
   createAttachmentMessage,
   getQueuedCommandAttachments,
 } from '../utils/attachments.js'
+import { createTaskRegistry } from '../utils/task/framework.js'
 
 // Stable empty array for hooks that accept MCPServerConnection[] — avoids
 // creating a new [] literal on every render in remote mode, which would
@@ -1575,6 +1582,27 @@ export function REPL({
     },
     [],
   )
+  // Tool progress pushed through ToolUseContext.emitToolProgress, keyed by
+  // toolUseId. Rendered in the toolJSX slot while no toolJSX is set.
+  const [toolProgressSlots, setToolProgressSlots] = useState<
+    Map<string, ToolProgressEvent>
+  >(() => new Map())
+  const emitToolProgress = useCallback((event: ToolProgressEvent) => {
+    setToolProgressSlots(prev => {
+      if (event.kind === 'clear') {
+        if (!prev.has(event.toolUseId)) return prev
+        const next = new Map(prev)
+        next.delete(event.toolUseId)
+        return next
+      }
+      // Same kind already shown for this tool use: nothing to update
+      const current = prev.get(event.toolUseId)
+      if (current && current.kind === event.kind) return prev
+      const next = new Map(prev)
+      next.set(event.toolUseId, event)
+      return next
+    })
+  }, [])
   const [toolUseConfirmQueue, setToolUseConfirmQueueState] = useState<
     ToolUseConfirm[]
   >([])
@@ -1966,8 +1994,29 @@ export function REPL({
     [setLocalCommands],
   )
 
-  const [inProgressToolUseIDs, setInProgressToolUseIDs] = useState<Set<string>>(
-    new Set(),
+  const [inProgressToolUseIDs, setInProgressToolUseIDsState] = useState<
+    Set<string>
+  >(new Set())
+  const setInProgressToolUseIDs = useCallback(
+    (action: InProgressToolUseIDsAction) => {
+      setInProgressToolUseIDsState(prev => {
+        switch (action.action) {
+          case 'add': {
+            const next = new Set(prev)
+            for (const id of action.ids) next.add(id)
+            return next
+          }
+          case 'remove': {
+            const next = new Set(prev)
+            for (const id of action.ids) next.delete(id)
+            return next.size === prev.size ? prev : next
+          }
+          case 'clear':
+            return prev.size > 0 ? new Set() : prev
+        }
+      })
+    },
+    [],
   )
   const hasInterruptibleToolInProgressRef = useRef(false)
 
@@ -2033,21 +2082,21 @@ export function REPL({
       endResponseLength: number
     }>
   >([])
-  const setResponseLength = useCallback((f: (prev: number) => number) => {
-    const prev = responseLengthRef.current
-    responseLengthRef.current = f(prev)
-    // When content is added (not a compaction reset), update the latest
-    // metrics entry so OTPS reflects all content generation activity.
+  const addResponseLength = useCallback((length: number) => {
+    responseLengthRef.current += length
+    // When content is added, update the latest metrics entry so OTPS
+    // reflects all content generation activity.
     // Updating lastTokenTime here ensures the denominator includes both
     // streaming time AND subagent execution time, preventing inflation.
-    if (responseLengthRef.current > prev) {
-      const entries = apiMetricsRef.current
-      if (entries.length > 0) {
-        const lastEntry = entries.at(-1)!
-        lastEntry.lastTokenTime = Date.now()
-        lastEntry.endResponseLength = responseLengthRef.current
-      }
+    const entries = apiMetricsRef.current
+    if (length > 0 && entries.length > 0) {
+      const lastEntry = entries.at(-1)!
+      lastEntry.lastTokenTime = Date.now()
+      lastEntry.endResponseLength = responseLengthRef.current
     }
+  }, [])
+  const resetResponseLength = useCallback(() => {
+    responseLengthRef.current = 0
   }, [])
 
   // Streaming text display: set state directly per delta (Ink's 16ms render
@@ -3347,27 +3396,42 @@ export function REPL({
         },
         getAppState: () => store.getState(),
         setAppState,
+        setToolPermissionContext: update =>
+          setAppState(prev => {
+            const next =
+              typeof update === 'function'
+                ? update(prev.toolPermissionContext)
+                : update
+            return prev.toolPermissionContext === next
+              ? prev
+              : { ...prev, toolPermissionContext: next }
+          }),
+        setComputerUseMcpState(updater) {
+          setAppState(prev => {
+            const next = updater(prev.computerUseMcpState)
+            if (next === prev.computerUseMcpState) return prev
+            return { ...prev, computerUseMcpState: next }
+          })
+        },
+        taskRegistry: createTaskRegistry(() => store.getState(), setAppState),
         messages,
         turnStartIndex: 0,
         replHydration: { kind: 'resume' },
         setMessages,
-        updateFileHistoryState(
-          updater: (prev: FileHistoryState) => FileHistoryState,
-        ) {
-          // Perf: skip the setState when the updater returns the same reference
-          // (e.g. fileHistoryTrackEdit returns `state` when the file is already
-          // tracked). Otherwise every no-op call would notify all store listeners.
+        getFileHistoryState: () => store.getState().fileHistory,
+        applyFileHistoryOp(op) {
+          // Perf: skip the setState when the reducer returns the same reference
+          // (e.g. a track op for a file that is already tracked). Otherwise
+          // every no-op call would notify all store listeners.
           setAppState(prev => {
-            const updated = updater(prev.fileHistory)
+            const updated = applyFileHistoryOpToState(prev.fileHistory, op)
             if (updated === prev.fileHistory) return prev
             return { ...prev, fileHistory: updated }
           })
         },
-        updateAttributionState(
-          updater: (prev: AttributionState) => AttributionState,
-        ) {
+        applyAttributionOp(op) {
           setAppState(prev => {
-            const updated = updater(prev.attribution)
+            const updated = applyAttributionOpToState(prev.attribution, op)
             if (updated === prev.attribution) return prev
             return { ...prev, attribution: updated }
           })
@@ -3380,6 +3444,7 @@ export function REPL({
         onChangeAPIKey: reverify,
         readFileState: readFileState.current,
         setToolJSX,
+        emitToolProgress,
         addNotification,
         appendSystemMessage: msg => setMessages(prev => [...prev, msg]),
         sendOSNotification: opts => {
@@ -3395,7 +3460,8 @@ export function REPL({
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
         bashRerunAliases: bashRerunAliasesRef.current,
-        setResponseLength,
+        addResponseLength,
+        resetResponseLength,
         pushApiMetricsEntry:
           "external" === 'ant'
             ? (ttftMs: number) => {
@@ -3659,10 +3725,10 @@ export function REPL({
           }
         },
         newContent => {
-          // setResponseLength handles updating both responseLengthRef (for
+          // addResponseLength handles updating both responseLengthRef (for
           // spinner animation) and apiMetricsRef (endResponseLength/lastTokenTime
           // for OTPS). No separate metrics update needed here.
-          setResponseLength(length => length + newContent.length)
+          addResponseLength(newContent.length)
         },
         setStreamMode,
         setStreamingToolUses,
@@ -3689,7 +3755,7 @@ export function REPL({
     },
     [
       setMessages,
-      setResponseLength,
+      addResponseLength,
       setStreamMode,
       setStreamingToolUses,
       setStreamingThinking,
@@ -4333,12 +4399,13 @@ export function REPL({
       // Create file history snapshot for code rewind
       if (fileHistoryEnabled()) {
         void fileHistoryMakeSnapshot(
-          (updater: (prev: FileHistoryState) => FileHistoryState) => {
-            setAppState(prev => ({
-              ...prev,
-              fileHistory: updater(prev.fileHistory),
-            }))
-          },
+          () => store.getState().fileHistory,
+          op =>
+            setAppState(prev => {
+              const updated = applyFileHistoryOpToState(prev.fileHistory, op)
+              if (updated === prev.fileHistory) return prev
+              return { ...prev, fileHistory: updated }
+            }),
           initialMsg.message.uuid,
         )
       }
@@ -4852,6 +4919,7 @@ export function REPL({
         setAbortController,
         abortController,
         onQuery,
+        getAppState: () => store.getState(),
         setAppState,
         querySource: getQuerySourceForREPL(),
         onBeforeQuery,
@@ -5340,6 +5408,7 @@ export function REPL({
         setUserInputOnProcessing,
         setAbortController,
         onQuery,
+        getAppState: () => store.getState(),
         setAppState,
         querySource: getQuerySourceForREPL(),
         onBeforeQuery,
@@ -6394,6 +6463,15 @@ export function REPL({
                     {toolJSX.jsx}
                   </Box>
                 )}
+              {!toolJSX && toolProgressSlots.size > 0 && (
+                <Box flexDirection="column" width="100%">
+                  {Array.from(toolProgressSlots.values()).map(event => (
+                    <React.Fragment key={event.toolUseId}>
+                      {renderToolProgress(event)}
+                    </React.Fragment>
+                  ))}
+                </Box>
+              )}
               {"external" === 'ant' && <TungstenLiveMonitor />}
               {feature('WEB_BROWSER_TOOL')
                 ? WebBrowserPanelModule && (
@@ -7080,14 +7158,7 @@ export function REPL({
                     onPreRestore={onCancel}
                     onRestoreCode={async (message: UserMessage) => {
                       await fileHistoryRewind(
-                        (
-                          updater: (prev: FileHistoryState) => FileHistoryState,
-                        ) => {
-                          setAppState(prev => ({
-                            ...prev,
-                            fileHistory: updater(prev.fileHistory),
-                          }))
-                        },
+                        () => store.getState().fileHistory,
                         message.uuid,
                       )
                     }}
@@ -7195,7 +7266,10 @@ export function REPL({
                         proactiveModule?.setContextBlocked(false)
                       }
                       setConversationId(randomUUID())
-                      runPostCompactCleanup(context.options.querySource)
+                      runPostCompactCleanup(
+                        context.options.querySource,
+                        context.setAppState,
+                      )
 
                       if (direction === 'from') {
                         const r = textForResubmit(message)
