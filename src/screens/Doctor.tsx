@@ -46,6 +46,7 @@ import {
   isPidBasedLockingEnabled,
   type LockInfo,
 } from '../utils/nativeInstaller/pidLock.js'
+import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import {
   BASH_MAX_OUTPUT_DEFAULT,
@@ -87,11 +88,15 @@ type VersionLockInfo = {
 function DistTagsDisplay({
   promise,
 }: {
-  promise: Promise<NpmDistTags>
+  promise: Promise<{ tags: NpmDistTags; isNative: boolean }>
 }): React.ReactNode {
-  const distTags = use(promise)
+  const { tags: distTags, isNative } = use(promise)
   if (!distTags.latest) {
-    return <Text dimColor>└ Failed to fetch versions</Text>
+    return isNative && isEssentialTrafficOnly() ? (
+      <Text dimColor>└ Version check skipped (essential-traffic-only mode)</Text>
+    ) : (
+      <Text dimColor>└ Failed to fetch versions</Text>
+    )
   }
   return (
     <>
@@ -124,9 +129,11 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   const distTagsPromise = useMemo(
     () =>
       getDoctorDiagnostic().then(diag => {
-        const fetchDistTags =
-          diag.installationType === 'native' ? getGcsDistTags : getNpmDistTags
-        return fetchDistTags().catch(() => ({ latest: null, stable: null }))
+        const isNative = diag.installationType === 'native'
+        const fetchDistTags = isNative ? getGcsDistTags : getNpmDistTags
+        return fetchDistTags()
+          .catch(() => ({ latest: null, stable: null }))
+          .then(tags => ({ tags, isNative }))
       }),
     [],
   )
