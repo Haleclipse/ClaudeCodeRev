@@ -106,7 +106,7 @@ export function sanitizeName(name: string): string {
  * Replaces @ with - to prevent ambiguity in the agentName@teamName format.
  */
 export function sanitizeAgentName(name: string): string {
-  return name.replace(/@/g, '-')
+  return name.replaceAll('@', '-')
 }
 
 /**

@@ -118,9 +118,10 @@ function buildSearchResult(
       matches,
       query,
       total_deferred_tools: totalDeferredTools,
-      ...(pendingMcpServers && pendingMcpServers.length > 0
-        ? { pending_mcp_servers: pendingMcpServers }
-        : {}),
+      ...(pendingMcpServers &&
+        pendingMcpServers.length > 0 && {
+          pending_mcp_servers: pendingMcpServers,
+        }),
     },
   }
 }
@@ -140,7 +141,7 @@ function parseToolName(name: string): {
     const parts = withoutPrefix.split('__').flatMap(p => p.split('_'))
     return {
       parts: parts.filter(Boolean),
-      full: withoutPrefix.replace(/__/g, ' ').replace(/_/g, ' '),
+      full: withoutPrefix.replaceAll('__', ' ').replaceAll('_', ' '),
       isMcp: true,
     }
   }
@@ -148,7 +149,7 @@ function parseToolName(name: string): {
   // Regular tool - split by CamelCase and underscores
   const parts = name
     .replace(/([a-z])([A-Z])/g, '$1 $2') // CamelCase to spaces
-    .replace(/_/g, ' ')
+    .replaceAll('_', ' ')
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean)

@@ -65,7 +65,15 @@ export const MCPTool = buildTool({
   renderToolUseProgressMessage,
   renderToolResultMessage,
   isResultTruncated(output: Output): boolean {
-    return isOutputLineTruncated(output)
+    // MCP results may be content-block arrays rather than a string
+    const result: unknown = output
+    if (typeof result === 'string') return isOutputLineTruncated(result)
+    if (Array.isArray(result)) {
+      return result.some(
+        block => block.type === 'text' && isOutputLineTruncated(block.text),
+      )
+    }
+    return false
   },
   mapToolResultToToolResultBlockParam(content, toolUseID) {
     return {

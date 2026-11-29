@@ -52,7 +52,7 @@ export function quoteShellCommand(
     // For heredocs and multiline strings, we need to quote for eval
     // but avoid shell-quote's aggressive escaping
     // We'll use single quotes and escape only single quotes in the command
-    const escaped = command.replace(/'/g, "'\"'\"'")
+    const escaped = command.replaceAll("'", "'\"'\"'")
     const quoted = `'${escaped}'`
 
     // Don't add stdin redirect for heredocs as they provide their own input

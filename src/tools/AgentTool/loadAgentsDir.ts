@@ -589,7 +589,7 @@ export function parseAgentFromMarkdown(
     }
 
     // Unescape newlines in whenToUse that were escaped for YAML parsing
-    whenToUse = whenToUse.replace(/\\n/g, '\n')
+    whenToUse = whenToUse.replaceAll('\\n', '\n')
 
     const color = frontmatter['color'] as AgentColorName | undefined
     const modelRaw = frontmatter['model']

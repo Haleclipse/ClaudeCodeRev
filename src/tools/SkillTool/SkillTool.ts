@@ -18,6 +18,7 @@ import type {
 } from 'src/Tool.js'
 import { buildTool, type ToolDef } from 'src/Tool.js'
 import type { Command } from 'src/types/command.js'
+import { uniq } from 'src/utils/array.js'
 import type {
   AssistantMessage,
   AttachmentMessage,
@@ -791,13 +792,11 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
                   ...appState.toolPermissionContext,
                   alwaysAllowRules: {
                     ...appState.toolPermissionContext.alwaysAllowRules,
-                    command: [
-                      ...new Set([
-                        ...(appState.toolPermissionContext.alwaysAllowRules
-                          .command || []),
-                        ...allowedTools,
-                      ]),
-                    ],
+                    command: uniq([
+                      ...(appState.toolPermissionContext.alwaysAllowRules
+                        .command || []),
+                      ...allowedTools,
+                    ]),
                   },
                 },
               }

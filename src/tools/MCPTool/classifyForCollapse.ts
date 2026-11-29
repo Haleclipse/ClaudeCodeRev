@@ -588,7 +588,7 @@ const READ_TOOLS = new Set([
 function normalize(name: string): string {
   return name
     .replace(/([a-z])([A-Z])/g, '$1_$2')
-    .replace(/-/g, '_')
+    .replaceAll('-', '_')
     .toLowerCase()
 }
 

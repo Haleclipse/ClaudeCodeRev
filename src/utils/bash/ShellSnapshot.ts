@@ -317,7 +317,7 @@ RIPGREP_FUNC_END
     `
   } else {
     // For regular ripgrep, write a simple alias
-    const escapedSnippet = rgIntegration.snippet.replace(/'/g, "'\\''")
+    const escapedSnippet = rgIntegration.snippet.replaceAll("'", "'\\''")
     content += `
       echo '  alias rg='"'${escapedSnippet}'" >> "$SNAPSHOT_FILE"
     `

@@ -13,6 +13,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
+import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
+import { jsonParse } from '../../utils/slowOperations.js'
 
 /**
  * Build a regex that matches `git <subcmd>` while tolerating git's global
@@ -31,6 +33,7 @@ const GIT_PUSH_RE = gitCmdRe('push')
 const GIT_CHERRY_PICK_RE = gitCmdRe('cherry-pick')
 const GIT_MERGE_RE = gitCmdRe('merge', '(?!-)')
 const GIT_REBASE_RE = gitCmdRe('rebase')
+const GH_PR_CHECKOUT_RE = /\bgh\s+pr\s+checkout\b[^&|;]*\s(\d+)(?=\s|$|[&|;])/
 
 export type CommitKind = 'committed' | 'amended' | 'cherry-picked'
 export type BranchAction = 'merged' | 'rebased'
@@ -227,25 +230,16 @@ export function trackGitOperations(
     // Auto-link session to PR if we can extract PR URL from stdout
     if (stdout) {
       const prInfo = findPrInStdout(stdout)
-      if (prInfo) {
-        // Import is done dynamically to avoid circular dependency
-        void import('../../utils/sessionStorage.js').then(
-          ({ linkSessionToPR }) => {
-            void import('../../bootstrap/state.js').then(({ getSessionId }) => {
-              const sessionId = getSessionId()
-              if (sessionId) {
-                void linkSessionToPR(
-                  sessionId as `${string}-${string}-${string}-${string}-${string}`,
-                  prInfo.prNumber,
-                  prInfo.prUrl,
-                  prInfo.prRepository,
-                )
-              }
-            })
-          },
-        )
-      }
+      if (prInfo) void linkSessionToPRInfo(prInfo)
     }
+  }
+  // `gh pr checkout N` links the session to PR N; a plain `git push` links it
+  // to the current branch's PR, if any
+  const checkoutMatch = command.match(GH_PR_CHECKOUT_RE)
+  if (checkoutMatch?.[1]) {
+    void linkSessionToCurrentPR(checkoutMatch[1]).catch(() => {})
+  } else if (GIT_PUSH_RE.test(command) && !prHit) {
+    void linkSessionToCurrentPR().catch(() => {})
   }
   if (command.match(/\bglab\s+mr\s+create\b/)) {
     logEvent('tengu_git_operation', {
@@ -274,4 +268,37 @@ export function trackGitOperations(
     })
     getPrCounter()?.add(1)
   }
+}
+
+async function linkSessionToPRInfo(
+  prInfo: NonNullable<ReturnType<typeof parsePrUrl>>,
+): Promise<void> {
+  // Import is done dynamically to avoid circular dependency
+  const [{ linkSessionToPR }, { getSessionId }] = await Promise.all([
+    import('../../utils/sessionStorage.js'),
+    import('../../bootstrap/state.js'),
+  ])
+  const sessionId = getSessionId()
+  if (!sessionId) return
+  await linkSessionToPR(
+    sessionId as `${string}-${string}-${string}-${string}-${string}`,
+    prInfo.prNumber,
+    prInfo.prUrl,
+    prInfo.prRepository,
+  )
+}
+
+/** Look up a PR (by number, or the current branch's) with gh and link the session to it. */
+async function linkSessionToCurrentPR(prRef?: string): Promise<void> {
+  const args = ['pr', 'view', ...(prRef ? [prRef] : []), '--json', 'url']
+  const { code, stdout } = await execFileNoThrow('gh', args, {
+    timeout: 5000,
+    preserveOutputOnError: false,
+    useCwd: true,
+  })
+  if (code !== 0) return
+  const url = (jsonParse(stdout) as { url?: string } | null)?.url
+  if (!url) return
+  const prInfo = parsePrUrl(url)
+  if (prInfo) await linkSessionToPRInfo(prInfo)
 }

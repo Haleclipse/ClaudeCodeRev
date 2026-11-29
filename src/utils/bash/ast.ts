@@ -1469,7 +1469,7 @@ function walkCommand(
       ? argv
           .map(a =>
             a === '' || /["'\\ \t\n$`;|&<>(){}*?[\]~#]/.test(a)
-              ? `'${a.replace(/'/g, "'\\''")}'`
+              ? `'${a.replaceAll("'", "'\\''")}'`
               : a,
           )
           .join(' ')

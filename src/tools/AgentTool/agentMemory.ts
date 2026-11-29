@@ -18,7 +18,7 @@ export type AgentMemoryScope = 'user' | 'project' | 'local'
  * types like "my-plugin:my-agent") with dashes.
  */
 function sanitizeAgentTypeForPath(agentType: string): string {
-  return agentType.replace(/:/g, '-')
+  return agentType.replaceAll(':', '-')
 }
 
 /**
