@@ -38,7 +38,7 @@ import { replaceUltraplanKeyword } from '../utils/ultraplan/keyword.js'
 // GrowthBook. Read at call time (cache is empty at module load).
 function getUltraplanTimeoutMs(): number {
   return (
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_ultraplan_timeout_seconds', 1800) *
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_ultraplan_timeout_seconds', 5400) *
     1000
   )
 }
