@@ -131,27 +131,6 @@ export function shouldClearSelectionOnKey(key: Key): boolean {
   return true
 }
 
-/**
- * Map a keypress to a selection focus move (keyboard extension). Only
- * shift extends — that's the universal text-selection modifier. cmd
- * (super) only arrives via kitty keyboard protocol — in most terminals
- * cmd+arrow is intercepted by the emulator and never reaches the pty, so
- * no super branch. shift+home/end covers line-edge jumps (and fn+shift+
- * left/right on mac laptops = shift+home/end). shift+opt (word-jump) not
- * yet implemented — falls through to shouldClearSelectionOnKey which
- * preserves (modified nav). Returns null for non-extend keys.
- */
-export function selectionFocusMoveForKey(key: Key): FocusMove | null {
-  if (!key.shift || key.meta) return null
-  if (key.leftArrow) return 'left'
-  if (key.rightArrow) return 'right'
-  if (key.upArrow) return 'up'
-  if (key.downArrow) return 'down'
-  if (key.home) return 'lineStart'
-  if (key.end) return 'lineEnd'
-  return null
-}
-
 export type WheelAccelState = {
   time: number
   mult: number
@@ -539,44 +518,40 @@ export function ScrollKeybindingHandler({
     { context: 'Scroll', isActive },
   )
 
-  // scroll:halfPage*/fullPage* have no default key bindings — ctrl+u/d/b/f
-  // all have real owners in normal mode (kill-line/exit/task:background/
-  // kill-agents). Transcript mode gets them via the isModal raw useInput
-  // below. These handlers stay for custom rebinds only.
+  // Runs a pager action by name (Scroll-context page keys, Transcript-context
+  // keys, and coalesced key-repeat in transcript mode).
+  function runPagerAction(action: ModalPagerAction): void {
+    const s = scrollRef.current
+    if (!s) return
+    const sticky = applyModalPagerAction(s, action, d =>
+      translateSelectionForJump(s, d),
+    )
+    if (sticky === null) return
+    onScroll?.(sticky, s)
+  }
+
+  // Key-repeat: stdin coalesces held-down printables into one multi-char
+  // string (e.g. 'jjj'); apply the action once per char.
+  function runRepeatedPagerInput(
+    input: string,
+    key: Pick<Key, 'ctrl' | 'meta' | 'shift'>,
+  ): boolean {
+    const action = modalPagerAction(input, key)
+    if (!action) return false
+    for (let i = 0; i < input.length; i++) runPagerAction(action)
+    return true
+  }
+
+  // scroll:halfPage*/fullPage* have no default key bindings in the Scroll
+  // context — ctrl+u/d/b/f all have real owners in normal mode (kill-line/
+  // exit/task:background/kill-agents). Transcript mode gets them from the
+  // Transcript context below. These handlers stay for custom rebinds only.
   useKeybindings(
     {
-      'scroll:halfPageUp': () => {
-        const s = scrollRef.current
-        if (!s) return
-        const d = -Math.max(1, Math.floor(s.getViewportHeight() / 2))
-        translateSelectionForJump(s, d)
-        const sticky = jumpBy(s, d)
-        onScroll?.(sticky, s)
-      },
-      'scroll:halfPageDown': () => {
-        const s = scrollRef.current
-        if (!s) return
-        const d = Math.max(1, Math.floor(s.getViewportHeight() / 2))
-        translateSelectionForJump(s, d)
-        const sticky = jumpBy(s, d)
-        onScroll?.(sticky, s)
-      },
-      'scroll:fullPageUp': () => {
-        const s = scrollRef.current
-        if (!s) return
-        const d = -Math.max(1, s.getViewportHeight())
-        translateSelectionForJump(s, d)
-        const sticky = jumpBy(s, d)
-        onScroll?.(sticky, s)
-      },
-      'scroll:fullPageDown': () => {
-        const s = scrollRef.current
-        if (!s) return
-        const d = Math.max(1, s.getViewportHeight())
-        translateSelectionForJump(s, d)
-        const sticky = jumpBy(s, d)
-        onScroll?.(sticky, s)
-      },
+      'scroll:halfPageUp': () => runPagerAction('halfPageUp'),
+      'scroll:halfPageDown': () => runPagerAction('halfPageDown'),
+      'scroll:fullPageUp': () => runPagerAction('fullPageUp'),
+      'scroll:fullPageDown': () => runPagerAction('fullPageDown'),
     },
     { context: 'Scroll', isActive },
   )
@@ -584,7 +559,8 @@ export function ScrollKeybindingHandler({
   // Modal pager keys — transcript mode only. less/tmux copy-mode lineage:
   // ctrl+u/d (half-page), ctrl+b/f (full-page), g/G (top/bottom). Tom's
   // resolution (2026-03-15): "In ctrl-o mode, ctrl-u, ctrl-d, etc. should
-  // roughly just work!" — transcript is the copy-mode container.
+  // roughly just work!" — transcript is the copy-mode container. Keys come
+  // from the Transcript keybinding context (rebindable in keybindings.json).
   //
   // Safe because the conflicting handlers aren't reachable here:
   //   ctrl+u → kill-line, ctrl+d → exit: PromptInput not mounted
@@ -597,18 +573,36 @@ export function ScrollKeybindingHandler({
   // anchorY already solve scroll-to-index. jumpToPrevTurn is the n/N
   // template. Single-shot via OVERSCAN_ROWS=80; two-phase was tried and
   // abandoned (❯ oscillation). See team memory scroll-copy-mode-design.md.
-  useInput(
-    (input, key, event) => {
-      const s = scrollRef.current
-      if (!s) return
-      const sticky = applyModalPagerAction(s, modalPagerAction(input, key), d =>
-        translateSelectionForJump(s, d),
-      )
-      if (sticky === null) return
-      onScroll?.(sticky, s)
-      event.stopImmediatePropagation()
+  useKeybindings(
+    {
+      'scroll:lineUp': () => runPagerAction('lineUp'),
+      'scroll:lineDown': () => runPagerAction('lineDown'),
+      'scroll:halfPageUp': () => runPagerAction('halfPageUp'),
+      'scroll:halfPageDown': () => runPagerAction('halfPageDown'),
+      'scroll:fullPageUp': () => runPagerAction('fullPageUp'),
+      'scroll:fullPageDown': () => runPagerAction('fullPageDown'),
+      'scroll:top': () => runPagerAction('top'),
+      'scroll:bottom': () => runPagerAction('bottom'),
     },
-    { isActive: isActive && isModal },
+    { context: 'Transcript', isActive: isActive && isModal },
+  )
+
+  // Keyboard selection extension (shift+arrows / shift+home/end by default).
+  // Without a selection the key is not consumed.
+  function extendSelection(move: FocusMove): false | void {
+    if (!selection.hasSelection()) return false
+    selection.moveFocus(move)
+  }
+  useKeybindings(
+    {
+      'selection:extendLeft': () => extendSelection('left'),
+      'selection:extendRight': () => extendSelection('right'),
+      'selection:extendUp': () => extendSelection('up'),
+      'selection:extendDown': () => extendSelection('down'),
+      'selection:extendLineStart': () => extendSelection('lineStart'),
+      'selection:extendLineEnd': () => extendSelection('lineEnd'),
+    },
+    { context: 'Scroll', isActive },
   )
 
   // Esc clears selection; any other keystroke also clears it (matches
@@ -624,6 +618,10 @@ export function ScrollKeybindingHandler({
   // via useKeybindings and consumes its event before reaching here.
   useInput(
     (input, key, event) => {
+      if (isModal && runRepeatedPagerInput(input, key)) {
+        event.stopImmediatePropagation()
+        return
+      }
       if (!selection.hasSelection()) return
       if (key.escape) {
         selection.clearSelection()
@@ -632,12 +630,6 @@ export function ScrollKeybindingHandler({
       }
       if (key.ctrl && !key.shift && !key.meta && input === 'c') {
         copyAndToast()
-        event.stopImmediatePropagation()
-        return
-      }
-      const move = selectionFocusMoveForKey(key)
-      if (move) {
-        selection.moveFocus(move)
         event.stopImmediatePropagation()
         return
       }
@@ -954,63 +946,26 @@ export type ModalPagerAction =
   | 'bottom'
 
 /**
- * Maps a keystroke to a modal pager action. Exported for testing.
- * Returns null for keys the modal pager doesn't handle (they fall through).
- *
- * ctrl+u/d/b/f are the less-lineage bindings. g/G are bare letters (only
- * safe when no prompt is mounted). G arrives as input='G' shift=false on
- * legacy terminals, or input='g' shift=true on kitty-protocol terminals.
- * Lowercase g needs the !shift guard so it doesn't also match kitty-G.
+ * Maps a coalesced key-repeat batch to a modal pager action. Exported for
+ * testing. Single keys go through the Transcript keybindings; this only
+ * handles multi-char input. Returns null for input the modal pager doesn't
+ * handle (it falls through).
  *
  * Key-repeat: stdin coalesces held-down printables into one multi-char
  * string (e.g. 'ggg'). Only uniform-char batches are handled — mixed input
- * like 'gG' isn't key-repeat. g/G are idempotent absolute jumps, so the
- * count is irrelevant (consuming the batch just prevents it from leaking
- * to the selection-clear-on-printable handler).
+ * like 'gG' isn't key-repeat. G arrives as input='G' shift=false on legacy
+ * terminals, or input='g' shift=true on kitty-protocol terminals. Lowercase
+ * g needs the !shift guard so it doesn't also match kitty-G.
  */
 export function modalPagerAction(
   input: string,
-  key: Pick<
-    Key,
-    'ctrl' | 'meta' | 'shift' | 'upArrow' | 'downArrow' | 'home' | 'end'
-  >,
+  key: Pick<Key, 'ctrl' | 'meta' | 'shift'>,
 ): ModalPagerAction | null {
-  if (key.meta) return null
-  // Special keys first — arrows/home/end arrive with empty or junk input,
-  // so these must be checked before any input-string logic. shift is
-  // reserved for selection-extend (selectionFocusMoveForKey); ctrl+home/end
-  // already has a useKeybindings route to scroll:top/bottom.
-  if (!key.ctrl && !key.shift) {
-    if (key.upArrow) return 'lineUp'
-    if (key.downArrow) return 'lineDown'
-    if (key.home) return 'top'
-    if (key.end) return 'bottom'
-  }
-  if (key.ctrl) {
-    if (key.shift) return null
-    switch (input) {
-      case 'u':
-        return 'halfPageUp'
-      case 'd':
-        return 'halfPageDown'
-      case 'b':
-        return 'fullPageUp'
-      case 'f':
-        return 'fullPageDown'
-      // emacs-style line scroll (less accepts both ctrl+n/p and ctrl+e/y).
-      // Works during search nav — fine-adjust after a jump without
-      // leaving modal. No !searchOpen gate on this useInput's isActive.
-      case 'n':
-        return 'lineDown'
-      case 'p':
-        return 'lineUp'
-      default:
-        return null
-    }
-  }
+  if (input.length < 2) return null
   // Bare letters. Key-repeat batches: only act on uniform runs.
   const c = input[0]
   if (!c || input !== c.repeat(input.length)) return null
+  if (key.ctrl || key.meta) return null
   // kitty sends G as input='g' shift=true; legacy as 'G' shift=false.
   // Check BEFORE the shift-gate so both hit 'bottom'.
   if (c === 'G' || (c === 'g' && key.shift)) return 'bottom'
@@ -1025,8 +980,7 @@ export function modalPagerAction(
       return 'lineDown'
     case 'k':
       return 'lineUp'
-    // less: space = page down, b = page up. ctrl+b already maps above;
-    // bare b is the less-native version.
+    // less: space = page down, b = page up.
     case ' ':
       return 'fullPageDown'
     case 'b':
