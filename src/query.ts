@@ -203,6 +203,9 @@ export type QueryParams = {
   // from cumulative API usage. See configureTaskBudgetParams in claude.ts.
   taskBudget?: { total: number }
   deps?: QueryDeps
+  // Set when this query continues an asyncRewake stop-hook wake-up, so the
+  // Stop hook input carries stop_hook_active
+  stopHookActive?: boolean
 }
 
 // -- query loop state
@@ -277,7 +280,7 @@ async function* queryLoop(
     toolUseContext: params.toolUseContext,
     maxOutputTokensOverride: params.maxOutputTokensOverride,
     autoCompactTracking: undefined,
-    stopHookActive: undefined,
+    stopHookActive: params.stopHookActive,
     maxOutputTokensRecoveryCount: 0,
     hasAttemptedReactiveCompact: false,
     turnCount: 1,
@@ -1208,7 +1211,7 @@ async function* queryLoop(
             hasAttemptedReactiveCompact: true,
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
-            stopHookActive: undefined,
+            stopHookActive,
             turnCount,
             transition: { reason: 'reactive_compact_retry' },
           }
@@ -1262,7 +1265,7 @@ async function* queryLoop(
               hasAttemptedReactiveCompact,
               maxOutputTokensOverride: escalatedTo,
               pendingToolUseSummary: undefined,
-              stopHookActive: undefined,
+              stopHookActive,
               turnCount,
               transition: { reason: 'max_output_tokens_escalate' },
             }
@@ -1291,7 +1294,7 @@ async function* queryLoop(
             hasAttemptedReactiveCompact,
             maxOutputTokensOverride: undefined,
             pendingToolUseSummary: undefined,
-            stopHookActive: undefined,
+            stopHookActive,
             turnCount,
             transition: {
               reason: 'max_output_tokens_recovery',
@@ -1331,6 +1334,16 @@ async function* queryLoop(
       }
 
       if (stopHookResult.blockingErrors.length > 0) {
+        const nextTurnCount = turnCount + 1
+        // Check maxTurns before continuing after a blocking stop hook
+        if (maxTurns && nextTurnCount > maxTurns) {
+          yield createAttachmentMessage({
+            type: 'max_turns_reached',
+            maxTurns,
+            turnCount: nextTurnCount,
+          })
+          return { reason: 'max_turns', turnCount: nextTurnCount }
+        }
         const next: State = {
           messages: [
             ...messagesForQuery,
@@ -1349,7 +1362,7 @@ async function* queryLoop(
           maxOutputTokensOverride: undefined,
           pendingToolUseSummary: undefined,
           stopHookActive: true,
-          turnCount,
+          turnCount: nextTurnCount,
           transition: { reason: 'stop_hook_blocking' },
         }
         state = next

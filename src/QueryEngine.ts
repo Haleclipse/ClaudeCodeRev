@@ -238,6 +238,7 @@ export class QueryEngine {
     options?: {
       uuid?: string
       isMeta?: boolean
+      stopHookActive?: boolean
       fileAttachments?: InboundAttachment[]
     },
   ): AsyncGenerator<SDKMessage, void, unknown> {
@@ -858,6 +859,7 @@ export class QueryEngine {
         querySource: 'sdk',
         maxTurns,
         taskBudget,
+        stopHookActive: options?.stopHookActive,
       }),
       terminal,
     )) {
@@ -1441,6 +1443,7 @@ export async function* ask({
   prompt,
   promptUuid,
   isMeta,
+  stopHookActive,
   fileAttachments,
   cwd,
   tools,
@@ -1476,6 +1479,7 @@ export async function* ask({
   prompt: string | Array<ContentBlockParam>
   promptUuid?: string
   isMeta?: boolean
+  stopHookActive?: boolean
   fileAttachments?: InboundAttachment[]
   cwd: string
   tools: Tools
@@ -1552,6 +1556,7 @@ export async function* ask({
     yield* engine.submitMessage(prompt, {
       uuid: promptUuid,
       isMeta,
+      stopHookActive,
       fileAttachments,
     })
   } finally {
