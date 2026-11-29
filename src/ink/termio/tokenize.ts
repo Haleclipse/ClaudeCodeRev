@@ -158,6 +158,15 @@ function tokenize(
             tokens.push({ type: 'text', value: '\x7f' })
             textStart = i
           }
+        } else if (code < 0x20 && data.length < 64) {
+          // In short chunks (under 64 chars), any other C0 control char is its
+          // own text token (CR LF as one "\r"), so e.g. Ctrl+J is not merged
+          // into adjacent text.
+          flushText()
+          i++
+          if (code === 0x0d && data.charCodeAt(i) === 0x0a) i++
+          tokens.push({ type: 'text', value: String.fromCharCode(code) })
+          textStart = i
         } else {
           i++
         }
@@ -180,6 +189,16 @@ function tokenize(
           // 'O' - SS3
           result.state = 'ss3'
           i++
+        } else if (
+          x10Mouse &&
+          (code === 0x20 || code === 0x0d || code === 0x0a || code === 0x09)
+        ) {
+          // ESC + space / CR / LF / Tab (ESC-prefixed alt encoding) - emit as
+          // a text token
+          i++
+          tokens.push({ type: 'text', value: data.slice(seqStart, i) })
+          result.state = 'ground'
+          textStart = i
         } else if (isCSIIntermediate(code)) {
           // Intermediate byte (e.g., ESC ( for charset) - continue buffering
           result.state = 'escapeIntermediate'
@@ -200,6 +219,12 @@ function tokenize(
           seqStart = i
           result.state = 'escape'
           i++
+        } else if (code < 0x20) {
+          // ESC + other control char - emit both as a text token
+          i++
+          tokens.push({ type: 'text', value: data.slice(seqStart, i) })
+          result.state = 'ground'
+          textStart = i
         } else {
           // Invalid - treat ESC as text
           result.state = 'ground'
