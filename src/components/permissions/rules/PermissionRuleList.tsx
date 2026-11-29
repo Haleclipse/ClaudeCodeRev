@@ -418,6 +418,8 @@ export function PermissionRuleList({
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    handleKeyDown: searchHandleKeyDown,
+    handlePaste: searchHandlePaste,
   } = useSearchInput({
     isActive: isSearchModeActive && isSearchMode,
     onExit: () => {
@@ -429,7 +431,10 @@ export function PermissionRuleList({
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (!isSearchModeActive) return
-      if (isSearchMode) return
+      if (isSearchMode) {
+        searchHandleKeyDown(e)
+        return
+      }
       if (e.ctrl || e.meta) return
 
       // Enter search mode with '/' or any printable character.
@@ -455,7 +460,7 @@ export function PermissionRuleList({
         setSearchQuery(e.key)
       }
     },
-    [isSearchModeActive, isSearchMode, setSearchQuery],
+    [isSearchModeActive, isSearchMode, searchHandleKeyDown, setSearchQuery],
   )
 
   const handleToolSelect = useCallback(
@@ -736,7 +741,11 @@ export function PermissionRuleList({
     !!removingDirectory
 
   return (
-    <Box flexDirection="column" onKeyDown={handleKeyDown}>
+    <Box
+      flexDirection="column"
+      onKeyDown={handleKeyDown}
+      onPaste={searchHandlePaste}
+    >
       <Pane color="permission">
         <Tabs
           title="Permissions:"

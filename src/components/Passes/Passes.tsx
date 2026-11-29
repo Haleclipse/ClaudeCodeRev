@@ -4,8 +4,8 @@ import type { CommandResultDisplay } from '../../commands.js'
 import { TEARDROP_ASTERISK } from '../../constants/figures.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { setClipboard } from '../../ink/termio/osc.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- enter to copy link
-import { Box, Link, Text, useInput } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { Box, Link, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { logEvent } from '../../services/analytics/index.js'
 import {
@@ -54,15 +54,18 @@ export function Passes({ onDone }: Props): React.ReactNode {
 
   useKeybinding('confirm:no', handleCancel, { context: 'Confirmation' })
 
-  useInput((_input, key) => {
-    if (key.return && referralLink) {
+  // Enter copies the referral link
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta) return
+    if (e.key === 'return' && referralLink) {
+      e.preventDefault()
       void setClipboard(referralLink).then(raw => {
         if (raw) process.stdout.write(raw)
         logEvent('tengu_guest_passes_link_copied', {})
         onDone(`Referral link copied to clipboard!`)
       })
     }
-  })
+  }
 
   useEffect(() => {
     async function loadPassesData() {
@@ -131,7 +134,13 @@ export function Passes({ onDone }: Props): React.ReactNode {
   if (loading) {
     return (
       <Pane>
-        <Box flexDirection="column" gap={1}>
+        <Box
+          flexDirection="column"
+          gap={1}
+          tabIndex={0}
+          autoFocus
+          onKeyDown={handleKeyDown}
+        >
           <Text dimColor>Loading guest pass information…</Text>
           <Text dimColor italic>
             {exitState.pending ? (
@@ -148,7 +157,13 @@ export function Passes({ onDone }: Props): React.ReactNode {
   if (!isAvailable) {
     return (
       <Pane>
-        <Box flexDirection="column" gap={1}>
+        <Box
+          flexDirection="column"
+          gap={1}
+          tabIndex={0}
+          autoFocus
+          onKeyDown={handleKeyDown}
+        >
           <Text>Guest passes are not currently available.</Text>
           <Text dimColor italic>
             {exitState.pending ? (
@@ -199,7 +214,13 @@ export function Passes({ onDone }: Props): React.ReactNode {
 
   return (
     <Pane>
-      <Box flexDirection="column" gap={1}>
+      <Box
+        flexDirection="column"
+        gap={1}
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+      >
         <Text color="permission">Guest passes · {availableCount} left</Text>
 
         <Box flexDirection="row" marginLeft={2}>

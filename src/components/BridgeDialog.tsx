@@ -14,8 +14,8 @@ import {
   BRIDGE_READY_INDICATOR,
 } from '../constants/figures.js'
 import { useRegisterOverlay } from '../context/overlayContext.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- raw 'd' key for disconnect, not a configurable keybinding action
-import { Box, Text, useInput } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../state/AppState.js'
 import { saveGlobalConfig } from '../utils/config.js'
@@ -84,8 +84,10 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
     { context: 'Confirmation' },
   )
 
-  useInput(input => {
-    if (input === 'd') {
+  // Raw 'd' key for disconnect, not a configurable keybinding action
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'd' && !e.ctrl && !e.meta) {
+      e.preventDefault()
       // Persist opt-out only for CLI-flag/command-activated bridge.
       // Config-driven and GB-auto-connect users get session-only disconnect
       // — writing false would silently undo a Settings choice or opt a
@@ -102,7 +104,7 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
       })
       onDone()
     }
-  })
+  }
 
   const { label: statusLabel, color: statusColor } = getBridgeStatus({
     error,
@@ -131,7 +133,13 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
 
   return (
     <Dialog title="Remote Control" onCancel={onDone} hideInputGuide>
-      <Box flexDirection="column" gap={1}>
+      <Box
+        flexDirection="column"
+        gap={1}
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+      >
         <Box flexDirection="column">
           <Text>
             <Text color={statusColor}>

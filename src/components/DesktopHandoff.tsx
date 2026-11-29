@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { CommandResultDisplay } from '../commands.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- raw input for "any key" dismiss and y/n prompt
-import { Box, Text, useInput } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import { Box, Text } from '../ink.js'
 import { openBrowser } from '../utils/browser.js'
 import {
   getDesktopInstallStatus,
@@ -44,27 +44,32 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
   const [error, setError] = useState<string | null>(null)
   const [downloadMessage, setDownloadMessage] = useState<string>('')
 
-  // Handle keyboard input for error and prompt-download states
-  useInput(input => {
+  // Handle keyboard input for error and prompt-download states: raw keys for
+  // "any key" dismiss and the y/n prompt
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta) return
     if (state === 'error') {
+      e.preventDefault()
       onDone(error ?? 'Unknown error', { display: 'system' })
       return
     }
     if (state === 'prompt-download') {
-      if (input === 'y' || input === 'Y') {
+      if ((e.key === 'y' || e.key === 'Y') && !e.ctrl && !e.meta) {
+        e.preventDefault()
         openBrowser(getDownloadUrl()).catch(() => {})
         onDone(
           `Starting download. Re-run /desktop once you\u2019ve installed the app.\nLearn more at ${DESKTOP_DOCS_URL}`,
           { display: 'system' },
         )
-      } else if (input === 'n' || input === 'N') {
+      } else if ((e.key === 'n' || e.key === 'N') && !e.ctrl && !e.meta) {
+        e.preventDefault()
         onDone(
           `The desktop app is required for /desktop. Learn more at ${DESKTOP_DOCS_URL}`,
           { display: 'system' },
         )
       }
     }
-  })
+  }
 
   useEffect(() => {
     async function performHandoff(): Promise<void> {
@@ -122,7 +127,13 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
 
   if (state === 'error') {
     return (
-      <Box flexDirection="column" paddingX={2}>
+      <Box
+        flexDirection="column"
+        paddingX={2}
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+      >
         <Text color="error">Error: {error}</Text>
         <Text dimColor>Press any key to continue…</Text>
       </Box>
@@ -131,7 +142,13 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
 
   if (state === 'prompt-download') {
     return (
-      <Box flexDirection="column" paddingX={2}>
+      <Box
+        flexDirection="column"
+        paddingX={2}
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+      >
         <Text>{downloadMessage}</Text>
         <Text>Download now? (y/n)</Text>
       </Box>

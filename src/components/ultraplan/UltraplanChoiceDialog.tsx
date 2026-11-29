@@ -8,7 +8,9 @@ import { getSessionId } from '../../bootstrap/state.js'
 import { clearConversation } from '../../commands/clear/conversation.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
-import { Box, Text, useInput, wrapText } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { WheelEvent } from '../../ink/events/wheel-event.js'
+import { Box, Text, wrapText } from '../../ink.js'
 import type { MemorySelector } from '../../memdir/memorySelector.js'
 import type { ToolResultDedupState } from '../../services/tools/dedupToolResults.js'
 import { useSetAppState } from '../../state/AppState.js'
@@ -44,6 +46,7 @@ type Props = {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
   readFileState: FileStateCache
   memorySelector?: MemorySelector
+  sessionEnvVars?: Map<string, string>
   getAppState: () => AppState
   setConversationId: (id: UUID) => void
   resultDedupState?: ToolResultDedupState
@@ -61,6 +64,7 @@ export function UltraplanChoiceDialog({
   setMessages,
   readFileState,
   memorySelector,
+  sessionEnvVars,
   getAppState,
   setConversationId,
   resultDedupState,
@@ -96,6 +100,7 @@ export function UltraplanChoiceDialog({
           setMessages,
           readFileState,
           memorySelector,
+          sessionEnvVars,
           getAppState,
           setAppState,
           setConversationId,
@@ -168,17 +173,27 @@ export function UltraplanChoiceDialog({
   const scrollable = lines.length > maxVisibleLines
   // REPL's ScrollKeybindingHandler is inactive while this dialog is focused,
   // so wheel and ctrl+u/ctrl+d scroll the preview here.
-  useInput((input, key) => {
+  function scrollBy(delta: number): void {
     if (!scrollable) return
+    setScrollOffset(offset => Math.max(0, Math.min(offset + delta, maxOffset)))
+  }
+
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (!e.ctrl || e.meta) return
     const halfPage = Math.max(1, Math.floor(maxVisibleLines / 2))
-    if ((key.ctrl && input === 'd') || key.wheelDown) {
-      const step = key.wheelDown ? 3 : halfPage
-      setScrollOffset(offset => Math.min(offset + step, maxOffset))
-    } else if ((key.ctrl && input === 'u') || key.wheelUp) {
-      const step = key.wheelUp ? 3 : halfPage
-      setScrollOffset(offset => Math.max(offset - step, 0))
+    if (e.key === 'd') {
+      e.preventDefault()
+      scrollBy(halfPage)
+    } else if (e.key === 'u') {
+      e.preventDefault()
+      scrollBy(-halfPage)
     }
-  })
+  }
+
+  function handleWheel(e: WheelEvent): void {
+    e.preventDefault()
+    scrollBy(e.deltaY > 0 ? 3 : -3)
+  }
 
   const visibleText = lines
     .slice(scrollOffset, scrollOffset + maxVisibleLines)
@@ -194,7 +209,12 @@ export function UltraplanChoiceDialog({
       isCancelActive={false}
       hideInputGuide
     >
-      <Box flexDirection="column" marginBottom={1}>
+      <Box
+        flexDirection="column"
+        marginBottom={1}
+        onKeyDown={handleKeyDown}
+        onWheel={handleWheel}
+      >
         <Box flexDirection="column" marginBottom={1}>
           <Text>{visibleText}</Text>
           {scrollable && (

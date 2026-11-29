@@ -269,12 +269,16 @@ export function Config({
   // Set on first user-visible change; gates revertChanges() on Escape so
   // opening-then-closing doesn't trigger redundant disk writes.
   const isDirty = React.useRef(false)
+  // Not read anywhere.
+  const _gatedRef = React.useRef(false)
   const [showThinkingWarning, setShowThinkingWarning] = useState(false)
   const [showSubmenu, setShowSubmenu] = useState<SubMenu | null>(null)
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
     cursorOffset: searchCursorOffset,
+    handleKeyDown: handleSearchKeyDown,
+    handlePaste: handleSearchPaste,
   } = useSearchInput({
     isActive: isSearchMode && showSubmenu === null && !headerFocused,
     onExit: () => setIsSearchMode(false),
@@ -1736,8 +1740,10 @@ export function Config({
     (e: KeyboardEvent) => {
       if (showSubmenu !== null) return
       if (headerFocused) return
-      // Search mode: Esc clears then exits, Enter/↓ moves to the list.
+      // Search mode: keys go to useSearchInput first; Esc clears then exits,
+      // Enter/↓ moves to the list.
       if (isSearchMode) {
+        handleSearchKeyDown(e)
         if (e.key === 'escape') {
           e.preventDefault()
           if (searchQuery.length > 0) {
@@ -1747,7 +1753,7 @@ export function Config({
           }
           return
         }
-        if (e.key === 'return' || e.key === 'down' || e.key === 'wheeldown') {
+        if (e.key === 'return' || e.key === 'down') {
           e.preventDefault()
           setIsSearchMode(false)
           setSelectedIndex(0)
@@ -1763,12 +1769,8 @@ export function Config({
         toggleSetting()
         return
       }
-      // Fallback: printable characters (other than those bound to actions)
-      // enter search mode. Carve out j/k// — useKeybindings (still on the
-      // useInput path) consumes these via stopImmediatePropagation, but
-      // onKeyDown dispatches independently so we must skip them explicitly.
+      // Fallback: printable characters enter search mode.
       if (e.ctrl || e.meta) return
-      if (e.key === 'j' || e.key === 'k' || e.key === '/') return
       if (e.key.length === 1 && e.key !== ' ') {
         e.preventDefault()
         setIsSearchMode(true)
@@ -1781,6 +1783,7 @@ export function Config({
       isSearchMode,
       searchQuery,
       setSearchQuery,
+      handleSearchKeyDown,
       toggleSetting,
     ],
   )
@@ -1792,6 +1795,7 @@ export function Config({
       tabIndex={0}
       autoFocus
       onKeyDown={handleKeyDown}
+      onPaste={handleSearchPaste}
     >
       {showSubmenu === 'Theme' ? (
         <>

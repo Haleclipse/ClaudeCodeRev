@@ -13,7 +13,8 @@ import {
 } from 'src/utils/messages.js'
 import type { CommandResultDisplay } from '../commands.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
-import { Box, Text, useInput } from '../ink.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { queryHaiku } from '../services/api/claude.js'
 import { startsWithApiErrorPrefix } from '../services/api/errors.js'
@@ -315,19 +316,8 @@ export function Feedback({
 
   // Handle cancel - this will be called by Dialog's automatic Esc handling
   const handleCancel = useCallback(() => {
-    // Don't cancel when done - let other keys close the dialog
-    if (step === 'done') {
-      if (error) {
-        onDone('Error submitting feedback / bug report', {
-          display: 'system',
-        })
-      } else {
-        onDone('Feedback / bug report submitted', { display: 'system' })
-      }
-      return
-    }
     onDone('Feedback / bug report cancelled', { display: 'system' })
-  }, [step, error, onDone])
+  }, [onDone])
 
   // During text input, use Settings context where only Escape (not 'n') triggers confirm:no.
   // This allows typing 'n' in the text field while still supporting Escape to cancel.
@@ -336,10 +326,16 @@ export function Feedback({
     isActive: step === 'userInput',
   })
 
-  useInput((input, key) => {
+  // Done, or failed outside the input step: any key closes the dialog
+  // (Esc included, so Dialog's own cancel is off)
+  const isFinished = step === 'done' || (error && step !== 'userInput')
+
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta) return
     // Allow any key press to close the dialog when done or when there's an error
     if (step === 'done') {
-      if (key.return && title) {
+      e.preventDefault()
+      if (e.key === 'return' && title) {
         // Open GitHub issue URL when Enter is pressed
         const issueUrl = createGitHubIssueUrl(
           feedbackId ?? '',
@@ -362,152 +358,161 @@ export function Feedback({
     // When in userInput step with error, allow user to edit and retry
     // (don't close on any keypress - they can still press Esc to cancel)
     if (error && step !== 'userInput') {
+      e.preventDefault()
       onDone('Error submitting feedback / bug report', {
         display: 'system',
       })
       return
     }
 
-    if (step === 'consent' && (key.return || input === ' ')) {
+    if (step === 'consent' && (e.key === 'return' || e.key === ' ')) {
+      e.preventDefault()
       void submitReport()
     }
-  })
+  }
 
   return (
-    <Dialog
-      title="Submit Feedback / Bug Report"
-      onCancel={handleCancel}
-      isCancelActive={step !== 'userInput'}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : step === 'userInput' ? (
-          <Byline>
-            <KeyboardShortcutHint chord="enter" action="continue" />
-            <ConfigurableShortcutHint
-              action="confirm:no"
-              context="Confirmation"
-              fallback="Esc"
-              description="cancel"
-            />
-          </Byline>
-        ) : step === 'consent' ? (
-          <Byline>
-            <KeyboardShortcutHint chord="enter" action="submit" />
-            <ConfigurableShortcutHint
-              action="confirm:no"
-              context="Confirmation"
-              fallback="Esc"
-              description="cancel"
-            />
-          </Byline>
-        ) : null
-      }
+    <Box
+      flexDirection="column"
+      tabIndex={0}
+      autoFocus
+      onKeyDown={handleKeyDown}
     >
-      {step === 'userInput' && (
-        <Box flexDirection="column" gap={1}>
-          <Text>Describe the issue below:</Text>
-          <TextInput
-            value={description}
-            onChange={value => {
-              setDescription(value)
-              // Clear error when user starts editing to allow retry
-              if (error) {
-                setError(null)
+      <Dialog
+        title="Submit Feedback / Bug Report"
+        onCancel={handleCancel}
+        isCancelActive={step !== 'userInput' && !isFinished}
+        inputGuide={exitState =>
+          exitState.pending ? (
+            <Text>Press {exitState.keyName} again to exit</Text>
+          ) : step === 'userInput' ? (
+            <Byline>
+              <KeyboardShortcutHint chord="enter" action="continue" />
+              <ConfigurableShortcutHint
+                action="confirm:no"
+                context="Confirmation"
+                fallback="Esc"
+                description="cancel"
+              />
+            </Byline>
+          ) : step === 'consent' ? (
+            <Byline>
+              <KeyboardShortcutHint chord="enter" action="submit" />
+              <ConfigurableShortcutHint
+                action="confirm:no"
+                context="Confirmation"
+                fallback="Esc"
+                description="cancel"
+              />
+            </Byline>
+          ) : null
+        }
+      >
+        {step === 'userInput' && (
+          <Box flexDirection="column" gap={1}>
+            <Text>Describe the issue below:</Text>
+            <TextInput
+              value={description}
+              onChange={value => {
+                setDescription(value)
+                // Clear error when user starts editing to allow retry
+                if (error) {
+                  setError(null)
+                }
+              }}
+              columns={textInputColumns}
+              onSubmit={() => setStep('consent')}
+              onExitMessage={() =>
+                onDone('Feedback cancelled', { display: 'system' })
               }
-            }}
-            columns={textInputColumns}
-            onSubmit={() => setStep('consent')}
-            onExitMessage={() =>
-              onDone('Feedback cancelled', { display: 'system' })
-            }
-            cursorOffset={cursorOffset}
-            onChangeCursorOffset={setCursorOffset}
-            showCursor
-          />
-          {error && (
-            <Box flexDirection="column" gap={1}>
-              <Text color="error">{error}</Text>
-              <Text dimColor>
-                Edit and press Enter to retry, or Esc to cancel
-              </Text>
-            </Box>
-          )}
-        </Box>
-      )}
-
-      {step === 'consent' && (
-        <Box flexDirection="column">
-          <Text>This report will include:</Text>
-          <Box marginLeft={2} flexDirection="column">
-            <Text>
-              - Your feedback / bug description:{' '}
-              <Text dimColor>{description}</Text>
-            </Text>
-            <Text>
-              - Environment info:{' '}
-              <Text dimColor>
-                {env.platform}, {env.terminal}, v{MACRO.VERSION}
-              </Text>
-            </Text>
-            {envInfo.gitState && (
-              <Text>
-                - Git repo metadata:{' '}
+              cursorOffset={cursorOffset}
+              onChangeCursorOffset={setCursorOffset}
+              showCursor
+            />
+            {error && (
+              <Box flexDirection="column" gap={1}>
+                <Text color="error">{error}</Text>
                 <Text dimColor>
-                  {envInfo.gitState.branchName}
-                  {envInfo.gitState.commitHash
-                    ? `, ${envInfo.gitState.commitHash.slice(0, 7)}`
-                    : ''}
-                  {envInfo.gitState.remoteUrl
-                    ? ` @ ${envInfo.gitState.remoteUrl}`
-                    : ''}
-                  {!envInfo.gitState.isHeadOnRemote && ', not synced'}
-                  {!envInfo.gitState.isClean && ', has local changes'}
+                  Edit and press Enter to retry, or Esc to cancel
+                </Text>
+              </Box>
+            )}
+          </Box>
+        )}
+
+        {step === 'consent' && (
+          <Box flexDirection="column">
+            <Text>This report will include:</Text>
+            <Box marginLeft={2} flexDirection="column">
+              <Text>
+                - Your feedback / bug description:{' '}
+                <Text dimColor>{description}</Text>
+              </Text>
+              <Text>
+                - Environment info:{' '}
+                <Text dimColor>
+                  {env.platform}, {env.terminal}, v{MACRO.VERSION}
                 </Text>
               </Text>
+              {envInfo.gitState && (
+                <Text>
+                  - Git repo metadata:{' '}
+                  <Text dimColor>
+                    {envInfo.gitState.branchName}
+                    {envInfo.gitState.commitHash
+                      ? `, ${envInfo.gitState.commitHash.slice(0, 7)}`
+                      : ''}
+                    {envInfo.gitState.remoteUrl
+                      ? ` @ ${envInfo.gitState.remoteUrl}`
+                      : ''}
+                    {!envInfo.gitState.isHeadOnRemote && ', not synced'}
+                    {!envInfo.gitState.isClean && ', has local changes'}
+                  </Text>
+                </Text>
+              )}
+              <Text>- Current session transcript</Text>
+            </Box>
+            <Box marginTop={1}>
+              <Text wrap="wrap" dimColor>
+                We will use your feedback to debug related issues or to improve{' '}
+                Claude Code&apos;s functionality (eg. to reduce the risk of bugs
+                occurring in the future).
+              </Text>
+            </Box>
+            <Box marginTop={1}>
+              <Text>
+                Press <Text bold>Enter</Text> to confirm and submit.
+              </Text>
+            </Box>
+          </Box>
+        )}
+
+        {step === 'submitting' && (
+          <Box flexDirection="row" gap={1}>
+            <Text>Submitting report…</Text>
+          </Box>
+        )}
+
+        {step === 'done' && (
+          <Box flexDirection="column">
+            {error ? (
+              <Text color="error">{error}</Text>
+            ) : (
+              <Text color="success">Thank you for your report!</Text>
             )}
-            <Text>- Current session transcript</Text>
+            {feedbackId && <Text dimColor>Feedback ID: {feedbackId}</Text>}
+            <Box marginTop={1}>
+              <Text>Press </Text>
+              <Text bold>Enter </Text>
+              <Text>
+                to open your browser and draft a GitHub issue, or any other key to
+                close.
+              </Text>
+            </Box>
           </Box>
-          <Box marginTop={1}>
-            <Text wrap="wrap" dimColor>
-              We will use your feedback to debug related issues or to improve{' '}
-              Claude Code&apos;s functionality (eg. to reduce the risk of bugs
-              occurring in the future).
-            </Text>
-          </Box>
-          <Box marginTop={1}>
-            <Text>
-              Press <Text bold>Enter</Text> to confirm and submit.
-            </Text>
-          </Box>
-        </Box>
-      )}
-
-      {step === 'submitting' && (
-        <Box flexDirection="row" gap={1}>
-          <Text>Submitting report…</Text>
-        </Box>
-      )}
-
-      {step === 'done' && (
-        <Box flexDirection="column">
-          {error ? (
-            <Text color="error">{error}</Text>
-          ) : (
-            <Text color="success">Thank you for your report!</Text>
-          )}
-          {feedbackId && <Text dimColor>Feedback ID: {feedbackId}</Text>}
-          <Box marginTop={1}>
-            <Text>Press </Text>
-            <Text bold>Enter </Text>
-            <Text>
-              to open your browser and draft a GitHub issue, or any other key to
-              close.
-            </Text>
-          </Box>
-        </Box>
-      )}
-    </Dialog>
+        )}
+      </Dialog>
+    </Box>
   )
 }
 

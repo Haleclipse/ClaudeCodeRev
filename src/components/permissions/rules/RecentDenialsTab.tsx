@@ -1,11 +1,11 @@
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- 'r' is a view-specific key, not a global keybinding
 import {
   type AutoModeDenial,
   useAutoModeDenials,
 } from '../../../context/autoModeDenials.js'
-import { Box, Text, useInput } from '../../../ink.js'
+import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
+import { Box, Text } from '../../../ink.js'
 import { Select } from '../../CustomSelect/select.js'
 import { StatusIcon } from '../../design-system/StatusIcon.js'
 import { useTabHeaderFocus } from '../../design-system/Tabs.js'
@@ -56,26 +56,27 @@ export function RecentDenialsTab({
     setFocusedIdx(Number(value))
   }, [])
 
-  useInput(
-    (input, _key) => {
-      if (input === 'r') {
-        setRetry(prev => {
-          const next = new Set(prev)
-          if (next.has(focusedIdx)) next.delete(focusedIdx)
-          else next.add(focusedIdx)
-          return next
-        })
-        // Retry implies approve
-        setApproved(prev => {
-          if (prev.has(focusedIdx)) return prev
-          const next = new Set(prev)
-          next.add(focusedIdx)
-          return next
-        })
-      }
-    },
-    { isActive: denials.length > 0 },
-  )
+  // 'r' is a view-specific key, not a global keybinding. Bubbles up from the
+  // Select below; ignored while the tab header is focused.
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (headerFocused) return
+    if (e.ctrl || e.meta || e.shift) return
+    if (e.key !== 'r') return
+    e.preventDefault()
+    setRetry(prev => {
+      const next = new Set(prev)
+      if (next.has(focusedIdx)) next.delete(focusedIdx)
+      else next.add(focusedIdx)
+      return next
+    })
+    // Retry implies approve
+    setApproved(prev => {
+      if (prev.has(focusedIdx)) return prev
+      const next = new Set(prev)
+      next.add(focusedIdx)
+      return next
+    })
+  }
 
   if (denials.length === 0) {
     return (
@@ -102,7 +103,7 @@ export function RecentDenialsTab({
   })
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" onKeyDown={handleKeyDown}>
       <Text>Commands recently denied by the auto mode classifier.</Text>
       <Box marginTop={1}>
         <Select

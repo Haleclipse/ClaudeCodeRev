@@ -3,7 +3,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { Box, Link, Text, useInput } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { Box, Link, Text } from '../../ink.js'
 import {
   type AccountSettings,
   calculateShouldShowGrove,
@@ -323,14 +324,19 @@ export function PrivacySettingsDialog({
     logEvent('tengu_grove_privacy_settings_viewed', {})
   }, [])
 
-  useInput(async (input, key) => {
+  function handleKeyDown(e: KeyboardEvent): void {
+    if (e.ctrl || e.meta) return
     // Toggle the setting when enter/tab/space is pressed
-    if (!domainExcluded && (key.tab || key.return || input === ' ')) {
+    if (
+      !domainExcluded &&
+      (e.key === 'tab' || e.key === 'return' || e.key === ' ')
+    ) {
+      e.preventDefault()
       const newValue = !groveEnabled
       setGroveEnabled(newValue)
-      await updateGroveSettings(newValue)
+      void updateGroveSettings(newValue)
     }
-  })
+  }
 
   let valueComponent = <Text color="error">false</Text>
   if (domainExcluded) {
@@ -359,16 +365,24 @@ export function PrivacySettingsDialog({
         )
       }
     >
-      <Text>
-        Review and manage your privacy settings at{' '}
-        <Link url={'https://claude.ai/settings/data-privacy-controls'}></Link>
-      </Text>
+      <Box
+        flexDirection="column"
+        gap={1}
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+      >
+        <Text>
+          Review and manage your privacy settings at{' '}
+          <Link url={'https://claude.ai/settings/data-privacy-controls'}></Link>
+        </Text>
 
-      <Box>
-        <Box width={44}>
-          <Text bold>Help improve Claude</Text>
+        <Box>
+          <Box width={44}>
+            <Text bold>Help improve Claude</Text>
+          </Box>
+          <Box>{valueComponent}</Box>
         </Box>
-        <Box>{valueComponent}</Box>
       </Box>
     </Dialog>
   )

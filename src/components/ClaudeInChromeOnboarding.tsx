@@ -1,7 +1,6 @@
 import React from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- enter to continue
-import { Box, Link, Newline, Text, useInput } from '../ink.js'
+import { Box, Link, Newline, Text } from '../ink.js'
 import { isChromeExtensionInstalled } from '../utils/claudeInChrome/setup.js'
 import { saveGlobalConfig } from '../utils/config.js'
 import { logError } from '../utils/log.js'
@@ -25,20 +24,25 @@ export function ClaudeInChromeOnboarding({ onDone }: Props): React.ReactNode {
     })
   }, [])
 
-  // Handle Enter to continue
-  useInput((_input, key) => {
-    if (key.return) {
-      onDone()
-    }
-  })
-
   return (
     <Dialog
       title="Claude in Chrome (Beta)"
       onCancel={onDone}
       color="chromeYellow"
     >
-      <Box flexDirection="column" gap={1}>
+      <Box
+        flexDirection="column"
+        gap={1}
+        tabIndex={0}
+        autoFocus
+        // Handle Enter to continue
+        onKeyDown={e => {
+          if (e.key === 'return' && !e.ctrl && !e.meta) {
+            e.preventDefault()
+            onDone()
+          }
+        }}
+      >
         <Text>
           Claude in Chrome works with the Chrome extension to let you control
           your browser directly from Claude Code. You can navigate websites,
