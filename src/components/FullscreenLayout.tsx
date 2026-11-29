@@ -240,7 +240,7 @@ export function countUnseenAssistantTurns(
 function assistantHasVisibleText(m: Message): boolean {
   if (m.type !== 'assistant') return false
   for (const b of m.message.content) {
-    if (b.type === 'text' && b.text.trim() !== '') return true
+    if (b.type === 'text' && b.text?.trim()) return true
   }
   return false
 }

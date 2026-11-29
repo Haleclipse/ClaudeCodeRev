@@ -751,12 +751,11 @@ function UserMessageOption({
   }
 
   const content = userMessage.message.content
-  const lastBlock =
-    typeof content === 'string' ? null : content[content.length - 1]
+  const lastBlock = typeof content === 'string' ? null : content.at(-1)
   const rawMessageText =
     typeof content === 'string'
       ? content.trim()
-      : lastBlock && isTextBlock(lastBlock)
+      : lastBlock && isTextBlock(lastBlock) && lastBlock.text
         ? lastBlock.text.trim()
         : '(no prompt)'
 
@@ -915,12 +914,11 @@ export function selectableUserMessagesFilter(
   }
 
   const content = message.message.content
-  const lastBlock =
-    typeof content === 'string' ? null : content[content.length - 1]
+  const lastBlock = typeof content === 'string' ? null : content.at(-1)
   const messageText =
     typeof content === 'string'
       ? content.trim()
-      : lastBlock && isTextBlock(lastBlock)
+      : lastBlock && isTextBlock(lastBlock) && lastBlock.text
         ? lastBlock.text.trim()
         : ''
 
@@ -966,7 +964,7 @@ export function messagesAfterAreOnlySynthetic(
       if (Array.isArray(content)) {
         const hasMeaningfulContent = content.some(
           block =>
-            (block.type === 'text' && block.text.trim()) ||
+            (block.type === 'text' && block.text?.trim()) ||
             block.type === 'tool_use',
         )
         if (hasMeaningfulContent) return false
