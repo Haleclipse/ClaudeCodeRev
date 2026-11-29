@@ -4,14 +4,29 @@ import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 
-let loggedTmuxCcDisable = false
-let checkedTmuxMouseHint = false
+export type FullscreenState = {
+  loggedTmuxCcDisable: boolean
+  checkedTmuxMouseHint: boolean
+  checkedTmuxFocusHint: boolean
+  /**
+   * Cached result from `tmux display-message -p '#{client_control_mode}'`.
+   * undefined = not yet queried (or probe failed) — env heuristic stays authoritative.
+   */
+  tmuxControlModeProbed: boolean | undefined
+}
 
-/**
- * Cached result from `tmux display-message -p '#{client_control_mode}'`.
- * undefined = not yet queried (or probe failed) — env heuristic stays authoritative.
- */
-let tmuxControlModeProbed: boolean | undefined
+/** Once-per-session flags and the tmux -CC probe cache. */
+export function createFullscreenState(): FullscreenState {
+  return {
+    loggedTmuxCcDisable: false,
+    checkedTmuxMouseHint: false,
+    checkedTmuxFocusHint: false,
+    tmuxControlModeProbed: undefined,
+  }
+}
+
+// Module-level state used when callers don't pass their own.
+const defaultState = createFullscreenState()
 
 /**
  * Env-var heuristic for iTerm2's tmux integration mode (`tmux -CC` / `tmux -2CC`).
@@ -53,13 +68,13 @@ function isTmuxControlModeEnvHeuristic(): boolean {
  * The TMUX env check MUST come first — without it, display-message would
  * query whatever tmux server happens to be running rather than our client.
  */
-function probeTmuxControlModeSync(): void {
+function probeTmuxControlModeSync(state: FullscreenState): void {
   // Seed cache with heuristic result so early returns below don't leave it
   // undefined — isTmuxControlMode() is called 15+ times per render, and an
   // undefined cache would re-enter this function (re-spawning tmux in the
   // failure case) on every call.
-  tmuxControlModeProbed = isTmuxControlModeEnvHeuristic()
-  if (tmuxControlModeProbed) return
+  state.tmuxControlModeProbed = isTmuxControlModeEnvHeuristic()
+  if (state.tmuxControlModeProbed) return
   if (!process.env.TMUX) return
   // Only probe when iTerm might be involved: TERM_PROGRAM is iTerm.app
   // (covered above) or not set (SSH often doesn't propagate it). When
@@ -82,7 +97,7 @@ function probeTmuxControlModeSync(): void {
   // Non-zero exit / spawn error: tmux too old (format var added in 2.4) or
   // unavailable. Keep the heuristic result cached.
   if (result.status !== 0) return
-  tmuxControlModeProbed = result.stdout.trim() === '1'
+  state.tmuxControlModeProbed = result.stdout.trim() === '1'
 }
 
 /**
@@ -94,14 +109,16 @@ function probeTmuxControlModeSync(): void {
  *
  * Lazily probes tmux on first call when the env heuristic can't decide.
  */
-export function isTmuxControlMode(): boolean {
-  if (tmuxControlModeProbed === undefined) probeTmuxControlModeSync()
-  return tmuxControlModeProbed ?? false
+export function isTmuxControlMode(
+  state: FullscreenState = defaultState,
+): boolean {
+  if (state.tmuxControlModeProbed === undefined) probeTmuxControlModeSync(state)
+  return state.tmuxControlModeProbed ?? false
 }
 
 export function _resetTmuxControlModeProbeForTesting(): void {
-  tmuxControlModeProbed = undefined
-  loggedTmuxCcDisable = false
+  defaultState.tmuxControlModeProbed = undefined
+  defaultState.loggedTmuxCcDisable = false
 }
 
 /**
@@ -109,16 +126,18 @@ export function _resetTmuxControlModeProbeForTesting(): void {
  * to opt out); external users default to off (CLAUDE_CODE_NO_FLICKER=1 to
  * opt in).
  */
-export function isFullscreenEnvEnabled(): boolean {
+export function isFullscreenEnvEnabled(
+  state: FullscreenState = defaultState,
+): boolean {
   // Explicit user opt-out always wins.
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return false
   // Explicit opt-in overrides auto-detection (escape hatch).
   if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return true
   // Auto-disable under tmux -CC: alt-screen + mouse tracking corrupts
   // terminal state on double-click and mouse wheel is dead.
-  if (isTmuxControlMode()) {
-    if (!loggedTmuxCcDisable) {
-      loggedTmuxCcDisable = true
+  if (isTmuxControlMode(state)) {
+    if (!state.loggedTmuxCcDisable) {
+      state.loggedTmuxCcDisable = true
       logForDebugging(
         'fullscreen disabled: tmux -CC (iTerm2 integration mode) detected · set CLAUDE_CODE_NO_FLICKER=1 to override',
       )
@@ -158,8 +177,10 @@ export function isMouseTrackingEnabled(): boolean {
  * enter fullscreen, so features that depend on alt-screen re-rendering
  * should gate on this.
  */
-export function isFullscreenActive(): boolean {
-  return getIsInteractive() && isFullscreenEnvEnabled()
+export function isFullscreenActive(
+  state: FullscreenState = defaultState,
+): boolean {
+  return getIsInteractive() && isFullscreenEnvEnabled(state)
 }
 
 /**
@@ -176,12 +197,14 @@ export function isFullscreenActive(): boolean {
  * session if TMUX is set, fullscreen is active, and tmux's current
  * `mouse` option is off; null otherwise.
  */
-export async function maybeGetTmuxMouseHint(): Promise<string | null> {
+export async function maybeGetTmuxMouseHint(
+  state: FullscreenState = defaultState,
+): Promise<string | null> {
   if (!process.env.TMUX) return null
   // tmux -CC auto-disables fullscreen above, but belt-and-suspenders.
-  if (!isFullscreenActive() || isTmuxControlMode()) return null
-  if (checkedTmuxMouseHint) return null
-  checkedTmuxMouseHint = true
+  if (!isFullscreenActive(state) || isTmuxControlMode(state)) return null
+  if (state.checkedTmuxMouseHint) return null
+  state.checkedTmuxMouseHint = true
   // -A includes inherited values: `show -v mouse` returns empty when the
   // option is set globally (`set -g mouse on` in .tmux.conf) but not at
   // session level — which is the common case. -A gives the effective value.
@@ -194,8 +217,33 @@ export async function maybeGetTmuxMouseHint(): Promise<string | null> {
   return "tmux detected · scroll with PgUp/PgDn · or add 'set -g mouse on' to ~/.tmux.conf for wheel scroll"
 }
 
-/** Test-only: reset module-level once-per-session flags. */
+/**
+ * One-time hint for tmux users whose global `focus-events` option is off.
+ * Unlike the mouse hint this does not require fullscreen.
+ *
+ * Fire-and-forget from REPL startup. Returns the hint text once per
+ * session if TMUX is set (not -CC) and `tmux show -gv focus-events` is not
+ * "on"; null otherwise.
+ */
+export async function maybeGetTmuxFocusHint(
+  state: FullscreenState = defaultState,
+): Promise<string | null> {
+  if (!process.env.TMUX) return null
+  if (isTmuxControlMode(state)) return null
+  if (state.checkedTmuxFocusHint) return null
+  state.checkedTmuxFocusHint = true
+  const { stdout, code } = await execFileNoThrow(
+    'tmux',
+    ['show', '-gv', 'focus-events'],
+    { useCwd: false, timeout: 2000 },
+  )
+  if (code !== 0 || stdout.trim() === 'on') return null
+  return "tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking"
+}
+
+/** Test-only: reset the module-level once-per-session flags. */
 export function _resetForTesting(): void {
-  loggedTmuxCcDisable = false
-  checkedTmuxMouseHint = false
+  defaultState.loggedTmuxCcDisable = false
+  defaultState.checkedTmuxMouseHint = false
+  defaultState.checkedTmuxFocusHint = false
 }
