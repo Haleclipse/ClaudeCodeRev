@@ -23,13 +23,22 @@ import {
   type CacheSafeParams,
   getLastCacheSafeParams,
 } from '../../utils/forkedAgent.js'
-import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
+import {
+  createAssistantMessage,
+  createUserMessage,
+  getMessagesAfterCompactBoundary,
+} from '../../utils/messages.js'
 import type { ProcessUserInputContext } from '../../utils/processUserInput/processUserInput.js'
 import {
+  type BtwHistoryEntry,
+  clearBtwHistory,
+  getBtwHistory,
   runSideQuestion,
   type SideQuestionRetry,
+  setBtwHistory,
 } from '../../utils/sideQuestion.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
+import { truncateToWidth } from '../../utils/truncate.js'
 
 type BtwComponentProps = {
   question: string
@@ -43,6 +52,8 @@ type BtwComponentProps = {
 const CHROME_ROWS = 5
 const OUTER_CHROME_ROWS = 6
 const SCROLL_LINES = 3
+// Earlier /btw questions listed above the current one
+const MAX_VISIBLE_HISTORY = 5
 
 type RetryState = SideQuestionRetry & { retryAt: number }
 
@@ -51,17 +62,30 @@ function BtwSideQuestion({
   context,
   onDone,
 }: BtwComponentProps): React.ReactNode {
+  'use no memo'
   const [response, setResponse] = useState<string | null>(null)
+  const [synthetic, setSynthetic] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState<RetryState | null>(null)
   const [frame, setFrame] = useState(0)
+  const [history, setHistory] = useState<BtwHistoryEntry[]>(() =>
+    getBtwHistory(),
+  )
+  const historyRef = useRef(history)
+  // Set while forking; swallows keys until the fork finishes or fails.
+  const forkingRef = useRef(false)
+  const [forking, setForking] = useState(false)
   const scrollRef = useRef<ScrollBoxHandle>(null)
-  const { rows } = useModalOrTerminalSize(useTerminalSize())
+  const { rows, columns } = useModalOrTerminalSize(useTerminalSize())
 
   // Animate spinner while loading
   useInterval(() => setFrame(f => f + 1), response || error ? null : 80)
 
   function handleKeyDown(e: KeyboardEvent): void {
+    if (forkingRef.current) {
+      e.preventDefault()
+      return
+    }
     if (
       e.key === 'escape' ||
       e.key === 'return' ||
@@ -70,6 +94,54 @@ function BtwSideQuestion({
     ) {
       e.preventDefault()
       onDone(undefined, { display: 'skip' })
+      return
+    }
+    // x: clear the /btw history (keeps only the current answered question)
+    if (e.key === 'x' && historyRef.current.length > 0) {
+      e.preventDefault()
+      setBtwHistory(response && !synthetic ? [{ question, response }] : [])
+      historyRef.current = []
+      setHistory([])
+      return
+    }
+    // f: fork the /btw thread into a new session
+    if (e.key === 'f' && response && !synthetic) {
+      e.preventDefault()
+      forkingRef.current = true
+      setForking(true)
+      const extraMessages = [
+        ...historyRef.current.flatMap(entry => [
+          createUserMessage({ content: entry.question }),
+          createAssistantMessage({ content: entry.response }),
+        ]),
+        createUserMessage({ content: question }),
+        createAssistantMessage({ content: response }),
+      ]
+      void import('../branch/branch.js')
+        .then(({ branchAndResume }) =>
+          branchAndResume(
+            context as unknown as Parameters<typeof branchAndResume>[0],
+            onDone,
+            {
+              customTitle: collapseToWidth(`btw: ${question}`, 80),
+              extraMessages: extraMessages as unknown as Parameters<
+                typeof branchAndResume
+              >[2]['extraMessages'],
+            },
+          ).then(branched => {
+            if (branched) {
+              clearBtwHistory()
+            } else {
+              forkingRef.current = false
+              setForking(false)
+            }
+          }),
+        )
+        .catch(err => {
+          forkingRef.current = false
+          setForking(false)
+          onDone(`Failed to branch conversation: ${errorMessage(err)}`)
+        })
       return
     }
     if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
@@ -104,6 +176,9 @@ function BtwSideQuestion({
         if (!abortController.signal.aborted) {
           if (result.response) {
             setResponse(result.response)
+            setSynthetic(
+              (result as { synthetic?: boolean }).synthetic as boolean,
+            )
           } else {
             setError('No response received')
           }
@@ -122,7 +197,14 @@ function BtwSideQuestion({
     }
   }, [question, context])
 
-  const maxContentHeight = Math.max(5, rows - CHROME_ROWS - OUTER_CHROME_ROWS)
+  const visibleHistory = history.slice(-MAX_VISIBLE_HISTORY)
+  const hiddenHistoryCount = history.length - visibleHistory.length
+  const historyRows = visibleHistory.length + (hiddenHistoryCount > 0 ? 1 : 0)
+  const questionWidth = Math.max(20, columns - 7)
+  const maxContentHeight = Math.max(
+    5,
+    rows - CHROME_ROWS - OUTER_CHROME_ROWS - historyRows,
+  )
 
   return (
     <Box
@@ -133,11 +215,20 @@ function BtwSideQuestion({
       autoFocus
       onKeyDown={handleKeyDown}
     >
+      {hiddenHistoryCount > 0 && (
+        <Text dimColor>(+{hiddenHistoryCount} earlier /btw)</Text>
+      )}
+      {visibleHistory.map((entry, i) => (
+        <Box key={hiddenHistoryCount + i}>
+          <Text dimColor>{'/btw '}</Text>
+          <Text dimColor>{collapseToWidth(entry.question, questionWidth)}</Text>
+        </Box>
+      ))}
       <Box>
         <Text color="warning" bold>
           /btw{' '}
         </Text>
-        <Text dimColor>{question}</Text>
+        <Text dimColor>{collapseToWidth(question, questionWidth)}</Text>
       </Box>
       <Box marginTop={1} marginLeft={2} maxHeight={maxContentHeight}>
         <ScrollBox ref={scrollRef} flexDirection="column" flexGrow={1}>
@@ -151,13 +242,24 @@ function BtwSideQuestion({
         </ScrollBox>
       </Box>
       <Box marginTop={1}>
-        <Text dimColor>
-          {response || error ? `${UP_ARROW}/${DOWN_ARROW} to scroll · ` : ''}
-          Space, Enter, or Escape to dismiss
-        </Text>
+        {forking ? (
+          <Text dimColor>Forking into a new session…</Text>
+        ) : (
+          <Text dimColor>
+            {response || error ? `${UP_ARROW}/${DOWN_ARROW} scroll · ` : ''}
+            {response && !synthetic ? 'f to fork · ' : ''}
+            {history.length > 0 ? 'x clear history · ' : ''}
+            Esc to dismiss
+          </Text>
+        )}
       </Box>
     </Box>
   )
+}
+
+// Collapses whitespace to single spaces, then truncates to the given width.
+function collapseToWidth(text: string, width: number): string {
+  return truncateToWidth(text.replace(/\s+/g, ' ').trim(), width)
 }
 
 function AnsweringIndicator({

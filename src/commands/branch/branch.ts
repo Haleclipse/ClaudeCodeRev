@@ -61,7 +61,10 @@ export function deriveFirstPrompt(
  * Preserves all original metadata (timestamps, gitBranch, etc.) while updating
  * sessionId and adding forkedFrom traceability.
  */
-export async function createFork(customTitle?: string): Promise<{
+export async function createFork(
+  customTitle?: string,
+  extraMessages?: SerializedMessage[],
+): Promise<{
   sessionId: UUID
   title: string | undefined
   forkPath: string
@@ -169,6 +172,34 @@ export async function createFork(customTitle?: string): Promise<{
     }
   }
 
+  // Append extra messages (e.g. a /btw thread) after the copied conversation,
+  // taking session metadata from the last copied entry.
+  if (extraMessages?.length) {
+    const lastEntry = mainConversationEntries.at(-1)!
+    for (const message of extraMessages) {
+      const serialized = {
+        ...message,
+        cwd: lastEntry.cwd,
+        userType: lastEntry.userType,
+        entrypoint: lastEntry.entrypoint,
+        version: lastEntry.version,
+        gitBranch: lastEntry.gitBranch,
+        sessionId: forkSessionId,
+        timestamp: new Date().toISOString(),
+      } as SerializedMessage
+      const forkedEntry = {
+        ...serialized,
+        parentUuid,
+        isSidechain: false,
+      } as TranscriptEntry
+      serializedMessages.push(serialized)
+      lines.push(jsonStringify(forkedEntry))
+      if (message.type !== 'progress') {
+        parentUuid = message.uuid
+      }
+    }
+  }
+
   // Append content-replacement entry (if any) with the fork's sessionId.
   // Written as a SINGLE entry (same shape as insertContentReplacement) so
   // loadTranscriptFile's content-replacement branch picks it up.
@@ -243,13 +274,21 @@ async function getUniqueForkName(baseName: string): Promise<string> {
   return `${baseName} (Branch ${nextNumber})`
 }
 
-export async function call(
-  onDone: LocalJSXCommandOnDone,
-  context: LocalJSXCommandContext,
-  args: string,
-): Promise<React.ReactNode> {
-  const customTitle = args?.trim() || undefined
+export type BranchOptions = {
+  customTitle?: string
+  /** Messages appended to the branch after the copied conversation. */
+  extraMessages?: SerializedMessage[]
+}
 
+/**
+ * Forks the current conversation and resumes into the branch. Returns true on
+ * success, false when branching failed (onDone has been called either way).
+ */
+export async function branchAndResume(
+  context: LocalJSXCommandContext,
+  onDone: LocalJSXCommandOnDone,
+  options: BranchOptions = {},
+): Promise<boolean> {
   const originalSessionId = getSessionId()
 
   try {
@@ -259,7 +298,7 @@ export async function call(
       forkPath,
       serializedMessages,
       contentReplacementRecords,
-    } = await createFork(customTitle)
+    } = await createFork(options.customTitle, options.extraMessages)
 
     // Build LogOption for resume
     const now = new Date()
@@ -296,8 +335,8 @@ export async function call(
     }
 
     // Resume into the fork
-    const titleInfo = title ? ` "${title}"` : ''
-    const resumeHint = `\nTo resume the original: claude -r ${originalSessionId}`
+    const titleInfo = title ? ` "${effectiveTitle}"` : ''
+    const resumeHint = `\nTo return to the original: /resume ${originalSessionId}\n(or from a new terminal: claude -r ${originalSessionId})`
     const successMessage = `Branched conversation${titleInfo}. You are now in the branch.${resumeHint}`
 
     if (context.resume) {
@@ -310,11 +349,22 @@ export async function call(
       )
     }
 
-    return null
+    return true
   } catch (error) {
     const message =
       error instanceof Error ? error.message : 'Unknown error occurred'
     onDone(`Failed to branch conversation: ${message}`)
-    return null
+    return false
   }
+}
+
+export async function call(
+  onDone: LocalJSXCommandOnDone,
+  context: LocalJSXCommandContext,
+  args: string,
+): Promise<React.ReactNode> {
+  await branchAndResume(context, onDone, {
+    customTitle: args?.trim() || undefined,
+  })
+  return null
 }
