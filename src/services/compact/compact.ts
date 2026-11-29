@@ -64,6 +64,7 @@ import {
   getLastAssistantMessage,
   getMessagesAfterCompactBoundary,
   isCompactBoundaryMessage,
+  isThinkingBlock,
   normalizeMessagesForAPI,
 } from '../../utils/messages.js'
 import { expandPath } from '../../utils/path.js'
@@ -96,7 +97,7 @@ import {
   logEvent,
 } from '../analytics/index.js'
 import {
-  getMaxOutputTokensForModel,
+  getDefaultMaxOutputTokensForModel,
   queryModelWithStreaming,
 } from '../api/claude.js'
 import {
@@ -230,6 +231,91 @@ function stripNonEssentialAttachments(messages: Message[]): Message[] {
   )
 }
 
+const COLD_COMPACT_MAX_STRING_LENGTH = 100
+
+function truncateForColdCompact(text: string): string {
+  if (text.length <= COLD_COMPACT_MAX_STRING_LENGTH) return text
+  let end = COLD_COMPACT_MAX_STRING_LENGTH
+  // Don't split a surrogate pair
+  const lastCode = text.charCodeAt(end - 1)
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) end--
+  return `${text.slice(0, end)}…[truncated, original ${text.length} chars]`
+}
+
+function truncateStringsDeep(value: unknown): unknown {
+  if (typeof value === 'string') return truncateForColdCompact(value)
+  if (Array.isArray(value)) {
+    const mapped = value.map(truncateStringsDeep)
+    return mapped.some((v, i) => v !== value[i]) ? mapped : value
+  }
+  if (typeof value === 'object' && value !== null) {
+    const record = value as Record<string, unknown>
+    let changed = false
+    const out: Record<string, unknown> = {}
+    for (const [key, v] of Object.entries(record)) {
+      const next = truncateStringsDeep(v)
+      if (next !== v) changed = true
+      out[key] = next
+    }
+    return changed ? out : value
+  }
+  return value
+}
+
+/**
+ * Cold compaction: drop thinking blocks and truncate long strings in tool_use
+ * inputs and tool_result contents before summarizing.
+ */
+function stripMessagesForColdCompact(messages: Message[]): Message[] {
+  return messages.map(message => {
+    if (message.type === 'assistant') {
+      const content = message.message.content
+      if (!Array.isArray(content)) return message
+      let changed = content.some(isThinkingBlock)
+      const newContent = (
+        changed ? content.filter(block => !isThinkingBlock(block)) : content
+      ).map(block => {
+        if (block.type !== 'tool_use') return block
+        const input = truncateStringsDeep(block.input)
+        if (input === block.input) return block
+        changed = true
+        return { ...block, input }
+      })
+      if (!changed) return message
+      return {
+        ...message,
+        message: { ...message.message, content: newContent },
+      } as typeof message
+    }
+    if (message.type === 'user') {
+      const content = message.message.content
+      if (!Array.isArray(content)) return message
+      let changed = false
+      const newContent = content.map(block => {
+        if (block.type !== 'tool_result') return block
+        const text =
+          typeof block.content === 'string'
+            ? block.content
+            : Array.isArray(block.content)
+              ? block.content
+                  .map(item => (item.type === 'text' ? item.text : ''))
+                  .join('')
+              : ''
+        const truncated = truncateForColdCompact(text)
+        if (block.content === truncated) return block
+        changed = true
+        return { ...block, content: truncated }
+      })
+      if (!changed) return message
+      return {
+        ...message,
+        message: { ...message.message, content: newContent },
+      } as typeof message
+    }
+    return message
+  })
+}
+
 export const ERROR_MESSAGE_NOT_ENOUGH_MESSAGES =
   'Not enough messages to compact.'
 const MAX_PTL_RETRIES = 3
@@ -303,6 +389,8 @@ export const ERROR_MESSAGE_PROMPT_TOO_LONG =
 export const ERROR_MESSAGE_USER_ABORT = 'API Error: Request was aborted.'
 export const ERROR_MESSAGE_INCOMPLETE_RESPONSE =
   'Compaction interrupted · This may be due to network issues — please try again.'
+
+export class CompactionFailedError extends Error {}
 
 export interface CompactionResult {
   boundaryMarker: SystemMessage
@@ -443,10 +531,9 @@ export async function compactConversation(
     // Experiment (Jan 2026) confirmed: false path is 98% cache miss, costs ~0.76% of
     // fleet cache_creation (~38B tok/day), concentrated in ephemeral envs (CCR/GHA/SDK)
     // with cold GB cache and 3P providers where GB is disabled. GB gate kept as kill-switch.
-    const promptCacheSharingEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_compact_cache_prefix',
-      true,
-    )
+    const promptCacheSharingEnabled =
+      !stripNonEssential &&
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_compact_cache_prefix', true)
 
     const compactPrompt = getCompactPrompt(customInstructions)
     const summaryRequest = createUserMessage({
@@ -1204,13 +1291,11 @@ async function streamCompactSummary({
   try {
     if (promptCacheSharingEnabled) {
       try {
-        // DO NOT set maxOutputTokens here. The fork piggybacks on the main thread's
-        // prompt cache by sending identical cache-key params (system, tools, model,
-        // messages prefix, thinking config). Setting maxOutputTokens would clamp
-        // budget_tokens via Math.min(budget, maxOutputTokens-1) in claude.ts,
-        // creating a thinking config mismatch that invalidates the cache.
-        // The streaming fallback path (below) can safely set maxOutputTokensOverride
-        // since it doesn't share cache with the main thread.
+        // The fork piggybacks on the main thread's prompt cache by sending
+        // identical cache-key params (system, tools, model, messages prefix,
+        // thinking config). maxOutputTokens uses the same cap as the streaming
+        // fallback path below; it can clamp budget_tokens only for models that
+        // do not use adaptive thinking (see CacheSafeParams in forkedAgent.ts).
         const result = await runForkedAgent({
           promptMessages: [summaryRequest],
           cacheSafeParams,
@@ -1218,7 +1303,14 @@ async function streamCompactSummary({
           querySource: 'compact',
           forkLabel: 'compact',
           maxTurns: 1,
+          maxOutputTokens: Math.min(
+            COMPACT_MAX_OUTPUT_TOKENS,
+            getDefaultMaxOutputTokensForModel(context.options.mainLoopModel),
+          ),
           skipCacheWrite: true,
+          // No sidechain transcript: compactConversation's prompt-too-long
+          // retry loop calls this once per attempt.
+          skipTranscript: true,
           // Pass the compact context's abortController so user Esc aborts the
           // fork — same signal the streaming fallback uses at
           // `signal: context.abortController.signal` below.
@@ -1280,13 +1372,15 @@ async function streamCompactSummary({
 
     // Check if tool search is enabled using the main loop's tools list.
     // context.options.tools includes MCP tools merged via useMergedTools.
-    const useToolSearch = await isToolSearchEnabled(
+    const useToolSearch =
+      !stripNonEssential &&
+      (await isToolSearchEnabled(
       context.options.mainLoopModel,
       context.options.tools,
       async () => appState.toolPermissionContext,
       context.options.agentDefinitions.activeAgents,
       'compact',
-    )
+    ))
 
     // When tool search is enabled, include ToolSearchTool and MCP tools. They get
     // defer_loading: true and don't count against context - the API filters them out
@@ -1311,22 +1405,27 @@ async function streamCompactSummary({
       ...getMessagesAfterCompactBoundary(messages),
       summaryRequest,
     ]
+    const strippedMessages = stripImagesFromMessages(
+      stripReinjectedAttachments(
+        stripNonEssential
+          ? stripNonEssentialAttachments(messagesToSend)
+          : messagesToSend,
+      ),
+    )
+    // Cold compaction sends no tools
+    const summarizeMessages = stripNonEssential
+      ? stripMessagesForColdCompact(strippedMessages)
+      : strippedMessages
     const streamingGen = queryModelWithStreaming({
       messages: normalizeMessagesForAPI(
-        stripImagesFromMessages(
-          stripReinjectedAttachments(
-            stripNonEssential
-              ? stripNonEssentialAttachments(messagesToSend)
-              : messagesToSend,
-          ),
-        ),
-        context.options.tools,
+        summarizeMessages,
+        stripNonEssential ? [] : context.options.tools,
       ),
       systemPrompt: asSystemPrompt([
         'You are a helpful AI assistant tasked with summarizing conversations.',
       ]),
       thinkingConfig: { type: 'disabled' as const },
-      tools,
+      tools: stripNonEssential ? [] : tools,
       signal: context.abortController.signal,
       options: {
         async getToolPermissionContext() {
@@ -1339,12 +1438,13 @@ async function streamCompactSummary({
         hasAppendSystemPrompt: !!context.options.appendSystemPrompt,
         maxOutputTokensOverride: Math.min(
           COMPACT_MAX_OUTPUT_TOKENS,
-          getMaxOutputTokensForModel(context.options.mainLoopModel),
+          getDefaultMaxOutputTokensForModel(context.options.mainLoopModel),
         ),
         querySource: 'compact',
         agents: context.options.agentDefinitions.activeAgents,
         mcpTools: [],
         effortValue: appState.effortValue,
+        enablePromptCaching: false,
       },
     })
     const streamIter = streamingGen[Symbol.asyncIterator]()

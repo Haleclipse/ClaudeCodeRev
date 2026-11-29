@@ -7,6 +7,7 @@ import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { notifyCompaction } from '../../services/api/promptCacheBreakDetection.js'
 import {
   type CompactionResult,
+  CompactionFailedError,
   compactConversation,
   ERROR_MESSAGE_INCOMPLETE_RESPONSE,
   ERROR_MESSAGE_NOT_ENOUGH_MESSAGES,
@@ -131,6 +132,8 @@ export const call: LocalCommandCall = async (args, context) => {
       throw new Error(ERROR_MESSAGE_NOT_ENOUGH_MESSAGES)
     } else if (hasExactErrorMessage(error, ERROR_MESSAGE_INCOMPLETE_RESPONSE)) {
       throw new Error(ERROR_MESSAGE_INCOMPLETE_RESPONSE)
+    } else if (error instanceof CompactionFailedError) {
+      throw error
     } else {
       logError(error)
       throw new Error(
@@ -185,17 +188,26 @@ async function compactViaReactive(
 
     if (!outcome.ok) {
       // The outer catch in `call` translates these: aborted → "Compaction
-      // canceled." (via abortController.signal.aborted check), NOT_ENOUGH →
-      // re-thrown as-is, everything else → "Error during compaction: …".
+      // canceled." (via abortController.signal.aborted check), NOT_ENOUGH and
+      // CompactionFailedError → re-thrown as-is, everything else → "Error
+      // during compaction: …".
       switch (outcome.reason) {
         case 'too_few_groups':
           throw new Error(ERROR_MESSAGE_NOT_ENOUGH_MESSAGES)
         case 'aborted':
           throw new Error(ERROR_MESSAGE_USER_ABORT)
         case 'exhausted':
-        case 'error':
+          throw new CompactionFailedError(
+            'Compaction failed · conversation could not be reduced below the context limit',
+          )
         case 'media_unstrippable':
-          throw new Error(ERROR_MESSAGE_INCOMPLETE_RESPONSE)
+          throw new CompactionFailedError(
+            'Compaction failed · attached media exceeds size limits',
+          )
+        case 'error':
+          throw new CompactionFailedError(
+            `Error during compaction: ${outcome.detail || 'unknown error'}`,
+          )
       }
     }
 
@@ -279,7 +291,7 @@ async function getCacheSharingParams(
   })
   const [userContext, systemContext] = await Promise.all([
     getUserContext(),
-    getSystemContext(),
+    getSystemContext(appState.cacheBreakerPhrase),
   ])
   return {
     systemPrompt,
