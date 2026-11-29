@@ -525,8 +525,9 @@ export class StructuredIO {
       }, SDK_STALL_THRESHOLD_MS)
       this.stallTimer.unref()
     }
+    // StdoutMessage (generated stub) doesn't list the SDK message types
     if (
-      message.type !== 'system' &&
+      (message as { type: string }).type !== 'system' &&
       Math.random() < SCHEMA_VIOLATION_SAMPLE_RATE
     ) {
       const result = StdoutMessageSchema().safeParse(message)
