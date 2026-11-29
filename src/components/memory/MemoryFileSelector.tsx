@@ -9,8 +9,12 @@ import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithK
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import { getAutoMemPath, isAutoMemoryEnabled } from '../../memdir/paths.js'
+import { onGrowthBookRefresh } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
-import { isAutoDreamEnabled } from '../../services/autoDream/config.js'
+import {
+  isAutoDreamAvailable,
+  isAutoDreamEnabled,
+} from '../../services/autoDream/config.js'
 import { readLastConsolidatedAt } from '../../services/autoDream/consolidationLock.js'
 import { useAppState } from '../../state/AppState.js'
 import { getAgentMemoryDir } from '../../tools/AgentTool/agentMemory.js'
@@ -20,7 +24,10 @@ import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { getDisplayPath } from '../../utils/file.js'
 import { formatRelativeTimeAgo } from '../../utils/format.js'
 import { projectIsInGitRepo } from '../../utils/memory/versions.js'
-import { updateSettingsForSource } from '../../utils/settings/settings.js'
+import {
+  getInitialSettings,
+  updateSettingsForSource,
+} from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/index.js'
 import { ListItem } from '../design-system/ListItem.js'
 
@@ -205,11 +212,21 @@ export function MemoryFileSelector({
   // Toggle state (local copy of settings so the UI updates immediately)
   const [autoMemoryOn, setAutoMemoryOn] = useState(isAutoMemoryEnabled)
   const [autoDreamOn, setAutoDreamOn] = useState(isAutoDreamEnabled)
+  const [autoDreamAvailable, setAutoDreamAvailable] =
+    useState(isAutoDreamAvailable)
+  useEffect(() => {
+    if (autoDreamAvailable) return
+    return onGrowthBookRefresh(() => {
+      if (isAutoDreamAvailable()) {
+        setAutoDreamAvailable(true)
+        setAutoDreamOn(isAutoDreamEnabled())
+      }
+    })
+  }, [autoDreamAvailable])
 
   // Dream row is only meaningful when auto-memory is on (dream consolidates
-  // that dir). Snapshot at mount so the row doesn't vanish mid-navigation
-  // if the user toggles auto-memory off.
-  const [showDreamRow] = useState(isAutoMemoryEnabled)
+  // that dir).
+  const showDreamRow = autoMemoryOn && autoDreamAvailable
 
   // Dream status: prefer live task state (this session fired it), fall back
   // to the cross-process lock mtime.
@@ -246,9 +263,14 @@ export function MemoryFileSelector({
 
   function handleToggleAutoDream(): void {
     const newValue = !autoDreamOn
+    const isFirstEnable =
+      newValue && getInitialSettings().autoDreamEnabled === undefined
     updateSettingsForSource('userSettings', { autoDreamEnabled: newValue })
     setAutoDreamOn(newValue)
-    logEvent('tengu_auto_dream_toggled', { enabled: newValue })
+    logEvent('tengu_auto_dream_toggled', {
+      enabled: newValue,
+      is_first_enable: isFirstEnable,
+    })
   }
 
   useExitOnCtrlCDWithKeybindings()
