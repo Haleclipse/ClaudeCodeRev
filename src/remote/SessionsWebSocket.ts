@@ -86,6 +86,7 @@ export class SessionsWebSocket {
   private sessionNotFoundRetries = 0
   private pingInterval: NodeJS.Timeout | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
+  private detachListeners: (() => void) | null = null
 
   constructor(
     private readonly sessionId: string,
@@ -127,7 +128,7 @@ export class SessionsWebSocket {
       } as unknown as string[])
       this.ws = ws
 
-      ws.addEventListener('open', () => {
+      ws.onopen = () => {
         logForDebugging(
           '[SessionsWebSocket] Connection opened, authenticated via headers',
         )
@@ -136,33 +137,42 @@ export class SessionsWebSocket {
         this.sessionNotFoundRetries = 0
         this.startPingInterval()
         this.callbacks.onConnected?.()
-      })
+      }
 
-      ws.addEventListener('message', (event: MessageEvent) => {
+      ws.onmessage = (event: MessageEvent) => {
         const data =
           typeof event.data === 'string' ? event.data : String(event.data)
         this.handleMessage(data)
-      })
+      }
 
-      ws.addEventListener('error', () => {
+      ws.onerror = () => {
         const err = new Error('[SessionsWebSocket] WebSocket error')
         logError(err)
         this.callbacks.onError?.(err)
-      })
+      }
 
       // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-      ws.addEventListener('close', (event: CloseEvent) => {
+      ws.onclose = (event: CloseEvent) => {
         logForDebugging(
           `[SessionsWebSocket] Closed: code=${event.code} reason=${event.reason}`,
         )
         this.handleClose(event.code)
-      })
+      }
 
       ws.addEventListener('pong', () => {
         logForDebugging('[SessionsWebSocket] Pong received')
       })
+
+      this.detachListeners = () => {
+        ws.onopen = null
+        ws.onmessage = null
+        ws.onerror = null
+        ws.onclose = null
+      }
     } else {
       const { default: WS } = await import('ws')
+      // Closed while the ws package was loading: don't open a socket.
+      if ((this.state as WebSocketState) === 'closed') return
       const ws = new WS(url, {
         headers,
         agent: getWebSocketProxyAgent(url),
@@ -201,6 +211,15 @@ export class SessionsWebSocket {
       ws.on('pong', () => {
         logForDebugging('[SessionsWebSocket] Pong received')
       })
+
+      this.detachListeners = () => {
+        ws.removeAllListeners()
+        ws.on('error', (err: Error) =>
+          logForDebugging(
+            `[SessionsWebSocket] post-detach error during close: ${errorMessage(err)}`,
+          ),
+        )
+      }
     }
   }
 
@@ -376,11 +395,14 @@ export class SessionsWebSocket {
       this.reconnectTimer = null
     }
 
+    // Null out event handlers to prevent race conditions during reconnect.
+    // Under Bun (native WebSocket), onX handlers are the clean way to detach.
+    // Under Node (ws package), the .on() listeners from connect() are removed
+    // and only a debug-logging error listener stays for the close itself.
+    this.detachListeners?.()
+    this.detachListeners = null
+
     if (this.ws) {
-      // Null out event handlers to prevent race conditions during reconnect.
-      // Under Bun (native WebSocket), onX handlers are the clean way to detach.
-      // Under Node (ws package), the listeners were attached with .on() in connect(),
-      // but since we're about to close and null out this.ws, no cleanup is needed.
       this.ws.close()
       this.ws = null
     }
