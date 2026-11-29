@@ -19,11 +19,7 @@ import { isEnvTruthy } from '../envUtils.js'
 import { getPlatform } from '../platform.js'
 import { getSessionEnvironmentScript } from '../sessionEnvironment.js'
 import { getTempDir } from '../tempfile.js'
-import {
-  ensureSocketInitialized,
-  getClaudeTmuxEnv,
-  hasTmuxToolBeenUsed,
-} from '../tmuxSocket.js'
+import type { TmuxSocket } from '../tmuxSocket.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
 import type { ShellProvider } from './shellProvider.js'
 
@@ -221,24 +217,13 @@ export async function createBashShellProvider(
     async getEnvironmentOverrides(
       command: string,
       sessionEnvVars?: ReadonlyMap<string, string>,
+      tmuxSocket?: TmuxSocket,
     ): Promise<Record<string, string>> {
-      // TMUX SOCKET ISOLATION (DEFERRED):
-      // We initialize Claude's tmux socket ONLY AFTER the Tmux tool has been used
-      // at least once, OR if the current command appears to use tmux.
-      // This defers the startup cost until tmux is actually needed.
-      //
-      // Once the Tmux tool is used (or a tmux command runs), all subsequent Bash
-      // commands will use Claude's isolated socket via the TMUX env var override.
-      //
+      // TMUX SOCKET ISOLATION: the TMUX override comes from the caller's
+      // tmuxSocket (ToolUseContext.tmuxSocket via Shell.exec).
       // See tmuxSocket.ts for the full isolation architecture documentation.
       const commandUsesTmux = command.includes('tmux')
-      if (
-        process.env.USER_TYPE === 'ant' &&
-        (hasTmuxToolBeenUsed() || commandUsesTmux)
-      ) {
-        await ensureSocketInitialized()
-      }
-      const claudeTmuxEnv = getClaudeTmuxEnv()
+      const claudeTmuxEnv = tmuxSocket?.getTmuxEnv() ?? null
       const env: Record<string, string> = {}
       // The snapshot's embedded-tool functions (rg/find/grep) resolve the
       // claude binary from this variable.
