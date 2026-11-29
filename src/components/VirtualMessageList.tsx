@@ -23,6 +23,7 @@ import { ScrollChromeContext } from './FullscreenLayout.js'
 const HEADROOM = 3
 
 import { logForDebugging } from '../utils/debug.js'
+import { logError } from '../utils/log.js'
 import { sleep } from '../utils/sleep.js'
 import { renderableSearchText } from '../utils/transcriptSearch.js'
 import {
@@ -278,7 +279,10 @@ export function VirtualMessageList({
   scanElement,
   setPositions,
 }: Props): React.ReactNode {
-  const keys = useMemo(() => messages.map(itemKey), [messages, itemKey])
+  const keys = useMemo(
+    () => dedupeSiblingKeys(messages.map(itemKey)),
+    [messages, itemKey],
+  )
   const {
     range,
     topSpacer,
@@ -1039,4 +1043,32 @@ function StickyTracker({
   })
 
   return null
+}
+
+// Duplicate keys are renamed `${key}#n` so every item stays a distinct
+// sibling; the first few duplicates are reported via logError.
+function dedupeSiblingKeys(keys: string[]): string[] {
+  const out = keys.slice()
+  const counts = new Map<string, number>()
+  let hasDuplicates = false
+  for (let i = 0; i < out.length; i++) {
+    const key = out[i]!
+    const seen = counts.get(key)
+    if (seen === undefined) {
+      counts.set(key, 1)
+    } else {
+      hasDuplicates = true
+      counts.set(key, seen + 1)
+      out[i] = `${key}#${seen}`
+    }
+  }
+  if (hasDuplicates) {
+    const dupes = [...counts].filter(([, n]) => n > 1).slice(0, 3)
+    logError(
+      new Error(
+        `VirtualMessageList: duplicate sibling keys (leaks DOM nodes via mapRemainingChildren overwrite): ${dupes.map(([k, n]) => `${k} ×${n}`).join(', ')}`,
+      ),
+    )
+  }
+  return out
 }
