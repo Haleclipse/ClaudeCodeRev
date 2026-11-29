@@ -1,6 +1,13 @@
 import { getGlobalConfig, saveGlobalConfig } from '../config.js'
+import { createSignal } from '../signal.js'
 
 const SKILL_USAGE_DEBOUNCE_MS = 60_000
+
+/**
+ * Emitted with the skill name on every recordSkillUsage call, before the
+ * debounce. Plugin monitors with `when: "on-skill-invoke:<skill>"` subscribe.
+ */
+export const skillInvokedSignal = createSignal<[skillName: string]>()
 
 // Process-lifetime debounce cache — avoids lock + read + parse on debounced
 // calls. Same pattern as lastConfigStatTime / globalConfigWriteCount in config.ts.
@@ -11,6 +18,7 @@ const lastWriteBySkill = new Map<string, number>()
  * Updates both usage count and last used timestamp.
  */
 export function recordSkillUsage(skillName: string): void {
+  skillInvokedSignal.emit(skillName)
   const now = Date.now()
   const lastWrite = lastWriteBySkill.get(skillName)
   // The ranking algorithm uses a 7-day half-life, so sub-minute granularity
