@@ -542,6 +542,7 @@ export type EmptyMarketplaceReason =
   | 'all-marketplaces-failed'
   | 'no-marketplaces-configured'
   | 'all-plugins-installed'
+  | 'all-plugins-project-installed'
 
 /**
  * Detect why no marketplaces are available.

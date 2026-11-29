@@ -367,6 +367,8 @@ export type QueuedCommand = {
    * unified the queue but lost the isolation the dual-queue accidentally had).
    */
   agentId?: AgentId
+  /** Set on asyncRewake task-notifications; passed through to the Stop hook input as stop_hook_active. */
+  stopHookActive?: boolean
 }
 
 /**
