@@ -76,7 +76,10 @@ import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 import { isFsInaccessible } from './errors.js'
-import type { HookDeferredToolAttachment } from './attachments.js'
+import type {
+  HookDeferredToolAttachment,
+  HookSuccessAttachment,
+} from './attachments.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
 import { formatFileSize } from './format.js'
 import { getFsImplementation, tailFile } from './fsOperations.js'
@@ -4493,8 +4496,8 @@ export function isLoggableMessage(m: Message): boolean {
     m.type === 'attachment' &&
     m.attachment.type === 'hook_success' &&
     !m.attachment.content &&
-    !m.attachment.stdout?.trim() &&
-    !m.attachment.stderr?.trim()
+    !(m.attachment as HookSuccessAttachment).stdout?.trim() &&
+    !(m.attachment as HookSuccessAttachment).stderr?.trim()
   ) {
     return false
   }

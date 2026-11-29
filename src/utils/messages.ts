@@ -871,7 +871,7 @@ function normalizeMessage(
       })
     }
     default:
-      return message
+      return message as unknown as NormalizedMessage[]
   }
 }
 
