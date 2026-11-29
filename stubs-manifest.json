@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/gen-stubs.ts",
-  "version": "2.1.101",
+  "version": "2.1.104",
   "summary": {
     "sourceFiles": 2000,
     "stubFiles": 161,
@@ -3082,7 +3082,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/services/api/claude.ts:1162 (dynamic)",
+        "src/services/api/claude.ts:1166 (dynamic)",
         "src/services/compact/microCompact.ts:100 (dynamic)",
         "src/services/compact/microCompact.ts:113 (dynamic)",
         "src/services/compact/microCompact.ts:56 (dynamic)",
