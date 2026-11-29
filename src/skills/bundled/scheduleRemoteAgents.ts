@@ -361,9 +361,7 @@ export function registerScheduleRemoteAgentsSkill(): void {
       let createdEnvironment: EnvironmentResource | null = null
       if (environments.length === 0) {
         try {
-          createdEnvironment = await createDefaultCloudEnvironment(
-            'claude-code-default',
-          )
+          createdEnvironment = await createDefaultCloudEnvironment()
           environments = [createdEnvironment]
         } catch (err) {
           logForDebugging(`[schedule] Failed to create environment: ${err}`, {

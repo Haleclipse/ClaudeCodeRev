@@ -75,7 +75,7 @@ export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
  * Uses the public environment_providers route (same auth as fetchEnvironments).
  */
 export async function createDefaultCloudEnvironment(
-  name: string,
+  name = 'Default',
 ): Promise<EnvironmentResource> {
   const accessToken = getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
@@ -92,7 +92,7 @@ export async function createDefaultCloudEnvironment(
     {
       name,
       kind: 'anthropic_cloud',
-      description: '',
+      description: 'Default - trusted network access',
       config: {
         environment_type: 'anthropic',
         cwd: '/home/user',

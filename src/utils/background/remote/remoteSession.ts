@@ -3,12 +3,14 @@ import { checkGate_CACHED_OR_BLOCKING } from '../../../services/analytics/growth
 import { isPolicyAllowed } from '../../../services/policyLimits/index.js'
 import { detectCurrentRepositoryWithHost } from '../../detectRepository.js'
 import { isEnvTruthy } from '../../envUtils.js'
+import { getInitialSettings } from '../../settings/settings.js'
+import type { EnvironmentResource } from '../../teleport/environments.js'
 import type { TodoList } from '../../todo/types.js'
 import {
   checkGithubAppInstalled,
-  checkHasRemoteEnvironment,
   checkIsInGitRepo,
   checkNeedsClaudeAiLogin,
+  fetchRemoteEnvironmentsForEligibility,
 } from './preconditions.js'
 
 /**
@@ -59,20 +61,34 @@ export async function checkBackgroundRemoteSessionEligibility({
     checkNeedsClaudeAiLogin(),
     detectCurrentRepositoryWithHost(),
   ])
+  let environments: EnvironmentResource[] | null = null
 
   if (needsLogin) {
     errors.push({ type: 'not_logged_in' })
   } else {
-    // Only query environments with a valid login. checkHasRemoteEnvironment
-    // rethrows 401s, which are reported as not_logged_in.
+    // Only query environments with a valid login.
+    // fetchRemoteEnvironmentsForEligibility rethrows 401s, which are reported
+    // as not_logged_in.
     try {
-      if (!(await checkHasRemoteEnvironment())) {
+      environments = await fetchRemoteEnvironmentsForEligibility()
+      if (!environments || environments.length === 0) {
         errors.push({ type: 'no_remote_environment' })
       }
     } catch {
       errors.push({ type: 'not_logged_in' })
     }
   }
+
+  // A configured default environment of kind byoc skips the GitHub App check.
+  const defaultEnvironmentId =
+    getInitialSettings()?.remote?.defaultEnvironmentId
+  const defaultEnvironmentIsByoc =
+    defaultEnvironmentId !== undefined &&
+    environments !== null &&
+    environments.some(
+      env =>
+        env.environment_id === defaultEnvironmentId && env.kind === 'byoc',
+    )
 
   // When bundle seeding is on, in-git-repo is enough — CCR can seed from
   // a local bundle. No GitHub remote or app needed. Same gate as
@@ -89,7 +105,7 @@ export async function checkBackgroundRemoteSessionEligibility({
     // has .git/, bundle will work — skip remote+app checks
   } else if (repository === null) {
     errors.push({ type: 'no_git_remote' })
-  } else if (repository.host === 'github.com') {
+  } else if (!defaultEnvironmentIsByoc && repository.host === 'github.com') {
     const hasGithubApp = await checkGithubAppInstalled(
       repository.owner,
       repository.name,

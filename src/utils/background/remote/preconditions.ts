@@ -13,7 +13,10 @@ import { detectCurrentRepository } from '../../detectRepository.js'
 import { errorMessage } from '../../errors.js'
 import { findGitRoot, getIsClean } from '../../git.js'
 import { getOAuthHeaders } from '../../teleport/api.js'
-import { fetchEnvironments } from '../../teleport/environments.js'
+import {
+  type EnvironmentResource,
+  fetchEnvironments,
+} from '../../teleport/environments.js'
 
 /**
  * Checks if user needs to log in with Claude.ai
@@ -39,20 +42,24 @@ export async function checkIsGitClean(): Promise<boolean> {
 }
 
 /**
- * Checks if user has access to at least one remote environment
- * @returns true if user has remote environments, false otherwise
+ * Fetches the user's remote environments for the eligibility check
+ * @returns the environment list, or null if fetching failed
  */
-export async function checkHasRemoteEnvironment(): Promise<boolean> {
+export async function fetchRemoteEnvironmentsForEligibility(): Promise<
+  EnvironmentResource[] | null
+> {
   try {
     const environments = await fetchEnvironments()
-    return environments.length > 0
+    return environments
   } catch (error) {
     // Auth failure isn't "no environments" — let the caller report it
     if (axios.isAxiosError(error) && error.response?.status === 401) {
       throw error
     }
-    logForDebugging(`checkHasRemoteEnvironment failed: ${errorMessage(error)}`)
-    return false
+    logForDebugging(
+      `fetchRemoteEnvironmentsForEligibility failed: ${errorMessage(error)}`,
+    )
+    return null
   }
 }
 

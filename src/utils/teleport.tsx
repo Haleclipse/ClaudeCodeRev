@@ -1357,36 +1357,36 @@ export async function teleportToRemote(options: {
     // Prefer anthropic_cloud environments over byoc: anthropic_cloud environments (e.g. "Default")
     // are the standard compute environments with full repo access, whereas byoc environments
     // (e.g. "monorepo") are user-owned compute that may not support the current repository.
-    const settings = getSettings_DEPRECATED()
-    const defaultEnvironmentId = options.useDefaultEnvironment
-      ? undefined
-      : settings?.remote?.defaultEnvironmentId
+    const defaultEnvironmentId =
+      getSettings_DEPRECATED()?.remote?.defaultEnvironmentId
+    let defaultEnv = defaultEnvironmentId
+      ? environments.find(env => env.environment_id === defaultEnvironmentId)
+      : undefined
     let cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
-    // When the caller opts out of their configured default, do not fall
-    // through to a BYOC env that may not support the current repo or the
-    // requested permission mode. Retry once for eventual consistency,
-    // then fail loudly.
-    if (options.useDefaultEnvironment && !cloudEnv) {
+    // With useDefaultEnvironment, do not fall through to a BYOC env that may
+    // not support the current repo or the requested permission mode when
+    // neither the configured default nor an anthropic_cloud env is listed.
+    // Retry once for eventual consistency, then fail loudly.
+    if (options.useDefaultEnvironment && !defaultEnv && !cloudEnv) {
       logForDebugging(
-        `No anthropic_cloud in env list (${environments.length} envs); retrying fetchEnvironments`,
+        `No configured default or anthropic_cloud in env list (${environments.length} envs); retrying fetchEnvironments`,
       )
-      const retried = await fetchEnvironments()
-      cloudEnv = retried?.find(env => env.kind === 'anthropic_cloud')
-      if (!cloudEnv) {
+      environments = await fetchEnvironments()
+      defaultEnv = defaultEnvironmentId
+        ? environments.find(env => env.environment_id === defaultEnvironmentId)
+        : undefined
+      cloudEnv = environments.find(env => env.kind === 'anthropic_cloud')
+      if (!defaultEnv && !cloudEnv) {
         logError(
           new Error(
-            `No anthropic_cloud environment available after retry (got: ${(retried ?? environments).map(e => `${e.name} (${e.kind})`).join(', ')}). Silent byoc fallthrough would launch into a dead env — fail fast instead.`,
+            `No configured default or anthropic_cloud environment available after retry (got: ${environments.map(e => `${e.name} (${e.kind})`).join(', ')}${defaultEnvironmentId ? `; configured default ${defaultEnvironmentId} not in list` : ''}). Silent byoc fallthrough would launch into a dead env — fail fast instead.`,
           ),
         )
         return null
       }
-      if (retried) environments = retried
     }
     const selectedEnvironment =
-      (defaultEnvironmentId &&
-        environments.find(
-          env => env.environment_id === defaultEnvironmentId,
-        )) ||
+      defaultEnv ||
       cloudEnv ||
       environments.find(env => env.kind !== 'bridge') ||
       environments[0]

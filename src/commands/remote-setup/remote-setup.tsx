@@ -10,10 +10,14 @@ import {
 } from '../../services/analytics/index.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { openBrowser } from '../../utils/browser.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { getGhAuthStatus } from '../../utils/github/ghAuthStatus.js'
 import { execaSafe } from '../../utils/safeExeca.js'
 import {
-  createDefaultEnvironment,
+  createDefaultCloudEnvironment,
+  fetchEnvironments,
+} from '../../utils/teleport/environments.js'
+import {
   getCodeWebUrl,
   type ImportTokenError,
   importGithubToken,
@@ -130,8 +134,24 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
 
     // Token import succeeded. Environment creation is best-effort — if it
     // fails, the web state machine routes to env-setup on landing, which is
-    // one extra click but still better than the OAuth dance.
-    await createDefaultEnvironment()
+    // one extra click but still better than the OAuth dance. Only create one
+    // when the user has none (or the list can't be fetched).
+    let needsDefaultEnvironment = true
+    try {
+      needsDefaultEnvironment = (await fetchEnvironments()).length === 0
+    } catch {
+      needsDefaultEnvironment = true
+    }
+    if (needsDefaultEnvironment) {
+      try {
+        await createDefaultCloudEnvironment()
+      } catch (err) {
+        logForDebugging(
+          `[web-setup] Failed to create default environment: ${err}`,
+          { level: 'warn' },
+        )
+      }
+    }
 
     const url = getCodeWebUrl()
     await openBrowser(url)

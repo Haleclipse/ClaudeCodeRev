@@ -2,7 +2,6 @@ import axios from 'axios'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
-import { fetchEnvironments } from '../../utils/teleport/environments.js'
 
 const CCR_BYOC_BETA_HEADER = 'ccr-byoc-2025-07-29'
 
@@ -96,74 +95,6 @@ export async function importGithubToken(
       })
     }
     return { ok: false, error: { kind: 'network' } }
-  }
-}
-
-async function hasExistingEnvironment(): Promise<boolean> {
-  try {
-    const envs = await fetchEnvironments()
-    return envs.length > 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * Best-effort default environment creation. Mirrors the web onboarding's
- * DEFAULT_CLOUD_ENVIRONMENT_REQUEST so a first-time user lands on the
- * composer instead of env-setup. Checks for existing environments first
- * so re-running /web-setup doesn't pile up duplicates. Failures are
- * non-fatal — the token import already succeeded, and the web state
- * machine falls back to env-setup on next load.
- */
-export async function createDefaultEnvironment(): Promise<boolean> {
-  let accessToken: string, orgUUID: string
-  try {
-    ;({ accessToken, orgUUID } = await prepareApiRequest())
-  } catch {
-    return false
-  }
-
-  if (await hasExistingEnvironment()) {
-    return true
-  }
-
-  // The /private/organizations/{org}/ path rejects CLI OAuth tokens (wrong
-  // auth dep). The public path uses build_flexible_auth — same path
-  // fetchEnvironments() uses. Org is passed via x-organization-uuid header.
-  const url = `${getOauthConfig().BASE_API_URL}/v1/environment_providers/cloud/create`
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'x-organization-uuid': orgUUID,
-  }
-
-  try {
-    const response = await axios.post(
-      url,
-      {
-        name: 'Default',
-        kind: 'anthropic_cloud',
-        description: 'Default - trusted network access',
-        config: {
-          environment_type: 'anthropic',
-          cwd: '/home/user',
-          init_script: null,
-          environment: {},
-          languages: [
-            { name: 'python', version: '3.11' },
-            { name: 'node', version: '20' },
-          ],
-          network_config: {
-            allowed_hosts: [],
-            allow_default_hosts: true,
-          },
-        },
-      },
-      { headers, timeout: 15000, validateStatus: () => true },
-    )
-    return response.status >= 200 && response.status < 300
-  } catch {
-    return false
   }
 }
 
