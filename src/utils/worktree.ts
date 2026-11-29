@@ -15,6 +15,10 @@ import {
 } from 'fs/promises'
 import ignore from 'ignore'
 import { basename, dirname, join, resolve } from 'path'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { saveCurrentProjectConfig } from './config.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
@@ -47,6 +51,7 @@ import {
   getRelativeSettingsFilePathForSource,
 } from './settings/settings.js'
 import { sleep } from './sleep.js'
+import { countCharInString } from './stringUtils.js'
 import { isInITerm2 } from './swarm/backends/detection.js'
 import {
   clearLastWorktreeName,
@@ -1279,10 +1284,18 @@ export async function removeAgentWorktree(
   worktreeBranch?: string,
   gitRoot?: string,
   hookBased?: boolean,
+  source: string = 'unknown',
 ): Promise<boolean> {
   if (hookBased) {
     const hookRan = await executeWorktreeRemoveHook(worktreePath)
     if (hookRan) {
+      logEvent('tengu_worktree_removed', {
+        source:
+          source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        changed_files: 0,
+        commits: 0,
+        hook_based: true,
+      })
       logForDebugging(`Removed hook-based agent worktree at: ${worktreePath}`)
     } else {
       logForDebugging(
@@ -1299,6 +1312,16 @@ export async function removeAgentWorktree(
     })
     return false
   }
+
+  const status = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['status', '--porcelain'],
+    { cwd: worktreePath },
+  )
+  const changedFiles =
+    status.code === 0 && status.stdout.trim()
+      ? countCharInString(status.stdout.trim(), '\n') + 1
+      : 0
 
   // Run from the main repo root, not the worktree (which we're about to delete)
   const { code: removeCode, stderr: removeError } =
@@ -1331,6 +1354,13 @@ export async function removeAgentWorktree(
     logForDebugging(`Removed agent worktree at: ${worktreePath}`)
   }
 
+  logEvent('tengu_worktree_removed', {
+    source:
+      source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    changed_files: changedFiles,
+    commits: 0,
+  })
+
   if (!worktreeBranch) {
     return true
   }
@@ -1348,6 +1378,67 @@ export async function removeAgentWorktree(
     )
   }
   return true
+}
+
+/**
+ * True when the worktree's current branch has an upstream that is gone and
+ * `git rev-list --cherry-pick --right-only <baseRef>...HEAD` finds no commit
+ * of its own.
+ */
+async function isMergedWithUpstreamGone(
+  worktreePath: string,
+  baseRef: string,
+): Promise<boolean> {
+  const head = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['symbolic-ref', '-q', 'HEAD'],
+    { cwd: worktreePath },
+  )
+  const ref = head.stdout.trim()
+  if (head.code !== 0 || !ref) return false
+  const track = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['for-each-ref', '--format=%(upstream:track,nobracket)', ref],
+    { cwd: worktreePath },
+  )
+  if (track.code !== 0 || track.stdout.trim() !== 'gone') return false
+  const unique = await execFileNoThrowWithCwd(
+    gitExe(),
+    [
+      'rev-list',
+      '--cherry-pick',
+      '--right-only',
+      '--no-merges',
+      '--max-count=1',
+      `${baseRef}...HEAD`,
+    ],
+    { cwd: worktreePath },
+  )
+  return unique.code === 0 && unique.stdout.trim().length === 0
+}
+
+/**
+ * origin's default branch: refs/remotes/origin/HEAD, else origin/main or
+ * origin/master if present, else null.
+ */
+async function getOriginDefaultBranch(
+  repoRoot: string,
+): Promise<string | null> {
+  const head = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'],
+    { cwd: repoRoot },
+  )
+  if (head.code === 0 && head.stdout.trim()) return head.stdout.trim()
+  for (const candidate of ['origin/main', 'origin/master']) {
+    const verify = await execFileNoThrowWithCwd(
+      gitExe(),
+      ['rev-parse', '--verify', '-q', candidate],
+      { cwd: repoRoot },
+    )
+    if (verify.code === 0) return candidate
+  }
+  return null
 }
 
 /**
@@ -1381,7 +1472,9 @@ const EPHEMERAL_WORKTREE_PATTERNS = [
  * - Skips the current session's worktree
  * - Fail-closed: skips if git status fails or shows any changes, untracked
  *   files included
- * - Fail-closed: skips if any commits aren't reachable from a remote
+ * - Fail-closed: skips if any commits aren't reachable from a remote, unless
+ *   the branch's upstream is gone and its commits are already in origin's
+ *   default branch (isMergedWithUpstreamGone)
  *
  * `git worktree remove --force` handles both the directory and git's internal
  * worktree tracking; removeAgentWorktree then rm-sweeps the directory, so an
@@ -1405,6 +1498,7 @@ export async function cleanupStaleAgentWorktrees(
 
   const cutoffMs = cutoffDate.getTime()
   const currentPath = getCurrentWorktreeSession()?.worktreePath
+  const defaultBranch = await getOriginDefaultBranch(gitRoot)
   let removed = 0
 
   for (const slug of entries) {
@@ -1427,9 +1521,10 @@ export async function cleanupStaleAgentWorktrees(
       continue
     }
 
-    // Both checks must succeed with empty output. Non-zero exit (corrupted
-    // worktree, git not recognizing it, etc.) means skip — we don't know
-    // what's in there.
+    // Both checks must succeed. Non-zero exit (corrupted worktree, git not
+    // recognizing it, etc.) means skip — we don't know what's in there. Any
+    // status output means skip; unpushed commits mean skip unless the branch
+    // is merged with its upstream gone.
     const [status, unpushed] = await Promise.all([
       execFileNoThrowWithCwd(
         gitExe(),
@@ -1445,12 +1540,26 @@ export async function cleanupStaleAgentWorktrees(
     if (status.code !== 0 || status.stdout.trim().length > 0) {
       continue
     }
-    if (unpushed.code !== 0 || unpushed.stdout.trim().length > 0) {
+    if (unpushed.code !== 0) {
       continue
+    }
+    if (unpushed.stdout.trim().length > 0) {
+      if (
+        defaultBranch === null ||
+        !(await isMergedWithUpstreamGone(worktreePath, defaultBranch))
+      ) {
+        continue
+      }
     }
 
     if (
-      await removeAgentWorktree(worktreePath, worktreeBranchName(slug), gitRoot)
+      await removeAgentWorktree(
+        worktreePath,
+        worktreeBranchName(slug),
+        gitRoot,
+        false,
+        'stale_cleanup',
+      )
     ) {
       removed++
     }

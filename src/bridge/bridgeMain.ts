@@ -1676,6 +1676,7 @@ async function cleanupSessionWorktree(
       wt.worktreeBranch,
       wt.gitRoot,
       wt.hookBased,
+      'bridge',
     )
   ) {
     logger.logStatus(`removed worktree ${wt.worktreePath}`)
