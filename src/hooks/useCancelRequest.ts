@@ -12,7 +12,6 @@ import {
   useAppStateStore,
   useSetAppState,
 } from 'src/state/AppState.js'
-import { isVimModeEnabled } from '../components/PromptInput/utils.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import type { SpinnerMode } from '../components/Spinner/types.js'
 import { useNotifications } from '../context/notifications.js'
@@ -26,7 +25,7 @@ import {
   killAllRunningAgentTasks,
   markAgentsNotified,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
-import type { PromptInputMode, VimMode } from '../types/textInputTypes.js'
+import type { PromptInputMode } from '../types/textInputTypes.js'
 import {
   clearCommandQueue,
   enqueuePendingNotification,
@@ -47,10 +46,12 @@ type CancelRequestHandlerProps = {
   screen: Screen
   abortSignal?: AbortSignal
   popCommandFromQueue?: () => void
-  vimMode?: VimMode
   isLocalJSXCommand?: boolean
-  isSearchingHistory?: boolean
-  isHelpOpen?: boolean
+  /**
+   * History search, help menu, or vim INSERT mode is active in PromptInput
+   * (reported via PromptInput's onInputOverlayActiveChange).
+   */
+  isInputOverlayActive?: boolean
   inputMode?: PromptInputMode
   inputValue?: string
   streamMode?: SpinnerMode
@@ -69,10 +70,8 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     screen,
     abortSignal,
     popCommandFromQueue,
-    vimMode,
     isLocalJSXCommand,
-    isSearchingHistory,
-    isHelpOpen,
+    isInputOverlayActive,
     inputMode,
     inputValue,
     streamMode,
@@ -138,12 +137,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   // Context guards: other screens/overlays handle their own cancel
   const isContextActive =
     screen !== 'transcript' &&
-    !isSearchingHistory &&
     !isMessageSelectorVisible &&
     !isLocalJSXCommand &&
-    !isHelpOpen &&
     !isOverlayActive &&
-    !(isVimModeEnabled() && vimMode === 'INSERT')
+    !isInputOverlayActive
 
   // Escape (chat:cancel) defers to mode-exit when in special mode with empty
   // input, and to useBackgroundTaskNavigation when viewing a teammate

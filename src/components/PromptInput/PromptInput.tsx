@@ -144,6 +144,7 @@ import {
   MACOS_OPTION_SPECIAL_CHARS,
 } from '../../utils/keyboardShortcuts.js'
 import { logError } from '../../utils/log.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
 import {
   isOpus1mMergeEnabled,
   modelDisplayString,
@@ -262,11 +263,11 @@ type Props = {
   setPastedContents: React.Dispatch<
     React.SetStateAction<Record<number, PastedContent>>
   >
-  vimMode: VimMode
-  setVimMode: (mode: VimMode) => void
   showBashesDialog: string | boolean
   setShowBashesDialog: (show: string | boolean) => void
   onExit: () => void
+  /** Called on ← (without Shift) while the input is empty. */
+  onLeftArrowOnEmpty?: () => void
   getToolUseContext: (
     messages: Message[],
     newMessages: Message[],
@@ -288,12 +289,16 @@ type Props = {
     task: InProcessTeammateTaskState | LocalAgentTaskState,
     helpers: PromptInputHelpers,
   ) => Promise<void>
-  isSearchingHistory: boolean
-  setIsSearchingHistory: (isSearching: boolean) => void
   onDismissSideQuestion?: () => void
   isSideQuestionVisible?: boolean
-  helpOpen: boolean
-  setHelpOpen: React.Dispatch<React.SetStateAction<boolean>>
+  /**
+   * Reports whether an input overlay is active (history search, help menu,
+   * or vim INSERT mode); reported false on unmount.
+   */
+  onInputOverlayActiveChange: (active: boolean) => void
+  /** Vim mode to start in (kept by the caller across remounts). */
+  initialVimMode?: VimMode
+  onVimModeChange?: (mode: VimMode) => void
   hasSuppressedDialogs?: boolean
   isLocalJSXCommandActive?: boolean
   insertTextRef?: React.MutableRefObject<{
@@ -336,20 +341,18 @@ function PromptInput({
   mcpClients,
   pastedContents,
   setPastedContents,
-  vimMode,
-  setVimMode,
   showBashesDialog,
   setShowBashesDialog,
   onExit,
+  onLeftArrowOnEmpty,
   getToolUseContext,
   onSubmit: onSubmitProp,
   onAgentSubmit,
-  isSearchingHistory,
-  setIsSearchingHistory,
   onDismissSideQuestion,
   isSideQuestionVisible,
-  helpOpen,
-  setHelpOpen,
+  onInputOverlayActiveChange,
+  initialVimMode,
+  onVimModeChange,
   hasSuppressedDialogs,
   isLocalJSXCommandActive = false,
   insertTextRef,
@@ -363,6 +366,22 @@ function PromptInput({
   // leaking into TextInput/footer handlers and stacking a second dialog.
   const isModalOverlayActive =
     useIsModalOverlayActive() || isLocalJSXCommandActive
+  // Vim mode, history search and the help menu are owned here (not by REPL)
+  // so their changes don't re-render the whole REPL. REPL only learns whether
+  // an input overlay is active (for Esc-to-cancel) and remembers the vim mode
+  // across remounts.
+  const [vimMode, setVimMode] = useState<VimMode>(initialVimMode ?? 'INSERT')
+  useEffect(() => onVimModeChange?.(vimMode), [vimMode, onVimModeChange])
+  const [isSearchingHistory, setIsSearchingHistory] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const isInputOverlayActive =
+    isSearchingHistory ||
+    helpOpen ||
+    (isVimModeEnabled() && vimMode === 'INSERT')
+  useEffect(() => {
+    onInputOverlayActiveChange(isInputOverlayActive)
+    return () => onInputOverlayActiveChange(false)
+  }, [isInputOverlayActive, onInputOverlayActiveChange])
   const [isAutoUpdating, setIsAutoUpdating] = useState(false)
   const [exitMessage, setExitMessage] = useState<{
     show: boolean
@@ -2107,7 +2126,7 @@ function PromptInput({
 
   // Handler for chat:imagePaste - paste image from clipboard
   const handleImagePaste = useCallback(() => {
-    void getImageFromClipboard().then(imageData => {
+    void getImageFromClipboard(getImageLimits(mainLoopModel)).then(imageData => {
       if (imageData) {
         onImagePaste(imageData.base64, imageData.mediaType)
       } else {
@@ -2127,7 +2146,7 @@ function PromptInput({
         })
       }
     })
-  }, [addNotification, onImagePaste])
+  }, [addNotification, onImagePaste, mainLoopModel])
 
   // Register chat:submit handler directly in the handler registry (not via
   // useKeybindings) so that only the ChordInterceptor can invoke it for chord
@@ -2264,57 +2283,66 @@ function PromptInput({
   // Footer indicator navigation keybindings. ↑/↓ live here (not in
   // handleHistoryUp/Down) because TextInput focus=false when a pill is
   // selected — its useInput is inactive, so this is the only path.
+  // The handlers are also used by vim NORMAL-mode j/k/l/h (see useInput below).
+  function handleFooterUp() {
+    // ↑ scrolls within the coordinator task list before leaving the pill
+    if (
+      tasksSelected &&
+      "external" === 'ant' &&
+      coordinatorTaskCount > 0 &&
+      coordinatorTaskIndex > minCoordinatorIndex
+    ) {
+      setCoordinatorTaskIndex(prev => prev - 1)
+      return
+    }
+    navigateFooter(-1, true)
+  }
+
+  function handleFooterDown() {
+    // ↓ scrolls within the coordinator task list, never leaves the pill
+    if (
+      tasksSelected &&
+      "external" === 'ant' &&
+      coordinatorTaskCount > 0
+    ) {
+      if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
+        setCoordinatorTaskIndex(prev => prev + 1)
+      }
+      return
+    }
+    if (tasksSelected && !isTeammateMode) {
+      setShowBashesDialog(true)
+      selectFooterItem(null)
+      return
+    }
+    navigateFooter(1)
+  }
+
+  function handleFooterNext() {
+    // Teammate mode: ←/→ cycles within the team member list
+    if (tasksSelected && isTeammateMode) {
+      const totalAgents = 1 + inProcessTeammates.length
+      setTeammateFooterIndex(prev => (prev + 1) % totalAgents)
+      return
+    }
+    navigateFooter(1)
+  }
+
+  function handleFooterPrevious() {
+    if (tasksSelected && isTeammateMode) {
+      const totalAgents = 1 + inProcessTeammates.length
+      setTeammateFooterIndex(prev => (prev - 1 + totalAgents) % totalAgents)
+      return
+    }
+    navigateFooter(-1)
+  }
+
   useKeybindings(
     {
-      'footer:up': () => {
-        // ↑ scrolls within the coordinator task list before leaving the pill
-        if (
-          tasksSelected &&
-          "external" === 'ant' &&
-          coordinatorTaskCount > 0 &&
-          coordinatorTaskIndex > minCoordinatorIndex
-        ) {
-          setCoordinatorTaskIndex(prev => prev - 1)
-          return
-        }
-        navigateFooter(-1, true)
-      },
-      'footer:down': () => {
-        // ↓ scrolls within the coordinator task list, never leaves the pill
-        if (
-          tasksSelected &&
-          "external" === 'ant' &&
-          coordinatorTaskCount > 0
-        ) {
-          if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
-            setCoordinatorTaskIndex(prev => prev + 1)
-          }
-          return
-        }
-        if (tasksSelected && !isTeammateMode) {
-          setShowBashesDialog(true)
-          selectFooterItem(null)
-          return
-        }
-        navigateFooter(1)
-      },
-      'footer:next': () => {
-        // Teammate mode: ←/→ cycles within the team member list
-        if (tasksSelected && isTeammateMode) {
-          const totalAgents = 1 + inProcessTeammates.length
-          setTeammateFooterIndex(prev => (prev + 1) % totalAgents)
-          return
-        }
-        navigateFooter(1)
-      },
-      'footer:previous': () => {
-        if (tasksSelected && isTeammateMode) {
-          const totalAgents = 1 + inProcessTeammates.length
-          setTeammateFooterIndex(prev => (prev - 1 + totalAgents) % totalAgents)
-          return
-        }
-        navigateFooter(-1)
-      },
+      'footer:up': handleFooterUp,
+      'footer:down': handleFooterDown,
+      'footer:next': handleFooterNext,
+      'footer:previous': handleFooterPrevious,
       'footer:openSelected': () => {
         if (viewSelectionMode === 'selecting-agent') {
           return
@@ -2438,6 +2466,20 @@ function PromptInput({
     }
 
     // Footer navigation is handled via useKeybindings above (Footer context)
+
+    // Vim NORMAL mode with a pill selected: j/k/l/h navigate the footer
+    // instead of typing into the input
+    if (
+      footerItemSelected &&
+      !isModalOverlayActive &&
+      isVimModeEnabled() &&
+      vimMode === 'NORMAL'
+    ) {
+      if (char === 'j') return handleFooterDown()
+      if (char === 'k') return handleFooterUp()
+      if (char === 'l') return handleFooterNext()
+      if (char === 'h') return handleFooterPrevious()
+    }
 
     // NOTE: ctrl+_, ctrl+g, ctrl+s are handled via Chat context keybindings above
 
@@ -2887,6 +2929,7 @@ function PromptInput({
     placeholder,
     onExit,
     onExitMessage: (show, key) => setExitMessage({ show, key }),
+    onLeftArrowOnEmpty,
     onImagePaste,
     columns: textInputColumns,
     maxVisibleLines,
