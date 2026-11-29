@@ -228,11 +228,9 @@ export function initAutoDream(): void {
       team_memory_enabled: teamMemoryEnabled,
     })
 
-    const setAppState =
-      context.toolUseContext.setAppStateForTasks ??
-      context.toolUseContext.setAppState
+    const { taskRegistry } = context.toolUseContext
     const abortController = new AbortController()
-    const taskId = registerDreamTask(setAppState, {
+    const taskId = registerDreamTask(taskRegistry, {
       sessionsReviewing: sessionIds.length,
       priorMtime,
       abortController,
@@ -274,11 +272,11 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         forkLabel: 'auto_dream',
         skipTranscript: true,
         overrides: { abortController },
-        onMessage: makeDreamProgressWatcher(taskId, setAppState),
+        onMessage: makeDreamProgressWatcher(taskId, taskRegistry),
       })
 
       phase = 'completion'
-      completeDreamTask(taskId, setAppState)
+      completeDreamTask(taskId, taskRegistry)
       // Inline completion summary in the main transcript (same surface as
       // extractMemories's "Saved N memories" message).
       const dreamState = context.toolUseContext.getAppState().tasks?.[taskId]
@@ -322,7 +320,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
           .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       if (phase === 'fork') {
-        failDreamTask(taskId, setAppState)
+        failDreamTask(taskId, taskRegistry)
         // Rewind mtime so time-gate passes again. Scan throttle is the backoff.
         await rollbackConsolidationLock(priorMtime)
       }
@@ -338,7 +336,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
  */
 function makeDreamProgressWatcher(
   taskId: string,
-  setAppState: import('../../Task.js').SetAppState,
+  taskRegistry: import('../../utils/task/framework.js').TaskRegistry,
 ): (msg: Message) => void {
   return msg => {
     if (msg.type !== 'assistant') return
@@ -376,7 +374,7 @@ function makeDreamProgressWatcher(
       taskId,
       { text: text.trim(), toolUseCount },
       touchedPaths,
-      setAppState,
+      taskRegistry,
     )
   }
 }
