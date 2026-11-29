@@ -228,6 +228,8 @@ export type ToolUseContext = {
   dynamicSkillDirTriggers?: Set<string>
   /** Skill names surfaced via skill_discovery this session. Telemetry only (feeds was_discovered). */
   discoveredSkillNames?: Set<string>
+  /** Remote skills discovered this session (shared with subagent contexts). */
+  discoveredRemoteSkills?: Map<string, unknown>
   /**
    * Relevant-memory selector conversation for this session. Contexts without
    * one skip the relevant-memory prefetch.
