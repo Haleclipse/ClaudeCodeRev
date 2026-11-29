@@ -5169,11 +5169,7 @@ function extractFirstPromptFromChunk(chunk: string): string {
         if (bashInput) return `! ${bashInput}`
 
         if (SKIP_FIRST_PROMPT_PATTERN.test(result)) {
-          if (
-            (feature('PROACTIVE') || feature('KAIROS')) &&
-            result.startsWith(`<${TICK_TAG}>`)
-          )
-            hasTickMessages = true
+          if (result.startsWith(`<${TICK_TAG}>`)) hasTickMessages = true
           continue
         }
         if (result.length > 200) {
@@ -5190,8 +5186,7 @@ function extractFirstPromptFromChunk(chunk: string): string {
   if (firstCommandFallback) return firstCommandFallback
   // Proactive sessions have only tick messages — give them a synthetic prompt
   // so they're not filtered out by enrichLogs
-  if ((feature('PROACTIVE') || feature('KAIROS')) && hasTickMessages)
-    return 'Proactive session'
+  if (hasTickMessages) return 'Proactive session'
   return ''
 }
 
