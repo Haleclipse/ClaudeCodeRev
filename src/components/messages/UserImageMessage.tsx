@@ -3,7 +3,7 @@ import { pathToFileURL } from 'url'
 import Link from '../../ink/components/Link.js'
 import { supportsHyperlinks } from '../../ink/supports-hyperlinks.js'
 import { Box, Text } from '../../ink.js'
-import { getStoredImagePath } from '../../utils/imageStore.js'
+import { useAppStateMaybeOutsideOfProvider } from '../../state/AppState.js'
 import { MessageResponse } from '../MessageResponse.js'
 
 type Props = {
@@ -21,8 +21,11 @@ export function UserImageMessage({
   imageId,
   addMargin,
 }: Props): React.ReactNode {
+  const imagePath =
+    useAppStateMaybeOutsideOfProvider(s =>
+      imageId !== undefined ? (s.storedImagePaths.get(imageId) ?? null) : null,
+    ) ?? null
   const label = imageId ? `[Image #${imageId}]` : '[Image]'
-  const imagePath = imageId ? getStoredImagePath(imageId) : null
 
   const content =
     imagePath && supportsHyperlinks() ? (

@@ -3,7 +3,7 @@ import { pathToFileURL } from 'url'
 import Link from '../ink/components/Link.js'
 import { supportsHyperlinks } from '../ink/supports-hyperlinks.js'
 import { Text } from '../ink.js'
-import { getStoredImagePath } from '../utils/imageStore.js'
+import { useAppStateMaybeOutsideOfProvider } from '../state/AppState.js'
 import type { Theme } from '../utils/theme.js'
 
 type Props = {
@@ -25,7 +25,10 @@ export function ClickableImageRef({
   backgroundColor,
   isSelected = false,
 }: Props): React.ReactNode {
-  const imagePath = getStoredImagePath(imageId)
+  const imagePath =
+    useAppStateMaybeOutsideOfProvider(
+      s => s.storedImagePaths.get(imageId) ?? null,
+    ) ?? null
   const displayText = `[Image #${imageId}]`
 
   // If we have a stored image and terminal supports hyperlinks, make it clickable

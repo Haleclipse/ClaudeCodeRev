@@ -100,7 +100,10 @@ import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import type { PastedContent } from '../../../utils/config.js'
 import type { ImageDimensions } from '../../../utils/imageResizer.js'
 import { maybeResizeAndDownsampleImageBlock } from '../../../utils/imageResizer.js'
-import { cacheImagePath, storeImage } from '../../../utils/imageStore.js'
+import {
+  cacheImagePath,
+  storeImageAndRecord,
+} from '../../../utils/imageStore.js'
 
 type ResponseValue =
   | 'yes-bypass-permissions'
@@ -266,8 +269,8 @@ export function ExitPlanModePermissionRequest({
       filename: filename || 'Pasted image',
       dimensions,
     }
-    cacheImagePath(newContent)
-    void storeImage(newContent)
+    cacheImagePath(newContent, setAppState)
+    void storeImageAndRecord(newContent, setAppState)
     setPastedContents(prev => ({ ...prev, [pasteId]: newContent }))
   }
 

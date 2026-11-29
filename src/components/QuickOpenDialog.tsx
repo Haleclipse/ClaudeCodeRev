@@ -2,7 +2,10 @@ import * as path from 'path'
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useRegisterOverlay } from '../context/overlayContext.js'
-import { generateFileSuggestions } from '../hooks/fileSuggestions.js'
+import {
+  defaultFileSuggestionState,
+  generateFileSuggestions,
+} from '../hooks/fileSuggestions.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { Text } from '../ink.js'
 import { logEvent } from '../services/analytics/index.js'
@@ -62,20 +65,22 @@ export function QuickOpenDialog({ onDone, onInsert }: Props): React.ReactNode {
       setResults([])
       return
     }
-    void generateFileSuggestions(q, true).then(items => {
-      if (gen !== queryGenRef.current) return
-      // Filter out directory entries — they come back with a trailing path.sep
-      // from getTopLevelPaths() and would cause readFileInRange to throw EISDIR,
-      // leaving the preview pane stuck on "Loading preview…".
-      // Normalize separators to '/' so truncatePathMiddle (which uses
-      // lastIndexOf('/')) can find the filename on Windows too.
-      const paths = items
-        .filter(i => i.id.startsWith('file-'))
-        .map(i => i.displayText)
-        .filter(p => !p.endsWith(path.sep))
-        .map(p => p.split(path.sep).join('/'))
-      setResults(paths)
-    })
+    void generateFileSuggestions(defaultFileSuggestionState, q, true).then(
+      items => {
+        if (gen !== queryGenRef.current) return
+        // Filter out directory entries — they come back with a trailing path.sep
+        // from getTopLevelPaths() and would cause readFileInRange to throw EISDIR,
+        // leaving the preview pane stuck on "Loading preview…".
+        // Normalize separators to '/' so truncatePathMiddle (which uses
+        // lastIndexOf('/')) can find the filename on Windows too.
+        const paths = items
+          .filter(i => i.id.startsWith('file-'))
+          .map(i => i.displayText)
+          .filter(p => !p.endsWith(path.sep))
+          .map(p => p.split(path.sep).join('/'))
+        setResults(paths)
+      },
+    )
   }
 
   // Load a short preview of the focused file. Each navigation aborts the

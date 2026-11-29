@@ -71,15 +71,9 @@ export async function call(
     }
 
     // Apply to session context
-    const latestAppState = context.getAppState()
-    const updatedContext = applyPermissionUpdate(
-      latestAppState.toolPermissionContext,
-      permissionUpdate,
+    context.setToolPermissionContext(prev =>
+      applyPermissionUpdate(prev, permissionUpdate),
     )
-    context.setAppState(prev => ({
-      ...prev,
-      toolPermissionContext: updatedContext,
-    }))
 
     // Update sandbox config so Bash commands can access the new directory.
     // Bootstrap state is the source of truth for session-only dirs; persisted

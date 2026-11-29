@@ -138,7 +138,10 @@ import {
   PASTE_THRESHOLD,
 } from '../../utils/imagePaste.js'
 import type { ImageDimensions } from '../../utils/imageResizer.js'
-import { cacheImagePath, storeImage } from '../../utils/imageStore.js'
+import {
+  cacheImagePath,
+  storeImageAndRecord,
+} from '../../utils/imageStore.js'
 import {
   isMacosOptionChar,
   MACOS_OPTION_SPECIAL_CHARS,
@@ -308,6 +311,8 @@ type Props = {
     submit: (input: string, isSubmittingSlashCommand?: boolean) => void
   } | null>
   voiceInterimRange?: { start: number; end: number } | null
+  /** Session env vars for shell completions (same Map the tools get). */
+  sessionEnvVars?: Map<string, string>
 }
 
 // Bottom slot has maxHeight="50%"; reserve lines for footer, border, status.
@@ -357,6 +362,7 @@ function PromptInput({
   isLocalJSXCommandActive = false,
   insertTextRef,
   voiceInterimRange,
+  sessionEnvVars,
 }: Props): React.ReactNode {
   const mainLoopModel = useMainLoopModel()
   // A local-jsx command (e.g., /mcp while agent is running) renders a full-
@@ -1520,6 +1526,7 @@ function PromptInput({
     suppressSuggestions: isSearchingHistory || historyIndex > 0,
     markAccepted,
     onModeChange,
+    sessionEnvVars,
   })
 
   // Track if prompt suggestion should be shown (computed later with terminal width).
@@ -1578,10 +1585,10 @@ function PromptInput({
     }
 
     // Cache path immediately (fast) so links work on render
-    cacheImagePath(newContent)
+    cacheImagePath(newContent, setAppState)
 
     // Store image to disk in background
-    void storeImage(newContent)
+    void storeImageAndRecord(newContent, setAppState)
 
     // Update UI
     setPastedContents(prev => ({ ...prev, [pasteId]: newContent }))

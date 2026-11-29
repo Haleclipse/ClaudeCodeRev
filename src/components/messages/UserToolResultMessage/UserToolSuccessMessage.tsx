@@ -3,7 +3,7 @@ import figures from 'figures'
 import * as React from 'react'
 import { SentryErrorBoundary } from 'src/components/SentryErrorBoundary.js'
 import { Box, Text, useTheme } from '../../../ink.js'
-import { useAppState } from '../../../state/AppState.js'
+import { useAppState, useAppStateStore } from '../../../state/AppState.js'
 import {
   filterToolProgressMessages,
   type Tool,
@@ -57,17 +57,18 @@ export function UserToolSuccessMessage({
         useAppState(s => s.isBriefOnly)
       : false
 
-  // Capture classifier approval once on mount, then delete from Map to prevent linear growth.
+  // Capture classifier approval once on mount, then delete from AppState to prevent linear growth.
   // useState lazy initializer ensures the value persists across re-renders.
+  const store = useAppStateStore()
   const [classifierRule] = React.useState(() =>
-    getClassifierApproval(toolUseID),
+    getClassifierApproval(store.getState(), toolUseID),
   )
   const [yoloReason] = React.useState(() =>
-    getYoloClassifierApproval(toolUseID),
+    getYoloClassifierApproval(store.getState(), toolUseID),
   )
   React.useEffect(() => {
-    deleteClassifierApproval(toolUseID)
-  }, [toolUseID])
+    deleteClassifierApproval(store.setState, toolUseID)
+  }, [store, toolUseID])
 
   if (!message.toolUseResult || !tool) {
     return null

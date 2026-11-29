@@ -1,7 +1,7 @@
 import React from 'react'
 import { Box, Text } from '../ink.js'
 import {
-  getCachedKeybindingWarnings,
+  defaultKeybindingLoaderStore,
   getKeybindingsPath,
   isKeybindingCustomizationEnabled,
 } from '../keybindings/loadUserBindings.js'
@@ -19,7 +19,7 @@ export function KeybindingWarnings(): React.ReactNode {
     return null
   }
 
-  const warnings = getCachedKeybindingWarnings()
+  const warnings = defaultKeybindingLoaderStore.warnings
 
   if (warnings.length === 0) {
     return null

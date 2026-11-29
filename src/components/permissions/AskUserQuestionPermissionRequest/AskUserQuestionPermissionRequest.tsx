@@ -17,7 +17,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../../services/analytics/index.js'
-import { useAppState } from '../../../state/AppState.js'
+import { useAppState, useSetAppState } from '../../../state/AppState.js'
 import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import {
@@ -28,7 +28,10 @@ import type { PastedContent } from '../../../utils/config.js'
 import type { ImageLimits } from '../../../constants/apiLimits.js'
 import type { ImageDimensions } from '../../../utils/imageResizer.js'
 import { maybeResizeAndDownsampleImageBlock } from '../../../utils/imageResizer.js'
-import { cacheImagePath, storeImage } from '../../../utils/imageStore.js'
+import {
+  cacheImagePath,
+  storeImageAndRecord,
+} from '../../../utils/imageStore.js'
 import { logError } from '../../../utils/log.js'
 import { applyMarkdown } from '../../../utils/markdown.js'
 import { getImageLimits } from '../../../utils/model/imageLimits.js'
@@ -183,6 +186,7 @@ function AskUserQuestionPermissionRequestBody({
     Record<string, Record<number, PastedContent>>
   >({})
   const nextPasteIdRef = useRef(0)
+  const setAppState = useSetAppState()
 
   function onImagePaste(
     questionText: string,
@@ -201,8 +205,8 @@ function AskUserQuestionPermissionRequestBody({
       filename: filename || 'Pasted image',
       dimensions,
     }
-    cacheImagePath(newContent)
-    void storeImage(newContent)
+    cacheImagePath(newContent, setAppState)
+    void storeImageAndRecord(newContent, setAppState)
     setPastedContentsByQuestion(prev => ({
       ...prev,
       [questionText]: { ...(prev[questionText] ?? {}), [pasteId]: newContent },

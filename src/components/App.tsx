@@ -1,6 +1,7 @@
 import React from 'react'
 import { AutoModeDenialsProvider } from '../context/autoModeDenials.js'
 import { FpsMetricsProvider } from '../context/fpsMetrics.js'
+import { KillRingProvider } from '../context/killRing.js'
 import { NotificationsProvider } from '../context/notifications.js'
 import { StatsProvider, type StatsStore } from '../context/stats.js'
 import { type AppState, AppStateProvider } from '../state/AppState.js'
@@ -32,7 +33,9 @@ export function App({
           onChangeAppState={onChangeAppState}
         >
           <NotificationsProvider>
-            <AutoModeDenialsProvider>{children}</AutoModeDenialsProvider>
+            <AutoModeDenialsProvider>
+              <KillRingProvider>{children}</KillRingProvider>
+            </AutoModeDenialsProvider>
           </NotificationsProvider>
         </AppStateProvider>
       </StatsProvider>

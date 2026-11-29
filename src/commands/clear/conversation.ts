@@ -57,6 +57,7 @@ export async function clearConversation({
   discoveredSkillNames,
   discoveredRemoteSkills,
   loadedNestedMemoryPaths,
+  sessionEnvVars,
   memorySelector,
   getAppState,
   setAppState,
@@ -68,6 +69,7 @@ export async function clearConversation({
   discoveredSkillNames?: Set<string>
   discoveredRemoteSkills?: Map<string, unknown>
   loadedNestedMemoryPaths?: Set<string>
+  sessionEnvVars?: Map<string, string>
   memorySelector?: MemorySelector
   getAppState?: () => AppState
   setAppState?: (f: (prev: AppState) => AppState) => void
@@ -135,13 +137,14 @@ export async function clearConversation({
   // Clear all session-related caches. Per-agent state for preserved background
   // tasks (invoked skills, pending permission callbacks, dump state, cache-break
   // tracking) is retained so those agents keep functioning.
-  clearSessionCaches(preservedAgentIds)
+  clearSessionCaches(preservedAgentIds, setAppState)
 
   setCwd(getOriginalCwd())
   readFileState.clear()
   discoveredSkillNames?.clear()
   discoveredRemoteSkills?.clear()
   loadedNestedMemoryPaths?.clear()
+  sessionEnvVars?.clear()
   resetMemorySelector(memorySelector)
   if (resultDedupState) {
     resultDedupState.seen.clear()

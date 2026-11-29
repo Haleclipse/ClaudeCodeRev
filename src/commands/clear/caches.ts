@@ -14,7 +14,10 @@ import {
   getSystemContext,
   getUserContext,
 } from '../../context.js'
-import { clearFileSuggestionCaches } from '../../hooks/fileSuggestions.js'
+import {
+  clearFileSuggestionCaches,
+  defaultFileSuggestionState,
+} from '../../hooks/fileSuggestions.js'
 import { clearAllPendingCallbacks } from '../../hooks/useSwarmPermissionPoller.js'
 import { clearAllDumpState } from '../../services/api/dumpPrompts.js'
 import { resetPromptCacheBreakDetection } from '../../services/api/promptCacheBreakDetection.js'
@@ -22,13 +25,12 @@ import { clearAllSessions } from '../../services/api/sessionIngress.js'
 import { runPostCompactCleanup } from '../../services/compact/postCompactCleanup.js'
 import { resetAllLSPDiagnosticState } from '../../services/lsp/LSPDiagnosticRegistry.js'
 import { clearDynamicSkills } from '../../skills/loadSkillsDir.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import { resetSentSkillNames } from '../../utils/attachments.js'
 import { clearCommandPrefixCaches } from '../../utils/bash/commands.js'
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearRepositoryCaches } from '../../utils/detectRepository.js'
 import { clearResolveGitDirCache } from '../../utils/git/gitFilesystem.js'
-import { clearStoredImagePaths } from '../../utils/imageStore.js'
-import { clearSessionEnvVars } from '../../utils/sessionEnvVars.js'
 
 /**
  * Clear all session-related caches.
@@ -41,9 +43,12 @@ import { clearSessionEnvVars } from '../../utils/sessionEnvVars.js'
  *   agentId-keyed state (invoked skills) is selectively cleared and requestId-keyed
  *   state (pending permission callbacks, dump state, cache-break tracking) is left
  *   intact since it cannot be safely scoped to the main session.
+ * @param setAppState - Clears AppState-held session state (classifier
+ *   approvals, stored image paths) when provided.
  */
 export function clearSessionCaches(
   preservedAgentIds: ReadonlySet<string> = new Set(),
+  setAppState?: (f: (prev: AppState) => AppState) => void,
 ): void {
   const hasPreserved = preservedAgentIds.size > 0
   // Clear context caches
@@ -52,7 +57,7 @@ export function clearSessionCaches(
   getGitStatus.cache.clear?.()
   getSessionStartDate.cache.clear?.()
   // Clear file suggestion caches (for @ mentions)
-  clearFileSuggestionCaches()
+  clearFileSuggestionCaches(defaultFileSuggestionState)
 
   // Clear commands/skills cache
   clearCommandsCache()
@@ -66,7 +71,7 @@ export function clearSessionCaches(
   // Run post-compaction cleanup (clears system prompt sections, microcompact tracking,
   // classifier approvals, speculative checks, and — for main-thread compacts — memory
   // files cache with load_reason 'compact').
-  runPostCompactCleanup()
+  runPostCompactCleanup(undefined, setAppState)
   // Reset sent skill names so the skill listing is re-sent after /clear.
   // runPostCompactCleanup intentionally does NOT reset this (post-compact
   // re-injection costs ~4K tokens), but /clear wipes messages entirely so
@@ -79,7 +84,10 @@ export function clearSessionCaches(
   resetGetMemoryFilesCache('session_start')
 
   // Clear stored image paths cache
-  clearStoredImagePaths()
+  setAppState?.(prev => {
+    if (prev.storedImagePaths.size === 0) return prev
+    return { ...prev, storedImagePaths: new Map() }
+  })
 
   // Clear all session ingress caches (lastUuidMap, sequentialAppendBySession)
   clearAllSessions()
@@ -116,8 +124,6 @@ export function clearSessionCaches(
   clearDynamicSkills()
   // Clear LSP diagnostic tracking state
   resetAllLSPDiagnosticState()
-  // Clear session environment variables
-  clearSessionEnvVars()
   // Clear WebFetch URL cache (up to 50MB of cached page content)
   void import('../../tools/WebFetchTool/utils.js').then(
     ({ clearWebFetchCache }) => clearWebFetchCache(),
