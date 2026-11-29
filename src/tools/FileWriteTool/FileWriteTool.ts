@@ -269,7 +269,12 @@ export const FileWriteTool = buildTool({
   },
   async call(
     { file_path, content },
-    { readFileState, updateFileHistoryState, dynamicSkillDirTriggers },
+    {
+      readFileState,
+      getFileHistoryState,
+      applyFileHistoryOp,
+      dynamicSkillDirTriggers,
+    },
     _,
     parentMessage,
   ) {
@@ -304,7 +309,8 @@ export const FileWriteTool = buildTool({
       // check (idempotent v1 backup keyed on content hash; if staleness fails
       // later we just have an unused backup, not corrupt state).
       await fileHistoryTrackEdit(
-        updateFileHistoryState,
+        getFileHistoryState,
+        applyFileHistoryOp,
         fullFilePath,
         parentMessage.uuid,
       )

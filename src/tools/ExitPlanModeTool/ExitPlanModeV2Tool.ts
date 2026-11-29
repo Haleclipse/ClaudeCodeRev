@@ -354,11 +354,11 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       })
     }
 
-    context.setAppState(prev => {
-      if (prev.toolPermissionContext.mode !== 'plan') return prev
+    const currentPermissionContext = context.getAppState().toolPermissionContext
+    if (currentPermissionContext.mode === 'plan') {
       setHasExitedPlanMode(true)
       setNeedsPlanModeExitAttachment(true)
-      let restoreMode = prev.toolPermissionContext.prePlanMode ?? 'default'
+      let restoreMode = currentPermissionContext.prePlanMode ?? 'default'
       if (feature('TRANSCRIPT_CLASSIFIER')) {
         if (
           restoreMode === 'auto' &&
@@ -381,26 +381,27 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       // from entering plan from auto, or from shouldPlanUseAutoMode),
       // restore them. If restoring to auto, keep them stripped.
       const restoringToAuto = restoreMode === 'auto'
-      let baseContext = prev.toolPermissionContext
-      if (restoringToAuto) {
-        baseContext =
-          permissionSetupModule?.stripDangerousPermissionsForAutoMode(
-            baseContext,
-          ) ?? baseContext
-      } else if (prev.toolPermissionContext.strippedDangerousRules) {
-        baseContext =
-          permissionSetupModule?.restoreDangerousPermissions(baseContext) ??
-          baseContext
-      }
-      return {
-        ...prev,
-        toolPermissionContext: {
+      const hadStrippedDangerousRules =
+        currentPermissionContext.strippedDangerousRules
+      context.setToolPermissionContext(prev => {
+        let baseContext = prev
+        if (restoringToAuto) {
+          baseContext =
+            permissionSetupModule?.stripDangerousPermissionsForAutoMode(
+              baseContext,
+            ) ?? baseContext
+        } else if (hadStrippedDangerousRules) {
+          baseContext =
+            permissionSetupModule?.restoreDangerousPermissions(baseContext) ??
+            baseContext
+        }
+        return {
           ...baseContext,
           mode: restoreMode,
           prePlanMode: undefined,
-        },
-      }
-    })
+        }
+      })
+    }
 
     const hasTaskTool =
       isAgentSwarmsEnabled() &&

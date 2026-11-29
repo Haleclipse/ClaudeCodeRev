@@ -110,8 +110,7 @@ export function buildSessionContext(): ComputerUseSessionContext {
 
     // Package does the merge (dedupe + truthy-only flags). We just persist.
     onAllowedAppsChanged: (apps, flags) =>
-      tuc().setAppState(prev => {
-        const cu = prev.computerUseMcpState
+      tuc().setComputerUseMcpState?.(cu => {
         const prevApps = cu?.allowedApps
         const prevFlags = cu?.grantFlags
         const sameApps =
@@ -122,29 +121,22 @@ export function buildSessionContext(): ComputerUseSessionContext {
           prevFlags?.clipboardWrite === flags.clipboardWrite &&
           prevFlags?.systemKeyCombos === flags.systemKeyCombos
         return sameApps && sameFlags
-          ? prev
+          ? cu
           : {
-              ...prev,
-              computerUseMcpState: {
-                ...cu,
-                allowedApps: [...apps],
-                grantFlags: flags,
-              },
+              ...cu,
+              allowedApps: [...apps],
+              grantFlags: flags,
             }
       }),
 
     onAppsHidden: ids => {
       if (ids.length === 0) return
-      tuc().setAppState(prev => {
-        const cu = prev.computerUseMcpState
+      tuc().setComputerUseMcpState?.(cu => {
         const existing = cu?.hiddenDuringTurn
-        if (existing && ids.every(id => existing.has(id))) return prev
+        if (existing && ids.every(id => existing.has(id))) return cu
         return {
-          ...prev,
-          computerUseMcpState: {
-            ...cu,
-            hiddenDuringTurn: new Set([...(existing ?? []), ...ids]),
-          },
+          ...cu,
+          hiddenDuringTurn: new Set([...(existing ?? []), ...ids]),
         }
       })
     },
@@ -154,31 +146,26 @@ export function buildSessionContext(): ComputerUseSessionContext {
     // and the app-set key so the chase chain runs next time. When autoResolve
     // was true, onDisplayResolvedForApps re-sets the key in the same tick.
     onResolvedDisplayUpdated: id =>
-      tuc().setAppState(prev => {
-        const cu = prev.computerUseMcpState
+      tuc().setComputerUseMcpState?.(cu => {
         if (
           cu?.selectedDisplayId === id &&
           !cu.displayPinnedByModel &&
           cu.displayResolvedForApps === undefined
         ) {
-          return prev
+          return cu
         }
         return {
-          ...prev,
-          computerUseMcpState: {
-            ...cu,
-            selectedDisplayId: id,
-            displayPinnedByModel: false,
-            displayResolvedForApps: undefined,
-          },
+          ...cu,
+          selectedDisplayId: id,
+          displayPinnedByModel: false,
+          displayResolvedForApps: undefined,
         }
       }),
 
     // switch_display(name) pins; switch_display("auto") unpins and clears the
     // app-set key so the next screenshot auto-resolves fresh.
     onDisplayPinned: id =>
-      tuc().setAppState(prev => {
-        const cu = prev.computerUseMcpState
+      tuc().setComputerUseMcpState?.(cu => {
         const pinned = id !== undefined
         const nextResolvedFor = pinned ? cu?.displayResolvedForApps : undefined
         if (
@@ -186,32 +173,24 @@ export function buildSessionContext(): ComputerUseSessionContext {
           cu?.displayPinnedByModel === pinned &&
           cu?.displayResolvedForApps === nextResolvedFor
         ) {
-          return prev
+          return cu
         }
         return {
-          ...prev,
-          computerUseMcpState: {
-            ...cu,
-            selectedDisplayId: id,
-            displayPinnedByModel: pinned,
-            displayResolvedForApps: nextResolvedFor,
-          },
+          ...cu,
+          selectedDisplayId: id,
+          displayPinnedByModel: pinned,
+          displayResolvedForApps: nextResolvedFor,
         }
       }),
 
     onDisplayResolvedForApps: key =>
-      tuc().setAppState(prev => {
-        const cu = prev.computerUseMcpState
-        if (cu?.displayResolvedForApps === key) return prev
-        return {
-          ...prev,
-          computerUseMcpState: { ...cu, displayResolvedForApps: key },
-        }
+      tuc().setComputerUseMcpState?.(cu => {
+        if (cu?.displayResolvedForApps === key) return cu
+        return { ...cu, displayResolvedForApps: key }
       }),
 
     onScreenshotCaptured: dims =>
-      tuc().setAppState(prev => {
-        const cu = prev.computerUseMcpState
+      tuc().setComputerUseMcpState?.(cu => {
         const p = cu?.lastScreenshotDims
         return p?.width === dims.width &&
           p?.height === dims.height &&
@@ -220,11 +199,8 @@ export function buildSessionContext(): ComputerUseSessionContext {
           p?.displayId === dims.displayId &&
           p?.originX === dims.originX &&
           p?.originY === dims.originY
-          ? prev
-          : {
-              ...prev,
-              computerUseMcpState: { ...cu, lastScreenshotDims: dims },
-            }
+          ? cu
+          : { ...cu, lastScreenshotDims: dims }
       }),
 
     // ── Lock — async, direct file-lock calls ───────────────────────────────
