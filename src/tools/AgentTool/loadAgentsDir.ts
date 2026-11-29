@@ -70,19 +70,6 @@ const AgentMcpServerSpecSchema = lazySchema(() =>
 // Zod schemas for JSON agent validation
 // Note: HooksSchema is lazy so the circular chain AppState -> loadAgentsDir -> settings/types
 // is broken at module load time
-// Agent states: name → description, written either as a plain string or as
-// { description }
-const AgentStatesSchema = lazySchema(() =>
-  z.record(
-    z.string(),
-    z
-      .union([z.string(), z.object({ description: z.string() })])
-      .transform(state =>
-        typeof state === 'string' ? state : state.description,
-      ),
-  ),
-)
-
 const AgentJsonSchema = lazySchema(() =>
   z.object({
     description: z.string().min(1, 'Description cannot be empty'),
@@ -102,10 +89,6 @@ const AgentJsonSchema = lazySchema(() =>
     maxTurns: z.number().int().positive().optional(),
     skills: z.array(z.string()).optional(),
     initialPrompt: z.string().optional(),
-    states: AgentStatesSchema().optional(),
-    outputs: z.record(z.string(), z.string()).optional(),
-    appendSystemPrompt: z.boolean().optional(),
-    proactive: z.boolean().optional(),
     memory: z.enum(['user', 'project', 'local']).optional(),
     background: z.boolean().optional(),
     isolation: (process.env.USER_TYPE === 'ant'
@@ -139,10 +122,6 @@ export type BaseAgentDefinition = {
   requiredMcpServers?: string[] // MCP server name patterns that must be configured for agent to be available
   background?: boolean // Always run as background task when spawned
   initialPrompt?: string // Prepended to the first user turn (slash commands work)
-  states?: Record<string, string> // Named states the agent can report (name → description)
-  outputs?: Record<string, string> // Named outputs the agent produces (name → description)
-  appendSystemPrompt?: boolean // Append the agent prompt to the default system prompt instead of replacing it
-  proactive?: boolean
   /** Inherit the parent conversation: "turn" = the current turn only (from
    * ToolUseContext.turnStartIndex), true = everything. */
   forksParentContext?: 'turn' | true
@@ -521,15 +500,6 @@ export function parseAgentFromJson(
       ...(parsed.skills &&
         parsed.skills.length > 0 && { skills: parsed.skills }),
       ...(parsed.initialPrompt && { initialPrompt: parsed.initialPrompt }),
-      // Workflow-agent fields; feature-gated (an empty spread in external
-      // builds, see parseAgentFromMarkdown)
-      ...(feature('WORKFLOW_SCRIPTS')
-        ? {
-            ...(parsed.states && { states: parsed.states }),
-            ...(parsed.outputs && { outputs: parsed.outputs }),
-            ...(parsed.appendSystemPrompt && { appendSystemPrompt: true }),
-          }
-        : {}),
       ...(parsed.background && { background: parsed.background }),
       ...(parsed.memory && { memory: parsed.memory }),
       ...(parsed.isolation && { isolation: parsed.isolation }),
@@ -718,28 +688,6 @@ export function parseAgentFromMarkdown(
         ? initialPromptRaw
         : undefined
 
-    // Workflow-agent fields. Only read when workflow scripts are enabled;
-    // external builds keep the defaults.
-    let states: Record<string, string> | undefined
-    let outputs: Record<string, string> | undefined
-    let appendSystemPrompt = false
-    // Not assigned in this build; the field is only spread when true.
-    let proactive = false as boolean
-    if (feature('WORKFLOW_SCRIPTS')) {
-      const statesResult = AgentStatesSchema().safeParse(frontmatter['states'])
-      if (statesResult.success) {
-        states = statesResult.data
-      }
-      const outputsResult = z
-        .record(z.string(), z.string())
-        .safeParse(frontmatter['outputs'])
-      if (outputsResult.success) {
-        outputs = outputsResult.data
-      }
-      const appendRaw = frontmatter['appendSystemPrompt']
-      appendSystemPrompt = appendRaw === true || appendRaw === 'true'
-    }
-
     // Parse mcpServers from frontmatter using same Zod validation as JSON agents
     const mcpServersRaw = frontmatter['mcpServers']
     let mcpServers: AgentMcpServerSpec[] | undefined
@@ -770,12 +718,6 @@ export function parseAgentFromMarkdown(
       ...(disallowedTools !== undefined && { disallowedTools }),
       ...(skills !== undefined && { skills }),
       ...(initialPrompt !== undefined && { initialPrompt }),
-      ...(states !== undefined &&
-        Object.keys(states).length > 0 && { states }),
-      ...(outputs !== undefined &&
-        Object.keys(outputs).length > 0 && { outputs }),
-      ...(appendSystemPrompt && { appendSystemPrompt }),
-      ...(proactive && { proactive }),
       ...(mcpServers !== undefined && mcpServers.length > 0 && { mcpServers }),
       ...(hooks !== undefined && { hooks }),
       getSystemPrompt: () => {
