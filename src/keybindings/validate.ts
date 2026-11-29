@@ -40,15 +40,15 @@ export type KeybindingWarning = {
 }
 
 /**
- * Loose shape of a keybinding block: a string context and a bindings object.
- * Context names and actions are validated per entry in validateBlock, which
+ * Loose shape of a keybinding block: a string context and a bindings object
+ * whose values are strings or null. Context names and actions are validated per entry in validateBlock, which
  * reports warnings; a block that fails this shape makes the whole file fall
  * back to the default bindings.
  */
 const KeybindingBlockShapeSchema = lazySchema(() =>
   z.object({
     context: z.string(),
-    bindings: z.record(z.string(), z.unknown()),
+    bindings: z.record(z.string(), z.string().nullable()),
   }),
 )
 

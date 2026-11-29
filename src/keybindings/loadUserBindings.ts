@@ -178,7 +178,7 @@ export async function loadKeybindings(
         : 'keybindings.json contains invalid block structure'
       const suggestion = !Array.isArray(userBlocks)
         ? 'Set "bindings" to an array of keybinding blocks'
-        : 'Each block must have "context" (string) and "bindings" (object)'
+        : 'Each block must have "context" (string) and "bindings" (object mapping keys to a string action or null)'
       logForDebugging(`[keybindings] Invalid keybindings.json: ${errorMessage}`)
       return {
         bindings: defaultBindings,
@@ -310,7 +310,7 @@ export function loadKeybindingsSyncWithWarnings(
         : 'keybindings.json contains invalid block structure'
       const suggestion = !Array.isArray(userBlocks)
         ? 'Set "bindings" to an array of keybinding blocks'
-        : 'Each block must have "context" (string) and "bindings" (object)'
+        : 'Each block must have "context" (string) and "bindings" (object mapping keys to a string action or null)'
       store.bindings = defaultBindings
       store.warnings = [
         {
