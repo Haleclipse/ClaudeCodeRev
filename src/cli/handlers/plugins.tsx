@@ -5,7 +5,10 @@
 /* eslint-disable custom-rules/no-process-exit -- CLI subcommand handlers intentionally exit */
 import figures from 'figures'
 import { basename, dirname } from 'path'
+import React, { Suspense, use } from 'react'
 import { setUseCoworkPlugins } from '../../bootstrap/state.js'
+import type { Root } from '../../ink.js'
+import { Text } from '../../ink.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
@@ -14,15 +17,20 @@ import {
 import {
   disableAllPlugins,
   disablePlugin,
-  enablePlugin,
+  handlePluginCommandError,
   installPlugin,
   uninstallPlugin,
   updatePluginCli,
   VALID_INSTALLABLE_SCOPES,
   VALID_UPDATE_SCOPES,
 } from '../../services/plugins/pluginCliCommands.js'
+import {
+  enablePluginOp,
+  type PluginOperationResult,
+} from '../../services/plugins/pluginOperations.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
 import { errorMessage } from '../../utils/errors.js'
+import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
 import { getInstallCounts } from '../../utils/plugins/installCounts.js'
@@ -30,7 +38,7 @@ import {
   isPluginInstalled,
   loadInstalledPluginsV2,
 } from '../../utils/plugins/installedPluginsManager.js'
-import { isPluginManifestDir } from '../../utils/plugins/pluginManifestPaths.js'
+import { getManagedPluginNames } from '../../utils/plugins/managedPlugins.js'
 import {
   createPluginId,
   loadMarketplacesWithGracefulDegradation,
@@ -57,7 +65,9 @@ import {
   validatePluginContents,
 } from '../../utils/plugins/validatePlugin.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { RenderOnceAndExit } from '../../utils/staticRender.js'
 import { plural } from '../../utils/stringUtils.js'
+import { buildPluginTelemetryFields } from '../../utils/telemetry/pluginTelemetry.js'
 import { cliError, cliOk } from '../exit.js'
 
 // Re-export for main.tsx to reference in option definitions
@@ -71,78 +81,52 @@ export function handleMarketplaceError(error: unknown, action: string): never {
   cliError(`${figures.cross} Failed to ${action}: ${errorMessage(error)}`)
 }
 
-function printValidationResult(result: ValidationResult): void {
+function formatValidationResult(result: ValidationResult): string[] {
+  const lines: string[] = []
   if (result.errors.length > 0) {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(
-      `${figures.cross} Found ${result.errors.length} ${plural(result.errors.length, 'error')}:\n`,
+    lines.push(
+      `${figures.cross} Found ${result.errors.length} ${plural(result.errors.length, 'error')}:`,
+      '',
     )
     result.errors.forEach(error => {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  ${figures.pointer} ${error.path}: ${error.message}`)
+      lines.push(`  ${figures.pointer} ${error.path}: ${error.message}`)
     })
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('')
+    lines.push('')
   }
   if (result.warnings.length > 0) {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(
-      `${figures.warning} Found ${result.warnings.length} ${plural(result.warnings.length, 'warning')}:\n`,
+    lines.push(
+      `${figures.warning} Found ${result.warnings.length} ${plural(result.warnings.length, 'warning')}:`,
+      '',
     )
     result.warnings.forEach(warning => {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  ${figures.pointer} ${warning.path}: ${warning.message}`)
+      lines.push(`  ${figures.pointer} ${warning.path}: ${warning.message}`)
     })
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('')
+    lines.push('')
   }
+  return lines
 }
 
 // plugin validate
 export async function pluginValidateHandler(
+  root: Root,
   manifestPath: string,
   options: { cowork?: boolean },
 ): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
+  let result: ValidationResult
+  let contentResults: ValidationResult[] = []
   try {
-    const result = await validateManifest(manifestPath)
-
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`Validating ${result.fileType} manifest: ${result.filePath}\n`)
-    printValidationResult(result)
+    result = await validateManifest(manifestPath)
 
     // If this is a plugin manifest located inside a .claude-plugin directory,
     // also validate the plugin's content files (skills, agents, commands,
     // hooks). Works whether the user passed a directory or the plugin.json
     // path directly.
-    let contentResults: ValidationResult[] = []
     if (result.fileType === 'plugin') {
       const manifestDir = dirname(result.filePath)
-      if (isPluginManifestDir(basename(manifestDir))) {
+      if (basename(manifestDir) === '.claude-plugin') {
         contentResults = await validatePluginContents(dirname(manifestDir))
-        for (const r of contentResults) {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.log(`Validating ${r.fileType}: ${r.filePath}\n`)
-          printValidationResult(r)
-        }
       }
-    }
-
-    const allSuccess = result.success && contentResults.every(r => r.success)
-    const hasWarnings =
-      result.warnings.length > 0 ||
-      contentResults.some(r => r.warnings.length > 0)
-
-    if (allSuccess) {
-      cliOk(
-        hasWarnings
-          ? `${figures.tick} Validation passed with warnings`
-          : `${figures.tick} Validation passed`,
-      )
-    } else {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`${figures.cross} Validation failed`)
-      process.exit(1)
     }
   } catch (error) {
     logError(error)
@@ -151,15 +135,48 @@ export async function pluginValidateHandler(
       `${figures.cross} Unexpected error during validation: ${errorMessage(error)}`,
     )
     process.exit(2)
+    return
   }
+
+  const allSuccess = result.success && contentResults.every(r => r.success)
+  const hasWarnings =
+    result.warnings.length > 0 ||
+    contentResults.some(r => r.warnings.length > 0)
+
+  const lines = [
+    `Validating ${result.fileType} manifest: ${result.filePath}`,
+    '',
+    ...formatValidationResult(result),
+  ]
+  for (const r of contentResults) {
+    lines.push(`Validating ${r.fileType}: ${r.filePath}`, '')
+    lines.push(...formatValidationResult(r))
+  }
+  lines.push(
+    allSuccess
+      ? hasWarnings
+        ? `${figures.tick} Validation passed with warnings`
+        : `${figures.tick} Validation passed`
+      : `${figures.cross} Validation failed`,
+  )
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
+  process.exit(allSuccess ? 0 : 1)
 }
 
 // plugin list (lines 5217–5416)
-export async function pluginListHandler(options: {
-  json?: boolean
-  available?: boolean
-  cowork?: boolean
-}): Promise<void> {
+export async function pluginListHandler(
+  root: Root,
+  options: {
+    json?: boolean
+    available?: boolean
+    cowork?: boolean
+  },
+): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
   logEvent('tengu_plugin_list_command', {})
 
@@ -296,6 +313,7 @@ export async function pluginListHandler(options: {
     }
 
     // If --available is set, also load available plugins from marketplaces
+    let output: string
     if (options.available) {
       const available: Array<{
         pluginId: string
@@ -341,26 +359,33 @@ export async function pluginListHandler(options: {
         // Silently ignore marketplace loading errors
       }
 
-      cliOk(jsonStringify({ installed: plugins, available }, null, 2))
+      output = jsonStringify({ installed: plugins, available }, null, 2)
     } else {
-      cliOk(jsonStringify(plugins, null, 2))
+      output = jsonStringify(plugins, null, 2)
     }
+    root.render(
+      <RenderOnceAndExit>
+        <Text>{output}</Text>
+      </RenderOnceAndExit>,
+    )
+    await root.waitUntilExit()
+    return
   }
 
+  const lines: string[] = []
   if (pluginIds.length === 0 && inlinePlugins.length === 0) {
     // inlineLoadErrors can exist with zero inline plugins (e.g. --plugin-dir
     // points at a nonexistent path). Don't early-exit over them — fall
     // through to the session section so the failure is visible.
     if (inlineLoadErrors.length === 0) {
-      cliOk(
+      lines.push(
         'No plugins installed. Use `claude plugin install` to install a plugin.',
       )
     }
   }
 
   if (pluginIds.length > 0) {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('Installed plugins:\n')
+    lines.push('Installed plugins:', '')
   }
 
   for (const pluginId of pluginIds.sort()) {
@@ -384,26 +409,19 @@ export async function pluginListHandler(options: {
       const version = installation.version || 'unknown'
       const scope = installation.scope
 
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  ${figures.pointer} ${pluginId}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`    Version: ${version}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`    Scope: ${scope}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`    Status: ${status}`)
+      lines.push(`  ${figures.pointer} ${pluginId}`)
+      lines.push(`    Version: ${version}`)
+      lines.push(`    Scope: ${scope}`)
+      lines.push(`    Status: ${status}`)
       for (const error of pluginErrors) {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`    Error: ${getPluginErrorMessage(error)}`)
+        lines.push(`    Error: ${getPluginErrorMessage(error)}`)
       }
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log('')
+      lines.push('')
     }
   }
 
   if (inlinePlugins.length > 0 || inlineLoadErrors.length > 0) {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('Session-only plugins (--plugin-dir):\n')
+    lines.push('Session-only plugins (--plugin-dir):', '')
     for (const p of inlinePlugins) {
       // Same dirName≠manifestName fallback as the JSON path above — error
       // sources use the dir basename but p.source uses the manifest name.
@@ -414,34 +432,33 @@ export async function pluginListHandler(options: {
         pErrors.length > 0
           ? `${figures.cross} loaded with errors`
           : `${figures.tick} loaded`
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  ${figures.pointer} ${p.source}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`    Version: ${p.manifest.version ?? 'unknown'}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`    Path: ${p.path}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`    Status: ${status}`)
+      lines.push(`  ${figures.pointer} ${p.source}`)
+      lines.push(`    Version: ${p.manifest.version ?? 'unknown'}`)
+      lines.push(`    Path: ${p.path}`)
+      lines.push(`    Status: ${status}`)
       for (const e of pErrors) {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`    Error: ${getPluginErrorMessage(e)}`)
+        lines.push(`    Error: ${getPluginErrorMessage(e)}`)
       }
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log('')
+      lines.push('')
     }
     // Path-level failures: no LoadedPlugin object exists. Show them so
     // `--plugin-dir /typo` doesn't just silently produce nothing.
     for (const e of inlineLoadErrors.filter(e =>
       e.source.startsWith('inline['),
     )) {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(
-        `  ${figures.pointer} ${e.source}: ${figures.cross} ${getPluginErrorMessage(e)}\n`,
+      lines.push(
+        `  ${figures.pointer} ${e.source}: ${figures.cross} ${getPluginErrorMessage(e)}`,
+        '',
       )
     }
   }
 
-  cliOk()
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
 }
 
 // marketplace add (lines 5433–5487)
@@ -525,75 +542,73 @@ export async function marketplaceAddHandler(
 }
 
 // marketplace list (lines 5497–5565)
-export async function marketplaceListHandler(options: {
-  json?: boolean
-  cowork?: boolean
-}): Promise<void> {
+export async function marketplaceListHandler(
+  root: Root,
+  options: {
+    json?: boolean
+    cowork?: boolean
+  },
+): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
+  let config: Awaited<ReturnType<typeof loadKnownMarketplacesConfig>>
   try {
-    const config = await loadKnownMarketplacesConfig()
-    const names = Object.keys(config)
+    config = await loadKnownMarketplacesConfig()
+  } catch (error) {
+    return handleMarketplaceError(error, 'list marketplaces')
+  }
+  const names = Object.keys(config)
 
-    if (options.json) {
-      const marketplaces = names.sort().map(name => {
-        const marketplace = config[name]
-        const source = marketplace?.source
-        return {
-          name,
-          source: source?.source,
-          ...(source?.source === 'github' && { repo: source.repo }),
-          ...(source?.source === 'git' && { url: source.url }),
-          ...(source?.source === 'url' && { url: source.url }),
-          ...(source?.source === 'directory' && { path: source.path }),
-          ...(source?.source === 'file' && { path: source.path }),
-          installLocation: marketplace?.installLocation,
-        }
-      })
-      cliOk(jsonStringify(marketplaces, null, 2))
-    }
-
-    if (names.length === 0) {
-      cliOk('No marketplaces configured')
-    }
-
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('Configured marketplaces:\n')
+  let content: React.ReactNode
+  if (options.json) {
+    const marketplaces = names.sort().map(name => {
+      const marketplace = config[name]
+      const source = marketplace?.source
+      return {
+        name,
+        source: source?.source,
+        ...(source?.source === 'github' && { repo: source.repo }),
+        ...(source?.source === 'git' && { url: source.url }),
+        ...(source?.source === 'url' && { url: source.url }),
+        ...(source?.source === 'directory' && { path: source.path }),
+        ...(source?.source === 'file' && { path: source.path }),
+        installLocation: marketplace?.installLocation,
+      }
+    })
+    content = <Text>{jsonStringify(marketplaces, null, 2)}</Text>
+  } else if (names.length === 0) {
+    content = <Text>No marketplaces configured</Text>
+  } else {
+    const lines = ['Configured marketplaces:', '']
     names.forEach(name => {
       const marketplace = config[name]
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  ${figures.pointer} ${name}`)
+      lines.push(`  ${figures.pointer} ${name}`)
 
       if (marketplace?.source) {
         const src = marketplace.source
         if (src.source === 'github') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.log(`    Source: GitHub (${src.repo})`)
+          lines.push(`    Source: GitHub (${src.repo})`)
         } else if (src.source === 'git') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.log(`    Source: Git (${src.url})`)
+          lines.push(`    Source: Git (${src.url})`)
         } else if (src.source === 'url') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.log(`    Source: URL (${src.url})`)
+          lines.push(`    Source: URL (${src.url})`)
         } else if (src.source === 'directory') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.log(`    Source: Directory (${src.path})`)
+          lines.push(`    Source: Directory (${src.path})`)
         } else if (src.source === 'file') {
-          // biome-ignore lint/suspicious/noConsole:: intentional console output
-          console.log(`    Source: File (${src.path})`)
+          lines.push(`    Source: File (${src.path})`)
         }
       }
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log('')
+      lines.push('')
     })
-
-    cliOk()
-  } catch (error) {
-    handleMarketplaceError(error, 'list marketplaces')
+    content = <Text>{lines.join('\n')}</Text>
   }
+
+  root.render(<RenderOnceAndExit>{content}</RenderOnceAndExit>)
+  await root.waitUntilExit()
 }
 
 // marketplace remove (lines 5576–5598)
 export async function marketplaceRemoveHandler(
+  root: Root,
   name: string,
   options: { cowork?: boolean },
 ): Promise<void> {
@@ -606,67 +621,131 @@ export async function marketplaceRemoveHandler(
       marketplace_name:
         name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
-
-    cliOk(`${figures.tick} Successfully removed marketplace: ${name}`)
   } catch (error) {
     handleMarketplaceError(error, 'remove marketplace')
   }
+
+  root.render(
+    <RenderOnceAndExit>
+      <Text>
+        {figures.tick} Successfully removed marketplace: {name}
+      </Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
+}
+
+type MarketplaceUpdateOutcome = { messages: string[]; success: string }
+
+function MarketplaceUpdateResult({
+  promise,
+}: {
+  promise: Promise<MarketplaceUpdateOutcome>
+}): React.ReactNode {
+  const { messages, success } = use(promise)
+  const lines = [...messages, success]
+  return (
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>
+  )
 }
 
 // marketplace update (lines 5609–5672)
 export async function marketplaceUpdateHandler(
+  root: Root,
   name: string | undefined,
   options: { cowork?: boolean },
 ): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
-  try {
-    if (name) {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`Updating marketplace: ${name}...`)
+  let fallback: string
+  let outcome: Promise<MarketplaceUpdateOutcome>
+  if (name) {
+    fallback = `Updating marketplace: ${name}...`
+    // Refresh progress messages are shown together with the result
+    const messages: string[] = []
+    outcome = refreshMarketplace(name, message => {
+      messages.push(message)
+    })
+      .then(() => {
+        clearAllCaches()
 
-      await refreshMarketplace(name, message => {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(message)
+        logEvent('tengu_marketplace_updated', {
+          marketplace_name:
+            name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+
+        return {
+          messages,
+          success: `${figures.tick} Successfully updated marketplace: ${name}`,
+        }
       })
-
-      clearAllCaches()
-
-      logEvent('tengu_marketplace_updated', {
-        marketplace_name:
-          name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-
-      cliOk(`${figures.tick} Successfully updated marketplace: ${name}`)
-    } else {
-      const config = await loadKnownMarketplacesConfig()
-      const marketplaceNames = Object.keys(config)
-
-      if (marketplaceNames.length === 0) {
-        cliOk('No marketplaces configured')
-      }
-
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`Updating ${marketplaceNames.length} marketplace(s)...`)
-
-      await refreshAllMarketplaces()
-      clearAllCaches()
-
-      logEvent('tengu_marketplace_updated_all', {
-        count:
-          marketplaceNames.length as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-
-      cliOk(
-        `${figures.tick} Successfully updated ${marketplaceNames.length} marketplace(s)`,
-      )
+      .catch(error => handleMarketplaceError(error, 'update marketplace(s)'))
+  } else {
+    let config: Awaited<ReturnType<typeof loadKnownMarketplacesConfig>>
+    try {
+      config = await loadKnownMarketplacesConfig()
+    } catch (error) {
+      return handleMarketplaceError(error, 'update marketplace(s)')
     }
-  } catch (error) {
-    handleMarketplaceError(error, 'update marketplace(s)')
+    const marketplaceNames = Object.keys(config)
+
+    if (marketplaceNames.length === 0) {
+      root.render(
+        <RenderOnceAndExit>
+          <Text>No marketplaces configured</Text>
+        </RenderOnceAndExit>,
+      )
+      await root.waitUntilExit()
+      process.exit(0)
+      return
+    }
+
+    fallback = `Updating ${marketplaceNames.length} marketplace(s)...`
+    outcome = refreshAllMarketplaces()
+      .then(() => {
+        clearAllCaches()
+
+        logEvent('tengu_marketplace_updated_all', {
+          count:
+            marketplaceNames.length as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+
+        return {
+          messages: [],
+          success: `${figures.tick} Successfully updated ${marketplaceNames.length} marketplace(s)`,
+        }
+      })
+      .catch(error => handleMarketplaceError(error, 'update marketplace(s)'))
   }
+
+  root.render(
+    <Suspense fallback={<Text>{fallback}</Text>}>
+      <MarketplaceUpdateResult promise={outcome} />
+    </Suspense>,
+  )
+  await root.waitUntilExit()
+  process.exit(0)
+}
+
+function PluginInstallResult({
+  promise,
+}: {
+  promise: Promise<string>
+}): React.ReactNode {
+  const message = use(promise)
+  return (
+    <RenderOnceAndExit>
+      <Text>
+        {figures.tick} {message}
+      </Text>
+    </RenderOnceAndExit>
+  )
 }
 
 // plugin install (lines 5690–5721)
 export async function pluginInstallHandler(
+  root: Root,
   plugin: string,
   options: { scope?: string; cowork?: boolean },
 ): Promise<void> {
@@ -698,11 +777,19 @@ export async function pluginInstallHandler(
     scope: scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 
-  await installPlugin(plugin, scope as 'user' | 'project' | 'local')
+  const installed = installPlugin(plugin, scope as 'user' | 'project' | 'local')
+  root.render(
+    <Suspense fallback={<Text>{`Installing plugin "${plugin}"...`}</Text>}>
+      <PluginInstallResult promise={installed} />
+    </Suspense>,
+  )
+  await root.waitUntilExit()
+  await gracefulShutdown(0)
 }
 
 // plugin uninstall (lines 5738–5769)
 export async function pluginUninstallHandler(
+  root: Root,
   plugin: string,
   options: { scope?: string; cowork?: boolean; keepData?: boolean },
 ): Promise<void> {
@@ -730,15 +817,25 @@ export async function pluginUninstallHandler(
     scope: scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 
-  await uninstallPlugin(
+  const message = await uninstallPlugin(
     plugin,
     scope as 'user' | 'project' | 'local',
     options.keepData,
   )
+  root.render(
+    <RenderOnceAndExit>
+      <Text>
+        {figures.tick} {message}
+      </Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
+  process.exit(0)
 }
 
 // plugin enable (lines 5783–5818)
 export async function pluginEnableHandler(
+  root: Root,
   plugin: string,
   options: { scope?: string; cowork?: boolean },
 ): Promise<void> {
@@ -776,11 +873,47 @@ export async function pluginEnableHandler(
       'auto') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 
-  await enablePlugin(plugin, scope)
+  let result: PluginOperationResult
+  try {
+    result = await enablePluginOp(plugin, scope)
+
+    if (!result.success) {
+      throw new Error(result.message)
+    }
+
+    const enabled = parsePluginIdentifier(result.pluginId || plugin)
+    logEvent('tengu_plugin_enabled_cli', {
+      _PROTO_plugin_name:
+        enabled.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      ...(enabled.marketplace && {
+        _PROTO_marketplace_name:
+          enabled.marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      }),
+      scope:
+        result.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...buildPluginTelemetryFields(
+        enabled.name,
+        enabled.marketplace,
+        getManagedPluginNames(),
+      ),
+    })
+  } catch (error) {
+    return handlePluginCommandError(error, 'enable', plugin)
+  }
+
+  root.render(
+    <RenderOnceAndExit>
+      <Text>
+        {figures.tick} {result.message}
+      </Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
 }
 
 // plugin disable (lines 5833–5902)
 export async function pluginDisableHandler(
+  root: Root,
   plugin: string | undefined,
   options: { scope?: string; cowork?: boolean; all?: boolean },
 ): Promise<void> {
@@ -794,6 +927,7 @@ export async function pluginDisableHandler(
 
   if (options.cowork) setUseCoworkPlugins(true)
 
+  let message: string
   if (options.all) {
     if (options.scope) {
       cliError('Cannot use --scope with --all')
@@ -803,44 +937,52 @@ export async function pluginDisableHandler(
     // Distinguishable from the specific-plugin branch by plugin_name IS NULL.
     logEvent('tengu_plugin_disable_command', {})
 
-    await disableAllPlugins()
-    return
-  }
-
-  let scope: (typeof VALID_INSTALLABLE_SCOPES)[number] | undefined
-  if (options.scope) {
-    if (
-      !VALID_INSTALLABLE_SCOPES.includes(
-        options.scope as (typeof VALID_INSTALLABLE_SCOPES)[number],
-      )
-    ) {
-      cliError(
-        `Invalid scope "${options.scope}". Valid scopes: ${VALID_INSTALLABLE_SCOPES.join(', ')}`,
-      )
+    message = await disableAllPlugins()
+  } else {
+    let scope: (typeof VALID_INSTALLABLE_SCOPES)[number] | undefined
+    if (options.scope) {
+      if (
+        !VALID_INSTALLABLE_SCOPES.includes(
+          options.scope as (typeof VALID_INSTALLABLE_SCOPES)[number],
+        )
+      ) {
+        cliError(
+          `Invalid scope "${options.scope}". Valid scopes: ${VALID_INSTALLABLE_SCOPES.join(', ')}`,
+        )
+      }
+      scope = options.scope as (typeof VALID_INSTALLABLE_SCOPES)[number]
     }
-    scope = options.scope as (typeof VALID_INSTALLABLE_SCOPES)[number]
-  }
-  if (options.cowork && scope !== undefined && scope !== 'user') {
-    cliError('--cowork can only be used with user scope')
+    if (options.cowork && scope !== undefined && scope !== 'user') {
+      cliError('--cowork can only be used with user scope')
+    }
+
+    // --cowork always operates at user scope
+    if (options.cowork && scope === undefined) {
+      scope = 'user'
+    }
+
+    const { name, marketplace } = parsePluginIdentifier(plugin!)
+    logEvent('tengu_plugin_disable_command', {
+      _PROTO_plugin_name:
+        name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      ...(marketplace && {
+        _PROTO_marketplace_name:
+          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      }),
+      scope: (scope ??
+        'auto') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+
+    message = await disablePlugin(plugin!, scope)
   }
 
-  // --cowork always operates at user scope
-  if (options.cowork && scope === undefined) {
-    scope = 'user'
-  }
-
-  const { name, marketplace } = parsePluginIdentifier(plugin!)
-  logEvent('tengu_plugin_disable_command', {
-    _PROTO_plugin_name: name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-    ...(marketplace && {
-      _PROTO_marketplace_name:
-        marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-    }),
-    scope: (scope ??
-      'auto') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  })
-
-  await disablePlugin(plugin!, scope)
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{message}</Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
+  process.exit(0)
 }
 
 // plugin update (lines 5918–5948)

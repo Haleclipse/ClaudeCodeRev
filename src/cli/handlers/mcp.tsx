@@ -6,9 +6,10 @@
 import { stat } from 'fs/promises'
 import pMap from 'p-map'
 import { cwd } from 'process'
-import React from 'react'
+import React, { Suspense, use } from 'react'
 import { MCPServerDesktopImportDialog } from '../../components/MCPServerDesktopImportDialog.js'
-import { render } from '../../ink.js'
+import type { Root } from '../../ink.js'
+import { Box, render, Text } from '../../ink.js'
 import { KeybindingSetup } from '../../keybindings/KeybindingProviderSetup.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -47,10 +48,11 @@ import {
   getGlobalConfig,
   saveCurrentProjectConfig,
 } from '../../utils/config.js'
-import { isFsInaccessible } from '../../utils/errors.js'
+import { errorMessage, isFsInaccessible } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { safeParseJSON } from '../../utils/json.js'
 import { getPlatform } from '../../utils/platform.js'
+import { RenderOnceAndExit } from '../../utils/staticRender.js'
 import { cliError, cliOk } from '../exit.js'
 
 async function checkMcpServerHealth(
@@ -103,6 +105,7 @@ export async function mcpServeHandler({
 
 // mcp remove (lines 4545–4635)
 export async function mcpRemoveHandler(
+  root: Root,
   name: string,
   options: { scope?: string },
 ): Promise<void> {
@@ -120,6 +123,7 @@ export async function mcpRemoveHandler(
     }
   }
 
+  let removedFrom: Exclude<ConfigScope, 'dynamic'>
   try {
     if (options.scope) {
       const scope = ensureConfigScope(options.scope)
@@ -131,140 +135,178 @@ export async function mcpRemoveHandler(
 
       await removeMcpConfig(name, scope)
       cleanupSecureStorage()
-      process.stdout.write(`Removed MCP server ${name} from ${scope} config\n`)
-      cliOk(`File modified: ${describeMcpConfigFilePath(scope)}`)
-    }
-
-    // If no scope specified, check where the server exists
-    const projectConfig = getCurrentProjectConfig()
-    const globalConfig = getGlobalConfig()
-
-    // Check if server exists in project scope (.mcp.json)
-    const { servers: projectServers } = getMcpConfigsByScope('project')
-    const mcpJsonExists = !!projectServers[name]
-
-    // Count how many scopes contain this server
-    const scopes: Array<Exclude<ConfigScope, 'dynamic'>> = []
-    if (projectConfig.mcpServers?.[name]) scopes.push('local')
-    if (mcpJsonExists) scopes.push('project')
-    if (globalConfig.mcpServers?.[name]) scopes.push('user')
-
-    if (scopes.length === 0) {
-      cliError(`No MCP server found with name: "${name}"`)
-    } else if (scopes.length === 1) {
-      // Server exists in only one scope, remove it
-      const scope = scopes[0]!
-      logEvent('tengu_mcp_delete', {
-        name: name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        scope:
-          scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-
-      await removeMcpConfig(name, scope)
-      cleanupSecureStorage()
-      process.stdout.write(
-        `Removed MCP server "${name}" from ${scope} config\n`,
-      )
-      cliOk(`File modified: ${describeMcpConfigFilePath(scope)}`)
+      removedFrom = scope
     } else {
-      // Server exists in multiple scopes
-      process.stderr.write(`MCP server "${name}" exists in multiple scopes:\n`)
-      scopes.forEach(scope => {
+      // If no scope specified, check where the server exists
+      const projectConfig = getCurrentProjectConfig()
+      const globalConfig = getGlobalConfig()
+
+      // Check if server exists in project scope (.mcp.json)
+      const { servers: projectServers } = getMcpConfigsByScope('project')
+      const mcpJsonExists = !!projectServers[name]
+
+      // Count how many scopes contain this server
+      const scopes: Array<Exclude<ConfigScope, 'dynamic'>> = []
+      if (projectConfig.mcpServers?.[name]) scopes.push('local')
+      if (mcpJsonExists) scopes.push('project')
+      if (globalConfig.mcpServers?.[name]) scopes.push('user')
+
+      if (scopes.length === 0) {
+        return cliError(`No MCP server found with name: "${name}"`)
+      } else if (scopes.length === 1) {
+        // Server exists in only one scope, remove it
+        const scope = scopes[0]!
+        logEvent('tengu_mcp_delete', {
+          name: name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          scope:
+            scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+
+        await removeMcpConfig(name, scope)
+        cleanupSecureStorage()
+        removedFrom = scope
+      } else {
+        // Server exists in multiple scopes
         process.stderr.write(
-          `  - ${getScopeLabel(scope)} (${describeMcpConfigFilePath(scope)})\n`,
+          `MCP server "${name}" exists in multiple scopes:\n`,
         )
-      })
-      process.stderr.write('\nTo remove from a specific scope, use:\n')
-      scopes.forEach(scope => {
-        process.stderr.write(`  claude mcp remove "${name}" -s ${scope}\n`)
-      })
-      cliError()
+        scopes.forEach(scope => {
+          process.stderr.write(
+            `  - ${getScopeLabel(scope)} (${describeMcpConfigFilePath(scope)})\n`,
+          )
+        })
+        process.stderr.write('\nTo remove from a specific scope, use:\n')
+        scopes.forEach(scope => {
+          process.stderr.write(`  claude mcp remove "${name}" -s ${scope}\n`)
+        })
+        return cliError()
+      }
     }
   } catch (error) {
-    cliError((error as Error).message)
+    return cliError(errorMessage(error))
   }
+
+  const displayName = options.scope ? name : `"${name}"`
+  root.render(
+    <RenderOnceAndExit>
+      <Box flexDirection="column">
+        <Text>
+          Removed MCP server {displayName} from {removedFrom} config
+        </Text>
+        <Text>File modified: {describeMcpConfigFilePath(removedFrom)}</Text>
+      </Box>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
+}
+
+type McpServerHealth = {
+  name: string
+  server: ScopedMcpServerConfig
+  status: string
+}
+
+// Intentionally excluding sse-ide servers here since they're internal
+function formatServerHealthLine({
+  name,
+  server,
+  status,
+}: McpServerHealth): string | null {
+  if (server.type === 'sse') return `${name}: ${server.url} (SSE) - ${status}`
+  if (server.type === 'http') return `${name}: ${server.url} (HTTP) - ${status}`
+  if (server.type === 'claudeai-proxy')
+    return `${name}: ${server.url} - ${status}`
+  if (!server.type || server.type === 'stdio') {
+    const args = Array.isArray(server.args) ? server.args : []
+    return `${name}: ${server.command} ${args.join(' ')} - ${status}`
+  }
+  return null
+}
+
+function McpServerHealthList({
+  promise,
+}: {
+  promise: Promise<McpServerHealth[]>
+}): React.ReactNode {
+  const results = use(promise)
+  const lines = results.map(formatServerHealthLine).filter(isPresent)
+  return (
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>
+  )
+}
+
+function isPresent(line: string | null): line is string {
+  return line !== null
 }
 
 // mcp list (lines 4641–4688)
-export async function mcpListHandler(): Promise<void> {
+export async function mcpListHandler(root: Root): Promise<void> {
   logEvent('tengu_mcp_list', {})
   const { servers: configs } = await getAllMcpConfigs()
   if (Object.keys(configs).length === 0) {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(
-      'No MCP servers configured. Use `claude mcp add` to add a server.',
+    root.render(
+      <RenderOnceAndExit>
+        <Text>
+          No MCP servers configured. Use `claude mcp add` to add a server.
+        </Text>
+      </RenderOnceAndExit>,
     )
-  } else {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('Checking MCP server health...\n')
-
-    // Check servers concurrently
-    const entries = Object.entries(configs)
-    const results = await pMap(
-      entries,
-      async ([name, server]) => ({
-        name,
-        server,
-        status: await checkMcpServerHealth(name, server),
-      }),
-      { concurrency: getMcpServerConnectionBatchSize() },
-    )
-
-    for (const { name, server, status } of results) {
-      // Intentionally excluding sse-ide servers here since they're internal
-      if (server.type === 'sse') {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`${name}: ${server.url} (SSE) - ${status}`)
-      } else if (server.type === 'http') {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`${name}: ${server.url} (HTTP) - ${status}`)
-      } else if (server.type === 'claudeai-proxy') {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`${name}: ${server.url} - ${status}`)
-      } else if (!server.type || server.type === 'stdio') {
-        const args = Array.isArray(server.args) ? server.args : []
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`${name}: ${server.command} ${args.join(' ')} - ${status}`)
-      }
-    }
+    await root.waitUntilExit()
+    // Use gracefulShutdown to properly clean up MCP server connections
+    // (process.exit bypasses cleanup handlers, leaving child processes orphaned)
+    await gracefulShutdown(0)
+    return
   }
+
+  // Check servers concurrently
+  const results = pMap(
+    Object.entries(configs),
+    async ([name, server]) => ({
+      name,
+      server,
+      status: await checkMcpServerHealth(name, server),
+    }),
+    { concurrency: getMcpServerConnectionBatchSize() },
+  )
+  root.render(
+    <Suspense fallback={<Text>Checking MCP server health…{'\n\n'}</Text>}>
+      <McpServerHealthList promise={results} />
+    </Suspense>,
+  )
+  await root.waitUntilExit()
   // Use gracefulShutdown to properly clean up MCP server connections
   // (process.exit bypasses cleanup handlers, leaving child processes orphaned)
   await gracefulShutdown(0)
 }
 
 // mcp get (lines 4694–4786)
-export async function mcpGetHandler(name: string): Promise<void> {
+export async function mcpGetHandler(root: Root, name: string): Promise<void> {
   logEvent('tengu_mcp_get', {
     name: name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   const server = getMcpConfigByName(name)
   if (!server) {
-    cliError(`No MCP server found with name: ${name}`)
+    return cliError(`No MCP server found with name: ${name}`)
   }
-
-  // biome-ignore lint/suspicious/noConsole:: intentional console output
-  console.log(`${name}:`)
-  // biome-ignore lint/suspicious/noConsole:: intentional console output
-  console.log(`  Scope: ${getScopeLabel(server.scope)}`)
 
   // Check server health
   const status = await checkMcpServerHealth(name, server)
-  // biome-ignore lint/suspicious/noConsole:: intentional console output
-  console.log(`  Status: ${status}`)
+  const lines = [
+    `${name}:`,
+    `  Scope: ${getScopeLabel(server.scope)}`,
+    `  Status: ${status}`,
+  ]
 
   // Intentionally excluding sse-ide servers here since they're internal
-  if (server.type === 'sse') {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  Type: sse`)
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  URL: ${server.url}`)
+  if (server.type === 'sse' || server.type === 'http') {
+    lines.push(`  Type: ${server.type}`)
+    lines.push(`  URL: ${server.url}`)
     if (server.headers) {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log('  Headers:')
+      lines.push('  Headers:')
       for (const [key, value] of Object.entries(server.headers)) {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`    ${key}: ${value}`)
+        lines.push(`    ${key}: ${value}`)
       }
     }
     if (server.oauth?.clientId || server.oauth?.callbackPort) {
@@ -276,55 +318,30 @@ export async function mcpGetHandler(name: string): Promise<void> {
       }
       if (server.oauth.callbackPort)
         parts.push(`callback_port ${server.oauth.callbackPort}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  OAuth: ${parts.join(', ')}`)
-    }
-  } else if (server.type === 'http') {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  Type: http`)
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  URL: ${server.url}`)
-    if (server.headers) {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log('  Headers:')
-      for (const [key, value] of Object.entries(server.headers)) {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`    ${key}: ${value}`)
-      }
-    }
-    if (server.oauth?.clientId || server.oauth?.callbackPort) {
-      const parts: string[] = []
-      if (server.oauth.clientId) {
-        parts.push('client_id configured')
-        const clientConfig = getMcpClientConfig(name, server)
-        if (clientConfig?.clientSecret) parts.push('client_secret configured')
-      }
-      if (server.oauth.callbackPort)
-        parts.push(`callback_port ${server.oauth.callbackPort}`)
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log(`  OAuth: ${parts.join(', ')}`)
+      lines.push(`  OAuth: ${parts.join(', ')}`)
     }
   } else if (server.type === 'stdio') {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  Type: stdio`)
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  Command: ${server.command}`)
+    lines.push('  Type: stdio')
+    lines.push(`  Command: ${server.command}`)
     const args = Array.isArray(server.args) ? server.args : []
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`  Args: ${args.join(' ')}`)
+    lines.push(`  Args: ${args.join(' ')}`)
     if (server.env) {
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.log('  Environment:')
+      lines.push('  Environment:')
       for (const [key, value] of Object.entries(server.env)) {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(`    ${key}=${value}`)
+        lines.push(`    ${key}=${value}`)
       }
     }
   }
-  // biome-ignore lint/suspicious/noConsole:: intentional console output
-  console.log(
-    `\nTo remove this server, run: claude mcp remove "${name}" -s ${server.scope}`,
+  lines.push('')
+  lines.push(
+    `To remove this server, run: claude mcp remove "${name}" -s ${server.scope}`,
   )
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
   // Use gracefulShutdown to properly clean up MCP server connections
   // (process.exit bypasses cleanup handlers, leaving child processes orphaned)
   await gracefulShutdown(0)
@@ -332,12 +349,15 @@ export async function mcpGetHandler(name: string): Promise<void> {
 
 // mcp add-json (lines 4801–4870)
 export async function mcpAddJsonHandler(
+  root: Root,
   name: string,
   json: string,
   options: { scope?: string; clientSecret?: true },
 ): Promise<void> {
+  let scope: ReturnType<typeof ensureConfigScope>
+  let transportType: string
   try {
-    const scope = ensureConfigScope(options.scope)
+    scope = ensureConfigScope(options.scope)
     const parsedJson = safeParseJSON(json)
 
     // Read secret before writing config so cancellation doesn't leave partial state
@@ -357,7 +377,7 @@ export async function mcpAddJsonHandler(
 
     await addMcpConfig(name, parsedJson, scope)
 
-    const transportType =
+    transportType =
       parsedJson && typeof parsedJson === 'object' && 'type' in parsedJson
         ? String(parsedJson.type || 'stdio')
         : 'stdio'
@@ -385,11 +405,18 @@ export async function mcpAddJsonHandler(
         'json' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       type: transportType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
-
-    cliOk(`Added ${transportType} MCP server ${name} to ${scope} config`)
   } catch (error) {
-    cliError((error as Error).message)
+    return cliError(errorMessage(error))
   }
+
+  root.render(
+    <RenderOnceAndExit>
+      <Text>
+        Added {transportType} MCP server {name} to {scope} config
+      </Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
 }
 
 // mcp add-from-claude-desktop (lines 4881–4927)
@@ -435,12 +462,12 @@ export async function mcpAddFromDesktopHandler(options: {
       { exitOnCtrlC: true },
     )
   } catch (error) {
-    cliError((error as Error).message)
+    cliError(errorMessage(error))
   }
 }
 
 // mcp reset-project-choices (lines 4935–4952)
-export async function mcpResetChoicesHandler(): Promise<void> {
+export async function mcpResetChoicesHandler(root: Root): Promise<void> {
   logEvent('tengu_mcp_reset_mcpjson_choices', {})
   saveCurrentProjectConfig(current => ({
     ...current,
@@ -448,8 +475,18 @@ export async function mcpResetChoicesHandler(): Promise<void> {
     disabledMcpjsonServers: [],
     enableAllProjectMcpServers: false,
   }))
-  cliOk(
-    'All project-scoped (.mcp.json) server approvals and rejections have been reset.\n' +
-      'You will be prompted for approval next time you start Claude Code.',
+  root.render(
+    <RenderOnceAndExit>
+      <Box flexDirection="column">
+        <Text>
+          All project-scoped (.mcp.json) server approvals and rejections have
+          been reset.
+        </Text>
+        <Text>
+          You will be prompted for approval next time you start Claude Code.
+        </Text>
+      </Box>
+    </RenderOnceAndExit>,
   )
+  await root.waitUntilExit()
 }

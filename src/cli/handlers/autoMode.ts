@@ -3,6 +3,9 @@
  * critique user-written rules. Dynamically imported when `claude auto-mode ...` runs.
  */
 
+import React from 'react'
+import type { Root } from '../../ink.js'
+import { Text } from '../../ink.js'
 import { errorMessage } from '../../utils/errors.js'
 import {
   getMainLoopModel,
@@ -16,13 +19,21 @@ import {
 import { getAutoModeConfig } from '../../utils/settings/settings.js'
 import { sideQuery } from '../../utils/sideQuery.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { RenderOnceAndExit } from '../../utils/staticRender.js'
 
-function writeRules(rules: AutoModeRules): void {
-  process.stdout.write(jsonStringify(rules, null, 2) + '\n')
+async function writeRules(root: Root, rules: AutoModeRules): Promise<void> {
+  root.render(
+    React.createElement(
+      RenderOnceAndExit,
+      null,
+      React.createElement(Text, null, jsonStringify(rules, null, 2)),
+    ),
+  )
+  await root.waitUntilExit()
 }
 
-export function autoModeDefaultsHandler(): void {
-  writeRules(getDefaultExternalAutoModeRules())
+export async function autoModeDefaultsHandler(root: Root): Promise<void> {
+  await writeRules(root, getDefaultExternalAutoModeRules())
 }
 
 /**
@@ -32,10 +43,10 @@ export function autoModeDefaultsHandler(): void {
  * section replaces that section's defaults entirely; an empty/absent section
  * falls through to defaults).
  */
-export function autoModeConfigHandler(): void {
+export async function autoModeConfigHandler(root: Root): Promise<void> {
   const config = getAutoModeConfig()
   const defaults = getDefaultExternalAutoModeRules()
-  writeRules({
+  await writeRules(root, {
     allow: config?.allow?.length ? config.allow : defaults.allow,
     soft_deny: config?.soft_deny?.length
       ? config.soft_deny

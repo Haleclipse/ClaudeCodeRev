@@ -5269,8 +5269,12 @@ async function run(): Promise<CommanderCommand> {
       'Configuration scope (local, user, or project) - if not specified, removes from whichever scope it exists in',
     )
     .action(async (name: string, options: { scope?: string }) => {
-      const { mcpRemoveHandler } = await import('./cli/handlers/mcp.js')
-      await mcpRemoveHandler(name, options)
+      const [{ mcpRemoveHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/mcp.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await mcpRemoveHandler(await createSubcommandRoot(), name, options)
+      process.exit(0)
     })
 
   mcp
@@ -5279,8 +5283,11 @@ async function run(): Promise<CommanderCommand> {
       'List configured MCP servers. Note: The workspace trust dialog is skipped and stdio servers from .mcp.json are spawned for health checks. Only use this command in directories you trust.',
     )
     .action(async () => {
-      const { mcpListHandler } = await import('./cli/handlers/mcp.js')
-      await mcpListHandler()
+      const [{ mcpListHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/mcp.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await mcpListHandler(await createSubcommandRoot())
     })
 
   mcp
@@ -5289,8 +5296,11 @@ async function run(): Promise<CommanderCommand> {
       'Get details about an MCP server. Note: The workspace trust dialog is skipped and stdio servers from .mcp.json are spawned for health checks. Only use this command in directories you trust.',
     )
     .action(async (name: string) => {
-      const { mcpGetHandler } = await import('./cli/handlers/mcp.js')
-      await mcpGetHandler(name)
+      const [{ mcpGetHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/mcp.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await mcpGetHandler(await createSubcommandRoot(), name)
     })
 
   mcp
@@ -5311,8 +5321,12 @@ async function run(): Promise<CommanderCommand> {
         json: string,
         options: { scope?: string; clientSecret?: true },
       ) => {
-        const { mcpAddJsonHandler } = await import('./cli/handlers/mcp.js')
-        await mcpAddJsonHandler(name, json, options)
+        const [{ mcpAddJsonHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/mcp.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await mcpAddJsonHandler(await createSubcommandRoot(), name, json, options)
+        process.exit(0)
       },
     )
 
@@ -5335,8 +5349,12 @@ async function run(): Promise<CommanderCommand> {
       'Reset all approved and rejected project-scoped (.mcp.json) servers within this project',
     )
     .action(async () => {
-      const { mcpResetChoicesHandler } = await import('./cli/handlers/mcp.js')
-      await mcpResetChoicesHandler()
+      const [{ mcpResetChoicesHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/mcp.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await mcpResetChoicesHandler(await createSubcommandRoot())
+      process.exit(0)
     })
 
   // claude server
@@ -5588,16 +5606,23 @@ async function run(): Promise<CommanderCommand> {
     .option('--json', 'Output as JSON (default)')
     .option('--text', 'Output as human-readable text')
     .action(async (opts: { json?: boolean; text?: boolean }) => {
-      const { authStatus } = await import('./cli/handlers/auth.js')
-      await authStatus(opts)
+      const [{ authStatus }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/auth.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await authStatus(await createSubcommandRoot(), opts)
     })
 
   auth
     .command('logout')
     .description('Log out from your Anthropic account')
     .action(async () => {
-      const { authLogout } = await import('./cli/handlers/auth.js')
-      await authLogout()
+      const [{ authLogout }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/auth.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await authLogout(await createSubcommandRoot())
+      process.exit(0)
     })
 
   /**
@@ -5622,10 +5647,11 @@ async function run(): Promise<CommanderCommand> {
     .description('Validate a plugin or marketplace manifest')
     .addOption(coworkOption())
     .action(async (manifestPath: string, options: { cowork?: boolean }) => {
-      const { pluginValidateHandler } = await import(
-        './cli/handlers/plugins.js'
-      )
-      await pluginValidateHandler(manifestPath, options)
+      const [{ pluginValidateHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/plugins.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await pluginValidateHandler(await createSubcommandRoot(), manifestPath, options)
     })
 
   // Plugin list command
@@ -5644,8 +5670,12 @@ async function run(): Promise<CommanderCommand> {
         available?: boolean
         cowork?: boolean
       }) => {
-        const { pluginListHandler } = await import('./cli/handlers/plugins.js')
-        await pluginListHandler(options)
+        const [{ pluginListHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/plugins.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await pluginListHandler(await createSubcommandRoot(), options)
+        process.exit(0)
       },
     )
 
@@ -5685,10 +5715,12 @@ async function run(): Promise<CommanderCommand> {
     .option('--json', 'Output as JSON')
     .addOption(coworkOption())
     .action(async (options: { json?: boolean; cowork?: boolean }) => {
-      const { marketplaceListHandler } = await import(
-        './cli/handlers/plugins.js'
-      )
-      await marketplaceListHandler(options)
+      const [{ marketplaceListHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/plugins.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await marketplaceListHandler(await createSubcommandRoot(), options)
+      process.exit(0)
     })
 
   marketplaceCmd
@@ -5697,10 +5729,12 @@ async function run(): Promise<CommanderCommand> {
     .description('Remove a configured marketplace')
     .addOption(coworkOption())
     .action(async (name: string, options: { cowork?: boolean }) => {
-      const { marketplaceRemoveHandler } = await import(
-        './cli/handlers/plugins.js'
-      )
-      await marketplaceRemoveHandler(name, options)
+      const [{ marketplaceRemoveHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/plugins.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await marketplaceRemoveHandler(await createSubcommandRoot(), name, options)
+      process.exit(0)
     })
 
   marketplaceCmd
@@ -5710,10 +5744,11 @@ async function run(): Promise<CommanderCommand> {
     )
     .addOption(coworkOption())
     .action(async (name: string | undefined, options: { cowork?: boolean }) => {
-      const { marketplaceUpdateHandler } = await import(
-        './cli/handlers/plugins.js'
-      )
-      await marketplaceUpdateHandler(name, options)
+      const [{ marketplaceUpdateHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/plugins.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await marketplaceUpdateHandler(await createSubcommandRoot(), name, options)
     })
 
   // Plugin install command
@@ -5731,10 +5766,11 @@ async function run(): Promise<CommanderCommand> {
     .addOption(coworkOption())
     .action(
       async (plugin: string, options: { scope?: string; cowork?: boolean }) => {
-        const { pluginInstallHandler } = await import(
-          './cli/handlers/plugins.js'
-        )
-        await pluginInstallHandler(plugin, options)
+        const [{ pluginInstallHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/plugins.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await pluginInstallHandler(await createSubcommandRoot(), plugin, options)
       },
     )
 
@@ -5759,10 +5795,11 @@ async function run(): Promise<CommanderCommand> {
         plugin: string,
         options: { scope?: string; cowork?: boolean; keepData?: boolean },
       ) => {
-        const { pluginUninstallHandler } = await import(
-          './cli/handlers/plugins.js'
-        )
-        await pluginUninstallHandler(plugin, options)
+        const [{ pluginUninstallHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/plugins.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await pluginUninstallHandler(await createSubcommandRoot(), plugin, options)
       },
     )
 
@@ -5777,10 +5814,12 @@ async function run(): Promise<CommanderCommand> {
     .addOption(coworkOption())
     .action(
       async (plugin: string, options: { scope?: string; cowork?: boolean }) => {
-        const { pluginEnableHandler } = await import(
-          './cli/handlers/plugins.js'
-        )
-        await pluginEnableHandler(plugin, options)
+        const [{ pluginEnableHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/plugins.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await pluginEnableHandler(await createSubcommandRoot(), plugin, options)
+        process.exit(0)
       },
     )
 
@@ -5799,10 +5838,11 @@ async function run(): Promise<CommanderCommand> {
         plugin: string | undefined,
         options: { scope?: string; cowork?: boolean; all?: boolean },
       ) => {
-        const { pluginDisableHandler } = await import(
-          './cli/handlers/plugins.js'
-        )
-        await pluginDisableHandler(plugin, options)
+        const [{ pluginDisableHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/plugins.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await pluginDisableHandler(await createSubcommandRoot(), plugin, options)
       },
     )
 
@@ -5851,8 +5891,11 @@ async function run(): Promise<CommanderCommand> {
       'Comma-separated list of setting sources to load (user, project, local).',
     )
     .action(async () => {
-      const { agentsHandler } = await import('./cli/handlers/agents.js')
-      await agentsHandler()
+      const [{ agentsHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/agents.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await agentsHandler(await createSubcommandRoot())
       process.exit(0)
     })
 
@@ -5870,10 +5913,12 @@ async function run(): Promise<CommanderCommand> {
           'Print the default auto mode environment, allow, and deny rules as JSON',
         )
         .action(async () => {
-          const { autoModeDefaultsHandler } = await import(
-            './cli/handlers/autoMode.js'
-          )
-          autoModeDefaultsHandler()
+          const [{ autoModeDefaultsHandler }, { createSubcommandRoot }] =
+            await Promise.all([
+              import('./cli/handlers/autoMode.js'),
+              import('./cli/handlers/util.js'),
+            ])
+          await autoModeDefaultsHandler(await createSubcommandRoot())
           process.exit(0)
         })
 
@@ -5883,10 +5928,12 @@ async function run(): Promise<CommanderCommand> {
           'Print the effective auto mode config as JSON: your settings where set, defaults otherwise',
         )
         .action(async () => {
-          const { autoModeConfigHandler } = await import(
-            './cli/handlers/autoMode.js'
-          )
-          autoModeConfigHandler()
+          const [{ autoModeConfigHandler }, { createSubcommandRoot }] =
+            await Promise.all([
+              import('./cli/handlers/autoMode.js'),
+              import('./cli/handlers/util.js'),
+            ])
+          await autoModeConfigHandler(await createSubcommandRoot())
           process.exit(0)
         })
 
