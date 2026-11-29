@@ -27,6 +27,7 @@ import {
   type RecompactionInfo,
 } from './compact.js'
 import { runPostCompactCleanup } from './postCompactCleanup.js'
+import { isReactiveCompactEnabled } from './reactiveCompact.js'
 
 // Reserve this many tokens for output during compaction
 // Based on p99.99 of compact summary output being 17,387 tokens.
@@ -312,12 +313,9 @@ export async function shouldAutoCompact(
   }
 
   // Reactive-only mode: suppress proactive autocompact, let reactive compact
-  // catch the API's prompt-too-long. feature() wrapper keeps the flag string
-  // out of external builds (REACTIVE_COMPACT is ant-only).
-  if (feature('REACTIVE_COMPACT')) {
-    if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)) {
-      return false
-    }
+  // catch the API's prompt-too-long.
+  if (isReactiveCompactEnabled()) {
+    return false
   }
 
   // Context-collapse mode: same suppression. Collapse IS the context

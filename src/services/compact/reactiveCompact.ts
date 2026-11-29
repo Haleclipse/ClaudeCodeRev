@@ -1,3 +1,445 @@
-// @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
+/**
+ * Reactive compact: instead of compacting ahead of the context limit, let the
+ * API reject the request (prompt too long / media too large), then summarize
+ * the oldest API-round groups and retry with the newest rounds kept verbatim.
+ */
 
-export {}
+import {
+  getIsNonInteractiveSession,
+  markPostCompaction,
+} from '../../bootstrap/state.js'
+import type { QuerySource } from '../../constants/querySource.js'
+import { resetMemorySelector } from '../../memdir/memorySelector.js'
+import type { ToolUseContext } from '../../Tool.js'
+import type {
+  AssistantMessage,
+  AttachmentMessage,
+  HookResultMessage,
+  Message,
+  StreamEvent,
+} from '../../types/message.js'
+import {
+  createAttachmentMessage,
+  getAgentListingDeltaAttachment,
+  getDeferredToolsDeltaAttachment,
+  getMcpInstructionsDeltaAttachment,
+} from '../../utils/attachments.js'
+import {
+  analyzeContext,
+  tokenStatsToStatsigMetrics,
+} from '../../utils/contextAnalysis.js'
+import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage } from '../../utils/errors.js'
+import { cacheToObject } from '../../utils/fileStateCache.js'
+import type { CacheSafeParams } from '../../utils/forkedAgent.js'
+import {
+  executePostCompactHooks,
+  executePreCompactHooks,
+} from '../../utils/hooks.js'
+import { logError } from '../../utils/log.js'
+import {
+  createCompactBoundaryMessage,
+  isCompactBoundaryMessage,
+} from '../../utils/messages.js'
+import { processSessionStartHooks } from '../../utils/sessionStart.js'
+import { reAppendSessionMetadata } from '../../utils/sessionStorage.js'
+import { logCompactionOtelEvent } from '../../utils/telemetry/events.js'
+import { tokenCountWithEstimation } from '../../utils/tokens.js'
+import { extractDiscoveredToolNames } from '../../utils/toolSearch.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../analytics/index.js'
+import {
+  isMediaSizeErrorMessage,
+  isPromptTooLongMessage,
+} from '../api/errors.js'
+import {
+  isPromptCacheBreakDetectionEnabled,
+  notifyCompaction,
+} from '../api/promptCacheBreakDetection.js'
+import { logPermissionContextForAnts } from '../internalLogging.js'
+import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.js'
+import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
+import { isAutoCompactEnabled } from './autoCompact.js'
+import {
+  annotateBoundaryWithPreservedSegment,
+  buildPostCompactMessages,
+  type CompactionResult,
+  createAsyncAgentAttachmentsIfNeeded,
+  createPlanAttachmentIfNeeded,
+  createPlanModeAttachmentIfNeeded,
+  createPostCompactFileAttachments,
+  createSkillAttachmentIfNeeded,
+  POST_COMPACT_MAX_FILES_TO_RESTORE,
+} from './compact.js'
+import {
+  type GroupedSummaryFailureReason,
+  summarizeGroupsForReactiveCompact,
+} from './compactGroupSummary.js'
+import { suppressCompactWarning } from './compactWarningState.js'
+import { resetMicrocompactState } from './microCompact.js'
+import { runPostCompactCleanup } from './postCompactCleanup.js'
+
+export type ReactiveCompactOutcome =
+  | { ok: true; result: CompactionResult }
+  | { ok: false; reason: GroupedSummaryFailureReason; detail?: string }
+
+/**
+ * Reactive-only mode (GrowthBook tengu_cobalt_raccoon): proactive autocompact
+ * is suppressed and prompt-too-long is handled by tryReactiveCompact.
+ * Always off for non-interactive sessions.
+ */
+export function isReactiveCompactEnabled(): boolean {
+  if (getIsNonInteractiveSession()) return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)
+}
+
+export { isReactiveCompactEnabled as isReactiveOnlyMode }
+
+/** A prompt-too-long API error the query loop holds back for recovery. */
+export function isWithheldPromptTooLong(
+  msg: Message | StreamEvent | undefined,
+): msg is AssistantMessage {
+  return msg?.type === 'assistant' && isPromptTooLongMessage(msg)
+}
+
+/** A media-size API error the query loop holds back for recovery. */
+export function isWithheldMediaSizeError(
+  msg: Message | StreamEvent | undefined,
+): msg is AssistantMessage {
+  return msg?.type === 'assistant' && isMediaSizeErrorMessage(msg)
+}
+
+/**
+ * Called by the query loop after it withheld a prompt-too-long or media-size
+ * error. Runs PreCompact hooks (which can block), the grouped summary, and
+ * post-compact cleanup. Returns null when reactive compact does not apply or
+ * fails; the caller then surfaces the withheld error.
+ */
+export async function tryReactiveCompact(params: {
+  hasAttempted: boolean
+  querySource: QuerySource | undefined
+  aborted: boolean
+  messages: Message[]
+  cacheSafeParams: CacheSafeParams
+}): Promise<CompactionResult | null> {
+  const { hasAttempted, querySource, aborted, messages, cacheSafeParams } =
+    params
+  const shouldAttempt =
+    !hasAttempted &&
+    querySource !== 'compact' &&
+    querySource !== 'session_memory' &&
+    isAutoCompactEnabled() &&
+    !aborted &&
+    isReactiveCompactEnabled()
+  if (!shouldAttempt) return null
+
+  const { toolUseContext } = cacheSafeParams
+  logEvent('tengu_reactive_compact_triggered', {})
+
+  const appState = toolUseContext.getAppState()
+  void logPermissionContextForAnts(appState.toolPermissionContext, 'summary')
+
+  toolUseContext.onCompactProgress?.({
+    type: 'hooks_start',
+    hookType: 'pre_compact',
+  })
+  toolUseContext.setSDKStatus?.('compacting')
+  const startTime = performance.now()
+  const hookResult = await executePreCompactHooks(
+    { trigger: 'auto', customInstructions: null },
+    toolUseContext.abortController.signal,
+  ).catch(error => {
+    logError(error)
+    return {} as Awaited<ReturnType<typeof executePreCompactHooks>>
+  })
+  if (hookResult.blockedBy) {
+    logForDebugging(
+      `Reactive compact blocked by PreCompact hook: ${hookResult.blockedBy}`,
+    )
+    toolUseContext.onCompactProgress?.({ type: 'compact_end' })
+    toolUseContext.setSDKStatus?.(null)
+    return null
+  }
+
+  toolUseContext.onCompactProgress?.({ type: 'compact_start' })
+  const outcome = await reactiveCompactOnPromptTooLong(
+    messages,
+    cacheSafeParams,
+    { customInstructions: hookResult.newCustomInstructions },
+  ).catch((error): ReactiveCompactOutcome => {
+    logError(error)
+    return { ok: false, reason: 'error', detail: errorMessage(error) }
+  })
+  toolUseContext.onCompactProgress?.({ type: 'compact_end' })
+
+  const preTokens = tokenCountWithEstimation(messages)
+  if (!outcome.ok) {
+    const compactError =
+      outcome.reason === 'error'
+        ? (outcome.detail ?? outcome.reason)
+        : outcome.reason
+    logCompactionOtelEvent({
+      trigger: 'auto',
+      success: false,
+      durationMs: performance.now() - startTime,
+      preTokens,
+      error: compactError,
+    })
+    toolUseContext.setSDKStatus?.(null, {
+      compactResult: 'failed',
+      compactError,
+    })
+    return null
+  }
+
+  const boundary = outcome.result.boundaryMarker
+  logCompactionOtelEvent({
+    trigger: 'auto',
+    success: true,
+    durationMs: performance.now() - startTime,
+    preTokens,
+    postTokens: isCompactBoundaryMessage(boundary)
+      ? boundary.compactMetadata.postTokens
+      : undefined,
+  })
+  toolUseContext.setSDKStatus?.(null, { compactResult: 'success' })
+
+  setLastSummarizedMessageId(undefined)
+  runPostCompactCleanup(querySource, toolUseContext.setAppState)
+  suppressCompactWarning()
+  resetMicrocompactState()
+
+  const userDisplayMessage =
+    [hookResult.userDisplayMessage, outcome.result.userDisplayMessage]
+      .filter(Boolean)
+      .join('\n') || undefined
+  return { ...outcome.result, userDisplayMessage }
+}
+
+/**
+ * Summarize the oldest groups and build the post-compact result: boundary
+ * (with the preserved segment annotated), summary, restored attachments,
+ * SessionStart and PostCompact hook output. PreCompact hooks are the
+ * caller's responsibility (tryReactiveCompact, /compact's reactive path).
+ */
+export async function reactiveCompactOnPromptTooLong(
+  messages: Message[],
+  cacheSafeParams: CacheSafeParams,
+  options?: { customInstructions?: string; trigger?: 'auto' | 'manual' },
+): Promise<ReactiveCompactOutcome> {
+  const preCompactTokens = tokenCountWithEstimation(messages)
+  const startTime = performance.now()
+  const summary = await summarizeGroupsForReactiveCompact(
+    messages,
+    cacheSafeParams,
+    { customInstructions: options?.customInstructions },
+  )
+  if (!summary.ok) {
+    logEvent('tengu_reactive_compact_failed', {
+      reason:
+        summary.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      preCompactTokens,
+      attempts: summary.attempts,
+      totalGroups: summary.totalGroups,
+      durationMs: Math.round(performance.now() - startTime),
+    })
+    return { ok: false, reason: summary.reason, detail: summary.detail }
+  }
+
+  const { result } = summary
+  const { toolUseContext } = cacheSafeParams
+
+  // Store the current file state before clearing
+  const preCompactReadFileState = cacheToObject(toolUseContext.readFileState)
+  toolUseContext.readFileState.clear()
+  toolUseContext.loadedNestedMemoryPaths?.clear()
+  resetMemorySelector(toolUseContext.memorySelector)
+
+  // Reset cache read baseline so the post-compact drop isn't flagged as a break
+  if (isPromptCacheBreakDetectionEnabled()) {
+    notifyCompaction(
+      toolUseContext.options.querySource ?? 'compact',
+      toolUseContext.agentId,
+    )
+  }
+  markPostCompaction()
+  reAppendSessionMetadata()
+
+  const lastPreCompactUuid = messages.at(-1)?.uuid
+  const boundaryMarker = createCompactBoundaryMessage(
+    options?.trigger ?? 'auto',
+    preCompactTokens,
+    lastPreCompactUuid,
+  )
+  boundaryMarker.compactMetadata.durationMs = Math.round(
+    performance.now() - startTime,
+  )
+  const preCompactDiscovered = extractDiscoveredToolNames(messages)
+  if (preCompactDiscovered.size > 0) {
+    boundaryMarker.compactMetadata.preCompactDiscoveredTools = [
+      ...preCompactDiscovered,
+    ].sort()
+  }
+
+  const messagesToKeep = result.messagesToPreserve.map(
+    clearPreservedMessageUsage,
+  )
+  const restored = await createReactivePostCompactAttachments(
+    preCompactReadFileState,
+    toolUseContext,
+    messagesToKeep,
+  ).catch(error => {
+    logError(error)
+    return {
+      attachments: [] as AttachmentMessage[],
+      hookResults: [] as HookResultMessage[],
+    }
+  })
+
+  toolUseContext.onCompactProgress?.({
+    type: 'hooks_start',
+    hookType: 'post_compact',
+  })
+  const postCompactHookResult = await executePostCompactHooks(
+    {
+      trigger: options?.trigger ?? 'auto',
+      compactSummary: result.summaryText,
+    },
+    toolUseContext.abortController.signal,
+  )
+
+  const annotatedBoundary = annotateBoundaryWithPreservedSegment(
+    boundaryMarker,
+    result.summaryMessages.at(-1)!.uuid,
+    messagesToKeep,
+  )
+  const compactionResult: CompactionResult = {
+    boundaryMarker: annotatedBoundary,
+    summaryMessages: result.summaryMessages,
+    messagesToKeep,
+    attachments: restored.attachments,
+    hookResults: restored.hookResults,
+    userDisplayMessage: postCompactHookResult.userDisplayMessage,
+    preCompactTokenCount: preCompactTokens,
+  }
+  const postCompactTokens = roughTokenCountEstimationForMessages(
+    buildPostCompactMessages(compactionResult),
+  )
+  annotatedBoundary.compactMetadata.postTokens = postCompactTokens
+
+  const contextStats = (() => {
+    try {
+      return tokenStatsToStatsigMetrics(analyzeContext(messages))
+    } catch (error) {
+      logError(error as Error)
+      return {}
+    }
+  })()
+  const usage = result.totalUsage
+  const inputTokens =
+    usage.input_tokens +
+    usage.cache_creation_input_tokens +
+    usage.cache_read_input_tokens
+  logEvent('tengu_reactive_compact_succeeded', {
+    attempts: result.attempt,
+    groupsPreserved: result.groupsPreserved,
+    totalGroups: result.totalGroups,
+    preCompactTokens,
+    postCompactTokens,
+    restoredAttachmentCount:
+      restored.attachments.length + restored.hookResults.length,
+    durationMs: Math.round(performance.now() - startTime),
+    compactionInputTokens: usage.input_tokens,
+    compactionOutputTokens: usage.output_tokens,
+    compactionCacheReadTokens: usage.cache_read_input_tokens,
+    compactionCacheCreationTokens: usage.cache_creation_input_tokens,
+    compactionTotalTokens: inputTokens + usage.output_tokens,
+    cacheHitRate: inputTokens > 0 ? usage.cache_read_input_tokens / inputTokens : 0,
+    ...contextStats,
+  })
+  return { ok: true, result: compactionResult }
+}
+
+/**
+ * Zero the usage on preserved assistant messages so post-compact context
+ * estimates don't use their pre-compact usage.
+ */
+function clearPreservedMessageUsage(message: Message): Message {
+  if (message.type !== 'assistant') return message
+  return {
+    ...message,
+    message: {
+      ...message.message,
+      usage: {
+        ...message.message.usage,
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+    },
+  }
+}
+
+/** Post-compact attachments and SessionStart hook output for reactive compact. */
+async function createReactivePostCompactAttachments(
+  preCompactReadFileState: ReturnType<typeof cacheToObject>,
+  context: ToolUseContext,
+  messagesToKeep: Message[],
+): Promise<{
+  attachments: AttachmentMessage[]
+  hookResults: HookResultMessage[]
+}> {
+  const [fileAttachments, asyncAgentAttachments] = await Promise.all([
+    createPostCompactFileAttachments(
+      preCompactReadFileState,
+      context,
+      POST_COMPACT_MAX_FILES_TO_RESTORE,
+      messagesToKeep,
+    ),
+    createAsyncAgentAttachmentsIfNeeded(context),
+  ])
+  const agentId = context.agentId
+  const planAttachment = createPlanAttachmentIfNeeded(agentId)
+  const planModeAttachment = await createPlanModeAttachmentIfNeeded(context)
+  const skillAttachment = createSkillAttachmentIfNeeded(agentId)
+  // Re-announce only what the preserved segment doesn't already carry
+  const deltaAttachments = [
+    ...getDeferredToolsDeltaAttachment(
+      context.options.tools,
+      context.options.mainLoopModel,
+      messagesToKeep,
+      { callSite: 'reactive_compact' },
+    ),
+    ...getAgentListingDeltaAttachment(context, messagesToKeep),
+    ...getMcpInstructionsDeltaAttachment(
+      context.options.mcpClients,
+      context.options.tools,
+      context.options.mainLoopModel,
+      messagesToKeep,
+    ),
+  ].map(createAttachmentMessage)
+
+  context.onCompactProgress?.({
+    type: 'hooks_start',
+    hookType: 'session_start',
+  })
+  const hookResults = await processSessionStartHooks('compact', {
+    model: context.options.mainLoopModel,
+  })
+
+  return {
+    attachments: [
+      ...fileAttachments,
+      ...asyncAgentAttachments,
+      ...(planAttachment ? [planAttachment] : []),
+      ...(planModeAttachment ? [planModeAttachment] : []),
+      ...(skillAttachment ? [skillAttachment] : []),
+      ...deltaAttachments,
+    ],
+    hookResults,
+  }
+}
