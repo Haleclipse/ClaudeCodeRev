@@ -8,12 +8,14 @@ import {
   FeedbackSurveyView,
   isValidResponseInput,
 } from './FeedbackSurveyView.js'
+import { MemorySurveyView } from './MemorySurveyView.js'
 import type { TranscriptShareResponse } from './TranscriptSharePrompt.js'
 import {
   isValidResponseInput as isValidTranscriptShareInput,
   TranscriptSharePrompt,
 } from './TranscriptSharePrompt.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
+import type { MemoryEvaluation } from './useMemorySurvey.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
 type Props = {
@@ -31,6 +33,8 @@ type Props = {
   setInputValue: (value: string) => void
   onRequestFeedback?: () => void
   message?: string
+  /** Memory survey only: show this evaluation instead of the question. */
+  memoryEvaluation?: MemoryEvaluation
 }
 
 export function FeedbackSurvey({
@@ -42,6 +46,7 @@ export function FeedbackSurvey({
   setInputValue,
   onRequestFeedback,
   message,
+  memoryEvaluation,
 }: Props): React.ReactNode {
   if (state === 'closed') {
     return null
@@ -99,6 +104,17 @@ export function FeedbackSurvey({
   // which can result in accidental survey submissions (e.g. "s3cmd").
   if (inputValue && !isValidResponseInput(inputValue)) {
     return null
+  }
+
+  if (memoryEvaluation) {
+    return (
+      <MemorySurveyView
+        evaluation={memoryEvaluation}
+        onSelect={handleSelect}
+        inputValue={inputValue}
+        setInputValue={setInputValue}
+      />
+    )
   }
 
   return (

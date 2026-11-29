@@ -7,7 +7,9 @@ type Props = {
   onSelect: (option: FeedbackSurveyResponse) => void
   inputValue: string
   setInputValue: (value: string) => void
-  message?: string
+  message?: React.ReactNode
+  /** Bold question text. @default true */
+  messageBold?: boolean
   mountDelayMs?: number
 }
 
@@ -40,6 +42,7 @@ export function FeedbackSurveyView({
   inputValue,
   setInputValue,
   message = DEFAULT_MESSAGE,
+  messageBold = true,
   mountDelayMs,
 }: Props): React.ReactNode {
   useDebouncedDigitInput({
@@ -53,8 +56,12 @@ export function FeedbackSurveyView({
   return (
     <Box flexDirection="column" marginTop={1}>
       <Box>
-        <Text color="ansi:cyan">● </Text>
-        <Text bold>{message}</Text>
+        <Box minWidth={2}>
+          <Text color="ansi:cyan">●</Text>
+        </Box>
+        <Text bold={messageBold} wrap="wrap">
+          {message}
+        </Text>
       </Box>
 
       <Box marginLeft={2}>

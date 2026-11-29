@@ -75,6 +75,7 @@ export function ActiveFeedbackSurvey({
           setInputValue={setInputValue}
           onRequestFeedback={handleSurveyRequestFeedback}
           message="How well did Claude use its memory? (optional)"
+          memoryEvaluation={memorySurvey.evaluation ?? undefined}
         />
       )
     case 'feedback':

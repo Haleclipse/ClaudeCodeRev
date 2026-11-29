@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { isFeedbackSurveyDisabled } from 'src/services/analytics/config.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import {
@@ -7,6 +7,7 @@ import {
 } from 'src/services/analytics/index.js'
 import { isAutoMemoryEnabled } from '../../memdir/paths.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
+import { useAppState } from '../../state/AppState.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import type { Message } from '../../types/message.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
@@ -27,6 +28,45 @@ const MEMORY_SURVEY_GATE = 'tengu_dunwich_bell'
 const MEMORY_SURVEY_EVENT = 'tengu_memory_survey_event'
 const MEMORY_SURVEY_PROBABILITY = 0.2
 const TRANSCRIPT_SHARE_TRIGGER = 'memory_survey'
+
+/** A judge's evaluation of whether memory helped the last assistant turn. */
+export type MemoryEvaluation = {
+  classification: string
+  evidence_type?: string
+  memory_impact_summary?: string
+}
+
+// Constant false in this build: when true, surveys skip the random sampling.
+function isMemorySurveySamplingBypassed(): boolean {
+  return false
+}
+
+function isJudgeClassification(
+  classification: string,
+): classification is 'helped' | 'harmed' | 'neutral' {
+  return (
+    classification === 'helped' ||
+    classification === 'harmed' ||
+    classification === 'neutral'
+  )
+}
+
+function isMemorySurveyEligible(): boolean {
+  return (
+    // 3P default: survey off (no GrowthBook on Bedrock/Vertex/Foundry).
+    getFeatureValue_CACHED_MAY_BE_STALE(MEMORY_SURVEY_GATE, false) &&
+    isAutoMemoryEnabled() &&
+    !isFeedbackSurveyDisabled() &&
+    isPolicyAllowed('allow_product_feedback') &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY)
+  )
+}
+
+// Constant false in this build: when true, the survey is driven by
+// AppState.lastMemoryEvaluation instead of the keyword path.
+function isJudgeMemorySurveyEnabled(): boolean {
+  return false
+}
 
 const MEMORY_WORD_RE = /\bmemor(?:y|ies)\b/i
 
@@ -69,6 +109,7 @@ export function useMemorySurvey(
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
+  evaluation: MemoryEvaluation | null
   handleSelect: (selected: FeedbackSurveyResponse) => void
   handleTranscriptSelect: (selected: TranscriptShareResponse) => void
 } {
@@ -80,13 +121,23 @@ export function useMemorySurvey(
   const memoryReadSeen = useRef(false)
   const messagesRef = useRef(messages)
   messagesRef.current = messages
+  // Nothing writes this field in this build.
+  const lastMemoryEvaluation = useAppState(s => s.lastMemoryEvaluation)
+  const [evaluation, setEvaluation] = useState<MemoryEvaluation | null>(null)
+  // Evaluation behind the open survey, attached to its events
+  const evaluationRef = useRef<MemoryEvaluation | null>(null)
 
   const onOpen = useCallback((appearanceId: string) => {
+    const shownEvaluation = evaluationRef.current
     logEvent(MEMORY_SURVEY_EVENT, {
       event_type:
         'appeared' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       appearance_id:
         appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      judge_classification:
+        shownEvaluation?.classification as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      judge_evidence_type:
+        shownEvaluation?.evidence_type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     void logOTelEvent('feedback_survey', {
       event_type: 'appeared',
@@ -97,6 +148,7 @@ export function useMemorySurvey(
 
   const onSelect = useCallback(
     (appearanceId: string, selected: FeedbackSurveyResponse) => {
+      const shownEvaluation = evaluationRef.current
       logEvent(MEMORY_SURVEY_EVENT, {
         event_type:
           'responded' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -104,6 +156,10 @@ export function useMemorySurvey(
           appearanceId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         response:
           selected as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        judge_classification:
+          shownEvaluation?.classification as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        judge_evidence_type:
+          shownEvaluation?.evidence_type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       void logOTelEvent('feedback_survey', {
         event_type: 'responded',
@@ -209,9 +265,9 @@ export function useMemorySurvey(
     [messages],
   )
 
+  // Keyword path: the last assistant turn mentions memory and a memory file
+  // was read this session.
   useEffect(() => {
-    if (!enabled) return
-
     // /clear resets messages but REPL stays mounted — reset refs so a memory
     // read from the previous conversation doesn't leak into the new one.
     if (messages.length === 0) {
@@ -224,24 +280,7 @@ export function useMemorySurvey(
       return
     }
 
-    // 3P default: survey off (no GrowthBook on Bedrock/Vertex/Foundry).
-    if (!getFeatureValue_CACHED_MAY_BE_STALE(MEMORY_SURVEY_GATE, false)) {
-      return
-    }
-
-    if (!isAutoMemoryEnabled()) {
-      return
-    }
-
-    if (isFeedbackSurveyDisabled()) {
-      return
-    }
-
-    if (!isPolicyAllowed('allow_product_feedback')) {
-      return
-    }
-
-    if (isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY)) {
+    if (!enabled || isJudgeMemorySurveyEnabled() || !isMemorySurveyEligible()) {
       return
     }
 
@@ -266,7 +305,10 @@ export function useMemorySurvey(
       return
     }
 
-    if (Math.random() < MEMORY_SURVEY_PROBABILITY) {
+    if (
+      isMemorySurveySamplingBypassed() ||
+      Math.random() < MEMORY_SURVEY_PROBABILITY
+    ) {
       open()
     }
   }, [
@@ -279,5 +321,63 @@ export function useMemorySurvey(
     open,
   ])
 
-  return { state, lastResponse, handleSelect, handleTranscriptSelect }
+  // Evaluation path: AppState.lastMemoryEvaluation for the last assistant
+  // turn. "harmed" always opens the survey; other classifications are sampled.
+  useEffect(() => {
+    if (messages.length === 0) {
+      evaluationRef.current = null
+      setEvaluation(null)
+      return
+    }
+
+    if (state !== 'closed' || isLoading || hasActivePrompt) {
+      return
+    }
+
+    if (!enabled || !isJudgeMemorySurveyEnabled() || !isMemorySurveyEligible()) {
+      return
+    }
+
+    if (!lastAssistant || !lastMemoryEvaluation) return
+    if (lastMemoryEvaluation.assistantUuid !== lastAssistant.uuid) return
+    if (seenAssistantUuids.current.has(lastAssistant.uuid)) return
+    seenAssistantUuids.current.add(lastAssistant.uuid)
+
+    const judged = lastMemoryEvaluation.evaluation
+    if (!isJudgeClassification(judged.classification)) return
+
+    if (!memoryReadSeen.current) {
+      memoryReadSeen.current = hasMemoryFileRead(messagesRef.current)
+    }
+    if (!memoryReadSeen.current) return
+
+    if (
+      judged.classification !== 'harmed' &&
+      !isMemorySurveySamplingBypassed() &&
+      Math.random() >= MEMORY_SURVEY_PROBABILITY
+    ) {
+      return
+    }
+
+    evaluationRef.current = judged
+    setEvaluation(judged)
+    open()
+  }, [
+    enabled,
+    state,
+    isLoading,
+    hasActivePrompt,
+    lastAssistant,
+    lastMemoryEvaluation,
+    messages.length,
+    open,
+  ])
+
+  return {
+    state,
+    lastResponse,
+    evaluation,
+    handleSelect,
+    handleTranscriptSelect,
+  }
 }
