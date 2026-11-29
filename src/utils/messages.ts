@@ -121,6 +121,7 @@ import type { DeepImmutable } from 'src/types/utils.js'
 import { getStrictToolResultPairing } from '../bootstrap/state.js'
 import type { SpinnerMode } from '../components/Spinner.js'
 import {
+  BASH_INPUT_TAG,
   COMMAND_ARGS_TAG,
   COMMAND_MESSAGE_TAG,
   COMMAND_NAME_TAG,
@@ -293,6 +294,20 @@ export function buildClassifierUnavailableMessage(
     `Wait briefly and then try this action again. ` +
     `If it keeps failing, continue with other tasks that don't require this action and come back to it later. ` +
     `Note: reading files, searching code, and other read-only operations do not require the classifier and can still be used.`
+  )
+}
+
+/**
+ * Synthetic breadcrumbs rather than user prose: slash-command output,
+ * prompt-skill expansions (/commit → <command-message>), local-command headers
+ * (/help → <command-name>), and bash-mode (!cmd → <bash-input>).
+ */
+export function isCommandBreadcrumbText(text: string): boolean {
+  return (
+    text.startsWith(`<${LOCAL_COMMAND_STDOUT_TAG}>`) ||
+    text.startsWith(`<${COMMAND_MESSAGE_TAG}>`) ||
+    text.startsWith(`<${COMMAND_NAME_TAG}>`) ||
+    text.startsWith(`<${BASH_INPUT_TAG}>`)
   )
 }
 
