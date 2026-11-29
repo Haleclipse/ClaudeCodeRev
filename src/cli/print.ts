@@ -384,6 +384,9 @@ const cronJitterConfigModule = feature('AGENT_TRIGGERS')
 const cronGate = feature('AGENT_TRIGGERS')
   ? (require('../tools/ScheduleCronTool/prompt.js') as typeof import('../tools/ScheduleCronTool/prompt.js'))
   : null
+const loopFireModule = feature('LOOP_DYNAMIC')
+  ? (require('../utils/loopFire.js') as typeof import('../utils/loopFire.js'))
+  : null
 const extractMemoriesModule = feature('EXTRACT_MEMORIES')
   ? (require('../services/extractMemories/extractMemories.js') as typeof import('../services/extractMemories/extractMemories.js'))
   : null
@@ -2840,9 +2843,11 @@ function runHeadlessStreaming(
     cronScheduler = cronSchedulerModule.createCronScheduler({
       onFire: prompt => {
         if (inputClosed) return
+        // /loop sentinels expand to their instructions (loop.md, autonomous loop)
+        const value = loopFireModule!.resolveLoopDefaultFire(prompt)
         enqueue({
           mode: 'prompt',
-          value: prompt,
+          value,
           uuid: randomUUID(),
           priority: 'later',
           // System-generated — matches useScheduledTasks.ts REPL equivalent.
