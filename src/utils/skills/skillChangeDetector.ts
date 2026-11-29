@@ -19,6 +19,7 @@ import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { executeConfigChangeHooks, hasBlockingResult } from '../hooks.js'
+import { createSignal } from '../signal.js'
 import { skillsChanged } from './skillsChangedSignal.js'
 
 /**
@@ -61,111 +62,182 @@ const POLLING_INTERVAL_MS = 2000
  */
 const USE_POLLING = typeof Bun !== 'undefined'
 
-let watcher: FSWatcher | null = null
-let reloadTimer: ReturnType<typeof setTimeout> | null = null
-const pendingChangedPaths = new Set<string>()
-let initialized = false
-let disposed = false
-let dynamicSkillsCallbackRegistered = false
-let unregisterCleanup: (() => void) | null = null
-
-// Test overrides for timing constants
-let testOverrides: {
+type SkillChangeDetectorOptions = {
   stabilityThreshold?: number
   pollInterval?: number
   reloadDebounce?: number
   /** Chokidar fs.stat polling interval when USE_POLLING is active. */
   chokidarInterval?: number
-} | null = null
+}
+
+export type SkillChangeDetector = {
+  initialize: () => Promise<void>
+  dispose: () => Promise<void>
+  subscribe: (listener: () => void) => () => void
+}
 
 /**
- * Initialize file watching for skill directories
+ * Create a skill change detector. Each instance has its own watcher, reload
+ * timer and signal; the signal also re-emits the global skillsChanged
+ * signal. `opts` override the timing constants (tests).
  */
-export async function initialize(): Promise<void> {
-  if (initialized || disposed) return
-  initialized = true
+export function createSkillChangeDetector(
+  opts?: SkillChangeDetectorOptions,
+): SkillChangeDetector {
+  const stabilityThreshold =
+    opts?.stabilityThreshold ?? FILE_STABILITY_THRESHOLD_MS
+  const pollInterval = opts?.pollInterval ?? FILE_STABILITY_POLL_INTERVAL_MS
+  const reloadDebounce = opts?.reloadDebounce ?? RELOAD_DEBOUNCE_MS
+  const chokidarInterval = opts?.chokidarInterval ?? POLLING_INTERVAL_MS
+  const changed = createSignal()
+  const unsubscribeSkillsChanged = skillsChanged.subscribe(() =>
+    changed.emit(),
+  )
 
-  // Register callback for when dynamic skills are loaded (only once)
-  if (!dynamicSkillsCallbackRegistered) {
-    dynamicSkillsCallbackRegistered = true
-    onDynamicSkillsLoaded(() => {
-      // Clear memoization caches so new skills are picked up
-      // Note: we use clearCommandMemoizationCaches (not clearCommandsCache)
-      // because clearCommandsCache would call clearSkillCaches which
-      // wipes out the dynamic skills we just loaded
-      clearCommandMemoizationCaches()
-      // Notify listeners that skills changed
-      skillsChanged.emit()
+  let watcher: FSWatcher | null = null
+  let reloadTimer: ReturnType<typeof setTimeout> | null = null
+  const pendingChangedPaths = new Set<string>()
+  let initialized = false
+  let disposed = false
+  let unsubscribeDynamicSkills: (() => void) | null = null
+  let unregisterCleanup: (() => void) | null = null
+
+  /**
+   * Initialize file watching for skill directories
+   */
+  async function initialize(): Promise<void> {
+    if (initialized || disposed) return
+    initialized = true
+
+    // Register callback for when dynamic skills are loaded (only once)
+    if (!unsubscribeDynamicSkills) {
+      unsubscribeDynamicSkills = onDynamicSkillsLoaded(() => {
+        // Clear memoization caches so new skills are picked up
+        // Note: we use clearCommandMemoizationCaches (not clearCommandsCache)
+        // because clearCommandsCache would call clearSkillCaches which
+        // wipes out the dynamic skills we just loaded
+        clearCommandMemoizationCaches()
+        // Notify listeners that skills changed
+        changed.emit()
+      })
+    }
+
+    const paths = await getWatchablePaths()
+    if (paths.length === 0) return
+
+    logForDebugging(
+      `Watching for changes in skill/command directories: ${paths.join(', ')}...`,
+    )
+
+    watcher = chokidar.watch(paths, {
+      persistent: true,
+      ignoreInitial: true,
+      depth: 2, // Skills use skill-name/SKILL.md format
+      awaitWriteFinish: {
+        stabilityThreshold,
+        pollInterval,
+      },
+      // Ignore special file types (sockets, FIFOs, devices) - they cannot be watched
+      // and will error with EOPNOTSUPP on macOS. Only allow regular files and directories.
+      ignored: (path, stats) => {
+        if (stats && !stats.isFile() && !stats.isDirectory()) return true
+        // Ignore .git directories
+        return path.split(/[/\\]/).some(dir => dir === '.git')
+      },
+      ignorePermissionErrors: true,
+      usePolling: USE_POLLING,
+      interval: chokidarInterval,
+      atomic: true,
+    })
+
+    watcher.on('add', handleChange)
+    watcher.on('change', handleChange)
+    watcher.on('unlink', handleChange)
+
+    // Register cleanup to properly dispose of the file watcher during graceful shutdown
+    unregisterCleanup = registerCleanup(async () => {
+      await dispose()
     })
   }
 
-  const paths = await getWatchablePaths()
-  if (paths.length === 0) return
+  /**
+   * Clean up file watcher
+   */
+  function dispose(): Promise<void> {
+    disposed = true
+    if (unregisterCleanup) {
+      unregisterCleanup()
+      unregisterCleanup = null
+    }
+    if (unsubscribeDynamicSkills) {
+      unsubscribeDynamicSkills()
+      unsubscribeDynamicSkills = null
+    }
+    let closePromise: Promise<void> = Promise.resolve()
+    if (watcher) {
+      closePromise = watcher.close()
+      watcher = null
+    }
+    if (reloadTimer) {
+      clearTimeout(reloadTimer)
+      reloadTimer = null
+    }
+    pendingChangedPaths.clear()
+    unsubscribeSkillsChanged()
+    changed.clear()
+    return closePromise
+  }
 
-  logForDebugging(
-    `Watching for changes in skill/command directories: ${paths.join(', ')}...`,
-  )
+  function handleChange(path: string): void {
+    logForDebugging(`Detected skill change: ${path}`)
+    logEvent('tengu_skill_file_changed', {
+      source:
+        'chokidar' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
 
-  watcher = chokidar.watch(paths, {
-    persistent: true,
-    ignoreInitial: true,
-    depth: 2, // Skills use skill-name/SKILL.md format
-    awaitWriteFinish: {
-      stabilityThreshold:
-        testOverrides?.stabilityThreshold ?? FILE_STABILITY_THRESHOLD_MS,
-      pollInterval:
-        testOverrides?.pollInterval ?? FILE_STABILITY_POLL_INTERVAL_MS,
-    },
-    // Ignore special file types (sockets, FIFOs, devices) - they cannot be watched
-    // and will error with EOPNOTSUPP on macOS. Only allow regular files and directories.
-    ignored: (path, stats) => {
-      if (stats && !stats.isFile() && !stats.isDirectory()) return true
-      // Ignore .git directories
-      return path.split(/[/\\]/).some(dir => dir === '.git')
-    },
-    ignorePermissionErrors: true,
-    usePolling: USE_POLLING,
-    interval: testOverrides?.chokidarInterval ?? POLLING_INTERVAL_MS,
-    atomic: true,
-  })
+    scheduleReload(path)
+  }
 
-  watcher.on('add', handleChange)
-  watcher.on('change', handleChange)
-  watcher.on('unlink', handleChange)
+  /**
+   * Debounce rapid skill changes into a single reload. When many skill files
+   * change at once (e.g. auto-update installs a new binary and a new session
+   * touches skill directories), each file fires its own chokidar event. Without
+   * debouncing, each event triggers clearSkillCaches() + clearCommandsCache() +
+   * listener notification — 30 events means 30 full reload cycles, which can
+   * deadlock the Bun event loop via rapid FSWatcher watch/unwatch churn.
+   */
+  function scheduleReload(changedPath: string): void {
+    pendingChangedPaths.add(changedPath)
+    if (reloadTimer) clearTimeout(reloadTimer)
+    reloadTimer = setTimeout(async () => {
+      reloadTimer = null
+      const paths = [...pendingChangedPaths]
+      pendingChangedPaths.clear()
+      // Fire ConfigChange hook once for the batch — the hook query is always
+      // 'skills' so firing per-path (which can be hundreds during a git
+      // operation) just spams the hook matcher with identical queries. Pass the
+      // first path as a representative; hooks can inspect all paths via the
+      // skills directory if they need the full set.
+      const results = await executeConfigChangeHooks('skills', paths[0]!)
+      if (hasBlockingResult(results)) {
+        logForDebugging(
+          `ConfigChange hook blocked skill reload (${paths.length} paths)`,
+        )
+        return
+      }
+      clearSkillCaches()
+      clearCommandsCache()
+      resetSentSkillNames()
+      changed.emit()
+    }, reloadDebounce)
+  }
 
-  // Register cleanup to properly dispose of the file watcher during graceful shutdown
-  unregisterCleanup = registerCleanup(async () => {
-    await dispose()
-  })
+  return {
+    initialize,
+    dispose,
+    subscribe: changed.subscribe,
+  }
 }
-
-/**
- * Clean up file watcher
- */
-export function dispose(): Promise<void> {
-  disposed = true
-  if (unregisterCleanup) {
-    unregisterCleanup()
-    unregisterCleanup = null
-  }
-  let closePromise: Promise<void> = Promise.resolve()
-  if (watcher) {
-    closePromise = watcher.close()
-    watcher = null
-  }
-  if (reloadTimer) {
-    clearTimeout(reloadTimer)
-    reloadTimer = null
-  }
-  pendingChangedPaths.clear()
-  skillsChanged.clear()
-  return closePromise
-}
-
-/**
- * Subscribe to skill changes
- */
-export const subscribe = skillsChanged.subscribe
 
 async function getWatchablePaths(): Promise<string[]> {
   const fs = getFsImplementation()
@@ -233,78 +305,4 @@ async function getWatchablePaths(): Promise<string[]> {
   return paths
 }
 
-function handleChange(path: string): void {
-  logForDebugging(`Detected skill change: ${path}`)
-  logEvent('tengu_skill_file_changed', {
-    source:
-      'chokidar' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  })
-
-  scheduleReload(path)
-}
-
-/**
- * Debounce rapid skill changes into a single reload. When many skill files
- * change at once (e.g. auto-update installs a new binary and a new session
- * touches skill directories), each file fires its own chokidar event. Without
- * debouncing, each event triggers clearSkillCaches() + clearCommandsCache() +
- * listener notification — 30 events means 30 full reload cycles, which can
- * deadlock the Bun event loop via rapid FSWatcher watch/unwatch churn.
- */
-function scheduleReload(changedPath: string): void {
-  pendingChangedPaths.add(changedPath)
-  if (reloadTimer) clearTimeout(reloadTimer)
-  reloadTimer = setTimeout(async () => {
-    reloadTimer = null
-    const paths = [...pendingChangedPaths]
-    pendingChangedPaths.clear()
-    // Fire ConfigChange hook once for the batch — the hook query is always
-    // 'skills' so firing per-path (which can be hundreds during a git
-    // operation) just spams the hook matcher with identical queries. Pass the
-    // first path as a representative; hooks can inspect all paths via the
-    // skills directory if they need the full set.
-    const results = await executeConfigChangeHooks('skills', paths[0]!)
-    if (hasBlockingResult(results)) {
-      logForDebugging(
-        `ConfigChange hook blocked skill reload (${paths.length} paths)`,
-      )
-      return
-    }
-    clearSkillCaches()
-    clearCommandsCache()
-    resetSentSkillNames()
-    skillsChanged.emit()
-  }, testOverrides?.reloadDebounce ?? RELOAD_DEBOUNCE_MS)
-}
-
-/**
- * Reset internal state for testing purposes only.
- */
-export async function resetForTesting(overrides?: {
-  stabilityThreshold?: number
-  pollInterval?: number
-  reloadDebounce?: number
-  chokidarInterval?: number
-}): Promise<void> {
-  // Clean up existing watcher if present to avoid resource leaks
-  if (watcher) {
-    await watcher.close()
-    watcher = null
-  }
-  if (reloadTimer) {
-    clearTimeout(reloadTimer)
-    reloadTimer = null
-  }
-  pendingChangedPaths.clear()
-  skillsChanged.clear()
-  initialized = false
-  disposed = false
-  testOverrides = overrides ?? null
-}
-
-export const skillChangeDetector = {
-  initialize,
-  dispose,
-  subscribe,
-  resetForTesting,
-}
+export const skillChangeDetector = createSkillChangeDetector()
