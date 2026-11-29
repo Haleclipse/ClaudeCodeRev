@@ -20,6 +20,7 @@ import { createServer, type Socket as NodeSocket } from 'node:net'
 import { logForDebugging } from '../utils/debug.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
 import { getWebSocketProxyAgent, getWebSocketProxyUrl } from '../utils/proxy.js'
+import { textBefore } from '../utils/stringUtils.js'
 
 // The CCR container runs behind an egress gateway — direct outbound is
 // blocked, so the WS upgrade must go through the same HTTP CONNECT proxy
@@ -182,8 +183,9 @@ function startBunRelay(
   // the byte count actually handed to the kernel, and the remainder is
   // silently dropped. When the kernel buffer fills, we queue the tail and
   // let the drain handler flush it. Per-socket because the adapter closure
-  // outlives individual handler calls.
-  type BunState = ConnState & { writeBuf: Uint8Array[] }
+  // outlives individual handler calls. An end() requested while the tail is
+  // still queued is deferred until drain has written it (endAfterDrain).
+  type BunState = ConnState & { writeBuf: Uint8Array[]; endAfterDrain: boolean }
 
   // eslint-disable-next-line custom-rules/require-bun-typeof-guard -- caller dispatches on typeof Bun
   const server = Bun.listen<BunState>({
@@ -191,10 +193,11 @@ function startBunRelay(
     port: 0,
     socket: {
       open(sock) {
-        sock.data = { ...newConnState(), writeBuf: [] }
+        sock.data = { ...newConnState(), writeBuf: [], endAfterDrain: false }
       },
       data(sock, data) {
         const st = sock.data
+        if (st.closed) return
         const adapter: ClientSocket = {
           write: payload => {
             const bytes =
@@ -208,7 +211,13 @@ function startBunRelay(
             const n = sock.write(bytes)
             if (n < bytes.length) st.writeBuf.push(bytes.subarray(n))
           },
-          end: () => sock.end(),
+          end: () => {
+            if (st.writeBuf.length > 0) {
+              st.endAfterDrain = true
+              return
+            }
+            sock.end()
+          },
         }
         handleData(adapter, st, data, wsUrl, authHeader, wsAuthHeader)
       },
@@ -222,6 +231,10 @@ function startBunRelay(
             return
           }
           st.writeBuf.shift()
+        }
+        if (st.endAfterDrain) {
+          st.endAfterDrain = false
+          sock.end()
         }
       },
       close(sock) {
@@ -315,7 +328,7 @@ function handleData(
       return
     }
     const reqHead = st.connectBuf.subarray(0, headerEnd).toString('utf8')
-    const firstLine = reqHead.split('\r\n')[0] ?? ''
+    const firstLine = textBefore(reqHead, '\r\n')
     const m = firstLine.match(/^CONNECT\s+(\S+)\s+HTTP\/1\.[01]$/i)
     if (!m) {
       sock.write('HTTP/1.1 405 Method Not Allowed\r\n\r\n')

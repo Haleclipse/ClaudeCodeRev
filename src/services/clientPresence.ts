@@ -79,7 +79,7 @@ function sendPresencePulse(): void {
         headers: {
           ...target.getAuthHeaders(),
           'anthropic-version': '2023-06-01',
-          'anthropic-client-platform': 'cli',
+          'anthropic-client-platform': 'claude_code_cli',
         },
         timeout: PRESENCE_PULSE_MS,
         validateStatus: () => true,
