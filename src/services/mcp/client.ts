@@ -89,6 +89,7 @@ import {
   getBinaryBlobSavedMessage,
   getFormatDescription,
   getLargeOutputInstructions,
+  isMcpSubagentPromptEnabled,
   persistBinaryContent,
 } from '../../utils/mcpOutputStorage.js'
 import {
@@ -2948,9 +2949,36 @@ export async function processMCPResult(
   // Generate a unique ID for the persisted file (server__tool-timestamp)
   const timestamp = Date.now()
   const persistId = `mcp-${normalizeNameForMCP(name)}-${normalizeNameForMCP(tool)}-${timestamp}`
+  const useSubagentPrompt = isMcpSubagentPromptEnabled()
+  const blockCount = Array.isArray(content) ? content.length : undefined
+  // With the subagent prompt, a lone plain text block (no annotations / _meta)
+  // is persisted as its raw text instead of JSON.
+  const singleText =
+    useSubagentPrompt &&
+    Array.isArray(content) &&
+    content.length === 1 &&
+    content[0]?.type === 'text' &&
+    !('annotations' in content[0]) &&
+    !('_meta' in content[0])
+      ? content[0].text
+      : undefined
   // Convert to string for persistence (persistToolResult expects string or specific block types)
   const contentStr =
-    typeof content === 'string' ? content : jsonStringify(content, null, 2)
+    typeof content === 'string'
+      ? content
+      : (singleText ?? jsonStringify(content, null, 2))
+  const isText = type === 'toolResult' || singleText !== undefined
+  const persistedAs = isText ? 'text' : 'json'
+  let lineStats: { count: number; maxLen: number } | undefined
+  if (useSubagentPrompt && isText) {
+    const lines = contentStr.split('\n')
+    if (lines.length > 1 && lines.at(-1) === '') lines.pop()
+    let maxLen = 0
+    for (const line of lines) {
+      if (line.length > maxLen) maxLen = line.length
+    }
+    lineStats = { count: lines.length, maxLen }
+  }
   const persistResult = await persistToolResult(contentStr, persistId)
 
   if (isPersistError(persistResult)) {
@@ -2969,13 +2997,21 @@ export async function processMCPResult(
     reason: 'file_saved',
     sizeEstimateTokens,
     persistedSizeChars: persistResult.originalSize,
+    resultType: type,
+    blockCount,
+    persistedAs,
   } as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
 
-  const formatDescription = getFormatDescription(type, schema)
+  const formatDescription =
+    singleText !== undefined
+      ? getFormatDescription('toolResult')
+      : getFormatDescription(type, schema)
   return getLargeOutputInstructions(
     persistResult.filepath,
     persistResult.originalSize,
     formatDescription,
+    undefined,
+    lineStats,
   )
 }
 

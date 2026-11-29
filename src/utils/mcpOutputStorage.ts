@@ -7,11 +7,24 @@ import {
 } from '../services/analytics/index.js'
 import type { MCPResultType } from '../services/mcp/client.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
+import { getDefaultFileReadingLimits } from '../tools/FileReadTool/limits.js'
 import { toError } from './errors.js'
 import { formatFileSize } from './format.js'
 import { logError } from './log.js'
 import { textBefore } from './stringUtils.js'
 import { ensureToolResultsDir, getToolResultsDir } from './toolResultStorage.js'
+
+/**
+ * Whether the large-output instructions use the subagent prompt.
+ * MCP_TRUNCATION_PROMPT_OVERRIDE, when set, enables it for any value except
+ * 'legacy'; otherwise tengu_mcp_subagent_prompt decides.
+ */
+export function isMcpSubagentPromptEnabled(): boolean {
+  const override = process.env.MCP_TRUNCATION_PROMPT_OVERRIDE
+  return override
+    ? override !== 'legacy'
+    : getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_subagent_prompt', false)
+}
 
 /**
  * Generates a format description string based on the MCP result type and schema.
@@ -37,6 +50,8 @@ export function getFormatDescription(
  * @param contentLength - Length of the content in characters
  * @param formatDescription - Description of the content format
  * @param maxReadLength - Optional max chars for Read tool (for Bash output context)
+ * @param lineStats - Line count and longest line length for text output;
+ *   undefined for JSON output
  * @returns Instruction text to include in the tool result
  */
 export function getLargeOutputInstructions(
@@ -44,22 +59,29 @@ export function getLargeOutputInstructions(
   contentLength: number,
   formatDescription: string,
   maxReadLength?: number,
+  lineStats?: { count: number; maxLen: number },
 ): string {
   const header =
-    `Error: result (${contentLength.toLocaleString()} characters) exceeds maximum allowed tokens. Output has been saved to ${rawOutputPath}.\n` +
+    `Error: result (${lineStats !== undefined ? `${contentLength.toLocaleString()} characters across ${lineStats.count.toLocaleString()} ${lineStats.count === 1 ? 'line' : 'lines'}` : `${contentLength.toLocaleString()} characters`}) exceeds maximum allowed tokens. Output has been saved to ${rawOutputPath}.\n` +
     `Format: ${formatDescription}\n`
 
-  // Subagent prompt: point the model at an Agent subagent for full reads so
-  // the whole output never enters the main context. MCP_TRUNCATION_PROMPT_OVERRIDE
-  // (subagent | legacy) forces either variant.
-  const override = process.env.MCP_TRUNCATION_PROMPT_OVERRIDE
-  const useSubagentPrompt =
-    override === 'subagent'
-      ? true
-      : override === 'legacy'
-        ? false
-        : getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_subagent_prompt', false)
-  if (!useSubagentPrompt) {
+  // Character budget for one Read call (maxTokens × 4 × 0.8)
+  const readCharLimit = Math.floor(
+    getDefaultFileReadingLimits().maxTokens * 4 * 0.8,
+  )
+  const lineNumberOverhead = 8
+  const chunkByLines =
+    lineStats !== undefined &&
+    lineStats.count > 1 &&
+    lineStats.maxLen <= readCharLimit
+  const linesPerChunk = chunkByLines
+    ? Math.max(
+        1,
+        Math.floor(readCharLimit / (lineStats!.maxLen + lineNumberOverhead)),
+      )
+    : undefined
+
+  if (!isMcpSubagentPromptEnabled()) {
     return (
       header +
       `Use offset and limit parameters to read specific portions of the file, search within it for specific content, and jq to make structured queries.\n` +
@@ -68,10 +90,32 @@ export function getLargeOutputInstructions(
     )
   }
 
+  // Subagent prompt: a reading recipe per format (JSON → jq, long lines →
+  // python character slices, otherwise Read offset/limit chunks), done inside
+  // an Agent subagent so the whole output never enters the main context.
+  let targetedHint: string
+  let fullReadInstruction: string
+  let subagentExample: string
+  if (lineStats === undefined) {
+    targetedHint = `- For targeted queries (find a value, filter by field): use jq on the file directly.\n`
+    fullReadInstruction = `first probe the structure (e.g., jq 'type, length, keys?' ${rawOutputPath}), then extract slices with jq or python — Read's line-based offset/limit will not chunk this file.`
+    subagentExample = `${rawOutputPath} is ${formatDescription}; probe the structure with jq (type/length/keys), then extract and read the content in full with jq or python, then summarize and quote any key findings verbatim.`
+  } else if (!chunkByLines) {
+    const span = readCharLimit.toLocaleString()
+    targetedHint = `- For targeted searches (find a string): use grep on the file directly.\n`
+    fullReadInstruction = `the file's lines are too long for Read's offset/limit. Slice by character range via Bash instead — e.g. python3 -c "print(open('${rawOutputPath}').read()[A:B])" in ~${span}-char spans until you have read 100% of it.`
+    subagentExample = `Slice ${rawOutputPath} in ~${span}-char spans via python (read()[A:B]) until you have read all ${contentLength.toLocaleString()} characters, then summarize and quote any key findings verbatim.`
+  } else {
+    targetedHint = `- For targeted searches (find a line, locate a string): use grep on the file directly.\n`
+    fullReadInstruction = `read ${rawOutputPath} in chunks of ~${linesPerChunk} lines using offset/limit until you have read 100% of it.`
+    subagentExample = `Read ${rawOutputPath} in chunks of ~${linesPerChunk} lines using offset/limit until you have read all ${lineStats.count.toLocaleString()} lines, then summarize and quote any key findings verbatim.`
+  }
+
   return (
     header +
-    `- For targeted queries (find a row, filter by field): use jq or grep on the file directly.\n` +
-    `- For analysis or summarization that requires reading the full content: use the ${AGENT_TOOL_NAME} tool to process the file in an isolated context so the full output does not enter your main context. Be explicit about what the subagent must return — e.g. "Read ${rawOutputPath} in sequential chunks using offset/limit until you have read 100% of it, then summarize it and quote any key findings, decisions, or action items verbatim" — a vague "summarize this" may lose the detail you actually need. Require it to read the entire file in chunks before answering.\n`
+    targetedHint +
+    `- For analysis or summarization that requires reading the full content: ${fullReadInstruction}\n` +
+    `- If the ${AGENT_TOOL_NAME} tool is available, do this inside a subagent so the full output stays out of your main context. Give it the instruction above verbatim, and be explicit about what it must return — e.g. "${subagentExample}" A vague "summarize this" may lose detail.\n`
   )
 }
 
