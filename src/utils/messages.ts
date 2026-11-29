@@ -3125,6 +3125,11 @@ export type StreamingThinking = {
   streamingEndedAt?: number
 }
 
+/** Per-request stream metrics reported through handleMessageFromStream's onApiMetrics. */
+export type ApiMetricsEvent =
+  | { type: 'start'; ttftMs: number }
+  | { type: 'end'; outputTokens: number }
+
 /**
  * Handles messages from a stream, updating response length for deltas and appending completed messages
  */
@@ -3145,7 +3150,7 @@ export function handleMessageFromStream(
   onStreamingThinking?: (
     f: (current: StreamingThinking | null) => StreamingThinking | null,
   ) => void,
-  onApiMetrics?: (metrics: { ttftMs: number }) => void,
+  onApiMetrics?: (metrics: ApiMetricsEvent) => void,
   onStreamingText?: (f: (current: string | null) => string | null) => void,
 ): void {
   if (
@@ -3189,7 +3194,7 @@ export function handleMessageFromStream(
 
   if (message.event.type === 'message_start') {
     if (message.ttftMs != null) {
-      onApiMetrics?.({ ttftMs: message.ttftMs })
+      onApiMetrics?.({ type: 'start', ttftMs: message.ttftMs })
     }
     // A new request (e.g. a retry) starts: drop streaming state left over
     // from the previous attempt.
@@ -3293,6 +3298,12 @@ export function handleMessageFromStream(
       return
     case 'message_delta':
       onSetStreamMode('responding')
+      if (message.event.usage.output_tokens != null) {
+        onApiMetrics?.({
+          type: 'end',
+          outputTokens: message.event.usage.output_tokens,
+        })
+      }
       return
     default:
       onSetStreamMode('responding')
