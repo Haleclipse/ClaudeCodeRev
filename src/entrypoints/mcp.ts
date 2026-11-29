@@ -29,7 +29,6 @@ import { getErrorParts } from '../utils/toolErrors.js'
 import { zodToJsonSchema } from '../utils/zodToJsonSchema.js'
 
 type ToolInput = Tool['inputSchema']
-type ToolOutput = Tool['outputSchema']
 
 const MCP_COMMANDS: Command[] = [review]
 
@@ -38,13 +37,19 @@ export async function startMCPServer(
   debug: boolean,
   verbose: boolean,
 ): Promise<void> {
+  setCwd(cwd)
+  const server = createMCPServer(debug, verbose)
+  const transport = new StdioServerTransport()
+  await server.connect(transport)
+}
+
+export function createMCPServer(debug: boolean, verbose: boolean): Server {
   // Use size-limited LRU cache for readFileState to prevent unbounded memory growth
   // 100 files and 25MB limit should be sufficient for MCP server operations
   const READ_FILE_STATE_CACHE_SIZE = 100
   const readFileStateCache = createFileStateCacheWithSizeLimit(
     READ_FILE_STATE_CACHE_SIZE,
   )
-  setCwd(cwd)
   const server = new Server(
     {
       name: 'claude/tengu',
@@ -65,33 +70,16 @@ export async function startMCPServer(
       const tools = getTools(toolPermissionContext)
       return {
         tools: await Promise.all(
-          tools.map(async tool => {
-            let outputSchema: ToolOutput | undefined
-            if (tool.outputSchema) {
-              const convertedSchema = zodToJsonSchema(tool.outputSchema)
-              // MCP SDK requires outputSchema to have type: "object" at root level
-              // Skip schemas with anyOf/oneOf at root (from z.union, z.discriminatedUnion, etc.)
-              // See: https://github.com/anthropics/claude-code/issues/8014
-              if (
-                typeof convertedSchema === 'object' &&
-                convertedSchema !== null &&
-                'type' in convertedSchema &&
-                convertedSchema.type === 'object'
-              ) {
-                outputSchema = convertedSchema as ToolOutput
-              }
-            }
-            return {
-              ...tool,
-              description: await tool.prompt({
-                getToolPermissionContext: async () => toolPermissionContext,
-                tools,
-                agents: [],
-              }),
-              inputSchema: zodToJsonSchema(tool.inputSchema) as ToolInput,
-              outputSchema,
-            }
-          }),
+          tools.map(async tool => ({
+            ...tool,
+            description: await tool.prompt({
+              getToolPermissionContext: async () => toolPermissionContext,
+              tools,
+              agents: [],
+            }),
+            inputSchema: zodToJsonSchema(tool.inputSchema) as ToolInput,
+            outputSchema: undefined,
+          })),
         ),
       }
     },
@@ -195,10 +183,5 @@ export async function startMCPServer(
     },
   )
 
-  async function runServer() {
-    const transport = new StdioServerTransport()
-    await server.connect(transport)
-  }
-
-  return await runServer()
+  return server
 }
