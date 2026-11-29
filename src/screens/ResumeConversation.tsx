@@ -33,6 +33,7 @@ import { updateSessionName } from '../utils/concurrentSessions.js'
 import { loadConversationForResume } from '../utils/conversationRecovery.js'
 import { checkCrossProjectResume } from '../utils/crossProjectResume.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
+import { toError } from '../utils/errors.js'
 import type { FileHistorySnapshot } from '../utils/fileHistory.js'
 import { logError } from '../utils/log.js'
 import { createSystemMessage } from '../utils/messages.js'
@@ -82,7 +83,6 @@ type Props = {
   initialSearchQuery?: string
   disableSlashCommands?: boolean
   forkSession?: boolean
-  taskListId?: string
   filterByPr?: boolean | number | string
   thinkingConfig: ThinkingConfig
   onTurnComplete?: (messages: Message[]) => void | Promise<void>
@@ -103,7 +103,6 @@ export function ResumeConversation({
   initialSearchQuery,
   disableSlashCommands = false,
   forkSession,
-  taskListId,
   filterByPr,
   thinkingConfig,
   onTurnComplete,
@@ -263,11 +262,24 @@ export function ResumeConversation({
     }
 
     setResuming(true)
+    // Set once the not_found failure has been logged, so the catch below
+    // doesn't log the same failure again.
+    let failureLogged = false
+    let failureReason: 'load_error' | 'processing_error' = 'load_error'
     try {
       const result = await loadConversationForResume(log, undefined)
       if (!result) {
+        logEvent('tengu_session_resumed', {
+          entrypoint:
+            'picker' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          success: false,
+          failure_reason:
+            'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        failureLogged = true
         throw new Error('Failed to load conversation')
       }
+      failureReason = 'processing_error'
 
       if (feature('COORDINATOR_MODE')) {
         /* eslint-disable @typescript-eslint/no-require-imports */
@@ -374,11 +386,17 @@ export function ResumeConversation({
         mainThreadAgentDefinition: resolvedAgentDef,
       })
     } catch (e) {
-      logEvent('tengu_session_resumed', {
-        entrypoint:
-          'picker' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        success: false,
-      })
+      if (!failureLogged) {
+        logEvent('tengu_session_resumed', {
+          entrypoint:
+            'picker' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          success: false,
+          failure_reason:
+            failureReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          error_name: toError(e)
+            .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      }
       logError(e as Error)
       throw e
     }
@@ -407,7 +425,6 @@ export function ResumeConversation({
         mainThreadAgentDefinition={resumeData.mainThreadAgentDefinition}
         autoConnectIdeFlag={autoConnectIdeFlag}
         disableSlashCommands={disableSlashCommands}
-        taskListId={taskListId}
         thinkingConfig={thinkingConfig}
         onTurnComplete={onTurnComplete}
       />
