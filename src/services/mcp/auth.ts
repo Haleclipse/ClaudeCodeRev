@@ -318,6 +318,39 @@ export class AuthenticationCancelledError extends Error {
   }
 }
 
+// In-flight OAuth flows, keyed by redirect port: a new flow on the same port
+// aborts the previous one (which then rejects with AuthenticationCancelledError).
+const oauthFlowAbortControllers = new Map<number, AbortController>()
+// Per server: submits a pasted callback URL to the in-flight flow
+const oauthCallbackSubmitters = new Map<string, (callbackUrl: string) => void>()
+
+export function getOAuthCallbackSubmitter(
+  serverName: string,
+): ((callbackUrl: string) => void) | undefined {
+  return oauthCallbackSubmitters.get(serverName)
+}
+
+// Per server: the authentication promise of the in-flight flow
+const pendingOAuthFlows = new Map<string, Promise<unknown>>()
+
+export function registerPendingOAuthFlow(
+  serverName: string,
+  promise: Promise<unknown>,
+): void {
+  pendingOAuthFlows.set(serverName, promise)
+  void promise.finally(() => {
+    if (pendingOAuthFlows.get(serverName) === promise) {
+      pendingOAuthFlows.delete(serverName)
+    }
+  })
+}
+
+export function getPendingOAuthFlow(
+  serverName: string,
+): Promise<unknown> | undefined {
+  return pendingOAuthFlows.get(serverName)
+}
+
 /**
  * Generates a unique key for server credentials based on both name and config hash
  * This prevents credentials from being reused across different servers
@@ -955,6 +988,9 @@ export async function performMCPOAuthFlow(
       serverName,
       `Using redirect port: ${port}${configuredCallbackPort ? ' (from config)' : ''}`,
     )
+    oauthFlowAbortControllers.get(port)?.abort()
+    const flowAbortController = new AbortController()
+    oauthFlowAbortControllers.set(port, flowAbortController)
 
     const provider = new ClaudeAuthProvider(
       serverName,
@@ -996,6 +1032,7 @@ export async function performMCPOAuthFlow(
     let server: Server | null = null
     let timeoutId: NodeJS.Timeout | null = null
     let abortHandler: (() => void) | null = null
+    let submitCallbackUrl: ((callbackUrl: string) => void) | null = null
 
     const cleanup = () => {
       if (server) {
@@ -1009,9 +1046,16 @@ export async function performMCPOAuthFlow(
         clearTimeout(timeoutId)
         timeoutId = null
       }
-      if (abortSignal && abortHandler) {
-        abortSignal.removeEventListener('abort', abortHandler)
+      if (abortHandler) {
+        abortSignal?.removeEventListener('abort', abortHandler)
+        flowAbortController.signal.removeEventListener('abort', abortHandler)
         abortHandler = null
+      }
+      if (oauthFlowAbortControllers.get(port) === flowAbortController) {
+        oauthFlowAbortControllers.delete(port)
+      }
+      if (oauthCallbackSubmitters.get(serverName) === submitCallbackUrl) {
+        oauthCallbackSubmitters.delete(serverName)
       }
       logMCPDebug(serverName, `MCP OAuth server cleaned up`)
     }
@@ -1030,22 +1074,25 @@ export async function performMCPOAuthFlow(
         reject(error)
       }
 
-      if (abortSignal) {
-        abortHandler = () => {
-          cleanup()
-          rejectOnce(new AuthenticationCancelledError())
-        }
-        if (abortSignal.aborted) {
-          abortHandler()
-          return
-        }
-        abortSignal.addEventListener('abort', abortHandler)
+      // Cancelled by the caller's abortSignal, or superseded by a newer flow
+      // on the same redirect port
+      abortHandler = () => {
+        cleanup()
+        rejectOnce(new AuthenticationCancelledError())
       }
+      if (abortSignal?.aborted || flowAbortController.signal.aborted) {
+        abortHandler()
+        return
+      }
+      abortSignal?.addEventListener('abort', abortHandler)
+      flowAbortController.signal.addEventListener('abort', abortHandler)
 
       // Allow manual callback URL paste for remote/browser-based environments
-      // where localhost is not reachable from the user's browser.
-      if (options?.onWaitingForCallback) {
-        options.onWaitingForCallback((callbackUrl: string) => {
+      // where localhost is not reachable from the user's browser. The handler
+      // is registered for the server (getOAuthCallbackSubmitter) and also
+      // handed to the caller's onWaitingForCallback.
+      {
+        const submit = (callbackUrl: string) => {
           try {
             const parsed = new URL(callbackUrl)
             const code = parsed.searchParams.get('code')
@@ -1084,7 +1131,10 @@ export async function performMCPOAuthFlow(
           } catch {
             // Invalid URL, ignore so the user can try again
           }
-        })
+        }
+        submitCallbackUrl = submit
+        oauthCallbackSubmitters.set(serverName, submit)
+        options?.onWaitingForCallback?.(submit)
       }
 
       server = createServer((req, res) => {
