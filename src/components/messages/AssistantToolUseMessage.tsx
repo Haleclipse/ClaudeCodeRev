@@ -139,7 +139,7 @@ export function AssistantToolUseMessage({
   const isWaitingForPermission = pendingWorkerRequest?.toolUseId === param.id
 
   if (isTransparentWrapper) {
-    if (isQueued || isResolved) return null
+    if (isResolved) return null
     return (
       <Box flexDirection="column" width="100%" backgroundColor={bg}>
         {renderToolUseProgressMessage(
