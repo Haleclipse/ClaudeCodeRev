@@ -17,6 +17,7 @@ import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
 import { gracefulShutdownSync } from './gracefulShutdown.js'
 import { logError } from './log.js'
+import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { gte, lt } from './semver.js'
 import { getInitialSettings } from './settings/settings.js'
 import {
@@ -380,10 +381,12 @@ export async function getNpmDistTags(): Promise<NpmDistTags> {
 /**
  * Get the latest version from GCS bucket for a given release channel.
  * This is used by installations that don't have npm (e.g. package manager installs).
+ * Returns null in essential-traffic-only mode.
  */
 export async function getLatestVersionFromGcs(
   channel: ReleaseChannel,
 ): Promise<string | null> {
+  if (isEssentialTrafficOnly()) return null
   try {
     const response = await axios.get(`${GCS_BUCKET_URL}/${channel}`, {
       timeout: 5000,
@@ -394,6 +397,42 @@ export async function getLatestVersionFromGcs(
     logForDebugging(`Failed to fetch ${channel} from GCS: ${error}`)
     return null
   }
+}
+
+/**
+ * Get the version of a Homebrew cask from formulae.brew.sh.
+ * Returns null in essential-traffic-only mode or on failure.
+ */
+export async function fetchHomebrewCaskVersion(
+  cask: string,
+): Promise<string | null> {
+  if (isEssentialTrafficOnly()) return null
+  try {
+    const response = await axios.get(
+      `https://formulae.brew.sh/api/cask/${cask}.json`,
+      { timeout: 5000, responseType: 'json' },
+    )
+    const version = response.data?.version
+    return typeof version === 'string' ? version : null
+  } catch (error) {
+    logForDebugging(`Failed to fetch ${cask} from formulae.brew.sh: ${error}`)
+    return null
+  }
+}
+
+/**
+ * Latest version for Homebrew installs: queries the cask and the GCS channel
+ * pointer in parallel and prefers the cask version.
+ */
+export async function getLatestVersionForHomebrew(
+  cask: string,
+  channel: ReleaseChannel,
+): Promise<string | null> {
+  const [caskVersion, gcsVersion] = await Promise.all([
+    fetchHomebrewCaskVersion(cask),
+    getLatestVersionFromGcs(channel),
+  ])
+  return caskVersion ?? gcsVersion
 }
 
 /**
