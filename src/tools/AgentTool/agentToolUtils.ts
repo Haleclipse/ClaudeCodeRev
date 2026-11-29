@@ -8,6 +8,7 @@ import {
   IN_PROCESS_TEAMMATE_ALLOWED_TOOLS,
 } from '../../constants/tools.js'
 import { startAgentSummarization } from '../../services/AgentSummary/agentSummary.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -39,6 +40,7 @@ import { asAgentId } from '../../types/ids.js'
 import type { Message as MessageType } from '../../types/message.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { countEditLines, EDIT_TOOL_NAMES } from '../../utils/editDiffStats.js'
 import { isInProtectedNamespace } from '../../utils/envUtils.js'
 import { AbortError, errorMessage } from '../../utils/errors.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
@@ -56,12 +58,21 @@ import {
 import { emitTaskProgress as emitTaskProgressEvent } from '../../utils/task/sdkProgress.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
 import { getTokenCountFromUsage } from '../../utils/tokens.js'
+import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
+import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
+import { GLOB_TOOL_NAME } from '../GlobTool/prompt.js'
+import { GREP_TOOL_NAME } from '../GrepTool/prompt.js'
 import {
   isReplModeEnabled,
   REPL_ONLY_TOOLS,
   REPL_TOOL_NAME,
 } from '../REPLTool/constants.js'
+import { TASK_CREATE_TOOL_NAME } from '../TaskCreateTool/constants.js'
+import { TASK_GET_TOOL_NAME } from '../TaskGetTool/constants.js'
+import { TASK_LIST_TOOL_NAME } from '../TaskListTool/constants.js'
+import { TASK_UPDATE_TOOL_NAME } from '../TaskUpdateTool/constants.js'
+import { TODO_WRITE_TOOL_NAME } from '../TodoWriteTool/constants.js'
 import { AGENT_TOOL_NAME, LEGACY_AGENT_TOOL_NAME } from './constants.js'
 import type { AgentDefinition } from './loadAgentsDir.js'
 export type ResolvedAgentTools = {
@@ -71,6 +82,24 @@ export type ResolvedAgentTools = {
   resolvedTools: Tools
   allowedAgentTypes?: string[]
 }
+
+/**
+ * Whether a subagent drops the todo/task tools (tengu_shale_finch). In-process
+ * teammates keep them.
+ */
+export function shouldStripTaskToolsForSubagent(isTeammate: boolean): boolean {
+  if (isTeammate) return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_shale_finch', false)
+}
+
+/** Tools removed from a subagent's pool when shouldStripTaskToolsForSubagent. */
+export const SUBAGENT_TASK_TOOL_NAMES = new Set([
+  TODO_WRITE_TOOL_NAME,
+  TASK_CREATE_TOOL_NAME,
+  TASK_UPDATE_TOOL_NAME,
+  TASK_GET_TOOL_NAME,
+  TASK_LIST_TOOL_NAME,
+])
 
 export function filterToolsForAgent({
   tools,
@@ -271,6 +300,17 @@ export const agentToolResultSchema = lazySchema(() =>
         })
         .nullable(),
     }),
+    toolStats: z
+      .object({
+        readCount: z.number(),
+        searchCount: z.number(),
+        bashCount: z.number(),
+        editFileCount: z.number(),
+        linesAdded: z.number(),
+        linesRemoved: z.number(),
+        otherToolCount: z.number(),
+      })
+      .optional(),
   }),
 )
 
@@ -288,6 +328,79 @@ export function countToolUses(messages: MessageType[]): number {
     }
   }
   return count
+}
+
+export type AgentToolStats = NonNullable<AgentToolResult['toolStats']>
+
+/**
+ * Tool-use counts for a finished subagent (edit tools also count added and
+ * removed lines), plus the toolStats of nested Agent results. Undefined when
+ * the subagent used no tools.
+ */
+function collectAgentToolStats(
+  messages: MessageType[],
+): AgentToolStats | undefined {
+  const stats: AgentToolStats = {
+    readCount: 0,
+    searchCount: 0,
+    bashCount: 0,
+    editFileCount: 0,
+    linesAdded: 0,
+    linesRemoved: 0,
+    otherToolCount: 0,
+  }
+  for (const m of messages) {
+    if (m.type === 'assistant') {
+      for (const block of m.message.content) {
+        if (block.type !== 'tool_use') continue
+        switch (block.name) {
+          case FILE_READ_TOOL_NAME:
+            stats.readCount++
+            break
+          case GREP_TOOL_NAME:
+          case GLOB_TOOL_NAME:
+            stats.searchCount++
+            break
+          case BASH_TOOL_NAME:
+            stats.bashCount++
+            break
+          case AGENT_TOOL_NAME:
+          case LEGACY_AGENT_TOOL_NAME:
+            break
+          default:
+            if (EDIT_TOOL_NAMES.has(block.name)) {
+              const { added, removed } = countEditLines(block.name, block.input)
+              stats.editFileCount++
+              stats.linesAdded += added
+              stats.linesRemoved += removed
+            } else {
+              stats.otherToolCount++
+            }
+        }
+      }
+    } else if (m.type === 'user') {
+      const nested = (
+        m.toolUseResult as { toolStats?: AgentToolStats } | undefined
+      )?.toolStats
+      if (nested) {
+        stats.readCount += nested.readCount
+        stats.searchCount += nested.searchCount
+        stats.bashCount += nested.bashCount
+        stats.editFileCount += nested.editFileCount
+        stats.linesAdded += nested.linesAdded
+        stats.linesRemoved += nested.linesRemoved
+        stats.otherToolCount += nested.otherToolCount
+      }
+    }
+  }
+  return stats.readCount +
+    stats.searchCount +
+    stats.bashCount +
+    stats.editFileCount +
+    stats.otherToolCount >
+    0
+    ? stats
+    : undefined
 }
 
 export function finalizeAgentTool(
@@ -370,6 +483,7 @@ export function finalizeAgentTool(
     totalTokens,
     totalToolUseCount,
     usage: lastAssistantMessage.message.usage,
+    toolStats: collectAgentToolStats(agentMessages),
   }
 }
 

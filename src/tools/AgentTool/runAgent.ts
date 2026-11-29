@@ -41,6 +41,7 @@ import type {
   UserMessage,
 } from '../../types/message.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
+import { capEffortForSubagent } from '../../utils/effort.js'
 import { AbortError } from '../../utils/errors.js'
 import { getDisplayPath } from '../../utils/file.js'
 import {
@@ -80,7 +81,11 @@ import {
 } from '../../utils/telemetry/perfettoTracing.js'
 import type { ContentReplacementState } from '../../utils/toolResultStorage.js'
 import { createAgentId } from '../../utils/uuid.js'
-import { resolveAgentTools } from './agentToolUtils.js'
+import {
+  resolveAgentTools,
+  shouldStripTaskToolsForSubagent,
+  SUBAGENT_TASK_TOOL_NAMES,
+} from './agentToolUtils.js'
 import { type AgentDefinition, isBuiltInAgent } from './loadAgentsDir.js'
 
 /**
@@ -268,6 +273,7 @@ export async function* runAgent({
   description,
   transcriptSubdir,
   onQueryProgress,
+  isTeammate = false,
 }: {
   agentDefinition: AgentDefinition
   promptMessages: Message[]
@@ -328,6 +334,9 @@ export async function* runAgent({
    * during long single-block streams (e.g. thinking) where no assistant
    * message is yielded for >60s. */
   onQueryProgress?: () => void
+  /** In-process teammates keep the todo/task tools that tengu_shale_finch
+   * strips from other subagents. */
+  isTeammate?: boolean
 }): AsyncGenerator<Message, void> {
   // Track subagent usage for feature discovery
 
@@ -344,6 +353,7 @@ export async function* runAgent({
     toolUseContext.options.mainLoopModel,
     model,
     permissionMode,
+    useExactTools ?? false,
   )
 
   const agentId = override?.agentId ? override.agentId : createAgentId()
@@ -381,7 +391,8 @@ export async function* runAgent({
 
   const [baseUserContext, baseSystemContext] = await Promise.all([
     override?.userContext ?? getUserContext(),
-    override?.systemContext ?? getSystemContext(),
+    override?.systemContext ??
+      getSystemContext(toolUseContext.getAppState().cacheBreakerPhrase),
   ])
 
   // Read-only agents (Explore, Plan) don't act on commit/PR/lint rules from
@@ -480,11 +491,14 @@ export async function* runAgent({
       }
     }
 
-    // Override effort level if agent defines one
+    // Override effort level if agent defines one; otherwise non-fork
+    // subagents go through the effort cap (tengu_pyrite_wren)
     const effortValue =
       agentDefinition.effort !== undefined
         ? agentDefinition.effort
-        : state.effortValue
+        : useExactTools
+          ? state.effortValue
+          : capEffortForSubagent(state.effortValue, 'medium')
 
     if (
       toolPermissionContext === state.toolPermissionContext &&
@@ -502,6 +516,10 @@ export async function* runAgent({
   const resolvedTools = useExactTools
     ? availableTools
     : resolveAgentTools(agentDefinition, availableTools, isAsync).resolvedTools
+  const agentTools =
+    !useExactTools && shouldStripTaskToolsForSubagent(isTeammate)
+      ? resolvedTools.filter(tool => !SUBAGENT_TASK_TOOL_NAMES.has(tool.name))
+      : resolvedTools
 
   const additionalWorkingDirectories = Array.from(
     appState.toolPermissionContext.additionalWorkingDirectories.keys(),
@@ -515,9 +533,14 @@ export async function* runAgent({
           toolUseContext,
           resolvedAgentModel,
           additionalWorkingDirectories,
-          resolvedTools,
+          agentTools,
         ),
       )
+  const systemPrompt =
+    !useExactTools &&
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_flint_heron', false)
+      ? asSystemPrompt([...agentSystemPrompt, NO_INTER_TOOL_TEXT_PROMPT])
+      : agentSystemPrompt
 
   // Determine abortController:
   // - Override takes precedence
@@ -662,8 +685,8 @@ export async function* runAgent({
   // the spread + uniqBy overhead when there are no agent-specific MCP tools.
   const allTools =
     agentMcpTools.length > 0
-      ? uniqBy([...resolvedTools, ...agentMcpTools], 'name')
-      : resolvedTools
+      ? uniqBy([...agentTools, ...agentMcpTools], 'name')
+      : agentTools
 
   // Build agent-specific options
   const agentOptions: ToolUseContext['options'] = {
@@ -727,7 +750,7 @@ export async function* runAgent({
   // Expose cache-safe params for background summarization (prompt cache sharing)
   if (onCacheSafeParams) {
     onCacheSafeParams({
-      systemPrompt: agentSystemPrompt,
+      systemPrompt,
       userContext: resolvedUserContext,
       systemContext: resolvedSystemContext,
       toolUseContext: agentToolUseContext,
@@ -753,7 +776,7 @@ export async function* runAgent({
   try {
     for await (const message of query({
       messages: initialMessages,
-      systemPrompt: agentSystemPrompt,
+      systemPrompt,
       userContext: resolvedUserContext,
       systemContext: resolvedSystemContext,
       canUseTool,
@@ -988,3 +1011,6 @@ function resolveSkillName(
 
   return null
 }
+
+const NO_INTER_TOOL_TEXT_PROMPT =
+  'Do not emit text between tool calls. Inter-tool narration is never shown to the user — go straight to the next tool call. Output text only once, at the end, as your final report.'

@@ -64,15 +64,21 @@ export function shouldInjectAgentListInMessages(): boolean {
 
 /**
  * "Don't spawn agents unless asked" steering. CLAUDE_CODE_AGENT_COST_STEER
- * forces it on/off; otherwise Pro subscribers only, behind
- * tengu_willow_prism. Subagents start cold and re-derive context, which is
- * the expensive path on smaller plans.
+ * forces it on/off; otherwise Pro subscribers behind tengu_willow_prism and
+ * Max subscribers behind tengu_basalt_kite. Subagents start cold and
+ * re-derive context, which is the expensive path on smaller plans.
  */
 function shouldSteerAgentCost(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return true
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return false
-  if (getSubscriptionType() !== 'pro') return false
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_willow_prism', false)
+  const subscriptionType = getSubscriptionType()
+  if (subscriptionType === 'pro') {
+    return getFeatureValue_CACHED_MAY_BE_STALE('tengu_willow_prism', false)
+  }
+  if (subscriptionType === 'max') {
+    return getFeatureValue_CACHED_MAY_BE_STALE('tengu_basalt_kite', false)
+  }
+  return false
 }
 
 export async function getPrompt(
@@ -239,9 +245,10 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
 
   // When listing via attachment, the "launch multiple agents" note is in the
   // attachment message (conditioned on subscription there). When inline, keep
-  // the existing per-call getSubscriptionType() check.
+  // the existing per-call getSubscriptionType() check. Omitted while the cost
+  // steering section is shown.
   const concurrencyNote =
-    !listViaAttachment && getSubscriptionType() !== 'pro'
+    !listViaAttachment && getSubscriptionType() !== 'pro' && !costSteerSection
       ? `
 - Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses`
       : ''
