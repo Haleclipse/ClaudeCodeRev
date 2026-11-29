@@ -41,6 +41,7 @@ import {
 import { truncate } from '../../utils/format.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { logError } from '../../utils/log.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
 import { getPlatform } from '../../utils/platform.js'
 import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js'
@@ -74,8 +75,8 @@ import {
   stdErrAppendShellResetMessage,
   stripEmptyLines,
 } from '../BashTool/utils.js'
-import { trackGitOperations } from '../shared/gitOperationTracking.js'
 import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
+import { trackGitOperations } from '../shared/gitOperationTracking.js'
 import { interpretCommandResult } from './commandSemantics.js'
 import { powershellToolHasPermission } from './powershellPermissions.js'
 import { getDefaultTimeoutMs, getMaxTimeoutMs, getPrompt } from './prompt.js'
@@ -503,8 +504,8 @@ export const PowerShellTool = buildTool({
     }
     if (
       feature('MONITOR_TOOL') &&
-      !isBackgroundTasksDisabled &&
       isMonitorToolEnabled() &&
+      !isBackgroundTasksDisabled &&
       !input.run_in_background
     ) {
       const sleepPattern = detectBlockedSleepPattern(input.command)
@@ -818,6 +819,7 @@ export const PowerShellTool = buildTool({
           stdout,
           result.outputFilePath,
           persistedOutputSize,
+          getImageLimits(toolUseContext.options.mainLoopModel),
         )
         if (resized) {
           compressedStdout = resized

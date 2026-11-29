@@ -55,6 +55,7 @@ import {
 import { truncate } from '../../utils/format.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { expandPath } from '../../utils/path.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
 import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js'
@@ -79,8 +80,8 @@ import {
   PREVIEW_SIZE_BYTES,
 } from '../../utils/toolResultStorage.js'
 import { userFacingName as fileEditUserFacingName } from '../FileEditTool/UI.js'
-import { trackGitOperations } from '../shared/gitOperationTracking.js'
 import { isMonitorToolEnabled } from '../MonitorTool/prompt.js'
+import { trackGitOperations } from '../shared/gitOperationTracking.js'
 import {
   bashToolHasPermission,
   commandHasAnyCd,
@@ -769,8 +770,8 @@ export const BashTool = buildTool({
   async validateInput(input: BashToolInput): Promise<ValidationResult> {
     if (
       feature('MONITOR_TOOL') &&
-      !isBackgroundTasksDisabled &&
       isMonitorToolEnabled() &&
+      !isBackgroundTasksDisabled &&
       !input.run_in_background
     ) {
       const sleepPattern = detectBlockedSleepPattern(input.command)
@@ -1101,6 +1102,7 @@ export const BashTool = buildTool({
         strippedStdout,
         result.outputFilePath,
         persistedOutputSize,
+        getImageLimits(toolUseContext.options.mainLoopModel),
       )
       if (resized) {
         compressedStdout = resized

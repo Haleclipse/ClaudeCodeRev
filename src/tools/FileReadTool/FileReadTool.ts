@@ -4,6 +4,7 @@ import * as path from 'path'
 import { posix, win32 } from 'path'
 import { z } from 'zod/v4'
 import {
+  type ImageLimits,
   PDF_AT_MENTION_INLINE_THRESHOLD,
   PDF_EXTRACT_SIZE_THRESHOLD,
   PDF_MAX_PAGES_PER_READ,
@@ -54,6 +55,7 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import { logError } from '../../utils/log.js'
 import { isAutoMemFile } from '../../utils/memoryFileDetection.js'
 import { createUserMessage } from '../../utils/messages.js'
+import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { getCanonicalName, getMainLoopModel } from '../../utils/model/model.js'
 import {
   mapNotebookCellsToToolResult,
@@ -903,11 +905,18 @@ async function callInner(
     return { data }
   }
 
+  const imageLimits = getImageLimits(context.options.mainLoopModel)
+
   // --- Image (single read, no double-read) ---
   if (IMAGE_EXTENSIONS.has(ext)) {
     // Images have their own size limits (token budget + compression) —
     // don't apply the text maxSizeBytes cap.
-    const data = await readImageWithTokenBudget(resolvedFilePath, maxTokens)
+    const data = await readImageWithTokenBudget(
+      resolvedFilePath,
+      maxTokens,
+      undefined,
+      imageLimits,
+    )
     context.nestedMemoryAttachmentTriggers?.add(fullFilePath)
 
     logFileOperation({
@@ -963,6 +972,7 @@ async function callInner(
           const { block } = await maybeResizeAndDownsampleImageBlock({
             data: imgBuffer,
             mediaType: 'jpeg',
+            limits: imageLimits,
           })
           return block
         }),
@@ -1119,12 +1129,14 @@ async function callInner(
  *
  * @param filePath - Path to the image file
  * @param maxTokens - Maximum token budget for the image
+ * @param imageLimits - Dimension and size limits for the standard resize
  * @returns Image data with appropriate compression applied
  */
 export async function readImageWithTokenBudget(
   filePath: string,
   maxTokens: number = getDefaultFileReadingLimits().maxTokens,
   maxBytes?: number,
+  imageLimits?: ImageLimits,
 ): Promise<ImageResult> {
   // Read file ONCE — capped to maxBytes to avoid OOM on huge files
   const imageBuffer = await getFsImplementation().readFileBytes(
@@ -1147,6 +1159,7 @@ export async function readImageWithTokenBudget(
       imageBuffer,
       originalSize,
       detectedFormat,
+      imageLimits,
     )
     result = createImageResponse(
       resized.buffer,
