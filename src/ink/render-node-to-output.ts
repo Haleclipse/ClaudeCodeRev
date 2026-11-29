@@ -288,6 +288,11 @@ function applyStylesToWrappedText(
 
     resultLines.push(styledLine)
 
+    // Skip the carriage return of a CRLF line ending.
+    if (charIndex < originalPlain.length && originalPlain[charIndex] === '\r') {
+      charIndex++
+    }
+
     // Skip newline character in original that corresponds to this line break.
     // This is needed when the original text contains actual newlines (not just
     // wrapping-inserted newlines). Without this, charIndex gets out of sync
@@ -347,7 +352,7 @@ function wrapWithSoftWrap(
       softWrap: undefined,
     }
   }
-  const origLines = plainText.split('\n')
+  const origLines = plainText.replace(/\r\n?/g, '\n').split('\n')
   const outLines: string[] = []
   const softWrap: boolean[] = []
   for (const orig of origLines) {
