@@ -7,6 +7,7 @@ import type {
   PermissionMode,
   SDKMessage,
 } from 'src/entrypoints/agentSdkTypes.js'
+import { getAutoMemPath, isAutoMemoryEnabled } from 'src/memdir/paths.js'
 import {
   AGENT_TOOL_NAME,
   LEGACY_AGENT_TOOL_NAME,
@@ -90,6 +91,19 @@ export function buildSystemInitMessage(inputs: SystemInitInputs): SDKMessage {
     ;(initMessage as Record<string, unknown>).messaging_socket_path =
       require('../udsMessaging.js').getUdsMessagingSocketPath()
     /* eslint-enable @typescript-eslint/no-require-imports */
+  }
+  // @internal in the SDK schema — memory directories for this session
+  if (isAutoMemoryEnabled()) {
+    initMessage.memory_paths = { auto: getAutoMemPath() }
+    if (feature('TEAMMEM')) {
+      /* eslint-disable @typescript-eslint/no-require-imports */
+      const teamMemPaths =
+        require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js')
+      /* eslint-enable @typescript-eslint/no-require-imports */
+      if (teamMemPaths.isTeamMemoryEnabled()) {
+        initMessage.memory_paths.team = teamMemPaths.getTeamMemPath()
+      }
+    }
   }
   initMessage.fast_mode_state = getFastModeState(inputs.model, inputs.fastMode)
   return initMessage

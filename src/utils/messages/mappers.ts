@@ -82,6 +82,8 @@ export function toSDKCompactMetadata(
   return {
     trigger: meta.trigger,
     pre_tokens: meta.preTokens,
+    ...(meta.postTokens !== undefined && { post_tokens: meta.postTokens }),
+    ...(meta.durationMs !== undefined && { duration_ms: meta.durationMs }),
     ...(seg && {
       preserved_segment: {
         head_uuid: seg.headUuid,
@@ -102,6 +104,8 @@ export function fromSDKCompactMetadata(
   return {
     trigger: meta.trigger,
     preTokens: meta.pre_tokens,
+    ...(meta.post_tokens !== undefined && { postTokens: meta.post_tokens }),
+    ...(meta.duration_ms !== undefined && { durationMs: meta.duration_ms }),
     ...(seg && {
       preservedSegment: {
         headUuid: seg.head_uuid,
