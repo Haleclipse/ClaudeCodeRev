@@ -81,8 +81,12 @@ function Box({
   warn.ifNotInteger(style.marginY, 'marginY')
   warn.ifNotInteger(style.marginTop, 'marginTop')
   warn.ifNotInteger(style.marginBottom, 'marginBottom')
-  warn.ifNotInteger(style.marginLeft, 'marginLeft')
-  warn.ifNotInteger(style.marginRight, 'marginRight')
+  if (style.marginLeft !== 'auto') {
+    warn.ifNotInteger(style.marginLeft, 'marginLeft')
+  }
+  if (style.marginRight !== 'auto') {
+    warn.ifNotInteger(style.marginRight, 'marginRight')
+  }
   warn.ifNotInteger(style.padding, 'padding')
   warn.ifNotInteger(style.paddingX, 'paddingX')
   warn.ifNotInteger(style.paddingY, 'paddingY')
