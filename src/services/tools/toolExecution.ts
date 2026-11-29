@@ -47,7 +47,10 @@ import {
 } from '../../tools/BashTool/rerunAliases.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
-import type { Input as FileReadInput } from '../../tools/FileReadTool/FileReadTool.js'
+import type {
+  Input as FileReadInput,
+  Output as FileReadOutput,
+} from '../../tools/FileReadTool/FileReadTool.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../../tools/NotebookEditTool/constants.js'
@@ -1047,15 +1050,25 @@ async function checkPermissionsAndCallTool(
 
   const toolAttributes: Record<string, string | number | boolean> = {}
   if (processedInput && typeof processedInput === 'object') {
-    if (tool.name === FILE_READ_TOOL_NAME && 'file_path' in processedInput) {
+    // File paths and commands only with OTEL_LOG_TOOL_DETAILS
+    if (
+      tool.name === FILE_READ_TOOL_NAME &&
+      'file_path' in processedInput &&
+      isToolDetailsLoggingEnabled()
+    ) {
       toolAttributes.file_path = String(processedInput.file_path)
     } else if (
       (tool.name === FILE_EDIT_TOOL_NAME ||
         tool.name === FILE_WRITE_TOOL_NAME) &&
-      'file_path' in processedInput
+      'file_path' in processedInput &&
+      isToolDetailsLoggingEnabled()
     ) {
       toolAttributes.file_path = String(processedInput.file_path)
-    } else if (tool.name === BASH_TOOL_NAME && 'command' in processedInput) {
+    } else if (
+      tool.name === BASH_TOOL_NAME &&
+      'command' in processedInput &&
+      isToolDetailsLoggingEnabled()
+    ) {
       const bashInput = processedInput as BashToolInput
       toolAttributes.full_command = bashInput.command
     }
@@ -1064,7 +1077,9 @@ async function checkPermissionsAndCallTool(
   const toolSpan = startToolSpan(
     tool.name,
     toolAttributes,
-    isBetaTracingEnabled() ? jsonStringify(processedInput) : undefined,
+    isBetaTracingEnabled() && isToolDetailsLoggingEnabled()
+      ? jsonStringify(processedInput)
+      : undefined,
   )
   startToolBlockedOnUserSpan()
 
@@ -1396,39 +1411,54 @@ async function checkPermissionsAndCallTool(
     if (result.data && typeof result.data === 'object') {
       const contentAttributes: Record<string, string | number | boolean> = {}
 
-      // Read tool: capture file_path and content
-      if (tool.name === FILE_READ_TOOL_NAME && 'content' in result.data) {
-        if ('file_path' in processedInput) {
-          contentAttributes.file_path = String(processedInput.file_path)
+      // Read tool: capture file_path (with tool details) and text content
+      if (tool.name === FILE_READ_TOOL_NAME) {
+        const readOutput = result.data as FileReadOutput
+        if (readOutput.type === 'text') {
+          if (isToolDetailsLoggingEnabled() && 'file_path' in processedInput) {
+            contentAttributes.file_path = String(processedInput.file_path)
+          }
+          contentAttributes.content = readOutput.file.content
         }
-        contentAttributes.content = String(result.data.content)
       }
 
-      // Edit/Write tools: capture file_path and diff
+      // Edit/Write tools: capture file_path and diff (with tool details)
       if (
         (tool.name === FILE_EDIT_TOOL_NAME ||
           tool.name === FILE_WRITE_TOOL_NAME) &&
         'file_path' in processedInput
       ) {
-        contentAttributes.file_path = String(processedInput.file_path)
+        if (isToolDetailsLoggingEnabled()) {
+          contentAttributes.file_path = String(processedInput.file_path)
+        }
 
         // For Edit, capture the actual changes made
-        if (tool.name === FILE_EDIT_TOOL_NAME && 'diff' in result.data) {
-          contentAttributes.diff = String(result.data.diff)
+        if (
+          isToolDetailsLoggingEnabled() &&
+          tool.name === FILE_EDIT_TOOL_NAME &&
+          'structuredPatch' in result.data
+        ) {
+          contentAttributes.diff = jsonStringify(result.data.structuredPatch)
         }
         // For Write, capture the written content
-        if (tool.name === FILE_WRITE_TOOL_NAME && 'content' in processedInput) {
+        if (
+          isToolDetailsLoggingEnabled() &&
+          tool.name === FILE_WRITE_TOOL_NAME &&
+          'content' in processedInput
+        ) {
           contentAttributes.content = String(processedInput.content)
         }
       }
 
-      // Bash tool: capture command
+      // Bash tool: capture command (with tool details)
       if (tool.name === BASH_TOOL_NAME && 'command' in processedInput) {
         const bashInput = processedInput as BashToolInput
-        contentAttributes.bash_command = bashInput.command
+        if (isToolDetailsLoggingEnabled()) {
+          contentAttributes.bash_command = bashInput.command
+        }
         // Also capture output if available
-        if ('output' in result.data) {
-          contentAttributes.output = String(result.data.output)
+        if ('stdout' in result.data) {
+          contentAttributes.output = String(result.data.stdout)
         }
       }
 
@@ -1530,6 +1560,7 @@ async function checkPermissionsAndCallTool(
       isMcp: tool.isMcp ?? false,
       durationMs,
       preToolHookDurationMs,
+      permissionDurationMs,
       toolResultSizeBytes,
       toolInputSizeBytes,
       ...(fileExtension !== undefined && { fileExtension }),

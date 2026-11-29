@@ -89,6 +89,16 @@ export function isToolDetailsLoggingEnabled(): boolean {
 }
 
 /**
+ * Check if tool content (inputs/outputs) logging is enabled for OTEL span
+ * events.
+ *
+ * Enable with OTEL_LOG_TOOL_CONTENT=1
+ */
+export function isToolContentLoggingEnabled(): boolean {
+  return isEnvTruthy(process.env.OTEL_LOG_TOOL_CONTENT)
+}
+
+/**
  * Check if detailed tool name logging (MCP server/tool names) is enabled
  * for analytics events.
  *
