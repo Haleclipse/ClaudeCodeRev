@@ -297,7 +297,7 @@ export function buildAccountProperties(): Property[] {
   if (accountInfo.subscription) {
     properties.push({
       label: 'Login method',
-      value: `${accountInfo.subscription} Account`,
+      value: `${accountInfo.subscription} account`,
     })
   }
 
