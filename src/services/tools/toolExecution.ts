@@ -1041,7 +1041,7 @@ async function checkPermissionsAndCallTool(
     }
   }
 
-  startToolSpan(
+  const toolSpan = startToolSpan(
     tool.name,
     toolAttributes,
     isBetaTracingEnabled() ? jsonStringify(processedInput) : undefined,
@@ -1131,7 +1131,7 @@ async function checkPermissionsAndCallTool(
     logForDebugging(`${tool.name} tool permission denied`)
     const decisionInfo = toolUseContext.toolDecisions?.get(toolUseID)
     endToolBlockedOnUserSpan('reject', decisionInfo?.source || 'unknown')
-    endToolSpan()
+    endToolSpan(toolSpan)
 
     logEvent('tengu_tool_use_can_use_tool_rejected', {
       messageID:
@@ -1434,7 +1434,7 @@ async function checkPermissionsAndCallTool(
       result.data && typeof result.data === 'object'
         ? jsonStringify(result.data)
         : String(result.data ?? '')
-    endToolSpan(toolResultStr)
+    endToolSpan(toolSpan, toolResultStr)
 
     // Map the tool result to API format once and cache it. This block is reused
     // by addToolResult (skipping the remap) and measured here for analytics.
@@ -1795,7 +1795,7 @@ async function checkPermissionsAndCallTool(
       success: false,
       error: errorMessage(error),
     })
-    endToolSpan()
+    endToolSpan(toolSpan)
 
     // Handle MCP auth errors by updating the client status to 'needs-auth'
     // This updates the /mcp display to show the server needs re-authorization

@@ -11,7 +11,12 @@
  */
 
 import { feature } from 'bun:bundle'
-import { context as otelContext, type Span, trace } from '@opentelemetry/api'
+import {
+  context as otelContext,
+  propagation,
+  type Span,
+  trace,
+} from '@opentelemetry/api'
 import { AsyncLocalStorage } from 'async_hooks'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
@@ -67,6 +72,7 @@ interface SpanContext {
 // it and the WeakRef goes stale.
 const interactionContext = new AsyncLocalStorage<SpanContext | undefined>()
 const toolContext = new AsyncLocalStorage<SpanContext | undefined>()
+const toolExecutionContext = new AsyncLocalStorage<SpanContext | undefined>()
 const activeSpans = new Map<string, WeakRef<SpanContext>>()
 // Spans not stored in ALS (LLM request, blocked-on-user, tool execution, hook)
 // need a strong reference to prevent GC from collecting the SpanContext before
@@ -149,6 +155,21 @@ function getTracer() {
   return trace.getTracer('com.anthropic.claude_code.tracing', '1.0.0')
 }
 
+/**
+ * The interaction span in the current async context, or else the most recent
+ * interaction span that has not ended.
+ */
+function getCurrentInteractionSpan(): SpanContext | undefined {
+  const fromContext = interactionContext.getStore()
+  if (fromContext && !fromContext.ended) return fromContext
+  return Array.from(activeSpans.values())
+    .findLast(r => {
+      const ctx = r.deref()
+      return !!ctx && !ctx.ended && ctx.attributes['span.type'] === 'interaction'
+    })
+    ?.deref()
+}
+
 function createSpanAttributes(
   spanType: SpanType,
   customAttributes: Record<string, string | number | boolean> = {},
@@ -185,10 +206,11 @@ export function startInteractionSpan(userPrompt: string): Span {
       const spanContextObj: SpanContext = {
         span: dummySpan,
         startTime: Date.now(),
-        attributes: {},
+        attributes: { 'span.type': 'interaction' },
         perfettoSpanId,
       }
       activeSpans.set(spanId, new WeakRef(spanContextObj))
+      strongSpans.set(spanId, spanContextObj)
       interactionContext.enterWith(spanContextObj)
       return dummySpan
     }
@@ -224,14 +246,31 @@ export function startInteractionSpan(userPrompt: string): Span {
     perfettoSpanId,
   }
   activeSpans.set(spanId, new WeakRef(spanContextObj))
+  strongSpans.set(spanId, spanContextObj)
 
   interactionContext.enterWith(spanContextObj)
 
   return span
 }
 
-export function endInteractionSpan(): void {
+/**
+ * Start an interaction span for `userPrompt` and run `fn` inside its async
+ * context, so tool spans and TRACEPARENT started within inherit it.
+ */
+export function runInInteractionSpan<T>(userPrompt: string, fn: () => T): T {
+  startInteractionSpan(userPrompt)
   const spanContext = interactionContext.getStore()
+  try {
+    return interactionContext.run(spanContext, fn)
+  } finally {
+    if (interactionContext.getStore() === spanContext) {
+      interactionContext.enterWith(undefined)
+    }
+  }
+}
+
+export function endInteractionSpan(): void {
+  const spanContext = getCurrentInteractionSpan()
   if (!spanContext) {
     return
   }
@@ -247,7 +286,9 @@ export function endInteractionSpan(): void {
 
   if (!isAnyTracingEnabled()) {
     spanContext.ended = true
-    activeSpans.delete(getSpanId(spanContext.span))
+    const spanId = getSpanId(spanContext.span)
+    activeSpans.delete(spanId)
+    strongSpans.delete(spanId)
     // Clear the store so async continuations created after this point (timers,
     // promise callbacks, I/O) do not inherit a reference to the ended span.
     // enterWith(undefined) is intentional: exit(() => {}) is a no-op because it
@@ -263,7 +304,9 @@ export function endInteractionSpan(): void {
 
   spanContext.span.end()
   spanContext.ended = true
-  activeSpans.delete(getSpanId(spanContext.span))
+  const spanId = getSpanId(spanContext.span)
+  activeSpans.delete(spanId)
+  strongSpans.delete(spanId)
   interactionContext.enterWith(undefined)
 }
 
@@ -301,7 +344,7 @@ export function startLLMRequestSpan(
   }
 
   const tracer = getTracer()
-  const parentSpanCtx = interactionContext.getStore()
+  const parentSpanCtx = getCurrentInteractionSpan()
 
   const attributes = createSpanAttributes('llm_request', {
     model: model,
@@ -481,6 +524,7 @@ export function startToolSpan(
         perfettoSpanId,
       }
       activeSpans.set(spanId, new WeakRef(spanContextObj))
+      strongSpans.set(spanId, spanContextObj)
       toolContext.enterWith(spanContextObj)
       return dummySpan
     }
@@ -488,7 +532,7 @@ export function startToolSpan(
   }
 
   const tracer = getTracer()
-  const parentSpanCtx = interactionContext.getStore()
+  const parentSpanCtx = getCurrentInteractionSpan()
 
   const attributes = createSpanAttributes('tool', {
     tool_name: toolName,
@@ -513,6 +557,7 @@ export function startToolSpan(
     perfettoSpanId,
   }
   activeSpans.set(spanId, new WeakRef(spanContextObj))
+  strongSpans.set(spanId, spanContextObj)
 
   toolContext.enterWith(spanContextObj)
 
@@ -646,6 +691,7 @@ export function startToolExecutionSpan(): Span {
   }
   activeSpans.set(spanId, new WeakRef(spanContextObj))
   strongSpans.set(spanId, spanContextObj)
+  toolExecutionContext.enterWith(spanContextObj)
 
   return span
 }
@@ -682,10 +728,24 @@ export function endToolExecutionSpan(metadata?: {
   const spanId = getSpanId(executionSpanContext.span)
   activeSpans.delete(spanId)
   strongSpans.delete(spanId)
+  toolExecutionContext.enterWith(undefined)
 }
 
-export function endToolSpan(toolResult?: string, resultTokens?: number): void {
-  const toolSpanContext = toolContext.getStore()
+/**
+ * End a tool span: the given one (as returned by startToolSpan), or the tool
+ * span in the current async context.
+ */
+export function endToolSpan(
+  span?: Span,
+  toolResult?: string,
+  resultTokens?: number,
+): void {
+  let toolSpanContext: SpanContext | undefined
+  if (span) {
+    toolSpanContext = activeSpans.get(getSpanId(span))?.deref()
+  } else {
+    toolSpanContext = toolContext.getStore()
+  }
 
   if (!toolSpanContext) {
     return
@@ -699,12 +759,16 @@ export function endToolSpan(toolResult?: string, resultTokens?: number): void {
     })
   }
 
+  const isCurrent = toolContext.getStore() === toolSpanContext
+
   if (!isAnyTracingEnabled()) {
     const spanId = getSpanId(toolSpanContext.span)
     activeSpans.delete(spanId)
+    strongSpans.delete(spanId)
+    toolSpanContext.ended = true
     // Same reasoning as interactionContext above: clear so subsequent async
     // work doesn't hold a stale reference to the ended tool span.
-    toolContext.enterWith(undefined)
+    if (isCurrent) toolContext.enterWith(undefined)
     return
   }
 
@@ -725,10 +789,12 @@ export function endToolSpan(toolResult?: string, resultTokens?: number): void {
 
   toolSpanContext.span.setAttributes(endAttributes)
   toolSpanContext.span.end()
+  toolSpanContext.ended = true
 
   const spanId = getSpanId(toolSpanContext.span)
   activeSpans.delete(spanId)
-  toolContext.enterWith(undefined)
+  strongSpans.delete(spanId)
+  if (isCurrent) toolContext.enterWith(undefined)
 }
 
 function isToolContentLoggingEnabled(): boolean {
@@ -779,6 +845,27 @@ export function getCurrentSpan(): Span | null {
   return (
     toolContext.getStore()?.span ?? interactionContext.getStore()?.span ?? null
   )
+}
+
+/**
+ * W3C traceparent for the innermost active span (tool execution, tool, then
+ * interaction) — injected into subprocess environments as TRACEPARENT.
+ */
+export function getTraceparent(): string | undefined {
+  if (!isAnyTracingEnabled()) return undefined
+  const span =
+    toolExecutionContext.getStore()?.span ??
+    toolContext.getStore()?.span ??
+    interactionContext.getStore()?.span
+  if (!span) return undefined
+  const spanCtx = span.spanContext()
+  if (!spanCtx.traceId || spanCtx.traceId === '00000000000000000000000000000000') {
+    return undefined
+  }
+  const ctx = trace.setSpan(otelContext.active(), span)
+  const carrier: Record<string, string> = {}
+  propagation.inject(ctx, carrier)
+  return carrier.traceparent
 }
 
 export async function executeInSpan<T>(
@@ -848,7 +935,7 @@ export function startHookSpan(
   }
 
   const tracer = getTracer()
-  const parentSpanCtx = toolContext.getStore() ?? interactionContext.getStore()
+  const parentSpanCtx = toolContext.getStore() ?? getCurrentInteractionSpan()
 
   const attributes = createSpanAttributes('hook', {
     hook_event: hookEvent,
