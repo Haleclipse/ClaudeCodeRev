@@ -15,6 +15,7 @@ import {
   shouldAddStdinRedirect,
 } from '../bash/shellQuoting.js'
 import { logForDebugging } from '../debug.js'
+import { isEnvTruthy } from '../envUtils.js'
 import { getPlatform } from '../platform.js'
 import { getSessionEnvironmentScript } from '../sessionEnvironment.js'
 import { getSessionEnvVars } from '../sessionEnvVars.js'
@@ -57,6 +58,10 @@ function getDisableExtglobCommand(shellPath: string): string | null {
   // Unknown shell - do nothing, we don't know the right command
   return null
 }
+
+// Soft data-segment limit (KB, i.e. 4 GiB) applied via `ulimit -Sd` in remote
+// environments (CLAUDE_CODE_REMOTE).
+const REMOTE_DATA_SEGMENT_LIMIT_KB = 4194304
 
 export async function createBashShellProvider(
   shellPath: string,
@@ -157,6 +162,12 @@ export async function createBashShellProvider(
       }
 
       const commandParts: string[] = []
+
+      if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
+        commandParts.push(
+          `ulimit -Sd ${REMOTE_DATA_SEGMENT_LIMIT_KB} 2>/dev/null || true`,
+        )
+      }
 
       // Source the snapshot file. The `|| true` guards the race between the
       // access() check above and the spawned shell's `source` — if the file
