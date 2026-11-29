@@ -96,6 +96,10 @@ type InternalState = {
   buffer: string
 }
 
+// Text segment shaped like an ESC-less X10 mouse fragment (`[M` plus up to
+// two payload bytes). A DEL right after it stays in the segment as payload.
+const X10_MOUSE_FRAGMENT_RE = /^\[M[\x60-\x7f][\x20-\uffff]?$/
+
 function tokenize(
   input: string,
   initialState: State,
@@ -142,6 +146,18 @@ function tokenize(
           seqStart = i
           result.state = 'escape'
           i++
+        } else if (code === C0.DEL) {
+          if (X10_MOUSE_FRAGMENT_RE.test(data.slice(textStart, i))) {
+            i++
+          } else {
+            // DEL is its own text token, so text after it (e.g. macOS text
+            // replacement's DELs followed by the replacement) is not merged
+            // into the same chunk.
+            flushText()
+            i++
+            tokens.push({ type: 'text', value: '\x7f' })
+            textStart = i
+          }
         } else {
           i++
         }
@@ -168,6 +184,12 @@ function tokenize(
           // Intermediate byte (e.g., ESC ( for charset) - continue buffering
           result.state = 'escapeIntermediate'
           i++
+        } else if (code === C0.DEL) {
+          // ESC DEL (Alt+Backspace) - emit as a text token
+          i++
+          tokens.push({ type: 'text', value: data.slice(seqStart, i) })
+          result.state = 'ground'
+          textStart = i
         } else if (isEscFinal(code)) {
           // Two-character escape sequence
           i++
