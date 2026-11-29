@@ -137,6 +137,9 @@ export type EnvLessBridgeParams = {
   outboundOnly?: boolean
   /** Free-form tags for session categorization (e.g. ['ccr-mirror']). */
   tags?: string[]
+  /** Git remote and branch of the local repo, shown on the session card. */
+  gitRepoUrl?: string | null
+  branch?: string
   /**
    * Session persistence (see initReplBridge): called with the transport's
    * internal-event writer/readers each time a v2 transport connects, and
@@ -179,6 +182,8 @@ export async function initEnvLessBridgeCore(
     onStateChange,
     outboundOnly,
     tags,
+    gitRepoUrl = null,
+    branch = '',
     onTransportPersistenceReady,
     onTransportPersistenceTeardown,
   } = params
@@ -192,9 +197,20 @@ export async function initEnvLessBridgeCore(
     return null
   }
 
+  const { getOriginalCwd } = await import('../bootstrap/state.js')
+  const { getMainLoopModel } = await import('../utils/model/model.js')
   const createdSessionId = await withRetry(
     () =>
-      createCodeSession(baseUrl, accessToken, title, cfg.http_timeout_ms, tags),
+      createCodeSession(
+        baseUrl,
+        accessToken,
+        title,
+        cfg.http_timeout_ms,
+        tags,
+        gitRepoUrl ? { gitRepoUrl, branch } : undefined,
+        getOriginalCwd(),
+        getMainLoopModel(),
+      ),
     'createCodeSession',
     cfg,
   )
