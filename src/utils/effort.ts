@@ -232,24 +232,6 @@ export function isValidNumericEffort(value: number): boolean {
   return Number.isInteger(value)
 }
 
-/**
- * Cap a subagent's effort at `cap` when tengu_pyrite_wren is on; otherwise
- * the effort is returned unchanged.
- */
-export function capEffortForSubagent(
-  effort: EffortValue | undefined,
-  cap: EffortLevel,
-): EffortValue | undefined {
-  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_pyrite_wren', false)) {
-    return effort
-  }
-  if (effort === undefined) return undefined
-  const level = convertEffortValueToLevel(effort)
-  return EFFORT_LEVELS.indexOf(level) > EFFORT_LEVELS.indexOf(cap)
-    ? cap
-    : effort
-}
-
 export function convertEffortValueToLevel(value: EffortValue): EffortLevel {
   if (typeof value === 'string') {
     // Runtime guard: value may come from remote config (GrowthBook) where

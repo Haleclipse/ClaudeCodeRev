@@ -15,7 +15,10 @@ import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import { query } from '../../query.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { getDumpPromptsPath } from '../../services/api/dumpPrompts.js'
-import { cleanupAgentTracking } from '../../services/api/promptCacheBreakDetection.js'
+import {
+  cleanupAgentTracking,
+  isPromptCacheBreakDetectionEnabled,
+} from '../../services/api/promptCacheBreakDetection.js'
 import {
   connectToServer,
   fetchToolsForClient,
@@ -46,7 +49,6 @@ import type {
   UserMessage,
 } from '../../types/message.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
-import { capEffortForSubagent } from '../../utils/effort.js'
 import { AbortError } from '../../utils/errors.js'
 import { getDisplayPath } from '../../utils/file.js'
 import {
@@ -59,7 +61,6 @@ import {
   createSubagentContext,
 } from '../../utils/forkedAgent.js'
 import { registerFrontmatterHooks } from '../../utils/hooks/registerFrontmatterHooks.js'
-import { clearSessionHooks } from '../../utils/hooks/sessionHooks.js'
 import {
   executeStopHooks,
   executeSubagentStartHooks,
@@ -350,11 +351,6 @@ export async function* runAgent({
 
   const appState = toolUseContext.getAppState()
   const permissionMode = appState.toolPermissionContext.mode
-  // Always-shared channel to the root AppState store. toolUseContext.setAppState
-  // is a no-op when the *parent* is itself an async agent (nested async→async),
-  // so session-scoped writes (hooks, bash tasks) must go through this instead.
-  const rootSetAppState =
-    toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState
 
   const resolvedAgentModel = getAgentModel(
     agentDefinition.model,
@@ -531,14 +527,8 @@ export async function* runAgent({
       state.toolPermissionContext,
     )
 
-    // Override effort level if agent defines one; otherwise non-fork
-    // subagents go through the effort cap (tengu_pyrite_wren)
-    const effortValue =
-      agentDefinition.effort !== undefined
-        ? agentDefinition.effort
-        : useExactTools
-          ? state.effortValue
-          : capEffortForSubagent(state.effortValue, 'medium')
+    // Override effort level if agent defines one
+    const effortValue = agentDefinition.effort ?? state.effortValue
 
     if (
       toolPermissionContext === state.toolPermissionContext &&
@@ -565,7 +555,7 @@ export async function* runAgent({
     appState.toolPermissionContext.additionalWorkingDirectories.keys(),
   )
 
-  const agentSystemPrompt = override?.systemPrompt
+  const systemPrompt = override?.systemPrompt
     ? override.systemPrompt
     : asSystemPrompt(
         await getAgentSystemPrompt(
@@ -576,11 +566,6 @@ export async function* runAgent({
           agentTools,
         ),
       )
-  const systemPrompt =
-    !useExactTools &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_flint_heron', false)
-      ? asSystemPrompt([...agentSystemPrompt, NO_INTER_TOOL_TEXT_PROMPT])
-      : agentSystemPrompt
 
   // Determine abortController:
   // - Override takes precedence
@@ -631,7 +616,7 @@ export async function* runAgent({
     isSourceAdminTrusted(agentDefinition.source)
   if (agentDefinition.hooks && hooksAllowedForThisAgent) {
     registerFrontmatterHooks(
-      rootSetAppState,
+      toolUseContext.sessionHooksRegistry,
       agentId,
       agentDefinition.hooks,
       `agent '${agentDefinition.agentType}'`,
@@ -816,6 +801,8 @@ export async function* runAgent({
   // Whether SubagentStop hooks already ran inside the query (or the query
   // finished normally); if not, finally runs them once.
   let subagentStopHandled = false
+  // Id of the parent's API metrics entry for the in-flight subagent request
+  let apiMetricsEntryId: string | undefined
 
   try {
     for await (const message of query({
@@ -846,8 +833,27 @@ export async function* runAgent({
         message.event.type === 'message_start' &&
         message.ttftMs != null
       ) {
-        toolUseContext.pushApiMetricsEntry?.(message.ttftMs)
+        apiMetricsEntryId = randomUUID()
+        toolUseContext.pushApiMetricsEntry?.({
+          type: 'start',
+          ttftMs: message.ttftMs,
+          id: apiMetricsEntryId,
+        })
         continue
+      }
+      // Close the entry with the request's output token count.
+      if (
+        message.type === 'stream_event' &&
+        message.event.type === 'message_delta' &&
+        message.event.usage.output_tokens != null &&
+        apiMetricsEntryId != null
+      ) {
+        toolUseContext.pushApiMetricsEntry?.({
+          type: 'end',
+          outputTokens: message.event.usage.output_tokens,
+          id: apiMetricsEntryId,
+        })
+        apiMetricsEntryId = undefined
       }
 
       // Yield attachment messages (e.g., structured_output) without recording them
@@ -924,10 +930,13 @@ export async function* runAgent({
     await mcpCleanup()
     // Clean up agent's session hooks
     if (agentDefinition.hooks) {
-      clearSessionHooks(rootSetAppState, agentId)
+      toolUseContext.sessionHooksRegistry.clear(agentId)
     }
     // Clean up prompt cache tracking state for this agent
-    if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
+    if (
+      feature('PROMPT_CACHE_BREAK_DETECTION') &&
+      isPromptCacheBreakDetectionEnabled()
+    ) {
       cleanupAgentTracking(agentId)
     }
     // Release cloned file state cache memory
@@ -942,35 +951,23 @@ export async function* runAgent({
     // called TodoWrite leaves a key in AppState.todos forever (even after all
     // items complete, the value is [] but the key stays). Whale sessions
     // spawn hundreds of agents; each orphaned key is a small leak that adds up.
-    rootSetAppState(prev => {
-      if (!(agentId in prev.todos)) return prev
-      const { [agentId]: _removed, ...todos } = prev.todos
-      return { ...prev, todos }
-    })
+    toolUseContext.agentLifecycle.clearTodos(agentId)
     // Same for the agent's REPL VM context — and stop its pending timers so
     // setTimeout/setInterval callbacks don't fire after the agent is gone.
     const replContext = toolUseContext.getAppState().replContexts[agentId]
     if (replContext) {
       replContext.clearAllTimers()
-      rootSetAppState(prev => {
-        if (!(agentId in prev.replContexts)) return prev
-        const { [agentId]: _removed, ...replContexts } = prev.replContexts
-        return { ...prev, replContexts }
-      })
+      toolUseContext.setReplContext(agentId, undefined)
     }
     // Kill any background bash tasks this agent spawned. Without this, a
     // `run_in_background` shell loop (e.g. test fixture fake-logs.sh) outlives
     // the agent as a PPID=1 zombie once the main session eventually exits.
-    killShellTasksForAgent(agentId, toolUseContext.getAppState, rootSetAppState)
+    killShellTasksForAgent(agentId, toolUseContext.taskRegistry)
     /* eslint-disable @typescript-eslint/no-require-imports */
     if (feature('MONITOR_MCP')) {
       const mcpMod =
         require('../../tasks/MonitorMcpTask/MonitorMcpTask.js') as typeof import('../../tasks/MonitorMcpTask/MonitorMcpTask.js')
-      mcpMod.killMonitorMcpTasksForAgent(
-        agentId,
-        toolUseContext.getAppState,
-        rootSetAppState,
-      )
+      mcpMod.killMonitorMcpTasksForAgent(agentId, toolUseContext.taskRegistry)
     }
     /* eslint-enable @typescript-eslint/no-require-imports */
   }
@@ -1088,6 +1085,3 @@ function resolveSkillName(
 
   return null
 }
-
-const NO_INTER_TOOL_TEXT_PROMPT =
-  'Do not emit text between tool calls. Inter-tool narration is never shown to the user — go straight to the next tool call. Output text only once, at the end, as your final report.'
