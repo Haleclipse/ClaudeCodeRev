@@ -193,7 +193,8 @@
     "follow-redirects@1.15.11": "patches/follow-redirects@1.15.11.patch",
     "mime-types@3.0.2": "patches/mime-types@3.0.2.patch",
     "plist@3.1.0": "patches/plist@3.1.0.patch",
-    "react-reconciler@0.33.0": "patches/react-reconciler@0.33.0.patch"
+    "react-reconciler@0.33.0": "patches/react-reconciler@0.33.0.patch",
+    "readdirp@4.1.2": "patches/readdirp@4.1.2.patch"
   },
   "overrides": {
     "@alcalzone/ansi-tokenize": "0.2.2",

@@ -1,0 +1,13 @@
+diff --git a/esm/index.js b/esm/index.js
+index ae8ca782ccf9866de67e4b578a678559d4e0c365..cbd17241f79e917a4bf8e87f83cc998bf4fc35d3 100644
+--- a/esm/index.js
++++ b/esm/index.js
+@@ -181,6 +181,8 @@ export class ReaddirpStream extends Readable {
+             return '';
+         }
+         const stats = entry[this._statsProp];
++        if (!stats)
++            return '';
+         if (stats.isFile())
+             return 'file';
+         if (stats.isDirectory())
