@@ -148,7 +148,6 @@ export type TeamMemorySyncPushResult = {
     | 'conflict'
     | 'unknown'
     | 'no_oauth'
-    | 'no_repo'
   httpStatus?: number
 } & TeamMemoryServerErrorFields
 

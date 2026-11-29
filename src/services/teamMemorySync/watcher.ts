@@ -52,14 +52,14 @@ let pushSuppressedReason: string | null = null
 
 /**
  * Permanent = retry without user action will fail the same way.
- * - no_oauth / no_repo: pre-request client checks, no status code
+ * - no_oauth: pre-request client check, no status code
  * - 4xx except 409/429: client error (404 missing repo, 413 too many
  *   entries, 403 permission). 409 is a transient conflict — server state
  *   changed under us, a fresh push after next pull can succeed. 429 is a
  *   rate limit — watcher-driven backoff is fine.
  */
 export function isPermanentFailure(r: TeamMemorySyncPushResult): boolean {
-  if (r.errorType === 'no_oauth' || r.errorType === 'no_repo') return true
+  if (r.errorType === 'no_oauth') return true
   if (
     r.httpStatus !== undefined &&
     r.httpStatus >= 400 &&
@@ -72,9 +72,12 @@ export function isPermanentFailure(r: TeamMemorySyncPushResult): boolean {
   return false
 }
 
-// Suppression reasons that deleting a file can fix (413 too many entries).
+// Suppression reasons that deleting a file can fix (413 / too many entries).
 // Only these are cleared on unlink; the rest last for the session.
-export const UNLINK_RECOVERABLE_REASONS = new Set(['http_413'])
+export const UNLINK_RECOVERABLE_REASONS = new Set([
+  'http_413',
+  'team_memory_too_many_entries',
+])
 
 // Sync state owned by the watcher — shared across all sync operations.
 let syncState: SyncState | null = null
@@ -106,9 +109,19 @@ async function executePush(): Promise<void> {
       })
       if (isPermanentFailure(result) && pushSuppressedReason === null) {
         pushSuppressedReason =
-          result.httpStatus !== undefined
+          result.serverErrorCode ??
+          (result.httpStatus !== undefined
             ? `http_${result.httpStatus}`
-            : (result.errorType ?? 'unknown')
+            : (result.errorType ?? 'unknown'))
+        if (
+          result.serverErrorCode === 'team_memory_group_acl_denied' ||
+          result.serverErrorCode === 'team_memory_group_acl_unconfigured'
+        ) {
+          logForDebugging(
+            `team-memory-watcher: ${result.serverMessage || 'Team memory is restricted to specific groups for your organization.'} Contact your administrator for access.`,
+            { level: 'warn' },
+          )
+        }
         const recoveryHint = UNLINK_RECOVERABLE_REASONS.has(
           pushSuppressedReason,
         )
@@ -259,10 +272,10 @@ async function startFileWatcher(teamDir: string): Promise<void> {
  *   - OAuth is not available (isTeamMemorySyncAvailable)
  *   - the current repo has no github.com remote
  *
- * The early github.com check prevents a noisy failure mode where the
- * watcher starts, it fires on local edits, and every push/pull
- * logs `errorType: no_repo` forever. Team memory is GitHub-scoped on
- * the server side, so non-github.com remotes can never sync anyway.
+ * The repo slug is resolved once here and kept in the sync state; push and
+ * pull use it instead of resolving the remote again. Team memory is
+ * GitHub-scoped on the server side, so non-github.com remotes can never
+ * sync anyway.
  *
  * Pulls from server, then starts the file watcher unconditionally.
  * The watcher must start even when the server has no content yet
@@ -287,7 +300,7 @@ export async function startTeamMemoryWatcher(): Promise<void> {
     return
   }
 
-  syncState = createSyncState()
+  syncState = createSyncState(repoSlug)
 
   // Initial pull from server (runs before the watcher starts, so its disk
   // writes won't trigger schedulePush)

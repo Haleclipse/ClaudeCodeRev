@@ -219,7 +219,8 @@ export function isTeamMemPath(filePath: string): boolean {
   // preventing path traversal attacks (e.g. "team/../../etc/passwd")
   const resolvedPath = resolve(filePath)
   const teamDir = getTeamMemPath()
-  return resolvedPath.startsWith(teamDir)
+  // getTeamMemPath() ends with a separator; the directory itself counts too
+  return resolvedPath + sep === teamDir || resolvedPath.startsWith(teamDir)
 }
 
 /**

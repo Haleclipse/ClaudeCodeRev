@@ -47,7 +47,6 @@ import {
 } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { classifyAxiosError, getErrnoCode } from '../../utils/errors.js'
-import { getGithubRepo } from '../../utils/git.js'
 import {
   getAPIProvider,
   isFirstPartyAnthropicBaseUrl,
@@ -105,6 +104,8 @@ const TEAM_MEMORY_FEATURE_UNAVAILABLE = 'team_memory_feature_unavailable'
  * Tests create a fresh instance per test for isolation.
  */
 export type SyncState = {
+  /** GitHub repo slug, resolved once when the watcher starts. */
+  repoSlug: string
   /** Last known server checksum (ETag) for conditional requests. */
   lastKnownChecksum: string | null
   /**
@@ -132,8 +133,9 @@ export type SyncState = {
   tombstonedKeys: Set<string>
 }
 
-export function createSyncState(): SyncState {
+export function createSyncState(repoSlug: string): SyncState {
   return {
+    repoSlug,
     lastKnownChecksum: null,
     serverChecksums: new Map(),
     serverMaxEntries: null,
@@ -923,20 +925,8 @@ export async function pullTeamMemory(
     }
   }
 
-  const repoSlug = await getGithubRepo()
-  if (!repoSlug) {
-    logPull(startTime, { success: false, errorType: 'no_repo' })
-    return {
-      success: false,
-      filesWritten: 0,
-      filesReaped: 0,
-      entryCount: 0,
-      error: 'No git remote found',
-    }
-  }
-
   const etag = skipEtagCache ? null : state.lastKnownChecksum
-  const result = await fetchTeamMemory(state, repoSlug, etag)
+  const result = await fetchTeamMemory(state, state.repoSlug, etag)
   if (!result.success) {
     if (result.errorType === 'forbidden') {
       setTeamMemoryServerStatus('not-available')
@@ -1074,16 +1064,7 @@ export async function pushTeamMemory(
     }
   }
 
-  const repoSlug = await getGithubRepo()
-  if (!repoSlug) {
-    logPush(startTime, { success: false, errorType: 'no_repo' })
-    return {
-      success: false,
-      filesUploaded: 0,
-      error: 'No git remote found',
-      errorType: 'no_repo',
-    }
-  }
+  const repoSlug = state.repoSlug
 
   // Read local entries once at the start. Conflict resolution does NOT re-read
   // from disk — the delta computation against a refreshed serverChecksums naturally
