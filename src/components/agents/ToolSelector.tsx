@@ -1,7 +1,10 @@
 import figures from 'figures'
 import React, { useCallback, useMemo, useState } from 'react'
 import { mcpInfoFromString } from 'src/services/mcp/mcpStringUtils.js'
-import { isMcpTool } from 'src/services/mcp/mcpToolName.js'
+import {
+  getMcpServerNameForTool,
+  isMcpTool,
+} from 'src/services/mcp/mcpToolName.js'
 import type { Tool, Tools } from 'src/Tool.js'
 import { filterToolsForAgent } from 'src/tools/AgentTool/agentToolUtils.js'
 import { AGENT_TOOL_NAME } from 'src/tools/AgentTool/constants.js'
@@ -104,13 +107,11 @@ function getMcpServerBuckets(tools: Tools): Array<{
   const serverMap = new Map<string, Tool[]>()
 
   tools.forEach(tool => {
-    if (isMcpTool(tool)) {
-      const mcpInfo = mcpInfoFromString(tool.name)
-      if (mcpInfo?.serverName) {
-        const existing = serverMap.get(mcpInfo.serverName) || []
-        existing.push(tool)
-        serverMap.set(mcpInfo.serverName, existing)
-      }
+    const serverName = getMcpServerNameForTool(tool)
+    if (serverName) {
+      const existing = serverMap.get(serverName) || []
+      existing.push(tool)
+      serverMap.set(serverName, existing)
     }
   })
 
@@ -357,8 +358,8 @@ export function ToolSelector({
     // Add individual tools
     customAgentTools.forEach(tool => {
       let displayName = tool.name
-      if (tool.name.startsWith('mcp__')) {
-        const mcpInfo = mcpInfoFromString(tool.name)
+      if (isMcpTool(tool)) {
+        const mcpInfo = tool.mcpInfo ?? mcpInfoFromString(tool.name)
         displayName = mcpInfo
           ? `${mcpInfo.toolName} (${mcpInfo.serverName})`
           : tool.name
