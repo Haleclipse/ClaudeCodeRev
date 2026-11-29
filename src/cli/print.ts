@@ -4117,6 +4117,7 @@ function runHeadlessStreaming(
                   },
                   initialMessages:
                     mutableMessages.length > 0 ? mutableMessages : undefined,
+                  initialName: message.request.name as string | undefined,
                 })
                 if (!handle) {
                   sendControlResponseError(

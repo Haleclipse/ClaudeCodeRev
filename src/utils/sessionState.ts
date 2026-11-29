@@ -114,6 +114,11 @@ export function notifySessionStateChanged(
     metadataListener?.({ post_turn_summary: null })
   }
 
+  // The turn is over: drop the mid-turn progress line as well.
+  if (state === 'idle') {
+    metadataListener?.({ task_summary: null })
+  }
+
   // Mirror to the SDK event stream so non-CCR consumers (scmuxd, VS Code)
   // see the same authoritative idle/running signal the CCR bridge does.
   // 'idle' fires after heldBackResult flushes — lets scmuxd flip IDLE and

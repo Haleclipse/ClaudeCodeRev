@@ -483,6 +483,7 @@ export class CCRClient {
         // in-session clears don't survive process restart.
         external_metadata: {
           pending_action: null,
+          task_summary: null,
         },
       },
       'PUT worker (init)',
