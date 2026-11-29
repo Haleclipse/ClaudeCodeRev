@@ -25,6 +25,7 @@ import {
   getUseAutoModeDuringPlan,
   hasAutoModeOptIn,
 } from '../settings/settings.js'
+import { isScrubEnabled } from '../subprocessEnv.js'
 import {
   type PermissionMode,
   permissionModeFromString,
@@ -703,6 +704,19 @@ export function initialPermissionModeFromCLI({
   permissionModeCli: string | undefined
   dangerouslySkipPermissions: boolean | undefined
 }): { mode: PermissionMode; notification?: string } {
+  // CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: the mode is always default; a requested
+  // bypass / non-default mode is reported on stderr and as the notification.
+  if (isScrubEnabled()) {
+    const overridden =
+      dangerouslySkipPermissions ||
+      (permissionModeCli && permissionModeCli !== 'default')
+    const message =
+      'Permission mode forced to default — CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set ' +
+      '(allowed_non_write_users hardening). Declare allowedTools explicitly, or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to opt out.'
+    if (overridden) process.stderr.write(`⚠ ${message}\n`)
+    return { mode: 'default', notification: overridden ? message : undefined }
+  }
+
   const settings = getSettings_DEPRECATED() || {}
 
   // Check GrowthBook gate first - highest precedence

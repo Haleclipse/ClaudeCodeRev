@@ -18,6 +18,7 @@
  * argv[0] against permission rules and flag allowlists. If no, ask the user.
  */
 
+import { isScrubEnabled } from '../subprocessEnv.js'
 import { SHELL_KEYWORDS } from './bashParser.js'
 import type { Node } from './parser.js'
 import { PARSE_ABORTED, parseCommandRaw } from './parser.js'
@@ -743,6 +744,10 @@ function collectCommands(
     // string-embedding (`echo "item: $i"`) stays simple. This reverts some
     // of the too-complex→simple rescues in the original PR — each one was a
     // potential path-validation bypass.
+    //
+    // Scrub mode (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB): for loops are always
+    // too-complex.
+    if (isScrubEnabled()) return tooComplex(node)
     let loopVar: string | null = null
     let doGroup: Node | null = null
     for (const child of node.children) {
@@ -818,6 +823,11 @@ function collectCommands(
     // tree-sitter if_statement children: if, COND..., then, THEN-BODY...,
     // [elif_clause...], [else_clause], fi. We distinguish condition from
     // then-body by tracking whether we've seen the `then` token.
+    //
+    // Scrub mode: while loops are always too-complex (if is unaffected).
+    if (node.type === 'while_statement' && isScrubEnabled()) {
+      return tooComplex(node)
+    }
     let seenThen = false
     for (const child of node.children) {
       if (!child) continue
@@ -1377,11 +1387,25 @@ function walkCommand(
         break
       }
       case 'command_name': {
-        const arg = walkArgument(
-          child.children[0] ?? child,
-          innerCommands,
-          varScope,
-        )
+        const nameNode = child.children[0] ?? child
+        // Scrub mode: a command name that is itself an expansion, or a
+        // string / concatenation containing one, is too-complex.
+        if (isScrubEnabled()) {
+          if (
+            nameNode.type === 'simple_expansion' ||
+            nameNode.type === 'expansion'
+          ) {
+            return tooComplex(nameNode)
+          }
+          if (
+            (nameNode.type === 'string' ||
+              nameNode.type === 'concatenation') &&
+            containsExpansion(nameNode)
+          ) {
+            return tooComplex(nameNode)
+          }
+        }
+        const arg = walkArgument(nameNode, innerCommands, varScope)
         if (typeof arg !== 'string') return arg
         argv.push(arg)
         break
@@ -2213,6 +2237,17 @@ function applyVarToScope(
 
 function stripRawString(text: string): string {
   return text.slice(1, -1)
+}
+
+function containsExpansion(node: Node): boolean {
+  for (const child of node.children) {
+    if (!child) continue
+    if (child.type === 'simple_expansion' || child.type === 'expansion') {
+      return true
+    }
+    if (containsExpansion(child)) return true
+  }
+  return false
 }
 
 function tooComplex(node: Node): ParseForSecurityResult {

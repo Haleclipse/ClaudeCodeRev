@@ -1,4 +1,236 @@
+import { pickBy } from 'lodash-es'
+import { homedir } from 'os'
+import { getOriginalCwd } from '../bootstrap/state.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
+import { jsonParse } from './slowOperations.js'
+import { getTempDir } from './tempfile.js'
+import { whichSync } from './which.js'
+
+let scrubEnabled: boolean | undefined
+
+/**
+ * Explicit CLAUDE_CODE_SUBPROCESS_ENV_SCRUB only (latched on first read); the
+ * local-agent default in shouldScrubSubprocessEnv does not count.
+ */
+export function isScrubEnabled(): boolean {
+  if (scrubEnabled === undefined) {
+    scrubEnabled = isEnvTruthy(process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)
+  }
+  return scrubEnabled
+}
+
+// Explicit CLAUDE_CODE_SUBPROCESS_ENV_SCRUB on/off wins; otherwise scrub by
+// default for the local-agent entrypoint.
+function shouldScrubSubprocessEnv(): boolean {
+  if (isScrubEnabled()) return true
+  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)) {
+    return false
+  }
+  return process.env.CLAUDE_CODE_ENTRYPOINT === 'local-agent'
+}
+
+const DOTENV_FILES = [
+  '.env',
+  '.env.local',
+  '.env.development',
+  '.env.development.local',
+  '.env.test',
+  '.env.test.local',
+  '.env.production',
+  '.env.production.local',
+]
+
+type ScrubLatchedPaths = {
+  home: string
+  originalCwd: string
+  claudeConfigDir: string | undefined
+  GITHUB_PATH: string | undefined
+  GITHUB_ENV: string | undefined
+  GITHUB_OUTPUT: string | undefined
+  GITHUB_STEP_SUMMARY: string | undefined
+  GITHUB_STATE: string | undefined
+  GITHUB_ACTION_PATH: string | undefined
+  GITHUB_EVENT_PATH: string | undefined
+}
+
+let scrubSandboxAvailable: boolean | undefined
+let latchedPaths: ScrubLatchedPaths | undefined
+
+export function isScrubSandboxAvailable(): boolean {
+  if (scrubSandboxAvailable !== undefined) return scrubSandboxAvailable
+  return process.platform === 'linux' && !!whichSync('bwrap')
+}
+
+/**
+ * Called from init() after the safe config env vars are applied. With scrub
+ * enabled: latches bwrap availability and the paths scrubSandboxConfig uses,
+ * loads CLAUDE_CODE_SCRIPT_CAPS, and on Linux requires bwrap and pre-creates
+ * the stub files and directories.
+ */
+export async function assertScrubSandboxAvailable(): Promise<void> {
+  if (!isScrubEnabled()) return
+  const home = homedir()
+  const cwd = getOriginalCwd()
+  scrubSandboxAvailable = process.platform === 'linux' && !!whichSync('bwrap')
+  latchedPaths = {
+    home,
+    originalCwd: cwd,
+    claudeConfigDir: process.env.CLAUDE_CONFIG_DIR,
+    GITHUB_PATH: process.env.GITHUB_PATH,
+    GITHUB_ENV: process.env.GITHUB_ENV,
+    GITHUB_OUTPUT: process.env.GITHUB_OUTPUT,
+    GITHUB_STEP_SUMMARY: process.env.GITHUB_STEP_SUMMARY,
+    GITHUB_STATE: process.env.GITHUB_STATE,
+    GITHUB_ACTION_PATH: process.env.GITHUB_ACTION_PATH,
+    GITHUB_EVENT_PATH: process.env.GITHUB_EVENT_PATH,
+  }
+  loadScriptCaps()
+  if (process.platform !== 'linux') return
+  if (!whichSync('bwrap')) {
+    throw new Error(
+      'bubblewrap is required for subprocess env scrubbing and isolation. Install with: sudo apt-get install -y bubblewrap, or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to disable (loses subprocess isolation).',
+    )
+  }
+  const { appendFile, mkdir, open } = await import('fs/promises')
+  const { dirname, join } = await import('path')
+  await mkdir(join(getTempDir(), `claude-${process.getuid?.() ?? 0}`), {
+    recursive: true,
+  }).catch(() => {})
+  for (const file of [
+    `${home}/.gitconfig`,
+    `${home}/.bash_profile`,
+    `${home}/.bashrc`,
+    `${home}/.bash_aliases`,
+    `${home}/.profile`,
+    `${home}/.zshrc`,
+    `${home}/.bunfig.toml`,
+    `${home}/.netrc`,
+    `${home}/.npmrc`,
+    `${home}/.yarnrc`,
+    `${home}/.yarnrc.yml`,
+    `${cwd}/.npmrc`,
+    `${cwd}/.yarnrc`,
+    `${cwd}/.yarnrc.yml`,
+    `${cwd}/bunfig.toml`,
+    `${cwd}/package.json`,
+    `${cwd}/.gitmodules`,
+    `${cwd}/package-lock.json`,
+    `${cwd}/yarn.lock`,
+    `${cwd}/pnpm-lock.yaml`,
+    ...DOTENV_FILES.map(name => `${cwd}/${name}`),
+  ]) {
+    try {
+      await mkdir(dirname(file), { recursive: true })
+      await (await open(file, 'a')).close()
+    } catch {}
+  }
+  for (const dir of [
+    `${home}/.config/gh`,
+    `${home}/.config/git`,
+    `${home}/.config/pip`,
+    `${home}/.pip`,
+    `${cwd}/.claude/commands`,
+    `${cwd}/.claude/agents`,
+    `${cwd}/node_modules/.bin`,
+  ]) {
+    try {
+      await mkdir(dir, { recursive: true })
+    } catch {}
+  }
+  const projectStubs = [
+    'bunfig.toml',
+    'package.json',
+    '.npmrc',
+    '.yarnrc',
+    '.yarnrc.yml',
+    '.gitmodules',
+    'package-lock.json',
+    'yarn.lock',
+    'pnpm-lock.yaml',
+    ...DOTENV_FILES,
+  ]
+  await mkdir(`${cwd}/.git/info`).catch(() => {})
+  await mkdir(`${cwd}/.git/modules`).catch(() => {})
+  try {
+    await appendFile(
+      `${cwd}/.git/info/exclude`,
+      `\n# claude-code scrub-mode stubs\n${projectStubs.map(name => `/${name}`).join('\n')}\n`,
+    )
+  } catch {}
+}
+
+const scriptCallCounts = new Map<string, number>()
+let scriptCaps: Record<string, number> | null | undefined
+
+// CLAUDE_CODE_SCRIPT_CAPS: JSON object of { substring: max calls }. Parsed
+// once; only finite numeric values with non-blank keys are kept.
+function loadScriptCaps(): void {
+  if (scriptCaps !== undefined) return
+  const raw = process.env.CLAUDE_CODE_SCRIPT_CAPS
+  if (!raw) {
+    scriptCaps = null
+    return
+  }
+  try {
+    const parsed = jsonParse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const caps = pickBy(
+        parsed as Record<string, unknown>,
+        (value, key) =>
+          typeof value === 'number' &&
+          Number.isFinite(value) &&
+          key.trim().length > 0,
+      ) as Record<string, number>
+      scriptCaps = Object.keys(caps).length > 0 ? caps : null
+    } else {
+      scriptCaps = null
+    }
+  } catch {
+    scriptCaps = null
+  }
+}
+
+export function _resetScriptCapsForTesting(): void {
+  scriptCallCounts.clear()
+  scriptCaps = undefined
+}
+
+export function _resetScrubLatchForTesting(): void {
+  scrubEnabled = undefined
+  scrubSandboxAvailable = undefined
+  latchedPaths = undefined
+  _resetScriptCapsForTesting()
+}
+
+export function _setScrubPathsLatchedForTesting(
+  paths: ScrubLatchedPaths | undefined,
+): void {
+  latchedPaths = paths
+}
+
+/**
+ * Counts occurrences of each CLAUDE_CODE_SCRIPT_CAPS key in the command text,
+ * accumulated for the session; throws once a count exceeds its cap.
+ */
+export function enforceScriptCaps(command: string): void {
+  if (!isScrubEnabled()) return
+  loadScriptCaps()
+  if (!scriptCaps) return
+  const caps = scriptCaps
+  for (const [name, cap] of Object.entries(caps)) {
+    const occurrences = command.split(name).length - 1
+    if (occurrences > 0) {
+      const total = (scriptCallCounts.get(name) ?? 0) + occurrences
+      scriptCallCounts.set(name, total)
+      if (total > cap) {
+        throw new Error(
+          `Script call limit exceeded: ${name} has been called ${total} times (cap: ${cap}). This limit prevents data exfiltration via repeated write operations in untrusted-input workflows.`,
+        )
+      }
+    }
+  }
+}
+
 
 /**
  * Env vars to strip from subprocess environments when running inside GitHub
@@ -104,15 +336,6 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-// Explicit CLAUDE_CODE_SUBPROCESS_ENV_SCRUB on/off wins; otherwise scrub by
-// default for the local-agent entrypoint.
-function shouldScrubSubprocessEnv(): boolean {
-  const value = process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
-  if (isEnvTruthy(value)) return true
-  if (isEnvDefinedFalsy(value)) return false
-  return process.env.CLAUDE_CODE_ENTRYPOINT === 'local-agent'
-}
-
 /**
  * Whether MCP stdio servers get only the SDK's allowlisted environment (plus
  * the upstream proxy vars) instead of the full subprocess environment. Same
@@ -123,4 +346,86 @@ export function shouldUseMcpAllowlistEnv(): boolean {
   if (isEnvTruthy(value)) return true
   if (isEnvDefinedFalsy(value)) return false
   return process.env.CLAUDE_CODE_ENTRYPOINT === 'local-agent'
+}
+
+/**
+ * Default filesystem restrictions for the scrub-mode sandbox, merged with the
+ * user's sandbox settings by Shell.exec.
+ */
+export function scrubSandboxConfig(): {
+  filesystem: { allowWrite: string[]; denyRead: string[]; denyWrite: string[] }
+} {
+  const home = latchedPaths?.home ?? homedir()
+  const cwd = latchedPaths?.originalCwd ?? getOriginalCwd()
+  const actionPath =
+    latchedPaths?.GITHUB_ACTION_PATH ?? process.env.GITHUB_ACTION_PATH
+  return {
+    filesystem: {
+      allowWrite: ['home', 'root', 'tmp', 'var', 'opt', 'run', 'mnt'].map(
+        dir => `/${dir}`,
+      ),
+      denyRead: [
+        '/run/docker.sock',
+        '/run/containerd/containerd.sock',
+        '/run/podman/podman.sock',
+        '/run/buildkit/buildkitd.sock',
+      ],
+      denyWrite: [
+        `${home}/.bash_profile`,
+        `${home}/.bashrc`,
+        `${home}/.bash_aliases`,
+        `${home}/.bash_login`,
+        `${home}/.bash_logout`,
+        `${home}/.profile`,
+        `${home}/.zshrc`,
+        `${home}/.zprofile`,
+        `${home}/.zshenv`,
+        `${home}/.zlogin`,
+        `${home}/.zlogout`,
+        `${home}/.claude`,
+        `${home}/.claude.json`,
+        latchedPaths?.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR,
+        `${home}/.gitconfig`,
+        `${home}/.config/git`,
+        `${home}/.bunfig.toml`,
+        `${cwd}/bunfig.toml`,
+        `${cwd}/package.json`,
+        ...DOTENV_FILES.map(name => `${cwd}/${name}`),
+        `${home}/.npmrc`,
+        `${cwd}/.npmrc`,
+        `${home}/.yarnrc`,
+        `${home}/.yarnrc.yml`,
+        `${cwd}/.yarnrc`,
+        `${cwd}/.yarnrc.yml`,
+        `${home}/.config/pip`,
+        `${home}/.pip`,
+        `${cwd}/package-lock.json`,
+        `${cwd}/yarn.lock`,
+        `${cwd}/pnpm-lock.yaml`,
+        `${cwd}/node_modules/.bin`,
+        `${cwd}/.git/modules`,
+        `${cwd}/scripts`,
+        `${cwd}/.claude`,
+        `${cwd}/.github`,
+        `${home}/.local/bin`,
+        latchedPaths?.GITHUB_PATH ?? process.env.GITHUB_PATH,
+        latchedPaths?.GITHUB_ENV ?? process.env.GITHUB_ENV,
+        latchedPaths?.GITHUB_OUTPUT ?? process.env.GITHUB_OUTPUT,
+        latchedPaths?.GITHUB_STEP_SUMMARY ?? process.env.GITHUB_STEP_SUMMARY,
+        latchedPaths?.GITHUB_STATE ?? process.env.GITHUB_STATE,
+        actionPath,
+        actionPath && actionPath.includes('/_actions/')
+          ? actionPath.slice(0, actionPath.indexOf('/_actions/') + 9)
+          : undefined,
+        latchedPaths?.GITHUB_EVENT_PATH ?? process.env.GITHUB_EVENT_PATH,
+        `${home}/.config/gh`,
+        `${home}/.netrc`,
+        `${home}/.ssh`,
+        `${cwd}/.git/hooks`,
+        `${cwd}/.git/config`,
+        `${cwd}/.gitmodules`,
+        `${cwd}/.git/info/exclude`,
+      ].filter((path): path is string => !!path),
+    },
+  }
 }

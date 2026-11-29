@@ -3,6 +3,10 @@ import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import {
+  isScrubEnabled,
+  isScrubSandboxAvailable,
+} from '../../utils/subprocessEnv.js'
+import {
   bashPermissionRule,
   matchWildcardPattern,
   stripAllLeadingEnvVars,
@@ -134,6 +138,12 @@ function containsExcludedCommand(command: string): boolean {
 }
 
 export function shouldUseSandbox(input: Partial<SandboxInput>): boolean {
+  // Scrub mode with bwrap: always sandbox, regardless of the sandbox settings,
+  // dangerouslyDisableSandbox or excluded commands.
+  if (isScrubEnabled() && isScrubSandboxAvailable()) {
+    return true
+  }
+
   if (!SandboxManager.isSandboxingEnabled()) {
     return false
   }

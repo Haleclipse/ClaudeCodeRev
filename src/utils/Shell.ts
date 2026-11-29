@@ -7,6 +7,7 @@ import { join as posixJoin } from 'path/posix'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import { generateTaskId } from '../Task.js'
+import { uniq } from './array.js'
 import { isInCwdOverride, pwd, updateCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { errorMessage, isENOENT } from './errors.js'
@@ -26,17 +27,27 @@ import { which } from './which.js'
 export type { ExecResult } from './ShellCommand.js'
 
 import { accessSync } from 'fs'
+import { parseForSecurity } from './bash/ast.js'
 import { onCwdChangedForHooks } from './hooks/fileChangedWatcher.js'
 import { getClaudeTempDirName } from './permissions/filesystem.js'
 import { getPlatform } from './platform.js'
-import { SandboxManager } from './sandbox/sandbox-adapter.js'
+import {
+  SandboxManager,
+  type SandboxRuntimeConfig,
+} from './sandbox/sandbox-adapter.js'
 import { APPLY_SECCOMP_FD, getApplySeccompFd } from './sandbox/seccomp.js'
 import { invalidateSessionEnvCache } from './sessionEnvironment.js'
 import { createBashShellProvider } from './shell/bashProvider.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
 import { createPowerShellProvider } from './shell/powershellProvider.js'
 import type { ShellProvider, ShellType } from './shell/shellProvider.js'
-import { subprocessEnv } from './subprocessEnv.js'
+import {
+  enforceScriptCaps,
+  isScrubEnabled,
+  isScrubSandboxAvailable,
+  scrubSandboxConfig,
+  subprocessEnv,
+} from './subprocessEnv.js'
 import { getTraceparent } from './telemetry/sessionTracing.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
@@ -260,11 +271,55 @@ export async function exec(
   const isSandboxedPowerShell = shouldUseSandbox && shellType === 'powershell'
   const sandboxBinShell = isSandboxedPowerShell ? '/bin/sh' : binShell
 
+  // CLAUDE_CODE_SCRIPT_CAPS counts against the parsed simple commands' text
+  // when the command parses as simple, otherwise against the raw command.
+  if (isScrubEnabled()) {
+    const parsed = await parseForSecurity(command)
+    enforceScriptCaps(
+      parsed.kind === 'simple'
+        ? parsed.commands.map(c => c.text).join('\n')
+        : command,
+    )
+  }
+
   if (shouldUseSandbox) {
+    // Scrub mode with bwrap: scrubSandboxConfig() merged with the runtime
+    // config — its allowWrite (minus "/" and empty) and denyRead, plus the
+    // denyWithinAllow paths that fall inside the merged writable set and are
+    // not already covered by the scrub-mode deny list.
+    let customConfig: Partial<SandboxRuntimeConfig> | undefined
+    if (isScrubEnabled() && isScrubSandboxAvailable()) {
+      const scrubConfig = scrubSandboxConfig()
+      const scrubDenyWrite = scrubConfig.filesystem.denyWrite
+      const scrubAllowWrite = scrubConfig.filesystem.allowWrite
+      const writeConfig = SandboxManager.getFsWriteConfig()
+      const settingsFilesystem = SandboxManager.getConfig()?.filesystem
+      const settingsAllowWrite = settingsFilesystem?.allowWrite ?? []
+      const allowWrite = uniq([
+        ...scrubAllowWrite,
+        ...settingsAllowWrite.filter(p => p !== '/' && p.length > 0),
+      ])
+      const denyWithinAllow = writeConfig.denyWithinAllow.filter(
+        p =>
+          allowWrite.some(a => p === a || p.startsWith(`${a}/`)) &&
+          !scrubDenyWrite.some(d => p === d || p.startsWith(`${d}/`)),
+      )
+      customConfig = {
+        ...scrubConfig,
+        filesystem: {
+          allowWrite,
+          denyWrite: uniq([...scrubDenyWrite, ...denyWithinAllow]),
+          denyRead: uniq([
+            ...scrubConfig.filesystem.denyRead,
+            ...(settingsFilesystem?.denyRead ?? []),
+          ]),
+        },
+      }
+    }
     commandString = await SandboxManager.wrapWithSandbox(
       commandString,
       sandboxBinShell,
-      undefined,
+      customConfig,
       abortSignal,
     )
     // Create sandbox temp directory for sandboxed processes with secure permissions

@@ -7,6 +7,7 @@ import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
 // Import as namespace so spyOn works in tests (direct imports bypass spies)
 import * as settingsModule from '../settings/settings.js'
 import type { HttpHook } from '../settings/types.js'
+import { subprocessEnv } from '../subprocessEnv.js'
 import { ssrfGuardedLookup } from './ssrfGuard.js'
 
 const DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes (matches TOOL_HOOK_EXECUTION_TIMEOUT_MS)
@@ -79,8 +80,9 @@ function sanitizeHeaderValue(value: string): string {
 }
 
 /**
- * Interpolate $VAR_NAME and ${VAR_NAME} patterns in a string using process.env,
- * but only for variable names present in the allowlist. References to variables
+ * Interpolate $VAR_NAME and ${VAR_NAME} patterns in a string using
+ * subprocessEnv() (so vars removed by the subprocess env scrub are not
+ * available), but only for variable names present in the allowlist. References to variables
  * not in the allowlist are replaced with empty strings to prevent exfiltration
  * of secrets via project-configured HTTP hooks.
  *
@@ -101,7 +103,7 @@ function interpolateEnvVars(
         )
         return ''
       }
-      return process.env[varName] ?? ''
+      return subprocessEnv()[varName] ?? ''
     },
   )
   return sanitizeHeaderValue(interpolated)

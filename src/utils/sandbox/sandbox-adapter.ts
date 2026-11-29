@@ -44,6 +44,7 @@ import {
   updateSettingsForSource,
 } from '../settings/settings.js'
 import type { SettingsJson } from '../settings/types.js'
+import { isScrubEnabled, isScrubSandboxAvailable } from '../subprocessEnv.js'
 
 // ============================================================================
 // Settings Converter
@@ -358,16 +359,25 @@ export function convertToSandboxRuntimeConfig(
   }
 
   return {
-    network: {
-      allowedDomains,
-      deniedDomains,
-      allowUnixSockets: settings.sandbox?.network?.allowUnixSockets,
-      allowAllUnixSockets: settings.sandbox?.network?.allowAllUnixSockets,
-      allowLocalBinding: settings.sandbox?.network?.allowLocalBinding,
-      allowMachLookup: settings.sandbox?.network?.allowMachLookup,
-      httpProxyPort: settings.sandbox?.network?.httpProxyPort,
-      socksProxyPort: settings.sandbox?.network?.socksProxyPort,
-    },
+    // Scrub mode with sandbox.enabled unset: isolation only, no network
+    // restriction (allowedDomains undefined).
+    network:
+      isScrubEnabled() && isScrubSandboxAvailable() && !getSandboxEnabledSetting()
+        ? {
+            allowedDomains: undefined,
+            deniedDomains: [],
+            allowAllUnixSockets: true,
+          }
+        : {
+            allowedDomains,
+            deniedDomains,
+            allowUnixSockets: settings.sandbox?.network?.allowUnixSockets,
+            allowAllUnixSockets: settings.sandbox?.network?.allowAllUnixSockets,
+            allowLocalBinding: settings.sandbox?.network?.allowLocalBinding,
+            allowMachLookup: settings.sandbox?.network?.allowMachLookup,
+            httpProxyPort: settings.sandbox?.network?.httpProxyPort,
+            socksProxyPort: settings.sandbox?.network?.socksProxyPort,
+          },
     filesystem: {
       denyRead,
       allowRead,
@@ -375,7 +385,10 @@ export function convertToSandboxRuntimeConfig(
       denyWrite,
     },
     ignoreViolations: settings.sandbox?.ignoreViolations,
-    enableWeakerNestedSandbox: settings.sandbox?.enableWeakerNestedSandbox,
+    enableWeakerNestedSandbox:
+      isScrubEnabled() && isScrubSandboxAvailable()
+        ? false
+        : settings.sandbox?.enableWeakerNestedSandbox,
     enableWeakerNetworkIsolation:
       settings.sandbox?.enableWeakerNetworkIsolation,
     ripgrep: ripgrepConfig,
@@ -470,6 +483,7 @@ function getSandboxEnabledSetting(): boolean {
 }
 
 function isAutoAllowBashIfSandboxedEnabled(): boolean {
+  if (isScrubEnabled()) return false
   const settings = getSettings_DEPRECATED()
   return settings?.sandbox?.autoAllowBashIfSandboxed ?? true
 }
@@ -533,6 +547,16 @@ function isPlatformInEnabledList(): boolean {
  * This checks the user's enabled setting, platform support, and enabledPlatforms restriction
  */
 function isSandboxingEnabled(): boolean {
+  // Scrub mode on Linux: bwrap availability alone enables the sandbox when
+  // sandbox.enabled is not set.
+  if (
+    isScrubEnabled() &&
+    process.platform === 'linux' &&
+    !getSandboxEnabledSetting()
+  ) {
+    return isScrubSandboxAvailable()
+  }
+
   if (!isSupportedPlatform()) {
     return false
   }
@@ -898,6 +922,7 @@ export interface ISandboxManager {
     autoAllowBashIfSandboxed?: boolean
     allowUnsandboxedCommands?: boolean
   }): Promise<void>
+  getConfig(): SandboxRuntimeConfig | undefined
   getFsReadConfig(): FsReadRestrictionConfig
   getFsWriteConfig(): FsWriteRestrictionConfig
   getNetworkRestrictionConfig(): NetworkRestrictionConfig
@@ -948,9 +973,17 @@ export const SandboxManager: ISandboxManager = {
   checkDependencies,
 
   // Forward to base sandbox manager
+  getConfig: BaseSandboxManager.getConfig,
   getFsReadConfig: BaseSandboxManager.getFsReadConfig,
   getFsWriteConfig: BaseSandboxManager.getFsWriteConfig,
-  getNetworkRestrictionConfig: BaseSandboxManager.getNetworkRestrictionConfig,
+  // No network restriction when the runtime config leaves allowedDomains
+  // undefined (scrub-mode isolation without sandbox.enabled).
+  getNetworkRestrictionConfig: (): NetworkRestrictionConfig => {
+    if (BaseSandboxManager.getConfig()?.network?.allowedDomains === undefined) {
+      return {}
+    }
+    return BaseSandboxManager.getNetworkRestrictionConfig()
+  },
   getIgnoreViolations: BaseSandboxManager.getIgnoreViolations,
   getLinuxGlobPatternWarnings,
   isSupportedPlatform,
