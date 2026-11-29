@@ -760,7 +760,8 @@ export async function* runAgent({
   }
 
   // Create subagent context using shared helper
-  // - Sync agents share setAppState, setResponseLength, abortController with parent
+  // - Sync agents share setAppState, addResponseLength / resetResponseLength,
+  //   abortController with parent
   // - Async agents are fully isolated (but with explicit unlinked abortController)
   const agentToolUseContext = createSubagentContext(toolUseContext, {
     options: agentOptions,
