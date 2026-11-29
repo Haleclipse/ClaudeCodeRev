@@ -53,14 +53,18 @@ import type { OrphanedPermission } from './types/textInputTypes.js'
 import type { InboundAttachment } from './bridge/inboundAttachments.js'
 import type { HookDeferredToolAttachment } from './utils/attachments.js'
 import { createAbortController } from './utils/abortController.js'
-import type { AttributionState } from './utils/commitAttribution.js'
+import {
+  type AttributionOp,
+  applyAttributionOpToState,
+} from './utils/commitAttribution.js'
 import { getGlobalConfig } from './utils/config.js'
 import { getCwd } from './utils/cwd.js'
 import { logForDebugging } from './utils/debug.js'
 import { isBareMode, isEnvTruthy } from './utils/envUtils.js'
 import { getFastModeState } from './utils/fastMode.js'
 import {
-  type FileHistoryState,
+  applyFileHistoryOpToState,
+  type FileHistoryOp,
   fileHistoryEnabled,
   fileHistoryMakeSnapshot,
 } from './utils/fileHistory.js'
@@ -92,6 +96,7 @@ import {
 } from './utils/sessionStorage.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
 import { resolveThemeSetting } from './utils/systemTheme.js'
+import { createTaskRegistry } from './utils/task/framework.js'
 import {
   shouldEnableThinkingByDefault,
   type ThinkingConfig,
@@ -146,6 +151,7 @@ const snipProjection = feature('HISTORY_SNIP')
 export type QueryEngineConfig = {
   cwd: string
   tools: Tools
+  refreshTools?: () => Tools
   commands: Command[]
   mcpClients: MCPServerConnection[]
   agents: AgentDefinition[]
@@ -154,6 +160,8 @@ export type QueryEngineConfig = {
   setAppState: (f: (prev: AppState) => AppState) => void
   initialMessages?: Message[]
   readFileCache: FileStateCache
+  /** Session-scoped env vars for shell commands (ToolUseContext.sessionEnvVars). */
+  sessionEnvVars?: Map<string, string>
   customSystemPrompt?: string
   appendSystemPrompt?: string
   excludeDynamicSections?: boolean
@@ -221,6 +229,7 @@ export class QueryEngine {
   private discoveredSkillNames = new Set<string>()
   private discoveredRemoteSkills = new Map<string, unknown>()
   private loadedNestedMemoryPaths = new Set<string>()
+  private sessionEnvVars: Map<string, string>
   private memorySelector = createMemorySelector()
   private bashRerunAliases = createRerunAliasTable()
 
@@ -230,6 +239,7 @@ export class QueryEngine {
     this.abortController = config.abortController ?? createAbortController()
     this.permissionDenials = []
     this.readFileState = config.readFileCache
+    this.sessionEnvVars = config.sessionEnvVars ?? new Map()
     this.totalUsage = EMPTY_USAGE
   }
 
@@ -246,6 +256,7 @@ export class QueryEngine {
       cwd,
       commands,
       tools,
+      refreshTools,
       mcpClients,
       verbose = false,
       thinkingConfig,
@@ -387,6 +398,7 @@ export class QueryEngine {
         commands,
         debug: false, // we use stdout, so don't want to clobber it
         tools,
+        refreshTools,
         verbose,
         mainLoopModel: initialMainLoopModel,
         thinkingConfig: initialThinkingConfig,
@@ -402,31 +414,41 @@ export class QueryEngine {
       },
       getAppState,
       setAppState,
+      setToolPermissionContext: update =>
+        setAppState(prev => {
+          const next =
+            typeof update === 'function'
+              ? update(prev.toolPermissionContext)
+              : update
+          return prev.toolPermissionContext === next
+            ? prev
+            : { ...prev, toolPermissionContext: next }
+        }),
+      taskRegistry: createTaskRegistry(getAppState, setAppState),
       abortController: this.abortController,
       readFileState: this.readFileState,
       nestedMemoryAttachmentTriggers: new Set<string>(),
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
+      sessionEnvVars: this.sessionEnvVars,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       bashRerunAliases: this.bashRerunAliases,
       setInProgressToolUseIDs: () => {},
-      setResponseLength: () => {},
-      updateFileHistoryState: (
-        updater: (prev: FileHistoryState) => FileHistoryState,
-      ) => {
+      addResponseLength: () => {},
+      resetResponseLength: () => {},
+      getFileHistoryState: () => getAppState().fileHistory,
+      applyFileHistoryOp: (op: FileHistoryOp) => {
         setAppState(prev => {
-          const updated = updater(prev.fileHistory)
+          const updated = applyFileHistoryOpToState(prev.fileHistory, op)
           if (updated === prev.fileHistory) return prev
           return { ...prev, fileHistory: updated }
         })
       },
-      updateAttributionState: (
-        updater: (prev: AttributionState) => AttributionState,
-      ) => {
+      applyAttributionOp: (op: AttributionOp) => {
         setAppState(prev => {
-          const updated = updater(prev.attribution)
+          const updated = applyAttributionOpToState(prev.attribution, op)
           if (updated === prev.attribution) return prev
           return { ...prev, attribution: updated }
         })
@@ -661,6 +683,7 @@ export class QueryEngine {
         commands,
         debug: false,
         tools,
+        refreshTools,
         verbose,
         mainLoopModel,
         thinkingConfig: initialThinkingConfig,
@@ -676,19 +699,33 @@ export class QueryEngine {
       },
       getAppState,
       setAppState,
+      setToolPermissionContext: update =>
+        setAppState(prev => {
+          const next =
+            typeof update === 'function'
+              ? update(prev.toolPermissionContext)
+              : update
+          return prev.toolPermissionContext === next
+            ? prev
+            : { ...prev, toolPermissionContext: next }
+        }),
+      taskRegistry: createTaskRegistry(getAppState, setAppState),
       abortController: this.abortController,
       readFileState: this.readFileState,
       nestedMemoryAttachmentTriggers: new Set<string>(),
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
+      sessionEnvVars: this.sessionEnvVars,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       bashRerunAliases: this.bashRerunAliases,
       setInProgressToolUseIDs: () => {},
-      setResponseLength: () => {},
-      updateFileHistoryState: processUserInputContext.updateFileHistoryState,
-      updateAttributionState: processUserInputContext.updateAttributionState,
+      addResponseLength: () => {},
+      resetResponseLength: () => {},
+      getFileHistoryState: processUserInputContext.getFileHistoryState,
+      applyFileHistoryOp: processUserInputContext.applyFileHistoryOp,
+      applyAttributionOp: processUserInputContext.applyAttributionOp,
       setSDKStatus,
     }
 
@@ -809,12 +846,8 @@ export class QueryEngine {
         .filter(messageSelector().selectableUserMessagesFilter)
         .forEach(message => {
           void fileHistoryMakeSnapshot(
-            (updater: (prev: FileHistoryState) => FileHistoryState) => {
-              setAppState(prev => ({
-                ...prev,
-                fileHistory: updater(prev.fileHistory),
-              }))
-            },
+            processUserInputContext.getFileHistoryState,
+            processUserInputContext.applyFileHistoryOp,
             message.uuid,
           )
         })
@@ -1447,6 +1480,7 @@ export async function* ask({
   fileAttachments,
   cwd,
   tools,
+  refreshTools,
   mcpClients,
   verbose = false,
   thinkingConfig,
@@ -1457,6 +1491,7 @@ export async function* ask({
   mutableMessages = [],
   getReadFileCache,
   setReadFileCache,
+  sessionEnvVars,
   customSystemPrompt,
   appendSystemPrompt,
   excludeDynamicSections,
@@ -1483,6 +1518,7 @@ export async function* ask({
   fileAttachments?: InboundAttachment[]
   cwd: string
   tools: Tools
+  refreshTools?: () => Tools
   verbose?: boolean
   mcpClients: MCPServerConnection[]
   thinkingConfig?: ThinkingConfig
@@ -1501,6 +1537,7 @@ export async function* ask({
   setAppState: (f: (prev: AppState) => AppState) => void
   getReadFileCache: () => FileStateCache
   setReadFileCache: (cache: FileStateCache) => void
+  sessionEnvVars?: Map<string, string>
   abortController?: AbortController
   replayUserMessages?: boolean
   includePartialMessages?: boolean
@@ -1514,6 +1551,7 @@ export async function* ask({
   const engine = new QueryEngine({
     cwd,
     tools,
+    refreshTools,
     commands,
     mcpClients,
     agents,
@@ -1522,6 +1560,7 @@ export async function* ask({
     setAppState,
     initialMessages: mutableMessages,
     readFileCache: cloneFileStateCache(getReadFileCache()),
+    sessionEnvVars,
     customSystemPrompt,
     appendSystemPrompt,
     excludeDynamicSections,
