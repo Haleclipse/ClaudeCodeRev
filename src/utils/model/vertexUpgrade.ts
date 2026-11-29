@@ -183,16 +183,14 @@ export async function checkVertexDefaultAvailability(): Promise<
   }[] = []
   for (const tier of Object.keys(TIERS) as VertexModelTier[]) {
     const config = TIERS[tier]
-    if (
-      config.envVarPriority.some(name => {
-        const value = process.env[name]
-        if (!value) return false
-        const key = modelKeyForId(value)
-        if (!key) return true
-        return tierOfModelKey(key) === tier
-      })
-    )
-      continue
+    const pinned = config.envVarPriority.some(name => {
+      const value = process.env[name]
+      if (!value) return false
+      const key = modelKeyForId(value)
+      if (!key) return true
+      return tierOfModelKey(key) === tier
+    })
+    if (pinned) continue
     unpinned.push({
       tier,
       envVar: config.envVarPriority.at(-1)!,
@@ -223,7 +221,8 @@ export async function checkVertexDefaultAvailability(): Promise<
       const fallbackKey = previousModelKeyInTier(entry.defaultKey, entry.tier)
       if (!fallbackKey) return null
       const fallbackConfig = ALL_MODEL_CONFIGS[fallbackKey]
-      if (!(await probeVertexModel(fallbackConfig.vertex))) return null
+      const fallbackAccessible = await probeVertexModel(fallbackConfig.vertex)
+      if (!fallbackAccessible) return null
       const defaultName = getMarketingNameForModel(defaultConfig.firstParty)
       const fallbackName = getMarketingNameForModel(fallbackConfig.firstParty)
       if (!defaultName || !fallbackName) return null

@@ -203,16 +203,14 @@ export async function checkBedrockDefaultAvailability(): Promise<
   }[] = []
   for (const tier of Object.keys(TIERS) as BedrockModelTier[]) {
     const config = TIERS[tier]
-    if (
-      config.envVarPriority.some(name => {
-        const value = process.env[name]
-        if (!value) return false
-        const key = modelKeyForId(value)
-        if (!key) return true
-        return tierOfModelKey(key) === tier
-      })
-    )
-      continue
+    const pinned = config.envVarPriority.some(name => {
+      const value = process.env[name]
+      if (!value) return false
+      const key = modelKeyForId(value)
+      if (!key) return true
+      return tierOfModelKey(key) === tier
+    })
+    if (pinned) continue
     unpinned.push({
       tier,
       envVar: config.envVarPriority.at(-1)!,
