@@ -34,6 +34,7 @@ import {
 } from '../../../utils/permissions/permissions.js'
 import type { UnreachableRule } from '../../../utils/permissions/shadowedRuleDetection.js'
 import { jsonStringify } from '../../../utils/slowOperations.js'
+import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../design-system/Pane.js'
 import {
   Tab,
@@ -103,7 +104,9 @@ function RuleDetails({
       {exitState.pending ? (
         <Text dimColor>Press {exitState.keyName} again to exit</Text>
       ) : (
-        <Text dimColor>Esc to cancel</Text>
+        <Text dimColor>
+          <KeyboardShortcutHint chord="escape" action="cancel" />
+        </Text>
       )}
     </Box>
   )

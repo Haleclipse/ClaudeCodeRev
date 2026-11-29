@@ -16,6 +16,8 @@ import {
   permissionRuleValueFromString,
   permissionRuleValueToString,
 } from '../../../utils/permissions/permissionRuleParser.js'
+import { Byline } from '../../design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
 
 export type PermissionRuleInputProps = {
   onCancel: () => void
@@ -99,7 +101,12 @@ export function PermissionRuleInput({
         {exitState.pending ? (
           <Text dimColor>Press {exitState.keyName} again to exit</Text>
         ) : (
-          <Text dimColor>Enter to submit · Esc to cancel</Text>
+          <Text dimColor>
+            <Byline>
+              <KeyboardShortcutHint chord="enter" action="submit" />
+              <KeyboardShortcutHint chord="escape" action="cancel" />
+            </Byline>
+          </Text>
         )}
       </Box>
     </>
