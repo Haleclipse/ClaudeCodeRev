@@ -19,9 +19,11 @@ export const sessionStateRecordSchema = lazySchema(() =>
         .nullable()
         .default(null),
       linkScanOffset: z.number().default(0),
+      linkScanPath: z.string().optional(),
       template: z.string(),
       intent: z.string(),
       initialPrompt: z.string().optional(),
+      proactive: z.boolean().optional(),
       name: z.string().optional(),
       sessionId: z.string(),
       cwd: z.string(),
