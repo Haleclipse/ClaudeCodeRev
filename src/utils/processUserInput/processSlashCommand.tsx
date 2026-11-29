@@ -87,7 +87,10 @@ import { parseSlashCommand } from '../slashCommandParsing.js'
 import { sleep } from '../sleep.js'
 import { recordSkillUsage } from '../suggestions/skillUsageTracking.js'
 import { logOTelEvent, redactIfDisabled } from '../telemetry/events.js'
-import { buildPluginCommandTelemetryFields } from '../telemetry/pluginTelemetry.js'
+import {
+  buildPluginCommandTelemetryFields,
+  buildSkillTelemetryFields,
+} from '../telemetry/pluginTelemetry.js'
 import { getAssistantMessageContentLength } from '../tokens.js'
 import { createAgentId } from '../uuid.js'
 import { getWorkload } from '../workloadContext.js'
@@ -127,6 +130,11 @@ async function executeForkedSlashCommand(
       command.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     invocation_trigger:
       'user-slash' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...buildSkillTelemetryFields(
+      command.source,
+      command.loadedFrom,
+      command.kind,
+    ),
     ...(command.pluginInfo && {
       _PROTO_plugin_name: command.pluginInfo.pluginManifest
         .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
@@ -562,6 +570,11 @@ export async function processSlashCommand(
       ...eventData,
       invocation_trigger:
         'user-slash' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...buildSkillTelemetryFields(
+        returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
+        returnedCommand.loadedFrom,
+        returnedCommand.kind,
+      ),
       ...("external" === 'ant' && {
         skill_name:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -655,6 +668,11 @@ export async function processSlashCommand(
     ...eventData,
     invocation_trigger:
       'user-slash' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...buildSkillTelemetryFields(
+      returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
+      returnedCommand.loadedFrom,
+      returnedCommand.kind,
+    ),
     ...("external" === 'ant' && {
       skill_name:
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
