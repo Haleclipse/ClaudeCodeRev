@@ -25,6 +25,7 @@ import {
 } from '../cost-tracker.js'
 import { useMainLoopModel } from '../hooks/useMainLoopModel.js'
 import { type ReadonlySettings, useSettings } from '../hooks/useSettings.js'
+import { stringWidth } from '../ink/stringWidth.js'
 import { Ansi, Box, Text } from '../ink.js'
 import { getRawUtilization } from '../services/claudeAiLimits.js'
 import type { Message } from '../types/message.js'
@@ -56,6 +57,76 @@ import {
 } from '../utils/tokens.js'
 import { getCurrentWorktreeSession } from '../utils/worktree.js'
 import { isVimModeEnabled } from './PromptInput/utils.js'
+
+type LogEventFn = typeof logEvent
+type LogEventMetadata = Parameters<LogEventFn>[1]
+
+/**
+ * Logs an event once per arming of `pendingRef`: no-op unless the ref is true,
+ * then clears it. Metadata is built lazily.
+ */
+function logEventOnce(
+  pendingRef: React.RefObject<boolean>,
+  eventName: string,
+  getMetadata: () => LogEventMetadata,
+  logFn: LogEventFn = logEvent,
+): void {
+  if (!pendingRef.current) return
+  pendingRef.current = false
+  logFn(eventName, getMetadata())
+}
+
+/**
+ * Runs the status line command and hands the result to `onResult` unless the
+ * run was aborted. The first non-empty result after `pendingResultLogRef` is
+ * armed is logged as tengu_status_line_result. Errors are swallowed.
+ */
+async function runStatusLineCommand(options: {
+  signal: AbortSignal
+  executeCommand: () => Promise<string | undefined>
+  getCommandLength: () => number | undefined
+  pendingResultLogRef: React.RefObject<boolean>
+  onResult: (text: string | undefined) => void
+  logFn?: LogEventFn
+}): Promise<void> {
+  const {
+    signal,
+    executeCommand,
+    getCommandLength,
+    pendingResultLogRef,
+    onResult,
+    logFn = logEvent,
+  } = options
+  const commandLength = getCommandLength()
+  try {
+    const text = await executeCommand()
+    if (signal.aborted) return
+    onResult(text)
+    if (text) {
+      logEventOnce(
+        pendingResultLogRef,
+        'tengu_status_line_result',
+        () => {
+          const lines = text.split('\n')
+          let visualWidth = 0
+          for (const line of lines) {
+            const width = stringWidth(line)
+            if (width > visualWidth) visualWidth = width
+          }
+          return {
+            char_length: text.length,
+            visual_width: visualWidth,
+            line_count: lines.length,
+            command_length: commandLength,
+          }
+        },
+        logFn,
+      )
+    }
+  } catch {
+    // Silently ignore errors in status line updates
+  }
+}
 
 export function statusLineShouldDisplay(settings: ReadonlySettings): boolean {
   // Assistant mode: statusline fields (model, permission mode, cwd) reflect the
@@ -238,6 +309,10 @@ function StatusLineInner({
 
   // True when the next invocation should log its result (first run or after settings reload)
   const logNextResultRef = useRef(true)
+  // Armed until tengu_status_line_mount / tengu_status_line_result are logged;
+  // re-armed when the statusLine command changes
+  const pendingMountLogRef = useRef(true)
+  const pendingResultLogRef = useRef(true)
 
   // Stable update function — reads latest values from refs
   const doUpdate = useCallback(async () => {
@@ -252,43 +327,44 @@ function StatusLineInner({
     const logResult = logNextResultRef.current
     logNextResultRef.current = false
 
-    try {
-      let exceeds200kTokens = previousStateRef.current.exceeds200kTokens
+    let exceeds200kTokens = previousStateRef.current.exceeds200kTokens
 
-      // Only recalculate 200k check if messages changed
-      const currentMessageId = getLastAssistantMessageId(msgs)
-      if (currentMessageId !== previousStateRef.current.messageId) {
-        exceeds200kTokens = doesMostRecentAssistantMessageExceed200k(msgs)
-        previousStateRef.current.messageId = currentMessageId
-        previousStateRef.current.exceeds200kTokens = exceeds200kTokens
-      }
+    // Only recalculate 200k check if messages changed
+    const currentMessageId = getLastAssistantMessageId(msgs)
+    if (currentMessageId !== previousStateRef.current.messageId) {
+      exceeds200kTokens = doesMostRecentAssistantMessageExceed200k(msgs)
+      previousStateRef.current.messageId = currentMessageId
+      previousStateRef.current.exceeds200kTokens = exceeds200kTokens
+    }
 
-      const statusInput = buildStatusLineCommandInput(
-        permissionModeRef.current,
-        exceeds200kTokens,
-        settingsRef.current,
-        msgs,
-        Array.from(addedDirsRef.current.keys()),
-        mainLoopModelRef.current,
-        await getGitWorktreeName(getCwd()),
-        vimModeRef.current,
-      )
-
-      const text = await executeStatusLineCommand(
-        statusInput,
-        controller.signal,
-        undefined,
-        logResult,
-      )
-      if (!controller.signal.aborted) {
+    const gitWorktree = await getGitWorktreeName(getCwd())
+    await runStatusLineCommand({
+      signal: controller.signal,
+      executeCommand: () =>
+        executeStatusLineCommand(
+          buildStatusLineCommandInput(
+            permissionModeRef.current,
+            exceeds200kTokens,
+            settingsRef.current,
+            msgs,
+            Array.from(addedDirsRef.current.keys()),
+            mainLoopModelRef.current,
+            gitWorktree,
+            vimModeRef.current,
+          ),
+          controller.signal,
+          undefined,
+          logResult,
+        ),
+      getCommandLength: () => settingsRef.current?.statusLine?.command.length,
+      pendingResultLogRef,
+      onResult: text => {
         setAppState(prev => {
           if (prev.statusLineText === text) return prev
           return { ...prev, statusLineText: text }
         })
-      }
-    } catch {
-      // Silently ignore errors in status line updates
-    }
+      },
+    })
   }, [messagesRef, setAppState])
 
   // Stable debounced schedule function — no deps, uses refs
@@ -348,43 +424,50 @@ function StatusLineInner({
       return
     }
     logNextResultRef.current = true
+    pendingMountLogRef.current = true
+    pendingResultLogRef.current = true
     void doUpdate()
   }, [statusLineCommand, doUpdate])
 
-  // Separate effect for logging on mount
+  // Log tengu_status_line_mount once whenever a statusLine is configured
+  // (including mid-session, and again after the command changes)
+  const statusLine = settings?.statusLine
   useEffect(() => {
-    const statusLine = settings?.statusLine
-    if (statusLine) {
-      logEvent('tengu_status_line_mount', {
-        command_length: statusLine.command.length,
-        padding: statusLine.padding,
+    if (!statusLine) return
+    logEventOnce(pendingMountLogRef, 'tengu_status_line_mount', () => ({
+      command_length: statusLine.command.length,
+      padding: statusLine.padding,
+    }))
+  }, [statusLine])
+
+  // One-time checks when a statusLine first appears
+  const hasCheckedStatusLineRef = useRef(false)
+  useEffect(() => {
+    if (hasCheckedStatusLineRef.current) return
+    if (!statusLine) return
+    hasCheckedStatusLineRef.current = true
+    // Log if status line is configured but disabled by disableAllHooks
+    if (settings?.disableAllHooks === true) {
+      logForDebugging('Status line is configured but disableAllHooks is true', {
+        level: 'warn',
       })
-      // Log if status line is configured but disabled by disableAllHooks
-      if (settings.disableAllHooks === true) {
-        logForDebugging(
-          'Status line is configured but disableAllHooks is true',
-          { level: 'warn' },
-        )
-      }
-      // executeStatusLineCommand (hooks.ts) returns undefined when trust is
-      // blocked — statusLineText stays undefined forever, user sees nothing,
-      // and tengu_status_line_mount above fires anyway so telemetry looks fine.
-      if (!checkHasTrustDialogAccepted()) {
-        addNotification({
-          key: 'statusline-trust-blocked',
-          text: 'statusline skipped · restart to fix',
-          color: 'warning',
-          priority: 'low',
-        })
-        logForDebugging(
-          'Status line command skipped: workspace trust not accepted',
-          { level: 'warn' },
-        )
-      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    // biome-ignore lint/correctness/useExhaustiveDependencies: intentional
-  }, []) // Only run once on mount - settings stable for initial logging
+    // executeStatusLineCommand (hooks.ts) returns undefined when trust is
+    // blocked — statusLineText stays undefined forever, user sees nothing,
+    // and tengu_status_line_mount above fires anyway so telemetry looks fine.
+    if (!checkHasTrustDialogAccepted()) {
+      addNotification({
+        key: 'statusline-trust-blocked',
+        text: 'statusline skipped · restart to fix',
+        color: 'warning',
+        priority: 'low',
+      })
+      logForDebugging(
+        'Status line command skipped: workspace trust not accepted',
+        { level: 'warn' },
+      )
+    }
+  }, [statusLine, settings?.disableAllHooks, addNotification])
 
   // Initial update on mount + cleanup on unmount
   useEffect(() => {
