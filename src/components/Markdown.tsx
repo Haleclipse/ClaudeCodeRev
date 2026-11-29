@@ -30,9 +30,9 @@ const tokenCache = new Map<string, Token[]>()
 // ~3ms marked.lexer call entirely — render as a single paragraph. Covers
 // the majority of short assistant responses and user prompts that are
 // plain sentences. Checked via indexOf (not regex) for speed.
-// Single regex: matches any MD marker or ordered-list start (N. at line start).
-// One pass instead of 10× includes scans.
-const MD_SYNTAX_RE = /[#*`|[>\-_~]|\n\n|^\d+\. |\n\d+\. /
+// Single regex: matches any MD marker or ordered-list start (N. at line start,
+// up to 3 spaces of indent). One pass instead of 10× includes scans.
+const MD_SYNTAX_RE = /[#*`|[>\-_~]|\n\n|(?:^|\n) {0,3}\d+\. /
 function hasMarkdownSyntax(s: string): boolean {
   // Sample first 500 chars — if markdown exists it's usually early (headers,
   // code fence, list). Long tool outputs are mostly plain text tails.
@@ -115,7 +115,7 @@ function MarkdownBody({
       if (nonTableContent) {
         elements.push(
           <Ansi key={elements.length} dimColor={dimColor}>
-            {nonTableContent.trim()}
+            {nonTableContent.replace(/^\n+/, '').trimEnd()}
           </Ansi>,
         )
         nonTableContent = ''
@@ -174,7 +174,8 @@ function MarkdownBlockquote({
     token.tokens
       .map(t => formatToken(t, theme, 0, null, null, highlight))
       .join('')
-      .trim(),
+      .replace(/^\n+/, '')
+      .trimEnd(),
   )
   return (
     <Box
