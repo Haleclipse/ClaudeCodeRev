@@ -88,7 +88,7 @@ export function scheduleLoopWakeup(
         ? (reason.slice(
             0,
             200,
-          ) as unknown as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
         : undefined,
   })
   return { scheduledFor: targetMs, clampedDelaySeconds: clamped, wasClamped }
