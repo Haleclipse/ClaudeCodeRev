@@ -66,6 +66,7 @@ import {
   isSkillShellExecutionDisabled,
   replaceShellCommandsWithPlaceholder,
 } from '../utils/skillShellPolicy.js'
+import { internSkillContent } from '../utils/skills/contentIntern.js'
 import { registerMCPSkillBuilders } from './mcpSkillBuilders.js'
 
 export type LoadedFrom =
@@ -474,9 +475,13 @@ async function loadSkillsFromSkillsDir(
           return null
         }
 
-        const { frontmatter, content: markdownContent } = parseFrontmatter(
+        const { frontmatter, content: rawMarkdownContent } = parseFrontmatter(
           content,
           skillFilePath,
+        )
+        const markdownContent = internSkillContent(
+          skillFilePath,
+          rawMarkdownContent,
         )
 
         const skillName = entry.name
@@ -632,7 +637,7 @@ async function loadSkillsFromCommandsDir(
             ...parsed,
             skillName: cmdName,
             displayName: undefined,
-            markdownContent: content,
+            markdownContent: internSkillContent(filePath, content),
             source,
             baseDir: skillDirectory,
             loadedFrom: 'commands_DEPRECATED',
