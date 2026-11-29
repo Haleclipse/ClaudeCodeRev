@@ -98,10 +98,10 @@ export function MessageRatingProvider({
     }
     if (messageUuid === null) {
       // Moving between a message and its rating arrows briefly leaves both;
-      // keep the hover through that 150ms gap instead of flickering.
+      // keep the hover through that 500ms gap instead of flickering.
       leaveTimerRef.current = setTimeout(
         set => set(null),
-        150,
+        500,
         setHoveredMessageNow,
       )
     } else {

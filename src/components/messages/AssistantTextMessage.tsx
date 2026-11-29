@@ -223,9 +223,9 @@ export function AssistantTextMessage({
           </MessageResponse>
         )
       }
-      // Rating: hovering the message swaps the dot for ↑ and shows ↓ under
-      // it (gated; inferred to share the MESSAGE_ACTIONS flag). Hover needs
-      // mouse events, which only the fullscreen renderer delivers.
+      // Rating: hovering the message shows ↑ and ↓ next to the dot (gated;
+      // inferred to share the MESSAGE_ACTIONS flag). Hover needs mouse
+      // events, which only the fullscreen renderer delivers.
       const ratingVisible = feature('MESSAGE_ACTIONS')
         ? isFullscreenEnvEnabled() &&
           messageUuid !== undefined &&
@@ -246,62 +246,76 @@ export function AssistantTextMessage({
               : undefined
           }
           onMouseLeave={
-            ratingVisible ? () => setHoveredMessage?.(null) : undefined
+            ratingVisible
+              ? () => {
+                  setHoveredMessage?.(null)
+                  setHoveredArrow(null)
+                }
+              : undefined
           }
         >
-          {shouldShowDot &&
-            (showRating ? (
-              <NoSelect
-                fromLeftEdge
-                minWidth={2}
-                onClick={() => rateMessage!(messageUuid!, 'positive')}
-                onMouseEnter={() => setHoveredArrow('up')}
-                onMouseLeave={() => setHoveredArrow(null)}
-              >
-                <Text
-                  color={
-                    rating === 'positive' || hoveredArrow === 'up'
-                      ? 'success'
-                      : undefined
-                  }
-                  dimColor={rating !== 'positive' && hoveredArrow !== 'up'}
-                >
-                  {UP_ARROW}
-                </Text>
-              </NoSelect>
-            ) : (
-              <NoSelect fromLeftEdge minWidth={2}>
-                <Text color={isSelected ? 'suggestion' : 'text'}>
-                  {BLACK_CIRCLE}
-                </Text>
-              </NoSelect>
-            ))}
-          <Box flexDirection="column">
-            <Markdown>{text}</Markdown>
-          </Box>
-          {showRating && (
-            <NoSelect
-              fromLeftEdge
-              position="absolute"
-              top={1}
-              left={0}
-              opaque
-              onClick={() => rateMessage!(messageUuid!, 'negative')}
-              onMouseEnter={() => setHoveredArrow('down')}
-              onMouseLeave={() => setHoveredArrow(null)}
-            >
-              <Text
-                color={
-                  rating === 'negative' || hoveredArrow === 'down'
-                    ? 'error'
-                    : undefined
-                }
-                dimColor={rating !== 'negative' && hoveredArrow !== 'down'}
-              >
-                {DOWN_ARROW}
+          {shouldShowDot && (
+            <NoSelect fromLeftEdge minWidth={2}>
+              <Text color={isSelected ? 'suggestion' : 'text'}>
+                {BLACK_CIRCLE}
               </Text>
             </NoSelect>
           )}
+          <Box flexDirection="column">
+            <Markdown>{text}</Markdown>
+            {feature('MESSAGE_ACTIONS') && ratingVisible
+              ? showRating && (
+                  <>
+                    <NoSelect
+                      fromLeftEdge
+                      position="absolute"
+                      top={0}
+                      left={0}
+                      opaque
+                      onClick={() => rateMessage!(messageUuid!, 'positive')}
+                      onMouseEnter={() => setHoveredArrow('up')}
+                      onMouseLeave={() => setHoveredArrow(null)}
+                    >
+                      <Text
+                        color={
+                          rating === 'positive' || hoveredArrow === 'up'
+                            ? 'success'
+                            : undefined
+                        }
+                        dimColor={
+                          rating !== 'positive' && hoveredArrow !== 'up'
+                        }
+                      >
+                        {UP_ARROW}
+                      </Text>
+                    </NoSelect>
+                    <NoSelect
+                      fromLeftEdge
+                      position="absolute"
+                      top={1}
+                      left={0}
+                      opaque
+                      onClick={() => rateMessage!(messageUuid!, 'negative')}
+                      onMouseEnter={() => setHoveredArrow('down')}
+                      onMouseLeave={() => setHoveredArrow(null)}
+                    >
+                      <Text
+                        color={
+                          rating === 'negative' || hoveredArrow === 'down'
+                            ? 'error'
+                            : undefined
+                        }
+                        dimColor={
+                          rating !== 'negative' && hoveredArrow !== 'down'
+                        }
+                      >
+                        {DOWN_ARROW}
+                      </Text>
+                    </NoSelect>
+                  </>
+                )
+              : null}
+          </Box>
         </Box>
       )
     }
