@@ -858,5 +858,3 @@ export async function unassignTeammateTasks(
     notificationMessage,
   }
 }
-
-export const DEFAULT_TASKS_MODE_TASK_LIST_ID = 'tasklist'
