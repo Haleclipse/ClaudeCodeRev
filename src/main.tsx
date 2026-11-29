@@ -4801,10 +4801,11 @@ async function run(): Promise<CommanderCommand> {
                   'cli_flag' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 success: false,
               })
-              return await exitWithError(
-                root,
-                `No conversation found with session ID: ${sessionId}`,
-              )
+              const message = `No conversation found with session ID: ${sessionId}`
+              process.stderr.write(chalk.red(`Error: ${message}`) + '\n')
+              logForDebugging(message, { level: 'error' })
+              await gracefulShutdown(1)
+              return
             }
 
             const fullPath = matchedLog?.fullPath ?? result.fullPath
