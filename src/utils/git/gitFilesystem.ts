@@ -338,6 +338,11 @@ class GitFileWatcher {
   private watchedPaths: string[] = []
   private branchRefPath: string | null = null
   private cache = new Map<string, CacheEntry<unknown>>()
+  // Additional repos (addRepo): path → current branch (null when detached),
+  // path → resolved gitDir, and branch-change listeners.
+  private repoBranches = new Map<string, string | null>()
+  private repoGitDirs = new Map<string, string>()
+  private repoBranchListeners: Array<() => void> = []
 
   async ensureStarted(): Promise<void> {
     if (this.initialized) {
@@ -353,6 +358,9 @@ class GitFileWatcher {
   private async start(): Promise<void> {
     this.gitDir = await resolveGitDir()
     this.initialized = true
+    registerCleanup(async () => {
+      this.stopWatching()
+    })
     if (!this.gitDir) {
       return
     }
@@ -373,10 +381,6 @@ class GitFileWatcher {
 
     // Watch the current branch's ref file for commit changes
     await this.watchCurrentBranchRef()
-
-    registerCleanup(async () => {
-      this.stopWatching()
-    })
   }
 
   private watchPath(path: string, callback: () => void): void {
@@ -484,10 +488,57 @@ class GitFileWatcher {
     return value
   }
 
+  /**
+   * Watch another repo's HEAD (by its path). A HEAD change drops that repo's
+   * cached branch and notifies every onRepoBranchChange listener.
+   */
+  async addRepo(repoPath: string): Promise<void> {
+    if (this.repoGitDirs.has(repoPath)) {
+      return
+    }
+    const gitDir = await resolveGitDir(repoPath)
+    if (!gitDir) {
+      return
+    }
+    this.repoGitDirs.set(repoPath, gitDir)
+    this.watchPath(join(gitDir, 'HEAD'), () => {
+      this.repoBranches.delete(repoPath)
+      for (const listener of this.repoBranchListeners) {
+        listener()
+      }
+    })
+  }
+
+  onRepoBranchChange(listener: () => void): void {
+    this.repoBranchListeners.push(listener)
+  }
+
+  /**
+   * Current branch of a repo registered with addRepo (null when HEAD is not
+   * a branch, undefined when the repo isn't registered). Cached until its
+   * HEAD changes.
+   */
+  async getBranchForRepo(repoPath: string): Promise<string | null | undefined> {
+    if (this.repoBranches.has(repoPath)) {
+      return this.repoBranches.get(repoPath)
+    }
+    const gitDir = this.repoGitDirs.get(repoPath)
+    if (!gitDir) {
+      return undefined
+    }
+    const head = await readGitHead(gitDir)
+    const branch = head?.type === 'branch' ? head.name : null
+    this.repoBranches.set(repoPath, branch)
+    return branch
+  }
+
   /** Reset all state. Stops file watchers. For testing only. */
   reset(): void {
     this.stopWatching()
     this.cache.clear()
+    this.repoBranches.clear()
+    this.repoGitDirs.clear()
+    this.repoBranchListeners = []
     this.initialized = false
     this.initPromise = null
     this.gitDir = null
@@ -587,6 +638,20 @@ export function getCachedRemoteUrl(): Promise<string | null> {
 
 export function getCachedDefaultBranch(): Promise<string> {
   return gitWatcher.get('defaultBranch', computeDefaultBranch)
+}
+
+export function addRepo(repoPath: string): Promise<void> {
+  return gitWatcher.addRepo(repoPath)
+}
+
+export function onRepoBranchChange(listener: () => void): void {
+  gitWatcher.onRepoBranchChange(listener)
+}
+
+export function getBranchForRepo(
+  repoPath: string,
+): Promise<string | null | undefined> {
+  return gitWatcher.getBranchForRepo(repoPath)
 }
 
 /** Reset the git file watcher state. For testing only. */

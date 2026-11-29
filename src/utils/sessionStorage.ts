@@ -30,6 +30,7 @@ import {
   isSessionPersistenceDisabled,
   switchSession,
 } from '../bootstrap/state.js'
+import { refreshRepoBranches } from '../cli/repoCheckouts.js'
 import { builtInCommandNames } from '../commands.js'
 import { COMMAND_NAME_TAG, TICK_TAG } from '../constants/xml.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
@@ -1122,6 +1123,9 @@ class Project {
         // Not in a git repo or git command failed
         gitBranch = undefined
       }
+
+      // Refresh the repo checkouts' current branches (reported on change)
+      void refreshRepoBranches()
 
       // Get slug if one exists for this session (used for plan files, etc.)
       const sessionId = getSessionId()

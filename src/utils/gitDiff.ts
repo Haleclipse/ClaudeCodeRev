@@ -1,6 +1,7 @@
 import type { StructuredPatchHunk } from 'diff'
 import { access, readFile } from 'fs/promises'
 import { dirname, join, relative, sep } from 'path'
+import { findCheckoutKeyForPath, getBaseRefs } from '../cli/repoCheckouts.js'
 import { getCwd } from './cwd.js'
 import { getCachedRepository } from './detectRepository.js'
 import { execFileNoThrow, execFileNoThrowWithCwd } from './execFileNoThrow.js'
@@ -483,13 +484,18 @@ function parseRawDiffToToolUseDiff(
 /**
  * Determine the best ref to diff against for a PR-like diff.
  * Priority:
- * 1. CLAUDE_CODE_BASE_REF env var (set externally, e.g. by CCR managed containers)
- * 2. Merge base with the default branch (best guess)
- * 3. HEAD (fallback if merge-base fails)
+ * 1. CLAUDE_CODE_BASE_REFS entry of the checkout containing gitRoot
+ *    (CLAUDE_CODE_REPO_CHECKOUTS)
+ * 2. CLAUDE_CODE_BASE_REF env var (set externally, e.g. by CCR managed containers)
+ * 3. Merge base with the default branch (best guess)
+ * 4. HEAD (fallback if merge-base fails)
  */
 async function getDiffRef(gitRoot: string): Promise<string> {
+  const checkoutKey = findCheckoutKeyForPath(gitRoot)
   const baseBranch =
-    process.env.CLAUDE_CODE_BASE_REF || (await getDefaultBranch())
+    (checkoutKey !== undefined ? getBaseRefs().get(checkoutKey) : undefined) ||
+    process.env.CLAUDE_CODE_BASE_REF ||
+    (await getDefaultBranch())
   const { stdout, code } = await execFileNoThrowWithCwd(
     gitExe(),
     ['--no-optional-locks', 'merge-base', 'HEAD', baseBranch],
