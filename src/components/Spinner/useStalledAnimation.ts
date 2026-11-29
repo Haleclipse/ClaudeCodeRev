@@ -14,7 +14,6 @@ export function useStalledAnimation(
 } {
   const lastTokenTime = useRef(time)
   const lastResponseLength = useRef(currentResponseLength)
-  const mountTime = useRef(time)
   const stalledIntensityRef = useRef(0)
   const lastSmoothTime = useRef(time)
 
@@ -31,10 +30,8 @@ export function useStalledAnimation(
   if (hasActiveTools) {
     timeSinceLastToken = 0
     lastTokenTime.current = time
-  } else if (currentResponseLength > 0) {
-    timeSinceLastToken = time - lastTokenTime.current
   } else {
-    timeSinceLastToken = time - mountTime.current
+    timeSinceLastToken = time - lastTokenTime.current
   }
 
   // Calculate stalled intensity based on time since last token

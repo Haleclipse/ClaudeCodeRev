@@ -224,36 +224,6 @@ export function TeammateSpinnerLine({
     return randomVerb
   })()
 
-  // Status rendering logic
-  const renderStatus = (): React.ReactNode => {
-    if (teammate.shutdownRequested) {
-      return <Text dimColor>[stopping]</Text>
-    }
-    if (teammate.awaitingPlanApproval) {
-      return <Text color="warning">[awaiting approval]</Text>
-    }
-    if (teammate.isIdle) {
-      if (allIdle) {
-        return (
-          <Text dimColor>
-            {pastTenseVerb} for {displayTime}
-          </Text>
-        )
-      }
-      return <Text dimColor>Idle for {idleElapsedTime}</Text>
-    }
-    // Active - show spinner glyph + activity description (only when not highlighted;
-    // when highlighted, the main spinner above already shows the verb)
-    if (isHighlighted) {
-      return null
-    }
-    return (
-      <Text dimColor>
-        {activityText?.endsWith('…') ? activityText : `${activityText}…`}
-      </Text>
-    )
-  }
-
   // Get preview lines if enabled
   const previewLines = showPreview ? getMessagePreview(teammate.messages) : []
 
@@ -275,7 +245,15 @@ export function TeammateSpinnerLine({
           </Text>
         )}
         {showName && <Text dimColor={!isSelected}>: </Text>}
-        {renderStatus()}
+        <TeammateSpinnerStatus
+          teammate={teammate}
+          allIdle={allIdle}
+          pastTenseVerb={pastTenseVerb}
+          displayTime={displayTime}
+          idleElapsedTime={idleElapsedTime}
+          isHighlighted={isHighlighted}
+          activityText={activityText}
+        />
         {/* Stats: only shown when selected and terminal is wide enough */}
         {showStats && (
           <Text dimColor>
@@ -306,5 +284,51 @@ export function TeammateSpinnerLine({
         </Box>
       ))}
     </Box>
+  )
+}
+
+// Status rendering logic
+function TeammateSpinnerStatus({
+  teammate,
+  allIdle,
+  pastTenseVerb,
+  displayTime,
+  idleElapsedTime,
+  isHighlighted,
+  activityText,
+}: {
+  teammate: InProcessTeammateTaskState
+  allIdle?: boolean
+  pastTenseVerb: string
+  displayTime: string
+  idleElapsedTime: string
+  isHighlighted?: boolean
+  activityText: string | undefined
+}): React.ReactNode {
+  if (teammate.shutdownRequested) {
+    return <Text dimColor>[stopping]</Text>
+  }
+  if (teammate.awaitingPlanApproval) {
+    return <Text color="warning">[awaiting approval]</Text>
+  }
+  if (teammate.isIdle) {
+    if (allIdle) {
+      return (
+        <Text dimColor>
+          {pastTenseVerb} for {displayTime}
+        </Text>
+      )
+    }
+    return <Text dimColor>Idle for {idleElapsedTime}</Text>
+  }
+  // Active - show spinner glyph + activity description (only when not highlighted;
+  // when highlighted, the main spinner above already shows the verb)
+  if (isHighlighted) {
+    return null
+  }
+  return (
+    <Text dimColor>
+      {activityText?.endsWith('…') ? activityText : `${activityText}…`}
+    </Text>
   )
 }

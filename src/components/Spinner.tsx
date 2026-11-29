@@ -29,6 +29,7 @@ import { useAppState } from '../state/AppState.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { getDefaultCharacters, type SpinnerMode } from './Spinner/index.js'
+import { useSpinnerState } from './Spinner/spinnerStore.js'
 import { SpinnerAnimationRow } from './Spinner/SpinnerAnimationRow.js'
 import { useSettings } from '../hooks/useSettings.js'
 import { isInProcessTeammateTask } from '../tasks/InProcessTeammateTask/types.js'
@@ -58,15 +59,10 @@ const SPINNER_FRAMES = [
 
 
 type Props = {
-  mode: SpinnerMode
   loadingStartTimeRef: React.RefObject<number>
   totalPausedMsRef: React.RefObject<number>
   pauseStartTimeRef: React.RefObject<number | null>
-  spinnerTip?: string
   responseLengthRef: React.RefObject<number>
-  overrideColor?: keyof Theme | null
-  overrideShimmerColor?: keyof Theme | null
-  overrideMessage?: string | null
   spinnerSuffix?: string | null
   verbose: boolean
   hasActiveTools?: boolean
@@ -74,10 +70,21 @@ type Props = {
   leaderIsIdle?: boolean
 }
 
+// Mode and overrides come from the spinner store (./Spinner/spinnerStore.ts);
+// SpinnerWithVerb reads them and passes them down.
+type InnerProps = Props & {
+  mode: SpinnerMode
+  overrideColor?: keyof Theme | null
+  overrideShimmerColor?: keyof Theme | null
+  overrideMessage?: string | null
+}
+
 // Thin wrapper: branches on isBriefOnly so the two variants have independent
 // hook call chains. Without this split, toggling /brief mid-render would
 // violate Rules of Hooks (the inner variant calls ~10 more hooks).
 export function SpinnerWithVerb(props: Props): React.ReactNode {
+  const { mode, overrideMessage, overrideColor, overrideShimmerColor } =
+    useSpinnerState()
   const isBriefOnly = useAppState(s => s.isBriefOnly)
   // REPL overrides isBriefOnly→false when viewing a teammate transcript
   // (see isBriefOnly={viewedTeammateTask ? false : isBriefOnly}). That
@@ -103,12 +110,18 @@ export function SpinnerWithVerb(props: Props): React.ReactNode {
     isBriefOnly &&
     !viewingAgentTaskId
   ) {
-    return (
-      <BriefSpinner mode={props.mode} overrideMessage={props.overrideMessage} />
-    )
+    return <BriefSpinner mode={mode} overrideMessage={overrideMessage} />
   }
 
-  return <SpinnerWithVerbInner {...props} />
+  return (
+    <SpinnerWithVerbInner
+      {...props}
+      mode={mode}
+      overrideMessage={overrideMessage}
+      overrideColor={overrideColor}
+      overrideShimmerColor={overrideShimmerColor}
+    />
+  )
 }
 
 function SpinnerWithVerbInner({
@@ -116,7 +129,6 @@ function SpinnerWithVerbInner({
   loadingStartTimeRef,
   totalPausedMsRef,
   pauseStartTimeRef,
-  spinnerTip,
   responseLengthRef,
   overrideColor,
   overrideShimmerColor,
@@ -125,9 +137,10 @@ function SpinnerWithVerbInner({
   verbose,
   hasActiveTools = false,
   leaderIsIdle = false,
-}: Props): React.ReactNode {
+}: InnerProps): React.ReactNode {
   const settings = useSettings()
   const reducedMotion = settings.prefersReducedMotion ?? false
+  const spinnerTip = useAppState(s => s.spinnerTip)
 
   // NOTE: useAnimationFrame(50) lives in SpinnerAnimationRow, not here.
   // This component only re-renders when props or app state change —
