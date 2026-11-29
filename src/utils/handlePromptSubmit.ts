@@ -503,7 +503,8 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
             mode: cmd.mode,
             setToolJSX,
             context: makeContext(),
-            pastedContents: isFirst ? cmd.pastedContents : undefined,
+            // Every queued command carries its own pasted images
+            pastedContents: cmd.pastedContents,
             messages,
             setUserInputOnProcessing: isFirst
               ? setUserInputOnProcessing
