@@ -88,7 +88,6 @@ import {
   isChannelsEnabled,
 } from 'src/services/mcp/channelAllowlist.js'
 import { parsePluginIdentifier } from 'src/utils/plugins/pluginIdentifier.js'
-import { validateUuid } from 'src/utils/uuid.js'
 import { fromArray } from 'src/utils/generators.js'
 import { ask } from 'src/QueryEngine.js'
 import type { PermissionPromptTool } from 'src/utils/queryHelpers.js'
@@ -219,6 +218,8 @@ import {
   restoreSessionMetadata,
   flushSessionStorage,
   setSessionMirror,
+  searchSessionsByCustomTitle,
+  getSessionIdFromLog,
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import {
@@ -827,9 +828,10 @@ export async function runHeadless(
   // Check if we need input prompt - skip if using SDK URL, if the resumed
   // session ended on a deferred tool call (auto-resumed below), or if a
   // SessionStart hook supplied the first user message
+  // A session title is resolved by loadInitialMessages; any non-empty value
+  // counts here
   const hasValidResumeSessionId =
-    typeof options.resume === 'string' &&
-    (Boolean(validateUuid(options.resume)) || options.resume.endsWith('.jsonl'))
+    typeof options.resume === 'string' && options.resume.trim().length > 0
   const isUsingSdkUrl = Boolean(options.sdkUrl)
 
   if (
@@ -5195,15 +5197,40 @@ export async function loadInitialMessages(
     try {
       logEvent('tengu_resume_print', {})
 
-      // In print mode - we require a valid session ID, JSONL file or URL
-      const parsedSessionId = parseSessionIdentifier(
-        typeof options.resume === 'string' ? options.resume : '',
-      )
+      // In print mode - we require a valid session ID, JSONL file, URL, or
+      // an exact custom session title
+      const resumeArg =
+        typeof options.resume === 'string' ? options.resume.trim() : ''
+      let parsedSessionId = parseSessionIdentifier(resumeArg)
+      if (!parsedSessionId && resumeArg) {
+        const titleMatches = await searchSessionsByCustomTitle(resumeArg, {
+          exact: true,
+        })
+        if (titleMatches.length === 1) {
+          const matchedSessionId = getSessionIdFromLog(titleMatches[0]!)
+          if (matchedSessionId) {
+            parsedSessionId = parseSessionIdentifier(matchedSessionId)
+          }
+        } else if (titleMatches.length > 1) {
+          const candidates = titleMatches
+            .map(
+              log =>
+                `  ${getSessionIdFromLog(log) ?? '(unknown)'}  (modified ${log.modified.toISOString()})`,
+            )
+            .join('\n')
+          emitLoadError(
+            `Error: --resume "${resumeArg}" matches ${titleMatches.length} sessions. Pass one of these session IDs to disambiguate:\n${candidates}`,
+            options.outputFormat,
+          )
+          gracefulShutdownSync(1)
+          return { messages: [] }
+        }
+      }
       if (!parsedSessionId) {
         let errorMessage =
-          'Error: --resume requires a valid session ID when used with --print. Usage: claude -p --resume <session-id>'
-        if (typeof options.resume === 'string') {
-          errorMessage += `. Session IDs must be in UUID format (e.g., 550e8400-e29b-41d4-a716-446655440000). Provided value "${options.resume}" is not a valid UUID`
+          'Error: --resume requires a valid session ID or session title when used with --print. Usage: claude -p --resume <session-id|title>'
+        if (resumeArg) {
+          errorMessage += `. Provided value "${resumeArg}" is not a UUID and does not match any session title.`
         }
         emitLoadError(errorMessage, options.outputFormat)
         gracefulShutdownSync(1)
