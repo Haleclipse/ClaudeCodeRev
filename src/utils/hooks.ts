@@ -178,19 +178,35 @@ const TOOL_HOOK_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000
 
 /**
  * SessionEnd hooks run during shutdown/clear and need a much tighter bound
- * than TOOL_HOOK_EXECUTION_TIMEOUT_MS. This value is used by callers as both
- * the per-hook default timeout AND the overall AbortSignal cap (hooks run in
- * parallel, so one value suffices). Overridable via env var for users whose
- * teardown scripts need more time.
+ * than TOOL_HOOK_EXECUTION_TIMEOUT_MS. This value is the per-hook default
+ * timeout (a hook's own `timeout` still wins) and the floor of the overall
+ * budget from getSessionEndHookTimeoutMs.
  */
 const SESSION_END_HOOK_TIMEOUT_MS_DEFAULT = 1500
+// Upper bound for the overall SessionEnd budget derived from hook timeouts
+const SESSION_END_HOOK_TIMEOUT_MS_MAX = 60000
 const MAX_HOOK_SESSION_TITLE_LENGTH = 200
+/**
+ * Overall SessionEnd budget (callers' AbortSignal cap). The env var wins when
+ * set; otherwise the largest configured SessionEnd hook timeout, clamped to
+ * SESSION_END_HOOK_TIMEOUT_MS_DEFAULT..SESSION_END_HOOK_TIMEOUT_MS_MAX.
+ */
 export function getSessionEndHookTimeoutMs(): number {
   const raw = process.env.CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS
   const parsed = raw ? parseInt(raw, 10) : NaN
-  return Number.isFinite(parsed) && parsed > 0
-    ? parsed
-    : SESSION_END_HOOK_TIMEOUT_MS_DEFAULT
+  if (Number.isFinite(parsed) && parsed > 0) return parsed
+  let maxHookTimeoutMs = 0
+  for (const matcher of getHooksConfigFromSnapshot()?.SessionEnd ?? []) {
+    for (const hook of matcher.hooks) {
+      if (hook.timeout && hook.timeout * 1000 > maxHookTimeoutMs) {
+        maxHookTimeoutMs = hook.timeout * 1000
+      }
+    }
+  }
+  return Math.max(
+    SESSION_END_HOOK_TIMEOUT_MS_DEFAULT,
+    Math.min(maxHookTimeoutMs, SESSION_END_HOOK_TIMEOUT_MS_MAX),
+  )
 }
 
 function executeInBackground({
@@ -404,11 +420,28 @@ function validateHookJson(
     logForDebugging('Successfully parsed and validated hook JSON output')
     return { json: validation.data }
   }
-  const errors = validation.error.issues
-    .map(err => `  - ${err.path.join('.')}: ${err.message}`)
+  const issues = validation.error.issues
+  const firstIssue = issues[0]
+  let headline = firstIssue
+    ? `${firstIssue.path.join('.') || '(root)'}: ${firstIssue.message}`
+    : 'unknown error'
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    'hookSpecificOutput' in parsed &&
+    parsed.hookSpecificOutput &&
+    typeof parsed.hookSpecificOutput === 'object' &&
+    !Array.isArray(parsed.hookSpecificOutput) &&
+    !('hookEventName' in parsed.hookSpecificOutput)
+  ) {
+    headline = 'hookSpecificOutput is missing required field "hookEventName"'
+  }
+  const otherIssues = issues
+    .slice(1)
+    .map(err => `  - ${err.path.join('.') || '(root)'}: ${err.message}`)
     .join('\n')
   return {
-    validationError: `Hook JSON output validation failed:\n${errors}\n\nThe hook's output was: ${jsonStringify(parsed, null, 2)}`,
+    validationError: `Hook JSON output validation failed — ${headline}${otherIssues ? '\n' + otherIssues : ''}\n\nThe hook's output was: ${jsonStringify(parsed, null, 2)}`,
   }
 }
 
@@ -2462,7 +2495,7 @@ async function* executeHooks({
             hookEvent,
             output: httpResult.body,
             stdout: httpResult.body,
-            stderr: `JSON validation failed: ${httpValidationError}`,
+            stderr: httpValidationError,
             exitCode: httpResult.statusCode,
             outcome: 'error',
           })
@@ -2472,7 +2505,7 @@ async function* executeHooks({
               hookName,
               toolUseID,
               hookEvent,
-              stderr: `JSON validation failed: ${httpValidationError}`,
+              stderr: httpValidationError,
               stdout: httpResult.body,
               exitCode: httpResult.statusCode ?? 0,
             }),
@@ -2599,7 +2632,7 @@ async function* executeHooks({
           hookEvent,
           output: result.output,
           stdout: result.stdout,
-          stderr: `JSON validation failed: ${validationError}`,
+          stderr: validationError,
           exitCode: 1,
           outcome: 'error',
         })
@@ -2609,7 +2642,7 @@ async function* executeHooks({
             hookName,
             toolUseID,
             hookEvent,
-            stderr: `JSON validation failed: ${validationError}`,
+            stderr: validationError,
             stdout: result.stdout,
             exitCode: 1,
             command: hookCommand,
@@ -2885,6 +2918,8 @@ async function* executeHooks({
       yield {
         blockingError: result.blockingError,
       }
+      // A blocking error (exit 2) counts as deny in the aggregate
+      permissionBehavior = 'deny'
     }
 
     if (result.message) {
@@ -3006,8 +3041,12 @@ async function* executeHooks({
       }
     }
 
-    // Yield permission behavior and updatedInput if provided (from allow or ask behavior)
-    if (permissionBehavior !== undefined) {
+    // Yield permission behavior and updatedInput if provided (from allow or ask behavior).
+    // Only the hook whose decision is the current aggregate yields it.
+    if (
+      result.permissionBehavior &&
+      permissionBehavior === result.permissionBehavior
+    ) {
       const updatedInput =
         result.updatedInput &&
         (result.permissionBehavior === 'allow' ||
@@ -4311,15 +4350,9 @@ export async function executeSessionEndHooks(
     getAppState?: () => AppState
     setAppState?: (updater: (prev: AppState) => AppState) => void
     signal?: AbortSignal
-    timeoutMs?: number
   },
 ): Promise<void> {
-  const {
-    getAppState,
-    setAppState,
-    signal,
-    timeoutMs = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
-  } = options || {}
+  const { getAppState, setAppState, signal } = options || {}
 
   const hookInput: SessionEndHookInput = {
     ...createBaseHookInput(undefined),
@@ -4327,12 +4360,13 @@ export async function executeSessionEndHooks(
     reason,
   }
 
+  // The overall budget comes from the caller's signal
   const results = await executeHooksOutsideREPL({
     getAppState,
     hookInput,
     matchQuery: reason,
     signal,
-    timeoutMs,
+    timeoutMs: SESSION_END_HOOK_TIMEOUT_MS_DEFAULT,
   })
 
   // During shutdown, Ink is unmounted so we can write directly to stderr
