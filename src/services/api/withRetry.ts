@@ -155,10 +155,10 @@ interface RetryOptions {
    */
   initialConsecutive529Errors?: number
   /**
-   * Called on the first error. Returning 'retry' retries once without
-   * counting the attempt.
+   * Called on each error. Returning a tag string (e.g. 'retry:afk-beta')
+   * retries once per distinct tag without counting the attempt.
    */
-  onError?: (error: unknown) => 'retry' | void
+  onError?: (error: unknown) => string | void
 }
 
 export class CannotRetryError extends Error {
@@ -207,7 +207,7 @@ export async function* withRetry<T>(
   let lastError: unknown
   let persistentAttempt = 0
   let remoteAuthRetries = 0
-  let onErrorRetried = false
+  const onErrorRetriedTags = new Set<string>()
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     if (options.signal?.aborted) {
       throw new APIUserAbortError()
@@ -291,8 +291,9 @@ export async function* withRetry<T>(
         { level: 'error' },
       )
 
-      if (!onErrorRetried && options.onError?.(error) === 'retry') {
-        onErrorRetried = true
+      const onErrorTag = options.onError?.(error)
+      if (onErrorTag && !onErrorRetriedTags.has(onErrorTag)) {
+        onErrorRetriedTags.add(onErrorTag)
         attempt--
         continue
       }

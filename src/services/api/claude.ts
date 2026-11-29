@@ -236,6 +236,7 @@ import {
   CUSTOM_OFF_SWITCH_MESSAGE,
   getAssistantMessageFromError,
   getErrorMessageIfRefusal,
+  isAfkModeBetaRejected,
   type RefusalStopDetails,
 } from './errors.js'
 import {
@@ -1847,7 +1848,18 @@ async function* queryModel(
         ...(isFastModeEnabled() ? { fastMode: isFastMode } : false),
         signal,
         querySource: options.querySource,
-        onError: _error => {
+        onError: error => {
+          if (afkHeaderLatched && isAfkModeBetaRejected(error)) {
+            afkHeaderLatched = false
+            setAfkModeHeaderLatched(false)
+            autoModeStateModule?.setAutoModeActive(false)
+            autoModeStateModule?.setAutoModeCircuitBroken(true)
+            logForDebugging(
+              '[auto-mode] server rejected afk-mode beta — dropping header and circuit-breaking auto for this session',
+              { level: 'warn' },
+            )
+            return 'retry:afk-beta'
+          }
           return
         },
       },
