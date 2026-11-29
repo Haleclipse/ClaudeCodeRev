@@ -12,6 +12,7 @@ import { randomUUID } from 'crypto'
 import { isEqual } from 'lodash-es'
 import { getOrCreateUserID } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { parseIntEnv } from '../../utils/envUtils.js'
 import { logError } from '../../utils/log.js'
 import { getPlatform, getWslVersion } from '../../utils/platform.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -328,9 +329,9 @@ export function initialize1PEventLogging(): void {
 
   const scheduledDelayMillis =
     batchConfig.scheduledDelayMillis ||
-    parseInt(
-      process.env.OTEL_LOGS_EXPORT_INTERVAL ||
-        DEFAULT_LOGS_EXPORT_INTERVAL_MS.toString(),
+    parseIntEnv(
+      process.env.OTEL_LOGS_EXPORT_INTERVAL,
+      DEFAULT_LOGS_EXPORT_INTERVAL_MS,
     )
 
   const maxExportBatchSize =

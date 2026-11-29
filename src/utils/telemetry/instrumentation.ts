@@ -1,5 +1,6 @@
-import { DiagLogLevel, diag, trace } from '@opentelemetry/api'
+import { DiagLogLevel, diag, propagation, trace } from '@opentelemetry/api'
 import { logs } from '@opentelemetry/api-logs'
+import { W3CTraceContextPropagator } from '@opentelemetry/core'
 // OTLP/Prometheus exporters are dynamically imported inside the protocol
 // switch statements below. A process uses at most one protocol variant per
 // signal, but static imports would load all 6 (~1.2MB) on every startup.
@@ -50,7 +51,7 @@ import { getPlatform, getWslVersion } from 'src/utils/platform.js'
 import { getCACertificates } from '../caCerts.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { getHasFormattedOutput, logForDebugging } from '../debug.js'
-import { isEnvTruthy } from '../envUtils.js'
+import { isEnvTruthy, parseIntEnv } from '../envUtils.js'
 import { errorMessage } from '../errors.js'
 import { getMTLSConfig } from '../mtls.js'
 import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
@@ -129,9 +130,9 @@ export function parseExporterTypes(value: string | undefined): string[] {
 
 async function getOtlpReaders() {
   const exporterTypes = parseExporterTypes(process.env.OTEL_METRICS_EXPORTER)
-  const exportInterval = parseInt(
-    process.env.OTEL_METRIC_EXPORT_INTERVAL ||
-      DEFAULT_METRICS_EXPORT_INTERVAL_MS.toString(),
+  const exportInterval = parseIntEnv(
+    process.env.OTEL_METRIC_EXPORT_INTERVAL,
+    DEFAULT_METRICS_EXPORT_INTERVAL_MS,
   )
 
   const exporters = []
@@ -421,6 +422,8 @@ async function initializeBetaTracing(
 export async function initializeTelemetry() {
   profileCheckpoint('telemetry_init_start')
   bootstrapTelemetry()
+  // W3C trace-context propagation (TRACEPARENT for Bash subprocesses)
+  propagation.setGlobalPropagator(new W3CTraceContextPropagator())
 
   // Console exporters call console.dir on a timer (5s logs/traces, 60s
   // metrics), writing pretty-printed objects to stdout. In stream-json
@@ -525,8 +528,9 @@ export async function initializeTelemetry() {
 
     // Register shutdown for beta tracing
     const shutdownTelemetry = async () => {
-      const timeoutMs = parseInt(
-        process.env.CLAUDE_CODE_OTEL_SHUTDOWN_TIMEOUT_MS || '2000',
+      const timeoutMs = parseIntEnv(
+        process.env.CLAUDE_CODE_OTEL_SHUTDOWN_TIMEOUT_MS,
+        2000,
       )
       try {
         endInteractionSpan()
@@ -586,9 +590,9 @@ export async function initializeTelemetry() {
         processors: logExporters.map(
           exporter =>
             new BatchLogRecordProcessor(exporter, {
-              scheduledDelayMillis: parseInt(
-                process.env.OTEL_LOGS_EXPORT_INTERVAL ||
-                  DEFAULT_LOGS_EXPORT_INTERVAL_MS.toString(),
+              scheduledDelayMillis: parseIntEnv(
+                process.env.OTEL_LOGS_EXPORT_INTERVAL,
+                DEFAULT_LOGS_EXPORT_INTERVAL_MS,
               ),
             }),
         ),
@@ -632,9 +636,9 @@ export async function initializeTelemetry() {
       const spanProcessors = traceExporters.map(
         exporter =>
           new BatchSpanProcessor(exporter, {
-            scheduledDelayMillis: parseInt(
-              process.env.OTEL_TRACES_EXPORT_INTERVAL ||
-                DEFAULT_TRACES_EXPORT_INTERVAL_MS.toString(),
+            scheduledDelayMillis: parseIntEnv(
+              process.env.OTEL_TRACES_EXPORT_INTERVAL,
+              DEFAULT_TRACES_EXPORT_INTERVAL_MS,
             ),
           }),
       )
@@ -652,8 +656,9 @@ export async function initializeTelemetry() {
 
   // Shutdown metrics and logs on exit (flushes and closes exporters)
   const shutdownTelemetry = async () => {
-    const timeoutMs = parseInt(
-      process.env.CLAUDE_CODE_OTEL_SHUTDOWN_TIMEOUT_MS || '2000',
+    const timeoutMs = parseIntEnv(
+      process.env.CLAUDE_CODE_OTEL_SHUTDOWN_TIMEOUT_MS,
+      2000,
     )
 
     try {
@@ -710,8 +715,9 @@ export async function flushTelemetry(): Promise<void> {
     return
   }
 
-  const timeoutMs = parseInt(
-    process.env.CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS || '5000',
+  const timeoutMs = parseIntEnv(
+    process.env.CLAUDE_CODE_OTEL_FLUSH_TIMEOUT_MS,
+    5000,
   )
 
   try {
