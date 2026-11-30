@@ -749,7 +749,7 @@ export function getLastInteractionTime(): number {
   return STATE.lastInteractionTime
 }
 
-export const NOTIF_ACTIVE_THRESHOLD_MS = 30_000
+export const NOTIF_ACTIVE_THRESHOLD_MS = 60_000
 // Terminal focus as last reported by Ink; undefined until the terminal
 // reports a focus event.
 let terminalFocus: boolean | undefined = undefined
