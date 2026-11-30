@@ -88,6 +88,7 @@ let mockFastModeRateLimitDurationMs: number | null = null
 let mockFastModeRateLimitExpiresAt: number | null = null
 // Default subscription type for mock testing
 const DEFAULT_MOCK_SUBSCRIPTION: SubscriptionType = 'max'
+let mockExtraUsage: unknown = null
 
 // Track individual exceeded limits with their reset times
 type ExceededLimit = {
@@ -837,6 +838,13 @@ export function shouldUseMockSubscription(): boolean {
     mockSubscriptionType !== null &&
     process.env.USER_TYPE === 'ant'
   )
+}
+
+export function getMockExtraUsage(): unknown {
+  if (!mockEnabled || process.env.USER_TYPE !== 'ant') {
+    return null
+  }
+  return mockExtraUsage
 }
 
 // Mock billing access (admin vs non-admin)

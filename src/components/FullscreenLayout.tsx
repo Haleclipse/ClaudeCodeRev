@@ -331,9 +331,9 @@ export function FullscreenLayout({
     const s = scrollRef?.current
     const dividerY = dividerYRef?.current
     if (!s || dividerY == null) return false
-    return (
-      s.getScrollTop() + s.getPendingDelta() + s.getViewportHeight() < dividerY
-    )
+    const viewportBottom =
+      s.getScrollTop() + s.getPendingDelta() + s.getViewportHeight()
+    return viewportBottom < dividerY && viewportBottom < s.getScrollHeight()
   })
   // Wire up hyperlink click handling — in fullscreen mode, mouse tracking
   // intercepts clicks before the terminal can open OSC 8 links natively.

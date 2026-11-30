@@ -26,9 +26,13 @@ export async function resolveLauncher(): Promise<{
   return getRelaunchCommand()
 }
 
-export const call: LocalCommandCall = async () => {
+export const call: LocalCommandCall = async (_args, context) => {
   const { cmd, prefixArgs } = await resolveLauncher()
   const sessionId = getSessionId()
+  const teamName = context.getAppState().teamContext?.teamName
+  const assistantTeamName = teamName?.startsWith('assistant-')
+    ? teamName
+    : undefined
 
   markShutdownInProgress()
   setInterval(() => {}, 2 ** 30)
@@ -47,6 +51,12 @@ export const call: LocalCommandCall = async () => {
 
   const child = spawn(cmd, [...prefixArgs, '--resume', sessionId], {
     stdio: 'inherit',
+    env: assistantTeamName
+      ? {
+          ...process.env,
+          CLAUDE_INTERNAL_ASSISTANT_TEAM_NAME: assistantTeamName,
+        }
+      : process.env,
   })
   child.ref()
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {

@@ -123,9 +123,9 @@ type Layout = {
   width: number
   height: number
   // Computed per-edge values (resolved to physical edges)
-  border: [number, number, number, number] // left, top, right, bottom
-  padding: [number, number, number, number]
-  margin: [number, number, number, number]
+  border: Float64Array // left, top, right, bottom
+  padding: Float64Array
+  margin: Float64Array
 }
 
 // --
@@ -269,7 +269,7 @@ function hasAnyDefinedEdge(edges: Value[]): boolean {
 function resolveEdges4Into(
   edges: Value[],
   ownerSize: number,
-  out: [number, number, number, number],
+  out: Float64Array,
 ): void {
   // Hoist fallbacks once — the 4 per-edge chains share these reads.
   const eH = edges[6]! // Edge.Horizontal
@@ -504,9 +504,9 @@ export class Node {
       top: 0,
       width: 0,
       height: 0,
-      border: [0, 0, 0, 0],
-      padding: [0, 0, 0, 0],
-      margin: [0, 0, 0, 0],
+      border: new Float64Array(4),
+      padding: new Float64Array(4),
+      margin: new Float64Array(4),
     }
     this.parent = null
     this.children = []
@@ -1913,8 +1913,8 @@ function layoutAbsoluteChild(
   child: Node,
   parentWidth: number,
   parentHeight: number,
-  pad: [number, number, number, number],
-  bor: [number, number, number, number],
+  pad: Float64Array,
+  bor: Float64Array,
 ): void {
   const cs = child.style
   const posLeft = resolveEdgeRaw(cs.position, EDGE_LEFT)

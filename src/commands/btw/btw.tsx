@@ -217,17 +217,17 @@ function BtwSideQuestion({
         <Text dimColor>(+{hiddenHistoryCount} earlier /btw)</Text>
       )}
       {visibleHistory.map((entry, i) => (
-        <Box key={hiddenHistoryCount + i}>
-          <Text dimColor>{'/btw '}</Text>
-          <Text dimColor>{collapseToWidth(entry.question, questionWidth)}</Text>
-        </Box>
+        <Text key={hiddenHistoryCount + i} dimColor>
+          {'/btw '}
+          {collapseToWidth(entry.question, questionWidth)}
+        </Text>
       ))}
-      <Box>
+      <Text>
         <Text color="warning" bold>
           /btw{' '}
         </Text>
         <Text dimColor>{collapseToWidth(question, questionWidth)}</Text>
-      </Box>
+      </Text>
       <Box marginTop={1} marginLeft={2} maxHeight={maxContentHeight}>
         <ScrollBox ref={scrollRef} flexDirection="column" flexGrow={1}>
           {error ? (
