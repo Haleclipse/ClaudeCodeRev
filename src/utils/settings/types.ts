@@ -14,7 +14,7 @@ import {
   getFeaturePermissionsShape,
   getFeatureSettingsShape,
   type SettingsFeature,
-} from './featureSlices.js'
+} from './entitlements.js'
 import { PermissionRuleSchema } from './permissionValidation.js'
 
 // Re-export hook schemas and types from centralized location for backward compatibility

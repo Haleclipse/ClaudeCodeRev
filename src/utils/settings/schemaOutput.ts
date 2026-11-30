@@ -1,6 +1,6 @@
 import { toJSONSchema } from 'zod/v4'
 import { jsonStringify } from '../slowOperations.js'
-import type { SettingsFeature } from './featureSlices.js'
+import type { SettingsFeature } from './entitlements.js'
 import { createSettingsSchema, SettingsSchema } from './types.js'
 
 export function generateSettingsJSONSchema(
