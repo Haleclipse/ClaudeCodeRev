@@ -1046,51 +1046,12 @@ function getPluginVersionFromManifest(
  * has been installed. The enabled/disabled state remains in settings.json.
  */
 export async function migrateFromEnabledPlugins(): Promise<void> {
-  // Use merged settings for shouldSkipSync check
-  const settings = getSettings_DEPRECATED()
-  const enabledPlugins = settings.enabledPlugins || {}
-
-  // No plugins in settings = nothing to sync
-  if (Object.keys(enabledPlugins).length === 0) {
-    return
-  }
-
-  // Check if main file exists and has V2 format
-  const rawFileData = readInstalledPluginsFileRaw()
-  const fileExists = rawFileData !== null
-  const isV2Format = fileExists && rawFileData?.version === 2
-
-  // If file exists with V2 format, check if we can skip the expensive migration
-  if (isV2Format && rawFileData) {
-    // Check if all plugins from settings already exist
-    // (The expensive getPluginById/getGitCommitSha only runs for missing plugins)
-    const existingData = InstalledPluginsFileSchemaV2().safeParse(
-      rawFileData.data,
-    )
-
-    if (existingData?.success) {
-      const plugins = existingData.data.plugins
-      const allPluginsExist = Object.keys(enabledPlugins)
-        .filter(id => id.includes('@'))
-        .every(id => {
-          const installations = plugins[id]
-          return installations && installations.length > 0
-        })
-
-      if (allPluginsExist) {
-        logForDebugging('All plugins already exist, skipping migration')
-        return
-      }
-    }
-  }
-
-  logForDebugging(
-    fileExists
-      ? 'Syncing installed_plugins.json with enabledPlugins from all settings.json files'
-      : 'Creating installed_plugins.json from settings.json files',
+  // Plugins enabled by policySettings are installed at the managed scope
+  const managedPluginIds = new Set(
+    Object.entries(getSettingsForSource('policySettings')?.enabledPlugins || {})
+      .filter(([id, enabled]) => id.includes('@') && enabled === true)
+      .map(([id]) => id),
   )
-
-  const now = new Date().toISOString()
   const projectPath = getCwd()
 
   // Step 1: Build a map of pluginId -> scope from all settings.json files
@@ -1098,7 +1059,7 @@ export async function migrateFromEnabledPlugins(): Promise<void> {
   const pluginScopeFromSettings = new Map<
     string,
     {
-      scope: 'user' | 'project' | 'local'
+      scope: 'managed' | 'user' | 'project' | 'local'
       projectPath: string | undefined
     }
   >()
@@ -1122,6 +1083,63 @@ export async function migrateFromEnabledPlugins(): Promise<void> {
     }
   }
 
+  // Managed (policy) entries take precedence over the editable sources
+  for (const pluginId of managedPluginIds) {
+    pluginScopeFromSettings.set(pluginId, {
+      scope: 'managed',
+      projectPath: undefined,
+    })
+  }
+
+  // Check if main file exists and has V2 format
+  const rawFileData = readInstalledPluginsFileRaw()
+  const fileExists = rawFileData !== null
+  const isV2Format = fileExists && rawFileData?.version === 2
+
+  // No plugins in settings = nothing to sync
+  if (pluginScopeFromSettings.size === 0 && !fileExists) {
+    return
+  }
+
+  // If file exists with V2 format, check if we can skip the expensive migration
+  if (isV2Format && rawFileData) {
+    // Check if all plugins from settings already exist
+    // (The expensive getPluginById/getGitCommitSha only runs for missing plugins)
+    const existingData = InstalledPluginsFileSchemaV2().safeParse(
+      rawFileData.data,
+    )
+
+    if (existingData?.success) {
+      const plugins = existingData.data.plugins
+      const allPluginsExist = [...pluginScopeFromSettings.keys()].every(id => {
+        const installations = plugins[id]
+        if (!installations || installations.length === 0) return false
+        if (managedPluginIds.has(id)) {
+          return installations.length === 1 && installations[0]?.scope === 'managed'
+        }
+        return true
+      })
+      const noOrphanedManaged = Object.entries(plugins).every(
+        ([id, installations]) =>
+          managedPluginIds.has(id) ||
+          !installations.some(inst => inst.scope === 'managed'),
+      )
+
+      if (allPluginsExist && noOrphanedManaged) {
+        logForDebugging('All plugins already exist, skipping migration')
+        return
+      }
+    }
+  }
+
+  logForDebugging(
+    fileExists
+      ? 'Syncing installed_plugins.json with enabledPlugins from all settings.json files'
+      : 'Creating installed_plugins.json from settings.json files',
+  )
+
+  const now = new Date().toISOString()
+
   // Step 2: Start with existing data (or start empty if no file exists)
   let v2Plugins: InstalledPluginsMapV2 = {}
 
@@ -1135,12 +1153,27 @@ export async function migrateFromEnabledPlugins(): Promise<void> {
   let updatedCount = 0
   let addedCount = 0
 
+  // Drop managed entries for plugins that policy no longer requires
+  for (const [pluginId, installations] of Object.entries(v2Plugins)) {
+    if (managedPluginIds.has(pluginId)) continue
+    if (pluginScopeFromSettings.has(pluginId)) continue
+    if (!installations.some(inst => inst.scope === 'managed')) continue
+    const remaining = installations.filter(inst => inst.scope !== 'managed')
+    if (remaining.length === 0) delete v2Plugins[pluginId]
+    else v2Plugins[pluginId] = remaining
+    updatedCount++
+    logForDebugging(
+      `Dropped orphaned managed entry for ${pluginId} (no longer policy-required)`,
+    )
+  }
+
   for (const [pluginId, scopeInfo] of pluginScopeFromSettings) {
     const existingInstallations = v2Plugins[pluginId]
 
     if (existingInstallations && existingInstallations.length > 0) {
       // Plugin exists in V2 - update scope if different (settings is source of truth)
       const existingEntry = existingInstallations[0]
+      let changed = false
       if (
         existingEntry &&
         (existingEntry.scope !== scopeInfo.scope ||
@@ -1153,11 +1186,37 @@ export async function migrateFromEnabledPlugins(): Promise<void> {
           delete existingEntry.projectPath
         }
         existingEntry.lastUpdated = now
-        updatedCount++
+        changed = true
         logForDebugging(
           `Updated ${pluginId} scope to ${scopeInfo.scope} (settings.json is source of truth)`,
         )
       }
+      if (scopeInfo.scope === 'managed') {
+        if (existingInstallations.length > 1) {
+          logForDebugging(
+            `Collapsed ${pluginId} to single managed entry (was ${existingInstallations.length})`,
+          )
+          v2Plugins[pluginId] = existingInstallations.slice(0, 1)
+          changed = true
+        }
+      } else if (existingInstallations.length > 1) {
+        const seen = new Set<string>()
+        const deduped = existingInstallations.filter(inst => {
+          if (inst.scope === 'managed') return false
+          const key = `${inst.scope}|${inst.projectPath ?? ''}`
+          if (seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+        if (deduped.length < existingInstallations.length) {
+          logForDebugging(
+            `Cleaned ${pluginId} (${existingInstallations.length}→${deduped.length}: stripped stale managed and/or dedupes)`,
+          )
+          v2Plugins[pluginId] = deduped
+          changed = true
+        }
+      }
+      if (changed) updatedCount++
     } else {
       // Plugin not in V2 - try to add it by looking up in marketplace
       const { name: pluginName, marketplace } = parsePluginIdentifier(pluginId)
