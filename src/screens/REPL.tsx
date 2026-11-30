@@ -694,27 +694,38 @@ function TranscriptModeFooter({
               ? ''
               : ` · ${showAllShortcut} to ${showAllInTranscript ? 'collapse' : 'show all'}`}
       </Text>
-      {status ? (
-        // v-for-editor render progress — transient, preempts the search
-        // badge since the user just pressed v and wants to see what's
-        // happening. Clears after 4s.
-        <>
-          <Box flexGrow={1} />
-          <Text>{status} </Text>
-        </>
-      ) : searchBadge ? (
-        // Engine-counted — close enough for a rough location hint. May
-        // drift from render-count for ghost/phantom messages.
-        <>
-          <Box flexGrow={1} />
-          <Text dimColor>
-            {searchBadge.current}/{searchBadge.count}
-            {'  '}
-          </Text>
-        </>
-      ) : null}
+      <Box flexGrow={1} />
+      <TranscriptFooterStatus status={status} searchBadge={searchBadge} />
     </Box>
   )
+}
+
+/** Right side of TranscriptModeFooter: the status, else the search badge,
+ *  else a dim "verbose" marker. */
+function TranscriptFooterStatus({
+  status,
+  searchBadge,
+}: {
+  status?: string
+  searchBadge?: { current: number; count: number }
+}): React.ReactNode {
+  if (status) {
+    // v-for-editor render progress — transient, preempts the search
+    // badge since the user just pressed v and wants to see what's
+    // happening. Clears after 4s.
+    return <Text>{status} </Text>
+  }
+  if (searchBadge) {
+    // Engine-counted — close enough for a rough location hint. May
+    // drift from render-count for ghost/phantom messages.
+    return (
+      <Text dimColor>
+        {searchBadge.current}/{searchBadge.count}
+        {'  '}
+      </Text>
+    )
+  }
+  return <Text dimColor>verbose </Text>
 }
 
 /** less-style / bar. 1-row, same border-top styling as TranscriptModeFooter
