@@ -1714,6 +1714,21 @@ async function* queryLoop(
       toolResults.push(attachment)
     }
 
+    // Remove only commands that were actually consumed as attachments.
+    // Prompt and task-notification commands are converted to attachments above.
+    const consumedCommands = queuedCommandsSnapshot.filter(
+      cmd => cmd.mode === 'prompt' || cmd.mode === 'task-notification',
+    )
+    if (consumedCommands.length > 0) {
+      for (const cmd of consumedCommands) {
+        if (cmd.uuid) {
+          consumedCommandUuids.push(cmd.uuid)
+          toolUseContext.onCommandLifecycle?.(cmd.uuid, 'started')
+        }
+      }
+      removeFromQueue(consumedCommands)
+    }
+
     // Memory prefetch consume: only if settled and not already consumed on
     // an earlier iteration. If not settled yet, skip (zero-wait) and retry
     // next iteration — the prefetch gets as many chances as there are loop
@@ -1750,21 +1765,6 @@ async function* queryLoop(
         yield msg
         toolResults.push(msg)
       }
-    }
-
-    // Remove only commands that were actually consumed as attachments.
-    // Prompt and task-notification commands are converted to attachments above.
-    const consumedCommands = queuedCommandsSnapshot.filter(
-      cmd => cmd.mode === 'prompt' || cmd.mode === 'task-notification',
-    )
-    if (consumedCommands.length > 0) {
-      for (const cmd of consumedCommands) {
-        if (cmd.uuid) {
-          consumedCommandUuids.push(cmd.uuid)
-          toolUseContext.onCommandLifecycle?.(cmd.uuid, 'started')
-        }
-      }
-      removeFromQueue(consumedCommands)
     }
 
     // Instrumentation: Track file change attachments after they're added
