@@ -15,7 +15,7 @@ import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Select } from './CustomSelect/index.js'
 import { Byline } from './design-system/Byline.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
-import { Spinner } from './Spinner.js'
+import { LoadingState } from './design-system/LoadingState.js'
 import { TeleportError } from './TeleportError.js'
 
 type Props = {
@@ -143,13 +143,11 @@ export function ResumeTask({
         autoFocus
         onKeyDown={handleKeyDown}
       >
-        <Box flexDirection="row">
-          <Spinner />
-          <Text bold>Loading Claude Code sessions…</Text>
-        </Box>
-        <Text dimColor>
-          {retrying ? 'Retrying…' : 'Fetching your Claude Code sessions…'}
-        </Text>
+        <LoadingState
+          message="Loading Claude Code sessions…"
+          bold
+          subtitle={retrying ? 'Retrying…' : 'Fetching your Claude Code sessions…'}
+        />
       </Box>
     )
   }

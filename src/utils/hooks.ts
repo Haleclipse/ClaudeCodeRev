@@ -246,7 +246,7 @@ function executeInBackground({
     // handler already no-ops on 'interrupt' reason (user submitted a new
     // message), so the hook survives new prompts. A hard cancel (Escape) WILL
     // kill the hook via the abort handler, which is the desired behavior.
-    void shellCommand.result.then(async result => {
+    const resultPromise = shellCommand.result.then(async result => {
       // result resolves on 'exit', but stdio 'data' events may still be
       // pending. Yield to I/O so the StreamWrapper data handlers drain into
       // TaskOutput before we read it.

@@ -115,7 +115,7 @@ export function truncatePath(path: string, maxLength: number): string {
 
   const parts = path.split(separator)
   const first = parts[0] || ''
-  const last = parts[parts.length - 1] || ''
+  const last = parts.at(-1) || ''
   const firstWidth = stringWidth(first)
   const lastWidth = stringWidth(last)
 

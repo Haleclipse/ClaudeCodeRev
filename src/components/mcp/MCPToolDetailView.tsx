@@ -6,6 +6,7 @@ import {
 } from '../../services/mcp/mcpStringUtils.js'
 import type { Tool } from '../../Tool.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
+import { Annotation } from '../design-system/Annotation.js'
 import { Dialog } from '../design-system/Dialog.js'
 import type { ServerInfo } from './types.js'
 
@@ -118,7 +119,8 @@ export function MCPToolDetailView({
                     return (
                       <Text key={key}>
                         • {key}
-                        {isRequired && <Text dimColor> (required)</Text>}:{' '}
+                        <Annotation when={isRequired ?? false}>required</Annotation>
+                        :{' '}
                         <Text dimColor>
                           {typeof value === 'object' && value && 'type' in value
                             ? String(value.type)
