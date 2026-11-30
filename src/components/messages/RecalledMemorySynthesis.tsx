@@ -6,6 +6,7 @@ import type { Message } from '../../types/message.js'
 import type { Attachment } from '../../utils/attachments.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { useDebouncedDigitInput } from '../FeedbackSurvey/useDebouncedDigitInput.js'
+import { useInputValue } from '../PromptInput/promptInputValueStore.js'
 import {
   type MessageSentiment,
   RateMessageContext,
@@ -220,15 +221,14 @@ function isRatingKey(char: string): char is '+' | '-' {
  */
 export function TinyMemoryRatingListener({
   messages,
-  inputValue,
   setInputValue,
   enabled,
 }: {
   messages: Message[]
-  inputValue: string
   setInputValue: (value: string) => void
   enabled: boolean
 }): React.ReactNode {
+  const inputValue = useInputValue()
   const rateMessage = useContext(RateMessageContext)
   const target = useMemo(() => {
     if (!enabled) return null

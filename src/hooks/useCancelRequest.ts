@@ -54,7 +54,7 @@ type CancelRequestHandlerProps = {
    */
   isInputOverlayActive?: boolean
   inputMode?: PromptInputMode
-  inputValue?: string
+  isInputEmpty?: boolean
 }
 
 /**
@@ -73,7 +73,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     isLocalJSXCommand,
     isInputOverlayActive,
     inputMode,
-    inputValue,
+    isInputEmpty,
   } = props
   const store = useAppStateStore()
   const setAppState = useSetAppState()
@@ -130,7 +130,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   // rather than cancel the request. Let PromptInput handle mode exit.
   // This only applies to Escape, not Ctrl+C which should always cancel.
   const isInSpecialModeWithEmptyInput =
-    inputMode !== undefined && inputMode !== 'prompt' && !inputValue
+    inputMode !== undefined && inputMode !== 'prompt' && isInputEmpty
   // When viewing a teammate's transcript, let useBackgroundTaskNavigation handle Escape
   const isViewingTeammate = viewSelectionMode === 'viewing-agent'
   // Context guards: other screens/overlays handle their own cancel

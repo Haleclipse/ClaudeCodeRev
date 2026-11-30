@@ -220,6 +220,7 @@ import type { SuggestionItem } from './PromptInputFooterSuggestions.js'
 import { PromptInputModeIndicator } from './PromptInputModeIndicator.js'
 import { PromptInputQueuedCommands } from './PromptInputQueuedCommands.js'
 import { PromptInputStashNotice } from './PromptInputStashNotice.js'
+import { useInputValue } from './promptInputValueStore.js'
 import { useMaybeTruncateInput } from './useMaybeTruncateInput.js'
 import { usePromptInputPlaceholder } from './usePromptInputPlaceholder.js'
 import { useShowFastIconHint } from './useShowFastIconHint.js'
@@ -243,7 +244,6 @@ type Props = {
   messages: Message[]
   onAutoUpdaterResult: (result: AutoUpdaterResult) => void
   autoUpdaterResult: AutoUpdaterResult | null
-  input: string
   onInputChange: (value: string) => void
   mode: PromptInputMode
   onModeChange: (mode: PromptInputMode) => void
@@ -340,7 +340,6 @@ function PromptInput({
   messages,
   onAutoUpdaterResult,
   autoUpdaterResult,
-  input,
   onInputChange,
   mode,
   onModeChange,
@@ -370,6 +369,7 @@ function PromptInput({
   voiceInterimRange,
   sessionEnvVars,
 }: Props): React.ReactNode {
+  const input = useInputValue()
   const mainLoopModel = useMainLoopModel()
   // A local-jsx command (e.g., /mcp while agent is running) renders a full-
   // screen dialog on top of PromptInput via the immediate-command path with

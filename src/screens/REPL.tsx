@@ -151,6 +151,12 @@ import {
   spinnerStore,
   useIsSpinnerThinking,
 } from '../components/Spinner/spinnerStore.js'
+import {
+  getInputValue,
+  setStoredInputValue,
+  useIsInputEmpty,
+} from '../components/PromptInput/promptInputValueStore.js'
+import { useDebounceCallback } from 'usehooks-ts'
 import { getSystemPrompt } from '../constants/prompts.js'
 import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js'
 import { getSystemContext, getUserContext } from '../context.js'
@@ -1902,10 +1908,22 @@ export function REPL({
     streamingToolUsesLength: number
   } | null>(null)
   // Initialize input with any early input that was captured before REPL was ready.
-  // Using lazy initialization ensures cursor offset is set correctly in PromptInput.
-  const [inputValue, setInputValueRaw] = useState(() => consumeEarlyInput())
-  const inputValueRef = useRef(inputValue)
-  inputValueRef.current = inputValue
+  // The lazy initializer writes it into the input value store on the first render.
+  useState(() => {
+    setStoredInputValue(consumeEarlyInput())
+    return null
+  })
+  const inputValueRef = useRef(getInputValue())
+  const isInputEmpty = useIsInputEmpty()
+  // Stops the dialog suppression once typing has paused (see setInputValue).
+  const clearPromptInputActive = useCallback(
+    () => setIsPromptInputActive(false),
+    [],
+  )
+  const debouncedClearPromptInputActive = useDebounceCallback(
+    clearPromptInputActive,
+    PROMPT_SUPPRESSION_MS,
+  )
   const insertTextRef = useRef<{
     insert: (text: string) => void
     setInputWithCursor: (value: string, cursor: number) => void
@@ -1940,23 +1958,21 @@ export function REPL({
       // inputValueRef before React commits — e.g. the auto-restore finally
       // block's `=== ''` guard — see the fresh value, not the stale render.
       inputValueRef.current = value
-      setInputValueRaw(value)
-      setIsPromptInputActive(value.trim().length > 0)
+      setStoredInputValue(value)
+      activityManager.recordUserActivity()
+      updateLastInteractionTime(true)
+      const hasText = value.trim().length > 0
+      setIsPromptInputActive(hasText)
+      if (hasText) debouncedClearPromptInputActive()
+      else debouncedClearPromptInputActive.cancel()
     },
-    [setIsPromptInputActive, repinScroll, trySuggestBgPRIntercept],
-  )
-
-  // Schedule a timeout to stop suppressing dialogs after the user stops typing.
-  // Only manages the timeout — the immediate activation is handled by setInputValue above.
-  useEffect(() => {
-    if (inputValue.trim().length === 0) return
-    const timer = setTimeout(
+    [
       setIsPromptInputActive,
-      PROMPT_SUPPRESSION_MS,
-      false,
-    )
-    return () => clearTimeout(timer)
-  }, [inputValue])
+      repinScroll,
+      trySuggestBgPRIntercept,
+      debouncedClearPromptInputActive,
+    ],
+  )
 
   const [inputMode, setInputMode] = useState<PromptInputMode>('prompt')
   const [stashedPrompt, setStashedPrompt] = useState<
@@ -2398,7 +2414,6 @@ export function REPL({
   } = useMoreRight({
     enabled: moreRightEnabled,
     setMessages,
-    inputValue,
     setInputValue,
     setToolJSX,
     resultDedupState: resultDedupStateRef.current,
@@ -3091,7 +3106,7 @@ export function REPL({
 
   // Function to handle queued command when canceling a permission request
   const handleQueuedCommandOnCancel = useCallback(() => {
-    const result = popAllEditable(inputValue, 0)
+    const result = popAllEditable(inputValueRef.current, 0)
     if (!result) return
     setInputValue(result.text)
     setInputMode('prompt')
@@ -3106,7 +3121,7 @@ export function REPL({
         return newContents
       })
     }
-  }, [setInputValue, setInputMode, inputValue, setPastedContents])
+  }, [setInputValue, setInputMode, setPastedContents])
 
   // CancelRequestHandler props - rendered inside KeybindingSetup
   const cancelRequestProps = {
@@ -3121,7 +3136,7 @@ export function REPL({
     isLocalJSXCommand: toolJSX?.isLocalJSXCommand,
     isInputOverlayActive,
     inputMode,
-    inputValue,
+    isInputEmpty,
   }
 
   useEffect(() => {
@@ -5426,12 +5441,12 @@ export function REPL({
 
   // We'll use the global lastInteractionTime from state.ts
 
-  // Update last interaction time when input changes.
-  // Must be immediate because useEffect runs after the Ink render cycle flush.
+  // Update last interaction time on submit; input changes record it in
+  // setInputValue.
   useEffect(() => {
     activityManager.recordUserActivity()
     updateLastInteractionTime(true)
-  }, [inputValue, submitCount])
+  }, [submitCount])
 
   useEffect(() => {
     if (submitCount === 1) {
@@ -5611,6 +5626,17 @@ export function REPL({
       return true
     },
     [onQuery, mainLoopModel, store],
+  )
+
+  const setInputValueRaw = useCallback(
+    (value: string) => {
+      inputValueRef.current = value
+      setStoredInputValue(value)
+      activityManager.recordUserActivity()
+      updateLastInteractionTime(true)
+      if (value.trim().length > 0) debouncedClearPromptInputActive()
+    },
+    [debouncedClearPromptInputActive],
   )
 
   // Voice input integration (VOICE_MODE builds only)
@@ -6395,7 +6421,6 @@ export function REPL({
               {isTinyMemoryEnabled() && isFullscreenEnvEnabled() && (
                 <TinyMemoryRatingListener
                   messages={messages}
-                  inputValue={inputValue}
                   setInputValue={setInputValue}
                   enabled={!isLoading && !focusedInputDialog && !viewedAgentTask}
                 />
@@ -7032,7 +7057,6 @@ export function REPL({
                         memorySurvey={memorySurvey}
                         feedbackSurvey={feedbackSurvey}
                         frustrationDetection={frustrationDetection}
-                        inputValue={inputValue}
                         setInputValue={setInputValue}
                         handleSurveyRequestFeedback={handleSurveyRequestFeedback}
                         feedbackOnRequestFeedback={
@@ -7062,7 +7086,6 @@ export function REPL({
                         messages={messages}
                         onAutoUpdaterResult={setAutoUpdaterResult}
                         autoUpdaterResult={autoUpdaterResult}
-                        input={inputValue}
                         onInputChange={setInputValue}
                         mode={inputMode}
                         onModeChange={setInputMode}
@@ -7103,7 +7126,7 @@ export function REPL({
                     </>
                   )}
                 {cursor && (
-                  // inputValue is REPL state; typed text survives the round-trip.
+                  // inputValue lives in the input value store; typed text survives the round-trip.
                   <MessageActionsBar cursor={cursor} />
                 )}
                 {focusedInputDialog === 'message-selector' && (

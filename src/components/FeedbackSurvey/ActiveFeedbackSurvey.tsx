@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useInputValue } from '../PromptInput/promptInputValueStore.js'
 import { FeedbackSurvey } from './FeedbackSurvey.js'
 
 type FeedbackSurveyProps = React.ComponentProps<typeof FeedbackSurvey>
@@ -16,7 +17,6 @@ type Props = {
   memorySurvey: Survey
   feedbackSurvey: Survey
   frustrationDetection: Pick<Survey, 'state' | 'handleTranscriptSelect'>
-  inputValue: string
   setInputValue: (value: string) => void
   handleSurveyRequestFeedback: () => void
   feedbackOnRequestFeedback: (() => void) | undefined
@@ -40,11 +40,11 @@ export function ActiveFeedbackSurvey({
   memorySurvey,
   feedbackSurvey,
   frustrationDetection,
-  inputValue,
   setInputValue,
   handleSurveyRequestFeedback,
   feedbackOnRequestFeedback,
 }: Props): React.ReactNode {
+  const inputValue = useInputValue()
   switch (
     getActiveSurvey({
       postCompact: postCompactSurvey.state,
