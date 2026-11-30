@@ -7,14 +7,16 @@ import {
   useThemeSetting,
   useTerminalFocus,
 } from '../../ink.js'
+import Link from '../../ink/components/Link.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import * as React from 'react'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useSyncExternalStore } from 'react'
 import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
 import figures from 'figures'
+import { WARNING_SIGN } from '../../constants/figures.js'
 import {
   type GlobalConfig,
   saveGlobalConfig,
@@ -99,6 +101,19 @@ import type {
   CommandResultDisplay,
 } from '../../commands.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import {
+  getPushReachability,
+  restorePreferencesOnServer,
+  subscribeToPreferencesHydrated,
+  subscribeToPushReachability,
+  syncPreferencesToServer,
+} from '../../services/notificationPreferences.js'
+import {
+  isInputNeededPushEnabled,
+  isPushNotificationEnabled,
+} from '../../tools/PushNotificationTool/prompt.js'
+import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import {
   getCliTeammateModeOverride,
@@ -273,16 +288,18 @@ export function Config({
   const isDirty = React.useRef(false)
   // inputNeededNotifEnabled / agentPushNotifEnabled values changed in this
   // dialog; revertChanges keeps the current global value of any key not
-  // recorded here. Nothing writes to it in this build.
+  // recorded here.
   const pushNotifChangesRef = React.useRef<{
     inputNeededNotifEnabled?: boolean
     agentPushNotifEnabled?: boolean
   }>({})
   const hasPushNotifChanges = () =>
     Object.keys(pushNotifChangesRef.current).length > 0
-  React.useEffect(() => {
-    return
-  }, [])
+  React.useEffect(
+    () =>
+      subscribeToPreferencesHydrated(() => setGlobalConfig(getGlobalConfig())),
+    [],
+  )
   const [showThinkingWarning, setShowThinkingWarning] = useState(false)
   const [showSubmenu, setShowSubmenu] = useState<SubMenu | null>(null)
   const {
@@ -823,56 +840,66 @@ export function Config({
       },
     },
     ...(feature('KAIROS') || feature('KAIROS_PUSH_NOTIFICATION')
-      ? [
-          {
-            id: 'taskCompleteNotifEnabled',
-            label: 'Push when idle',
-            value: globalConfig.taskCompleteNotifEnabled ?? false,
-            type: 'boolean' as const,
-            onChange(taskCompleteNotifEnabled: boolean) {
-              saveGlobalConfig(current => ({
-                ...current,
-                taskCompleteNotifEnabled,
-              }))
-              setGlobalConfig({
-                ...getGlobalConfig(),
-                taskCompleteNotifEnabled,
-              })
+      ? isPushNotificationEnabled() &&
+        !isEssentialTrafficOnly() &&
+        getClaudeAIOAuthTokens()?.accessToken
+        ? [
+            ...(isInputNeededPushEnabled()
+              ? [
+                  {
+                    id: 'inputNeededNotifEnabled',
+                    label: 'Push when actions required',
+                    value: globalConfig.inputNeededNotifEnabled ?? false,
+                    type: 'boolean' as const,
+                    onChange(inputNeededNotifEnabled: boolean) {
+                      if (!('inputNeededNotifEnabled' in pushNotifChangesRef.current)) {
+                        pushNotifChangesRef.current.inputNeededNotifEnabled =
+                          getGlobalConfig().inputNeededNotifEnabled
+                      }
+                      saveGlobalConfig(current => ({
+                        ...current,
+                        inputNeededNotifEnabled,
+                      }))
+                      setGlobalConfig({
+                        ...getGlobalConfig(),
+                        inputNeededNotifEnabled,
+                      })
+                      syncPreferencesToServer()
+                      logEvent('tengu_push_notif_pref_changed', {
+                        key: 'inputNeededNotifEnabled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                        value: String(inputNeededNotifEnabled) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                      })
+                    },
+                  },
+                ]
+              : []),
+            {
+              id: 'agentPushNotifEnabled',
+              label: 'Push when Claude decides',
+              value: globalConfig.agentPushNotifEnabled ?? false,
+              type: 'boolean' as const,
+              onChange(agentPushNotifEnabled: boolean) {
+                if (!('agentPushNotifEnabled' in pushNotifChangesRef.current)) {
+                  pushNotifChangesRef.current.agentPushNotifEnabled =
+                    getGlobalConfig().agentPushNotifEnabled
+                }
+                saveGlobalConfig(current => ({
+                  ...current,
+                  agentPushNotifEnabled,
+                }))
+                setGlobalConfig({
+                  ...getGlobalConfig(),
+                  agentPushNotifEnabled,
+                })
+                syncPreferencesToServer()
+                logEvent('tengu_push_notif_pref_changed', {
+                  key: 'agentPushNotifEnabled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                  value: String(agentPushNotifEnabled) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                })
+              },
             },
-          },
-          {
-            id: 'inputNeededNotifEnabled',
-            label: 'Push when input needed',
-            value: globalConfig.inputNeededNotifEnabled ?? false,
-            type: 'boolean' as const,
-            onChange(inputNeededNotifEnabled: boolean) {
-              saveGlobalConfig(current => ({
-                ...current,
-                inputNeededNotifEnabled,
-              }))
-              setGlobalConfig({
-                ...getGlobalConfig(),
-                inputNeededNotifEnabled,
-              })
-            },
-          },
-          {
-            id: 'agentPushNotifEnabled',
-            label: 'Push when Claude decides',
-            value: globalConfig.agentPushNotifEnabled ?? false,
-            type: 'boolean' as const,
-            onChange(agentPushNotifEnabled: boolean) {
-              saveGlobalConfig(current => ({
-                ...current,
-                agentPushNotifEnabled,
-              }))
-              setGlobalConfig({
-                ...getGlobalConfig(),
-                agentPushNotifEnabled,
-              })
-            },
-          },
-        ]
+          ]
+        : []
       : []),
     {
       id: 'outputStyle',
@@ -1593,6 +1620,9 @@ export function Config({
     // exists when showDefaultViewPicker is true).
     if (getUserMsgOptIn() !== initialUserMsgOptIn) {
       setUserMsgOptIn(initialUserMsgOptIn)
+    }
+    if (hasPushNotifChanges() && !isEssentialTrafficOnly()) {
+      restorePreferencesOnServer(pushNotifChangesRef.current)
     }
   }, [
     themeSetting,
@@ -2413,5 +2443,23 @@ function NotifChannelLabel({ value }: { value: string }): React.ReactNode {
   }
 }
 
-// Rendered after the push-notification rows; renders nothing in this build.
-const PushNotifSettingExtra = () => null
+// Rendered after the push-notification rows.
+const PushNotifSettingExtra = function () {
+  'use no memo'
+  const reachability = useSyncExternalStore(
+    subscribeToPushReachability,
+    getPushReachability,
+    () => {
+      return
+    },
+  )
+  if (reachability?.has_active_channel !== false) return null
+  return (
+    <Text color="warning" wrap="truncate-end">
+      {'  '}
+      {WARNING_SIGN} No mobile registered ·{' '}
+      <Link url="https://claude.com/download#mobile">get the app</Link> and turn
+      on notif
+    </Text>
+  )
+}
