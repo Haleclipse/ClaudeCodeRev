@@ -18,13 +18,22 @@ import { logEvent } from '../services/analytics/index.js'
 import { queryHaiku } from '../services/api/claude.js'
 import type { Message } from '../types/message.js'
 import { logForDebugging } from './debug.js'
+import { isEnvTruthy } from './envUtils.js'
 import { safeParseJSON } from './json.js'
 import { lazySchema } from './lazySchema.js'
 import { extractTextContent } from './messages.js'
+import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { asSystemPrompt } from './systemPromptType.js'
 
 const MAX_CONVERSATION_TEXT = 1000
 const MIN_DESCRIPTION_LENGTH = 10
+
+export function shouldSkipSessionTitle(): boolean {
+  return (
+    isEssentialTrafficOnly() ||
+    isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE)
+  )
+}
 
 /**
  * Flatten a message array into a single text string for Haiku title input.
