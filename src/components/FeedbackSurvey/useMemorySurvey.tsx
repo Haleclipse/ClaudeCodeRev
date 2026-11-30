@@ -104,6 +104,7 @@ export function useMemorySurvey(
   state:
     | 'closed'
     | 'open'
+    | 'pending'
     | 'thanks'
     | 'transcript_prompt'
     | 'submitting'
@@ -111,6 +112,7 @@ export function useMemorySurvey(
   lastResponse: FeedbackSurveyResponse | null
   evaluation: MemoryEvaluation | null
   handleSelect: (selected: FeedbackSurveyResponse) => void
+  handleUndo: () => void
   handleTranscriptSelect: (selected: TranscriptShareResponse) => void
 } {
   // Track assistant message UUIDs that were already evaluated so we don't
@@ -250,15 +252,21 @@ export function useMemorySurvey(
     [],
   )
 
-  const { state, lastResponse, open, handleSelect, handleTranscriptSelect } =
-    useSurveyState({
-      hideThanksAfterMs: HIDE_THANKS_AFTER_MS,
-      onOpen,
-      onSelect,
-      shouldShowTranscriptPrompt,
-      onTranscriptPromptShown,
-      onTranscriptSelect,
-    })
+  const {
+    state,
+    lastResponse,
+    open,
+    handleSelect,
+    handleUndo,
+    handleTranscriptSelect,
+  } = useSurveyState({
+    hideThanksAfterMs: HIDE_THANKS_AFTER_MS,
+    onOpen,
+    onSelect,
+    shouldShowTranscriptPrompt,
+    onTranscriptPromptShown,
+    onTranscriptSelect,
+  })
 
   const lastAssistant = useMemo(
     () => getLastAssistantMessage(messages),
@@ -378,6 +386,7 @@ export function useMemorySurvey(
     lastResponse,
     evaluation,
     handleSelect,
+    handleUndo,
     handleTranscriptSelect,
   }
 }

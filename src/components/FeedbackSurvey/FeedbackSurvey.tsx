@@ -3,7 +3,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useInput } from '../../ink.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import {
   FeedbackSurveyView,
   isValidResponseInput,
@@ -22,12 +23,14 @@ type Props = {
   state:
     | 'closed'
     | 'open'
+    | 'pending'
     | 'thanks'
     | 'transcript_prompt'
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
   handleSelect: (selected: FeedbackSurveyResponse) => void
+  handleUndo: () => void
   handleTranscriptSelect?: (selected: TranscriptShareResponse) => void
   inputValue: string
   setInputValue: (value: string) => void
@@ -41,6 +44,7 @@ export function FeedbackSurvey({
   state,
   lastResponse,
   handleSelect,
+  handleUndo,
   handleTranscriptSelect,
   inputValue,
   setInputValue,
@@ -50,6 +54,10 @@ export function FeedbackSurvey({
 }: Props): React.ReactNode {
   if (state === 'closed') {
     return null
+  }
+
+  if (state === 'pending') {
+    return <FeedbackSurveyPending lastResponse={lastResponse} onUndo={handleUndo} />
   }
 
   if (state === 'thanks') {
@@ -124,6 +132,43 @@ export function FeedbackSurvey({
       setInputValue={setInputValue}
       message={message}
     />
+  )
+}
+
+const RESPONSE_LABELS = {
+  bad: 'Bad',
+  fine: 'Fine',
+  good: 'Good',
+} as const
+
+type PendingProps = {
+  lastResponse: FeedbackSurveyResponse | null
+  onUndo: () => void
+}
+
+function FeedbackSurveyPending({
+  lastResponse,
+  onUndo,
+}: PendingProps): React.ReactNode {
+  useInput((_input, key, event) => {
+    if (key.escape) {
+      onUndo()
+      event.stopImmediatePropagation()
+    }
+  })
+
+  const label =
+    lastResponse && lastResponse !== 'dismissed'
+      ? RESPONSE_LABELS[lastResponse]
+      : ''
+
+  return (
+    <Box marginTop={1}>
+      <Text dimColor>
+        Feedback: <Text color="text">{label}</Text> ·{' '}
+        <KeyboardShortcutHint chord="escape" action="undo" />
+      </Text>
+    </Box>
   )
 }
 

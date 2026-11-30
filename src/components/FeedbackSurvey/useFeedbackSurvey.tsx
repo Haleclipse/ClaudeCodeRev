@@ -61,12 +61,14 @@ export function useFeedbackSurvey(
   state:
     | 'closed'
     | 'open'
+    | 'pending'
     | 'thanks'
     | 'transcript_prompt'
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
-  handleSelect: (selected: FeedbackSurveyResponse) => boolean
+  handleSelect: (selected: FeedbackSurveyResponse) => void
+  handleUndo: () => void
   handleTranscriptSelect: (selected: TranscriptShareResponse) => void
 } {
   const lastAssistantMessageIdRef = useRef('unknown')
@@ -284,15 +286,21 @@ export function useFeedbackSurvey(
     [surveyType],
   )
 
-  const { state, lastResponse, open, handleSelect, handleTranscriptSelect } =
-    useSurveyState({
-      hideThanksAfterMs: config.hideThanksAfterMs,
-      onOpen,
-      onSelect,
-      shouldShowTranscriptPrompt,
-      onTranscriptPromptShown,
-      onTranscriptSelect,
-    })
+  const {
+    state,
+    lastResponse,
+    open,
+    handleSelect,
+    handleUndo,
+    handleTranscriptSelect,
+  } = useSurveyState({
+    hideThanksAfterMs: config.hideThanksAfterMs,
+    onOpen,
+    onSelect,
+    shouldShowTranscriptPrompt,
+    onTranscriptPromptShown,
+    onTranscriptSelect,
+  })
 
   const currentModel = getMainLoopModel()
   const isModelAllowed = useMemo(() => {
@@ -420,5 +428,11 @@ export function useFeedbackSurvey(
     }
   }, [shouldOpen, open])
 
-  return { state, lastResponse, handleSelect, handleTranscriptSelect }
+  return {
+    state,
+    lastResponse,
+    handleSelect,
+    handleUndo,
+    handleTranscriptSelect,
+  }
 }

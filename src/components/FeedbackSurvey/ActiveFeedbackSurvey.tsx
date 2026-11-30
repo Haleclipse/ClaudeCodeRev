@@ -7,13 +7,16 @@ type SurveyState = FeedbackSurveyProps['state']
 
 type Survey = Pick<
   FeedbackSurveyProps,
-  'state' | 'lastResponse' | 'handleSelect' | 'handleTranscriptSelect'
+  'state' | 'lastResponse' | 'handleSelect' | 'handleUndo' | 'handleTranscriptSelect'
 >
 
 type ActiveSurvey = 'postCompact' | 'memory' | 'feedback' | 'frustration'
 
 type Props = {
-  postCompactSurvey: Pick<Survey, 'state' | 'lastResponse' | 'handleSelect'>
+  postCompactSurvey: Pick<
+    Survey,
+    'state' | 'lastResponse' | 'handleSelect' | 'handleUndo'
+  >
   memorySurvey: Survey
   feedbackSurvey: Survey
   frustrationDetection: Pick<Survey, 'state' | 'handleTranscriptSelect'>
@@ -58,6 +61,7 @@ export function ActiveFeedbackSurvey({
           state={postCompactSurvey.state}
           lastResponse={postCompactSurvey.lastResponse}
           handleSelect={postCompactSurvey.handleSelect}
+          handleUndo={postCompactSurvey.handleUndo}
           inputValue={inputValue}
           setInputValue={setInputValue}
           onRequestFeedback={handleSurveyRequestFeedback}
@@ -69,6 +73,7 @@ export function ActiveFeedbackSurvey({
           state={memorySurvey.state}
           lastResponse={memorySurvey.lastResponse}
           handleSelect={memorySurvey.handleSelect}
+          handleUndo={memorySurvey.handleUndo}
           handleTranscriptSelect={memorySurvey.handleTranscriptSelect}
           inputValue={inputValue}
           setInputValue={setInputValue}
@@ -83,6 +88,7 @@ export function ActiveFeedbackSurvey({
           state={feedbackSurvey.state}
           lastResponse={feedbackSurvey.lastResponse}
           handleSelect={feedbackSurvey.handleSelect}
+          handleUndo={feedbackSurvey.handleUndo}
           handleTranscriptSelect={feedbackSurvey.handleTranscriptSelect}
           inputValue={inputValue}
           setInputValue={setInputValue}
@@ -96,6 +102,7 @@ export function ActiveFeedbackSurvey({
           state={frustrationDetection.state}
           lastResponse={null}
           handleSelect={() => {}}
+          handleUndo={() => {}}
           handleTranscriptSelect={frustrationDetection.handleTranscriptSelect}
           inputValue={inputValue}
           setInputValue={setInputValue}

@@ -44,12 +44,14 @@ export function usePostCompactSurvey(
   state:
     | 'closed'
     | 'open'
+    | 'pending'
     | 'thanks'
     | 'transcript_prompt'
     | 'submitting'
     | 'submitted'
   lastResponse: FeedbackSurveyResponse | null
   handleSelect: (selected: FeedbackSurveyResponse) => void
+  handleUndo: () => void
 } {
   const [gateEnabled, setGateEnabled] = useState<boolean | null>(null)
   const seenCompactBoundaries = useRef<Set<string>>(new Set())
@@ -90,7 +92,7 @@ export function usePostCompactSurvey(
     [],
   )
 
-  const { state, lastResponse, open, handleSelect } = useSurveyState({
+  const { state, lastResponse, open, handleSelect, handleUndo } = useSurveyState({
     hideThanksAfterMs: HIDE_THANKS_AFTER_MS,
     onOpen,
     onSelect,
@@ -183,5 +185,5 @@ export function usePostCompactSurvey(
     open,
   ])
 
-  return { state, lastResponse, handleSelect }
+  return { state, lastResponse, handleSelect, handleUndo }
 }
