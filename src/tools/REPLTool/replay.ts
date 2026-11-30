@@ -1,3 +1,4 @@
+import type { ToolUseBlock } from '@anthropic-ai/sdk/resources/index.mjs'
 import * as vm from 'vm'
 import type { Message } from '../../types/message.js'
 import { count } from '../../utils/array.js'
@@ -56,7 +57,10 @@ function getReplToolUses(message: Message): { id: string; code: string }[] {
   const content = message.message.content
   if (!Array.isArray(content)) return []
   return content
-    .filter(block => block.type === 'tool_use' && block.name === REPL_TOOL_NAME)
+    .filter(
+      (block): block is ToolUseBlock =>
+        block.type === 'tool_use' && block.name === REPL_TOOL_NAME,
+    )
     .map(block => ({
       id: block.id,
       code: getStringProp(block.input, 'code'),

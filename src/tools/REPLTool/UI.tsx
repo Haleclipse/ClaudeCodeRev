@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { Text } from '../../ink.js'
+import type { ToolProgressData } from '../../Tool.js'
 import type { ProgressMessage } from '../../types/message.js'
 import type { ReplProgressData } from './types.js'
 
@@ -12,10 +13,10 @@ export function renderToolUseMessage(
 }
 
 export function renderToolUseProgressMessage(
-  progressMessages: ProgressMessage<ReplProgressData>[],
+  progressMessages: ProgressMessage<ToolProgressData>[],
   _options: { verbose: boolean },
 ): React.ReactNode {
-  const latest = progressMessages.at(-1)?.data
+  const latest = progressMessages.at(-1)?.data as ReplProgressData | undefined
   return (
     <MessageResponse>
       <Text dimColor>{latest ? `Running ${latest.toolName}…` : 'Working…'}</Text>

@@ -358,7 +358,7 @@ export const REPLTool = buildTool({
         ),
       ),
     )
-    const getInnerToolCalls = () => {
+    const getInnerToolCalls = (): Output['innerToolCalls'] => {
       return
     }
     const handleToolProgress = (progress: {
