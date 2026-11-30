@@ -19,6 +19,7 @@ import type {
   AgentDefinition,
   CustomAgentDefinition,
 } from '../tools/AgentTool/loadAgentsDir.js'
+import { REPL_TOOL_NAME } from '../tools/REPLTool/constants.js'
 import { asAgentId } from '../types/ids.js'
 import type { Message } from '../types/message.js'
 import { createAbortController } from '../utils/abortController.js'
@@ -329,6 +330,35 @@ export function startBackgroundSession({
         }
 
         if (
+          event.type === 'progress' &&
+          event.data.type === 'repl_tool_call' &&
+          event.data.phase === 'start'
+        ) {
+          recentActivities.push({
+            toolName: event.data.toolName,
+            input: event.data.toolInput as Record<string, unknown>,
+          })
+          if (recentActivities.length > MAX_RECENT_ACTIVITIES) {
+            recentActivities.shift()
+          }
+          const latestActivity = recentActivities.at(-1)
+          taskRegistry.update<LocalMainSessionTaskState>(taskId, task => {
+            if (task.progress?.recentActivities?.at(-1) === latestActivity) {
+              return task
+            }
+            return {
+              ...task,
+              progress: {
+                tokenCount,
+                toolUseCount: toolCount,
+                recentActivities: [...recentActivities],
+              },
+            }
+          })
+          continue
+        }
+
+        if (
           event.type !== 'user' &&
           event.type !== 'assistant' &&
           event.type !== 'system'
@@ -352,6 +382,7 @@ export function startBackgroundSession({
               tokenCount += roughTokenCountEstimation(block.text)
             } else if (block.type === 'tool_use') {
               toolCount++
+              if (block.name === REPL_TOOL_NAME) continue
               const activity: ToolActivity = {
                 toolName: block.name,
                 input: block.input as Record<string, unknown>,

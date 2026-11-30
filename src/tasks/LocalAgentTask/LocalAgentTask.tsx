@@ -16,6 +16,7 @@ import type { Tools } from '../../Tool.js'
 import { findToolByName } from '../../Tool.js'
 import type { AgentToolResult } from '../../tools/AgentTool/agentToolUtils.js'
 import type { AgentDefinition } from '../../tools/AgentTool/loadAgentsDir.js'
+import { REPL_TOOL_NAME } from '../../tools/REPLTool/constants.js'
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from '../../tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { asAgentId } from '../../types/ids.js'
 import type { Message } from '../../types/message.js'
@@ -100,6 +101,27 @@ export function updateProgressFromMessage(
   resolveActivityDescription?: ActivityDescriptionResolver,
   tools?: Tools,
 ): void {
+  if (
+    message.type === 'progress' &&
+    message.data.type === 'repl_tool_call' &&
+    message.data.phase === 'start'
+  ) {
+    const { toolName, toolInput } = message.data
+    const classification = tools
+      ? getToolSearchOrReadInfo(toolName, toolInput, tools)
+      : undefined
+    tracker.recentActivities.push({
+      toolName,
+      input: toolInput,
+      activityDescription: resolveActivityDescription?.(toolName, toolInput),
+      isSearch: classification?.isSearch,
+      isRead: classification?.isRead,
+    })
+    if (tracker.recentActivities.length > MAX_RECENT_ACTIVITIES) {
+      tracker.recentActivities.shift()
+    }
+    return
+  }
   if (message.type !== 'assistant') {
     return
   }
@@ -115,6 +137,7 @@ export function updateProgressFromMessage(
     tracker.toolUseCount++
     // Omit StructuredOutput from preview - it's an internal tool
     if (content.name === SYNTHETIC_OUTPUT_TOOL_NAME) continue
+    if (content.name === REPL_TOOL_NAME) continue
     const input = content.input as Record<string, unknown>
     const classification = tools
       ? getToolSearchOrReadInfo(content.name, input, tools)
