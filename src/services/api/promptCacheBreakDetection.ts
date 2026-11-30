@@ -1,6 +1,7 @@
 import type { BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import { createPatch } from 'diff'
+import { readFileSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { AgentId } from 'src/types/ids.js'
@@ -9,12 +10,15 @@ import type {
   Message,
   UserMessage,
 } from 'src/types/message.js'
+import { getSessionId } from 'src/bootstrap/state.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
 import { djb2Hash } from 'src/utils/hash.js'
+import { lazySchema } from 'src/utils/lazySchema.js'
 import { logError } from 'src/utils/log.js'
 import { getClaudeTempDir } from 'src/utils/permissions/filesystem.js'
-import { jsonStringify } from 'src/utils/slowOperations.js'
+import { jsonParse, jsonStringify } from 'src/utils/slowOperations.js'
+import { z } from 'zod'
 import type { QuerySource } from '../../constants/querySource.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -119,6 +123,82 @@ type PendingChanges = {
 }
 
 const previousStateBySource = new Map<string, PreviousState>()
+
+function isCoworkPersistEnabled(): boolean {
+  return isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
+}
+
+function getCacheBreakStatePath(): string {
+  return join(getClaudeTempDir(), `cache-break-state-${getSessionId()}.json`)
+}
+
+const persistedStateSchema = lazySchema(() =>
+  z.record(
+    z.string(),
+    z.object({
+      systemHash: z.number(),
+      toolsHash: z.number(),
+      cacheControlHash: z.number(),
+      toolNames: z.array(z.string()),
+      perToolHashes: z.record(z.string(), z.number()),
+      perBlockHashes: z.array(z.number()),
+      perBlockLengths: z.array(z.number()),
+      systemCharCount: z.number(),
+      model: z.string(),
+      fastMode: z.boolean(),
+      globalCacheStrategy: z.string(),
+      betas: z.array(z.string()),
+      autoModeActive: z.boolean(),
+      isUsingOverage: z.boolean(),
+      cachedMCEnabled: z.boolean(),
+      effortValue: z.string(),
+      extraBodyHash: z.number(),
+      callCount: z.number(),
+      prevCacheReadTokens: z.number().nullable(),
+      cacheDeletionsPending: z.boolean(),
+      messageHashes: z.array(z.number()),
+    }),
+  ),
+)
+
+let persistedStateLoaded = false
+
+function loadPersistedCacheBreakState(): void {
+  if (persistedStateLoaded || !isCoworkPersistEnabled()) return
+  persistedStateLoaded = true
+  try {
+    const raw = readFileSync(getCacheBreakStatePath(), 'utf8')
+    const parsed = persistedStateSchema().safeParse(jsonParse(raw))
+    if (!parsed.success) return
+    for (const [key, state] of Object.entries(parsed.data)) {
+      if (previousStateBySource.has(key)) continue
+      previousStateBySource.set(key, {
+        ...state,
+        pendingChanges: null,
+        buildDiffableContent: () => '',
+      })
+    }
+  } catch {}
+}
+
+let persistChain: Promise<void> = Promise.resolve()
+
+function persistCacheBreakState(): void {
+  if (!isCoworkPersistEnabled()) return
+  try {
+    const serialized: Record<string, unknown> = {}
+    for (const [key, state] of previousStateBySource) {
+      const { buildDiffableContent, pendingChanges, ...persistable } = state
+      serialized[key] = persistable
+    }
+    const path = getCacheBreakStatePath()
+    const content = jsonStringify(serialized)
+    persistChain = persistChain
+      .then(() => mkdir(getClaudeTempDir(), { recursive: true }))
+      .then(() => writeFile(path, content))
+      .catch(() => {})
+  } catch {}
+}
 
 // Cap the number of tracked sources to prevent unbounded memory growth.
 // Each entry stores a ~300KB+ diffableContent string (serialized system prompt
@@ -375,6 +455,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       ? computeMessageHashes(messagesForAPI)
       : []
 
+    loadPersistedCacheBreakState()
     const prev = previousStateBySource.get(key)
 
     if (!prev) {
@@ -409,6 +490,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         perBlockHashes: computeBlockHashes(),
         perBlockLengths: computeBlockLengths(),
       })
+      persistCacheBreakState()
       return
     }
 
@@ -544,6 +626,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     prev.extraBodyHash = extraBodyHash
     prev.messageHashes = messageHashes
     prev.buildDiffableContent = lazyDiffableContent
+    persistCacheBreakState()
   } catch (e: unknown) {
     logError(e)
   }
@@ -562,16 +645,16 @@ export async function checkResponseForCacheBreak(
   agentId?: AgentId,
   requestId?: string | null,
 ): Promise<void> {
+  const key = getTrackingKey(querySource, agentId)
+  if (!key) return
+
+  const state = previousStateBySource.get(key)
+  if (!state) return
+
+  // Skip excluded models (e.g., haiku has different caching behavior)
+  if (isExcludedModel(state.model)) return
+
   try {
-    const key = getTrackingKey(querySource, agentId)
-    if (!key) return
-
-    const state = previousStateBySource.get(key)
-    if (!state) return
-
-    // Skip excluded models (e.g., haiku has different caching behavior)
-    if (isExcludedModel(state.model)) return
-
     const prevCacheRead = state.prevCacheReadTokens
     state.prevCacheReadTokens = cacheReadTokens
 
@@ -800,6 +883,8 @@ export async function checkResponseForCacheBreak(
     state.pendingChanges = null
   } catch (e: unknown) {
     logError(e)
+  } finally {
+    persistCacheBreakState()
   }
 }
 
@@ -816,6 +901,7 @@ export function notifyCacheDeletion(
   const state = key ? previousStateBySource.get(key) : undefined
   if (state) {
     state.cacheDeletionsPending = true
+    persistCacheBreakState()
   }
 }
 
@@ -832,15 +918,19 @@ export function notifyCompaction(
   const state = key ? previousStateBySource.get(key) : undefined
   if (state) {
     state.prevCacheReadTokens = null
+    persistCacheBreakState()
   }
 }
 
 export function cleanupAgentTracking(agentId: AgentId): void {
   previousStateBySource.delete(agentId)
+  persistCacheBreakState()
 }
 
 export function resetPromptCacheBreakDetection(): void {
   previousStateBySource.clear()
+  persistedStateLoaded = false
+  persistCacheBreakState()
 }
 
 async function writeCacheBreakDiff(
