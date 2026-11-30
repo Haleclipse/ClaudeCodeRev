@@ -1,8 +1,13 @@
 import chalk from 'chalk'
 import * as React from 'react'
+import { useState } from 'react'
+import { getTotalOutputTokens } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
+import { Select } from '../../components/CustomSelect/select.js'
+import { Dialog } from '../../components/design-system/Dialog.js'
 import { ModelPicker } from '../../components/ModelPicker.js'
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js'
+import { Box, Text } from '../../ink.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -26,6 +31,7 @@ import {
 import {
   getDefaultMainLoopModelSetting,
   isOpus1mMergeEnabled,
+  parseUserSpecifiedModel,
   renderDefaultModelSetting,
 } from '../../utils/model/model.js'
 import { isModelAllowed } from '../../utils/model/modelAllowlist.js'
@@ -43,6 +49,10 @@ function ModelPickerWrapper({
   const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
   const isFastMode = useAppState(s => s.fastMode)
   const setAppState = useSetAppState()
+  const [pendingSwitch, setPendingSwitch] = useState<{
+    model: string | null
+    effort: EffortLevel | undefined
+  } | null>(null)
 
   function handleCancel(): void {
     logEvent('tengu_model_command_menu', {
@@ -56,6 +66,21 @@ function ModelPickerWrapper({
   }
 
   function handleSelect(
+    model: string | null,
+    effort: EffortLevel | undefined,
+  ): void {
+    if (
+      getTotalOutputTokens() > 0 &&
+      resolveModelForCompare(model) !==
+        resolveModelForCompare(mainLoopModelForSession ?? mainLoopModel)
+    ) {
+      setPendingSwitch({ model, effort })
+      return
+    }
+    applyModelSelection(model, effort)
+  }
+
+  function applyModelSelection(
     model: string | null,
     effort: EffortLevel | undefined,
   ): void {
@@ -115,6 +140,18 @@ function ModelPickerWrapper({
     }
 
     onDone(message)
+  }
+
+  if (pendingSwitch) {
+    return (
+      <ModelSwitchConfirm
+        toModel={pendingSwitch.model}
+        onConfirm={() =>
+          applyModelSelection(pendingSwitch.model, pendingSwitch.effort)
+        }
+        onCancel={() => setPendingSwitch(null)}
+      />
+    )
   }
 
   return (
@@ -253,6 +290,51 @@ function SetModelAndClose({
   }, [model, onDone, setAppState])
 
   return null
+}
+
+function ModelSwitchConfirm({
+  toModel,
+  onConfirm,
+  onCancel,
+}: {
+  toModel: string | null
+  onConfirm: () => void
+  onCancel: () => void
+}): React.ReactNode {
+  return (
+    <Dialog
+      title="Switch model?"
+      subtitle="Your next response will be slower and use more tokens"
+      color="warning"
+      onCancel={onCancel}
+      hideInputGuide
+    >
+      <Box flexDirection="column" gap={1}>
+        <Text>
+          This conversation is cached for the current model. Switching to{' '}
+          <Text bold>{renderModelLabel(toModel)}</Text> means the full history
+          gets re-read on your next message.
+        </Text>
+        <Select
+          options={[
+            {
+              label: `Yes, switch to ${renderModelLabel(toModel)}`,
+              value: 'yes',
+            },
+            { label: 'No, go back', value: 'no' },
+          ]}
+          onChange={value => (value === 'yes' ? onConfirm() : onCancel())}
+          onCancel={onCancel}
+        />
+      </Box>
+    </Dialog>
+  )
+}
+
+// Normalizes a model setting so the picked model and the session's current
+// model can be compared as the same underlying model.
+function resolveModelForCompare(model: string | null): string {
+  return parseUserSpecifiedModel(model ?? getDefaultMainLoopModelSetting())
 }
 
 function isKnownAlias(model: string): boolean {
