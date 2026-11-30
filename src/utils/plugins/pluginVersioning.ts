@@ -19,7 +19,7 @@ import { getHeadForDir } from '../git/gitFilesystem.js'
 import {
   GIT_NO_PROMPT_ENV,
   GIT_SSH_BATCH_MODE_ARGS,
-} from '../git/noPromptEnv.js'
+} from './gitNonInteractive.js'
 import type { PluginManifest, PluginSource } from './schemas.js'
 
 /**
