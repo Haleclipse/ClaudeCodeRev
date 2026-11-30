@@ -1022,6 +1022,12 @@ export async function performMCPOAuthFlow(
       onAuthorizationUrl,
       options?.skipBrowserOpen,
     )
+    const hasConfiguredScopes = Boolean(
+      serverConfig.oauth?.scopes || serverConfig.oauth?.authServerMetadataUrl,
+    )
+    if (wwwAuthParams.scope && !hasConfiguredScopes) {
+      provider.markStepUpPending(wwwAuthParams.scope)
+    }
 
     // Fetch and store OAuth metadata for scope information
     try {
@@ -1909,20 +1915,35 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
   }
 
   async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
+    const configuredScope = this._pendingStepUpScope
+      ? undefined
+      : this.serverConfig.oauth?.scopes ||
+        (this.serverConfig.oauth?.authServerMetadataUrl
+          ? getScopeFromMetadata(this._metadata)
+          : undefined)
     const requestedScope = authorizationUrl.searchParams.get('scope')
+    const effectiveScope = configuredScope ?? requestedScope
+    if (effectiveScope !== requestedScope) {
+      logMCPDebug(
+        this.serverName,
+        `Overrode authorization scope from ${requestedScope || 'NONE'} to configured: ${effectiveScope}`,
+      )
+    }
     const scopeWithOfflineAccess = withOfflineAccessScope(
-      requestedScope,
+      effectiveScope,
       this._metadata,
     )
     if (
-      scopeWithOfflineAccess !== requestedScope &&
-      scopeWithOfflineAccess !== null
+      scopeWithOfflineAccess !== null &&
+      scopeWithOfflineAccess !== requestedScope
     ) {
       authorizationUrl.searchParams.set('scope', scopeWithOfflineAccess)
-      logMCPDebug(
-        this.serverName,
-        'Appended offline_access to authorization scope',
-      )
+      if (scopeWithOfflineAccess !== configuredScope) {
+        logMCPDebug(
+          this.serverName,
+          'Appended offline_access to authorization scope',
+        )
+      }
     }
 
     // Store the authorization URL
@@ -1961,8 +1982,9 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     // which calls redirectToAuthorization with the new scope. We persist it
     // so the next performMCPOAuthFlow can use it without an extra probe request.
     // Guard with !handleRedirection to avoid persisting during normal auth flows
-    // (where the scope may come from metadata scopes_supported rather than a 401).
-    if (this._scopes && !this.handleRedirection) {
+    // (where the scope may come from metadata scopes_supported rather than a 401),
+    // and only while a step-up is pending (_pendingStepUpScope).
+    if (this._scopes && !this.handleRedirection && this._pendingStepUpScope) {
       const storage = getSecureStorage()
       const existingData = storage.read() || {}
       const serverKey = getServerKey(this.serverName, this.serverConfig)
