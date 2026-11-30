@@ -48,31 +48,42 @@ const COMPACTABLE_TOOLS = new Set<string>([
 
 // Lazy-initialized cached MC module and state to avoid importing in external builds.
 // The imports and state live inside feature() checks for dead code elimination.
-let cachedMCModule: typeof import('./cachedMicrocompact.js') | null = null
-let cachedMCState: import('./cachedMicrocompact.js').CachedMCState | null = null
-let pendingCacheEdits:
-  | import('./cachedMicrocompact.js').CacheEditsBlock
-  | null = null
+type MicrocompactState = {
+  cachedMCModule: typeof import('./cachedMicrocompact.js') | null
+  cachedMCState: import('./cachedMicrocompact.js').CachedMCState | null
+  pendingCacheEdits: import('./cachedMicrocompact.js').CacheEditsBlock | null
+}
+
+function createMicrocompactState(): MicrocompactState {
+  return {
+    cachedMCModule: null,
+    cachedMCState: null,
+    pendingCacheEdits: null,
+  }
+}
+
+const microcompactState = createMicrocompactState()
 
 async function getCachedMCModule(): Promise<
   typeof import('./cachedMicrocompact.js')
 > {
-  if (!cachedMCModule) {
-    cachedMCModule = await import('./cachedMicrocompact.js')
+  if (!microcompactState.cachedMCModule) {
+    microcompactState.cachedMCModule = await import('./cachedMicrocompact.js')
   }
-  return cachedMCModule
+  return microcompactState.cachedMCModule
 }
 
 function ensureCachedMCState(): import('./cachedMicrocompact.js').CachedMCState {
-  if (!cachedMCState && cachedMCModule) {
-    cachedMCState = cachedMCModule.createCachedMCState()
+  if (!microcompactState.cachedMCState && microcompactState.cachedMCModule) {
+    microcompactState.cachedMCState =
+      microcompactState.cachedMCModule.createCachedMCState()
   }
-  if (!cachedMCState) {
+  if (!microcompactState.cachedMCState) {
     throw new Error(
       'cachedMCState not initialized — getCachedMCModule() must be called first',
     )
   }
-  return cachedMCState
+  return microcompactState.cachedMCState
 }
 
 /**
@@ -83,8 +94,8 @@ function ensureCachedMCState(): import('./cachedMicrocompact.js').CachedMCState 
 export function consumePendingCacheEdits():
   | import('./cachedMicrocompact.js').CacheEditsBlock
   | null {
-  const edits = pendingCacheEdits
-  pendingCacheEdits = null
+  const edits = microcompactState.pendingCacheEdits
+  microcompactState.pendingCacheEdits = null
   return edits
 }
 
@@ -93,10 +104,10 @@ export function consumePendingCacheEdits():
  * original positions for cache hits.
  */
 export function getPinnedCacheEdits(): import('./cachedMicrocompact.js').PinnedCacheEdits[] {
-  if (!cachedMCState) {
+  if (!microcompactState.cachedMCState) {
     return []
   }
-  return cachedMCState.pinnedEdits
+  return microcompactState.cachedMCState.pinnedEdits
 }
 
 /**
@@ -107,8 +118,8 @@ export function pinCacheEdits(
   userMessageIndex: number,
   block: import('./cachedMicrocompact.js').CacheEditsBlock,
 ): void {
-  if (cachedMCState) {
-    cachedMCState.pinnedEdits.push({ userMessageIndex, block })
+  if (microcompactState.cachedMCState) {
+    microcompactState.cachedMCState.pinnedEdits.push({ userMessageIndex, block })
   }
 }
 
@@ -117,16 +128,19 @@ export function pinCacheEdits(
  * Called after a successful API response.
  */
 export function markToolsSentToAPIState(): void {
-  if (cachedMCState && cachedMCModule) {
-    cachedMCModule.markToolsSentToAPI(cachedMCState)
+  if (microcompactState.cachedMCState && microcompactState.cachedMCModule) {
+    microcompactState.cachedMCModule.markToolsSentToAPI(
+      microcompactState.cachedMCState,
+    )
   }
 }
 
 export function resetMicrocompactState(): void {
-  if (cachedMCState && cachedMCModule) {
-    cachedMCModule.resetCachedMCState(cachedMCState)
+  const state = microcompactState
+  if (state.cachedMCState && state.cachedMCModule) {
+    state.cachedMCModule.resetCachedMCState(state.cachedMCState)
   }
-  pendingCacheEdits = null
+  state.pendingCacheEdits = null
 }
 
 // Helper to calculate tool result tokens
@@ -319,7 +333,7 @@ async function cachedMicrocompactPath(
     // Create and queue the cache_edits block for the API layer
     const cacheEdits = mod.createCacheEditsBlock(state, toolsToDelete)
     if (cacheEdits) {
-      pendingCacheEdits = cacheEdits
+      microcompactState.pendingCacheEdits = cacheEdits
     }
 
     logForDebugging(
