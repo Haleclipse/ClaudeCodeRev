@@ -1628,8 +1628,8 @@ export function ManagePlugins({
     if (row?.kind !== 'item') return
     const added = !favoriteIds.has(row.item.id)
     toggleFavorite(row.item.id)
-    // Starring moves the item up into Favorites (or back down), shifting
-    // everything in the main list by one row
+    // Starring adds a copy to the Favorites section above (unstarring removes
+    // it), shifting the main and disabled rows by one
     if (row.section === 'main' || row.section === 'disabled') {
       setSelectedIndex(index => index + (added ? 1 : -1))
     }

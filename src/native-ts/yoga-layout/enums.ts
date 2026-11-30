@@ -1,8 +1,8 @@
 /**
  * Yoga enums — ported from yoga-layout/src/generated/YGEnums.ts
- * Declared as TS enums so the bundler inlines each member as a number literal
- * at its use sites (including through re-exports) and drops the enum objects;
- * `as const` objects are not inlined.
+ * TS enums: the bundler inlines each member as a number literal at its use
+ * sites (including through re-exports) and drops the enum objects; `as const`
+ * objects are not inlined.
  * Values match upstream exactly so callers don't change.
  */
 

@@ -90,7 +90,7 @@ export async function loadStartupToolsAndAgents({
     activeAgents: getActiveAgentsFromList(allAgents),
   }
 
-  // Look up main thread agent from CLI flag or settings
+  // Look up main thread agent from the CLI flag
   const mainThreadAgentDefinition = findStartupAgent(
     agentDefinitions.activeAgents,
     agentSetting,
