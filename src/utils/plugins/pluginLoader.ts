@@ -93,6 +93,10 @@ import {
 } from './dependencyResolver.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { checkGitAvailable } from './gitAvailability.js'
+import {
+  GIT_NO_PROMPT_ENV,
+  GIT_SSH_BATCH_MODE_ARGS,
+} from './gitNonInteractive.js'
 import { getInMemoryInstalledPlugins } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import {
@@ -103,8 +107,6 @@ import {
   isSourceInBlocklist,
 } from './marketplaceHelpers.js'
 import {
-  GIT_NO_PROMPT_ENV,
-  GIT_SSH_BATCH_MODE_ARGS,
   getMarketplaceCacheOnly,
   getPluginByIdCacheOnly,
   loadKnownMarketplacesConfigSafe,

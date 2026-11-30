@@ -46,6 +46,7 @@ import {
 } from './hooks.js'
 import { containsPathTraversal } from './path.js'
 import { getPlatform } from './platform.js'
+import { GIT_NO_PROMPT_ENV } from './plugins/gitNonInteractive.js'
 import {
   getInitialSettings,
   getRelativeSettingsFilePathForSource,
@@ -229,15 +230,6 @@ type WorktreeCreateResult =
       baseBranch: string
       existed: false
     }
-
-// Env vars to prevent git/SSH from prompting for credentials (which hangs the CLI).
-// GIT_TERMINAL_PROMPT=0 prevents git from opening /dev/tty for credential prompts.
-// GIT_ASKPASS='' disables askpass GUI programs.
-// stdin: 'ignore' closes stdin so interactive prompts can't block.
-const GIT_NO_PROMPT_ENV = {
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_ASKPASS: '',
-}
 
 function worktreesDir(repoRoot: string): string {
   return join(repoRoot, '.claude', 'worktrees')
