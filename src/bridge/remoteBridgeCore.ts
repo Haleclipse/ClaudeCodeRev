@@ -80,6 +80,7 @@ import type { ReplBridgeHandle, BridgeState } from './replBridge.js'
 import type { Message } from '../types/message.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type {
+  SDKControlPermissionRequest,
   SDKControlRequest,
   SDKControlResponse,
 } from '../entrypoints/sdk/controlTypes.js'
@@ -916,7 +917,7 @@ export async function initEnvLessBridgeCore(
         return
       }
       const event = { ...request, session_id: sessionId }
-      const req = request.request
+      const req = request.request as SDKControlPermissionRequest
       if (req.subtype === 'can_use_tool') {
         let details: RequiresActionDetails | undefined
         if (
