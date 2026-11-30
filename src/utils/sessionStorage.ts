@@ -584,6 +584,10 @@ export function setSessionFileForTesting(path: string): void {
   getProject().sessionFile = path
 }
 
+export function getCurrentSessionFile(): string | null {
+  return getProject().sessionFile
+}
+
 type InternalEventWriter = (
   eventType: string,
   payload: Record<string, unknown>,
@@ -614,7 +618,7 @@ type SessionMirror = (filePath: string, entries: unknown[]) => void
  * (stream-json with --session-mirror emits them as transcript_mirror frames).
  */
 export function setSessionMirror(mirror: SessionMirror): void {
-  getProject().setMirror(mirror)
+  getProject().addMirror(mirror)
 }
 
 export function fireSessionMirror(filePath: string, entries: unknown[]): void {
@@ -679,7 +683,7 @@ class Project {
   private internalEventWriter: InternalEventWriter | null = null
   private internalEventReader: InternalEventReader | null = null
   private internalSubagentEventReader: InternalEventReader | null = null
-  private mirror: SessionMirror | undefined
+  private mirrors: SessionMirror[] = []
   private pendingWriteCount: number = 0
   private flushResolvers: Array<() => void> = []
   // Per-file write queues. Each entry carries a resolve callback so
@@ -692,32 +696,35 @@ class Project {
   private activeDrain: Promise<void> | null = null
   private FLUSH_INTERVAL_MS = 100
   private readonly MAX_CHUNK_BYTES = 100 * 1024 * 1024
+  private bytesSinceMetadataReAppend = 0
 
   constructor() {}
 
   /** @internal Reset flush/queue state for testing. */
   _resetFlushState(): void {
     this.pendingWriteCount = 0
+    this.bytesSinceMetadataReAppend = 0
     this.flushResolvers = []
     if (this.flushTimer) clearTimeout(this.flushTimer)
     this.flushTimer = null
     this.activeDrain = null
     this.writeQueues = new Map()
-    this.mirror = undefined
+    this.mirrors = []
   }
 
-  setMirror(mirror: SessionMirror): void {
-    this.mirror = mirror
+  addMirror(mirror: SessionMirror): void {
+    this.mirrors.push(mirror)
   }
 
   fireMirror(filePath: string, entries: unknown[]): void {
-    if (!this.mirror) return
-    try {
-      this.mirror(filePath, entries)
-    } catch (e) {
-      logForDebugging(`[SessionMirror] mirror failed for ${filePath}: ${e}`, {
-        level: 'error',
-      })
+    for (const mirror of this.mirrors) {
+      try {
+        mirror(filePath, entries)
+      } catch (e) {
+        logForDebugging(`[SessionMirror] mirror failed for ${filePath}: ${e}`, {
+          level: 'error',
+        })
+      }
     }
   }
 
@@ -786,6 +793,9 @@ class Project {
       await mkdir(dirname(filePath), { recursive: true, mode: 0o700 })
       await fsAppendFile(filePath, data, { mode: 0o600 })
     }
+    if (filePath === this.sessionFile) {
+      this.bytesSinceMetadataReAppend += Buffer.byteLength(data, 'utf8')
+    }
   }
 
   private async drainWriteQueue(): Promise<void> {
@@ -799,7 +809,8 @@ class Project {
       try {
         let content = ''
         let chunkStart = 0
-        const mirrored: Entry[] | undefined = this.mirror ? [] : undefined
+        const mirrored: Entry[] | undefined =
+          this.mirrors.length > 0 ? [] : undefined
 
         for (let i = 0; i < batch.length; i++) {
           const { entry } = batch[i]!
@@ -846,11 +857,20 @@ class Project {
         this.writeQueues.delete(filePath)
       }
     }
+
+    if (this.bytesSinceMetadataReAppend >= LITE_READ_BUF_SIZE / 2) {
+      try {
+        this.reAppendSessionMetadata()
+      } catch (err) {
+        logError(err)
+      }
+    }
   }
 
   resetSessionFile(): void {
     this.sessionFile = null
     this.pendingEntries = []
+    this.bytesSinceMetadataReAppend = 0
   }
 
   /**
@@ -885,6 +905,8 @@ class Project {
     if (!this.sessionFile) return
     const sessionId = getSessionId() as UUID
     if (!sessionId) return
+
+    this.bytesSinceMetadataReAppend = 0
 
     // One sync tail read to refresh SDK-mutable fields. Same
     // LITE_READ_BUF_SIZE window readLiteMetadata uses. Empty string on
