@@ -59,7 +59,7 @@ import {
   getBridgeTokenOverride,
 } from './bridgeConfig.js'
 import { isBridgeEnabledBlocking, isCseShimEnabled } from './bridgeEnabled.js'
-import { updateBridgeSessionTitle } from './createSession.js'
+import { getBridgeSession, updateBridgeSessionTitle } from './createSession.js'
 import { logBridgeSkip } from './debugUtils.js'
 import { syncTranscriptToServer } from './persistenceSync.js'
 import { initEnvLessBridgeCore } from './remoteBridgeCore.js'
@@ -347,6 +347,10 @@ export async function initReplBridge(
   let userMessageCount = 0
   let lastBridgeSessionId: string | undefined
   let genSeq = 0
+  // Set when the remote session's title differs from every title written by
+  // this side (edited on the web): auto-derivation then stops for that session.
+  let lockedBridgeSessionId: string | undefined
+  const writtenTitles = new Set([title])
   const patch = (
     derived: string,
     bridgeSessionId: string,
@@ -354,6 +358,7 @@ export async function initReplBridge(
   ): void => {
     hasTitle = true
     title = derived
+    writtenTitles.add(derived)
     logForDebugging(
       `[bridge:repl] derived title from message ${atCount}: ${derived}`,
     )
@@ -370,20 +375,31 @@ export async function initReplBridge(
     const gen = ++genSeq
     const atCount = userMessageCount
     void generateSessionTitle(input, AbortSignal.timeout(15_000)).then(
-      generated => {
-        if (
-          generated &&
-          gen === genSeq &&
-          lastBridgeSessionId === bridgeSessionId &&
-          !getCurrentSessionTitle(getSessionId())
-        ) {
-          patch(generated, bridgeSessionId, atCount)
+      async generated => {
+        const isStale = () =>
+          gen !== genSeq ||
+          lastBridgeSessionId !== bridgeSessionId ||
+          getCurrentSessionTitle(getSessionId())
+        if (!generated || isStale()) return
+        const session = await getBridgeSession(bridgeSessionId, {
+          baseUrl,
+          getAccessToken: getBridgeAccessToken,
+        }).catch(() => null)
+        if (isStale()) return
+        if (session?.title && !writtenTitles.has(session.title)) {
+          lockedBridgeSessionId = bridgeSessionId
+          return
         }
+        patch(generated, bridgeSessionId, atCount)
       },
     )
   }
   const onUserMessage = (text: string, bridgeSessionId: string): boolean => {
-    if (hasExplicitTitle || getCurrentSessionTitle(getSessionId())) {
+    if (
+      hasExplicitTitle ||
+      lockedBridgeSessionId === bridgeSessionId ||
+      getCurrentSessionTitle(getSessionId())
+    ) {
       return true
     }
     // v1 env-lost re-creates the session with a new ID. Reset the count so
