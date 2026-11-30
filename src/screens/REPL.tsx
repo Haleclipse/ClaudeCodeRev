@@ -166,7 +166,7 @@ import {
 import { useCostSummary } from '../costHook.js'
 import { useFpsMetrics } from '../context/fpsMetrics.js'
 import { MessageRatingProvider } from '../components/messageRating.js'
-import { TinyMemoryRatingHandler } from '../components/messages/RecalledMemorySynthesis.js'
+import { TinyMemoryRatingListener } from '../components/messages/RecalledMemorySynthesis.js'
 import { isTinyMemoryEnabled } from '../memdir/paths.js'
 import { useAfterFirstRender } from '../hooks/useAfterFirstRender.js'
 import { useDeferredHookMessages } from '../hooks/useDeferredHookMessages.js'
@@ -6365,7 +6365,7 @@ export function REPL({
                 cursorNavRef={cursorNavRef}
               />
               {isTinyMemoryEnabled() && isFullscreenEnvEnabled() && (
-                <TinyMemoryRatingHandler
+                <TinyMemoryRatingListener
                   messages={messages}
                   inputValue={inputValue}
                   setInputValue={setInputValue}

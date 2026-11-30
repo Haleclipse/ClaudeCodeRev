@@ -332,7 +332,7 @@ export function isSyntheticMessage(message: Message): boolean {
   )
 }
 
-function isVirtualMessage(message: Message): boolean {
+export function isVirtualMessage(message: Message): boolean {
   return (
     (message.type === 'user' || message.type === 'assistant') &&
     message.isVirtual === true

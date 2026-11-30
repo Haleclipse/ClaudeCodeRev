@@ -31,7 +31,7 @@ import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import {
   extractTeammateTranscriptsFromTasks,
   getTranscriptPath,
-  loadAllSubagentTranscripts,
+  loadAllSubagentTranscriptsFromDisk,
 } from '../utils/sessionStorage.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { firstLineOf } from '../utils/stringUtils.js'
@@ -235,7 +235,7 @@ export function Feedback({
     const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
 
     const [diskTranscripts, rawTranscriptJsonl] = await Promise.all([
-      loadAllSubagentTranscripts(),
+      loadAllSubagentTranscriptsFromDisk(),
       loadRawTranscriptJsonl(),
     ])
     const teammateTranscripts =

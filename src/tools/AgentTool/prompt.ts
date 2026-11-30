@@ -68,7 +68,7 @@ export function shouldInjectAgentListInMessages(): boolean {
  * Subagents start cold and re-derive context, which is the expensive path on
  * smaller plans.
  */
-function shouldSteerAgentCost(): boolean {
+export function shouldSteerAgentCost(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return true
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_AGENT_COST_STEER)) return false
   if (getSubscriptionType() !== 'pro') return false
