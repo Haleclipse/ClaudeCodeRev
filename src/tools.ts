@@ -11,12 +11,9 @@ import { NotebookEditTool } from './tools/NotebookEditTool/NotebookEditTool.js'
 import { WebFetchTool } from './tools/WebFetchTool/WebFetchTool.js'
 import { TaskStopTool } from './tools/TaskStopTool/TaskStopTool.js'
 import { BriefTool } from './tools/BriefTool/BriefTool.js'
+import { REPLTool } from './tools/REPLTool/REPLTool.js'
 // Dead code elimination: conditional import for ant-only tools
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
-const REPLTool =
-  process.env.USER_TYPE === 'ant'
-    ? require('./tools/REPLTool/REPLTool.js').REPLTool
-    : null
 const SuggestBackgroundPRTool =
   process.env.USER_TYPE === 'ant'
     ? require('./tools/SuggestBackgroundPRTool/SuggestBackgroundPRTool.js')
@@ -236,7 +233,7 @@ export function getAllBaseTools(): Tools {
       ? [getTeamCreateTool(), getTeamDeleteTool()]
       : []),
     ...(VerifyPlanExecutionTool ? [VerifyPlanExecutionTool] : []),
-    ...(REPLTool ? [REPLTool] : []),
+    REPLTool,
     ...(WorkflowTool ? [WorkflowTool] : []),
     ...cronTools,
     ...gatedToolsAfterCron,
@@ -287,7 +284,7 @@ export const getTools = (
     // return REPL (plus Edit and Write, which REPL mode leaves direct)
     // instead of the raw primitives. Matches the non-bare path below which
     // also hides REPL_ONLY_TOOLS when REPL is enabled.
-    if (isReplModeEnabled() && !options?.skipReplFilter && REPLTool) {
+    if (isReplModeEnabled() && !options?.skipReplFilter) {
       const replSimple: Tool[] = [REPLTool, FileEditTool, FileWriteTool]
       if (
         feature('COORDINATOR_MODE') &&

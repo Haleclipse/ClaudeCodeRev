@@ -82,6 +82,7 @@ import type { QuerySource } from './constants/querySource.js'
 import type { SDKStatus } from './entrypoints/agentSdkTypes.js'
 import type { AppState } from './state/AppState.js'
 import type { ReplContext } from './state/AppStateStore.js'
+import type { ReplHydration } from './tools/REPLTool/types.js'
 import type { WebBrowserSlice } from './state/webBrowserState.js'
 import type {
   HookProgress,
@@ -362,9 +363,10 @@ export type ToolUseContext = {
   /** When true, preserve toolUseResult on messages even for subagents.
    * Used by in-process teammates whose transcripts are viewable by the user. */
   preserveToolUseResults?: boolean
-  /** Set by the REPL screen; runAgent copies `override.replHydration` into
-   * the subagent context when given. Nothing reads it in external builds. */
-  replHydration?: { kind: 'resume' }
+  /** Set by the REPL screen and by AgentTool's fork path; runAgent copies
+   * `override.replHydration` into the subagent context when given. The REPL
+   * tool reads it when it creates a VM context. */
+  replHydration?: ReplHydration
   /** Local denial tracking state for async subagents whose setAppState is a
    *  no-op. Without this, the denial counter never accumulates and the
    *  fallback-to-prompting threshold is never reached. Mutable — the
@@ -415,6 +417,7 @@ export type ToolResult<T> = {
     | AttachmentMessage
     | SystemMessage
   )[]
+  newTools?: Tools
   // contextModifier is only honored for tools that aren't concurrency safe.
   contextModifier?: (context: ToolUseContext) => ToolUseContext
   /** MCP protocol metadata (structuredContent, _meta) to pass through to SDK consumers */
