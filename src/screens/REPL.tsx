@@ -253,6 +253,7 @@ import {
   persistPermissionUpdate,
 } from '../utils/permissions/PermissionUpdate.js'
 import { getSandboxNetworkDecisionForMode } from '../utils/permissions/PermissionMode.js'
+import { classifySandboxNetworkAccess } from '../utils/permissions/yoloClassifier.js'
 import { buildPermissionUpdates } from '../components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.js'
 import { stripDangerousPermissionsForAutoMode } from '../utils/permissions/permissionSetup.js'
 import {
@@ -1270,6 +1271,8 @@ export function REPL({
       allowedAgentTypes: resolved.allowedAgentTypes,
     }
   }, [mainThreadAgentDefinition, mergedTools])
+  const toolsRef = useRef(tools)
+  toolsRef.current = tools
 
   // Tools for rendering/export only. In REPL mode the primitives (Read,
   // Bash, …) are hidden from the model but still appear as tool_use blocks
@@ -3137,13 +3140,28 @@ export function REPL({
 
   const sandboxAskCallback: SandboxAskCallback = useCallback(
     async (hostPattern: NetworkHostPattern) => {
+      const state = store.getState()
       const { mode, isBypassPermissionsModeAvailable } =
-        store.getState().toolPermissionContext
-      const autoDecision = getSandboxNetworkDecisionForMode(
-        mode,
-        isBypassPermissionsModeAvailable,
-      )
-      if (autoDecision !== null) return autoDecision
+        state.toolPermissionContext
+      switch (
+        getSandboxNetworkDecisionForMode(mode, isBypassPermissionsModeAvailable)
+      ) {
+        case 'allow':
+          return true
+        case 'deny':
+          return false
+        case 'classify':
+          return classifySandboxNetworkAccess(
+            hostPattern.host,
+            hostPattern.port,
+            messagesRef.current,
+            toolsRef.current,
+            state.toolPermissionContext,
+            new AbortController().signal,
+          )
+        case 'ask':
+          break
+      }
       // If running as a swarm worker, forward the request to the leader via mailbox
       if (isAgentSwarmsEnabled() && isSwarmWorker()) {
         const requestId = generateSandboxRequestId()
