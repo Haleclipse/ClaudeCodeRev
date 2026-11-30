@@ -114,6 +114,7 @@ import {
 import {
   buildImageToolResult,
   isImageOutput,
+  MIN_BLOCKED_SLEEP_SECONDS,
   resetCwdIfOutsideProject,
   resizeShellImageOutput,
   stdErrAppendShellResetMessage,
@@ -507,7 +508,7 @@ function isAutobackgroundingAllowed(command: string): boolean {
 
 /**
  * Detect standalone or leading `sleep N` patterns that should use Monitor
- * instead. Catches `sleep 5`, `sleep 5 && check`, `sleep 5; check` — but
+ * instead. Catches `sleep 30`, `sleep 30 && check`, `sleep 30; check` — but
  * not sleep inside pipelines, subshells, or scripts (those are fine).
  */
 export function detectBlockedSleepPattern(command: string): string | null {
@@ -516,11 +517,10 @@ export function detectBlockedSleepPattern(command: string): string | null {
 
   const first = parts[0]?.trim() ?? ''
   // Bare `sleep N` or `sleep N.N` as the first subcommand.
-  // Float durations (sleep 0.5) are allowed — those are legit pacing, not polls.
-  const m = /^sleep\s+(\d+)\s*$/.exec(first)
+  const m = /^sleep\s+(\d+(?:\.\d+)?)\s*$/.exec(first)
   if (!m) return null
-  const secs = parseInt(m[1]!, 10)
-  if (secs < 2) return null // sub-2s sleeps are fine (rate limiting, pacing)
+  const secs = parseFloat(m[1]!)
+  if (secs < MIN_BLOCKED_SLEEP_SECONDS) return null
 
   // `sleep N` alone → "what are you waiting for?"
   // `sleep N && check` → "use Monitor { command: check }"
@@ -712,9 +712,17 @@ export const BashTool = buildTool({
       const prefix = permissionRuleExtractPrefix(pattern)
       return subcommands.some(cmd => {
         if (prefix !== null) {
-          return cmd === prefix || cmd.startsWith(`${prefix} `)
+          return (
+            cmd === prefix ||
+            cmd.startsWith(`${prefix} `) ||
+            cmd === `xargs ${prefix}` ||
+            cmd.startsWith(`xargs ${prefix} `)
+          )
         }
-        return matchWildcardPattern(pattern, cmd)
+        return (
+          matchWildcardPattern(pattern, cmd) ||
+          matchWildcardPattern(`xargs ${pattern}`, cmd)
+        )
       })
     }
   },
@@ -782,7 +790,7 @@ export const BashTool = buildTool({
       if (sleepPattern !== null) {
         return {
           result: false,
-          message: `Blocked: ${sleepPattern}. Run blocking commands in the background with run_in_background: true — you'll get a completion notification when done. For streaming events (watching logs, polling APIs), use the Monitor tool. If you genuinely need a delay (rate limiting, deliberate pacing), keep it under 2 seconds.`,
+          message: `Blocked: ${sleepPattern}. To wait for a condition, use Monitor with an until-loop (e.g. \`until <check>; do sleep 2; done\`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.`,
           errorCode: 10,
         }
       }
@@ -1005,10 +1013,11 @@ export const BashTool = buildTool({
       }
 
       // Annotate output with sandbox violations if any (stderr is in stdout)
+      const rawOutput = result.stdout || ''
       const outputWithSbFailures =
         SandboxManager.annotateStderrWithSandboxFailures(
           input.command,
-          result.stdout || '',
+          rawOutput,
         )
 
       if (result.preSpawnError) {
@@ -1023,6 +1032,7 @@ export const BashTool = buildTool({
           outputWithSbFailures,
           result.code,
           result.interrupted,
+          outputWithSbFailures !== rawOutput,
         )
       }
       wasInterrupted = result.interrupted

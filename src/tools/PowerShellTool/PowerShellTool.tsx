@@ -73,6 +73,7 @@ import { BackgroundHint } from '../BashTool/UI.js'
 import {
   buildImageToolResult,
   isImageOutput,
+  MIN_BLOCKED_SLEEP_SECONDS,
   resetCwdIfOutsideProject,
   resizeShellImageOutput,
   stdErrAppendShellResetMessage,
@@ -224,7 +225,7 @@ function isAutobackgroundingAllowed(command: string): boolean {
  * PS-flavored port of BashTool's detectBlockedSleepPattern.
  * Catches `Start-Sleep N`, `Start-Sleep -Seconds N`, `sleep N` (built-in alias)
  * as the first statement. Does NOT block `Start-Sleep -Milliseconds` (sub-second
- * pacing is fine) or float seconds (legit rate limiting).
+ * pacing is fine) or durations under MIN_BLOCKED_SLEEP_SECONDS.
  */
 export function detectBlockedSleepPattern(command: string): string | null {
   // First statement only — split on PS statement separators: `;`, `|`,
@@ -239,12 +240,13 @@ export function detectBlockedSleepPattern(command: string): string | null {
       ?.trim() ?? ''
   // Match: Start-Sleep N, Start-Sleep -Seconds N, Start-Sleep -s N, sleep N
   // (case-insensitive; -Seconds can be abbreviated to -s per PS convention)
-  const m = /^(?:start-sleep|sleep)(?:\s+-s(?:econds)?)?\s+(\d+)\s*$/i.exec(
-    first,
-  )
+  const m =
+    /^(?:start-sleep|sleep)(?:\s+-s(?:econds)?)?\s+(\d+(?:\.\d+)?)\s*$/i.exec(
+      first,
+    )
   if (!m) return null
-  const secs = parseInt(m[1]!, 10)
-  if (secs < 2) return null // sub-2s sleeps are fine (rate limiting, pacing)
+  const secs = parseFloat(m[1]!)
+  if (secs < MIN_BLOCKED_SLEEP_SECONDS) return null
 
   const rest = command
     .trim()
@@ -515,7 +517,7 @@ export const PowerShellTool = buildTool({
       if (sleepPattern !== null) {
         return {
           result: false,
-          message: `Blocked: ${sleepPattern}. Run blocking commands in the background with run_in_background: true — you'll get a completion notification when done. For streaming events (watching logs, polling APIs), use the Monitor tool. If you genuinely need a delay (rate limiting, deliberate pacing), keep it under 2 seconds.`,
+          message: `Blocked: ${sleepPattern}. To wait for a condition, use Monitor with an until-loop (e.g. \`until <check>; do sleep 2; done\` — Monitor runs bash). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.`,
           errorCode: 10,
         }
       }

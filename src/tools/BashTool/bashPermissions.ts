@@ -938,7 +938,10 @@ function filterRulesByContentsMatchingInput(
               return false
             }
             // In prefix mode (after splitting), wildcards can safely match subcommands
-            return matchWildcardPattern(bashRule.pattern, cmdToMatch)
+            return (
+              matchWildcardPattern(bashRule.pattern, cmdToMatch) ||
+              matchWildcardPattern(`xargs ${bashRule.pattern}`, cmdToMatch)
+            )
         }
       })
     })
