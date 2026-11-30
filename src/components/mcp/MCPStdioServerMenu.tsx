@@ -19,6 +19,7 @@ import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { Table } from '../design-system/Table.js'
 import { Spinner } from '../Spinner.js'
 import { CapabilitiesSection } from './CapabilitiesSection.js'
 import type { StdioServerInfo } from './types.js'
@@ -135,42 +136,45 @@ export function MCPStdioServerMenu({
         </Box>
 
         <Box flexDirection="column" gap={0}>
-          <Box>
-            <Text bold>Status: </Text>
-            {server.client.type === 'disabled' ? (
-              <Text>{color('inactive', theme)(figures.radioOff)} disabled</Text>
-            ) : server.client.type === 'connected' ? (
-              <Text>{color('success', theme)(figures.tick)} connected</Text>
-            ) : server.client.type === 'pending' ? (
-              <>
-                <Text dimColor>{figures.radioOff}</Text>
-                <Text> connecting…</Text>
-              </>
-            ) : (
-              <Text>{color('error', theme)(figures.cross)} failed</Text>
-            )}
-          </Box>
-
-          <Box>
-            <Text bold>Command: </Text>
-            <Text dimColor>{server.config.command}</Text>
-          </Box>
-
-          {server.config.args && server.config.args.length > 0 && (
-            <Box>
-              <Text bold>Args: </Text>
-              <Text dimColor>{server.config.args.join(' ')}</Text>
-            </Box>
-          )}
-
-          <Box>
-            <Text bold>Config location: </Text>
-            <Text dimColor>
-              {describeMcpConfigFilePath(
-                getMcpConfigByName(server.name)?.scope ?? 'dynamic',
+          <Table box="plain" columns={[{ bold: true }, {}]}>
+            <Table.Row>
+              <>Status:</>
+              {server.client.type === 'disabled' ? (
+                <Text>
+                  {color('inactive', theme)(figures.radioOff)} disabled
+                </Text>
+              ) : server.client.type === 'connected' ? (
+                <Text>{color('success', theme)(figures.tick)} connected</Text>
+              ) : server.client.type === 'pending' ? (
+                <Text>
+                  <Text dimColor>{figures.radioOff}</Text> connecting…
+                </Text>
+              ) : (
+                <Text>{color('error', theme)(figures.cross)} failed</Text>
               )}
-            </Text>
-          </Box>
+            </Table.Row>
+
+            <Table.Row>
+              <>Command:</>
+              <Text dimColor>{server.config.command}</Text>
+            </Table.Row>
+
+            {server.config.args && server.config.args.length > 0 && (
+              <Table.Row>
+                <>Args:</>
+                <Text dimColor>{server.config.args.join(' ')}</Text>
+              </Table.Row>
+            )}
+
+            <Table.Row>
+              <>Config location:</>
+              <Text dimColor>
+                {describeMcpConfigFilePath(
+                  getMcpConfigByName(server.name)?.scope ?? 'dynamic',
+                )}
+              </Text>
+            </Table.Row>
+          </Table>
 
           {server.client.type === 'connected' && (
             <CapabilitiesSection

@@ -1,4 +1,3 @@
-import figures from 'figures'
 import * as React from 'react'
 import { Suspense, use } from 'react'
 import { getSessionId } from '../../bootstrap/state.js'
@@ -24,6 +23,8 @@ import {
 } from '../../utils/status.js'
 import type { ThemeName } from '../../utils/theme.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
+import { Table } from '../design-system/Table.js'
 
 type Props = {
   context: LocalJSXCommandContext
@@ -140,14 +141,14 @@ export function Status({
         {sections.map(
           (properties, i) =>
             properties.length > 0 && (
-              <Box key={i} flexDirection="column">
+              <Table key={i} box="plain" columns={[{ bold: true }, {}]}>
                 {properties.map(({ label, value }, j) => (
-                  <Box key={j} flexDirection="row" gap={1} flexShrink={0}>
-                    {label !== undefined && <Text bold>{label}:</Text>}
+                  <Table.Row key={j}>
+                    <>{label !== undefined ? `${label}:` : ''}</>
                     <PropertyValue value={value} />
-                  </Box>
+                  </Table.Row>
                 ))}
-              </Box>
+              </Table>
             ),
         )}
 
@@ -179,7 +180,7 @@ function Diagnostics({
       <Text bold>System diagnostics</Text>
       {diagnostics.map((diagnostic, i) => (
         <Box key={i} flexDirection="row" gap={1} paddingX={1}>
-          <Text color="error">{figures.warning}</Text>
+          <StatusIcon status="warning" />
           {typeof diagnostic === 'string' ? (
             <Text wrap="wrap">{diagnostic}</Text>
           ) : (
