@@ -110,7 +110,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   KAIROS_CHANNELS: true, // official 2.1.88: gates the channel components present in its sourcemap
   KAIROS_DREAM: true, // official 2.1.97: on (the /dream skill module is in the bundle — registerDreamSkill, tengu_kairos_dream, tengu_dream_invoked; 2.1.88–2.1.96 off: dream.ts is a generated stub)
   KAIROS_GITHUB_WEBHOOKS: isDev,
-  KAIROS_PUSH_NOTIFICATION: isDev,
+  KAIROS_PUSH_NOTIFICATION: true, // official 2.1.110: on (PushNotificationTool and the push-notification settings text are in the bundle — "Allow Claude to push to your mobile de…", "Push to your mobile device when a perm…")
   LODESTONE: true, // official 2.1.88: gated modules present in its sourcemap
   MONITOR_TOOL: true, // official 2.1.98: on (the Monitor tool is in the bundle — MonitorTool definition, "Monitor started", the monitor-kind shell notifications; 2.1.88–2.1.97 off: MonitorTool / MonitorPermissionRequest are null)
   MONITOR_MCP: isDev, // official 2.1.98: off (MonitorMcpTask / MonitorMcpDetailDialog stay null and runAgent does not call killMonitorMcpTasksForAgent although MONITOR_TOOL is on); flag name invented
