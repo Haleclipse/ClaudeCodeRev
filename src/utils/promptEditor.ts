@@ -159,9 +159,10 @@ function buildEditorContextBlock(lastResponse: string): string {
     lines = lines.slice(-MAX_CONTEXT_LINES)
     lines.unshift('… (earlier output truncated)')
   }
+  const quoted = lines.map(line => (line ? `# ${line}` : '#')).join('\n')
   return (
     "# ─── Claude's last response (for reference; removed on save) ───\n" +
-    `${lines.map(line => (line ? `# ${line}` : '#')).join('\n')}\n${CONTEXT_SEPARATOR}\n\n`
+    `${quoted}\n${CONTEXT_SEPARATOR}\n\n`
   )
 }
 
