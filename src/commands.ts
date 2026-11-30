@@ -178,7 +178,7 @@ import memoize from 'lodash-es/memoize.js'
 import { isUsing3PServices, isClaudeAISubscriber } from './utils/auth.js'
 import { isFirstPartyAnthropicBaseUrl } from './utils/model/providers.js'
 import env from './commands/env/index.js'
-import exit from './commands/exit/index.js'
+import exit, { exitNonInteractive } from './commands/exit/index.js'
 import update from './commands/update/index.js'
 import exportCommand from './commands/export/index.js'
 import model from './commands/model/index.js'
@@ -697,12 +697,17 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
  */
 export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   compact, // Shrink context — useful mid-session from a phone
+  autocompactNonInteractive,
   clear, // Wipe transcript
   cost, // Show session cost
+  contextNonInteractive,
   summary, // Summarize conversation
   files, // List tracked files
+  exitNonInteractive,
   resetLimitsNonInteractive,
   ...(recapCommand ? [recapCommand] : []),
+  ...(peersCmd ? [peersCmd] : []),
+  reloadPlugins,
 ])
 
 /**
