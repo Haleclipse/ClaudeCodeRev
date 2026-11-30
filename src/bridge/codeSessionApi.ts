@@ -123,7 +123,7 @@ export type RemoteCredentials = {
 /** /bridge failure that retrying can't fix (the device must be enrolled). */
 export type TerminalCredentialsFailure = {
   terminal: true
-  reason: 'untrusted_device'
+  reason: 'untrusted_device' | 'session_stale_relogin'
 }
 
 export function isTerminalCredentialsFailure(
@@ -136,19 +136,22 @@ export function isTerminalCredentialsFailure(
 function isUntrustedDeviceError(
   data: unknown,
   detail: string | undefined,
-): boolean {
+): TerminalCredentialsFailure['reason'] | undefined {
   if (
     data !== null &&
     typeof data === 'object' &&
     'error' in data &&
     data.error !== null &&
     typeof data.error === 'object' &&
-    'resource' in data.error &&
-    data.error.resource === 'untrusted_device'
+    'resource' in data.error
   ) {
-    return true
+    const resource = data.error.resource
+    if (resource === 'untrusted_device' || resource === 'session_stale_relogin')
+      return resource
+    return
   }
-  return detail?.includes('trusted device') ?? false
+  if (detail?.includes('trusted device')) return 'untrusted_device'
+  return
 }
 
 export async function fetchRemoteCredentials(
@@ -186,11 +189,9 @@ export async function fetchRemoteCredentials(
     logForDebugging(
       `[code-session] /bridge failed ${response.status}${detail ? `: ${detail}` : ''}`,
     )
-    if (
-      response.status === 403 &&
-      isUntrustedDeviceError(response.data, detail)
-    ) {
-      return { terminal: true, reason: 'untrusted_device' }
+    if (response.status === 403) {
+      const reason = isUntrustedDeviceError(response.data, detail)
+      if (reason) return { terminal: true, reason }
     }
     return null
   }

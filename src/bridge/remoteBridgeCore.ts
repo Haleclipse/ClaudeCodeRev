@@ -87,7 +87,6 @@ import type {
 import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
 
 const ANTHROPIC_VERSION = '2023-06-01'
-const UNTRUSTED_DEVICE_MESSAGE = 'run /login to enroll this device'
 
 // Telemetry discriminator for ws_connected. 'initial' is the default and
 // never passed to rebuildTransport (which can only be called post-init);
@@ -246,14 +245,14 @@ export async function initEnvLessBridgeCore(
   )
   if (!credentials || isTerminalCredentialsFailure(credentials)) {
     const failureMessage = credentials
-      ? UNTRUSTED_DEVICE_MESSAGE
+      ? getCredentialsFailureMessage(credentials)
       : 'Remote credentials fetch failed — see debug log'
     logForDebugging(
       `[remote-bridge] Creds failed; onStateChange ${onStateChange ? 'set' : 'UNSET'}, msg="${failureMessage}"`,
     )
     onStateChange?.('failed', failureMessage)
     logBridgeSkip(
-      credentials ? 'v2_remote_creds_untrusted_device' : 'v2_remote_creds_failed',
+      credentials ? `v2_remote_creds_${credentials.reason}` : 'v2_remote_creds_failed',
       undefined,
       true,
     )
@@ -424,7 +423,8 @@ export async function initEnvLessBridgeCore(
           )
           if (!fresh || tornDown) return
           if (isTerminalCredentialsFailure(fresh)) {
-            if (!tornDown) onStateChange?.('failed', UNTRUSTED_DEVICE_MESSAGE)
+            if (!tornDown)
+              onStateChange?.('failed', getCredentialsFailureMessage(fresh))
             return
           }
           await rebuildTransport(fresh, 'proactive_refresh')
@@ -649,7 +649,8 @@ export async function initEnvLessBridgeCore(
         return
       }
       if (isTerminalCredentialsFailure(fresh)) {
-        if (!tornDown) onStateChange?.('failed', UNTRUSTED_DEVICE_MESSAGE)
+        if (!tornDown)
+          onStateChange?.('failed', getCredentialsFailureMessage(fresh))
         return
       }
       // If 401 interrupted the initial flush, writeBatch may have silently
@@ -1029,6 +1030,17 @@ async function withRetry<T>(
   return null
 }
 
+function getCredentialsFailureMessage(
+  failure: TerminalCredentialsFailure,
+): string | undefined {
+  switch (failure.reason) {
+    case 'untrusted_device':
+      return 'run /login to enroll this device'
+    case 'session_stale_relogin':
+      return 'session expired for trusted-device check — run /login to re-authenticate'
+  }
+}
+
 // Moved to codeSessionApi.ts so the SDK /bridge subpath can bundle them
 // without pulling in this file's heavy CLI tree (analytics, transport).
 export {
@@ -1061,10 +1073,14 @@ export async function fetchRemoteCredentials(
     timeoutMs,
     token,
   )
-  // Terminal failure with the gate on: drop the memoized token and re-read
-  // the keychain. Retry once if the token changed; a retry with no result
-  // keeps the first result.
-  if (isTerminalCredentialsFailure(creds) && isTrustedDeviceGateEnabled()) {
+  // Untrusted-device failure with the gate on: drop the memoized token and
+  // re-read the keychain. Retry once if the token changed; a retry with no
+  // result keeps the first result.
+  if (
+    isTerminalCredentialsFailure(creds) &&
+    creds.reason === 'untrusted_device' &&
+    isTrustedDeviceGateEnabled()
+  ) {
     clearTrustedDeviceTokenCache()
     const freshToken = getTrustedDeviceToken()
     if (freshToken !== token) {
@@ -1085,7 +1101,9 @@ export async function fetchRemoteCredentials(
   // Untrusted device is only terminal while the trusted-device gate is on;
   // otherwise it's an ordinary failure.
   if (isTerminalCredentialsFailure(creds)) {
-    return isTrustedDeviceGateEnabled() ? creds : null
+    if (creds.reason === 'untrusted_device' && !isTrustedDeviceGateEnabled())
+      return null
+    return creds
   }
   return getBridgeBaseUrlOverride()
     ? { ...creds, api_base_url: baseUrl }
