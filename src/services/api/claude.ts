@@ -235,7 +235,7 @@ import {
 import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
-  getAssistantMessageFromError,
+  getAssistantMessageFromErrorWithStatus,
   getErrorMessageIfRefusal,
   isAfkModeBetaRejected,
   type RefusalStopDetails,
@@ -1094,7 +1094,7 @@ async function* queryModel(
     ).activated
   ) {
     logEvent('tengu_off_switch_query', {})
-    yield getAssistantMessageFromError(
+    yield getAssistantMessageFromErrorWithStatus(
       new Error(CUSTOM_OFF_SWITCH_MESSAGE),
       options.model,
     )
@@ -3002,7 +3002,7 @@ async function* queryModel(
           return
         }
 
-        yield getAssistantMessageFromError(error, errorModel, {
+        yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
           messages,
           messagesForAPI,
         })
@@ -3060,7 +3060,7 @@ async function* queryModel(
         return
       }
 
-      yield getAssistantMessageFromError(error, errorModel, {
+      yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
         messages,
         messagesForAPI,
       })
