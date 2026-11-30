@@ -191,7 +191,6 @@ import { useTeammateViewAutoExit } from '../hooks/useTeammateViewAutoExit.js'
 import { errorMessage, toError } from '../utils/errors.js'
 import { isHumanTurn } from '../utils/messagePredicates.js'
 import { logError } from '../utils/log.js'
-import { createReplContextSetter } from '../state/replContexts.js'
 // Dead code elimination: conditional imports
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 const useVoiceIntegration: typeof import('../hooks/useVoiceIntegration.js').useVoiceIntegration =
@@ -589,6 +588,7 @@ import { createTaskRegistry } from '../utils/task/framework.js'
 import { createSessionHooksRegistry } from '../utils/hooks/sessionHooks.js'
 import { createClassifierApprovalsSetter } from '../utils/classifierApprovals.js'
 import { makeSetWebBrowserSlice } from '../state/webBrowserState.js'
+import { createReplContextSetter } from '../state/replContexts.js'
 import type { TmuxSocket } from '../utils/tmuxSocket.js'
 
 // Stable empty array for hooks that accept MCPServerConnection[] — avoids
