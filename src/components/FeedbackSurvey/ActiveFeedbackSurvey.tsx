@@ -45,14 +45,13 @@ export function ActiveFeedbackSurvey({
   feedbackOnRequestFeedback,
 }: Props): React.ReactNode {
   const inputValue = useInputValue()
-  switch (
-    getActiveSurvey({
-      postCompact: postCompactSurvey.state,
-      memory: memorySurvey.state,
-      feedback: feedbackSurvey.state,
-      frustration: frustrationDetection.state,
-    })
-  ) {
+  const activeSurvey = getActiveSurvey({
+    postCompact: postCompactSurvey.state,
+    memory: memorySurvey.state,
+    feedback: feedbackSurvey.state,
+    frustration: frustrationDetection.state,
+  })
+  switch (activeSurvey) {
     case 'postCompact':
       return (
         <FeedbackSurvey

@@ -2426,13 +2426,14 @@ export function refreshMarketplace(
     return inFlight.promise
   }
   const listeners = onProgress ? [onProgress] : []
-  const promise = refreshMarketplaceUncoalesced(
+  const refresh = refreshMarketplaceUncoalesced(
     name,
     message => {
       for (const listener of listeners) safeCallProgress(listener, message)
     },
     options,
-  ).finally(() => inFlightMarketplaceRefreshes.delete(key))
+  )
+  const promise = refresh.finally(() => inFlightMarketplaceRefreshes.delete(key))
   inFlightMarketplaceRefreshes.set(key, { promise, listeners })
   return promise
 }

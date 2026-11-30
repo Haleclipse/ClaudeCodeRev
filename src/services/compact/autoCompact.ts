@@ -406,11 +406,12 @@ export async function autoCompactIfNeeded(
 
   // Rapid-refill breaker: count this compaction as a refill if the previous
   // one was fewer than RAPID_REFILL_TURN_THRESHOLD turns ago.
-  const consecutiveRapidRefills =
+  const isRapidRefill =
     tracking?.compacted === true &&
     tracking.turnCounter < RAPID_REFILL_TURN_THRESHOLD
-      ? (tracking?.consecutiveRapidRefills ?? 0) + 1
-      : 0
+  const consecutiveRapidRefills = isRapidRefill
+    ? (tracking?.consecutiveRapidRefills ?? 0) + 1
+    : 0
   if (consecutiveRapidRefills >= MAX_CONSECUTIVE_RAPID_REFILLS) {
     logForDebugging(
       `autocompact: rapid-refill breaker tripped — ${consecutiveRapidRefills} consecutive refills within <${RAPID_REFILL_TURN_THRESHOLD} turns each (last was ${tracking?.turnCounter} turns)`,

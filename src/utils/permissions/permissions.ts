@@ -528,12 +528,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // auto. classifierApprovable safetyChecks (sensitive-file paths) fall
       // through to the classifier — the fast-paths below naturally don't fire
       // because the tool's own checkPermissions still returns 'ask'.
-      if (
-        findSafetyCheckReason(
-          result.decisionReason,
-          reason => !reason.classifierApprovable,
-        )
-      ) {
+      const nonApprovableSafetyCheck = findSafetyCheckReason(
+        result.decisionReason,
+        reason => !reason.classifierApprovable,
+      )
+      if (nonApprovableSafetyCheck) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',

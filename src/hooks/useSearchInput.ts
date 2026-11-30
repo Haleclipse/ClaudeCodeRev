@@ -394,9 +394,8 @@ export function useSearchInput({
       ? e.text.replace(/\r\n|\r/g, '\n')
       : (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '')
     if (text.length === 0) return
-    const newCursor = Cursor.fromText(query, effectiveColumns, cursorOffset).insert(
-      text,
-    )
+    const cursor = Cursor.fromText(query, effectiveColumns, cursorOffset)
+    const newCursor = cursor.insert(text)
     setQueryState(newCursor.text)
     setCursorOffset(newCursor.offset)
   }
