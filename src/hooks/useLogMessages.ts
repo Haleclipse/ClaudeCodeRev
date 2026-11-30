@@ -1,3 +1,4 @@
+import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
 import { useEffect, useRef } from 'react'
 import { useAppState } from '../state/appStoreContext.js'
@@ -10,6 +11,11 @@ import {
   recordTranscript,
   transcriptCursorEnd,
 } from '../utils/sessionStorage.js'
+/* eslint-disable @typescript-eslint/no-require-imports */
+const skillPrefetch = feature('EXPERIMENTAL_SKILL_SEARCH')
+  ? (require('../services/skillSearch/prefetch.js') as typeof import('../services/skillSearch/prefetch.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 /**
  * Hook that logs messages to the transcript
@@ -44,6 +50,10 @@ export function useLogMessages(
   // would defeat the incremental slicing above.
   const replIdsRef = useRef(new Set<string>())
   const scannedLengthRef = useRef(0)
+
+  useEffect(() => {
+    skillPrefetch?.initSessionLog()
+  }, [])
 
   useEffect(() => {
     if (ignore) {
