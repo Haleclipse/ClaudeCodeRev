@@ -392,6 +392,24 @@ export function getRuleByContentsForToolName(
 }
 
 /**
+ * When a PermissionRequest hook allowed a tool with updatedInput, a deny or
+ * ask rule result for the rewritten input overrides it: log and return that
+ * result, otherwise null.
+ */
+export function describeRuleOverrideOfHookInput(
+  ruleResult: PermissionAskDecision | PermissionDenyDecision | null,
+  toolName: string,
+): PermissionAskDecision | PermissionDenyDecision | null {
+  if (ruleResult?.behavior === 'deny' || ruleResult?.behavior === 'ask') {
+    logForDebugging(
+      `PermissionRequest hook allowed ${toolName} with updatedInput, but ${ruleResult.behavior} rule overrides: ${ruleResult.message}`,
+    )
+    return ruleResult
+  }
+  return null
+}
+
+/**
  * Runs PermissionRequest hooks for headless/async agents that cannot show
  * permission prompts. This gives hooks an opportunity to allow or deny
  * tool use before the fallback auto-deny kicks in.
@@ -423,6 +441,24 @@ async function runPermissionRequestHooksForHeadlessAgent(
       const decision = hookResult.permissionRequestResult
       if (decision.behavior === 'allow') {
         const finalInput = decision.updatedInput ?? input
+        if (decision.updatedInput) {
+          const ruleOverride = describeRuleOverrideOfHookInput(
+            await checkRuleBasedPermissions(tool, finalInput, context),
+            tool.name,
+          )
+          if (ruleOverride) {
+            return ruleOverride.behavior === 'ask'
+              ? {
+                  behavior: 'deny',
+                  message: ruleOverride.message,
+                  decisionReason: ruleOverride.decisionReason ?? {
+                    type: 'other',
+                    reason: 'ask rule on hook-rewritten input',
+                  },
+                }
+              : ruleOverride
+          }
+        }
         // Persist permission updates if provided
         if (decision.updatedPermissions?.length) {
           const updates = decision.updatedPermissions

@@ -73,7 +73,7 @@ function handleInteractivePermission(
   // Hoisted so onDismissCheckmark (Esc during checkmark window) can also
   // remove the abort listener — not just the timer callback.
   let checkmarkAbortHandler: (() => void) | undefined
-  const bridgeRequestId = bridgeCallbacks ? randomUUID() : undefined
+  let bridgeRequestId = bridgeCallbacks ? randomUUID() : undefined
   // Hoisted so the local, hook and channel settle paths (not only abort) can
   // drop the bridge response subscription.
   let bridgeUnsubscribe: (() => void) | undefined
@@ -86,6 +86,10 @@ function handleInteractivePermission(
   const permissionPromptStartTimeMs = Date.now()
   const displayInput = result.updatedInput ?? ctx.input
   const { setClassifierApprovals } = ctx.toolUseContext
+  // Replaced when a PermissionRequest hook rewrote the input and an ask rule
+  // matched it, keeping the dialog open.
+  let decisionReason = result.decisionReason
+  let currentInput = displayInput
 
   function clearClassifierIndicator(): void {
     if (feature('BASH_CLASSIFIER')) {
@@ -152,7 +156,7 @@ function handleInteractivePermission(
       ctx.logCancelled()
       ctx.logDecision(
         { decision: 'reject', source: { type: 'user_abort' } },
-        { permissionPromptStartTimeMs },
+        { permissionPromptStartTimeMs, input: currentInput },
       )
       resolveOnce(ctx.cancelAndAbort(undefined, true))
     },
@@ -182,7 +186,7 @@ function handleInteractivePermission(
           feedback,
           permissionPromptStartTimeMs,
           contentBlocks,
-          result.decisionReason,
+          decisionReason,
         ),
       )
     },
@@ -204,7 +208,7 @@ function handleInteractivePermission(
           decision: 'reject',
           source: { type: 'user_reject', hasFeedback: !!feedback },
         },
-        { permissionPromptStartTimeMs },
+        { permissionPromptStartTimeMs, input: currentInput },
       )
       resolveOnce(ctx.cancelAndAbort(feedback, undefined, contentBlocks))
     },
@@ -431,6 +435,21 @@ function handleInteractivePermission(
         result.updatedInput,
         permissionPromptStartTimeMs,
       )
+      if (hookDecision && 'reprompted' in hookDecision) {
+        if (isResolved()) return
+        userInteracted = true
+        clearClassifierChecking(setClassifierApprovals, ctx.toolUseID)
+        clearClassifierIndicator()
+        if (bridgeCallbacks && bridgeRequestId) {
+          bridgeCallbacks.cancelRequest(bridgeRequestId)
+          bridgeRequestId = undefined
+        }
+        bridgeUnsubscribe?.()
+        channelUnsubscribe?.()
+        decisionReason = hookDecision.reprompted.decisionReason
+        currentInput = hookDecision.finalInput
+        return
+      }
       if (!hookDecision || !claim()) return
       if (bridgeCallbacks && bridgeRequestId) {
         bridgeCallbacks.cancelRequest(bridgeRequestId)

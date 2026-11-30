@@ -32,13 +32,20 @@ import {
   SUBAGENT_REJECT_MESSAGE_WITH_REASON_PREFIX,
   withMemoryCorrectionHint,
 } from '../../utils/messages.js'
-import type { PermissionDecision } from '../../utils/permissions/PermissionResult.js'
+import type {
+  PermissionAskDecision,
+  PermissionDecision,
+} from '../../utils/permissions/PermissionResult.js'
 import {
   applyPermissionUpdates,
   persistPermissionUpdates,
   supportsPersistence,
 } from '../../utils/permissions/PermissionUpdate.js'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
+import {
+  checkRuleBasedPermissions,
+  describeRuleOverrideOfHookInput,
+} from '../../utils/permissions/permissions.js'
 import {
   logPermissionDecision,
   type PermissionDecisionArgs,
@@ -225,7 +232,11 @@ function createPermissionContext(
       suggestions: PermissionUpdate[] | undefined,
       updatedInput?: Record<string, unknown>,
       permissionPromptStartTimeMs?: number,
-    ): Promise<PermissionDecision | null> {
+    ): Promise<
+      | PermissionDecision
+      | { reprompted: PermissionAskDecision; finalInput: Record<string, unknown> }
+      | null
+    > {
       for await (const hookResult of executePermissionRequestHooks(
         tool.name,
         toolUseID,
@@ -239,6 +250,30 @@ function createPermissionContext(
           const decision = hookResult.permissionRequestResult
           if (decision.behavior === 'allow') {
             const finalInput = decision.updatedInput ?? updatedInput ?? input
+            if (decision.updatedInput) {
+              const ruleOverride = describeRuleOverrideOfHookInput(
+                await checkRuleBasedPermissions(
+                  tool,
+                  finalInput,
+                  toolUseContext,
+                ),
+                tool.name,
+              )
+              if (ruleOverride?.behavior === 'deny') {
+                this.logDecision(
+                  { decision: 'reject', source: 'config' },
+                  { input: finalInput, permissionPromptStartTimeMs },
+                )
+                return ruleOverride
+              }
+              if (ruleOverride?.behavior === 'ask') {
+                this.updateQueueItem({
+                  input: finalInput,
+                  permissionResult: ruleOverride,
+                })
+                return { reprompted: ruleOverride, finalInput }
+              }
+            }
             return this.handleHookAllow(
               finalInput,
               decision.updatedPermissions ?? [],
