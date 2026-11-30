@@ -66,8 +66,8 @@ import {
   isSkillShellExecutionDisabled,
   replaceShellCommandsWithPlaceholder,
 } from '../utils/skillShellPolicy.js'
-import { internSkillContent } from '../utils/skills/contentIntern.js'
 import { registerMCPSkillBuilders } from './mcpSkillBuilders.js'
+import { internSkillContent } from '../utils/skills/contentIntern.js'
 
 export type LoadedFrom =
   | 'commands_DEPRECATED'
