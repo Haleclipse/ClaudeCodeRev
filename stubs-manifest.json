@@ -1,14 +1,14 @@
 {
   "generatedBy": "scripts/gen-stubs.ts",
-  "version": "2.1.107",
+  "version": "2.1.108",
   "summary": {
-    "sourceFiles": 2036,
-    "stubFiles": 159,
-    "gatedTargets": 123,
+    "sourceFiles": 2061,
+    "stubFiles": 157,
+    "gatedTargets": 122,
     "gatedTargetsSource": 51,
-    "gatedTargetsStub": 72,
+    "gatedTargetsStub": 71,
     "gatedTargetsMissing": 0,
-    "runtimeLazyTargets": 2,
+    "runtimeLazyTargets": 1,
     "missingExports": 1
   },
   "gated": [
@@ -56,7 +56,7 @@
       ],
       "env": [],
       "sites": [
-        "src/main.tsx:3761",
+        "src/main.tsx:3764",
         "src/utils/config.ts:38"
       ]
     },
@@ -329,8 +329,8 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:471",
-        "src/screens/REPL.tsx:475"
+        "src/screens/REPL.tsx:485",
+        "src/screens/REPL.tsx:489"
       ]
     },
     {
@@ -343,7 +343,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:213"
+        "src/screens/REPL.tsx:219"
       ]
     },
     {
@@ -553,7 +553,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:480"
+        "src/screens/REPL.tsx:494"
       ]
     },
     {
@@ -588,16 +588,16 @@
       ],
       "sites": [
         "src/QueryEngine.ts:152",
-        "src/cli/print.ts:389",
+        "src/cli/print.ts:392",
         "src/commands/clear/conversation.ts:248",
         "src/components/PromptInput/PromptInputFooterLeftSide.tsx:6",
         "src/main.tsx:145",
-        "src/screens/REPL.tsx:228",
-        "src/screens/REPL.tsx:2502",
-        "src/screens/REPL.tsx:2668",
-        "src/screens/ResumeConversation.tsx:287",
-        "src/screens/ResumeConversation.tsx:334",
-        "src/tools.ts:125",
+        "src/screens/REPL.tsx:239",
+        "src/screens/REPL.tsx:2542",
+        "src/screens/REPL.tsx:2708",
+        "src/screens/ResumeConversation.tsx:293",
+        "src/screens/ResumeConversation.tsx:340",
+        "src/tools.ts:124",
         "src/utils/systemPrompt.ts:53",
         "src/utils/toolPool.ts:23"
       ]
@@ -629,7 +629,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:220"
+        "src/screens/REPL.tsx:231"
       ]
     },
     {
@@ -644,7 +644,7 @@
       ],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:419"
+        "src/screens/REPL.tsx:433"
       ]
     },
     {
@@ -672,8 +672,8 @@
       ],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:198",
-        "src/screens/REPL.tsx:206"
+        "src/screens/REPL.tsx:204",
+        "src/screens/REPL.tsx:212"
       ]
     },
     {
@@ -801,7 +801,7 @@
       "sites": [
         "src/QueryEngine.ts:162",
         "src/components/Message.tsx:213",
-        "src/utils/messages.ts:4939"
+        "src/utils/messages.ts:4941"
       ]
     },
     {
@@ -822,9 +822,9 @@
         "src/components/ContextVisualization.tsx:29",
         "src/components/TokenWarning.tsx:104",
         "src/query.ts:23",
-        "src/screens/REPL.tsx:5135",
+        "src/screens/REPL.tsx:5179",
         "src/services/compact/autoCompact.ts:338",
-        "src/services/compact/postCompactCleanup.ts:59",
+        "src/services/compact/postCompactCleanup.ts:65",
         "src/setup.ts:298",
         "src/utils/analyzeContext.ts:1168"
       ]
@@ -857,7 +857,7 @@
       ],
       "env": [],
       "sites": [
-        "src/screens/ResumeConversation.tsx:362",
+        "src/screens/ResumeConversation.tsx:368",
         "src/utils/sessionRestore.ts:132",
         "src/utils/sessionRestore.ts:556"
       ]
@@ -874,7 +874,7 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:404",
+        "src/cli/print.ts:407",
         "src/query/stopHooks.ts:45",
         "src/utils/backgroundHousekeeping.ts:7"
       ]
@@ -892,7 +892,7 @@
       "env": [],
       "sites": [
         "src/services/compact/compact.ts:7",
-        "src/utils/attachments.ts:209"
+        "src/utils/attachments.ts:213"
       ]
     },
     {
@@ -908,7 +908,7 @@
       "env": [],
       "sites": [
         "src/constants/prompts.ts:84",
-        "src/tools/SkillTool/SkillTool.ts:119",
+        "src/tools/SkillTool/SkillTool.ts:121",
         "src/utils/attachments.ts:102"
       ]
     },
@@ -956,7 +956,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools/SkillTool/SkillTool.ts:117"
+        "src/tools/SkillTool/SkillTool.ts:119"
       ]
     },
     {
@@ -971,7 +971,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools/SkillTool/SkillTool.ts:116"
+        "src/tools/SkillTool/SkillTool.ts:118"
       ]
     },
     {
@@ -986,7 +986,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools/SkillTool/SkillTool.ts:118"
+        "src/tools/SkillTool/SkillTool.ts:120"
       ]
     },
     {
@@ -1124,7 +1124,7 @@
       ],
       "env": [],
       "sites": [
-        "src/services/mcp/client.ts:138",
+        "src/services/mcp/client.ts:139",
         "src/services/mcp/useManageMCPConnections.ts:26"
       ]
     },
@@ -1190,10 +1190,10 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:5194",
-        "src/cli/print.ts:5502",
-        "src/screens/REPL.tsx:2513",
-        "src/screens/ResumeConversation.tsx:293"
+        "src/cli/print.ts:5225",
+        "src/cli/print.ts:5538",
+        "src/screens/REPL.tsx:2553",
+        "src/screens/ResumeConversation.tsx:299"
       ]
     },
     {
@@ -1212,10 +1212,10 @@
       "sites": [
         "src/components/Messages.tsx:115",
         "src/constants/prompts.ts:67",
-        "src/main.tsx:2530",
+        "src/main.tsx:2533",
         "src/query/stopHooks.ts:56",
         "src/tools/ToolSearchTool/prompt.ts:12",
-        "src/utils/attachments.ts:205",
+        "src/utils/attachments.ts:209",
         "src/utils/conversationRecovery.ts:62",
         "src/utils/conversationRecovery.ts:68",
         "src/utils/permissions/permissionRuleParser.ts:13"
@@ -1240,8 +1240,8 @@
         "src/constants/prompts.ts:72",
         "src/hooks/useGlobalKeybindings.tsx:111",
         "src/hooks/useGlobalKeybindings.tsx:205",
-        "src/main.tsx:2532",
-        "src/main.tsx:3009",
+        "src/main.tsx:2535",
+        "src/main.tsx:3012",
         "src/query/stopHooks.ts:52"
       ]
     },
@@ -1257,7 +1257,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:115"
+        "src/tools.ts:114"
       ]
     },
     {
@@ -1285,7 +1285,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:133"
+        "src/tools.ts:132"
       ]
     },
     {
@@ -1301,7 +1301,7 @@
       "env": [],
       "sites": [
         "src/components/permissions/PermissionRequest.tsx:63",
-        "src/tools.ts:42"
+        "src/tools.ts:39"
       ]
     },
     {
@@ -1316,7 +1316,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:112",
+        "src/tools.ts:111",
         "src/utils/permissions/classifierDecision.ts:33"
       ]
     },
@@ -1348,7 +1348,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:49"
+        "src/tools.ts:46"
       ]
     },
     {
@@ -1363,22 +1363,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:39"
-      ]
-    },
-    {
-      "target": "src/tools/REPLTool/REPLTool.ts",
-      "status": "stub",
-      "gateKind": "build",
-      "gates": [
-        "process.env.USER_TYPE === 'ant'"
-      ],
-      "flags": [],
-      "env": [
-        "USER_TYPE"
-      ],
-      "sites": [
-        "src/tools.ts:18"
+        "src/tools.ts:36"
       ]
     },
     {
@@ -1408,7 +1393,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:27"
+        "src/tools.ts:24"
       ]
     },
     {
@@ -1423,7 +1408,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:28"
+        "src/tools.ts:25"
       ]
     },
     {
@@ -1438,7 +1423,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:29"
+        "src/tools.ts:26"
       ]
     },
     {
@@ -1453,7 +1438,7 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:398"
+        "src/cli/print.ts:401"
       ]
     },
     {
@@ -1483,7 +1468,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:35"
+        "src/tools.ts:32"
       ]
     },
     {
@@ -1515,7 +1500,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:45"
+        "src/tools.ts:42"
       ]
     },
     {
@@ -1545,7 +1530,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:128"
+        "src/tools.ts:127"
       ]
     },
     {
@@ -1560,7 +1545,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:53"
+        "src/tools.ts:50"
       ]
     },
     {
@@ -1575,7 +1560,7 @@
         "USER_TYPE"
       ],
       "sites": [
-        "src/tools.ts:22"
+        "src/tools.ts:19"
       ]
     },
     {
@@ -1605,7 +1590,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:118"
+        "src/tools.ts:117"
       ]
     },
     {
@@ -1620,7 +1605,7 @@
         "CLAUDE_CODE_VERIFY_PLAN"
       ],
       "sites": [
-        "src/tools.ts:95"
+        "src/tools.ts:94"
       ]
     },
     {
@@ -1635,7 +1620,7 @@
       ],
       "env": [],
       "sites": [
-        "src/screens/REPL.tsx:548"
+        "src/screens/REPL.tsx:562"
       ]
     },
     {
@@ -1650,7 +1635,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:122"
+        "src/tools.ts:121"
       ]
     },
     {
@@ -1665,7 +1650,7 @@
       ],
       "env": [],
       "sites": [
-        "src/tools.ts:137"
+        "src/tools.ts:136"
       ]
     },
     {
@@ -1726,7 +1711,7 @@
       "env": [],
       "sites": [
         "src/components/permissions/PermissionRequest.tsx:51",
-        "src/tools.ts:138"
+        "src/tools.ts:137"
       ]
     },
     {
@@ -1741,7 +1726,7 @@
       ],
       "env": [],
       "sites": [
-        "src/services/mcp/client.ts:265"
+        "src/services/mcp/client.ts:266"
       ]
     },
     {
@@ -1756,7 +1741,7 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:395"
+        "src/cli/print.ts:398"
       ]
     },
     {
@@ -1771,7 +1756,7 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:392"
+        "src/cli/print.ts:395"
       ]
     },
     {
@@ -1790,19 +1775,6 @@
       ]
     },
     {
-      "target": "src/utils/highlight/extraLanguages.ts",
-      "status": "source",
-      "gateKind": "runtime",
-      "gates": [
-        "require('highlight.js') // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it // in .default; under node CJS the module IS the API. Check at runtime. cachedHljs = 'default' in mod && mod.default"
-      ],
-      "flags": [],
-      "env": [],
-      "sites": [
-        "src/native-ts/color-diff/index.ts:44"
-      ]
-    },
-    {
       "target": "src/utils/loopFire.ts",
       "status": "source",
       "gateKind": "build",
@@ -1814,9 +1786,9 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:401",
+        "src/cli/print.ts:404",
         "src/hooks/useScheduledTasks.ts:37",
-        "src/services/compact/postCompactCleanup.ts:18",
+        "src/services/compact/postCompactCleanup.ts:22",
         "src/skills/bundled/loop.ts:26",
         "src/utils/cronScheduler.ts:43"
       ]
@@ -1854,11 +1826,11 @@
       "sites": [
         "src/components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.tsx:95",
         "src/main.tsx:382",
-        "src/services/api/claude.ts:108",
+        "src/services/api/claude.ts:109",
         "src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.ts:54",
         "src/utils/attachments.ts:108",
         "src/utils/permissions/permissionSetup.ts:38",
-        "src/utils/permissions/permissions.ts:64",
+        "src/utils/permissions/permissions.ts:63",
         "src/utils/sessionRestore.ts:268"
       ]
     },
@@ -1874,7 +1846,7 @@
       ],
       "env": [],
       "sites": [
-        "src/utils/permissions/permissions.ts:61"
+        "src/utils/permissions/permissions.ts:60"
       ]
     },
     {
@@ -1906,7 +1878,7 @@
         "USER_TYPE"
       ],
       "sites": [
-        "src/utils/envUtils.ts:157"
+        "src/utils/envUtils.ts:142"
       ]
     },
     {
@@ -1922,8 +1894,8 @@
       "env": [],
       "sites": [
         "src/commands/clear/conversation.ts:245",
-        "src/screens/REPL.tsx:2666",
-        "src/screens/ResumeConversation.tsx:332"
+        "src/screens/REPL.tsx:2706",
+        "src/screens/ResumeConversation.tsx:338"
       ]
     },
     {
@@ -1936,7 +1908,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/main.tsx:6136"
+        "src/main.tsx:6139"
       ]
     },
     {
@@ -1996,7 +1968,7 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:2852",
+        "src/cli/print.ts:2883",
         "src/utils/messages/systemInit.ts:92"
       ]
     }
@@ -2047,7 +2019,7 @@
       ],
       "referencedFrom": [
         "src/dialogLaunchers.tsx:10",
-        "src/main.tsx:4184 (dynamic)"
+        "src/main.tsx:4187 (dynamic)"
       ]
     },
     {
@@ -2081,15 +2053,15 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6038 (dynamic)",
-        "src/main.tsx:6054 (dynamic)",
-        "src/main.tsx:6078 (dynamic)",
-        "src/main.tsx:6097 (dynamic)",
-        "src/main.tsx:6114 (dynamic)",
-        "src/main.tsx:6124 (dynamic)",
-        "src/main.tsx:6155 (dynamic)",
-        "src/main.tsx:6165 (dynamic)",
-        "src/main.tsx:6179 (dynamic)"
+        "src/main.tsx:6041 (dynamic)",
+        "src/main.tsx:6057 (dynamic)",
+        "src/main.tsx:6081 (dynamic)",
+        "src/main.tsx:6100 (dynamic)",
+        "src/main.tsx:6117 (dynamic)",
+        "src/main.tsx:6127 (dynamic)",
+        "src/main.tsx:6158 (dynamic)",
+        "src/main.tsx:6168 (dynamic)",
+        "src/main.tsx:6182 (dynamic)"
       ]
     },
     {
@@ -2105,7 +2077,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6001 (dynamic)"
+        "src/main.tsx:6004 (dynamic)"
       ]
     },
     {
@@ -2126,7 +2098,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5977 (dynamic)"
+        "src/main.tsx:5980 (dynamic)"
       ]
     },
     {
@@ -2340,8 +2312,8 @@
       ],
       "referencedFrom": [
         "src/commands/plugin/AddMarketplace.tsx:21",
-        "src/commands/plugin/BrowseMarketplace.tsx:52",
-        "src/commands/plugin/DiscoverPlugins.tsx:54",
+        "src/commands/plugin/BrowseMarketplace.tsx:53",
+        "src/commands/plugin/DiscoverPlugins.tsx:55",
         "src/commands/plugin/ManageMarketplaces.tsx:42",
         "src/commands/plugin/ManagePlugins.tsx:101",
         "src/commands/plugin/PluginSettings.tsx:36"
@@ -2444,8 +2416,8 @@
         "shouldShowModelSwitchCallout"
       ],
       "referencedFrom": [
-        "src/screens/REPL.tsx:471 (require)",
-        "src/screens/REPL.tsx:475 (require)"
+        "src/screens/REPL.tsx:485 (require)",
+        "src/screens/REPL.tsx:489 (require)"
       ]
     },
     {
@@ -2453,8 +2425,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/screens/REPL.tsx:211 (dynamic)",
-        "src/screens/REPL.tsx:213 (require)"
+        "src/screens/REPL.tsx:217 (dynamic)",
+        "src/screens/REPL.tsx:219 (require)"
       ]
     },
     {
@@ -2499,7 +2471,7 @@
         "UndercoverAutoCallout"
       ],
       "referencedFrom": [
-        "src/screens/REPL.tsx:480 (require)"
+        "src/screens/REPL.tsx:494 (require)"
       ]
     },
     {
@@ -2508,7 +2480,7 @@
       "exports": [],
       "referencedFrom": [
         "src/dialogLaunchers.tsx:39 (dynamic)",
-        "src/main.tsx:3096 (dynamic)"
+        "src/main.tsx:3099 (dynamic)"
       ]
     },
     {
@@ -2552,7 +2524,7 @@
         "src/components/mcp/MCPListPanel.tsx:16",
         "src/components/mcp/MCPRemoteServerMenu.tsx:45",
         "src/components/mcp/MCPSettings.tsx:22",
-        "src/components/mcp/MCPStdioServerMenu.tsx:24",
+        "src/components/mcp/MCPStdioServerMenu.tsx:25",
         "src/components/mcp/MCPToolDetailView.tsx:10",
         "src/components/mcp/MCPToolListView.tsx:16",
         "src/components/mcp/index.ts:9",
@@ -2657,7 +2629,7 @@
         "src/Tool.ts:81",
         "src/query.ts:109",
         "src/query/stopHooks.ts:61",
-        "src/services/api/claude.ts:144",
+        "src/services/api/claude.ts:145",
         "src/services/api/promptCacheBreakDetection.ts:18",
         "src/services/api/withRetry.ts:8",
         "src/services/compact/autoCompact.ts:6",
@@ -2666,7 +2638,7 @@
         "src/services/compact/postCompactCleanup.ts:2",
         "src/services/compact/reactiveCompact.ts:11",
         "src/tools/AgentTool/runAgent.ts:12",
-        "src/utils/attachments.ts:162",
+        "src/utils/attachments.ts:166",
         "src/utils/forkedAgent.ts:14",
         "src/utils/handlePromptSubmit.ts:8",
         "src/utils/hooks/apiQueryHookHelper.ts:2",
@@ -2723,7 +2695,7 @@
       "referencedFrom": [
         "src/bridge/bridgeMessaging.ts:15",
         "src/bridge/initReplBridge.ts:16",
-        "src/bridge/remoteBridgeCore.ts:75",
+        "src/bridge/remoteBridgeCore.ts:82",
         "src/bridge/replBridge.ts:3",
         "src/bridge/replBridgeTransport.ts:1",
         "src/cli/print.ts:121",
@@ -2796,8 +2768,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/screens/REPL.tsx:218 (dynamic)",
-        "src/screens/REPL.tsx:220 (require)"
+        "src/screens/REPL.tsx:229 (dynamic)",
+        "src/screens/REPL.tsx:231 (require)"
       ]
     },
     {
@@ -2919,7 +2891,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5338 (dynamic)"
+        "src/main.tsx:5337 (dynamic)"
       ]
     },
     {
@@ -2927,7 +2899,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5495 (dynamic)"
+        "src/main.tsx:5494 (dynamic)"
       ]
     },
     {
@@ -2935,7 +2907,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5344 (dynamic)"
+        "src/main.tsx:5343 (dynamic)"
       ]
     },
     {
@@ -2943,8 +2915,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5467 (dynamic)",
-        "src/main.tsx:905 (dynamic)"
+        "src/main.tsx:5466 (dynamic)",
+        "src/main.tsx:908 (dynamic)"
       ]
     },
     {
@@ -2952,7 +2924,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5336 (dynamic)"
+        "src/main.tsx:5335 (dynamic)"
       ]
     },
     {
@@ -2960,7 +2932,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5341 (dynamic)"
+        "src/main.tsx:5340 (dynamic)"
       ]
     },
     {
@@ -2968,7 +2940,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5342 (dynamic)"
+        "src/main.tsx:5341 (dynamic)"
       ]
     },
     {
@@ -2976,7 +2948,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5337 (dynamic)"
+        "src/main.tsx:5336 (dynamic)"
       ]
     },
     {
@@ -2993,7 +2965,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/services/api/claude.ts:1175 (dynamic)",
+        "src/services/api/claude.ts:1181 (dynamic)",
         "src/services/compact/microCompact.ts:103 (dynamic)",
         "src/services/compact/microCompact.ts:46 (dynamic)",
         "src/services/compact/microCompact.ts:47 (dynamic)",
@@ -3016,8 +2988,8 @@
         "src/components/Message.tsx:215 (require)",
         "src/query.ts:131 (dynamic)",
         "src/query.ts:131 (require)",
-        "src/utils/attachments.ts:4007 (dynamic)",
-        "src/utils/attachments.ts:4007 (require)",
+        "src/utils/attachments.ts:4017 (dynamic)",
+        "src/utils/attachments.ts:4017 (require)",
         "src/utils/messages.ts:2480 (dynamic)",
         "src/utils/messages.ts:2480 (require)",
         "src/utils/messages.ts:2559 (dynamic)",
@@ -3035,8 +3007,8 @@
         "src/QueryEngine.ts:162 (require)",
         "src/components/Message.tsx:213 (dynamic)",
         "src/components/Message.tsx:213 (require)",
-        "src/utils/messages.ts:4939 (dynamic)",
-        "src/utils/messages.ts:4939 (require)"
+        "src/utils/messages.ts:4941 (dynamic)",
+        "src/utils/messages.ts:4941 (require)"
       ]
     },
     {
@@ -3054,12 +3026,12 @@
         "src/components/TokenWarning.tsx:34 (require)",
         "src/query.ts:23 (dynamic)",
         "src/query.ts:23 (require)",
-        "src/screens/REPL.tsx:5135 (dynamic)",
-        "src/screens/REPL.tsx:5135 (require)",
+        "src/screens/REPL.tsx:5179 (dynamic)",
+        "src/screens/REPL.tsx:5179 (require)",
         "src/services/compact/autoCompact.ts:338 (dynamic)",
         "src/services/compact/autoCompact.ts:338 (require)",
-        "src/services/compact/postCompactCleanup.ts:59 (dynamic)",
-        "src/services/compact/postCompactCleanup.ts:59 (require)",
+        "src/services/compact/postCompactCleanup.ts:65 (dynamic)",
+        "src/services/compact/postCompactCleanup.ts:65 (require)",
         "src/setup.ts:298 (dynamic)",
         "src/setup.ts:298 (require)",
         "src/utils/analyzeContext.ts:1168 (dynamic)",
@@ -3082,8 +3054,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/screens/ResumeConversation.tsx:362 (dynamic)",
-        "src/screens/ResumeConversation.tsx:362 (require)",
+        "src/screens/ResumeConversation.tsx:368 (dynamic)",
+        "src/screens/ResumeConversation.tsx:368 (require)",
         "src/utils/sessionRestore.ts:132 (dynamic)",
         "src/utils/sessionRestore.ts:132 (require)",
         "src/utils/sessionRestore.ts:556 (dynamic)",
@@ -3141,8 +3113,8 @@
       "referencedFrom": [
         "src/services/compact/compact.ts:7 (dynamic)",
         "src/services/compact/compact.ts:7 (require)",
-        "src/utils/attachments.ts:209 (dynamic)",
-        "src/utils/attachments.ts:209 (require)"
+        "src/utils/attachments.ts:213 (dynamic)",
+        "src/utils/attachments.ts:213 (require)"
       ]
     },
     {
@@ -3152,8 +3124,8 @@
       "referencedFrom": [
         "src/constants/prompts.ts:84 (dynamic)",
         "src/constants/prompts.ts:84 (require)",
-        "src/tools/SkillTool/SkillTool.ts:119 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:119 (require)",
+        "src/tools/SkillTool/SkillTool.ts:121 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:121 (require)",
         "src/utils/attachments.ts:102 (dynamic)",
         "src/utils/attachments.ts:102 (require)"
       ]
@@ -3185,8 +3157,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/SkillTool/SkillTool.ts:117 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:117 (require)"
+        "src/tools/SkillTool/SkillTool.ts:119 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:119 (require)"
       ]
     },
     {
@@ -3194,8 +3166,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/SkillTool/SkillTool.ts:116 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:116 (require)"
+        "src/tools/SkillTool/SkillTool.ts:118 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:118 (require)"
       ]
     },
     {
@@ -3213,8 +3185,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/SkillTool/SkillTool.ts:118 (dynamic)",
-        "src/tools/SkillTool/SkillTool.ts:118 (require)"
+        "src/tools/SkillTool/SkillTool.ts:120 (dynamic)",
+        "src/tools/SkillTool/SkillTool.ts:120 (require)"
       ]
     },
     {
@@ -3254,8 +3226,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/services/mcp/client.ts:138 (dynamic)",
-        "src/services/mcp/client.ts:138 (require)",
+        "src/services/mcp/client.ts:139 (dynamic)",
+        "src/services/mcp/client.ts:139 (require)",
         "src/services/mcp/useManageMCPConnections.ts:26 (dynamic)",
         "src/services/mcp/useManageMCPConnections.ts:26 (require)"
       ]
@@ -3278,7 +3250,7 @@
       ],
       "referencedFrom": [
         "src/hooks/useSSHSession.ts:23",
-        "src/main.tsx:4098 (dynamic)",
+        "src/main.tsx:4101 (dynamic)",
         "src/screens/REPL.tsx:143"
       ]
     },
@@ -3319,7 +3291,7 @@
         "CtxInspectTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:115 (require)"
+        "src/tools.ts:114 (require)"
       ]
     },
     {
@@ -3338,7 +3310,7 @@
         "ListPeersTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:133 (require)"
+        "src/tools.ts:132 (require)"
       ]
     },
     {
@@ -3346,7 +3318,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools.ts:112 (require)",
+        "src/tools.ts:111 (require)",
         "src/utils/permissions/classifierDecision.ts:33 (dynamic)",
         "src/utils/permissions/classifierDecision.ts:33 (require)"
       ]
@@ -3358,17 +3330,7 @@
         "PushNotificationTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:49 (require)"
-      ]
-    },
-    {
-      "path": "src/tools/REPLTool/REPLTool.ts",
-      "kind": "gated-inert",
-      "exports": [
-        "REPLTool"
-      ],
-      "referencedFrom": [
-        "src/tools.ts:18 (require)"
+        "src/tools.ts:46 (require)"
       ]
     },
     {
@@ -3387,7 +3349,7 @@
         "SendUserFileTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:45 (require)"
+        "src/tools.ts:42 (require)"
       ]
     },
     {
@@ -3418,7 +3380,7 @@
         "SnipTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:128 (require)"
+        "src/tools.ts:127 (require)"
       ]
     },
     {
@@ -3437,7 +3399,7 @@
         "SubscribePRTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:53 (require)"
+        "src/tools.ts:50 (require)"
       ]
     },
     {
@@ -3447,7 +3409,7 @@
         "SuggestBackgroundPRTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:22 (require)"
+        "src/tools.ts:19 (require)"
       ]
     },
     {
@@ -3457,7 +3419,7 @@
         "TerminalCaptureTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:118 (require)"
+        "src/tools.ts:117 (require)"
       ]
     },
     {
@@ -3476,7 +3438,7 @@
         "TungstenLiveMonitor"
       ],
       "referencedFrom": [
-        "src/screens/REPL.tsx:545"
+        "src/screens/REPL.tsx:559"
       ]
     },
     {
@@ -3488,7 +3450,7 @@
       "referencedFrom": [
         "src/commands/clear/caches.ts:104 (dynamic)",
         "src/components/agents/ToolSelector.tsx:24",
-        "src/tools.ts:62"
+        "src/tools.ts:61"
       ]
     },
     {
@@ -3498,7 +3460,7 @@
         "VerifyPlanExecutionTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:95 (require)"
+        "src/tools.ts:94 (require)"
       ]
     },
     {
@@ -3512,8 +3474,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/screens/REPL.tsx:548 (dynamic)",
-        "src/screens/REPL.tsx:548 (require)"
+        "src/screens/REPL.tsx:562 (dynamic)",
+        "src/screens/REPL.tsx:562 (require)"
       ]
     },
     {
@@ -3523,7 +3485,7 @@
         "WebBrowserTool"
       ],
       "referencedFrom": [
-        "src/tools.ts:122 (require)"
+        "src/tools.ts:121 (require)"
       ]
     },
     {
@@ -3542,7 +3504,7 @@
       "referencedFrom": [
         "src/components/permissions/PermissionRequest.tsx:51 (dynamic)",
         "src/components/permissions/PermissionRequest.tsx:51 (require)",
-        "src/tools.ts:138 (require)"
+        "src/tools.ts:137 (require)"
       ]
     },
     {
@@ -3552,7 +3514,7 @@
         "initBundledWorkflows"
       ],
       "referencedFrom": [
-        "src/tools.ts:137 (require)"
+        "src/tools.ts:136 (require)"
       ]
     },
     {
@@ -3651,7 +3613,7 @@
         "src/Tool.ts:32",
         "src/bridge/bridgeMessaging.ts:22",
         "src/bridge/initReplBridge.ts:26",
-        "src/bridge/remoteBridgeCore.ts:73",
+        "src/bridge/remoteBridgeCore.ts:80",
         "src/bridge/replBridge.ts:1",
         "src/cli/print.ts:43",
         "src/cli/structuredIO.ts:7",
@@ -3720,7 +3682,7 @@
         "src/query/stopHooks.ts:10",
         "src/remote/remotePermissionBridge.ts:4",
         "src/remote/sdkMessageAdapter.ts:11",
-        "src/screens/REPL.tsx:297",
+        "src/screens/REPL.tsx:308",
         "src/screens/ResumeConversation.tsx:29",
         "src/services/PromptSuggestion/promptSuggestion.ts:4",
         "src/services/PromptSuggestion/speculation.ts:16",
@@ -3733,16 +3695,16 @@
         "src/services/autoDream/autoDream.ts:23",
         "src/services/awaySummary.ts:2",
         "src/services/compact/autoCompact.ts:8",
-        "src/services/compact/compact.ts:24",
-        "src/services/compact/compactGroupSummary.ts:7",
+        "src/services/compact/compact.ts:28",
+        "src/services/compact/compactGroupSummary.ts:11",
         "src/services/compact/grouping.ts:1",
         "src/services/compact/microCompact.ts:12",
         "src/services/compact/prompt.ts:1",
         "src/services/compact/reactiveCompact.ts:14",
         "src/services/extractMemories/extractMemories.ts:39",
-        "src/services/mcp/client.ts:143",
+        "src/services/mcp/client.ts:144",
         "src/services/tools/StreamingToolExecutor.ts:10",
-        "src/services/tools/dedupToolResults.ts:3",
+        "src/services/tools/dedupToolResults.ts:2",
         "src/services/tools/postToolUseFileSync.ts:3",
         "src/services/tools/toolExecution.ts:70",
         "src/services/tools/toolHooks.ts:10",
@@ -3752,8 +3714,8 @@
         "src/state/AppStateStore.ts:25",
         "src/tasks/InProcessTeammateTask/InProcessTeammateTask.tsx:17",
         "src/tasks/InProcessTeammateTask/types.ts:4",
-        "src/tasks/LocalAgentTask/LocalAgentTask.tsx:21",
-        "src/tasks/LocalMainSessionTask.ts:23",
+        "src/tasks/LocalAgentTask/LocalAgentTask.tsx:22",
+        "src/tasks/LocalMainSessionTask.ts:24",
         "src/teamOnboarding.ts:2",
         "src/tools/AgentTool/AgentTool.tsx:4",
         "src/tools/AgentTool/UI.tsx:24",
@@ -3771,12 +3733,16 @@
         "src/tools/FileWriteTool/UI.tsx:18",
         "src/tools/GrepTool/UI.tsx:9",
         "src/tools/ListMcpResourcesTool/UI.tsx:6",
-        "src/tools/MCPTool/UI.tsx:14",
+        "src/tools/MCPTool/UI.tsx:15",
         "src/tools/NotebookEditTool/UI.tsx:3",
         "src/tools/PowerShellTool/PowerShellTool.tsx:35",
         "src/tools/PowerShellTool/UI.tsx:11",
+        "src/tools/REPLTool/UI.tsx:5",
+        "src/tools/REPLTool/replay.ts:3",
+        "src/tools/REPLTool/toolWrappers.ts:11",
+        "src/tools/REPLTool/vmContext.ts:5",
         "src/tools/ReadMcpResourceTool/UI.tsx:7",
-        "src/tools/SkillTool/SkillTool.ts:23",
+        "src/tools/SkillTool/SkillTool.ts:24",
         "src/tools/SkillTool/UI.tsx:13",
         "src/tools/WebFetchTool/UI.tsx:6",
         "src/tools/WebSearchTool/UI.tsx:5",
@@ -3784,7 +3750,7 @@
         "src/types/command.ts:13",
         "src/types/hooks.ts:15",
         "src/types/logs.ts:7",
-        "src/types/textInputTypes.ts:12",
+        "src/types/textInputTypes.ts:11",
         "src/utils/agenticSessionSearch.ts:9",
         "src/utils/analyzeContext.ts:43",
         "src/utils/api.ts:38",
@@ -3800,7 +3766,7 @@
         "src/utils/forkedAgent.ts:28",
         "src/utils/groupToolUses.ts:4",
         "src/utils/handlePromptSubmit.ts:15",
-        "src/utils/hooks.ts:118",
+        "src/utils/hooks.ts:120",
         "src/utils/hooks.ts:86",
         "src/utils/hooks/apiQueryHookHelper.ts:4",
         "src/utils/hooks/events/stop.ts:14",
@@ -3813,7 +3779,7 @@
         "src/utils/messages.ts:40",
         "src/utils/messages/mappers.ts:16",
         "src/utils/permissions/permissionExplainer.ts:4",
-        "src/utils/permissions/permissions.ts:14",
+        "src/utils/permissions/permissions.ts:13",
         "src/utils/permissions/yoloClassifier.ts:23",
         "src/utils/plans.ts:7",
         "src/utils/processUserInput/processBashCommand.tsx:7",
@@ -3900,17 +3866,17 @@
       "referencedFrom": [
         "src/Tool.ts:49",
         "src/components/BashModeProgress.tsx:4",
-        "src/tools/AgentTool/AgentTool.tsx:330",
+        "src/tools/AgentTool/AgentTool.tsx:331",
         "src/tools/AgentTool/UI.tsx:25",
-        "src/tools/BashTool/BashTool.tsx:488",
-        "src/tools/BashTool/BashTool.tsx:490",
-        "src/tools/MCPTool/MCPTool.ts:25",
-        "src/tools/MCPTool/UI.tsx:15",
-        "src/tools/PowerShellTool/PowerShellTool.tsx:364",
+        "src/tools/BashTool/BashTool.tsx:489",
+        "src/tools/BashTool/BashTool.tsx:491",
+        "src/tools/MCPTool/MCPTool.ts:26",
+        "src/tools/MCPTool/UI.tsx:16",
         "src/tools/PowerShellTool/PowerShellTool.tsx:366",
+        "src/tools/PowerShellTool/PowerShellTool.tsx:368",
         "src/tools/PowerShellTool/UI.tsx:12",
-        "src/tools/SkillTool/SkillTool.ts:103",
         "src/tools/SkillTool/SkillTool.ts:105",
+        "src/tools/SkillTool/SkillTool.ts:107",
         "src/tools/TaskOutputTool/TaskOutputTool.tsx:68",
         "src/tools/WebSearchTool/WebSearchTool.ts:72",
         "src/tools/WebSearchTool/WebSearchTool.ts:74",
@@ -3927,7 +3893,7 @@
         "Permutations"
       ],
       "referencedFrom": [
-        "src/Tool.ts:92",
+        "src/Tool.ts:93",
         "src/components/tasks/AsyncAgentDetailDialog.tsx:2",
         "src/components/tasks/BackgroundTask.tsx:4",
         "src/components/tasks/BackgroundTasksDialog.tsx:42",
@@ -3945,16 +3911,6 @@
       ]
     },
     {
-      "path": "src/utils/attributionHooks.ts",
-      "kind": "inferred",
-      "exports": [],
-      "referencedFrom": [
-        "src/commands/clear/caches.ts:114 (dynamic)",
-        "src/services/compact/postCompactCleanup.ts:90 (dynamic)",
-        "src/setup.ts:355 (dynamic)"
-      ]
-    },
-    {
       "path": "src/utils/attributionTrailer.ts",
       "kind": "inferred",
       "exports": [],
@@ -3967,7 +3923,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:4618 (dynamic)"
+        "src/main.tsx:4619 (dynamic)"
       ]
     },
     {
@@ -3992,7 +3948,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/utils/worktree.ts:765 (dynamic)"
+        "src/utils/worktree.ts:757 (dynamic)"
       ]
     },
     {
@@ -4000,8 +3956,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/utils/envUtils.ts:157 (dynamic)",
-        "src/utils/envUtils.ts:157 (require)"
+        "src/utils/envUtils.ts:142 (dynamic)",
+        "src/utils/envUtils.ts:142 (require)"
       ]
     },
     {
@@ -4009,7 +3965,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:3630 (dynamic)"
+        "src/main.tsx:3633 (dynamic)"
       ]
     },
     {
@@ -4033,7 +3989,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:3925 (dynamic)"
+        "src/main.tsx:3928 (dynamic)"
       ]
     },
     {
@@ -4060,7 +4016,7 @@
       "referencedFrom": [
         "src/tools/SendMessageTool/SendMessageTool.ts:778 (dynamic)",
         "src/tools/SendMessageTool/SendMessageTool.ts:778 (require)",
-        "src/utils/conversationRecovery.ts:519 (dynamic)"
+        "src/utils/conversationRecovery.ts:521 (dynamic)"
       ]
     },
     {
@@ -4068,7 +4024,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/cli/print.ts:2852 (require)",
+        "src/cli/print.ts:2883 (require)",
         "src/setup.ts:96 (dynamic)",
         "src/utils/messages/systemInit.ts:92 (require)"
       ]
