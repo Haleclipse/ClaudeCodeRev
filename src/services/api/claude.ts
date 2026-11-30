@@ -112,6 +112,7 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 import { feature } from 'bun:bundle'
 import type { ClientOptions } from '@anthropic-ai/sdk'
 import {
+  APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
   APIUserAbortError,
@@ -255,6 +256,7 @@ import {
 import {
   CannotRetryError,
   FallbackTriggeredError,
+  getDefaultMaxRetries,
   is529Error,
   type RetryContext,
   withRetry,
@@ -811,12 +813,28 @@ function shouldDeferLspTool(tool: Tool): boolean {
  *
  * Otherwise defaults to 300s — long enough for slow backends without
  * approaching the API's 10-minute non-streaming boundary.
+ *
+ * A fallback caused by the stream idle watchdog (cause 'watchdog') defaults
+ * to 60s.
  */
-function getNonstreamingFallbackTimeoutMs(): number {
+function getNonstreamingFallbackTimeoutMs(cause?: string): number {
   const override = parseInt(process.env.API_TIMEOUT_MS || '', 10)
   if (override) return override
+  if (cause === 'watchdog') return 60_000
   return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ? 120_000 : 300_000
 }
+
+function classifyFallbackError(error: unknown): string {
+  if (error instanceof APIConnectionTimeoutError) return 'timeout'
+  if (error instanceof APIConnectionError) return 'connection'
+  if (is529Error(error)) return 'overloaded'
+  if (error instanceof APIError) {
+    return error.status != null ? `status_${error.status}` : 'api_error'
+  }
+  return 'other'
+}
+
+const NONSTREAMING_FALLBACK_MAX_RETRIES = 2
 
 /**
  * Helper generator for non-streaming API requests.
@@ -847,11 +865,16 @@ export async function* executeNonStreamingRequest(
    * from. Emitted in tengu_nonstreaming_fallback_error for funnel correlation.
    */
   originatingRequestId?: string | null,
+  /**
+   * Why the streaming attempt was abandoned. Selects the timeout and is
+   * emitted as fallback_cause in tengu_nonstreaming_fallback_error.
+   */
+  fallbackCause?: string,
 ): AsyncGenerator<
   SystemAPIErrorMessage,
   { message: BetaMessage; requestId: string | null }
 > {
-  const fallbackTimeoutMs = getNonstreamingFallbackTimeoutMs()
+  const fallbackTimeoutMs = getNonstreamingFallbackTimeoutMs(fallbackCause)
   const generator = withRetry(
     () =>
       getAnthropicClient({
@@ -901,8 +924,14 @@ export async function* executeNonStreamingRequest(
             err instanceof Error
               ? (err.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
               : ('unknown' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS),
+          error_class:
+            classifyFallbackError(
+              err,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           attempt,
           timeout_ms: fallbackTimeoutMs,
+          fallback_cause: (fallbackCause ??
+            'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           request_id: (originatingRequestId ??
             'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
@@ -917,6 +946,10 @@ export async function* executeNonStreamingRequest(
       signal: retryOptions.signal,
       initialConsecutive529Errors: retryOptions.initialConsecutive529Errors,
       querySource: retryOptions.querySource,
+      maxRetries: Math.min(
+        NONSTREAMING_FALLBACK_MAX_RETRIES,
+        getDefaultMaxRetries(),
+      ),
     },
   )
 
@@ -1952,6 +1985,31 @@ async function* queryModel(
     resetStreamIdleTimer()
 
     startSessionActivity('api_call')
+    const buildPartialSdkMessage = (): AssistantMessage | undefined => {
+      if (options.querySource !== 'sdk') return
+      const partialBlock = contentBlocks[newMessages.length]
+      if (
+        partialBlock?.type !== 'text' ||
+        !partialBlock.text.trim() ||
+        !partialMessage
+      ) {
+        return
+      }
+      return {
+        message: {
+          ...partialMessage,
+          content: normalizeContentFromAPI(
+            [partialBlock] as BetaContentBlock[],
+            tools,
+            options.agentId,
+          ),
+        },
+        requestId: streamRequestId ?? undefined,
+        type: 'assistant',
+        uuid: randomUUID(),
+        timestamp: new Date().toISOString(),
+      } satisfies AssistantMessage
+    }
     try {
       // stream in and accumulate state
       let isFirstChunk = true
@@ -2331,6 +2389,20 @@ async function* queryModel(
       // Clear the idle timeout watchdog now that the stream loop has exited
       clearStreamIdleTimers()
 
+      if (signal.aborted && !streamIdleAborted) {
+        const partialSdkMessage = buildPartialSdkMessage()
+        if (partialSdkMessage) yield partialSdkMessage
+        if (isAdvisorInProgress) {
+          logEvent('tengu_advisor_tool_interrupted', {
+            model:
+              options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            advisor_model: (advisorModel ??
+              'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+        }
+        return
+      }
+
       // If the stream was aborted by our idle timeout watchdog, fall back to
       // non-streaming retry rather than treating it as a completed stream.
       if (streamIdleAborted) {
@@ -2491,29 +2563,8 @@ async function* queryModel(
           // This is a real user abort (ESC key was pressed)
           // SDK callers keep the text streamed so far: emit the in-progress
           // text block as an assistant message before rethrowing.
-          if (options.querySource === 'sdk') {
-            const partialBlock = contentBlocks[newMessages.length]
-            if (
-              partialBlock?.type === 'text' &&
-              partialBlock.text.trim() &&
-              partialMessage
-            ) {
-              yield {
-                message: {
-                  ...partialMessage,
-                  content: normalizeContentFromAPI(
-                    [partialBlock] as BetaContentBlock[],
-                    tools,
-                    options.agentId,
-                  ),
-                },
-                requestId: streamRequestId ?? undefined,
-                type: 'assistant',
-                uuid: randomUUID(),
-                timestamp: new Date().toISOString(),
-              } satisfies AssistantMessage
-            }
-          }
+          const partialSdkMessage = buildPartialSdkMessage()
+          if (partialSdkMessage) yield partialSdkMessage
           logForDebugging(
             `Streaming aborted by user: ${errorMessage(streamingError)}`,
           )
@@ -2678,6 +2729,7 @@ async function* queryModel(
         },
         params => captureAPIRequest(params, options.querySource),
         streamRequestId,
+        fallbackCause,
       )
       streamRequestId = fallbackRequestId
 
@@ -2780,6 +2832,7 @@ async function* queryModel(
           },
           params => captureAPIRequest(params, options.querySource),
           failedRequestId,
+          '404_stream_creation',
         )
         streamRequestId = fallbackRequestId
 
