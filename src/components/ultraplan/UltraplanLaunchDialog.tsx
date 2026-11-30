@@ -39,7 +39,7 @@ type Props = {
   ) => void
 }
 
-function getSourceNote(source: UltraplanSourceInfo): string | null {
+export function getSourceNote(source: UltraplanSourceInfo): string | null {
   if (!source.bundleSeedEnabled) return null
   return source.cloneViable
     ? 'This will try to clone your git remote and fall back to uploading this repository.'

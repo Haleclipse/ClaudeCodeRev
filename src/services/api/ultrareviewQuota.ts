@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { z } from 'zod'
 import { getOauthConfig } from '../../constants/oauth.js'
-import { isClaudeAISubscriber } from '../../utils/auth.js'
+import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
@@ -14,7 +14,7 @@ const UltrareviewPreflightSchema = lazySchema(() =>
     billing_note: z.string().nullable().optional(),
     confirm: z
       .object({
-        title: z.string(),
+        title: z.string().optional(),
         body: z.string(),
       })
       .nullable()
@@ -23,6 +23,7 @@ const UltrareviewPreflightSchema = lazySchema(() =>
       .object({
         message: z.string(),
         action_url: z.string().nullable(),
+        reason: z.string().optional(),
       })
       .nullable()
       .optional(),
@@ -37,9 +38,10 @@ export type UltrareviewPreflightResponse = z.infer<
  * Ask the server whether an ultrareview should proceed, needs confirmation,
  * or is blocked. Consume happens server-side at session creation.
  * CLAUDE_CODE_ULTRAREVIEW_PREFLIGHT_FIXTURE, when set, is parsed as the
- * response instead of calling the endpoint. Null when nonessential traffic is
- * disabled, not a subscriber, the endpoint errors, or the response doesn't
- * match the schema.
+ * response instead of calling the endpoint. A blocked result (reason `zdr`)
+ * when essential-traffic-only mode is active, or (reason `no_oauth_token`)
+ * when there is no claude.ai OAuth access token. Null when the endpoint
+ * errors or the response doesn't match the schema.
  */
 export async function fetchUltrareviewPreflight(): Promise<UltrareviewPreflightResponse | null> {
   const fixture = process.env.CLAUDE_CODE_ULTRAREVIEW_PREFLIGHT_FIXTURE
@@ -47,7 +49,28 @@ export async function fetchUltrareviewPreflight(): Promise<UltrareviewPreflightR
     const parsed = UltrareviewPreflightSchema().safeParse(jsonParse(fixture))
     return parsed.success ? parsed.data : null
   }
-  if (isEssentialTrafficOnly() || !isClaudeAISubscriber()) return null
+  if (isEssentialTrafficOnly()) {
+    return {
+      action: 'blocked',
+      blocked: {
+        message:
+          'Ultrareview runs in Claude Code on the web and is unavailable when essential-traffic-only mode is active.',
+        action_url: null,
+        reason: 'zdr',
+      },
+    }
+  }
+  if (!getClaudeAIOAuthTokens()?.accessToken) {
+    return {
+      action: 'blocked',
+      blocked: {
+        message:
+          'Ultrareview requires a Claude.ai account. Run /login to authenticate.',
+        action_url: null,
+        reason: 'no_oauth_token',
+      },
+    }
+  }
   try {
     const { accessToken, orgUUID } = await prepareApiRequest()
     const response = await axios.get(

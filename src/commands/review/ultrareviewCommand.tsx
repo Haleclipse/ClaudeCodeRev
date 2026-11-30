@@ -33,9 +33,16 @@ async function launchAndDone(
   // transcript slot) and let the caller skip confirmOverage.
   if (signal?.aborted) return
   if (result) {
-    onDone(contentBlocksToString(result), { shouldQuery: true })
+    onDone(contentBlocksToString(result.blocks), {
+      shouldQuery: true,
+      metaMessages: result.launched
+        ? [
+            'The output above is already visible to the user. Briefly acknowledge it without repeating the target, URL, or billing note. Findings will arrive via task-notification.',
+          ]
+        : undefined,
+    })
   } else {
-    // Precondition failures now return specific ContentBlockParam[] above.
+    // Precondition failures now return specific content blocks above.
     // null only reaches here on teleport failure (PR mode) or non-github
     // repo — both are CCR/repo connectivity issues.
     onDone(
@@ -63,24 +70,25 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       return null
     }
     case 'needs-confirm':
+    case 'proceed':
       return (
         <UltrareviewOverageDialog
-          title={gate.title}
-          body={gate.body}
+          subtitle={
+            gate.kind === 'needs-confirm' ? null : gate.billingNote || null
+          }
+          body={gate.kind === 'needs-confirm' ? gate.body : undefined}
           onProceed={async signal => {
             await launchAndDone(args, context, onDone, gate.billingNote, signal)
             // Only persist the confirmation flag after a non-aborted launch —
             // otherwise Escape-during-launch would leave the flag set and
             // skip this dialog on the next attempt.
-            if (!signal.aborted) confirmOverage()
+            if (!signal.aborted && gate.kind === 'needs-confirm')
+              confirmOverage()
           }}
           onCancel={() =>
             onDone('Ultrareview cancelled.', { display: 'system' })
           }
         />
       )
-    case 'proceed':
-      await launchAndDone(args, context, onDone, gate.billingNote)
-      return null
   }
 }

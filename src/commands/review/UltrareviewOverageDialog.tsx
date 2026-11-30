@@ -1,27 +1,47 @@
-import React, { useCallback, useRef, useState } from 'react'
+import React, { Suspense, use, useCallback, useRef, useState } from 'react'
 import { Select } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
-import { Box, Text } from '../../ink.js'
+import { getSourceNote } from '../../components/ultraplan/UltraplanLaunchDialog.js'
+import { useRegisterOverlay } from '../../context/overlayContext.js'
+import { Box, Link, Text } from '../../ink.js'
+import {
+  probeUltraplanSource,
+  type UltraplanSourceInfo,
+} from '../../utils/ultraplan/sourceViability.js'
+import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
+import { CCR_TERMS_URL } from '../ultraplan.js'
 
 type Props = {
-  title: string
-  body: string
+  subtitle?: string | null
+  body?: string
   onProceed: (signal: AbortSignal) => Promise<void>
   onCancel: () => void
 }
 
 export function UltrareviewOverageDialog({
-  title,
+  subtitle,
   body,
   onProceed,
   onCancel,
 }: Props): React.ReactNode {
+  useRegisterOverlay('ultrareview-launch')
+  const [showTerms] = useState(() => !getGlobalConfig().hasSeenUltrareviewTerms)
   const [isLaunching, setIsLaunching] = useState(false)
   const abortControllerRef = useRef(new AbortController())
+  const [sourcePromise] = useState(() =>
+    showTerms ? probeUltraplanSource().catch(() => null) : null,
+  )
 
   const handleSelect = useCallback(
     (value: string) => {
       if (value === 'proceed') {
+        if (showTerms) {
+          saveGlobalConfig(current =>
+            current.hasSeenUltrareviewTerms
+              ? current
+              : { ...current, hasSeenUltrareviewTerms: true },
+          )
+        }
         setIsLaunching(true)
         // If onProceed rejects (e.g. launchRemoteReview throws), onDone is
         // never called and the dialog stays mounted — restore the Select so
@@ -33,7 +53,7 @@ export function UltrareviewOverageDialog({
         onCancel()
       }
     },
-    [onProceed, onCancel],
+    [onProceed, onCancel, showTerms],
   )
 
   // Escape during launch aborts the in-flight onProceed via signal so the
@@ -44,25 +64,86 @@ export function UltrareviewOverageDialog({
     onCancel()
   }, [onCancel])
 
-  const options = [
-    { label: 'Proceed', value: 'proceed' },
-    { label: 'Cancel', value: 'cancel' },
-  ]
+  return (
+    <Dialog
+      title="Run ultrareview in the cloud?"
+      subtitle={subtitle ?? '~10–20 min'}
+      onCancel={handleCancel}
+    >
+      <Suspense fallback={<Text dimColor>Loading…</Text>}>
+        <UltrareviewDialogBody
+          showTerms={showTerms}
+          sourcePromise={sourcePromise}
+          body={body}
+          isLaunching={isLaunching}
+          onSelect={handleSelect}
+          onCancel={handleCancel}
+        />
+      </Suspense>
+    </Dialog>
+  )
+}
+
+function UltrareviewDialogBody({
+  showTerms,
+  sourcePromise,
+  body,
+  isLaunching,
+  onSelect,
+  onCancel,
+}: {
+  showTerms: boolean
+  sourcePromise: Promise<UltraplanSourceInfo | null> | null
+  body?: string
+  isLaunching: boolean
+  onSelect: (value: string) => void
+  onCancel: () => void
+}): React.ReactNode {
+  const source = sourcePromise ? use(sourcePromise) : null
+  const sourceNote = source && getSourceNote(source)
 
   return (
-    <Dialog title={title} onCancel={handleCancel} color="background">
-      <Box flexDirection="column" gap={1}>
-        <Text>{body}</Text>
-        {isLaunching ? (
-          <Text color="background">Launching…</Text>
-        ) : (
-          <Select
-            options={options}
-            onChange={handleSelect}
-            onCancel={handleCancel}
-          />
-        )}
-      </Box>
-    </Dialog>
+    <Box flexDirection="column" gap={1}>
+      {showTerms ? (
+        <>
+          <Box flexDirection="column">
+            <Text dimColor>
+              Finds and verifies bugs in your branch using a multi-agent review
+              fleet.
+            </Text>
+            {sourceNote && <Text dimColor>{sourceNote}</Text>}
+            {body && <Text dimColor>{body}</Text>}
+            <Text dimColor>
+              More information: <Link url={CCR_TERMS_URL}>{CCR_TERMS_URL}</Link>
+            </Text>
+          </Box>
+          <Text>Proceed?</Text>
+        </>
+      ) : (
+        <Box flexDirection="column">
+          <Text dimColor>
+            Finds and verifies bugs in your branch using a multi-agent review
+            fleet.
+          </Text>
+          {body && <Text dimColor>{body}</Text>}
+        </Box>
+      )}
+      {isLaunching ? (
+        <Text color="background">Launching…</Text>
+      ) : (
+        <Select
+          options={[
+            {
+              label: showTerms ? 'Yes' : 'Run ultrareview',
+              value: 'proceed',
+              description: 'launch in Claude Code on the web',
+            },
+            { label: showTerms ? 'No' : 'Not now', value: 'cancel' },
+          ]}
+          onChange={onSelect}
+          onCancel={onCancel}
+        />
+      )}
+    </Box>
   )
 }

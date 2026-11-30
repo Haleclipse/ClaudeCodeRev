@@ -40,7 +40,7 @@ export function confirmOverage(): void {
 export type OverageGate =
   | { kind: 'proceed'; billingNote: string }
   | { kind: 'blocked'; message: string; actionUrl: string | null }
-  | { kind: 'needs-confirm'; title: string; body: string; billingNote: string }
+  | { kind: 'needs-confirm'; body: string; billingNote: string }
 
 /**
  * Determine whether the user can launch an ultrareview and under what
@@ -53,12 +53,15 @@ export async function checkOverageGate(): Promise<OverageGate> {
   if (!preflight) {
     return { kind: 'proceed', billingNote: '' }
   }
-  const billingNote = preflight.billing_note ? ` ${preflight.billing_note}` : ''
+  const billingNote = preflight.billing_note ?? ''
   switch (preflight.action) {
     case 'proceed':
       return { kind: 'proceed', billingNote }
     case 'blocked':
-      logEvent('tengu_review_overage_blocked', {})
+      logEvent('tengu_review_overage_blocked', {
+        reason: (preflight.blocked?.reason ??
+          'server') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
       return {
         kind: 'blocked',
         message:
@@ -73,22 +76,27 @@ export async function checkOverageGate(): Promise<OverageGate> {
       logEvent('tengu_review_overage_dialog_shown', {})
       return {
         kind: 'needs-confirm',
-        title: preflight.confirm?.title ?? 'This review bills as usage',
         body: preflight.confirm?.body ?? 'This review bills as usage (~$10).',
         billingNote,
       }
   }
 }
 
+export type RemoteReviewLaunchResult = {
+  launched: boolean
+  blocks: ContentBlockParam[]
+}
+
 /**
- * Launch a teleported review session. Returns ContentBlockParam[] describing
- * the launch outcome for injection into the local conversation (model is then
- * queried with this content, so it can narrate the launch to the user).
+ * Launch a teleported review session. Returns the launch outcome as
+ * ContentBlockParam[] for injection into the local conversation (model is then
+ * queried with this content, so it can narrate the launch to the user),
+ * together with whether the session was actually launched.
  *
- * Returns ContentBlockParam[] with user-facing error messages on recoverable
- * failures (missing merge-base, empty diff, bundle too large), or null on
- * other failures so the caller falls through to the local-review prompt.
- * Reason is captured in analytics.
+ * Recoverable failures (failed preconditions, missing merge-base, empty diff,
+ * bundle too large) return launched: false with a user-facing message; null
+ * is returned on other failures so the caller falls through to the local-review
+ * prompt. Reason is captured in analytics.
  *
  * Caller must run checkOverageGate() BEFORE calling this function
  * (ultrareviewCommand.tsx handles the dialog).
@@ -97,7 +105,11 @@ export async function launchRemoteReview(
   args: string,
   context: ToolUseContext,
   billingNote?: string,
-): Promise<ContentBlockParam[] | null> {
+): Promise<RemoteReviewLaunchResult | null> {
+  const failed = (text: string): RemoteReviewLaunchResult => ({
+    launched: false,
+    blocks: [{ type: 'text', text }],
+  })
   const eligibility = await checkRemoteAgentEligibility()
   // Synthetic DEFAULT_CODE_REVIEW_ENVIRONMENT_ID works without per-org CCR
   // setup. Server-side quota consume at session creation routes billing:
@@ -113,12 +125,7 @@ export async function launchRemoteReview(
           ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       const reasons = blockers.map(formatPreconditionError).join('\n')
-      return [
-        {
-          type: 'text',
-          text: `Ultrareview cannot launch:\n${reasons}`,
-        },
-      ]
+      return failed(`Ultrareview cannot launch:\n${reasons}`)
     }
   }
 
@@ -208,12 +215,9 @@ export async function launchRemoteReview(
     const mergeBaseSha = mbOut.trim()
     if (mbCode !== 0 || !mergeBaseSha) {
       logEvent('tengu_review_remote_precondition_failed', {})
-      return [
-        {
-          type: 'text',
-          text: `Could not find merge-base with ${baseBranch}. Make sure you're in a git repo with a ${baseBranch} branch.`,
-        },
-      ]
+      return failed(
+        `Could not find merge-base with ${baseBranch}. Make sure you're in a git repo with a ${baseBranch} branch.`,
+      )
     }
 
     // Bail early on empty diffs instead of launching a container that
@@ -225,12 +229,9 @@ export async function launchRemoteReview(
     )
     if (diffCode === 0 && !diffStat.trim()) {
       logEvent('tengu_review_remote_precondition_failed', {})
-      return [
-        {
-          type: 'text',
-          text: `No changes against the ${baseBranch} fork point. Make some commits or stage files first.`,
-        },
-      ]
+      return failed(
+        `No changes against the ${baseBranch} fork point. Make some commits or stage files first.`,
+      )
     }
 
     session = await teleportToRemote({
@@ -248,12 +249,9 @@ export async function launchRemoteReview(
     })
     if (!session) {
       logEvent('tengu_review_remote_teleport_failed', {})
-      return [
-        {
-          type: 'text',
-          text: 'Repo is too large. Push a PR and use `/ultrareview <PR#>` instead.',
-        },
-      ]
+      return failed(
+        'Repo is too large. Push a PR and use `/ultrareview <PR#>` instead.',
+      )
     }
     command = '/ultrareview'
     target = baseBranch
@@ -272,13 +270,16 @@ export async function launchRemoteReview(
   })
   logEvent('tengu_review_remote_launched', {})
   const sessionUrl = getRemoteTaskSessionUrl(session.id)
-  // Concise — the tool-output block is visible to the user, so the model
-  // shouldn't echo the same info. Just enough for Claude to acknowledge the
-  // launch without restating the target/URL (both already printed above).
-  return [
-    {
-      type: 'text',
-      text: `Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}${resolvedBillingNote} Findings arrive via task-notification. Briefly acknowledge the launch to the user without repeating the target or URL — both are already visible in the tool output above.`,
-    },
-  ]
+  // Concise — the tool-output block is visible to the user. The instruction to
+  // acknowledge the launch without repeating the target, URL or billing note is
+  // sent separately as metaMessages (launchAndDone in ultrareviewCommand.tsx).
+  return {
+    launched: true,
+    blocks: [
+      {
+        type: 'text',
+        text: `${resolvedBillingNote.trim() ? `${resolvedBillingNote.trim()}\n` : ''}Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}`,
+      },
+    ],
+  }
 }
