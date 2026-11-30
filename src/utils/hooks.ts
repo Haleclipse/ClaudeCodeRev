@@ -266,9 +266,9 @@ function executeInBackground({
       })
       if (result.code === 2) {
         const prefix = `Stop hook blocking error from command "${hookName}":`
-        // rewakeSummary is passed in, but only this literal is visible in the
-        // external build.
-        const summary = 'Stop hook feedback'
+        // rewakeSummary is passed in, but no read of it is visible in the
+        // external build; O108 keeps this literal as its own local.
+        let summary = 'Stop hook feedback'
         const reminder = wrapInSystemReminder(`${prefix} ${stderr || stdout}`)
         enqueuePendingNotification({
           value: `<${TASK_NOTIFICATION_TAG}>
