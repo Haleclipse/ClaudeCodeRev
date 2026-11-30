@@ -8,6 +8,7 @@ import {
 } from './claudemd.js'
 import figures from 'figures'
 import { StatusRow } from '../components/design-system/StatusRow.js'
+import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { getCwd } from './cwd.js'
 import { relative } from 'path'
 import { formatNumber } from './format.js'
@@ -117,7 +118,7 @@ const apiKeyConflictNotice: StatusNoticeDefinition = {
     })
     return (
       <Box flexDirection="row" marginTop={1}>
-        <Text color="warning">{figures.warning}</Text>
+        <StatusIcon status="warning" />
         <Text color="warning">
           Auth conflict: Using {apiKeySource} instead of Anthropic Console key.
           Either unset {apiKeySource}, or run `claude /logout`.
@@ -152,7 +153,7 @@ const bothAuthMethodsNotice: StatusNoticeDefinition = {
     return (
       <Box flexDirection="column" marginTop={1}>
         <Box flexDirection="row">
-          <Text color="warning">{figures.warning}</Text>
+          <StatusIcon status="warning" />
           <Text color="warning">
             Auth conflict: Both a token ({authTokenInfo.source}) and an API key
             ({apiKeySource}) are set. This may lead to unexpected behavior.

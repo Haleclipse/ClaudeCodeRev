@@ -3,6 +3,7 @@ import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { SearchBox } from '../../components/SearchBox.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -721,7 +722,8 @@ export function DiscoverPlugins({
         {warning && (
           <Box marginBottom={1}>
             <Text color="warning">
-              {figures.warning} {warning}
+              <StatusIcon status="warning" withSpace />
+              {warning}
             </Text>
           </Box>
         )}
@@ -777,7 +779,8 @@ export function DiscoverPlugins({
       {warning && (
         <Box marginBottom={1}>
           <Text color="warning">
-            {figures.warning} {warning}
+            <StatusIcon status="warning" withSpace />
+            {warning}
           </Text>
         </Box>
       )}
@@ -861,7 +864,8 @@ export function DiscoverPlugins({
       {error && (
         <Box marginTop={1}>
           <Text color="error">
-            {figures.cross} {error}
+            <StatusIcon status="error" withSpace />
+            {error}
           </Text>
         </Box>
       )}

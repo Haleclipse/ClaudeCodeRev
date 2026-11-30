@@ -27,6 +27,7 @@ import { Select } from '../CustomSelect/select.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
 import { Message } from '../Message.js'
 import {
   formatReviewStageCounts,
@@ -314,7 +315,12 @@ function StagePipeline({
           </React.Fragment>
         )
       })}
-      {completed && <Text color="success"> ✓</Text>}
+      {completed && (
+        <Text>
+          {' '}
+          <StatusIcon status="success" />
+        </Text>
+      )}
     </Text>
   )
 }

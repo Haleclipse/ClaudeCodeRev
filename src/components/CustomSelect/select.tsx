@@ -7,23 +7,13 @@ import { stringWidth } from '../../ink/stringWidth.js'
 import { Ansi, Box, Text } from '../../ink.js'
 import { count } from '../../utils/array.js'
 import type { PastedContent } from '../../utils/config.js'
+import { getTextContent } from '../../utils/getTextContent.js'
 import type { ImageDimensions } from '../../utils/imageResizer.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
 import { SelectInputOption } from './select-input-option.js'
 import { SelectOption } from './select-option.js'
 import { useSelectInput } from './use-select-input.js'
 import { useSelectState } from './use-select-state.js'
-
-// Extract text content from ReactNode for width calculation
-function getTextContent(node: ReactNode): string {
-  if (typeof node === 'string') return node
-  if (typeof node === 'number') return String(node)
-  if (!node) return ''
-  if (Array.isArray(node)) return node.map(getTextContent).join('')
-  if (React.isValidElement<{ children?: ReactNode }>(node)) {
-    return getTextContent(node.props.children)
-  }
-  return ''
-}
 
 type BaseOption<T> = {
   description?: string
@@ -730,7 +720,10 @@ export function Select<T>({
                   {data.label}
                 </Text>
                 {data.isSelected && (
-                  <Text color="success"> {figures.tick}</Text>
+                  <Text>
+                    {' '}
+                    <StatusIcon status="success" />
+                  </Text>
                 )}
                 {/* Padding to align descriptions */}
                 {padding > 0 && <Text>{' '.repeat(padding)}</Text>}

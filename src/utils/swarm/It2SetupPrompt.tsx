@@ -5,6 +5,7 @@ import {
 } from '../../components/CustomSelect/index.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
+import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Spinner } from '../../components/Spinner.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Text } from '../../ink.js'
@@ -335,7 +336,10 @@ function ApiInstructionsStep(): React.ReactNode {
   const instructions = getPythonApiInstructions()
   return (
     <Box flexDirection="column" gap={1}>
-      <Text color="success">✓ it2 installed successfully</Text>
+      <Text color="success">
+        <StatusIcon status="success" withSpace />
+        it2 installed successfully
+      </Text>
       <Box flexDirection="column" marginTop={1}>
         {instructions.map((line, i) => (
           <Text key={i}>{line}</Text>
@@ -360,7 +364,10 @@ function VerifyingStep(): React.ReactNode {
 function SuccessStep(): React.ReactNode {
   return (
     <Box flexDirection="column">
-      <Text color="success">✓ iTerm2 split pane support is ready</Text>
+      <Text color="success">
+        <StatusIcon status="success" withSpace />
+        iTerm2 split pane support is ready
+      </Text>
       <Text dimColor>Teammates will now appear as split panes.</Text>
     </Box>
   )

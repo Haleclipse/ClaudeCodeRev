@@ -4,9 +4,9 @@
  * and success/failure notification JSX so new sources stay small.
  */
 
-import figures from 'figures'
 import * as React from 'react'
 import { getIsRemoteMode } from '../bootstrap/state.js'
+import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import type { useNotifications } from '../context/notifications.js'
 import { Text } from '../ink.js'
 import { logError } from '../utils/log.js'
@@ -74,7 +74,8 @@ export async function installPluginAndNotify(
       key: `${keyPrefix}-installed`,
       jsx: (
         <Text color="success">
-          {figures.tick} {pluginName} installed · restart to apply
+          <StatusIcon status="success" withSpace />
+          {pluginName} installed · restart to apply
         </Text>
       ),
       priority: 'immediate',

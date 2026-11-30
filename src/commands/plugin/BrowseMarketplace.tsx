@@ -3,6 +3,7 @@ import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Box, Text } from '../../ink.js'
 import {
   useKeybinding,
@@ -713,7 +714,8 @@ export function BrowseMarketplace({
         {warning && (
           <Box marginBottom={1} flexDirection="column">
             <Text color="warning">
-              {figures.warning} {warning}
+              <StatusIcon status="warning" withSpace />
+              {warning}
             </Text>
           </Box>
         )}
@@ -731,11 +733,15 @@ export function BrowseMarketplace({
             </Box>
             <Box marginLeft={2}>
               <Text dimColor>
-                {marketplace.totalPlugins}{' '}
-                {plural(marketplace.totalPlugins, 'plugin')} available
-                {marketplace.installedCount > 0 &&
-                  ` · ${marketplace.installedCount} already installed`}
-                {marketplace.source && ` · ${marketplace.source}`}
+                <Byline>
+                  <>
+                    {marketplace.totalPlugins}{' '}
+                    {plural(marketplace.totalPlugins, 'plugin')} available
+                  </>
+                  {marketplace.installedCount > 0 &&
+                    `${marketplace.installedCount} already installed`}
+                  {marketplace.source}
+                </Byline>
               </Text>
             </Box>
           </Box>
@@ -1020,7 +1026,8 @@ export function BrowseMarketplace({
       {error && (
         <Box marginTop={1}>
           <Text color="error">
-            {figures.cross} {error}
+            <StatusIcon status="error" withSpace />
+            {error}
           </Text>
         </Box>
       )}

@@ -1,5 +1,6 @@
 import React from 'react'
 import { Heading } from '../../components/design-system/Heading.js'
+import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Box, Text } from '../../ink.js'
 
 type SuccessStepProps = {
@@ -22,18 +23,25 @@ export function SuccessStep({
           <Heading subtitle="Success">Install GitHub App</Heading>
         </Box>
         {!skipWorkflow && (
-          <Text color="success">✓ GitHub Actions workflow created!</Text>
+          <Text color="success">
+            <StatusIcon status="success" withSpace />
+            GitHub Actions workflow created!
+          </Text>
         )}
         {secretExists && useExistingSecret && (
           <Box marginTop={1}>
             <Text color="success">
-              ✓ Using existing ANTHROPIC_API_KEY secret
+              <StatusIcon status="success" withSpace />
+              Using existing ANTHROPIC_API_KEY secret
             </Text>
           </Box>
         )}
         {(!secretExists || !useExistingSecret) && (
           <Box marginTop={1}>
-            <Text color="success">✓ API key saved as {secretName} secret</Text>
+            <Text color="success">
+              <StatusIcon status="success" withSpace />
+              API key saved as {secretName} secret
+            </Text>
           </Box>
         )}
         <Box marginTop={1}>

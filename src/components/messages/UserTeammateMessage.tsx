@@ -6,6 +6,7 @@ import { Ansi, Box, Text, type TextProps } from '../../ink.js'
 import { toInkColor } from '../../utils/ink.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { isShutdownApproved } from '../../utils/teammateMailbox.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
 import { MessageResponse } from '../MessageResponse.js'
 import { tryRenderPlanApprovalMessage } from './PlanApprovalMessage.js'
 import { tryRenderShutdownMessage } from './ShutdownMessage.js'
@@ -141,7 +142,7 @@ export function UserTeammateMessage({
                 color={inkColor}
               >{`@${displayName}${figures.pointer}`}</Text>
               <MessageResponse>
-                <Text color="success">✓</Text>
+                <StatusIcon status="success" />
                 <Text>
                   {' '}
                   Completed task #{taskCompleted.taskId}

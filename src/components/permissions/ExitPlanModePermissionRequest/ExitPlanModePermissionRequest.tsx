@@ -1,6 +1,5 @@
 import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
-import figures from 'figures'
 import React, {
   useCallback,
   useEffect,
@@ -85,6 +84,7 @@ import {
 } from '../../../utils/sessionStorage.js'
 import { isUltraplanEnabled } from '../../../utils/ultraplan/config.js'
 import { type OptionWithDescription, Select } from '../../CustomSelect/index.js'
+import { StatusIcon } from '../../design-system/StatusIcon.js'
 import { Markdown } from '../../Markdown.js'
 import { PermissionDialog } from '../PermissionDialog.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
@@ -735,7 +735,10 @@ export function ExitPlanModePermissionRequest({
             {showSaveMessage && (
               <>
                 <Text dimColor>{' · '}</Text>
-                <Text color="success">{figures.tick}Plan saved!</Text>
+                <Text color="success">
+                  <StatusIcon status="success" withSpace />
+                  Plan saved!
+                </Text>
               </>
             )}
           </Box>
@@ -918,7 +921,10 @@ export function ExitPlanModePermissionRequest({
           {showSaveMessage && (
             <Box>
               <Text dimColor>{' · '}</Text>
-              <Text color="success">{figures.tick}Plan saved!</Text>
+              <Text color="success">
+                  <StatusIcon status="success" withSpace />
+                  Plan saved!
+                </Text>
             </Box>
           )}
         </Box>
