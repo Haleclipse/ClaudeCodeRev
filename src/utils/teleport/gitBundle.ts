@@ -43,6 +43,22 @@ type BundleCreateResult =
   | { ok: true; size: number; scope: BundleScope }
   | { ok: false; error: string; failReason: BundleFailReason }
 
+// size-pack of the repo in bytes (count-objects -v reports KiB); null when
+// git fails or the field is missing.
+async function getSizePackBytes(
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<number | null> {
+  const result = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['count-objects', '-v'],
+    { cwd, abortSignal: signal },
+  )
+  if (result.code !== 0) return null
+  const match = result.stdout.match(/^size-pack:\s*(\d+)/m)
+  return match ? Number(match[1]) * 1024 : null
+}
+
 // Bundle --all → HEAD → squashed-root. HEAD drops side branches/tags but
 // keeps full current-branch history. Squashed-root is a single parentless
 // commit of HEAD's tree (or the stash tree if WIP exists) — no history,
@@ -65,45 +81,60 @@ async function _bundleWithFallback(
       { cwd: gitRoot, abortSignal: signal },
     )
 
-  const allResult = await mkBundle('--all')
-  if (allResult.code !== 0) {
-    return {
-      ok: false,
-      error: `git bundle create --all failed (${allResult.code}): ${allResult.stderr.slice(0, 200)}`,
-      failReason: 'git_error',
+  const sizePackBytes = await getSizePackBytes(gitRoot, signal)
+  const skipAll = sizePackBytes !== null && sizePackBytes > maxBytes
+  const skipHead = sizePackBytes !== null && sizePackBytes > 3 * maxBytes
+  if (skipAll) {
+    logForDebugging(
+      `[gitBundle] size-pack ${(sizePackBytes / 1024 / 1024).toFixed(0)}MB > ${(maxBytes / 1024 / 1024).toFixed(0)}MB cap; skipping --all${skipHead ? ' and HEAD' : ''}`,
+    )
+  }
+
+  if (!skipAll) {
+    const allResult = await mkBundle('--all')
+    if (allResult.code !== 0) {
+      return {
+        ok: false,
+        error: `git bundle create --all failed (${allResult.code}): ${allResult.stderr.slice(0, 200)}`,
+        failReason: 'git_error',
+      }
     }
-  }
 
-  const { size: allSize } = await stat(bundlePath)
-  if (allSize <= maxBytes) {
-    return { ok: true, size: allSize, scope: 'all' }
-  }
-
-  // bundle create overwrites in place.
-  logForDebugging(
-    `[gitBundle] --all bundle is ${(allSize / 1024 / 1024).toFixed(1)}MB (> ${(maxBytes / 1024 / 1024).toFixed(0)}MB), retrying HEAD-only`,
-  )
-  const headResult = await mkBundle('HEAD')
-  if (headResult.code !== 0) {
-    return {
-      ok: false,
-      error: `git bundle create HEAD failed (${headResult.code}): ${headResult.stderr.slice(0, 200)}`,
-      failReason: 'git_error',
+    const { size: allSize } = await stat(bundlePath)
+    if (allSize <= maxBytes) {
+      return { ok: true, size: allSize, scope: 'all' }
     }
+
+    // bundle create overwrites in place.
+    logForDebugging(
+      `[gitBundle] --all bundle is ${(allSize / 1024 / 1024).toFixed(1)}MB (> ${(maxBytes / 1024 / 1024).toFixed(0)}MB), retrying HEAD-only`,
+    )
   }
 
-  const { size: headSize } = await stat(bundlePath)
-  if (headSize <= maxBytes) {
-    return { ok: true, size: headSize, scope: 'head' }
+  if (!skipHead) {
+    const headResult = await mkBundle('HEAD')
+    if (headResult.code !== 0) {
+      return {
+        ok: false,
+        error: `git bundle create HEAD failed (${headResult.code}): ${headResult.stderr.slice(0, 200)}`,
+        failReason: 'git_error',
+      }
+    }
+
+    const { size: headSize } = await stat(bundlePath)
+    if (headSize <= maxBytes) {
+      return { ok: true, size: headSize, scope: 'head' }
+    }
+
+    logForDebugging(
+      `[gitBundle] HEAD bundle is ${(headSize / 1024 / 1024).toFixed(1)}MB, retrying squashed-root`,
+    )
   }
 
   // Last resort: squash to a single commit. Uses the stash tree when WIP
   // exists (bakes uncommitted changes in — can't bundle the stash ref
   // separately since its parents would drag history back). Parentless unless
   // baseRef is given: then its parent is a commit of baseRef's tree.
-  logForDebugging(
-    `[gitBundle] HEAD bundle is ${(headSize / 1024 / 1024).toFixed(1)}MB, retrying squashed-root`,
-  )
   const treeRef = hasStash ? 'refs/seed/stash^{tree}' : 'HEAD^{tree}'
   let parentArgs: string[] = []
   if (baseRef) {

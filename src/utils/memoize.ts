@@ -1,5 +1,5 @@
 import { LRUCache } from 'lru-cache'
-import { logError } from './log.js'
+import { logForDebugging } from './debug.js'
 import { jsonStringify } from './slowOperations.js'
 
 type CacheEntry<T> = {
@@ -85,7 +85,7 @@ export function memoizeWithTTL<Args extends unknown[], Result>(
           }
         })
         .catch(e => {
-          logError(e)
+          logForDebugging(String(e), { level: 'error' })
           if (cache.get(key) === cached) {
             cache.delete(key)
           }
@@ -189,7 +189,7 @@ export function memoizeWithTTLAsync<Args extends unknown[], Result>(
           }
         })
         .catch(e => {
-          logError(e)
+          logForDebugging(String(e), { level: 'error' })
           if (cache.get(key) === staleEntry) {
             cache.delete(key)
           }

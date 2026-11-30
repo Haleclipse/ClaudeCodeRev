@@ -134,8 +134,9 @@ type CronSchedulerOptions = {
   filter?: (t: CronTask) => boolean
   /**
    * Extra tasks loaded alongside scheduled_tasks.json on every (re)load and
-   * merged into the file-backed set. A rejection is logged and treated as no
-   * extra tasks. Providing it makes start() enable the scheduler.
+   * fired the same way as session tasks (no lock, never deleted from the
+   * file). A rejection is logged and treated as no extra tasks. Providing it
+   * makes start() enable the scheduler.
    */
   getExtraTasks?: () => Promise<CronTask[]>
 }
@@ -174,6 +175,8 @@ export function createCronScheduler(
   // here — they can be added/removed mid-session with no file event, so
   // check() reads them fresh from bootstrap state on every tick instead.
   let tasks: CronTask[] = []
+  // Tasks returned by getExtraTasks on the last load.
+  let extraTasks: CronTask[] = []
   // Per-task next-fire times (epoch ms).
   const nextFireAt = new Map<string, number>()
   // Ids we've already enqueued a "missed task" prompt for — prevents
@@ -199,7 +202,8 @@ export function createCronScheduler(
         })
       : []
     if (stopped) return
-    tasks = extra.length > 0 ? [...next, ...extra] : next
+    tasks = next
+    extraTasks = extra
 
     // Only surface missed tasks on initial load. Chokidar-triggered
     // reloads leave overdue tasks to check() (which anchors from createdAt
@@ -401,6 +405,7 @@ export function createCronScheduler(
     if (dir === undefined) {
       for (const t of getSessionCronTasks()) process(t, true)
     }
+    for (const t of extraTasks) process(t, true)
 
     if (seen.size === 0) {
       // No live tasks this tick — clear the whole schedule so

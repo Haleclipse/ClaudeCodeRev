@@ -120,9 +120,14 @@ export type PrDetails = {
   review: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
   /** mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE. */
   mergeable: boolean
+  mergeStateStatus: string
 }
 
-type StatusCheck = { conclusion?: string | null; status?: string | null }
+type StatusCheck = {
+  conclusion?: string | null
+  status?: string | null
+  state?: string | null
+}
 
 function summarizeStatusChecks(
   rollup: StatusCheck[] | null | undefined,
@@ -131,16 +136,20 @@ function summarizeStatusChecks(
   let failed = 0
   let pending = 0
   for (const check of rollup ?? []) {
-    const conclusion = check.conclusion?.toUpperCase()
+    const conclusion = (check.conclusion ?? check.state)?.toUpperCase()
     if (
       conclusion === 'SUCCESS' ||
       conclusion === 'NEUTRAL' ||
       conclusion === 'SKIPPED'
     ) {
       passed++
+    } else if (conclusion === 'FAILURE' || conclusion === 'ERROR') {
+      failed++
     } else if (
       conclusion == null ||
       conclusion === 'ACTION_REQUIRED' ||
+      conclusion === 'PENDING' ||
+      conclusion === 'EXPECTED' ||
       check.status?.toUpperCase() !== 'COMPLETED'
     ) {
       pending++
@@ -153,7 +162,8 @@ function summarizeStatusChecks(
 
 /**
  * `gh pr view <ref>` with state, check rollup, review decision and merge state,
- * cached for 30 seconds per ref. Returns null on any failure.
+ * cached for 30 seconds per ref. Throws when gh exits non-zero or prints
+ * nothing; returns null when the output cannot be parsed.
  */
 export const fetchPrDetails = memoizeWithTTLAsync(
   async (ref: string): Promise<PrDetails | null> => {
@@ -168,7 +178,9 @@ export const fetchPrDetails = memoizeWithTTLAsync(
       ],
       { timeout: GH_TIMEOUT_MS, preserveOutputOnError: false },
     )
-    if (code !== 0 || !stdout.trim()) return null
+    if (code !== 0 || !stdout.trim()) {
+      throw new Error(`gh pr view failed (exit ${code})`)
+    }
     try {
       const data = jsonParse(stdout) as {
         number: number
@@ -201,6 +213,7 @@ export const fetchPrDetails = memoizeWithTTLAsync(
           data.mergeStateStatus === 'CLEAN' ||
           data.mergeStateStatus === 'HAS_HOOKS' ||
           data.mergeStateStatus === 'UNSTABLE',
+        mergeStateStatus: data.mergeStateStatus,
       }
     } catch {
       return null
