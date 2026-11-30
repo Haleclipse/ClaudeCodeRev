@@ -450,7 +450,11 @@ export async function autoCompactIfNeeded(
     // Reset lastSummarizedMessageId since legacy compaction replaces all messages
     // and the old message UUID will no longer exist in the new messages array
     setLastSummarizedMessageId(undefined)
-    runPostCompactCleanup(querySource, toolUseContext.setAppState)
+    runPostCompactCleanup(
+      querySource,
+      toolUseContext.setAppState,
+      toolUseContext.resultDedupState,
+    )
 
     return {
       wasCompacted: true,

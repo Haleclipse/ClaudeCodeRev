@@ -77,7 +77,11 @@ export const call: LocalCommandCall = async (args, context) => {
     suppressCompactWarning()
 
     getUserContext.cache.clear?.()
-    runPostCompactCleanup(undefined, context.setAppState)
+    runPostCompactCleanup(
+      undefined,
+      context.setAppState,
+      context.resultDedupState,
+    )
 
     return {
       type: 'compact',
@@ -190,7 +194,11 @@ async function compactViaReactive(
     // resetMicrocompactState — processSlashCommand calls that for all
     // type:'compact' results.
     setLastSummarizedMessageId(undefined)
-    runPostCompactCleanup(undefined, context.setAppState)
+    runPostCompactCleanup(
+      undefined,
+      context.setAppState,
+      context.resultDedupState,
+    )
     suppressCompactWarning()
     getUserContext.cache.clear?.()
 

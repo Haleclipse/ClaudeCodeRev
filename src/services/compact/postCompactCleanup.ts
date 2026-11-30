@@ -11,6 +11,10 @@ import {
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearSessionMessagesCache } from '../../utils/sessionStorage.js'
 import { clearBetaTracingState } from '../../utils/telemetry/betaSessionTracing.js'
+import {
+  resetToolResultDedupState,
+  type ToolResultDedupState,
+} from '../tools/dedupToolResults.js'
 import { resetMicrocompactState } from './microCompact.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -41,7 +45,9 @@ const loopFireModule = feature('LOOP_DYNAMIC')
 export function runPostCompactCleanup(
   querySource?: QuerySource,
   setAppState?: (f: (prev: AppState) => AppState) => void,
+  resultDedupState?: ToolResultDedupState,
 ): void {
+  if (resultDedupState) resetToolResultDedupState(resultDedupState)
   // Subagents (agent:*) run in the same process and share module-level
   // state with the main thread. Only reset main-thread module-level state
   // (context-collapse, memory file cache) for main-thread compacts.

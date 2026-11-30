@@ -1,6 +1,6 @@
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
-import { DEFAULT_MAX_RESULT_SIZE_CHARS } from '../../constants/toolLimits.js'
 import type { Message } from '../../types/message.js'
+import { getPersistenceThreshold } from '../../utils/toolResultStorage.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
@@ -17,10 +17,17 @@ export type ToolResultDedupState = {
 // Results at or below this length are never deduped
 const MIN_DEDUP_LENGTH = 256
 
+// Added to a result's length before comparing it with the persistence threshold
+const RESULT_ID_MARKER_RESERVE = 26
+
 const RESULT_ID_MARKER_RE = /\[result-id: r(\d+)\]$/
 
 export function createToolResultDedupState(): ToolResultDedupState {
   return { seen: new Map(), counter: 0 }
+}
+
+export function resetToolResultDedupState(state: ToolResultDedupState): void {
+  state.seen.clear()
 }
 
 /**
@@ -61,8 +68,8 @@ export function dedupToolResult(
   if (typeof content !== 'string') return block
   const length = content.length
   if (length <= MIN_DEDUP_LENGTH) return block
-  const limit = Math.min(maxResultSizeChars, DEFAULT_MAX_RESULT_SIZE_CHARS)
-  if (length >= limit) return block
+  const limit = getPersistenceThreshold(toolName, maxResultSizeChars)
+  if (length + RESULT_ID_MARKER_RESERVE > limit) return block
 
   const hash = hashContent(content)
   const previous = state.seen.get(hash)
