@@ -59,8 +59,6 @@ export type LogSelectorProps = {
   reloadGeneration?: number
   showAllProjects?: boolean
   onToggleAllProjects?: () => void
-  /** Initial state of the "all worktrees" toggle (ctrl+w). */
-  initialShowAllWorktrees?: boolean
   onAgenticSearch?: (
     query: string,
     logs: LogOption[],
@@ -195,7 +193,6 @@ export function LogSelector({
   reloadGeneration = 0,
   showAllProjects = false,
   onToggleAllProjects,
-  initialShowAllWorktrees = false,
   onAgenticSearch,
 }: LogSelectorProps): React.ReactNode {
   'use no memo'
@@ -215,9 +212,7 @@ export function LogSelector({
 
   const [currentBranch, setCurrentBranch] = React.useState<string | null>(null)
   const [showAllBranches, setShowAllBranches] = React.useState(true)
-  const [showAllWorktrees, setShowAllWorktrees] = React.useState(
-    initialShowAllWorktrees,
-  )
+  const [showAllWorktrees, setShowAllWorktrees] = React.useState(false)
   const [hasMultipleWorktrees, setHasMultipleWorktrees] = React.useState(false)
   // Worktree layout of the repo: main checkout (first porcelain entry), the
   // worktree containing the cwd, and every worktree path
@@ -337,6 +332,25 @@ export function LogSelector({
     [logs],
   )
 
+  // Pre-build Fuse index once when logs change (not on every search query)
+  const fuseIndex = React.useMemo(() => {
+    if (!isDeepSearchEnabled) return null
+
+    const logsWithText = logs
+      .map(log => ({
+        log,
+        searchableText: searchableTextByLog.get(log) ?? '',
+      }))
+      .filter(item => item.searchableText)
+
+    return new Fuse(logsWithText, {
+      keys: ['searchableText'],
+      threshold: FUSE_THRESHOLD,
+      ignoreLocation: true,
+      includeScore: true,
+    })
+  }, [logs, searchableTextByLog, isDeepSearchEnabled])
+
   // Base filtering (instant) - applies branch and resume filters
   const baseFilteredLogs = React.useMemo(() => {
     let filtered = logs
@@ -374,20 +388,7 @@ export function LogSelector({
       filtered = filtered.filter(log => log.gitBranch === currentBranch)
     }
 
-    // Not showing all projects: keep sessions of this repo (any of its
-    // worktrees, or the cwd when detection found none)
-    if (!showAllProjects && onToggleAllProjects && isWorktreeDetectionDone) {
-      const repoPaths = worktreePaths.length > 0 ? worktreePaths : [currentCwd]
-      filtered = filtered.filter(log => {
-        const projectPath = log.projectPath
-        if (projectPath === undefined) return false
-        return repoPaths.some(
-          path => projectPath === path || projectPath.startsWith(path + sep),
-        )
-      })
-    }
-
-    if (hasMultipleWorktrees && !showAllWorktrees) {
+    if (hasMultipleWorktrees && !showAllWorktrees && !showAllProjects) {
       // Attribute each session to the innermost worktree containing its
       // projectPath (sessions started in a worktree subdirectory count), then
       // keep those of the current worktree
@@ -414,32 +415,11 @@ export function LogSelector({
     currentBranch,
     hasMultipleWorktrees,
     showAllWorktrees,
+    showAllProjects,
     currentCwd,
     currentWorktreeRoot,
     worktreePaths,
-    showAllProjects,
-    onToggleAllProjects,
-    isWorktreeDetectionDone,
   ])
-
-  // Pre-build Fuse index once when logs change (not on every search query)
-  const fuseIndex = React.useMemo(() => {
-    if (!isDeepSearchEnabled) return null
-
-    const logsWithText = logs
-      .map(log => ({
-        log,
-        searchableText: searchableTextByLog.get(log) ?? '',
-      }))
-      .filter(item => item.searchableText)
-
-    return new Fuse(logsWithText, {
-      keys: ['searchableText'],
-      threshold: FUSE_THRESHOLD,
-      ignoreLocation: true,
-      includeScore: true,
-    })
-  }, [logs, searchableTextByLog, isDeepSearchEnabled])
 
   // Instant title/branch/tag/PR filtering (runs on every keystroke, but is fast)
   const titleFilteredLogs = React.useMemo(() => {
@@ -530,7 +510,6 @@ export function LogSelector({
     deferredSearchQuery,
     fuseIndex,
     isDeepSearchEnabled,
-    reloadGeneration,
   ])
 
   // Merge title matches with async deep search results
@@ -1120,7 +1099,7 @@ export function LogSelector({
   if (!showAllBranches && currentBranch) {
     filterIndicators.push(currentBranch)
   }
-  if (hasMultipleWorktrees && !showAllWorktrees) {
+  if (hasMultipleWorktrees && !showAllWorktrees && !showAllProjects) {
     const worktreeRoot = currentWorktreeRoot ?? currentCwd
     if (!(showProjectIndicator && projectRoot === worktreeRoot)) {
       filterIndicators.push(basename(worktreeRoot))

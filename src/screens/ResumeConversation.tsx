@@ -47,6 +47,7 @@ import {
   enrichLogs,
   isCustomTitleEnabled,
   loadAllProjectsMessageLogsProgressive,
+  loadSameRepoMessageLogsProgressive,
   recordContentReplacement,
   resetSessionFilePointer,
   restoreSessionMetadata,
@@ -113,7 +114,7 @@ export function ResumeConversation({
   const [logs, setLogs] = React.useState<LogOption[]>([])
   const [loading, setLoading] = React.useState(true)
   const [resuming, setResuming] = React.useState(false)
-  const [showAllProjects, setShowAllProjects] = React.useState(true)
+  const [showAllProjects, setShowAllProjects] = React.useState(false)
   const [resumeData, setResumeData] = React.useState<{
     messages: Message[]
     fileHistorySnapshots?: FileHistorySnapshot[]
@@ -160,7 +161,7 @@ export function ResumeConversation({
   )
 
   React.useEffect(() => {
-    loadAllProjectsMessageLogsProgressive()
+    loadSameRepoMessageLogsProgressive(worktreePaths)
       .then(result => {
         sessionLogResultRef.current = result
         logCountRef.current = result.logs.length
@@ -171,7 +172,7 @@ export function ResumeConversation({
         logError(error)
         setLoading(false)
       })
-  }, [])
+  }, [worktreePaths])
 
   // In-flight guard: one enrichLogs batch at a time.
   const loadingMoreRef = React.useRef(false)
@@ -205,39 +206,44 @@ export function ResumeConversation({
       })
   }, [])
 
-  const loadLogs = React.useCallback(() => {
-    setLoading(true)
-    const requestId = ++loadRequestIdRef.current
-    const previousResult = sessionLogResultRef.current
-    sessionLogResultRef.current = null
-    setReloadGeneration(n => n + 1)
-    loadAllProjectsMessageLogsProgressive()
-      .then(result => {
-        if (loadRequestIdRef.current !== requestId) return
-        sessionLogResultRef.current = result
-        logCountRef.current = result.logs.length
-        setLogs(result.logs)
-      })
-      .catch(error => {
-        if (loadRequestIdRef.current !== requestId) return
-        if (previousResult !== null) {
-          sessionLogResultRef.current = previousResult
-        }
-        setLogs(prev => prev.slice())
-        logError(error)
-      })
-      .finally(() => {
-        if (loadRequestIdRef.current !== requestId) return
-        setLoading(false)
-      })
-  }, [])
+  const loadLogs = React.useCallback(
+    (showAll: boolean) => {
+      setLoading(true)
+      const requestId = ++loadRequestIdRef.current
+      const previousResult = sessionLogResultRef.current
+      sessionLogResultRef.current = null
+      setReloadGeneration(n => n + 1)
+      ;(showAll
+        ? loadAllProjectsMessageLogsProgressive()
+        : loadSameRepoMessageLogsProgressive(worktreePaths)
+      )
+        .then(result => {
+          if (loadRequestIdRef.current !== requestId) return
+          sessionLogResultRef.current = result
+          logCountRef.current = result.logs.length
+          setLogs(result.logs)
+        })
+        .catch(error => {
+          if (loadRequestIdRef.current !== requestId) return
+          if (previousResult !== null) {
+            sessionLogResultRef.current = previousResult
+          }
+          setLogs(prev => prev.slice())
+          logError(error)
+        })
+        .finally(() => {
+          if (loadRequestIdRef.current !== requestId) return
+          setLoading(false)
+        })
+    },
+    [worktreePaths],
+  )
 
-  // All projects are always loaded; the toggle only flips the view (the
-  // selector filters by worktree) and bumps reloadGeneration.
   const handleToggleAllProjects = React.useCallback(() => {
-    setShowAllProjects(prev => !prev)
-    setReloadGeneration(n => n + 1)
-  }, [])
+    const newValue = !showAllProjects
+    setShowAllProjects(newValue)
+    loadLogs(newValue)
+  }, [showAllProjects, loadLogs])
 
   function onCancel() {
     // eslint-disable-next-line custom-rules/no-process-exit
@@ -245,6 +251,7 @@ export function ResumeConversation({
   }
 
   async function onSelect(log: LogOption) {
+    setResuming(true)
     const resumeStart = performance.now()
 
     const crossProjectCheck = checkCrossProjectResume(
@@ -261,7 +268,6 @@ export function ResumeConversation({
       }
     }
 
-    setResuming(true)
     // Set once the not_found failure has been logged, so the catch below
     // doesn't log the same failure again.
     let failureLogged = false
@@ -459,14 +465,15 @@ export function ResumeConversation({
       maxHeight={rows}
       onCancel={onCancel}
       onSelect={onSelect}
-      onLogsChanged={isResumeWithRenameEnabled ? () => loadLogs() : undefined}
+      onLogsChanged={
+        isResumeWithRenameEnabled ? () => loadLogs(showAllProjects) : undefined
+      }
       onLoadMore={loadMoreLogs}
       initialSearchQuery={initialSearchQuery}
       isLoading={loading}
       reloadGeneration={reloadGeneration}
       showAllProjects={showAllProjects}
       onToggleAllProjects={handleToggleAllProjects}
-      initialShowAllWorktrees={true}
       onAgenticSearch={agenticSessionSearch}
     />
   )

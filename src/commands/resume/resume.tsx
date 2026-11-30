@@ -87,40 +87,19 @@ export function ResumeCommand({
   const [worktreePaths, setWorktreePaths] = React.useState<string[]>([])
   const [loading, setLoading] = React.useState(true)
   const [resuming, setResuming] = React.useState(false)
-  const [showAllProjects, setShowAllProjects] = React.useState(true)
-  // Bumped on every reload and on the all-projects toggle
-  // (LogSelector's reloadGeneration).
-  const [reloadGeneration, setReloadGeneration] = React.useState(0)
+  const [showAllProjects, setShowAllProjects] = React.useState(false)
   const { rows } = useTerminalSize()
   const insideModal = useIsInsideModal()
 
-  // Always loads every project's sessions; same-repo filtering happens in
-  // LogSelector.
-  const reloadLogs = React.useCallback(async () => {
-    setReloadGeneration(g => g + 1)
-    setLoading(true)
-    try {
-      const allLogs = await loadAllProjectsMessageLogs()
-      const resumable = filterResumableSessions(allLogs, getSessionId())
-      if (resumable.length === 0) {
-        onDone('No conversations found to resume')
-        return
-      }
-      setLogs(resumable)
-    } catch (_err) {
-      onDone('Failed to load conversations')
-    } finally {
-      setLoading(false)
-    }
-  }, [onDone])
-
-  React.useEffect(() => {
-    async function init() {
-      const paths = await getWorktreePaths(getOriginalCwd())
-      setWorktreePaths(paths)
+  // Loads this repo's sessions (including its worktrees) by default, or every
+  // project's sessions when showAll is set.
+  const loadLogs = React.useCallback(
+    async (showAll: boolean, paths: string[]) => {
       setLoading(true)
       try {
-        const allLogs = await loadAllProjectsMessageLogs()
+        const allLogs = showAll
+          ? await loadAllProjectsMessageLogs()
+          : await loadSameRepoMessageLogs(paths)
         const resumable = filterResumableSessions(allLogs, getSessionId())
         if (resumable.length === 0) {
           onDone('No conversations found to resume')
@@ -132,14 +111,24 @@ export function ResumeCommand({
       } finally {
         setLoading(false)
       }
+    },
+    [onDone],
+  )
+
+  React.useEffect(() => {
+    async function init() {
+      const paths = await getWorktreePaths(getOriginalCwd())
+      setWorktreePaths(paths)
+      void loadLogs(false, paths)
     }
     void init()
-  }, [onDone])
+  }, [loadLogs])
 
   const handleToggleAllProjects = React.useCallback(() => {
-    setShowAllProjects(prev => !prev)
-    setReloadGeneration(g => g + 1)
-  }, [])
+    const newValue = !showAllProjects
+    setShowAllProjects(newValue)
+    void loadLogs(newValue, worktreePaths)
+  }, [showAllProjects, loadLogs, worktreePaths])
 
   async function handleSelect(log: LogOption) {
     const sessionId = validateUuid(getSessionIdFromLog(log))
@@ -218,11 +207,9 @@ export function ResumeCommand({
       maxHeight={insideModal ? Math.floor(rows / 2) : rows - 2}
       onCancel={handleCancel}
       onSelect={handleSelect}
-      onLogsChanged={() => reloadLogs()}
-      reloadGeneration={reloadGeneration}
+      onLogsChanged={() => loadLogs(showAllProjects, worktreePaths)}
       showAllProjects={showAllProjects}
       onToggleAllProjects={handleToggleAllProjects}
-      initialShowAllWorktrees
       onAgenticSearch={agenticSessionSearch}
     />
   )
