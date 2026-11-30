@@ -1607,7 +1607,10 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
   }
 
   // Check if tmux is available
-  const tmuxCheck = spawnSync('tmux', ['-V'], { encoding: 'utf-8' })
+  const tmuxCheck = spawnSync('tmux', ['-V'], {
+    encoding: 'utf-8',
+    cwd: getCwd(),
+  })
   if (tmuxCheck.status !== 0) {
     const installHint =
       process.platform === 'darwin'
@@ -1748,6 +1751,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
   let tmuxPrefix = 'C-b' // default
   const prefixResult = spawnSync('tmux', ['show-options', '-g', 'prefix'], {
     encoding: 'utf-8',
+    cwd: getCwd(),
   })
   if (prefixResult.status === 0 && prefixResult.stdout) {
     const match = prefixResult.stdout.match(/prefix\s+(\S+)/)
@@ -1783,7 +1787,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
   const hasSessionResult = spawnSync(
     'tmux',
     ['has-session', '-t', tmuxSessionName],
-    { encoding: 'utf-8' },
+    { encoding: 'utf-8', cwd: getCwd() },
   )
   const sessionExists = hasSessionResult.status === 0
 
@@ -1864,6 +1868,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
       // Switch to sibling session (avoid nesting)
       spawnSync('tmux', ['switch-client', '-t', tmuxSessionName], {
         stdio: 'inherit',
+        cwd: worktreeDir,
       })
     } else {
       // Attach to the session
@@ -1885,6 +1890,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
         // Just switch to existing session
         spawnSync('tmux', ['switch-client', '-t', tmuxSessionName], {
           stdio: 'inherit',
+          cwd: worktreeDir,
         })
       } else {
         // Create new detached session
@@ -1907,6 +1913,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
         // Switch to the new session
         spawnSync('tmux', ['switch-client', '-t', tmuxSessionName], {
           stdio: 'inherit',
+          cwd: worktreeDir,
         })
       }
     } else {

@@ -6,6 +6,7 @@ import * as path from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
 import { fileURLToPath } from 'url'
 import { isInBundledMode } from './bundledMode.js'
+import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy } from './envUtils.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
@@ -142,6 +143,7 @@ function ripGrepRaw(
   if (argv0) {
     const child = spawn(rgPath, fullArgs, {
       argv0,
+      cwd: getCwd(),
       signal: abortSignal,
       // Prevent visible console window on Windows (no-op on other platforms)
       windowsHide: true,
@@ -230,6 +232,7 @@ function ripGrepRaw(
     rgPath,
     fullArgs,
     {
+      cwd: getCwd(),
       maxBuffer: MAX_BUFFER_SIZE,
       signal: abortSignal,
       timeout,
@@ -262,6 +265,7 @@ async function ripGrepFileCount(
   return new Promise<number>((resolve, reject) => {
     const child = spawn(rgPath, [...rgArgs, ...args, target], {
       argv0,
+      cwd: getCwd(),
       signal: abortSignal,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -575,6 +579,7 @@ const testRipgrepOnFirstUse = memoize(async (): Promise<void> => {
       // eslint-disable-next-line custom-rules/require-bun-typeof-guard
       const proc = Bun.spawn([config.command, '--version'], {
         argv0: config.argv0,
+        cwd: getCwd(),
         stderr: 'ignore',
         stdout: 'pipe',
       })
