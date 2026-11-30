@@ -5478,12 +5478,10 @@ export function REPL({
     const tokenThreshold = Number(
       process.env.CLAUDE_CODE_IDLE_TOKEN_THRESHOLD ?? 100_000,
     )
-    if (
-      tokenCountWithEstimation(
-        getMessagesAfterCompactBoundary(messagesRef.current),
-      ) < tokenThreshold
+    const tokenCount = tokenCountWithEstimation(
+      getMessagesAfterCompactBoundary(messagesRef.current),
     )
-      return
+    if (tokenCount < tokenThreshold) return
 
     const idleThresholdMs =
       Number(process.env.CLAUDE_CODE_IDLE_THRESHOLD_MINUTES ?? 75) * 60_000
