@@ -25,6 +25,36 @@ import {
 } from '../vim/types.js'
 import { type UseTextInputProps, useTextInput } from './useTextInput.js'
 
+// Key names that carry no text; ignored in NORMAL mode instead of being fed to
+// the vim state machine as characters.
+const IGNORED_VIM_KEYS = new Set([
+  'backspace',
+  'delete',
+  'tab',
+  'home',
+  'end',
+  'pageup',
+  'pagedown',
+  'insert',
+  'clear',
+  'enter',
+  'center',
+  'undefined',
+  'mouse',
+  'f1',
+  'f2',
+  'f3',
+  'f4',
+  'f5',
+  'f6',
+  'f7',
+  'f8',
+  'f9',
+  'f10',
+  'f11',
+  'f12',
+])
+
 type UseVimInputProps = Omit<UseTextInputProps, 'inputFilter'> & {
   onModeChange?: (mode: VimMode) => void
   onUndo?: () => void
@@ -126,19 +156,17 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     }
   }
 
-  function replayLastChange(): void {
-    const change = persistentRef.current.lastChange
-    if (!change) return
-
-    const cursor = Cursor.fromText(props.value, props.columns, textInput.offset)
-    const ctx = createOperatorContext(cursor, true)
-
+  function applyChange(
+    change: RecordedChange,
+    cursor: Cursor,
+    ctx: OperatorContext,
+  ): void {
     switch (change.type) {
       case 'insert':
         if (change.text) {
           const newCursor = cursor.insert(change.text)
-          props.onChange(newCursor.text)
-          textInput.setOffset(newCursor.offset)
+          ctx.setText(newCursor.text)
+          ctx.setOffset(newCursor.offset)
         }
         break
 
@@ -189,6 +217,88 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
           ctx,
         )
         break
+    }
+  }
+
+  function replayLastChange(): void {
+    const change = persistentRef.current.lastChange
+    if (!change) return
+
+    const cursor = Cursor.fromText(props.value, props.columns, textInput.offset)
+    applyChange(change, cursor, createOperatorContext(cursor, true))
+  }
+
+  // Feeds a multi-codepoint key (pasted or coalesced input) to the vim state
+  // machine one character at a time. Once the state is INSERT, the remaining
+  // text is inserted in one go. text / offset track the edits made so far.
+  function handleMultiCharInput(input: string): void {
+    let text = props.value
+    let offset = textInput.offset
+    const onDotRepeat = () => {
+      const change = persistentRef.current.lastChange
+      if (!change) return
+      const cursor = Cursor.fromText(text, props.columns, offset)
+      applyChange(change, cursor, {
+        ...createOperatorContext(cursor, true),
+        text,
+        setText: (newText: string) => {
+          text = newText
+          props.onChange(newText)
+        },
+        setOffset: (newOffset: number) => {
+          offset = newOffset
+          textInput.setOffset(newOffset)
+        },
+        enterInsert: (newOffset: number) => {
+          offset = newOffset
+          switchToInsertMode(newOffset)
+        },
+      })
+    }
+    const chars = [...input]
+    for (let i = 0; i < chars.length; i++) {
+      if (vimStateRef.current.mode === 'INSERT') {
+        const rest = chars.slice(i).join('')
+        const newCursor = Cursor.fromText(text, props.columns, offset).insert(
+          rest,
+        )
+        props.onChange(newCursor.text)
+        textInput.setOffset(newCursor.offset)
+        vimStateRef.current = {
+          mode: 'INSERT',
+          insertedText: vimStateRef.current.insertedText + rest,
+        }
+        return
+      }
+      const cursor = Cursor.fromText(text, props.columns, offset)
+      const ctx: TransitionContext = {
+        ...createOperatorContext(cursor, false),
+        text,
+        setText: (newText: string) => {
+          text = newText
+          props.onChange(newText)
+        },
+        setOffset: (newOffset: number) => {
+          offset = newOffset
+          textInput.setOffset(newOffset)
+        },
+        enterInsert: (newOffset: number) => {
+          offset = newOffset
+          switchToInsertMode(newOffset)
+        },
+        onDotRepeat,
+      }
+      const result = transition(vimStateRef.current.command, chars[i]!, ctx)
+      if (result.execute) {
+        result.execute()
+      }
+      if (vimStateRef.current.mode === 'NORMAL') {
+        if (result.next) {
+          vimStateRef.current = { mode: 'NORMAL', command: result.next }
+        } else if (result.execute) {
+          vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
+        }
+      }
     }
   }
 
@@ -312,7 +422,12 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       e.key === 'delete'
     )
       vimInput = 'x'
-    else if ([...e.key].length !== 1) return
+    else if (e.key === '' || IGNORED_VIM_KEYS.has(e.key)) return
+    else if ([...e.key].length > 1) {
+      handleMultiCharInput(e.key)
+      e.preventDefault()
+      return
+    }
 
     const result = transition(state.command, vimInput, ctx)
 
