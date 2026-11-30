@@ -153,6 +153,8 @@ export function createSkillChangeDetector(
     watcher.on('add', handleChange)
     watcher.on('change', handleChange)
     watcher.on('unlink', handleChange)
+    const readyWatcher = watcher
+    await new Promise<void>(resolve => readyWatcher.once('ready', () => resolve()))
 
     // Register cleanup to properly dispose of the file watcher during graceful shutdown
     unregisterCleanup = registerCleanup(async () => {

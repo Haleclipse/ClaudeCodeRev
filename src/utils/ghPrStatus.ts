@@ -121,6 +121,8 @@ export type PrDetails = {
   /** mergeStateStatus is CLEAN, HAS_HOOKS or UNSTABLE. */
   mergeable: boolean
   mergeStateStatus: string
+  additions: number
+  deletions: number
 }
 
 type StatusCheck = {
@@ -174,7 +176,7 @@ export const fetchPrDetails = memoizeWithTTLAsync(
         'view',
         ref,
         '--json',
-        'number,title,state,isDraft,statusCheckRollup,reviewDecision,mergeStateStatus',
+        'number,title,state,isDraft,statusCheckRollup,reviewDecision,mergeStateStatus,additions,deletions',
       ],
       { timeout: GH_TIMEOUT_MS, preserveOutputOnError: false },
     )
@@ -190,6 +192,8 @@ export const fetchPrDetails = memoizeWithTTLAsync(
         statusCheckRollup: StatusCheck[] | null
         reviewDecision: string
         mergeStateStatus: string
+        additions: number
+        deletions: number
       }
       return {
         number: data.number,
@@ -214,6 +218,8 @@ export const fetchPrDetails = memoizeWithTTLAsync(
           data.mergeStateStatus === 'HAS_HOOKS' ||
           data.mergeStateStatus === 'UNSTABLE',
         mergeStateStatus: data.mergeStateStatus,
+        additions: data.additions,
+        deletions: data.deletions,
       }
     } catch {
       return null

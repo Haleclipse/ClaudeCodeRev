@@ -43,20 +43,24 @@ type BundleCreateResult =
   | { ok: true; size: number; scope: BundleScope }
   | { ok: false; error: string; failReason: BundleFailReason }
 
-// size-pack of the repo in bytes (count-objects -v reports KiB); null when
-// git fails or the field is missing.
+// size-pack of the repo in bytes (count-objects -v reports KiB) and its in-pack
+// object count; null when git fails or the field is missing.
 async function getSizePackBytes(
   cwd: string,
   signal: AbortSignal | undefined,
-): Promise<number | null> {
+): Promise<{ sizeBytes: number | null; inPackCount: number | null }> {
   const result = await execFileNoThrowWithCwd(
     gitExe(),
     ['count-objects', '-v'],
     { cwd, abortSignal: signal },
   )
-  if (result.code !== 0) return null
-  const match = result.stdout.match(/^size-pack:\s*(\d+)/m)
-  return match ? Number(match[1]) * 1024 : null
+  if (result.code !== 0) return { sizeBytes: null, inPackCount: null }
+  const sizeMatch = result.stdout.match(/^size-pack:\s*(\d+)/m)
+  const inPackMatch = result.stdout.match(/^in-pack:\s*(\d+)/m)
+  return {
+    sizeBytes: sizeMatch ? Number(sizeMatch[1]) * 1024 : null,
+    inPackCount: inPackMatch ? Number(inPackMatch[1]) : null,
+  }
 }
 
 // Bundle --all → HEAD → squashed-root. HEAD drops side branches/tags but
@@ -81,12 +85,19 @@ async function _bundleWithFallback(
       { cwd: gitRoot, abortSignal: signal },
     )
 
-  const sizePackBytes = await getSizePackBytes(gitRoot, signal)
+  const { sizeBytes: sizePackBytes, inPackCount } = await getSizePackBytes(
+    gitRoot,
+    signal,
+  )
   const skipAll = sizePackBytes !== null && sizePackBytes > maxBytes
   const skipHead = sizePackBytes !== null && sizePackBytes > 3 * maxBytes
+  const skipSquashed =
+    skipHead &&
+    ((sizePackBytes !== null && sizePackBytes > 100 * maxBytes) ||
+      (inPackCount !== null && inPackCount > 5_000_000))
   if (skipAll) {
     logForDebugging(
-      `[gitBundle] size-pack ${(sizePackBytes / 1024 / 1024).toFixed(0)}MB > ${(maxBytes / 1024 / 1024).toFixed(0)}MB cap; skipping --all${skipHead ? ' and HEAD' : ''}`,
+      `[gitBundle] size-pack ${(sizePackBytes / 1024 / 1024).toFixed(0)}MB > ${(maxBytes / 1024 / 1024).toFixed(0)}MB cap; skipping --all${skipHead ? ' and HEAD' : ''}${skipSquashed ? ' and squashed' : ''}`,
     )
   }
 
@@ -129,6 +140,15 @@ async function _bundleWithFallback(
     logForDebugging(
       `[gitBundle] HEAD bundle is ${(headSize / 1024 / 1024).toFixed(1)}MB, retrying squashed-root`,
     )
+  }
+
+  if (skipSquashed) {
+    return {
+      ok: false,
+      error:
+        'Repo is too large to bundle. Please setup GitHub on https://claude.ai/code',
+      failReason: 'too_large',
+    }
   }
 
   // Last resort: squash to a single commit. Uses the stash tree when WIP

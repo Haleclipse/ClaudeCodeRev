@@ -243,6 +243,17 @@ export const detectDeploymentEnvironment = memoize((): string => {
   // Cloud development environments
   if (isEnvTruthy(process.env.CODESPACES)) return 'codespaces'
   if (process.env.GITPOD_WORKSPACE_ID) return 'gitpod'
+  if (isEnvTruthy(process.env.CODER) || process.env.CODER_WORKSPACE_NAME) {
+    return 'coder'
+  }
+  if (isEnvTruthy(process.env.DEVPOD) || process.env.DEVPOD_WORKSPACE_UID) {
+    return 'devpod'
+  }
+  if (process.env.DAYTONA_WS_ID) return 'daytona'
+  if (process.env.CLOUD_WORKSTATIONS_CLUSTER_ID) {
+    return 'gcp-cloud-workstations'
+  }
+  if (process.env.C9_PID || process.env.C9_USER) return 'aws-cloud9'
   if (process.env.REPL_ID || process.env.REPL_SLUG) return 'replit'
   if (process.env.PROJECT_DOMAIN) return 'glitch'
 

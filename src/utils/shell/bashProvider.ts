@@ -54,10 +54,6 @@ function getDisableExtglobCommand(shellPath: string): string | null {
   return null
 }
 
-// Soft data-segment limit (KB, i.e. 4 GiB) applied via `ulimit -Sd` in remote
-// environments (CLAUDE_CODE_REMOTE).
-const REMOTE_DATA_SEGMENT_LIMIT_KB = 4194304
-
 export async function createBashShellProvider(
   shellPath: string,
   options?: { skipSnapshot?: boolean },
@@ -158,12 +154,6 @@ export async function createBashShellProvider(
 
       const commandParts: string[] = []
 
-      if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
-        commandParts.push(
-          `ulimit -Sd ${REMOTE_DATA_SEGMENT_LIMIT_KB} 2>/dev/null || true`,
-        )
-      }
-
       // Source the snapshot file. The `|| true` guards the race between the
       // access() check above and the spawned shell's `source` — if the file
       // vanishes in that window, the `&&` chain still continues.
@@ -181,6 +171,12 @@ export async function createBashShellProvider(
         // Newline + ':' after the script, so a trailing comment line in it
         // ends before the ' && ' that joins the next part.
         commandParts.push(`${sessionEnvScript}\n:`)
+      }
+
+      if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
+        commandParts.push(
+          'export BUN_OPTIONS="--smol${BUN_OPTIONS:+ $BUN_OPTIONS}"',
+        )
       }
 
       // Disable extended glob patterns for security (after sourcing user config to override)
