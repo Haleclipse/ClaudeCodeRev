@@ -69,6 +69,8 @@ import {
   getSessionId,
   switchSession,
   setCostStateForRestore,
+  getSessionCronTasks,
+  removeSessionCronTasks,
 } from '../bootstrap/state.js'
 import { asSessionId, asAgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -426,6 +428,7 @@ import {
   type InProcessTeammateTaskState,
 } from '../tasks/InProcessTeammateTask/types.js'
 import { restoreRemoteAgentTasks } from '../tasks/RemoteAgentTask/RemoteAgentTask.js'
+import { resurrectSessionCronsFromMessages } from '../utils/sessionCronResume.js'
 import { useInboxPoller } from '../hooks/useInboxPoller.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
 const SUGGEST_BG_PR_NOOP = (_p: string, _n: string): boolean => false
@@ -2664,6 +2667,8 @@ export function REPL({
             abortController: new AbortController(),
             taskRegistry,
           })
+          removeSessionCronTasks(getSessionCronTasks().map(t => t.id))
+          resurrectSessionCronsFromMessages(messages)
         } else {
           // Fork: same re-persist as /clear (conversation.ts). The clear
           // above wiped currentSessionWorktree, forkLog doesn't carry it,
@@ -2799,6 +2804,7 @@ export function REPL({
         abortController: new AbortController(),
         taskRegistry,
       })
+      resurrectSessionCronsFromMessages(initialMessages)
       // Resuming an old, large session re-sends the whole history against a
       // cold prompt cache. Offer to resume from a summary instead.
       if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_gleaming_fair', false)) {
