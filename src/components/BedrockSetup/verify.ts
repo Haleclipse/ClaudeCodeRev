@@ -2,7 +2,7 @@ import type { AwsCredentialIdentityProvider } from '@aws-sdk/types'
 import {
   applyBedrockRegionPrefix,
   type BedrockAuthConfig,
-  type BedrockRegionPrefix,
+  getInferenceProfilePrefix,
 } from '../../utils/model/bedrock.js'
 import { ALL_MODEL_CONFIGS, type ModelKey } from '../../utils/model/configs.js'
 import {
@@ -273,14 +273,4 @@ function describeAwsError(
     default:
       return { error: `${name}: ${message}` }
   }
-}
-
-function getInferenceProfilePrefix(
-  region: string | undefined,
-): BedrockRegionPrefix {
-  const value = region ?? ''
-  if (value.startsWith('us-') && !value.startsWith('us-gov-')) return 'us'
-  if (value.startsWith('eu-')) return 'eu'
-  if (value.startsWith('ap-')) return 'apac'
-  return 'global'
 }
