@@ -438,6 +438,9 @@ export type GlobalConfig = {
   // Resume-return dialog tracking
   resumeReturnDismissed?: boolean // "Don't ask again" picked
 
+  // Plugin ids starred in the /plugin Installed tab
+  favoritePlugins?: string[]
+
   // Opus 4.5 Pro migration tracking
   opusProMigrationComplete?: boolean
   opusProMigrationTimestamp?: number
