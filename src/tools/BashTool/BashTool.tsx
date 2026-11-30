@@ -1244,7 +1244,10 @@ async function* runShellCommand({
   void
 > {
   const { command, description, timeout, run_in_background } = input
-  const timeoutMs = timeout || getDefaultTimeoutMs()
+  const timeoutMs = Math.min(
+    timeout || getDefaultTimeoutMs(),
+    getMaxTimeoutMs(),
+  )
 
   let fullOutput = ''
   let lastProgressOutput = ''
