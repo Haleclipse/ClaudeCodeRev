@@ -273,12 +273,15 @@ export async function launchRemoteReview(
   // Concise — the tool-output block is visible to the user. The instruction to
   // acknowledge the launch without repeating the target, URL or billing note is
   // sent separately as metaMessages (launchAndDone in ultrareviewCommand.tsx).
+  const billingLine = resolvedBillingNote.trim()
+    ? `${resolvedBillingNote.trim()}\n`
+    : ''
   return {
     launched: true,
     blocks: [
       {
         type: 'text',
-        text: `${resolvedBillingNote.trim() ? `${resolvedBillingNote.trim()}\n` : ''}Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}`,
+        text: `${billingLine}Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}`,
       },
     ],
   }
