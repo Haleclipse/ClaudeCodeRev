@@ -15,6 +15,7 @@ import {
   context as otelContext,
   propagation,
   type Span,
+  SpanStatusCode,
   trace,
 } from '@opentelemetry/api'
 import { AsyncLocalStorage } from 'async_hooks'
@@ -283,6 +284,11 @@ export function runInInteractionSpan<T>(userPrompt: string, fn: () => T): T {
   }
 }
 
+function getCurrentToolSpan(): SpanContext | undefined {
+  const fromContext = toolContext.getStore()
+  return fromContext && !fromContext.ended ? fromContext : undefined
+}
+
 export function endInteractionSpan(): void {
   const spanContext = getCurrentInteractionSpan()
   if (!spanContext) {
@@ -358,11 +364,16 @@ export function startLLMRequestSpan(
   }
 
   const tracer = getTracer()
-  const parentSpanCtx = getCurrentInteractionSpan()
+  const toolSpanCtx = getCurrentToolSpan()
+  const parentSpanCtx = toolSpanCtx ?? getCurrentInteractionSpan()
 
   const attributes = createSpanAttributes('llm_request', {
     model: model,
-    'llm_request.context': parentSpanCtx ? 'interaction' : 'standalone',
+    'llm_request.context': toolSpanCtx
+      ? 'tool'
+      : parentSpanCtx
+        ? 'interaction'
+        : 'standalone',
     speed: fastMode ? 'fast' : 'normal',
   })
 
@@ -421,6 +432,7 @@ export function endLLMRequestSpan(
     thinkingOutput?: string
     /** Whether the output included tool calls (look at tool spans for details) */
     hasToolCall?: boolean
+    requestId?: string
     /** Time to first token in milliseconds */
     ttftMs?: number
     /** Time spent in pre-request setup before the successful attempt */
@@ -501,6 +513,8 @@ export function endLLMRequestSpan(
       endAttributes['attempt'] = metadata.attempt
     if (metadata.hasToolCall !== undefined)
       endAttributes['response.has_tool_call'] = metadata.hasToolCall
+    if (metadata.requestId !== undefined)
+      endAttributes['request_id'] = metadata.requestId
     if (metadata.ttftMs !== undefined)
       endAttributes['ttft_ms'] = metadata.ttftMs
 
@@ -509,6 +523,12 @@ export function endLLMRequestSpan(
   }
 
   llmSpanContext.span.setAttributes(endAttributes)
+  if (metadata?.success === false) {
+    llmSpanContext.span.setStatus({
+      code: SpanStatusCode.ERROR,
+      message: metadata.error,
+    })
+  }
   llmSpanContext.span.end()
 
   const spanId = getSpanId(llmSpanContext.span)
@@ -546,7 +566,7 @@ export function startToolSpan(
   }
 
   const tracer = getTracer()
-  const parentSpanCtx = getCurrentInteractionSpan()
+  const parentSpanCtx = getCurrentToolSpan() ?? getCurrentInteractionSpan()
 
   const attributes = createSpanAttributes('tool', {
     tool_name: toolName,
@@ -737,6 +757,12 @@ export function endToolExecutionSpan(metadata?: {
   }
 
   executionSpanContext.span.setAttributes(attributes)
+  if (metadata?.success === false) {
+    executionSpanContext.span.setStatus({
+      code: SpanStatusCode.ERROR,
+      message: metadata.error,
+    })
+  }
   executionSpanContext.span.end()
 
   const spanId = getSpanId(executionSpanContext.span)
@@ -1014,6 +1040,12 @@ export function endHookSpan(
   }
 
   spanContext.span.setAttributes(endAttributes)
+  if (metadata && (metadata.numNonBlockingError ?? 0) > 0) {
+    spanContext.span.setStatus({
+      code: SpanStatusCode.ERROR,
+      message: `${metadata.numNonBlockingError} hook(s) failed`,
+    })
+  }
   spanContext.span.end()
   activeSpans.delete(spanId)
   strongSpans.delete(spanId)

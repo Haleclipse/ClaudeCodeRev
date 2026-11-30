@@ -348,6 +348,7 @@ export function logAPIError({
     ...(status !== undefined && { status_code: status }),
     duration_ms: String(durationMs),
     attempt: String(attempt),
+    request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
   })
 
@@ -368,6 +369,7 @@ export function logAPIError({
     statusCode: status ? parseInt(status) : undefined,
     error: errStr,
     attempt,
+    requestId: requestId ?? undefined,
   })
 
   // Log first error for teleported sessions (reliability tracking)
@@ -710,6 +712,7 @@ export function logAPISuccessAndDuration({
     cache_creation_tokens: String(usage.cache_creation_input_tokens),
     cost_usd: String(costUSD),
     duration_ms: String(durationMs),
+    request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
   })
 
@@ -758,6 +761,7 @@ export function logAPISuccessAndDuration({
     modelOutput,
     thinkingOutput,
     hasToolCall,
+    requestId: requestId ?? undefined,
     ttftMs: ttftMs ?? undefined,
     requestSetupMs,
     attemptStartTimes,
