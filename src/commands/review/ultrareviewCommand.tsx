@@ -66,7 +66,9 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
 
   const resolved = await resolveReviewScope(args)
   if (!resolved.ok) {
-    onDone(resolved.error, { display: 'system' })
+    onDone((resolved as { ok: false; error: string }).error, {
+      display: 'system',
+    })
     return null
   }
   const scope = resolved.scope
