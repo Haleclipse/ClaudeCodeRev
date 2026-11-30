@@ -44,6 +44,9 @@ export type SessionExternalMetadata = {
   // ~5 steps / 2min so long-running turns still surface "what's happening
   // right now" before post_turn_summary arrives.
   task_summary?: string | null
+  // Current branch of each repo checkout (CLAUDE_CODE_REPO_CHECKOUTS), keyed
+  // by checkout name
+  current_branches?: Record<string, string | null>
 }
 
 type SessionStateChangedListener = (
