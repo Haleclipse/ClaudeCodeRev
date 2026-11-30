@@ -178,7 +178,9 @@ export async function createBashShellProvider(
       // Source session environment variables captured from session start hooks
       const sessionEnvScript = await getSessionEnvironmentScript()
       if (sessionEnvScript) {
-        commandParts.push(sessionEnvScript)
+        // Newline + ':' after the script, so a trailing comment line in it
+        // ends before the ' && ' that joins the next part.
+        commandParts.push(`${sessionEnvScript}\n:`)
       }
 
       // Disable extended glob patterns for security (after sourcing user config to override)
