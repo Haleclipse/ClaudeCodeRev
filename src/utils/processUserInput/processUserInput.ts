@@ -603,7 +603,8 @@ async function processUserInputBase(
     ),
     imageMetadataTexts,
   )
-  // From the second turn on, append the thinking-frequency reminder
+  // Once the conversation has an assistant reply, append the thinking-frequency
+  // reminder
   if (
     mode === 'prompt' &&
     !isMeta &&

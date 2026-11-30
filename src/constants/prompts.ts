@@ -112,8 +112,9 @@ const CLAUDE_4_5_OR_4_6_MODEL_IDS = {
   haiku: 'claude-haiku-4-5-20251001',
 }
 
-// Appended as a meta user message each turn when isThinkingReminderEnabled()
-// holds (see processUserInputBase).
+// Appended as a meta user message to regular prompts once the conversation
+// already has an assistant reply and isThinkingReminderEnabled() holds (see
+// processUserInputBase).
 export const THINKING_REMINDER =
   '<system-reminder>Respond with just the action or changes and without a thinking block, unless this is a redesign or requires fresh reasoning.</system-reminder>'
 
@@ -130,7 +131,8 @@ function isOpus46ConcisePromptVariant(model: string): boolean {
 /**
  * Thinking-frequency reminders: on when the model's canonical name contains
  * "opus-4-6" and the bootstrap clientDataCache sets loud_sugary_rock to
- * "true". Adds the thinking_guidance section and the per-turn reminder.
+ * "true". Adds the thinking_guidance section and the reminder appended to
+ * regular prompts (see THINKING_REMINDER).
  */
 export function isThinkingReminderEnabled(model: string): boolean {
   if (!getCanonicalName(model).includes('opus-4-6')) return false
