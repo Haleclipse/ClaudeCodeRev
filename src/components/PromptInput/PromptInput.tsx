@@ -2349,7 +2349,7 @@ function PromptInput({
   }, [addNotification, onImagePaste, mainLoopModel])
 
   // Register chat:submit handler directly in the handler registry (not via
-  // useKeybindings) so that only the ChordInterceptor can invoke it for chord
+  // useKeybindings) so that only the KeybindingDispatcher can invoke it for chord
   // completions (e.g., "ctrl+e s"). The default Enter binding for submit is
   // handled by TextInput directly (via onSubmit prop) and useTypeahead (for
   // autocomplete acceptance). Using useKeybindings would cause
