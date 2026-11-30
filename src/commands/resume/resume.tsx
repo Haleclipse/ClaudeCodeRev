@@ -69,7 +69,7 @@ function ResumeError({
   )
 }
 
-export function ResumeCommand({
+function ResumeCommand({
   onDone,
   onResume,
 }: {
