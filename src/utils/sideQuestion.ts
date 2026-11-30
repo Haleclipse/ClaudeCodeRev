@@ -58,19 +58,27 @@ export function findBtwTriggerPositions(text: string): Array<{
   return positions
 }
 
-// Earlier /btw rounds of this session, replayed as context for the next one
-let btwHistory: BtwHistoryEntry[] = []
+type BtwState = {
+  // Earlier /btw rounds of this session, replayed as context for the next one
+  history: BtwHistoryEntry[]
+}
+
+function createBtwState(): BtwState {
+  return { history: [] }
+}
+
+const btwState = createBtwState()
 
 export function getBtwHistory(): BtwHistoryEntry[] {
-  return btwHistory
+  return btwState.history
 }
 
 export function clearBtwHistory(): void {
-  btwHistory = []
+  btwState.history = []
 }
 
 export function setBtwHistory(history: BtwHistoryEntry[]): void {
-  btwHistory = history
+  btwState.history = history
 }
 
 export type SideQuestionResult = {
@@ -133,7 +141,7 @@ ${question}`
     : createAbortController()
 
   const historyMessages = threadHistory
-    ? btwHistory.flatMap(entry => [
+    ? btwState.history.flatMap(entry => [
         createUserMessage({ content: entry.question }),
         createAssistantMessage({ content: entry.response }),
       ])
@@ -180,7 +188,7 @@ ${question}`
       agentResult.messages,
     )
     if (threadHistory && response && !synthetic) {
-      btwHistory = [...btwHistory, { question, response }].slice(
+      btwState.history = [...btwState.history, { question, response }].slice(
         -MAX_BTW_HISTORY,
       )
     }

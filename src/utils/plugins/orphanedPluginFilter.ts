@@ -22,8 +22,16 @@ import { getPluginsDirectory } from './pluginDirectories.js'
 // Inlined from cacheUtils.ts to avoid a circular dep through commands.js.
 const ORPHANED_AT_FILENAME = '.orphaned_at'
 
-/** Session-scoped cache. Frozen once computed — only cleared by explicit /reload-plugins. */
-let cachedExclusions: string[] | null = null
+type PluginCacheExclusionsState = {
+  /** Session-scoped cache. Frozen once computed — only cleared by explicit /reload-plugins. */
+  cachedExclusions: string[] | null
+}
+
+function createPluginCacheExclusionsState(): PluginCacheExclusionsState {
+  return { cachedExclusions: null }
+}
+
+const pluginCacheExclusionsState = createPluginCacheExclusionsState()
 
 /**
  * Get ripgrep glob exclusion patterns for orphaned plugin versions.
@@ -38,14 +46,15 @@ let cachedExclusions: string[] | null = null
 export async function getGlobExclusionsForPluginCache(
   searchPath?: string,
 ): Promise<string[]> {
+  const state = pluginCacheExclusionsState
   const cachePath = normalize(join(getPluginsDirectory(), 'cache'))
 
   if (searchPath && !pathsOverlap(searchPath, cachePath)) {
     return []
   }
 
-  if (cachedExclusions !== null) {
-    return cachedExclusions
+  if (state.cachedExclusions !== null) {
+    return state.cachedExclusions
   }
 
   try {
@@ -69,7 +78,7 @@ export async function getGlobExclusionsForPluginCache(
       new AbortController().signal,
     )
 
-    cachedExclusions = markers.map(markerPath => {
+    state.cachedExclusions = markers.map(markerPath => {
       // ripgrep may return absolute or relative — normalize to relative.
       const versionDir = dirname(markerPath)
       const rel = isAbsolute(versionDir)
@@ -79,16 +88,16 @@ export async function getGlobExclusionsForPluginCache(
       const posixRelative = rel.replaceAll('\\', '/')
       return `!**/${posixRelative}/**`
     })
-    return cachedExclusions
+    return state.cachedExclusions
   } catch {
     // Best-effort — don't break core search tools if ripgrep fails here
-    cachedExclusions = []
-    return cachedExclusions
+    state.cachedExclusions = []
+    return state.cachedExclusions
   }
 }
 
 export function clearPluginCacheExclusions(): void {
-  cachedExclusions = null
+  pluginCacheExclusionsState.cachedExclusions = null
 }
 
 /**

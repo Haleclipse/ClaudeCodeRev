@@ -1,3 +1,4 @@
+import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import { feature } from 'bun:bundle'
 import figures from 'figures'
 import * as React from 'react'
@@ -156,19 +157,7 @@ export function renderToolResultMessage(
           </Box>
         )
       }
-      // For text blocks and any other block types, extract text if available
-      const textContent =
-        item.type === 'text' &&
-        'text' in item &&
-        item.text !== null &&
-        item.text !== undefined
-          ? String(item.text)
-          : ''
-      return feature('MCP_RICH_OUTPUT') ? (
-        <MCPTextOutput key={i} content={textContent} verbose={verbose} />
-      ) : (
-        <OutputLine key={i} content={textContent} verbose={verbose} />
-      )
+      return <MCPContentBlock key={i} item={item} verbose={verbose} />
     })
 
     // Wrap array content in a column layout
@@ -205,6 +194,28 @@ export function renderToolResultMessage(
   }
 
   return contentElement
+}
+
+function MCPContentBlock({
+  item,
+  verbose,
+}: {
+  item: ContentBlockParam
+  verbose: boolean
+}): React.ReactNode {
+  // For text blocks and any other block types, extract text if available
+  const textContent =
+    item.type === 'text' &&
+    'text' in item &&
+    item.text !== null &&
+    item.text !== undefined
+      ? String(item.text)
+      : ''
+  return feature('MCP_RICH_OUTPUT') ? (
+    <MCPTextOutput content={textContent} verbose={verbose} />
+  ) : (
+    <OutputLine content={textContent} verbose={verbose} />
+  )
 }
 
 /**
