@@ -40,9 +40,18 @@ const DEFAULT_REGISTRY_VISIBILITY = [
 // Page cap for both registry endpoints
 const MAX_REGISTRY_PAGES = 20
 
-// URLs stripped of query string and trailing slash — matches the normalization
-// done by getLoggingSafeMcpBaseUrl so direct Set.has() lookup works.
-let officialUrls: Set<string> | undefined = undefined
+type OfficialRegistryState = {
+  // URLs stripped of query string and trailing slash — matches the
+  // normalization done by getLoggingSafeMcpBaseUrl so direct Set.has() lookup
+  // works.
+  urls: Set<string> | undefined
+}
+
+function createOfficialRegistryState(): OfficialRegistryState {
+  return { urls: undefined }
+}
+
+const officialRegistryState = createOfficialRegistryState()
 
 function normalizeUrl(url: string): string | undefined {
   try {
@@ -131,7 +140,7 @@ async function fetchDirectoryUrls(visibility: string[]): Promise<Set<string>> {
 
 /**
  * Fire-and-forget fetch of the official MCP registry.
- * Populates officialUrls for isOfficialMcpUrl lookups.
+ * Populates officialRegistryState.urls for isOfficialMcpUrl lookups.
  */
 export async function prefetchOfficialMcpUrls(): Promise<void> {
   if (isEssentialTrafficOnly()) {
@@ -147,7 +156,7 @@ export async function prefetchOfficialMcpUrls(): Promise<void> {
     : 'legacy') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
   const visibility = getRegistryVisibility()
   if (visibility.length === 0) {
-    officialUrls = new Set()
+    officialRegistryState.urls = new Set()
     logEvent('tengu_mcp_registry_fetch', {
       source,
       success: true,
@@ -160,16 +169,17 @@ export async function prefetchOfficialMcpUrls(): Promise<void> {
 
   const startedAt = Date.now()
   try {
-    officialUrls = useBff
+    const urls = useBff
       ? await fetchDirectoryUrls(visibility)
       : await fetchLegacyRegistryUrls(visibility)
+    officialRegistryState.urls = urls
     logForDebugging(
-      `[mcp-registry] Loaded ${officialUrls.size} official MCP URLs (${useBff ? 'bff' : 'legacy'})`,
+      `[mcp-registry] Loaded ${urls.size} official MCP URLs (${useBff ? 'bff' : 'legacy'})`,
     )
     logEvent('tengu_mcp_registry_fetch', {
       source,
       success: true,
-      url_count: officialUrls.size,
+      url_count: urls.size,
       duration_ms: Date.now() - startedAt,
     })
   } catch (error) {
@@ -190,9 +200,9 @@ export async function prefetchOfficialMcpUrls(): Promise<void> {
  * URL is in the official MCP registry. Undefined registry → false (fail-closed).
  */
 export function isOfficialMcpUrl(normalizedUrl: string): boolean {
-  return officialUrls?.has(normalizedUrl) ?? false
+  return officialRegistryState.urls?.has(normalizedUrl) ?? false
 }
 
 export function resetOfficialMcpUrlsForTesting(): void {
-  officialUrls = undefined
+  officialRegistryState.urls = undefined
 }

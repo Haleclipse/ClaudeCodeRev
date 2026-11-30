@@ -15,7 +15,7 @@ type ExtraUsageResult =
   | { type: 'message'; value: string }
   | { type: 'browser-opened'; url: string; opened: boolean }
 
-export async function runExtraUsage(): Promise<ExtraUsageResult> {
+function markExtraUsageVisited(): void {
   if (!getGlobalConfig().hasVisitedExtraUsage) {
     saveGlobalConfig(prev => ({ ...prev, hasVisitedExtraUsage: true }))
   }
@@ -23,6 +23,10 @@ export async function runExtraUsage(): Promise<ExtraUsageResult> {
   // the granted state. Separate from the visited flag since users may run
   // /extra-usage more than once while iterating on the claim flow.
   invalidateOverageCreditGrantCache()
+}
+
+export async function runExtraUsage(): Promise<ExtraUsageResult> {
+  markExtraUsageVisited()
 
   const subscriptionType = getSubscriptionType()
   const isTeamOrEnterprise =

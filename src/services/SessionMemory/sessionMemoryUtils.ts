@@ -31,22 +31,30 @@ export const DEFAULT_SESSION_MEMORY_CONFIG: SessionMemoryConfig = {
   toolCallsBetweenUpdates: 3,
 }
 
-// Current session memory configuration
-let sessionMemoryConfig: SessionMemoryConfig = {
-  ...DEFAULT_SESSION_MEMORY_CONFIG,
+type SessionMemoryState = {
+  // Current session memory configuration
+  config: SessionMemoryConfig
+  // Track the last summarized message ID (shared state)
+  lastSummarizedMessageId: string | undefined
+  // Track extraction state with timestamp (set by sessionMemory.ts)
+  extractionStartedAt: number | undefined
+  // Track context size at last memory extraction (for minimumTokensBetweenUpdate)
+  tokensAtLastExtraction: number
+  // Track whether session memory has been initialized (met minimumMessageTokensToInit)
+  initialized: boolean
 }
 
-// Track the last summarized message ID (shared state)
-let lastSummarizedMessageId: string | undefined
+function createSessionMemoryState(): SessionMemoryState {
+  return {
+    config: { ...DEFAULT_SESSION_MEMORY_CONFIG },
+    lastSummarizedMessageId: undefined,
+    extractionStartedAt: undefined,
+    tokensAtLastExtraction: 0,
+    initialized: false,
+  }
+}
 
-// Track extraction state with timestamp (set by sessionMemory.ts)
-let extractionStartedAt: number | undefined
-
-// Track context size at last memory extraction (for minimumTokensBetweenUpdate)
-let tokensAtLastExtraction = 0
-
-// Track whether session memory has been initialized (met minimumMessageTokensToInit)
-let sessionMemoryInitialized = false
+const sessionMemoryState = createSessionMemoryState()
 
 /**
  * Set the last summarized message ID (called from sessionMemory.ts)
@@ -54,21 +62,21 @@ let sessionMemoryInitialized = false
 export function setLastSummarizedMessageId(
   messageId: string | undefined,
 ): void {
-  lastSummarizedMessageId = messageId
+  sessionMemoryState.lastSummarizedMessageId = messageId
 }
 
 /**
  * Mark extraction as started (called from sessionMemory.ts)
  */
 export function markExtractionStarted(): void {
-  extractionStartedAt = Date.now()
+  sessionMemoryState.extractionStartedAt = Date.now()
 }
 
 /**
  * Mark extraction as completed (called from sessionMemory.ts)
  */
 export function markExtractionCompleted(): void {
-  extractionStartedAt = undefined
+  sessionMemoryState.extractionStartedAt = undefined
 }
 
 /**
@@ -98,8 +106,8 @@ export async function getSessionMemoryContent(): Promise<string | null> {
 export function setSessionMemoryConfig(
   config: Partial<SessionMemoryConfig>,
 ): void {
-  sessionMemoryConfig = {
-    ...sessionMemoryConfig,
+  sessionMemoryState.config = {
+    ...sessionMemoryState.config,
     ...config,
   }
 }
@@ -108,7 +116,7 @@ export function setSessionMemoryConfig(
  * Get the current session memory configuration
  */
 export function getSessionMemoryConfig(): SessionMemoryConfig {
-  return { ...sessionMemoryConfig }
+  return { ...sessionMemoryState.config }
 }
 
 /**
@@ -116,21 +124,21 @@ export function getSessionMemoryConfig(): SessionMemoryConfig {
  * Used to measure context growth for minimumTokensBetweenUpdate threshold.
  */
 export function recordExtractionTokenCount(currentTokenCount: number): void {
-  tokensAtLastExtraction = currentTokenCount
+  sessionMemoryState.tokensAtLastExtraction = currentTokenCount
 }
 
 /**
  * Check if session memory has been initialized (met minimumTokensToInit threshold)
  */
 export function isSessionMemoryInitialized(): boolean {
-  return sessionMemoryInitialized
+  return sessionMemoryState.initialized
 }
 
 /**
  * Mark session memory as initialized
  */
 export function markSessionMemoryInitialized(): void {
-  sessionMemoryInitialized = true
+  sessionMemoryState.initialized = true
 }
 
 /**
@@ -140,7 +148,9 @@ export function markSessionMemoryInitialized(): void {
 export function hasMetInitializationThreshold(
   currentTokenCount: number,
 ): boolean {
-  return currentTokenCount >= sessionMemoryConfig.minimumMessageTokensToInit
+  return (
+    currentTokenCount >= sessionMemoryState.config.minimumMessageTokensToInit
+  )
 }
 
 /**
@@ -149,9 +159,11 @@ export function hasMetInitializationThreshold(
  * (same metric as autocompact and initialization threshold).
  */
 export function hasMetUpdateThreshold(currentTokenCount: number): boolean {
-  const tokensSinceLastExtraction = currentTokenCount - tokensAtLastExtraction
+  const tokensSinceLastExtraction =
+    currentTokenCount - sessionMemoryState.tokensAtLastExtraction
   return (
-    tokensSinceLastExtraction >= sessionMemoryConfig.minimumTokensBetweenUpdate
+    tokensSinceLastExtraction >=
+    sessionMemoryState.config.minimumTokensBetweenUpdate
   )
 }
 
@@ -159,16 +171,16 @@ export function hasMetUpdateThreshold(currentTokenCount: number): boolean {
  * Get the configured number of tool calls between updates
  */
 export function getToolCallsBetweenUpdates(): number {
-  return sessionMemoryConfig.toolCallsBetweenUpdates
+  return sessionMemoryState.config.toolCallsBetweenUpdates
 }
 
 /**
  * Reset session memory state (useful for testing)
  */
 export function resetSessionMemoryState(): void {
-  sessionMemoryConfig = { ...DEFAULT_SESSION_MEMORY_CONFIG }
-  tokensAtLastExtraction = 0
-  sessionMemoryInitialized = false
-  lastSummarizedMessageId = undefined
-  extractionStartedAt = undefined
+  sessionMemoryState.config = { ...DEFAULT_SESSION_MEMORY_CONFIG }
+  sessionMemoryState.tokensAtLastExtraction = 0
+  sessionMemoryState.initialized = false
+  sessionMemoryState.lastSummarizedMessageId = undefined
+  sessionMemoryState.extractionStartedAt = undefined
 }
