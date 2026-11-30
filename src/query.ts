@@ -12,6 +12,7 @@ import {
   type AutoCompactTrackingState,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
+import { applyClearedToolResults } from './services/compact/microCompact.js'
 import {
   isReactiveCompactEnabled,
   isWithheldMediaSizeError,
@@ -725,6 +726,10 @@ async function* queryLoop(
               fallbackModel,
               onStreamingFallback: () => {
                 streamingFallbackOccured = true
+              },
+              onHintCleared: ids => {
+                toolUseContext.applyHintClears?.(ids)
+                messagesForQuery = applyClearedToolResults(messagesForQuery, ids)
               },
               querySource,
               agents: toolUseContext.options.agentDefinitions.activeAgents,

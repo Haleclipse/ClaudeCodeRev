@@ -693,6 +693,7 @@ export type Options = {
   maxOutputTokensOverride?: number
   fallbackModel?: string
   onStreamingFallback?: () => void
+  onHintCleared?: (clearedIds: Set<string>) => void
   querySource: QuerySource
   agents: AgentDefinition[]
   allowedAgentTypes?: string[]
@@ -1450,20 +1451,29 @@ async function* queryModel(
     }
   }
 
-  // Gated state; holds its initial value in this build.
-  let gatedNullA: unknown = null
+  const contextHint = (
+    require('./contextHint.js') as typeof import('./contextHint.js')
+  ).createContextHintController({
+    querySource: options.querySource,
+    includeFirstPartyBetas: shouldIncludeFirstPartyOnlyBetas(),
+    is529Error,
+  })
 
   // Only latch from agentic queries. The latch is set here but not passed to
   // getAPIContextManagement.
   let thinkingClearLatched = getThinkingClearLatched() === true
   if (!thinkingClearLatched && isAgenticQuery) {
-    const lastCompletion = getLastApiCompletionTimestamp()
-    if (
-      lastCompletion !== null &&
-      Date.now() - lastCompletion > CACHE_TTL_1HOUR_MS
-    ) {
-      thinkingClearLatched = true
-      setThinkingClearLatched(true)
+    if (contextHint?.active) {
+    } else {
+      const lastCompletion = getLastApiCompletionTimestamp()
+      if (
+        lastCompletion !== null &&
+        Date.now() - lastCompletion > CACHE_TTL_1HOUR_MS
+      ) {
+        thinkingClearLatched = true
+        setThinkingClearLatched(true)
+        contextHint?.logThinkingClearLatched('ttl', 0)
+      }
     }
   }
 
@@ -1556,7 +1566,7 @@ async function* queryModel(
   // Consume pending cache edits ONCE before paramsFromContext is defined.
   // paramsFromContext is called multiple times (logging, retries), so consuming
   // inside it would cause the first call to steal edits from subsequent calls.
-  const consumedCacheEdits = cachedMCEnabled ? consumePendingCacheEdits() : null
+  let consumedCacheEdits = cachedMCEnabled ? consumePendingCacheEdits() : null
   const consumedPinnedEdits = cachedMCEnabled ? getPinnedCacheEdits() : []
 
   // Capture the betas sent in the last API request, including the ones that
@@ -1725,7 +1735,12 @@ async function* queryModel(
       )
     }
 
-    const gatedExtraParams: Record<string, unknown> | null = null
+    let contextHintBody: Record<string, unknown> | null = null
+    const contextHintParams = contextHint?.buildRequestParams(messagesForAPI)
+    if (contextHintParams) {
+      betasParams.push(contextHintParams.betaHeader)
+      contextHintBody = contextHintParams.body
+    }
     const simulateProxyUsage = isEnvTruthy(
       process.env.CLAUDE_CODE_SIMULATE_PROXY_USAGE,
     )
@@ -1767,7 +1782,7 @@ async function* queryModel(
         betasParams.includes(CONTEXT_MANAGEMENT_BETA_HEADER) && {
           context_management: contextManagement,
         }),
-      ...(!simulateProxyUsage && gatedExtraParams ? gatedExtraParams : {}),
+      ...(!simulateProxyUsage && contextHintBody ? contextHintBody : {}),
       ...extraBodyParams,
       ...(Object.keys(outputConfig).length > 0 && {
         output_config: outputConfig,
@@ -1927,6 +1942,25 @@ async function* queryModel(
               { level: 'warn' },
             )
             return 'retry:afk-beta'
+          }
+          {
+            const hintRetry = contextHint?.onRequestError(
+              error,
+              messagesForAPI,
+            )
+            if (hintRetry) {
+              messagesForAPI = hintRetry.messages as (
+                | UserMessage
+                | AssistantMessage
+              )[]
+              thinkingClearLatched =
+                thinkingClearLatched || hintRetry.thinkingCleared
+              consumedCacheEdits = null
+              if (hintRetry.clearedIds.size > 0) {
+                options.onHintCleared?.(hintRetry.clearedIds)
+              }
+              return 'retry:context-hint'
+            }
           }
           return
         },
@@ -2625,7 +2659,10 @@ async function* queryModel(
         }
       }
 
-      const fallbackCause = streamIdleAborted ? 'watchdog' : 'other'
+      let fallbackCause = streamIdleAborted ? 'watchdog' : 'other'
+      if (contextHint?.classifyStreamError(streamingError)) {
+        fallbackCause = 'context_hint_sse'
+      }
 
       // When the flag is enabled, skip the non-streaming fallback and let the
       // error propagate to withRetry. The mid-stream fallback causes double tool
@@ -2704,6 +2741,24 @@ async function* queryModel(
         { level: 'error' },
       )
       didFallBackToNonStreaming = true
+      {
+        const hintFallback = contextHint?.onStreamFallback(
+          messagesForAPI,
+          streamRequestId ?? undefined,
+        )
+        if (hintFallback) {
+          messagesForAPI = hintFallback.messages as (
+            | UserMessage
+            | AssistantMessage
+          )[]
+          thinkingClearLatched =
+            thinkingClearLatched || hintFallback.thinkingCleared
+          consumedCacheEdits = null
+          if (hintFallback.clearedIds.size > 0) {
+            options.onHintCleared?.(hintFallback.clearedIds)
+          }
+        }
+      }
       if (options.onStreamingFallback) {
         options.onStreamingFallback()
       }
@@ -2826,6 +2881,7 @@ async function* queryModel(
         { level: 'warn' },
       )
       didFallBackToNonStreaming = true
+      contextHint?.strip()
       if (options.onStreamingFallback) {
         options.onStreamingFallback()
       }
