@@ -46,6 +46,7 @@ function convertStreamEvent(msg: SDKPartialAssistantMessage): StreamEvent {
   return {
     type: 'stream_event',
     event: msg.event,
+    ...(msg.ttft_ms !== undefined ? { ttftMs: msg.ttft_ms } : {}),
   }
 }
 
@@ -230,6 +231,12 @@ export function convertSDKMessage(
         return { type: 'message', message: convertInitMessage(msg) }
       }
       if (msg.subtype === 'status') {
+        if (msg.status === 'requesting') {
+          return {
+            type: 'stream_event',
+            event: { type: 'stream_request_start' } as unknown as StreamEvent,
+          }
+        }
         const statusMsg = convertStatusMessage(msg)
         return statusMsg
           ? { type: 'message', message: statusMsg }

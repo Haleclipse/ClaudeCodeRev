@@ -24,6 +24,7 @@ import type { PermissionAskDecision } from '../types/permissions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { truncateToWidth } from '../utils/format.js'
 import {
+  type ApiMetricsEvent,
   createSystemMessage,
   extractTextContent,
   handleMessageFromStream,
@@ -52,6 +53,7 @@ type UseRemoteSessionProps = {
   >
   setStreamMode?: React.Dispatch<React.SetStateAction<SpinnerMode>>
   setInProgressToolUseIDs?: (action: InProgressToolUseIDsAction) => void
+  recordApiMetricsEvent?: (metrics: ApiMetricsEvent) => void
 }
 
 type UseRemoteSessionResult = {
@@ -83,6 +85,7 @@ export function useRemoteSession({
   setStreamingToolUses,
   setStreamMode,
   setInProgressToolUseIDs,
+  recordApiMetricsEvent,
 }: UseRemoteSessionProps): UseRemoteSessionResult {
   const isRemoteMode = !!config
 
@@ -329,6 +332,9 @@ export function useRemoteSession({
               },
               setStreamMode,
               setStreamingToolUses,
+              undefined,
+              undefined,
+              recordApiMetricsEvent,
             )
           } else {
             logForDebugging(
@@ -477,6 +483,7 @@ export function useRemoteSession({
     setInProgressToolUseIDs,
     setConnStatus,
     writeTaskCount,
+    recordApiMetricsEvent,
   ])
 
   // Send a user message to the remote session
