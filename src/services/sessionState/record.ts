@@ -2,8 +2,10 @@
 // the external build.
 // Side-effect imports; no visible usage in this build.
 import '../../constants/figures.js'
+import '../../ink/ink.js'
 import '../analytics/index.js'
 import '../../utils/execFileNoThrow.js'
 import '../../utils/git.js'
+import '../teamMemorySync/secretScanner.js'
 import '../../utils/worktree.js'
 import './schema.js'
