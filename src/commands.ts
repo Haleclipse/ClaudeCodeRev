@@ -108,6 +108,8 @@ const clearSkillIndexCache = feature('EXPERIMENTAL_SKILL_SEARCH')
 const subscribePr = feature('KAIROS_GITHUB_WEBHOOKS')
   ? require('./commands/subscribe-pr.js').default
   : null
+// Slot for a command that this build does not include
+const gatedInternalCommand: Command | null = null
 const teamOnboarding = feature('TEAM_ONBOARDING')
   ? require('./commands/team-onboarding/index.js').default
   : null
@@ -248,6 +250,7 @@ export const INTERNAL_ONLY_COMMANDS = [
   bridgeKick,
   version,
   ...(subscribePr ? [subscribePr] : []),
+  ...(gatedInternalCommand ? [gatedInternalCommand] : []),
   resetLimits,
   resetLimitsNonInteractive,
   onboarding,
