@@ -44,6 +44,10 @@ const CLICK_ANIMATIONS: readonly (readonly Frame[])[] = [JUMP_WAVE, LOOK_AROUND]
 
 const IDLE: Frame = { pose: 'default', offset: 0 }
 
+const FRAME_MS = 60
+const incrementFrame = (i: number) => i + 1
+const CLAWD_HEIGHT = 3
+
 // JUMP_WAVE followed by a held crouch.
 const CELEBRATE: readonly Frame[] = [...JUMP_WAVE, ...hold('default', 1, 3)]
 
@@ -54,9 +58,6 @@ const SEQUENCES: Record<ClawdSequence, readonly Frame[]> = {
   look: LOOK_AROUND,
   celebrate: CELEBRATE,
 }
-const FRAME_MS = 60
-const incrementFrame = (i: number) => i + 1
-const CLAWD_HEIGHT = 3
 
 /**
  * Clawd with click-triggered animations (crouch-jump with arms up, or
