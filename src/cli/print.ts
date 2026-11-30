@@ -354,7 +354,10 @@ import {
   isEnvTruthy,
   isEnvDefinedFalsy,
 } from '../utils/envUtils.js'
-import { installPluginsForHeadless } from '../utils/plugins/headlessPluginInstall.js'
+import {
+  type HeadlessPluginInstallProgress,
+  installPluginsForHeadless,
+} from '../utils/plugins/headlessPluginInstall.js'
 import { refreshActivePlugins } from '../utils/plugins/refresh.js'
 import { loadAllPluginsCacheOnly } from '../utils/plugins/pluginLoader.js'
 import {
@@ -1811,7 +1814,9 @@ function runHeadlessStreaming(
   }
 
   // NOTE: Nested function required - needs closure access to applyMcpServerChanges and updateSdkMcp
-  async function installPluginsAndApplyMcpInBackground(): Promise<void> {
+  async function installPluginsAndApplyMcpInBackground(
+    onProgress?: (event: HeadlessPluginInstallProgress) => void,
+  ): Promise<void> {
     try {
       // Join point for user settings (fired at runHeadless entry) and managed
       // settings (fired in main.tsx preAction). downloadUserSettings() caches
@@ -1828,7 +1833,7 @@ function runHeadlessStreaming(
         ),
       ])
 
-      const pluginsInstalled = await installPluginsForHeadless()
+      const pluginsInstalled = await installPluginsForHeadless(onProgress)
 
       if (pluginsInstalled) {
         await applyPluginMcpDiff()
@@ -1843,11 +1848,32 @@ function runHeadlessStreaming(
   // CLAUDE_CODE_SYNC_PLUGIN_INSTALL=true: resolved in run() before the first
   // query so plugins are guaranteed available on the first ask().
   let pluginInstallPromise: Promise<void> | null = null
+  let emitPluginInstall:
+    | ((
+        event: HeadlessPluginInstallProgress | { status: 'started' | 'completed' },
+      ) => void)
+    | undefined
   // --bare / SIMPLE: skip plugin install. Scripted calls don't add plugins
   // mid-session; the next interactive run reconciles.
   if (!isBareMode()) {
     if (isEnvTruthy(process.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL)) {
-      pluginInstallPromise = installPluginsAndApplyMcpInBackground()
+      emitPluginInstall =
+        options.outputFormat === 'stream-json'
+          ? event =>
+              void structuredIO.write({
+                type: 'system',
+                subtype: 'plugin_install',
+                status: event.status,
+                name: 'name' in event ? event.name : undefined,
+                error: 'error' in event ? event.error : undefined,
+                uuid: randomUUID(),
+                session_id: getSessionId(),
+              })
+          : undefined
+      emitPluginInstall?.({ status: 'started' })
+      pluginInstallPromise = installPluginsAndApplyMcpInBackground(event =>
+        emitPluginInstall?.(event),
+      )
     } else {
       void installPluginsAndApplyMcpInBackground()
     }
@@ -1957,46 +1983,51 @@ function runHeadlessStreaming(
     headlessProfilerCheckpoint('run_entry')
     // TODO(custom-tool-refactor): Should move to the init message, like browser
 
-    await updateSdkMcp()
-    headlessProfilerCheckpoint('after_updateSdkMcp')
+    try {
+      await updateSdkMcp()
+      headlessProfilerCheckpoint('after_updateSdkMcp')
 
-    // Resolve deferred plugin installation (CLAUDE_CODE_SYNC_PLUGIN_INSTALL).
-    // The promise was started eagerly so installation overlaps with other init.
-    // Awaiting here guarantees plugins are available before the first ask().
-    // If CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS is set, races against that
-    // deadline and proceeds without plugins on timeout (logging an error).
-    if (pluginInstallPromise) {
-      const timeoutMs = parseInt(
-        process.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS || '',
-        10,
-      )
-      if (timeoutMs > 0) {
-        const timeout = sleep(timeoutMs).then(() => 'timeout' as const)
-        const result = await Promise.race([pluginInstallPromise, timeout])
-        if (result === 'timeout') {
-          logError(
-            new Error(
-              `CLAUDE_CODE_SYNC_PLUGIN_INSTALL: plugin installation timed out after ${timeoutMs}ms`,
-            ),
-          )
-          logEvent('tengu_sync_plugin_install_timeout', {
-            timeout_ms: timeoutMs,
-          })
+      // Resolve deferred plugin installation (CLAUDE_CODE_SYNC_PLUGIN_INSTALL).
+      // The promise was started eagerly so installation overlaps with other init.
+      // Awaiting here guarantees plugins are available before the first ask().
+      // If CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS is set, races against that
+      // deadline and proceeds without plugins on timeout (logging an error).
+      if (pluginInstallPromise) {
+        const timeoutMs = parseInt(
+          process.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS || '',
+          10,
+        )
+        if (timeoutMs > 0) {
+          const timeout = sleep(timeoutMs).then(() => 'timeout' as const)
+          const result = await Promise.race([pluginInstallPromise, timeout])
+          if (result === 'timeout') {
+            logError(
+              new Error(
+                `CLAUDE_CODE_SYNC_PLUGIN_INSTALL: plugin installation timed out after ${timeoutMs}ms`,
+              ),
+            )
+            logEvent('tengu_sync_plugin_install_timeout', {
+              timeout_ms: timeoutMs,
+            })
+          }
+        } else {
+          await pluginInstallPromise
         }
-      } else {
-        await pluginInstallPromise
+        pluginInstallPromise = null
+
+        // Refresh commands, agents, and hooks now that plugins are installed
+        await refreshPluginState()
+
+        // Set up hot-reload for plugin hooks now that the initial install is done.
+        // In sync-install mode, setup.ts skips this to avoid racing with the install.
+        const { setupPluginHookHotReload } = await import(
+          '../utils/plugins/loadPluginHooks.js'
+        )
+        setupPluginHookHotReload()
       }
-      pluginInstallPromise = null
-
-      // Refresh commands, agents, and hooks now that plugins are installed
-      await refreshPluginState()
-
-      // Set up hot-reload for plugin hooks now that the initial install is done.
-      // In sync-install mode, setup.ts skips this to avoid racing with the install.
-      const { setupPluginHookHotReload } = await import(
-        '../utils/plugins/loadPluginHooks.js'
-      )
-      setupPluginHookHotReload()
+    } finally {
+      emitPluginInstall?.({ status: 'completed' })
+      emitPluginInstall = undefined
     }
 
     try {
