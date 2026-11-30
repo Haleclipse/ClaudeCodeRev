@@ -1,3 +1,4 @@
+// Numbers are accepted too (settings.json env values may be numbers)
 export function isEnvTruthy(
   envVar: string | number | boolean | undefined,
 ): boolean {

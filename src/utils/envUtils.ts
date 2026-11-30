@@ -44,8 +44,6 @@ export function parseIntEnv(
   return Number.isNaN(parsed) ? defaultValue : parsed
 }
 
-// Numbers are accepted too (settings.json env values may be numbers)
-
 /**
  * --bare / CLAUDE_CODE_SIMPLE — skip hooks, LSP, plugin sync, skill dir-walk,
  * attribution, background prefetches, and ALL keychain/credential reads.

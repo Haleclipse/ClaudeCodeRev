@@ -401,7 +401,8 @@ function should1hCacheTTL(querySource?: QuerySource): boolean {
     return false
   }
 
-  // 3P Bedrock users get 1h TTL when opted in via env var — they manage their own billing
+  // ENABLE_PROMPT_CACHING_1H opts any provider into 1h TTL.
+  // 3P Bedrock users get 1h TTL when opted in via ENABLE_PROMPT_CACHING_1H_BEDROCK — they manage their own billing
   // No GrowthBook gating needed since 3P users don't have GrowthBook configured
   if (
     isEnvTruthy(process.env.ENABLE_PROMPT_CACHING_1H) ||

@@ -84,8 +84,8 @@ export function Markdown(props: Props): React.ReactNode {
   if (settings.syntaxHighlightingDisabled) {
     return <MarkdownBody {...props} highlight={null} />
   }
-  // Suspense fallback renders with highlight=null — plain markdown shows
-  // for ~50ms on first ever render while cli-highlight loads.
+  // Suspense fallback renders with highlight=null until the highlighter
+  // promise resolves.
   return (
     <Suspense fallback={<MarkdownBody {...props} highlight={null} />}>
       <MarkdownWithHighlight {...props} />

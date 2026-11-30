@@ -403,6 +403,10 @@ async function getOrCreateWorktree(
   // New worktree: fetch base branch then add
   await mkdir(worktreesDir(repoRoot), { recursive: true })
 
+  // Env vars to prevent git/SSH from prompting for credentials (which hangs the CLI).
+  // GIT_TERMINAL_PROMPT=0 prevents git from opening /dev/tty for credential prompts.
+  // GIT_ASKPASS='' disables askpass GUI programs.
+  // stdin: 'ignore' closes stdin so interactive prompts can't block.
   const fetchEnv = { ...process.env, ...GIT_NO_PROMPT_ENV }
 
   let baseBranch: string
