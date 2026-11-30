@@ -91,6 +91,7 @@ import {
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { BackgroundHint } from '../BashTool/UI.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
+import { REPL_MAIN_CONTEXT_ID } from '../REPLTool/constants.js'
 import { spawnTeammate } from '../shared/spawnMultiAgent.js'
 import { setAgentColor } from './agentColorManager.js'
 import {
@@ -890,7 +891,17 @@ export const AgentTool = buildTool({
       // buildAgentSystemPrompt() runs inside the cwd scope where getCwd()
       // returns the override path.
       override: isForkPath
-        ? { systemPrompt: forkParentSystemPrompt }
+        ? {
+            systemPrompt: forkParentSystemPrompt,
+            replHydration: {
+              kind: 'fork',
+              log: [
+                ...(toolUseContext.getAppState().replContexts[
+                  toolUseContext.agentId ?? REPL_MAIN_CONTEXT_ID
+                ]?.replayLog ?? []),
+              ],
+            },
+          }
         : enhancedSystemPrompt && !worktreeInfo && !cwd
           ? { systemPrompt: asSystemPrompt(enhancedSystemPrompt) }
           : undefined,
