@@ -208,4 +208,8 @@ export class AuthCodeListener {
       this.localServer.close()
     }
   }
+
+  [Symbol.dispose](): void {
+    this.close()
+  }
 }

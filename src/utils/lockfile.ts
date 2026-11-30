@@ -23,15 +23,20 @@ function getLockfile(): Lockfile {
   return _lockfile
 }
 
-export function lock(
+export async function lock(
   file: string,
   options?: LockOptions,
-): Promise<() => Promise<void>> {
-  return getLockfile().lock(file, options)
+): Promise<(() => Promise<void>) & AsyncDisposable> {
+  const release = await getLockfile().lock(file, options)
+  return Object.assign(release, { [Symbol.asyncDispose]: release })
 }
 
-export function lockSync(file: string, options?: LockOptions): () => void {
-  return getLockfile().lockSync(file, options)
+export function lockSync(
+  file: string,
+  options?: LockOptions,
+): (() => void) & Disposable {
+  const release = getLockfile().lockSync(file, options)
+  return Object.assign(release, { [Symbol.dispose]: release })
 }
 
 export function unlock(file: string, options?: UnlockOptions): Promise<void> {
