@@ -456,9 +456,10 @@ export const REPLTool = buildTool({
     prepareReplCall(ctx)
     try {
       const transpiled = transpileReplCode(code)
-      const value = new vm.Script(transpiled, {
+      const script = new vm.Script(transpiled, {
         filename: 'repl-tool-code.js',
-      }).runInContext(vmContext, { timeout: timeoutMs })
+      })
+      const value = script.runInContext(vmContext, { timeout: timeoutMs })
       const signal = toolUseContext.abortController.signal
       const onAbort = () => deferred.reject(new Error('REPL execution interrupted'))
       if (signal.aborted) onAbort()
