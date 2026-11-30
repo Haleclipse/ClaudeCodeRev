@@ -387,6 +387,27 @@ export async function stopUltraplan(
   })
 }
 
+export async function stopRemoteReview(
+  taskId: string,
+  sessionId: string,
+  taskRegistry: TaskRegistry,
+  setAppState: (f: (prev: AppState) => AppState) => void,
+): Promise<void> {
+  await RemoteAgentTask.kill(taskId, taskRegistry, setAppState)
+  logEvent('tengu_review_remote_stopped', {})
+  const url = getRemoteSessionUrl(sessionId, process.env.SESSION_INGRESS_URL)
+  enqueuePendingNotification({
+    value: `Ultrareview stopped.\n\nSession: ${url}`,
+    mode: 'task-notification',
+  })
+  enqueuePendingNotification({
+    value:
+      'The user stopped the ultrareview session above. Do not respond to the stop notification — wait for their next message.',
+    mode: 'task-notification',
+    isMeta: true,
+  })
+}
+
 /**
  * Shared entry for the slash command, keyword trigger, and the plan-approval
  * dialog's "Ultraplan" button. When seedPlan is present (dialog path), it is

@@ -37,6 +37,73 @@ export function confirmOverage(): void {
   sessionOverageConfirmed = true
 }
 
+export type ReviewScope =
+  | { mode: 'pr'; prNumber: string }
+  | {
+      mode: 'branch'
+      baseBranch: string
+      mergeBaseSha: string
+      diffStat: string
+    }
+
+/**
+ * Work out what to review from the command args: a bare number selects that
+ * PR; anything else reviews the current branch against the default branch's
+ * fork point, and fails early when there is no fork point or nothing changed.
+ */
+export async function resolveReviewScope(
+  args: string,
+): Promise<{ ok: true; scope: ReviewScope } | { ok: false; error: string }> {
+  const trimmed = args.trim()
+  if (/^\d+$/.test(trimmed)) {
+    return { ok: true, scope: { mode: 'pr', prNumber: trimmed } }
+  }
+
+  const baseBranch = (await getDefaultBranch()) || 'main'
+  // Env-manager's `git remote remove origin` after bundle-clone
+  // deletes refs/remotes/origin/* — the base branch name won't resolve
+  // in the container. Pass the merge-base SHA instead: it's reachable
+  // from HEAD's history so `git diff <sha>` works without a named ref.
+  const { stdout: mbOut, code: mbCode } = await execFileNoThrow(
+    gitExe(),
+    ['merge-base', baseBranch, 'HEAD'],
+    { preserveOutputOnError: false },
+  )
+  const mergeBaseSha = mbOut.trim()
+  if (mbCode !== 0 || !mergeBaseSha) {
+    logEvent('tengu_review_remote_precondition_failed', {})
+    return {
+      ok: false,
+      error: `Could not find merge-base with ${baseBranch}. Make sure you're in a git repo with a ${baseBranch} branch.`,
+    }
+  }
+
+  // Bail early on empty diffs instead of launching a container that
+  // will just echo "no changes".
+  const { stdout: diffStat, code: diffCode } = await execFileNoThrow(
+    gitExe(),
+    ['diff', '--shortstat', mergeBaseSha],
+    { preserveOutputOnError: false },
+  )
+  if (diffCode === 0 && !diffStat.trim()) {
+    logEvent('tengu_review_remote_precondition_failed', {})
+    return {
+      ok: false,
+      error: `No changes against the ${baseBranch} fork point. Make some commits or stage files first.`,
+    }
+  }
+
+  return {
+    ok: true,
+    scope: {
+      mode: 'branch',
+      baseBranch,
+      mergeBaseSha,
+      diffStat: diffStat.trim(),
+    },
+  }
+}
+
 export type OverageGate =
   | { kind: 'proceed'; billingNote: string }
   | { kind: 'blocked'; message: string; actionUrl: string | null }
@@ -93,16 +160,16 @@ export type RemoteReviewLaunchResult = {
  * queried with this content, so it can narrate the launch to the user),
  * together with whether the session was actually launched.
  *
- * Recoverable failures (failed preconditions, missing merge-base, empty diff,
- * bundle too large) return launched: false with a user-facing message; null
- * is returned on other failures, and the caller reports that the remote session
- * failed to launch. Reason is captured in analytics.
+ * Recoverable failures (failed preconditions, bundle too large) return
+ * launched: false with a user-facing message; null is returned on other
+ * failures, and the caller reports that the remote session failed to launch.
+ * Reason is captured in analytics.
  *
  * Caller must run checkOverageGate() BEFORE calling this function
  * (ultrareviewCommand.tsx handles the dialog).
  */
 export async function launchRemoteReview(
-  args: string,
+  scope: ReviewScope,
   context: ToolUseContext,
   billingNote?: string,
 ): Promise<RemoteReviewLaunchResult | null> {
@@ -131,8 +198,6 @@ export async function launchRemoteReview(
 
   const resolvedBillingNote = billingNote ?? ''
 
-  const prNumber = args.trim()
-  const isPrNumber = /^\d+$/.test(prNumber)
   // Synthetic code_review env. Go taggedid.FromUUID(TagEnvironment,
   // UUID{...,0x02}) encodes with version prefix '01' — NOT Python's
   // legacy tagged_id() format. Verified in prod.
@@ -177,7 +242,8 @@ export async function launchRemoteReview(
   let session
   let command
   let target
-  if (isPrNumber) {
+  let scopeNote = ''
+  if (scope.mode === 'pr') {
     // PR mode: refs/pull/N/head via github.com. Orchestrator --pr N.
     const repo = await detectCurrentRepositoryWithHost()
     if (!repo || repo.host !== 'github.com') {
@@ -187,53 +253,23 @@ export async function launchRemoteReview(
     session = await teleportToRemote({
       initialMessage: null,
       source: 'ultrareview',
-      description: `ultrareview: ${repo.owner}/${repo.name}#${prNumber}`,
+      description: `ultrareview: ${repo.owner}/${repo.name}#${scope.prNumber}`,
       signal: context.abortController.signal,
-      branchName: `refs/pull/${prNumber}/head`,
+      branchName: `refs/pull/${scope.prNumber}/head`,
       environmentId: CODE_REVIEW_ENV_ID,
       environmentVariables: {
-        BUGHUNTER_PR_NUMBER: prNumber,
+        BUGHUNTER_PR_NUMBER: scope.prNumber,
         BUGHUNTER_REPOSITORY: `${repo.owner}/${repo.name}`,
         ...commonEnvVars,
       },
     })
-    command = `/ultrareview ${prNumber}`
-    target = `${repo.owner}/${repo.name}#${prNumber}`
+    command = `/ultrareview ${scope.prNumber}`
+    target = `${repo.owner}/${repo.name}#${scope.prNumber}`
   } else {
     // Branch mode: bundle the working tree, orchestrator diffs against
     // the fork point. No PR, no existing comments, no dedup.
-    const baseBranch = (await getDefaultBranch()) || 'main'
-    // Env-manager's `git remote remove origin` after bundle-clone
-    // deletes refs/remotes/origin/* — the base branch name won't resolve
-    // in the container. Pass the merge-base SHA instead: it's reachable
-    // from HEAD's history so `git diff <sha>` works without a named ref.
-    const { stdout: mbOut, code: mbCode } = await execFileNoThrow(
-      gitExe(),
-      ['merge-base', baseBranch, 'HEAD'],
-      { preserveOutputOnError: false },
-    )
-    const mergeBaseSha = mbOut.trim()
-    if (mbCode !== 0 || !mergeBaseSha) {
-      logEvent('tengu_review_remote_precondition_failed', {})
-      return failed(
-        `Could not find merge-base with ${baseBranch}. Make sure you're in a git repo with a ${baseBranch} branch.`,
-      )
-    }
-
-    // Bail early on empty diffs instead of launching a container that
-    // will just echo "no changes".
-    const { stdout: diffStat, code: diffCode } = await execFileNoThrow(
-      gitExe(),
-      ['diff', '--shortstat', mergeBaseSha],
-      { preserveOutputOnError: false },
-    )
-    if (diffCode === 0 && !diffStat.trim()) {
-      logEvent('tengu_review_remote_precondition_failed', {})
-      return failed(
-        `No changes against the ${baseBranch} fork point. Make some commits or stage files first.`,
-      )
-    }
-
+    const { baseBranch, mergeBaseSha, diffStat } = scope
+    scopeNote = diffStat
     session = await teleportToRemote({
       initialMessage: null,
       source: 'ultrareview',
@@ -276,12 +312,13 @@ export async function launchRemoteReview(
   const billingLine = resolvedBillingNote.trim()
     ? `${resolvedBillingNote.trim()}\n`
     : ''
+  const scopeLine = scopeNote ? `\nScope: ${scopeNote}` : ''
   return {
     launched: true,
     blocks: [
       {
         type: 'text',
-        text: `${billingLine}Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}`,
+        text: `${billingLine}Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}${scopeLine}`,
       },
     ],
   }

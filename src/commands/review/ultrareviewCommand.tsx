@@ -1,5 +1,6 @@
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.js'
 import React from 'react'
+import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type {
   LocalJSXCommandCall,
   LocalJSXCommandOnDone,
@@ -10,6 +11,8 @@ import {
   checkOverageGate,
   confirmOverage,
   launchRemoteReview,
+  type ReviewScope,
+  resolveReviewScope,
 } from './reviewRemote.js'
 import { UltrareviewOverageDialog } from './UltrareviewOverageDialog.js'
 
@@ -21,13 +24,13 @@ function contentBlocksToString(blocks: ContentBlockParam[]): string {
 }
 
 async function launchAndDone(
-  args: string,
+  scope: ReviewScope,
   context: Parameters<LocalJSXCommandCall>[1],
   onDone: LocalJSXCommandOnDone,
   billingNote: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  const result = await launchRemoteReview(args, context, billingNote)
+  const result = await launchRemoteReview(scope, context, billingNote)
   // User hit Escape during the ~5s launch — the dialog already showed
   // "cancelled" and unmounted, so skip onDone (would write to a dead
   // transcript slot) and let the caller skip confirmOverage.
@@ -53,6 +56,21 @@ async function launchAndDone(
 }
 
 export const call: LocalJSXCommandCall = async (onDone, context, args) => {
+  if (!isPolicyAllowed('allow_remote_sessions')) {
+    onDone(
+      "Remote sessions are disabled by your organization's policy. Contact your organization admin to enable them.",
+      { display: 'system' },
+    )
+    return null
+  }
+
+  const resolved = await resolveReviewScope(args)
+  if (!resolved.ok) {
+    onDone(resolved.error, { display: 'system' })
+    return null
+  }
+  const scope = resolved.scope
+
   const gate = await checkOverageGate()
 
   switch (gate.kind) {
@@ -77,8 +95,9 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
             gate.kind === 'needs-confirm' ? null : gate.billingNote || null
           }
           body={gate.kind === 'needs-confirm' ? gate.body : undefined}
+          scope={scope}
           onProceed={async signal => {
-            await launchAndDone(args, context, onDone, gate.billingNote, signal)
+            await launchAndDone(scope, context, onDone, gate.billingNote, signal)
             // Only persist the confirmation flag after a non-aborted launch —
             // otherwise Escape-during-launch would leave the flag set and
             // skip this dialog on the next attempt.

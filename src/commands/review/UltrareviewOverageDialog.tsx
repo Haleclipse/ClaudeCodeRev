@@ -10,10 +10,12 @@ import {
 } from '../../utils/ultraplan/sourceViability.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { CCR_TERMS_URL } from '../ultraplan.js'
+import type { ReviewScope } from './reviewRemote.js'
 
 type Props = {
   subtitle?: string | null
   body?: string
+  scope: ReviewScope
   onProceed: (signal: AbortSignal) => Promise<void>
   onCancel: () => void
 }
@@ -21,6 +23,7 @@ type Props = {
 export function UltrareviewOverageDialog({
   subtitle,
   body,
+  scope,
   onProceed,
   onCancel,
 }: Props): React.ReactNode {
@@ -75,6 +78,7 @@ export function UltrareviewOverageDialog({
           showTerms={showTerms}
           sourcePromise={sourcePromise}
           body={body}
+          scope={scope}
           isLaunching={isLaunching}
           onSelect={handleSelect}
           onCancel={handleCancel}
@@ -88,6 +92,7 @@ function UltrareviewDialogBody({
   showTerms,
   sourcePromise,
   body,
+  scope,
   isLaunching,
   onSelect,
   onCancel,
@@ -95,22 +100,32 @@ function UltrareviewDialogBody({
   showTerms: boolean
   sourcePromise: Promise<UltraplanSourceInfo | null> | null
   body?: string
+  scope: ReviewScope
   isLaunching: boolean
   onSelect: (value: string) => void
   onCancel: () => void
 }): React.ReactNode {
   const source = sourcePromise ? use(sourcePromise) : null
   const sourceNote = source && getSourceNote(source)
+  const scopeLine =
+    scope.mode === 'pr'
+      ? `Reviewing PR #${scope.prNumber} fetched from GitHub.`
+      : `Reviewing current branch against ${scope.baseBranch}.`
+  const tip =
+    scope.mode === 'pr'
+      ? 'Tip: run /ultrareview (no number) to review your current branch instead.'
+      : 'Tip: run /ultrareview <PR number> to fetch and review a specific GitHub PR instead.'
 
   return (
     <Box flexDirection="column" gap={1}>
       {showTerms ? (
         <>
           <Box flexDirection="column">
+            <Text dimColor>{scopeLine}</Text>
             <Text dimColor>
-              Finds and verifies bugs in your branch using a multi-agent review
-              fleet.
+              Finds and verifies bugs using a multi-agent review fleet.
             </Text>
+            <Text dimColor>{tip}</Text>
             {sourceNote && <Text dimColor>{sourceNote}</Text>}
             {body && <Text dimColor>{body}</Text>}
             <Text dimColor>
@@ -121,10 +136,11 @@ function UltrareviewDialogBody({
         </>
       ) : (
         <Box flexDirection="column">
+          <Text dimColor>{scopeLine}</Text>
           <Text dimColor>
-            Finds and verifies bugs in your branch using a multi-agent review
-            fleet.
+            Finds and verifies bugs using a multi-agent review fleet.
           </Text>
+          <Text dimColor>{tip}</Text>
           {body && <Text dimColor>{body}</Text>}
         </Box>
       )}

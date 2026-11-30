@@ -42,7 +42,7 @@ import {
 import type { DeepImmutable } from 'src/types/utils.js'
 import { intersperse } from 'src/utils/array.js'
 import { TEAM_LEAD_NAME } from 'src/utils/swarm/constants.js'
-import { stopUltraplan } from '../../commands/ultraplan.js'
+import { stopRemoteReview, stopUltraplan } from '../../commands/ultraplan.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
 import type { ExitState } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
@@ -376,6 +376,13 @@ export function BackgroundTasksDialog({
             taskRegistry,
             setAppState,
           )
+        } else if (currentSelection.task.isRemoteReview) {
+          void stopRemoteReview(
+            currentSelection.id,
+            currentSelection.task.sessionId,
+            taskRegistry,
+            setAppState,
+          )
         } else {
           void killRemoteAgentTask(currentSelection.id)
         }
@@ -512,7 +519,15 @@ export function BackgroundTasksDialog({
                         taskRegistry,
                         setAppState,
                       )
-                  : () => void killRemoteAgentTask(task.id)
+                  : task.isRemoteReview
+                    ? () =>
+                        void stopRemoteReview(
+                          task.id,
+                          task.sessionId,
+                          taskRegistry,
+                          setAppState,
+                        )
+                    : () => void killRemoteAgentTask(task.id)
             }
             key={`session-${task.id}`}
           />
