@@ -219,7 +219,7 @@ function TableRow({
         <React.Fragment key={i}>
           {i > 0 && <ColumnSeparator box={box} />}
           <Box
-            width={widths[i]}
+            width={widths[i] || undefined}
             flexShrink={0}
             justifyContent={ALIGN_TO_JUSTIFY[column.align ?? 'start']}
           >

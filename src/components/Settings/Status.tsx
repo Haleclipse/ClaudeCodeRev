@@ -139,19 +139,24 @@ export function Status({
   return (
     <Box flexDirection="column" flexGrow={grow}>
       <Box flexDirection="column" gap={1} flexGrow={grow}>
-        {sections.map(
-          (properties, i) =>
-            properties.length > 0 && (
-              <Table key={i} box="plain" columns={[{ bold: true }, {}]}>
-                {properties.map(({ label, value }, j) => (
-                  <Table.Row key={j}>
-                    <>{label !== undefined ? `${label}:` : ''}</>
-                    <PropertyValue value={value} />
-                  </Table.Row>
-                ))}
-              </Table>
-            ),
-        )}
+        <Table box="plain" columns={[{ bold: true }, {}]}>
+          {sections
+            .filter(properties => properties.length > 0)
+            .flatMap((properties, i) => [
+              i > 0 && (
+                <Table.Row key={`gap-${i}`}>
+                  <>{' '}</>
+                  <>{''}</>
+                </Table.Row>
+              ),
+              ...properties.map(({ label, value }, j) => (
+                <Table.Row key={`${i}-${j}`}>
+                  <>{label !== undefined ? `${label}:` : ''}</>
+                  <PropertyValue value={value} />
+                </Table.Row>
+              )),
+            ])}
+        </Table>
 
         <Suspense fallback={null}>
           <Diagnostics promise={diagnosticsPromise} />
