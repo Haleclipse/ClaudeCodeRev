@@ -138,7 +138,7 @@ export async function autoModeCritiqueHandler(
 
   let critique: string
   try {
-    const textBlock = (await sideQuery({
+    const response = await sideQuery({
       querySource: 'auto_mode_critique',
       model,
       system: CRITIQUE_SYSTEM_PROMPT,
@@ -157,7 +157,8 @@ export async function autoModeCritiqueHandler(
             '\nPlease critique these custom rules.',
         },
       ],
-    })).content.find(block => block.type === 'text')
+    })
+    const textBlock = response.content.find(block => block.type === 'text')
     critique =
       textBlock?.type === 'text'
         ? textBlock.text
