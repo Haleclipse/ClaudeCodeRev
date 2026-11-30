@@ -173,7 +173,7 @@ export function isTranscriptMessage(entry: Entry): entry is TranscriptMessage {
  * last-wins on restore — later entries supersede.
  */
 type AppendEntryPolicy = 'always' | 'route-by-agent' | 'dedup-transcript'
-const APPEND_ENTRY_POLICY: Record<string, AppendEntryPolicy> = {
+export const ENTRY_APPEND_POLICY: Record<string, AppendEntryPolicy> = {
   user: 'dedup-transcript',
   assistant: 'dedup-transcript',
   attachment: 'dedup-transcript',
@@ -1314,7 +1314,7 @@ class Project {
       sessionFile = existing
     }
 
-    switch (APPEND_ENTRY_POLICY[entry.type]) {
+    switch (ENTRY_APPEND_POLICY[entry.type]) {
       case 'always': {
         void this.enqueueWrite(sessionFile, entry)
         return
