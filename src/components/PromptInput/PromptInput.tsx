@@ -3133,7 +3133,12 @@ function PromptInput({
               viewingAgentName={viewingAgentName}
               viewingAgentColor={viewingAgentColor}
             />
-            <Box flexGrow={1} flexShrink={1} onClick={handleInputClick}>
+            <Box
+              flexGrow={1}
+              flexShrink={1}
+              tabIndex={-1}
+              onClick={handleInputClick}
+            >
               {textInputElement}
             </Box>
           </Box>
@@ -3162,7 +3167,12 @@ function PromptInput({
             viewingAgentName={viewingAgentName}
             viewingAgentColor={viewingAgentColor}
           />
-          <Box flexGrow={1} flexShrink={1} onClick={handleInputClick}>
+          <Box
+            flexGrow={1}
+            flexShrink={1}
+            tabIndex={-1}
+            onClick={handleInputClick}
+          >
             {textInputElement}
           </Box>
         </Box>
