@@ -4770,6 +4770,9 @@ async function run(): Promise<CommanderCommand> {
         if (maybeSessionId) {
           // Resume specific session by ID
           const sessionId = maybeSessionId
+          // failure_reason for tengu_session_resumed if an exception escapes
+          let resumeFailurePhase: 'load_error' | 'processing_error' =
+            'load_error'
           try {
             const resumeStart = performance.now()
             // Use matchedLog if available (for cross-worktree resume by custom title)
@@ -4784,6 +4787,8 @@ async function run(): Promise<CommanderCommand> {
                 entrypoint:
                   'cli_flag' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 success: false,
+                failure_reason:
+                  'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
               })
               const message = `No conversation found with session ID: ${sessionId}`
               process.stderr.write(chalk.red(`Error: ${message}`) + '\n')
@@ -4791,6 +4796,7 @@ async function run(): Promise<CommanderCommand> {
               await gracefulShutdown(1)
               return
             }
+            resumeFailurePhase = 'processing_error'
 
             const fullPath = matchedLog?.fullPath ?? result.fullPath
             processedResume = await processResumedConversation(
@@ -4817,6 +4823,10 @@ async function run(): Promise<CommanderCommand> {
               entrypoint:
                 'cli_flag' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
               success: false,
+              failure_reason:
+                resumeFailurePhase as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              error_name: toError(error)
+                .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
             logError(error)
             await exitWithError(root, `Failed to resume session ${sessionId}`)
