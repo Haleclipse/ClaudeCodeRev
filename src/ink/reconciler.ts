@@ -211,7 +211,7 @@ export function getOwnerChain(fiber: unknown): string[] {
         : typeof t === 'string'
           ? undefined // host element (ink-box etc) — skip
           : t?.displayName || t?.name
-    if (name && name !== chain[chain.length - 1]) chain.push(name)
+    if (name && name !== chain.at(-1)) chain.push(name)
     cur = cur._debugOwner ?? cur.return
   }
   return chain
