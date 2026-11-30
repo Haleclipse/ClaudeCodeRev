@@ -95,8 +95,8 @@ export type RemoteReviewLaunchResult = {
  *
  * Recoverable failures (failed preconditions, missing merge-base, empty diff,
  * bundle too large) return launched: false with a user-facing message; null
- * is returned on other failures so the caller falls through to the local-review
- * prompt. Reason is captured in analytics.
+ * is returned on other failures, and the caller reports that the remote session
+ * failed to launch. Reason is captured in analytics.
  *
  * Caller must run checkOverageGate() BEFORE calling this function
  * (ultrareviewCommand.tsx handles the dialog).
