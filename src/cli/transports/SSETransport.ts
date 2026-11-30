@@ -699,6 +699,9 @@ export class SSETransport implements Transport {
     this.abortController?.abort()
     this.abortController = null
   }
+  [Symbol.dispose](): void {
+    this.close()
+  }
 }
 
 // ---------------------------------------------------------------------------

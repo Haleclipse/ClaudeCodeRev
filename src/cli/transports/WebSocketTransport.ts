@@ -571,6 +571,10 @@ export class WebSocketTransport implements Transport {
     this.doDisconnect()
   }
 
+  [Symbol.dispose](): void {
+    this.close()
+  }
+
   private replayBufferedMessages(lastId: string): void {
     const messages = this.messageBuffer.toArray()
     if (messages.length === 0) return
