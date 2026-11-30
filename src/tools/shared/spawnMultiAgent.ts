@@ -9,7 +9,6 @@ import {
   getFlagSettingsPath,
   getInlinePlugins,
   getMainLoopModelOverride,
-  getSessionBypassPermissionsMode,
   getSessionId,
 } from '../../bootstrap/state.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
@@ -217,10 +216,7 @@ function buildInheritedCliFlags(options?: {
   // Plan mode takes precedence over bypass permissions for safety
   if (planModeRequired) {
     // Don't inherit bypass permissions when plan mode is required
-  } else if (
-    permissionMode === 'bypassPermissions' ||
-    getSessionBypassPermissionsMode()
-  ) {
+  } else if (permissionMode === 'bypassPermissions') {
     flags.push('--dangerously-skip-permissions')
   } else if (permissionMode === 'acceptEdits') {
     flags.push('--permission-mode acceptEdits')

@@ -1193,7 +1193,7 @@ async function parsePowerShellCommandImpl(
     encodedScript,
   ]
 
-  // Spawn pwsh with one retry on timeout. On loaded CI runners (Windows
+  // Spawn pwsh with one retry unless it exits 0. On loaded CI runners (Windows
   // especially), pwsh spawn + .NET JIT + ParseInput occasionally exceeds 5s
   // even after CAN_SPAWN_PARSE_SCRIPT() warms the JIT. execa kills the process
   // but exitCode is undefined, which the old code reported as the misleading
@@ -1204,7 +1204,10 @@ async function parsePowerShellCommandImpl(
   let stderr = ''
   let code: number | null = null
   let timedOut = false
+  let spawnError: string | null = null
   for (let attempt = 0; attempt < 2; attempt++) {
+    spawnError = null
+    timedOut = false
     try {
       const result = await execaSafe(pwshPath, args, {
         timeout: parseTimeoutMs,
@@ -1215,18 +1218,26 @@ async function parsePowerShellCommandImpl(
       timedOut = result.timedOut
       code = result.failed ? (result.exitCode ?? 1) : 0
     } catch (e: unknown) {
-      logForDebugging(
-        `PowerShell parser: failed to spawn pwsh: ${e instanceof Error ? e.message : e}`,
-      )
-      return makeInvalidResult(
-        command,
-        `Failed to spawn PowerShell: ${e instanceof Error ? e.message : e}`,
-        'PwshSpawnError',
-      )
+      spawnError = e instanceof Error ? e.message : String(e)
+      code = null
     }
-    if (!timedOut) break
+    if (code === 0) break
     logForDebugging(
-      `PowerShell parser: pwsh timed out after ${parseTimeoutMs}ms (attempt ${attempt + 1})`,
+      `PowerShell parser: ${
+        spawnError
+          ? `failed to spawn pwsh: ${spawnError}`
+          : timedOut
+            ? `pwsh timed out after ${parseTimeoutMs}ms`
+            : `pwsh exited ${code}: ${stderr}`
+      } (attempt ${attempt + 1})`,
+    )
+  }
+
+  if (spawnError) {
+    return makeInvalidResult(
+      command,
+      `Failed to spawn PowerShell: ${spawnError}`,
+      'PwshSpawnError',
     )
   }
 

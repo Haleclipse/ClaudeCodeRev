@@ -7,7 +7,6 @@ import {
   getFlagSettingsPath,
   getInlinePlugins,
   getMainLoopModelOverride,
-  getSessionBypassPermissionsMode,
 } from '../../bootstrap/state.js'
 import { quote } from '../bash/shellQuote.js'
 import { isInBundledMode } from '../bundledMode.js'
@@ -46,13 +45,12 @@ export function buildInheritedCliFlags(options?: {
   // Plan mode takes precedence over bypass permissions for safety
   if (planModeRequired) {
     // Don't inherit bypass permissions when plan mode is required
-  } else if (
-    permissionMode === 'bypassPermissions' ||
-    getSessionBypassPermissionsMode()
-  ) {
+  } else if (permissionMode === 'bypassPermissions') {
     flags.push('--dangerously-skip-permissions')
   } else if (permissionMode === 'acceptEdits') {
     flags.push('--permission-mode acceptEdits')
+  } else if (permissionMode === 'auto') {
+    flags.push('--permission-mode auto')
   }
 
   // Propagate --model if explicitly set via CLI

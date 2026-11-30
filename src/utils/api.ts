@@ -641,8 +641,17 @@ export function normalizeToolInput<T extends Tool>(
       } as z.infer<T['inputSchema']>
     }
     case FileEditTool.name: {
+      const aliased = { ...(input as Record<string, unknown>) }
+      if ('old_str' in aliased) {
+        if (!('old_string' in aliased)) aliased.old_string = aliased.old_str
+        delete aliased.old_str
+      }
+      if ('new_str' in aliased) {
+        if (!('new_string' in aliased)) aliased.new_string = aliased.new_str
+        delete aliased.new_str
+      }
       // Validated upstream, won't throw
-      const parsedInput = FileEditTool.inputSchema.parse(input)
+      const parsedInput = FileEditTool.inputSchema.parse(aliased)
 
       // This is a workaround for tokens claude can't see
       const { file_path, edits } = normalizeFileEditInput({

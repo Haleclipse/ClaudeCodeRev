@@ -61,6 +61,9 @@ export function isAdvisorEnabled(): boolean {
   if (getAPIProvider() !== 'firstParty' || !shouldIncludeFirstPartyOnlyBetas()) {
     return false
   }
+  if (isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL)) {
+    return true
+  }
   return (
     getFeatureValue_CACHED_MAY_BE_STALE<AdvisorConfig>('tengu_sage_compass2', {})
       .enabled ?? false

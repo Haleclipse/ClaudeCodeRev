@@ -1,9 +1,18 @@
+import memoize from 'lodash-es/memoize.js'
+import { which } from '../../utils/which.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../NotebookEditTool/constants.js'
 import { isReplModeEnabled } from './constants.js'
 
-export function getPrompt(): string {
-  if (isReplModeEnabled()) {
+const isGhAvailable = memoize(async () => (await which('gh')) !== null)
+
+export async function getPrompt(): Promise<string> {
+  const replMode = isReplModeEnabled()
+  const ghAvailable = await isGhAvailable()
+  const heredocExample = ghAvailable
+    ? `gh pr edit N --body-file - <<'EOF'\\n"+body+"\\nEOF`
+    : `git commit -F - <<'EOF'\\n"+msg+"\\nEOF`
+  if (replMode) {
     return `
 REPL is your **only way** to investigate — shell, file reads, and code search all happen here via the shorthands below. Edit, Write, and Agent are still available as top-level tools for direct use.
 
@@ -26,11 +35,15 @@ o
 - \`rgf(pat,path?,glob?)\` → matching file paths[]
 - \`gl(pat,path?)\` → glob file paths[]
 - \`put(path,content)\` → write file
-- \`gh(args)\` → \`sh('gh '+args)\` with \`-R \${REPO}\` injected
-- \`chdir(path)\` — set cwd for this REPL call
+${
+  ghAvailable
+    ? `- \`gh(args)\` → \`sh('gh '+args)\` with \`-R \${REPO}\` injected
+`
+    : ''
+}- \`chdir(path)\` — set cwd for this REPL call
 - \`haiku(prompt,schema?)\` — one-turn model sampling
 - \`registerTool(name,desc,schema,handler)\` / \`unregisterTool\` / \`listTools\` / \`getTool\`
-- \`log\` (console.log) · \`str\` (JSON.stringify) · \`shQuote(s)\` · \`REPO\` ('owner/name')
+- \`log\` (console.log) · \`str\` (JSON.stringify) · \`shQuote(s)\`${ghAvailable ? " · `REPO` ('owner/name')" : ''}
 - \`await ${FILE_EDIT_TOOL_NAME}({…})\` / \`await ${NOTEBOOK_EDIT_TOOL_NAME}({…})\` / \`await mcp__server__tool({…})\` (MCP tools by full name)
 
 Shorthands never throw — \`sh\`/\`cat\`/\`rg\` return the error text on failure, \`rgf\`/\`gl\` return \`[]\`, never \`undefined\`. Permission-denied is a hard no — don't retry the same call; pivot or stop.
@@ -40,6 +53,7 @@ Shorthands never throw — \`sh\`/\`cat\`/\`rg\` return the error text on failur
 - No \`import\`/\`require\`/\`process\`/Node globals — the VM context is sealed. ≥3 ops per call. Over-fetch (3-5 files, 3-4 patterns).
 - Variables persist across calls. Last expression (or \`o\`) = return value. No top-level \`return\` — end with \`o\` and branch with \`if/else\` above it.
 - Never re-invoke a stateful op (\`sh\`/\`Edit\`/\`put\`) to grab another field — \`git reset\`, \`rm\`, migrations run twice.
+- Don't \`put()\` to a temp file just to feed a shell command — pipe via heredoc instead: \`sh("${heredocExample}")\`. Generic temp paths get clobbered by parallel agents.
 `
   }
   return `
@@ -79,6 +93,7 @@ const { stdout } = await Bash({ command: 'git status' })
 - \`haiku(prompt, schema?)\` — one-turn model sampling. Without schema returns text; with a JSON schema returns the parsed object.
 - \`registerTool(name, desc, schema, handler)\` defines a new tool; \`unregisterTool(name)\`, \`listTools()\`, \`getTool(name)\` manage them
 - \`shQuote(s)\` quotes a string for Bash — use this instead of \`JSON.stringify\` (double quotes don't protect backticks or \`$\`)
+- Don't write a temp file just to feed a shell command — pipe via heredoc: \`await Bash({command: "${heredocExample}"})\`. Generic temp paths get clobbered by parallel agents.
 `
 }
 

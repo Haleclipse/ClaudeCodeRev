@@ -43,3 +43,95 @@ export function getFullCommandDescription(cmd: Command): string {
     ? `${cmd.description} - ${cmd.whenToUse}`
     : cmd.description
 }
+
+export function isBundledSkill(cmd: Command): boolean {
+  return cmd.type === 'prompt' && cmd.source === 'bundled'
+}
+
+export type SkillListingBudgetMode = 'fits' | 'truncate' | 'names-only'
+
+export type SkillListingBudgetStats = {
+  cappedSkills: string[]
+  budgetMode: SkillListingBudgetMode
+  maxDescLen: number
+  budgetTruncatedSkills: string[]
+  totalChars: number
+  rawTotalChars: number
+  budget: number
+  budgetFromEnv: boolean
+}
+
+export function computeSkillListingBudget(
+  commands: Command[],
+  contextWindowTokens?: number,
+  nameOnlyNames?: Set<string>,
+): SkillListingBudgetStats {
+  const budget = getCharBudget(contextWindowTokens)
+  const budgetFromEnv = Number(process.env.SLASH_COMMAND_TOOL_CHAR_BUDGET) > 0
+  const maxDescChars = getSkillListingMaxDescChars()
+  const capped: Array<{ name: string; rawLen: number }> = []
+  let rawTotalChars = Math.max(0, commands.length - 1)
+  const entries = commands.map(cmd => {
+    if (nameOnlyNames?.has(cmd.name)) {
+      rawTotalChars += cmd.name.length + 2
+      return { cmd, descLen: 0, entryLen: cmd.name.length + 2 }
+    }
+    const fullDescription = getFullCommandDescription(cmd)
+    const descLen = Math.min(fullDescription.length, maxDescChars)
+    if (fullDescription.length > maxDescChars) {
+      capped.push({ name: cmd.name, rawLen: fullDescription.length })
+    }
+    rawTotalChars += cmd.name.length + 4 + fullDescription.length
+    return { cmd, descLen, entryLen: cmd.name.length + 4 + descLen }
+  })
+  capped.sort((a, b) => b.rawLen - a.rawLen)
+  const cappedSkills = capped.map(c => c.name)
+  const totalChars =
+    entries.reduce((sum, e) => sum + e.entryLen, 0) +
+    Math.max(0, entries.length - 1)
+  if (totalChars <= budget) {
+    return {
+      cappedSkills,
+      budgetMode: 'fits',
+      maxDescLen: maxDescChars,
+      budgetTruncatedSkills: [],
+      totalChars,
+      rawTotalChars,
+      budget,
+      budgetFromEnv,
+    }
+  }
+  const isProtected = (e: (typeof entries)[number]): boolean =>
+    isBundledSkill(e.cmd) || !!nameOnlyNames?.has(e.cmd.name)
+  const protectedChars = entries.reduce(
+    (sum, e) => (isProtected(e) ? sum + e.entryLen + 1 : sum),
+    0,
+  )
+  const truncatable = entries.filter(e => !isProtected(e))
+  const truncatableNameChars =
+    truncatable.reduce((sum, e) => sum + e.cmd.name.length + 4, 0) +
+    Math.max(0, truncatable.length - 1)
+  const maxDescLen =
+    truncatable.length > 0
+      ? Math.floor(
+          (budget - protectedChars - truncatableNameChars) / truncatable.length,
+        )
+      : maxDescChars
+  const budgetMode: SkillListingBudgetMode =
+    maxDescLen < MIN_DESC_LENGTH ? 'names-only' : 'truncate'
+  const budgetTruncated =
+    budgetMode === 'names-only'
+      ? truncatable.filter(e => e.descLen > 0)
+      : truncatable.filter(e => e.descLen > maxDescLen)
+  budgetTruncated.sort((a, b) => b.descLen - a.descLen)
+  return {
+    cappedSkills,
+    budgetMode,
+    maxDescLen: Math.max(0, maxDescLen),
+    budgetTruncatedSkills: budgetTruncated.map(e => e.cmd.name),
+    totalChars,
+    rawTotalChars,
+    budget,
+    budgetFromEnv,
+  }
+}
