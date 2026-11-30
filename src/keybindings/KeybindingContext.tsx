@@ -21,7 +21,9 @@ import type {
 type HandlerRegistration = {
   action: string
   context: KeybindingContextName
-  handler: () => void
+  handler: () => void | false | Promise<void>
+  /** Set by useKeybinding / useKeybindings; the dispatcher's DOM key path invokes registrations carrying it */
+  singleKey?: boolean
 }
 
 type KeybindingContextValue = {
@@ -59,7 +61,7 @@ type KeybindingContextValue = {
   /** Register a handler for an action (used by useKeybinding) */
   registerHandler: (registration: HandlerRegistration) => () => void
 
-  /** Invoke all handlers for an action (used by ChordInterceptor) */
+  /** Invoke all handlers for an action (used by KeybindingDispatcher) */
   invokeAction: (action: string) => boolean
 }
 
@@ -75,7 +77,7 @@ type ProviderProps = {
   activeContexts: Set<KeybindingContextName>
   registerActiveContext: (context: KeybindingContextName) => void
   unregisterActiveContext: (context: KeybindingContextName) => void
-  /** Ref to handler registry (used by ChordInterceptor) */
+  /** Ref to handler registry (used by KeybindingDispatcher) */
   handlerRegistryRef: RefObject<Map<string, Set<HandlerRegistration>>>
   children: React.ReactNode
 }

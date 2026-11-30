@@ -24,10 +24,11 @@ export function useFocus() {
       focusPrevious: () => {
         if (focusManager && rootNode) focusManager.focusPrevious(rootNode)
       },
-      focusDirection: (direction: FocusDirection) => {
+      focusDirection: (direction: FocusDirection): boolean => {
         if (focusManager && rootNode) {
-          focusManager.focusDirection(direction, rootNode)
+          return focusManager.focusDirection(direction, rootNode)
         }
+        return false
       },
       focus: (node: DOMElement) => focusManager?.focus(node),
       blur: () => focusManager?.blur(),

@@ -14,7 +14,7 @@ import { renderToAnsiString } from './staticRender.js'
 
 /**
  * Minimal keybinding provider for static/headless renders.
- * Provides keybinding context without the ChordInterceptor (which uses useInput
+ * Provides keybinding context without the KeybindingDispatcher (which uses useInput
  * and would hang in headless renders with no stdin).
  */
 function StaticKeybindingProvider({

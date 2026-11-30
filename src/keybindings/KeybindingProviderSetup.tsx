@@ -6,16 +6,25 @@
  * user-defined bindings from ~/.claude/keybindings.json, with hot-reload
  * support when the file changes.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { useNotifications } from '../context/notifications.js'
 import type { InputEvent } from '../ink/events/input-event.js'
-// ChordInterceptor intentionally uses useInput to intercept all keystrokes before
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import type { WheelEvent } from '../ink/events/wheel-event.js'
+// KeybindingDispatcher intentionally uses useInput to intercept all keystrokes before
 // other handlers process them - this is required for chord sequence support
 // eslint-disable-next-line custom-rules/prefer-use-keybindings
 import { type Key, useInput } from '../ink.js'
 import { count } from '../utils/array.js'
 import { logForDebugging } from '../utils/debug.js'
 import { plural } from '../utils/stringUtils.js'
+import { eventToInput } from './eventToInput.js'
 import { KeybindingProvider } from './KeybindingContext.js'
 import {
   defaultKeybindingLoaderStore,
@@ -100,7 +109,7 @@ function useKeybindingWarnings(
       // Keep visible for 60 seconds like settings errors
       timeoutMs: 60000,
     })
-  }, [warnings, isReload, addNotification, removeNotification])
+  }, [warnings, addNotification, removeNotification])
 }
 
 export function KeybindingSetup({ children }: Props): React.ReactNode {
@@ -129,14 +138,15 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
   >(null)
   const chordTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  // Handler registry for action callbacks (used by ChordInterceptor to invoke handlers)
+  // Handler registry for action callbacks (used by KeybindingDispatcher to invoke handlers)
   const handlerRegistryRef = useRef(
     new Map<
       string,
       Set<{
         action: string
         context: KeybindingContextName
-        handler: () => void
+        handler: () => void | false | Promise<void>
+        singleKey?: boolean
       }>
     >(),
   )
@@ -228,20 +238,22 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
       unregisterActiveContext={unregisterActiveContext}
       handlerRegistryRef={handlerRegistryRef}
     >
-      <ChordInterceptor
-        bindings={bindings}
-        pendingChordRef={pendingChordRef}
-        setPendingChord={setPendingChord}
-        activeContexts={activeContextsRef.current}
-        handlerRegistryRef={handlerRegistryRef}
-      />
-      {children}
+      <>
+        <KeybindingDispatcher
+          bindings={bindings}
+          pendingChordRef={pendingChordRef}
+          setPendingChord={setPendingChord}
+          activeContexts={activeContextsRef.current}
+          handlerRegistryRef={handlerRegistryRef}
+        />
+        {children}
+      </>
     </KeybindingProvider>
   )
 }
 
 /**
- * Global chord interceptor that registers useInput FIRST (before children).
+ * Global keybinding dispatcher that registers useInput FIRST (before children).
  *
  * This component intercepts keystrokes that are part of chord sequences and
  * stops propagation before other handlers (like PromptInput) can see them.
@@ -253,32 +265,29 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
 type HandlerRegistration = {
   action: string
   context: KeybindingContextName
-  handler: () => void
+  handler: () => void | false | Promise<void>
+  singleKey?: boolean
 }
 
-function ChordInterceptor({
+function KeybindingDispatcher({
   bindings,
   pendingChordRef,
   setPendingChord,
   activeContexts,
   handlerRegistryRef,
+  children,
 }: {
   bindings: ParsedBinding[]
   pendingChordRef: React.RefObject<ParsedKeystroke[] | null>
   setPendingChord: (pending: ParsedKeystroke[] | null) => void
   activeContexts: Set<KeybindingContextName>
   handlerRegistryRef: React.RefObject<Map<string, Set<HandlerRegistration>>>
-}): null {
-  const handleInput = useCallback(
-    (input: string, key: Key, event: InputEvent) => {
-      // Wheel events can never start chord sequences — scroll:lineUp/Down are
-      // single-key bindings handled by per-component useKeybindings hooks, not
-      // here. Skip the registry scan. Mid-chord wheel still falls through so
-      // scrolling cancels the pending chord like any other non-matching key.
-      if ((key.wheelUp || key.wheelDown) && pendingChordRef.current === null) {
-        return
-      }
-
+  children?: React.ReactNode
+}): React.ReactNode {
+  // Shared by the useInput path and the DOM event path (isDom). `stop`
+  // consumes the event on whichever path called.
+  const dispatchKey = useCallback(
+    (input: string, key: Key, stop: () => void, isDom: boolean) => {
       // Build context list from registered handlers + activeContexts + Global
       // This ensures we can resolve chords for all contexts that have handlers
       const registry = handlerRegistryRef.current
@@ -312,7 +321,26 @@ function ChordInterceptor({
         case 'chord_started':
           // This key starts a chord - store pending state and stop propagation
           setPendingChord(result.pending)
-          event.stopImmediatePropagation()
+          stop()
+          return
+
+        case 'chord_cancelled':
+          // Invalid key during chord - clear pending state and swallow the
+          // keystroke so it doesn't propagate as a standalone action
+          // (e.g., ctrl+x ctrl+c should not fire app:interrupt).
+          setPendingChord(null)
+          stop()
+          return
+
+        case 'unbound':
+          // Key is explicitly unbound - clear pending state. Only swallow the
+          // keystroke when it ended a chord sequence; a single unbound key
+          // falls through to other handlers.
+          setPendingChord(null)
+          if (wasInChord) {
+            stop()
+            return
+          }
           break
 
         case 'match': {
@@ -326,47 +354,51 @@ function ChordInterceptor({
           // before the submit handler fires).
           if (wasInChord) {
             // Find and invoke the handler for this action
-            // We need to check that the handler's context is in our resolved contexts
-            // (which includes handlerContexts + activeContexts + Global)
-            const contextsSet = new Set(contexts)
-            if (registry) {
-              const handlers = registry.get(result.action)
-              if (handlers && handlers.size > 0) {
-                // Find handlers whose context is in our resolved contexts
-                for (const registration of handlers) {
-                  if (contextsSet.has(registration.context)) {
-                    registration.handler()
-                    event.stopImmediatePropagation()
-                    break // Only invoke the first matching handler
-                  }
-                }
+            const handlers = registry?.get(result.action)
+            if (handlers) {
+              for (const registration of handlers) {
+                registration.handler()
+                stop()
+                break // Only invoke the first matching handler
               }
             }
+            return
           }
           break
         }
 
-        case 'chord_cancelled':
-          // Invalid key during chord - clear pending state and swallow the
-          // keystroke so it doesn't propagate as a standalone action
-          // (e.g., ctrl+x ctrl+c should not fire app:interrupt).
-          setPendingChord(null)
-          event.stopImmediatePropagation()
-          break
-
-        case 'unbound':
-          // Key is explicitly unbound - clear pending state. Only swallow the
-          // keystroke when it ended a chord sequence; a single unbound key
-          // falls through to other handlers.
-          setPendingChord(null)
-          if (wasInChord) {
-            event.stopImmediatePropagation()
-          }
-          break
-
         case 'none':
           // No chord involvement - let other handlers process
           break
+      }
+
+      if (!isDom || !registry) return
+
+      // DOM path: single-key handlers registered by useKeybinding(s) are
+      // resolved per handler context and consumed directly.
+      const actionByContext = new Map<KeybindingContextName, string | null>()
+      for (const handlers of registry.values()) {
+        for (const registration of handlers) {
+          if (!registration.singleKey) continue
+          let action = actionByContext.get(registration.context)
+          if (action === undefined) {
+            const resolved = resolveKeyWithChordState(
+              input,
+              key,
+              [...activeContexts, registration.context, 'Global'],
+              bindings,
+              null,
+            )
+            action = resolved.type === 'match' ? resolved.action : null
+            actionByContext.set(registration.context, action)
+          }
+          if (action === registration.action) {
+            if (registration.handler() !== false) {
+              stop()
+              return
+            }
+          }
+        }
       }
     },
     [
@@ -378,7 +410,70 @@ function ChordInterceptor({
     ],
   )
 
+  const handleInput = useCallback(
+    (input: string, key: Key, event: InputEvent) => {
+      // Wheel events can never start chord sequences — scroll:lineUp/Down are
+      // single-key bindings handled by per-component useKeybindings hooks, not
+      // here. Skip the registry scan. Mid-chord wheel still falls through so
+      // scrolling cancels the pending chord like any other non-matching key.
+      if ((key.wheelUp || key.wheelDown) && pendingChordRef.current === null) {
+        return
+      }
+      dispatchKey(input, key, () => event.stopImmediatePropagation(), false)
+    },
+    [dispatchKey, pendingChordRef],
+  )
+
+  const consume = (event: KeyboardEvent | WheelEvent) => {
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      const { input, key } = eventToInput(event)
+      dispatchKey(input, key, () => consume(event), true)
+    },
+    [dispatchKey],
+  )
+
+  const handleWheel = useCallback(
+    (event: WheelEvent) => {
+      const key: Key = {
+        upArrow: false,
+        downArrow: false,
+        leftArrow: false,
+        rightArrow: false,
+        pageDown: false,
+        pageUp: false,
+        wheelUp: event.deltaY < 0,
+        wheelDown: event.deltaY > 0,
+        home: false,
+        end: false,
+        return: false,
+        escape: false,
+        tab: false,
+        backspace: false,
+        delete: false,
+        ctrl: event.ctrl,
+        shift: event.shift,
+        meta: event.meta,
+        fn: false,
+        super: false,
+      }
+      dispatchKey('', key, () => consume(event), true)
+    },
+    [dispatchKey],
+  )
+
   useInput(handleInput)
 
-  return null
+  // Gated; contents not visible in this build. handleKeyDown / handleWheel
+  // have no attachment point, and the ref and layout effect are unused.
+  const ref = useRef(null)
+  useLayoutEffect(() => {
+    return
+  }, [])
+
+  return <>{children}</>
 }

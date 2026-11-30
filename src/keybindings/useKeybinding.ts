@@ -39,10 +39,15 @@ export function useKeybinding(
   const { context = 'Global', isActive = true } = options
   const keybindingContext = useOptionalKeybindingContext()
 
-  // Register handler with the context for ChordInterceptor to invoke
+  // Register handler with the context for KeybindingDispatcher to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
-    return keybindingContext.registerHandler({ action, context, handler })
+    return keybindingContext.registerHandler({
+      action,
+      context,
+      handler,
+      singleKey: true,
+    })
   }, [action, context, handler, keybindingContext, isActive])
 
   const handleInput = useCallback(
@@ -125,14 +130,19 @@ export function useKeybindings(
   const { context = 'Global', isActive = true } = options
   const keybindingContext = useOptionalKeybindingContext()
 
-  // Register all handlers with the context for ChordInterceptor to invoke
+  // Register all handlers with the context for KeybindingDispatcher to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
 
     const unregisterFns: Array<() => void> = []
     for (const [action, handler] of Object.entries(handlers)) {
       unregisterFns.push(
-        keybindingContext.registerHandler({ action, context, handler }),
+        keybindingContext.registerHandler({
+          action,
+          context,
+          handler,
+          singleKey: true,
+        }),
       )
     }
 

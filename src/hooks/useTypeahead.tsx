@@ -1857,6 +1857,7 @@ export function useTypeahead({
       if (suggestionText && suggestionShownAt > 0 && input === '') {
         markAccepted()
         acceptSuggestionText(suggestionText)
+        e.preventDefault()
         e.stopImmediatePropagation()
         return
       }
