@@ -375,6 +375,7 @@ import {
   getAgentTranscript,
   getCurrentSessionAgentName,
   subscribeSessionAgentNameChanged,
+  recordAttributionSnapshot,
 } from '../utils/sessionStorage.js'
 import { deserializeMessages } from '../utils/conversationRecovery.js'
 import {
@@ -408,7 +409,6 @@ import {
   applyAttributionOpToState,
   incrementPromptCount,
 } from '../utils/commitAttribution.js'
-import { recordAttributionSnapshot } from '../utils/sessionStorage.js'
 import {
   computeStandaloneAgentContext,
   restoreAgentFromSession,
