@@ -4004,7 +4004,14 @@ async function loadSessionFile(sessionId: UUID): Promise<{
   summaries: Map<UUID, string>
   customTitles: Map<UUID, string>
   tags: Map<UUID, string>
+  agentNames: Map<UUID, string>
+  agentColors: Map<UUID, string>
   agentSettings: Map<UUID, string>
+  prNumbers: Map<UUID, number>
+  prUrls: Map<UUID, string>
+  prRepositories: Map<UUID, string>
+  modes: Map<UUID, string>
+  permissionModes: Map<UUID, PermissionMode>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
   fileHistorySnapshots: Map<UUID, FileHistorySnapshotMessage>
   attributionSnapshots: Map<UUID, AttributionSnapshotMessage>
@@ -4060,7 +4067,14 @@ export async function getLastSessionLog(
     summaries,
     customTitles,
     tags,
+    agentNames,
+    agentColors,
     agentSettings,
+    prNumbers,
+    prUrls,
+    prRepositories,
+    modes,
+    permissionModes,
     worktreeStates,
     fileHistorySnapshots,
     attributionSnapshots,
@@ -4099,19 +4113,27 @@ export async function getLastSessionLog(
   const customTitle = customTitles.get(lastMessage.sessionId as UUID)
   const tag = tags.get(lastMessage.sessionId as UUID)
   const agentSetting = agentSettings.get(sessionId)
+  const logOption = convertToLogOption(
+    transcript,
+    0,
+    summary,
+    customTitle,
+    buildFileHistorySnapshotChain(fileHistorySnapshots, transcript),
+    tag,
+    getTranscriptPathForSession(sessionId),
+    buildAttributionSnapshotChain(attributionSnapshots, transcript),
+    agentSetting,
+    contentReplacements.get(sessionId) ?? [],
+  )
   return {
-    ...convertToLogOption(
-      transcript,
-      0,
-      summary,
-      customTitle,
-      buildFileHistorySnapshotChain(fileHistorySnapshots, transcript),
-      tag,
-      getTranscriptPathForSession(sessionId),
-      buildAttributionSnapshotChain(attributionSnapshots, transcript),
-      agentSetting,
-      contentReplacements.get(sessionId) ?? [],
-    ),
+    ...logOption,
+    agentName: agentNames.get(sessionId) ?? logOption.agentName,
+    agentColor: agentColors.get(sessionId),
+    mode: modes.get(sessionId) as LogOption['mode'],
+    permissionMode: permissionModes.get(sessionId),
+    prNumber: prNumbers.get(sessionId),
+    prUrl: prUrls.get(sessionId),
+    prRepository: prRepositories.get(sessionId),
     worktreeSession: worktreeStates.get(sessionId),
     contextCollapseCommits: contextCollapseCommits.filter(
       e => e.sessionId === sessionId,
