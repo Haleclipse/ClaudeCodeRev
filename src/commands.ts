@@ -200,6 +200,7 @@ const usageReport: Command = {
   contentLength: 0,
   progressMessage: 'analyzing your sessions',
   source: 'builtin',
+  disableModelInvocation: true,
   async getPromptForCommand(args, context) {
     const real = (await import('./commands/insights.js')).default
     if (real.type !== 'prompt') throw new Error('unreachable')
