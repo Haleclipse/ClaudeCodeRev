@@ -142,6 +142,13 @@ export function isENOENT(e: unknown): boolean {
 }
 
 /**
+ * True if the error is EISDIR (the path is a directory).
+ */
+export function isEISDIR(e: unknown): boolean {
+  return getErrnoCode(e) === 'EISDIR'
+}
+
+/**
  * Extract the errno path (the filesystem path that triggered the error)
  * from a caught error. Returns undefined if the error has no path.
  * Replaces the `(e as NodeJS.ErrnoException).path` cast pattern.

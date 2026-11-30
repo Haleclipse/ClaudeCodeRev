@@ -11,6 +11,7 @@ import {
   shouldShowDebugMessage,
 } from './debugFilter.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
+import { isEISDIR } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
 import { writeToStderr } from './process.js'
 import { jsonStringify } from './slowOperations.js'
@@ -134,6 +135,12 @@ export function getHasFormattedOutput(): boolean {
 
 let debugWriter: BufferedWriter | null = null
 let pendingWrite: Promise<void> = Promise.resolve()
+let debugLogFallbackPath: string | null = null
+
+function fallbackDebugLogInDir(dir: string): string {
+  debugLogFallbackPath = join(dir, `${getSessionId()}.txt`)
+  return debugLogFallbackPath
+}
 
 // Module-level so .bind captures only its explicit args, not the
 // writeFn closure's parent scope (Jarred, #22257).
@@ -146,7 +153,12 @@ async function appendAsync(
   if (needMkdir) {
     await mkdir(dir, { recursive: true }).catch(() => {})
   }
-  await appendFile(path, content)
+  try {
+    await appendFile(path, content)
+  } catch (err) {
+    if (!isEISDIR(err)) throw err
+    await appendFile(fallbackDebugLogInDir(path), content)
+  }
   void updateLatestDebugLogSymlink()
 }
 
@@ -172,7 +184,15 @@ function getDebugWriter(): BufferedWriter {
               // Directory already exists
             }
           }
-          getFsImplementation().appendFileSync(path, content)
+          try {
+            getFsImplementation().appendFileSync(path, content)
+          } catch (err) {
+            if (!isEISDIR(err)) throw err
+            getFsImplementation().appendFileSync(
+              fallbackDebugLogInDir(path),
+              content,
+            )
+          }
           void updateLatestDebugLogSymlink()
           return
         }
@@ -230,6 +250,7 @@ export function logForDebugging(
 export function getDebugLogPath(): string {
   return (
     getDebugFilePath() ??
+    debugLogFallbackPath ??
     process.env.CLAUDE_CODE_DEBUG_LOGS_DIR ??
     join(getClaudeConfigHomeDir(), 'debug', `${getSessionId()}.txt`)
   )
