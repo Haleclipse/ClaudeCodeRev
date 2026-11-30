@@ -14,6 +14,8 @@ export type CompactMetadata = {
   preservedSegment?: unknown
   trigger?: string
   preTokens?: number
+  postTokens?: number
+  durationMs?: number
   preCompactDiscoveredTools?: string[]
 }
 
