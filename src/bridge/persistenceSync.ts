@@ -1,3 +1,4 @@
+import { stat } from 'fs/promises'
 import { getSessionId } from '../bootstrap/state.js'
 import type { AgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -8,6 +9,7 @@ import {
   getAgentTranscriptPath,
   getTranscriptPathForSession,
 } from '../utils/sessionStorage.js'
+import { SKIP_PRECOMPACT_THRESHOLD } from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import type {
   InternalEventReaders,
@@ -26,6 +28,9 @@ import type {
  */
 
 type UploadableEntry = Record<string, unknown> & { type: string; uuid: string }
+
+// Most recently modified subagent transcripts synced per session.
+const MAX_SYNCED_SUBAGENT_TRANSCRIPTS = 20
 
 // Transcript entry types that are forwarded as internal events.
 const UPLOADABLE_ENTRY_TYPES = new Set([
@@ -73,11 +78,10 @@ export async function syncTranscriptToServer(
   }
 
   let uploadedSubagents = 0
-  for (const agentId of subagentIds) {
-    const entries = await readEntriesMissingOnServer(
-      getAgentTranscriptPath(agentId as AgentId),
-      serverUuids,
-    )
+  for (const { agentId, path } of await selectRecentSubagentTranscripts(
+    subagentIds,
+  )) {
+    const entries = await readEntriesMissingOnServer(path, serverUuids)
     for (const entry of entries) {
       write('transcript', entry, {
         ...(isCompactBoundaryMessage(entry as never) && { isCompaction: true }),
@@ -91,6 +95,25 @@ export async function syncTranscriptToServer(
     `[persistence-sync] Uploaded ${mainEntries.length} main + ${uploadedSubagents} subagent entries`,
   )
   return { uploadedMain: mainEntries.length, uploadedSubagents }
+}
+
+async function selectRecentSubagentTranscripts(agentIds: string[]) {
+  const transcripts = await Promise.all(
+    agentIds.map(async agentId => {
+      const path = getAgentTranscriptPath(agentId as AgentId)
+      try {
+        const stats = await stat(path)
+        return { agentId, path, size: stats.size, mtimeMs: stats.mtimeMs }
+      } catch {
+        return null
+      }
+    }),
+  )
+  return transcripts
+    .filter(entry => entry !== null)
+    .filter(entry => entry.size <= SKIP_PRECOMPACT_THRESHOLD)
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .slice(0, MAX_SYNCED_SUBAGENT_TRANSCRIPTS)
 }
 
 /**
