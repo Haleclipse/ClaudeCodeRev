@@ -1,6 +1,50 @@
 import chalk from 'chalk'
 import type { Color, TextStyles } from './styles.js'
 
+const NO_COLOR_ARGS = new Set([
+  '--no-color',
+  '--no-colors',
+  '--color=false',
+  '--color=never',
+])
+const FORCE_COLOR_ARGS = new Set([
+  '--color',
+  '--colors',
+  '--color=true',
+  '--color=always',
+  '--color=256',
+  '--color=16m',
+  '--color=full',
+  '--color=truecolor',
+])
+
+// Only arguments before a bare `--` count.
+function argvHasAny(flags: Set<string>): boolean {
+  const dashDash = process.argv.indexOf('--')
+  const args = dashDash === -1 ? process.argv : process.argv.slice(0, dashDash)
+  return args.some(arg => flags.has(arg))
+}
+
+const hasNoColorArg = () => argvHasAny(NO_COLOR_ARGS)
+const hasForceColorArg = () => argvHasAny(FORCE_COLOR_ARGS)
+
+/**
+ * Drops chalk to level 0 when NO_COLOR is set and neither FORCE_COLOR nor a
+ * force-color argument is present.
+ */
+function zeroChalkLevelForNoColor(): boolean {
+  if (
+    process.env.NO_COLOR &&
+    process.env.FORCE_COLOR === undefined &&
+    !hasForceColorArg() &&
+    chalk.level > 0
+  ) {
+    chalk.level = 0
+    return true
+  }
+  return false
+}
+
 /**
  * xterm.js (VS Code, Cursor, code-server, Coder) has supported truecolor
  * since 2017, but code-server/Coder containers often don't set
@@ -45,7 +89,8 @@ function boostChalkLevelForTruecolorTerm(): boolean {
   if (
     !process.stdout.isTTY ||
     process.env.NO_COLOR ||
-    process.env.FORCE_COLOR !== undefined
+    process.env.FORCE_COLOR !== undefined ||
+    hasNoColorArg()
   ) {
     return false
   }
@@ -90,6 +135,7 @@ function clampChalkLevelForTmux(): boolean {
 // Computed once at module load — terminal/tmux environment doesn't change mid-session.
 // Order matters: boosts first so the tmux clamp can re-clamp if tmux is running
 // inside a VS Code terminal. Exported for debugging — tree-shaken if unused.
+export const CHALK_ZEROED_FOR_NO_COLOR = zeroChalkLevelForNoColor()
 export const CHALK_BOOSTED_FOR_XTERMJS = boostChalkLevelForXtermJs()
 export const CHALK_BOOSTED_FOR_TRUECOLOR_TERM = boostChalkLevelForTruecolorTerm()
 export const CHALK_CLAMPED_FOR_TMUX = clampChalkLevelForTmux()
