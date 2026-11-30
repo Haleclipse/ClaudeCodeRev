@@ -149,7 +149,6 @@ import {
   setSpinnerOverrideColor,
   setSpinnerOverrideMessage,
   spinnerStore,
-  useIsSpinnerThinking,
 } from '../components/Spinner/spinnerStore.js'
 import {
   getInputValue,
@@ -618,22 +617,6 @@ const HISTORY_STUB = { maybeLoadOlder: (_: ScrollBoxHandle) => {} }
 // up to read the start → start typing → before this fix, snapped to bottom.
 // https://anthropic.slack.com/archives/C07VBSHV7EV/p1773545449871739
 const RECENT_SCROLL_REPIN_WINDOW_MS = 3000
-
-// Hints shown under the transcript while the model keeps thinking, each
-// after its afterMs of continuous thinking.
-const THINKING_HINTS = [
-  { afterMs: 10_000, text: 'Thinking a bit longer… still working on it…' },
-  { afterMs: 30_000, text: 'Hang tight… really working through this one…' },
-  {
-    afterMs: 50_000,
-    text: 'This is a harder one… it might take another minute…',
-  },
-  { afterMs: 80_000, text: 'Still going… thanks for hanging in there…' },
-  {
-    afterMs: 120_000,
-    text: 'Taking the time to get this right… thanks for your patience…',
-  },
-]
 
 // Use LRU cache to prevent unbounded memory growth
 // 100 files should be sufficient for most coding sessions while preventing
@@ -2295,6 +2278,7 @@ export function REPL({
     setStreamingText(null)
     setStreamingToolUses([])
     clearSpinnerOverrides()
+    setSpinnerMode('responding')
     pickNewSpinnerTip()
     endInteractionSpan()
     // Speculative bash classifier checks are only valid for the current
@@ -2371,24 +2355,6 @@ export function REPL({
       return () => clearTimeout(timer)
     }
   }, [toolPermissionContext.mode, setMessages])
-
-  const isSpinnerThinking = useIsSpinnerThinking()
-  // Index into THINKING_HINTS of the hint currently shown; -1 = none.
-  const [thinkingHintIndex, setThinkingHintIndex] = useState(-1)
-  const thinkingHintIndexRef = useRef(thinkingHintIndex)
-  thinkingHintIndexRef.current = thinkingHintIndex
-  useEffect(() => {
-    if (!isSpinnerThinking || !isLoading) {
-      if (thinkingHintIndexRef.current !== -1) setThinkingHintIndex(-1)
-      return
-    }
-    const timers = THINKING_HINTS.map((hint, index) =>
-      setTimeout(setThinkingHintIndex, hint.afterMs, index),
-    )
-    return () => {
-      for (const timer of timers) clearTimeout(timer)
-    }
-  }, [isSpinnerThinking, isLoading])
 
   // Gated state; holds its initial value in this build.
   const gatedRef = useRef(false)
@@ -6418,6 +6384,7 @@ export function REPL({
                 streamingText={
                   isLoading && !viewedAgentTask ? visibleStreamingText : null
                 }
+                showThinkingHint={!viewedAgentTask}
                 isBriefOnly={viewedAgentTask ? false : isBriefOnly}
                 unseenDivider={viewedAgentTask ? undefined : unseenDivider}
                 scrollRef={isFullscreenEnvEnabled() ? scrollRef : undefined}
@@ -6435,15 +6402,6 @@ export function REPL({
               )}
               </MessageRatingProvider>
               <AwsAuthStatusBox />
-              {showSpinner &&
-                thinkingHintIndex >= 0 &&
-                isSpinnerThinking && (
-                  <Box marginTop={1} paddingLeft={2}>
-                    <Text dimColor>
-                      {figures.pointerSmall} {THINKING_HINTS[thinkingHintIndex]!.text}
-                    </Text>
-                  </Box>
-                )}
               {toolJSX &&
                 !(toolJSX.isLocalJSXCommand && toolJSX.isImmediate) &&
                 !toolJsxCentered && (
