@@ -533,8 +533,11 @@ export function getAssistantMessageFromError(
       if (typeof message === 'string') innerMessage = message
     } catch {}
     const detail = innerMessage || stripped
+    const label = shouldProcess
+      ? 'Server is temporarily limiting requests (not your usage limit)'
+      : 'Request rejected (429)'
     return createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: ${shouldProcess ? 'Server is temporarily limiting requests (not your usage limit)' : 'Request rejected (429)'} · ${detail || `this may be a temporary capacity issue — check ${STATUS_PAGE_HOST}`}`,
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${label} · ${detail || `this may be a temporary capacity issue — check ${STATUS_PAGE_HOST}`}`,
       error: 'rate_limit',
     })
   }
