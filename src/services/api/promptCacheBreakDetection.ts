@@ -20,6 +20,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+import { BUILTIN_MCP_SERVER_NAMES } from '../analytics/metadata.js'
 
 export function isPromptCacheBreakDetectionEnabled(): boolean {
   return isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
@@ -209,9 +210,20 @@ function computeHash(data: unknown): number {
 }
 
 /** MCP tool names are user-controlled (server config) and may leak filepaths.
- *  Collapse them to 'mcp'; built-in names are a fixed vocabulary. */
+ *  Collapse them to 'mcp', except for built-in MCP servers (and the
+ *  local-agent entrypoint), which keep 'mcp__<server>'; built-in names are a
+ *  fixed vocabulary. */
 function sanitizeToolName(name: string): string {
-  return name.startsWith('mcp__') ? 'mcp' : name
+  if (!name.startsWith('mcp__')) return name
+  const serverName = name.split('__')[1]
+  if (!serverName) return 'mcp'
+  if (
+    process.env.CLAUDE_CODE_ENTRYPOINT === 'local-agent' ||
+    BUILTIN_MCP_SERVER_NAMES.has(serverName)
+  ) {
+    return `mcp__${serverName}`
+  }
+  return 'mcp'
 }
 
 function normalizeContentBlockForHash(block: unknown): unknown {
@@ -755,6 +767,8 @@ export async function checkResponseForCacheBreak(
         '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       newGlobalCacheStrategy: (changes?.newGlobalCacheStrategy ??
         '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      systemHash: state.systemHash,
+      toolsHash: state.toolsHash,
       callNumber: state.callCount,
       prevCacheReadTokens: prevCacheRead,
       cacheReadTokens,
