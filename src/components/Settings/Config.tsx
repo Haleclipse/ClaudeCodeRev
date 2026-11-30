@@ -211,7 +211,7 @@ export function Config({
   const [isSearchMode, setIsSearchMode] = useState(true)
   const isTerminalFocused = useTerminalFocus()
   const { rows, columns } = useTerminalSize()
-  // Label column shrinks on narrow terminals so the value column keeps room
+  // Label column shrinks on narrow terminals
   const labelWidth = Math.min(44, Math.max(14, columns - 16))
   // contentHeight is set by Settings.tsx (same value passed to Tabs to fix
   // pane height across all tabs — prevents layout jank when switching).

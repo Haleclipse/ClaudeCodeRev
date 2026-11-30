@@ -468,8 +468,8 @@ function KeybindingDispatcher({
 
   useInput(handleInput)
 
-  // Gated; contents not visible in this build. handleKeyDown / handleWheel
-  // have no attachment point, and the ref and layout effect are unused.
+  // handleKeyDown / handleWheel are not attached; the ref and the layout
+  // effect are unused.
   const ref = useRef(null)
   useLayoutEffect(() => {
     return

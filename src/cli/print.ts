@@ -3111,8 +3111,9 @@ function runHeadlessStreaming(
   // the last generation of the queue has complete.
   void (async () => {
     let initialized = false
-    // Auto-title from the first real user message; not attempted when the
-    // session starts with initialMessages.
+    // Auto-title from the first real user message that is queried; not
+    // attempted when the session starts with initialMessages or session titles
+    // are skipped.
     let autoTitleAttempted = initialMessages.length > 0 || shouldSkipSessionTitle()
     logForDiagnosticsNoPII('info', 'cli_message_loop_started')
     for await (const message of structuredIO.structuredInput) {

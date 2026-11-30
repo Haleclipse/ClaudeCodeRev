@@ -120,7 +120,7 @@ export type RemoteCredentials = {
   worker_epoch: number
 }
 
-/** /bridge failure that retrying can't fix (the device must be enrolled). */
+/** /bridge failure that retrying can't fix. */
 export type TerminalCredentialsFailure = {
   terminal: true
   reason: 'untrusted_device' | 'session_stale_relogin'
@@ -132,7 +132,10 @@ export function isTerminalCredentialsFailure(
   return result !== null && 'terminal' in result
 }
 
-/** 403 from /bridge because this device isn't a trusted (enrolled) device. */
+/**
+ * 403 from /bridge that retrying can't fix: this device isn't a trusted
+ * (enrolled) device, or the session needs a fresh login.
+ */
 function isUntrustedDeviceError(
   data: unknown,
   detail: string | undefined,

@@ -18,8 +18,8 @@ const EDITOR_OVERRIDES: Record<string, string> = {
   subl: 'subl --wait', // Sublime Text: wait for file to be closed
 }
 
-// Marks the end of the read-only block of Claude's last response in the editor
-// buffer; everything up to and including this line is dropped on save
+// Marks the end of the block of Claude's last response in the editor buffer;
+// everything up to and including this line is dropped on save
 const CONTEXT_SEPARATOR =
   '# ─── Write your reply below this line ──────────────────────────'
 const MAX_CONTEXT_LINES = 50
