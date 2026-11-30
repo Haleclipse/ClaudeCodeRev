@@ -9,6 +9,7 @@ import {
 import { shouldOfferTerminalSetup } from '../../commands/terminalSetup/terminalSetup.js'
 import { getDesktopUpsellConfig } from '../../components/DesktopUpsell/DesktopUpsellStartup.js'
 import { color } from '../../components/design-system/color.js'
+import { isFullscreenUpsellEnabled } from '../../components/LogoV2/FullscreenUpsell.js'
 import { shouldShowOverageCreditUpsell } from '../../components/LogoV2/OverageCreditUpsell.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { isKairosCronEnabled } from '../../tools/ScheduleCronTool/prompt.js'
@@ -22,6 +23,7 @@ import {
 import { env } from '../../utils/env.js'
 import { isEnvTruthy, isRunningOnHomespace } from '../../utils/envUtils.js'
 import { cacheKeys } from '../../utils/fileStateCache.js'
+import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { getWorktreeCount } from '../../utils/git.js'
 import {
   detectRunningIDEsCached,
@@ -482,6 +484,14 @@ const externalTips: Tip[] = [
       !isRunningOnHomespace() &&
       !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
       !env.isSSH(),
+  },
+  {
+    id: 'no-flicker',
+    content: async () =>
+      'Try flicker-free rendering, now with mouse support · /tui fullscreen',
+    cooldownSessions: 10,
+    isRelevant: async () =>
+      !isFullscreenEnvEnabled() && isFullscreenUpsellEnabled(),
   },
   {
     id: 'opusplan-mode-reminder',

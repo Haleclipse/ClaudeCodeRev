@@ -1,8 +1,10 @@
 import { spawnSync } from 'child_process'
 import { getIsInteractive } from '../bootstrap/state.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
+import { getInitialSettings } from './settings/settings.js'
 
 export type FullscreenState = {
   loggedTmuxCcDisable: boolean
@@ -13,6 +15,8 @@ export type FullscreenState = {
    * undefined = not yet queried (or probe failed) — env heuristic stays authoritative.
    */
   tmuxControlModeProbed: boolean | undefined
+  // Cached tengu_pewter_brook value. undefined = not yet read.
+  gbGateCached: boolean | undefined
 }
 
 /** Once-per-session flags and the tmux -CC probe cache. */
@@ -22,6 +26,7 @@ export function createFullscreenState(): FullscreenState {
     checkedTmuxMouseHint: false,
     checkedTmuxFocusHint: false,
     tmuxControlModeProbed: undefined,
+    gbGateCached: undefined,
   }
 }
 
@@ -122,9 +127,9 @@ export function _resetTmuxControlModeProbeForTesting(): void {
 }
 
 /**
- * Runtime env-var check only. Ants default to on (CLAUDE_CODE_NO_FLICKER=0
- * to opt out); external users default to off (CLAUDE_CODE_NO_FLICKER=1 to
- * opt in).
+ * Whether the fullscreen renderer is enabled. CLAUDE_CODE_NO_FLICKER decides
+ * first (0 opts out, 1 opts in), then tmux -CC (off), then the `tui` setting;
+ * when that is unset, the tengu_pewter_brook gate (default off, cached).
  */
 export function isFullscreenEnvEnabled(
   state: FullscreenState = defaultState,
@@ -144,7 +149,17 @@ export function isFullscreenEnvEnabled(
     }
     return false
   }
-  return process.env.USER_TYPE === 'ant'
+  switch (getInitialSettings().tui) {
+    case 'fullscreen':
+      return true
+    case 'default':
+      return false
+  }
+  state.gbGateCached ??= getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_pewter_brook',
+    false,
+  )
+  return state.gbGateCached
 }
 
 /**

@@ -320,6 +320,8 @@ export type GlobalConfig = {
   hasVisitedPasses?: boolean // Whether the user has visited /passes command
   passesLastSeenRemaining?: number // Last seen remaining_passes count — reset upsell when it increases
 
+  fullscreenUpsellSeenCount?: number // Number of times the flicker-free rendering recommendation has been shown
+
   // Overage credit grant upsell tracking (keyed by org UUID — multi-org users).
   // Inlined shape (not import()) because config.ts is in the SDK build surface
   // and the SDK bundler can't resolve CLI service modules.
