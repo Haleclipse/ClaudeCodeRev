@@ -472,6 +472,22 @@ function toBlocks(v: PromptValue): ContentBlockParam[] {
 }
 
 /**
+ * Starts `install` without waiting for it. `needsRefresh` is set to the
+ * result once it resolves; a rejection is only logged.
+ */
+function startBackgroundInstall(install: () => Promise<boolean>): {
+  needsRefresh: boolean
+} {
+  const state = { needsRefresh: false }
+  install()
+    .then(result => {
+      state.needsRefresh = result
+    })
+    .catch(logError)
+  return state
+}
+
+/**
  * Join prompt values from multiple queued commands into one. Strings are
  * newline-joined; if any value is a block array, all values are normalized
  * to blocks and concatenated.
@@ -1831,7 +1847,7 @@ function runHeadlessStreaming(
   // NOTE: Nested function required - needs closure access to applyMcpServerChanges and updateSdkMcp
   async function installPluginsAndApplyMcpInBackground(
     onProgress?: (event: HeadlessPluginInstallProgress) => void,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       // Join point for user settings (fired at runHeadless entry) and managed
       // settings (fired in main.tsx preAction). downloadUserSettings() caches
@@ -1847,8 +1863,13 @@ function runHeadlessStreaming(
           waitForRemoteManagedSettingsToLoad(),
         ),
       ])
+    } catch (error) {
+      logError(error)
+    }
 
-      const pluginsInstalled = await installPluginsForHeadless(onProgress)
+    let pluginsInstalled = false
+    try {
+      pluginsInstalled = await installPluginsForHeadless(onProgress)
 
       if (pluginsInstalled) {
         await applyPluginMcpDiff()
@@ -1856,13 +1877,15 @@ function runHeadlessStreaming(
     } catch (error) {
       logError(error)
     }
+    return pluginsInstalled
   }
 
   // Background plugin installation for all headless users
   // Installs marketplaces from extraKnownMarketplaces and missing enabled plugins
   // CLAUDE_CODE_SYNC_PLUGIN_INSTALL=true: resolved in run() before the first
   // query so plugins are guaranteed available on the first ask().
-  let pluginInstallPromise: Promise<void> | null = null
+  let pluginInstallPromise: Promise<boolean> | null = null
+  let backgroundPluginInstall: { needsRefresh: boolean } | null = null
   let emitPluginInstall:
     | ((
         event: HeadlessPluginInstallProgress | { status: 'started' | 'completed' },
@@ -1890,7 +1913,9 @@ function runHeadlessStreaming(
         emitPluginInstall?.(event),
       )
     } else {
-      void installPluginsAndApplyMcpInBackground()
+      backgroundPluginInstall = startBackgroundInstall(
+        installPluginsAndApplyMcpInBackground,
+      )
     }
   }
 
@@ -2031,7 +2056,11 @@ function runHeadlessStreaming(
         pluginInstallPromise = null
 
         // Refresh commands, agents, and hooks now that plugins are installed
-        await refreshPluginState()
+        try {
+          await refreshPluginState()
+        } catch (error) {
+          logError(error)
+        }
 
         // Set up hot-reload for plugin hooks now that the initial install is done.
         // In sync-install mode, setup.ts skips this to avoid racing with the install.
@@ -2043,6 +2072,18 @@ function runHeadlessStreaming(
     } finally {
       emitPluginInstall?.({ status: 'completed' })
       emitPluginInstall = undefined
+    }
+
+    if (
+      isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH) &&
+      backgroundPluginInstall?.needsRefresh
+    ) {
+      backgroundPluginInstall.needsRefresh = false
+      try {
+        await refreshPluginState()
+      } catch (error) {
+        logError(error)
+      }
     }
 
     try {
