@@ -1836,12 +1836,17 @@ export function REPL({
   )
   // Re-pin scroll to bottom and clear the unseen-messages baseline. Called
   // on any user-driven return-to-live action (submit, type-into-empty,
-  // overlay appear/dismiss).
-  const repinScroll = useCallback(() => {
-    scrollRef.current?.scrollToBottom()
-    onRepin()
-    if (cursorRef.current !== null) setCursor(null)
-  }, [onRepin])
+  // overlay appear/dismiss). With autoScrollEnabled off, only force = true
+  // re-pins (the tool-permission overlay appear/dismiss).
+  const repinScroll = useCallback(
+    (force = false) => {
+      if (!force && !getGlobalConfig().autoScrollEnabled) return
+      scrollRef.current?.scrollToBottom()
+      onRepin()
+      if (cursorRef.current !== null) setCursor(null)
+    },
+    [onRepin],
+  )
   // Backstop for the submit-handler repin at onSubmit. If a buffered stdin
   // event (wheel/drag) races between handler-fire and state-commit, the
   // handler's scrollToBottom can be undone. This effect fires on the render
@@ -3003,7 +3008,7 @@ export function REPL({
   useLayoutEffect(() => {
     const was = prevDialogRef.current === 'tool-permission'
     const now = focusedInputDialog === 'tool-permission'
-    if (was !== now) repinScroll()
+    if (was !== now) repinScroll(true)
     prevDialogRef.current = focusedInputDialog
   }, [focusedInputDialog, repinScroll])
 

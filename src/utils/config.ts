@@ -236,7 +236,9 @@ export type GlobalConfig = {
   bypassPermissionsModeAccepted?: boolean
   hasUsedBackslashReturn?: boolean
   autoCompactEnabled: boolean // Controls whether auto-compact is enabled
+  autoScrollEnabled: boolean // Controls whether the conversation auto-scrolls to the bottom (fullscreen mode only)
   showTurnDuration: boolean // Controls whether to show turn duration message (e.g., "Cooked for 1m 6s")
+  externalEditorContext: boolean // Whether to show the last response in the external editor
   /**
    * @deprecated Use settings.env instead.
    */
@@ -608,7 +610,9 @@ function createDefaultGlobalConfig(): GlobalConfig {
     verbose: false,
     editorMode: 'normal',
     autoCompactEnabled: true,
+    autoScrollEnabled: true,
     showTurnDuration: true,
+    externalEditorContext: false,
     hasSeenTasksHint: false,
     hasUsedStash: false,
     hasUsedBackgroundTask: false,
@@ -653,7 +657,9 @@ export const GLOBAL_CONFIG_KEYS = [
   'editorMode',
   'hasUsedBackslashReturn',
   'autoCompactEnabled',
+  'autoScrollEnabled',
   'showTurnDuration',
+  'externalEditorContext',
   'diffTool',
   'env',
   'tipsHistory',
