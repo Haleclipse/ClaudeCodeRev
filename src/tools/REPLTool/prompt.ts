@@ -1,4 +1,4 @@
-import memoize from 'lodash-es/memoize.js'
+import { memoize } from 'lodash-es'
 import { which } from '../../utils/which.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../NotebookEditTool/constants.js'
