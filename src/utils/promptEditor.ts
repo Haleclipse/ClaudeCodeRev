@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process'
 import {
   expandPastedTextRefs,
   formatPastedTextRef,
@@ -6,7 +7,6 @@ import {
 import instances from '../ink/instances.js'
 import type { PastedContent } from './config.js'
 import { classifyGuiEditor, getExternalEditor } from './editor.js'
-import { execSync_DEPRECATED } from './execSyncWrapper.js'
 import { getFsImplementation } from './fsOperations.js'
 import { toIDEDisplayName } from './ide.js'
 import { writeFileSync_DEPRECATED } from './slowOperations.js'
@@ -72,29 +72,38 @@ export function editFileInEditor(filePath: string): EditorResult {
   try {
     // Use override command if available, otherwise use the editor as-is
     const editorCommand = EDITOR_OVERRIDES[editor] ?? editor
-    execSync_DEPRECATED(`${editorCommand} "${filePath}"`, {
-      stdio: 'inherit',
-    })
+    const parts = editorCommand.split(' ')
+    const executable = parts[0] ?? editorCommand
+    const args = parts.slice(1)
+    let result
+    if (process.platform === 'win32') {
+      result = spawnSync(`${editorCommand} "${filePath}"`, {
+        stdio: 'inherit',
+        shell: true,
+      })
+    } else {
+      result = spawnSync(executable, [...args, filePath], {
+        stdio: 'inherit',
+      })
+    }
+    if (
+      result.error ||
+      result.signal ||
+      (result.status !== null && result.status !== 0)
+    ) {
+      const editorName = toIDEDisplayName(editor)
+      const reason = result.error
+        ? result.error.message
+        : result.signal
+          ? `terminated by signal ${result.signal}`
+          : `exited with code ${result.status}`
+      return { content: null, error: `${editorName} ${reason}` }
+    }
 
     // Read the edited content
     const editedContent = fs.readFileSync(filePath, { encoding: 'utf-8' })
     return { content: editedContent }
-  } catch (err) {
-    if (
-      typeof err === 'object' &&
-      err !== null &&
-      'status' in err &&
-      typeof (err as { status: unknown }).status === 'number'
-    ) {
-      const status = (err as { status: number }).status
-      if (status !== 0) {
-        const editorName = toIDEDisplayName(editor)
-        return {
-          content: null,
-          error: `${editorName} exited with code ${status}`,
-        }
-      }
-    }
+  } catch {
     return { content: null }
   } finally {
     if (useAlternateScreen) {
