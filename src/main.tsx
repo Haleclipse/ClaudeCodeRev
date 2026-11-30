@@ -285,10 +285,6 @@ import {
 import { resetSettingsCache } from './utils/settings/settingsCache.js'
 import type { ValidationError } from './utils/settings/validation.js'
 import {
-  DEFAULT_TASKS_MODE_TASK_LIST_ID,
-  TASK_STATUSES,
-} from './utils/tasks.js'
-import {
   logPluginLoadErrors,
   logPluginsEnabledForSession,
 } from './utils/telemetry/pluginTelemetry.js'
@@ -390,7 +386,6 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToSettings.js'
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
-import { migrateFennecToOpus } from './migrations/migrateFennecToOpus.js'
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js'
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js'
 import { migrateReplBridgeEnabledToRemoteControlAtStartup } from './migrations/migrateReplBridgeEnabledToRemoteControlAtStartup.js'
@@ -609,9 +604,6 @@ function runMigrations(): void {
     migrateReplBridgeEnabledToRemoteControlAtStartup()
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       resetAutoModeOptInForDefaultOffer()
-    }
-    if ("external" === 'ant') {
-      migrateFennecToOpus()
     }
     saveGlobalConfig(prev =>
       prev.migrationVersion === CURRENT_MIGRATION_VERSION
@@ -1898,19 +1890,6 @@ async function run(): Promise<CommanderCommand> {
 
       // Extract disable slash commands flag
       const disableSlashCommands = options.disableSlashCommands || false
-
-      // Extract tasks mode options (ant-only)
-      const tasksOption =
-        "external" === 'ant' &&
-        (options as { tasks?: boolean | string }).tasks
-      const taskListId = tasksOption
-        ? typeof tasksOption === 'string'
-          ? tasksOption
-          : DEFAULT_TASKS_MODE_TASK_LIST_ID
-        : undefined
-      if ("external" === 'ant' && taskListId) {
-        process.env.CLAUDE_CODE_TASK_LIST_ID = taskListId
-      }
 
       // Extract worktree option
       // worktree can be true (flag without value) or a string (custom name or PR reference)
@@ -3992,7 +3971,6 @@ async function run(): Promise<CommanderCommand> {
         strictMcpConfig,
         systemPrompt,
         appendSystemPrompt,
-        taskListId,
         thinkingConfig,
         ...(uploaderReady && {
           onTurnComplete: (messages: MessageType[]) => {
@@ -6181,7 +6159,10 @@ Examples:
         .option('-l, --list <id>', 'Task list ID (defaults to "tasklist")')
         .option(
           '-s, --status <status>',
-          `Set status (${TASK_STATUSES.join(', ')})`,
+          `Set status (${(
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            require('./utils/tasks.js') as typeof import('./utils/tasks.js')
+          ).TASK_STATUSES.join(', ')})`,
         )
         .option('--subject <text>', 'Update subject')
         .option('-d, --description <text>', 'Update description')
