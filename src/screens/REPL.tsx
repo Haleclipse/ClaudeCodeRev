@@ -3131,9 +3131,11 @@ export function REPL({
       const state = store.getState()
       const { mode, isBypassPermissionsModeAvailable } =
         state.toolPermissionContext
-      switch (
-        getSandboxNetworkDecisionForMode(mode, isBypassPermissionsModeAvailable)
-      ) {
+      const decision = getSandboxNetworkDecisionForMode(
+        mode,
+        isBypassPermissionsModeAvailable,
+      )
+      switch (decision) {
         case 'allow':
           return true
         case 'deny':
