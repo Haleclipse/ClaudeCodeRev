@@ -7,6 +7,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+import { isPolicyAllowed } from '../services/policyLimits/index.js'
 import type { AppState } from '../state/AppStateStore.js'
 import {
   checkRemoteAgentEligibility,
@@ -426,6 +427,14 @@ export async function launchUltraplan(opts: {
     onStatusMessage,
   } = opts
 
+  if (!isPolicyAllowed('allow_remote_sessions')) {
+    logEvent('tengu_ultraplan_create_failed', {
+      reason:
+        'policy_blocked' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    return `ultraplan: ${formatPreconditionError({ type: 'policy_blocked' })}`
+  }
+
   const { ultraplanSessionUrl: active, ultraplanLaunching } = getAppState()
   if (active || ultraplanLaunching) {
     logEvent('tengu_ultraplan_create_failed', {
@@ -624,6 +633,13 @@ async function launchDetached(opts: {
 
 const call: LocalJSXCommandCall = async (onDone, context, args) => {
   const arg = replaceUltraplanKeyword(args).trim()
+
+  if (!isPolicyAllowed('allow_remote_sessions')) {
+    onDone(formatPreconditionError({ type: 'policy_blocked' }), {
+      display: 'system',
+    })
+    return null
+  }
 
   // Bare /ultraplan (no args, no seed plan) just shows usage — no dialog.
   if (!arg) {

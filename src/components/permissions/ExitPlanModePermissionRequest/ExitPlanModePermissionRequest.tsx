@@ -31,6 +31,7 @@ import { launchUltraplan } from '../../../commands/ultraplan.js'
 import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../../ink.js'
+import { isPolicyAllowed } from '../../../services/policyLimits/index.js'
 import type { AppState } from '../../../state/AppStateStore.js'
 import { AGENT_TOOL_NAME } from '../../../tools/AgentTool/constants.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../../../tools/ExitPlanModeTool/constants.js'
@@ -226,7 +227,10 @@ export function ExitPlanModePermissionRequest({
   // launchUltraplan can notice the session exists and return "already polling".
   // feature() must sit directly in an if/ternary (bun:bundle DCE constraint).
   const showUltraplan = feature('ULTRAPLAN')
-    ? isUltraplanEnabled() && !ultraplanSessionUrl && !ultraplanLaunching
+    ? isUltraplanEnabled() &&
+      isPolicyAllowed('allow_remote_sessions') &&
+      !ultraplanSessionUrl &&
+      !ultraplanLaunching
     : false
   const usage = toolUseConfirm.assistantMessage.message.usage
   const { mode, isAutoModeAvailable, isBypassPermissionsModeAvailable } =
