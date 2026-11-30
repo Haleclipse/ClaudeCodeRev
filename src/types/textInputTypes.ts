@@ -3,7 +3,6 @@ import type { UUID } from 'crypto'
 import type React from 'react'
 import type { InboundAttachment } from '../bridge/inboundAttachments.js'
 import type { PermissionResult } from '../entrypoints/agentSdkTypes.js'
-import type { Key } from '../ink.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PastedContent } from '../utils/config.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
@@ -199,11 +198,11 @@ export type BaseTextInputProps = {
   readonly inlineGhostText?: InlineGhostText
 
   /**
-   * Optional filter applied to raw input before key routing. Return the
-   * (possibly transformed) input string; returning '' for a non-empty
-   * input drops the event.
+   * Optional filter applied to the key text of each keydown before key
+   * routing. Return the (possibly transformed) text; returning '' for a
+   * non-empty key drops the event.
    */
-  readonly inputFilter?: (input: string, key: Key) => string
+  readonly inputFilter?: (input: string, key: KeyboardEvent) => string
 
   /**
    * Optional keydown handler that runs before the input's own handling.
@@ -237,7 +236,6 @@ export type VimMode = 'INSERT' | 'NORMAL'
  * Common properties for input hook results
  */
 export type BaseInputState = {
-  onInput: (input: string, key: Key) => void
   /** Keydown handler for focus-based onKeyDown; handled keys are preventDefault'ed. */
   handleKeyDown: (e: KeyboardEvent) => void
   renderedValue: string

@@ -2,7 +2,7 @@ import { basename } from 'path'
 import React from 'react'
 import { logError } from 'src/utils/log.js'
 import { useDebounceCallback } from 'usehooks-ts'
-import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
 import {
   getImageFromClipboard,
@@ -89,6 +89,30 @@ export function usePasteHandler({
     CLIPBOARD_CHECK_DEBOUNCE_MS,
   )
 
+  // Pasted text goes to onPaste when there is one; without it the text is
+  // handed to handleKeyDown as a synthetic pasted key event.
+  function deliverPastedText(text: string): void {
+    if (onPaste) {
+      onPaste(text)
+      return
+    }
+    handleKeyDown(
+      new KeyboardEvent({
+        kind: 'key',
+        name: undefined,
+        sequence: text,
+        raw: text,
+        ctrl: false,
+        meta: false,
+        shift: false,
+        option: false,
+        super: false,
+        fn: false,
+        isPasted: true,
+      }),
+    )
+  }
+
   // Clear isPasting now and the pending flag on the next tick.
   function finishPaste(): void {
     setIsPasting(false)
@@ -161,8 +185,8 @@ export function usePasteHandler({
           }
           // If some paths weren't images, paste them as text
           const nonImageLines = lines.filter(line => !isImageFilePath(line))
-          if (nonImageLines.length > 0 && onPaste) {
-            onPaste(nonImageLines.join('\n'))
+          if (nonImageLines.length > 0) {
+            deliverPastedText(nonImageLines.join('\n'))
           }
           pastePendingRef.current = false
           setIsPasting(false)
@@ -170,9 +194,7 @@ export function usePasteHandler({
           // For temporary screenshot files that no longer exist, try clipboard
           checkClipboardForImage()
         } else {
-          if (onPaste) {
-            onPaste(pastedText)
-          }
+          deliverPastedText(pastedText)
           pastePendingRef.current = false
           setIsPasting(false)
         }
@@ -181,9 +203,7 @@ export function usePasteHandler({
     }
 
     // Handle regular paste
-    if (onPaste) {
-      onPaste(pastedText)
-    }
+    deliverPastedText(pastedText)
     finishPaste()
   }
 

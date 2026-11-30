@@ -385,11 +385,14 @@ export function useSearchInput({
     }
   }
 
-  // Paste: inserted at the cursor; single-line queries keep only the first line.
+  // Paste: inserted at the cursor; multiline queries get \r\n and \r
+  // normalized to \n, single-line queries keep only the first line.
   const handlePaste = (e: PasteEvent): void => {
     if (!isActive || e.text.length === 0) return
     e.preventDefault()
-    const text = multiline ? e.text : (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '')
+    const text = multiline
+      ? e.text.replace(/\r\n|\r/g, '\n')
+      : (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '')
     if (text.length === 0) return
     const newCursor = Cursor.fromText(query, effectiveColumns, cursorOffset).insert(
       text,

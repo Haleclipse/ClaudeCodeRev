@@ -3,9 +3,7 @@ import { useNotifications } from 'src/context/notifications.js'
 import { markBackslashReturnUsed } from '../commands/terminalSetup/terminalSetup.js'
 import { useKillRing } from '../context/killRing.js'
 import { addToHistory } from '../history.js'
-import type { Key } from '../ink.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
-import { stripAnsi } from '../ink/stripAnsi.js'
 import type {
   InlineGhostText,
   TextInputState,
@@ -82,7 +80,7 @@ export type UseTextInputProps = {
   maxVisibleLines?: number
   externalOffset: number
   onOffsetChange: (offset: number) => void
-  inputFilter?: (input: string, key: Key) => string
+  inputFilter?: (input: string, key: KeyboardEvent) => string
   inlineGhostText?: InlineGhostText
   dim?: (text: string) => string
   killRing?: KillRing
@@ -124,8 +122,8 @@ export function useTextInput({
 
   const offset = externalOffset
   const setOffset = onOffsetChange
-  // Reassigned after every edit in onInput / handleKeyDown, so later keys in
-  // the same input batch (before a re-render) see the updated text.
+  // Reassigned after every edit in handleKeyDown, so later keys in the same
+  // input batch (before a re-render) see the updated text.
   let cursor = Cursor.fromText(originalValue, columns, offset)
   // Set when Enter submits; the local cursor is then reset to empty text.
   let submitted = false
@@ -351,211 +349,7 @@ export function useTextInput({
     return cursor
   }
 
-  function mapKey(key: Key): InputMapper {
-    switch (true) {
-      case key.escape:
-        return () => {
-          // Skip when a keybinding context (e.g. Autocomplete) owns escape.
-          if (disableEscapeDoublePress) return cursor
-          handleEscape()
-          // Return the current cursor unchanged - handleEscape manages state internally
-          return cursor
-        }
-      case key.leftArrow && (key.ctrl || key.meta || key.fn):
-        return () => cursor.prevWord()
-      case key.rightArrow && (key.ctrl || key.meta || key.fn):
-        return () => cursor.nextWord()
-      case key.backspace:
-        // cmd+Backspace / cmd+Delete arrive as super (kitty keyboard protocol
-        // only) and delete to the start / end of the line.
-        if (key.super) return killToLineStart
-        return key.meta || key.ctrl
-          ? killWordBefore
-          : () => cursor.deleteTokenBefore() ?? cursor.backspace()
-      case key.delete:
-        if (key.super) return killToLineEnd
-        return key.meta ? killToLineEnd : () => cursor.del()
-      case key.ctrl:
-        return handleCtrl
-      case key.home:
-        return () => cursor.startOfLine()
-      case key.end:
-        return () => cursor.endOfLine()
-      case key.pageDown:
-        // In fullscreen mode, PgUp/PgDn scroll the message viewport instead
-        // of moving the cursor — no-op here, ScrollKeybindingHandler handles it.
-        if (isFullscreenEnvEnabled()) {
-          return NOOP_HANDLER
-        }
-        return () => cursor.endOfLine()
-      case key.pageUp:
-        if (isFullscreenEnvEnabled()) {
-          return NOOP_HANDLER
-        }
-        return () => cursor.startOfLine()
-      case key.wheelUp:
-      case key.wheelDown:
-        // Mouse wheel events only exist when fullscreen mouse tracking is on.
-        // ScrollKeybindingHandler handles them; no-op here to avoid inserting
-        // the raw SGR sequence as text.
-        return NOOP_HANDLER
-      case key.return:
-        // Must come before key.meta so Option+Return inserts newline
-        return () => handleEnter(key)
-      case key.meta:
-        return handleMeta
-      case key.tab:
-        return () => cursor
-      case key.upArrow && !key.shift:
-        return upOrHistoryUp
-      case key.downArrow && !key.shift:
-        return downOrHistoryDown
-      case key.leftArrow:
-        if (onLeftArrowOnEmpty && !key.shift && cursor.text === '') {
-          return () => {
-            onLeftArrowOnEmpty()
-            return cursor
-          }
-        }
-        return () => cursor.left()
-      case key.rightArrow:
-        return () => cursor.right()
-      default: {
-        return function (input: string) {
-          switch (true) {
-            // Home key
-            case input === '\x1b[H' || input === '\x1b[1~':
-              return cursor.startOfLine()
-            // End key
-            case input === '\x1b[F' || input === '\x1b[4~':
-              return cursor.endOfLine()
-            default: {
-              // Trailing \r after text is SSH-coalesced Enter ("o\r") —
-              // strip it so the Enter isn't inserted as content. Lone \r
-              // here is Alt+Enter leaking through (META_KEY_CODE_RE doesn't
-              // match \x1b\r) — leave it for the \r→\n below. Embedded \r
-              // is multi-line paste from a terminal without bracketed
-              // paste — convert to \n. Backslash+\r is a stale VS Code
-              // Shift+Enter binding (pre-#8991 /terminal-setup wrote
-              // args.text "\\\r\n" to keybindings.json); keep the \r so
-              // it becomes \n below (anthropics/claude-code#31316).
-              const text = stripAnsi(input)
-                // eslint-disable-next-line custom-rules/no-lookbehind-regex -- .replace(re, str) on 1-2 char keystrokes: no-match returns same string (Object.is), regex never runs
-                .replace(/(?<=[^\\\r\n])\r$/, '')
-                .replaceAll('\r', '\n')
-              if (cursor.isAtStart() && isInputModeCharacter(input)) {
-                return cursor.insert(text).left()
-              }
-              return cursor.insert(text)
-            }
-          }
-        }
-      }
-    }
-  }
-
-  // Check if this is a kill command (Ctrl+K, Ctrl+U, Ctrl+W, or Meta+Backspace/Delete)
-  function isKillKey(key: Key, input: string): boolean {
-    if (key.ctrl && (input === 'k' || input === 'u' || input === 'w')) {
-      return true
-    }
-    if (key.backspace && (key.meta || key.super || key.ctrl)) {
-      return true
-    }
-    if (key.delete && (key.meta || key.super)) {
-      return true
-    }
-    return false
-  }
-
-  // Check if this is a yank command (Ctrl+Y or Alt+Y)
-  function isYankKey(key: Key, input: string): boolean {
-    return (key.ctrl || key.meta) && input === 'y'
-  }
-
-  function onInput(input: string, key: Key): void {
-    // Note: Image paste shortcut (chat:imagePaste) is handled via useKeybindings in PromptInput
-
-    // Apply filter if provided
-    const filteredInput = inputFilter ? inputFilter(input, key) : input
-
-    // If the input was filtered out, do nothing
-    if (filteredInput === '' && input !== '') {
-      return
-    }
-
-    // Fix Issue #1853: Filter DEL characters that interfere with backspace in SSH/tmux
-    // In SSH/tmux environments, backspace generates both key events and raw DEL chars
-    if (!key.backspace && !key.delete && input.includes('\x7f')) {
-      const delCount = (input.match(/\x7f/g) || []).length
-
-      // Apply all DEL characters as backspace operations synchronously
-      // Try to delete tokens first, fall back to character backspace
-      let currentCursor = cursor
-      for (let i = 0; i < delCount; i++) {
-        currentCursor =
-          currentCursor.deleteTokenBefore() ?? currentCursor.backspace()
-      }
-
-      // Update state once with the final result
-      if (!cursor.equals(currentCursor)) {
-        if (cursor.text !== currentCursor.text) {
-          onChange(currentCursor.text)
-        }
-        setOffset(currentCursor.offset)
-        cursor = currentCursor
-      }
-      killRing.resetKillAccumulation()
-      killRing.resetYankState()
-      return
-    }
-
-    // Reset kill accumulation for non-kill keys
-    if (!isKillKey(key, filteredInput)) {
-      killRing.resetKillAccumulation()
-    }
-
-    // Reset yank state for non-yank keys (breaks yank-pop chain)
-    if (!isYankKey(key, filteredInput)) {
-      killRing.resetYankState()
-    }
-
-    const nextCursor = mapKey(key)(filteredInput)
-    if (nextCursor) {
-      if (!cursor.equals(nextCursor)) {
-        if (cursor.text !== nextCursor.text) {
-          onChange(nextCursor.text)
-        }
-        setOffset(nextCursor.offset)
-        cursor = nextCursor
-      }
-      // SSH-coalesced Enter: on slow links, "o" + Enter can arrive as one
-      // chunk "o\r". parseKeypress only matches s === '\r', so it hit the
-      // default handler above (which stripped the trailing \r). Text with
-      // exactly one trailing \r is coalesced Enter; lone \r is Alt+Enter
-      // (newline); embedded \r is multi-line paste.
-      if (
-        filteredInput.length > 1 &&
-        filteredInput.endsWith('\r') &&
-        !filteredInput.slice(0, -1).includes('\r') &&
-        // Backslash+CR is a stale VS Code Shift+Enter binding, not
-        // coalesced Enter. See default handler above.
-        filteredInput[filteredInput.length - 2] !== '\\'
-      ) {
-        if (onSubmit) {
-          onSubmit(nextCursor.text)
-          submitted = true
-        }
-      }
-      if (submitted) {
-        submitted = false
-        cursor = Cursor.fromText('', columns, 0)
-      }
-    }
-  }
-
-  // KeyboardEvent counterparts of isKillKey / isYankKey / mapKey, for
-  // handleKeyDown (focus-based onKeyDown).
+  // Kill / yank / key mapping for handleKeyDown (focus-based onKeyDown).
   function isKillKeyDown(e: KeyboardEvent): boolean {
     if (e.ctrl && (e.key === 'k' || e.key === 'u' || e.key === 'w')) {
       return true
@@ -574,7 +368,8 @@ export function useTextInput({
   }
 
   // Returns the next cursor, or undefined when the key is not handled here.
-  function mapKeyDown(e: KeyboardEvent): Cursor | undefined {
+  // `text` is the (possibly filtered) key text to insert.
+  function mapKeyDown(e: KeyboardEvent, text: string): Cursor | undefined {
     switch (e.key) {
       case 'escape':
         if (disableEscapeDoublePress) return
@@ -629,14 +424,23 @@ export function useTextInput({
     if (e.ctrl) return handleCtrl(e.key) as Cursor | undefined
     if (e.meta) return handleMeta(e.key) as Cursor | undefined
     if (IGNORED_KEYDOWN_KEYS.has(e.key)) return
-    if (e.key.length === 0) return
-    if (cursor.isAtStart() && isInputModeCharacter(e.key)) {
-      return cursor.insert(e.key).left()
+    if (text.length === 0) return
+    if (cursor.isAtStart() && isInputModeCharacter(text)) {
+      return cursor.insert(text).left()
     }
-    return cursor.insert(e.key)
+    return cursor.insert(text)
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
+    // Apply filter if provided
+    const filteredKey = inputFilter ? inputFilter(e.key, e) : e.key
+
+    // If the key was filtered out, do nothing
+    if (filteredKey === '' && e.key !== '') {
+      e.preventDefault()
+      return
+    }
+
     // Reset kill accumulation for non-kill keys
     if (!isKillKeyDown(e)) {
       killRing.resetKillAccumulation()
@@ -645,7 +449,7 @@ export function useTextInput({
     if (!isYankKeyDown(e)) {
       killRing.resetYankState()
     }
-    const nextCursor = mapKeyDown(e)
+    const nextCursor = mapKeyDown(e, filteredKey)
     if (nextCursor === undefined) return
     e.preventDefault()
     if (!cursor.equals(nextCursor)) {
@@ -672,7 +476,6 @@ export function useTextInput({
   const cursorPos = cursor.getPosition()
 
   return {
-    onInput,
     handleKeyDown,
     renderedValue: cursor.render(
       cursorChar,

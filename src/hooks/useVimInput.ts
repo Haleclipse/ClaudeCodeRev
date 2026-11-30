@@ -1,5 +1,4 @@
 import React, { useCallback, useState } from 'react'
-import type { Key } from '../ink.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { VimInputState, VimMode } from '../types/textInputTypes.js'
 import { Cursor } from '../utils/Cursor.js'
@@ -40,12 +39,32 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     createInitialPersistentState(),
   )
 
-  // inputFilter is applied once at the top of handleVimInput (not here) so
-  // vim-handled paths that return without calling textInput.onInput still
-  // run the filter — otherwise a stateful filter (e.g. lazy-space-after-
-  // pill) stays armed across an Escape → NORMAL → INSERT round-trip.
-  const textInput = useTextInput({ ...props, inputFilter: undefined })
   const { onModeChange, inputFilter } = props
+  // inputFilter runs inside textInput.handleKeyDown; the wrapper also records
+  // single typed characters in INSERT mode as insertedText. Vim-handled
+  // paths that return without reaching textInput call inputFilter directly
+  // (runInputFilter in handleVimKeyDown) so a stateful filter (e.g. lazy-
+  // space-after-pill) doesn't stay armed across an Escape → NORMAL → INSERT
+  // round-trip.
+  const textInput = useTextInput({
+    ...props,
+    inputFilter: (input, key) => {
+      const filtered = inputFilter ? inputFilter(input, key) : input
+      const state = vimStateRef.current
+      if (
+        state.mode === 'INSERT' &&
+        !key.ctrl &&
+        !key.meta &&
+        [...input].length === 1
+      ) {
+        vimStateRef.current = {
+          mode: 'INSERT',
+          insertedText: state.insertedText + filtered,
+        }
+      }
+      return filtered
+    },
+  })
 
   const switchToInsertMode = useCallback(
     (offset?: number): void => {
@@ -173,158 +192,23 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     }
   }
 
-  function handleVimInput(rawInput: string, key: Key): void {
-    const state = vimStateRef.current
-    // Run inputFilter in all modes so stateful filters disarm on any key,
-    // but only apply the transformed input in INSERT — NORMAL-mode command
-    // lookups expect single chars and a prepended space would break them.
-    const filtered = inputFilter ? inputFilter(rawInput, key) : rawInput
-    const input = state.mode === 'INSERT' ? filtered : rawInput
-    const cursor = Cursor.fromText(props.value, props.columns, textInput.offset)
-
-    if (key.ctrl) {
-      textInput.onInput(input, key)
-      return
-    }
-
-    // NOTE(keybindings): This escape handler is intentionally NOT migrated to the keybindings system.
-    // It's vim's standard INSERT->NORMAL mode switch - a vim-specific behavior that should not be
-    // configurable via keybindings. Vim users expect Esc to always exit INSERT mode.
-    if (key.escape && state.mode === 'INSERT') {
-      switchToNormalMode()
-      return
-    }
-
-    // Escape in NORMAL mode cancels any pending command (replace, operator, etc.)
-    if (key.escape && state.mode === 'NORMAL') {
-      vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
-      return
-    }
-
-    // Pass Enter to base handler regardless of mode (allows submission from NORMAL)
-    if (key.return) {
-      textInput.onInput(input, key)
-      return
-    }
-
-    if (state.mode === 'INSERT') {
-      // Track inserted text for dot-repeat
-      if (key.backspace || key.delete) {
-        if (state.insertedText.length > 0) {
-          vimStateRef.current = {
-            mode: 'INSERT',
-            insertedText: state.insertedText.slice(
-              0,
-              -(lastGrapheme(state.insertedText).length || 1),
-            ),
-          }
-        }
-      } else {
-        vimStateRef.current = {
-          mode: 'INSERT',
-          insertedText: state.insertedText + input,
-        }
-      }
-      textInput.onInput(input, key)
-      return
-    }
-
-    if (state.mode !== 'NORMAL') {
-      return
-    }
-
-    // In idle state, delegate ↑/↓ to base handler for cursor movement
-    // and history fallback (upOrHistoryUp / downOrHistoryDown). ←/→ fall
-    // through to the h / l mapping below.
-    if (state.command.type === 'idle' && (key.upArrow || key.downArrow)) {
-      textInput.onInput(input, key)
-      return
-    }
-
-    // In idle state, j on the last line / k on the first line fall through
-    // to history navigation (like ↓/↑). With multiline input the logical
-    // line must be at the boundary too.
-    if (state.command.type === 'idle') {
-      if (input === 'j' && cursor.down().equals(cursor)) {
-        if (!props.multiline || cursor.downLogicalLine().equals(cursor)) {
-          props.onHistoryDown?.()
-          return
-        }
-      }
-      if (input === 'k' && cursor.up().equals(cursor)) {
-        if (!props.multiline || cursor.upLogicalLine().equals(cursor)) {
-          props.onHistoryUp?.()
-          return
-        }
-      }
-    }
-
-    const ctx: TransitionContext = {
-      ...createOperatorContext(cursor, false),
-      onUndo: props.onUndo,
-      onDotRepeat: replayLastChange,
-    }
-
-    // Backspace/Delete are only mapped in motion-expecting states. In
-    // literal-char states (replace, find, operatorFind), mapping would turn
-    // r+Backspace into "replace with h" and df+Delete into "delete to next x".
-    // Delete additionally skips count state: in vim, N<Del> removes a count
-    // digit rather than executing Nx; we don't implement digit removal but
-    // should at least not turn a cancel into a destructive Nx.
-    const expectsMotion =
-      state.command.type === 'idle' ||
-      state.command.type === 'count' ||
-      state.command.type === 'operator' ||
-      state.command.type === 'operatorCount'
-
-    // Map arrow keys to vim motions in NORMAL mode
-    let vimInput = input
-    if (key.leftArrow) vimInput = 'h'
-    else if (key.rightArrow) vimInput = 'l'
-    else if (key.upArrow) vimInput = 'k'
-    else if (key.downArrow) vimInput = 'j'
-    else if (expectsMotion && key.backspace) vimInput = 'h'
-    else if (expectsMotion && state.command.type !== 'count' && key.delete)
-      vimInput = 'x'
-
-    const result = transition(state.command, vimInput, ctx)
-
-    if (result.execute) {
-      result.execute()
-    }
-
-    // Update command state (only if execute didn't switch to INSERT)
-    if (vimStateRef.current.mode === 'NORMAL') {
-      if (result.next) {
-        vimStateRef.current = { mode: 'NORMAL', command: result.next }
-      } else if (result.execute) {
-        vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
-      }
-    }
-
-    if (
-      input === '?' &&
-      state.mode === 'NORMAL' &&
-      state.command.type === 'idle'
-    ) {
-      props.onChange('?')
-    }
-  }
-
-  // KeyboardEvent counterpart of handleVimInput, for focus-based onKeyDown.
-  // Keys the vim layer consumes are preventDefault'ed; the rest go to
-  // textInput.handleKeyDown.
+  // Keydown handler for focus-based onKeyDown. Keys the vim layer consumes
+  // are preventDefault'ed; the rest go to textInput.handleKeyDown.
   function handleVimKeyDown(e: KeyboardEvent): void {
     const state = vimStateRef.current
     const cursor = Cursor.fromText(props.value, props.columns, textInput.offset)
+    const runInputFilter = () => inputFilter?.(e.key, e)
 
     if (e.ctrl || e.meta) {
       textInput.handleKeyDown(e)
       return
     }
 
-    // NOTE(keybindings): see handleVimInput — Esc always exits INSERT mode.
+    // NOTE(keybindings): This escape handler is intentionally NOT migrated to the keybindings system.
+    // It's vim's standard INSERT->NORMAL mode switch - a vim-specific behavior that should not be
+    // configurable via keybindings. Vim users expect Esc to always exit INSERT mode.
     if (e.key === 'escape' && state.mode === 'INSERT') {
+      runInputFilter()
       switchToNormalMode()
       if (!props.disableEscapeDoublePress) e.preventDefault()
       return
@@ -332,6 +216,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
 
     // Escape in NORMAL mode cancels any pending command (replace, operator, etc.)
     if (e.key === 'escape' && state.mode === 'NORMAL') {
+      runInputFilter()
       vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
       if (!props.disableEscapeDoublePress) e.preventDefault()
       return
@@ -355,11 +240,6 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
             ),
           }
         }
-      } else if ([...e.key].length === 1) {
-        vimStateRef.current = {
-          mode: 'INSERT',
-          insertedText: state.insertedText + e.key,
-        }
       }
       textInput.handleKeyDown(e)
       return
@@ -379,6 +259,8 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       textInput.handleKeyDown(e)
       return
     }
+
+    runInputFilter()
 
     // In idle state, j on the last line / k on the first line fall through
     // to history navigation (like ↓/↑).
@@ -405,8 +287,12 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       onDotRepeat: replayLastChange,
     }
 
-    // Backspace/Delete are only mapped in motion-expecting states (see
-    // handleVimInput).
+    // Backspace/Delete are only mapped in motion-expecting states. In
+    // literal-char states (replace, find, operatorFind), mapping would turn
+    // r+Backspace into "replace with h" and df+Delete into "delete to next x".
+    // Delete additionally skips count state: in vim, N<Del> removes a count
+    // digit rather than executing Nx; we don't implement digit removal but
+    // should at least not turn a cancel into a destructive Nx.
     const expectsMotion =
       state.command.type === 'idle' ||
       state.command.type === 'count' ||
@@ -468,7 +354,6 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
 
   return {
     ...textInput,
-    onInput: handleVimInput,
     handleKeyDown: handleVimKeyDown,
     mode,
     setMode: setModeExternal,
