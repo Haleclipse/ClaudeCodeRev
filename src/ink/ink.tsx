@@ -89,7 +89,7 @@ import {
 } from './selection.js'
 import {
   DECSTBM_SUPPORTED,
-  SYNC_OUTPUT_SUPPORTED,
+  isSynchronizedOutputSupported,
   supportsExtendedKeys,
   type Terminal,
   writeDiffToTerminal,
@@ -551,13 +551,13 @@ export default class Ink {
   }
 
   /**
-   * Whether to omit DEC 2026 sync markers (BSU/ESU): non-TTY stdout, alt
-   * screen without synchronized-output support, or not yet interactive.
+   * Whether to omit DEC 2026 sync markers (BSU/ESU): non-TTY stdout, a
+   * terminal without synchronized-output support, or not yet interactive.
    */
   private skipSyncMarkers(): boolean {
     // Non-TTY stdout gets no DEC 2026 sync markers either.
     if (!this.options.stdout.isTTY) return true
-    if (this.altScreenActive && !SYNC_OUTPUT_SUPPORTED) return true
+    if (!isSynchronizedOutputSupported()) return true
     if (!this.unsubscribeTTYHandlers) return true
     return false
   }
@@ -772,7 +772,7 @@ export default class Ink {
       // DECSTBM needs BSU/ESU atomicity — without it the outer terminal
       // renders the scrolled-but-not-yet-repainted intermediate state.
       // tmux is the main case (re-emits DECSTBM with its own timing and
-      // doesn't implement DEC 2026, so SYNC_OUTPUT_SUPPORTED is false);
+      // doesn't implement DEC 2026, so synchronized output is unsupported);
       // DECSTBM_SUPPORTED is also false inside zellij.
       DECSTBM_SUPPORTED,
     )

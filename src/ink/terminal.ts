@@ -84,10 +84,16 @@ export function isSynchronizedOutputSupported(): boolean {
     termProgram === 'ghostty' ||
     termProgram === 'contour' ||
     termProgram === 'vscode' ||
-    termProgram === 'alacritty'
+    termProgram === 'alacritty' ||
+    termProgram === 'mintty' ||
+    termProgram === 'rio' ||
+    termProgram === 'Tabby'
   ) {
     return true
   }
+
+  // Konsole 21.12+ (KONSOLE_VERSION 211200 or higher)
+  if (parseInt(process.env.KONSOLE_VERSION ?? '', 10) >= 211200) return true
 
   // kitty sets TERM=xterm-kitty or KITTY_WINDOW_ID
   if (term?.includes('kitty') || process.env.KITTY_WINDOW_ID) return true
@@ -180,7 +186,6 @@ export function hasCursorUpViewportYankBug(): boolean {
 }
 
 // Computed once at module load — terminal capabilities don't change mid-session.
-// Exported so callers can pass a sync-skip hint gated to specific modes.
 export const SYNC_OUTPUT_SUPPORTED = isSynchronizedOutputSupported()
 
 /** True if the DECSTBM scroll-region optimization may be used: it needs
