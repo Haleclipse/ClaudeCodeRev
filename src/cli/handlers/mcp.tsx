@@ -123,7 +123,7 @@ export async function mcpRemoveHandler(
     }
   }
 
-  let removedFrom: Exclude<ConfigScope, 'dynamic'>
+  let removedFrom: ConfigScope
   try {
     if (options.scope) {
       const scope = ensureConfigScope(options.scope)
