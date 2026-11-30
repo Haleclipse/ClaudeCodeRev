@@ -1,4 +1,4 @@
-import * as React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Box, Text } from '../ink.js'
 import { MessageResponse } from './MessageResponse.js'
 import { useIsSpinnerThinking } from './Spinner/spinnerStore.js'
@@ -34,10 +34,10 @@ export function ThinkingHint({
   'use no memo'
   const isSpinnerThinking = useIsSpinnerThinking()
   // Index into THINKING_HINTS of the hint currently shown; -1 = none.
-  const [hintIndex, setHintIndex] = React.useState(-1)
-  const hintIndexRef = React.useRef(hintIndex)
+  const [hintIndex, setHintIndex] = useState(-1)
+  const hintIndexRef = useRef(hintIndex)
   hintIndexRef.current = hintIndex
-  React.useEffect(() => {
+  useEffect(() => {
     if (!isSpinnerThinking || !isLoading) {
       if (hintIndexRef.current !== -1) setHintIndex(-1)
       return
