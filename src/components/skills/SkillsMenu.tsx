@@ -8,6 +8,7 @@ import {
   getCommandName,
   type PromptCommand,
 } from '../../commands.js'
+import { useModalOrTerminalSize } from '../../context/modalContext.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { clamp } from '../../ink/layout/geometry.js'
 import { Box, Text } from '../../ink.js'
@@ -164,7 +165,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   })
   const [focusIndex, setFocusIndex] = useState(0)
 
-  const { rows } = useTerminalSize()
+  const { rows } = useModalOrTerminalSize(useTerminalSize())
   const visibleCount = clamp(rows - 8, 4, skills.length)
   const offset = clamp(
     focusIndex - visibleCount + 1,
