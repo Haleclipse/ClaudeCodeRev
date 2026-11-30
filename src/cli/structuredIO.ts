@@ -50,6 +50,7 @@ import type {
 } from 'src/utils/permissions/PermissionResult.js'
 import { hasPermissionsToUseTool } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
+import { summarizeToolInput } from 'src/utils/redactToolInput.js'
 import { sleep } from 'src/utils/sleep.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
@@ -127,15 +128,14 @@ function buildRequiresActionDetails(
     description = tool.name
   }
   // Raw command text: Bash / PowerShell command, or the MCP tool input JSON
-  // (truncated to 200 chars).
+  // (sensitive keys redacted, truncated to 200 chars).
   let rawCommand: string | undefined
   try {
     if (tool.name === BASH_TOOL_NAME || tool.name === POWERSHELL_TOOL_NAME) {
       rawCommand =
         typeof input.command === 'string' ? input.command : undefined
     } else if (tool.isMcp) {
-      const json = JSON.stringify(input)
-      rawCommand = json.length > 200 ? json.slice(0, 197) + '...' : json
+      rawCommand = summarizeToolInput(input)
     }
   } catch (e) {
     logForDebugging(`buildRequiresActionDetails: rawCommand failed: ${e}`, {
