@@ -60,3 +60,15 @@ export const EXIT_REASONS = [
   'other',
   'bypass_permissions_disabled',
 ] as const
+
+/**
+ * Boundary marker separating static (cross-org cacheable) content from dynamic content.
+ * Everything BEFORE this marker in the system prompt array can use scope: 'global'.
+ * Everything AFTER contains user/session-specific content and should not be cached.
+ *
+ * WARNING: Do not remove or reorder this marker without updating cache logic in:
+ * - src/utils/api.ts (splitSysPromptPrefix)
+ * - src/services/api/claude.ts (buildSystemPromptBlocks)
+ */
+export const SYSTEM_PROMPT_DYNAMIC_BOUNDARY =
+  '__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__'
