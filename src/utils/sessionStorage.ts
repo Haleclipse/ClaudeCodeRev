@@ -1186,6 +1186,9 @@ class Project {
         ) {
           effectiveParentUuid = message.sourceToolAssistantUUID
         }
+        if (effectiveParentUuid === message.uuid) {
+          logEvent('tengu_chain_self_reference_write', {})
+        }
 
         const transcriptMessage: TranscriptMessage = {
           parentUuid: isCompactBoundary ? null : effectiveParentUuid,
@@ -2215,10 +2218,11 @@ export function buildConversationChain(
     const parentUuid = currentMsg.parentUuid
     if (!parentUuid) break
     let parent = messages.get(parentUuid)
-    if (!parent) {
-      // The parent entry is missing (e.g. an async transcript write failed),
-      // which would cut the chain here and drop everything before it. Re-attach
-      // to the closest earlier message by timestamp instead.
+    if (!parent || seen.has(parent.uuid)) {
+      // The parent entry is missing (e.g. an async transcript write failed)
+      // or already in the chain, which would cut the chain here and drop
+      // everything before it. Re-attach to the closest earlier message by
+      // timestamp instead.
       parent = findTimestampFallbackParent(messages, currentMsg, seen)
       if (parent) logEvent('tengu_chain_timestamp_fallback', {})
     }
