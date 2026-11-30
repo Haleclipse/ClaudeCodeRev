@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/gen-stubs.ts",
-  "version": "2.1.105",
+  "version": "2.1.107",
   "summary": {
     "sourceFiles": 2036,
     "stubFiles": 159,
@@ -3819,7 +3819,7 @@
         "src/utils/processUserInput/processBashCommand.tsx:7",
         "src/utils/processUserInput/processSlashCommand.tsx:20",
         "src/utils/processUserInput/processTextPrompt.ts:4",
-        "src/utils/processUserInput/processUserInput.ts:17",
+        "src/utils/processUserInput/processUserInput.ts:21",
         "src/utils/queryContext.ts:25",
         "src/utils/queryHelpers.ts:19",
         "src/utils/sessionRestore.ts:30",
