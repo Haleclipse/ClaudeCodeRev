@@ -104,6 +104,7 @@ export async function readFileInRange(
     const text = await readFile(filePath, { encoding: 'utf8', signal })
     return readFileInRangeFast(
       text,
+      stats.size,
       stats.mtimeMs,
       offset,
       maxLines,
@@ -127,15 +128,40 @@ export async function readFileInRange(
 
 function readFileInRangeFast(
   raw: string,
+  size: number,
   mtimeMs: number,
   offset: number,
   maxLines: number | undefined,
   truncateAtBytes: number | undefined,
 ): ReadFileRangeResult {
-  const endLine = maxLines !== undefined ? offset + maxLines : Infinity
-
   // Strip BOM.
-  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
+  const hasBom = raw.charCodeAt(0) === 0xfeff
+  if (hasBom) size -= 3
+  const text = hasBom ? raw.slice(1) : raw
+
+  // Whole-file read: no per-line selection, so no split.
+  if (offset === 0 && maxLines === undefined && truncateAtBytes === undefined) {
+    let whole = text.includes('\r') ? text.replaceAll('\r\n', '\n') : text
+    if (whole.endsWith('\r')) {
+      whole = whole.slice(0, -1)
+    }
+    let lineCount = 1
+    let pos = whole.indexOf('\n')
+    while (pos !== -1) {
+      lineCount++
+      pos = whole.indexOf('\n', pos + 1)
+    }
+    return {
+      content: whole,
+      lineCount,
+      totalLines: lineCount,
+      totalBytes: size,
+      readBytes: Buffer.byteLength(whole, 'utf8'),
+      mtimeMs,
+    }
+  }
+
+  const endLine = maxLines !== undefined ? offset + maxLines : Infinity
 
   // Split lines, strip \r, select range.
   const selectedLines: string[] = []
@@ -182,15 +208,16 @@ function readFileInRangeFast(
   lineIndex++
 
   const content = selectedLines.join('\n')
-  return {
+  const result: ReadFileRangeResult = {
     content,
     lineCount: selectedLines.length,
     totalLines: lineIndex,
-    totalBytes: Buffer.byteLength(text, 'utf8'),
+    totalBytes: size,
     readBytes: Buffer.byteLength(content, 'utf8'),
     mtimeMs,
-    ...(truncatedByBytes ? { truncatedByBytes: true } : {}),
   }
+  if (truncatedByBytes) result.truncatedByBytes = true
+  return result
 }
 
 // ---------------------------------------------------------------------------
@@ -329,15 +356,16 @@ function streamOnEnd(this: StreamState): void {
   const content = this.selectedLines.join('\n')
   const truncated = this.truncatedByBytes
   this.mtimeReady.then(mtimeMs => {
-    this.resolve({
+    const result: ReadFileRangeResult = {
       content,
       lineCount: this.selectedLines.length,
       totalLines: this.currentLineIndex,
       totalBytes: this.totalBytesRead,
       readBytes: Buffer.byteLength(content, 'utf8'),
       mtimeMs,
-      ...(truncated ? { truncatedByBytes: true } : {}),
-    })
+    }
+    if (truncated) result.truncatedByBytes = true
+    this.resolve(result)
   })
 }
 

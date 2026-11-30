@@ -314,23 +314,40 @@ export function addLineNumbers({
     return ''
   }
 
-  const lines = content.split(/\r?\n/)
-
-  if (isCompactLinePrefixEnabled()) {
-    return lines
-      .map((line, index) => `${index + startLine}\t${line}`)
-      .join('\n')
+  const compact = isCompactLinePrefixEnabled()
+  const numbered: string[] = []
+  let lineNumber = startLine
+  let lineStart = 0
+  let newlinePos = content.indexOf('\n')
+  while (newlinePos !== -1) {
+    numbered.push(
+      formatNumberedLine(
+        content.slice(lineStart, newlinePos),
+        lineNumber++,
+        compact,
+      ),
+    )
+    lineStart = newlinePos + 1
+    newlinePos = content.indexOf('\n', lineStart)
   }
+  numbered.push(
+    formatNumberedLine(content.slice(lineStart), lineNumber, compact),
+  )
+  return numbered.join('\n')
+}
 
-  return lines
-    .map((line, index) => {
-      const numStr = String(index + startLine)
-      if (numStr.length >= 6) {
-        return `${numStr}→${line}`
-      }
-      return `${numStr.padStart(6, ' ')}→${line}`
-    })
-    .join('\n')
+function formatNumberedLine(
+  line: string,
+  lineNumber: number,
+  compact: boolean,
+): string {
+  const text = line.endsWith('\r') ? line.slice(0, -1) : line
+  if (compact) return `${lineNumber}\t${text}`
+  const numStr = String(lineNumber)
+  if (numStr.length >= 6) {
+    return `${numStr}→${text}`
+  }
+  return `${numStr.padStart(6, ' ')}→${text}`
 }
 
 /**

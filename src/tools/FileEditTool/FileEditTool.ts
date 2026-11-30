@@ -36,6 +36,7 @@ import {
   type LineEndingType,
   readFileSyncWithMetadata,
 } from '../../utils/fileRead.js'
+import { fileStateMatchesContent } from '../../utils/fileStateCache.js'
 import { formatFileSize } from '../../utils/format.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import {
@@ -315,9 +316,8 @@ export const FileEditTool = buildTool({
         // without content changes (cloud sync, antivirus, etc.). For full reads,
         // compare content as a fallback to avoid false positives.
         const isFullRead =
-          readTimestamp.offset === undefined &&
-          readTimestamp.limit === undefined
-        if (isFullRead && fileContent === readTimestamp.content) {
+          (readTimestamp.offset ?? 1) <= 1 && readTimestamp.limit === undefined
+        if (isFullRead && fileStateMatchesContent(readTimestamp, fileContent)) {
           // Content unchanged, safe to proceed
         } else {
           return {
@@ -482,9 +482,9 @@ export const FileEditTool = buildTool({
         // without content changes (cloud sync, antivirus, etc.). For full reads,
         // compare content as a fallback to avoid false positives.
         const isFullRead =
-          lastRead.offset === undefined && lastRead.limit === undefined
+          (lastRead.offset ?? 1) <= 1 && lastRead.limit === undefined
         const contentUnchanged =
-          isFullRead && originalFileContents === lastRead.content
+          isFullRead && fileStateMatchesContent(lastRead, originalFileContents)
         if (!contentUnchanged) {
           throw new Error(FILE_MODIFIED_SINCE_READ_ERROR)
         }

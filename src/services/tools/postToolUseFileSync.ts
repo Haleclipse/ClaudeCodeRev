@@ -5,7 +5,10 @@ import { createAttachmentMessage } from '../../utils/attachments.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getFileModificationTime } from '../../utils/file.js'
 import { readFileSyncWithMetadata } from '../../utils/fileRead.js'
-import type { FileStateCache } from '../../utils/fileStateCache.js'
+import {
+  type FileStateCache,
+  fileStateMatchesContent,
+} from '../../utils/fileStateCache.js'
 import { expandPath } from '../../utils/path.js'
 
 /**
@@ -52,7 +55,7 @@ export function resyncFileStateAfterPostToolUse(
       offset: undefined,
       limit: undefined,
     })
-    if (fresh.content === entry.content) {
+    if (fileStateMatchesContent(entry, fresh.content)) {
       return null
     }
     logForDebugging(

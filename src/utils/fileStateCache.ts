@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { LRUCache } from 'lru-cache'
 import { normalize } from 'path'
 
@@ -12,6 +13,10 @@ export type FileState = {
   // Edit/Write must require an explicit Read first. `content` here holds the
   // RAW disk bytes (for getChangedFiles diffing), not what the model saw.
   isPartialView?: boolean
+  contentHash?: string
+  contentLength?: number
+  // Keep `content` even when it is larger than MAX_RETAINED_CONTENT_BYTES
+  keepContent?: boolean
 }
 
 // Default max entries for read file state caches
@@ -20,6 +25,29 @@ export const READ_FILE_STATE_CACHE_SIZE = 100
 // Default size limit for file state caches (25MB)
 // This prevents unbounded memory growth from large file contents
 const DEFAULT_MAX_CACHE_SIZE_BYTES = 25 * 1024 * 1024
+
+// Entries whose content is larger than this keep only a hash and a length,
+// unless keepContent is set
+const MAX_RETAINED_CONTENT_BYTES = 4096
+
+function hashFileContent(content: string): string {
+  if (typeof Bun !== 'undefined') return Bun.hash(content).toString(36)
+  return createHash('sha1').update(content).digest('base64url')
+}
+
+/**
+ * Whether `content` is what the entry was stored from: compares hashes when
+ * the entry has one, otherwise compares the stored content.
+ */
+export function fileStateMatchesContent(
+  entry: FileState,
+  content: string,
+): boolean {
+  if (entry.contentHash !== undefined) {
+    return entry.contentHash === hashFileContent(content)
+  }
+  return entry.content === content
+}
 
 /**
  * A file state cache that normalizes all path keys before access.
@@ -43,7 +71,29 @@ export class FileStateCache {
   }
 
   set(key: string, value: FileState): this {
-    this.cache.set(normalize(key), value)
+    const normalizedKey = normalize(key)
+    const existing = this.cache.get(normalizedKey)
+    const keepContent = value.keepContent ?? existing?.keepContent
+    const contentHash = value.contentHash ?? hashFileContent(value.content)
+    const contentLength = value.contentLength ?? value.content.length
+    const content =
+      keepContent &&
+      value.content === '' &&
+      contentHash === existing?.contentHash &&
+      existing.content
+        ? existing.content
+        : value.content
+    const storedContent =
+      keepContent || Buffer.byteLength(content) <= MAX_RETAINED_CONTENT_BYTES
+        ? content
+        : ''
+    this.cache.set(normalizedKey, {
+      ...value,
+      keepContent,
+      contentHash,
+      contentLength,
+      content: storedContent,
+    })
     return this
   }
 
