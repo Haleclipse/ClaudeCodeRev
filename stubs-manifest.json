@@ -760,7 +760,7 @@
       ],
       "env": [],
       "sites": [
-        "src/constants/prompts.ts:60"
+        "src/constants/prompts.ts:61"
       ]
     },
     {
@@ -822,7 +822,7 @@
         "src/components/ContextVisualization.tsx:29",
         "src/components/TokenWarning.tsx:104",
         "src/query.ts:24",
-        "src/screens/REPL.tsx:5126",
+        "src/screens/REPL.tsx:5128",
         "src/services/compact/autoCompact.ts:338",
         "src/services/compact/postCompactCleanup.ts:65",
         "src/setup.ts:298",
@@ -907,7 +907,7 @@
       ],
       "env": [],
       "sites": [
-        "src/constants/prompts.ts:84",
+        "src/constants/prompts.ts:85",
         "src/tools/SkillTool/SkillTool.ts:126",
         "src/utils/attachments.ts:102"
       ]
@@ -1212,7 +1212,7 @@
       "env": [],
       "sites": [
         "src/components/Messages.tsx:116",
-        "src/constants/prompts.ts:67",
+        "src/constants/prompts.ts:68",
         "src/main.tsx:2509",
         "src/query/stopHooks.ts:56",
         "src/tools/ToolSearchTool/prompt.ts:11",
@@ -1238,7 +1238,7 @@
       "env": [],
       "sites": [
         "src/components/Settings/Config.tsx:244",
-        "src/constants/prompts.ts:72",
+        "src/constants/prompts.ts:73",
         "src/hooks/useGlobalKeybindings.tsx:107",
         "src/hooks/useGlobalKeybindings.tsx:180",
         "src/main.tsx:2511",
@@ -1271,7 +1271,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/constants/prompts.ts:78"
+        "src/constants/prompts.ts:79"
       ]
     },
     {
@@ -2949,8 +2949,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/constants/prompts.ts:60 (dynamic)",
-        "src/constants/prompts.ts:60 (require)"
+        "src/constants/prompts.ts:61 (dynamic)",
+        "src/constants/prompts.ts:61 (require)"
       ]
     },
     {
@@ -3019,8 +3019,8 @@
         "src/components/TokenWarning.tsx:34 (require)",
         "src/query.ts:24 (dynamic)",
         "src/query.ts:24 (require)",
-        "src/screens/REPL.tsx:5126 (dynamic)",
-        "src/screens/REPL.tsx:5126 (require)",
+        "src/screens/REPL.tsx:5128 (dynamic)",
+        "src/screens/REPL.tsx:5128 (require)",
         "src/services/compact/autoCompact.ts:338 (dynamic)",
         "src/services/compact/autoCompact.ts:338 (require)",
         "src/services/compact/postCompactCleanup.ts:65 (dynamic)",
@@ -3115,8 +3115,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/constants/prompts.ts:84 (dynamic)",
-        "src/constants/prompts.ts:84 (require)",
+        "src/constants/prompts.ts:85 (dynamic)",
+        "src/constants/prompts.ts:85 (require)",
         "src/tools/SkillTool/SkillTool.ts:126 (dynamic)",
         "src/tools/SkillTool/SkillTool.ts:126 (require)",
         "src/utils/attachments.ts:102 (dynamic)",
@@ -3294,8 +3294,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/constants/prompts.ts:78 (dynamic)",
-        "src/constants/prompts.ts:78 (require)"
+        "src/constants/prompts.ts:79 (dynamic)",
+        "src/constants/prompts.ts:79 (require)"
       ]
     },
     {
