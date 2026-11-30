@@ -22,7 +22,10 @@ import {
   type TextNode,
 } from './dom.js'
 import { Dispatcher } from './events/dispatcher.js'
-import { EVENT_HANDLER_PROPS } from './events/event-handlers.js'
+import {
+  EVENT_HANDLER_PROPS,
+  INPUT_HANDLER_PROPS,
+} from './events/event-handlers.js'
 import { getFocusManager, getRootNode } from './focus.js'
 import { LayoutDisplay } from './layout/node.js'
 import applyStyles, { type Styles, type TextStyles } from './styles.js'
@@ -116,6 +119,44 @@ function setEventHandler(node: DOMElement, key: string, value: unknown): void {
     node._eventHandlers = {}
   }
   node._eventHandlers[key] = value
+}
+
+// Whether the node currently has any key / paste / wheel handler.
+function holdsInputHandlers(node: DOMElement): boolean {
+  const handlers = node._eventHandlers
+  if (!handlers) return false
+  for (const key of INPUT_HANDLER_PROPS) {
+    if (handlers[key] != null) return true
+  }
+  return false
+}
+
+// Take or release the root's raw mode reference. Before App has mounted
+// (root.setRawMode not installed yet) the delta is accumulated on the root
+// and replayed by App.componentDidMount.
+function adjustRawMode(root: DOMElement, delta: number): void {
+  if (root.setRawMode) root.setRawMode(delta > 0)
+  else root._pendingRawModeDelta = (root._pendingRawModeDelta ?? 0) + delta
+}
+
+// Keep the node's raw mode reference in step with its handlers: one
+// reference while it has any key / paste / wheel handler.
+function syncRawModeRef(node: DOMElement, root: DOMElement): void {
+  const holds = holdsInputHandlers(node)
+  if (holds === !!node._holdsRawModeRef) return
+  node._holdsRawModeRef = holds
+  adjustRawMode(root, holds ? 1 : -1)
+}
+
+// Release the raw mode references held by a removed subtree.
+function releaseRawModeRefs(node: DOMElement, root: DOMElement): void {
+  if (node._holdsRawModeRef) {
+    node._holdsRawModeRef = false
+    adjustRawMode(root, -1)
+  }
+  for (const child of node.childNodes) {
+    if (child.nodeName !== '#text') releaseRawModeRefs(child, root)
+  }
 }
 
 function applyProp(node: DOMElement, key: string, value: unknown): void {
@@ -331,7 +372,7 @@ const reconciler = createReconciler<
   createInstance(
     originalType: ElementNames,
     newProps: Props,
-    _root: DOMElement,
+    root: DOMElement,
     hostContext: HostContext,
     internalHandle?: unknown,
   ): DOMElement {
@@ -350,6 +391,8 @@ const reconciler = createReconciler<
     for (const [key, value] of Object.entries(newProps)) {
       applyProp(node, key, value)
     }
+
+    syncRawModeRef(node, root)
 
     if (isDebugRepaintsEnabled()) {
       node.debugOwnerChain = getOwnerChain(internalHandle)
@@ -421,6 +464,7 @@ const reconciler = createReconciler<
     removeChildNode(node, removeNode)
     cleanupYogaNode(removeNode)
     getFocusManager(node).handleNodeRemoved(removeNode, node)
+    releaseRawModeRefs(removeNode, node)
   },
   // React 19 commitUpdate receives old and new props directly instead of an updatePayload
   commitUpdate(
@@ -431,6 +475,7 @@ const reconciler = createReconciler<
   ): void {
     const props = diff(oldProps, newProps)
     const style = diff(oldProps['style'] as Styles, newProps['style'] as Styles)
+    let inputHandlerChanged = false
 
     if (props) {
       for (const [key, value] of Object.entries(props)) {
@@ -446,12 +491,15 @@ const reconciler = createReconciler<
 
         if (EVENT_HANDLER_PROPS.has(key)) {
           setEventHandler(node, key, value)
+          if (INPUT_HANDLER_PROPS.has(key)) inputHandlerChanged = true
           continue
         }
 
         setAttribute(node, key, value as DOMNodeAttribute)
       }
     }
+
+    if (inputHandlerChanged) syncRawModeRef(node, getRootNode(node))
 
     if (style && node.yogaNode) {
       applyStyles(node.yogaNode, style, newProps['style'] as Styles)
@@ -466,6 +514,7 @@ const reconciler = createReconciler<
     if (removeNode.nodeName !== '#text') {
       const root = getRootNode(node)
       root.focusManager!.handleNodeRemoved(removeNode, root)
+      releaseRawModeRefs(removeNode, root)
     }
   },
   // React 19 required methods

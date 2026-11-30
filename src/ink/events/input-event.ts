@@ -157,8 +157,8 @@ function parseKey(keypress: ParsedKey): [Key, string] {
   // we're left with "O<letter>" (e.g., "Op" for numpad 0, "Oy" for numpad 9).
   // Use the parsed key name (the digit character) for input handling.
   if (
-    input.startsWith('O') &&
-    input.length === 2 &&
+    keypress.code &&
+    keypress.code[0] === 'O' &&
     keypress.name &&
     keypress.name.length === 1
   ) {

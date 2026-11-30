@@ -258,7 +258,19 @@ export default class App extends PureComponent<Props, State> {
     )
   }
 
+  override componentDidMount() {
+    // Replay the raw mode references taken before this component mounted,
+    // then let the reconciler call handleSetRawMode directly.
+    const rootNode = this.props.rootNode!
+    const pending = rootNode._pendingRawModeDelta ?? 0
+    rootNode._pendingRawModeDelta = 0
+    for (let i = 0; i < pending; i++) this.handleSetRawMode(true)
+    for (let i = 0; i > pending; i--) this.handleSetRawMode(false)
+    rootNode.setRawMode = this.handleSetRawMode
+  }
+
   override componentWillUnmount() {
+    this.props.rootNode!.setRawMode = undefined
     if (this.props.stdout.isTTY) {
       this.props.stdout.write(SHOW_CURSOR)
     }
@@ -274,7 +286,9 @@ export default class App extends PureComponent<Props, State> {
     }
     // ignore calling setRawMode on an handle stdin it cannot be called
     if (this.isRawModeSupported()) {
-      this.handleSetRawMode(false)
+      while (this.rawModeEnabledCount > 0) {
+        this.handleSetRawMode(false)
+      }
     }
   }
 
@@ -370,6 +384,7 @@ export default class App extends PureComponent<Props, State> {
     }
 
     // Disable raw mode only when no components left that are using it
+    if (this.rawModeEnabledCount <= 0) return
     if (--this.rawModeEnabledCount === 0) {
       this.props.stdout.write(DISABLE_MODIFY_OTHER_KEYS)
       this.props.stdout.write(DISABLE_KITTY_KEYBOARD)

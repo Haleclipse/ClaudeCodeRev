@@ -1198,6 +1198,15 @@ export default class Ink {
     if (stdin.isTTY && stdin.isRaw && stdin.setRawMode) {
       stdin.setRawMode(false)
     }
+    // Remove all stdin listeners and pause / unref the stream (and
+    // process.stdin when it is a different object).
+    for (const s of new Set([stdin, process.stdin])) {
+      s.removeAllListeners('readable')
+      s.removeAllListeners('data')
+      s.removeAllListeners('keypress')
+      s.pause()
+      s.unref?.()
+    }
   }
 
   /** @see drainStdin */

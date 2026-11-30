@@ -49,6 +49,14 @@ export type DOMElement = {
   // Stored separately from attributes so handler identity changes don't
   // mark dirty and defeat the blit optimization.
   _eventHandlers?: Record<string, unknown>
+  // Set by the reconciler while this node holds a raw mode reference (it
+  // has a key, paste or wheel handler).
+  _holdsRawModeRef?: boolean
+  // Root node only: installed by App once mounted. Until then the
+  // reconciler accumulates raw mode increments / decrements in
+  // _pendingRawModeDelta.
+  setRawMode?: (isEnabled: boolean) => void
+  _pendingRawModeDelta?: number
 
   // Scroll state for overflow: 'scroll' boxes. scrollTop is the number of
   // rows the content is scrolled down by. scrollHeight/scrollViewportHeight

@@ -60,6 +60,19 @@ export const HANDLER_FOR_EVENT: Record<
 }
 
 /**
+ * Handler props whose presence on a node makes it hold a raw mode
+ * reference (see the reconciler).
+ */
+export const INPUT_HANDLER_PROPS = new Set<string>([
+  'onKeyDown',
+  'onKeyDownCapture',
+  'onPaste',
+  'onPasteCapture',
+  'onWheel',
+  'onWheelCapture',
+])
+
+/**
  * Set of all event handler prop names, for the reconciler to detect
  * event props and store them in _eventHandlers instead of attributes.
  */
