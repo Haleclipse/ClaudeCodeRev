@@ -1,4 +1,5 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { has1mContext } from '../context.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { capitalize } from '../stringUtils.js'
 import { MODEL_ALIASES, type ModelAlias } from './aliases.js'
@@ -6,6 +7,7 @@ import { applyBedrockRegionPrefix, getBedrockRegionPrefix } from './bedrock.js'
 import {
   getCanonicalName,
   getRuntimeMainLoopModel,
+  isOpus1mMergeEnabled,
   parseUserSpecifiedModel,
 } from './model.js'
 import { getAPIProviderForModel } from './providers.js'
@@ -77,7 +79,7 @@ export function getAgentModel(
     if (aliasMatchesParentTier(toolSpecifiedModel, parentModel)) {
       return parentModel
     }
-    const model = parseUserSpecifiedModel(toolSpecifiedModel)
+    const model = applyOpus1mMerge(parseUserSpecifiedModel(toolSpecifiedModel))
     return applyParentRegionPrefix(model, toolSpecifiedModel)
   }
 
@@ -106,8 +108,23 @@ export function getAgentModel(
   if (aliasMatchesParentTier(agentModelWithExp, parentModel)) {
     return parentModel
   }
-  const model = parseUserSpecifiedModel(agentModelWithExp)
+  const model = applyOpus1mMerge(parseUserSpecifiedModel(agentModelWithExp))
   return applyParentRegionPrefix(model, agentModelWithExp)
+}
+
+/**
+ * With the Opus 1M merge on, a resolved Opus 4.6 model without the 1M
+ * context suffix gets "[1m]" appended.
+ */
+function applyOpus1mMerge(model: string): string {
+  if (
+    isOpus1mMergeEnabled() &&
+    !has1mContext(model) &&
+    getCanonicalName(model).includes('opus-4-6')
+  ) {
+    return model + '[1m]'
+  }
+  return model
 }
 
 /**
