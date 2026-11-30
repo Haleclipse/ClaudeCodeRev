@@ -1094,7 +1094,8 @@ function mergeCollapsedGroups(
  * Focus view: after each prompt boundary, fold the turn's tool calls into one
  * summary group (uuid prefixed `brief-`). Kept as-is, in original order around
  * the group: the last text breaker, the latest call (and its result) of each
- * briefStandalone tool, and tiny-memory synthesis attachments. Async agents
+ * briefStandalone tool, system messages other than api_metrics and info-level
+ * informational ones, and tiny-memory synthesis attachments. Async agents
  * contribute their toolStats via `getAgentToolStats`. While loading, the
  * latest non-empty assistant text of the open turn is kept as the group's
  * pendingText.
@@ -1165,6 +1166,17 @@ export function collapseForFocusView(
     for (let j = i; j < turnEnd; j++) {
       if (j === breakerIndex || keptIndices.has(j)) continue
       const m = messages[j]!
+      if (m.type === 'system') {
+        if (
+          !(
+            m.subtype === 'api_metrics' ||
+            (m.subtype === 'informational' && m.level === 'info')
+          )
+        ) {
+          keptIndices.add(j)
+        }
+        continue
+      }
       let group: CollapsedReadSearchGroup | null = null
       if (m.type === 'collapsed_read_search') {
         group = m
