@@ -1292,7 +1292,7 @@ export const SDKAssistantMessageErrorSchema = lazySchema(() =>
 )
 
 export const SDKStatusSchema = lazySchema(() =>
-  z.union([z.literal('compacting'), z.null()]),
+  z.union([z.literal('compacting'), z.literal('requesting'), z.null()]),
 )
 
 // SDKUserMessage content without uuid/session_id
@@ -1545,6 +1545,7 @@ export const SDKPartialAssistantMessageSchema = lazySchema(() =>
     parent_tool_use_id: z.string().nullable(),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
+    ttft_ms: z.number().optional(),
   }),
 )
 
@@ -1598,12 +1599,10 @@ export const SDKPostTurnSummaryMessageSchema = lazySchema(() =>
       summarizes_uuid: z.string(),
       status_category: z.enum(['blocked', 'completed', 'review_ready']),
       status_detail: z.string(),
-      is_noteworthy: z.boolean(),
       title: z.string(),
       description: z.string(),
       recent_action: z.string(),
       needs_action: z.string(),
-      artifact_urls: z.array(z.string()),
       uuid: UUIDPlaceholder(),
       session_id: z.string(),
     })
@@ -1698,6 +1697,22 @@ export const SDKHookResponseMessageSchema = lazySchema(() =>
     uuid: UUIDPlaceholder(),
     session_id: z.string(),
   }),
+)
+
+export const SDKPluginInstallMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('system'),
+      subtype: z.literal('plugin_install'),
+      status: z.enum(['started', 'installed', 'failed', 'completed']),
+      name: z.string().optional(),
+      error: z.string().optional(),
+      uuid: UUIDPlaceholder(),
+      session_id: z.string(),
+    })
+    .describe(
+      'Headless plugin installation progress (CLAUDE_CODE_SYNC_PLUGIN_INSTALL). started/completed bracket the whole install; installed/failed carry a per-marketplace name.',
+    ),
 )
 
 export const SDKToolProgressMessageSchema = lazySchema(() =>
@@ -2004,6 +2019,7 @@ export const SDKMessageSchema = lazySchema(() =>
     SDKHookStartedMessageSchema(),
     SDKHookProgressMessageSchema(),
     SDKHookResponseMessageSchema(),
+    SDKPluginInstallMessageSchema(),
     SDKToolProgressMessageSchema(),
     SDKAuthStatusMessageSchema(),
     SDKTaskNotificationMessageSchema(),
