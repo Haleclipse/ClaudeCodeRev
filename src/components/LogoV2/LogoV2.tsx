@@ -14,7 +14,6 @@ import {
   getLogoDisplayData,
 } from '../../utils/logoV2Utils.js'
 import { truncate } from '../../utils/format.js'
-import { getDisplayPath } from '../../utils/file.js'
 import { Clawd } from './Clawd.js'
 import { FeedColumn } from './FeedColumn.js'
 import {
@@ -40,12 +39,7 @@ import {
 import { CondensedLogo } from './CondensedLogo.js'
 import { OffscreenFreeze } from '../OffscreenFreeze.js'
 import { checkForReleaseNotesSync } from '../../utils/releaseNotes.js'
-import { getDumpPromptsPath } from 'src/services/api/dumpPrompts.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
-import {
-  getStartupPerfLogPath,
-  isDetailedProfilingEnabled,
-} from 'src/utils/startupProfiler.js'
 import { EmergencyTip } from './EmergencyTip.js'
 import { feature } from 'bun:bundle'
 
@@ -218,22 +212,6 @@ export function LogoV2(): React.ReactNode {
         {"external" === 'ant' && !process.env.DEMO_VERSION && (
           <Box paddingLeft={2} flexDirection="column">
             <Text dimColor>Use /issue to report model behavior issues</Text>
-          </Box>
-        )}
-        {"external" === 'ant' && !process.env.DEMO_VERSION && (
-          <Box paddingLeft={2} flexDirection="column">
-            <Text color="warning">[ANT-ONLY] Logs:</Text>
-            <Text dimColor>
-              API calls: {getDisplayPath(getDumpPromptsPath())}
-            </Text>
-            <Text dimColor>
-              Debug logs: {getDisplayPath(getDebugLogPath())}
-            </Text>
-            {isDetailedProfilingEnabled() && (
-              <Text dimColor>
-                Startup Perf: {getDisplayPath(getStartupPerfLogPath())}
-              </Text>
-            )}
           </Box>
         )}
         {"external" === 'ant' && <GateOverridesWarning />}
@@ -470,20 +448,6 @@ export function LogoV2(): React.ReactNode {
       {"external" === 'ant' && !process.env.DEMO_VERSION && (
         <Box paddingLeft={2} flexDirection="column">
           <Text dimColor>Use /issue to report model behavior issues</Text>
-        </Box>
-      )}
-      {"external" === 'ant' && !process.env.DEMO_VERSION && (
-        <Box paddingLeft={2} flexDirection="column">
-          <Text color="warning">[ANT-ONLY] Logs:</Text>
-          <Text dimColor>
-            API calls: {getDisplayPath(getDumpPromptsPath())}
-          </Text>
-          <Text dimColor>Debug logs: {getDisplayPath(getDebugLogPath())}</Text>
-          {isDetailedProfilingEnabled() && (
-            <Text dimColor>
-              Startup Perf: {getDisplayPath(getStartupPerfLogPath())}
-            </Text>
-          )}
         </Box>
       )}
       {"external" === 'ant' && <GateOverridesWarning />}
