@@ -1,8 +1,13 @@
-import { useCallback, useState } from 'react'
-import { useKillRing } from '../context/killRing.js'
+import { type MutableRefObject, useCallback, useRef, useState } from 'react'
+import {
+  getLastKill,
+  type KillRingStore,
+  peekYankPop,
+  useKillRing,
+} from '../context/killRing.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
-import { Cursor, type KillRing } from '../utils/Cursor.js'
+import { Cursor } from '../utils/Cursor.js'
 import { useTerminalSize } from './useTerminalSize.js'
 
 type UseSearchInputOptions = {
@@ -26,11 +31,12 @@ type UseSearchInputOptions = {
   multiline?: boolean
   /** Called on Space while the query is empty (the space is not inserted). */
   onSpaceOnEmpty?: () => void
-  killRing?: KillRing
+  killRing?: KillRingStore
 }
 
 type UseSearchInputReturn = {
   query: string
+  queryRef: MutableRefObject<string>
   setQuery: (q: string) => void
   cursorOffset: number
   handleKeyDown: (e: KeyboardEvent) => void
@@ -98,17 +104,36 @@ export function useSearchInput({
   const killRing = killRingProp ?? contextKillRing
   const { columns: terminalColumns } = useTerminalSize()
   const effectiveColumns = columns ?? terminalColumns
-  const [query, setQueryState] = useState(initialQuery)
-  const [cursorOffset, setCursorOffset] = useState(initialQuery.length)
+  const [query, setQueryValue] = useState(initialQuery)
+  const [cursorOffset, setCursorOffsetValue] = useState(initialQuery.length)
+  const queryRef = useRef(query)
+  const cursorOffsetRef = useRef(cursorOffset)
 
-  const setQuery = useCallback((q: string) => {
-    setQueryState(q)
-    setCursorOffset(q.length)
+  // The setters write queryRef / cursorOffsetRef synchronously; handleKeyDown
+  // and handlePaste read the refs.
+  const setQueryState = useCallback((q: string) => {
+    queryRef.current = q
+    setQueryValue(q)
   }, [])
+
+  const setCursorOffset = useCallback((offset: number) => {
+    cursorOffsetRef.current = offset
+    setCursorOffsetValue(offset)
+  }, [])
+
+  const setQuery = useCallback(
+    (q: string) => {
+      setQueryState(q)
+      setCursorOffset(q.length)
+    },
+    [setQueryState, setCursorOffset],
+  )
 
   const handleKeyDown = (e: KeyboardEvent): void => {
     if (!isActive) return
 
+    const query = queryRef.current
+    const cursorOffset = cursorOffsetRef.current
     const cursor = Cursor.fromText(query, effectiveColumns, cursorOffset)
 
     // Check passthrough ctrl keys
@@ -116,14 +141,10 @@ export function useSearchInput({
       return
     }
 
-    // Reset kill accumulation for non-kill keys
-    if (!isKillKey(e)) {
-      killRing.resetKillAccumulation()
-    }
-
-    // Reset yank state for non-yank keys
-    if (!isYankKey(e)) {
-      killRing.resetYankState()
+    // Any key that is neither a kill nor a yank ends the kill accumulation
+    // and the yank-pop chain
+    if (!isKillKey(e) && !isYankKey(e)) {
+      killRing.dispatch({ type: 'interrupt' })
     }
 
     // Exit conditions
@@ -181,7 +202,7 @@ export function useSearchInput({
       if (e.meta) {
         // Meta+Backspace: kill word before
         const { cursor: newCursor, killed } = cursor.deleteWordBefore()
-        killRing.push(killed, 'prepend')
+        killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
         setQueryState(newCursor.text)
         setCursorOffset(newCursor.offset)
         return
@@ -284,31 +305,35 @@ export function useSearchInput({
         }
         case 'k': {
           const { cursor: newCursor, killed } = cursor.deleteToLineEnd()
-          killRing.push(killed, 'append')
+          killRing.dispatch({ type: 'kill', text: killed, direction: 'append' })
           setQueryState(newCursor.text)
           setCursorOffset(newCursor.offset)
           return
         }
         case 'u': {
           const { cursor: newCursor, killed } = cursor.deleteToLineStart()
-          killRing.push(killed, 'prepend')
+          killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
           setQueryState(newCursor.text)
           setCursorOffset(newCursor.offset)
           return
         }
         case 'w': {
           const { cursor: newCursor, killed } = cursor.deleteWordBefore()
-          killRing.push(killed, 'prepend')
+          killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
           setQueryState(newCursor.text)
           setCursorOffset(newCursor.offset)
           return
         }
         case 'y': {
-          const text = killRing.getLastKill()
+          const text = getLastKill(killRing.state)
           if (text.length > 0) {
             const startOffset = cursor.offset
             const newCursor = cursor.insert(text)
-            killRing.recordYank(startOffset, text.length)
+            killRing.dispatch({
+              type: 'yank',
+              start: startOffset,
+              length: text.length,
+            })
             setQueryState(newCursor.text)
             setCursorOffset(newCursor.offset)
           }
@@ -344,14 +369,18 @@ export function useSearchInput({
           return
         }
         case 'y': {
-          const popResult = killRing.yankPop()
+          const popResult = peekYankPop(killRing.state)
           if (popResult) {
             const { text, start, length } = popResult
+            killRing.dispatch({ type: 'yankPop' })
             const before = query.slice(0, start)
             const after = query.slice(start + length)
             const newText = before + text + after
             const newOffset = start + text.length
-            killRing.updateYankLength(text.length)
+            killRing.dispatch({
+              type: 'updateYankLength',
+              length: text.length,
+            })
             setQueryState(newText)
             setCursorOffset(newOffset)
           }
@@ -394,7 +423,11 @@ export function useSearchInput({
       ? e.text.replace(/\r\n|\r/g, '\n')
       : (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '')
     if (text.length === 0) return
-    const cursor = Cursor.fromText(query, effectiveColumns, cursorOffset)
+    const cursor = Cursor.fromText(
+      queryRef.current,
+      effectiveColumns,
+      cursorOffsetRef.current,
+    )
     const newCursor = cursor.insert(text)
     setQueryState(newCursor.text)
     setCursorOffset(newCursor.offset)
@@ -402,5 +435,12 @@ export function useSearchInput({
 
   // Keys and pastes reach this hook only through handleKeyDown / handlePaste,
   // which callers attach to their focused <Box onKeyDown onPaste>.
-  return { query, setQuery, cursorOffset, handleKeyDown, handlePaste }
+  return {
+    query,
+    queryRef,
+    setQuery,
+    cursorOffset,
+    handleKeyDown,
+    handlePaste,
+  }
 }
