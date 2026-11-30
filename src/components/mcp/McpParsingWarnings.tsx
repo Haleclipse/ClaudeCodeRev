@@ -1,6 +1,12 @@
 import React, { useMemo } from 'react'
-import { getMcpConfigsByScope } from 'src/services/mcp/config.js'
-import type { ConfigScope } from 'src/services/mcp/types.js'
+import {
+  findMcpServerScopeConflicts,
+  getMcpConfigsByScope,
+} from 'src/services/mcp/config.js'
+import type {
+  ConfigScope,
+  ScopedMcpServerConfig,
+} from 'src/services/mcp/types.js'
 import {
   describeMcpConfigFilePath,
   getScopeLabel,
@@ -84,26 +90,35 @@ function McpConfigErrorSection({
 export function McpParsingWarnings(): React.ReactNode {
   // Config files don't change during dialog lifetime; read once on mount
   // to avoid blocking file IO on every re-render.
-  const scopes = useMemo(
-    () =>
-      [
-        { scope: 'user', config: getMcpConfigsByScope('user') },
-        { scope: 'project', config: getMcpConfigsByScope('project') },
-        { scope: 'local', config: getMcpConfigsByScope('local') },
-        { scope: 'enterprise', config: getMcpConfigsByScope('enterprise') },
-      ] satisfies Array<{
-        scope: ConfigScope
-        config: { errors: ValidationError[] }
-      }>,
-    [],
-  )
+  const { scopes, conflicts } = useMemo(() => {
+    const scopes = [
+      { scope: 'user', config: getMcpConfigsByScope('user') },
+      { scope: 'project', config: getMcpConfigsByScope('project') },
+      { scope: 'local', config: getMcpConfigsByScope('local') },
+      { scope: 'enterprise', config: getMcpConfigsByScope('enterprise') },
+    ] satisfies Array<{
+      scope: ConfigScope
+      config: {
+        servers: Record<string, ScopedMcpServerConfig>
+        errors: ValidationError[]
+      }
+    }>
+    const conflicts = findMcpServerScopeConflicts(
+      scopes
+        .filter(s => s.scope !== 'enterprise')
+        .map(s => ({ scope: s.scope, servers: s.config.servers })),
+    )
+    return { scopes, conflicts }
+  }, [])
 
   const hasParsingErrors = scopes.some(
     ({ config }) => filterErrors(config.errors, 'fatal').length > 0,
   )
-  const hasWarnings = scopes.some(
-    ({ config }) => filterErrors(config.errors, 'warning').length > 0,
-  )
+  const hasWarnings =
+    conflicts.length > 0 ||
+    scopes.some(
+      ({ config }) => filterErrors(config.errors, 'warning').length > 0,
+    )
 
   if (!hasParsingErrors && !hasWarnings) {
     return null
@@ -128,6 +143,27 @@ export function McpParsingWarnings(): React.ReactNode {
           warnings={filterErrors(config.errors, 'warning')}
         />
       ))}
+      {conflicts.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          <Text color="warning">[Conflicting scopes]</Text>
+          <Box marginLeft={1} flexDirection="column">
+            {conflicts.map((conflict, i) => (
+              <Box key={`conflict-${i}`} flexDirection="column">
+                <Text>
+                  <Text dimColor>└ </Text>
+                  <Text color="warning">[Warning]</Text>
+                  <Text dimColor> {conflict.message}</Text>
+                </Text>
+                {conflict.suggestion && (
+                  <Text dimColor>
+                    {'  '}Suggestion: {conflict.suggestion}
+                  </Text>
+                )}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+      )}
       {/* TODO: Add additional diagnostic sections:
        * - Duplicate Server Names (check for servers with same name across scopes)
        * This section should include:
