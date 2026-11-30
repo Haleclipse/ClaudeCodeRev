@@ -364,11 +364,12 @@ export function handleServerControlRequest(
     }
 
     case 'rename_session': {
-      const verdict = onRenameSession?.(request.request.title) ?? {
-        ok: false,
-        error:
-          'rename_session is not supported in this context (onRenameSession callback not registered)',
-      }
+      const verdict: { ok: true } | { ok: false; error: string } =
+        onRenameSession?.(request.request.title as string) ?? {
+          ok: false,
+          error:
+            'rename_session is not supported in this context (onRenameSession callback not registered)',
+        }
       if (verdict.ok) {
         response = {
           type: 'control_response',
@@ -383,7 +384,7 @@ export function handleServerControlRequest(
           response: {
             subtype: 'error',
             request_id: request.request_id,
-            error: verdict.error,
+            error: (verdict as { ok: false; error: string }).error,
           },
         }
       }

@@ -249,14 +249,16 @@ export async function initEnvLessBridgeCore(
   )
   if (!credentials || isTerminalCredentialsFailure(credentials)) {
     const failureMessage = credentials
-      ? getCredentialsFailureMessage(credentials)
+      ? getCredentialsFailureMessage(credentials as TerminalCredentialsFailure)
       : 'Remote credentials fetch failed — see debug log'
     logForDebugging(
       `[remote-bridge] Creds failed; onStateChange ${onStateChange ? 'set' : 'UNSET'}, msg="${failureMessage}"`,
     )
     onStateChange?.('failed', failureMessage)
     logBridgeSkip(
-      credentials ? `v2_remote_creds_${credentials.reason}` : 'v2_remote_creds_failed',
+      credentials
+        ? `v2_remote_creds_${(credentials as TerminalCredentialsFailure).reason}`
+        : 'v2_remote_creds_failed',
       undefined,
       true,
     )
@@ -978,7 +980,7 @@ export async function initEnvLessBridgeCore(
         ) {
           const command = req.input?.command
           details = {
-            tool_name: req.display_name || req.tool_name,
+            tool_name: (req.display_name || req.tool_name) as string,
             action_description: (req.description ||
               req.display_name ||
               req.tool_name) as string,

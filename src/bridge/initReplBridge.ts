@@ -11,6 +11,7 @@
  * (SDK -p mode via query.enableRemoteControl).
  */
 
+import type { UUID } from 'crypto'
 import { getSessionId } from '../bootstrap/state.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
@@ -407,7 +408,7 @@ export async function initReplBridge(
     hasTitle = true
     hasExplicitTitle = true
     writtenTitles.add(trimmed)
-    saveCustomTitle(getSessionId(), trimmed, undefined, 'remote')
+    saveCustomTitle(getSessionId() as UUID, trimmed, undefined, 'remote')
     return { ok: true }
   }
   const onUserMessage = (text: string, bridgeSessionId: string): boolean => {
