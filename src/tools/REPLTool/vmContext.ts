@@ -34,11 +34,6 @@ const RESERVED_NAMES = [
   'REPO',
 ]
 const MAX_CONSOLE_CHARS = 52428800
-const READ_TOOL_NAME = 'Read'
-const WRITE_TOOL_NAME = 'Write'
-const GREP_TOOL_NAME = 'Grep'
-const GH_REPO_SUBCOMMANDS_RE = /^(pr|issue|run|workflow|release|label|cache)\b/
-const REPO_FLAG_RE = /(^|\s)(-R|--repo\b)/
 
 function createConsoleBuffer(): ReplConsole {
   const stdout: string[] = []
@@ -279,6 +274,12 @@ function installGlobals(
   })
 }
 
+const READ_TOOL_NAME = 'Read'
+const WRITE_TOOL_NAME = 'Write'
+const GREP_TOOL_NAME = 'Grep'
+const GH_REPO_SUBCOMMANDS_RE = /^(pr|issue|run|workflow|release|label|cache)\b/
+const REPO_FLAG_RE = /(^|\s)(-R|--repo\b)/
+
 function installShorthands(
   globals: Record<string, any>,
   sealers: ReplSealers,
@@ -518,9 +519,11 @@ export function createReplContext(
   Object.keys(vmContext).forEach(name => reservedGlobals.add(name))
   RESERVED_NAMES.forEach(name => reservedGlobals.add(name))
   try {
-    vm.runInContext('Object.getOwnPropertyNames(globalThis)', vmContext).forEach(
-      (name: string) => reservedGlobals.add(name),
+    const globalNames: string[] = vm.runInContext(
+      'Object.getOwnPropertyNames(globalThis)',
+      vmContext,
     )
+    globalNames.forEach(name => reservedGlobals.add(name))
   } catch {
     ;['JSON', 'Array', 'Object', 'Promise', 'globalThis'].forEach(name =>
       reservedGlobals.add(name),

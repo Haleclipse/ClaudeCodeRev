@@ -197,7 +197,8 @@ function createReplayWrappers(
   }
   const createWrapper = (toolName: string) =>
     async function () {
-      await new Promise(resolve => setImmediate(resolve))
+      const tick = new Promise(resolve => setImmediate(resolve))
+      await tick
       const call = consume(toolName)
       return call.kind === 'ok' ? call.result : replayErrorResult(call.error)
     }
