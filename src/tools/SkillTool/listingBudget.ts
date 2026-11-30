@@ -101,8 +101,8 @@ export function computeSkillListingBudget(
       budgetFromEnv,
     }
   }
-  const isProtected = (e: (typeof entries)[number]): boolean =>
-    isBundledSkill(e.cmd) || !!nameOnlyNames?.has(e.cmd.name)
+  const isProtected = (e: (typeof entries)[number]) =>
+    isBundledSkill(e.cmd) || nameOnlyNames?.has(e.cmd.name)
   const protectedChars = entries.reduce(
     (sum, e) => (isProtected(e) ? sum + e.entryLen + 1 : sum),
     0,
