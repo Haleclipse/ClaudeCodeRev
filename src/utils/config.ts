@@ -1818,14 +1818,26 @@ export function getAutoUpdaterDisabledReason(): AutoUpdaterDisabledReason | null
   return null
 }
 
+let cachedUserID: string | null = null
+
 export function getOrCreateUserID(): string {
   const config = getGlobalConfig()
   if (config.userID) {
     return config.userID
   }
+  if (cachedUserID) {
+    return cachedUserID
+  }
 
   const userID = randomBytes(32).toString('hex')
-  saveGlobalConfig(current => ({ ...current, userID }))
+  cachedUserID = userID
+  try {
+    saveGlobalConfig(current => ({ ...current, userID }))
+  } catch (error) {
+    logForDebugging(`getOrCreateUserID: could not persist userID: ${error}`, {
+      level: 'error',
+    })
+  }
   return userID
 }
 
