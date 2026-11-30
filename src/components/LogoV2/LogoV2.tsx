@@ -70,7 +70,7 @@ import {
   createOverageCreditFeed,
 } from './OverageCreditUpsell.js'
 import { plural } from '../../utils/stringUtils.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import { getEffortSuffix } from '../../utils/effort.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { renderModelSetting } from '../../utils/model/model.js'

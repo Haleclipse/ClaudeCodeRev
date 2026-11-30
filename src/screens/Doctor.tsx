@@ -26,7 +26,7 @@ import {
   getKeybindingsPath,
 } from '../keybindings/loadUserBindings.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
-import { useAppState } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import { getPluginErrorMessage } from '../types/plugin.js'
 import {
   getGcsDistTags,

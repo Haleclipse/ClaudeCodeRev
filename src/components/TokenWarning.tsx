@@ -9,7 +9,7 @@ import {
 } from '../services/compact/autoCompact.js'
 import { useCompactWarningSuppression } from '../services/compact/compactWarningHook.js'
 import { isReactiveOnlyMode } from '../services/compact/reactiveCompact.js'
-import { useAppState } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { getUpgradeMessage } from '../utils/model/contextWindowUpgradeCheck.js'
 

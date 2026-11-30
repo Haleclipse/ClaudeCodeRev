@@ -2,7 +2,7 @@ import { feature } from 'bun:bundle'
 import * as React from 'react'
 import { memo, useCallback, useEffect, useRef } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
-import { useAppState, useSetAppState } from 'src/state/AppState.js'
+import { useAppState, useSetAppState } from 'src/state/appStoreContext.js'
 import type { PermissionMode } from 'src/utils/permissions/PermissionMode.js'
 import {
   getIsRemoteMode,

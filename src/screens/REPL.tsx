@@ -346,7 +346,7 @@ import {
   useAppState,
   useSetAppState,
   useAppStateStore,
-} from '../state/AppState.js'
+} from '../state/appStoreContext.js'
 import type {
   ContentBlockParam,
   ImageBlockParam,

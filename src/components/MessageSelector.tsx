@@ -11,7 +11,7 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { CompactionFailedError } from 'src/services/compact/compact.js'
-import { useAppState } from 'src/state/AppState.js'
+import { useAppState } from 'src/state/appStoreContext.js'
 import {
   type DiffStats,
   fileHistoryCanRestore,

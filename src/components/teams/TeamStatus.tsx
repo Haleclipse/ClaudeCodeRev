@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Text } from '../../ink.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import { count } from '../../utils/array.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 

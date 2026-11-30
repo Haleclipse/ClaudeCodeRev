@@ -40,7 +40,7 @@ import {
 } from '../../utils/format.js'
 import { getGlobalConfig } from '../../utils/config.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
-import { useAppStateStore } from '../../state/AppState.js'
+import { useAppStateStore } from '../../state/appStoreContext.js'
 import { isBackgroundTask, type TaskState } from '../../tasks/types.js'
 import { getPillLabel } from '../../tasks/pillLabel.js'
 import { useSelectedMessageBg } from '../messageActions.js'

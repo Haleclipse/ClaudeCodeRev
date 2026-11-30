@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useAppState, useAppStateStore } from '../../state/AppState.js'
+import { useAppState, useAppStateStore } from '../../state/appStoreContext.js'
 import {
   getActiveAgentForInput,
   getViewedTeammateTask,

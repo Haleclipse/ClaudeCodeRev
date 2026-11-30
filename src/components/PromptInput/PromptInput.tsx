@@ -21,12 +21,11 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import {
-  type AppState,
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from 'src/state/AppState.js'
-import type { FooterItem } from 'src/state/AppStateStore.js'
+} from 'src/state/appStoreContext.js'
+import type { FooterItem, AppState } from 'src/state/AppStateStore.js'
 import { getCwd } from 'src/utils/cwd.js'
 import {
   isQueuedCommandEditable,

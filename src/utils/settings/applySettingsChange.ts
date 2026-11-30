@@ -1,7 +1,7 @@
 import { resolve } from 'path'
 import { clearCommandMemoizationCaches } from '../../commands.js'
 import { isAwaySummaryEnabled } from '../../services/awaySummary.js'
-import type { AppState } from '../../state/AppState.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
 import { updateHooksConfigSnapshot } from '../hooks/hooksConfigSnapshot.js'

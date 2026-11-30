@@ -4,7 +4,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { useSetAppState } from 'src/state/AppState.js'
+import { useSetAppState } from 'src/state/appStoreContext.js'
 import type { Tools } from '../../../../Tool.js'
 import type { AgentDefinition } from '../../../../tools/AgentTool/loadAgentsDir.js'
 import { getActiveAgentsFromList } from '../../../../tools/AgentTool/loadAgentsDir.js'

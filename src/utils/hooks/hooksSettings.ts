@@ -1,7 +1,7 @@
 import { resolve } from 'path'
 import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js'
 import { getSessionId } from '../../bootstrap/state.js'
-import type { AppState } from '../../state/AppState.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import { uniq } from '../array.js'
 import type { EditableSettingSource } from '../settings/constants.js'
 import { EDITABLE_SETTING_SOURCES, SOURCES } from '../settings/constants.js'

@@ -14,7 +14,7 @@ import {
   isAutoCompactEnabled,
   resolveAutoCompactWindow,
 } from '../../services/compact/autoCompact.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import type {
   LocalJSXCommandCall,
   LocalJSXCommandContext,

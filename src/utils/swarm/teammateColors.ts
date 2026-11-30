@@ -1,4 +1,4 @@
-import type { AppState } from '../../state/AppState.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import {
   AGENT_COLORS,
   type AgentColorName,

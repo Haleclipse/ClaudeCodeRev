@@ -10,7 +10,7 @@ import type {
   SubagentStartHookInput,
 } from 'src/entrypoints/agentSdkTypes.js'
 import { getSessionId } from '../../../bootstrap/state.js'
-import type { AppState } from '../../../state/AppState.js'
+import type { AppState } from '../../../state/AppStateStore.js'
 import {
   type AggregatedHookResult,
   createBaseHookInput,

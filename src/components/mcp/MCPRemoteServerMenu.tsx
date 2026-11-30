@@ -29,7 +29,7 @@ import {
   excludeToolsByServer,
   filterMcpPromptsByServer,
 } from '../../services/mcp/utils.js'
-import { useAppState, useSetAppState } from '../../state/AppState.js'
+import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import { getOauthAccountInfo } from '../../utils/auth.js'
 import { openBrowser } from '../../utils/browser.js'
 import { errorMessage } from '../../utils/errors.js'

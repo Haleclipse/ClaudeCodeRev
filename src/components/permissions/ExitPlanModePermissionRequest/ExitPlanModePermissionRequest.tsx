@@ -17,7 +17,7 @@ import {
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from 'src/state/AppState.js'
+} from 'src/state/appStoreContext.js'
 import {
   getSdkBetas,
   getSessionId,

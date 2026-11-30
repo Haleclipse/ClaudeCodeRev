@@ -1,4 +1,4 @@
-import type { AppState } from '../state/AppState.js'
+import type { AppState } from '../state/AppStateStore.js'
 import type { AgentId } from '../types/ids.js'
 
 type SetAppState = (f: (prev: AppState) => AppState) => void

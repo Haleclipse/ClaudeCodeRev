@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { Box, Text } from '../ink.js'
-import { useAppState } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import { isInProcessTeammateTask } from '../tasks/InProcessTeammateTask/types.js'
 import {
   AGENT_COLOR_TO_THEME_COLOR,

@@ -10,7 +10,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import { logEvent } from '../services/analytics/index.js'
 import { getCacheControl } from '../services/api/claude.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
-import { useAppState } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import type { Message } from '../types/message.js'
 // Side-effect import; no visible usage in this build.
 import '../utils/concurrentSessions.js'

@@ -20,7 +20,7 @@ import type {
   MCPServerConnection,
   ScopedMcpServerConfig,
 } from '../services/mcp/types.js'
-import { useAppState, useSetAppState } from '../state/AppState.js'
+import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import type { Tool } from '../Tool.js'
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'

@@ -5,7 +5,7 @@ import {
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from '../state/AppState.js'
+} from '../state/appStoreContext.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
   runSubagentStatusLine,

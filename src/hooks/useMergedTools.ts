@@ -2,7 +2,7 @@
 import { useMemo } from 'react'
 import type { Tools, ToolPermissionContext } from '../Tool.js'
 import { assembleToolPool } from '../tools.js'
-import { useAppState } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import { mergeAndFilterTools } from '../utils/toolPool.js'
 
 /**

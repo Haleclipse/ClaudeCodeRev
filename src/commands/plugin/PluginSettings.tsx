@@ -11,7 +11,7 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
-import { useAppState, useSetAppState } from '../../state/AppState.js'
+import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import type { PluginError } from '../../types/plugin.js'
 import { errorMessage } from '../../utils/errors.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'

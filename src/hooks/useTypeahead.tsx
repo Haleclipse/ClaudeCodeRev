@@ -24,7 +24,7 @@ import {
 } from '../keybindings/KeybindingContext.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
-import { useAppState, useAppStateStore } from '../state/AppState.js'
+import { useAppState, useAppStateStore } from '../state/appStoreContext.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type {
   InlineGhostText,

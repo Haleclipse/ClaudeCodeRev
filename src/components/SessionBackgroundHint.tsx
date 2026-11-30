@@ -9,7 +9,7 @@ import {
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from '../state/AppState.js'
+} from '../state/appStoreContext.js'
 import { useTaskRegistry } from '../state/useTaskRegistry.js'
 import {
   backgroundAll,

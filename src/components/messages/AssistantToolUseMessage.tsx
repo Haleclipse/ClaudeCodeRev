@@ -7,7 +7,9 @@ import type { Command } from '../../commands.js'
 import { BLACK_CIRCLE, UP_ARROW } from '../../constants/figures.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, NoSelect, Text, useTheme } from '../../ink.js'
-import { useAppStateMaybeOutsideOfProvider } from '../../state/AppState.js'
+import {
+  useAppStateMaybeOutsideOfProvider,
+} from '../../state/appStoreContext.js'
 import {
   findToolByName,
   type Tool,

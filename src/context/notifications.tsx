@@ -6,7 +6,7 @@ import {
   useEffect,
   useRef,
 } from 'react'
-import { useAppStateStore, useSetAppState } from 'src/state/AppState.js'
+import { useAppStateStore, useSetAppState } from 'src/state/appStoreContext.js'
 import type { Theme } from '../utils/theme.js'
 
 type Priority = 'low' | 'medium' | 'high' | 'immediate'

@@ -12,7 +12,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { useAppState, useSetAppState } from '../../state/AppState.js'
+import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import type { EffortLevel } from '../../utils/effort.js'
 import { errorMessage } from '../../utils/errors.js'

@@ -29,7 +29,7 @@ import {
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from '../state/AppState.js'
+} from '../state/appStoreContext.js'
 import type { Message } from '../types/message.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'

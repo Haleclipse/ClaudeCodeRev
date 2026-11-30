@@ -14,7 +14,7 @@ import { useMergedTools } from '../../hooks/useMergedTools.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
-import { useAppState, useSetAppState } from '../../state/AppState.js'
+import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import { enterTeammateView } from '../../state/teammateViewHelpers.js'
 import type { Tools, ToolUseContext } from '../../Tool.js'
 import {

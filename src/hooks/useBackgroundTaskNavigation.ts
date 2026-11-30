@@ -1,10 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
-import {
-  type AppState,
-  useAppState,
-  useSetAppState,
-} from '../state/AppState.js'
+import type { AppState } from '../state/AppStateStore.js'
+import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
   enterTeammateView,
   exitTeammateView,

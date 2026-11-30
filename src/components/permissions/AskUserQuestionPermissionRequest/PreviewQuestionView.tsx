@@ -7,7 +7,7 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../../keybindings/useKeybinding.js'
-import { useAppState } from '../../../state/AppState.js'
+import { useAppState } from '../../../state/appStoreContext.js'
 import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { getExternalEditor } from '../../../utils/editor.js'
 import { toIDEDisplayName } from '../../../utils/ide.js'

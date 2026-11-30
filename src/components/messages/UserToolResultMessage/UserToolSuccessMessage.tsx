@@ -3,7 +3,10 @@ import figures from 'figures'
 import * as React from 'react'
 import { SentryErrorBoundary } from 'src/components/SentryErrorBoundary.js'
 import { Box, Text, useTheme } from '../../../ink.js'
-import { useAppState, useAppStateStore } from '../../../state/AppState.js'
+import {
+  useAppState,
+  useAppStateStore,
+} from '../../../state/appStoreContext.js'
 import {
   filterToolProgressMessages,
   type Tool,

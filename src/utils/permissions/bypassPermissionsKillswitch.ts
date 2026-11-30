@@ -1,11 +1,11 @@
 import { feature } from 'bun:bundle'
 import { useEffect, useRef } from 'react'
+import type { AppState } from 'src/state/AppStateStore.js'
 import {
-  type AppState,
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from 'src/state/AppState.js'
+} from 'src/state/appStoreContext.js'
 import type { ToolPermissionContext } from 'src/Tool.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import {

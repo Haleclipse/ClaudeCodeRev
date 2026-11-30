@@ -6,7 +6,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { useSetAppState } from '../../state/AppState.js'
+import { useSetAppState } from '../../state/appStoreContext.js'
 import { type OptionWithDescription, Select } from '../CustomSelect/select.js'
 import { Byline } from '../design-system/Byline.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'

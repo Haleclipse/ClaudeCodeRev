@@ -10,7 +10,7 @@ import React, {
 } from 'react'
 import { isCoordinatorMode } from 'src/coordinator/coordinatorMode.js'
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
-import { useAppState, useSetAppState } from 'src/state/AppState.js'
+import { useAppState, useSetAppState } from 'src/state/appStoreContext.js'
 import {
   enterTeammateView,
   exitTeammateView,

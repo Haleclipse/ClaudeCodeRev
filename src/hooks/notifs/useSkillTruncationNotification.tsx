@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useNotifications } from '../../context/notifications.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 
 /**
  * Subscribes to AppState.skillTruncationStats and the notification API.

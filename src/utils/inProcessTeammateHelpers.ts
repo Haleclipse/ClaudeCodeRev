@@ -9,7 +9,7 @@
  * - Detect permission-related messages
  */
 
-import type { AppState } from '../state/AppState.js'
+import type { AppState } from '../state/AppStateStore.js'
 import {
   type InProcessTeammateTaskState,
   isInProcessTeammateTask,

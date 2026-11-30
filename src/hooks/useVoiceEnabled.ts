@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useAppState } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import {
   hasVoiceAuth,
   isVoiceGrowthBookEnabled,

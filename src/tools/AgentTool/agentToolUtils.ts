@@ -15,7 +15,7 @@ import {
 } from '../../services/analytics/index.js'
 import { clearDumpState } from '../../services/api/dumpPrompts.js'
 import { isMcpTool } from '../../services/mcp/mcpToolName.js'
-import type { AppState } from '../../state/AppState.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import type {
   Tool,
   ToolPermissionContext,

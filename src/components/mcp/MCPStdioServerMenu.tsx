@@ -12,7 +12,7 @@ import {
   describeMcpConfigFilePath,
   filterMcpPromptsByServer,
 } from '../../services/mcp/utils.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import { errorMessage } from '../../utils/errors.js'
 import { capitalize } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'

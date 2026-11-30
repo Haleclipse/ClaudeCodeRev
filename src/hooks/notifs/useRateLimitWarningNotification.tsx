@@ -12,7 +12,7 @@ import {
 } from 'src/services/claudeAiLimits.js'
 import { useClaudeAiLimits } from 'src/services/claudeAiLimitsHook.js'
 import { getRateLimitLeverHint } from 'src/services/rateLimitMessages.js'
-import { useAppState } from 'src/state/AppState.js'
+import { useAppState } from 'src/state/appStoreContext.js'
 import { getSubscriptionType } from 'src/utils/auth.js'
 import { hasClaudeAiBillingAccess } from 'src/utils/billing.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'

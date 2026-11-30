@@ -1,6 +1,6 @@
 import React from 'react'
 import { Text } from '../../ink.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import { truncateToLines } from '../../utils/stringUtils.js'
 import { FeedbackSurveyView } from './FeedbackSurveyView.js'
 import type { MemoryEvaluation } from './useMemorySurvey.js'

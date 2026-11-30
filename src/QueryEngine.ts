@@ -42,7 +42,7 @@ import {
 } from './services/analytics/index.js'
 import { categorizeRetryableAPIError } from './services/api/errors.js'
 import type { MCPServerConnection } from './services/mcp/types.js'
-import type { AppState } from './state/AppState.js'
+import type { AppState } from './state/AppStateStore.js'
 import {
   findToolByName,
   type Tool,

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Pane } from '../../components/design-system/Pane.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import { logForDebugging } from '../../utils/debug.js'
 

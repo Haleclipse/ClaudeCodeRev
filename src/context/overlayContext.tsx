@@ -14,7 +14,7 @@
  */
 import { useContext, useEffect, useLayoutEffect } from 'react'
 import instances from '../ink/instances.js'
-import { AppStoreContext, useAppState } from '../state/AppState.js'
+import { AppStoreContext, useAppState } from '../state/appStoreContext.js'
 
 // Non-modal overlays that shouldn't disable TextInput focus
 const NON_MODAL_OVERLAYS = new Set(['autocomplete'])

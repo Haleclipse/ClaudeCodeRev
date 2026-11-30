@@ -6,7 +6,7 @@ import {
   useNotifications,
 } from 'src/context/notifications.js'
 import { logEvent } from 'src/services/analytics/index.js'
-import { useAppState } from 'src/state/AppState.js'
+import { useAppState } from 'src/state/appStoreContext.js'
 import { getLastApiCompletionTimestamp } from '../../bootstrap/state.js'
 import { useVoiceState } from '../../context/voice.js'
 import type { VerificationStatus } from '../../hooks/useApiKeyVerification.js'

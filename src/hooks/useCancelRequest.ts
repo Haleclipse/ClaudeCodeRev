@@ -11,7 +11,7 @@ import {
   useAppState,
   useAppStateStore,
   useSetAppState,
-} from 'src/state/AppState.js'
+} from 'src/state/appStoreContext.js'
 import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
 import { spinnerStore } from '../components/Spinner/spinnerStore.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'

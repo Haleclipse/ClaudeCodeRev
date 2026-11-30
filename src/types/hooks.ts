@@ -15,7 +15,7 @@ import type {
 import type { Message } from 'src/types/message.js'
 import type { PermissionResult } from 'src/utils/permissions/PermissionResult.js'
 import { permissionUpdateSchema } from 'src/utils/permissions/PermissionUpdateSchema.js'
-import type { AppState } from '../state/AppState.js'
+import type { AppState } from '../state/AppStateStore.js'
 import type { AttributionOp } from '../utils/commitAttribution.js'
 
 export function isHookEvent(value: string): value is HookEvent {

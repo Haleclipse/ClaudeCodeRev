@@ -7,7 +7,7 @@ import {
   getInitializationStatus,
   getLspServerManager,
 } from '../../services/lsp/manager.js'
-import { useSetAppState } from '../../state/AppState.js'
+import { useSetAppState } from '../../state/appStoreContext.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 

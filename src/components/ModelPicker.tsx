@@ -14,7 +14,7 @@ import {
 } from 'src/utils/fastMode.js'
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
-import { useAppState, useSetAppState } from '../state/AppState.js'
+import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
   convertEffortValueToLevel,
   type EffortLevel,

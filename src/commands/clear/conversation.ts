@@ -19,7 +19,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import type { ToolResultDedupState } from '../../services/tools/dedupToolResults.js'
-import type { AppState } from '../../state/AppState.js'
+import type { AppState } from '../../state/AppStateStore.js'
 import { isInProcessTeammateTask } from '../../tasks/InProcessTeammateTask/types.js'
 import {
   isLocalAgentTask,

@@ -9,7 +9,7 @@ import {
   logEvent,
 } from '../../../services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../../../services/analytics/metadata.js'
-import { useAppState } from '../../../state/AppState.js'
+import { useAppState } from '../../../state/appStoreContext.js'
 import { BashTool } from '../../../tools/BashTool/BashTool.js'
 import {
   getFirstWordPrefix,
