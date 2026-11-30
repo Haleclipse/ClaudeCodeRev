@@ -1576,7 +1576,7 @@ function isOfficialMarketplacePluginId(pluginId: string): boolean {
  * Build a map of {sanitizedPluginName: hookCount} from matched hooks.
  * Only logs actual names for official marketplace plugins; others become 'third-party'.
  */
-function getPluginHookCounts(
+export function getPluginHookCounts(
   hooks: MatchedHook[],
 ): Record<string, number> | undefined {
   const pluginHooks = hooks.filter(h => h.pluginId)
