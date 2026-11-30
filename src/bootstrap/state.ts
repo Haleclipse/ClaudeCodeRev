@@ -1509,11 +1509,6 @@ export function clearRegisteredPluginHooks(): void {
   STATE.registeredHooks = Object.keys(filtered).length > 0 ? filtered : null
 }
 
-export function resetSdkInitState(): void {
-  STATE.initJsonSchema = null
-  STATE.registeredHooks = null
-}
-
 export function getPlanSlugCache(): Map<string, string> {
   return STATE.planSlugCache
 }

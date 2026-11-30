@@ -478,9 +478,9 @@ function toBlocks(v: PromptValue): ContentBlockParam[] {
  * Starts `install` without waiting for it. `needsRefresh` is set to the
  * result once it resolves; a rejection is only logged.
  */
-function startBackgroundInstall(install: () => Promise<boolean>): {
-  needsRefresh: boolean
-} {
+export function kickOffBackgroundPluginInstall(
+  install: () => Promise<boolean>,
+): { needsRefresh: boolean } {
   const state = { needsRefresh: false }
   install()
     .then(result => {
@@ -1916,7 +1916,7 @@ function runHeadlessStreaming(
         emitPluginInstall?.(event),
       )
     } else {
-      backgroundPluginInstall = startBackgroundInstall(
+      backgroundPluginInstall = kickOffBackgroundPluginInstall(
         installPluginsAndApplyMcpInBackground,
       )
     }
@@ -2077,11 +2077,11 @@ function runHeadlessStreaming(
       emitPluginInstall = undefined
     }
 
-    if (
+    const refreshBackgroundInstall =
       isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH) &&
       backgroundPluginInstall?.needsRefresh
-    ) {
-      backgroundPluginInstall.needsRefresh = false
+    if (refreshBackgroundInstall) {
+      backgroundPluginInstall!.needsRefresh = false
       try {
         await refreshPluginState()
       } catch (error) {
