@@ -1,11 +1,18 @@
-import { resetSdkInitState } from '../../bootstrap/state.js'
 import { isRestrictedToPluginOnly } from '../settings/pluginOnlyPolicy.js'
 // Import as module object so spyOn works in tests (direct imports bypass spies)
 import * as settingsModule from '../settings/settings.js'
 import { resetSettingsCache } from '../settings/settingsCache.js'
 import type { HooksSettings } from '../settings/types.js'
 
-let initialHooksConfig: HooksSettings | null = null
+type HooksConfigState = {
+  initialHooksConfig: HooksSettings | null
+}
+
+function createHooksConfigState(): HooksConfigState {
+  return { initialHooksConfig: null }
+}
+
+const hooksConfigState = createHooksConfigState()
 
 /**
  * Get hooks from allowed sources.
@@ -93,7 +100,7 @@ export function shouldDisableAllHooksIncludingManaged(): boolean {
  * Respects the allowManagedHooksOnly setting
  */
 export function captureHooksConfigSnapshot(): void {
-  initialHooksConfig = getHooksFromAllowedSources()
+  hooksConfigState.initialHooksConfig = getHooksFromAllowedSources()
 }
 
 /**
@@ -108,7 +115,7 @@ export function updateHooksConfigSnapshot(): void {
   // may not have been invalidated yet (e.g., if the file watcher's stability
   // threshold hasn't elapsed).
   resetSettingsCache()
-  initialHooksConfig = getHooksFromAllowedSources()
+  hooksConfigState.initialHooksConfig = getHooksFromAllowedSources()
 }
 
 /**
@@ -117,17 +124,15 @@ export function updateHooksConfigSnapshot(): void {
  * @returns The hooks configuration
  */
 export function getHooksConfigFromSnapshot(): HooksSettings | null {
-  if (initialHooksConfig === null) {
+  if (hooksConfigState.initialHooksConfig === null) {
     captureHooksConfigSnapshot()
   }
-  return initialHooksConfig
+  return hooksConfigState.initialHooksConfig
 }
 
 /**
  * Reset the hooks configuration snapshot (useful for testing)
- * Also resets SDK init state to prevent test pollution
  */
 export function resetHooksConfigSnapshot(): void {
-  initialHooksConfig = null
-  resetSdkInitState()
+  hooksConfigState.initialHooksConfig = null
 }
