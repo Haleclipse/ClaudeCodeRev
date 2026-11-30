@@ -182,7 +182,6 @@ import {
 } from 'src/utils/thinking.js'
 import {
   extractDiscoveredToolNames,
-  isDeferredToolsDeltaEnabled,
   isToolSearchEnabled,
 } from 'src/utils/toolSearch.js'
 import {
@@ -192,7 +191,6 @@ import {
 } from '../../constants/apiLimits.js'
 import { ADVISOR_BETA_HEADER } from '../../constants/betas.js'
 import {
-  formatDeferredToolLine,
   isDeferredTool,
   TOOL_SEARCH_TOOL_NAME,
 } from '../../tools/ToolSearchTool/prompt.js'
@@ -1325,29 +1323,9 @@ async function* queryModel(
   })
 
   // Compute fingerprint from first user message for attribution.
-  // Must run BEFORE injecting synthetic messages (e.g. deferred tool names)
-  // so the fingerprint reflects the actual user input.
+  // Must run BEFORE injecting synthetic messages so the fingerprint
+  // reflects the actual user input.
   const fingerprint = computeFingerprintFromMessages(inputMessages)
-
-  // When the delta attachment is enabled, deferred tools are announced
-  // via persisted deferred_tools_delta attachments instead of this
-  // ephemeral prepend (which busts cache whenever the pool changes).
-  if (useToolSearch && !isDeferredToolsDeltaEnabled()) {
-    const deferredToolList = tools
-      .filter(t => deferredToolNames.has(t.name))
-      .map(formatDeferredToolLine)
-      .sort()
-      .join('\n')
-    if (deferredToolList) {
-      messagesForAPI = [
-        createUserMessage({
-          content: `<available-deferred-tools>\n${deferredToolList}\n</available-deferred-tools>`,
-          isMeta: true,
-        }),
-        ...messagesForAPI,
-      ]
-    }
-  }
 
   // Chrome tool-search instructions are carried as a client-side block in
   // the mcp_instructions_delta attachment (attachments.ts), not appended here.
