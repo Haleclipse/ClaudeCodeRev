@@ -176,7 +176,7 @@ function loadPersistedCacheBreakState(): void {
         ...state,
         pendingChanges: null,
         buildDiffableContent: () => '',
-      })
+      } as PreviousState)
     }
   } catch {}
 }
