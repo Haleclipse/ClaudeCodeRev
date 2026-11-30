@@ -16,7 +16,9 @@ export function renderToolUseProgressMessage(
   progressMessages: ProgressMessage<ToolProgressData>[],
   _options: { verbose: boolean },
 ): React.ReactNode {
-  const latest = progressMessages.at(-1)?.data as ReplProgressData | undefined
+  const latest = progressMessages.at(-1)?.data as unknown as
+    | ReplProgressData
+    | undefined
   return (
     <MessageResponse>
       <Text dimColor>{latest ? `Running ${latest.toolName}…` : 'Working…'}</Text>
