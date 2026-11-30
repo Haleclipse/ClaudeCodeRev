@@ -388,7 +388,10 @@ import {
   reconstructContentReplacementState,
   type ContentReplacementRecord,
 } from '../utils/toolResultStorage.js'
-import { restoreToolResultDedupState } from '../services/tools/dedupToolResults.js'
+import {
+  resetToolResultDedupState,
+  restoreToolResultDedupState,
+} from '../services/tools/dedupToolResults.js'
 import { partialCompactConversation } from '../services/compact/compact.js'
 import type { LogOption } from '../types/logs.js'
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js'
@@ -2025,50 +2028,6 @@ export function REPL({
   )
   const hasInterruptibleToolInProgressRef = useRef(false)
 
-  // Remote session hook - manages WebSocket connection and message handling for --remote mode
-  const remoteSession = useRemoteSession({
-    config: remoteSessionConfig,
-    setMessages,
-    setIsLoading: setIsExternalLoading,
-    onInit: handleRemoteInit,
-    setToolUseConfirmQueue,
-    tools: combinedInitialTools,
-    setStreamingToolUses,
-    setStreamMode: setSpinnerMode,
-    setInProgressToolUseIDs,
-  })
-
-  // Direct connect hook - manages WebSocket to a claude server for `claude connect` mode
-  const directConnect = useDirectConnect({
-    config: directConnectConfig,
-    setMessages,
-    setIsLoading: setIsExternalLoading,
-    setToolUseConfirmQueue,
-    tools: combinedInitialTools,
-  })
-
-  // SSH session hook - manages ssh child process for `claude ssh` mode.
-  // Same callback shape as useDirectConnect; only the transport under the
-  // hood differs (ChildProcess stdin/stdout vs WebSocket).
-  const sshRemote = useSSHSession({
-    session: sshSession,
-    setMessages,
-    setIsLoading: setIsExternalLoading,
-    setToolUseConfirmQueue,
-    tools: combinedInitialTools,
-  })
-
-  // Use whichever remote mode is active
-  const activeRemote = sshRemote.isRemoteMode
-    ? sshRemote
-    : directConnect.isRemoteMode
-      ? directConnect
-      : remoteSession
-
-  const [pastedContents, setPastedContents] = useState<
-    Record<number, PastedContent>
-  >({})
-  const [submitCount, setSubmitCount] = useState(0)
   // Ref instead of state to avoid triggering React re-renders on every
   // streaming text_delta. The spinner reads this via its animation timer.
   const responseLengthRef = useRef(0)
@@ -2144,6 +2103,51 @@ export function REPL({
     [],
   )
 
+  // Remote session hook - manages WebSocket connection and message handling for --remote mode
+  const remoteSession = useRemoteSession({
+    config: remoteSessionConfig,
+    setMessages,
+    setIsLoading: setIsExternalLoading,
+    onInit: handleRemoteInit,
+    setToolUseConfirmQueue,
+    tools: combinedInitialTools,
+    setStreamingToolUses,
+    setStreamMode: setSpinnerMode,
+    setInProgressToolUseIDs,
+    recordApiMetricsEvent: onApiMetrics,
+  })
+
+  // Direct connect hook - manages WebSocket to a claude server for `claude connect` mode
+  const directConnect = useDirectConnect({
+    config: directConnectConfig,
+    setMessages,
+    setIsLoading: setIsExternalLoading,
+    setToolUseConfirmQueue,
+    tools: combinedInitialTools,
+  })
+
+  // SSH session hook - manages ssh child process for `claude ssh` mode.
+  // Same callback shape as useDirectConnect; only the transport under the
+  // hood differs (ChildProcess stdin/stdout vs WebSocket).
+  const sshRemote = useSSHSession({
+    session: sshSession,
+    setMessages,
+    setIsLoading: setIsExternalLoading,
+    setToolUseConfirmQueue,
+    tools: combinedInitialTools,
+  })
+
+  // Use whichever remote mode is active
+  const activeRemote = sshRemote.isRemoteMode
+    ? sshRemote
+    : directConnect.isRemoteMode
+      ? directConnect
+      : remoteSession
+
+  const [pastedContents, setPastedContents] = useState<
+    Record<number, PastedContent>
+  >({})
+  const [submitCount, setSubmitCount] = useState(0)
   // Streaming text display: set state directly per delta (Ink's 16ms render
   // throttle batches rapid updates). Cleared on message arrival (messages.ts)
   // so Messages shows the final message in the same frame.
@@ -4882,6 +4886,8 @@ export function REPL({
           imagePasteIds,
         })
         setMessages(prev => [...prev, userMessage])
+        apiMetricsRef.current = []
+        apiMetricsGenerationRef.current++
 
         // Send to remote session
         await activeRemote.sendMessage(remoteContent, {
@@ -5137,7 +5143,8 @@ export function REPL({
   }, [])
 
   // Rewind conversation state to just before `message`: slice messages,
-  // reset conversation ID, microcompact state, permission mode, prompt suggestion.
+  // reset conversation ID, microcompact state, tool result dedup state,
+  // permission mode, prompt suggestion.
   // Does NOT touch the prompt input. Index is computed from messagesRef (always
   // fresh via the setMessages wrapper) so callers don't need to worry about
   // stale closures.
@@ -5159,6 +5166,7 @@ export function REPL({
       // Reset cached microcompact state so stale pinned cache edits
       // don't reference tool_use_ids from truncated messages
       resetMicrocompactState()
+      resetToolResultDedupState(resultDedupStateRef.current)
       if (feature('CONTEXT_COLLAPSE')) {
         // Rewind truncates the REPL array. Commits whose archived span
         // was past the rewind point can't be projected anymore
@@ -6822,9 +6830,9 @@ export function REPL({
                           })
                         }
                         if (action === 'compact') {
-                          // Summarize on Haiku: cheap, and the point is to
-                          // avoid paying for the full history again
-                          const { getDefaultHaikuModel } = await import(
+                          // Summarize on the default Sonnet model, with [1m]
+                          // when the main loop model has 1M context
+                          const { getResumeCompactModel } = await import(
                             '../utils/model/model.js'
                           )
                           void onSubmitRef.current(
@@ -6835,7 +6843,7 @@ export function REPL({
                               resetHistory: () => {},
                             },
                             undefined,
-                            { modelOverride: getDefaultHaikuModel() },
+                            { modelOverride: getResumeCompactModel(mainLoopModel) },
                           )
                         }
                       }}
@@ -7242,6 +7250,7 @@ export function REPL({
                       runPostCompactCleanup(
                         context.options.querySource,
                         context.setAppState,
+                        resultDedupStateRef.current,
                       )
 
                       if (direction === 'from') {
