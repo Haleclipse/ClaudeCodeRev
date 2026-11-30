@@ -500,6 +500,17 @@ export function getNodeEnv(): string {
   return process.env.NODE_ENV || 'development'
 }
 
+export function isTranscriptPersistenceDisabled(): boolean {
+  const allowTestPersistence = isEnvTruthy(
+    process.env.TEST_ENABLE_SESSION_PERSISTENCE,
+  )
+  return (
+    (getNodeEnv() === 'test' && !allowTestPersistence) ||
+    isSessionPersistenceDisabled() ||
+    isEnvTruthy(process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY)
+  )
+}
+
 // exported for testing
 export function getUserType(): string {
   return process.env.USER_TYPE || 'external'
@@ -782,38 +793,48 @@ class Project {
         continue
       }
       const batch = queue.splice(0)
+      let resolvedCount = 0
 
-      let content = ''
-      const resolvers: Array<() => void> = []
-      const mirrored: Entry[] | undefined = this.mirror ? [] : undefined
+      try {
+        let content = ''
+        let chunkStart = 0
+        const mirrored: Entry[] | undefined = this.mirror ? [] : undefined
 
-      for (const { entry, resolve } of batch) {
-        const line = jsonStringify(entry) + '\n'
+        for (let i = 0; i < batch.length; i++) {
+          const { entry } = batch[i]!
+          const line = jsonStringify(entry) + '\n'
 
-        if (content.length + line.length >= this.MAX_CHUNK_BYTES) {
-          // Flush chunk and resolve its entries before starting a new one
-          await this.appendToFile(filePath, content)
-          if (mirrored) {
-            this.fireMirror(filePath, mirrored.slice())
-            mirrored.length = 0
+          if (content.length + line.length >= this.MAX_CHUNK_BYTES) {
+            // Flush chunk and resolve its entries before starting a new one
+            await this.appendToFile(filePath, content)
+            if (mirrored) {
+              this.fireMirror(filePath, mirrored.slice())
+              mirrored.length = 0
+            }
+            for (let j = chunkStart; j < i; j++) {
+              batch[j]!.resolve()
+            }
+            resolvedCount = i
+            chunkStart = i
+            content = ''
           }
-          for (const r of resolvers) {
-            r()
-          }
-          resolvers.length = 0
-          content = ''
+
+          content += line
+          mirrored?.push(entry)
         }
 
-        content += line
-        resolvers.push(resolve)
-        mirrored?.push(entry)
-      }
-
-      if (content.length > 0) {
-        await this.appendToFile(filePath, content)
-        if (mirrored) this.fireMirror(filePath, mirrored)
-        for (const r of resolvers) {
-          r()
+        if (content.length > 0) {
+          await this.appendToFile(filePath, content)
+          if (mirrored) this.fireMirror(filePath, mirrored)
+          for (let j = chunkStart; j < batch.length; j++) {
+            batch[j]!.resolve()
+          }
+          resolvedCount = batch.length
+        }
+      } catch (err) {
+        logError(err)
+        for (let j = resolvedCount; j < batch.length; j++) {
+          batch[j]!.resolve()
         }
       }
     }
@@ -1107,14 +1128,7 @@ class Project {
    * test sessions don't pollute the user's --resume list.
    */
   private shouldSkipPersistence(): boolean {
-    const allowTestPersistence = isEnvTruthy(
-      process.env.TEST_ENABLE_SESSION_PERSISTENCE,
-    )
-    return (
-      (getNodeEnv() === 'test' && !allowTestPersistence) ||
-      isSessionPersistenceDisabled() ||
-      isEnvTruthy(process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY)
-    )
+    return isTranscriptPersistenceDisabled()
   }
 
   /**
