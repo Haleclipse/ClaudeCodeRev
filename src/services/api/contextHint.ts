@@ -4,7 +4,7 @@ import {
 } from 'src/bootstrap/state.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import type { QuerySource } from '../../constants/querySource.js'
-import type { Message } from '../../types/message.js'
+import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import {
   CONTEXT_HINT_BETA_HEADER,
   getErrorRequestId,
@@ -26,8 +26,10 @@ import {
 const HINT_KEEP_RECENT = 5
 const EMPTY_CLEARED_IDS = new Set<string>()
 
+type APIMessages = (UserMessage | AssistantMessage)[]
+
 export type HintEditsResult = {
-  messages: Message[]
+  messages: APIMessages
   clearedIds: Set<string>
   applied: {
     thinkingCleared: boolean
@@ -39,13 +41,13 @@ export type HintEditsResult = {
 }
 
 export type HintRejectResult = {
-  messages: Message[]
+  messages: APIMessages
   clearedIds: Set<string>
   thinkingCleared: boolean
 }
 
 export function applyHintEdits(
-  messages: Message[],
+  messages: APIMessages,
   querySource: QuerySource,
 ): HintEditsResult {
   const preCompactTokenEstimate = roughTokenCountEstimationForMessages(messages)
@@ -74,7 +76,9 @@ export function applyHintEdits(
     { keepRecent: HINT_KEEP_RECENT },
   )
   if (!microcompactResult) resetMicrocompactState()
-  const resultMessages = microcompactResult ? microcompactResult.messages : messages
+  const resultMessages = (
+    microcompactResult ? microcompactResult.messages : messages
+  ) as APIMessages
   const postCompactTokenEstimate =
     roughTokenCountEstimationForMessages(resultMessages)
   logForDebugging(
@@ -94,7 +98,7 @@ export function applyHintEdits(
 }
 
 export function handleHintReject(params: {
-  messages: Message[]
+  messages: APIMessages
   querySource: QuerySource
   requestId: string | undefined
 }): HintRejectResult {
@@ -118,14 +122,14 @@ export function handleHintReject(params: {
 export type ContextHintController = {
   active: boolean
   logThinkingClearLatched: typeof logThinkingClearLatched
-  buildRequestParams(messages: Message[]): {
+  buildRequestParams(messages: APIMessages): {
     betaHeader: string
     body: { context_hint: { enabled: boolean } }
   } | null
-  onRequestError(error: unknown, messages: Message[]): HintRejectResult | null
+  onRequestError(error: unknown, messages: APIMessages): HintRejectResult | null
   classifyStreamError(error: unknown): boolean
   onStreamFallback(
-    messages: Message[],
+    messages: APIMessages,
     requestId: string | undefined,
   ): HintRejectResult | null
   strip(): void
@@ -156,7 +160,7 @@ export function createContextHintController(params: {
     },
     onRequestError(
       error: unknown,
-      messages: Message[],
+      messages: APIMessages,
     ): HintRejectResult | null {
       if (!requestParamsSent || disabled) return null
       const requestId = getErrorRequestId(error)
@@ -193,7 +197,7 @@ export function createContextHintController(params: {
       return true
     },
     onStreamFallback(
-      messages: Message[],
+      messages: APIMessages,
       requestId: string | undefined,
     ): HintRejectResult | null {
       const wasStreamError = streamErrorClassified

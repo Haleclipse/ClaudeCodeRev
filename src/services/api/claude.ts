@@ -1949,10 +1949,7 @@ async function* queryModel(
               messagesForAPI,
             )
             if (hintRetry) {
-              messagesForAPI = hintRetry.messages as (
-                | UserMessage
-                | AssistantMessage
-              )[]
+              messagesForAPI = hintRetry.messages
               thinkingClearLatched =
                 thinkingClearLatched || hintRetry.thinkingCleared
               consumedCacheEdits = null
@@ -2747,10 +2744,7 @@ async function* queryModel(
           streamRequestId ?? undefined,
         )
         if (hintFallback) {
-          messagesForAPI = hintFallback.messages as (
-            | UserMessage
-            | AssistantMessage
-          )[]
+          messagesForAPI = hintFallback.messages
           thinkingClearLatched =
             thinkingClearLatched || hintFallback.thinkingCleared
           consumedCacheEdits = null
