@@ -11,7 +11,7 @@ import {
   useAppStateStore,
   useSetAppState,
 } from '../state/AppState.js'
-import { useTaskRegistry } from './useTaskRegistry.js'
+import { useTaskRegistry } from '../state/useTaskRegistry.js'
 import { findToolByName } from '../Tool.js'
 import { isInProcessTeammateTask } from '../tasks/InProcessTeammateTask/types.js'
 import { getAllBaseTools } from '../tools.js'

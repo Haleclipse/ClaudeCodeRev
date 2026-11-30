@@ -1,6 +1,6 @@
 import { feature } from 'bun:bundle'
 import { useEffect, useRef } from 'react'
-import { useTaskRegistry } from './useTaskRegistry.js'
+import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
 import { getProjectRoot } from '../bootstrap/state.js'
 import { useAppStateStore, useSetAppState } from '../state/AppState.js'
 import { isTerminalTaskStatus } from '../Task.js'

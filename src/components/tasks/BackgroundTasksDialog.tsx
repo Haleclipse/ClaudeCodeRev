@@ -15,7 +15,7 @@ import {
   enterTeammateView,
   exitTeammateView,
 } from 'src/state/teammateViewHelpers.js'
-import { useTaskRegistry } from 'src/hooks/useTaskRegistry.js'
+import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
 import type { ToolUseContext } from 'src/Tool.js'
 import {
   DreamTask,

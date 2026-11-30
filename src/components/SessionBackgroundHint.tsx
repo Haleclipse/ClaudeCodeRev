@@ -10,7 +10,7 @@ import {
   useAppStateStore,
   useSetAppState,
 } from '../state/AppState.js'
-import { useTaskRegistry } from '../hooks/useTaskRegistry.js'
+import { useTaskRegistry } from '../state/useTaskRegistry.js'
 import {
   backgroundAll,
   hasForegroundTasks,

@@ -9,7 +9,7 @@ import {
   enterTeammateView,
   exitTeammateView,
 } from '../state/teammateViewHelpers.js'
-import { useTaskRegistry } from './useTaskRegistry.js'
+import { useTaskRegistry } from '../state/useTaskRegistry.js'
 import {
   getRunningTeammatesSorted,
   InProcessTeammateTask,
