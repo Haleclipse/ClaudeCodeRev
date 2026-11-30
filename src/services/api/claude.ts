@@ -1603,7 +1603,8 @@ async function* queryModel(
       thinkingConfig.type !== 'disabled' &&
       !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_THINKING)
     const thinkingDisplay = hasThinking
-      ? (thinkingConfig as { display?: ThinkingDisplay }).display
+      ? ((thinkingConfig as { display?: ThinkingDisplay }).display ??
+        undefined)
       : undefined
     let thinking: BetaMessageStreamParams['thinking'] | undefined = undefined
 
