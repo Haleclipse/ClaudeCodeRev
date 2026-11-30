@@ -3351,8 +3351,10 @@ export function REPL({
       abortController: AbortController,
       mainLoopModel: string,
     ): ProcessUserInputContext => {
-      // apiMetricsRef generation this context was built in (ant-only
-      // pushApiMetricsEntry drops entries from an older generation).
+      // apiMetricsRef generation this context was built in. Only the capture is
+      // visible in the external build; its use in the ant-only
+      // pushApiMetricsEntry below (dropping entries from an older generation)
+      // is inferred.
       const apiMetricsGeneration = apiMetricsGenerationRef.current
       // Read mutable values fresh from the store rather than closure-capturing
       // useAppState() snapshots. Same values today (closure is refreshed by the
@@ -6314,8 +6316,13 @@ export function REPL({
             <>
               <TeammateViewHeader />
               <MessageRatingProvider>
-              {/* deferMessages: Messages defers the list while streaming
-                  (keeps input responsive). placeholderElement echoes the
+              {/* deferMessages: bypass the deferred list when streaming text
+                  is showing, so the final message renders in the same frame
+                  streaming text clears, and when not loading, so there is no
+                  jitter gap where the spinner is gone but the answer hasn't
+                  appeared yet. Only reducedMotion users keep the deferred
+                  path (keeps input responsive) during loading.
+                  placeholderElement echoes the
                   submitted input until the list grows past
                   placeholderBaseline; hidden while a modal is showing (the
                   modal IS the command's UI) and when viewing an agent. */}

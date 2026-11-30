@@ -38,7 +38,7 @@ export type SessionExternalMetadata = {
   pending_action?: RequiresActionDetails | null
   // Opaque — typed at the emit site. Importing PostTurnSummaryOutput here
   // would leak the import path string into sdk.d.ts via agentSdkBridge's
-  // re-export of SessionStateValue.
+  // re-export of SessionState.
   post_turn_summary?: unknown
   // Mid-turn progress line from the forked-agent summarizer — fires every
   // ~5 steps / 2min so long-running turns still surface "what's happening
@@ -59,8 +59,9 @@ type SessionMetadataChangedListener = (
 type PermissionModeChangedListener = (mode: PermissionMode) => void
 
 /**
- * Session state tracker. StructuredIO owns an instance; print / main create
- * one per headless session and hand it to the AppState onChange and RemoteIO.
+ * Session state tracker. main creates one per headless session (StructuredIO
+ * creates its own when none is passed); it is handed to the AppState onChange
+ * and RemoteIO.
  */
 export class SessionState {
   onStateChanged?: SessionStateChangedListener

@@ -484,8 +484,9 @@ export function joinPromptValues(values: PromptValue[]): PromptValue {
  * Whether `next` can be batched into the same ask() call as `head`. Only
  * prompt-mode commands batch, and only when the workload tag matches (so the
  * combined turn is attributed correctly) and the isMeta flag matches (so a
- * proactive tick can't merge into a user prompt and lose its hidden-in-
- * transcript marking when the head is spread over the merged command).
+ * meta prompt, e.g. a scheduled tick, can't merge into a user prompt and lose
+ * its hidden-in-transcript marking when the head is spread over the merged
+ * command).
  */
 export function canBatchWith(
   head: QueuedCommand,
@@ -1146,8 +1147,8 @@ function runHeadlessStreaming(
   // Shift+Tab, ExitPlanMode dialog, /plan slash command, rewind, bridge
   // set_permission_mode, the query loop, stop_task — rather than the two
   // paths that previously went through a bespoke wrapper.
-  // The wrapper's body was fully redundant (it enqueued here AND called
-  // notifySessionMetadataChanged, both of which onChangeAppState now covers);
+  // The wrapper's body was fully redundant (it enqueued here AND sent the
+  // session metadata notification, both of which onChangeAppState now covers);
   // keeping it would double-emit status messages.
   structuredIO.sessionState.onPermissionModeChanged = newMode => {
     // Only emit for SDK-exposed modes.

@@ -427,7 +427,9 @@ export function createSubagentContext(
       ? parentContext.setToolPermissionContext
       : () => {},
     // Registries and slice setters are the parent's, so they reach the root
-    // store even when setAppState is a no-op.
+    // store even when setAppState is a no-op — otherwise async agents'
+    // background bash tasks are never registered and never killed (PPID=1
+    // zombie).
     taskRegistry: parentContext.taskRegistry,
     sessionHooksRegistry: parentContext.sessionHooksRegistry,
     setClassifierApprovals: parentContext.setClassifierApprovals,

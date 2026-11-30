@@ -81,7 +81,7 @@ export function handleMarketplaceError(error: unknown, action: string): never {
   cliError(`${figures.cross} Failed to ${action}: ${errorMessage(error)}`)
 }
 
-function formatValidationResult(result: ValidationResult): string[] {
+function printValidationResult(result: ValidationResult): string[] {
   const lines: string[] = []
   if (result.errors.length > 0) {
     lines.push(
@@ -146,11 +146,11 @@ export async function pluginValidateHandler(
   const lines = [
     `Validating ${result.fileType} manifest: ${result.filePath}`,
     '',
-    ...formatValidationResult(result),
+    ...printValidationResult(result),
   ]
   for (const r of contentResults) {
     lines.push(`Validating ${r.fileType}: ${r.filePath}`, '')
-    lines.push(...formatValidationResult(r))
+    lines.push(...printValidationResult(r))
   }
   lines.push(
     allSuccess

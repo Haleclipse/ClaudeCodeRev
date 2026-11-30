@@ -56,8 +56,8 @@ type PreviousState = {
   /** AFK_MODE_BETA_HEADER presence — should NOT break cache anymore
    *  (sticky-on latched in claude.ts). Tracked to verify the fix. */
   autoModeActive: boolean
-  /** Overage state flip — should NOT break cache anymore (eligibility is
-   *  latched session-stable in should1hCacheTTL). Tracked to verify the fix. */
+  /** Overage state flip — 1h TTL eligibility is evaluated per request in
+   *  should1hCacheTTL, so a flip is expected to change the cache TTL. */
   isUsingOverage: boolean
   /** Cache-editing beta header presence — should NOT break cache anymore
    *  (sticky-on latched in claude.ts). Tracked to verify the fix. */

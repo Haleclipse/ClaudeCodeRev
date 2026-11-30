@@ -152,9 +152,7 @@ export type BaseTextInputProps = {
 
   /**
    * Skip the text-level double-press escape handler. Set this when a
-   * keybinding context (e.g. Autocomplete) owns escape — the keybinding's
-   * stopImmediatePropagation can't shield the text input because child
-   * effects register useInput listeners before parent effects.
+   * keybinding context (e.g. Autocomplete) owns escape.
    */
   readonly disableEscapeDoublePress?: boolean
 

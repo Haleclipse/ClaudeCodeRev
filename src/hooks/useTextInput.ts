@@ -356,10 +356,6 @@ export function useTextInput({
       case key.escape:
         return () => {
           // Skip when a keybinding context (e.g. Autocomplete) owns escape.
-          // useKeybindings can't shield us via stopImmediatePropagation —
-          // BaseTextInput's useInput registers first (child effects fire
-          // before parent effects), so this handler has already run by the
-          // time the keybinding's handler stops propagation.
           if (disableEscapeDoublePress) return cursor
           handleEscape()
           // Return the current cursor unchanged - handleEscape manages state internally

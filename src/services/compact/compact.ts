@@ -469,7 +469,7 @@ export function buildPostCompactMessages(result: CompactionResult): Message[] {
  * the loader uses this to patch head→anchor and anchor's-other-children→tail.
  *
  * `anchorUuid` = what sits immediately before keep[0] in the desired chain:
- *   - suffix-preserving (reactive/session-memory): last summary message
+ *   - suffix-preserving (reactive): last summary message
  *   - prefix-preserving (partial compact): the boundary itself
  */
 export function annotateBoundaryWithPreservedSegment(

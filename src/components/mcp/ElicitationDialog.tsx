@@ -69,7 +69,7 @@ function resetTypeahead(ta: {
 /**
  * Isolated spinner glyph for a field that is being resolved asynchronously.
  * Owns its own 80ms animation timer so ticks only re-render this tiny leaf,
- * not the entire ElicitationFormDialog (~1200 lines + renderFormFields).
+ * not the entire ElicitationFormDialog (~1200 lines + ElicitationFormFields).
  * Mounted/unmounted by the parent via the `isResolving` condition.
  *
  * Not using the shared <Spinner /> from ../Spinner.js: that one renders in a

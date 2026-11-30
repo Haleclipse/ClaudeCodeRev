@@ -82,8 +82,8 @@ export function getTelemetryPluginScope(
 
 /**
  * skill_source / skill_loaded_from / skill_kind telemetry fields, each only
- * when its value is set. Shared by tengu_skill_loaded, tengu_input_command
- * and tengu_slash_command_forked.
+ * when its value is set. Shared by tengu_skill_loaded, tengu_input_command,
+ * tengu_slash_command_forked and tengu_skill_tool_invocation.
  */
 export function buildSkillTelemetryFields(
   source: string | undefined,

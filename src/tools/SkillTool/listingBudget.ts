@@ -8,8 +8,9 @@ export const CHARS_PER_TOKEN = 4
 export const DEFAULT_CHAR_BUDGET = 8_000 // Fallback: 1% of 200k × 4
 
 // Default per-entry hard cap (skillListingMaxDescChars). The listing is for
-// discovery only — the Skill tool loads full content on invoke. Applies to all
-// entries, including bundled.
+// discovery only — the Skill tool loads full content on invoke, so verbose
+// whenToUse strings waste turn-1 cache_creation tokens without improving match
+// rate. Applies to all entries, including bundled.
 export const MAX_LISTING_DESC_CHARS = 1536
 
 export const MIN_DESC_LENGTH = 20

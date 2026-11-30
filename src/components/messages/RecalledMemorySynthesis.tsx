@@ -114,7 +114,7 @@ export function RecalledMemorySynthesis({
               <Box minWidth={2}>
                 <Text color="remember">{TEARDROP_ASTERISK}</Text>
               </Box>
-              {/* Constant false in O105 (gated content not visible) */}
+              {/* Gated; constant false in this build */}
               {false}
               <Text bold color="remember">
                 Recalled from memory

@@ -636,7 +636,7 @@ type GroupAccumulator = {
   nonMemSearchArgs: string[]
   /** Most recently added non-memory operation, pre-formatted for display */
   latestDisplayHint: string | undefined
-  // MCP tool calls (tracked separately so display says "Queried slack" not "Read N files")
+  // MCP tool calls (tracked separately so display says "Called slack" not "Read N files")
   mcpCallCount?: number
   mcpServerNames?: Set<string>
   // Bash commands that aren't search/read (tracked separately for "Ran N bash commands")
@@ -838,8 +838,8 @@ export function collapseReadSearchGroups(
         // Hidden from the default view but still shown in verbose mode
         // (Ctrl+O) via the groupMessages iteration in CollapsedReadSearchContent.
       } else if (toolInfo.mcpServerName) {
-        // MCP search/read — counted separately so the summary says
-        // "Queried slack N times" instead of "Read N files".
+        // MCP calls — counted separately so the summary says
+        // "Called slack N times" instead of "Read N files".
         const count = countToolUses(msg)
         currentGroup.mcpCallCount = (currentGroup.mcpCallCount ?? 0) + count
         currentGroup.mcpServerNames?.add(toolInfo.mcpServerName)
