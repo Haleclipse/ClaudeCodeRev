@@ -967,7 +967,7 @@ const PluginManifestSettingsSchema = lazySchema(() =>
       .optional()
       .describe(
         'Settings to merge when plugin is enabled. ' +
-          'Only allowlisted keys are kept (currently: agent, subagentStatusLine)',
+          'Only keys in PLUGIN_SETTINGS_KEYS (pluginSettingsKeys.ts) are kept',
       ),
   }),
 )
@@ -1506,43 +1506,6 @@ export const DependencyRefSchema = lazySchema(() =>
       })
       .loose()
       .transform(o => (o.marketplace ? `${o.name}@${o.marketplace}` : o.name)),
-  ]),
-)
-
-/**
- * Schema for plugin reference in settings (repo or user level)
- *
- * Can be either:
- * - Simple string: "plugin-name@marketplace-name"
- * - Object with additional configuration
- *
- * The plugin source (npm, git, local) is defined in the marketplace entry itself,
- * not in the plugin reference.
- *
- * Examples:
- * - "code-formatter@anthropic-tools"
- * - "db-assistant@company-internal"
- * - { id: "formatter@tools", version: "^2.0.0", required: true }
- */
-export const SettingsPluginEntrySchema = lazySchema(() =>
-  z.union([
-    // Simple format: "plugin@marketplace"
-    PluginIdSchema(),
-    // Extended format with configuration
-    z.object({
-      id: PluginIdSchema().describe(
-        'Plugin identifier (e.g., "formatter@tools")',
-      ),
-      version: z
-        .string()
-        .optional()
-        .describe('Version constraint (e.g., "^2.0.0")'),
-      required: z.boolean().optional().describe('If true, cannot be disabled'),
-      config: z
-        .record(z.string(), z.unknown())
-        .optional()
-        .describe('Plugin-specific configuration'),
-    }),
   ]),
 )
 

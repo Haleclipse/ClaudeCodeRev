@@ -255,6 +255,14 @@ export function logPluginsEnabledForSession(
       has_mcp: plugin.mcpServers !== undefined,
       has_lsp: plugin.lspServers !== undefined,
       has_hooks: plugin.hooksConfig !== undefined,
+      has_settings: plugin.settings !== undefined,
+      ...(plugin.settings && {
+        settings_keys: Object.keys(plugin.settings)
+          .sort()
+          .join(
+            ',',
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(plugin.manifest.version && {
         version: plugin.manifest
           .version as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

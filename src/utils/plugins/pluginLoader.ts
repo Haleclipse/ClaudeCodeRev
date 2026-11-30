@@ -115,6 +115,7 @@ import { installPluginDependencies } from './pluginDependencies.js'
 import { getPluginSeedDirs, getPluginsDirectory } from './pluginDirectories.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
 import { validatePathWithinBase } from './pluginInstallationHelpers.js'
+import { PLUGIN_SETTINGS_KEYS } from './pluginSettingsKeys.js'
 import { calculatePluginVersion } from './pluginVersioning.js'
 import {
   type CommandMetadata,
@@ -1922,7 +1923,7 @@ export async function createPluginFromPath(
 
   // Step 7: Load plugin settings
   // Settings can come from settings.json in the plugin directory or from manifest.settings
-  // Only allowlisted keys are kept (currently: agent, subagentStatusLine)
+  // Only keys in PLUGIN_SETTINGS_KEYS are kept
   const pluginSettings = await loadPluginSettings(pluginPath, manifest)
   if (pluginSettings) {
     plugin.settings = pluginSettings
@@ -1937,10 +1938,11 @@ export async function createPluginFromPath(
  */
 const PluginSettingsSchema = lazySchema(() =>
   SettingsSchema()
-    .pick({
-      agent: true,
-      subagentStatusLine: true,
-    })
+    .pick(
+      Object.fromEntries(PLUGIN_SETTINGS_KEYS.map(k => [k, true])) as {
+        [K in (typeof PLUGIN_SETTINGS_KEYS)[number]]: true
+      },
+    )
     .strip(),
 )
 

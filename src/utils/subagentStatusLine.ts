@@ -13,7 +13,7 @@ import { createBaseHookInput, shouldSkipHookDueToTrust } from './hooks.js'
 import { lazySchema } from './lazySchema.js'
 import { getPlatform } from './platform.js'
 import {
-  getSettings_DEPRECATED,
+  getPluginScopedSetting,
   getSettingsForSource,
 } from './settings/settings.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
@@ -73,7 +73,7 @@ function getTaskLabel(task: TaskState): string | undefined {
 export function getSubagentStatusLineCommand(): string | undefined {
   const config = shouldAllowManagedHooksOnly()
     ? getSettingsForSource('policySettings')?.subagentStatusLine
-    : getSettings_DEPRECATED()?.subagentStatusLine
+    : getPluginScopedSetting('subagentStatusLine')
   return config?.type === 'command' ? config.command : undefined
 }
 

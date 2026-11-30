@@ -8,6 +8,10 @@ import {
   getOriginalCwd,
   getUseCoworkPlugins,
 } from '../../bootstrap/state.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { getRemoteManagedSettingsSyncFromCache } from '../../services/remoteManagedSettings/syncCacheState.js'
 import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
@@ -39,6 +43,7 @@ import {
   getCachedSettingsForSource,
   getPluginSettingsBase,
   getSessionSettingsCache,
+  isPluginSettingsBaseSet,
   resetSettingsCache,
   setCachedParsedFile,
   setCachedSettingsForSource,
@@ -869,6 +874,23 @@ export function getInitialSettings(): SettingsJson {
  * @deprecated Use getInitialSettings() instead. This alias exists for backwards compatibility.
  */
 export const getSettings_DEPRECATED = getInitialSettings
+
+/**
+ * Reads a single key from the merged settings. Reports
+ * tengu_plugin_settings_premature_read when the plugin settings base has not
+ * been set yet.
+ */
+export function getPluginScopedSetting<K extends keyof SettingsJson>(
+  key: K,
+): SettingsJson[K] {
+  if (!isPluginSettingsBaseSet()) {
+    logEvent('tengu_plugin_settings_premature_read', {
+      key: key as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  }
+  const { settings } = getSettingsWithErrors()
+  return (settings || {})[key]
+}
 
 export type SettingsWithSources = {
   effective: SettingsJson
