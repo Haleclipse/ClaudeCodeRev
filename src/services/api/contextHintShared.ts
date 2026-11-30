@@ -35,7 +35,9 @@ export function isUnknownBetaHeaderError(error: unknown): boolean {
   if (!(error instanceof APIError)) return false
   if (error.status !== 400) return false
   const message = error.message ?? ''
-  return message.includes('Unexpected value') && message.includes('anthropic-beta')
+  return (
+    message.includes('Unexpected value') && message.includes('anthropic-beta')
+  )
 }
 
 export function getErrorRequestId(error: unknown): string | undefined {

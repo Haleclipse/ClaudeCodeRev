@@ -57,7 +57,10 @@ export function applyHintEdits(
     thinkingCleared = true
     let thinkingChars = 0
     for (const message of messages) {
-      if (message.type !== 'assistant' || !Array.isArray(message.message.content)) {
+      if (
+        message.type !== 'assistant' ||
+        !Array.isArray(message.message.content)
+      ) {
         continue
       }
       for (const block of message.message.content) {
@@ -175,7 +178,11 @@ export function createContextHintController(params: {
       if (isUnknownBetaHeaderError(error)) {
         disabled = true
         logContextHintBusyFallback(requestId, 400)
-        return { messages, clearedIds: EMPTY_CLEARED_IDS, thinkingCleared: false }
+        return {
+          messages,
+          clearedIds: EMPTY_CLEARED_IDS,
+          thinkingCleared: false,
+        }
       }
       if (isContextHintConflictError(error)) {
         disabled = true

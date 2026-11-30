@@ -729,7 +729,10 @@ async function* queryLoop(
               },
               onHintCleared: ids => {
                 toolUseContext.applyHintClears?.(ids)
-                messagesForQuery = applyClearedToolResults(messagesForQuery, ids)
+                messagesForQuery = applyClearedToolResults(
+                  messagesForQuery,
+                  ids,
+                )
               },
               querySource,
               agents: toolUseContext.options.agentDefinitions.activeAgents,

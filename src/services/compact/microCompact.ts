@@ -119,7 +119,10 @@ export function pinCacheEdits(
   block: import('./cachedMicrocompact.js').CacheEditsBlock,
 ): void {
   if (microcompactState.cachedMCState) {
-    microcompactState.cachedMCState.pinnedEdits.push({ userMessageIndex, block })
+    microcompactState.cachedMCState.pinnedEdits.push({
+      userMessageIndex,
+      block,
+    })
   }
 }
 

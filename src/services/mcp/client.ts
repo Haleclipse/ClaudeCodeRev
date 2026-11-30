@@ -3338,7 +3338,10 @@ async function callMCPTool({
     // Set up progress logging for long-running tools (every 30 seconds)
     progressInterval = setInterval(() => {
       const elapsedSeconds = Math.floor((Date.now() - toolStartTime) / 1000)
-      logMCPDebug(name, `Tool '${tool}' still running (${elapsedSeconds}s elapsed)`)
+      logMCPDebug(
+        name,
+        `Tool '${tool}' still running (${elapsedSeconds}s elapsed)`,
+      )
       if (
         transportErrorState &&
         transportErrorState.lastErrorAt > toolStartTime &&
