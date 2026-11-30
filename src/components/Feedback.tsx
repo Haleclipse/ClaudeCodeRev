@@ -437,7 +437,10 @@ export function Feedback({
                 }
               }}
               columns={textInputColumns}
-              onSubmit={() => setStep('consent')}
+              onSubmit={() => {
+                setError(null)
+                setStep('consent')
+              }}
               onExitMessage={() =>
                 onDone('Feedback cancelled', { display: 'system' })
               }
