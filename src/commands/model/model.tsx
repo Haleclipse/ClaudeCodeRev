@@ -144,7 +144,7 @@ function ModelPickerWrapper({
 
   if (pendingSwitch) {
     return (
-      <ModelSwitchConfirm
+      <CacheMissWarningDialog
         toModel={pendingSwitch.model}
         onConfirm={() =>
           applyModelSelection(pendingSwitch.model, pendingSwitch.effort)
@@ -292,7 +292,7 @@ function SetModelAndClose({
   return null
 }
 
-function ModelSwitchConfirm({
+export function CacheMissWarningDialog({
   toModel,
   onConfirm,
   onCancel,
