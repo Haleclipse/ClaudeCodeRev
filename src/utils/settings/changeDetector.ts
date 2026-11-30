@@ -11,6 +11,7 @@ import {
   hasBlockingResult,
 } from '../hooks.js'
 import { logError } from '../log.js'
+import { createSignal } from '../signal.js'
 import { jsonStringify } from '../slowOperations.js'
 import { SETTING_SOURCES, type SettingSource } from './constants.js'
 import { clearInternalWrites, consumeInternalWrite } from './internalWrites.js'
@@ -63,114 +64,310 @@ const MDM_POLL_INTERVAL_MS = 30 * 60 * 1000 // 30 minutes
 const DELETION_GRACE_MS =
   FILE_STABILITY_THRESHOLD_MS + FILE_STABILITY_POLL_INTERVAL_MS + 200
 
-let watcher: FSWatcher | null = null
-let mdmPollTimer: ReturnType<typeof setInterval> | null = null
-let lastMdmSnapshot: string | null = null
-let initialized = false
-let disposed = false
-const pendingDeletions = new Map<string, ReturnType<typeof setTimeout>>()
-
-// Test overrides for timing constants
-let testOverrides: {
+export type SettingsChangeDetectorOptions = {
   stabilityThreshold?: number
   pollInterval?: number
   mdmPollInterval?: number
   deletionGrace?: number
-} | null = null
+}
 
 /**
- * Initialize file watching
+ * Create a settings change detector. Options override the timing constants
+ * (for faster test execution). The detector re-emits the global settings
+ * change signal (see settingsChanged.ts) to its own subscribers, so
+ * programmatic writes through updateSettingsForSource reach them too.
  */
-export async function initialize(): Promise<void> {
-  if (getIsRemoteMode()) return
-  if (initialized || disposed) return
-  initialized = true
-
-  // Start MDM poll for registry/plist changes (independent of filesystem watching)
-  startMdmPoll()
-
-  // Register cleanup to properly dispose during graceful shutdown
-  registerCleanup(dispose)
-
-  const { dirs, settingsFiles, dropInDir } = await getWatchTargets()
-  if (disposed) return // dispose() ran during the await
-  if (dirs.length === 0) return
-
-  logForDebugging(
-    `Watching for changes in setting files ${[...settingsFiles].join(', ')}...${dropInDir ? ` and drop-in directory ${dropInDir}` : ''}`,
+export function createSettingsChangeDetector(
+  options?: SettingsChangeDetectorOptions,
+) {
+  const stabilityThreshold =
+    options?.stabilityThreshold ?? FILE_STABILITY_THRESHOLD_MS
+  const pollInterval = options?.pollInterval ?? FILE_STABILITY_POLL_INTERVAL_MS
+  const mdmPollInterval = options?.mdmPollInterval ?? MDM_POLL_INTERVAL_MS
+  const deletionGrace = options?.deletionGrace ?? DELETION_GRACE_MS
+  const changed = createSignal<[source: SettingSource]>()
+  const unsubscribeGlobal = settingsChanged.subscribe(source =>
+    changed.emit(source),
   )
+  let watcher: FSWatcher | null = null
+  let mdmPollTimer: ReturnType<typeof setInterval> | null = null
+  let lastMdmSnapshot: string | null = null
+  let initialized = false
+  let disposed = false
+  const pendingDeletions = new Map<string, ReturnType<typeof setTimeout>>()
+  let unregisterCleanup: (() => void) | null = null
 
-  watcher = chokidar.watch(dirs, {
-    persistent: true,
-    ignoreInitial: true,
-    depth: 0, // Only watch immediate children, not subdirectories
-    awaitWriteFinish: {
-      stabilityThreshold:
-        testOverrides?.stabilityThreshold ?? FILE_STABILITY_THRESHOLD_MS,
-      pollInterval:
-        testOverrides?.pollInterval ?? FILE_STABILITY_POLL_INTERVAL_MS,
-    },
-    ignored: (path, stats) => {
-      // Ignore special file types (sockets, FIFOs, devices) - they cannot be watched
-      // and will error with EOPNOTSUPP on macOS.
-      if (stats && !stats.isFile() && !stats.isDirectory()) return true
-      // Ignore .git directories
-      if (path.split(/[/\\]/).some(dir => dir === '.git')) return true
-      // Allow directories (chokidar needs them for directory-level watching)
-      // and paths without stats (chokidar's initial check before stat)
-      if (!stats || stats.isDirectory()) return false
-      // Only watch known settings files, ignore everything else in the directory
-      // Note: chokidar normalizes paths to forward slashes on Windows, so we
-      // normalize back to native format for comparison
-      const normalized = platformPath.normalize(path)
-      if (settingsFiles.has(normalized)) return false
-      // Also accept .json files inside the managed-settings.d/ drop-in directory
-      if (
-        dropInDir &&
-        normalized.startsWith(dropInDir + platformPath.sep) &&
-        normalized.endsWith('.json')
-      ) {
-        return false
-      }
-      return true
-    },
-    // Additional options for stability
-    ignorePermissionErrors: true,
-    usePolling: false, // Use native file system events
-    atomic: true, // Handle atomic writes better
-  })
+  /**
+   * Initialize file watching
+   */
+  async function initialize(): Promise<void> {
+    if (getIsRemoteMode()) return
+    if (initialized || disposed) return
+    initialized = true
 
-  watcher.on('change', handleChange)
-  watcher.on('unlink', handleDelete)
-  watcher.on('add', handleAdd)
-}
+    // Start MDM poll for registry/plist changes (independent of filesystem watching)
+    startMdmPoll()
 
-/**
- * Clean up file watcher. Returns a promise that resolves when chokidar's
- * close() settles — callers that need the watcher fully stopped before
- * removing the watched directory (e.g. test teardown) must await this.
- * Fire-and-forget is still valid where timing doesn't matter.
- */
-export function dispose(): Promise<void> {
-  disposed = true
-  if (mdmPollTimer) {
-    clearInterval(mdmPollTimer)
-    mdmPollTimer = null
+    // Register cleanup to properly dispose during graceful shutdown
+    unregisterCleanup = registerCleanup(dispose)
+
+    const { dirs, settingsFiles, dropInDir } = await getWatchTargets()
+    if (disposed) return // dispose() ran during the await
+    if (dirs.length === 0) return
+
+    logForDebugging(
+      `Watching for changes in setting files ${[...settingsFiles].join(', ')}...${dropInDir ? ` and drop-in directory ${dropInDir}` : ''}`,
+    )
+
+    watcher = chokidar.watch(dirs, {
+      persistent: true,
+      ignoreInitial: true,
+      depth: 0, // Only watch immediate children, not subdirectories
+      awaitWriteFinish: {
+        stabilityThreshold,
+        pollInterval,
+      },
+      ignored: (path, stats) => {
+        // Ignore special file types (sockets, FIFOs, devices) - they cannot be watched
+        // and will error with EOPNOTSUPP on macOS.
+        if (stats && !stats.isFile() && !stats.isDirectory()) return true
+        // Ignore .git directories
+        if (path.split(/[/\\]/).some(dir => dir === '.git')) return true
+        // Allow directories (chokidar needs them for directory-level watching)
+        // and paths without stats (chokidar's initial check before stat)
+        if (!stats || stats.isDirectory()) return false
+        // Only watch known settings files, ignore everything else in the directory
+        // Note: chokidar normalizes paths to forward slashes on Windows, so we
+        // normalize back to native format for comparison
+        const normalized = platformPath.normalize(path)
+        if (settingsFiles.has(normalized)) return false
+        // Also accept .json files inside the managed-settings.d/ drop-in directory
+        if (
+          dropInDir &&
+          normalized.startsWith(dropInDir + platformPath.sep) &&
+          normalized.endsWith('.json')
+        ) {
+          return false
+        }
+        return true
+      },
+      // Additional options for stability
+      ignorePermissionErrors: true,
+      usePolling: false, // Use native file system events
+      atomic: true, // Handle atomic writes better
+    })
+
+    watcher.on('change', handleChange)
+    watcher.on('unlink', handleDelete)
+    watcher.on('add', handleAdd)
   }
-  for (const timer of pendingDeletions.values()) clearTimeout(timer)
-  pendingDeletions.clear()
-  lastMdmSnapshot = null
-  clearInternalWrites()
-  settingsChanged.clear()
-  const w = watcher
-  watcher = null
-  return w ? w.close() : Promise.resolve()
-}
 
-/**
- * Subscribe to settings changes
- */
-export const subscribe = settingsChanged.subscribe
+  /**
+   * Clean up file watcher. Returns a promise that resolves when chokidar's
+   * close() settles — callers that need the watcher fully stopped before
+   * removing the watched directory (e.g. test teardown) must await this.
+   * Fire-and-forget is still valid where timing doesn't matter.
+   */
+  function dispose(): Promise<void> {
+    disposed = true
+    if (unregisterCleanup) {
+      unregisterCleanup()
+      unregisterCleanup = null
+    }
+    if (mdmPollTimer) {
+      clearInterval(mdmPollTimer)
+      mdmPollTimer = null
+    }
+    for (const timer of pendingDeletions.values()) clearTimeout(timer)
+    pendingDeletions.clear()
+    lastMdmSnapshot = null
+    clearInternalWrites()
+    unsubscribeGlobal()
+    changed.clear()
+    const w = watcher
+    watcher = null
+    return w ? w.close() : Promise.resolve()
+  }
+
+  function handleChange(path: string): void {
+    const source = getSourceForPath(path)
+    if (!source) return
+
+    // If a deletion was pending for this path (delete-and-recreate pattern),
+    // cancel the deletion — we'll process this as a change instead.
+    const pendingTimer = pendingDeletions.get(path)
+    if (pendingTimer) {
+      clearTimeout(pendingTimer)
+      pendingDeletions.delete(path)
+      logForDebugging(
+        `Cancelled pending deletion of ${path} — file was recreated`,
+      )
+    }
+
+    // Check if this was an internal write
+    if (consumeInternalWrite(path, INTERNAL_WRITE_WINDOW_MS)) {
+      return
+    }
+
+    logForDebugging(`Detected change to ${path}`)
+
+    // Fire ConfigChange hook first — if blocked (exit code 2 or decision: 'block'),
+    // skip applying the change to the session
+    void executeConfigChangeHooks(
+      settingSourceToConfigChangeSource(source),
+      path,
+    ).then(results => {
+      if (hasBlockingResult(results)) {
+        logForDebugging(`ConfigChange hook blocked change to ${path}`)
+        return
+      }
+      fanOut(source)
+    })
+  }
+
+  /**
+   * Handle a file being re-added (e.g. after a delete-and-recreate). Cancels any
+   * pending deletion grace timer and treats the event as a change.
+   */
+  function handleAdd(path: string): void {
+    if (!getSourceForPath(path)) return
+
+    // Cancel any pending deletion — the file is back
+    const pendingTimer = pendingDeletions.get(path)
+    if (pendingTimer) {
+      clearTimeout(pendingTimer)
+      pendingDeletions.delete(path)
+      logForDebugging(
+        `Cancelled pending deletion of ${path} — file was re-added`,
+      )
+    }
+
+    // Treat as a change (re-read settings)
+    handleChange(path)
+  }
+
+  /**
+   * Handle a file being deleted. Uses a grace period to absorb delete-and-recreate
+   * patterns (e.g. auto-updater, another session starting up). If the file is
+   * recreated within the grace period (detected via 'add' or 'change' event),
+   * the deletion is cancelled and treated as a normal change instead.
+   */
+  function handleDelete(path: string): void {
+    const source = getSourceForPath(path)
+    if (!source) return
+
+    logForDebugging(`Detected deletion of ${path}`)
+
+    // If there's already a pending deletion for this path, let it run
+    if (pendingDeletions.has(path)) return
+
+    const timer = setTimeout(processDeletion, deletionGrace, path, source)
+    pendingDeletions.set(path, timer)
+  }
+
+  function processDeletion(path: string, source: SettingSource): void {
+    pendingDeletions.delete(path)
+
+    // Fire ConfigChange hook first — if blocked, skip applying the deletion
+    void executeConfigChangeHooks(
+      settingSourceToConfigChangeSource(source),
+      path,
+    ).then(results => {
+      if (hasBlockingResult(results)) {
+        logForDebugging(`ConfigChange hook blocked deletion of ${path}`)
+        return
+      }
+      fanOut(source)
+    })
+  }
+
+  /**
+   * Start polling for MDM settings changes (registry/plist).
+   * Takes a snapshot of current MDM settings and compares on each tick.
+   */
+  function startMdmPoll(): void {
+    // Capture initial snapshot (includes both admin MDM and user-writable HKCU)
+    const initial = getMdmSettings()
+    const initialHkcu = getHkcuSettings()
+    lastMdmSnapshot = jsonStringify({
+      mdm: initial.settings,
+      hkcu: initialHkcu.settings,
+    })
+
+    mdmPollTimer = setInterval(() => {
+      if (disposed) return
+
+      void (async () => {
+        try {
+          const { mdm: current, hkcu: currentHkcu } = await refreshMdmSettings()
+          if (disposed) return
+
+          const currentSnapshot = jsonStringify({
+            mdm: current.settings,
+            hkcu: currentHkcu.settings,
+          })
+
+          if (currentSnapshot !== lastMdmSnapshot) {
+            lastMdmSnapshot = currentSnapshot
+            // Update the cache so sync readers pick up new values
+            setMdmSettingsCache(current, currentHkcu)
+            logForDebugging('Detected MDM settings change via poll')
+            fanOut('policySettings')
+          }
+        } catch (error) {
+          logForDebugging(`MDM poll error: ${errorMessage(error)}`)
+        }
+      })()
+    }, mdmPollInterval)
+
+    // Don't let the timer keep the process alive
+    mdmPollTimer.unref()
+  }
+
+  /**
+   * Reset the settings cache, then notify all listeners.
+   *
+   * The cache reset MUST happen here (single producer), not in each listener
+   * (N consumers). Previously, listeners like useSettingsChange and
+   * applySettingsChange reset defensively because some notification paths
+   * (file-watch at :289/340, MDM poll at :385) did not reset before iterating
+   * listeners. That defense caused N-way thrashing when N listeners were
+   * subscribed: each listener cleared the cache, re-read from disk (populating
+   * it), then the next listener cleared it again — N full disk reloads per
+   * notification. Profile showed 5 loadSettingsFromDisk calls in 12ms when
+   * remote managed settings resolved at startup.
+   *
+   * With the reset centralized here, one notification = one disk reload: the
+   * first listener to call getSettingsWithErrors() pays the miss and
+   * repopulates; all subsequent listeners hit the cache.
+   */
+  function fanOut(source: SettingSource): void {
+    resetSettingsCache()
+    try {
+      changed.emit(source)
+    } catch (error) {
+      for (const e of error instanceof AggregateError ? error.errors : [error])
+        logError(e)
+    }
+  }
+
+  /**
+   * Manually notify listeners of a settings change.
+   * Used for programmatic settings changes (e.g., remote managed settings refresh)
+   * that don't involve file system changes.
+   */
+  function notifyChange(source: SettingSource): void {
+    logForDebugging(`Programmatic settings change notification for ${source}`)
+    fanOut(source)
+  }
+
+  return {
+    initialize,
+    dispose,
+    subscribe: changed.subscribe,
+    notifyChange,
+  }
+}
 
 /**
  * Collect settings file paths and their deduplicated parent directories to watch.
@@ -265,100 +462,6 @@ function settingSourceToConfigChangeSource(
   }
 }
 
-function handleChange(path: string): void {
-  const source = getSourceForPath(path)
-  if (!source) return
-
-  // If a deletion was pending for this path (delete-and-recreate pattern),
-  // cancel the deletion — we'll process this as a change instead.
-  const pendingTimer = pendingDeletions.get(path)
-  if (pendingTimer) {
-    clearTimeout(pendingTimer)
-    pendingDeletions.delete(path)
-    logForDebugging(
-      `Cancelled pending deletion of ${path} — file was recreated`,
-    )
-  }
-
-  // Check if this was an internal write
-  if (consumeInternalWrite(path, INTERNAL_WRITE_WINDOW_MS)) {
-    return
-  }
-
-  logForDebugging(`Detected change to ${path}`)
-
-  // Fire ConfigChange hook first — if blocked (exit code 2 or decision: 'block'),
-  // skip applying the change to the session
-  void executeConfigChangeHooks(
-    settingSourceToConfigChangeSource(source),
-    path,
-  ).then(results => {
-    if (hasBlockingResult(results)) {
-      logForDebugging(`ConfigChange hook blocked change to ${path}`)
-      return
-    }
-    fanOut(source)
-  })
-}
-
-/**
- * Handle a file being re-added (e.g. after a delete-and-recreate). Cancels any
- * pending deletion grace timer and treats the event as a change.
- */
-function handleAdd(path: string): void {
-  const source = getSourceForPath(path)
-  if (!source) return
-
-  // Cancel any pending deletion — the file is back
-  const pendingTimer = pendingDeletions.get(path)
-  if (pendingTimer) {
-    clearTimeout(pendingTimer)
-    pendingDeletions.delete(path)
-    logForDebugging(`Cancelled pending deletion of ${path} — file was re-added`)
-  }
-
-  // Treat as a change (re-read settings)
-  handleChange(path)
-}
-
-/**
- * Handle a file being deleted. Uses a grace period to absorb delete-and-recreate
- * patterns (e.g. auto-updater, another session starting up). If the file is
- * recreated within the grace period (detected via 'add' or 'change' event),
- * the deletion is cancelled and treated as a normal change instead.
- */
-function handleDelete(path: string): void {
-  const source = getSourceForPath(path)
-  if (!source) return
-
-  logForDebugging(`Detected deletion of ${path}`)
-
-  // If there's already a pending deletion for this path, let it run
-  if (pendingDeletions.has(path)) return
-
-  const timer = setTimeout(
-    (p, src) => {
-      pendingDeletions.delete(p)
-
-      // Fire ConfigChange hook first — if blocked, skip applying the deletion
-      void executeConfigChangeHooks(
-        settingSourceToConfigChangeSource(src),
-        p,
-      ).then(results => {
-        if (hasBlockingResult(results)) {
-          logForDebugging(`ConfigChange hook blocked deletion of ${p}`)
-          return
-        }
-        fanOut(src)
-      })
-    },
-    testOverrides?.deletionGrace ?? DELETION_GRACE_MS,
-    path,
-    source,
-  )
-  pendingDeletions.set(path, timer)
-}
-
 function getSourceForPath(path: string): SettingSource | undefined {
   // Normalize path because chokidar uses forward slashes on Windows
   const normalizedPath = platformPath.normalize(path)
@@ -374,120 +477,4 @@ function getSourceForPath(path: string): SettingSource | undefined {
   )
 }
 
-/**
- * Start polling for MDM settings changes (registry/plist).
- * Takes a snapshot of current MDM settings and compares on each tick.
- */
-function startMdmPoll(): void {
-  // Capture initial snapshot (includes both admin MDM and user-writable HKCU)
-  const initial = getMdmSettings()
-  const initialHkcu = getHkcuSettings()
-  lastMdmSnapshot = jsonStringify({
-    mdm: initial.settings,
-    hkcu: initialHkcu.settings,
-  })
-
-  mdmPollTimer = setInterval(() => {
-    if (disposed) return
-
-    void (async () => {
-      try {
-        const { mdm: current, hkcu: currentHkcu } = await refreshMdmSettings()
-        if (disposed) return
-
-        const currentSnapshot = jsonStringify({
-          mdm: current.settings,
-          hkcu: currentHkcu.settings,
-        })
-
-        if (currentSnapshot !== lastMdmSnapshot) {
-          lastMdmSnapshot = currentSnapshot
-          // Update the cache so sync readers pick up new values
-          setMdmSettingsCache(current, currentHkcu)
-          logForDebugging('Detected MDM settings change via poll')
-          fanOut('policySettings')
-        }
-      } catch (error) {
-        logForDebugging(`MDM poll error: ${errorMessage(error)}`)
-      }
-    })()
-  }, testOverrides?.mdmPollInterval ?? MDM_POLL_INTERVAL_MS)
-
-  // Don't let the timer keep the process alive
-  mdmPollTimer.unref()
-}
-
-/**
- * Reset the settings cache, then notify all listeners.
- *
- * The cache reset MUST happen here (single producer), not in each listener
- * (N consumers). Previously, listeners like useSettingsChange and
- * applySettingsChange reset defensively because some notification paths
- * (file-watch at :289/340, MDM poll at :385) did not reset before iterating
- * listeners. That defense caused N-way thrashing when N listeners were
- * subscribed: each listener cleared the cache, re-read from disk (populating
- * it), then the next listener cleared it again — N full disk reloads per
- * notification. Profile showed 5 loadSettingsFromDisk calls in 12ms when
- * remote managed settings resolved at startup.
- *
- * With the reset centralized here, one notification = one disk reload: the
- * first listener to call getSettingsWithErrors() pays the miss and
- * repopulates; all subsequent listeners hit the cache.
- */
-function fanOut(source: SettingSource): void {
-  resetSettingsCache()
-  try {
-    settingsChanged.emit(source)
-  } catch (error) {
-    for (const e of error instanceof AggregateError ? error.errors : [error])
-      logError(e)
-  }
-}
-
-/**
- * Manually notify listeners of a settings change.
- * Used for programmatic settings changes (e.g., remote managed settings refresh)
- * that don't involve file system changes.
- */
-export function notifyChange(source: SettingSource): void {
-  logForDebugging(`Programmatic settings change notification for ${source}`)
-  fanOut(source)
-}
-
-/**
- * Reset internal state for testing purposes only.
- * This allows re-initialization after dispose().
- * Optionally accepts timing overrides for faster test execution.
- *
- * Closes the watcher and returns the close promise so preload's afterEach
- * can await it BEFORE nuking perTestSettingsDir. Without this, chokidar's
- * pending awaitWriteFinish poll fires on the deleted dir → ENOENT (#25253).
- */
-export function resetForTesting(overrides?: {
-  stabilityThreshold?: number
-  pollInterval?: number
-  mdmPollInterval?: number
-  deletionGrace?: number
-}): Promise<void> {
-  if (mdmPollTimer) {
-    clearInterval(mdmPollTimer)
-    mdmPollTimer = null
-  }
-  for (const timer of pendingDeletions.values()) clearTimeout(timer)
-  pendingDeletions.clear()
-  lastMdmSnapshot = null
-  initialized = false
-  disposed = false
-  testOverrides = overrides ?? null
-  const w = watcher
-  watcher = null
-  return w ? w.close() : Promise.resolve()
-}
-
-export const settingsChangeDetector = {
-  initialize,
-  dispose,
-  subscribe,
-  notifyChange,
-  resetForTesting,
-}
+export const settingsChangeDetector = createSettingsChangeDetector()
