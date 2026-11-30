@@ -1220,6 +1220,22 @@ export async function createAgentWorktree(
       `Created agent worktree at: ${worktreePath} on branch: ${worktreeBranch}`,
     )
     await performPostCreationSetup(gitRoot, worktreePath)
+    const lockResult = await execFileNoThrowWithCwd(
+      gitExe(),
+      [
+        'worktree',
+        'lock',
+        '--reason',
+        `claude agent ${slug} (pid ${process.pid})`,
+        worktreePath,
+      ],
+      { cwd: gitRoot },
+    )
+    if (lockResult.code !== 0) {
+      logForDebugging(
+        `[worktree] failed to lock ${worktreePath}: ${lockResult.stderr.trim()}`,
+      )
+    }
   } else {
     // Bump mtime so the periodic stale-worktree cleanup doesn't consider this
     // worktree stale — the fast-resume path is read-only and leaves the original
@@ -1318,6 +1334,10 @@ export async function removeAgentWorktree(
     status.code === 0 && status.stdout.trim()
       ? countCharInString(status.stdout.trim(), '\n') + 1
       : 0
+
+  await execFileNoThrowWithCwd(gitExe(), ['worktree', 'unlock', worktreePath], {
+    cwd: gitRoot,
+  })
 
   // Run from the main repo root, not the worktree (which we're about to delete)
   const { code: removeCode, stderr: removeError } =
