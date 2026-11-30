@@ -151,7 +151,10 @@ import {
 } from 'src/utils/permissions/PermissionPromptToolResultSchema.js'
 import { createAbortController } from 'src/utils/abortController.js'
 import { createCombinedAbortSignal } from 'src/utils/combinedAbortSignal.js'
-import { generateSessionTitle } from 'src/utils/sessionTitle.js'
+import {
+  generateSessionTitle,
+  shouldSkipSessionTitle,
+} from 'src/utils/sessionTitle.js'
 import { buildSideQuestionFallbackParams } from 'src/utils/queryContext.js'
 import { runSideQuestion } from 'src/utils/sideQuestion.js'
 import { takeInitialUserMessage } from 'src/utils/sessionStart.js'
@@ -3110,7 +3113,7 @@ function runHeadlessStreaming(
     let initialized = false
     // Auto-title from the first real user message; not attempted when the
     // session starts with initialMessages.
-    let autoTitleAttempted = initialMessages.length > 0
+    let autoTitleAttempted = initialMessages.length > 0 || shouldSkipSessionTitle()
     logForDiagnosticsNoPII('info', 'cli_message_loop_started')
     for await (const message of structuredIO.structuredInput) {
       // Non-user events are handled inline (no queue). started→completed in
@@ -4396,7 +4399,7 @@ function runHeadlessStreaming(
         trackReceivedMessageUuid(message.uuid)
       }
 
-      if (!autoTitleAttempted) {
+      if (!autoTitleAttempted && message.shouldQuery !== false) {
         const text = getContentText(message.message.content)
         if (text && !isCommandBreadcrumbText(text)) {
           autoTitleAttempted = true
