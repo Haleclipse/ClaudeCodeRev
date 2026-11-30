@@ -509,8 +509,12 @@ class GitFileWatcher {
     })
   }
 
-  onRepoBranchChange(listener: () => void): void {
+  onRepoBranchChange(listener: () => void): () => void {
     this.repoBranchListeners.push(listener)
+    return () => {
+      const index = this.repoBranchListeners.indexOf(listener)
+      if (index !== -1) this.repoBranchListeners.splice(index, 1)
+    }
   }
 
   /**
@@ -640,15 +644,15 @@ export function getCachedDefaultBranch(): Promise<string> {
   return gitWatcher.get('defaultBranch', computeDefaultBranch)
 }
 
-export function addRepo(repoPath: string): Promise<void> {
+export function addWatchedRepo(repoPath: string): Promise<void> {
   return gitWatcher.addRepo(repoPath)
 }
 
-export function onRepoBranchChange(listener: () => void): void {
-  gitWatcher.onRepoBranchChange(listener)
+export function onRepoBranchChange(listener: () => void): () => void {
+  return gitWatcher.onRepoBranchChange(listener)
 }
 
-export function getBranchForRepo(
+export function getCachedBranchForRepo(
   repoPath: string,
 ): Promise<string | null | undefined> {
   return gitWatcher.getBranchForRepo(repoPath)

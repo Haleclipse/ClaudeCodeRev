@@ -357,6 +357,47 @@ export async function initEnvLessBridgeCore(
       transport.reportMetadata({ pending_action: null })
     }
   }
+  let unsubscribeBranchChange: (() => void) | undefined
+  let resetBranchCache: (() => void) | undefined
+  let reportBranch: (() => void) | undefined
+  if (gitRepoUrl) {
+    ;(async () => {
+      const { parseGitRemote, parseGitHubRepository } = await import(
+        '../utils/detectRepository.js'
+      )
+      const { addWatchedRepo, getCachedBranchForRepo, onRepoBranchChange } =
+        await import('../utils/git/gitFilesystem.js')
+      const parsed = parseGitRemote(gitRepoUrl)
+      const repoName = parsed
+        ? `${parsed.owner}/${parsed.name}`
+        : parseGitHubRepository(gitRepoUrl)
+      if (!repoName) return
+      const cwd = getOriginalCwd()
+      await addWatchedRepo(cwd)
+      if (tornDown) return
+      let lastReportedBranch: string | null | undefined
+      const reportCurrentBranch = async () => {
+        if (tornDown) return
+        const currentBranch = await getCachedBranchForRepo(cwd)
+        if (currentBranch === undefined || currentBranch === lastReportedBranch)
+          return
+        lastReportedBranch = currentBranch
+        transport.reportMetadata({
+          current_branches: { [repoName]: currentBranch },
+        })
+      }
+      resetBranchCache = () => {
+        lastReportedBranch = undefined
+      }
+      reportBranch = () => void reportCurrentBranch()
+      unsubscribeBranchChange = onRepoBranchChange(reportBranch)
+      reportCurrentBranch()
+    })().catch(err =>
+      logForDebugging(
+        `[remote-bridge] current_branches setup failed: ${errorMessage(err)}`,
+      ),
+    )
+  }
   // Latch for onUserMessage — flips true when the callback returns true
   // (policy says "done deriving"). sessionId is const (no re-create path —
   // rebuildTransport swaps JWT/epoch, same session), so no reset needed.
@@ -564,6 +605,7 @@ export async function initEnvLessBridgeCore(
   ): Promise<void> {
     connectCause = cause
     hasPendingAction = false
+    resetBranchCache?.()
     // Queue writes during rebuild — once /bridge returns, the old transport's
     // epoch is stale and its next write/heartbeat 409s. Without this gate,
     // writeMessages adds UUIDs to recentPostedUUIDs then writeBatch silently
@@ -593,6 +635,7 @@ export async function initEnvLessBridgeCore(
       }
       wireTransportCallbacks()
       transport.connect()
+      reportBranch?.()
       connectDeadline = setTimeout(
         onConnectTimeout,
         cfg.connect_timeout_ms,
@@ -754,6 +797,7 @@ export async function initEnvLessBridgeCore(
   async function teardown(): Promise<void> {
     if (tornDown) return
     tornDown = true
+    unsubscribeBranchChange?.()
     onTransportPersistenceTeardown?.()
     refresh.cancelAll()
     clearTimeout(connectDeadline)
@@ -934,7 +978,7 @@ export async function initEnvLessBridgeCore(
         ) {
           const command = req.input?.command
           details = {
-            tool_name: req.tool_name,
+            tool_name: req.display_name || req.tool_name,
             action_description: (req.description ||
               req.display_name ||
               req.tool_name) as string,

@@ -4,8 +4,8 @@ import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import {
-  addRepo,
-  getBranchForRepo,
+  addWatchedRepo,
+  getCachedBranchForRepo,
   onRepoBranchChange,
 } from '../utils/git/gitFilesystem.js'
 import { jsonParse } from '../utils/slowOperations.js'
@@ -75,7 +75,7 @@ export async function startRepoBranchTracking(
   onChange: (metadata: RepoBranchesMetadata) => void,
 ): Promise<void> {
   onBranchesChanged = onChange
-  for (const [, dir] of getRepoCheckouts()) await addRepo(dir)
+  for (const [, dir] of getRepoCheckouts()) await addWatchedRepo(dir)
   onRepoBranchChange(() => void refreshRepoBranches())
 }
 
@@ -84,7 +84,7 @@ export async function refreshRepoBranches(): Promise<void> {
   if (repos.size === 0) return
   const branches: Record<string, string | null> = {}
   for (const [key, dir] of repos) {
-    const branch = await getBranchForRepo(dir)
+    const branch = await getCachedBranchForRepo(dir)
     if (branch !== undefined) branches[key] = branch
   }
   if (isEqual(branches, lastReportedBranches)) return
