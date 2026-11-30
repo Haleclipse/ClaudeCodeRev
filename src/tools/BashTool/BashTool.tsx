@@ -500,7 +500,7 @@ function isAutobackgroundingAllowed(command: string): boolean {
   if (parts.length === 0) return true
 
   // Get the first part which should be the base command
-  const baseCommand = parts[0]?.trim()
+  const baseCommand = parts[0]?.trim().split(/\s+/)[0]
   if (!baseCommand) return true
 
   return !DISALLOWED_AUTO_BACKGROUND_COMMANDS.includes(baseCommand)
@@ -517,7 +517,7 @@ export function detectBlockedSleepPattern(command: string): string | null {
 
   const first = parts[0]?.trim() ?? ''
   // Bare `sleep N` or `sleep N.N` as the first subcommand.
-  const m = /^sleep\s+(\d+(?:\.\d+)?)\s*$/.exec(first)
+  const m = /^sleep\s+(\d+(?:\.\d*)?)\s*$/.exec(first)
   if (!m) return null
   const secs = parseFloat(m[1]!)
   if (secs < MIN_BLOCKED_SLEEP_SECONDS) return null
