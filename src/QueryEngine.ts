@@ -1116,6 +1116,9 @@ export class QueryEngine {
               session_id: getSessionId(),
               parent_tool_use_id: null,
               uuid: randomUUID(),
+              ...(message.ttftMs !== undefined
+                ? { ttft_ms: message.ttftMs }
+                : {}),
             }
           }
 
@@ -1184,7 +1187,15 @@ export class QueryEngine {
           }
           break
         case 'stream_request_start':
-          // Don't yield stream request start messages
+          if (includePartialMessages) {
+            yield {
+              type: 'system' as const,
+              subtype: 'status' as const,
+              status: 'requesting' as const,
+              uuid: randomUUID(),
+              session_id: getSessionId(),
+            }
+          }
           break
         case 'system': {
           // Snip boundary: replay on our store to remove zombie messages and
