@@ -344,10 +344,9 @@ function formatNumberedLine(
   const text = line.endsWith('\r') ? line.slice(0, -1) : line
   if (compact) return `${lineNumber}\t${text}`
   const numStr = String(lineNumber)
-  if (numStr.length >= 6) {
-    return `${numStr}→${text}`
-  }
-  return `${numStr.padStart(6, ' ')}→${text}`
+  return numStr.length >= 6
+    ? `${numStr}→${text}`
+    : `${numStr.padStart(6, ' ')}→${text}`
 }
 
 /**
