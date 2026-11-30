@@ -348,7 +348,7 @@ export async function initReplBridge(
   let lastBridgeSessionId: string | undefined
   let genSeq = 0
   // Set when the remote session's title differs from every title written by
-  // this side (edited on the web): auto-derivation then stops for that session.
+  // this side: auto-derivation then stops for that session.
   let lockedBridgeSessionId: string | undefined
   const writtenTitles = new Set([title])
   const patch = (
