@@ -1,3 +1,5 @@
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { isRunningWithBun } from '../../utils/bundledMode.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../utils/envUtils.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
@@ -7,24 +9,40 @@ import { NOTEBOOK_EDIT_TOOL_NAME } from '../NotebookEditTool/constants.js'
 
 export const REPL_TOOL_NAME = 'REPL'
 
+// Context key of the main thread in AppState.replContexts
+export const REPL_MAIN_CONTEXT_ID = 'main'
+
+export function getReplVariant(): string | undefined {
+  return process.env.CLAUDE_REPL_VARIANT
+}
+
+/** Whether the given agent (default: main thread) already has a REPL VM context. */
+export function hasReplContext(
+  replContexts: { [agentId: string]: unknown } | undefined,
+  agentId?: string,
+): boolean {
+  return (replContexts ?? {})[agentId ?? REPL_MAIN_CONTEXT_ID] !== undefined
+}
+
 /**
- * REPL mode is default-on for ants in the interactive CLI (opt out with
- * CLAUDE_CODE_REPL=0). The legacy CLAUDE_REPL_MODE=1 also forces it on.
+ * REPL mode requires a Bun runtime. CLAUDE_CODE_REPL overrides in both
+ * directions (falsy: off, truthy: on). Otherwise it is decided by the
+ * tengu_slate_harbor flag (default off), and only for the interactive CLI
+ * and remote entrypoints.
  *
  * SDK entrypoints (sdk-ts, sdk-py, sdk-cli) are NOT defaulted on — SDK
  * consumers script direct tool calls (Bash, Read, etc.) and REPL mode
- * hides those tools. USER_TYPE is a build-time --define, so the ant-native
- * binary would otherwise force REPL mode on every SDK subprocess regardless
- * of the env the caller passes.
+ * hides those tools.
  */
 export function isReplModeEnabled(): boolean {
-  if (process.env.USER_TYPE !== 'ant') return false
+  if (!isRunningWithBun()) return false
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_REPL)) return false
-  if (isEnvTruthy(process.env.CLAUDE_REPL_MODE)) return true
-  return (
-    process.env.USER_TYPE === 'ant' &&
-    process.env.CLAUDE_CODE_ENTRYPOINT === 'cli'
-  )
+  if (isEnvTruthy(process.env.CLAUDE_CODE_REPL)) return true
+  const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT
+  if (entrypoint === 'cli' || entrypoint === 'remote') {
+    return getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_harbor', false)
+  }
+  return false
 }
 
 /**
