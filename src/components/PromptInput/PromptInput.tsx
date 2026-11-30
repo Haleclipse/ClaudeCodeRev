@@ -1048,19 +1048,6 @@ function PromptInput({
       }
     }
 
-    // Same rainbow treatment for the ultrareview keyword
-    for (const trigger of ultrareviewTriggers) {
-      for (let i = trigger.start; i < trigger.end; i++) {
-        highlights.push({
-          start: i,
-          end: i + 1,
-          color: getRainbowColor(i - trigger.start),
-          shimmerColor: getRainbowColor(i - trigger.start, true),
-          priority: 10,
-        })
-      }
-    }
-
     return highlights
   }, [
     isSearchingHistory,
@@ -1078,7 +1065,6 @@ function PromptInput({
     voiceInterimRange,
     thinkTriggers,
     ultraplanTriggers,
-    ultrareviewTriggers,
   ])
 
   const { addNotification, removeNotification } = useNotifications()
