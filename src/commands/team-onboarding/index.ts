@@ -246,6 +246,7 @@ const teamOnboarding = {
     return 'team-onboarding'
   },
   source: 'builtin',
+  disableModelInvocation: true,
   async getPromptForCommand() {
     // Prompt, template and window can be overridden remotely
     const override = getFeatureValue_CACHED_MAY_BE_STALE<{

@@ -8,7 +8,7 @@ import {
   findCommand,
   getCommandName,
   getCommands,
-  isSkillHiddenFromModel,
+  getSkillOverride,
   type PromptCommand,
 } from 'src/commands.js'
 import type {
@@ -62,9 +62,14 @@ import {
 } from '../../utils/forkedAgent.js'
 import { parseFrontmatter } from '../../utils/frontmatterParser.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { createUserMessage, normalizeMessages } from '../../utils/messages.js'
+import {
+  createUserMessage,
+  getUserMessageText,
+  normalizeMessages,
+} from '../../utils/messages.js'
 import type { ModelAlias } from '../../utils/model/aliases.js'
 import { resolveSkillModelOverride } from '../../utils/model/model.js'
+import { escapeRegExp } from '../../utils/stringUtils.js'
 import { recordSkillUsage } from '../../utils/suggestions/skillUsageTracking.js'
 import { createAgentId } from '../../utils/uuid.js'
 import { runAgent } from '../AgentTool/runAgent.js'
@@ -122,6 +127,34 @@ const remoteSkillModules = feature('EXPERIMENTAL_SKILL_SEARCH')
     }
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+/**
+ * Whether the user typed `/<skill>` (including mid-sentence) in the current
+ * turn. Sub-agents never count.
+ */
+function wasInvokedBySlashInCurrentTurn(
+  skillName: string,
+  context: ToolUseContext,
+): boolean {
+  if (context.agentId !== undefined) return false
+  const pattern = new RegExp(`(?<!\\S)/${escapeRegExp(skillName)}(?=$|\\s)`)
+  for (
+    let i = context.messages.length - 1;
+    i >= context.turnStartIndex;
+    i--
+  ) {
+    const msg = context.messages[i]!
+    if (msg.type !== 'user' || msg.isMeta) continue
+    const content = msg.message.content
+    if (typeof content === 'string') {
+      if (content.includes(`<${COMMAND_MESSAGE_TAG}>`)) continue
+    } else if (content.some(block => block.type === 'tool_result')) {
+      continue
+    }
+    if (pattern.test(getUserMessageText(msg) ?? '')) return true
+  }
+  return false
+}
 
 /**
  * Executes a skill in a forked sub-agent context.
@@ -433,7 +466,10 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     }
 
     // Check if command has model invocation disabled
-    if (foundCommand.disableModelInvocation) {
+    if (
+      foundCommand.disableModelInvocation &&
+      !wasInvokedBySlashInCurrentTurn(normalizedCommandName, context)
+    ) {
       return {
         result: false,
         message: `Skill ${normalizedCommandName} cannot be used with ${SKILL_TOOL_NAME} tool due to disable-model-invocation`,
@@ -442,7 +478,12 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     }
 
     // Check if command is turned off for model invocation in skillOverrides
-    if (isSkillHiddenFromModel(foundCommand)) {
+    const skillOverride = getSkillOverride(foundCommand)
+    if (
+      skillOverride === 'off' ||
+      (skillOverride === 'user-invocable-only' &&
+        !wasInvokedBySlashInCurrentTurn(normalizedCommandName, context))
+    ) {
       return {
         result: false,
         message: `Skill ${normalizedCommandName} is disabled for model invocation in skillOverrides settings`,
