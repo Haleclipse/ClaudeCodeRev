@@ -5251,6 +5251,11 @@ export async function loadInitialMessages(
           agentSetting: result.agentSetting,
         }
       }
+      logEvent('tengu_continue', {
+        success: false,
+        entrypoint:
+          'print' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
     } catch (error) {
       logError(error)
       gracefulShutdownSync(1)

@@ -806,6 +806,9 @@ function eagerLoadSettings(): void {
 function initializeEntrypoint(isNonInteractive: boolean): void {
   // Skip if already set (e.g., by SDK or other entrypoints)
   if (process.env.CLAUDE_CODE_ENTRYPOINT) {
+    if (process.env.CLAUDE_CODE_ENTRYPOINT === 'cli' && isNonInteractive) {
+      process.env.CLAUDE_CODE_ENTRYPOINT = 'sdk-cli'
+    }
     return
   }
 
