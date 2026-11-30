@@ -10,7 +10,6 @@
  * key matching but denied via canUseTool callback.
  */
 
-import type { TaskContext } from '../../Task.js'
 import { updateAgentSummary } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { filterIncompleteToolCalls } from '../../tools/AgentTool/runAgent.js'
 import type { AgentId } from '../../types/ids.js'
@@ -22,6 +21,7 @@ import {
 import { logError } from '../../utils/log.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getAgentTranscript } from '../../utils/sessionStorage.js'
+import type { TaskRegistry } from '../../utils/task/framework.js'
 
 const SUMMARY_INTERVAL_MS = 30_000
 
@@ -47,7 +47,7 @@ export function startAgentSummarization(
   taskId: string,
   agentId: AgentId,
   cacheSafeParams: CacheSafeParams,
-  setAppState: TaskContext['setAppState'],
+  taskRegistry: TaskRegistry,
 ): { stop: () => void } {
   // Drop forkContextMessages from the closure — runSummary rebuilds it each
   // tick from getAgentTranscript(). Without this, the original fork messages
@@ -137,7 +137,7 @@ export function startAgentSummarization(
             `[AgentSummary] Summary result for ${taskId}: ${summaryText}`,
           )
           previousSummary = summaryText
-          updateAgentSummary(taskId, summaryText, setAppState)
+          updateAgentSummary(taskId, summaryText, taskRegistry)
           break
         }
       }

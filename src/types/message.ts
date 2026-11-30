@@ -96,9 +96,7 @@ export type SystemAgentsKilledMessage = SystemMessageBase & { subtype: 'agents_k
 export type SystemApiMetricsMessage = SystemMessageBase & {
   subtype: 'api_metrics'
   ttftMs?: number; otps?: number; isP50?: boolean
-  hookDurationMs?: number; turnDurationMs?: number; toolDurationMs?: number
-  classifierDurationMs?: number; toolCount?: number; hookCount?: number
-  classifierCount?: number; configWriteCount?: number
+  turnDurationMs?: number
 }
 export type SystemFileSnapshotMessage = SystemMessageBase & { subtype: 'file_snapshot' }
 export type SystemThinkingMessage = SystemMessageBase & { subtype: 'thinking' }

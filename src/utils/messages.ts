@@ -3201,8 +3201,8 @@ export function handleMessageFromStream(
         }))
       }
     }
-    // Clear streaming text NOW so the render can switch displayedMessages
-    // from deferredMessages to messages in the same batch, making the
+    // Clear streaming text NOW so Messages can switch from the deferred list
+    // to the live one in the same batch, making the
     // transition from streaming text → final message atomic (no gap, no duplication).
     onStreamingText?.(() => null)
     onMessage(message)
@@ -4786,14 +4786,7 @@ export function createApiMetricsMessage(metrics: {
   ttftMs: number
   otps: number
   isP50?: boolean
-  hookDurationMs?: number
   turnDurationMs?: number
-  toolDurationMs?: number
-  classifierDurationMs?: number
-  toolCount?: number
-  hookCount?: number
-  classifierCount?: number
-  configWriteCount?: number
 }): SystemApiMetricsMessage {
   return {
     type: 'system',
@@ -4801,14 +4794,7 @@ export function createApiMetricsMessage(metrics: {
     ttftMs: metrics.ttftMs,
     otps: metrics.otps,
     isP50: metrics.isP50,
-    hookDurationMs: metrics.hookDurationMs,
     turnDurationMs: metrics.turnDurationMs,
-    toolDurationMs: metrics.toolDurationMs,
-    classifierDurationMs: metrics.classifierDurationMs,
-    toolCount: metrics.toolCount,
-    hookCount: metrics.hookCount,
-    classifierCount: metrics.classifierCount,
-    configWriteCount: metrics.configWriteCount,
     timestamp: new Date().toISOString(),
     uuid: randomUUID(),
     isMeta: false,

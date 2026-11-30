@@ -2885,17 +2885,7 @@ async function run(): Promise<CommanderCommand> {
       ) {
         const agentSystemPrompt = mainThreadAgentDefinition.getSystemPrompt()
         if (agentSystemPrompt) {
-          // Workflow agents can ask to be appended to the default system
-          // prompt instead of replacing it (inferred; gated out of external
-          // builds, where only the replace branch remains)
-          if (
-            feature('WORKFLOW_SCRIPTS') &&
-            mainThreadAgentDefinition.appendSystemPrompt
-          ) {
-            appendSystemPrompt = appendSystemPrompt
-              ? `${appendSystemPrompt}\n\n${agentSystemPrompt}`
-              : agentSystemPrompt
-          } else if (!systemPrompt) {
+          if (!systemPrompt) {
             systemPrompt = agentSystemPrompt
           }
         }
@@ -3006,9 +2996,8 @@ async function run(): Promise<CommanderCommand> {
       // the assistant installer writes defaultView:'chat' to settings.local.json
       // which would otherwise leak into --print sessions in the same directory.
       // Runs right after maybeActivateBrief() so all startup opt-in paths fire
-      // BEFORE any isBriefEnabled() read below (proactive prompt's
-      // briefVisibility). A persisted 'chat' after a GB kill-switch falls
-      // through (entitlement fails).
+      // BEFORE any isBriefEnabled() read below. A persisted 'chat' after a GB
+      // kill-switch falls through (entitlement fails).
       if (
         (feature('KAIROS') || feature('KAIROS_BRIEF')) &&
         !getIsNonInteractiveSession() &&
@@ -3023,31 +3012,6 @@ async function run(): Promise<CommanderCommand> {
           setUserMsgOptIn(true)
         }
       }
-      // Coordinator mode has its own system prompt and filters out Sleep, so
-      // the generic proactive prompt would tell it to call a tool it can't
-      // access and conflict with delegation instructions.
-      if (
-        (feature('PROACTIVE') || feature('KAIROS')) &&
-        ((options as { proactive?: boolean }).proactive ||
-          isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE)) &&
-        !coordinatorModeModule?.isCoordinatorMode()
-      ) {
-        /* eslint-disable @typescript-eslint/no-require-imports */
-        const briefVisibility =
-          feature('KAIROS') || feature('KAIROS_BRIEF')
-            ? (
-                require('./tools/BriefTool/status.js') as typeof import('./tools/BriefTool/status.js')
-              ).isBriefEnabled()
-              ? 'Call SendUserMessage at checkpoints to mark where things stand.'
-              : 'The user will see any text you output.'
-            : 'The user will see any text you output.'
-        /* eslint-enable @typescript-eslint/no-require-imports */
-        const proactivePrompt = `\n# Proactive Mode\n\nYou are in proactive mode. Take initiative — explore, act, and make progress without waiting for instructions.\n\nStart by briefly greeting the user.\n\nYou will receive periodic <tick> prompts. These are check-ins. Do whatever seems most useful, or call Sleep if there's nothing to do. ${briefVisibility}`
-        appendSystemPrompt = appendSystemPrompt
-          ? `${appendSystemPrompt}\n\n${proactivePrompt}`
-          : proactivePrompt
-      }
-
       if (feature('KAIROS') && kairosEnabled && assistantModule) {
         const assistantAddendum =
           assistantModule.getAssistantSystemPromptAddendum()
@@ -5020,14 +4984,6 @@ async function run(): Promise<CommanderCommand> {
         .hideHelp()
         .implies({ permissionMode: 'auto' }),
     )
-    program.addOption(
-      new Option(
-        '--tasks [id]',
-        '[ANT-ONLY] Tasks mode: watch for tasks and auto-process them. Optional id is used as both the task list ID and agent ID (defaults to "tasklist").',
-      )
-        .argParser(String)
-        .hideHelp(),
-    )
     program.option(
       '--agent-teams',
       '[ANT-ONLY] Force Claude to use multi-agent mode for solving problems',
@@ -5057,12 +5013,6 @@ async function run(): Promise<CommanderCommand> {
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     program.addOption(
       new Option('--enable-auto-mode', 'Opt in to auto mode').hideHelp(),
-    )
-  }
-
-  if (feature('PROACTIVE') || feature('KAIROS')) {
-    program.addOption(
-      new Option('--proactive', 'Start in proactive autonomous mode'),
     )
   }
 

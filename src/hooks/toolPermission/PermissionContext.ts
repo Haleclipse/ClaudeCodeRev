@@ -200,8 +200,7 @@ function createPermissionContext(
               )?.[1]
               if (matchedRule) {
                 setClassifierApproval(
-                  toolUseContext.setAppStateForTasks ??
-                    toolUseContext.setAppState,
+                  toolUseContext.setClassifierApprovals,
                   toolUseID,
                   matchedRule,
                 )
