@@ -53,7 +53,7 @@ import {
 import type { AgentDefinition } from './tools/AgentTool/loadAgentsDir.js'
 import { createRerunAliasTable } from './tools/BashTool/rerunAliases.js'
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from './tools/SyntheticOutputTool/SyntheticOutputTool.js'
-import type { Message } from './types/message.js'
+import type { Message, MessageOrigin } from './types/message.js'
 import type { OrphanedPermission } from './types/textInputTypes.js'
 import type { InboundAttachment } from './bridge/inboundAttachments.js'
 import type { HookDeferredToolAttachment } from './utils/attachments.js'
@@ -268,8 +268,10 @@ export class QueryEngine {
     options?: {
       uuid?: string
       isMeta?: boolean
+      shouldQuery?: boolean
       stopHookActive?: boolean
       fileAttachments?: InboundAttachment[]
+      origin?: MessageOrigin
     },
   ): AsyncGenerator<SDKMessage, void, unknown> {
     const {
@@ -600,7 +602,7 @@ export class QueryEngine {
 
     const {
       messages: messagesFromUserInput,
-      shouldQuery,
+      shouldQuery: userInputShouldQuery,
       allowedTools,
       model: modelFromUserInput,
       resultText,
@@ -615,8 +617,15 @@ export class QueryEngine {
       messages: this.mutableMessages,
       uuid: options?.uuid,
       isMeta: options?.isMeta,
+      shouldQuery: options?.shouldQuery,
       querySource: 'sdk',
     })
+    const shouldQuery = userInputShouldQuery && options?.shouldQuery !== false
+    if (options?.origin) {
+      for (const msg of messagesFromUserInput) {
+        if (msg.type === 'user') msg.origin = options.origin
+      }
+    }
 
     // Push new messages, including user input and any attachments
     this.mutableMessages.push(...messagesFromUserInput)
@@ -871,6 +880,30 @@ export class QueryEngine {
         }
       }
 
+      for (const msgToAck of options?.shouldQuery === false
+        ? messagesToAck
+        : []) {
+        if (msgToAck.type === 'user') {
+          const fileAttachments =
+            options?.uuid && msgToAck.uuid === options.uuid
+              ? options?.fileAttachments
+              : undefined
+          yield {
+            type: 'user',
+            message: msgToAck.message,
+            session_id: getSessionId(),
+            parent_tool_use_id: null,
+            uuid: msgToAck.uuid,
+            timestamp: msgToAck.timestamp,
+            isReplay: true,
+            ...(fileAttachments &&
+              fileAttachments.length > 0 && {
+                file_attachments: fileAttachments,
+              }),
+            ...(msgToAck.origin && { origin: msgToAck.origin }),
+          } as SDKUserMessageReplay
+        }
+      }
       yield {
         type: 'result',
         subtype: 'success',
@@ -1024,6 +1057,7 @@ export class QueryEngine {
                   fileAttachments.length > 0 && {
                     file_attachments: fileAttachments,
                   }),
+                ...(msgToAck.origin && { origin: msgToAck.origin }),
               } as SDKUserMessageReplay
             }
           }
@@ -1116,9 +1150,7 @@ export class QueryEngine {
               session_id: getSessionId(),
               parent_tool_use_id: null,
               uuid: randomUUID(),
-              ...(message.ttftMs !== undefined
-                ? { ttft_ms: message.ttftMs }
-                : {}),
+              ...(message.ttftMs !== undefined && { ttft_ms: message.ttftMs }),
             }
           }
 
@@ -1183,6 +1215,7 @@ export class QueryEngine {
               ...(queued.fileAttachments?.length && {
                 file_attachments: queued.fileAttachments,
               }),
+              ...(queued.origin && { origin: queued.origin }),
             } as SDKUserMessageReplay
           }
           break
@@ -1490,6 +1523,7 @@ export class QueryEngine {
     // Extract the text result based on message type
     let textResult = ''
     let isApiError = false
+    let apiErrorStatus: number | null = null
 
     if (result.type === 'assistant') {
       const lastContent = last(result.message.content)
@@ -1500,6 +1534,7 @@ export class QueryEngine {
         textResult = lastContent.text
       }
       isApiError = Boolean(result.isApiErrorMessage)
+      apiErrorStatus = result.apiErrorStatus ?? null
     }
 
     if (!isApiError && firstAssistantMessageAt) {
@@ -1515,6 +1550,7 @@ export class QueryEngine {
       type: 'result',
       subtype: 'success',
       is_error: isApiError,
+      api_error_status: apiErrorStatus,
       duration_ms: Date.now() - startTime,
       duration_api_ms: getTotalAPIDuration(),
       num_turns: turnCount,
@@ -1568,8 +1604,10 @@ export async function* ask({
   prompt,
   promptUuid,
   isMeta,
+  shouldQuery,
   stopHookActive,
   fileAttachments,
+  origin,
   cwd,
   tools,
   refreshTools,
@@ -1608,8 +1646,10 @@ export async function* ask({
   prompt: string | Array<ContentBlockParam>
   promptUuid?: string
   isMeta?: boolean
+  shouldQuery?: boolean
   stopHookActive?: boolean
   fileAttachments?: InboundAttachment[]
+  origin?: MessageOrigin
   cwd: string
   tools: Tools
   refreshTools?: () => Tools
@@ -1693,8 +1733,10 @@ export async function* ask({
     yield* engine.submitMessage(prompt, {
       uuid: promptUuid,
       isMeta,
+      shouldQuery,
       stopHookActive,
       fileAttachments,
+      origin,
     })
   } finally {
     setReadFileCache(engine.getReadFileState())

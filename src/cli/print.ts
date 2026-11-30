@@ -500,8 +500,22 @@ export function canBatchWith(
     next !== undefined &&
     next.mode === 'prompt' &&
     next.workload === head.workload &&
-    next.isMeta === head.isMeta
+    next.isMeta === head.isMeta &&
+    next.shouldQuery === head.shouldQuery &&
+    originsEqual(head.origin, next.origin)
   )
+}
+
+function originsEqual(
+  a: QueuedCommand['origin'],
+  b: QueuedCommand['origin'],
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.kind !== b.kind) return false
+  if (a.kind === 'peer' && b.kind === 'peer') return a.from === b.from
+  if (a.kind === 'channel' && b.kind === 'channel') return a.server === b.server
+  return true
 }
 
 export async function runHeadless(
@@ -2090,6 +2104,7 @@ function runHeadlessStreaming(
                   ...(c.fileAttachments?.length && {
                     file_attachments: c.fileAttachments,
                   }),
+                  ...(c.origin && { origin: c.origin }),
                 } satisfies SDKUserMessageReplay)
               }
             }
@@ -2221,12 +2236,12 @@ function runHeadlessStreaming(
           }
 
           // Abort any in-flight suggestion generation and track acceptance
-          suggestionState.abortController?.abort()
-          suggestionState.abortController = null
-          suggestionState.pendingSuggestion = null
-          suggestionState.pendingLastEmittedEntry = null
-          if (suggestionState.lastEmitted) {
-            if (command.mode === 'prompt') {
+          if (command.shouldQuery !== false) {
+            suggestionState.abortController?.abort()
+            suggestionState.abortController = null
+            suggestionState.pendingSuggestion = null
+            suggestionState.pendingLastEmittedEntry = null
+            if (suggestionState.lastEmitted && command.mode === 'prompt') {
               // SDK user messages enqueue ContentBlockParam[], not a plain string
               const inputText =
                 typeof input === 'string'
@@ -2285,8 +2300,14 @@ function runHeadlessStreaming(
                   prompt: input,
                   promptUuid: cmd.uuid,
                   isMeta: cmd.isMeta,
+                  shouldQuery: cmd.shouldQuery,
                   stopHookActive: cmd.stopHookActive,
                   fileAttachments: cmd.fileAttachments,
+                  origin:
+                    cmd.origin ??
+                    (cmd.mode === 'task-notification'
+                      ? { kind: 'task-notification' }
+                      : undefined),
                   cwd: cwd(),
                   tools: allTools,
                   refreshTools: () => buildAllTools(getAppState()),
@@ -2388,6 +2409,10 @@ function runHeadlessStreaming(
                       saw_retry: sawRetry,
                       saw_compact: sawCompact,
                       retry_status: sawRetry ? maxRetryStatus : undefined,
+                      api_error_status:
+                        message.subtype === 'success'
+                          ? (message.api_error_status ?? undefined)
+                          : undefined,
                     })
                     // Flush pending SDK events so they appear before result on the stream.
                     for (const event of drainSdkEvents()) {
@@ -2396,7 +2421,10 @@ function runHeadlessStreaming(
 
                     // Hold-back: don't emit result while background agents are running
                     const currentState = getAppState()
-                    if (
+                    if (cmd.shouldQuery === false) {
+                      if (options.sessionMirror) await flushSessionStorage()
+                      output.enqueue(message)
+                    } else if (
                       getRunningTasks(currentState).some(
                         t =>
                           (t.type === 'local_agent' ||
@@ -2454,6 +2482,7 @@ function runHeadlessStreaming(
           // Generate and emit prompt suggestion for SDK consumers
           if (
             options.promptSuggestions &&
+            cmd.shouldQuery !== false &&
             !isEnvDefinedFalsy(process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION)
           ) {
             // TS narrows suggestionState to never in the while loop body;
@@ -2859,7 +2888,16 @@ function runHeadlessStreaming(
       } else {
         // Wait for any in-flight push suggestion before closing the output stream.
         if (suggestionState.inflightPromise) {
-          await Promise.race([suggestionState.inflightPromise, sleep(5000)])
+          const abortTimer = setTimeout(
+            (controller: AbortController | null) => controller?.abort(),
+            30_000,
+            suggestionState.abortController,
+          )
+          try {
+            await suggestionState.inflightPromise
+          } finally {
+            clearTimeout(abortTimer)
+          }
         }
         suggestionState.abortController?.abort()
         suggestionState.abortController = null
@@ -4355,6 +4393,7 @@ function runHeadlessStreaming(
         value: await resolveAndPrepend(message, message.message.content),
         uuid: message.uuid,
         priority: message.priority,
+        shouldQuery: message.shouldQuery,
         // Kept so the replayed user message can echo them back
         ...(fileAttachments.length > 0 && { fileAttachments }),
       })
@@ -4376,9 +4415,18 @@ function runHeadlessStreaming(
     cronScheduler?.stop()
     if (!running) {
       // If a push-suggestion is in-flight, wait for it to emit before closing
-      // the output stream (5 s safety timeout to prevent hanging).
+      // the output stream (aborted after 30 s to prevent hanging).
       if (suggestionState.inflightPromise) {
-        await Promise.race([suggestionState.inflightPromise, sleep(5000)])
+        const abortTimer = setTimeout(
+          (controller: AbortController | null) => controller?.abort(),
+          30_000,
+          suggestionState.abortController,
+        )
+        try {
+          await suggestionState.inflightPromise
+        } finally {
+          clearTimeout(abortTimer)
+        }
       }
       suggestionState.abortController?.abort()
       suggestionState.abortController = null

@@ -354,6 +354,12 @@ export type QueuedCommand = {
    */
   origin?: MessageOrigin
   /**
+   * When false, the message is appended to the transcript without triggering
+   * an assistant turn. It is merged into the next user message that does
+   * query.
+   */
+  shouldQuery?: boolean
+  /**
    * Workload tag threaded through to cc_workload= in the billing-header
    * attribution block. The queue is the async boundary between the cron
    * scheduler firing and the turn actually running — a user prompt can slip

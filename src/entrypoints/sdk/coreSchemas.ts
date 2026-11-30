@@ -1295,6 +1295,24 @@ export const SDKStatusSchema = lazySchema(() =>
   z.union([z.literal('compacting'), z.literal('requesting'), z.null()]),
 )
 
+export const SDKMessageOriginSchema = lazySchema(() =>
+  z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('human') }),
+      z.object({ kind: z.literal('channel'), server: z.string() }),
+      z.object({
+        kind: z.literal('peer'),
+        from: z.string(),
+        name: z.string().optional(),
+      }),
+      z.object({ kind: z.literal('task-notification') }),
+      z.object({ kind: z.literal('coordinator') }),
+    ])
+    .describe(
+      'Provenance of a user-role message (peer session, team lead, channel). Absent or `human` means keyboard input from the user.',
+    ),
+)
+
 // SDKUserMessage content without uuid/session_id
 const SDKUserMessageContentSchema = lazySchema(() =>
   z.object({
@@ -1304,6 +1322,13 @@ const SDKUserMessageContentSchema = lazySchema(() =>
     isSynthetic: z.boolean().optional(),
     tool_use_result: z.unknown().optional(),
     priority: z.enum(['now', 'next', 'later']).optional(),
+    origin: SDKMessageOriginSchema().optional(),
+    shouldQuery: z
+      .boolean()
+      .optional()
+      .describe(
+        'When false, the message is appended to the transcript without triggering an assistant turn. It will be merged into the next user message that does query.',
+      ),
     timestamp: z
       .string()
       .optional()
@@ -1425,6 +1450,7 @@ export const SDKResultSuccessSchema = lazySchema(() =>
     duration_ms: z.number(),
     duration_api_ms: z.number(),
     is_error: z.boolean(),
+    api_error_status: z.number().nullable().optional(),
     num_turns: z.number(),
     result: z.string(),
     stop_reason: z.string().nullable(),

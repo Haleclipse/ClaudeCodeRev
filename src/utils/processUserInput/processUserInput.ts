@@ -105,6 +105,7 @@ export async function processUserInput({
   bridgeOrigin,
   isMeta,
   skipAttachments,
+  shouldQuery,
 }: {
   input: string | Array<ContentBlockParam>
   /**
@@ -142,6 +143,11 @@ export async function processUserInput({
    */
   isMeta?: boolean
   skipAttachments?: boolean
+  /**
+   * When false, the message is appended to the transcript without
+   * triggering an assistant turn.
+   */
+  shouldQuery?: boolean
 }): Promise<ProcessUserInputBaseResult> {
   const inputString = typeof input === 'string' ? input : null
   // Immediately show the user input prompt while we are still processing the input.
@@ -176,6 +182,7 @@ export async function processUserInput({
   )
   queryCheckpoint('query_process_user_input_base_end')
 
+  if (shouldQuery === false) result.shouldQuery = false
   if (!result.shouldQuery) {
     return result
   }

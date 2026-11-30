@@ -147,6 +147,7 @@ export function toSDKMessages(messages: Message[]): SDKMessage[] {
             ...(message.toolUseResult !== undefined && {
               tool_use_result: message.toolUseResult,
             }),
+            ...(message.origin !== undefined && { origin: message.origin }),
           },
         ]
       case 'system':
