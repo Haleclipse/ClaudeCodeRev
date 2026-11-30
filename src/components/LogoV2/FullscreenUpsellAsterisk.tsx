@@ -43,7 +43,8 @@ export function FullscreenUpsellAsterisk({
     )
   }
   if (startTimeRef.current === null) startTimeRef.current = time
-  const hue = (((time - startTimeRef.current) / HUE_CYCLE_MS) * 360) % 360
+  const elapsed = time - startTimeRef.current
+  const hue = ((elapsed / HUE_CYCLE_MS) * 360) % 360
   return (
     <Box ref={ref}>
       <Text color={toRGBColor(hueToRgb(hue))}>{char}</Text>
