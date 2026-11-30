@@ -126,6 +126,9 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       '/': 'settings:search',
       // Retry loading usage data (only active on error)
       r: 'settings:retry',
+      // Switch the usage breakdown window between 24h and 7d
+      d: 'settings:periodDay',
+      w: 'settings:periodWeek',
     },
   },
   {
