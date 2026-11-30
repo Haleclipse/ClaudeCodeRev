@@ -885,10 +885,11 @@ export class QueryEngine {
         ? messagesToAck
         : []) {
         if (msgToAck.type === 'user') {
-          const fileAttachments =
+          const isPromptMessage =
             options?.uuid && msgToAck.uuid === options.uuid
-              ? options?.fileAttachments
-              : undefined
+          const fileAttachments = isPromptMessage
+            ? options?.fileAttachments
+            : undefined
           yield {
             type: 'user',
             message: msgToAck.message,
@@ -1042,10 +1043,11 @@ export class QueryEngine {
           for (const msgToAck of messagesToAck) {
             if (msgToAck.type === 'user') {
               // Echo the SDK file attachments back on the prompt they came with
-              const fileAttachments =
+              const isPromptMessage =
                 options?.uuid && msgToAck.uuid === options.uuid
-                  ? options?.fileAttachments
-                  : undefined
+              const fileAttachments = isPromptMessage
+                ? options?.fileAttachments
+                : undefined
               yield {
                 type: 'user',
                 message: msgToAck.message,
