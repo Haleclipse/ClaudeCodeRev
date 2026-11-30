@@ -191,6 +191,10 @@ export type ConnectedMCPServer = {
   instructions?: string
   config: ScopedMcpServerConfig
   cleanup: () => Promise<void>
+  transportErrorState?: {
+    lastErrorAt: number
+    consecutiveErrors: number
+  }
 }
 
 export type FailedMCPServer = {
