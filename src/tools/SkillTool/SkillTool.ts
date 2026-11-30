@@ -180,6 +180,7 @@ async function executeForkedSkill(
       command.source,
       command.loadedFrom,
       command.kind,
+      command.createdBy,
     ),
     ...(process.env.USER_TYPE === 'ant' && {
       skill_name:
@@ -728,6 +729,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         command?.type === 'prompt' ? command.source : undefined,
         command?.loadedFrom,
         command?.kind,
+        command?.type === 'prompt' ? command.createdBy : undefined,
       ),
       ...(process.env.USER_TYPE === 'ant' && {
         skill_name:
@@ -925,6 +927,7 @@ const SAFE_SKILL_PROPERTIES = new Set([
   'agent',
   'getPromptForCommand',
   'frontmatterKeys',
+  'createdBy',
   // CommandBase properties
   'name',
   'description',

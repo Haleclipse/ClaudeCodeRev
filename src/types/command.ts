@@ -47,6 +47,7 @@ export type PromptCommand = {
   // Only applicable when context is 'fork'
   agent?: string
   effort?: EffortValue
+  createdBy?: 'dream-proposal'
   // Glob patterns for file paths this skill applies to
   // When set, the skill is only visible after the model touches matching files
   paths?: string[]

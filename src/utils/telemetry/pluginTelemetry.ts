@@ -81,18 +81,21 @@ export function getTelemetryPluginScope(
 }
 
 /**
- * skill_source / skill_loaded_from / skill_kind telemetry fields, each only
- * when its value is set. Shared by tengu_skill_loaded, tengu_input_command,
- * tengu_slash_command_forked and tengu_skill_tool_invocation.
+ * skill_source / skill_loaded_from / skill_kind / skill_created_by telemetry
+ * fields, each only when its value is set. Shared by tengu_skill_loaded,
+ * tengu_input_command, tengu_slash_command_forked and
+ * tengu_skill_tool_invocation.
  */
 export function buildSkillTelemetryFields(
   source: string | undefined,
   loadedFrom: string | undefined,
   kind: string | undefined,
+  createdBy: string | undefined,
 ): {
   skill_source?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
   skill_loaded_from?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
   skill_kind?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  skill_created_by?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 } {
   return {
     ...(source && {
@@ -106,6 +109,10 @@ export function buildSkillTelemetryFields(
     ...(kind && {
       skill_kind:
         kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
+    ...(createdBy && {
+      skill_created_by:
+        createdBy as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
   }
 }

@@ -25,7 +25,12 @@ export async function logSkillsLoaded(
       // Unredacted names don't go in additional_metadata.
       _PROTO_skill_name:
         skill.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...buildSkillTelemetryFields(skill.source, skill.loadedFrom, skill.kind),
+      ...buildSkillTelemetryFields(
+        skill.source,
+        skill.loadedFrom,
+        skill.kind,
+        skill.createdBy,
+      ),
       skill_budget: skillBudget,
     })
   }

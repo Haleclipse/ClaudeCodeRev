@@ -135,6 +135,7 @@ async function executeForkedSlashCommand(
       command.source,
       command.loadedFrom,
       command.kind,
+      command.createdBy,
     ),
     ...(command.pluginInfo && {
       _PROTO_plugin_name: command.pluginInfo.pluginManifest
@@ -584,6 +585,9 @@ export async function processSlashCommand(
         returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
         returnedCommand.loadedFrom,
         returnedCommand.kind,
+        returnedCommand.type === 'prompt'
+          ? returnedCommand.createdBy
+          : undefined,
       ),
       ...("external" === 'ant' && {
         skill_name:
@@ -683,6 +687,7 @@ export async function processSlashCommand(
       returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
       returnedCommand.loadedFrom,
       returnedCommand.kind,
+      returnedCommand.type === 'prompt' ? returnedCommand.createdBy : undefined,
     ),
     ...("external" === 'ant' && {
       skill_name:
