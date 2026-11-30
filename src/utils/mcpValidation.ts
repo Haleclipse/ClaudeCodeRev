@@ -46,6 +46,32 @@ export function getMaxMcpOutputTokens(): number {
 
 export type MCPToolResult = string | ContentBlockParam[] | undefined
 
+/**
+ * Remove `_meta` from text blocks. Returns the same array when no text block
+ * carries one.
+ */
+export function stripTextMeta<T extends MCPToolResult | string>(content: T): T {
+  if (!content || typeof content === 'string' || !Array.isArray(content)) {
+    return content
+  }
+  const blocks = content as ContentBlockParam[]
+  let hasMeta = false
+  for (const block of blocks) {
+    if (block.type === 'text' && '_meta' in block && block._meta) {
+      hasMeta = true
+      break
+    }
+  }
+  if (!hasMeta) return content
+  return blocks.map(block => {
+    if (block.type === 'text' && '_meta' in block && block._meta) {
+      const { _meta, ...rest } = block
+      return rest
+    }
+    return block
+  }) as T
+}
+
 function isTextBlock(block: ContentBlockParam): block is TextBlockParam {
   return block.type === 'text'
 }
@@ -107,7 +133,14 @@ async function truncateContentBlocks(
         result.push(block)
         currentChars += block.text.length
       } else {
-        result.push({ type: 'text', text: block.text.slice(0, remainingChars) })
+        const truncatedBlock: TextBlockParam & { _meta?: unknown } = {
+          type: 'text',
+          text: block.text.slice(0, remainingChars),
+        }
+        if ((block as { _meta?: unknown })._meta) {
+          truncatedBlock._meta = (block as { _meta?: unknown })._meta
+        }
+        result.push(truncatedBlock)
         break
       }
     } else if (isImageBlock(block)) {

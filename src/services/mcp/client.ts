@@ -96,6 +96,7 @@ import {
   getContentSizeEstimate,
   type MCPToolResult,
   mcpContentNeedsTruncation,
+  stripTextMeta,
   truncateMcpContentIfNeeded,
 } from '../../utils/mcpValidation.js'
 import { WebSocketTransport } from '../../utils/mcpWebSocketTransport.js'
@@ -2672,15 +2673,20 @@ export async function transformResultContent(
   resultContent: PromptMessage['content'],
   serverName: string,
   imageLimits: ImageLimits,
+  preserveMeta = false,
 ): Promise<Array<ContentBlockParam>> {
   switch (resultContent.type) {
-    case 'text':
-      return [
-        {
-          type: 'text',
-          text: resultContent.text,
-        },
-      ]
+    case 'text': {
+      const textBlock: ContentBlockParam & { _meta?: unknown } = {
+        type: 'text',
+        text: resultContent.text,
+      }
+      if (preserveMeta) {
+        const meta = (resultContent as { _meta?: unknown })._meta
+        if (meta) textBlock._meta = meta
+      }
+      return [textBlock]
+    }
     case 'audio': {
       const audioData = resultContent as {
         type: 'audio'
@@ -2860,14 +2866,14 @@ export async function transformMCPResult(
       const transformedContent = (
         await Promise.all(
           result.content.map(item =>
-            transformResultContent(item, name, imageLimits),
+            transformResultContent(item, name, imageLimits, true),
           ),
         )
       ).flat()
       return {
         content: transformedContent,
         type: 'contentArray',
-        schema: inferCompactSchema(transformedContent),
+        schema: inferCompactSchema(stripTextMeta(transformedContent)),
       }
     }
   }
@@ -2955,24 +2961,27 @@ export async function processMCPResult(
   // Generate a unique ID for the persisted file (server__tool-timestamp)
   const timestamp = Date.now()
   const persistId = `mcp-${normalizeNameForMCP(name)}-${normalizeNameForMCP(tool)}-${timestamp}`
+  const strippedContent = stripTextMeta(content)
   const useSubagentPrompt = isMcpSubagentPromptEnabled()
-  const blockCount = Array.isArray(content) ? content.length : undefined
+  const blockCount = Array.isArray(strippedContent)
+    ? strippedContent.length
+    : undefined
   // With the subagent prompt, a lone plain text block (no annotations / _meta)
   // is persisted as its raw text instead of JSON.
   const singleText =
     useSubagentPrompt &&
-    Array.isArray(content) &&
-    content.length === 1 &&
-    content[0]?.type === 'text' &&
-    !('annotations' in content[0]) &&
-    !('_meta' in content[0])
-      ? content[0].text
+    Array.isArray(strippedContent) &&
+    strippedContent.length === 1 &&
+    strippedContent[0]?.type === 'text' &&
+    !('annotations' in strippedContent[0]) &&
+    !('_meta' in strippedContent[0])
+      ? strippedContent[0].text
       : undefined
   // Convert to string for persistence (persistToolResult expects string or specific block types)
   const contentStr =
-    typeof content === 'string'
-      ? content
-      : (singleText ?? jsonStringify(content, null, 2))
+    typeof strippedContent === 'string'
+      ? strippedContent
+      : (singleText ?? jsonStringify(strippedContent, null, 2))
   const isText = type === 'toolResult' || singleText !== undefined
   const persistedAs = isText ? 'text' : 'json'
   let lineStats: { count: number; maxLen: number } | undefined
