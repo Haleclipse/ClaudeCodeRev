@@ -13,6 +13,7 @@ import {
 } from 'src/services/mcp/utils.js'
 import type { ValidationError } from 'src/utils/settings/validation.js'
 import { Box, Link, Text } from '../../ink.js'
+import { Tree } from '../design-system/Tree.js'
 
 function McpConfigErrorSection({
   scope,
@@ -44,44 +45,44 @@ function McpConfigErrorSection({
         <Text dimColor>Location: </Text>
         <Text dimColor>{describeMcpConfigFilePath(scope)}</Text>
       </Box>
-      <Box marginLeft={1} flexDirection="column">
-        {parsingErrors.map((error, i) => {
-          const serverName = error.mcpErrorMetadata?.serverName
-          return (
-            <Box key={`error-${i}`}>
-              <Text>
-                <Text dimColor>└ </Text>
-                <Text color="error">[Error]</Text>
-                <Text dimColor>
-                  {' '}
-                  {serverName && `[${serverName}] `}
-                  {error.path && error.path !== '' ? `${error.path}: ` : ''}
-                  {error.message}
+      <Box marginLeft={1}>
+        <Tree>
+          {parsingErrors.map((error, i) => {
+            const serverName = error.mcpErrorMetadata?.serverName
+            return (
+              <Tree.Node key={`error-${i}`}>
+                <Text>
+                  <Text color="error">[Error]</Text>
+                  <Text dimColor>
+                    {' '}
+                    {serverName && `[${serverName}] `}
+                    {error.path && error.path !== '' ? `${error.path}: ` : ''}
+                    {error.message}
+                  </Text>
                 </Text>
-              </Text>
-            </Box>
-          )
-        })}
-        {warnings.map((warning, i) => {
-          const serverName = warning.mcpErrorMetadata?.serverName
+              </Tree.Node>
+            )
+          })}
+          {warnings.map((warning, i) => {
+            const serverName = warning.mcpErrorMetadata?.serverName
 
-          return (
-            <Box key={`warning-${i}`}>
-              <Text>
-                <Text dimColor>└ </Text>
-                <Text color="warning">[Warning]</Text>
-                <Text dimColor>
-                  {' '}
-                  {serverName && `[${serverName}] `}
-                  {warning.path && warning.path !== ''
-                    ? `${warning.path}: `
-                    : ''}
-                  {warning.message}
+            return (
+              <Tree.Node key={`warning-${i}`}>
+                <Text>
+                  <Text color="warning">[Warning]</Text>
+                  <Text dimColor>
+                    {' '}
+                    {serverName && `[${serverName}] `}
+                    {warning.path && warning.path !== ''
+                      ? `${warning.path}: `
+                      : ''}
+                    {warning.message}
+                  </Text>
                 </Text>
-              </Text>
-            </Box>
-          )
-        })}
+              </Tree.Node>
+            )
+          })}
+        </Tree>
       </Box>
     </Box>
   )

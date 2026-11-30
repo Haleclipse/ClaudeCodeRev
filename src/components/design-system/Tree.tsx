@@ -16,7 +16,7 @@ const CONNECTORS: Record<Connector, string> = {
 
 // Connectors sit in a NoSelect column (2 cells each), so copying a selection
 // doesn't pick them up.
-function TreeRow({
+export function TreeRow({
   connectors,
   children,
 }: {

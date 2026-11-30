@@ -16,6 +16,7 @@ import { getOriginalCwd } from '../bootstrap/state.js'
 import type { CommandResultDisplay } from '../commands.js'
 import { Pane } from '../components/design-system/Pane.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
+import { Tree, TreeRow } from '../components/design-system/Tree.js'
 import { SandboxDoctorSection } from '../components/sandbox/SandboxDoctorSection.js'
 import { ValidationErrorsList } from '../components/ValidationErrorsList.js'
 import { useSettingsErrors } from '../hooks/notifs/useSettingsErrors.js'
@@ -27,7 +28,7 @@ import {
 } from '../keybindings/loadUserBindings.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState } from '../state/appStoreContext.js'
-import { getPluginErrorMessage } from '../types/plugin.js'
+import { getPluginErrorMessage, type PluginError } from '../types/plugin.js'
 import {
   getGcsDistTags,
   getNpmDistTags,
@@ -51,7 +52,9 @@ import {
   type LockInfo,
 } from '../utils/nativeInstaller/pidLock.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
+import { SandboxManager } from '../utils/sandbox/sandbox-adapter.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
+import type { ValidationError } from '../utils/settings/validation.js'
 import {
   BASH_MAX_OUTPUT_DEFAULT,
   BASH_MAX_OUTPUT_UPPER_LIMIT,
@@ -96,15 +99,19 @@ export function DistTagsDisplay({
   const { tags: distTags, isNative } = use(promise)
   if (!distTags.latest) {
     return isNative && isEssentialTrafficOnly() ? (
-      <Text dimColor>└ Version check skipped (essential-traffic-only mode)</Text>
+      <Tree.Node dimColor>
+        Version check skipped (essential-traffic-only mode)
+      </Tree.Node>
     ) : (
-      <Text dimColor>└ Failed to fetch versions</Text>
+      <Tree.Node dimColor>Failed to fetch versions</Tree.Node>
     )
   }
   return (
     <>
-      {distTags.stable && <Text>└ Stable version: {distTags.stable}</Text>}
-      <Text>└ Latest version: {distTags.latest}</Text>
+      {distTags.stable && (
+        <Tree.Node>Stable version: {distTags.stable}</Tree.Node>
+      )}
+      <Tree.Node>Latest version: {distTags.latest}</Tree.Node>
     </>
   )
 }
@@ -243,16 +250,16 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       buildDoctorFixPrompt(
         diagnostic,
         agentInfo,
-        errorsExcludingMcp.length,
-        pluginsErrors.length,
+        errorsExcludingMcp,
+        pluginsErrors,
         contextWarnings,
         envValidationErrors,
       ),
     [
       diagnostic,
       agentInfo,
-      errorsExcludingMcp.length,
-      pluginsErrors.length,
+      errorsExcludingMcp,
+      pluginsErrors,
       contextWarnings,
       envValidationErrors,
     ],
@@ -293,27 +300,31 @@ export function Doctor({ onDone }: Props): React.ReactNode {
     <Pane>
       <Box flexDirection="column">
         <Text bold>Diagnostics</Text>
-        <Text>
-          └ Currently running: {diagnostic.installationType} (
-          {diagnostic.version})
-        </Text>
-        {diagnostic.packageManager && (
-          <Text>└ Package manager: {diagnostic.packageManager}</Text>
-        )}
-        <Text>└ Path: {diagnostic.installationPath}</Text>
-        {diagnostic.invokedBinary !== diagnostic.installationPath && (
-          <Text>└ Invoked: {diagnostic.invokedBinary}</Text>
-        )}
-        <Text>└ Config install method: {diagnostic.configInstallMethod}</Text>
-        <Text>
-          └ Search: {diagnostic.ripgrepStatus.working ? 'OK' : 'Not working'} (
-          {diagnostic.ripgrepStatus.mode === 'embedded'
-            ? 'bundled'
-            : diagnostic.ripgrepStatus.mode === 'builtin'
-              ? 'vendor'
-              : diagnostic.ripgrepStatus.systemPath || 'system'}
-          )
-        </Text>
+        <Tree>
+          <Tree.Node>
+            Currently running: {diagnostic.installationType} (
+            {diagnostic.version})
+          </Tree.Node>
+          {diagnostic.packageManager && (
+            <Tree.Node>Package manager: {diagnostic.packageManager}</Tree.Node>
+          )}
+          <Tree.Node>Path: {diagnostic.installationPath}</Tree.Node>
+          {diagnostic.invokedBinary !== diagnostic.installationPath && (
+            <Tree.Node>Invoked: {diagnostic.invokedBinary}</Tree.Node>
+          )}
+          <Tree.Node>
+            Config install method: {diagnostic.configInstallMethod}
+          </Tree.Node>
+          <Tree.Node>
+            Search: {diagnostic.ripgrepStatus.working ? 'OK' : 'Not working'} (
+            {diagnostic.ripgrepStatus.mode === 'embedded'
+              ? 'bundled'
+              : diagnostic.ripgrepStatus.mode === 'builtin'
+                ? 'vendor'
+                : diagnostic.ripgrepStatus.systemPath || 'system'}
+            )
+          </Tree.Node>
+        </Tree>
       </Box>
 
       {/* Show multiple installations warning */}
@@ -323,11 +334,13 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="warning" withSpace />
             Multiple installations found
           </Text>
-          {diagnostic.multipleInstallations.map((install, i) => (
-            <Text key={i}>
-              └ {install.type} at {install.path}
-            </Text>
-          ))}
+          <Tree>
+            {diagnostic.multipleInstallations.map((install, i) => (
+              <Tree.Node key={i}>
+                {install.type} at {install.path}
+              </Tree.Node>
+            ))}
+          </Tree>
         </Box>
       )}
 
@@ -340,10 +353,9 @@ export function Doctor({ onDone }: Props): React.ReactNode {
                 <StatusIcon status="warning" withSpace />
                 {warning.issue}
               </Text>
-              <Text dimColor>
-                {'  └ '}
-                {warning.fix}
-              </Text>
+              <TreeRow connectors={['space', 'last']}>
+                <Text dimColor>{warning.fix}</Text>
+              </TreeRow>
             </Box>
           ))}
         </Box>
@@ -360,22 +372,24 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       {/* Updates section */}
       <Box flexDirection="column" marginTop={1}>
         <Text bold>Updates</Text>
-        <Text>
-          └ Auto-updates:{' '}
-          {diagnostic.packageManager
-            ? 'Managed by package manager'
-            : diagnostic.autoUpdates}
-        </Text>
-        {diagnostic.hasUpdatePermissions !== null && (
-          <Text>
-            └ Update permissions:{' '}
-            {diagnostic.hasUpdatePermissions ? 'Yes' : 'No (requires sudo)'}
-          </Text>
-        )}
-        <Text>└ Auto-update channel: {autoUpdatesChannel}</Text>
-        <Suspense fallback={null}>
-          <DistTagsDisplay promise={distTagsPromise} />
-        </Suspense>
+        <Tree>
+          <Tree.Node>
+            Auto-updates:{' '}
+            {diagnostic.packageManager
+              ? 'Managed by package manager'
+              : diagnostic.autoUpdates}
+          </Tree.Node>
+          {diagnostic.hasUpdatePermissions !== null && (
+            <Tree.Node>
+              Update permissions:{' '}
+              {diagnostic.hasUpdatePermissions ? 'Yes' : 'No (requires sudo)'}
+            </Tree.Node>
+          )}
+          <Tree.Node>Auto-update channel: {autoUpdatesChannel}</Tree.Node>
+          <Suspense fallback={null}>
+            <DistTagsDisplay promise={distTagsPromise} />
+          </Suspense>
+        </Tree>
       </Box>
 
       <SandboxDoctorSection />
@@ -388,16 +402,20 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       {envValidationErrors.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <Text bold>Environment variables</Text>
-          {envValidationErrors.map((validation, i) => (
-            <Text key={i}>
-              └ {validation.name}:{' '}
-              <Text
-                color={validation.status === 'capped' ? 'warning' : 'error'}
-              >
-                {validation.message}
-              </Text>
-            </Text>
-          ))}
+          <Tree>
+            {envValidationErrors.map((validation, i) => (
+              <Tree.Node key={i}>
+                <Text>
+                  {validation.name}:{' '}
+                  <Text
+                    color={validation.status === 'capped' ? 'warning' : 'error'}
+                  >
+                    {validation.message}
+                  </Text>
+                </Text>
+              </Tree.Node>
+            ))}
+          </Tree>
         </Box>
       )}
 
@@ -407,21 +425,25 @@ export function Doctor({ onDone }: Props): React.ReactNode {
           versionLockInfo.staleLocksCleaned > 0) && (
           <Box flexDirection="column" marginTop={1}>
             <Text bold>Version locks</Text>
-            {versionLockInfo.staleLocksCleaned > 0 && (
-              <Text dimColor>
-                └ Cleaned {versionLockInfo.staleLocksCleaned} stale lock(s)
-              </Text>
-            )}
-            {versionLockInfo.locks.map((lock, i) => (
-              <Text key={i}>
-                └ {lock.version}: PID {lock.pid}{' '}
-                {lock.isProcessRunning ? (
-                  <Text>(running)</Text>
-                ) : (
-                  <Text color="warning">(stale)</Text>
-                )}
-              </Text>
-            ))}
+            <Tree>
+              {versionLockInfo.staleLocksCleaned > 0 && (
+                <Tree.Node dimColor>
+                  Cleaned {versionLockInfo.staleLocksCleaned} stale lock(s)
+                </Tree.Node>
+              )}
+              {versionLockInfo.locks.map((lock, i) => (
+                <Tree.Node key={i}>
+                  <Text>
+                    {lock.version}: PID {lock.pid}{' '}
+                    {lock.isProcessRunning ? (
+                      <Text>(running)</Text>
+                    ) : (
+                      <Text color="warning">(stale)</Text>
+                    )}
+                  </Text>
+                </Tree.Node>
+              ))}
+            </Tree>
           </Box>
         )}
 
@@ -431,14 +453,18 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="error" withSpace />
             <Text bold>Agent parse errors</Text>
           </Text>
-          <Text color="error">
-            └ Failed to parse {agentInfo.failedFiles.length} agent file(s):
-          </Text>
-          {agentInfo.failedFiles.map((file, i) => (
-            <Text key={i} dimColor>
-              {'  '}└ {file.path}: {file.error}
-            </Text>
-          ))}
+          <Tree>
+            <Tree.Node
+              color="error"
+              label={`Failed to parse ${agentInfo.failedFiles.length} agent file(s):`}
+            >
+              {agentInfo.failedFiles.map((file, i) => (
+                <Tree.Node key={i} dimColor>
+                  {file.path}: {file.error}
+                </Tree.Node>
+              ))}
+            </Tree.Node>
+          </Tree>
         </Box>
       )}
 
@@ -449,16 +475,20 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="error" withSpace />
             <Text bold>Plugin errors</Text>
           </Text>
-          <Text color="error">
-            └ {pluginsErrors.length} plugin error(s) detected:
-          </Text>
-          {pluginsErrors.map((error, i) => (
-            <Text key={i} dimColor>
-              {'  '}└ {error.source || 'unknown'}
-              {'plugin' in error && error.plugin ? ` [${error.plugin}]` : ''}:{' '}
-              {getPluginErrorMessage(error)}
-            </Text>
-          ))}
+          <Tree>
+            <Tree.Node
+              color="error"
+              label={`${pluginsErrors.length} plugin error(s) detected:`}
+            >
+              {pluginsErrors.map((error, i) => (
+                <Tree.Node key={i} dimColor>
+                  {error.source || 'unknown'}
+                  {'plugin' in error && error.plugin ? ` [${error.plugin}]` : ''}
+                  : {getPluginErrorMessage(error)}
+                </Tree.Node>
+              ))}
+            </Tree.Node>
+          </Tree>
         </Box>
       )}
 
@@ -469,14 +499,20 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="warning" withSpace />
             <Text bold>Unreachable permission rules</Text>
           </Text>
-          <Text color="warning">
-            └ {contextWarnings.unreachableRulesWarning.message}
-          </Text>
-          {contextWarnings.unreachableRulesWarning.details.map((detail, i) => (
-            <Text key={i} dimColor>
-              {'  '}└ {detail}
-            </Text>
-          ))}
+          <Tree>
+            <Tree.Node
+              color="warning"
+              label={contextWarnings.unreachableRulesWarning.message}
+            >
+              {contextWarnings.unreachableRulesWarning.details.map(
+                (detail, i) => (
+                  <Tree.Node key={i} dimColor>
+                    {detail}
+                  </Tree.Node>
+                ),
+              )}
+            </Tree.Node>
+          </Tree>
         </Box>
       )}
 
@@ -488,8 +524,10 @@ export function Doctor({ onDone }: Props): React.ReactNode {
               <StatusIcon status="warning" withSpace />
               <Text bold>Context usage warnings</Text>
             </Text>
-            <ContextWarningSection warning={contextWarnings.claudeMdWarning} />
-            <ContextWarningSection warning={contextWarnings.agentWarning} />
+            <Tree>
+              <ContextWarningSection warning={contextWarnings.claudeMdWarning} />
+              <ContextWarningSection warning={contextWarnings.agentWarning} />
+            </Tree>
           </Box>
         )}
 
@@ -515,8 +553,8 @@ export function Doctor({ onDone }: Props): React.ReactNode {
 function buildDoctorFixPrompt(
   diagnostic: DiagnosticInfo | null,
   agentInfo: AgentInfo | null,
-  invalidSettingsCount: number,
-  pluginErrorCount: number,
+  settingsErrors: ValidationError[],
+  pluginErrors: PluginError[],
   contextWarnings: ContextWarnings | null,
   envValidationErrors: ReadonlyArray<{ name: string; message: string }>,
 ): string | null {
@@ -534,13 +572,27 @@ function buildDoctorFixPrompt(
       `- Agent file failed to parse: ${file.path}\n  Error: ${file.error}`,
     )
   }
-  if (invalidSettingsCount > 0) {
+  for (const error of settingsErrors) {
+    const where = [error.file, error.path].filter(Boolean).join(' › ')
     issues.push(
-      `- ${invalidSettingsCount} invalid settings entries (see /doctor output)`,
+      `- Settings${where ? ` (${where})` : ''}: ${error.message}${error.suggestion ? `\n  Suggested fix: ${error.suggestion}` : ''}`,
     )
   }
-  if (pluginErrorCount > 0) {
-    issues.push(`- ${pluginErrorCount} plugin error(s) (see /doctor output)`)
+  for (const error of pluginErrors) {
+    const where = ['plugin' in error && error.plugin, error.source]
+      .filter(Boolean)
+      .join(' @ ')
+    issues.push(
+      `- Plugin${where ? ` (${where})` : ''}: ${getPluginErrorMessage(error)}`,
+    )
+  }
+  if (
+    SandboxManager.isSupportedPlatform() &&
+    SandboxManager.isSandboxEnabledInSettings()
+  ) {
+    for (const err of SandboxManager.checkDependencies().errors) {
+      issues.push(`- Sandbox: ${err}\n  (See /sandbox for install instructions)`)
+    }
   }
   for (const warning of [
     contextWarnings?.claudeMdWarning,
@@ -573,15 +625,18 @@ function ContextWarningSection({
 }): React.ReactNode {
   if (!warning) return null
   return (
-    <>
-      <Text color="warning">└ {warning.message}</Text>
-      {warning.details.map((detail, i) => (
-        <Text key={i} dimColor>
-          {'  '}
-          {detail.startsWith('(') ? '  ' : '└ '}
-          {detail}
-        </Text>
-      ))}
-    </>
+    <Tree.Node color="warning" label={warning.message}>
+      {warning.details.map((detail, i) =>
+        detail.startsWith('(') ? (
+          <TreeRow key={i} connectors={['space', 'space']}>
+            <Text dimColor>{detail}</Text>
+          </TreeRow>
+        ) : (
+          <Tree.Node key={i} dimColor>
+            {detail}
+          </Tree.Node>
+        ),
+      )}
+    </Tree.Node>
   )
 }

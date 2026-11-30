@@ -6,6 +6,7 @@ import {
   isKeybindingCustomizationEnabled,
 } from '../keybindings/loadUserBindings.js'
 import { StatusIcon } from './design-system/StatusIcon.js'
+import { Tree } from './design-system/Tree.js'
 
 /**
  * Displays keybinding validation warnings in the UI.
@@ -39,22 +40,22 @@ export function KeybindingWarnings(): React.ReactNode {
         <Text bold>Keybinding configuration issues</Text>
         <Text dimColor> · {getKeybindingsPath()}</Text>
       </Text>
-      {sorted.map((warning, i) => (
-        <Box key={i} flexDirection="column">
-          <Text>
-            └{' '}
-            <Text color={warning.severity === 'error' ? 'error' : 'warning'}>
-              {warning.message}
-            </Text>
-          </Text>
-          {warning.suggestion && (
-            <Text dimColor>
-              {'  └ '}
-              {warning.suggestion}
-            </Text>
-          )}
-        </Box>
-      ))}
+      <Tree>
+        {sorted.map((warning, i) => (
+          <Tree.Node
+            key={i}
+            label={
+              <Text color={warning.severity === 'error' ? 'error' : 'warning'}>
+                {warning.message}
+              </Text>
+            }
+          >
+            {warning.suggestion && (
+              <Tree.Node dimColor>{warning.suggestion}</Tree.Node>
+            )}
+          </Tree.Node>
+        ))}
+      </Tree>
     </Box>
   )
 }
