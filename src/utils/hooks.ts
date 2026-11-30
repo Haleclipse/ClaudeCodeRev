@@ -106,6 +106,8 @@ import type { PermissionResult } from './permissions/PermissionResult.js'
 import { registerPendingAsyncHook } from './hooks/AsyncHookRegistry.js'
 import { enqueuePendingNotification } from './messageQueueManager.js'
 import { wrapInSystemReminder } from './messages.js'
+import { SUMMARY_TAG, TASK_NOTIFICATION_TAG } from '../constants/xml.js'
+import { escapeXml } from './xml.js'
 import {
   emitHookStarted,
   emitHookResponse,
@@ -216,6 +218,7 @@ function executeInBackground({
   command,
   asyncRewake,
   rewakeMessage,
+  rewakeSummary,
   pluginId,
 }: {
   processId: string
@@ -227,6 +230,7 @@ function executeInBackground({
   command: string
   asyncRewake?: boolean
   rewakeMessage?: string
+  rewakeSummary?: string
   pluginId?: string
 }): boolean {
   if (asyncRewake) {
@@ -262,8 +266,15 @@ function executeInBackground({
       })
       if (result.code === 2) {
         const prefix = `Stop hook blocking error from command "${hookName}":`
+        // rewakeSummary is passed in, but only this literal is visible in the
+        // external build.
+        const summary = 'Stop hook feedback'
+        const reminder = wrapInSystemReminder(`${prefix} ${stderr || stdout}`)
         enqueuePendingNotification({
-          value: wrapInSystemReminder(`${prefix} ${stderr || stdout}`),
+          value: `<${TASK_NOTIFICATION_TAG}>
+<${SUMMARY_TAG}>${escapeXml(summary)}</${SUMMARY_TAG}>
+</${TASK_NOTIFICATION_TAG}>
+${reminder}`,
           mode: 'task-notification',
           stopHookActive: true,
         })
@@ -1125,6 +1136,7 @@ async function execCommandHook(
       command: hook.command,
       asyncRewake: hook.asyncRewake,
       rewakeMessage: hook.rewakeMessage,
+      rewakeSummary: hook.rewakeSummary,
       pluginId,
     })
     if (backgrounded) {

@@ -67,7 +67,14 @@ function buildHookSchemas() {
       .min(1)
       .optional()
       .describe(
-        'Custom prefix for the system-reminder shown to the model when an asyncRewake hook exits with code 2. The hook output is appended after this prefix.',
+        '@internal Custom prefix for the system-reminder shown to the model when an asyncRewake hook exits with code 2. The hook output is appended after this prefix.',
+      ),
+    rewakeSummary: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        '@internal One-line summary shown to the user in the terminal when an asyncRewake hook exits with code 2. Defaults to "Stop hook feedback".',
       ),
   })
 
