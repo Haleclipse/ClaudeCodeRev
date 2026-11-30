@@ -213,10 +213,10 @@ export function ResumeConversation({
       const previousResult = sessionLogResultRef.current
       sessionLogResultRef.current = null
       setReloadGeneration(n => n + 1)
-      ;(showAll
+      const loadPromise = showAll
         ? loadAllProjectsMessageLogsProgressive()
         : loadSameRepoMessageLogsProgressive(worktreePaths)
-      )
+      loadPromise
         .then(result => {
           if (loadRequestIdRef.current !== requestId) return
           sessionLogResultRef.current = result
