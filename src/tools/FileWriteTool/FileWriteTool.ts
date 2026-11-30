@@ -98,6 +98,12 @@ const outputSchema = lazySchema(() =>
         'The original file content before the write (null for new files)',
       ),
     gitDiff: gitDiffSchema().optional(),
+    userModified: z
+      .boolean()
+      .optional()
+      .describe(
+        'True when the user edited the proposed content in the permission dialog before accepting',
+      ),
   }),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
@@ -144,6 +150,11 @@ export const FileWriteTool = buildTool({
   },
   getPath(input): string {
     return input.file_path
+  },
+  inputsEquivalent(a, b) {
+    if (a.file_path !== b.file_path) return false
+    if (a.content === b.content) return true
+    return a.content.replace(/\n+$/, '') === b.content.replace(/\n+$/, '')
   },
   backfillObservableInput(input) {
     // hooks.mdx documents file_path as absolute; expand so hook allowlists
@@ -286,6 +297,7 @@ export const FileWriteTool = buildTool({
     { file_path, content },
     {
       readFileState,
+      userModified,
       getFileHistoryState,
       applyFileHistoryOp,
       dynamicSkillDirTriggers,
@@ -438,6 +450,7 @@ export const FileWriteTool = buildTool({
         content,
         structuredPatch: patch,
         originalFile: oldContent,
+        userModified: userModified ?? false,
         ...(gitDiff && { gitDiff }),
       }
       // Track lines added and removed for file updates, right before yielding result
@@ -461,6 +474,7 @@ export const FileWriteTool = buildTool({
       content,
       structuredPatch: [],
       originalFile: null,
+      userModified: userModified ?? false,
       ...(gitDiff && { gitDiff }),
     }
 
@@ -478,20 +492,27 @@ export const FileWriteTool = buildTool({
       data,
     }
   },
-  mapToolResultToToolResultBlockParam({ filePath, type }, toolUseID) {
-    const suffix = isNoRereadEnabled() ? FILE_STATE_CURRENT_SUFFIX : ''
+  mapToolResultToToolResultBlockParam(
+    { filePath, type, userModified },
+    toolUseID,
+  ) {
+    const notice = userModified
+      ? ' The user modified your proposed content before accepting it.'
+      : ''
+    const suffix =
+      isNoRereadEnabled() && !userModified ? FILE_STATE_CURRENT_SUFFIX : ''
     switch (type) {
       case 'create':
         return {
           tool_use_id: toolUseID,
           type: 'tool_result',
-          content: `File created successfully at: ${filePath}${suffix}`,
+          content: `File created successfully at: ${filePath}${notice}${suffix}`,
         }
       case 'update':
         return {
           tool_use_id: toolUseID,
           type: 'tool_result',
-          content: `The file ${filePath} has been updated successfully.${suffix}`,
+          content: `The file ${filePath} has been updated successfully.${notice}${suffix}`,
         }
     }
   },
