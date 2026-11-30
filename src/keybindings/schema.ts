@@ -176,6 +176,7 @@ export const KEYBINDING_ACTIONS = [
   // Plugin dialog actions
   'plugin:toggle',
   'plugin:install',
+  'plugin:favorite',
   // Doctor screen actions
   'doctor:fix',
   // Permission dialog actions

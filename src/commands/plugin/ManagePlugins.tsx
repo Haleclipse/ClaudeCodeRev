@@ -54,6 +54,7 @@ import type { Tool } from '../../Tool.js'
 import type { LoadedPlugin, PluginError } from '../../types/plugin.js'
 import { count } from '../../utils/array.js'
 import { openBrowser } from '../../utils/browser.js'
+import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage, toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
@@ -100,6 +101,7 @@ import { PluginOptionsDialog } from './PluginOptionsDialog.js'
 import { PluginOptionsFlow } from './PluginOptionsFlow.js'
 import type { ViewState as ParentViewState } from './types.js'
 import { UnifiedInstalledCell } from './UnifiedInstalledCell.js'
+import { isDisabledItem, needsAttention } from './unifiedItemFilters.js'
 import type { UnifiedInstalledItem } from './unifiedTypes.js'
 import { usePagination } from './usePagination.js'
 
@@ -157,6 +159,36 @@ type PluginState = {
   scope?: 'user' | 'project' | 'local' | 'managed' | 'builtin'
   pendingEnable?: boolean // Toggle enable/disable
   pendingUpdate?: boolean // Marked for update
+}
+
+type PluginListRow =
+  | {
+      kind: 'item'
+      section: 'attention' | 'favorites' | 'main' | 'disabled'
+      item: UnifiedInstalledItem
+    }
+  | { kind: 'disabled-header'; count: number }
+
+function getScopeLabel(scope: string): string {
+  switch (scope) {
+    case 'flagged':
+      return 'Flagged'
+    case 'project':
+      return 'Project'
+    case 'local':
+      return 'Local'
+    case 'user':
+      return 'User'
+    case 'enterprise':
+      return 'Enterprise'
+    case 'managed':
+      return 'Managed'
+    case 'builtin':
+    case 'dynamic':
+      return 'Built-in'
+    default:
+      return scope
+  }
 }
 
 /**
@@ -964,26 +996,85 @@ export function ManagePlugins({
     }
   }, [flaggedIds])
 
-  // Filter items based on search query (matches name or description)
-  const filteredItems = useMemo(() => {
-    if (!searchQuery) return unifiedItems
-    const lowerQuery = searchQuery.toLowerCase()
-    return unifiedItems.filter(
-      item =>
-        item.name.toLowerCase().includes(lowerQuery) ||
-        ('description' in item &&
-          item.description?.toLowerCase().includes(lowerQuery)),
-    )
-  }, [unifiedItems, searchQuery])
+  // Favorites live in the global config; keep a local copy for rendering
+  const [favoriteIds, setFavoriteIds] = useState(
+    () => new Set(getGlobalConfig().favoritePlugins ?? []),
+  )
+  const toggleFavorite = useCallback((id: string) => {
+    setFavoriteIds(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      saveGlobalConfig(current => ({ ...current, favoritePlugins: [...next] }))
+      return next
+    })
+  }, [])
+
+  const [showDisabled, setShowDisabled] = useState(false)
+
+  // Rows of the Installed list: while searching, a flat list of matches
+  // (name or description); otherwise sections: needs attention, favorites,
+  // the main list grouped by scope, and a collapsible disabled section.
+  const rows = useMemo<PluginListRow[]>(() => {
+    if (searchQuery) {
+      const lowerQuery = searchQuery.toLowerCase()
+      return unifiedItems
+        .filter(
+          item =>
+            item.name.toLowerCase().includes(lowerQuery) ||
+            ('description' in item &&
+              item.description?.toLowerCase().includes(lowerQuery)),
+        )
+        .map(item => ({ kind: 'item', section: 'main', item }))
+    }
+    const result: PluginListRow[] = []
+    const push = (
+      section: 'attention' | 'favorites' | 'main' | 'disabled',
+      item: UnifiedInstalledItem,
+    ) => {
+      const last = result.at(-1)
+      const followsPlugin =
+        last?.kind === 'item' &&
+        last.section === section &&
+        last.item.type === 'plugin'
+      const placed =
+        item.type === 'mcp' && item.indented && !followsPlugin
+          ? { ...item, indented: false }
+          : item
+      result.push({ kind: 'item', section, item: placed })
+    }
+    for (const item of unifiedItems) {
+      if (needsAttention(item)) push('attention', item)
+    }
+    for (const item of unifiedItems) {
+      if (favoriteIds.has(item.id)) push('favorites', item)
+    }
+    for (const item of unifiedItems) {
+      if (!isDisabledItem(item)) push('main', item)
+    }
+    const disabledItems = unifiedItems.filter(isDisabledItem)
+    if (disabledItems.length > 0) {
+      result.push({ kind: 'disabled-header', count: disabledItems.length })
+      if (showDisabled) {
+        for (const item of disabledItems) push('disabled', item)
+      }
+    }
+    return result
+  }, [unifiedItems, searchQuery, favoriteIds, showDisabled])
 
   // Selection state
   const [selectedIndex, setSelectedIndex] = useState(0)
+  useEffect(() => {
+    if (rows.length > 0 && selectedIndex >= rows.length) {
+      setSelectedIndex(rows.length - 1)
+    }
+  }, [rows.length, selectedIndex])
 
   // Pagination for unified list (continuous scrolling). Inside a modal the
   // list can use the modal's height (minus chrome).
-  const maxVisible = isInsideModal ? Math.max(8, availableRows - 10) : 8
-  const pagination = usePagination<UnifiedInstalledItem>({
-    totalItems: filteredItems.length,
+  const maxVisible = isInsideModal ? Math.max(6, availableRows - 13) : 6
+  const pagination = usePagination<PluginListRow>({
+    totalItems: rows.length,
     selectedIndex,
     maxVisible,
   })
@@ -1395,10 +1486,15 @@ export function ManagePlugins({
 
   // Handle toggle enable/disable
   const handleToggle = React.useCallback(() => {
-    if (selectedIndex >= filteredItems.length) return
-    const item = filteredItems[selectedIndex]
-    if (item?.type === 'flagged-plugin') return
-    if (item?.type === 'plugin') {
+    const row = rows[selectedIndex]
+    if (!row) return
+    if (row.kind === 'disabled-header') {
+      setShowDisabled(v => !v)
+      return
+    }
+    const item = row.item
+    if (item.type === 'flagged-plugin') return
+    if (item.type === 'plugin') {
       const pluginId = `${item.plugin.name}@${item.marketplace}`
       const mergedSettings = getSettings_DEPRECATED()
       const currentPending = pendingToggles.get(pluginId)
@@ -1440,12 +1536,12 @@ export function ManagePlugins({
         }
         setPendingToggles(newPending)
       }
-    } else if (item?.type === 'mcp') {
+    } else if (item.type === 'mcp') {
       void toggleMcpServer(item.client.name)
     }
   }, [
     selectedIndex,
-    filteredItems,
+    rows,
     pendingToggles,
     pluginStates,
     toggleMcpServer,
@@ -1453,9 +1549,14 @@ export function ManagePlugins({
 
   // Handle accept (Enter) in plugin-list
   const handleAccept = React.useCallback(() => {
-    if (selectedIndex >= filteredItems.length) return
-    const item = filteredItems[selectedIndex]
-    if (item?.type === 'plugin') {
+    const row = rows[selectedIndex]
+    if (!row) return
+    if (row.kind === 'disabled-header') {
+      setShowDisabled(v => !v)
+      return
+    }
+    const item = row.item
+    if (item.type === 'plugin') {
       const state = pluginStates.find(
         s =>
           s.plugin.name === item.plugin.name &&
@@ -1467,7 +1568,7 @@ export function ManagePlugins({
         setDetailsMenuIndex(0)
         setProcessError(null)
       }
-    } else if (item?.type === 'flagged-plugin') {
+    } else if (item.type === 'flagged-plugin') {
       setViewState({
         type: 'flagged-detail',
         plugin: {
@@ -1480,7 +1581,7 @@ export function ManagePlugins({
         },
       })
       setProcessError(null)
-    } else if (item?.type === 'failed-plugin') {
+    } else if (item.type === 'failed-plugin') {
       setViewState({
         type: 'failed-plugin-details',
         plugin: {
@@ -1493,11 +1594,11 @@ export function ManagePlugins({
       })
       setDetailsMenuIndex(0)
       setProcessError(null)
-    } else if (item?.type === 'mcp') {
+    } else if (item.type === 'mcp') {
       setViewState({ type: 'mcp-detail', client: item.client })
       setProcessError(null)
     }
-  }, [selectedIndex, filteredItems, pluginStates])
+  }, [selectedIndex, rows, pluginStates])
 
   // Plugin-list navigation (non-search mode)
   useKeybindings(
@@ -1510,7 +1611,7 @@ export function ManagePlugins({
         }
       },
       'select:next': () => {
-        if (selectedIndex < filteredItems.length - 1) {
+        if (selectedIndex < rows.length - 1) {
           pagination.handleSelectionChange(selectedIndex + 1, setSelectedIndex)
         }
       },
@@ -1522,8 +1623,20 @@ export function ManagePlugins({
     },
   )
 
+  const handleFavorite = React.useCallback(() => {
+    const row = rows[selectedIndex]
+    if (row?.kind !== 'item') return
+    const added = !favoriteIds.has(row.item.id)
+    toggleFavorite(row.item.id)
+    // Starring moves the item up into Favorites (or back down), shifting
+    // everything in the main list by one row
+    if (row.section === 'main' || row.section === 'disabled') {
+      setSelectedIndex(index => index + (added ? 1 : -1))
+    }
+  }, [rows, selectedIndex, favoriteIds, toggleFavorite])
+
   useKeybindings(
-    { 'plugin:toggle': handleToggle },
+    { 'plugin:toggle': handleToggle, 'plugin:favorite': handleFavorite },
     {
       context: 'Plugin',
       isActive: viewState === 'plugin-list' && !isSearchMode,
@@ -1562,6 +1675,13 @@ export function ManagePlugins({
       label: isEnabled ? 'Disable plugin' : 'Enable plugin',
       action: () =>
         void handleSingleOperation(isEnabled ? 'disable' : 'enable'),
+    })
+
+    menuItems.push({
+      label: favoriteIds.has(pluginId)
+        ? 'Remove from favorites'
+        : 'Add to favorites',
+      action: () => toggleFavorite(pluginId),
     })
 
     // Update/Uninstall options — not available for built-in plugins
@@ -1716,7 +1836,14 @@ export function ManagePlugins({
     })
 
     return menuItems
-  }, [viewState, selectedPlugin, selectedPluginHasMcpb, pluginStates])
+  }, [
+    viewState,
+    selectedPlugin,
+    selectedPluginHasMcpb,
+    pluginStates,
+    favoriteIds,
+    toggleFavorite,
+  ])
 
   // Plugin-details navigation
   useKeybindings(
@@ -2703,7 +2830,7 @@ export function ManagePlugins({
   }
 
   // Plugin list view (main management interface)
-  const visibleItems = pagination.getVisibleItems(filteredItems)
+  const visibleRows = pagination.getVisibleItems(rows)
 
   return (
     <Box
@@ -2725,7 +2852,7 @@ export function ManagePlugins({
       </Box>
 
       {/* No search results */}
-      {filteredItems.length === 0 && searchQuery && (
+      {rows.length === 0 && searchQuery && (
         <Box marginBottom={1}>
           <Text dimColor>No items match &quot;{searchQuery}&quot;</Text>
         </Box>
@@ -2738,51 +2865,64 @@ export function ManagePlugins({
         </Box>
       )}
 
-      {/* Unified list of plugins and MCPs grouped by scope */}
-      {visibleItems.map((item, visibleIndex) => {
+      {/* Sectioned list of plugins and MCPs: needs attention, favorites, then grouped by scope */}
+      {visibleRows.map((row, visibleIndex) => {
         const actualIndex = pagination.toActualIndex(visibleIndex)
         const isSelected = actualIndex === selectedIndex && !isSearchMode
+        const prevRow = visibleIndex > 0 ? visibleRows[visibleIndex - 1] : null
 
-        // Check if we need to show a scope header
-        const prevItem =
-          visibleIndex > 0 ? visibleItems[visibleIndex - 1] : null
-        const showScopeHeader = !prevItem || prevItem.scope !== item.scope
-
-        // Get scope label
-        const getScopeLabel = (scope: string): string => {
-          switch (scope) {
-            case 'flagged':
-              return 'Flagged'
-            case 'project':
-              return 'Project'
-            case 'local':
-              return 'Local'
-            case 'user':
-              return 'User'
-            case 'enterprise':
-              return 'Enterprise'
-            case 'managed':
-              return 'Managed'
-            case 'builtin':
-              return 'Built-in'
-            case 'dynamic':
-              return 'Built-in'
-            default:
-              return scope
-          }
+        if (row.kind === 'disabled-header') {
+          return (
+            <Box
+              key="section:disabled"
+              marginTop={visibleIndex > 0 ? 1 : 0}
+              paddingLeft={2}
+            >
+              <Text color={isSelected ? 'suggestion' : undefined}>
+                {isSelected ? `${figures.pointer} ` : '  '}
+                {showDisabled ? figures.arrowDown : figures.arrowRight} Show disabled <Text dimColor>({row.count})</Text>
+              </Text>
+            </Box>
+          )
         }
 
+        const item = row.item
+        const prevSection = prevRow?.kind === 'item' ? prevRow.section : null
+        const showSectionTitle =
+          (row.section === 'attention' || row.section === 'favorites') &&
+          row.section !== prevSection
+        // Check if we need to show a scope header
+        const prevItem =
+          prevRow?.kind === 'item' && prevRow.section === row.section
+            ? prevRow.item
+            : null
+        const showScopeHeader =
+          (row.section === 'main' || row.section === 'disabled') &&
+          (!prevItem || prevItem.scope !== item.scope)
+
         return (
-          <React.Fragment key={item.id}>
-            {showScopeHeader && (
+          <React.Fragment key={`${row.section}:${item.id}`}>
+            {showSectionTitle && (
               <Box marginTop={visibleIndex > 0 ? 1 : 0} paddingLeft={2}>
                 <Text
-                  dimColor={item.scope !== 'flagged'}
-                  color={item.scope === 'flagged' ? 'warning' : undefined}
-                  bold={item.scope === 'flagged'}
+                  dimColor={row.section !== 'attention'}
+                  color={row.section === 'attention' ? 'warning' : undefined}
+                  bold
                 >
-                  {getScopeLabel(item.scope)}
+                  {row.section === 'attention'
+                    ? 'Needs attention'
+                    : 'Favorites'}
                 </Text>
+              </Box>
+            )}
+            {showScopeHeader && (
+              <Box
+                marginTop={
+                  prevRow == null || prevRow.kind === 'disabled-header' ? 0 : 1
+                }
+                paddingLeft={4}
+              >
+                <Text dimColor>{getScopeLabel(item.scope)}</Text>
               </Box>
             )}
             <UnifiedInstalledCell item={item} isSelected={isSelected} />
@@ -2807,6 +2947,12 @@ export function ManagePlugins({
               context="Plugin"
               fallback="Space"
               description="toggle"
+            />
+            <ConfigurableShortcutHint
+              action="plugin:favorite"
+              context="Plugin"
+              fallback="f"
+              description="favorite"
             />
             <ConfigurableShortcutHint
               action="select:accept"
