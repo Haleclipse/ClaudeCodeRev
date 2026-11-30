@@ -81,11 +81,10 @@ async function collectRecords(
     if (isFsInaccessible(error)) return { records: [], oversizedFiles: [] }
     throw error
   }
-  const files = (
-    await Promise.all(
-      projectDirs.map(dir => listSessionFiles(join(projectsDir, dir))),
-    )
-  ).flat()
+  const fileLists = await Promise.all(
+    projectDirs.map(dir => listSessionFiles(join(projectsDir, dir))),
+  )
+  const files = fileLists.flat()
   const records: UsageRecord[] = []
   const oversizedFiles: string[] = []
   for (let i = 0; i < files.length; i += FILE_READ_CONCURRENCY) {

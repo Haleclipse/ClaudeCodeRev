@@ -112,10 +112,8 @@ function BreakdownContent({
   const result = use(scanPromise)
   const [period, setPeriod] = useState<'day' | 'week'>('day')
   const hasOversizedFiles = result.oversizedFiles.length > 0
-  const dayBehaviors = getSignificantBehaviors(result.day)
-  const hasDayBehaviors = dayBehaviors.length > 0
-  const weekBehaviors = getSignificantBehaviors(result.week)
-  const hasWeekBehaviors = weekBehaviors.length > 0
+  const hasDayBehaviors = getSignificantBehaviors(result.day).length > 0
+  const hasWeekBehaviors = getSignificantBehaviors(result.week).length > 0
   const canSwitchPeriod =
     !hasOversizedFiles && (hasDayBehaviors || hasWeekBehaviors)
 
