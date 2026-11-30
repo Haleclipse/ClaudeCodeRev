@@ -1,7 +1,12 @@
 import type { DOMElement } from './dom.js'
 import { FocusEvent } from './events/focus-event.js'
+import { nodeCache } from './node-cache.js'
 
 const MAX_FOCUS_STACK = 32
+
+export type FocusDirection = 'left' | 'right' | 'up' | 'down'
+
+type Rect = { x: number; y: number; width: number; height: number }
 
 /**
  * DOM-like focus manager for the Ink terminal UI.
@@ -122,6 +127,35 @@ export class FocusManager {
     this.moveFocus(-1, root)
   }
 
+  focusDirection(direction: FocusDirection, root: DOMElement): boolean {
+    if (!this.enabled) return false
+    if (!this.activeElement) {
+      this.moveFocus(1, root)
+      return true
+    }
+
+    const from = getNodeRect(this.activeElement)
+    if (!from) return false
+
+    let best: DOMElement | null = null
+    let bestScore = Infinity
+    for (const candidate of collectTabbable(root)) {
+      if (candidate === this.activeElement) continue
+      const to = getNodeRect(candidate)
+      if (!to) continue
+      const score = directionalScore(from, to, direction)
+      if (score < bestScore) {
+        bestScore = score
+        best = candidate
+      }
+    }
+    if (best) {
+      this.focus(best)
+      return true
+    }
+    return false
+  }
+
   private moveFocus(direction: 1 | -1, root: DOMElement): void {
     if (!this.enabled) return
 
@@ -163,6 +197,77 @@ function walkTree(node: DOMElement, result: DOMElement[]): void {
       walkTree(child, result)
     }
   }
+}
+
+// Score of moving focus from one rect to another in a direction; lower is
+// better, Infinity when the target is not ahead of the source.
+function directionalScore(
+  from: Rect,
+  to: Rect,
+  direction: FocusDirection,
+): number {
+  const fromCx = from.x + from.width / 2
+  const fromCy = from.y + from.height / 2
+  const toCx = to.x + to.width / 2
+  const toCy = to.y + to.height / 2
+  const horizontal = direction === 'left' || direction === 'right'
+  const sign = direction === 'right' || direction === 'down' ? 1 : -1
+  const forward = (horizontal ? toCx - fromCx : toCy - fromCy) * sign
+  if (forward <= 0) return Infinity
+  const offAxis = horizontal
+    ? distanceToSpan(fromCy, to.y, to.height)
+    : distanceToSpan(fromCx, to.x, to.width)
+  const overlap = horizontal
+    ? spanOverlap(from.y, from.height, to.y, to.height)
+    : spanOverlap(from.x, from.width, to.x, to.width)
+  return forward + (horizontal ? 2 : 0.5) * offAxis - overlap
+}
+
+function distanceToSpan(point: number, start: number, length: number): number {
+  if (point < start) return start - point
+  if (point > start + length) return point - (start + length)
+  return 0
+}
+
+function spanOverlap(
+  aStart: number,
+  aLength: number,
+  bStart: number,
+  bLength: number,
+): number {
+  return Math.max(
+    0,
+    Math.min(aStart + aLength, bStart + bLength) - Math.max(aStart, bStart),
+  )
+}
+
+// Screen rect of a node: the cached layout when present, otherwise the yoga
+// box offset by the nearest ancestor that has one.
+function getNodeRect(node: DOMElement): Rect | undefined {
+  const cached = nodeCache.get(node)
+  if (cached) return cached
+  const yoga = node.yogaNode
+  if (!yoga) return undefined
+  let x = yoga.getComputedLeft()
+  let y = yoga.getComputedTop()
+  let parent: DOMElement | undefined = node.parentNode
+  while (parent) {
+    const parentRect = nodeCache.get(parent)
+    if (parentRect) {
+      return {
+        x: parentRect.x + x,
+        y: parentRect.y + y,
+        width: yoga.getComputedWidth(),
+        height: yoga.getComputedHeight(),
+      }
+    }
+    if (parent.yogaNode) {
+      x += parent.yogaNode.getComputedLeft()
+      y += parent.yogaNode.getComputedTop()
+    }
+    parent = parent.parentNode
+  }
+  return undefined
 }
 
 function isInTree(node: DOMElement, root: DOMElement): boolean {

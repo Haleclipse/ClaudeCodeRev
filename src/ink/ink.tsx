@@ -1520,7 +1520,8 @@ export default class Ink {
   dispatchClick(col: number, row: number): boolean {
     if (!this.altScreenActive) return false
     const blank = isEmptyCellAt(this.frontFrame.screen, col, row)
-    return dispatchClick(this.rootNode, col, row, blank)
+    const url = this.getHyperlinkAt(col, row)
+    return dispatchClick(this.rootNode, col, row, blank, url)
   }
 
   dispatchHover(col: number, row: number): void {

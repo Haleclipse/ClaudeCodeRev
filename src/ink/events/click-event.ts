@@ -28,11 +28,30 @@ export class ClickEvent extends Event {
    * clicks on empty terminal space don't toggle state.
    */
   readonly cellIsBlank: boolean
+  /** Hyperlink URL at the clicked cell, if any (passed in by dispatchClick). */
+  readonly hyperlinkUrl: string | undefined
+  /**
+   * Set by allowDefault(). dispatchClick resets it to false before each
+   * onClick handler runs and only counts the click as handled when the
+   * handler left it false.
+   */
+  defaultAllowed = false
 
-  constructor(col: number, row: number, cellIsBlank: boolean) {
+  /** Let the click fall through to the default action (opening the link). */
+  allowDefault(): void {
+    this.defaultAllowed = true
+  }
+
+  constructor(
+    col: number,
+    row: number,
+    cellIsBlank: boolean,
+    hyperlinkUrl?: string,
+  ) {
     super()
     this.col = col
     this.row = row
     this.cellIsBlank = cellIsBlank
+    this.hyperlinkUrl = hyperlinkUrl
   }
 }

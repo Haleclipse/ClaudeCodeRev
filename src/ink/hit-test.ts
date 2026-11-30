@@ -64,13 +64,15 @@ export function hitTest(
  * Hit-test the root at (col, row) and bubble a ClickEvent from the deepest
  * containing node up through parentNode. Only nodes with an onClick handler
  * fire. Stops when a handler calls stopImmediatePropagation(). Returns
- * true if at least one onClick handler fired.
+ * true if at least one onClick handler fired without calling
+ * event.allowDefault() (defaultAllowed is reset before each handler).
  */
 export function dispatchClick(
   root: DOMElement,
   col: number,
   row: number,
   cellIsBlank = false,
+  hyperlinkUrl?: string,
 ): boolean {
   let target: DOMElement | undefined = hitTest(root, col, row) ?? undefined
   if (!target) return false
@@ -87,21 +89,22 @@ export function dispatchClick(
       focusTarget = focusTarget.parentNode
     }
   }
-  const event = new ClickEvent(col, row, cellIsBlank)
+  const event = new ClickEvent(col, row, cellIsBlank, hyperlinkUrl)
   let handled = false
   while (target) {
     const handler = target._eventHandlers?.onClick as
       | ((event: ClickEvent) => void)
       | undefined
     if (handler) {
-      handled = true
       const rect = nodeCache.get(target)
       if (rect) {
         event.localCol = col - rect.x
         event.localRow = row - rect.y
       }
+      event.defaultAllowed = false
       handler(event)
-      if (event.didStopImmediatePropagation()) return true
+      if (event.didStopImmediatePropagation()) return !event.defaultAllowed
+      if (!event.defaultAllowed) handled = true
     }
     target = target.parentNode
   }

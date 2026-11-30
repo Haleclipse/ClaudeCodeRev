@@ -1,6 +1,7 @@
 import { useContext, useMemo, useSyncExternalStore } from 'react'
 import AppContext from '../components/AppContext.js'
 import type { DOMElement } from '../dom.js'
+import type { FocusDirection } from '../focus.js'
 
 const noopSubscribe = () => () => {}
 
@@ -22,6 +23,11 @@ export function useFocus() {
       },
       focusPrevious: () => {
         if (focusManager && rootNode) focusManager.focusPrevious(rootNode)
+      },
+      focusDirection: (direction: FocusDirection) => {
+        if (focusManager && rootNode) {
+          focusManager.focusDirection(direction, rootNode)
+        }
       },
       focus: (node: DOMElement) => focusManager?.focus(node),
       blur: () => focusManager?.blur(),

@@ -231,6 +231,7 @@ function StatsContent({
     <Box flexDirection="column" tabIndex={0} autoFocus onKeyDown={handleKeyDown}>
       <Box flexDirection="row" gap={1} marginBottom={1}>
         <Tabs
+          initialHeaderFocused
           title=""
           color="claude"
           selectedTab={activeTab}

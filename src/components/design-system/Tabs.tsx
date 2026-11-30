@@ -13,6 +13,7 @@ import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import ScrollBox from '../../ink/components/ScrollBox.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
+import { useFocus } from '../../ink/hooks/use-focus.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
@@ -117,6 +118,7 @@ export function Tabs({
     : internalSelectedTab
 
   const modalScrollRef = useModalScrollRef()
+  const { focus, focusDirection, blur } = useFocus()
 
   // Header focus: left/right/tab only switch tabs when the header row is
   // focused. Children with interactive content call focusHeader() (via
@@ -147,7 +149,7 @@ export function Tabs({
     }
     // Tab switching is a header action — stay focused so the user can keep
     // cycling. The newly mounted tab can blur via its own interaction.
-    setHeaderFocused(true)
+    focusHeader()
   }
 
   useKeybindings(
@@ -165,7 +167,8 @@ export function Tabs({
   // active when the selected tab has opted in via useTabHeaderFocus() —
   // legacy tabs have nowhere to return focus to.
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (!headerFocused || !optedIn || hidden) return
+    if (hidden || disableNavigation) return
+    if (!headerFocused || !optedIn) return
     if (e.key === 'down') {
       e.preventDefault()
       setHeaderFocused(false)
@@ -176,14 +179,8 @@ export function Tabs({
   // the header so subsequent presses cycle via the handler above.
   useKeybindings(
     {
-      'tabs:next': () => {
-        handleTabChange(1)
-        setHeaderFocused(true)
-      },
-      'tabs:previous': () => {
-        handleTabChange(-1)
-        setHeaderFocused(true)
-      },
+      'tabs:next': () => handleTabChange(1),
+      'tabs:previous': () => handleTabChange(-1),
     },
     {
       context: 'Tabs',
