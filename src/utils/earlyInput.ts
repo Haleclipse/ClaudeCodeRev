@@ -69,7 +69,7 @@ export function startCapturingEarlyInput(): void {
 /**
  * Process a chunk of input data
  */
-function processChunk(str: string): void {
+export function processChunk(str: string): void {
   let i = 0
   while (i < str.length) {
     const char = str[i]!
