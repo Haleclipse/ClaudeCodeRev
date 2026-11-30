@@ -1,10 +1,12 @@
 import chalk from 'chalk'
+import { signalDaemonRestart } from 'src/daemon/daemonLock.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import {
   getLatestVersion,
   getLatestVersionForHomebrew,
   type InstallStatus,
   installGlobalPackage,
+  shouldSkipVersion,
 } from 'src/utils/autoUpdater.js'
 import { regenerateCompletionCache } from 'src/utils/completionCache.js'
 import {
@@ -19,6 +21,7 @@ import {
   installOrUpdateClaudePackage,
   localInstallationExists,
 } from 'src/utils/localInstaller.js'
+import { getLatestVersion as getLatestVersionNative } from 'src/utils/nativeInstaller/download.js'
 import {
   installLatest as installLatestNative,
   removeInstalledSymlink,
@@ -241,6 +244,18 @@ export async function update() {
     logForDebugging(
       'update: Detected native installation, using native updater',
     )
+    const minimumVersion = getInitialSettings()?.minimumVersion
+    if (minimumVersion) {
+      const latest = await getLatestVersionNative(channel).catch(() => null)
+      if (latest && shouldSkipVersion(latest)) {
+        writeToStdout(
+          chalk.yellow(
+            `The ${channel} channel is at ${latest}, which is below your minimumVersion setting (${minimumVersion}). Staying on ${MACRO.VERSION}.`,
+          ) + '\n',
+        )
+        await gracefulShutdown(0)
+      }
+    }
     try {
       const result = await installLatestNative(channel, true)
 
@@ -262,17 +277,20 @@ export async function update() {
         await gracefulShutdown(1)
       }
 
-      if (result.latestVersion === MACRO.VERSION) {
-        writeToStdout(
-          chalk.green(`Claude Code is up to date (${MACRO.VERSION})`) + '\n',
-        )
-      } else {
+      if (result.wasUpdated && result.latestVersion !== MACRO.VERSION) {
         writeToStdout(
           chalk.green(
             `Successfully updated from ${MACRO.VERSION} to version ${result.latestVersion}`,
           ) + '\n',
         )
         await regenerateCompletionCache()
+        if (await signalDaemonRestart(result.latestVersion!)) {
+          writeToStdout(chalk.dim('Signaled claude daemon to restart') + '\n')
+        }
+      } else {
+        writeToStdout(
+          chalk.green(`Claude Code is up to date (${MACRO.VERSION})`) + '\n',
+        )
       }
       await gracefulShutdown(0)
     } catch (error) {
@@ -329,6 +347,16 @@ export async function update() {
 
     process.stderr.write('  • Check if you need to login: npm whoami\n')
     await gracefulShutdown(1)
+  }
+
+  if (latestVersion && shouldSkipVersion(latestVersion)) {
+    const minimumVersion = getInitialSettings()?.minimumVersion
+    writeToStdout(
+      chalk.yellow(
+        `The ${channel} channel is at ${latestVersion}, which is below your minimumVersion setting (${minimumVersion}). Staying on ${MACRO.VERSION}.`,
+      ) + '\n',
+    )
+    await gracefulShutdown(0)
   }
 
   // Check if versions match exactly, including any build metadata (like SHA)
@@ -404,6 +432,9 @@ export async function update() {
         ) + '\n',
       )
       await regenerateCompletionCache()
+      if (await signalDaemonRestart(latestVersion!)) {
+        writeToStdout(chalk.dim('Signaled claude daemon to restart') + '\n')
+      }
       break
     case 'no_permissions':
       process.stderr.write(
