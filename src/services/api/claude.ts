@@ -23,6 +23,7 @@ import { randomUUID } from 'crypto'
 import {
   getAPIProvider,
   getAPIProviderForModel,
+  getAPIProviderForStatsig,
   isFirstPartyAnthropicBaseUrl,
 } from 'src/utils/model/providers.js'
 import {
@@ -1529,12 +1530,21 @@ async function* queryModel(
   let clientRequestId: string | undefined = undefined
   // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins -- Response is available in Node 18+ and is used by the SDK
   let streamResponse: Response | undefined = undefined
+  let slowFirstByteTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearSlowFirstByteTimer(): void {
+    if (slowFirstByteTimer !== null) {
+      clearTimeout(slowFirstByteTimer)
+      slowFirstByteTimer = null
+    }
+  }
 
   // Release all stream resources to prevent native memory leaks.
   // The Response object holds native TLS/socket buffers that live outside the
   // V8 heap (observed on the Node.js/npm path; see GH #32920), so we must
   // explicitly cancel and release it regardless of how the generator exits.
   function releaseStreamResources(): void {
+    clearSlowFirstByteTimer()
     cleanupStream(stream)
     stream = undefined
     if (streamResponse) {
@@ -1845,6 +1855,25 @@ async function* queryModel(
           headlessProfilerCheckpoint('api_request_sent')
         }
 
+        clearSlowFirstByteTimer()
+        const slowFirstByteMs =
+          parseInt(process.env.CLAUDE_SLOW_FIRST_BYTE_MS || '', 10) || 30_000
+        slowFirstByteTimer = setTimeout(() => {
+          slowFirstByteTimer = null
+          const elapsedMs = Date.now() - start
+          logForDebugging(
+            `Slow first byte: no stream chunk ${(elapsedMs / 1000).toFixed(1)}s after request sent (attempt ${attempt})`,
+            { level: 'warn' },
+          )
+          logEvent('tengu_api_slow_first_byte', {
+            model:
+              options.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            provider: getAPIProviderForStatsig(),
+            attempt,
+            elapsed_ms: elapsedMs,
+          })
+        }, slowFirstByteMs)
+
         // Generate and track client request ID so timeouts (which return no
         // server request ID) can still be correlated with server logs.
         // First-party (and Claude Platform on AWS at its default endpoint)
@@ -1871,6 +1900,10 @@ async function* queryModel(
             },
           )
           .withResponse()
+          .catch(error => {
+            clearSlowFirstByteTimer()
+            throw error
+          })
         queryCheckpoint('query_response_headers_received')
         streamRequestId = result.request_id
         streamResponse = result.response
@@ -2048,6 +2081,7 @@ async function* queryModel(
         lastEventTime = now
 
         if (isFirstChunk) {
+          clearSlowFirstByteTimer()
           logForDebugging('Stream started - received first chunk')
           queryCheckpoint('query_first_chunk_received')
           if (!options.agentId) {
@@ -2505,6 +2539,7 @@ async function* queryModel(
     } catch (streamingError) {
       // Clear the idle timeout watchdog on error path too
       clearStreamIdleTimers()
+      clearSlowFirstByteTimer()
 
       // Byte-level idle timeout from buildFetch's SSE body wrapper: handled
       // like a watchdog abort.
