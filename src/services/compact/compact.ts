@@ -19,6 +19,10 @@ import {
   FILE_READ_TOOL_NAME,
   isFileUnchangedStub,
 } from '../../tools/FileReadTool/prompt.js'
+import {
+  hasReplContext,
+  isReplModeEnabled,
+} from '../../tools/REPLTool/constants.js'
 import { ToolSearchTool } from '../../tools/ToolSearchTool/ToolSearchTool.js'
 import type { AgentId } from '../../types/ids.js'
 import type {
@@ -751,6 +755,9 @@ export async function compactConversation(
     }
 
     const transcriptPath = getTranscriptPath()
+    const replStateCleared =
+      isReplModeEnabled() &&
+      hasReplContext(context.getAppState().replContexts, context.agentId)
     const summaryMessages: UserMessage[] = [
       createUserMessage({
         content: getCompactUserSummaryMessage(
@@ -758,7 +765,7 @@ export async function compactConversation(
           suppressFollowUpQuestions,
           transcriptPath,
           undefined,
-          false,
+          replStateCleared,
         ),
         isCompactSummary: true,
         isVisibleInTranscriptOnly: true,
@@ -1200,6 +1207,9 @@ export async function partialCompactConversation(
     )
 
     const transcriptPath = getTranscriptPath()
+    const replStateCleared =
+      isReplModeEnabled() &&
+      hasReplContext(context.getAppState().replContexts, context.agentId)
     const summaryMessages: UserMessage[] = [
       createUserMessage({
         content: getCompactUserSummaryMessage(
@@ -1207,7 +1217,7 @@ export async function partialCompactConversation(
           false,
           transcriptPath,
           undefined,
-          false,
+          replStateCleared,
         ),
         isCompactSummary: true,
         ...(messagesToKeep.length > 0

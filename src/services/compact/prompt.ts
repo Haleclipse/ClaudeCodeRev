@@ -330,9 +330,8 @@ export function getCompactUserSummaryMessage(
   suppressFollowUpQuestions?: boolean,
   transcriptPath?: string,
   recentMessagesPreserved?: boolean,
-  // Whether compaction also reset REPL VM state. Only consumed where the REPL
-  // tool is available; external builds always pass false.
-  _replStateCleared?: boolean,
+  // Whether compaction also reset REPL VM state.
+  replStateCleared?: boolean,
 ): string {
   const formattedSummary = formatCompactSummary(summary)
 
@@ -346,6 +345,10 @@ ${formattedSummary}`
 
   if (recentMessagesPreserved) {
     baseSummary += `\n\nRecent messages are preserved verbatim.`
+  }
+
+  if (replStateCleared) {
+    baseSummary += `\n\nYour REPL VM state has been cleared as part of this compaction. Variables defined in REPL calls before this point are no longer accessible — redefine any you still need.`
   }
 
   if (suppressFollowUpQuestions) {

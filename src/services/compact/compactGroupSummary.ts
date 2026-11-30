@@ -4,6 +4,10 @@
  * the summarize request itself is too long.
  */
 
+import {
+  hasReplContext,
+  isReplModeEnabled,
+} from '../../tools/REPLTool/constants.js'
 import type { Message, UserMessage } from '../../types/message.js'
 import { COMPACT_MAX_OUTPUT_TOKENS } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -171,7 +175,12 @@ async function summarizeMessages(
   }
 
   const transcriptPath = getTranscriptPath()
-  const replStateCleared = false
+  const replStateCleared =
+    isReplModeEnabled() &&
+    hasReplContext(
+      cacheSafeParams.toolUseContext.getAppState().replContexts,
+      cacheSafeParams.toolUseContext.agentId,
+    )
   return {
     ok: true,
     summaryText,
