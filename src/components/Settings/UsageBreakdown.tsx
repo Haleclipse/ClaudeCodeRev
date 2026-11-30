@@ -225,14 +225,14 @@ function BehaviorRow({
   totalCost: number
   maxWidth: number
 }): React.ReactNode {
-  const copy = BEHAVIOR_COPY[stat.key]
+  const message = BEHAVIOR_COPY[stat.key]
   const percent = Math.round((stat.cost / totalCost) * 100)
   return (
     <Box flexDirection="column" width={maxWidth}>
-      <Text wrap="wrap">{copy.headline(percent)}</Text>
+      <Text wrap="wrap">{message.headline(percent)}</Text>
       <Box paddingLeft={1}>
         <Text dimColor wrap="wrap">
-          {copy.body}
+          {message.body}
         </Text>
       </Box>
     </Box>

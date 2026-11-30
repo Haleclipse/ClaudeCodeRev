@@ -123,7 +123,8 @@ async function listSessionFiles(projectDir: string): Promise<string[]> {
     sessionDirs.map(async dir => {
       const subagentsDir = join(projectDir, dir, 'subagents')
       try {
-        return (await readdir(subagentsDir, { recursive: true }))
+        const entries = await readdir(subagentsDir, { recursive: true })
+        return entries
           .filter(file => extname(file) === '.jsonl')
           .map(file => join(subagentsDir, file))
       } catch (error) {
