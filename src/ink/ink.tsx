@@ -241,6 +241,10 @@ export default class Ink {
   // one full-render frame; steady-state frames after clear it and regain
   // the blit + narrow-damage fast path.
   private prevFrameContaminated = false
+  // Signature of the selection / search-highlight overlay applied to the
+  // previous frame. A change in the signature makes the frame contaminated
+  // (the overlay cells written last frame no longer match).
+  private prevOverlaySig = ''
   // Set by handleResize: prepend ERASE_SCREEN to the next onRender's patches
   // INSIDE the BSU/ESU block so clear+paint is atomic. Writing ERASE_SCREEN
   // synchronously in handleResize would leave the screen blank for the ~80ms
@@ -595,6 +599,21 @@ export default class Ink {
     const terminalWidth = this.options.stdout.columns || 80
     const terminalRows = this.options.stdout.rows || 24
 
+    // Overlay signature: selection endpoints, search highlight query and
+    // current search position. The frame is treated as contaminated only
+    // when it differs from the previous frame's signature (or the previous
+    // frame was already marked contaminated).
+    const { anchor: selAnchor, focus: selFocus } = this.selection
+    const searchPositions = this.searchPositions
+    const overlaySig = `${selAnchor?.row},${selAnchor?.col},${selFocus?.row},${selFocus?.col}|${this.searchHighlightQuery}|${searchPositions?.currentIdx},${searchPositions?.rowOffset},${searchPositions?.positions.length}`
+    const frameContaminated =
+      this.prevFrameContaminated || overlaySig !== this.prevOverlaySig
+    this.prevOverlaySig = overlaySig
+    const overlayActive =
+      (selAnchor !== null && selFocus !== null) ||
+      !!this.searchHighlightQuery ||
+      !!searchPositions
+
     const frame = this.renderer({
       frontFrame: this.frontFrame,
       backFrame: this.backFrame,
@@ -602,7 +621,8 @@ export default class Ink {
       terminalWidth,
       terminalRows,
       altScreen: this.altScreenActive,
-      prevFrameContaminated: this.prevFrameContaminated,
+      prevFrameContaminated: frameContaminated,
+      overlayActive,
     })
     const rendererMs = performance.now() - renderStart
 
@@ -707,8 +727,8 @@ export default class Ink {
     //
     // Selection also requires full damage: overlay writes via setCellStyleId
     // which doesn't track damage, and prev-frame overlay cells need to be
-    // compared when selection moves/clears. prevFrameContaminated covers
-    // the frame-after-selection-clears case.
+    // compared when selection moves/clears. frameContaminated (overlay
+    // signature change) covers the frame-after-selection-clears case.
     let selActive = false
     let hlActive = false
     if (this.altScreenActive) {
@@ -743,13 +763,8 @@ export default class Ink {
     // Layout shifts (spinner appears, status line resizes) can leave stale
     // cells at sibling boundaries that per-node damage tracking misses.
     // Selection/highlight overlays write via setCellStyleId which doesn't
-    // track damage. prevFrameContaminated covers the cleanup frame.
-    if (
-      didLayoutShift() ||
-      selActive ||
-      hlActive ||
-      this.prevFrameContaminated
-    ) {
+    // track damage. frameContaminated covers the cleanup frame.
+    if (didLayoutShift() || selActive || hlActive || frameContaminated) {
       frame.screen.damage = {
         x: 0,
         y: 0,
@@ -934,10 +949,10 @@ export default class Ink {
     const writeMs = performance.now() - tWrite
 
     // Update blit safety for the NEXT frame. The frame just rendered
-    // becomes frontFrame (= next frame's prevScreen). If we applied the
-    // selection overlay, that buffer has inverted cells. selActive/hlActive
-    // are only ever true in alt-screen; in main-screen this is false→false.
-    this.prevFrameContaminated = selActive || hlActive
+    // becomes frontFrame (= next frame's prevScreen). Overlay changes are
+    // caught by the overlay signature at the top of onRender, so nothing
+    // carries over here.
+    this.prevFrameContaminated = false
 
     // A ScrollBox has pendingScrollDelta left to drain — schedule the next
     // frame. MUST NOT call this.scheduleRender() here: we're inside a

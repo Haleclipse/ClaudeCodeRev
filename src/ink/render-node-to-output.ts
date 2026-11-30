@@ -63,6 +63,15 @@ export function resetScrollHint(): void {
   absoluteRectsCur = []
 }
 
+// True while a selection or search-highlight overlay is on screen (set per
+// frame by renderer.ts). While set, the scroll blit+shift fast path is
+// skipped.
+let overlayActive = false
+
+export function setOverlayActive(active: boolean): void {
+  overlayActive = active
+}
+
 export function getScrollHint(): ScrollHint | null {
   return scrollHint
 }
@@ -919,12 +928,14 @@ function renderNodeToOutput(
             heightDelta === 0 ||
             (hint.delta > 0 && heightDelta === hint.delta)
           // scrollHint is set above when hint is captured. If the blit+shift
-          // path below isn't taken (no prevScreen, or !safeForFastPath) the
+          // path below isn't taken (no prevScreen, !safeForFastPath, or an
+          // overlay is active) the
           // full path renders a next.screen that doesn't match the DECSTBM
           // shift — emitting DECSTBM leaves stale rows (seen as content
           // bleeding through during scroll-up + streaming). Clear it.
-          if (hint && !(prevScreen && safeForFastPath)) scrollHint = null
-          if (hint && prevScreen && safeForFastPath) {
+          const useBlitShift = prevScreen && safeForFastPath && !overlayActive
+          if (hint && !useBlitShift) scrollHint = null
+          if (hint && useBlitShift) {
             const { top, bottom, delta } = hint
             const w = Math.floor(width)
             output.blit(prevScreen, Math.floor(x), top, w, bottom - top + 1)
