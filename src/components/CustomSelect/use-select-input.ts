@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import { useFocus } from '../../ink/hooks/use-focus.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import {
   normalizeFullWidthDigits,
@@ -86,6 +87,13 @@ export type UseSelectProps<T> = {
    * selected).
    */
   onExitImageSelection?: () => void
+
+  /**
+   * Whether the select container holds Ink focus.
+   *
+   * @default true
+   */
+  hasInkFocus?: boolean
 }
 
 export const useSelectInput = <T>({
@@ -101,7 +109,10 @@ export const useSelectInput = <T>({
   imagesSelected = false,
   onEnterImageSelection,
   onExitImageSelection,
+  hasInkFocus = true,
 }: UseSelectProps<T>) => {
+  const { focusDirection } = useFocus()
+
   // Automatically register as an overlay when onCancel is provided.
   // This ensures CancelRequestHandler won't intercept Escape when the select is active.
   useRegisterOverlay('select', !!state.onCancel)
@@ -120,9 +131,9 @@ export const useSelectInput = <T>({
 
     if (!isInInput) {
       handlers['select:next'] = () => {
-        if (onDownFromLastItem) {
-          const lastOption = options.at(-1)
-          if (lastOption && state.focusedValue === lastOption.value) {
+        const lastOption = options.at(-1)
+        if (lastOption && state.focusedValue === lastOption.value) {
+          if (onDownFromLastItem) {
             onDownFromLastItem()
             return
           }
@@ -130,9 +141,13 @@ export const useSelectInput = <T>({
         state.focusNextOption()
       }
       handlers['select:previous'] = () => {
-        if (onUpFromFirstItem && state.visibleFromIndex === 0) {
-          const firstOption = options[0]
-          if (firstOption && state.focusedValue === firstOption.value) {
+        const firstOption = options[0]
+        if (
+          firstOption &&
+          state.focusedValue === firstOption.value &&
+          state.visibleFromIndex === 0
+        ) {
+          if (onUpFromFirstItem) {
             onUpFromFirstItem()
             return
           }
@@ -167,6 +182,7 @@ export const useSelectInput = <T>({
     onUpFromFirstItem,
     isInInput,
     disableSelection,
+    focusDirection,
   ])
 
   useKeybindings(keybindingHandlers, {

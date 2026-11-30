@@ -268,8 +268,11 @@ export function Select<T>({
     focusValue: defaultFocusValue,
   })
 
+  const [hasInkFocus, setHasInkFocus] = useState(true)
+
   const { handleKeyDown } = useSelectInput({
     isDisabled,
+    hasInkFocus,
     disableSelection: disableSelection || (hideIndexes ? 'numeric' : false),
     state,
     options,
@@ -310,7 +313,14 @@ export function Select<T>({
     container: () => ({
       flexDirection: 'column' as const,
       ref: containerRef,
-      ...(isDisabled ? {} : { tabIndex: 0, onKeyDown: handleKeyDown }),
+      ...(isDisabled
+        ? {}
+        : {
+            tabIndex: 0,
+            onKeyDown: handleKeyDown,
+            onFocus: () => setHasInkFocus(true),
+            onBlur: () => setHasInkFocus(false),
+          }),
     }),
     highlightedText: () => ({ bold: true }),
   }

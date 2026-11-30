@@ -81,9 +81,26 @@ export function BaseTextInput({
   // Take focus whenever the input becomes focused
   const isFocused = props.focus !== false
   useEffect(() => {
-    if (isFocused && boxRef.current) {
-      getFocusManager(boxRef.current).focus(boxRef.current)
-    }
+    if (!isFocused || !boxRef.current) return
+    const focusManager = getFocusManager(boxRef.current)
+    focusManager.focus(boxRef.current)
+    // Take focus back when it is lost (or lands on an ancestor of this input)
+    return focusManager.subscribe(() => {
+      const box = boxRef.current
+      if (!box || focusManager.activeElement === box) return
+      if (!focusManager.activeElement) {
+        focusManager.focus(box)
+        return
+      }
+      let node = box.parentNode
+      while (node) {
+        if (node === focusManager.activeElement) {
+          focusManager.focus(box)
+          return
+        }
+        node = node.parentNode
+      }
+    })
   }, [isFocused])
 
   const { showPlaceholder, renderedPlaceholder } = renderPlaceholder({
