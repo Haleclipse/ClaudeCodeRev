@@ -24,6 +24,7 @@ import { extractTextContent } from './messages.js'
 import { asSystemPrompt } from './systemPromptType.js'
 
 const MAX_CONVERSATION_TEXT = 1000
+const MIN_DESCRIPTION_LENGTH = 10
 
 /**
  * Flatten a message array into a single text string for Haiku title input.
@@ -71,7 +72,8 @@ const titleSchema = lazySchema(() => z.object({ title: z.string() }))
 
 /**
  * Generate a sentence-case session title from a description or first message.
- * Returns null on error or if Haiku returns an unparseable response.
+ * Returns null on error, if the trimmed description is shorter than
+ * MIN_DESCRIPTION_LENGTH, or if Haiku returns an unparseable response.
  *
  * @param description - The user's first message or a description of the session
  * @param signal - Abort signal for cancellation
@@ -81,7 +83,7 @@ export async function generateSessionTitle(
   signal: AbortSignal,
 ): Promise<string | null> {
   const trimmed = description.trim()
-  if (!trimmed) return null
+  if (trimmed.length < MIN_DESCRIPTION_LENGTH) return null
 
   try {
     const result = await queryHaiku({
