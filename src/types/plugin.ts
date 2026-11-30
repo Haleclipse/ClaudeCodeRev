@@ -72,6 +72,9 @@ export type LoadedPlugin = {
   // Version / sha constraints from object-form manifest dependencies, keyed by
   // the dependency name as written ("name" or "name@marketplace")
   depConstraints?: Map<string, PluginDependencyConstraint>
+  // Tag-derived semver from installed_plugins.json (when installed via a
+  // version constraint); verifyAndDemote prefers it over manifest.version
+  resolvedVersion?: string
 }
 
 export type PluginDependencyConstraint = {

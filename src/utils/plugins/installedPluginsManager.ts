@@ -885,6 +885,9 @@ export function addInstalledPlugin(
     installedAt: metadata.installedAt,
     lastUpdated: metadata.lastUpdated,
     gitCommitSha: metadata.gitCommitSha,
+    ...(metadata.resolvedVersion && {
+      resolvedVersion: metadata.resolvedVersion,
+    }),
     ...(projectPath && { projectPath }),
   }
 
@@ -905,6 +908,7 @@ export function addInstalledPlugin(
 
   v2Data.plugins[pluginId] = installations
   saveInstalledPluginsV2(v2Data)
+  inMemoryInstalledPlugins = null
 
   logForDebugging(
     `${isUpdate ? 'Updated' : 'Added'} installed plugin: ${pluginId} (scope: ${scope})`,

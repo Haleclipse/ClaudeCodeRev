@@ -13,6 +13,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
 } from '../../services/analytics/index.js'
+import type { PluginDependencyConstraint } from '../../types/plugin.js'
 import { getCwd } from '../cwd.js'
 import { logForDebugging } from '../debug.js'
 import { toError } from '../errors.js'
@@ -28,6 +29,8 @@ import { clearAllCaches } from './cacheUtils.js'
 import {
   formatDependencyCountSuffix,
   getEnabledPluginIdsForScope,
+  intersectVersionRanges,
+  qualifyDependency,
   type ResolutionResult,
   resolveDependencyClosure,
 } from './dependencyResolver.js'
@@ -47,9 +50,15 @@ import {
   cachePlugin,
   getVersionedCachePath,
   getVersionedZipCachePath,
+  loadAllPluginsCacheOnly,
 } from './pluginLoader.js'
 import { isPluginBlockedByPolicy } from './pluginPolicy.js'
-import { calculatePluginVersion } from './pluginVersioning.js'
+import {
+  calculatePluginVersion,
+  getGitUrlForPluginSource,
+  resolveVersionRange,
+  type ResolvedVersionTag,
+} from './pluginVersioning.js'
 import {
   isLocalPluginSource,
   type PluginMarketplaceEntry,
@@ -126,7 +135,8 @@ export function validatePathWithinBase(
  *                'managed' scope is used for plugins installed automatically from managed settings.
  * @param projectPath - Project path (required for project/local scopes)
  * @param localSourcePath - For local plugins, the resolved absolute path to the source directory
- * @returns The installation path
+ * @param resolved - Git tag a version constraint resolved to (ref / sha are pinned into github, url and git-subdir sources)
+ * @returns The installation path, plus the dependency constraints and dependencies read from the cached plugin's manifest
  */
 export async function cacheAndRegisterPlugin(
   pluginId: string,
@@ -134,13 +144,26 @@ export async function cacheAndRegisterPlugin(
   scope: PluginScope = 'user',
   projectPath?: string,
   localSourcePath?: string,
-): Promise<string> {
+  resolved?: ResolvedVersionTag,
+): Promise<{
+  path: string
+  depConstraints?: Map<string, PluginDependencyConstraint>
+  dependencies?: string[]
+}> {
   // For local plugins, we need the resolved absolute path
   // Cast to PluginSource since cachePlugin handles any string path at runtime
-  const source: PluginSource =
+  const localOrEntrySource: PluginSource =
     typeof entry.source === 'string' && localSourcePath
       ? (localSourcePath as PluginSource)
       : entry.source
+  const source: PluginSource =
+    resolved &&
+    typeof localOrEntrySource === 'object' &&
+    (localOrEntrySource.source === 'github' ||
+      localOrEntrySource.source === 'url' ||
+      localOrEntrySource.source === 'git-subdir')
+      ? { ...localOrEntrySource, ref: resolved.ref, sha: resolved.sha }
+      : localOrEntrySource
 
   const cacheResult = await cachePlugin(source, {
     manifest: entry as PluginMarketplaceEntry,
@@ -153,17 +176,23 @@ export async function cacheAndRegisterPlugin(
   // before discarding the ephemeral clone (the extracted subdir has no .git).
   const pathForGitSha = localSourcePath || cacheResult.path
   const gitCommitSha =
-    cacheResult.gitCommitSha ?? (await getGitCommitSha(pathForGitSha))
+    resolved?.sha ??
+    cacheResult.gitCommitSha ??
+    (await getGitCommitSha(pathForGitSha))
 
   const now = getCurrentTimestamp()
-  const version = await calculatePluginVersion(
+  const calculatedVersion = await calculatePluginVersion(
     pluginId,
     entry.source,
     cacheResult.manifest,
     pathForGitSha,
     entry.version,
-    cacheResult.gitCommitSha,
+    resolved?.sha ?? cacheResult.gitCommitSha,
   )
+  const version =
+    resolved && (cacheResult.manifest.version || entry.version)
+      ? `${calculatedVersion}-${resolved.sha.substring(0, 12)}`
+      : calculatedVersion
 
   // Move the cached plugin to the versioned path: cache/marketplace/plugin/version/
   const versionedPath = getVersionedCachePath(pluginId, version)
@@ -220,6 +249,17 @@ export async function cacheAndRegisterPlugin(
     finalPath = zipPath
   }
 
+  if (
+    resolved &&
+    cacheResult.manifest.version &&
+    resolved.version !== cacheResult.manifest.version
+  ) {
+    logForDebugging(
+      `Tag ${resolved.ref} resolved to a commit whose plugin.json says version ${cacheResult.manifest.version} — using tag-derived ${resolved.version} for constraint checks`,
+      { level: 'warn' },
+    )
+  }
+
   // Add to both V1 and V2 installed_plugins files with correct scope
   addInstalledPlugin(
     pluginId,
@@ -229,12 +269,17 @@ export async function cacheAndRegisterPlugin(
       lastUpdated: now,
       installPath: finalPath,
       gitCommitSha,
+      ...(resolved && { resolvedVersion: resolved.version }),
     },
     scope,
     projectPath,
   )
 
-  return finalPath
+  return {
+    path: finalPath,
+    depConstraints: cacheResult.depConstraints,
+    dependencies: cacheResult.manifest.dependencies,
+  }
 }
 
 /**
@@ -307,6 +352,8 @@ export type InstallCoreResult =
       pluginName: string
       blockedDependency: string
     }
+  | { ok: false; reason: 'range-conflict'; dep: string; ranges: string[] }
+  | { ok: false; reason: 'no-matching-tag'; dep: string; range: string }
 
 /**
  * Format a failed ResolutionResult into a user-facing message. Unified on
@@ -442,11 +489,15 @@ export async function installResolvedPlugin({
   }
 
   // ── ACTION: write entire closure to settings in one call ──
+  // Snapshot enabledPlugins first so a failed install can roll it back.
+  const priorEnabledPlugins: Record<string, boolean | string[] | undefined> = {
+    ...(getSettingsForSource(settingSource)?.enabledPlugins ?? {}),
+  }
   const closureEnabled: Record<string, true> = {}
   for (const id of resolution.closure) closureEnabled[id] = true
   const { error } = updateSettingsForSource(settingSource, {
     enabledPlugins: {
-      ...getSettingsForSource(settingSource)?.enabledPlugins,
+      ...priorEnabledPlugins,
       ...closureEnabled,
     },
   })
@@ -460,31 +511,151 @@ export async function installResolvedPlugin({
 
   // ── Materialize: cache each closure member ──
   const projectPath = scope !== 'user' ? getCwd() : undefined
-  for (const id of resolution.closure) {
-    let info = depInfo.get(id)
-    // Root wasn't pre-seeded (caller didn't pass marketplaceInstallLocation
-    // for a non-local source). Fetch now; it's needed for the cache write.
-    if (!info && id === pluginId) {
-      const mktLocation = (await getPluginById(id))?.marketplaceInstallLocation
-      if (mktLocation) info = { entry, marketplaceInstallLocation: mktLocation }
-    }
-    if (!info) continue
 
-    let localSourcePath: string | undefined
-    const { source } = info.entry
-    if (isLocalPluginSource(source)) {
-      localSourcePath = validatePathWithinBase(
-        info.marketplaceInstallLocation,
-        source,
+  function localSourcePathFor(info: {
+    entry: PluginMarketplaceEntry
+    marketplaceInstallLocation: string
+  }): string | undefined {
+    return isLocalPluginSource(info.entry.source)
+      ? validatePathWithinBase(
+          info.marketplaceInstallLocation,
+          info.entry.source,
+        )
+      : undefined
+  }
+
+  const cachedIds = new Set<string>()
+  const closure = resolution.closure
+
+  function rollbackEnabledPlugins(): void {
+    const restored: Record<string, boolean | string[] | undefined> = {}
+    for (const id of closure) {
+      restored[id] =
+        id === pluginId && cachedIds.has(id) ? true : priorEnabledPlugins[id]
+    }
+    const { error: rollbackError } = updateSettingsForSource(settingSource, {
+      enabledPlugins: restored,
+    })
+    if (rollbackError) {
+      logError(
+        `Failed to roll back enabledPlugins after install failure for ${pluginId}: ${rollbackError.message}. Retry may skip un-cached deps; manually disable then reinstall to recover.`,
       )
     }
-    await cacheAndRegisterPlugin(
-      id,
-      info.entry,
-      scope,
-      projectPath,
-      localSourcePath,
+  }
+
+  let rootDependencies: string[] | undefined
+  try {
+    // Root wasn't pre-seeded (caller didn't pass marketplaceInstallLocation
+    // for a non-local source). Fetch now; it's needed for the cache write.
+    if (!depInfo.has(pluginId)) {
+      const mktLocation = (await getPluginById(pluginId))
+        ?.marketplaceInstallLocation
+      if (mktLocation) {
+        depInfo.set(pluginId, { entry, marketplaceInstallLocation: mktLocation })
+      }
+    }
+
+    // Version constraints that installed plugins outside the closure place on
+    // closure members
+    const closureSet = new Set(closure)
+    const installedConstraints = new Map<string, string[]>()
+    const loaded = await loadAllPluginsCacheOnly()
+    for (const plugin of loaded.enabled.concat(loaded.disabled)) {
+      if (!plugin.depConstraints) continue
+      if (closureSet.has(plugin.source)) continue
+      for (const [dep, constraint] of plugin.depConstraints) {
+        if (constraint.version === undefined) continue
+        const qualified = qualifyDependency(dep, plugin.source)
+        const ranges = installedConstraints.get(qualified)
+        if (ranges) ranges.push(constraint.version)
+        else installedConstraints.set(qualified, [constraint.version])
+      }
+    }
+
+    // Constraints contributed by plugins cached during this install
+    const newConstraints = new Map<string, string[]>()
+
+    // The closure lists dependencies first. Walk it in reverse so a plugin is
+    // cached before its dependencies, and the constraints its manifest places
+    // on them are known when they are resolved.
+    for (let i = resolution.closure.length - 1; i >= 0; i--) {
+      const id = resolution.closure[i]
+      if (id === undefined) continue
+      const info = depInfo.get(id)
+      if (!info) continue
+
+      const ranges: string[] = []
+      const fromNew = newConstraints.get(id)
+      if (fromNew) ranges.push(...fromNew)
+      const fromInstalled = installedConstraints.get(id)
+      if (fromInstalled) ranges.push(...fromInstalled)
+
+      let resolvedTag: ResolvedVersionTag | undefined
+      if (ranges.length > 0) {
+        const merged = intersectVersionRanges(ranges)
+        if (merged === null) {
+          rollbackEnabledPlugins()
+          return { ok: false, reason: 'range-conflict', dep: id, ranges }
+        }
+        if (merged !== '*') {
+          const repoUrl = getGitUrlForPluginSource(info.entry.source)
+          if (repoUrl !== null) {
+            const tag = await resolveVersionRange(
+              repoUrl,
+              info.entry.name,
+              merged,
+            )
+            if (tag === null) {
+              rollbackEnabledPlugins()
+              return {
+                ok: false,
+                reason: 'no-matching-tag',
+                dep: id,
+                range: merged,
+              }
+            }
+            resolvedTag = tag
+          }
+        }
+      }
+
+      const cached = await cacheAndRegisterPlugin(
+        id,
+        info.entry,
+        scope,
+        projectPath,
+        localSourcePathFor(info),
+        resolvedTag,
+      )
+      cachedIds.add(id)
+      if (cached.depConstraints) {
+        for (const [dep, constraint] of cached.depConstraints) {
+          if (constraint.version === undefined) continue
+          const qualified = qualifyDependency(dep, id)
+          const existing = newConstraints.get(qualified)
+          if (existing) existing.push(constraint.version)
+          else newConstraints.set(qualified, [constraint.version])
+        }
+      }
+      if (id === pluginId) rootDependencies = cached.dependencies ?? []
+    }
+  } catch (error) {
+    rollbackEnabledPlugins()
+    throw error
+  }
+
+  if (rootDependencies !== undefined) {
+    const manifestDependencies = new Set(
+      rootDependencies.map(dep => qualifyDependency(dep, pluginId)),
     )
+    for (const dep of entry.dependencies ?? []) {
+      const qualified = qualifyDependency(dep, pluginId)
+      if (!manifestDependencies.has(qualified)) {
+        logForDebugging(
+          `Marketplace entry for ${pluginId} lists dependency "${dep}" not present in plugin.json — catalog may be stale`,
+        )
+      }
+    }
   }
 
   clearAllCaches()
@@ -577,6 +748,16 @@ export async function installPluginFromMarketplace({
           return {
             success: false,
             error: `Cannot install "${result.pluginName}": dependency "${result.blockedDependency}" is blocked by your organization's policy`,
+          }
+        case 'range-conflict':
+          return {
+            success: false,
+            error: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has conflicting version requirements: ${result.ranges.join(', ')}`,
+          }
+        case 'no-matching-tag':
+          return {
+            success: false,
+            error: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has no git tag satisfying ${result.range}`,
           }
       }
     }

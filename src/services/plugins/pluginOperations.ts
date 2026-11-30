@@ -413,6 +413,16 @@ export async function installPluginOp(
           success: false,
           message: `Plugin "${result.pluginName}" depends on "${result.blockedDependency}", which is blocked by your organization's policy`,
         }
+      case 'range-conflict':
+        return {
+          success: false,
+          message: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has conflicting version requirements: ${result.ranges.join(', ')}`,
+        }
+      case 'no-matching-tag':
+        return {
+          success: false,
+          message: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has no git tag satisfying ${result.range}`,
+        }
     }
   }
 

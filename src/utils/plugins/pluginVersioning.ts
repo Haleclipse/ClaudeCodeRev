@@ -11,8 +11,15 @@
  */
 
 import { createHash } from 'crypto'
+import { clean, maxSatisfying } from 'semver'
 import { logForDebugging } from '../debug.js'
+import { isEnvTruthy } from '../envUtils.js'
+import { execFileNoThrow } from '../execFileNoThrow.js'
 import { getHeadForDir } from '../git/gitFilesystem.js'
+import {
+  GIT_NO_PROMPT_ENV,
+  GIT_SSH_BATCH_MODE_ARGS,
+} from '../git/noPromptEnv.js'
 import type { PluginManifest, PluginSource } from './schemas.js'
 
 /**
@@ -154,4 +161,101 @@ export function getVersionFromPath(installPath: string): string | null {
  */
 export function isVersionedPath(path: string): boolean {
   return getVersionFromPath(path) !== null
+}
+
+/** A git tag that satisfied a version range: semver, tag name and commit SHA. */
+export type ResolvedVersionTag = {
+  version: string
+  ref: string
+  sha: string
+}
+
+/**
+ * Convert a plugin source to a git URL usable with `git ls-remote`.
+ * Returns null for local (string) sources and source types without a repo URL.
+ */
+export function getGitUrlForPluginSource(source: PluginSource): string | null {
+  if (typeof source === 'string') return null
+  switch (source.source) {
+    case 'github':
+      return githubRepoToGitUrl(source.repo)
+    case 'url':
+      return source.url
+    case 'git-subdir':
+      return /^[a-zA-Z0-9-_.]+\/[a-zA-Z0-9-_.]+$/.test(source.url)
+        ? githubRepoToGitUrl(source.url)
+        : source.url
+    default:
+      return null
+  }
+}
+
+function githubRepoToGitUrl(repo: string): string {
+  return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+    ? `https://github.com/${repo}.git`
+    : `git@github.com:${repo}.git`
+}
+
+/**
+ * Resolve a semver range against the git tags of a plugin's repository.
+ *
+ * Tags are named `<pluginName>--v<semver>`. Runs `git ls-remote --tags`,
+ * uses the peeled commit (`^{}`) of annotated tags, and returns the highest
+ * version satisfying `range` along with its tag name and commit SHA, or null
+ * if there is none (or the lookup fails).
+ */
+export async function resolveVersionRange(
+  repoUrl: string,
+  pluginName: string,
+  range: string,
+): Promise<ResolvedVersionTag | null> {
+  if (!isSafeGitUrl(repoUrl)) {
+    logForDebugging(`resolveVersionRange: rejected unsafe URL ${repoUrl}`)
+    return null
+  }
+  const { stdout, code } = await execFileNoThrow(
+    'git',
+    [...GIT_SSH_BATCH_MODE_ARGS, 'ls-remote', '--tags', '--', repoUrl],
+    { env: { ...process.env, ...GIT_NO_PROMPT_ENV } },
+  )
+  if (code !== 0) {
+    logForDebugging(
+      `resolveVersionRange: ls-remote failed for ${repoUrl} (exit ${code})`,
+    )
+    return null
+  }
+  const prefix = `${pluginName}--v`
+  const tags = new Map<string, ResolvedVersionTag>()
+  for (const line of stdout.split('\n')) {
+    const tab = line.indexOf('\t')
+    if (tab === -1) continue
+    const sha = line.slice(0, tab)
+    const refName = line.slice(tab + 1)
+    if (!refName.startsWith('refs/tags/')) continue
+    let tag = refName.slice('refs/tags/'.length)
+    const peeled = tag.endsWith('^{}')
+    if (peeled) tag = tag.slice(0, -3)
+    if (!tag.startsWith(prefix)) continue
+    const version = clean(tag.slice(prefix.length))
+    if (version === null) continue
+    if (!peeled && tags.has(tag)) continue
+    tags.set(tag, { version, ref: tag, sha })
+  }
+  if (tags.size === 0) return null
+  const candidates = [...tags.values()]
+  const best = maxSatisfying(
+    candidates.map(c => c.version),
+    range,
+  )
+  if (best === null) return null
+  return candidates.find(c => c.version === best) ?? null
+}
+
+function isSafeGitUrl(url: string): boolean {
+  if (/^git@[a-zA-Z0-9.-]+:/.test(url)) return true
+  try {
+    return ['https:', 'http:', 'file:'].includes(new URL(url).protocol)
+  } catch {
+    return false
+  }
 }

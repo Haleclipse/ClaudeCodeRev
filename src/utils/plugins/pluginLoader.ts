@@ -976,7 +976,12 @@ export async function cachePlugin(
   options?: {
     manifest?: PluginManifest
   },
-): Promise<{ path: string; manifest: PluginManifest; gitCommitSha?: string }> {
+): Promise<{
+  path: string
+  manifest: PluginManifest
+  gitCommitSha?: string
+  depConstraints?: Map<string, PluginDependencyConstraint>
+}> {
   const cachePath = getPluginCachePath()
 
   await getFsImplementation().mkdir(cachePath)
@@ -1041,12 +1046,13 @@ export async function cachePlugin(
 
   const sourceDescription = typeof source === 'string' ? source : source.source
   // Standard manifest candidates first, then the legacy root-level plugin.json
-  const { manifest: loadedManifest, manifestPath } = await loadPluginManifest(
-    tempPath,
-    tempName,
-    sourceDescription,
-    [join(tempPath, 'plugin.json')],
-  )
+  const {
+    manifest: loadedManifest,
+    manifestPath,
+    depConstraints,
+  } = await loadPluginManifest(tempPath, tempName, sourceDescription, [
+    join(tempPath, 'plugin.json'),
+  ])
   const manifest: PluginManifest =
     manifestPath !== null
       ? loadedManifest
@@ -1071,6 +1077,7 @@ export async function cachePlugin(
     path: finalPath,
     manifest,
     ...(gitCommitSha && { gitCommitSha }),
+    ...(depConstraints && { depConstraints }),
   }
 }
 
@@ -2205,7 +2212,7 @@ async function loadPluginsFromMarketplaces({
       // (version for the full loader's first-pass probe, installPath for
       // the cache-only loader's direct read).
       const installEntry = installedPluginsData.plugins[pluginId]?.[0]
-      return cacheOnly
+      const loaded = await (cacheOnly
         ? loadPluginFromMarketplaceEntryCacheOnly(
             result.entry,
             result.marketplaceInstallLocation,
@@ -2223,7 +2230,11 @@ async function loadPluginsFromMarketplaces({
             enabledValue === true,
             errors,
             installEntry?.version,
-          )
+          ))
+      if (loaded && installEntry?.resolvedVersion !== undefined) {
+        loaded.resolvedVersion = installEntry.resolvedVersion
+      }
+      return loaded
     }),
   )
 

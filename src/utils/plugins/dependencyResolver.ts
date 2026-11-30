@@ -11,7 +11,7 @@
  *    unsatisfied deps (session-local, does NOT write settings)
  */
 
-import { coerce, satisfies, valid } from 'semver'
+import { coerce, minVersion, satisfies, valid, validRange } from 'semver'
 import type {
   LoadedPlugin,
   PluginDependencyConstraint,
@@ -82,6 +82,34 @@ export function qualifyDependency(
   const mkt = parsePluginIdentifier(declaringPluginId).marketplace
   if (!mkt || mkt === INLINE_MARKETPLACE) return dep
   return `${dep}@${mkt}`
+}
+
+/**
+ * Intersect several version ranges. Each range may be a `||` union; the
+ * result is the union of all pairwise intersections, joined with ` || `.
+ * Returns "*" for no ranges and null when the ranges conflict (nothing
+ * satisfies all of them).
+ */
+export function intersectVersionRanges(ranges: string[]): string | null {
+  if (ranges.length === 0) return '*'
+  const intersections = ranges
+    .map(range =>
+      range
+        .split('||')
+        .map(alt => alt.trim())
+        .filter(Boolean),
+    )
+    .reduce((acc, alts) => {
+      const combined: string[] = []
+      for (const a of acc) for (const b of alts) combined.push(`${a} ${b}`)
+      return combined
+    })
+    .filter(range => {
+      const normalized = validRange(range)
+      return normalized !== null && minVersion(normalized) !== null
+    })
+  if (intersections.length === 0) return null
+  return validRange(intersections.join(' || '))
 }
 
 /**
@@ -226,7 +254,8 @@ export async function resolveDependencyClosure(
 /**
  * Load-time safety net: for each enabled plugin, verify all manifest
  * dependencies are also in the enabled set, and that a dependency with a
- * version constraint (depConstraints) has a manifest version satisfying it.
+ * version constraint (depConstraints) has a version satisfying it (the
+ * install's resolvedVersion when present, otherwise the manifest version).
  * Demote any that fail.
  *
  * Fixed-point loop: demoting plugin A may break plugin B that depends on A,
@@ -291,7 +320,10 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
           // Enabled dep with a version range: check the dep's manifest version
           const required = p.depConstraints?.get(rawDep)?.version
           if (required !== undefined) {
-            const installed = bySource.get(dep)?.manifest.version
+            const installedPlugin = bySource.get(dep)
+            const installed =
+              installedPlugin?.resolvedVersion ??
+              installedPlugin?.manifest.version
             const normalized = valid(installed) ?? coerce(installed)?.version
             if (normalized === undefined || !satisfies(normalized, required)) {
               error = {
