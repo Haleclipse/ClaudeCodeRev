@@ -2,8 +2,8 @@
  * Pure TypeScript port of vendor/color-diff-src.
  *
  * The Rust version uses syntect+bat for syntax highlighting and the similar
- * crate for word diffing. This port uses highlight.js (already a dep via
- * cli-highlight) and the diff npm package's diffArrays.
+ * crate for word diffing. This port uses highlight.js and the diff npm
+ * package's diffArrays.
  *
  * API matches vendor/color-diff-src/index.d.ts exactly so callers don't change.
  *
@@ -21,34 +21,15 @@ import { diffArrays } from 'diff'
 import type * as hljsNamespace from 'highlight.js'
 import { basename, extname } from 'path'
 
-// Lazy: defers loading highlight.js until first render. The full bundle
-// registers 190+ language grammars at require time (~50MB, 100-200ms on
-// macOS, several× that on Windows). With a top-level import, any caller
-// chunk that reaches this module — including test/preload.ts via
-// StructuredDiff.tsx → colorDiff.ts — pays that cost at module-eval time
-// and carries the heap for the rest of the process. On Windows CI this
-// pushed later tests in the same shard into GC-pause territory and a
-// beforeEach/afterEach hook timeout (officialRegistry.test.ts, PR #24150).
-// Same lazy pattern the NAPI wrapper used for dlopen.
-type HLJSApi = typeof hljsNamespace
-let cachedHljs: HLJSApi | null = null
-function hljs(): HLJSApi {
-  if (cachedHljs) return cachedHljs
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require('highlight.js')
-  // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it
-  // in .default; under node CJS the module IS the API. Check at runtime.
-  cachedHljs = 'default' in mod && mod.default ? mod.default : mod
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  ;(
-    require('../../utils/highlight/extraLanguages.js') as typeof import('../../utils/highlight/extraLanguages.js')
-  ).registerExtraLanguages(cachedHljs!)
-  return cachedHljs!
-}
-
+import { getHljs, loadLanguage } from '../../utils/highlight/hljs.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { logError } from '../../utils/log.js'
 import { textBefore } from '../../utils/stringUtils.js'
+
+type HLJSApi = typeof hljsNamespace
+function hljs(): HLJSApi {
+  return getHljs()
+}
 
 // ---------------------------------------------------------------------------
 // Public API types (match vendor/color-diff-src/index.d.ts)
@@ -434,23 +415,28 @@ function detectLanguage(
   // Filename-based lookup (handles Dockerfile, Makefile, CMakeLists.txt, etc.)
   const stem = textBefore(base, '.')
   const byName = FILENAME_LANGS.get(base) ?? FILENAME_LANGS.get(stem)
-  if (byName && hljs().getLanguage(byName)) return byName
+  if (byName) {
+    const lang = loadLanguage(byName)
+    if (lang) return lang
+  }
   if (ext) {
-    const lang = hljs().getLanguage(ext)
-    if (lang) return ext
+    const lang = loadLanguage(ext)
+    if (lang) return lang
   }
   // Shebang / first-line detection (strip UTF-8 BOM)
   if (firstLine) {
     const line = firstLine.startsWith('\ufeff') ? firstLine.slice(1) : firstLine
     if (line.startsWith('#!')) {
-      if (line.includes('bash') || line.includes('/sh')) return 'bash'
-      if (line.includes('python')) return 'python'
-      if (line.includes('node')) return 'javascript'
-      if (line.includes('ruby')) return 'ruby'
-      if (line.includes('perl')) return 'perl'
+      if (line.includes('bash') || line.includes('/sh')) {
+        return loadLanguage('bash')
+      }
+      if (line.includes('python')) return loadLanguage('python')
+      if (line.includes('node')) return loadLanguage('javascript')
+      if (line.includes('ruby')) return loadLanguage('ruby')
+      if (line.includes('perl')) return loadLanguage('perl')
     }
-    if (line.startsWith('<?php')) return 'php'
-    if (line.startsWith('<?xml')) return 'xml'
+    if (line.startsWith('<?php')) return loadLanguage('php')
+    if (line.startsWith('<?xml')) return loadLanguage('xml')
   }
   return null
 }
