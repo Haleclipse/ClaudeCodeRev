@@ -424,12 +424,14 @@ export async function gracefulShutdown(
     setAppState?: (f: (prev: AppState) => AppState) => void
     /** Printed to stderr after alt-screen exit, before forceExit. */
     finalMessage?: string
+    suppressResumeHint?: boolean
   },
 ): Promise<void> {
   if (shutdownInProgress) {
     return
   }
   shutdownInProgress = true
+  if (options?.suppressResumeHint) resumeHintPrinted = true
 
   // Resolve the SessionEnd hook budget before arming the failsafe so the
   // failsafe can scale with it. Without this, a user-configured 10s hook
