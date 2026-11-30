@@ -264,7 +264,8 @@ export const FileWriteTool = buildTool({
         (readTimestamp.offset ?? 1) <= 1 && readTimestamp.limit === undefined
       let contentUnchanged = false
       if (isFullRead) {
-        const currentContent = (await fs.readFileBytes(fullFilePath))
+        const fileBytes = await fs.readFileBytes(fullFilePath)
+        const currentContent = fileBytes
           .toString('utf8')
           .replaceAll('\r\n', '\n')
         contentUnchanged = fileStateMatchesContent(readTimestamp, currentContent)
