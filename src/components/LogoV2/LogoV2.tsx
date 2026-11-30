@@ -183,6 +183,7 @@ export function LogoV2(): React.ReactNode {
       <>
         <CondensedLogo />
         {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
+        <PromptCachingDisabledNotice />
         {isDebugMode() && (
           <Box paddingLeft={2} flexDirection="column">
             <Text color="warning">Debug mode enabled</Text>
@@ -300,6 +301,7 @@ export function LogoV2(): React.ReactNode {
           </Box>
         </OffscreenFreeze>
         {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
+        <PromptCachingDisabledNotice />
         {showSandboxStatus && (
           <Box marginTop={1} flexDirection="column">
             <Text color="warning">
@@ -426,6 +428,7 @@ export function LogoV2(): React.ReactNode {
         </Box>
       </OffscreenFreeze>
       {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
+      <PromptCachingDisabledNotice />
       {isDebugMode() && (
         <Box paddingLeft={2} flexDirection="column">
           <Text color="warning">Debug mode enabled</Text>
@@ -489,3 +492,31 @@ export function LogoV2(): React.ReactNode {
   )
 }
 
+function PromptCachingDisabledNotice(): React.ReactNode {
+  const disabled = (
+    [
+      'DISABLE_PROMPT_CACHING',
+      'DISABLE_PROMPT_CACHING_HAIKU',
+      'DISABLE_PROMPT_CACHING_OPUS',
+      'DISABLE_PROMPT_CACHING_SONNET',
+    ] as const
+  ).filter(name => isEnvTruthy(process.env[name]))
+  if (disabled.length === 0) return null
+  return (
+    <Box flexDirection="row">
+      <Text color="error">● </Text>
+      <Box flexDirection="column">
+        <Text color="error">
+          Prompt caching disabled via {disabled.join(', ')}. This will impact
+          latency and token costs.
+        </Text>
+        <Text dimColor>
+          We highly recommend disabling{' '}
+          {disabled.length === 1
+            ? 'this environment variable'
+            : 'these environment variables'}
+        </Text>
+      </Box>
+    </Box>
+  )
+}
