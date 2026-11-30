@@ -191,6 +191,8 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
       continue
     }
 
+    entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()))
+
     for (const entry of entries) {
       if (entry.isFile()) {
         if (!entry.name.endsWith('.jsonl') && !entry.name.endsWith('.cast')) {
@@ -201,6 +203,19 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
             await unlinkIfOld(join(projectDir, entry.name), cutoffDate, fsImpl)
           ) {
             result.messages++
+            if (entry.name.endsWith('.jsonl')) {
+              const sessionId = entry.name.slice(0, -'.jsonl'.length)
+              if (sessionId && sessionId !== '.' && sessionId !== '..') {
+                await fsImpl
+                  .rm(join(projectDir, sessionId), {
+                    recursive: true,
+                    force: true,
+                  })
+                  .catch(() => {
+                    result.errors++
+                  })
+              }
+            }
           }
         } catch {
           result.errors++
