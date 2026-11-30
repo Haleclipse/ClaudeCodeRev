@@ -48,6 +48,7 @@ import {
   clearInternalEventWriter,
   getCurrentSessionTitle,
   listSubagentIdsFromDisk,
+  saveCustomTitle,
   setInternalEventWriter,
 } from '../utils/sessionStorage.js'
 import {
@@ -397,6 +398,18 @@ export async function initReplBridge(
       },
     )
   }
+  const renameSession = (
+    newTitle: string,
+  ): { ok: true } | { ok: false; error: string } => {
+    const trimmed = newTitle.trim()
+    if (!trimmed) return { ok: false, error: 'title must be non-empty' }
+    title = trimmed
+    hasTitle = true
+    hasExplicitTitle = true
+    writtenTitles.add(trimmed)
+    saveCustomTitle(getSessionId(), trimmed, undefined, 'remote')
+    return { ok: true }
+  }
   const onUserMessage = (text: string, bridgeSessionId: string): boolean => {
     if (
       hasExplicitTitle ||
@@ -487,6 +500,7 @@ export async function initReplBridge(
     onSetModel,
     onSetMaxThinkingTokens,
     onSetPermissionMode,
+    onRenameSession: renameSession,
     onStateChange,
     outboundOnly,
     tags,
