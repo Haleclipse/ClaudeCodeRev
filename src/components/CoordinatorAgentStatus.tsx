@@ -21,12 +21,12 @@ import {
   enterTeammateView,
   exitTeammateView,
 } from '../state/teammateViewHelpers.js'
+import { useTaskRegistry } from '../state/useTaskRegistry.js'
 import {
   isPanelAgentTask,
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
 import { formatDuration, formatNumber } from '../utils/format.js'
-import { evictTerminalTask } from '../utils/task/framework.js'
 import { isTerminalStatus } from './tasks/taskStatusUtils.js'
 
 /**
@@ -88,6 +88,7 @@ export function CoordinatorTaskPanel(): React.ReactNode {
   const tasksSelected = useAppState(s => s.footerSelection === 'tasks')
   const selectedIndex = tasksSelected ? coordinatorTaskIndex : undefined
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
 
   const visibleTasks = getVisibleAgentTasks(tasks)
   const hasTasks = Object.values(tasks).some(isPanelAgentTask)
@@ -101,22 +102,22 @@ export function CoordinatorTaskPanel(): React.ReactNode {
   React.useEffect(() => {
     if (!hasTasks) return
     const interval = setInterval(
-      (tasksRef, setAppState, setTick) => {
+      (tasksRef, taskRegistry, setTick) => {
         const now = Date.now()
         for (const t of Object.values(tasksRef.current)) {
           if (isPanelAgentTask(t) && (t.evictAfter ?? Infinity) <= now) {
-            evictTerminalTask(t.id, setAppState)
+            taskRegistry.evictTerminal(t.id)
           }
         }
         setTick((prev: number) => prev + 1)
       },
       1000,
       tasksRef,
-      setAppState,
+      taskRegistry,
       setTick,
     )
     return () => clearInterval(interval)
-  }, [hasTasks, setAppState])
+  }, [hasTasks, taskRegistry])
   const nameByAgentId = React.useMemo(() => {
     const inv = new Map<string, string>()
     for (const [n, id] of agentNameRegistry) inv.set(id, n)
