@@ -9,4 +9,12 @@ const exit = {
   load: () => import('./exit.js'),
 } satisfies Command
 
+export const exitNonInteractive = {
+  type: 'local',
+  name: 'exit',
+  supportsNonInteractive: true,
+  description: 'Exit the REPL',
+  load: () => import('./exit-noninteractive.js'),
+} satisfies Command
+
 export default exit
