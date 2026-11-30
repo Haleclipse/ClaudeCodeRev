@@ -130,7 +130,8 @@ export const getMacOSMajorVersion = memoize((): number | undefined => {
   if (process.platform !== 'darwin') {
     return undefined
   }
-  const match = osRelease().match(/^(\d+)\./)
+  const release = osRelease()
+  const match = release.match(/^(\d+)\./)
   if (!match || !match[1]) {
     return undefined
   }

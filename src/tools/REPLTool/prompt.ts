@@ -35,15 +35,11 @@ o
 - \`rgf(pat,path?,glob?)\` → matching file paths[]
 - \`gl(pat,path?)\` → glob file paths[]
 - \`put(path,content)\` → write file
-${
-  ghAvailable
-    ? `- \`gh(args)\` → \`sh('gh '+args)\` with \`-R \${REPO}\` injected
-`
-    : ''
-}- \`chdir(path)\` — set cwd for this REPL call
+${ghAvailable ? `- \\\`gh(args)\\\` → \\\`sh('gh '+args)\\\` with \\\`-R \\\${REPO}\\\` injected
+` : ''}- \`chdir(path)\` — set cwd for this REPL call
 - \`haiku(prompt,schema?)\` — one-turn model sampling
 - \`registerTool(name,desc,schema,handler)\` / \`unregisterTool\` / \`listTools\` / \`getTool\`
-- \`log\` (console.log) · \`str\` (JSON.stringify) · \`shQuote(s)\`${ghAvailable ? " · `REPO` ('owner/name')" : ''}
+- \`log\` (console.log) · \`str\` (JSON.stringify) · \`shQuote(s)\`${ghAvailable ? " · \\`REPO\\` ('owner/name')" : ''}
 - \`await ${FILE_EDIT_TOOL_NAME}({…})\` / \`await ${NOTEBOOK_EDIT_TOOL_NAME}({…})\` / \`await mcp__server__tool({…})\` (MCP tools by full name)
 
 Shorthands never throw — \`sh\`/\`cat\`/\`rg\` return the error text on failure, \`rgf\`/\`gl\` return \`[]\`, never \`undefined\`. Permission-denied is a hard no — don't retry the same call; pivot or stop.

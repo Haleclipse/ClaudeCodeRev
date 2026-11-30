@@ -641,7 +641,8 @@ export function normalizeToolInput<T extends Tool>(
       } as z.infer<T['inputSchema']>
     }
     case FileEditTool.name: {
-      const aliased = { ...(input as Record<string, unknown>) }
+      const rawInput = input as Record<string, unknown>
+      const aliased = { ...rawInput }
       if ('old_str' in aliased) {
         if (!('old_string' in aliased)) aliased.old_string = aliased.old_str
         delete aliased.old_str
