@@ -698,7 +698,7 @@ export async function installResolvedPlugin({
       const result = await cacheClosureMember(id)
       if (!result.ok) {
         rollbackEnabledPlugins()
-        return result
+        return result as Extract<InstallCoreResult, { ok: false }>
       }
       if (id === pluginId) rootDependencies = result.dependencies
     }
@@ -719,7 +719,9 @@ export async function installResolvedPlugin({
         ok: false,
         reason: 'dependency-blocked-by-policy',
         pluginName: entry.name,
-        blockedDependency: manifestResolution.blockedDependency,
+        blockedDependency: (
+          manifestResolution as { ok: false; blockedDependency: string }
+        ).blockedDependency,
       }
     }
     if (manifestResolution.ids.length > 0) {
@@ -747,7 +749,7 @@ export async function installResolvedPlugin({
         const result = await cacheClosureMember(id)
         if (!result.ok) {
           rollbackEnabledPlugins()
-          return result
+          return result as Extract<InstallCoreResult, { ok: false }>
         }
       }
     }

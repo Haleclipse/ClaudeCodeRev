@@ -457,7 +457,7 @@ function handleInteractivePermission(
       bridgeUnsubscribe?.()
       channelUnsubscribe?.()
       ctx.removeFromQueue()
-      resolveOnce(hookDecision)
+      resolveOnce(hookDecision as PermissionDecision)
     })()
   }
 
