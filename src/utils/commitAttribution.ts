@@ -77,6 +77,13 @@ const INTERNAL_MODEL_REPOS: string[] =
       ]
     : []
 
+// Whether the remote URL, minus a trailing "/" and ".git", ends with one of
+// the INTERNAL_MODEL_REPOS entries.
+function remoteMatchesInternalRepo(remoteUrl: string): boolean {
+  const normalized = remoteUrl.replace(/\/$/, '').replace(/\.git$/, '')
+  return INTERNAL_MODEL_REPOS.some(repo => normalized.endsWith(repo))
+}
+
 /**
  * Get the repo root for attribution operations.
  * Uses getCwd() which respects agent worktree overrides (AsyncLocalStorage),
@@ -126,7 +133,7 @@ export const isInternalModelRepo = sequential(async (): Promise<boolean> => {
     repoClassCache = 'none'
     return false
   }
-  const isInternal = INTERNAL_MODEL_REPOS.some(repo => remoteUrl.includes(repo))
+  const isInternal = remoteMatchesInternalRepo(remoteUrl)
   repoClassCache = isInternal ? 'internal' : 'external'
   return isInternal
 })

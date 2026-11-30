@@ -79,6 +79,8 @@ const SEND_USER_FILE_TOOL_NAME: string | null = feature('KAIROS')
 const DROPPED_LEGACY_ATTACHMENT_TYPES = new Set([
   'compaction_reminder',
   'companion_intro',
+  'pen_mode_enter',
+  'pen_mode_exit',
 ])
 
 /**

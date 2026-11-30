@@ -86,6 +86,7 @@ const TAG_FIELDS = [
   'platform',
   'provider',
   'skillMode',
+  'coachMode',
   'subscriptionType',
   'toolName',
   'userBucket',

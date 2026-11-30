@@ -213,6 +213,11 @@ const useFrustrationDetection: typeof import('../components/FeedbackSurvey/useFr
     ? require('../components/FeedbackSurvey/useFrustrationDetection.js')
         .useFrustrationDetection
     : () => ({ state: 'closed', handleTranscriptSelect: () => {} })
+const useSkillProposals = () => ({
+  pending: [],
+  handleAction: () => {},
+  skipForSession: () => {},
+})
 // Ant-only org warning. Conditional require so the org UUID list is
 // eliminated from external builds (one UUID is on excluded-strings).
 const useAntOrgWarningNotification: typeof import('../hooks/notifs/useAntOrgWarningNotification.js').useAntOrgWarningNotification =
@@ -1194,6 +1199,11 @@ export function REPL({
     recommendation: hintRecommendation,
     handleResponse: handleHintResponse,
   } = useClaudeCodeHintRecommendation()
+  const {
+    pending: skillProposals,
+    handleAction: handleSkillProposalAction,
+    skipForSession: skipSkillProposalsForSession,
+  } = useSkillProposals()
 
   // Memoize the combined initial tools array to prevent reference changes
   const combinedInitialTools = useMemo(() => {
@@ -6879,6 +6889,8 @@ export function REPL({
                     onResponse={handleHintResponse}
                   />
                 )}
+
+                {null}
 
                 {focusedInputDialog === 'lsp-recommendation' &&
                   lspRecommendation && (

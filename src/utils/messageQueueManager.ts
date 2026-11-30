@@ -16,6 +16,7 @@ import type {
 import type { PastedContent } from './config.js'
 import { extractTextContent } from './messages.js'
 import { objectGroupBy } from './objectGroupBy.js'
+import { setSlashCommandSubmitCallback } from './promptSlashSubmit.js'
 import { recordQueueOperation } from './sessionStorage.js'
 import { createSignal } from './signal.js'
 
@@ -159,6 +160,11 @@ export function enqueuePendingNotification(command: QueuedCommand): void {
     typeof command.value === 'string' ? command.value : undefined,
   )
 }
+
+// Callback that queues a submitted slash command name as a prompt.
+setSlashCommandSubmitCallback(commandName =>
+  enqueue({ mode: 'prompt', value: `/${commandName}` }),
+)
 
 const PRIORITY_ORDER: Record<QueuePriority, number> = {
   now: 0,

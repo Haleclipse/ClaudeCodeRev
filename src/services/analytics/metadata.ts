@@ -494,6 +494,7 @@ export type EventMetadata = {
   rh?: string // Hashed repo remote URL (first 16 chars of SHA256), for joining with server-side data
   kairosActive?: true // KAIROS assistant mode active (ant-only; set in main.tsx after gate check)
   skillMode?: 'discovery' | 'coach' | 'discovery_and_coach' // Which skill surfacing mechanism(s) are gated on (ant-only; for BQ session segmentation)
+  coachMode?: string
   observerMode?: 'backseat' | 'skillcoach' | 'both' // Which observer classifiers are gated on (ant-only; for BQ cohort splits on tengu_backseat_* events)
 }
 
@@ -800,6 +801,7 @@ export function to1PEventFormat(
     rh,
     kairosActive,
     skillMode,
+    coachMode,
     observerMode,
     ...coreFields
   } = metadata
@@ -959,6 +961,7 @@ export function to1PEventFormat(
       ...(rh && { rh }),
       ...(kairosActive && { is_assistant_mode: true }),
       ...(skillMode && { skill_mode: skillMode }),
+      ...(coachMode && { coach_mode: coachMode }),
       ...(observerMode && { observer_mode: observerMode }),
       ...additionalMetadata,
     },

@@ -33,9 +33,27 @@ const LOOK_AROUND: readonly Frame[] = [
   ...hold('default', 0, 1),
 ]
 
+// Autoplay animation: hold, then glance right, then left.
+const AUTOPLAY: readonly Frame[] = [
+  ...hold('default', 0, 12),
+  ...hold('look-right', 0, 5),
+  ...hold('look-left', 0, 5),
+]
+
 const CLICK_ANIMATIONS: readonly (readonly Frame[])[] = [JUMP_WAVE, LOOK_AROUND]
 
 const IDLE: Frame = { pose: 'default', offset: 0 }
+
+// JUMP_WAVE followed by a held crouch.
+const CELEBRATE: readonly Frame[] = [...JUMP_WAVE, ...hold('default', 1, 3)]
+
+type ClawdSequence = 'jump' | 'look' | 'celebrate'
+
+const SEQUENCES: Record<ClawdSequence, readonly Frame[]> = {
+  jump: JUMP_WAVE,
+  look: LOOK_AROUND,
+  celebrate: CELEBRATE,
+}
 const FRAME_MS = 60
 const incrementFrame = (i: number) => i + 1
 const CLAWD_HEIGHT = 3
@@ -48,8 +66,20 @@ const CLAWD_HEIGHT = 3
  * mouse tracking is enabled (i.e. inside `<AlternateScreen>` / fullscreen);
  * elsewhere this renders and behaves identically to plain `<Clawd />`.
  */
-export function AnimatedClawd(): React.ReactNode {
-  const { pose, bounceOffset, onClick } = useClawdAnimation()
+export function AnimatedClawd({
+  autoplay = false,
+  sequence,
+  onComplete,
+}: {
+  autoplay?: boolean
+  sequence?: ClawdSequence
+  onComplete?: () => void
+} = {}): React.ReactNode {
+  const { pose, bounceOffset, onClick } = useClawdAnimation(
+    autoplay,
+    sequence,
+    onComplete,
+  )
   return (
     <Box height={CLAWD_HEIGHT} flexDirection="column" onClick={onClick}>
       <Box marginTop={bounceOffset} flexShrink={0}>
@@ -59,7 +89,11 @@ export function AnimatedClawd(): React.ReactNode {
   )
 }
 
-function useClawdAnimation(): {
+function useClawdAnimation(
+  autoplay: boolean,
+  sequence: ClawdSequence | undefined,
+  onComplete: (() => void) | undefined,
+): {
   pose: ClawdPose
   bounceOffset: number
   onClick: () => void
@@ -69,11 +103,20 @@ function useClawdAnimation(): {
   const [reducedMotion] = useState(
     () => getInitialSettings().prefersReducedMotion ?? false,
   )
-  const [frameIndex, setFrameIndex] = useState(-1)
-  const sequenceRef = useRef<readonly Frame[]>(JUMP_WAVE)
+  const startsPlaying = (autoplay || sequence !== undefined) && !reducedMotion
+  const [frameIndex, setFrameIndex] = useState(startsPlaying ? 0 : -1)
+  const sequenceRef = useRef<readonly Frame[]>(
+    sequence ? SEQUENCES[sequence] : autoplay ? AUTOPLAY : JUMP_WAVE,
+  )
+  const onCompleteRef = useRef(onComplete)
+  onCompleteRef.current = onComplete
+
+  useEffect(() => {
+    if (reducedMotion) onCompleteRef.current?.()
+  }, [reducedMotion])
 
   const onClick = () => {
-    if (reducedMotion || frameIndex !== -1) return
+    if (autoplay || sequence || reducedMotion || frameIndex !== -1) return
     sequenceRef.current =
       CLICK_ANIMATIONS[Math.floor(Math.random() * CLICK_ANIMATIONS.length)]!
     setFrameIndex(0)
@@ -82,15 +125,17 @@ function useClawdAnimation(): {
   useEffect(() => {
     if (frameIndex === -1) return
     if (frameIndex >= sequenceRef.current.length) {
-      setFrameIndex(-1)
+      onCompleteRef.current?.()
+      setFrameIndex(autoplay && !sequence ? 0 : -1)
       return
     }
     const timer = setTimeout(setFrameIndex, FRAME_MS, incrementFrame)
     return () => clearTimeout(timer)
-  }, [frameIndex])
+  }, [frameIndex, autoplay, sequence])
 
   const seq = sequenceRef.current
+  const idleFrame = sequence ? seq.at(-1)! : IDLE
   const current =
-    frameIndex >= 0 && frameIndex < seq.length ? seq[frameIndex]! : IDLE
+    frameIndex >= 0 && frameIndex < seq.length ? seq[frameIndex]! : idleFrame
   return { pose: current.pose, bounceOffset: current.offset, onClick }
 }

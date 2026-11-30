@@ -144,6 +144,14 @@ export function getDefaultHaikuModel(): ModelName {
 }
 
 /**
+ * Model for the /compact run when resuming an old session: the default
+ * Sonnet model, with the `[1m]` suffix when `model` has 1M context.
+ */
+export function getResumeCompactModel(model: string): ModelName {
+  return getDefaultSonnetModel() + (has1mContext(model) ? '[1m]' : '')
+}
+
+/**
  * Get the model to use for runtime, depending on the runtime context.
  * @param params Subset of the runtime context to determine the model to use.
  * @returns The model to use

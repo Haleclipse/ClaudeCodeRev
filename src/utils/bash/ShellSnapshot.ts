@@ -177,6 +177,10 @@ export function createFindGrepShellIntegration(): string | null {
   ].join('\n')
 }
 
+function createBqShellIntegration(): string | null {
+  return null
+}
+
 function getConfigFile(shellPath: string): string {
   const fileName = shellPath.includes('zsh')
     ? '.zshrc'
@@ -339,6 +343,16 @@ RIPGREP_FUNC_END
       cat >> "$SNAPSHOT_FILE" << 'FIND_GREP_FUNC_END'
 ${findGrepIntegration}
 FIND_GREP_FUNC_END
+    `
+  }
+
+  const bqIntegration = createBqShellIntegration()
+  if (bqIntegration !== null) {
+    content += `
+      echo "# Shadow bq to label query jobs with source=claude_code" >> "$SNAPSHOT_FILE"
+      cat >> "$SNAPSHOT_FILE" << 'BQ_FUNC_END'
+${bqIntegration}
+BQ_FUNC_END
     `
   }
 
