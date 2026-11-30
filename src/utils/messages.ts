@@ -4504,6 +4504,8 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
     'ultramemory', // removed in PR #23596
     'compaction_reminder',
     'companion_intro',
+    'pen_mode_enter',
+    'pen_mode_exit',
   ]
   if (LEGACY_ATTACHMENT_TYPES.includes((attachment as { type: string }).type)) {
     return []
