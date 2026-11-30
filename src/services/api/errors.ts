@@ -531,8 +531,9 @@ export function getAssistantMessageFromError(
       const message = parsed?.error?.message ?? parsed?.message
       if (typeof message === 'string') innerMessage = message
     } catch {}
+    const detail = innerMessage || stripped
     return createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: Request rejected (429) · ${innerMessage || stripped || 'this may be a temporary capacity issue — check status.anthropic.com'}`,
+      content: `${API_ERROR_MESSAGE_PREFIX}: Request rejected (429) · ${detail || 'this may be a temporary capacity issue — check status.anthropic.com'}`,
       error: 'rate_limit',
     })
   }

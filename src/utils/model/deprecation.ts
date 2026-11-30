@@ -104,9 +104,8 @@ export function getModelDeprecationWarning(
   }
 
   const retirement = new Date(info.retirementDate)
-  const verb =
+  const isRetired =
     !Number.isNaN(retirement.getTime()) && retirement < new Date()
-      ? 'was retired on'
-      : 'will be retired on'
+  const verb = isRetired ? 'was retired on' : 'will be retired on'
   return `⚠ ${info.modelName} ${verb} ${info.retirementDate}. Consider switching to a newer model.`
 }

@@ -61,8 +61,12 @@ export function getLargeOutputInstructions(
   maxReadLength?: number,
   lineStats?: { count: number; maxLen: number },
 ): string {
+  const sizeDescription =
+    lineStats !== undefined
+      ? `${contentLength.toLocaleString()} characters across ${lineStats.count.toLocaleString()} ${lineStats.count === 1 ? 'line' : 'lines'}`
+      : `${contentLength.toLocaleString()} characters`
   const header =
-    `Error: result (${lineStats !== undefined ? `${contentLength.toLocaleString()} characters across ${lineStats.count.toLocaleString()} ${lineStats.count === 1 ? 'line' : 'lines'}` : `${contentLength.toLocaleString()} characters`}) exceeds maximum allowed tokens. Output has been saved to ${rawOutputPath}.\n` +
+    `Error: result (${sizeDescription}) exceeds maximum allowed tokens. Output has been saved to ${rawOutputPath}.\n` +
     `Format: ${formatDescription}\n`
 
   // Character budget for one Read call (maxTokens × 4 × 0.8)
