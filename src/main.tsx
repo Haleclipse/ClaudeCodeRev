@@ -423,6 +423,7 @@ import {
 } from './utils/plugins/pluginLoader.js'
 import { migrateChangelogFromConfig } from './utils/releaseNotes.js'
 import { SandboxManager } from './utils/sandbox/sandbox-adapter.js'
+import { SessionState } from './utils/sessionState.js'
 import { fetchSession, prepareApiRequest } from './utils/teleport/api.js'
 import {
   checkOutTeleportedSessionBranch,
@@ -3594,9 +3595,9 @@ async function run(): Promise<CommanderCommand> {
         }
 
         // Init app state
-        const headlessStore = createStore(
-          headlessInitialState,
-          onChangeAppState,
+        const sessionState = new SessionState()
+        const headlessStore = createStore(headlessInitialState, args =>
+          onChangeAppState(args, sessionState),
         )
 
         // Check if bypassPermissions should be disabled based on Statsig gate
@@ -3712,6 +3713,7 @@ async function run(): Promise<CommanderCommand> {
             workload: options.workload,
             setupTrigger: setupTrigger ?? undefined,
             sessionStartHooksPromise,
+            sessionState,
           },
         )
         return
