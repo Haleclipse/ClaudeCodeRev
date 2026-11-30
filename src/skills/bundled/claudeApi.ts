@@ -62,7 +62,10 @@ function getFilesForLanguage(
   })
 }
 
-function processContent(md: string, content: SkillContent): string {
+export function processSkillMarkdown(
+  md: string,
+  vars: Record<string, string>,
+): string {
   // Strip HTML comments. Loop to handle nested comments.
   let out = md
   let prev
@@ -73,10 +76,13 @@ function processContent(md: string, content: SkillContent): string {
 
   out = out.replace(
     /\{\{(\w+)\}\}/g,
-    (match, key: string) =>
-      (content.SKILL_MODEL_VARS as Record<string, string>)[key] ?? match,
+    (match, key: string) => vars[key] ?? match,
   )
   return out
+}
+
+function processContent(md: string, content: SkillContent): string {
+  return processSkillMarkdown(md, content.SKILL_MODEL_VARS)
 }
 
 function buildInlineReference(
@@ -109,7 +115,7 @@ The relevant documentation for your detected language is included below in \`<do
 
 **Long-running conversations (may exceed context window):**
 → Refer to \`{lang}/claude-api/README.md\` — see Compaction section
-
+<!-- __G2__ -->
 **Prompt caching / optimize caching / "why is my cache hit rate low":**
 → Refer to \`shared/prompt-caching.md\` + \`{lang}/claude-api/README.md\` (Prompt Caching section)
 
@@ -134,6 +140,14 @@ The relevant documentation for your detected language is included below in \`<do
 **Latest docs via WebFetch:**
 → Refer to \`shared/live-sources.md\` for URLs`
 
+const DESCRIPTION_PREFIX =
+  'Build, debug, and optimize Claude API / Anthropic SDK apps. Apps built with this skill should include prompt caching.\n'
+
+export const CLAUDE_API_SKILL_DESCRIPTION =
+  DESCRIPTION_PREFIX +
+  'TRIGGER when: code imports `anthropic`/`@anthropic-ai/sdk`; user asks for the Claude API, Anthropic SDK, or Managed Agents; user adds/modifies/tunes a Claude feature (caching, thinking, compaction, tool use, batch, files, citations, memory) or model (Opus/Sonnet/Haiku) in a file; questions about prompt caching / cache hit rate in an Anthropic SDK project.\n' +
+  'SKIP: file imports `openai`/other-provider SDK, filename like `*-openai.py`/`*-generic.py`, provider-neutral code, general programming/ML.'
+
 function buildPrompt(
   lang: DetectedLanguage | null,
   args: string,
@@ -148,10 +162,11 @@ function buildPrompt(
       : cleanPrompt
 
   const parts: string[] = [basePrompt]
+  const gatedPlaceholder = ''
   const readingGuide = INLINE_READING_GUIDE.replace(
-    /\{lang\}/g,
-    lang ?? 'unknown',
-  )
+    '<!-- __G2__ -->',
+    '',
+  ).replace(/\{lang\}/g, lang ?? 'unknown')
 
   if (lang) {
     const filePaths = getFilesForLanguage(lang, content.SKILL_FILES)
@@ -192,10 +207,7 @@ function buildPrompt(
 export function registerClaudeApiSkill(): void {
   registerBundledSkill({
     name: 'claude-api',
-    description:
-      'Build, debug, and optimize Claude API / Anthropic SDK apps. Apps built with this skill should include prompt caching.\n' +
-      'TRIGGER when: code imports `anthropic`/`@anthropic-ai/sdk`; user asks to use the Claude API, Anthropic SDKs, or Managed Agents (`/v1/agents`, `/v1/sessions`); user asks to add, modify, debug, optimize, or improve a Claude feature (prompt caching, cache hit rate, adaptive thinking, compaction, code_execution, batch, files API, citations, memory tool) or a Claude model (Opus/Sonnet/Haiku) in a file; or user asks about prompt caching / cache hit rate / cache reads / cache creation in any project that uses the Anthropic SDK (even without mentioning Claude by name).\n' +
-      'DO NOT TRIGGER when: file imports `openai`/non-Anthropic SDK, filename signals another provider (`agent-openai.py`, `*-generic.py`), code is provider-neutral, or task is general programming/ML.',
+    description: CLAUDE_API_SKILL_DESCRIPTION,
     allowedTools: ['Read', 'Grep', 'Glob', 'WebFetch'],
     userInvocable: true,
     async getPromptForCommand(args) {
