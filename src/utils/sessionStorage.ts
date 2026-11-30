@@ -263,6 +263,7 @@ const EPHEMERAL_PROGRESS_TYPES = new Set([
   ...(feature('PROACTIVE') || feature('KAIROS')
     ? (['sleep_progress'] as const)
     : []),
+  'repl_tool_call',
 ])
 export function isEphemeralToolProgress(dataType: unknown): boolean {
   return typeof dataType === 'string' && EPHEMERAL_PROGRESS_TYPES.has(dataType)
@@ -3811,6 +3812,7 @@ export async function loadTranscriptFile(
     } else if (entry.type === 'file-history-snapshot') {
       fileHistorySnapshots.set(entry.messageId, entry)
     } else if (entry.type === 'attribution-snapshot') {
+      attributionSnapshots.clear()
       attributionSnapshots.set(entry.messageId, entry)
     } else if (entry.type === 'content-replacement') {
       // Subagent decisions key by agentId (sidechain resume); main-thread
