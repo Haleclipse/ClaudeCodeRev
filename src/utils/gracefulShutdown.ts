@@ -41,6 +41,7 @@ import { runCleanupFunctions } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { isEnvTruthy } from './envUtils.js'
+import { getErrorFingerprintFields } from './errorFingerprint.js'
 import { getCurrentSessionTitle, sessionIdExists } from './sessionStorage.js'
 import { sleep } from './sleep.js'
 import { profileReport } from './startupProfiler.js'
@@ -313,6 +314,7 @@ export const setupGracefulShutdown = memoize(() => {
     logEvent('tengu_uncaught_exception', {
       error_name:
         error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...getErrorFingerprintFields(error),
     })
   })
 
@@ -336,6 +338,7 @@ export const setupGracefulShutdown = memoize(() => {
     logEvent('tengu_unhandled_rejection', {
       error_name:
         errorName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...getErrorFingerprintFields(reason),
     })
   })
 })
