@@ -124,6 +124,9 @@ import {
 } from './termio/osc.js'
 import { TerminalWriteProvider } from './useTerminalNotification.js'
 
+// Maximum layout width for non-TTY stdout without columns.
+const MAX_NON_TTY_WIDTH = 8192
+
 // Alt-screen: renderer.ts sets cursor.visible = !isTTY || screen.height===0,
 // which is always false in alt-screen (TTY + content fills screen).
 // Reusing a frozen object saves 1 allocation per frame.
@@ -334,14 +337,20 @@ export default class Ink {
 
       if (this.rootNode.yogaNode) {
         const t0 = performance.now()
+        const yogaNode = this.rootNode.yogaNode
         // Non-TTY stdout without columns: auto width, laid out with no
-        // width constraint.
+        // width constraint; if that comes out wider than
+        // MAX_NON_TTY_WIDTH, lay out again at that width.
         if (this.options.stdout.isTTY || this.options.stdout.columns) {
-          this.rootNode.yogaNode.setWidth(this.terminalColumns)
-          this.rootNode.yogaNode.calculateLayout(this.terminalColumns)
+          yogaNode.setWidth(this.terminalColumns)
+          yogaNode.calculateLayout(this.terminalColumns)
         } else {
-          this.rootNode.yogaNode.setWidthAuto()
-          this.rootNode.yogaNode.calculateLayout()
+          yogaNode.setWidthAuto()
+          yogaNode.calculateLayout()
+          if (yogaNode.getComputedWidth() > MAX_NON_TTY_WIDTH) {
+            yogaNode.setWidth(MAX_NON_TTY_WIDTH)
+            yogaNode.calculateLayout(MAX_NON_TTY_WIDTH)
+          }
         }
         const ms = performance.now() - t0
         recordYogaMs(ms)
