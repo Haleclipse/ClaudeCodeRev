@@ -490,7 +490,11 @@ function isContentAlreadyCompacted(
   // All budget-produced content starts with the tag (buildLargeToolResultMessage).
   // `.startsWith()` avoids false-positives when the tag appears anywhere else
   // in the content (e.g., reading this source file).
-  return typeof content === 'string' && content.startsWith(PERSISTED_OUTPUT_TAG)
+  return (
+    typeof content === 'string' &&
+    (content.startsWith(PERSISTED_OUTPUT_TAG) ||
+      content === TOOL_RESULT_CLEARED_MESSAGE)
+  )
 }
 
 function hasImageBlock(

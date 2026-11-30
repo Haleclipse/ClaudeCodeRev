@@ -18,12 +18,17 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
-import { notifyCacheDeletion } from '../api/promptCacheBreakDetection.js'
+import {
+  isPromptCacheBreakDetectionEnabled,
+  notifyCacheDeletion,
+} from '../api/promptCacheBreakDetection.js'
 import { roughTokenCountEstimation } from '../roughTokenEstimation.js'
 import {
   clearCompactWarningSuppression,
   suppressCompactWarning,
 } from './compactWarningState.js'
+
+const TIME_BASED_MC_CLEARED_MESSAGE = '[Old tool result content cleared]'
 
 const IMAGE_MAX_TOKEN_SIZE = 2000
 
@@ -375,4 +380,90 @@ async function cachedMicrocompactPath(
 
   // No compaction needed, return messages unchanged
   return { messages }
+}
+
+export function applyClearedToolResults(
+  messages: Message[],
+  clearedIds: Set<string>,
+): Message[] {
+  if (clearedIds.size === 0) return [...messages]
+  return messages.map(message => {
+    if (message.type !== 'user' || !Array.isArray(message.message.content)) {
+      return message
+    }
+    let touched = false
+    const newContent = message.message.content.map(block => {
+      if (
+        block.type === 'tool_result' &&
+        clearedIds.has(block.tool_use_id) &&
+        block.content !== TIME_BASED_MC_CLEARED_MESSAGE
+      ) {
+        touched = true
+        return { ...block, content: TIME_BASED_MC_CLEARED_MESSAGE }
+      }
+      return block
+    })
+    return touched
+      ? { ...message, message: { ...message.message, content: newContent } }
+      : message
+  })
+}
+
+export function applyKeepRecentMicrocompact(
+  messages: Message[],
+  querySource: QuerySource | undefined,
+  options: { keepRecent: number },
+): {
+  messages: Message[]
+  tokensSaved: number
+  clearedIds: Set<string>
+} | null {
+  const compactableIds = collectCompactableToolIds(messages)
+  const keepCount = Math.max(1, options.keepRecent)
+  const keepSet = new Set(compactableIds.slice(-keepCount))
+  const clearSet = new Set(compactableIds.filter(id => !keepSet.has(id)))
+  if (clearSet.size === 0) return null
+  let tokensSaved = 0
+  const result = messages.map(message => {
+    if (message.type !== 'user' || !Array.isArray(message.message.content)) {
+      return message
+    }
+    let touched = false
+    const newContent = message.message.content.map(block => {
+      if (
+        block.type === 'tool_result' &&
+        clearSet.has(block.tool_use_id) &&
+        block.content !== TIME_BASED_MC_CLEARED_MESSAGE
+      ) {
+        tokensSaved += calculateToolResultTokens(block)
+        touched = true
+        return { ...block, content: TIME_BASED_MC_CLEARED_MESSAGE }
+      }
+      return block
+    })
+    if (!touched) return message
+    return { ...message, message: { ...message.message, content: newContent } }
+  })
+  if (tokensSaved === 0) return null
+  logEvent('tengu_time_based_microcompact', {
+    toolsCleared: clearSet.size,
+    toolsKept: keepSet.size,
+    keepRecent: options.keepRecent,
+    tokensSaved,
+    trigger:
+      'context_hint' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+  logForDebugging(
+    `[KEEP-RECENT MC] context_hint trigger, cleared ${clearSet.size} tool results (~${tokensSaved} tokens), kept last ${keepSet.size}`,
+  )
+  suppressCompactWarning()
+  resetMicrocompactState()
+  if (
+    feature('PROMPT_CACHE_BREAK_DETECTION') &&
+    isPromptCacheBreakDetectionEnabled() &&
+    querySource
+  ) {
+    notifyCacheDeletion(querySource)
+  }
+  return { messages: result, tokensSaved, clearedIds: clearSet }
 }
