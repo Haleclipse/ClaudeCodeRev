@@ -109,26 +109,34 @@ const WHEEL_DECAY_IDLE_MS = 500
 
 /**
  * Whether a keypress should clear the virtual text selection. Mimics
- * native terminal selection: any keystroke clears, EXCEPT modified nav
- * keys (shift/opt/cmd + arrow/home/end/page*). In native macOS contexts,
- * shift+nav extends selection, and cmd/opt+nav are often intercepted by
- * the terminal emulator for scrollback nav — neither disturbs selection.
+ * native terminal selection: any keystroke clears, EXCEPT pageUp/pageDown,
+ * ctrl+home/end, and modified nav keys (shift/opt/cmd + arrow/home/end).
+ * In native macOS contexts, shift+nav extends selection, and cmd/opt+nav
+ * are often intercepted by the terminal emulator for scrollback nav —
+ * neither disturbs selection.
  * Bare arrows DO clear (user's cursor moves, native deselects). Wheel is
  * excluded — scroll:lineUp/Down already clears via the keybinding path.
  */
 export function shouldClearSelectionOnKey(key: Key): boolean {
   if (key.wheelUp || key.wheelDown) return false
+  if (key.pageUp || key.pageDown) return false
+  if ((key.home || key.end) && key.ctrl) return false
   const isNav =
     key.leftArrow ||
     key.rightArrow ||
     key.upArrow ||
     key.downArrow ||
     key.home ||
-    key.end ||
-    key.pageUp ||
-    key.pageDown
+    key.end
   if (isNav && (key.shift || key.meta || key.super)) return false
   return true
+}
+
+function isModalPagerKey(input: string, key: Key): boolean {
+  if (key.upArrow || key.downArrow || key.home || key.end) return true
+  if (input.length !== 1) return false
+  if (key.ctrl) return 'udbfnp'.includes(input)
+  return 'jkgGb '.includes(input)
 }
 
 export type WheelAccelState = {
@@ -633,6 +641,7 @@ export function ScrollKeybindingHandler({
         event.stopImmediatePropagation()
         return
       }
+      if (isModal && isModalPagerKey(input, key)) return
       if (shouldClearSelectionOnKey(key)) {
         selection.clearSelection()
       }

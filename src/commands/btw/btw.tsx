@@ -2,9 +2,10 @@ import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useInterval } from 'usehooks-ts'
 import type { CommandResultDisplay } from '../../commands.js'
+import { Byline } from '../../components/design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Markdown } from '../../components/Markdown.js'
 import { SpinnerGlyph } from '../../components/Spinner/SpinnerGlyph.js'
-import { DOWN_ARROW, UP_ARROW } from '../../constants/figures.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { useModalOrTerminalSize } from '../../context/modalContext.js'
 import { getSystemContext, getUserContext } from '../../context.js'
@@ -244,10 +245,18 @@ function BtwSideQuestion({
           <Text dimColor>Forking into a new session…</Text>
         ) : (
           <Text dimColor>
-            {response || error ? `${UP_ARROW}/${DOWN_ARROW} scroll · ` : ''}
-            {response && !synthetic ? 'f to fork · ' : ''}
-            {history.length > 0 ? 'x clear history · ' : ''}
-            Esc to dismiss
+            <Byline>
+              {(response || error) && (
+                <KeyboardShortcutHint chord={['up', 'down']} action="scroll" />
+              )}
+              {response && !synthetic && (
+                <KeyboardShortcutHint chord="f" action="fork" />
+              )}
+              {history.length > 0 && (
+                <KeyboardShortcutHint chord="x" action="clear history" />
+              )}
+              <KeyboardShortcutHint chord="escape" action="dismiss" />
+            </Byline>
           </Text>
         )}
       </Box>

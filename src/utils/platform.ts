@@ -126,6 +126,17 @@ const VCS_MARKERS: Array<[string, string]> = [
   ['.sl', 'sapling'],
 ]
 
+export const getMacOSMajorVersion = memoize((): number | undefined => {
+  if (process.platform !== 'darwin') {
+    return undefined
+  }
+  const match = osRelease().match(/^(\d+)\./)
+  if (!match || !match[1]) {
+    return undefined
+  }
+  return parseInt(match[1], 10) - 9
+})
+
 export async function detectVcs(dir?: string): Promise<string[]> {
   const detected = new Set<string>()
 

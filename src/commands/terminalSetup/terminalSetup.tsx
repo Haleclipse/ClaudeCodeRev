@@ -26,7 +26,7 @@ import { isFsInaccessible } from '../../utils/errors.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { addItemToJSONCArray, safeParseJSONC } from '../../utils/json.js'
 import { logError } from '../../utils/log.js'
-import { getPlatform } from '../../utils/platform.js'
+import { getMacOSMajorVersion, getPlatform } from '../../utils/platform.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 
 const EOL = '\n'
@@ -405,6 +405,7 @@ async function disableAudioBellForProfile(
 async function enableOptionAsMetaForTerminal(
   theme: ThemeName,
 ): Promise<string> {
+  const skipOptionAsMeta = (getMacOSMajorVersion() ?? 0) >= 27
   try {
     // Create a backup of the current plist file
     const backupPath = await backupTerminalPreferences()
@@ -435,8 +436,9 @@ async function enableOptionAsMetaForTerminal(
     let wasAnyProfileUpdated = false
 
     const defaultProfileName = defaultProfile.trim()
-    const optionAsMetaEnabled =
-      await enableOptionAsMetaForProfile(defaultProfileName)
+    const optionAsMetaEnabled = skipOptionAsMeta
+      ? false
+      : await enableOptionAsMetaForProfile(defaultProfileName)
     const audioBellDisabled =
       await disableAudioBellForProfile(defaultProfileName)
 
@@ -448,8 +450,9 @@ async function enableOptionAsMetaForTerminal(
 
     // Only proceed if the startup profile is different from the default profile
     if (startupProfileName !== defaultProfileName) {
-      const startupOptionAsMetaEnabled =
-        await enableOptionAsMetaForProfile(startupProfileName)
+      const startupOptionAsMetaEnabled = skipOptionAsMeta
+        ? false
+        : await enableOptionAsMetaForProfile(startupProfileName)
       const startupAudioBellDisabled =
         await disableAudioBellForProfile(startupProfileName)
 
@@ -469,12 +472,15 @@ async function enableOptionAsMetaForTerminal(
 
     markTerminalSetupComplete()
 
-    return `${color(
-      'success',
-      theme,
-    )(
-      `Configured Terminal.app settings:`,
-    )}${EOL}${color('success', theme)('- Enabled "Use Option as Meta key"')}${EOL}${color('success', theme)('- Switched to visual bell')}${EOL}${chalk.dim('Option+Enter will now enter a newline.')}${EOL}${chalk.dim('You must restart Terminal.app for changes to take effect.', theme)}${EOL}`
+    const lines = [color('success', theme)(`Configured Terminal.app settings:`)]
+    if (!skipOptionAsMeta) {
+      lines.push(color('success', theme)('- Enabled "Use Option as Meta key"'))
+    }
+    lines.push(color('success', theme)('- Switched to visual bell'))
+    const newlineHint = skipOptionAsMeta
+      ? chalk.dim('Shift+Return will now enter a newline.')
+      : chalk.dim('Option+Enter will now enter a newline.')
+    return `${lines.join(EOL)}${EOL}${newlineHint}${EOL}${chalk.dim('You must restart Terminal.app for changes to take effect.')}${EOL}`
   } catch (error) {
     logError(error)
 

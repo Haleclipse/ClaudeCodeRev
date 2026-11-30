@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js'
+import { getUserContext } from '../../context.js'
 import { Text } from '../../ink.js'
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js'
 import {
@@ -61,6 +62,7 @@ export async function clearAuthRelatedCaches(): Promise<void> {
 
   // Clear user data cache BEFORE GrowthBook refresh so it picks up fresh credentials
   resetUserCache()
+  getUserContext.cache.clear?.()
   refreshGrowthBookAfterAuthChange()
 
   // Clear Grove config cache

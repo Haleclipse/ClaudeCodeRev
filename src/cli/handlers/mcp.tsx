@@ -43,6 +43,7 @@ import {
   getScopeLabel,
 } from '../../services/mcp/utils.js'
 import { AppStateProvider } from '../../state/AppState.js'
+import { uniq } from '../../utils/array.js'
 import {
   getCurrentProjectConfig,
   getGlobalConfig,
@@ -152,7 +153,17 @@ export async function mcpRemoveHandler(
       if (globalConfig.mcpServers?.[name]) scopes.push('user')
 
       if (scopes.length === 0) {
-        return cliError(`No MCP server found with name: "${name}"`)
+        const allNames = [
+          ...Object.keys(projectConfig.mcpServers ?? {}),
+          ...Object.keys(projectServers),
+          ...Object.keys(globalConfig.mcpServers ?? {}),
+        ]
+        const configured = uniq(allNames).sort()
+        return cliError(
+          configured.length > 0
+            ? `No MCP server found with name: "${name}". Configured servers: ${configured.join(', ')}`
+            : `No MCP server found with name: "${name}". No MCP servers are configured.`,
+        )
       } else if (scopes.length === 1) {
         // Server exists in only one scope, remove it
         const scope = scopes[0]!
@@ -288,7 +299,13 @@ export async function mcpGetHandler(root: Root, name: string): Promise<void> {
   })
   const server = getMcpConfigByName(name)
   if (!server) {
-    return cliError(`No MCP server found with name: ${name}`)
+    const { servers: allServers } = await getAllMcpConfigs()
+    const configured = Object.keys(allServers).sort()
+    return cliError(
+      configured.length > 0
+        ? `No MCP server found with name: "${name}". Configured servers: ${configured.join(', ')}`
+        : `No MCP server found with name: "${name}". No MCP servers are configured.`,
+    )
   }
 
   // Check server health
