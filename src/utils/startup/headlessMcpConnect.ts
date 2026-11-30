@@ -6,10 +6,13 @@
  */
 import pickBy from 'lodash-es/pickBy.js'
 import uniqBy from 'lodash-es/uniqBy.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   clearServerCache,
+  connectToServer,
   countUnsettledAfter,
   getMcpToolsCommandsAndResources,
+  getServerCacheKey,
 } from '../../services/mcp/client.js'
 import {
   dedupClaudeAiMcpServers,
@@ -26,6 +29,7 @@ import {
 import type { AppState } from '../../state/AppStateStore.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
+import { sleep } from '../sleep.js'
 
 export type HeadlessMcpState = {
   getClients: () => readonly MCPServerConnection[]
@@ -33,6 +37,8 @@ export type HeadlessMcpState = {
 }
 
 const MCP_CONNECT_TIMEOUT_MS = 5_000
+const REMOTE_RETRY_BACKOFF_MS = [500, 1500, 4000]
+const RETRYABLE_REMOTE_TYPES = new Set(['http', 'sse', 'claudeai-proxy'])
 
 export function createHeadlessMcpConnector(opts: {
   regularMcpConfigs: Record<string, ScopedMcpServerConfig>
@@ -108,8 +114,68 @@ function connectMcpBatch(
     .catch(err => logForDebugging(`[MCP] ${label} connect error: ${err}`))
     .finally(() => {
       for (const resolve of markReady.values()) resolve()
+      if (
+        getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_retry_failed_remote', true)
+      ) {
+        retryFailedRemoteServers(configs, state).catch(err =>
+          logForDebugging(`[MCP] ${label} retry error: ${err}`),
+        )
+      }
     })
   return serverReady
+}
+
+// Remote (http / sse / claudeai-proxy) servers that failed to connect get up
+// to three more attempts, after 500 / 1500 / 4000ms of backoff.
+async function retryFailedRemoteServers(
+  configs: Record<string, ScopedMcpServerConfig>,
+  state: HeadlessMcpState,
+): Promise<void> {
+  const remoteEntries = Object.entries(configs).filter(([, config]) =>
+    RETRYABLE_REMOTE_TYPES.has(config.type ?? ''),
+  )
+  if (remoteEntries.length === 0) return
+  for (const backoffMs of REMOTE_RETRY_BACKOFF_MS) {
+    await sleep(backoffMs)
+    const failedEntries = remoteEntries.filter(([name]) =>
+      state.getClients().some(c => c.name === name && c.type === 'failed'),
+    )
+    if (failedEntries.length === 0) {
+      logForDebugging('[MCP] Retry: all remote servers connected, stopping')
+      return
+    }
+    logForDebugging(
+      `[MCP] Retry: ${failedEntries.length} failed remote server(s) after ${backoffMs}ms backoff`,
+    )
+    for (const [name, config] of failedEntries) {
+      connectToServer.cache.delete(getServerCacheKey(name, config))
+    }
+    const failedConfigs = Object.fromEntries(failedEntries)
+    await getMcpToolsCommandsAndResources(({ client, tools, commands }) => {
+      state.applyMcpUpdate(mcp => {
+        if (!mcp.clients.some(c => c.name === client.name)) {
+          if (client.type === 'connected') {
+            void clearServerCache(client.name, client.config).catch(() => {})
+          }
+          return mcp
+        }
+        return {
+          ...mcp,
+          clients: mcp.clients.map(c => (c.name === client.name ? client : c)),
+          tools: uniqBy([...mcp.tools, ...tools], 'name'),
+          commands: uniqBy([...mcp.commands, ...commands], 'name'),
+        }
+      })
+    }, failedConfigs)
+  }
+  const stillFailed = remoteEntries.filter(([name]) =>
+    state.getClients().some(c => c.name === name && c.type === 'failed'),
+  )
+  if (stillFailed.length > 0) {
+    logForDebugging(
+      `[MCP] Retry: ${stillFailed.length} remote server(s) still failed after all retries: ${stillFailed.map(([name]) => name).join(', ')}`,
+    )
+  }
 }
 
 // Bounded wait — #23725 made MCP connect blocking so single-turn -p
