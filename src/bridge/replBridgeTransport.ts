@@ -4,7 +4,7 @@ import { SSETransport } from '../cli/transports/SSETransport.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { updateSessionIngressAuthToken } from '../utils/sessionIngressAuth.js'
-import type { SessionState } from '../utils/sessionState.js'
+import type { SessionStateValue } from '../utils/sessionState.js'
 import { registerWorker } from './workSecret.js'
 
 /**
@@ -52,7 +52,7 @@ export type ReplBridgeTransport = {
    * "waiting for input" indicator. REPL/daemon callers don't need this
    * (user watches the REPL locally); multi-session worker callers do.
    */
-  reportState(state: SessionState): void
+  reportState(state: SessionStateValue): void
   /** PUT /worker external_metadata (v2 only; v1 is a no-op). */
   reportMetadata(metadata: Record<string, unknown>): void
   /**
