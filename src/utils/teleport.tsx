@@ -855,7 +855,7 @@ export async function teleportFromSessionsAPI(
           sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       throw new TeleportOperationError(
-        `${sessionId} not found.`,
+        `${sessionId} not found.\nRun /status in Claude Code to check your account.`,
         `${sessionId} not found.\n${chalk.dim('Run /status in Claude Code to check your account.')}`,
       )
     }

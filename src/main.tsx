@@ -1510,7 +1510,7 @@ async function run(): Promise<CommanderCommand> {
     )
     .option(
       '--allowedTools, --allowed-tools <tools...>',
-      'Comma or space-separated list of tool names to allow (e.g. "Bash(git:*) Edit")',
+      'Comma or space-separated list of tool names to allow (e.g. "Bash(git *) Edit")',
     )
     .option(
       '--tools <tools...>',
@@ -1518,7 +1518,7 @@ async function run(): Promise<CommanderCommand> {
     )
     .option(
       '--disallowedTools, --disallowed-tools <tools...>',
-      'Comma or space-separated list of tool names to deny (e.g. "Bash(git:*) Edit")',
+      'Comma or space-separated list of tool names to deny (e.g. "Bash(git *) Edit")',
     )
     .option(
       '--mcp-config <configs...>',
@@ -4596,15 +4596,13 @@ async function run(): Promise<CommanderCommand> {
               setTeleportedSessionInfo({ sessionId: teleport })
               messages = result.messages
             } catch (error) {
-              if (error instanceof TeleportOperationError) {
-                process.stderr.write(error.formattedMessage + '\n')
-              } else {
-                logError(error)
-                process.stderr.write(
-                  chalk.red(`Error: ${errorMessage(error)}\n`),
-                )
-              }
-              await gracefulShutdown(1)
+              const isTeleportError = error instanceof TeleportOperationError
+              if (!isTeleportError) logError(error)
+              await exitWithError(
+                root,
+                isTeleportError ? error.message : errorMessage(error),
+                () => gracefulShutdown(1),
+              )
             }
           }
         }
@@ -4755,10 +4753,8 @@ async function run(): Promise<CommanderCommand> {
                   'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
               })
               const message = `No conversation found with session ID: ${sessionId}`
-              process.stderr.write(chalk.red(`Error: ${message}`) + '\n')
               logForDebugging(message, { level: 'error' })
-              await gracefulShutdown(1)
-              return
+              return await exitWithError(root, message, () => gracefulShutdown(1))
             }
             resumeFailurePhase = 'processing_error'
 
@@ -5644,10 +5640,12 @@ async function run(): Promise<CommanderCommand> {
         source: string,
         options: { cowork?: boolean; sparse?: string[]; scope?: string },
       ) => {
-        const { marketplaceAddHandler } = await import(
-          './cli/handlers/plugins.js'
-        )
-        await marketplaceAddHandler(source, options)
+        const [{ marketplaceAddHandler }, { createSubcommandRoot }] =
+          await Promise.all([
+            import('./cli/handlers/plugins.js'),
+            import('./cli/handlers/util.js'),
+          ])
+        await marketplaceAddHandler(await createSubcommandRoot(), source, options)
       },
     )
 
@@ -5884,10 +5882,12 @@ async function run(): Promise<CommanderCommand> {
         .description('Get AI feedback on your custom auto mode rules')
         .option('--model <model>', 'Override which model is used')
         .action(async options => {
-          const { autoModeCritiqueHandler } = await import(
-            './cli/handlers/autoMode.js'
-          )
-          await autoModeCritiqueHandler(options)
+          const [{ autoModeCritiqueHandler }, { createSubcommandRoot }] =
+            await Promise.all([
+              import('./cli/handlers/autoMode.js'),
+              import('./cli/handlers/util.js'),
+            ])
+          await autoModeCritiqueHandler(await createSubcommandRoot(), options)
           process.exit()
         })
     }
