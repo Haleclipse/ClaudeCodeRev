@@ -558,7 +558,7 @@ export async function runHeadless(
     maxTurns: number | undefined
     maxBudgetUsd: number | undefined
     taskBudget: { total: number } | undefined
-    systemPrompt: string | undefined
+    systemPrompt: string | string[] | undefined
     appendSystemPrompt: string | undefined
     excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
@@ -1104,7 +1104,7 @@ function runHeadlessStreaming(
     maxTurns: number | undefined
     maxBudgetUsd: number | undefined
     taskBudget: { total: number } | undefined
-    systemPrompt: string | undefined
+    systemPrompt: string | string[] | undefined
     appendSystemPrompt: string | undefined
     excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
@@ -4717,6 +4717,10 @@ export function getCanUseToolFn(
   }
 }
 
+function isSingleEmptyString(value: unknown): boolean {
+  return Array.isArray(value) && value.length === 1 && value[0] === ''
+}
+
 async function handleInitializeRequest(
   request: SDKControlInitializeRequest,
   requestId: string,
@@ -4727,7 +4731,7 @@ async function handleInitializeRequest(
   structuredIO: StructuredIO,
   enableAuthStatus: boolean,
   options: {
-    systemPrompt: string | undefined
+    systemPrompt: string | string[] | undefined
     appendSystemPrompt: string | undefined
     agent?: string | undefined
     userSpecifiedModel?: string | undefined
@@ -4752,7 +4756,9 @@ async function handleInitializeRequest(
 
   // Apply systemPrompt/appendSystemPrompt from stdin to avoid ARG_MAX limits
   if (request.systemPrompt !== undefined) {
-    options.systemPrompt = request.systemPrompt
+    options.systemPrompt = isSingleEmptyString(request.systemPrompt)
+      ? ''
+      : request.systemPrompt
   }
   if (request.appendSystemPrompt !== undefined) {
     options.appendSystemPrompt = request.appendSystemPrompt

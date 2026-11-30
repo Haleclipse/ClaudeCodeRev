@@ -66,7 +66,7 @@ export async function fetchSystemPromptParts({
   tools: Tools
   mainLoopModel: string
   additionalWorkingDirectories: string[]
-  customSystemPrompt: string | undefined
+  customSystemPrompt: string | string[] | undefined
   excludeDynamicSections?: boolean
   cacheBreakerPhrase?: string
 }): Promise<{
@@ -135,7 +135,7 @@ export async function buildSideQuestionFallbackParams({
   readFileState: FileStateCache
   getAppState: () => AppState
   setAppState: (f: (prev: AppState) => AppState) => void
-  customSystemPrompt: string | undefined
+  customSystemPrompt: string | string[] | undefined
   appendSystemPrompt: string | undefined
   excludeDynamicSections?: boolean
   thinkingConfig: ThinkingConfig | undefined
@@ -157,9 +157,11 @@ export async function buildSideQuestionFallbackParams({
     })
 
   const systemPrompt = asSystemPrompt([
-    ...(customSystemPrompt !== undefined
+    ...(typeof customSystemPrompt === 'string'
       ? [customSystemPrompt]
-      : defaultSystemPrompt),
+      : Array.isArray(customSystemPrompt)
+        ? customSystemPrompt
+        : defaultSystemPrompt),
     ...(appendSystemPrompt ? [appendSystemPrompt] : []),
   ])
 

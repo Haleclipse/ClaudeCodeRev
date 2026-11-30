@@ -179,7 +179,7 @@ export type QueryEngineConfig = {
   sessionEnvVars?: Map<string, string>
   /** ToolUseContext.tmuxSocket for shell commands. */
   tmuxSocket?: TmuxSocket
-  customSystemPrompt?: string
+  customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
@@ -362,9 +362,6 @@ export class QueryEngine {
         : { type: 'disabled' }
 
     headlessProfilerCheckpoint('before_getSystemPrompt')
-    // Narrow once so TS tracks the type through the conditionals below.
-    const customPrompt =
-      typeof customSystemPrompt === 'string' ? customSystemPrompt : undefined
     const {
       defaultSystemPrompt,
       userContext: baseUserContext,
@@ -375,7 +372,7 @@ export class QueryEngine {
       additionalWorkingDirectories: Array.from(
         initialAppState.toolPermissionContext.additionalWorkingDirectories.keys(),
       ),
-      customSystemPrompt: customPrompt,
+      customSystemPrompt,
       excludeDynamicSections,
       cacheBreakerPhrase: initialAppState.cacheBreakerPhrase,
     })
@@ -395,12 +392,16 @@ export class QueryEngine {
     // Write/Edit tools to call, MEMORY.md filename, loading semantics).
     // The caller can layer their own policy text via appendSystemPrompt.
     const memoryMechanicsPrompt =
-      customPrompt !== undefined && hasAutoMemPathOverride()
+      customSystemPrompt !== undefined && hasAutoMemPathOverride()
         ? await loadMemoryPrompt()
         : null
 
     const systemPrompt = asSystemPrompt([
-      ...(customPrompt !== undefined ? [customPrompt] : defaultSystemPrompt),
+      ...(typeof customSystemPrompt === 'string'
+        ? [customSystemPrompt]
+        : Array.isArray(customSystemPrompt)
+          ? customSystemPrompt
+          : defaultSystemPrompt),
       ...(memoryMechanicsPrompt ? [memoryMechanicsPrompt] : []),
       ...(appendSystemPrompt ? [appendSystemPrompt] : []),
     ])
@@ -1661,7 +1662,7 @@ export async function* ask({
   taskBudget?: { total: number }
   canUseTool: CanUseToolFn
   mutableMessages?: Message[]
-  customSystemPrompt?: string
+  customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
