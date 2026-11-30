@@ -461,35 +461,54 @@ export async function pluginListHandler(
   await root.waitUntilExit()
 }
 
+function MarketplaceAddResult({
+  promise,
+}: {
+  promise: Promise<string[]>
+}): React.ReactNode {
+  const messages = use(promise)
+  return (
+    <RenderOnceAndExit>
+      <Text>{messages.join('\n')}</Text>
+    </RenderOnceAndExit>
+  )
+}
+
 // marketplace add (lines 5433–5487)
 export async function marketplaceAddHandler(
+  root: Root,
   source: string,
   options: { cowork?: boolean; sparse?: string[]; scope?: string },
 ): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
+  let marketplaceSource: NonNullable<
+    Awaited<ReturnType<typeof parseMarketplaceInput>>
+  >
+  let settingSource: ReturnType<typeof scopeToSettingSource>
+  let scope: string
   try {
     const parsed = await parseMarketplaceInput(source)
 
     if (!parsed) {
-      cliError(
+      return cliError(
         `${figures.cross} Invalid marketplace source format. Try: owner/repo, https://..., or ./path`,
       )
     }
 
     if ('error' in parsed) {
-      cliError(`${figures.cross} ${parsed.error}`)
+      return cliError(`${figures.cross} ${parsed.error}`)
     }
 
     // Validate scope
-    const scope = options.scope ?? 'user'
+    scope = options.scope ?? 'user'
     if (scope !== 'user' && scope !== 'project' && scope !== 'local') {
-      cliError(
+      return cliError(
         `${figures.cross} Invalid scope '${scope}'. Use: user, project, or local`,
       )
     }
-    const settingSource = scopeToSettingSource(scope)
+    settingSource = scopeToSettingSource(scope)
 
-    let marketplaceSource = parsed
+    marketplaceSource = parsed
 
     if (options.sparse && options.sparse.length > 0) {
       if (
@@ -501,44 +520,56 @@ export async function marketplaceAddHandler(
           sparsePaths: options.sparse,
         }
       } else {
-        cliError(
+        return cliError(
           `${figures.cross} --sparse is only supported for github and git marketplace sources (got: ${marketplaceSource.source})`,
         )
       }
     }
+  } catch (error) {
+    return handleMarketplaceError(error, 'add marketplace')
+  }
 
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log('Adding marketplace...')
+  const resultPromise = (async () => {
+    try {
+      const messages: string[] = []
+      const { name, alreadyMaterialized, resolvedSource } =
+        await addMarketplaceSource(marketplaceSource, message => {
+          messages.push(message)
+        })
 
-    const { name, alreadyMaterialized, resolvedSource } =
-      await addMarketplaceSource(marketplaceSource, message => {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.log(message)
+      // Write intent to settings at the requested scope
+      saveMarketplaceToSettings(name, { source: resolvedSource }, settingSource)
+
+      clearAllCaches()
+
+      let sourceType = marketplaceSource.source
+      if (marketplaceSource.source === 'github') {
+        sourceType =
+          marketplaceSource.repo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+      }
+      logEvent('tengu_marketplace_added', {
+        source_type:
+          sourceType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
 
-    // Write intent to settings at the requested scope
-    saveMarketplaceToSettings(name, { source: resolvedSource }, settingSource)
-
-    clearAllCaches()
-
-    let sourceType = marketplaceSource.source
-    if (marketplaceSource.source === 'github') {
-      sourceType =
-        marketplaceSource.repo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+      messages.push(
+        alreadyMaterialized
+          ? `${figures.tick} Marketplace '${name}' already on disk — declared in ${scope} settings`
+          : `${figures.tick} Successfully added marketplace: ${name} (declared in ${scope} settings)`,
+      )
+      return messages
+    } catch (error) {
+      return handleMarketplaceError(error, 'add marketplace')
     }
-    logEvent('tengu_marketplace_added', {
-      source_type:
-        sourceType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
+  })()
 
-    cliOk(
-      alreadyMaterialized
-        ? `${figures.tick} Marketplace '${name}' already on disk — declared in ${scope} settings`
-        : `${figures.tick} Successfully added marketplace: ${name} (declared in ${scope} settings)`,
-    )
-  } catch (error) {
-    handleMarketplaceError(error, 'add marketplace')
-  }
+  root.render(
+    <Suspense fallback={<Text>Adding marketplace…</Text>}>
+      <MarketplaceAddResult promise={resultPromise} />
+    </Suspense>,
+  )
+  await root.waitUntilExit()
+  process.exit(0)
 }
 
 // marketplace list (lines 5497–5565)
