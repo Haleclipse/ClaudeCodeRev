@@ -35,7 +35,7 @@ type Status = 'checking' | 'spawning'
 export function makeRemoteWorkflowCall(
   workflow: RemoteWorkflow,
 ): LocalJSXCommandCall {
-  return async (onDone, context, args) => {
+  const call: LocalJSXCommandCall = async (onDone, context, args) => {
     return (
       <RemoteWorkflowSpawner
         onDone={onDone}
@@ -45,6 +45,7 @@ export function makeRemoteWorkflowCall(
       />
     )
   }
+  return call
 }
 
 function RemoteWorkflowSpawner({
