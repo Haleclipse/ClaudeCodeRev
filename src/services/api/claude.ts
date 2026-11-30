@@ -82,6 +82,7 @@ import {
   normalizeMessagesForAPI,
   stripAdvisorBlocks,
   stripCallerFieldFromAssistantMessage,
+  stripSignatureBlocksFromOtherModels,
   stripToolReferenceBlocksFromUserMessage,
 } from '../../utils/messages.js'
 import {
@@ -1248,7 +1249,13 @@ async function* queryModel(
   })
 
   queryCheckpoint('query_message_normalization_start')
-  let inputMessages = messages
+  let inputMessages =
+    getAPIProvider() === 'bedrock'
+      ? stripSignatureBlocksFromOtherModels(
+          messages,
+          normalizeModelStringForAPI(options.model),
+        )
+      : messages
   let messagesForAPI = normalizeMessagesForAPI(inputMessages, filteredTools)
   // Validate all images are within API size limits before sending
   validateImagesForAPI(

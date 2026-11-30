@@ -5083,6 +5083,19 @@ export function isThinkingBlock(
 }
 
 /**
+ * A thinking block that carries a signature, or a redacted_thinking block.
+ */
+function isSignedThinkingBlock(
+  block: ContentBlockParam | ContentBlock | BetaContentBlock,
+): boolean {
+  if (block.type === 'redacted_thinking') return true
+  if (block.type === 'thinking' && 'signature' in block && block.signature) {
+    return true
+  }
+  return false
+}
+
+/**
  * Filter trailing thinking blocks from the last message if it's an assistant message.
  * The API doesn't allow assistant messages to end with thinking/redacted_thinking blocks.
  */
@@ -5375,10 +5388,10 @@ export function filterOrphanedThinkingOnlyMessages(
 }
 
 /**
- * Strip signature-bearing blocks (thinking, redacted_thinking, connector_text)
- * from all assistant messages. Their signatures are bound to the API key that
- * generated them; after a credential change (e.g. /login) they're invalid and
- * the API rejects them with a 400.
+ * Strip signature-bearing blocks (thinking with a signature, redacted_thinking,
+ * connector_text) from all assistant messages. Their signatures are bound to
+ * the API key that generated them; after a credential change (e.g. /login)
+ * they're invalid and the API rejects them with a 400.
  *
  * `shouldStrip` limits stripping to selected assistant messages (default:
  * all of them).
@@ -5399,7 +5412,7 @@ export function stripSignatureBlocks(
     if (!Array.isArray(content)) return msg
 
     const filtered = content.filter(block => {
-      if (isThinkingBlock(block)) return false
+      if (isSignedThinkingBlock(block)) return false
       if (feature('CONNECTOR_TEXT')) {
         if (isConnectorTextBlock(block)) return false
       }
@@ -5423,6 +5436,21 @@ export function stripSignatureBlocks(
   })
 
   return changed ? result : messages
+}
+
+/**
+ * Strip signature-bearing blocks from assistant messages whose model is
+ * neither the synthetic model nor the given model.
+ */
+export function stripSignatureBlocksFromOtherModels(
+  messages: Message[],
+  model: string,
+): Message[] {
+  return stripSignatureBlocks(
+    messages,
+    msg =>
+      msg.message.model !== SYNTHETIC_MODEL && msg.message.model !== model,
+  )
 }
 
 /**
