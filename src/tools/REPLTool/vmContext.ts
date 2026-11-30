@@ -143,7 +143,10 @@ function createSealers(vmContext: vm.Context): ReplSealers {
   function throwAsVMError(error: unknown): never {
     let message: string
     try {
-      message = typeof (error as Error)?.message === 'string' ? (error as Error).message : String(error)
+      message =
+        typeof (error as Error)?.message === 'string'
+          ? (error as Error).message
+          : String(error)
     } catch {
       message = '<unprintable thrown value>'
     }

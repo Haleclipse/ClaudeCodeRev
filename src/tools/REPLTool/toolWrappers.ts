@@ -16,6 +16,11 @@ import { formatError, formatZodValidationError } from '../../utils/toolErrors.js
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import type { ReplProgressCallback } from './types.js'
 
+type ToolWrapper = (
+  input: any,
+  options?: { toolUseID?: string },
+) => Promise<unknown>
+
 function errorResult(toolName: string, error: string): { error: string } {
   return { error }
 }
@@ -26,8 +31,8 @@ export function createToolWrappers(
   canUseTool: CanUseToolFn,
   parentMessage: AssistantMessage,
   onProgress?: ReplProgressCallback,
-): Record<string, (input: any, options?: { toolUseID?: string }) => Promise<unknown>> {
-  const wrappers: Record<string, (input: any, options?: { toolUseID?: string }) => Promise<unknown>> = {}
+): Record<string, ToolWrapper> {
+  const wrappers: Record<string, ToolWrapper> = {}
   for (const tool of tools) {
     wrappers[tool.name] = createToolWrapper(
       tool,
@@ -46,11 +51,8 @@ function createToolWrapper(
   canUseTool: CanUseToolFn,
   parentMessage: AssistantMessage,
   onProgress?: ReplProgressCallback,
-): (input: any, options?: { toolUseID?: string }) => Promise<unknown> {
-  const wrapper = async (
-    input: any,
-    options?: { toolUseID?: string },
-  ): Promise<unknown> => {
+): ToolWrapper {
+  const wrapper: ToolWrapper = async (input, options) => {
     const toolUseId = options?.toolUseID ?? `repl_${randomUUID()}`
     const fail = (error: string) => {
       onProgress?.({
