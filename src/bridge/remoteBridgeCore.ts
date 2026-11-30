@@ -69,6 +69,13 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { getCooAnalyticsFields } from '../services/analytics/metadataCoo.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
+import type {
+  RequiresActionDetails,
+  SessionStateValue,
+} from '../utils/sessionState.js'
 import type { ReplBridgeHandle, BridgeState } from './replBridge.js'
 import type { Message } from '../types/message.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
@@ -332,6 +339,20 @@ export async function initEnvLessBridgeCore(
   let initialFlushDone = false
   let tornDown = false
   let authRecoveryInFlight = false
+  let hasPendingAction = false
+  const reportState = (
+    state: SessionStateValue,
+    details?: RequiresActionDetails,
+  ): void => {
+    transport.reportState(state, details)
+    if (state === 'requires_action' && details) {
+      hasPendingAction = true
+      transport.reportMetadata({ pending_action: details })
+    } else if (hasPendingAction) {
+      hasPendingAction = false
+      transport.reportMetadata({ pending_action: null })
+    }
+  }
   // Latch for onUserMessage — flips true when the callback returns true
   // (policy says "done deriving"). sessionId is const (no re-create path —
   // rebuildTransport swaps JWT/epoch, same session), so no reset needed.
@@ -487,7 +508,7 @@ export async function initEnvLessBridgeCore(
         // user message or turn-end result.
         onPermissionResponse
           ? res => {
-              transport.reportState('running')
+              reportState('running')
               onPermissionResponse(res)
             }
           : undefined,
@@ -536,6 +557,7 @@ export async function initEnvLessBridgeCore(
     cause: Exclude<ConnectCause, 'initial'>,
   ): Promise<void> {
     connectCause = cause
+    hasPendingAction = false
     // Queue writes during rebuild — once /bridge returns, the old transport's
     // epoch is stale and its next write/heartbeat 409s. Without this gate,
     // writeMessages adds UUIDs to recentPostedUUIDs then writeBatch silently
@@ -674,7 +696,7 @@ export async function initEnvLessBridgeCore(
       session_id: sessionId,
     }))
     if (msgs.some(m => m.type === 'user')) {
-      transport.reportState('running')
+      reportState('running')
     }
     logForDebugging(
       `[remote-bridge] Drained ${msgs.length} queued message(s) after flush`,
@@ -710,7 +732,7 @@ export async function initEnvLessBridgeCore(
     // cap), not capped: the cap may truncate to a user message even when the
     // actual trailing message is assistant.
     if (eligible.at(-1)?.type === 'user') {
-      transport.reportState('running')
+      reportState('running')
     }
     logForDebugging(`[remote-bridge] Flushing ${events.length} history events`)
     await transport.writeBatch(events)
@@ -736,7 +758,7 @@ export async function initEnvLessBridgeCore(
     // window (typical archive ≈ 100-500ms) to POST the result without an
     // explicit sleep. close() sets closed=true which interrupts drain at the
     // next while-check, so close-before-archive drops the result.
-    transport.reportState('idle')
+    reportState('idle')
     void transport.write(makeResultMessage(sessionId))
 
     let token = getAccessToken()
@@ -823,7 +845,9 @@ export async function initEnvLessBridgeCore(
   }
 
   // ── 10. Handle ──────────────────────────────────────────────────────────
-  return {
+  const handle: ReplBridgeHandle & {
+    [Symbol.asyncDispose](): Promise<void>
+  } = {
     bridgeSessionId: sessionId,
     environmentId: '',
     sessionIngressUrl: credentials.api_base_url,
@@ -868,7 +892,7 @@ export async function initEnvLessBridgeCore(
       // message in the batch marks turn start. CCRClient.reportState dedupes
       // consecutive same-state pushes.
       if (filtered.some(m => m.type === 'user')) {
-        transport.reportState('running')
+        reportState('running')
       }
       logForDebugging(`[remote-bridge] Sending ${filtered.length} message(s)`)
       void transport.writeBatch(events)
@@ -892,8 +916,33 @@ export async function initEnvLessBridgeCore(
         return
       }
       const event = { ...request, session_id: sessionId }
-      if (request.request.subtype === 'can_use_tool') {
-        transport.reportState('requires_action')
+      const req = request.request
+      if (req.subtype === 'can_use_tool') {
+        let details: RequiresActionDetails | undefined
+        if (
+          getFeatureValue_CACHED_MAY_BE_STALE(
+            'tengu_bridge_requires_action_details',
+            false,
+          )
+        ) {
+          const command = req.input?.command
+          details = {
+            tool_name: req.tool_name,
+            action_description: (req.description ||
+              req.display_name ||
+              req.tool_name) as string,
+            raw_command:
+              (req.tool_name === BASH_TOOL_NAME ||
+                req.tool_name === POWERSHELL_TOOL_NAME) &&
+              typeof command === 'string'
+                ? command
+                : undefined,
+            tool_use_id: req.tool_use_id,
+            request_id: request.request_id,
+            input: req.input,
+          }
+        }
+        reportState('requires_action', details)
       }
       void transport.write(event)
       logForDebugging(
@@ -908,7 +957,7 @@ export async function initEnvLessBridgeCore(
         return
       }
       const event = { ...response, session_id: sessionId }
-      transport.reportState('running')
+      reportState('running')
       void transport.write(event)
       logForDebugging('[remote-bridge] Sent control_response')
     },
@@ -927,7 +976,7 @@ export async function initEnvLessBridgeCore(
       // Hook/classifier/channel/recheck resolved the permission locally —
       // interactiveHandler calls only cancelRequest (no sendResponse) on
       // those paths, so without this the server stays on requires_action.
-      transport.reportState('running')
+      reportState('running')
       void transport.write(event)
       logForDebugging(
         `[remote-bridge] Sent control_cancel_request request_id=${requestId}`,
@@ -938,7 +987,7 @@ export async function initEnvLessBridgeCore(
         logForDebugging('[remote-bridge] Dropping result during 401 recovery')
         return
       }
-      transport.reportState('idle')
+      reportState('idle')
       void transport.write(makeResultMessage(sessionId))
       logForDebugging(`[remote-bridge] Sent result`)
     },
@@ -946,7 +995,11 @@ export async function initEnvLessBridgeCore(
       unregister()
       await teardown()
     },
+    [Symbol.asyncDispose]() {
+      return handle.teardown()
+    },
   }
+  return handle
 }
 
 // ─── Session API (v2 /code/sessions, no env) ─────────────────────────────────
