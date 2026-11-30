@@ -408,23 +408,92 @@ export type Styles = {
   readonly noSelect?: boolean | 'from-left-edge'
 }
 
+function toPositionType(position: Styles['position']): LayoutPositionType {
+  return position === 'absolute'
+    ? LayoutPositionType.Absolute
+    : LayoutPositionType.Relative
+}
+
+function toDisplay(display: Styles['display']): LayoutDisplay {
+  return display === 'none' ? LayoutDisplay.None : LayoutDisplay.Flex
+}
+
+function toFlexWrap(flexWrap: Styles['flexWrap']): LayoutWrap {
+  switch (flexWrap) {
+    case 'wrap':
+      return LayoutWrap.Wrap
+    case 'wrap-reverse':
+      return LayoutWrap.WrapReverse
+    default:
+      return LayoutWrap.NoWrap
+  }
+}
+
+function toFlexDirection(
+  flexDirection: Styles['flexDirection'],
+): LayoutFlexDirection {
+  switch (flexDirection) {
+    case 'row':
+      return LayoutFlexDirection.Row
+    case 'row-reverse':
+      return LayoutFlexDirection.RowReverse
+    case 'column-reverse':
+      return LayoutFlexDirection.ColumnReverse
+    default:
+      return LayoutFlexDirection.Column
+  }
+}
+
+function toAlign(
+  align: Styles['alignItems'] | Styles['alignSelf'],
+  fallback: LayoutAlign,
+): LayoutAlign {
+  switch (align) {
+    case 'auto':
+      return LayoutAlign.Auto
+    case 'stretch':
+      return LayoutAlign.Stretch
+    case 'flex-start':
+      return LayoutAlign.FlexStart
+    case 'center':
+      return LayoutAlign.Center
+    case 'flex-end':
+      return LayoutAlign.FlexEnd
+    default:
+      return fallback
+  }
+}
+
+function toJustify(justifyContent: Styles['justifyContent']): LayoutJustify {
+  switch (justifyContent) {
+    case 'center':
+      return LayoutJustify.Center
+    case 'flex-end':
+      return LayoutJustify.FlexEnd
+    case 'space-between':
+      return LayoutJustify.SpaceBetween
+    case 'space-around':
+      return LayoutJustify.SpaceAround
+    case 'space-evenly':
+      return LayoutJustify.SpaceEvenly
+    default:
+      return LayoutJustify.FlexStart
+  }
+}
+
 const applyPositionStyles = (node: LayoutNode, style: Styles): void => {
   if ('position' in style) {
-    node.setPositionType(
-      style.position === 'absolute'
-        ? LayoutPositionType.Absolute
-        : LayoutPositionType.Relative,
-    )
+    node.setPositionType(toPositionType(style.position))
   }
-  if ('top' in style) applyPositionEdge(node, 'top', style.top)
-  if ('bottom' in style) applyPositionEdge(node, 'bottom', style.bottom)
-  if ('left' in style) applyPositionEdge(node, 'left', style.left)
-  if ('right' in style) applyPositionEdge(node, 'right', style.right)
+  if ('top' in style) applyPositionEdge(node, LayoutEdge.Top, style.top)
+  if ('bottom' in style) applyPositionEdge(node, LayoutEdge.Bottom, style.bottom)
+  if ('left' in style) applyPositionEdge(node, LayoutEdge.Left, style.left)
+  if ('right' in style) applyPositionEdge(node, LayoutEdge.Right, style.right)
 }
 
 function applyPositionEdge(
   node: LayoutNode,
-  edge: 'top' | 'bottom' | 'left' | 'right',
+  edge: LayoutEdge,
   v: number | `${number}%` | undefined,
 ): void {
   if (typeof v === 'string') {
@@ -470,18 +539,20 @@ const applyMarginStyles = (node: LayoutNode, style: Styles): void => {
   }
 
   if ('marginLeft' in style) {
-    if (style.marginLeft === 'auto') {
+    const marginLeft = style.marginLeft
+    if (marginLeft === 'auto') {
       node.setMarginAuto(LayoutEdge.Start)
     } else {
-      node.setMargin(LayoutEdge.Start, style.marginLeft || 0)
+      node.setMargin(LayoutEdge.Start, marginLeft || 0)
     }
   }
 
   if ('marginRight' in style) {
-    if (style.marginRight === 'auto') {
+    const marginRight = style.marginRight
+    if (marginRight === 'auto') {
       node.setMarginAuto(LayoutEdge.End)
     } else {
-      node.setMargin(LayoutEdge.End, style.marginRight || 0)
+      node.setMargin(LayoutEdge.End, marginRight || 0)
     }
   }
 
@@ -530,179 +601,105 @@ const applyFlexStyles = (node: LayoutNode, style: Styles): void => {
   }
 
   if ('flexShrink' in style) {
-    node.setFlexShrink(
-      typeof style.flexShrink === 'number' ? style.flexShrink : 1,
-    )
+    const flexShrink = style.flexShrink
+    node.setFlexShrink(typeof flexShrink === 'number' ? flexShrink : 1)
   }
 
   if ('flexWrap' in style) {
-    if (style.flexWrap === 'nowrap' || !style.flexWrap) {
-      node.setFlexWrap(LayoutWrap.NoWrap)
-    }
-
-    if (style.flexWrap === 'wrap') {
-      node.setFlexWrap(LayoutWrap.Wrap)
-    }
-
-    if (style.flexWrap === 'wrap-reverse') {
-      node.setFlexWrap(LayoutWrap.WrapReverse)
-    }
+    node.setFlexWrap(toFlexWrap(style.flexWrap))
   }
 
   if ('flexDirection' in style) {
-    if (style.flexDirection === 'row') {
-      node.setFlexDirection(LayoutFlexDirection.Row)
-    }
-
-    if (style.flexDirection === 'row-reverse') {
-      node.setFlexDirection(LayoutFlexDirection.RowReverse)
-    }
-
-    if (style.flexDirection === 'column' || !style.flexDirection) {
-      node.setFlexDirection(LayoutFlexDirection.Column)
-    }
-
-    if (style.flexDirection === 'column-reverse') {
-      node.setFlexDirection(LayoutFlexDirection.ColumnReverse)
-    }
+    node.setFlexDirection(toFlexDirection(style.flexDirection))
   }
 
   if ('flexBasis' in style) {
-    if (typeof style.flexBasis === 'number') {
-      node.setFlexBasis(style.flexBasis)
-    } else if (typeof style.flexBasis === 'string') {
-      node.setFlexBasisPercent(Number.parseInt(style.flexBasis, 10))
+    const flexBasis = style.flexBasis
+    if (typeof flexBasis === 'number') {
+      node.setFlexBasis(flexBasis)
+    } else if (typeof flexBasis === 'string') {
+      node.setFlexBasisPercent(Number.parseInt(flexBasis, 10))
     } else {
       node.setFlexBasis(Number.NaN)
     }
   }
 
   if ('alignItems' in style) {
-    if (style.alignItems === 'stretch' || !style.alignItems) {
-      node.setAlignItems(LayoutAlign.Stretch)
-    }
-
-    if (style.alignItems === 'flex-start') {
-      node.setAlignItems(LayoutAlign.FlexStart)
-    }
-
-    if (style.alignItems === 'center') {
-      node.setAlignItems(LayoutAlign.Center)
-    }
-
-    if (style.alignItems === 'flex-end') {
-      node.setAlignItems(LayoutAlign.FlexEnd)
-    }
+    node.setAlignItems(toAlign(style.alignItems, LayoutAlign.Stretch))
   }
 
   if ('alignSelf' in style) {
-    if (style.alignSelf === 'auto' || !style.alignSelf) {
-      node.setAlignSelf(LayoutAlign.Auto)
-    }
-
-    if (style.alignSelf === 'flex-start') {
-      node.setAlignSelf(LayoutAlign.FlexStart)
-    }
-
-    if (style.alignSelf === 'center') {
-      node.setAlignSelf(LayoutAlign.Center)
-    }
-
-    if (style.alignSelf === 'flex-end') {
-      node.setAlignSelf(LayoutAlign.FlexEnd)
-    }
-
-    if (style.alignSelf === 'stretch') {
-      node.setAlignSelf(LayoutAlign.Stretch)
-    }
+    node.setAlignSelf(toAlign(style.alignSelf, LayoutAlign.Auto))
   }
 
   if ('justifyContent' in style) {
-    if (style.justifyContent === 'flex-start' || !style.justifyContent) {
-      node.setJustifyContent(LayoutJustify.FlexStart)
-    }
-
-    if (style.justifyContent === 'center') {
-      node.setJustifyContent(LayoutJustify.Center)
-    }
-
-    if (style.justifyContent === 'flex-end') {
-      node.setJustifyContent(LayoutJustify.FlexEnd)
-    }
-
-    if (style.justifyContent === 'space-between') {
-      node.setJustifyContent(LayoutJustify.SpaceBetween)
-    }
-
-    if (style.justifyContent === 'space-around') {
-      node.setJustifyContent(LayoutJustify.SpaceAround)
-    }
-
-    if (style.justifyContent === 'space-evenly') {
-      node.setJustifyContent(LayoutJustify.SpaceEvenly)
-    }
+    node.setJustifyContent(toJustify(style.justifyContent))
   }
 }
 
 const applyDimensionStyles = (node: LayoutNode, style: Styles): void => {
   if ('width' in style) {
-    if (typeof style.width === 'number') {
-      node.setWidth(style.width)
-    } else if (typeof style.width === 'string') {
-      node.setWidthPercent(Number.parseInt(style.width, 10))
+    const width = style.width
+    if (typeof width === 'number') {
+      node.setWidth(width)
+    } else if (typeof width === 'string') {
+      node.setWidthPercent(Number.parseInt(width, 10))
     } else {
       node.setWidthAuto()
     }
   }
 
   if ('height' in style) {
-    if (typeof style.height === 'number') {
-      node.setHeight(style.height)
-    } else if (typeof style.height === 'string') {
-      node.setHeightPercent(Number.parseInt(style.height, 10))
+    const height = style.height
+    if (typeof height === 'number') {
+      node.setHeight(height)
+    } else if (typeof height === 'string') {
+      node.setHeightPercent(Number.parseInt(height, 10))
     } else {
       node.setHeightAuto()
     }
   }
 
   if ('minWidth' in style) {
-    if (typeof style.minWidth === 'string') {
-      node.setMinWidthPercent(Number.parseInt(style.minWidth, 10))
+    const minWidth = style.minWidth
+    if (typeof minWidth === 'string') {
+      node.setMinWidthPercent(Number.parseInt(minWidth, 10))
     } else {
-      node.setMinWidth(style.minWidth ?? 0)
+      node.setMinWidth(minWidth ?? 0)
     }
   }
 
   if ('minHeight' in style) {
-    if (typeof style.minHeight === 'string') {
-      node.setMinHeightPercent(Number.parseInt(style.minHeight, 10))
+    const minHeight = style.minHeight
+    if (typeof minHeight === 'string') {
+      node.setMinHeightPercent(Number.parseInt(minHeight, 10))
     } else {
-      node.setMinHeight(style.minHeight ?? 0)
+      node.setMinHeight(minHeight ?? 0)
     }
   }
 
   if ('maxWidth' in style) {
-    if (typeof style.maxWidth === 'string') {
-      node.setMaxWidthPercent(Number.parseInt(style.maxWidth, 10))
+    const maxWidth = style.maxWidth
+    if (typeof maxWidth === 'string') {
+      node.setMaxWidthPercent(Number.parseInt(maxWidth, 10))
     } else {
-      node.setMaxWidth(style.maxWidth ?? 0)
+      node.setMaxWidth(maxWidth ?? 0)
     }
   }
 
   if ('maxHeight' in style) {
-    if (typeof style.maxHeight === 'string') {
-      node.setMaxHeightPercent(Number.parseInt(style.maxHeight, 10))
+    const maxHeight = style.maxHeight
+    if (typeof maxHeight === 'string') {
+      node.setMaxHeightPercent(Number.parseInt(maxHeight, 10))
     } else {
-      node.setMaxHeight(style.maxHeight ?? 0)
+      node.setMaxHeight(maxHeight ?? 0)
     }
   }
 }
 
 const applyDisplayStyles = (node: LayoutNode, style: Styles): void => {
   if ('display' in style) {
-    node.setDisplay(
-      style.display === 'none' ? LayoutDisplay.None : LayoutDisplay.Flex,
-    )
+    node.setDisplay(toDisplay(style.display))
   }
 }
 

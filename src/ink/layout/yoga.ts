@@ -1,52 +1,20 @@
 import Yoga, {
-  Align,
   Direction,
-  Display,
-  Edge,
-  FlexDirection,
-  Gutter,
-  Justify,
-  MeasureMode,
-  Overflow,
-  PositionType,
-  Wrap,
   type Node as YogaNode,
 } from 'src/native-ts/yoga-layout/index.js'
-import {
-  type LayoutAlign,
+import type {
+  LayoutAlign,
   LayoutDisplay,
-  type LayoutEdge,
-  type LayoutFlexDirection,
-  type LayoutGutter,
-  type LayoutJustify,
-  type LayoutMeasureFunc,
-  LayoutMeasureMode,
-  type LayoutNode,
-  type LayoutOverflow,
-  type LayoutPositionType,
-  type LayoutWrap,
+  LayoutEdge,
+  LayoutFlexDirection,
+  LayoutGutter,
+  LayoutJustify,
+  LayoutMeasureFunc,
+  LayoutNode,
+  LayoutOverflow,
+  LayoutPositionType,
+  LayoutWrap,
 } from './node.js'
-
-// --
-// Edge/Gutter mapping
-
-const EDGE_MAP: Record<LayoutEdge, Edge> = {
-  all: Edge.All,
-  horizontal: Edge.Horizontal,
-  vertical: Edge.Vertical,
-  left: Edge.Left,
-  right: Edge.Right,
-  top: Edge.Top,
-  bottom: Edge.Bottom,
-  start: Edge.Start,
-  end: Edge.End,
-}
-
-const GUTTER_MAP: Record<LayoutGutter, Gutter> = {
-  all: Gutter.All,
-  column: Gutter.Column,
-  row: Gutter.Row,
-}
 
 // --
 // Yoga adapter
@@ -84,15 +52,7 @@ export class YogaLayoutNode implements LayoutNode {
   }
 
   setMeasureFunc(fn: LayoutMeasureFunc): void {
-    this.yoga.setMeasureFunc((w, wMode) => {
-      const mode =
-        wMode === MeasureMode.Exactly
-          ? LayoutMeasureMode.Exactly
-          : wMode === MeasureMode.AtMost
-            ? LayoutMeasureMode.AtMost
-            : LayoutMeasureMode.Undefined
-      return fn(w, mode)
-    })
+    this.yoga.setMeasureFunc(fn)
   }
 
   unsetMeasureFunc(): void {
@@ -122,11 +82,11 @@ export class YogaLayoutNode implements LayoutNode {
   }
 
   getComputedBorder(edge: LayoutEdge): number {
-    return this.yoga.getComputedBorder(EDGE_MAP[edge]!)
+    return this.yoga.getComputedBorder(edge)
   }
 
   getComputedPadding(edge: LayoutEdge): number {
-    return this.yoga.getComputedPadding(EDGE_MAP[edge]!)
+    return this.yoga.getComputedPadding(edge)
   }
 
   // Style setters
@@ -175,13 +135,7 @@ export class YogaLayoutNode implements LayoutNode {
   }
 
   setFlexDirection(dir: LayoutFlexDirection): void {
-    const map: Record<LayoutFlexDirection, FlexDirection> = {
-      row: FlexDirection.Row,
-      'row-reverse': FlexDirection.RowReverse,
-      column: FlexDirection.Column,
-      'column-reverse': FlexDirection.ColumnReverse,
-    }
-    this.yoga.setFlexDirection(map[dir]!)
+    this.yoga.setFlexDirection(dir)
   }
 
   setFlexGrow(value: number): void {
@@ -198,95 +152,59 @@ export class YogaLayoutNode implements LayoutNode {
   }
 
   setFlexWrap(wrap: LayoutWrap): void {
-    const map: Record<LayoutWrap, Wrap> = {
-      nowrap: Wrap.NoWrap,
-      wrap: Wrap.Wrap,
-      'wrap-reverse': Wrap.WrapReverse,
-    }
-    this.yoga.setFlexWrap(map[wrap]!)
+    this.yoga.setFlexWrap(wrap)
   }
 
   setAlignItems(align: LayoutAlign): void {
-    const map: Record<LayoutAlign, Align> = {
-      auto: Align.Auto,
-      stretch: Align.Stretch,
-      'flex-start': Align.FlexStart,
-      center: Align.Center,
-      'flex-end': Align.FlexEnd,
-    }
-    this.yoga.setAlignItems(map[align]!)
+    this.yoga.setAlignItems(align)
   }
 
   setAlignSelf(align: LayoutAlign): void {
-    const map: Record<LayoutAlign, Align> = {
-      auto: Align.Auto,
-      stretch: Align.Stretch,
-      'flex-start': Align.FlexStart,
-      center: Align.Center,
-      'flex-end': Align.FlexEnd,
-    }
-    this.yoga.setAlignSelf(map[align]!)
+    this.yoga.setAlignSelf(align)
   }
 
   setJustifyContent(justify: LayoutJustify): void {
-    const map: Record<LayoutJustify, Justify> = {
-      'flex-start': Justify.FlexStart,
-      center: Justify.Center,
-      'flex-end': Justify.FlexEnd,
-      'space-between': Justify.SpaceBetween,
-      'space-around': Justify.SpaceAround,
-      'space-evenly': Justify.SpaceEvenly,
-    }
-    this.yoga.setJustifyContent(map[justify]!)
+    this.yoga.setJustifyContent(justify)
   }
 
   setDisplay(display: LayoutDisplay): void {
-    this.yoga.setDisplay(display === 'flex' ? Display.Flex : Display.None)
+    this.yoga.setDisplay(display)
   }
 
   getDisplay(): LayoutDisplay {
-    return this.yoga.getDisplay() === Display.None
-      ? LayoutDisplay.None
-      : LayoutDisplay.Flex
+    return this.yoga.getDisplay()
   }
 
   setPositionType(type: LayoutPositionType): void {
-    this.yoga.setPositionType(
-      type === 'absolute' ? PositionType.Absolute : PositionType.Relative,
-    )
+    this.yoga.setPositionType(type)
   }
 
   setPosition(edge: LayoutEdge, value: number): void {
-    this.yoga.setPosition(EDGE_MAP[edge]!, value)
+    this.yoga.setPosition(edge, value)
   }
 
   setPositionPercent(edge: LayoutEdge, value: number): void {
-    this.yoga.setPositionPercent(EDGE_MAP[edge]!, value)
+    this.yoga.setPositionPercent(edge, value)
   }
 
   setOverflow(overflow: LayoutOverflow): void {
-    const map: Record<LayoutOverflow, Overflow> = {
-      visible: Overflow.Visible,
-      hidden: Overflow.Hidden,
-      scroll: Overflow.Scroll,
-    }
-    this.yoga.setOverflow(map[overflow]!)
+    this.yoga.setOverflow(overflow)
   }
 
   setMargin(edge: LayoutEdge, value: number): void {
-    this.yoga.setMargin(EDGE_MAP[edge]!, value)
+    this.yoga.setMargin(edge, value)
   }
   setMarginAuto(edge: LayoutEdge): void {
-    this.yoga.setMarginAuto(EDGE_MAP[edge]!)
+    this.yoga.setMarginAuto(edge)
   }
   setPadding(edge: LayoutEdge, value: number): void {
-    this.yoga.setPadding(EDGE_MAP[edge]!, value)
+    this.yoga.setPadding(edge, value)
   }
   setBorder(edge: LayoutEdge, value: number): void {
-    this.yoga.setBorder(EDGE_MAP[edge]!, value)
+    this.yoga.setBorder(edge, value)
   }
   setGap(gutter: LayoutGutter, value: number): void {
-    this.yoga.setGap(GUTTER_MAP[gutter]!, value)
+    this.yoga.setGap(gutter, value)
   }
 
   // Lifecycle
