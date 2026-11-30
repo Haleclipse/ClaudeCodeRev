@@ -164,7 +164,10 @@ import {
 import { getCooAnalyticsFields } from 'src/services/analytics/metadataCoo.js'
 import { initializeAnalyticsGates } from 'src/services/analytics/sink.js'
 import { initStartupToolPermissionContext } from 'src/utils/startup/initToolPermissions.js'
-import { loadStartupToolsAndAgents } from 'src/utils/startup/loadToolsAndAgents.js'
+import {
+  findStartupAgent,
+  loadStartupToolsAndAgents,
+} from 'src/utils/startup/loadToolsAndAgents.js'
 import {
   getOriginalCwd,
   setAdditionalDirectoriesForClaudeMd,
@@ -280,6 +283,7 @@ import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
   getInitialSettings,
   getManagedSettingsKeysForLogging,
+  getPluginScopedSetting,
   getSettingsForSource,
   getSettingsWithErrors,
 } from './utils/settings/settings.js'
@@ -368,6 +372,7 @@ import {
   setInlinePlugins,
   setIsInteractive,
   setKairosActive,
+  setMainThreadAgentType,
   setOriginalCwd,
   setQuestionPreviewFormat,
   setSdkBetas,
@@ -2787,14 +2792,12 @@ async function run(): Promise<CommanderCommand> {
       const currentCwd = worktreeEnabled ? getCwd() : preSetupCwd
       logForDebugging('[STARTUP] Loading commands and agents...')
       const commandsStart = Date.now()
-      // Look up main thread agent from CLI flag or settings
-      const agentSetting = agentCli ?? getInitialSettings().agent
       const startupLoad = await loadStartupToolsAndAgents({
         cwd: currentCwd,
         toolPermissionContext,
         applyCoordinatorFilter: true,
         agentsJson,
-        agentSetting,
+        agentSetting: agentCli,
         commandsPromise,
         agentDefsPromise,
         onToolsLoaded: () => profileCheckpoint('action_tools_loaded'),
@@ -2802,6 +2805,15 @@ async function run(): Promise<CommanderCommand> {
       let tools = startupLoad.tools
       let mainThreadAgentDefinition = startupLoad.mainThreadAgentDefinition
       const { commands, agentDefinitions, cliAgents } = startupLoad
+      // Look up main thread agent from CLI flag or settings
+      const agentSetting = agentCli ?? getPluginScopedSetting('agent')
+      if (!agentCli && agentSetting) {
+        mainThreadAgentDefinition = findStartupAgent(
+          agentDefinitions.activeAgents,
+          agentSetting,
+        )
+        setMainThreadAgentType(mainThreadAgentDefinition?.agentType)
+      }
       logForDebugging(
         `[STARTUP] Commands and agents loaded in ${Date.now() - commandsStart}ms`,
       )

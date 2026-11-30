@@ -91,19 +91,10 @@ export async function loadStartupToolsAndAgents({
   }
 
   // Look up main thread agent from CLI flag or settings
-  let mainThreadAgentDefinition: AgentDefinition | undefined
-  if (agentSetting) {
-    mainThreadAgentDefinition = agentDefinitions.activeAgents.find(
-      agent => agent.agentType === agentSetting,
-    )
-    if (!mainThreadAgentDefinition) {
-      logForDebugging(
-        `Warning: agent "${agentSetting}" not found. ` +
-          `Available agents: ${agentDefinitions.activeAgents.map(a => a.agentType).join(', ')}. ` +
-          `Using default behavior.`,
-      )
-    }
-  }
+  const mainThreadAgentDefinition = findStartupAgent(
+    agentDefinitions.activeAgents,
+    agentSetting,
+  )
 
   // Store the main thread agent type in bootstrap state so hooks can access it
   setMainThreadAgentType(mainThreadAgentDefinition?.agentType)
@@ -115,4 +106,22 @@ export async function loadStartupToolsAndAgents({
     mainThreadAgentDefinition,
     cliAgents,
   }
+}
+
+export function findStartupAgent(
+  activeAgents: AgentDefinition[],
+  agentType: string | undefined,
+): AgentDefinition | undefined {
+  if (!agentType) {
+    return undefined
+  }
+  const agent = activeAgents.find(a => a.agentType === agentType)
+  if (!agent) {
+    logForDebugging(
+      `Warning: agent "${agentType}" not found. ` +
+        `Available agents: ${activeAgents.map(a => a.agentType).join(', ')}. ` +
+        `Using default behavior.`,
+    )
+  }
+  return agent
 }
