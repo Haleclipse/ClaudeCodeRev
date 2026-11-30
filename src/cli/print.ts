@@ -2064,7 +2064,7 @@ function runHeadlessStreaming(
 
           if (isFirstCommand) {
             isFirstCommand = false
-            await waitForPendingMcpTools(getAppState)
+            await waitForPendingMcpBeforeFirstCommand(getAppState)
           }
 
           // Combine all MCP clients. appState.mcp is populated incrementally
@@ -4370,7 +4370,7 @@ function runHeadlessStreaming(
  * have arrived yet, poll every 50 ms until no client is pending, for at most
  * maxWaitMs, then log tengu_headless_mcp_prewait.
  */
-async function waitForPendingMcpTools(
+export async function waitForPendingMcpBeforeFirstCommand(
   getAppState: () => AppState,
   maxWaitMs = 2000,
 ): Promise<void> {
