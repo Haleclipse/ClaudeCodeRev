@@ -1492,7 +1492,8 @@ async function checkPermissionsAndCallTool(
     endToolSpan(toolSpan, toolResultStr)
 
     // Map the tool result to API format once and cache it. This block is reused
-    // by addToolResult (skipping the remap) and measured here for analytics.
+    // by addToolResult (skipping the remap). Analytics below measure the raw
+    // block, before dedup and the rerun marker.
     const rawToolResultBlock = tool.mapToolResultToToolResultBlockParam(
       result.data,
       toolUseID,
@@ -1517,12 +1518,12 @@ async function checkPermissionsAndCallTool(
         ]
       }
     }
-    const mappedContent = mappedToolResultBlock.content
-    const toolResultSizeBytes = !mappedContent
+    const rawContent = rawToolResultBlock.content
+    const toolResultSizeBytes = !rawContent
       ? 0
-      : typeof mappedContent === 'string'
-        ? mappedContent.length
-        : jsonStringify(mappedContent).length
+      : typeof rawContent === 'string'
+        ? rawContent.length
+        : jsonStringify(rawContent).length
 
     // Extract file extension (and path / command length) for file-related tools
     let fileExtension: ReturnType<typeof getFileExtensionForAnalytics>
