@@ -6,6 +6,7 @@ import {
 } from './bootstrap/state.js'
 import { getLocalISODate } from './constants/common.js'
 import { formatTodayDateLine } from './constants/dateMarker.js'
+import { getOauthAccountInfo } from './utils/auth.js'
 import {
   filterInjectedMemoryFiles,
   getClaudeMds,
@@ -169,8 +170,12 @@ export const getUserContext = memoize(
       claudemd_disabled: Boolean(shouldDisableClaudeMd),
     })
 
+    const userEmail = getOauthAccountInfo()?.emailAddress
     return {
       ...(claudeMd && { claudeMd }),
+      ...(userEmail && {
+        userEmail: `The user's email address is ${userEmail}.`,
+      }),
       currentDate: formatTodayDateLine(getLocalISODate()),
     }
   },
