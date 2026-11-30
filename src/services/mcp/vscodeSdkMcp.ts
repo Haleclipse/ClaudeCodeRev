@@ -97,6 +97,10 @@ export function setupVscodeSdkMcp(sdkClients: MCPServerConnection[]): void {
         'tengu_vscode_cc_auth',
         false,
       ),
+      tengu_slate_ribbon: getFeatureValue_CACHED_MAY_BE_STALE(
+        'tengu_slate_ribbon',
+        false,
+      ),
     }
     // Tri-state: 'enabled' | 'disabled' | 'opt-in' (unknown → 'opt-in', the
     // same default as permissionSetup).
