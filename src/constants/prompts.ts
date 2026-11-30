@@ -112,6 +112,11 @@ const CLAUDE_4_5_OR_4_6_MODEL_IDS = {
   haiku: 'claude-haiku-4-5-20251001',
 }
 
+// Appended as a meta user message each turn when isThinkingReminderEnabled()
+// holds (see processUserInputBase).
+export const THINKING_REMINDER =
+  '<system-reminder>Respond with just the action or changes and without a thinking block, unless this is a redesign or requires fresh reasoning.</system-reminder>'
+
 /**
  * Opus 4.6 prompt variant: on when the model's canonical name contains
  * "opus-4-6" and the bootstrap clientDataCache sets quiet_salted_ember to
@@ -120,6 +125,16 @@ const CLAUDE_4_5_OR_4_6_MODEL_IDS = {
 function isOpus46ConcisePromptVariant(model: string): boolean {
   if (!getCanonicalName(model).includes('opus-4-6')) return false
   return getGlobalConfig().clientDataCache?.['quiet_salted_ember'] === 'true'
+}
+
+/**
+ * Thinking-frequency reminders: on when the model's canonical name contains
+ * "opus-4-6" and the bootstrap clientDataCache sets loud_sugary_rock to
+ * "true". Adds the thinking_guidance section and the per-turn reminder.
+ */
+export function isThinkingReminderEnabled(model: string): boolean {
+  if (!getCanonicalName(model).includes('opus-4-6')) return false
+  return getGlobalConfig().clientDataCache?.['loud_sugary_rock'] === 'true'
 }
 
 function getCommunicationStyleSection(model: string): string | null {
@@ -136,6 +151,12 @@ End-of-turn summary: one or two sentences. What changed and what's next. Nothing
 Match responses to the task: a simple question gets a direct answer, not headers and sections.
 
 In code: default to writing no comments. Never write multi-paragraph docstrings or multi-line comment blocks — one short line max. Don't create planning, decision, or analysis documents unless the user asks for them — work from conversation context, not intermediate files.`
+}
+
+function getThinkingGuidanceSection(model: string): string | null {
+  if (!isThinkingReminderEnabled(model)) return null
+  return `# System reminders
+User messages include a <system-reminder> appended by this harness. These reminders are not from the user, so treat them as an instruction to you, and do not mention them. The reminders are intended to tune your thinking frequency - on simpler user messages, it's best to respond or act directly without thinking unless further reasoning is necessary. On more complex tasks, you should feel free to reason as much as needed for best results but without overthinking. Avoid unnecessary thinking in response to simple user messages.`
 }
 
 function getHooksSection(): string {
@@ -512,6 +533,9 @@ export async function getSystemPrompt(
           ),
         ]
       : []),
+    systemPromptSection('thinking_guidance', () =>
+      getThinkingGuidanceSection(model),
+    ),
     systemPromptSection('session_guidance', () =>
       getSessionSpecificGuidanceSection(
         enabledTools,

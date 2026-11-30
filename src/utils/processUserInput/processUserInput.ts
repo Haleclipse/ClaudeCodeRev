@@ -11,6 +11,10 @@ import {
   isBridgeSafeCommand,
   type LocalJSXCommandContext,
 } from '../../commands.js'
+import {
+  isThinkingReminderEnabled,
+  THINKING_REMINDER,
+} from '../../constants/prompts.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import type { IDESelection } from '../../hooks/useIdeSelection.js'
 import type { SetToolJSXFn, ToolUseContext } from '../../Tool.js'
@@ -587,7 +591,7 @@ async function processUserInputBase(
   }
 
   // Regular user prompt
-  return addImageMetadataMessage(
+  const result = addImageMetadataMessage(
     processTextPrompt(
       normalizedInput,
       imageContentBlocks,
@@ -599,6 +603,20 @@ async function processUserInputBase(
     ),
     imageMetadataTexts,
   )
+  // From the second turn on, append the thinking-frequency reminder
+  if (
+    mode === 'prompt' &&
+    !isMeta &&
+    context.options.customSystemPrompt === undefined &&
+    context.options.thinkingConfig?.type !== 'disabled' &&
+    isThinkingReminderEnabled(context.options.mainLoopModel) &&
+    messages?.some(m => m.type === 'assistant')
+  ) {
+    result.messages.push(
+      createUserMessage({ content: THINKING_REMINDER, isMeta: true }),
+    )
+  }
+  return result
 }
 
 // Adds image metadata texts as isMeta message to result
