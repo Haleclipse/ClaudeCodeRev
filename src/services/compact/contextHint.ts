@@ -16,12 +16,12 @@ import {
   logContextHintBusyFallback,
   logContextHintReject,
   logThinkingClearLatched,
-} from './contextHintShared.js'
+} from '../api/contextHintShared.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import {
   applyKeepRecentMicrocompact,
   resetMicrocompactState,
-} from '../compact/microCompact.js'
+} from './microCompact.js'
 
 const HINT_KEEP_RECENT = 5
 const EMPTY_CLEARED_IDS = new Set<string>()

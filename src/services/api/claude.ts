@@ -1452,7 +1452,7 @@ async function* queryModel(
   }
 
   const contextHint = (
-    require('./contextHint.js') as typeof import('./contextHint.js')
+    require('../compact/contextHint.js') as typeof import('../compact/contextHint.js')
   ).createContextHintController({
     querySource: options.querySource,
     includeFirstPartyBetas: shouldIncludeFirstPartyOnlyBetas(),
