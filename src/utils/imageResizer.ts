@@ -3,7 +3,7 @@ import type {
   ImageBlockParam,
 } from '@anthropic-ai/sdk/resources/messages.mjs'
 import {
-  IMAGE_TOKEN_BUDGET,
+  IMAGE_JPEG_COMPRESS_THRESHOLD_BYTES,
   type ImageLimits,
 } from '../constants/apiLimits.js'
 import { logEvent } from '../services/analytics/index.js'
@@ -447,8 +447,44 @@ export async function maybeResizeAndDownsampleImageBuffer(
 export interface ImageBlockWithDimensions {
   block: ImageBlockParam
   dimensions?: ImageDimensions
-  /** Compressed to IMAGE_TOKEN_BUDGET (dimensions are then not reported) */
-  tokenCompressed?: boolean
+}
+
+/**
+ * Re-encodes an image as JPEG, searching quality (up to 5 rounds) for the
+ * highest that fits within maxBytes. Returns the smallest candidate seen if
+ * none fits.
+ */
+async function compressImageToJpegWithinBytes(
+  imageBuffer: Buffer,
+  maxBytes: number,
+  mediaType: string,
+): Promise<Buffer> {
+  const sharp = await getImageProcessor()
+  const encode = (quality: number) =>
+    sharp(imageBuffer).jpeg({ quality }).toBuffer()
+  let smallest = imageBuffer
+  let high = 90
+  if (!/jpe?g/i.test(mediaType)) {
+    const first = await encode(90)
+    if (first.length < smallest.length) smallest = first
+    if (first.length <= maxBytes) return first
+    high = 89
+  }
+  let low = 1
+  let fitting: Buffer | undefined
+  for (let round = 0; round < 5; round++) {
+    const quality = Math.floor((low + high) / 2)
+    const candidate = await encode(quality)
+    if (candidate.length < smallest.length) smallest = candidate
+    if (candidate.length <= maxBytes) {
+      fitting = candidate
+      low = quality + 1
+    } else {
+      high = quality - 1
+    }
+    if (low > high) break
+  }
+  return fitting ?? smallest
 }
 
 /**
@@ -481,32 +517,22 @@ export async function maybeResizeAndDownsampleImageBlock({
     ext,
     limits,
   )
-  const base64 = resized.buffer.toString('base64')
-  const resizedMediaType =
+  let buffer = resized.buffer
+  let resizedMediaType =
     `image/${resized.mediaType}` as Base64ImageSource['media_type']
 
-  // Still over the image token budget: compress to fit (falls back to the
+  // Still over the JPEG threshold: re-encode as JPEG (falls back to the
   // resized image if compression fails)
-  if (Math.ceil(base64.length * 0.125) > IMAGE_TOKEN_BUDGET) {
+  if (buffer.length > IMAGE_JPEG_COMPRESS_THRESHOLD_BYTES) {
     try {
-      const compressed = await compressImageBufferWithTokenLimit(
-        imageBuffer,
-        IMAGE_TOKEN_BUDGET,
-        `image/${ext}`,
+      buffer = await compressImageToJpegWithinBytes(
+        resized.buffer,
+        IMAGE_JPEG_COMPRESS_THRESHOLD_BYTES,
+        resized.mediaType,
       )
-      return {
-        block: {
-          type: 'image',
-          source: {
-            type: 'base64',
-            media_type: compressed.mediaType,
-            data: compressed.base64,
-          },
-        },
-        tokenCompressed: true,
-      }
-    } catch {
-      // keep the resized image
+      resizedMediaType = 'image/jpeg'
+    } catch (error) {
+      logError(error)
     }
   }
 
@@ -517,7 +543,7 @@ export async function maybeResizeAndDownsampleImageBlock({
       source: {
         type: 'base64',
         media_type: resizedMediaType,
-        data: base64,
+        data: buffer.toString('base64'),
       },
     },
     dimensions: resized.dimensions,

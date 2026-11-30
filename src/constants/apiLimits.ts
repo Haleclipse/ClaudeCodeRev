@@ -15,11 +15,16 @@
 // =============================================================================
 
 /**
- * Token budget for pasted / attached images (estimated as base64 length
- * × 0.125). Larger images are compressed to fit, the same budget images read
- * via the Read tool are held to.
+ * Maximum base64-encoded image size (10 MiB) that getMaxImageBase64Size()
+ * returns in place of the default maxBase64Size.
  */
-export const IMAGE_TOKEN_BUDGET = 25000
+export const EXTENDED_IMAGE_MAX_BASE64_SIZE = 10 * 1024 * 1024
+
+/**
+ * Resized images larger than this many bytes are re-encoded as JPEG to fit
+ * within it.
+ */
+export const IMAGE_JPEG_COMPRESS_THRESHOLD_BYTES = 500 * 1024
 
 export type ImageLimits = {
   /**
