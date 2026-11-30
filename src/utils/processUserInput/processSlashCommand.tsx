@@ -50,6 +50,7 @@ import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { AbortError, MalformedCommandError } from '../errors.js'
 import { getDisplayPath } from '../file.js'
+import { findClosestCommand } from '../findClosestCommand.js'
 import {
   extractResultText,
   prepareForkedCommandContext,
@@ -452,12 +453,21 @@ export async function processSlashCommand(
       // Not a file path — treat as command name
     }
     if (looksLikeCommand(commandName) && !isFilePath) {
+      const suggestion = findClosestCommand(
+        commandName,
+        context.options.commands
+          .filter(cmd => !cmd.isHidden)
+          .map(cmd => ({ name: getCommandName(cmd), aliases: cmd.aliases })),
+      )
       logEvent('tengu_input_slash_invalid', {
         input:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        had_suggestion: Boolean(suggestion),
       })
 
-      const unknownMessage = `Unknown skill: ${commandName}`
+      const unknownMessage = suggestion
+        ? `Unknown command: /${commandName}. Did you mean /${suggestion}?`
+        : `Unknown command: /${commandName}`
       return {
         messages: [
           createSyntheticUserCaveatMessage(),
@@ -619,6 +629,7 @@ export async function processSlashCommand(
       logEvent('tengu_input_slash_invalid', {
         input:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        had_suggestion: false,
       })
     }
 

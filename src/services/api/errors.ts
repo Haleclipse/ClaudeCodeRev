@@ -169,6 +169,7 @@ export const TOKEN_REVOKED_ERROR_MESSAGE =
   'OAuth token revoked · Please run /login'
 export const CCR_AUTH_ERROR_MESSAGE =
   'Authentication error · This may be a temporary network issue, please try again'
+export const STATUS_PAGE_HOST = 'status.claude.com'
 export const REPEATED_529_ERROR_MESSAGE = 'Repeated 529 Overloaded errors'
 export const CUSTOM_OFF_SWITCH_MESSAGE =
   'Opus is experiencing high load, please use /model to switch to Sonnet'
@@ -533,7 +534,7 @@ export function getAssistantMessageFromError(
     } catch {}
     const detail = innerMessage || stripped
     return createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: Request rejected (429) · ${detail || 'this may be a temporary capacity issue — check status.anthropic.com'}`,
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${shouldProcess ? 'Server is temporarily limiting requests (not your usage limit)' : 'Request rejected (429)'} · ${detail || `this may be a temporary capacity issue — check ${STATUS_PAGE_HOST}`}`,
       error: 'rate_limit',
     })
   }
@@ -892,6 +893,29 @@ export function getAssistantMessageFromError(
         ? `The model ${model} is not available on your ${getAPIProvider()} deployment. Try ${switchCmd} to switch to ${fallbackSuggestion}, or ask your admin to enable this model.`
         : `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run ${switchCmd} to pick a different model.`,
       error: 'invalid_request',
+    })
+  }
+
+  const statusSuffix = isFirstPartyLikeProvider()
+    ? ` · check ${STATUS_PAGE_HOST}`
+    : ''
+  if (
+    error instanceof Error &&
+    error.message.includes(REPEATED_529_ERROR_MESSAGE)
+  ) {
+    return createAssistantAPIErrorMessage({
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${REPEATED_529_ERROR_MESSAGE}${statusSuffix}`,
+      error: 'server_error',
+    })
+  }
+  if (
+    error instanceof APIError &&
+    typeof error.status === 'number' &&
+    error.status >= 500
+  ) {
+    return createAssistantAPIErrorMessage({
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}${statusSuffix}`,
+      error: 'server_error',
     })
   }
 
