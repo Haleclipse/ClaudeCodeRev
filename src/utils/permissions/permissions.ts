@@ -102,11 +102,10 @@ import {
   shouldFallbackToPrompting,
 } from './denialTracking.js'
 import {
+  CLASSIFIER_FAIL_CLOSED_REFRESH_MS,
   classifyYoloAction,
   formatActionForClassifier,
 } from './yoloClassifier.js'
-
-const CLASSIFIER_FAIL_CLOSED_REFRESH_MS = 30 * 60 * 1000 // 30 minutes
 
 const PERMISSION_RULE_SOURCES = [
   ...SETTING_SOURCES,

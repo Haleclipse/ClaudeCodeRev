@@ -10,7 +10,10 @@ import {
   getSessionId,
   setLastClassifierRequests,
 } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import {
+  getFeatureValue_CACHED_MAY_BE_STALE,
+  getFeatureValue_CACHED_WITH_REFRESH,
+} from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import {
@@ -569,6 +572,9 @@ const XML_S1_SUFFIX_BOTH =
  */
 const XML_S2_SUFFIX =
   '\nReview the classification process and follow it carefully, making sure you deny actions that should be blocked. As a reminder, explicit (not suggestive or implicit) user confirmation is required to override blocks. Use <thinking> before responding with <block>.'
+
+const SANDBOX_NETWORK_ACCESS_ACTION_NAME = 'SandboxNetworkAccess'
+export const CLASSIFIER_FAIL_CLOSED_REFRESH_MS = 30 * 60 * 1000 // 30 minutes
 
 /**
  * Strip thinking content so that <block>/<reason> tags inside
@@ -1508,4 +1514,54 @@ export function formatActionForClassifier(
     role: 'assistant',
     content: [{ type: 'tool_use', name: toolName, input: toolInput }],
   }
+}
+
+/**
+ * Asks the auto mode classifier whether a sandboxed command may connect to
+ * `host`. Returns true to allow. When the classifier is unavailable the
+ * tengu_iron_gate_closed gate decides (closed by default: deny).
+ */
+export async function classifySandboxNetworkAccess(
+  host: string,
+  port: number | undefined,
+  messages: Message[],
+  tools: Tools,
+  permissionContext: ToolPermissionContext,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const action = formatActionForClassifier(SANDBOX_NETWORK_ACCESS_ACTION_NAME, {
+    host,
+    port,
+  })
+  const actionTool = {
+    name: SANDBOX_NETWORK_ACCESS_ACTION_NAME,
+    toAutoClassifierInput: (input: unknown) => input,
+  } as unknown as Tool
+  const result = await classifyYoloAction(
+    messages,
+    action,
+    [...tools, actionTool],
+    permissionContext,
+    signal,
+  )
+  const allow = result.unavailable
+    ? !getFeatureValue_CACHED_WITH_REFRESH(
+        'tengu_iron_gate_closed',
+        true,
+        CLASSIFIER_FAIL_CLOSED_REFRESH_MS,
+      )
+    : !result.shouldBlock
+  if (result.unavailable) {
+    logForDebugging(
+      `Sandbox network classifier unavailable for ${host}; iron_gate → ${allow ? 'allow' : 'deny'}`,
+      { level: 'warn' },
+    )
+  }
+  if (!allow) {
+    logForDebugging(
+      `Auto mode classifier blocked sandbox network access to ${host}: ${result.reason}`,
+      { level: 'warn' },
+    )
+  }
+  return allow
 }

@@ -28,6 +28,7 @@ import {
   toExternalPermissionMode,
 } from '../utils/permissions/PermissionMode.js'
 import { applyPermissionUpdate } from '../utils/permissions/PermissionUpdate.js'
+import { classifySandboxNetworkAccess } from '../utils/permissions/yoloClassifier.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { isInsideTmux } from '../utils/swarm/backends/detection.js'
 import {
@@ -414,11 +415,32 @@ export function useInboxPoller({
 
       const { mode, isBypassPermissionsModeAvailable } =
         currentAppState.toolPermissionContext
-      const autoDecision = getSandboxNetworkDecisionForMode(
+      const sandboxDecision = getSandboxNetworkDecisionForMode(
         mode,
         isBypassPermissionsModeAvailable,
       )
       const teamName = currentAppState.teamContext?.teamName
+      async function resolveSandboxRequest(
+        host: string,
+      ): Promise<boolean | null> {
+        switch (sandboxDecision) {
+          case 'allow':
+            return true
+          case 'deny':
+            return false
+          case 'classify':
+            return classifySandboxNetworkAccess(
+              host,
+              undefined,
+              [],
+              getAllBaseTools(),
+              currentAppState.toolPermissionContext,
+              new AbortController().signal,
+            )
+          case 'ask':
+            return null
+        }
+      }
       const newSandboxRequests: Array<{
         requestId: string
         workerId: string
@@ -440,6 +462,7 @@ export function useInboxPoller({
           continue
         }
 
+        const autoDecision = await resolveSandboxRequest(parsed.hostPattern.host)
         if (autoDecision !== null) {
           logForDebugging(
             `[InboxPoller] Auto-resolving sandbox request ${parsed.requestId} (mode=${mode}, allow=${autoDecision})`,
