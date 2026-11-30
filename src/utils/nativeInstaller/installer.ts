@@ -10,6 +10,7 @@
  * - Support for both JS and native builds
  */
 
+import { spawnSync } from 'child_process'
 import { constants as fsConstants, type Stats } from 'fs'
 import {
   access,
@@ -29,6 +30,8 @@ import {
 } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, delimiter, dirname, join, resolve } from 'path'
+import { valid } from 'semver'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -83,11 +86,18 @@ export type SetupMessage = {
   type: 'path' | 'alias' | 'info' | 'error'
 }
 
+const isRunningUnderRosetta =
+  process.platform === 'darwin' &&
+  process.arch === 'x64' &&
+  spawnSync('sysctl', ['-n', 'sysctl.proc_translated'], {
+    encoding: 'utf8',
+  }).stdout?.trim() === '1'
+
 export function getPlatform(): string {
   // Use env.platform which already handles platform detection and defaults to 'linux'
   const os = env.platform
 
-  const arch =
+  let arch =
     process.arch === 'x64' ? 'x64' : process.arch === 'arm64' ? 'arm64' : null
 
   if (!arch) {
@@ -98,6 +108,8 @@ export function getPlatform(): string {
     )
     throw error
   }
+
+  if (isRunningUnderRosetta) arch = 'arm64'
 
   // Check for musl on Linux and adjust platform accordingly
   if (os === 'linux' && envDynamic.isMuslEnvironment()) {
@@ -492,6 +504,21 @@ async function versionIsAvailable(version: string): Promise<boolean> {
   return isPossibleClaudeBinary(installPath)
 }
 
+function getCanaryVersion(): string | null {
+  try {
+    const canary = getFeatureValue_CACHED_MAY_BE_STALE<{ external?: unknown }>(
+      'tengu_canary',
+      {},
+    )
+    return (typeof canary.external === 'string' && valid(canary.external)) || null
+  } catch (error) {
+    logForDebugging(
+      `getCanaryVersion: GB read failed, falling through: ${errorMessage(error)}`,
+    )
+    return null
+  }
+}
+
 async function updateLatest(
   channelOrVersion: string,
   forceReinstall: boolean = false,
@@ -509,9 +536,25 @@ async function updateLatest(
 
   logForDebugging(`Checking for native installer update to version ${version}`)
 
+  const maxVersion = await getMaxVersion()
+
+  if (channelOrVersion === 'latest') {
+    const canary = getCanaryVersion()
+    const canaryExceedsMax = canary && maxVersion && gt(canary, maxVersion)
+    if (canary && gt(canary, version) && !canaryExceedsMax) {
+      logForDebugging(
+        `Native installer: canary ${canary} active, overriding ${version}`,
+      )
+      version = canary
+    } else if (canaryExceedsMax) {
+      logForDebugging(
+        `Native installer: canary ${canary} exceeds maxVersion ${maxVersion}, not applying`,
+      )
+    }
+  }
+
   // Check if max version is set (server-side kill switch for auto-updates)
   if (!forceReinstall) {
-    const maxVersion = await getMaxVersion()
     if (maxVersion && gt(version, maxVersion)) {
       logForDebugging(
         `Native installer: maxVersion ${maxVersion} is set, capping update from ${version} to ${maxVersion}`,
