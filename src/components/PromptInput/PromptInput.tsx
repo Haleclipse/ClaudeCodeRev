@@ -26,6 +26,7 @@ import {
   useSetAppState,
 } from 'src/state/appStoreContext.js'
 import type { FooterItem, AppState } from 'src/state/AppStateStore.js'
+import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
 import { getCwd } from 'src/utils/cwd.js'
 import {
   isQueuedCommandEditable,
@@ -76,6 +77,7 @@ import {
   type ActiveSpeculationState,
   abortSpeculation,
 } from '../../services/PromptSuggestion/speculation.js'
+import { closeFooterAgentTask } from '../../state/agentFooterClose.js'
 import {
   getActiveAgentForInput,
   getViewedTeammateTask,
@@ -83,7 +85,6 @@ import {
 import {
   enterTeammateView,
   exitTeammateView,
-  stopOrDismissAgent,
 } from '../../state/teammateViewHelpers.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { getRunningTeammatesSorted } from '../../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
@@ -448,6 +449,7 @@ function PromptInput({
   }
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const taskRegistry = useTaskRegistry()
   const tasks = useAppState(s => s.tasks)
   const replBridgeConnected = useAppState(s => s.replBridgeConnected)
   const replBridgeExplicit = useAppState(s => s.replBridgeExplicit)
@@ -2619,8 +2621,13 @@ function PromptInput({
             setCursorOffset(cursorOffset + 1)
             return
           }
-          stopOrDismissAgent(task.id, setAppState)
-          if (task.status !== 'running') {
+          const outcome = closeFooterAgentTask(
+            task.id,
+            task.status,
+            taskRegistry,
+            setAppState,
+          )
+          if (outcome === 'dismissed') {
             setCoordinatorTaskIndex(i => Math.max(minCoordinatorIndex, i - 1))
           }
           return
