@@ -2497,9 +2497,9 @@ const PushNotifSettingExtra = function () {
   const reachability = useSyncExternalStore(
     subscribeToPushReachability,
     getPushReachability,
-    () => {
+    (() => {
       return
-    },
+    }) as () => undefined,
   )
   if (reachability?.has_active_channel !== false) return null
   return (
