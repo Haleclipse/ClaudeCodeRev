@@ -184,6 +184,8 @@ export const KEYBINDING_ACTIONS = [
   'settings:search',
   'settings:retry',
   'settings:close',
+  'settings:periodDay',
+  'settings:periodWeek',
   // Voice actions
   'voice:pushToTalk',
   // Scroll actions (fullscreen layout)

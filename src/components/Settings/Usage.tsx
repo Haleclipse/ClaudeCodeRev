@@ -22,6 +22,7 @@ import {
   isEligibleForOverageCreditGrant,
   OverageCreditUpsell,
 } from '../LogoV2/OverageCreditUpsell.js'
+import { UsageBreakdown } from './UsageBreakdown.js'
 
 type LimitBarProps = {
   title: string
@@ -230,6 +231,8 @@ export function Usage(): React.ReactNode {
             />
           ),
       )}
+
+      <UsageBreakdown maxWidth={maxWidth} />
 
       {utilization.extra_usage && (
         <ExtraUsageSection
