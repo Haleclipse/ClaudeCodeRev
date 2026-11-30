@@ -29,6 +29,7 @@ export const FORK_GLYPH = '\u2442' // ⑂ - fork directive indicator
 export const DIAMOND_OPEN = '\u25c7' // ◇ - running
 export const DIAMOND_FILLED = '\u25c6' // ◆ - completed/failed
 export const REFERENCE_MARK = '\u203b' // ※ - komejirushi, away-summary recap marker
+export const WARNING_SIGN = '\u26a0' // ⚠ - warning sign (no variation selector)
 
 // Issue flag indicator
 export const FLAG_ICON = '\u2691' // ⚑ - used for issue flag banner

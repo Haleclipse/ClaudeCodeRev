@@ -1,8 +1,16 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import {
+  isAgentPushEnabled,
+  PUSH_NOTIFICATION_TOOL_NAME,
+} from '../PushNotificationTool/prompt.js'
 
-/** Appended to MONITOR_TOOL_PROMPT; returns '' in this build. */
+/** Appended to MONITOR_TOOL_PROMPT. */
 export function getMonitorToolPromptSuffix(): string {
-  return ''
+  return isAgentPushEnabled()
+    ? `
+
+When an event lands that the user would want to act on now — an error appeared, the status they were waiting on flipped — send a ${PUSH_NOTIFICATION_TOOL_NAME}. Not every event is worth a push; the ones that change what they'd do next are.`
+    : ''
 }
 
 export function isMonitorToolEnabled(): boolean {

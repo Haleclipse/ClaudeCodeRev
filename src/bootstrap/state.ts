@@ -200,6 +200,7 @@ type State = {
   mainThreadAgentType: string | undefined
   // Remote mode (--remote flag)
   isRemoteMode: boolean
+  replBridgeActive?: boolean
   // Direct connect server URL (for display in header)
   directConnectServerUrl: string | undefined
   activeRoutine: string | undefined
@@ -387,9 +388,7 @@ function getInitialState(): State {
     mainThreadAgentType: undefined,
     // Remote mode
     isRemoteMode: false,
-    ...(process.env.USER_TYPE === 'ant' && {
-      replBridgeActive: false,
-    }),
+    replBridgeActive: false,
     // Direct connect server URL
     directConnectServerUrl: undefined,
     activeRoutine: undefined,
@@ -1798,3 +1797,11 @@ export function setPromptId(id: string | null): void {
   STATE.promptId = id
 }
 
+export function isReplBridgeActive(): boolean {
+  return STATE.replBridgeActive ?? false
+}
+
+export function setReplBridgeActive(active: boolean): void {
+  if (STATE.replBridgeActive === active) return
+  STATE.replBridgeActive = active
+}

@@ -3,4 +3,9 @@ export function setSlashCommandSubmitCallback(
 ): void {
   slashCommandSubmitCallback = callback
 }
+export function getSlashCommandSubmitCallback():
+  | ((commandName: string) => void)
+  | null {
+  return slashCommandSubmitCallback
+}
 let slashCommandSubmitCallback: ((commandName: string) => void) | null = null

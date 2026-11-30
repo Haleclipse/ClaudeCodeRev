@@ -15,6 +15,10 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import autonomousLoopMd from '../skills/bundled/loop/autonomous-loop.md'
 import { MONITOR_TOOL_NAME } from '../tools/MonitorTool/prompt.js'
 import {
+  isAgentPushEnabled,
+  PUSH_NOTIFICATION_TOOL_NAME,
+} from '../tools/PushNotificationTool/prompt.js'
+import {
   AUTONOMOUS_LOOP_DYNAMIC_SENTINEL,
   AUTONOMOUS_LOOP_SENTINEL,
   SCHEDULE_WAKEUP_TOOL_NAME,
@@ -26,9 +30,13 @@ import { getErrnoCode, isFsInaccessible } from './errors.js'
 
 export const AUTONOMOUS_LOOP_PREAMBLE: string = autonomousLoopMd
 
-// Suffix appended to every tick text; returns ''.
+// Suffix appended to every tick text.
 function getTickSuffix(): string {
-  return ''
+  return isAgentPushEnabled()
+    ? `
+
+Use ${PUSH_NOTIFICATION_TOOL_NAME} when the loop can't move further without the user, or when something landed that they'd want to act on now: newly blocked on a decision you won't make alone, third straight tick with nothing to do, you're ending the loop, or a major update arrived (CI went red, a review changes the plan). Progress you made yourself isn't a trigger — the transcript covers that. One ping per state, not per tick.`
+    : ''
 }
 
 function getAutonomousTick(): string {

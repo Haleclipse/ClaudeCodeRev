@@ -1,3 +1,4 @@
+import { feature } from 'bun:bundle'
 import {
   SUMMARY_TAG,
   TASK_ID_TAG,
@@ -5,6 +6,10 @@ import {
 } from '../../constants/xml.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { escapeXml } from '../../utils/xml.js'
+import {
+  isAgentPushEnabled,
+  PUSH_NOTIFICATION_TOOL_NAME,
+} from '../PushNotificationTool/prompt.js'
 
 export function enqueueMonitorEvent(
   description: string,
@@ -15,8 +20,14 @@ export function enqueueMonitorEvent(
   const taskIdLine = taskId
     ? `\n<${TASK_ID_TAG}>${escapeXml(taskId)}</${TASK_ID_TAG}>`
     : ''
-  // Housekeeping suffix: opts.isHousekeeping is read, the suffix is '' in this build.
-  const housekeepingSuffix = (opts?.isHousekeeping, '')
+  // Housekeeping suffix: appended unless opts.isHousekeeping, and only when
+  // agent push is enabled.
+  const housekeepingSuffix =
+    !opts?.isHousekeeping &&
+    feature('KAIROS_PUSH_NOTIFICATION') &&
+    isAgentPushEnabled()
+      ? `\nIf this event is something the user would act on now, send a ${PUSH_NOTIFICATION_TOOL_NAME}. Routine or benign output doesn't need one.`
+      : ''
   const message = `<${TASK_NOTIFICATION_TAG}>${taskIdLine}
 <${SUMMARY_TAG}>Monitor event: "${escapeXml(description)}"</${SUMMARY_TAG}>
 <event>${escapeXml(content)}</event>

@@ -5,6 +5,10 @@ import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
 import { MONITOR_TOOL_NAME } from '../../tools/MonitorTool/prompt.js'
 import {
+  isAgentPushEnabled,
+  PUSH_NOTIFICATION_TOOL_NAME,
+} from '../../tools/PushNotificationTool/prompt.js'
+import {
   CRON_CREATE_TOOL_NAME,
   CRON_DELETE_TOOL_NAME,
   DEFAULT_MAX_AGE_DAYS,
@@ -30,10 +34,11 @@ const loopWakeupModule = feature('LOOP_DYNAMIC')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-// Suffix appended to step 5 ("To stop the loop") of the dynamic prompts;
-// returns ''.
+// Suffix appended to step 5 ("To stop the loop") of the dynamic prompts.
 function getStopLoopSuffix(): string {
-  return ''
+  return isAgentPushEnabled()
+    ? ` Before you stop, send a one-line outcome via ${PUSH_NOTIFICATION_TOOL_NAME} — the user may be away and waiting to hear it's done. Skip this if you're stopping because the user just told you to; they're already here.`
+    : ''
 }
 
 const DEFAULT_INTERVAL = '10m'

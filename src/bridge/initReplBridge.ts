@@ -18,11 +18,13 @@ import {
   startClientPresence,
   stopClientPresence,
 } from '../services/clientPresence.js'
+import { hydratePreferencesFromServer } from '../services/notificationPreferences.js'
 import { getOrganizationUUID } from '../services/oauth/client.js'
 import {
   isPolicyAllowed,
   waitForPolicyLimitsToLoad,
 } from '../services/policyLimits/index.js'
+import { isPushNotificationEnabled } from '../tools/PushNotificationTool/prompt.js'
 import type { Message } from '../types/message.js'
 import {
   checkAndRefreshOAuthTokenIfNeeded,
@@ -41,6 +43,7 @@ import {
   isSyntheticMessage,
 } from '../utils/messages.js'
 import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
+import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import {
   clearInternalEventWriter,
   getCurrentSessionTitle,
@@ -475,6 +478,9 @@ export async function initReplBridge(
         if (!token) return {}
         return { Authorization: `Bearer ${token}` }
       })
+      if (isPushNotificationEnabled() && !isEssentialTrafficOnly()) {
+        hydratePreferencesFromServer()
+      }
     },
     onPermissionResponse,
     onInterrupt,
