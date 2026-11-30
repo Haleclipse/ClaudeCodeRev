@@ -1130,7 +1130,12 @@ export class QueryEngine {
 
           // Surface recalled memories to SDK consumers
           if (message.attachment.type === 'relevant_memories') {
-            const recall = buildMemoryRecallMessage(message.attachment.memories)
+            const recall = buildMemoryRecallMessage(
+              message.attachment.memories as ReadonlyArray<{
+                path: string
+                content: string
+              }>,
+            )
             if (recall) {
               yield recall
             }
