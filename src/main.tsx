@@ -400,6 +400,7 @@ import {
   createDirectConnectSession,
   DirectConnectError,
 } from './server/createDirectConnectSession.js'
+import { isAwaySummaryEnabled } from './services/awaySummary.js'
 import { initializeLspServerManager } from './services/lsp/manager.js'
 import { shouldEnablePromptSuggestion } from './services/PromptSuggestion/promptSuggestion.js'
 import {
@@ -3801,6 +3802,7 @@ async function run(): Promise<CommanderCommand> {
       const initialState: AppState = {
         settings: getInitialSettings(),
         tasks: {},
+        taskDecorations: {},
         agentNameRegistry: new Map(),
         agentTypesInvokedThisSession: new Set(),
         verbose: verbose ?? getGlobalConfig().verbose ?? false,
@@ -3821,6 +3823,7 @@ async function run(): Promise<CommanderCommand> {
         toolPermissionContext: effectiveToolPermissionContext,
         agent: mainThreadAgentDefinition?.agentType,
         agentDefinitions,
+        skillTruncationStats: null,
         mcp: {
           clients: [],
           tools: [],
@@ -3876,6 +3879,7 @@ async function run(): Promise<CommanderCommand> {
         attribution: createEmptyAttributionState(),
         thinkingEnabled,
         promptSuggestionEnabled: shouldEnablePromptSuggestion(),
+        awaySummaryEnabled: isAwaySummaryEnabled(),
         sessionHooks: new Map(),
         inbox: {
           messages: [],
@@ -3915,8 +3919,14 @@ async function run(): Promise<CommanderCommand> {
         teamContext: feature('KAIROS')
           ? (assistantTeamContext ?? computeInitialTeamContext?.())
           : computeInitialTeamContext?.(),
+        teammateColors: { assignments: new Map(), index: 0 },
         storedImagePaths: new Map(),
+        imageDescriptions: new Map(),
         classifierApprovals: { approvals: new Map(), checking: new Set() },
+        webBrowser: (
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require('./state/webBrowserState.js') as typeof import('./state/webBrowserState.js')
+        ).getDefaultWebBrowserState(),
       }
 
       // Add CLI initial prompt to history
