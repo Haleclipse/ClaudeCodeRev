@@ -68,7 +68,12 @@ type ViewState =
   | 'marketplace-list'
   | 'plugin-list'
   | 'plugin-details'
-  | { type: 'plugin-options'; plugin: LoadedPlugin; pluginId: string }
+  | {
+      type: 'plugin-options'
+      plugin: LoadedPlugin
+      pluginId: string
+      depNote: string
+    }
 
 type MarketplaceInfo = {
   name: string
@@ -476,6 +481,7 @@ export function BrowseMarketplace({
           type: 'plugin-options',
           plugin: loaded,
           pluginId: plugin.pluginId,
+          depNote: result.depNote,
         })
         return
       }
@@ -635,7 +641,7 @@ export function BrowseMarketplace({
   )
 
   if (typeof viewState === 'object' && viewState.type === 'plugin-options') {
-    const { plugin, pluginId } = viewState
+    const { plugin, pluginId, depNote } = viewState
     function finish(msg: string): void {
       setResult(msg)
       if (onInstallComplete) {
@@ -651,12 +657,12 @@ export function BrowseMarketplace({
           switch (outcome) {
             case 'configured':
               finish(
-                `✓ Installed and configured ${plugin.name}. Run /reload-plugins to apply.`,
+                `✓ Installed and configured ${plugin.name}${depNote}. Run /reload-plugins to apply.`,
               )
               break
             case 'skipped':
               finish(
-                `✓ Installed ${plugin.name}. Run /reload-plugins to apply.`,
+                `✓ Installed ${plugin.name}${depNote}. Run /reload-plugins to apply.`,
               )
               break
             case 'error':

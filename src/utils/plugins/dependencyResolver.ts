@@ -17,8 +17,10 @@ import type {
   PluginDependencyConstraint,
   PluginError,
 } from '../../types/plugin.js'
+import { logForDebugging } from '../debug.js'
 import type { EditableSettingSource } from '../settings/constants.js'
 import { getSettingsForSource } from '../settings/settings.js'
+import { plural } from '../stringUtils.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
 import type { PluginId } from './schemas.js'
 
@@ -28,6 +30,12 @@ import type { PluginId } from './schemas.js'
  * these plugins cannot meaningfully inherit it.
  */
 const INLINE_MARKETPLACE = 'inline'
+
+/**
+ * Upper bound on the number of conjuncts intersectVersionRanges builds from
+ * the Cartesian product of `||` alternatives.
+ */
+const MAX_CONJUNCTS = 1024
 
 /**
  * Read version / sha constraints from the raw manifest's object-form
@@ -84,30 +92,49 @@ export function qualifyDependency(
   return `${dep}@${mkt}`
 }
 
+function warnConjunctCap(size: number, step: number, total: number): boolean {
+  logForDebugging(
+    `intersectConstraints: Cartesian product exceeded ${MAX_CONJUNCTS} conjuncts (${size} after ${step}/${total} inputs) — treating as unresolvable`,
+    { level: 'warn' },
+  )
+  return true
+}
+
 /**
  * Intersect several version ranges. Each range may be a `||` union; the
  * result is the union of all pairwise intersections, joined with ` || `.
  * Returns "*" for no ranges and null when the ranges conflict (nothing
- * satisfies all of them).
+ * satisfies all of them) or when the product of alternatives exceeds
+ * MAX_CONJUNCTS.
  */
 export function intersectVersionRanges(ranges: string[]): string | null {
   if (ranges.length === 0) return '*'
-  const intersections = ranges
-    .map(range =>
-      range
-        .split('||')
-        .map(alt => alt.trim())
-        .filter(Boolean),
-    )
-    .reduce((acc, alts) => {
-      const combined: string[] = []
-      for (const a of acc) for (const b of alts) combined.push(`${a} ${b}`)
-      return combined
-    })
-    .filter(range => {
-      const normalized = validRange(range)
-      return normalized !== null && minVersion(normalized) !== null
-    })
+  const alternatives = ranges.map(range =>
+    range
+      .split('||')
+      .map(alt => alt.trim())
+      .filter(Boolean),
+  )
+  let acc = alternatives[0] ?? []
+  if (acc.length > MAX_CONJUNCTS) {
+    warnConjunctCap(acc.length, 1, ranges.length)
+    return null
+  }
+  for (let i = 1; i < alternatives.length; i++) {
+    const alts = alternatives[i] ?? []
+    const size = acc.length * alts.length
+    if (size > MAX_CONJUNCTS) {
+      warnConjunctCap(size, i + 1, ranges.length)
+      return null
+    }
+    const combined: string[] = []
+    for (const a of acc) for (const b of alts) combined.push(`${a} ${b}`)
+    acc = combined
+  }
+  const intersections = acc.filter(range => {
+    const normalized = validRange(range)
+    return normalized !== null && minVersion(normalized) !== null
+  })
   if (intersections.length === 0) return null
   return validRange(intersections.join(' || '))
 }
@@ -406,13 +433,20 @@ export function getEnabledPluginIdsForScope(
 }
 
 /**
- * Format the "(+ N dependencies)" suffix for install success messages.
+ * Format the "(+ N dependencies: a, b, …)" suffix for install success
+ * messages, listing at most 5 dependency names.
  * Returns empty string when `installedDeps` is empty.
  */
 export function formatDependencyCountSuffix(installedDeps: string[]): string {
   if (installedDeps.length === 0) return ''
   const n = installedDeps.length
-  return ` (+ ${n} ${n === 1 ? 'dependency' : 'dependencies'})`
+  const maxListed = 5
+  const names = installedDeps.map(id => parsePluginIdentifier(id).name)
+  const listed =
+    names.length <= maxListed
+      ? names.join(', ')
+      : `${names.slice(0, maxListed).join(', ')}, …`
+  return ` (+ ${n} ${plural(n, 'dependency', 'dependencies')}: ${listed})`
 }
 
 /**

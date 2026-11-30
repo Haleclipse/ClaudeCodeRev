@@ -386,6 +386,57 @@ export function formatResolutionError(
 }
 
 /**
+ * Resolves the dependencies a plugin's plugin.json declares that are in
+ * neither the install closure nor the enabled set. A declared dependency from
+ * a different marketplace than the root (unless allowed) or not found in any
+ * known marketplace is skipped with a warning; one blocked by policy fails the
+ * whole resolution. The rest are registered in `depInfo` and returned as ids.
+ */
+async function resolveManifestDependencies(params: {
+  rootManifestDeps: string[] | undefined
+  pluginId: string
+  closureSet: ReadonlySet<string>
+  alreadyEnabled: ReadonlySet<string>
+  rootMarketplace: string | undefined
+  allowedCrossMarketplaces: ReadonlySet<string>
+  depInfo: Map<
+    string,
+    { entry: PluginMarketplaceEntry; marketplaceInstallLocation: string }
+  >
+}): Promise<
+  { ok: false; blockedDependency: string } | { ok: true; ids: string[] }
+> {
+  const ids: string[] = []
+  for (const rawDep of params.rootManifestDeps ?? []) {
+    const dep = qualifyDependency(rawDep, params.pluginId)
+    if (params.closureSet.has(dep) || params.alreadyEnabled.has(dep)) continue
+    const depMarketplace = parsePluginIdentifier(dep).marketplace
+    if (
+      depMarketplace !== params.rootMarketplace &&
+      !(depMarketplace && params.allowedCrossMarketplaces.has(depMarketplace))
+    ) {
+      logForDebugging(
+        `${params.pluginId} plugin.json declares dependency "${dep}" in a different marketplace; not auto-installing — install it manually`,
+        { level: 'warn' },
+      )
+      continue
+    }
+    if (isPluginBlockedByPolicy(dep)) return { ok: false, blockedDependency: dep }
+    const info = await getPluginById(dep)
+    if (!info) {
+      logForDebugging(
+        `${params.pluginId} plugin.json declares dependency "${dep}" not found in any known marketplace; not auto-installing`,
+        { level: 'warn' },
+      )
+      continue
+    }
+    params.depInfo.set(dep, info)
+    ids.push(dep)
+  }
+  return { ok: true, ids }
+}
+
+/**
  * Core plugin install logic, shared by the CLI path (`installPluginOp`) and
  * the interactive UI path (`installPluginFromMarketplace`). Given a
  * pre-resolved marketplace entry, this:
@@ -574,27 +625,27 @@ export async function installResolvedPlugin({
 
     // Constraints contributed by plugins cached during this install
     const newConstraints = new Map<string, string[]>()
+    // `git ls-remote` results shared by every range resolution in this install
+    const lsRemoteCache = new Map<string, Promise<string>>()
 
-    // The closure lists dependencies first. Walk it in reverse so a plugin is
-    // cached before its dependencies, and the constraints its manifest places
-    // on them are known when they are resolved.
-    for (let i = resolution.closure.length - 1; i >= 0; i--) {
-      const id = resolution.closure[i]
-      if (id === undefined) continue
+    // Resolves the version constraints on one closure member, then caches and
+    // registers it. Does not roll back on failure; the caller does.
+    async function cacheClosureMember(id: string): Promise<
+      | { ok: true; dependencies: string[] | undefined }
+      | Extract<InstallCoreResult, { ok: false }>
+    > {
       const info = depInfo.get(id)
-      if (!info) continue
+      if (!info) return { ok: true, dependencies: undefined }
 
-      const ranges: string[] = []
-      const fromNew = newConstraints.get(id)
-      if (fromNew) ranges.push(...fromNew)
-      const fromInstalled = installedConstraints.get(id)
-      if (fromInstalled) ranges.push(...fromInstalled)
+      const ranges = [
+        ...(newConstraints.get(id) ?? []),
+        ...(installedConstraints.get(id) ?? []),
+      ]
 
       let resolvedTag: ResolvedVersionTag | undefined
       if (ranges.length > 0) {
         const merged = intersectVersionRanges(ranges)
         if (merged === null) {
-          rollbackEnabledPlugins()
           return { ok: false, reason: 'range-conflict', dep: id, ranges }
         }
         if (merged !== '*') {
@@ -604,9 +655,9 @@ export async function installResolvedPlugin({
               repoUrl,
               info.entry.name,
               merged,
+              lsRemoteCache,
             )
             if (tag === null) {
-              rollbackEnabledPlugins()
               return {
                 ok: false,
                 reason: 'no-matching-tag',
@@ -628,16 +679,77 @@ export async function installResolvedPlugin({
         resolvedTag,
       )
       cachedIds.add(id)
-      if (cached.depConstraints) {
-        for (const [dep, constraint] of cached.depConstraints) {
-          if (constraint.version === undefined) continue
-          const qualified = qualifyDependency(dep, id)
-          const existing = newConstraints.get(qualified)
-          if (existing) existing.push(constraint.version)
-          else newConstraints.set(qualified, [constraint.version])
+      for (const [dep, constraint] of cached.depConstraints ?? []) {
+        if (constraint.version === undefined) continue
+        const qualified = qualifyDependency(dep, id)
+        const existing = newConstraints.get(qualified)
+        if (existing) existing.push(constraint.version)
+        else newConstraints.set(qualified, [constraint.version])
+      }
+      return { ok: true, dependencies: cached.dependencies ?? [] }
+    }
+
+    // The closure lists dependencies first. Walk it in reverse so a plugin is
+    // cached before its dependencies, and the constraints its manifest places
+    // on them are known when they are resolved.
+    for (let i = resolution.closure.length - 1; i >= 0; i--) {
+      const id = resolution.closure[i]
+      if (id === undefined) continue
+      const result = await cacheClosureMember(id)
+      if (!result.ok) {
+        rollbackEnabledPlugins()
+        return result
+      }
+      if (id === pluginId) rootDependencies = result.dependencies
+    }
+
+    // Dependencies declared in the root's plugin.json that the closure lacks
+    const manifestResolution = await resolveManifestDependencies({
+      rootManifestDeps: rootDependencies,
+      pluginId,
+      closureSet,
+      alreadyEnabled: getEnabledPluginIdsForScope(settingSource),
+      rootMarketplace,
+      allowedCrossMarketplaces,
+      depInfo,
+    })
+    if (!manifestResolution.ok) {
+      rollbackEnabledPlugins()
+      return {
+        ok: false,
+        reason: 'dependency-blocked-by-policy',
+        pluginName: entry.name,
+        blockedDependency: manifestResolution.blockedDependency,
+      }
+    }
+    if (manifestResolution.ids.length > 0) {
+      for (const id of manifestResolution.ids) {
+        closureSet.add(id)
+        closure.push(id)
+      }
+      const manifestEnabled: Record<string, true> = {}
+      for (const id of manifestResolution.ids) manifestEnabled[id] = true
+      const { error: manifestError } = updateSettingsForSource(settingSource, {
+        enabledPlugins: {
+          ...(getSettingsForSource(settingSource)?.enabledPlugins ?? {}),
+          ...manifestEnabled,
+        },
+      })
+      if (manifestError) {
+        rollbackEnabledPlugins()
+        return {
+          ok: false,
+          reason: 'settings-write-failed',
+          message: manifestError.message,
         }
       }
-      if (id === pluginId) rootDependencies = cached.dependencies ?? []
+      for (const id of manifestResolution.ids) {
+        const result = await cacheClosureMember(id)
+        if (!result.ok) {
+          rollbackEnabledPlugins()
+          return result
+        }
+      }
     }
   } catch (error) {
     rollbackEnabledPlugins()
@@ -681,7 +793,7 @@ export async function installResolvedPlugin({
  * Result of a plugin installation operation
  */
 export type InstallPluginResult =
-  | { success: true; message: string }
+  | { success: true; message: string; depNote: string }
   | { success: false; error: string }
 
 /**
@@ -794,6 +906,7 @@ export async function installPluginFromMarketplace({
     return {
       success: true,
       message: `✓ Installed ${entry.name}${result.depNote}. Run /reload-plugins to activate.`,
+      depNote: result.depNote,
     }
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err)

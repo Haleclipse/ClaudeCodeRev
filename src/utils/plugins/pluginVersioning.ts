@@ -203,24 +203,39 @@ function githubRepoToGitUrl(repo: string): string {
  * uses the peeled commit (`^{}`) of annotated tags, and returns the highest
  * version satisfying `range` along with its tag name and commit SHA, or null
  * if there is none (or the lookup fails).
+ *
+ * `cache` maps a repo URL to its `ls-remote` output promise, so callers
+ * resolving several ranges against the same repository run it once.
  */
 export async function resolveVersionRange(
   repoUrl: string,
   pluginName: string,
   range: string,
+  cache?: Map<string, Promise<string>>,
 ): Promise<ResolvedVersionTag | null> {
   if (!isSafeGitUrl(repoUrl)) {
     logForDebugging(`resolveVersionRange: rejected unsafe URL ${repoUrl}`)
     return null
   }
-  const { stdout, code } = await execFileNoThrow(
-    'git',
-    [...GIT_SSH_BATCH_MODE_ARGS, 'ls-remote', '--tags', '--', repoUrl],
-    { env: { ...process.env, ...GIT_NO_PROMPT_ENV } },
-  )
-  if (code !== 0) {
+  let lsRemote = cache?.get(repoUrl)
+  if (lsRemote === undefined) {
+    lsRemote = execFileNoThrow(
+      'git',
+      [...GIT_SSH_BATCH_MODE_ARGS, 'ls-remote', '--tags', '--', repoUrl],
+      { env: { ...process.env, ...GIT_NO_PROMPT_ENV } },
+    ).then(result =>
+      result.code !== 0
+        ? Promise.reject(new Error(`ls-remote exit ${result.code}`))
+        : result.stdout,
+    )
+    cache?.set(repoUrl, lsRemote)
+  }
+  let stdout: string
+  try {
+    stdout = await lsRemote
+  } catch (error) {
     logForDebugging(
-      `resolveVersionRange: ls-remote failed for ${repoUrl} (exit ${code})`,
+      `resolveVersionRange: ls-remote failed for ${repoUrl}: ${error instanceof Error ? error.message : String(error)}`,
     )
     return null
   }
