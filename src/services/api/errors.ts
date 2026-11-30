@@ -444,6 +444,21 @@ export function isAfkModeBetaRejected(error: unknown): boolean {
   )
 }
 
+export function getAssistantMessageFromErrorWithStatus(
+  error: unknown,
+  model: string,
+  options?: {
+    messages?: Message[]
+    messagesForAPI?: (UserMessage | AssistantMessage)[]
+  },
+): AssistantMessage {
+  const message = getAssistantMessageFromError(error, model, options)
+  if (error instanceof APIError && typeof error.status === 'number') {
+    message.apiErrorStatus = error.status
+  }
+  return message
+}
+
 export function getAssistantMessageFromError(
   error: unknown,
   model: string,

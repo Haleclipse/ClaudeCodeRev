@@ -439,6 +439,10 @@ export function throwIfPreCompactBlocked(
   options?: { suppressNotification?: boolean },
 ): void {
   if (!hookResult.blockedBy) return
+  logForDebugging(
+    `Compaction blocked by PreCompact hook: ${hookResult.blockedBy}`,
+    { level: 'warn' },
+  )
   if (!options?.suppressNotification) {
     context.addNotification?.({
       key: 'compaction-blocked-by-hook',

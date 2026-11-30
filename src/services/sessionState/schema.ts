@@ -21,6 +21,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       linkScanOffset: z.number().default(0),
       linkScanPath: z.string().optional(),
       template: z.string(),
+      routine: z.string().optional(),
       intent: z.string(),
       initialPrompt: z.string().optional(),
       name: z.string().optional(),
@@ -33,7 +34,9 @@ export const sessionStateRecordSchema = lazySchema(() =>
       worktreeBranch: z.string().optional(),
       worktreeHookBased: z.boolean().optional(),
       originCwd: z.string().optional(),
+      tmuxSocket: z.string().optional(),
       sortOrder: z.number().optional(),
+      pinned: z.boolean().optional(),
     })
     .transform(({ needs_you, ...rest }) => ({
       ...rest,

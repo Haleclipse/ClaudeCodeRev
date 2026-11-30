@@ -77,6 +77,7 @@ async function appendSessionLogImpl(
 
       const response = await axios.put(url, entry, {
         headers: requestHeaders,
+        timeout: 30000,
         validateStatus: status => status < 500,
       })
 

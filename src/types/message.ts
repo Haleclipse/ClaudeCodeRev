@@ -42,6 +42,7 @@ export type AssistantMessage = MessageBase & {
   requestId?: string
   isApiErrorMessage?: boolean
   apiError?: unknown
+  apiErrorStatus?: number
   error?: unknown
   errorDetails?: string
   advisorModel?: string

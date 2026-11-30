@@ -19,6 +19,7 @@ export async function logSkillsLoaded(
 
   for (const skill of skills) {
     if (skill.type !== 'prompt') continue
+    if (skill.source === 'builtin') continue
 
     logEvent('tengu_skill_loaded', {
       // _PROTO_skill_name routes to the privileged skill_name BQ column.

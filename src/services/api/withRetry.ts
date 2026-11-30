@@ -213,6 +213,7 @@ export async function* withRetry<T>(
       throw new APIUserAbortError()
     }
 
+    const attemptStartTime = Date.now()
     // Capture whether fast mode is active before this attempt
     // (fallback may change the state mid-loop)
     const wasFastModeActive = isFastModeEnabled()
@@ -529,6 +530,7 @@ export async function* withRetry<T>(
           .message as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         status: (error as APIError).status,
         provider: getAPIProviderForStatsig(),
+        attempt_duration_ms: Date.now() - attemptStartTime,
       })
 
       if (persistent) {
