@@ -176,9 +176,7 @@ function BtwSideQuestion({
         if (!abortController.signal.aborted) {
           if (result.response) {
             setResponse(result.response)
-            setSynthetic(
-              (result as { synthetic?: boolean }).synthetic as boolean,
-            )
+            setSynthetic(result.synthetic)
           } else {
             setError('No response received')
           }

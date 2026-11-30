@@ -95,6 +95,7 @@ import type { ClassifierApprovalsState } from './utils/classifierApprovals.js'
 import type { AttributionOp } from './utils/commitAttribution.js'
 import type { FileHistoryOp, FileHistoryState } from './utils/fileHistory.js'
 import type { SessionHooksRegistry } from './utils/hooks/sessionHooks.js'
+import type { SessionState } from './utils/sessionState.js'
 import type { TeammateColors } from './utils/swarm/teammateColors.js'
 import type { ApiMetricsEvent } from './utils/messages.js'
 import type { TaskRegistry } from './utils/task/framework.js'
@@ -233,6 +234,13 @@ export type ToolUseContext = {
   setReplContext: (agentId: string, ctx: ReplContext | undefined) => void
   setWebBrowserSlice: (f: (prev: WebBrowserSlice) => WebBrowserSlice) => void
   abortSpeculation?: () => void
+  // Records a non-allow permission decision for the SDK result's permission_denials
+  onPermissionDenial?: (
+    tool: Tool,
+    toolUseID: string,
+    input: Record<string, unknown>,
+  ) => void
+  sessionState?: SessionState
   agentLifecycle: AgentLifecycle
   teammateColors: TeammateColors
   setComputerUseMcpState?: (

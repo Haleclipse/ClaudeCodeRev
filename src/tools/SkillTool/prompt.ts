@@ -49,7 +49,7 @@ function formatCommandDescription(cmd: Command): string {
 export function formatCommandsWithinBudget(
   commands: Command[],
   contextWindowTokens?: number,
-  _usageScore?: (skillName: string) => number,
+  _usageScore?: (cmd: Command) => number,
 ): string {
   if (commands.length === 0) return ''
 

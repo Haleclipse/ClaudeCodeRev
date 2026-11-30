@@ -2,6 +2,7 @@ import type { Notification } from 'src/context/notifications.js'
 import type { TodoList } from 'src/utils/todo/types.js'
 import type { BridgePermissionCallbacks } from '../bridge/bridgePermissionCallbacks.js'
 import type { Command } from '../commands.js'
+import type { MemoryEvaluation } from '../components/FeedbackSurvey/useMemorySurvey.js'
 import type { ChannelPermissionCallbacks } from '../services/mcp/channelPermissions.js'
 import type { ElicitationRequestEvent } from '../services/mcp/elicitationHandler.js'
 import type {
@@ -190,7 +191,10 @@ export type AppState = DeepImmutable<{
   // Unified task state - excluded from DeepImmutable because TaskState contains function types
   tasks: { [taskId: string]: TaskState }
   // Per-task decoration text from the subagentStatusLine command, keyed by task id
-  taskDecorations: { [taskId: string]: string }
+  taskDecorations: { [taskId: string]: { content: string } }
+  // Judge evaluation for an assistant turn, read by the memory survey (no
+  // writer in this build)
+  lastMemoryEvaluation?: { assistantUuid: string; evaluation: MemoryEvaluation }
   // Name → AgentId registry populated by Agent tool when `name` is provided.
   // Latest-wins on collision. Used by SendMessage to route by name.
   agentNameRegistry: Map<string, AgentId>

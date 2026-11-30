@@ -5,6 +5,7 @@ import type {
   CommandMetadata,
   PluginAuthor,
   PluginManifest,
+  PluginMonitor,
 } from '../utils/plugins/schemas.js'
 import type { HooksSettings } from '../utils/settings/types.js'
 
@@ -67,6 +68,7 @@ export type LoadedPlugin = {
   mcpServers?: Record<string, McpServerConfig>
   lspServers?: Record<string, LspServerConfig>
   settings?: Record<string, unknown>
+  monitors?: PluginMonitor[]
   // Version / sha constraints from object-form manifest dependencies, keyed by
   // the dependency name as written ("name" or "name@marketplace")
   depConstraints?: Map<string, PluginDependencyConstraint>
@@ -83,6 +85,7 @@ export type PluginComponent =
   | 'skills'
   | 'hooks'
   | 'output-styles'
+  | 'monitors'
 
 /**
  * Discriminated union of plugin error types.

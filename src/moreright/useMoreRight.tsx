@@ -13,6 +13,7 @@ export function useMoreRight(_args: {
   inputValue: string
   setInputValue: (s: string) => void
   setToolJSX: (args: M) => void
+  resultDedupState?: M
 }): {
   onBeforeQuery: (input: string, all: M[], n: number) => Promise<boolean>
   onTurnComplete: (all: M[], aborted: boolean) => Promise<void>

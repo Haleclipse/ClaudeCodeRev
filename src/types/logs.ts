@@ -153,11 +153,13 @@ export type PersistedWorktreeSession = {
   sessionId: string
   tmuxSessionName?: string
   hookBased?: boolean
+  enteredExisting?: boolean
 }
 
 /**
  * Records whether the session is currently inside a worktree created by
- * EnterWorktree or --worktree. Last-wins: an enter writes the session,
+ * EnterWorktree or --worktree, or an existing one entered via EnterWorktree's
+ * `path`. Last-wins: an enter writes the session,
  * an exit writes null. On --resume, restored only if the worktreePath
  * still exists on disk (the /exit dialog may have removed it).
  */
