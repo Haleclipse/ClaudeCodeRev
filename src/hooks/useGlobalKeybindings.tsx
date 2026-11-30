@@ -16,8 +16,6 @@ import {
 } from '../services/analytics/index.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import { count } from '../utils/array.js'
-import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
-import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { getTerminalPanel } from '../utils/terminalPanel.js'
 
 type Props = {
@@ -90,10 +88,8 @@ export function GlobalKeybindingHandlers({
     })
   }, [expandedView, setAppState])
 
-  // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript; in fullscreen,
-  // transcript → prompt with the focus view (briefTranscript) on → prompt.
+  // Toggle transcript mode (ctrl+o). Two-way prompt ↔ transcript.
   // Brief view has its own dedicated toggle on ctrl+shift+b.
-  const briefTranscript = useAppState(s => s.briefTranscript)
   const isBriefOnly =
     feature('KAIROS') || feature('KAIROS_BRIEF')
       ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
@@ -119,26 +115,6 @@ export function GlobalKeybindingHandlers({
       }
     }
 
-    if (isFullscreenEnvEnabled()) {
-      if (screen === 'transcript') {
-        setScreen('prompt')
-        setShowAllInTranscript(false)
-        setAppState(prev =>
-          prev.briefTranscript ? prev : { ...prev, briefTranscript: true },
-        )
-        saveBriefTranscript(true)
-        if (onExitTranscript) onExitTranscript()
-        return
-      }
-      if (briefTranscript) {
-        setAppState(prev =>
-          prev.briefTranscript ? { ...prev, briefTranscript: false } : prev,
-        )
-        saveBriefTranscript(false)
-        return
-      }
-    }
-
     const isEnteringTranscript = screen !== 'transcript'
     logEvent('tengu_toggle_transcript', {
       is_entering: isEnteringTranscript,
@@ -157,7 +133,6 @@ export function GlobalKeybindingHandlers({
     screen,
     setScreen,
     isBriefOnly,
-    briefTranscript,
     showAllInTranscript,
     setShowAllInTranscript,
     messageCount,
@@ -286,9 +261,4 @@ export function GlobalKeybindingHandlers({
   })
 
   return null
-}
-
-function saveBriefTranscript(value: boolean): void {
-  if (getGlobalConfig().briefTranscript === value) return
-  saveGlobalConfig(current => ({ ...current, briefTranscript: value }))
 }
