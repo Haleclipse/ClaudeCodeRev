@@ -32,6 +32,7 @@ import {
 import type { ClassifierApprovalsState } from '../utils/classifierApprovals.js'
 import type { EffortValue } from '../utils/effort.js'
 import type { FileHistoryState } from '../utils/fileHistory.js'
+import type { ReplContext } from '../tools/REPLTool/types.js'
 import type { REPLHookContext } from '../utils/hooks/postSamplingHooks.js'
 import type { SessionHooksState } from '../utils/hooks/sessionHooks.js'
 import type { ModelSetting } from '../utils/model/model.js'
@@ -91,31 +92,7 @@ export type FooterItem =
   | 'teams'
   | 'bridge'
 
-/** REPL tool VM context — persists across REPL calls for state sharing */
-export type ReplContext = {
-  vmContext: import('vm').Context
-  registeredTools: Map<
-    string,
-    {
-      name: string
-      description: string
-      schema: Record<string, unknown>
-      handler: (args: Record<string, unknown>) => Promise<unknown>
-    }
-  >
-  console: {
-    log: (...args: unknown[]) => void
-    error: (...args: unknown[]) => void
-    warn: (...args: unknown[]) => void
-    info: (...args: unknown[]) => void
-    debug: (...args: unknown[]) => void
-    getStdout: () => string
-    getStderr: () => string
-    clear: () => void
-  }
-  // Cancels timers scheduled from inside the VM (agent teardown)
-  clearAllTimers: () => void
-}
+export type { ReplContext }
 
 export type AppState = DeepImmutable<{
   settings: SettingsJson
