@@ -131,7 +131,7 @@ async function retryFailedRemoteServers(
   configs: Record<string, ScopedMcpServerConfig>,
   state: HeadlessMcpState,
 ): Promise<void> {
-  const remoteEntries = Object.entries(configs).filter(([, config]) =>
+  const remoteEntries = Object.entries(configs).filter(([_name, config]) =>
     RETRYABLE_REMOTE_TYPES.has(config.type ?? ''),
   )
   if (remoteEntries.length === 0) return
