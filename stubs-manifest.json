@@ -2,7 +2,7 @@
   "generatedBy": "scripts/gen-stubs.ts",
   "version": "2.1.108",
   "summary": {
-    "sourceFiles": 2061,
+    "sourceFiles": 2062,
     "stubFiles": 157,
     "gatedTargets": 122,
     "gatedTargetsSource": 51,
@@ -56,7 +56,7 @@
       ],
       "env": [],
       "sites": [
-        "src/main.tsx:3764",
+        "src/main.tsx:3735",
         "src/utils/config.ts:38"
       ]
     },
@@ -1212,7 +1212,7 @@
       "sites": [
         "src/components/Messages.tsx:115",
         "src/constants/prompts.ts:67",
-        "src/main.tsx:2533",
+        "src/main.tsx:2504",
         "src/query/stopHooks.ts:56",
         "src/tools/ToolSearchTool/prompt.ts:12",
         "src/utils/attachments.ts:209",
@@ -1240,8 +1240,8 @@
         "src/constants/prompts.ts:72",
         "src/hooks/useGlobalKeybindings.tsx:111",
         "src/hooks/useGlobalKeybindings.tsx:205",
-        "src/main.tsx:2535",
-        "src/main.tsx:3012",
+        "src/main.tsx:2506",
+        "src/main.tsx:2983",
         "src/query/stopHooks.ts:52"
       ]
     },
@@ -1825,7 +1825,7 @@
       "env": [],
       "sites": [
         "src/components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.tsx:95",
-        "src/main.tsx:382",
+        "src/main.tsx:383",
         "src/services/api/claude.ts:109",
         "src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.ts:54",
         "src/utils/attachments.ts:108",
@@ -1878,7 +1878,7 @@
         "USER_TYPE"
       ],
       "sites": [
-        "src/utils/envUtils.ts:142"
+        "src/utils/envUtils.ts:140"
       ]
     },
     {
@@ -1908,7 +1908,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/main.tsx:6139"
+        "src/main.tsx:6110"
       ]
     },
     {
@@ -2019,7 +2019,7 @@
       ],
       "referencedFrom": [
         "src/dialogLaunchers.tsx:10",
-        "src/main.tsx:4187 (dynamic)"
+        "src/main.tsx:4158 (dynamic)"
       ]
     },
     {
@@ -2053,15 +2053,15 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6041 (dynamic)",
-        "src/main.tsx:6057 (dynamic)",
-        "src/main.tsx:6081 (dynamic)",
-        "src/main.tsx:6100 (dynamic)",
-        "src/main.tsx:6117 (dynamic)",
-        "src/main.tsx:6127 (dynamic)",
-        "src/main.tsx:6158 (dynamic)",
-        "src/main.tsx:6168 (dynamic)",
-        "src/main.tsx:6182 (dynamic)"
+        "src/main.tsx:6012 (dynamic)",
+        "src/main.tsx:6028 (dynamic)",
+        "src/main.tsx:6052 (dynamic)",
+        "src/main.tsx:6071 (dynamic)",
+        "src/main.tsx:6088 (dynamic)",
+        "src/main.tsx:6098 (dynamic)",
+        "src/main.tsx:6129 (dynamic)",
+        "src/main.tsx:6139 (dynamic)",
+        "src/main.tsx:6153 (dynamic)"
       ]
     },
     {
@@ -2077,7 +2077,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:6004 (dynamic)"
+        "src/main.tsx:5975 (dynamic)"
       ]
     },
     {
@@ -2098,7 +2098,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5980 (dynamic)"
+        "src/main.tsx:5951 (dynamic)"
       ]
     },
     {
@@ -2480,7 +2480,7 @@
       "exports": [],
       "referencedFrom": [
         "src/dialogLaunchers.tsx:39 (dynamic)",
-        "src/main.tsx:3099 (dynamic)"
+        "src/main.tsx:3070 (dynamic)"
       ]
     },
     {
@@ -2891,7 +2891,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5337 (dynamic)"
+        "src/main.tsx:5308 (dynamic)"
       ]
     },
     {
@@ -2899,7 +2899,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5494 (dynamic)"
+        "src/main.tsx:5465 (dynamic)"
       ]
     },
     {
@@ -2907,7 +2907,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5343 (dynamic)"
+        "src/main.tsx:5314 (dynamic)"
       ]
     },
     {
@@ -2915,8 +2915,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5466 (dynamic)",
-        "src/main.tsx:908 (dynamic)"
+        "src/main.tsx:5437 (dynamic)",
+        "src/main.tsx:879 (dynamic)"
       ]
     },
     {
@@ -2924,7 +2924,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5335 (dynamic)"
+        "src/main.tsx:5306 (dynamic)"
       ]
     },
     {
@@ -2932,7 +2932,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5340 (dynamic)"
+        "src/main.tsx:5311 (dynamic)"
       ]
     },
     {
@@ -2940,7 +2940,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5341 (dynamic)"
+        "src/main.tsx:5312 (dynamic)"
       ]
     },
     {
@@ -2948,7 +2948,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:5336 (dynamic)"
+        "src/main.tsx:5307 (dynamic)"
       ]
     },
     {
@@ -2965,7 +2965,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/services/api/claude.ts:1181 (dynamic)",
+        "src/services/api/claude.ts:1182 (dynamic)",
         "src/services/compact/microCompact.ts:103 (dynamic)",
         "src/services/compact/microCompact.ts:46 (dynamic)",
         "src/services/compact/microCompact.ts:47 (dynamic)",
@@ -3250,7 +3250,7 @@
       ],
       "referencedFrom": [
         "src/hooks/useSSHSession.ts:23",
-        "src/main.tsx:4101 (dynamic)",
+        "src/main.tsx:4072 (dynamic)",
         "src/screens/REPL.tsx:143"
       ]
     },
@@ -3923,7 +3923,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:4619 (dynamic)"
+        "src/main.tsx:4590 (dynamic)"
       ]
     },
     {
@@ -3948,7 +3948,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/utils/worktree.ts:757 (dynamic)"
+        "src/utils/worktree.ts:761 (dynamic)"
       ]
     },
     {
@@ -3956,8 +3956,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/utils/envUtils.ts:142 (dynamic)",
-        "src/utils/envUtils.ts:142 (require)"
+        "src/utils/envUtils.ts:140 (dynamic)",
+        "src/utils/envUtils.ts:140 (require)"
       ]
     },
     {
@@ -3965,7 +3965,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:3633 (dynamic)"
+        "src/main.tsx:3604 (dynamic)"
       ]
     },
     {
@@ -3989,7 +3989,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/main.tsx:3928 (dynamic)"
+        "src/main.tsx:3899 (dynamic)"
       ]
     },
     {
