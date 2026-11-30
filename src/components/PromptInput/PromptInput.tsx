@@ -147,6 +147,7 @@ import {
   MACOS_OPTION_SPECIAL_CHARS,
 } from '../../utils/keyboardShortcuts.js'
 import { logError } from '../../utils/log.js'
+import { collectLastAssistantTexts } from '../../utils/messages.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
 import {
   isOpus1mMergeEnabled,
@@ -1959,8 +1960,17 @@ function PromptInput({
     setIsExternalEditorActive(true)
 
     try {
+      // Claude's last response, shown as a comment block above the prompt
+      const lastResponseContext = getGlobalConfig().externalEditorContext
+        ? collectLastAssistantTexts(messages).messages.join('\n\n') ||
+          undefined
+        : undefined
       // Pass pastedContents to expand collapsed text references
-      const result = await editPromptInEditor(input, pastedContents)
+      const result = await editPromptInEditor(
+        input,
+        pastedContents,
+        lastResponseContext,
+      )
 
       if (result.error) {
         addNotification({
@@ -1995,6 +2005,7 @@ function PromptInput({
     input,
     cursorOffset,
     pastedContents,
+    messages,
     pushToBuffer,
     trackAndSetInput,
     addNotification,

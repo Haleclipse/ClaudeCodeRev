@@ -18,6 +18,12 @@ const EDITOR_OVERRIDES: Record<string, string> = {
   subl: 'subl --wait', // Sublime Text: wait for file to be closed
 }
 
+// Marks the end of the read-only block of Claude's last response in the editor
+// buffer; everything up to and including this line is dropped on save
+const CONTEXT_SEPARATOR =
+  '# ─── Write your reply below this line ──────────────────────────'
+const MAX_CONTEXT_LINES = 50
+
 function isGuiEditor(editor: string): boolean {
   return classifyGuiEditor(editor) !== undefined
 }
@@ -134,10 +140,35 @@ function recollapsePastedContent(
   return collapsed
 }
 
+/**
+ * Comment block shown above the prompt in the editor: Claude's last response,
+ * each line prefixed with `# `, keeping only the last MAX_CONTEXT_LINES lines.
+ */
+function buildEditorContextBlock(lastResponse: string): string {
+  let lines = lastResponse.split('\n')
+  if (lines.length > MAX_CONTEXT_LINES) {
+    lines = lines.slice(-MAX_CONTEXT_LINES)
+    lines.unshift('… (earlier output truncated)')
+  }
+  return (
+    "# ─── Claude's last response (for reference; removed on save) ───\n" +
+    `${lines.map(line => (line ? `# ${line}` : '#')).join('\n')}\n${CONTEXT_SEPARATOR}\n\n`
+  )
+}
+
+function stripEditorContextBlock(text: string): string {
+  const index = text.indexOf(CONTEXT_SEPARATOR)
+  if (index === -1) return text
+  return text
+    .slice(index + CONTEXT_SEPARATOR.length)
+    .replace(/^\r?\n\r?\n?/, '')
+}
+
 // sync IO: called from sync context (React components, sync command handlers)
 export function editPromptInEditor(
   currentPrompt: string,
   pastedContents?: Record<number, PastedContent>,
+  lastResponseContext?: string,
 ): EditorResult {
   const fs = getFsImplementation()
   const tempFile = generateTempFilePath()
@@ -148,8 +179,13 @@ export function editPromptInEditor(
       ? expandPastedTextRefs(currentPrompt, pastedContents)
       : currentPrompt
 
+    // Optionally put Claude's last response above the prompt as a comment block
+    const fileContent = lastResponseContext
+      ? buildEditorContextBlock(lastResponseContext) + expandedPrompt
+      : expandedPrompt
+
     // Write expanded prompt to temp file
-    writeFileSync_DEPRECATED(tempFile, expandedPrompt, {
+    writeFileSync_DEPRECATED(tempFile, fileContent, {
       encoding: 'utf-8',
       flush: true,
     })
@@ -161,8 +197,14 @@ export function editPromptInEditor(
       return result
     }
 
-    // Trim a single trailing newline if present (common editor behavior)
     let finalContent = result.content
+
+    // Drop the comment block if one was written
+    if (lastResponseContext) {
+      finalContent = stripEditorContextBlock(finalContent)
+    }
+
+    // Trim a single trailing newline if present (common editor behavior)
     if (finalContent.endsWith('\n') && !finalContent.endsWith('\n\n')) {
       finalContent = finalContent.slice(0, -1)
     }

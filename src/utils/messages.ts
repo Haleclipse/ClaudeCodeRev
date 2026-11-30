@@ -359,6 +359,50 @@ export function getLastAssistantMessage(
   )
 }
 
+/**
+ * Collects the assistant text of the latest turn, newest last: walks back from
+ * the end until a real user message, stopping early (capped) once maxCount
+ * messages or maxBytes bytes of text are reached (the first one always fits).
+ */
+export function collectLastAssistantTexts(
+  messages: Message[],
+  maxCount = 8,
+  maxBytes = 65536,
+): { messages: string[]; capped: boolean } {
+  const texts: string[] = []
+  let bytes = 0
+  let capped = false
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!
+    if (message.type === 'assistant') {
+      const text = extractTextContent(message.message.content, '\n').trim()
+      if (!text) continue
+      const size = Buffer.byteLength(text, 'utf8')
+      if (
+        texts.length >= maxCount ||
+        (texts.length > 0 && bytes + size > maxBytes)
+      ) {
+        capped = true
+        break
+      }
+      texts.push(text)
+      bytes += size
+    } else if (message.type === 'user') {
+      const content = message.message.content
+      if (
+        typeof content !== 'string' &&
+        content.some(block => block.type === 'tool_result')
+      ) {
+        continue
+      }
+      if (message.isMeta) continue
+      break
+    }
+  }
+  texts.reverse()
+  return { messages: texts, capped }
+}
+
 export function hasToolCallsInLastAssistantTurn(messages: Message[]): boolean {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
