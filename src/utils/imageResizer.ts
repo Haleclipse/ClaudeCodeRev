@@ -464,7 +464,8 @@ async function compressImageToJpegWithinBytes(
     sharp(imageBuffer).jpeg({ quality }).toBuffer()
   let smallest = imageBuffer
   let high = 90
-  if (!/jpe?g/i.test(mediaType)) {
+  const isJpeg = /jpe?g/i.test(mediaType)
+  if (!isJpeg) {
     const first = await encode(90)
     if (first.length < smallest.length) smallest = first
     if (first.length <= maxBytes) return first
