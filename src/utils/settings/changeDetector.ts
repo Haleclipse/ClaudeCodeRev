@@ -230,7 +230,8 @@ export function createSettingsChangeDetector(
    * pending deletion grace timer and treats the event as a change.
    */
   function handleAdd(path: string): void {
-    if (!getSourceForPath(path)) return
+    const source = getSourceForPath(path)
+    if (!source) return
 
     // Cancel any pending deletion — the file is back
     const pendingTimer = pendingDeletions.get(path)
