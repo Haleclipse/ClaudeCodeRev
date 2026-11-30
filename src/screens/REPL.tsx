@@ -35,7 +35,6 @@ import type { DOMElement } from '../ink.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { TabStatusKind } from '../ink/hooks/use-tab-status.js'
 import { CostThresholdDialog } from '../components/CostThresholdDialog.js'
-import { IdleReturnDialog } from '../components/IdleReturnDialog.js'
 import { ResumeReturnDialog } from '../components/ResumeReturnDialog.js'
 import * as React from 'react'
 import {
@@ -1759,11 +1758,9 @@ export function REPL({
     initialMessages ?? [],
   )
   const messagesRef = useRef(messages)
-  // Stores the willowMode variant that was shown (or false if no hint shown).
-  // Captured at hint_shown time so hint_converted telemetry reports the same
-  // variant — the GrowthBook value shouldn't change mid-session, but reading
-  // it once guarantees consistency between the paired events.
-  const idleHintShownRef = useRef<string | false>(false)
+  // Whether the idle-return hint is currently shown; read when /clear is
+  // submitted to report hint_converted.
+  const idleHintShownRef = useRef(false)
   // Wrap setMessages so messagesRef is always current the instant the
   // call returns — not when React later processes the batch.  Apply the
   // updater eagerly against the ref, then hand React the computed value
@@ -2181,17 +2178,11 @@ export function REPL({
   const [showCostDialog, setShowCostDialog] = useState(false)
   const [conversationId, setConversationId] = useState(randomUUID())
 
-  // Idle-return dialog: shown when user submits after a long idle gap
-  const [idleReturnPending, setIdleReturnPending] = useState<{
-    input: string
-    idleMinutes: number
-  } | null>(null)
   // Resume-return dialog: shown after resuming an old, large session
   const [resumeReturnPrompt, setResumeReturnPrompt] = useState<{
     sessionAgeMinutes: number
     estimatedTokens: number
   } | null>(null)
-  const skipIdleCheckRef = useRef(false)
   const lastQueryCompletionTimeRef = useRef(lastQueryCompletionTime)
   lastQueryCompletionTimeRef.current = lastQueryCompletionTime
 
@@ -2875,7 +2866,6 @@ export function REPL({
     | 'worker-sandbox-permission'
     | 'elicitation'
     | 'cost'
-    | 'idle-return'
     | 'resume-return'
     | 'init-onboarding'
     | 'ide-onboarding'
@@ -2912,7 +2902,6 @@ export function REPL({
       return 'worker-sandbox-permission'
     if (allowDialogsWithAnimation && elicitation.queue[0]) return 'elicitation'
     if (allowDialogsWithAnimation && showingCostDialog) return 'cost'
-    if (allowDialogsWithAnimation && idleReturnPending) return 'idle-return'
     if (allowDialogsWithAnimation && resumeReturnPrompt) return 'resume-return'
 
     if (
@@ -3040,7 +3029,6 @@ export function REPL({
     )
 
     queryGuard.forceEnd()
-    skipIdleCheckRef.current = false
 
     // Preserve partially-streamed text so the user can read what was
     // generated before pressing Esc. Pushed before resetLoadingState clears
@@ -4172,7 +4160,6 @@ export function REPL({
         // (cancel+resubmit race where the stale finally fires as a microtask).
         if (queryGuard.end(thisGeneration)) {
           setLastQueryCompletionTime(Date.now())
-          skipIdleCheckRef.current = false
           // Always reset loading state in finally - this ensures cleanup even
           // if onQueryImpl throws. onTurnComplete is called separately in
           // onQueryImpl only on successful completion.
@@ -4515,8 +4502,6 @@ export function REPL({
           logEvent('tengu_idle_return_action', {
             action:
               'hint_converted' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            variant:
-              idleHintShownRef.current as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             idleMinutes: Math.round(
               (Date.now() - lastQueryCompletionTimeRef.current) / 60_000,
             ),
@@ -4663,43 +4648,6 @@ export function REPL({
       // Remote mode: skip empty input early before any state mutations
       if (activeRemote.isRemoteMode && !input.trim()) {
         return
-      }
-
-      // Idle-return: prompt returning users to start fresh when the
-      // conversation is large and the cache is cold. tengu_willow_mode
-      // controls treatment: "dialog" (blocking), "hint" (notification), "off".
-      {
-        const willowMode = getFeatureValue_CACHED_MAY_BE_STALE(
-          'tengu_willow_mode',
-          'off',
-        )
-        const idleThresholdMin = Number(
-          process.env.CLAUDE_CODE_IDLE_THRESHOLD_MINUTES ?? 75,
-        )
-        const tokenThreshold = Number(
-          process.env.CLAUDE_CODE_IDLE_TOKEN_THRESHOLD ?? 100_000,
-        )
-        if (
-          willowMode !== 'off' &&
-          !getGlobalConfig().idleReturnDismissed &&
-          !skipIdleCheckRef.current &&
-          !speculationAccept &&
-          !input.trim().startsWith('/') &&
-          lastQueryCompletionTimeRef.current > 0 &&
-          tokenCountWithEstimation(
-            getMessagesAfterCompactBoundary(messagesRef.current),
-          ) >= tokenThreshold
-        ) {
-          const idleMs = Date.now() - lastQueryCompletionTimeRef.current
-          const idleMinutes = idleMs / 60_000
-          if (idleMinutes >= idleThresholdMin && willowMode === 'dialog') {
-            setIdleReturnPending({ input, idleMinutes })
-            setInputValue('')
-            helpers.setCursorOffset(0)
-            helpers.clearBuffer()
-            return
-          }
-        }
       }
 
       // Add to history for direct user submissions.
@@ -5524,12 +5472,6 @@ export function REPL({
   useEffect(() => {
     if (lastQueryCompletionTime === 0) return
     if (isLoading) return
-    const willowMode: string = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_willow_mode',
-      'off',
-    )
-    if (willowMode !== 'hint' && willowMode !== 'hint_v2') return
-    if (getGlobalConfig().idleReturnDismissed) return
 
     const tokenThreshold = Number(
       process.env.CLAUDE_CODE_IDLE_TOKEN_THRESHOLD ?? 100_000,
@@ -5547,7 +5489,7 @@ export function REPL({
     const remaining = idleThresholdMs - elapsed
 
     const timer = setTimeout(
-      (lqct, addNotif, msgsRef, mode, hintRef) => {
+      (lqct, addNotif, msgsRef, hintRef) => {
         if (msgsRef.current.length === 0) return
         const totalTokens = tokenCountWithEstimation(
           getMessagesAfterCompactBoundary(msgsRef.current),
@@ -5556,31 +5498,24 @@ export function REPL({
         const idleMinutes = (Date.now() - lqct) / 60_000
         addNotif({
           key: 'idle-return-hint',
-          jsx:
-            mode === 'hint_v2' ? (
-              <>
-                <Text dimColor>new task? </Text>
-                <Text color="suggestion">/clear</Text>
-                <Text dimColor> to save </Text>
-                <Text color="suggestion">{formattedTokens} tokens</Text>
-              </>
-            ) : (
-              <Text color="warning">
-                new task? /clear to save {formattedTokens} tokens
-              </Text>
-            ),
+          jsx: (
+            <>
+              <Text dimColor>new task? </Text>
+              <Text color="suggestion">/clear</Text>
+              <Text dimColor> to save </Text>
+              <Text color="suggestion">{formattedTokens} tokens</Text>
+            </>
+          ),
           priority: 'medium',
           // Persist until submit — the hint fires at T+75min idle, user may
           // not return for hours. removeNotification in useEffect cleanup
           // handles dismissal. 0x7FFFFFFF = setTimeout max (~24.8 days).
           timeoutMs: 0x7fffffff,
         })
-        hintRef.current = mode
+        hintRef.current = true
         logEvent('tengu_idle_return_action', {
           action:
             'hint_shown' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          variant:
-            mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           idleMinutes: Math.round(idleMinutes),
           messageCount: msgsRef.current.length,
           contextTokens: totalTokens,
@@ -5590,7 +5525,6 @@ export function REPL({
       lastQueryCompletionTime,
       addNotification,
       messagesRef,
-      willowMode,
       idleHintShownRef,
     )
 
@@ -6733,67 +6667,6 @@ export function REPL({
                         hasAcknowledgedCostThreshold: true,
                       }))
                       logEvent('tengu_cost_threshold_acknowledged', {})
-                    }}
-                  />
-                )}
-                {focusedInputDialog === 'idle-return' && idleReturnPending && (
-                  <IdleReturnDialog
-                    idleMinutes={idleReturnPending.idleMinutes}
-                    contextTokens={tokenCountWithEstimation(
-                      getMessagesAfterCompactBoundary(messagesRef.current),
-                    )}
-                    onDone={async action => {
-                      const pending = idleReturnPending
-                      setIdleReturnPending(null)
-                      logEvent('tengu_idle_return_action', {
-                        action:
-                          action as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-                        idleMinutes: Math.round(pending.idleMinutes),
-                        messageCount: messagesRef.current.length,
-                        contextTokens: tokenCountWithEstimation(
-                          getMessagesAfterCompactBoundary(messagesRef.current),
-                        ),
-                      })
-                      if (action === 'dismiss') {
-                        setInputValue(pending.input)
-                        return
-                      }
-                      if (action === 'never') {
-                        saveGlobalConfig(current => {
-                          if (current.idleReturnDismissed) return current
-                          return { ...current, idleReturnDismissed: true }
-                        })
-                      }
-                      if (action === 'clear') {
-                        const { clearConversation } = await import(
-                          '../commands/clear/conversation.js'
-                        )
-                        await clearConversation({
-                          setMessages,
-                          readFileState: readFileState.current,
-                          discoveredSkillNames: discoveredSkillNamesRef.current,
-                          discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
-                          loadedNestedMemoryPaths:
-                            loadedNestedMemoryPathsRef.current,
-                          sessionEnvVars: sessionEnvVarsRef.current,
-                          memorySelector: memorySelectorRef.current,
-                          getAppState: () => store.getState(),
-                          setAppState,
-                          setConversationId,
-                          resultDedupState: resultDedupStateRef.current,
-                        })
-                        haikuTitleAttemptedRef.current = false
-                        setHaikuTitle(undefined)
-                        bashTools.current.clear()
-                        bashToolsProcessedIdx.current = 0
-                        bashRerunAliasesRef.current = createRerunAliasTable()
-                      }
-                      skipIdleCheckRef.current = true
-                      void onSubmitRef.current(pending.input, {
-                        setCursorOffset: () => {},
-                        clearBuffer: () => {},
-                        resetHistory: () => {},
-                      })
                     }}
                   />
                 )}

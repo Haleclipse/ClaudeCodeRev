@@ -435,9 +435,6 @@ export type GlobalConfig = {
   desktopUpsellSeenCount?: number // Total showings (max 3)
   desktopUpsellDismissed?: boolean // "Don't ask again" picked
 
-  // Idle-return dialog tracking
-  idleReturnDismissed?: boolean // "Don't ask again" picked
-
   // Resume-return dialog tracking
   resumeReturnDismissed?: boolean // "Don't ask again" picked
 
