@@ -61,7 +61,7 @@ import type { BorderTextOptions } from '../../ink/render-border.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import { Box, type ClickEvent, type Key, Text } from '../../ink.js'
+import { Box, type ClickEvent, Text } from '../../ink.js'
 import { useOptionalKeybindingContext } from '../../keybindings/KeybindingContext.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import {
@@ -224,7 +224,11 @@ import { useMaybeTruncateInput } from './useMaybeTruncateInput.js'
 import { usePromptInputPlaceholder } from './usePromptInputPlaceholder.js'
 import { useShowFastIconHint } from './useShowFastIconHint.js'
 import { useSwarmBanner } from './useSwarmBanner.js'
-import { isNonSpacePrintable, isVimModeEnabled } from './utils.js'
+import {
+  isNonSpacePrintable,
+  isVimModeEnabled,
+  startsWithClosingPunct,
+} from './utils.js'
 
 type Props = {
   debug: boolean
@@ -553,8 +557,9 @@ function PromptInput({
     nextPasteIdRef.current = getInitialPasteId(messages)
   }
   // Armed by onImagePaste; if the very next keystroke is a non-space
-  // printable, inputFilter prepends a space before it. Any other input
-  // (arrow, escape, backspace, paste, space) disarms without inserting.
+  // printable that doesn't start with closing punctuation (.,?!:;)]),
+  // inputFilter prepends a space before it. Any other input (arrow, escape,
+  // backspace, paste, space) disarms without inserting.
   const pendingSpaceAfterPillRef = useRef(false)
 
   const [showTeamsDialog, setShowTeamsDialog] = useState(false)
@@ -1849,10 +1854,11 @@ function PromptInput({
   }
 
   const lazySpaceInputFilter = useCallback(
-    (input: string, key: Key): string => {
+    (input: string, key: KeyboardEvent): string => {
       if (!pendingSpaceAfterPillRef.current) return input
       pendingSpaceAfterPillRef.current = false
-      if (isNonSpacePrintable(input, key)) return ' ' + input
+      if (isNonSpacePrintable(input, key) && !startsWithClosingPunct(input))
+        return ' ' + input
       return input
     },
     [],

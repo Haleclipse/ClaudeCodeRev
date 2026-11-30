@@ -102,17 +102,45 @@ function processChunk(str: string): void {
     }
 
     // Skip escape sequences (arrow keys, function keys, focus events, etc.)
-    // All escape sequences start with ESC (0x1B) and end with a byte in 0x40-0x7E
     if (code === 27) {
       i++ // Skip the ESC character
-      // Skip until the terminating byte (@ to ~) or end of string
-      while (
-        i < str.length &&
-        !(str.charCodeAt(i) >= 64 && str.charCodeAt(i) <= 126)
+      const next = i < str.length ? str.charCodeAt(i) : -1
+      if (next === 91) {
+        // CSI (ESC [): parameter/intermediate bytes (below 0x40), then one
+        // terminating byte
+        i++
+        while (i < str.length && str.charCodeAt(i) < 64) {
+          i++
+        }
+        if (i < str.length) i++
+      } else if (
+        next === 93 || // OSC (ESC ])
+        next === 80 || // DCS (ESC P)
+        next === 88 || // SOS (ESC X)
+        next === 94 || // PM  (ESC ^)
+        next === 95 // APC (ESC _)
       ) {
+        // String sequences run until BEL or ST (ESC \)
+        i++
+        while (i < str.length) {
+          const c = str.charCodeAt(i)
+          if (c === 7) {
+            i++
+            break
+          }
+          if (c === 27 && i + 1 < str.length && str.charCodeAt(i + 1) === 92) {
+            i += 2
+            break
+          }
+          i++
+        }
+      } else if (next === 79) {
+        // SS3 (ESC O): skip the introducer and one more character
+        i += 2
+      } else if (next !== -1 && next !== 27) {
+        // Any other ESC + single character
         i++
       }
-      if (i < str.length) i++ // Skip the terminating byte
       continue
     }
 

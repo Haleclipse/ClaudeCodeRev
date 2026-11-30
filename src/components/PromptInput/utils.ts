@@ -2,7 +2,7 @@ import {
   hasUsedBackslashReturn,
   isShiftEnterKeyBindingInstalled,
 } from '../../commands/terminalSetup/terminalSetup.js'
-import type { Key } from '../../ink.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { getGlobalConfig } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
 /**
@@ -31,30 +31,58 @@ export function getNewlineInstructions(): string {
     : 'backslash (\\) + return (⏎) for newline'
 }
 
+// Special key names: a keystroke whose text is one of these is not typed text.
+const NON_TEXT_KEY_NAMES = new Set([
+  'escape',
+  'return',
+  'enter',
+  'tab',
+  'backspace',
+  'delete',
+  'up',
+  'down',
+  'left',
+  'right',
+  'pageup',
+  'pagedown',
+  'home',
+  'end',
+  'insert',
+  'clear',
+  'center',
+  'undefined',
+  'mouse',
+  'f1',
+  'f2',
+  'f3',
+  'f4',
+  'f5',
+  'f6',
+  'f7',
+  'f8',
+  'f9',
+  'f10',
+  'f11',
+  'f12',
+])
+
 /**
  * True when the keystroke is a printable character that does not begin
  * with whitespace — i.e., a normal letter/digit/symbol the user typed.
  * Used to gate the lazy space inserted after an image pill.
  */
-export function isNonSpacePrintable(input: string, key: Key): boolean {
-  if (
-    key.ctrl ||
-    key.meta ||
-    key.escape ||
-    key.return ||
-    key.tab ||
-    key.backspace ||
-    key.delete ||
-    key.upArrow ||
-    key.downArrow ||
-    key.leftArrow ||
-    key.rightArrow ||
-    key.pageUp ||
-    key.pageDown ||
-    key.home ||
-    key.end
-  ) {
-    return false
-  }
-  return input.length > 0 && !/^\s/.test(input) && !input.startsWith('\x1b')
+export function isNonSpacePrintable(
+  input: string,
+  key: KeyboardEvent,
+): boolean {
+  if (key.ctrl || key.meta) return false
+  if (NON_TEXT_KEY_NAMES.has(input)) return false
+  return input.length > 0 && !/^\s/.test(input)
+}
+
+/**
+ * True when the text starts with one of `.,?!:;)]`.
+ */
+export function startsWithClosingPunct(input: string): boolean {
+  return input.length > 0 && '.,?!:;)]'.includes(input.charAt(0))
 }
