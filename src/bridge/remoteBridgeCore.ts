@@ -939,7 +939,7 @@ export async function initEnvLessBridgeCore(
                 ? command
                 : undefined,
             tool_use_id: req.tool_use_id,
-            request_id: request.request_id,
+            request_id: request.request_id as string,
             input: req.input,
           }
         }
