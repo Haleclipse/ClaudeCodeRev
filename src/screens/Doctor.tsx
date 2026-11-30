@@ -247,7 +247,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   // Prompt asking Claude to fix the reported issues; null when there are none
   const fixPrompt = useMemo(
     () =>
-      buildDoctorFixPrompt(
+      buildFixPrompt(
         diagnostic,
         agentInfo,
         errorsExcludingMcp,
@@ -550,7 +550,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
  * Builds the "fix these issues" prompt from everything /doctor reports.
  * Returns null when there is nothing to fix.
  */
-function buildDoctorFixPrompt(
+export function buildFixPrompt(
   diagnostic: DiagnosticInfo | null,
   agentInfo: AgentInfo | null,
   settingsErrors: ValidationError[],

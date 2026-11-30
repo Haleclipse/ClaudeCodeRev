@@ -617,7 +617,7 @@ type SessionMirror = (filePath: string, entries: unknown[]) => void
  * Register a callback that receives the transcript entries after each write
  * (stream-json with --session-mirror emits them as transcript_mirror frames).
  */
-export function setSessionMirror(mirror: SessionMirror): void {
+export function addSessionMirror(mirror: SessionMirror): void {
   getProject().addMirror(mirror)
 }
 

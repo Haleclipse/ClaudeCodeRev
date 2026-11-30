@@ -283,7 +283,7 @@ import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
   getInitialSettings,
   getManagedSettingsKeysForLogging,
-  getPluginScopedSetting,
+  getSettingsAfterPluginLoad,
   getSettingsForSource,
   getSettingsWithErrors,
 } from './utils/settings/settings.js'
@@ -2806,7 +2806,7 @@ async function run(): Promise<CommanderCommand> {
       let mainThreadAgentDefinition = startupLoad.mainThreadAgentDefinition
       const { commands, agentDefinitions, cliAgents } = startupLoad
       // Look up main thread agent from CLI flag or settings
-      const agentSetting = agentCli ?? getPluginScopedSetting('agent')
+      const agentSetting = agentCli ?? getSettingsAfterPluginLoad('agent')
       if (!agentCli && agentSetting) {
         mainThreadAgentDefinition = findStartupAgent(
           agentDefinitions.activeAgents,

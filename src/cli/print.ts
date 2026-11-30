@@ -222,7 +222,7 @@ import {
   saveAiGeneratedTitle,
   restoreSessionMetadata,
   flushSessionStorage,
-  setSessionMirror,
+  addSessionMirror,
   searchSessionsByCustomTitle,
   getSessionIdFromLog,
   getCurrentSessionTitle,
@@ -1146,7 +1146,7 @@ function runHeadlessStreaming(
   // SDK sessionStore: mirror every transcript write onto stdout so the
   // parent process can hand the entries to its SessionStore adapter.
   if (options.outputFormat === 'stream-json' && options.sessionMirror) {
-    setSessionMirror((filePath, entries) => {
+    addSessionMirror((filePath, entries) => {
       void structuredIO.write({ type: 'transcript_mirror', filePath, entries })
     })
   }

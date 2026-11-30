@@ -880,7 +880,7 @@ export const getSettings_DEPRECATED = getInitialSettings
  * tengu_plugin_settings_premature_read when the plugin settings base has not
  * been set yet.
  */
-export function getPluginScopedSetting<K extends keyof SettingsJson>(
+export function getSettingsAfterPluginLoad<K extends keyof SettingsJson>(
   key: K,
 ): SettingsJson[K] {
   if (!isPluginSettingsBaseSet()) {
