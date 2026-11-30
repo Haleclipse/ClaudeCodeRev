@@ -2,8 +2,8 @@ import { basename, sep } from 'path'
 import React, { type ReactNode } from 'react'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import { Text } from '../../ink.js'
+import { uniq } from '../../utils/array.js'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
-import { permissionRuleExtractPrefix } from '../../utils/permissions/shellRuleMatching.js'
 
 function commandListDisplay(commands: string[]): ReactNode {
   switch (commands.length) {
@@ -101,16 +101,16 @@ export function generateShellSuggestionsLabel(
     .filter(p => p)
 
   // Extract shell command prefixes, optionally transforming for display
-  const shellCommands = [
-    ...new Set(
-      shellRules.flatMap(rule => {
-        if (!rule.ruleContent) return []
-        const command =
-          permissionRuleExtractPrefix(rule.ruleContent) ?? rule.ruleContent
-        return commandTransform ? commandTransform(command) : command
-      }),
-    ),
-  ]
+  const shellCommands = uniq(
+    shellRules.flatMap(rule => {
+      if (!rule.ruleContent) return []
+      const command =
+        rule.ruleContent.endsWith(':*') || rule.ruleContent.endsWith(' *')
+          ? rule.ruleContent.slice(0, -2)
+          : rule.ruleContent
+      return commandTransform ? commandTransform(command) : command
+    }),
+  )
 
   // Check what we have
   const hasDirectories = directories.length > 0

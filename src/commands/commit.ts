@@ -4,9 +4,9 @@ import { executeShellCommandsInPrompt } from '../utils/promptShellExecution.js'
 import { getUndercoverInstructions, isUndercover } from '../utils/undercover.js'
 
 const ALLOWED_TOOLS = [
-  'Bash(git add:*)',
-  'Bash(git status:*)',
-  'Bash(git commit:*)',
+  'Bash(git add *)',
+  'Bash(git status *)',
+  'Bash(git commit *)',
 ]
 
 function getPromptContent(): string {

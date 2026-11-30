@@ -231,7 +231,7 @@ Generate the guide immediately, then ask for revisions. Don't wait for answers f
 
    Apply any edits they come back with to the file.`
 
-const ALLOWED_TOOLS = ['Edit(ONBOARDING.md)', 'Bash(ls:*)']
+const ALLOWED_TOOLS = ['Edit(ONBOARDING.md)', 'Bash(ls *)']
 
 const teamOnboarding = {
   type: 'prompt',

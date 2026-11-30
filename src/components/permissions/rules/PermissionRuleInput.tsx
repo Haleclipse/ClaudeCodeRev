@@ -79,7 +79,7 @@ export function PermissionRuleInput({
             <Text bold>
               {permissionRuleValueToString({
                 toolName: BashTool.name,
-                ruleContent: 'ls:*',
+                ruleContent: 'ls *',
               })}
             </Text>
           </Text>

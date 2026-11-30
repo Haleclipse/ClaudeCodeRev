@@ -128,17 +128,13 @@ export function isDangerousBashPermission(
     }
 
     // Prefix syntax: "python:*" allows any python command
-    if (content === `${lowerPattern}:*`) {
+    // Wildcard with space: "python *" would match "python script.py"
+    if (content === `${lowerPattern}:*` || content === `${lowerPattern} *`) {
       return true
     }
 
     // Wildcard at end: "python*" matches python, python3, etc.
     if (content === `${lowerPattern}*`) {
-      return true
-    }
-
-    // Wildcard with space: "python *" would match "python script.py"
-    if (content === `${lowerPattern} *`) {
       return true
     }
 

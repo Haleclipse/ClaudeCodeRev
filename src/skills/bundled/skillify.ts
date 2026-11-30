@@ -140,7 +140,7 @@ IMPORTANT: see the next section below for the per-step annotations you can optio
 - Keep simple skills simple -- a 2-step skill doesn't need annotations on every step
 
 **Frontmatter rules:**
-- \`allowed-tools\`: Minimum permissions needed (use patterns like \`Bash(gh:*)\` not \`Bash\`)
+- \`allowed-tools\`: Minimum permissions needed (use patterns like \`Bash(gh *)\` not \`Bash\`)
 - \`context\`: Only set \`context: fork\` for self-contained skills that don't need mid-process user input.
 - \`when_to_use\` is CRITICAL -- tells the model when to auto-invoke. Start with "Use when..." and include trigger phrases. Example: "Use when the user wants to cherry-pick a PR to a release branch. Examples: 'cherry-pick to release', 'CP this PR', 'hotfix'."
 - \`arguments\` and \`argument-hint\`: Only include if the skill takes parameters. Use \`$name\` in the body for substitution.
