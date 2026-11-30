@@ -210,7 +210,9 @@ export function Config({
   const [scrollOffset, setScrollOffset] = useState(0)
   const [isSearchMode, setIsSearchMode] = useState(true)
   const isTerminalFocused = useTerminalFocus()
-  const { rows } = useTerminalSize()
+  const { rows, columns } = useTerminalSize()
+  // Label column shrinks on narrow terminals so the value column keeps room
+  const labelWidth = Math.min(44, Math.max(14, columns - 16))
   // contentHeight is set by Settings.tsx (same value passed to Tabs to fix
   // pane height across all tabs — prevents layout jank when switching).
   // Reserve ~10 rows for chrome (search box, gaps, footer, scroll hints).
@@ -511,7 +513,7 @@ export function Config({
           },
         ]
       : []),
-    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', false)
+    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true)
       ? [
           {
             id: 'awaySummaryEnabled',
@@ -784,6 +786,23 @@ export function Config({
               })
             },
           },
+          {
+            id: 'autoScrollEnabled',
+            label: 'Auto-scroll',
+            value: globalConfig.autoScrollEnabled,
+            type: 'boolean' as const,
+            onChange(autoScrollEnabled: boolean) {
+              saveGlobalConfig(current => ({ ...current, autoScrollEnabled }))
+              setGlobalConfig({ ...getGlobalConfig(), autoScrollEnabled })
+              logEvent('tengu_config_changed', {
+                setting:
+                  'autoScrollEnabled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                value: String(
+                  autoScrollEnabled,
+                ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              })
+            },
+          },
         ]
       : []),
     // autoUpdates setting is hidden - use DISABLE_AUTOUPDATER env var to control
@@ -979,6 +998,19 @@ export function Config({
           mode: value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           source:
             'config_panel' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      },
+    },
+    {
+      id: 'externalEditorContext',
+      label: 'Show last response in external editor',
+      value: globalConfig.externalEditorContext ?? false,
+      type: 'boolean' as const,
+      onChange(externalEditorContext: boolean) {
+        saveGlobalConfig(current => ({ ...current, externalEditorContext }))
+        setGlobalConfig({ ...getGlobalConfig(), externalEditorContext })
+        logEvent('tengu_external_editor_context_changed', {
+          enabled: externalEditorContext,
         })
       },
     },
@@ -1447,6 +1479,13 @@ export function Config({
     ) {
       formattedChanges.push(
         `${globalConfig.autoCompactEnabled ? 'Enabled' : 'Disabled'} auto-compact`,
+      )
+    }
+    if (
+      globalConfig.autoScrollEnabled !== initialConfig.current.autoScrollEnabled
+    ) {
+      formattedChanges.push(
+        `${globalConfig.autoScrollEnabled ? 'Enabled' : 'Disabled'} auto-scroll`,
       )
     }
     if (
@@ -2232,37 +2271,31 @@ export function Config({
                     return (
                       <React.Fragment key={setting.id}>
                         <Box>
-                          <Box width={44}>
-                            <Text color={isSelected ? 'suggestion' : undefined}>
+                          <Box width={labelWidth} flexShrink={0} marginRight={1}>
+                            <Text
+                              color={isSelected ? 'suggestion' : undefined}
+                              wrap="truncate-end"
+                            >
                               {isSelected ? figures.pointer : ' '}{' '}
                               {setting.label}
                             </Text>
                           </Box>
-                          <Box key={isSelected ? 'selected' : 'unselected'}>
+                          <Box
+                            key={isSelected ? 'selected' : 'unselected'}
+                            flexGrow={1}
+                            minWidth={0}
+                          >
                             {setting.type === 'boolean' ? (
-                              <>
-                                <Text
-                                  color={isSelected ? 'suggestion' : undefined}
-                                >
-                                  {setting.value.toString()}
-                                </Text>
-                                {showThinkingWarning &&
-                                  setting.id === 'thinkingEnabled' && (
-                                    <Text color="warning">
-                                      {' '}
-                                      Changing thinking mode mid-conversation
-                                      will increase latency and may reduce
-                                      quality.
-                                    </Text>
-                                  )}
-                                {(setting.id === 'inputNeededNotifEnabled' ||
-                                  setting.id === 'agentPushNotifEnabled') && (
-                                  <PushNotifSettingExtra />
-                                )}
-                              </>
+                              <Text
+                                color={isSelected ? 'suggestion' : undefined}
+                                wrap="truncate-end"
+                              >
+                                {setting.value.toString()}
+                              </Text>
                             ) : setting.id === 'theme' ? (
                               <Text
                                 color={isSelected ? 'suggestion' : undefined}
+                                wrap="truncate-end"
                               >
                                 {THEME_LABELS[setting.value.toString()] ??
                                   setting.value.toString()}
@@ -2270,6 +2303,7 @@ export function Config({
                             ) : setting.id === 'notifChannel' ? (
                               <Text
                                 color={isSelected ? 'suggestion' : undefined}
+                                wrap="truncate-end"
                               >
                                 <NotifChannelLabel
                                   value={setting.value.toString()}
@@ -2278,6 +2312,7 @@ export function Config({
                             ) : setting.id === 'defaultPermissionMode' ? (
                               <Text
                                 color={isSelected ? 'suggestion' : undefined}
+                                wrap="truncate-end"
                               >
                                 {permissionModeTitle(
                                   setting.value as PermissionMode,
@@ -2285,12 +2320,11 @@ export function Config({
                               </Text>
                             ) : setting.id === 'autoUpdatesChannel' &&
                               autoUpdaterDisabledReason ? (
-                              <Box flexDirection="column">
-                                <Text
-                                  color={isSelected ? 'suggestion' : undefined}
-                                >
-                                  disabled
-                                </Text>
+                              <Text
+                                color={isSelected ? 'suggestion' : undefined}
+                                wrap="truncate-end"
+                              >
+                                disabled{' '}
                                 <Text dimColor>
                                   (
                                   {formatAutoUpdaterDisabledReason(
@@ -2298,16 +2332,30 @@ export function Config({
                                   )}
                                   )
                                 </Text>
-                              </Box>
+                              </Text>
                             ) : (
                               <Text
                                 color={isSelected ? 'suggestion' : undefined}
+                                wrap="truncate-end"
                               >
                                 {setting.value.toString()}
                               </Text>
                             )}
                           </Box>
                         </Box>
+                        {(setting.id === 'inputNeededNotifEnabled' ||
+                          setting.id === 'agentPushNotifEnabled') && (
+                          <PushNotifSettingExtra />
+                        )}
+                        {showThinkingWarning &&
+                          setting.id === 'thinkingEnabled' && (
+                            <Box paddingLeft={2}>
+                              <Text color="warning">
+                                Changing thinking mode mid-conversation will
+                                increase latency and may reduce quality.
+                              </Text>
+                            </Box>
+                          )}
                       </React.Fragment>
                     )
                   })}
