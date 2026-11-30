@@ -408,6 +408,7 @@ import {
   applyAttributionOpToState,
   incrementPromptCount,
 } from '../utils/commitAttribution.js'
+import '../utils/attributionHooks.js'
 import {
   computeStandaloneAgentContext,
   restoreAgentFromSession,

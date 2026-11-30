@@ -225,6 +225,7 @@ import {
   getCurrentSessionTitle,
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
+import 'src/utils/attributionHooks.js'
 import {
   setupSdkMcpClients,
   connectToServer,
