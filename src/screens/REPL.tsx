@@ -384,7 +384,10 @@ import {
   extractReadFilesFromMessages,
   extractBashToolsFromMessages,
 } from '../utils/queryHelpers.js'
-import { resetMicrocompactState } from '../services/compact/microCompact.js'
+import {
+  applyClearedToolResults,
+  resetMicrocompactState,
+} from '../services/compact/microCompact.js'
 import { runPostCompactCleanup } from '../services/compact/postCompactCleanup.js'
 import {
   provisionContentReplacementState,
@@ -3494,6 +3497,9 @@ export function REPL({
             if (updated === prev.attribution) return prev
             return { ...prev, attribution: updated }
           })
+        },
+        applyHintClears(ids) {
+          setMessages(prev => applyClearedToolResults(prev, ids))
         },
         openMessageSelector: () => {
           if (!disabled) {
