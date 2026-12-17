@@ -385,7 +385,7 @@ export type UltrareviewLaunchResult =
  */
 export async function launchUltrareviewFromSdk(
   args: string,
-  { confirm, context }: { confirm: boolean; context: ToolUseContext },
+  options: { confirm: boolean; context: ToolUseContext },
 ): Promise<UltrareviewLaunchResult> {
   if (!isUltrareviewEnabled()) {
     return { status: 'error', message: 'Ultrareview is currently unavailable.' }
@@ -411,7 +411,7 @@ export async function launchUltrareviewFromSdk(
   }
   if (gate.kind === 'needs-confirm') {
     logEvent('tengu_review_overage_dialog_shown', {})
-    if (!confirm) {
+    if (!options.confirm) {
       return {
         status: 'needs-confirm',
         body: gate.body,
@@ -422,7 +422,7 @@ export async function launchUltrareviewFromSdk(
   }
   const result = await launchRemoteReview(
     resolved.scope,
-    context,
+    options.context,
     gate.billingNote,
   )
   if (!result?.launched) {
