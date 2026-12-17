@@ -10,6 +10,7 @@ import {
 import { getModelStrings } from './modelStrings.js'
 import {
   COST_TIER_3_15,
+  COST_TIER_5_25,
   COST_HAIKU_35,
   COST_HAIKU_45,
   formatModelPricing,
@@ -132,13 +133,27 @@ function getOpus41Option(): ModelOption {
   }
 }
 
-function getOpus46Option(fastMode = false): ModelOption {
+function getOpus46Option(
+  fastMode = false,
+  includePricing = true,
+): ModelOption {
+  return {
+    value: !isFirstPartyLikeProvider()
+      ? getModelStrings().opus46
+      : 'claude-opus-4-6',
+    label: 'Opus 4.6',
+    description: `Opus 4.6 · Most capable for complex work${includePricing ? getOpus46PricingSuffix(fastMode) : ''}`,
+    descriptionForModel: 'Opus 4.6 - most capable for complex work',
+  }
+}
+
+function getOpus47Option(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
-    value: is3P ? getModelStrings().opus46 : 'opus',
+    value: is3P ? getModelStrings().opus47 : 'opus',
     label: 'Opus',
-    description: `Opus 4.6 · Most capable for complex work${getOpus46PricingSuffix(fastMode)}`,
-    descriptionForModel: 'Opus 4.6 - most capable for complex work',
+    description: `Opus 4.7 · Most capable for complex work${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
+    descriptionForModel: 'Opus 4.7 - most capable for complex work',
   }
 }
 
@@ -153,14 +168,29 @@ export function getSonnet46_1MOption(): ModelOption {
   }
 }
 
-export function getOpus46_1MOption(fastMode = false): ModelOption {
-  const is3P = !isFirstPartyLikeProvider()
+export function getOpus46_1MOption(
+  fastMode = false,
+  includePricing = true,
+): ModelOption {
   return {
-    value: is3P ? getModelStrings().opus46 + '[1m]' : 'opus[1m]',
-    label: 'Opus (1M context)',
-    description: `Opus 4.6 for long sessions${getOpus46PricingSuffix(fastMode)}`,
+    value: !isFirstPartyLikeProvider()
+      ? getModelStrings().opus46 + '[1m]'
+      : 'claude-opus-4-6[1m]',
+    label: 'Opus 4.6 (1M context)',
+    description: `Opus 4.6 for long sessions${includePricing ? getOpus46PricingSuffix(fastMode) : ''}`,
     descriptionForModel:
       'Opus 4.6 with 1M context window - for long sessions with large codebases',
+  }
+}
+
+function getOpus47_1MOption(): ModelOption {
+  const is3P = !isFirstPartyLikeProvider()
+  return {
+    value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
+    label: 'Opus (1M context)',
+    description: `Opus 4.7 for long sessions${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
+    descriptionForModel:
+      'Opus 4.7 with 1M context window - for long sessions with large codebases',
   }
 }
 
@@ -221,11 +251,12 @@ function getProOpusUsageSuffix(): string {
   return ''
 }
 
-function getMaxOpusOption(fastMode = false): ModelOption {
+function getMaxOpusOption(showPricing = false): ModelOption {
+  const is3P = !isFirstPartyLikeProvider()
   return {
     value: 'opus',
     label: 'Opus',
-    description: `Opus 4.6 · Most capable for complex work${getProOpusUsageSuffix()}${fastMode ? getOpus46PricingSuffix(true) : ''}`,
+    description: `Opus 4.7 · Most capable for complex work${getProOpusUsageSuffix()}${is3P || !showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
   }
 }
 
@@ -235,27 +266,29 @@ export function getMaxSonnet46_1MOption(): ModelOption {
   return {
     value: 'sonnet[1m]',
     label: 'Sonnet (1M context)',
-    description: `Sonnet 4.6 with 1M context${billingInfo}${is3P ? '' : ` · ${formatModelPricing(COST_TIER_3_15)}`}`,
+    description: `Sonnet 4.6 with 1M context${billingInfo}${!(billingInfo !== '' && !is3P) ? '' : ` · ${formatModelPricing(COST_TIER_3_15)}`}`,
   }
 }
 
-export function getMaxOpus46_1MOption(fastMode = false): ModelOption {
+export function getMaxOpus46_1MOption(): ModelOption {
+  const is3P = !isFirstPartyLikeProvider()
   const billingInfo = isClaudeAISubscriber() ? ' · Billed as extra usage' : ''
+  const showPricing = billingInfo !== '' && !is3P
   return {
     value: 'opus[1m]',
     label: 'Opus (1M context)',
-    description: `Opus 4.6 with 1M context${getProOpusUsageSuffix()}${billingInfo}${getOpus46PricingSuffix(fastMode)}`,
+    description: `Opus 4.7 with 1M context${getProOpusUsageSuffix()}${billingInfo}${!showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
   }
 }
 
-function getMergedOpus1MOption(fastMode = false): ModelOption {
+function getMergedOpus1MOption(showPricing = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
-    value: is3P ? getModelStrings().opus46 + '[1m]' : 'opus[1m]',
+    value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
     label: 'Opus (1M context)',
-    description: `Opus 4.6 with 1M context · Most capable for complex work${getProOpusUsageSuffix()}${!is3P && fastMode ? getOpus46PricingSuffix(fastMode) : ''}`,
+    description: `Opus 4.7 with 1M context · Most capable for complex work${getProOpusUsageSuffix()}${is3P || !showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel:
-      'Opus 4.6 with 1M context - most capable for complex work',
+      'Opus 4.7 with 1M context - most capable for complex work',
   }
 }
 
@@ -275,7 +308,7 @@ function getOpusPlanOption(): ModelOption {
   return {
     value: 'opusplan',
     label: 'Opus Plan Mode',
-    description: 'Use Opus 4.6 in plan mode, Sonnet 4.6 otherwise',
+    description: 'Use Opus in plan mode, Sonnet otherwise',
   }
 }
 
@@ -305,7 +338,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
       // Max and Team Premium users: Opus is default, show Sonnet as alternative
       const premiumOptions = [getDefaultOptionForUser(fastMode)]
       if (!isOpus1mMergeEnabled() && checkOpus1mAccess()) {
-        premiumOptions.push(getMaxOpus46_1MOption(fastMode))
+        premiumOptions.push(getMaxOpus46_1MOption())
       }
 
       premiumOptions.push(MaxSonnet46Option)
@@ -324,11 +357,11 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     }
 
     if (isOpus1mMergeEnabled()) {
-      standardOptions.push(getMergedOpus1MOption(fastMode))
+      standardOptions.push(getMergedOpus1MOption(false))
     } else {
-      standardOptions.push(getMaxOpusOption(fastMode))
+      standardOptions.push(getMaxOpusOption(false))
       if (checkOpus1mAccess()) {
-        standardOptions.push(getMaxOpus46_1MOption(fastMode))
+        standardOptions.push(getMaxOpus46_1MOption())
       }
     }
 
@@ -336,25 +369,25 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return standardOptions
   }
 
-  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.6 + Opus 1M + Haiku
+  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.7 + Opus 1M + Haiku
   if (isFirstPartyLikeProvider()) {
     const payg1POptions = [getDefaultOptionForUser(fastMode)]
     if (checkSonnet1mAccess()) {
       payg1POptions.push(getSonnet46_1MOption())
     }
     if (isOpus1mMergeEnabled()) {
-      payg1POptions.push(getMergedOpus1MOption(fastMode))
+      payg1POptions.push(getMergedOpus1MOption(true))
     } else {
-      payg1POptions.push(getOpus46Option(fastMode))
+      payg1POptions.push(getOpus47Option())
       if (checkOpus1mAccess()) {
-        payg1POptions.push(getOpus46_1MOption(fastMode))
+        payg1POptions.push(getOpus47_1MOption())
       }
     }
     payg1POptions.push(getHaiku45Option())
     return payg1POptions
   }
 
-  // PAYG 3P: Default (Sonnet 4.5) + Sonnet (3P custom) or Sonnet 4.6/1M + Opus (3P custom) or Opus 4.1/Opus 4.6/Opus1M + Haiku + Opus 4.1
+  // PAYG 3P: Default (Sonnet 4.5) + Sonnet (3P custom) or Sonnet 4.6/1M + Opus (3P custom) or Opus 4.1/Opus 4.7/Opus1M/Opus 4.6 + Haiku + Opus 4.1
   const payg3pOptions = [getDefaultOptionForUser(fastMode)]
 
   const customSonnet = getCustomSonnetOption()
@@ -372,9 +405,13 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
   if (customOpus !== undefined) {
     payg3pOptions.push(customOpus)
   } else {
-    // Add Opus 4.1, Opus 4.6 and Opus 4.6 1M
+    // Add Opus 4.1, Opus 4.7 and Opus 4.7 1M, then Opus 4.6 and Opus 4.6 1M
     payg3pOptions.push(getOpus41Option()) // This is the default opus
-    payg3pOptions.push(getOpus46Option(fastMode))
+    payg3pOptions.push(getOpus47Option())
+    if (checkOpus1mAccess()) {
+      payg3pOptions.push(getOpus47_1MOption())
+    }
+    payg3pOptions.push(getOpus46Option(fastMode, false))
     if (checkOpus1mAccess()) {
       payg3pOptions.push(getOpus46_1MOption(fastMode))
     }
@@ -527,12 +564,25 @@ export function getModelOptions(fastMode = false): ModelOption[] {
   } else if (customModel === 'opus' && isFirstPartyLikeProvider()) {
     return filterModelOptionsByAllowlist([
       ...options,
-      getMaxOpusOption(fastMode),
+      getMaxOpusOption(false),
     ])
   } else if (customModel === 'opus[1m]' && isFirstPartyLikeProvider()) {
     return filterModelOptionsByAllowlist([
       ...options,
-      getMergedOpus1MOption(fastMode),
+      getMergedOpus1MOption(false),
+    ])
+  } else if (customModel === 'claude-opus-4-6' && isFirstPartyLikeProvider()) {
+    return filterModelOptionsByAllowlist([
+      ...options,
+      getOpus46Option(fastMode, false),
+    ])
+  } else if (
+    customModel === 'claude-opus-4-6[1m]' &&
+    isFirstPartyLikeProvider()
+  ) {
+    return filterModelOptionsByAllowlist([
+      ...options,
+      getOpus46_1MOption(fastMode, false),
     ])
   } else {
     // Try to show a human-readable label for known Anthropic models, with an
