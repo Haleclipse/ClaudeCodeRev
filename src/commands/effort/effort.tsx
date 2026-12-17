@@ -6,6 +6,7 @@ import {
 } from '../../services/analytics/index.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
+import { saveGlobalConfig } from '../../utils/config.js'
 import {
   type EffortValue,
   getDisplayedEffortLevel,
@@ -39,6 +40,11 @@ function setEffortValue(effortValue: EffortValue): EffortCommandResult {
     effort:
       effortValue as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  saveGlobalConfig(current =>
+    current.unpinOpus47LaunchEffort
+      ? current
+      : { ...current, unpinOpus47LaunchEffort: true },
+  )
 
   // Env var wins at resolveAppliedEffort time. Only flag it when it actually
   // conflicts — if env matches what the user just asked for, the outcome is
@@ -96,6 +102,11 @@ function unsetEffortLevel(): EffortCommandResult {
     effort:
       'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
+  saveGlobalConfig(current =>
+    current.unpinOpus47LaunchEffort
+      ? current
+      : { ...current, unpinOpus47LaunchEffort: true },
+  )
   // env=auto/unset (null) matches what /effort auto asks for, so only warn
   // when env is pinning a specific level that will keep overriding.
   const envOverride = getEffortEnvOverride()
@@ -120,7 +131,7 @@ export function executeEffort(args: string): EffortCommandResult {
 
   if (!isEffortLevel(normalized)) {
     return {
-      message: `Invalid argument: ${args}. Valid options are: low, medium, high, max, auto`,
+      message: `Invalid argument: ${args}. Valid options are: low, medium, high, xhigh, max, auto`,
     }
   }
 

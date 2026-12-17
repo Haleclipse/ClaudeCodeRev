@@ -111,7 +111,7 @@ import {
   saveGlobalConfig,
 } from './utils/config.js'
 import { seedEarlyInput, stopCapturingEarlyInput } from './utils/earlyInput.js'
-import { getInitialEffortSetting, parseEffortValue } from './utils/effort.js'
+import { resolveEffortFlag } from './utils/effort.js'
 import {
   getInitialFastModeSetting,
   isFastModeEnabled,
@@ -1628,10 +1628,10 @@ async function run(): Promise<CommanderCommand> {
     .addOption(
       new Option(
         '--effort <level>',
-        `Effort level for the current session (low, medium, high, max)`,
+        `Effort level for the current session (low, medium, high, xhigh, max)`,
       ).argParser((rawValue: string) => {
         const value = rawValue.toLowerCase()
-        const allowed = ['low', 'medium', 'high', 'max']
+        const allowed = ['low', 'medium', 'high', 'xhigh', 'max']
         if (!allowed.includes(value)) {
           throw new InvalidArgumentError(
             `It must be one of: ${allowed.join(', ')}`,
@@ -3524,8 +3524,7 @@ async function run(): Promise<CommanderCommand> {
             tools: mcpTools,
           },
           toolPermissionContext,
-          effortValue:
-            parseEffortValue(options.effort) ?? getInitialEffortSetting(),
+          effortValue: resolveEffortFlag(options.effort),
           // options.autocompact is an ANT-ONLY flag; external builds fall
           // through to settings.autoCompactWindow.
           autoCompactWindow:
@@ -3853,8 +3852,7 @@ async function run(): Promise<CommanderCommand> {
         initialMessage: inputPrompt
           ? { message: createUserMessage({ content: String(inputPrompt) }) }
           : null,
-        effortValue:
-          parseEffortValue(options.effort) ?? getInitialEffortSetting(),
+        effortValue: resolveEffortFlag(options.effort),
         autoCompactWindow:
           (options as { autocompact?: number }).autocompact ??
           getInitialSettings().autoCompactWindow,

@@ -15,16 +15,19 @@ import {
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
+import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import {
   convertEffortValueToLevel,
   type EffortLevel,
   getDefaultEffortForModel,
   modelSupportsEffort,
   modelSupportsMaxEffort,
+  modelSupportsXhighEffort,
   resolvePickerEffortPersistence,
   toPersistableEffort,
 } from '../utils/effort.js'
 import {
+  getCanonicalName,
   getDefaultMainLoopModel,
   type ModelSetting,
   modelDisplayString,
@@ -144,11 +147,24 @@ export function ModelPicker({
   const focusedSupportsMax = focusedModel
     ? modelSupportsMaxEffort(focusedModel)
     : false
+  const focusedSupportsXhigh = focusedModel
+    ? modelSupportsXhighEffort(focusedModel)
+    : false
   const focusedDefaultEffort = getDefaultEffortLevelForOption(focusedValue)
-  // Clamp display when 'max' is selected but the focused model doesn't support it.
+  const focusedIsLaunchDefault =
+    !hasToggledEffort &&
+    !!focusedModel &&
+    getCanonicalName(focusedModel).includes('opus-4-7') &&
+    !getGlobalConfig().unpinOpus47LaunchEffort
+  // Clamp display when 'max' or 'xhigh' is selected but the focused model
+  // doesn't support it.
   // resolveAppliedEffort() does the same downgrade at API-send time.
-  const displayEffort =
-    effort === 'max' && !focusedSupportsMax ? 'high' : effort
+  const displayEffort = focusedIsLaunchDefault
+    ? 'xhigh'
+    : (effort === 'max' && !focusedSupportsMax) ||
+        (effort === 'xhigh' && !focusedSupportsXhigh)
+      ? 'high'
+      : effort
 
   const handleFocus = useCallback(
     (value: string) => {
@@ -166,14 +182,21 @@ export function ModelPicker({
       if (!focusedSupportsEffort) return
       setEffort(prev =>
         cycleEffortLevel(
-          prev ?? focusedDefaultEffort,
+          focusedIsLaunchDefault ? 'xhigh' : (prev ?? focusedDefaultEffort),
           direction,
           focusedSupportsMax,
+          focusedSupportsXhigh,
         ),
       )
       setHasToggledEffort(true)
     },
-    [focusedSupportsEffort, focusedSupportsMax, focusedDefaultEffort],
+    [
+      focusedSupportsEffort,
+      focusedSupportsMax,
+      focusedSupportsXhigh,
+      focusedDefaultEffort,
+      focusedIsLaunchDefault,
+    ],
   )
 
   useKeybindings(
@@ -189,7 +212,7 @@ export function ModelPicker({
       effort:
         effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
-    if (!skipSettingsWrite) {
+    if (!skipSettingsWrite && hasToggledEffort) {
       // Prior comes from userSettings on disk — NOT merged settings (which
       // includes project/policy layers that must not leak into the user's
       // global ~/.claude/settings.json), and NOT AppState.effortValue (which
@@ -205,6 +228,11 @@ export function ModelPicker({
       if (persistable !== undefined) {
         updateSettingsForSource('userSettings', { effortLevel: persistable })
       }
+      saveGlobalConfig(current =>
+        current.unpinOpus47LaunchEffort
+          ? current
+          : { ...current, unpinOpus47LaunchEffort: true },
+      )
       setAppState(prev => ({ ...prev, effortValue: effortLevel }))
     }
 
@@ -262,7 +290,8 @@ export function ModelPicker({
           {focusedSupportsEffort ? (
             <Text dimColor>
               <EffortLevelIndicator effort={displayEffort} />{' '}
-              {capitalize(displayEffort)} effort
+              {displayEffort === 'xhigh' ? 'xHigh' : capitalize(displayEffort)}{' '}
+              effort
               {displayEffort === focusedDefaultEffort ? ` (default)` : ``}{' '}
               <Text color="subtle">
                 <KeyboardShortcutHint
@@ -350,10 +379,11 @@ function cycleEffortLevel(
   current: EffortLevel,
   direction: 'left' | 'right',
   includeMax: boolean,
+  includeXhigh: boolean,
 ): EffortLevel {
-  const levels: EffortLevel[] = includeMax
-    ? ['low', 'medium', 'high', 'max']
-    : ['low', 'medium', 'high']
+  const levels: EffortLevel[] = ['low', 'medium', 'high']
+  if (includeXhigh) levels.push('xhigh')
+  if (includeMax) levels.push('max')
   // If the current level isn't in the cycle (e.g. 'max' after switching to a
   // non-Opus model), clamp to 'high'.
   const idx = levels.indexOf(current)
@@ -367,8 +397,5 @@ function cycleEffortLevel(
 
 function getDefaultEffortLevelForOption(value?: string): EffortLevel {
   const resolved = resolveOptionModel(value) ?? getDefaultMainLoopModel()
-  const defaultValue = getDefaultEffortForModel(resolved)
-  return defaultValue !== undefined
-    ? convertEffortValueToLevel(defaultValue)
-    : 'high'
+  return convertEffortValueToLevel(getDefaultEffortForModel(resolved))
 }

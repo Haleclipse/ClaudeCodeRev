@@ -3,6 +3,7 @@ import { clearCommandMemoizationCaches } from '../../commands.js'
 import { isAwaySummaryEnabled } from '../../services/awaySummary.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import type { ToolPermissionContext } from '../../Tool.js'
+import { saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { updateHooksConfigSnapshot } from '../hooks/hooksConfigSnapshot.js'
 import { expandPath } from '../path.js'
@@ -104,6 +105,13 @@ export function applySettingsChange(
     const newEffort = newSettings.effortLevel
     const effortChanged = prevEffort !== newEffort
     const awaySummaryEnabled = isAwaySummaryEnabled()
+    if (effortChanged) {
+      saveGlobalConfig(current =>
+        current.unpinOpus47LaunchEffort
+          ? current
+          : { ...current, unpinOpus47LaunchEffort: true },
+      )
+    }
 
     return {
       ...prev,
