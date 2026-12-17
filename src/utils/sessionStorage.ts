@@ -101,6 +101,7 @@ import {
   LITE_READ_BUF_SIZE,
   readHeadAndTail,
   SKIP_PRECOMPACT_THRESHOLD,
+  writeJsonlEntries,
 } from './sessionStoragePortable.js'
 import { createSignal } from './signal.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
@@ -1765,10 +1766,9 @@ export async function hydrateRemoteSession(
 
     const sessionFile = getTranscriptPathForSession(sessionId)
 
-    // Replace local logs with remote logs. writeFile truncates, so no
-    // unlink is needed; an empty remoteLogs array produces an empty file.
-    const content = remoteLogs.map(e => jsonStringify(e) + '\n').join('')
-    await writeFile(sessionFile, content, { encoding: 'utf8', mode: 0o600 })
+    // Replace local logs with remote logs; an empty remoteLogs array
+    // produces an empty file.
+    await writeJsonlEntries(sessionFile, remoteLogs)
 
     logForDebugging(`Hydrated ${remoteLogs.length} entries from remote`)
     return remoteLogs.length > 0
@@ -1819,8 +1819,7 @@ export async function hydrateFromCCRv2InternalEvents(
 
     // Write foreground transcript
     const sessionFile = getTranscriptPathForSession(sessionId)
-    const fgContent = events.map(e => jsonStringify(e.payload) + '\n').join('')
-    await writeFile(sessionFile, fgContent, { encoding: 'utf8', mode: 0o600 })
+    await writeJsonlEntries(sessionFile, events.map(e => e.payload))
 
     logForDebugging(
       `Hydrated ${events.length} foreground entries from CCR v2 internal events`,
@@ -1850,13 +1849,7 @@ export async function hydrateFromCCRv2InternalEvents(
         for (const [agentId, entries] of byAgent) {
           const agentFile = getAgentTranscriptPath(asAgentId(agentId))
           await mkdir(dirname(agentFile), { recursive: true, mode: 0o700 })
-          const agentContent = entries
-            .map(p => jsonStringify(p) + '\n')
-            .join('')
-          await writeFile(agentFile, agentContent, {
-            encoding: 'utf8',
-            mode: 0o600,
-          })
+          await writeJsonlEntries(agentFile, entries)
         }
 
         logForDebugging(

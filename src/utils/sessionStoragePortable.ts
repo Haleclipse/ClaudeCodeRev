@@ -7,6 +7,8 @@
  */
 
 import type { UUID } from 'crypto'
+import { once } from 'events'
+import { createWriteStream } from 'fs'
 import { open as fsOpen, readdir, realpath, stat } from 'fs/promises'
 import { join } from 'path'
 import { getClaudeConfigHomeDir } from './envUtils.js'
@@ -204,6 +206,30 @@ export function extractFirstPromptFromHead(head: string): string {
   }
   if (commandFallback) return commandFallback
   return ''
+}
+
+/**
+ * Writes entries to `path` as JSONL (one JSON.stringify(entry) + '\n' per
+ * entry) through a write stream with mode 0o600, waiting for 'drain' when the
+ * stream's buffer is full. Destroys the stream and rethrows on error.
+ */
+export async function writeJsonlEntries(
+  path: string,
+  entries: Iterable<unknown>,
+): Promise<void> {
+  const stream = createWriteStream(path, { mode: 0o600 })
+  try {
+    for (const entry of entries) {
+      if (!stream.write(JSON.stringify(entry) + '\n')) {
+        await once(stream, 'drain')
+      }
+    }
+    stream.end()
+    await once(stream, 'finish')
+  } catch (error) {
+    stream.destroy()
+    throw error
+  }
 }
 
 // ---------------------------------------------------------------------------
