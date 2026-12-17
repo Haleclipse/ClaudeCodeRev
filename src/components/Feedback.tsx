@@ -155,6 +155,38 @@ export function redactSensitiveInfo(text: string): string {
   return redacted
 }
 
+/**
+ * Applies redactSensitiveInfo to every string inside a JSON-like value. String
+ * values inside objects are redacted together with their key (`key: value`),
+ * so key-based patterns such as `api_key: xxx` match; the key prefix is then
+ * stripped again, or the value is redacted on its own when the prefix itself
+ * was rewritten.
+ */
+export function redactSensitiveInfoDeep<T>(value: T): T {
+  if (typeof value === 'string') {
+    return redactSensitiveInfo(value) as T
+  }
+  if (Array.isArray(value)) {
+    return value.map(redactSensitiveInfoDeep) as T
+  }
+  if (value !== null && typeof value === 'object') {
+    const result: Record<string, unknown> = {}
+    for (const [key, entry] of Object.entries(value)) {
+      if (typeof entry === 'string') {
+        const prefix = `${key}: `
+        const redacted = redactSensitiveInfo(prefix + entry)
+        result[key] = redacted.startsWith(prefix)
+          ? redacted.slice(prefix.length)
+          : redactSensitiveInfo(entry)
+      } else {
+        result[key] = redactSensitiveInfoDeep(entry)
+      }
+    }
+    return result as T
+  }
+  return value
+}
+
 // Get sanitized error logs with sensitive information redacted
 function getSanitizedErrorLogs(): Array<{
   error?: string

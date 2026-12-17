@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { readFile, stat } from 'fs/promises'
+import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type { Message } from '../../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
 import { buildChunkedContentPayload } from '../../utils/chunkedJsonPayload.js'
@@ -13,7 +14,8 @@ import {
   loadSubagentTranscripts,
   MAX_TRANSCRIPT_READ_BYTES,
 } from '../../utils/sessionStorage.js'
-import { redactSensitiveInfo } from '../Feedback.js'
+import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
+import { redactSensitiveInfo, redactSensitiveInfoDeep } from '../Feedback.js'
 
 // Fields serialized element by element (arrays) and entry by entry (objects of
 // arrays) when building the request body
@@ -36,6 +38,9 @@ export async function submitTranscriptShare(
   trigger: TranscriptShareTrigger,
   appearanceId: string,
 ): Promise<TranscriptShareResult> {
+  if (!isPolicyAllowed('allow_product_feedback')) {
+    return { success: false }
+  }
   try {
     logForDebugging('Collecting transcript for sharing', { level: 'info' })
 
@@ -62,16 +67,32 @@ export async function submitTranscriptShare(
       // File may not exist
     }
 
+    // Redact the raw JSONL line by line; a line that does not parse is
+    // redacted as plain text
+    const redactedTranscriptJsonl = rawTranscriptJsonl
+      ?.split('\n')
+      .map(line => {
+        if (!line) return line
+        try {
+          return jsonStringify(redactSensitiveInfoDeep(jsonParse(line)))
+        } catch {
+          return redactSensitiveInfo(line)
+        }
+      })
+      .join('\n')
+
     const data = {
-      trigger,
-      version: MACRO.VERSION,
-      platform: process.platform,
-      transcript,
-      subagentTranscripts:
-        Object.keys(subagentTranscripts).length > 0
-          ? subagentTranscripts
-          : undefined,
-      rawTranscriptJsonl,
+      ...redactSensitiveInfoDeep({
+        trigger,
+        version: MACRO.VERSION,
+        platform: process.platform,
+        transcript,
+        subagentTranscripts:
+          Object.keys(subagentTranscripts).length > 0
+            ? subagentTranscripts
+            : undefined,
+      }),
+      rawTranscriptJsonl: redactedTranscriptJsonl,
     }
 
     const body = buildChunkedContentPayload(
@@ -80,7 +101,6 @@ export async function submitTranscriptShare(
       TRANSCRIPT_RECORD_FIELDS,
       {
         extraOuterFields: { appearance_id: appearanceId },
-        transformInnerChunk: redactSensitiveInfo,
       },
     )
 

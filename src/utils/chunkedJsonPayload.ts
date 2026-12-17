@@ -14,8 +14,6 @@ class ChunkedBuffer {
 }
 
 type ChunkedContentPayloadOptions = {
-  /** Applied to each piece of the inner (escaped) JSON before it is encoded. */
-  transformInnerChunk?: (chunk: string) => string
   /** Extra fields serialized next to `content` in the outer object. */
   extraOuterFields?: Record<string, unknown>
 }
@@ -33,9 +31,8 @@ export function buildChunkedContentPayload(
   options?: ChunkedContentPayloadOptions,
 ): Buffer {
   const out = new ChunkedBuffer()
-  const transform = options?.transformInnerChunk ?? ((chunk: string) => chunk)
   const pushInner = (chunk: string) => {
-    if (chunk.length > 0) out.push(jsonStringify(transform(chunk)).slice(1, -1))
+    if (chunk.length > 0) out.push(jsonStringify(chunk).slice(1, -1))
   }
 
   out.push('{"content":"')
