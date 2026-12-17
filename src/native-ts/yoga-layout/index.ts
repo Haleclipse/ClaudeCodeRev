@@ -2132,7 +2132,8 @@ function computeFlexBasis(
     ? MeasureMode.Exactly
     : MeasureMode.Undefined
   if (!isDefined(crossConstraint) && isDefined(availableCross)) {
-    crossConstraint = availableCross
+    crossConstraint =
+      availableCross - childMarginForAxis(child, crossAxis(mainAxis), ownerWidth)
     crossConstraintMode =
       crossMode === MeasureMode.Exactly && isStretchAlign(child)
         ? MeasureMode.Exactly
@@ -2157,7 +2158,8 @@ function computeFlexBasis(
   let mainConstraint = NaN
   let mainConstraintMode: MeasureMode = MeasureMode.Undefined
   if (isMainRow && isDefined(availableMain) && hasMeasureFuncInSubtree(child)) {
-    mainConstraint = availableMain
+    mainConstraint =
+      availableMain - childMarginForAxis(child, mainAxis, ownerWidth)
     mainConstraintMode = MeasureMode.AtMost
   }
 
