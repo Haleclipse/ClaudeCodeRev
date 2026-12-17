@@ -52,6 +52,7 @@ import { init, initializeTelemetryAfterTrust } from './entrypoints/init.js'
 import { addToHistory } from './history.js'
 import type { Root } from './ink.js'
 import { launchRepl } from './replLauncher.js'
+import { is1PEventLoggingEnabled } from './services/analytics/firstPartyEventLogger.js'
 import {
   hasGrowthBookEnvOverride,
   initializeGrowthBook,
@@ -127,7 +128,7 @@ import { getBaseRenderOptions } from './utils/renderOptions.js'
 import { getSessionIngressAuthToken } from './utils/sessionIngressAuth.js'
 import { settingsChangeDetector } from './utils/settings/changeDetector.js'
 import { skillChangeDetector } from './utils/skills/skillChangeDetector.js'
-import { sleep } from './utils/sleep.js'
+import { sleep, withTimeout } from './utils/sleep.js'
 import { jsonParse, writeFileSync_DEPRECATED } from './utils/slowOperations.js'
 import { computeInitialTeamContext } from './utils/swarm/reconnection.js'
 import { initializeWarningHandler } from './utils/warningHandler.js'
@@ -180,7 +181,11 @@ import {
   setTeleportedSessionInfo,
 } from './bootstrap/state.js'
 import { runLifecycleHooks } from './utils/startup/lifecycleHooks.js'
-import { filterCommandsForRemoteMode, getCommands } from './commands.js'
+import {
+  filterCommandsForRemoteMode,
+  filterNonInteractiveCommands,
+  getCommands,
+} from './commands.js'
 import type { StatsStore } from './context/stats.js'
 import {
   launchAssistantInstallWizard,
@@ -2055,7 +2060,10 @@ async function run(): Promise<CommanderCommand> {
           }
 
           // Check if session ID already exists
-          if (sessionIdExists(validatedSessionId)) {
+          if (
+            !(options.forkSession && options.resume === validatedSessionId) &&
+            sessionIdExists(validatedSessionId)
+          ) {
             return cliError(`Error: Session ID ${validatedSessionId} is already in use.`)
           }
         }
@@ -2681,10 +2689,11 @@ async function run(): Promise<CommanderCommand> {
         initBuiltinPlugins()
         initBundledSkills()
       }
+      const isSSHHostSession = !!_pendingSSH?.host
       const setupPromise = setup(
         preSetupCwd,
-        permissionMode,
-        allowDangerouslySkipPermissions,
+        isSSHHostSession ? 'default' : permissionMode,
+        isSSHHostSession ? false : allowDangerouslySkipPermissions,
         worktreeEnabled,
         worktreeName,
         tmuxEnabled,
@@ -2804,6 +2813,15 @@ async function run(): Promise<CommanderCommand> {
       // Reuse preSetupCwd unless setup() chdir'd (worktreeEnabled). Saves a
       // getCwd() syscall in the common path.
       const currentCwd = worktreeEnabled ? getCwd() : preSetupCwd
+      if (
+        is1PEventLoggingEnabled() &&
+        Object.keys(getGlobalConfig().cachedGrowthBookFeatures ?? {}).length ===
+          0
+      ) {
+        await withTimeout(initializeGrowthBook(), 300, 'gb-before-tools').catch(
+          () => {},
+        )
+      }
       logForDebugging('[STARTUP] Loading commands and agents...')
       const commandsStart = Date.now()
       const startupLoad = await loadStartupToolsAndAgents({
@@ -3054,8 +3072,8 @@ async function run(): Promise<CommanderCommand> {
         const setupScreensStart = Date.now()
         onboardingShown = await showSetupScreens(
           root,
-          permissionMode,
-          allowDangerouslySkipPermissions,
+          isSSHHostSession ? 'default' : permissionMode,
+          isSSHHostSession ? false : allowDangerouslySkipPermissions,
           commands,
           enableClaudeInChrome,
           devChannels,
@@ -3522,11 +3540,7 @@ async function run(): Promise<CommanderCommand> {
         // If disableSlashCommands is true, return empty array
         const commandsHeadless = disableSlashCommands
           ? []
-          : commands.filter(
-              command =>
-                (command.type === 'prompt' && !command.disableNonInteractive) ||
-                (command.type === 'local' && command.supportsNonInteractive),
-            )
+          : filterNonInteractiveCommands(commands)
 
         const defaultState = getDefaultAppState()
         const headlessInitialState: AppState = {
