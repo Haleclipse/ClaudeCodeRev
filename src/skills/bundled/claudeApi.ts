@@ -1,10 +1,9 @@
 import { readdir } from 'fs/promises'
 import { getCwd } from '../../utils/cwd.js'
 import { registerBundledSkill } from '../bundledSkills.js'
+import * as skillContent from './claudeApiContent.js'
 
-// claudeApiContent.js bundles 247KB of .md strings. Lazy-load inside
-// getPromptForCommand so they only enter memory when /claude-api is invoked.
-type SkillContent = typeof import('./claudeApiContent.js')
+type SkillContent = typeof skillContent
 
 type DetectedLanguage =
   | 'python'
@@ -25,6 +24,14 @@ const LANGUAGE_INDICATORS: Record<DetectedLanguage, string[]> = {
   csharp: ['.cs', '.csproj'],
   php: ['.php', 'composer.json'],
   curl: [],
+}
+
+function buildSkillFiles(): Record<string, string> {
+  const files: Record<string, string> = {}
+  for (const [path, md] of Object.entries(skillContent.SKILL_FILES)) {
+    files[path] = processSkillMarkdown(md, skillContent.SKILL_MODEL_VARS)
+  }
+  return files
 }
 
 async function detectLanguage(): Promise<DetectedLanguage | null> {
@@ -141,7 +148,7 @@ The relevant documentation for your detected language is included below in \`<do
 → Refer to \`shared/live-sources.md\` for URLs`
 
 const DESCRIPTION_PREFIX =
-  'Build, debug, and optimize Claude API / Anthropic SDK apps. Apps built with this skill should include prompt caching.\n'
+  'Build, debug, and optimize Claude API / Anthropic SDK apps. Apps built with this skill should include prompt caching. Also handles migrating existing Claude API code between Claude model versions (4.5 → 4.6, 4.6 → 4.7, retired-model replacements).\n'
 
 export const CLAUDE_API_SKILL_DESCRIPTION =
   DESCRIPTION_PREFIX +
@@ -162,10 +169,10 @@ function buildPrompt(
       : cleanPrompt
 
   const parts: string[] = [basePrompt]
-  const gatedPlaceholder = ''
+  const gatedPlaceholder = `\n**Migrating to a newer model or replacing a retired model:**\n→ Refer to \`shared/model-migration.md\`\n`
   const readingGuide = INLINE_READING_GUIDE.replace(
     '<!-- __G2__ -->',
-    '',
+    gatedPlaceholder,
   ).replace(/\{lang\}/g, lang ?? 'unknown')
 
   if (lang) {
@@ -210,10 +217,10 @@ export function registerClaudeApiSkill(): void {
     description: CLAUDE_API_SKILL_DESCRIPTION,
     allowedTools: ['Read', 'Grep', 'Glob', 'WebFetch'],
     userInvocable: true,
+    files: buildSkillFiles(),
     async getPromptForCommand(args) {
-      const content = await import('./claudeApiContent.js')
       const lang = await detectLanguage()
-      const prompt = buildPrompt(lang, args, content)
+      const prompt = buildPrompt(lang, args, skillContent)
       return [{ type: 'text', text: prompt }]
     },
   })

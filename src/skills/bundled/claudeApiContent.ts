@@ -42,8 +42,8 @@ import typescriptManagedAgentsReadme from './claude-api/typescript/managed-agent
 //   - claude-api/SKILL.md (Current Models pricing table)
 //   - claude-api/shared/models.md (full model catalog with legacy versions and alias mappings)
 export const SKILL_MODEL_VARS = {
-  OPUS_ID: 'claude-opus-4-6',
-  OPUS_NAME: 'Claude Opus 4.6',
+  OPUS_ID: 'claude-opus-4-7',
+  OPUS_NAME: 'Claude Opus 4.7',
   SONNET_ID: 'claude-sonnet-4-6',
   SONNET_NAME: 'Claude Sonnet 4.6',
   HAIKU_ID: 'claude-haiku-4-5',
@@ -53,6 +53,11 @@ export const SKILL_MODEL_VARS = {
 } satisfies Record<string, string>
 
 export const SKILL_PROMPT: string = skillPrompt
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const modelMigration: string | undefined =
+  require('./claude-api/shared/model-migration.md').default
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 export const SKILL_FILES: Record<string, string> = {
   'csharp/claude-api.md': csharpClaudeApi,
@@ -88,4 +93,5 @@ export const SKILL_FILES: Record<string, string> = {
   'typescript/claude-api/streaming.md': typescriptClaudeApiStreaming,
   'typescript/claude-api/tool-use.md': typescriptClaudeApiToolUse,
   'typescript/managed-agents/README.md': typescriptManagedAgentsReadme,
+  ...(modelMigration ? { 'shared/model-migration.md': modelMigration } : {}),
 }
