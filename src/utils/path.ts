@@ -1,5 +1,13 @@
 import { homedir } from 'os'
-import { dirname, isAbsolute, join, normalize, relative, resolve } from 'path'
+import {
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+  resolve,
+  sep,
+} from 'path'
 import { getCwd } from './cwd.js'
 import { getFsImplementation } from './fsOperations.js'
 import { getPlatform } from './platform.js'
@@ -136,6 +144,16 @@ export function containsPathTraversal(path: string): boolean {
 
 // Re-export from the shared zero-dep source.
 export { sanitizePath } from './sessionStoragePortable.js'
+
+/**
+ * Replaces a leading home directory with `~` for display.
+ */
+export function shortenHomePath(path: string): string {
+  const home = homedir()
+  if (path === home) return '~'
+  if (path.startsWith(home + sep)) return '~' + path.slice(home.length)
+  return path
+}
 
 /**
  * Normalizes a path for use as a JSON config key.

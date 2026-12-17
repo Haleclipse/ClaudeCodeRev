@@ -138,7 +138,7 @@ export async function testModel(
   }
   try {
     await client.messages.create({
-      model,
+      model: model.replace(/\[1m\]$/i, ''),
       max_tokens: 1,
       messages: [{ role: 'user', content: '.' }],
     })

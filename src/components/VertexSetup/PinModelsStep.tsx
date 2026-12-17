@@ -1,5 +1,6 @@
 import React, { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Box, Text } from '../../ink.js'
+import { modelSupports1M } from '../../utils/context.js'
 import { Select } from '../CustomSelect/select.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { Spinner } from '../Spinner.js'
@@ -25,6 +26,17 @@ const TIER_LABELS: Record<Tier, string> = {
   haiku: 'Haiku',
 }
 
+// Environment variables holding an already-pinned model per tier
+const TIER_ENV_VARS: Record<Tier, string> = {
+  sonnet: 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  opus: 'ANTHROPIC_DEFAULT_OPUS_MODEL',
+  haiku: 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+}
+
+function withOneMillionSuffix(model: string): string {
+  return /\[1m\]$/i.test(model) ? model : `${model}[1m]`
+}
+
 const FAILURE_LABELS: Record<ModelTestFailure, string> = {
   auth: 'auth failed',
   permission: 'no aiplatform.endpoints.predict permission',
@@ -37,7 +49,22 @@ export function PinModelsStep(): ReactNode {
   const { goBack, goNext, updateWizardData, wizardData } =
     useWizard<VertexWizardData>()
   const defaults = useMemo(() => getDefaultVertexModels(), [])
-  const [picks, setPicks] = useState<Record<Tier, string>>({ ...defaults })
+  const existingPins = useMemo(
+    () =>
+      Object.fromEntries(
+        TIERS.map(tier => [
+          tier,
+          process.env[TIER_ENV_VARS[tier]]?.trim() || undefined,
+        ]),
+      ) as Record<Tier, string | undefined>,
+    [],
+  )
+  const [picks, setPicks] = useState<Record<Tier, string>>(
+    () =>
+      Object.fromEntries(
+        TIERS.map(tier => [tier, existingPins[tier] ?? defaults[tier]]),
+      ) as Record<Tier, string>,
+  )
   const [results, setResults] = useState<Record<Tier, TestState>>({
     sonnet: 'pending',
     opus: 'pending',
@@ -90,6 +117,7 @@ export function PinModelsStep(): ReactNode {
         wizardData={wizardData}
         fallback={defaults[tier]}
         current={picks[tier]}
+        existingPin={existingPins[tier]}
         onPick={modelId => {
           setPicks(prev => ({ ...prev, [tier]: modelId }))
           const index = TIERS.indexOf(tier)
@@ -108,15 +136,26 @@ export function PinModelsStep(): ReactNode {
         results[tier] !== 'pending' && (results[tier] as ModelTestResult).ok,
     )
 
+  const canPinOneMillion =
+    canPin &&
+    TIERS.some(tier => {
+      const result = results[tier]
+      return result !== 'pending' && result.ok && modelSupports1M(picks[tier])
+    })
+
   const handleChange = (value: string): void => {
     if (value === 'manual') {
       setView({ picking: 'sonnet' })
       return
     }
-    if (value === 'pin') {
+    if (value === 'pin' || value === 'pin1m') {
       const pinned = (tier: Tier): string | undefined => {
         const result = results[tier]
-        return result !== 'pending' && result.ok ? picks[tier] : undefined
+        if (result === 'pending' || !result.ok) return undefined
+        const model = picks[tier]
+        return value === 'pin1m' && modelSupports1M(model)
+          ? withOneMillionSuffix(model)
+          : model
       }
       updateWizardData({
         pinSonnet: pinned('sonnet'),
@@ -157,6 +196,14 @@ export function PinModelsStep(): ReactNode {
             ...(canPin
               ? [{ label: 'Pin the working models', value: 'pin' }]
               : []),
+            ...(canPinOneMillion
+              ? [
+                  {
+                    label: 'Pin the working models with 1M context',
+                    value: 'pin1m',
+                  },
+                ]
+              : []),
             { label: 'Choose different models…', value: 'manual' },
             {
               label: 'Skip — use Claude Code defaults (auto-updates)',
@@ -176,6 +223,7 @@ function TierModelPicker({
   wizardData,
   fallback,
   current,
+  existingPin,
   onPick,
   onCancel,
 }: {
@@ -183,15 +231,17 @@ function TierModelPicker({
   wizardData: VertexWizardData
   fallback: string
   current: string
+  existingPin: string | undefined
   onPick: (modelId: string) => void
   onCancel: () => void
 }): ReactNode {
   const candidates = useMemo(() => {
     const list = getVertexModelCandidates(tier)
-    if (!list.includes(fallback)) list.push(fallback)
-    if (!list.includes(current)) list.push(current)
+    for (const id of [fallback, current, existingPin]) {
+      if (id && !list.includes(id)) list.push(id)
+    }
     return list
-  }, [tier, fallback, current])
+  }, [tier, fallback, current, existingPin])
   const [results, setResults] = useState<Record<string, TestState>>(() =>
     Object.fromEntries(candidates.map(id => [id, 'pending'])),
   )
@@ -227,11 +277,13 @@ function TierModelPicker({
         id={id}
         state={results[id] ?? 'pending'}
         suffix={
-          id === fallback
-            ? '(built-in default)'
-            : id === current
-              ? '(current)'
-              : undefined
+          id === existingPin
+            ? '(currently pinned)'
+            : id === fallback
+              ? '(built-in default)'
+              : id === current
+                ? '(selected)'
+                : undefined
         }
       />
     ),

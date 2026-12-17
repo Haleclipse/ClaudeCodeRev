@@ -4,7 +4,11 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { updateSettingsForSource } from '../../utils/settings/settings.js'
+import { shortenHomePath } from '../../utils/path.js'
+import {
+  getSettingsFilePathForSource,
+  updateSettingsForSource,
+} from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/select.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { useWizard } from '../wizard/index.js'
@@ -65,6 +69,9 @@ export function ConfirmStep({
 }): ReactNode {
   const { goBack, wizardData } = useWizard<BedrockWizardData>()
   const [error, setError] = useState<string | null>(null)
+  const settingsPath = shortenHomePath(
+    getSettingsFilePathForSource('userSettings') ?? '~/.claude/settings.json',
+  )
 
   const env = buildBedrockEnv(wizardData)
   const entries = Object.entries(env).filter(entry => entry[1] !== undefined)
@@ -90,14 +97,14 @@ export function ConfirmStep({
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     onComplete(
-      `Bedrock configuration saved to ~/.claude/settings.json.${wizardData.authMethod === 'profile' ? ` When your SSO session expires (typically 8 hours), run \`aws sso login --profile ${wizardData.awsProfile}\` — Claude Code picks up refreshed credentials automatically.` : ''}`,
+      `Bedrock configuration saved to ${settingsPath}.${wizardData.authMethod === 'profile' ? ` When your SSO session expires (typically 8 hours), run \`aws sso login --profile ${wizardData.awsProfile}\` — Claude Code picks up refreshed credentials automatically.` : ''}`,
     )
   }
 
   return (
     <WizardDialogLayout subtitle="Confirm and save">
       <Box flexDirection="column" gap={1}>
-        <Text>These will be written to ~/.claude/settings.json under env:</Text>
+        <Text>These will be written to {settingsPath} under env:</Text>
         <Box flexDirection="column">
           {entries.map(([key, value]) => (
             <Text key={key}>

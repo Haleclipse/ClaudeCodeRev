@@ -1,6 +1,7 @@
 import React, { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Box, Text } from '../../ink.js'
 import { count } from '../../utils/array.js'
+import { modelSupports1M } from '../../utils/context.js'
 import { findFirstMatch } from '../../utils/model/bedrock.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Select } from '../CustomSelect/select.js'
@@ -27,6 +28,17 @@ const TIER_LABELS: Record<Tier, string> = {
   haiku: 'Haiku',
 }
 
+// Environment variables holding an already-pinned model per tier
+const TIER_ENV_VARS: Record<Tier, string> = {
+  sonnet: 'ANTHROPIC_DEFAULT_SONNET_MODEL',
+  opus: 'ANTHROPIC_DEFAULT_OPUS_MODEL',
+  haiku: 'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+}
+
+function withOneMillionSuffix(model: string): string {
+  return /\[1m\]$/i.test(model) ? model : `${model}[1m]`
+}
+
 const FAILURE_LABELS: Record<ModelTestFailure, string> = {
   auth: 'auth failed',
   permission: 'no InvokeModel permission',
@@ -43,16 +55,25 @@ export function PinModelsStep(): ReactNode {
     () => getDefaultModelsForRegion(wizardData.region),
     [wizardData.region],
   )
-  const initialPicks = (): Record<Tier, string> => ({
-    sonnet:
-      findFirstMatch(profiles, defaults.sonnet.needle) ??
-      defaults.sonnet.fallback,
-    opus:
-      findFirstMatch(profiles, defaults.opus.needle) ?? defaults.opus.fallback,
-    haiku:
-      findFirstMatch(profiles, defaults.haiku.needle) ??
-      defaults.haiku.fallback,
-  })
+  const existingPins = useMemo(
+    () =>
+      Object.fromEntries(
+        TIERS.map(tier => [
+          tier,
+          process.env[TIER_ENV_VARS[tier]]?.trim() || undefined,
+        ]),
+      ) as Record<Tier, string | undefined>,
+    [],
+  )
+  const initialPicks = (): Record<Tier, string> =>
+    Object.fromEntries(
+      TIERS.map(tier => [
+        tier,
+        existingPins[tier] ??
+          findFirstMatch(profiles, defaults[tier].needle) ??
+          defaults[tier].fallback,
+      ]),
+    ) as Record<Tier, string>
   const [picks, setPicks] = useState(initialPicks)
   const [results, setResults] = useState<Record<Tier, TestState>>({
     sonnet: 'pending',
@@ -107,6 +128,7 @@ export function PinModelsStep(): ReactNode {
         profiles={profiles}
         fallback={defaults[tier].fallback}
         current={picks[tier]}
+        existingPin={existingPins[tier]}
         onPick={modelId => {
           setPicks(prev => ({ ...prev, [tier]: modelId }))
           const index = TIERS.indexOf(tier)
@@ -125,15 +147,26 @@ export function PinModelsStep(): ReactNode {
         results[tier] !== 'pending' && (results[tier] as ModelTestResult).ok,
     )
 
+  const canPinOneMillion =
+    canPin &&
+    TIERS.some(tier => {
+      const result = results[tier]
+      return result !== 'pending' && result.ok && modelSupports1M(picks[tier])
+    })
+
   const handleChange = (value: string): void => {
     if (value === 'manual') {
       setView({ picking: 'sonnet' })
       return
     }
-    if (value === 'pin') {
+    if (value === 'pin' || value === 'pin1m') {
       const pinned = (tier: Tier): string | undefined => {
         const result = results[tier]
-        return result !== 'pending' && result.ok ? picks[tier] : undefined
+        if (result === 'pending' || !result.ok) return undefined
+        const model = picks[tier]
+        return value === 'pin1m' && modelSupports1M(model)
+          ? withOneMillionSuffix(model)
+          : model
       }
       updateWizardData({
         pinSonnet: pinned('sonnet'),
@@ -174,6 +207,14 @@ export function PinModelsStep(): ReactNode {
             ...(canPin
               ? [{ label: 'Pin the working models', value: 'pin' }]
               : []),
+            ...(canPinOneMillion
+              ? [
+                  {
+                    label: 'Pin the working models with 1M context',
+                    value: 'pin1m',
+                  },
+                ]
+              : []),
             { label: 'Choose different models…', value: 'manual' },
             {
               label: 'Skip — use Claude Code defaults (auto-updates)',
@@ -194,6 +235,7 @@ function TierModelPicker({
   profiles,
   fallback,
   current,
+  existingPin,
   onPick,
   onCancel,
 }: {
@@ -202,20 +244,20 @@ function TierModelPicker({
   profiles: string[]
   fallback: string
   current: string
+  existingPin: string | undefined
   onPick: (modelId: string) => void
   onCancel: () => void
 }): ReactNode {
   const candidates = useMemo(() => {
-    const list = [
-      ...profiles
-        .filter(id => id.toLowerCase().includes(tier))
-        .sort()
-        .reverse(),
-    ]
-    if (!list.includes(fallback)) list.push(fallback)
-    if (!list.includes(current)) list.push(current)
+    const list = profiles
+      .filter(id => id.toLowerCase().includes(tier))
+      .sort()
+      .reverse()
+    for (const id of [fallback, current, existingPin]) {
+      if (id && !list.includes(id)) list.push(id)
+    }
     return list
-  }, [profiles, tier, fallback, current])
+  }, [profiles, tier, fallback, current, existingPin])
   const [results, setResults] = useState<Record<string, TestState>>(() =>
     Object.fromEntries(candidates.map(id => [id, 'pending'])),
   )
@@ -251,11 +293,13 @@ function TierModelPicker({
         id={id}
         state={results[id] ?? 'pending'}
         suffix={
-          id === fallback
-            ? '(built-in default)'
-            : id === current
-              ? '(current)'
-              : undefined
+          id === existingPin
+            ? '(currently pinned)'
+            : id === fallback
+              ? '(built-in default)'
+              : id === current
+                ? '(selected)'
+                : undefined
         }
       />
     ),
