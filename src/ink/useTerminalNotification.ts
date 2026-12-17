@@ -3,6 +3,16 @@ import { isProgressReportingAvailable, type Progress } from './terminal.js'
 import { BEL } from './termio/ansi.js'
 import { ITERM2, OSC, osc, PROGRESS, wrapForMultiplexer } from './termio/osc.js'
 
+/** Replace control characters (code points below 32, and 127) with spaces. */
+function sanitizeNotificationText(text: string): string {
+  let result = ''
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    result += code < 32 || code === 127 ? ' ' : text[i]
+  }
+  return result
+}
+
 type WriteRaw = (data: string) => void
 
 export const TerminalWriteContext = createContext<WriteRaw | null>(null)
@@ -20,16 +30,6 @@ export type TerminalNotification = {
    * Pass state=null to clear progress.
    */
   progress: (state: Progress['state'] | null, percentage?: number) => void
-}
-
-/** Replace control characters (code points below 32, and 127) with spaces. */
-function sanitizeNotificationText(text: string): string {
-  let result = ''
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i)
-    result += code < 32 || code === 127 ? ' ' : text[i]
-  }
-  return result
 }
 
 export function useTerminalNotification(): TerminalNotification {
