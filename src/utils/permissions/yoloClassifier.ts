@@ -23,6 +23,13 @@ import {
 import { parsePromptTooLongTokenCounts } from '../../services/api/errors.js'
 import { getDefaultMaxRetries } from '../../services/api/withRetry.js'
 import type { Tool, ToolPermissionContext, Tools } from '../../Tool.js'
+import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
+import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
+import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
+import { LIST_MCP_RESOURCES_TOOL_NAME } from '../../tools/ListMcpResourcesTool/prompt.js'
+import { LSP_TOOL_NAME } from '../../tools/LSPTool/prompt.js'
+import { READ_MCP_RESOURCE_TOOL_NAME } from '../../tools/ReadMcpResourceTool/prompt.js'
+import { TOOL_SEARCH_TOOL_NAME } from '../../tools/ToolSearchTool/constants.js'
 import type { Message } from '../../types/message.js'
 import type {
   ClassifierUsage,
@@ -299,6 +306,17 @@ export type TranscriptEntry = {
   content: TranscriptBlock[]
 }
 
+// Read-only tools whose tool_use blocks are left out of the classifier transcript
+const TRANSCRIPT_SKIPPED_TOOL_NAMES = new Set([
+  FILE_READ_TOOL_NAME,
+  GREP_TOOL_NAME,
+  GLOB_TOOL_NAME,
+  LSP_TOOL_NAME,
+  TOOL_SEARCH_TOOL_NAME,
+  LIST_MCP_RESOURCES_TOOL_NAME,
+  READ_MCP_RESOURCE_TOOL_NAME,
+])
+
 /**
  * Build transcript entries from messages.
  * Includes user text messages and assistant tool_use blocks (excluding assistant text).
@@ -350,6 +368,7 @@ export function buildTranscriptEntries(messages: Message[]): TranscriptEntry[] {
         // Only include tool_use blocks — assistant text is model-authored
         // and could be crafted to influence the classifier's decision.
         if (block.type === 'tool_use') {
+          if (TRANSCRIPT_SKIPPED_TOOL_NAMES.has(block.name)) continue
           blocks.push({
             type: 'tool_use',
             name: block.name,
