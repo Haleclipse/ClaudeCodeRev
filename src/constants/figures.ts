@@ -38,6 +38,7 @@ export const FLAG_ICON = '\u2691' // ⚑ - used for issue flag banner
 // Blockquote indicator
 export const BLOCKQUOTE_BAR = '\u258e' // ▎ - left one-quarter block, used as blockquote line prefix
 export const HEAVY_HORIZONTAL = '\u2501' // ━ - heavy box-drawing horizontal
+export const LIGHT_HORIZONTAL = '─' // ─ - light box-drawing horizontal
 
 // Bridge status indicators
 export const BRIDGE_SPINNER_FRAMES = [
