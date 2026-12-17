@@ -235,9 +235,10 @@ function getToolSearchUnsupportedModels(): string[] {
  */
 export function modelSupportsToolReference(model: string): boolean {
   const normalizedModel = model.toLowerCase()
+  const unsupportedPatterns = getToolSearchUnsupportedModels()
 
   // Check if model matches any unsupported pattern
-  for (const pattern of getToolSearchUnsupportedModels()) {
+  for (const pattern of unsupportedPatterns) {
     if (normalizedModel.includes(pattern.toLowerCase())) {
       return false
     }

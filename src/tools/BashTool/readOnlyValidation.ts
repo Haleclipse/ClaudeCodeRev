@@ -1722,41 +1722,6 @@ const READONLY_COMMAND_REGEXES = new Set([
   /^find(?:\s+(?:\\[()]|(?!-delete\b|-exec\b|-execdir\b|-ok\b|-okdir\b|-fprint0?\b|-fls\b|-fprintf\b)[^<>()$`|{}&;\n\r\s]|\s)+)?$/,
 ])
 
-// Commands treated as read-only when their arguments contain glob characters
-const GLOB_READONLY_COMMANDS = new Set([
-  'ls',
-  'cat',
-  'head',
-  'tail',
-  'wc',
-  'stat',
-  'grep',
-  'egrep',
-  'fgrep',
-  'diff',
-  'du',
-  'df',
-  'echo',
-  'strings',
-  'hexdump',
-  'od',
-  'nl',
-  'cut',
-  'column',
-  'tr',
-  'tac',
-  'rev',
-  'cmp',
-  'basename',
-  'dirname',
-  'realpath',
-  'readlink',
-  'sha256sum',
-  'sha1sum',
-  'md5sum',
-  'cd',
-])
-
 /**
  * Checks if a command contains glob characters (?, *, or a `[` followed by `]`
  * within the same word) or expandable `$` variables OUTSIDE the quote
@@ -1886,6 +1851,41 @@ function containsUnquotedExpansion(
 
   return hasGlob ? 'glob' : false
 }
+
+// Commands treated as read-only when their arguments contain glob characters
+const GLOB_READONLY_COMMANDS = new Set([
+  'ls',
+  'cat',
+  'head',
+  'tail',
+  'wc',
+  'stat',
+  'grep',
+  'egrep',
+  'fgrep',
+  'diff',
+  'du',
+  'df',
+  'echo',
+  'strings',
+  'hexdump',
+  'od',
+  'nl',
+  'cut',
+  'column',
+  'tr',
+  'tac',
+  'rev',
+  'cmp',
+  'basename',
+  'dirname',
+  'realpath',
+  'readlink',
+  'sha256sum',
+  'sha1sum',
+  'md5sum',
+  'cd',
+])
 
 /**
  * Checks if a single command string is read-only based on READONLY_COMMAND_REGEXES.

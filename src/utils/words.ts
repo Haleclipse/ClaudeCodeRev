@@ -796,8 +796,9 @@ export function generateWordSlug(): string {
  */
 export function slugify(
   text: string,
-  { words = 4, maxLen = 40 }: { words?: number; maxLen?: number } = {},
+  options: { words?: number; maxLen?: number } = {},
 ): string {
+  const { words = 4, maxLen = 40 } = options
   return text
     .split(/\s+/)
     .slice(0, words)
