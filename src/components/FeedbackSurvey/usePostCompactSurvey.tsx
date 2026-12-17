@@ -5,6 +5,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import { isPolicyAllowed } from 'src/services/policyLimits/index.js'
 import type { Message } from '../../types/message.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isCompactBoundaryMessage } from '../../utils/messages.js'
@@ -137,6 +138,10 @@ export function usePostCompactSurvey(
     }
 
     if (isFeedbackSurveyDisabled()) {
+      return
+    }
+
+    if (!isPolicyAllowed('allow_product_feedback')) {
       return
     }
 

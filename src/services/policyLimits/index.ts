@@ -514,24 +514,26 @@ async function fetchAndLoadPolicyLimits(): Promise<
 }
 
 /**
- * Policies that default to denied when essential-traffic-only mode is active
- * and the policy cache is unavailable. Without this, a cache miss or network
- * timeout would silently re-enable these features for HIPAA orgs.
+ * Policies that default to denied when the policy cache is unavailable and
+ * the account is eligible for policy limits or essential-traffic-only mode is
+ * active. Without this, a cache miss or network timeout would silently
+ * re-enable these features for HIPAA orgs.
  */
 const ESSENTIAL_TRAFFIC_DENY_ON_MISS = new Set(['allow_product_feedback'])
 
 /**
  * Check if a specific policy is allowed
  * Returns true if the policy is unknown, unavailable, or explicitly allowed (fail open).
- * Exception: policies in ESSENTIAL_TRAFFIC_DENY_ON_MISS fail closed when
- * essential-traffic-only mode is active and the cache is unavailable.
+ * Exception: policies in ESSENTIAL_TRAFFIC_DENY_ON_MISS fail closed when the
+ * cache is unavailable and the account is eligible for policy limits or
+ * essential-traffic-only mode is active.
  */
 export function isPolicyAllowed(policy: string): boolean {
   const restrictions = getRestrictionsFromCache()
   if (!restrictions) {
     if (
-      isEssentialTrafficOnly() &&
-      ESSENTIAL_TRAFFIC_DENY_ON_MISS.has(policy)
+      ESSENTIAL_TRAFFIC_DENY_ON_MISS.has(policy) &&
+      (isPolicyLimitsEligible() || isEssentialTrafficOnly())
     ) {
       return false
     }
