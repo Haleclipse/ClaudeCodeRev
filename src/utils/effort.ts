@@ -343,7 +343,9 @@ export function getEffortValueDescription(value: EffortValue): string {
 }
 
 // @[MODEL LAUNCH]: Update the default effort levels for new models
-export function getDefaultEffortForModel(model: string): EffortValue {
+export function getDefaultEffortForModel(
+  model: string,
+): EffortValue | undefined {
   if (process.env.USER_TYPE === 'ant') {
     const config = getAntModelOverrideConfig()
     const isDefaultModel =
@@ -361,8 +363,8 @@ export function getDefaultEffortForModel(model: string): EffortValue {
         return antModel.defaultEffortValue
       }
     }
-    // Always default ants to high
-    return 'high'
+    // Always default ants to undefined/high
+    return undefined
   }
 
   // IMPORTANT: Do not change the default effort level without notifying
