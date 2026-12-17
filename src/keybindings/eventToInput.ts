@@ -1,7 +1,7 @@
 import type { Key } from '../ink/events/input-event.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 
-/** KeyboardEvent.key names → the Key flag they set */
+/** KeyboardEvent.name values → the Key flag they set */
 const KEY_FLAG_BY_NAME: Record<string, string> = {
   up: 'upArrow',
   down: 'downArrow',
@@ -28,7 +28,7 @@ export function eventToInput(event: KeyboardEvent): {
   input: string
   key: Key
 } {
-  const flag = KEY_FLAG_BY_NAME[event.key]
+  const flag = KEY_FLAG_BY_NAME[event.name]
   const key: Key = {
     upArrow: flag === 'upArrow',
     downArrow: flag === 'downArrow',
@@ -53,7 +53,7 @@ export function eventToInput(event: KeyboardEvent): {
   }
   return {
     input:
-      event.key === 'enter'
+      event.name === 'enter'
         ? '\n'
         : [...event.key].length === 1
           ? event.key
