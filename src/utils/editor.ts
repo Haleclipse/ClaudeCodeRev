@@ -8,6 +8,7 @@ import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
 import instances from '../ink/instances.js'
 import { logForDebugging } from './debug.js'
+import { textBefore } from './stringUtils.js'
 import { whichSync } from './which.js'
 
 function isCommandAvailable(command: string): boolean {
@@ -47,7 +48,7 @@ const VSCODE_FAMILY = new Set(['code', 'cursor', 'windsurf', 'codium'])
  * 'code' → matches.
  */
 export function classifyGuiEditor(editor: string): string | undefined {
-  const base = basename(editor.split(' ')[0] ?? '')
+  const base = basename(textBefore(editor, ' '))
   return GUI_EDITORS.find(g => base.includes(g))
 }
 
@@ -180,4 +181,15 @@ export const getExternalEditor = memoize((): string | undefined => {
   // Search for available editors in order of preference
   const editors = ['code', 'vi', 'nano']
   return editors.find(command => isCommandAvailable(command))
+})
+
+/**
+ * Short display name of the external editor (basename of its command), or
+ * undefined when none is configured or the name is longer than 8 characters.
+ */
+export const getExternalEditorShortName = memoize((): string | undefined => {
+  const editor = getExternalEditor()
+  if (!editor) return undefined
+  const name = basename(textBefore(editor, ' '))
+  return name && name.length <= 8 ? name : undefined
 })
