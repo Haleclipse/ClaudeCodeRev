@@ -15,6 +15,7 @@
 import { type ChildProcess, spawn } from 'child_process'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
+import { getPlatform } from '../utils/platform.js'
 
 // Caffeinate timeout in seconds. Process auto-exits after this duration.
 // We restart it before expiry to maintain continuous sleep prevention.
@@ -86,9 +87,19 @@ export function forceStopPreventSleep(): void {
   killCaffeinate()
 }
 
+// Command (and arguments) that keeps the machine from idle sleep, or null
+// when the platform has none.
+function getSleepInhibitorCommand(): [string, string[]] | null {
+  const timeoutSeconds = String(CAFFEINATE_TIMEOUT_SECONDS)
+  if (getPlatform() === 'macos') {
+    return ['caffeinate', ['-i', '-t', timeoutSeconds]]
+  }
+  return null
+}
+
 function startRestartInterval(): void {
-  // Only run on macOS
-  if (process.platform !== 'darwin') {
+  // Only run where a sleep inhibitor command exists
+  if (getSleepInhibitorCommand() === null) {
     return
   }
 
@@ -101,7 +112,7 @@ function startRestartInterval(): void {
     // Only restart if we still need sleep prevention (including the delayed
     // stop window)
     if (refCount > 0 || stopTimer !== null) {
-      logForDebugging('Restarting caffeinate to maintain sleep prevention')
+      logForDebugging('Restarting sleep inhibitor to maintain prevention')
       killCaffeinate()
       spawnCaffeinate()
     }
@@ -119,8 +130,9 @@ function stopRestartInterval(): void {
 }
 
 function spawnCaffeinate(): void {
-  // Only run on macOS
-  if (process.platform !== 'darwin') {
+  // Only run where a sleep inhibitor command exists
+  const command = getSleepInhibitorCommand()
+  if (command === null) {
     return
   }
 
@@ -142,20 +154,18 @@ function spawnCaffeinate(): void {
     //     This is the least aggressive option - display can still sleep
     // -t: Timeout in seconds - caffeinate exits automatically after this
     //     This provides self-healing if Node is killed with SIGKILL
-    caffeinateProcess = spawn(
-      'caffeinate',
-      ['-i', '-t', String(CAFFEINATE_TIMEOUT_SECONDS)],
-      {
-        stdio: 'ignore',
-      },
-    )
+    const [cmd, args] = command
+    caffeinateProcess = spawn(cmd, args, {
+      stdio: 'ignore',
+      windowsHide: true,
+    })
 
     // Don't let caffeinate keep the Node process alive
     caffeinateProcess.unref()
 
     const thisProc = caffeinateProcess
     caffeinateProcess.on('error', err => {
-      logForDebugging(`caffeinate spawn error: ${err.message}`)
+      logForDebugging(`sleep inhibitor spawn error: ${err.message}`)
       if (caffeinateProcess === thisProc) caffeinateProcess = null
     })
 
@@ -163,7 +173,7 @@ function spawnCaffeinate(): void {
       if (caffeinateProcess === thisProc) caffeinateProcess = null
     })
 
-    logForDebugging('Started caffeinate to prevent sleep')
+    logForDebugging(`Started ${cmd} to prevent sleep`)
   } catch {
     // Silently fail - caffeinate not available or spawn failed
     caffeinateProcess = null
@@ -177,7 +187,7 @@ function killCaffeinate(): void {
     try {
       // SIGKILL for immediate termination - SIGTERM could be delayed
       proc.kill('SIGKILL')
-      logForDebugging('Stopped caffeinate, allowing sleep')
+      logForDebugging('Stopped sleep inhibitor, allowing sleep')
     } catch {
       // Process may have already exited
     }
