@@ -311,10 +311,15 @@ export function useSearchInput({
           return
         }
         case 'u': {
-          const { cursor: newCursor, killed } = cursor.deleteToLineStart()
-          killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
-          setQueryState(newCursor.text)
-          setCursorOffset(newCursor.offset)
+          if (cursor.text !== '') {
+            killRing.dispatch({
+              type: 'kill',
+              text: cursor.text,
+              direction: 'prepend',
+            })
+          }
+          setQueryState('')
+          setCursorOffset(0)
           return
         }
         case 'w': {

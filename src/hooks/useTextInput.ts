@@ -218,6 +218,12 @@ export function useTextInput({
     return newCursor
   }
 
+  function killWholeInput(): Cursor {
+    if (cursor.text === '') return cursor
+    killRing.dispatch({ type: 'kill', text: cursor.text, direction: 'prepend' })
+    return Cursor.fromText('', columns, 0)
+  }
+
   function killWordBefore(): Cursor {
     const { cursor: newCursor, killed } = cursor.deleteWordBefore()
     killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
@@ -268,7 +274,7 @@ export function useTextInput({
     ['k', killToLineEnd],
     ['n', () => downOrHistoryDown()],
     ['p', () => upOrHistoryUp()],
-    ['u', killToLineStart],
+    ['u', killWholeInput],
     ['w', killWordBefore],
     ['y', yank],
   ])
