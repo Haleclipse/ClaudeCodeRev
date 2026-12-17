@@ -17,7 +17,10 @@ import {
   getAPIProviderForModel,
   isFirstPartyAnthropicBaseUrl,
 } from 'src/utils/model/providers.js'
-import { getProxyFetchOptions } from 'src/utils/proxy.js'
+import {
+  getProxyAuthFromHelper,
+  getProxyFetchOptions,
+} from 'src/utils/proxy.js'
 import {
   getIsNonInteractiveSession,
   getSessionId,
@@ -136,6 +139,8 @@ export async function getAnthropicClient({
   if (!isClaudeAISubscriber()) {
     await configureApiKeyHeaders(defaultHeaders, getIsNonInteractiveSession())
   }
+
+  await getProxyAuthFromHelper()
 
   const resolvedFetch = buildFetch(fetchOverride, source)
 

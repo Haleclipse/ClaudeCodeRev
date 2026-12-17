@@ -8,6 +8,7 @@ import type { Agent } from 'http'
 import { HttpsProxyAgent, type HttpsProxyAgentOptions } from 'https-proxy-agent'
 import memoize from 'lodash-es/memoize.js'
 import type * as undici from 'undici'
+import { getIsNonInteractiveSession } from 'src/bootstrap/state.js'
 import { getCACertificates } from './caCerts.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
@@ -17,6 +18,7 @@ import {
   getTLSFetchOptions,
   type TLSConfig,
 } from './mtls.js'
+import { execaShell } from './safeExeca.js'
 
 // Disable fetch keep-alive after a stale-pool ECONNRESET so retries open a
 // fresh TCP connection instead of reusing the dead pooled socket. Sticky for
@@ -274,6 +276,134 @@ export function getWebSocketProxyUrl(url: string): string | undefined {
   return proxyUrl
 }
 
+const PROXY_AUTH_HELPER_DEFAULT_TTL_MS = 300_000
+
+type ProxyAuthHelperConfig = {
+  helper: string | undefined
+  fromProjectOrLocal: boolean
+  trustAccepted: () => boolean
+}
+
+let proxyAuthHelperConfig: ProxyAuthHelperConfig = {
+  helper: undefined,
+  fromProjectOrLocal: false,
+  trustAccepted: () => true,
+}
+let proxyAuthCache: { value: string; timestamp: number } | null = null
+let pendingProxyAuthenticate: string | undefined
+
+export function _setProxyAuthHelperConfig(config: ProxyAuthHelperConfig): void {
+  proxyAuthHelperConfig = config
+}
+
+export function getConfiguredProxyAuthHelper(): string | undefined {
+  if (process.env.CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER !== '1') return undefined
+  return proxyAuthHelperConfig.helper
+}
+
+function isProxyAuthHelperFromProjectOrLocal(): boolean {
+  return (
+    getConfiguredProxyAuthHelper() !== undefined &&
+    proxyAuthHelperConfig.fromProjectOrLocal
+  )
+}
+
+function getProxyAuthHelperTtlMs(): number {
+  const envTtl = process.env.CLAUDE_CODE_PROXY_AUTH_HELPER_TTL_MS
+  if (envTtl) {
+    const parsed = parseInt(envTtl, 10)
+    if (!Number.isNaN(parsed) && parsed >= 0) return parsed
+  }
+  return PROXY_AUTH_HELPER_DEFAULT_TTL_MS
+}
+
+export async function getProxyAuthFromHelper(): Promise<string | null> {
+  const helper = getConfiguredProxyAuthHelper()
+  if (!helper) return null
+  if (
+    isProxyAuthHelperFromProjectOrLocal() &&
+    !getIsNonInteractiveSession() &&
+    !proxyAuthHelperConfig.trustAccepted()
+  ) {
+    logForDebugging(
+      'proxyAuthHelper configured in project/local settings but workspace trust not yet accepted — skipping',
+      { level: 'warn' },
+    )
+    return null
+  }
+  const challenge = pendingProxyAuthenticate
+  if (
+    !challenge &&
+    proxyAuthCache &&
+    Date.now() - proxyAuthCache.timestamp < getProxyAuthHelperTtlMs()
+  ) {
+    return proxyAuthCache.value
+  }
+  pendingProxyAuthenticate = undefined
+  const proxyUrl = getProxyUrl()
+  let proxyHost: string | undefined
+  try {
+    proxyHost = proxyUrl ? new URL(proxyUrl).hostname : undefined
+  } catch {
+    proxyHost = undefined
+  }
+  const result = await execaShell(helper, {
+    timeout: 30_000,
+    reject: false,
+    env: {
+      ...process.env,
+      ...(proxyUrl && { CLAUDE_CODE_PROXY_URL: proxyUrl }),
+      ...(proxyHost && { CLAUDE_CODE_PROXY_HOST: proxyHost }),
+      ...(challenge && { CLAUDE_CODE_PROXY_AUTHENTICATE: challenge }),
+    },
+  })
+  if (result.failed || !result.stdout?.trim()) {
+    const reason = result.timedOut
+      ? 'timed out'
+      : result.failed
+        ? `exited ${result.exitCode}`
+        : 'did not return a value'
+    const stderr = result.stderr?.trim()
+    console.error(
+      `proxyAuthHelper failed: ${stderr ? `${reason}: ${stderr}` : reason}`,
+    )
+    return proxyAuthCache?.value ?? null
+  }
+  const value = result.stdout.trim()
+  proxyAuthCache = { value, timestamp: Date.now() }
+  return value
+}
+
+export function getProxyAuthFromHelperCached(): string | null {
+  return proxyAuthCache?.value ?? null
+}
+
+export function clearProxyAuthHelperCache(challenge?: string): void {
+  proxyAuthCache = null
+  pendingProxyAuthenticate = challenge
+}
+
+export function prefetchProxyAuthFromHelperIfSafe(): void {
+  if (!getConfiguredProxyAuthHelper()) return
+  if (
+    isProxyAuthHelperFromProjectOrLocal() &&
+    !proxyAuthHelperConfig.trustAccepted()
+  ) {
+    return
+  }
+  void getProxyAuthFromHelper()
+}
+
+export function _resetProxyAuthHelperForTesting(): void {
+  proxyAuthCache = null
+  pendingProxyAuthenticate = undefined
+  proxyAuthHelperConfig = {
+    helper: undefined,
+    fromProjectOrLocal: false,
+    trustAccepted: () => true,
+  }
+}
+
 /**
  * Get fetch options for the Anthropic SDK with proxy and mTLS configuration
  * Returns fetch options with appropriate dispatcher for proxy and/or mTLS
@@ -288,7 +418,7 @@ export function getWebSocketProxyUrl(url: string): string | undefined {
 export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
   tls?: TLSConfig
   dispatcher?: undici.Dispatcher
-  proxy?: string
+  proxy?: string | { url: string; headers: Record<string, string> }
   unix?: string
   keepalive?: false
   timeout?: false
@@ -316,7 +446,14 @@ export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
   // If we have a proxy, use the proxy agent (which includes mTLS config)
   if (proxyUrl) {
     if (typeof Bun !== 'undefined') {
-      return { ...base, proxy: proxyUrl, ...getTLSFetchOptions() }
+      const proxyAuth = getProxyAuthFromHelperCached()
+      return {
+        ...base,
+        proxy: proxyAuth
+          ? { url: proxyUrl, headers: { 'Proxy-Authorization': proxyAuth } }
+          : proxyUrl,
+        ...getTLSFetchOptions(),
+      }
     }
     return { ...base, dispatcher: getProxyAgent(proxyUrl) }
   }
