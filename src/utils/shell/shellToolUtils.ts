@@ -8,9 +8,9 @@ export const SHELL_TOOL_NAMES: string[] = [BASH_TOOL_NAME, POWERSHELL_TOOL_NAME]
 
 /**
  * Runtime gate for PowerShellTool. Outside Windows it is opt-in via
- * CLAUDE_CODE_USE_POWERSHELL_TOOL=1. On Windows the env var forces it on or
- * off; when unset, tengu_cobalt_ridge decides (ant defaults on, opt-out via
- * env=0).
+ * CLAUDE_CODE_USE_POWERSHELL_TOOL=1. On Windows ant defaults on (opt-out via
+ * env=0); for external users the env var forces it on or off, and when unset
+ * tengu_cobalt_ridge decides.
  *
  * Used by tools.ts (tool-list visibility), processBashCommand (! routing),
  * and promptShellExecution (skill frontmatter routing) so the gate is
