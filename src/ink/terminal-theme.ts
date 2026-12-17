@@ -6,6 +6,14 @@
  */
 export const terminalThemeListeners = new Set<() => void>()
 
+/** Subscribe to terminal theme-change reports. Returns an unsubscribe function. */
+export function subscribeTerminalThemeChange(listener: () => void): () => void {
+  terminalThemeListeners.add(listener)
+  return () => {
+    terminalThemeListeners.delete(listener)
+  }
+}
+
 export function notifyTerminalThemeChange(): void {
   for (const listener of terminalThemeListeners) listener()
 }
