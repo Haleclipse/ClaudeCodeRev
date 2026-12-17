@@ -17,6 +17,8 @@ const SURVEY_UNDO_WINDOW_MS = 3000
 
 type UseSurveyStateOptions = {
   hideThanksAfterMs: number
+  /** Another survey is showing; an open survey is closed while this is true. */
+  otherSurveyActive?: boolean
   onOpen: (appearanceId: string) => void | Promise<void>
   onSelect: (
     appearanceId: string,
@@ -36,6 +38,7 @@ type UseSurveyStateOptions = {
 
 export function useSurveyState({
   hideThanksAfterMs,
+  otherSurveyActive = false,
   onOpen,
   onSelect,
   shouldShowTranscriptPrompt,
@@ -89,6 +92,10 @@ export function useSurveyState({
     appearanceId.current = randomUUID()
     void onOpen(appearanceId.current)
   }, [state, onOpen])
+
+  useEffect(() => {
+    if (otherSurveyActive && state === 'open') setState('closed')
+  }, [otherSurveyActive, state])
 
   const submitResponse = useCallback(
     (selected: FeedbackSurveyResponse) => {

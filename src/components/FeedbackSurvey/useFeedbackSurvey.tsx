@@ -57,6 +57,7 @@ export function useFeedbackSurvey(
   submitCount: number,
   surveyType: FeedbackSurveyType = 'session',
   hasActivePrompt: boolean = false,
+  otherSurveyActive: boolean = false,
 ): {
   state:
     | 'closed'
@@ -294,6 +295,7 @@ export function useFeedbackSurvey(
     handleUndo,
     handleTranscriptSelect,
   } = useSurveyState({
+    otherSurveyActive,
     hideThanksAfterMs: config.hideThanksAfterMs,
     onOpen,
     onSelect,
@@ -324,6 +326,10 @@ export function useFeedbackSurvey(
 
     // Don't show survey when permission or ask question prompts are visible
     if (hasActivePrompt) {
+      return false
+    }
+
+    if (otherSurveyActive) {
       return false
     }
 
@@ -409,6 +415,7 @@ export function useFeedbackSurvey(
     state,
     isLoading,
     hasActivePrompt,
+    otherSurveyActive,
     isModelAllowed,
     feedbackSurvey.timeLastShown,
     feedbackSurvey.submitCountAtLastAppearance,
