@@ -180,7 +180,7 @@ async function mergeUntrackedIntoNormalizedCache(
   normalizedUntracked: string[],
 ): Promise<void> {
   if (normalizedUntracked.length === 0) return
-  if (!state.fileIndex || state.cachedTrackedFiles.length === 0) return
+  if (!state.fileIndex) return
 
   const untrackedDirs = await getDirectoryNamesAsync(normalizedUntracked)
   const allPaths = [
@@ -383,7 +383,7 @@ async function getFilesUsingGit(
               `[FileIndex] background untracked fetch: ${normalizedUntracked.length} files`,
             )
             // Pass already-normalized files directly to merge function
-            void mergeUntrackedIntoNormalizedCache(state, normalizedUntracked)
+            return mergeUntrackedIntoNormalizedCache(state, normalizedUntracked)
           }
         })
         .catch(error => {
@@ -669,6 +669,8 @@ export function startBackgroundCacheRefresh(state: FileSuggestionState): void {
   // the rebuild when the 5s refresh finds nothing actually changed.
   const indexMtime = getGitIndexMtime()
   if (state.fileIndex) {
+    // Without a .git/index (not a git directory) a populated cache is kept as is
+    if (indexMtime === null && state.lastRefreshMs > 0) return
     const gitStateChanged =
       indexMtime !== null && indexMtime !== state.lastGitIndexMtime
     if (
