@@ -12,6 +12,7 @@ import {
 } from '../utils/settings/constants.js'
 import { plural } from '../utils/stringUtils.js'
 import { ContextSuggestions } from './ContextSuggestions.js'
+import { Tree } from './design-system/Tree.js'
 
 const RESERVED_CATEGORY_NAME = 'Autocompact buffer'
 
@@ -276,37 +277,48 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
             {mcpTools.some(t => t.isLoaded) && (
               <Box flexDirection="column" marginTop={1}>
                 <Text dimColor>Loaded</Text>
-                {mcpTools
-                  .filter(t => t.isLoaded)
-                  .map((tool, i) => (
-                    <Box key={i}>
-                      <Text>└ {tool.name}: </Text>
-                      <Text dimColor>{formatTokens(tool.tokens)} tokens</Text>
-                    </Box>
-                  ))}
+                <Tree>
+                  {mcpTools
+                    .filter(t => t.isLoaded)
+                    .map((tool, i) => (
+                      <Tree.Node key={i}>
+                        <Text>
+                          {tool.name}:{' '}
+                          <Text dimColor>{formatTokens(tool.tokens)} tokens</Text>
+                        </Text>
+                      </Tree.Node>
+                    ))}
+                </Tree>
               </Box>
             )}
             {/* Show available (deferred) tools */}
             {hasDeferredMcpTools && mcpTools.some(t => !t.isLoaded) && (
               <Box flexDirection="column" marginTop={1}>
                 <Text dimColor>Available</Text>
-                {mcpTools
-                  .filter(t => !t.isLoaded)
-                  .map((tool, i) => (
-                    <Box key={i}>
-                      <Text dimColor>└ {tool.name}</Text>
-                    </Box>
-                  ))}
+                <Tree>
+                  {mcpTools
+                    .filter(t => !t.isLoaded)
+                    .map((tool, i) => (
+                      <Tree.Node key={i} dimColor>
+                        {tool.name}
+                      </Tree.Node>
+                    ))}
+                </Tree>
               </Box>
             )}
             {/* Show all tools normally when not deferred */}
-            {!hasDeferredMcpTools &&
-              mcpTools.map((tool, i) => (
-                <Box key={i}>
-                  <Text>└ {tool.name}: </Text>
-                  <Text dimColor>{formatTokens(tool.tokens)} tokens</Text>
-                </Box>
-              ))}
+            {!hasDeferredMcpTools && (
+              <Tree>
+                {mcpTools.map((tool, i) => (
+                  <Tree.Node key={i}>
+                    <Text>
+                      {tool.name}:{' '}
+                      <Text dimColor>{formatTokens(tool.tokens)} tokens</Text>
+                    </Text>
+                  </Tree.Node>
+                ))}
+              </Tree>
+            )}
           </Box>
         )}
 
@@ -379,12 +391,16 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
               ([sourceDisplay, sourceAgents]) => (
                 <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
                   <Text dimColor>{sourceDisplay}</Text>
-                  {sourceAgents.map((agent, i) => (
-                    <Box key={i}>
-                      <Text>└ {agent.agentType}: </Text>
-                      <Text dimColor>{formatTokens(agent.tokens)} tokens</Text>
-                    </Box>
-                  ))}
+                  <Tree>
+                    {sourceAgents.map((agent, i) => (
+                      <Tree.Node key={i}>
+                        <Text>
+                          {agent.agentType}:{' '}
+                          <Text dimColor>{formatTokens(agent.tokens)} tokens</Text>
+                        </Text>
+                      </Tree.Node>
+                    ))}
+                  </Tree>
                 </Box>
               ),
             )}
@@ -397,12 +413,16 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
               <Text bold>Memory files</Text>
               <Text dimColor> · /memory</Text>
             </Box>
-            {memoryFiles.map((file, i) => (
-              <Box key={i}>
-                <Text>└ {getDisplayPath(file.path)}: </Text>
-                <Text dimColor>{formatTokens(file.tokens)} tokens</Text>
-              </Box>
-            ))}
+            <Tree>
+              {memoryFiles.map((file, i) => (
+                <Tree.Node key={i}>
+                  <Text>
+                    {getDisplayPath(file.path)}:{' '}
+                    <Text dimColor>{formatTokens(file.tokens)} tokens</Text>
+                  </Text>
+                </Tree.Node>
+              ))}
+            </Tree>
           </Box>
         )}
 
@@ -416,12 +436,16 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
               ([sourceDisplay, sourceSkills]) => (
                 <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
                   <Text dimColor>{sourceDisplay}</Text>
-                  {sourceSkills.map((skill, i) => (
-                    <Box key={i}>
-                      <Text>└ {skill.name}: </Text>
-                      <Text dimColor>{formatTokens(skill.tokens)} tokens</Text>
-                    </Box>
-                  ))}
+                  <Tree>
+                    {sourceSkills.map((skill, i) => (
+                      <Tree.Node key={i}>
+                        <Text>
+                          {skill.name}:{' '}
+                          <Text dimColor>{formatTokens(skill.tokens)} tokens</Text>
+                        </Text>
+                      </Tree.Node>
+                    ))}
+                  </Tree>
                 </Box>
               ),
             )}
