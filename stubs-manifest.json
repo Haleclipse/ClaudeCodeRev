@@ -826,7 +826,7 @@
         "src/services/compact/autoCompact.ts:351",
         "src/services/compact/postCompactCleanup.ts:65",
         "src/setup.ts:310",
-        "src/utils/analyzeContext.ts:1172"
+        "src/utils/analyzeContext.ts:1173"
       ]
     },
     {
@@ -3037,8 +3037,8 @@
         "src/services/compact/postCompactCleanup.ts:65 (require)",
         "src/setup.ts:310 (dynamic)",
         "src/setup.ts:310 (require)",
-        "src/utils/analyzeContext.ts:1172 (dynamic)",
-        "src/utils/analyzeContext.ts:1172 (require)"
+        "src/utils/analyzeContext.ts:1173 (dynamic)",
+        "src/utils/analyzeContext.ts:1173 (require)"
       ]
     },
     {
