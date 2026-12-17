@@ -101,7 +101,11 @@ import { PluginOptionsDialog } from './PluginOptionsDialog.js'
 import { PluginOptionsFlow } from './PluginOptionsFlow.js'
 import type { ViewState as ParentViewState } from './types.js'
 import { UnifiedInstalledCell } from './UnifiedInstalledCell.js'
-import { isDisabledItem, needsAttention } from './unifiedItemFilters.js'
+import {
+  isDisabledItem,
+  isSelectableRow,
+  needsAttention,
+} from './unifiedItemFilters.js'
 import type { UnifiedInstalledItem } from './unifiedTypes.js'
 import { usePagination } from './usePagination.js'
 
@@ -162,6 +166,9 @@ type PluginState = {
 }
 
 type PluginListRow =
+  | { kind: 'spacer' }
+  | { kind: 'section-header'; section: 'attention' | 'favorites' }
+  | { kind: 'scope-header'; scope: string }
   | {
       kind: 'item'
       section: 'attention' | 'favorites' | 'main' | 'disabled'
@@ -1015,6 +1022,7 @@ export function ManagePlugins({
   // Rows of the Installed list: while searching, a flat list of matches
   // (name or description); otherwise sections: needs attention, favorites,
   // the main list grouped by scope, and a collapsible disabled section.
+  // Spacer, section-header and scope-header rows are not selectable.
   const rows = useMemo<PluginListRow[]>(() => {
     if (searchQuery) {
       const lowerQuery = searchQuery.toLowerCase()
@@ -1028,20 +1036,37 @@ export function ManagePlugins({
         .map(item => ({ kind: 'item', section: 'main', item }))
     }
     const result: PluginListRow[] = []
+    let last: {
+      section: 'attention' | 'favorites' | 'main' | 'disabled'
+      item: UnifiedInstalledItem
+    } | null = null
     const push = (
       section: 'attention' | 'favorites' | 'main' | 'disabled',
       item: UnifiedInstalledItem,
     ) => {
-      const last = result.at(-1)
-      const followsPlugin =
-        last?.kind === 'item' &&
-        last.section === section &&
-        last.item.type === 'plugin'
+      const sectionChanged = last?.section !== section
+      if (sectionChanged) {
+        if (result.length > 0 && result.at(-1)?.kind !== 'disabled-header') {
+          result.push({ kind: 'spacer' })
+        }
+        if (section === 'attention' || section === 'favorites') {
+          result.push({ kind: 'section-header', section })
+        }
+      }
+      if (
+        (section === 'main' || section === 'disabled') &&
+        (sectionChanged || last?.item.scope !== item.scope)
+      ) {
+        if (!sectionChanged) result.push({ kind: 'spacer' })
+        result.push({ kind: 'scope-header', scope: item.scope })
+      }
+      const followsPlugin = !sectionChanged && last?.item.type === 'plugin'
       const placed =
         item.type === 'mcp' && item.indented && !followsPlugin
           ? { ...item, indented: false }
           : item
       result.push({ kind: 'item', section, item: placed })
+      last = { section, item: placed }
     }
     for (const item of unifiedItems) {
       if (needsAttention(item)) push('attention', item)
@@ -1054,6 +1079,7 @@ export function ManagePlugins({
     }
     const disabledItems = unifiedItems.filter(isDisabledItem)
     if (disabledItems.length > 0) {
+      if (result.length > 0) result.push({ kind: 'spacer' })
       result.push({ kind: 'disabled-header', count: disabledItems.length })
       if (showDisabled) {
         for (const item of disabledItems) push('disabled', item)
@@ -1062,17 +1088,52 @@ export function ManagePlugins({
     return result
   }, [unifiedItems, searchQuery, favoriteIds, showDisabled])
 
+  // Nearest selectable row from `from` in the given direction, or -1
+  const findSelectableIndex = useCallback(
+    (from: number, direction: 1 | -1) => {
+      const start =
+        direction === -1 ? Math.min(from, rows.length - 1) : from
+      for (let i = start; i >= 0 && i < rows.length; i += direction) {
+        if (isSelectableRow(rows[i])) return i
+      }
+      return -1
+    },
+    [rows],
+  )
+
   // Selection state
   const [selectedIndex, setSelectedIndex] = useState(0)
+  // Row to reselect after the list reorders (e.g. starring or unstarring)
+  const pendingSelectionRef = useRef<{
+    section: 'attention' | 'favorites' | 'main' | 'disabled'
+    id: string
+  } | null>(null)
   useEffect(() => {
-    if (rows.length > 0 && selectedIndex >= rows.length) {
-      setSelectedIndex(rows.length - 1)
+    if (rows.length === 0) return
+    const pending = pendingSelectionRef.current
+    if (pending) {
+      pendingSelectionRef.current = null
+      const index = rows.findIndex(
+        row =>
+          row.kind === 'item' &&
+          row.section === pending.section &&
+          row.item.id === pending.id,
+      )
+      if (index !== -1) {
+        setSelectedIndex(index)
+        return
+      }
     }
-  }, [rows.length, selectedIndex])
+    if (!isSelectableRow(rows[selectedIndex])) {
+      const forward = findSelectableIndex(selectedIndex, 1)
+      const backward = findSelectableIndex(selectedIndex, -1)
+      setSelectedIndex(forward !== -1 ? forward : backward !== -1 ? backward : 0)
+    }
+  }, [rows, selectedIndex, findSelectableIndex])
 
   // Pagination for unified list (continuous scrolling). Inside a modal the
   // list can use the modal's height (minus chrome).
-  const maxVisible = isInsideModal ? Math.max(6, availableRows - 13) : 6
+  const maxVisible = isInsideModal ? Math.max(8, availableRows - 10) : 8
   const pagination = usePagination<PluginListRow>({
     totalItems: rows.length,
     selectedIndex,
@@ -1487,7 +1548,7 @@ export function ManagePlugins({
   // Handle toggle enable/disable
   const handleToggle = React.useCallback(() => {
     const row = rows[selectedIndex]
-    if (!row) return
+    if (!isSelectableRow(row)) return
     if (row.kind === 'disabled-header') {
       setShowDisabled(v => !v)
       return
@@ -1550,7 +1611,7 @@ export function ManagePlugins({
   // Handle accept (Enter) in plugin-list
   const handleAccept = React.useCallback(() => {
     const row = rows[selectedIndex]
-    if (!row) return
+    if (!isSelectableRow(row)) return
     if (row.kind === 'disabled-header') {
       setShowDisabled(v => !v)
       return
@@ -1604,15 +1665,17 @@ export function ManagePlugins({
   useKeybindings(
     {
       'select:previous': () => {
-        if (selectedIndex === 0) {
+        const index = findSelectableIndex(selectedIndex - 1, -1)
+        if (index === -1) {
           setIsSearchMode(true)
         } else {
-          pagination.handleSelectionChange(selectedIndex - 1, setSelectedIndex)
+          pagination.handleSelectionChange(index, setSelectedIndex)
         }
       },
       'select:next': () => {
-        if (selectedIndex < rows.length - 1) {
-          pagination.handleSelectionChange(selectedIndex + 1, setSelectedIndex)
+        const index = findSelectableIndex(selectedIndex + 1, 1)
+        if (index !== -1) {
+          pagination.handleSelectionChange(index, setSelectedIndex)
         }
       },
       'select:accept': handleAccept,
@@ -1626,14 +1689,9 @@ export function ManagePlugins({
   const handleFavorite = React.useCallback(() => {
     const row = rows[selectedIndex]
     if (row?.kind !== 'item') return
-    const added = !favoriteIds.has(row.item.id)
+    pendingSelectionRef.current = { section: row.section, id: row.item.id }
     toggleFavorite(row.item.id)
-    // Starring adds a copy to the Favorites section above (unstarring removes
-    // it), shifting the main and disabled rows by one
-    if (row.section === 'main' || row.section === 'disabled') {
-      setSelectedIndex(index => index + (added ? 1 : -1))
-    }
-  }, [rows, selectedIndex, favoriteIds, toggleFavorite])
+  }, [rows, selectedIndex, toggleFavorite])
 
   useKeybindings(
     { 'plugin:toggle': handleToggle, 'plugin:favorite': handleFavorite },
@@ -2869,41 +2927,13 @@ export function ManagePlugins({
       {visibleRows.map((row, visibleIndex) => {
         const actualIndex = pagination.toActualIndex(visibleIndex)
         const isSelected = actualIndex === selectedIndex && !isSearchMode
-        const prevRow = visibleIndex > 0 ? visibleRows[visibleIndex - 1] : null
 
-        if (row.kind === 'disabled-header') {
-          return (
-            <Box
-              key="section:disabled"
-              marginTop={visibleIndex > 0 ? 1 : 0}
-              paddingLeft={2}
-            >
-              <Text color={isSelected ? 'suggestion' : undefined}>
-                {isSelected ? `${figures.pointer} ` : '  '}
-                {showDisabled ? figures.arrowDown : figures.arrowRight} Show disabled <Text dimColor>({row.count})</Text>
-              </Text>
-            </Box>
-          )
-        }
-
-        const item = row.item
-        const prevSection = prevRow?.kind === 'item' ? prevRow.section : null
-        const showSectionTitle =
-          (row.section === 'attention' || row.section === 'favorites') &&
-          row.section !== prevSection
-        // Check if we need to show a scope header
-        const prevItem =
-          prevRow?.kind === 'item' && prevRow.section === row.section
-            ? prevRow.item
-            : null
-        const showScopeHeader =
-          (row.section === 'main' || row.section === 'disabled') &&
-          (!prevItem || prevItem.scope !== item.scope)
-
-        return (
-          <React.Fragment key={`${row.section}:${item.id}`}>
-            {showSectionTitle && (
-              <Box marginTop={visibleIndex > 0 ? 1 : 0} paddingLeft={2}>
+        switch (row.kind) {
+          case 'spacer':
+            return <Box key={`spacer:${actualIndex}`} height={1} />
+          case 'section-header':
+            return (
+              <Box key={`section:${row.section}`} paddingLeft={2}>
                 <Text
                   dimColor={row.section !== 'attention'}
                   color={row.section === 'attention' ? 'warning' : undefined}
@@ -2914,20 +2944,31 @@ export function ManagePlugins({
                     : 'Favorites'}
                 </Text>
               </Box>
-            )}
-            {showScopeHeader && (
-              <Box
-                marginTop={
-                  prevRow == null || prevRow.kind === 'disabled-header' ? 0 : 1
-                }
-                paddingLeft={4}
-              >
-                <Text dimColor>{getScopeLabel(item.scope)}</Text>
+            )
+          case 'scope-header':
+            return (
+              <Box key={`scope:${actualIndex}`} paddingLeft={4}>
+                <Text dimColor>{getScopeLabel(row.scope)}</Text>
               </Box>
-            )}
-            <UnifiedInstalledCell item={item} isSelected={isSelected} />
-          </React.Fragment>
-        )
+            )
+          case 'disabled-header':
+            return (
+              <Box key="section:disabled" paddingLeft={2}>
+                <Text color={isSelected ? 'suggestion' : undefined}>
+                  {isSelected ? `${figures.pointer} ` : '  '}
+                  {showDisabled ? figures.arrowDown : figures.arrowRight} Show disabled <Text dimColor>({row.count})</Text>
+                </Text>
+              </Box>
+            )
+          case 'item':
+            return (
+              <UnifiedInstalledCell
+                key={`${row.section}:${row.item.id}`}
+                item={row.item}
+                isSelected={isSelected}
+              />
+            )
+        }
       })}
 
       {/* Scroll down indicator */}
