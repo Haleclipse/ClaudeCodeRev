@@ -130,8 +130,13 @@ export async function getLatestVersion(
   }
 
   // ReleaseChannel validation
-  const channel = channelOrVersion as ReleaseChannel
-  if (channel !== 'stable' && channel !== 'latest') {
+  const channel = channelOrVersion as ReleaseChannel | 'rc'
+  if (channel !== 'stable' && channel !== 'latest' && channel !== 'rc') {
+    throw new Error(
+      `Invalid channel: ${channelOrVersion}. Use 'latest' or 'stable'`,
+    )
+  }
+  if (channel === 'rc') {
     throw new Error(
       `Invalid channel: ${channelOrVersion}. Use 'stable' or 'latest'`,
     )
