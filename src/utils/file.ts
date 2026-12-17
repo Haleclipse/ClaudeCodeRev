@@ -259,10 +259,16 @@ export async function suggestPathUnderCwd(
   // When cwdParent is the root directory (e.g., '/'), use it directly as the prefix
   // to avoid a double-separator '//' that would never match.
   const cwdParentPrefix = cwdParent === sep ? sep : cwdParent + sep
+  // On Windows the comparisons are case-insensitive
+  const normalizeCase =
+    getPlatform() === 'windows'
+      ? (path: string) => path.toLowerCase()
+      : (path: string) => path
+  const comparablePath = normalizeCase(resolvedPath)
   if (
-    !resolvedPath.startsWith(cwdParentPrefix) ||
-    resolvedPath.startsWith(cwd + sep) ||
-    resolvedPath === cwd
+    !comparablePath.startsWith(normalizeCase(cwdParentPrefix)) ||
+    comparablePath.startsWith(normalizeCase(cwd + sep)) ||
+    comparablePath === normalizeCase(cwd)
   ) {
     return undefined
   }

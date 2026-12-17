@@ -961,8 +961,8 @@ function patternWithRoot(
       // Extract the drive root (C:\) and the rest of the pattern
       const driveRoot = `${driveLetter}:\\`
       const relativeFromDrive = pathAfterDrive.startsWith('/')
-        ? pathAfterDrive.slice(1)
-        : pathAfterDrive
+        ? pathAfterDrive
+        : '/' + pathAfterDrive
 
       return {
         relativePattern: relativeFromDrive,
