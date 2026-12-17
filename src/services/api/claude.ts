@@ -113,7 +113,6 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 import { feature } from 'bun:bundle'
 import type { ClientOptions } from '@anthropic-ai/sdk'
 import {
-  APIConnectionError,
   APIConnectionTimeoutError,
   APIError,
   APIUserAbortError,
@@ -257,7 +256,6 @@ import {
 import {
   CannotRetryError,
   FallbackTriggeredError,
-  getDefaultMaxRetries,
   is529Error,
   type RetryContext,
   withRetry,
@@ -815,28 +813,12 @@ function shouldDeferLspTool(tool: Tool): boolean {
  *
  * Otherwise defaults to 300s — long enough for slow backends without
  * approaching the API's 10-minute non-streaming boundary.
- *
- * A fallback caused by the stream idle watchdog (cause 'watchdog') defaults
- * to 60s.
  */
-function getNonstreamingFallbackTimeoutMs(cause?: string): number {
+function getNonstreamingFallbackTimeoutMs(): number {
   const override = parseInt(process.env.API_TIMEOUT_MS || '', 10)
   if (override) return override
-  if (cause === 'watchdog') return 60_000
   return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) ? 120_000 : 300_000
 }
-
-function classifyFallbackError(error: unknown): string {
-  if (error instanceof APIConnectionTimeoutError) return 'timeout'
-  if (error instanceof APIConnectionError) return 'connection'
-  if (is529Error(error)) return 'overloaded'
-  if (error instanceof APIError) {
-    return error.status != null ? `status_${error.status}` : 'api_error'
-  }
-  return 'other'
-}
-
-const NONSTREAMING_FALLBACK_MAX_RETRIES = 2
 
 /**
  * Helper generator for non-streaming API requests.
@@ -867,16 +849,11 @@ export async function* executeNonStreamingRequest(
    * from. Emitted in tengu_nonstreaming_fallback_error for funnel correlation.
    */
   originatingRequestId?: string | null,
-  /**
-   * Why the streaming attempt was abandoned. Selects the timeout and is
-   * emitted as fallback_cause in tengu_nonstreaming_fallback_error.
-   */
-  fallbackCause?: string,
 ): AsyncGenerator<
   SystemAPIErrorMessage,
   { message: BetaMessage; requestId: string | null }
 > {
-  const fallbackTimeoutMs = getNonstreamingFallbackTimeoutMs(fallbackCause)
+  const fallbackTimeoutMs = getNonstreamingFallbackTimeoutMs()
   const generator = withRetry(
     () =>
       getAnthropicClient({
@@ -888,13 +865,13 @@ export async function* executeNonStreamingRequest(
     async (anthropic, attempt, context) => {
       const start = Date.now()
       const retryParams = paramsFromContext(context)
-      captureRequest(retryParams)
       onAttempt(attempt, start, retryParams.max_tokens)
 
       const adjustedParams = adjustParamsForNonStreaming(
         retryParams,
         MAX_NON_STREAMING_TOKENS,
       )
+      captureRequest(adjustedParams)
 
       try {
         const response = await anthropic.beta.messages
@@ -926,14 +903,8 @@ export async function* executeNonStreamingRequest(
             err instanceof Error
               ? (err.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
               : ('unknown' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS),
-          error_class:
-            classifyFallbackError(
-              err,
-            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           attempt,
           timeout_ms: fallbackTimeoutMs,
-          fallback_cause: (fallbackCause ??
-            'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           request_id: (originatingRequestId ??
             'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
@@ -948,10 +919,6 @@ export async function* executeNonStreamingRequest(
       signal: retryOptions.signal,
       initialConsecutive529Errors: retryOptions.initialConsecutive529Errors,
       querySource: retryOptions.querySource,
-      maxRetries: Math.min(
-        NONSTREAMING_FALLBACK_MAX_RETRIES,
-        getDefaultMaxRetries(),
-      ),
     },
   )
 
@@ -2813,7 +2780,6 @@ async function* queryModel(
         },
         params => captureAPIRequest(params, options.querySource),
         streamRequestId,
-        fallbackCause,
       )
       streamRequestId = fallbackRequestId
 
@@ -2917,7 +2883,6 @@ async function* queryModel(
           },
           params => captureAPIRequest(params, options.querySource),
           failedRequestId,
-          '404_stream_creation',
         )
         streamRequestId = fallbackRequestId
 
