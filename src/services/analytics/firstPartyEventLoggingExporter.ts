@@ -438,8 +438,10 @@ export class FirstPartyEventLoggingExporter implements LogRecordExporter {
     const context = this.lastExportErrorContext
       ? ` (${this.lastExportErrorContext})`
       : ''
-    const message = `1P event logging: ${events.length} events failed to export${context}`
-    logError(new Error(message))
+    logForDebugging(
+      `1P event logging: ${events.length} events failed to export${context}`,
+      { level: 'error' },
+    )
   }
 
   private scheduleBackoffRetry(): void {

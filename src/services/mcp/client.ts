@@ -652,6 +652,7 @@ export const connectToServer = memoize(
           requestInit: {
             headers: {
               'User-Agent': getMCPUserAgent(),
+              'Accept-Encoding': 'identity',
               ...combinedHeaders,
             },
           },
@@ -678,6 +679,7 @@ export const connectToServer = memoize(
               ...proxyOptions,
               headers: {
                 'User-Agent': getMCPUserAgent(),
+                'Accept-Encoding': 'identity',
                 ...authHeaders,
                 ...init?.headers,
                 ...combinedHeaders,
@@ -697,30 +699,34 @@ export const connectToServer = memoize(
         // IDE servers don't need authentication
         // TODO: Use the auth token provided in the lockfile
         const proxyOptions = getProxyFetchOptions()
-        const transportOptions: SSEClientTransportOptions =
-          proxyOptions.dispatcher
-            ? {
-                eventSourceInit: {
-                  fetch: async (url: string | URL, init?: RequestInit) => {
-                    // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
-                    return fetch(url, {
-                      ...init,
-                      ...proxyOptions,
-                      headers: {
-                        'User-Agent': getMCPUserAgent(),
-                        ...init?.headers,
-                      },
-                    })
+        const transportOptions: SSEClientTransportOptions = {
+          requestInit: {
+            headers: {
+              'User-Agent': getMCPUserAgent(),
+              'Accept-Encoding': 'identity',
+            },
+          },
+          ...(proxyOptions.dispatcher && {
+            eventSourceInit: {
+              fetch: async (url: string | URL, init?: RequestInit) => {
+                // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
+                return fetch(url, {
+                  ...init,
+                  ...proxyOptions,
+                  headers: {
+                    'User-Agent': getMCPUserAgent(),
+                    'Accept-Encoding': 'identity',
+                    ...init?.headers,
                   },
-                },
-              }
-            : {}
+                })
+              },
+            },
+          }),
+        }
 
         transport = new SSEClientTransport(
           new URL(serverRef.url),
-          Object.keys(transportOptions).length > 0
-            ? transportOptions
-            : undefined,
+          transportOptions,
         )
       } else if (serverRef.type === 'ws-ide') {
         const tlsOptions = getWebSocketTLSOptions()
@@ -847,6 +853,7 @@ export const connectToServer = memoize(
             ...proxyOptions,
             headers: {
               'User-Agent': getMCPUserAgent(),
+              'Accept-Encoding': 'identity',
               ...(sessionIngressToken &&
                 !hasOAuthTokens && {
                   Authorization: `Bearer ${sessionIngressToken}`,
@@ -909,6 +916,7 @@ export const connectToServer = memoize(
             ...proxyOptions,
             headers: {
               'User-Agent': getMCPUserAgent(),
+              'Accept-Encoding': 'identity',
               'X-Mcp-Client-Session-Id': getSessionId(),
             },
           },

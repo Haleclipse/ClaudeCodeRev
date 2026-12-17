@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useState } from 'react'
 import { Box, Text } from 'src/ink.js'
 import {
+  extractConnectionErrorDetails,
   formatAPIError,
   isConnectionError,
 } from 'src/services/api/errorUtils.js'
@@ -26,16 +27,19 @@ export function SystemAPIErrorMessage({
   message: { retryAttempt, error, retryInMs, maxRetries },
   verbose,
 }: Props): React.ReactNode {
-  // Hidden for early retries on external builds to avoid noise; connection
-  // errors show from the first retry. Compute before useInterval so we never
-  // register a timer that just drives a null render.
-  const hidden =
-    "external" === 'external' && retryAttempt < 4 && !isConnectionError(error)
-
   const rateLimit = getRateLimitsFromErrorHeaders(error)
   const resetTime = rateLimit?.resetsAt
     ? formatResetTime(rateLimit.resetsAt)
     : undefined
+  // On external builds, early retries show only the retry line without the
+  // error text; connection errors, SSL errors and rate limits show the full
+  // message from the first retry.
+  const hidden =
+    "external" === 'external' &&
+    retryAttempt < maxRetries &&
+    !isConnectionError(error) &&
+    !extractConnectionErrorDetails(error)?.isSSLError &&
+    !rateLimit
 
   const [elapsedMs, setElapsedMs] = useState(0)
   const remainingMs = Math.max(0, retryInMs - elapsedMs)
@@ -43,12 +47,8 @@ export function SystemAPIErrorMessage({
   const tickMs = remainingMs > 60_000 ? 60_000 : 1000
   useInterval(
     () => setElapsedMs(ms => ms + tickMs),
-    hidden || remainingMs === 0 ? null : tickMs,
+    remainingMs === 0 ? null : tickMs,
   )
-
-  if (hidden) {
-    return null
-  }
 
   const retryIn = formatDuration(remainingMs, { mostSignificantOnly: true })
   const resetSuffix = resetTime ? ` (${resetTime})` : ''
@@ -61,6 +61,10 @@ export function SystemAPIErrorMessage({
         : ''}
     </Text>
   )
+
+  if (hidden) {
+    return <MessageResponse>{retryLine}</MessageResponse>
+  }
 
   if (rateLimit) {
     const limitName = rateLimit.rateLimitType
