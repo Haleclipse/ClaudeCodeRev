@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { APIUserAbortError } from '@anthropic-ai/sdk'
+import { isAbsolute } from 'path'
 import type { z } from 'zod/v4'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -36,6 +37,7 @@ import {
   getBashPromptDenyDescriptions,
   isClassifierPermissionsEnabled,
 } from '../../utils/permissions/bashClassifier.js'
+import { pathInAllowedWorkingPath } from '../../utils/permissions/filesystem.js'
 import type {
   PermissionDecisionReason,
   PermissionResult,
@@ -46,6 +48,7 @@ import type {
 } from '../../utils/permissions/PermissionRule.js'
 import { extractRules } from '../../utils/permissions/PermissionUpdate.js'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
+import { validatePath } from '../../utils/permissions/pathValidation.js'
 import { permissionRuleValueToString } from '../../utils/permissions/permissionRuleParser.js'
 import {
   createPermissionRequestMessage,
@@ -1066,6 +1069,7 @@ export const bashToolCheckPermission = (
   toolPermissionContext: ToolPermissionContext,
   compoundCommandHasCd?: boolean,
   astCommand?: SimpleCommand,
+  cwd: string = getCwd(),
 ): PermissionResult => {
   const command = input.command.trim()
 
@@ -1125,7 +1129,7 @@ export const bashToolCheckPermission = (
   // parseCommandArguments to return [] and silently skip path validation).
   const pathResult = checkPathConstraints(
     input,
-    getCwd(),
+    cwd,
     toolPermissionContext,
     compoundCommandHasCd,
     astCommand?.redirects,
@@ -1200,6 +1204,7 @@ export async function checkCommandAndSuggestRules(
   commandPrefixResult: CommandPrefixResult | null | undefined,
   compoundCommandHasCd?: boolean,
   astCommand?: SimpleCommand,
+  cwd?: string,
 ): Promise<PermissionResult> {
   // 1. Check exact match first
   const exactMatchResult = bashToolCheckExactMatchPermission(
@@ -1216,6 +1221,7 @@ export async function checkCommandAndSuggestRules(
     toolPermissionContext,
     compoundCommandHasCd,
     astCommand,
+    cwd,
   )
   // 2a. Deny/ask if command was explictly denied/asked
   if (
@@ -1408,6 +1414,58 @@ function filterCdCwdSubcommands(
     astCommandsByIdx.push(astCommands?.[i])
   }
   return { subcommands, astCommandsByIdx }
+}
+
+/**
+ * True when the command chains only with `&&`: no `||` or `;`, and no
+ * remaining `&` once the `&&` operators are removed.
+ */
+function usesOnlyAndAnd(command: string): boolean {
+  if (command.includes('||') || command.includes(';')) return false
+  if (command.replaceAll('&&', '').includes('&')) return false
+  return true
+}
+
+/**
+ * Resolves the directory of a bare `cd <path>` subcommand (no env vars, no
+ * redirects, argv exactly ['cd', path]) when the path is absolute or starts
+ * with ./ or ../, passes read validation and lies inside the allowed working
+ * paths. Returns null otherwise.
+ */
+function resolveCdPrefixTarget(
+  astCommand: SimpleCommand | undefined,
+  cwd: string,
+  toolPermissionContext: ToolPermissionContext,
+): string | null {
+  if (!astCommand) return null
+  if (astCommand.envVars.length > 0 || astCommand.redirects.length > 0) {
+    return null
+  }
+  if (astCommand.argv.length !== 2 || astCommand.argv[0] !== 'cd') return null
+  const target = astCommand.argv[1]!
+  if (target.startsWith('-')) return null
+  if (
+    !isAbsolute(target) &&
+    !target.startsWith('./') &&
+    !target.startsWith('../')
+  ) {
+    return null
+  }
+  const { allowed, resolvedPath } = validatePath(
+    target,
+    cwd,
+    toolPermissionContext,
+    'read',
+  )
+  if (!allowed) return null
+  if (
+    !pathInAllowedWorkingPath(resolvedPath, toolPermissionContext, [
+      resolvedPath,
+    ])
+  ) {
+    return null
+  }
+  return resolvedPath
 }
 
 /**
@@ -2016,6 +2074,28 @@ export async function bashToolHasPermission(
   // Track if compound command contains cd for security validation
   // This prevents bypassing path checks via: cd .claude/ && mv test.txt settings.json
   const compoundCommandHasCd = cdCommands.length > 0
+  let effectiveCwd = cwd
+  let hasCdForChecks = compoundCommandHasCd
+
+  // A leading `cd <dir> &&` into an allowed directory runs the remaining
+  // subcommands from that directory instead of counting as a compound cd
+  if (
+    compoundCommandHasCd &&
+    subcommands.length > 1 &&
+    subcommands.length === astSubcommands.length &&
+    isNormalizedCdCommand(subcommands[0]!) &&
+    usesOnlyAndAnd(input.command)
+  ) {
+    const cdTarget = resolveCdPrefixTarget(
+      astCommandsByIdx[0],
+      cwd,
+      appState.toolPermissionContext,
+    )
+    if (cdTarget !== null) {
+      effectiveCwd = cdTarget
+      hasCdForChecks = false
+    }
+  }
 
   // SECURITY: Block compound commands that have both cd AND git
   // This prevents sandbox escape via: cd /malicious/dir && git status
@@ -2058,8 +2138,9 @@ export async function bashToolHasPermission(
     bashToolCheckPermission(
       { command },
       appState.toolPermissionContext,
-      compoundCommandHasCd,
+      hasCdForChecks,
       astCommandsByIdx[i],
+      effectiveCwd,
     ),
   )
 
@@ -2091,13 +2172,16 @@ export async function bashToolHasPermission(
   // checkPathConstraints uses them directly instead of re-parsing with
   // shell-quote (which has a known single-quote backslash misparsing bug
   // that can silently hide redirect operators).
+  const subcommandAstCommands = astCommandsByIdx.filter(
+    (c): c is SimpleCommand => c !== undefined,
+  )
   const pathResult = checkPathConstraints(
     input,
-    getCwd(),
+    effectiveCwd,
     appState.toolPermissionContext,
-    compoundCommandHasCd,
+    hasCdForChecks,
     astRedirects,
-    astCommands,
+    subcommandAstCommands,
   )
   if (pathResult.behavior === 'deny') {
     return pathResult
@@ -2196,8 +2280,9 @@ export async function bashToolHasPermission(
       { command: subcommands[0]! },
       appState.toolPermissionContext,
       commandSubcommandPrefix,
-      compoundCommandHasCd,
+      hasCdForChecks,
       astCommandsByIdx[0],
+      effectiveCwd,
     )
     // If command wasn't allowed, attach pending classifier check.
     // At this point, 'ask' can only come from bashCommandIsSafe (security check inside
@@ -2233,8 +2318,9 @@ export async function bashToolHasPermission(
         },
         appState.toolPermissionContext,
         commandSubcommandPrefix?.subcommandPrefixes.get(subcommand),
-        compoundCommandHasCd,
+        hasCdForChecks,
         astCommandsByIdx[i],
+        effectiveCwd,
       ),
     )
   }

@@ -1722,6 +1722,41 @@ const READONLY_COMMAND_REGEXES = new Set([
   /^find(?:\s+(?:\\[()]|(?!-delete\b|-exec\b|-execdir\b|-ok\b|-okdir\b|-fprint0?\b|-fls\b|-fprintf\b)[^<>()$`|{}&;\n\r\s]|\s)+)?$/,
 ])
 
+// Commands treated as read-only when their arguments contain glob characters
+const GLOB_READONLY_COMMANDS = new Set([
+  'ls',
+  'cat',
+  'head',
+  'tail',
+  'wc',
+  'stat',
+  'grep',
+  'egrep',
+  'fgrep',
+  'diff',
+  'du',
+  'df',
+  'echo',
+  'strings',
+  'hexdump',
+  'od',
+  'nl',
+  'cut',
+  'column',
+  'tr',
+  'tac',
+  'rev',
+  'cmp',
+  'basename',
+  'dirname',
+  'realpath',
+  'readlink',
+  'sha256sum',
+  'sha1sum',
+  'md5sum',
+  'cd',
+])
+
 /**
  * Checks if a command contains glob characters (?, *, or a `[` followed by `]`
  * within the same word) or expandable `$` variables OUTSIDE the quote
@@ -1749,13 +1784,17 @@ const READONLY_COMMAND_REGEXES = new Set([
  * those are caught by COMMAND_SUBSTITUTION_PATTERNS in bashSecurity.ts.
  *
  * @param command The command string to check
- * @returns true if the command contains unquoted glob or expandable `$`
+ * @returns 'variable' if the command contains an expandable `$`, otherwise
+ *          'glob' if it contains an unquoted glob, otherwise false
  */
-function containsUnquotedExpansion(command: string): boolean {
+function containsUnquotedExpansion(
+  command: string,
+): 'variable' | 'glob' | false {
   // Track quote state to avoid false positives for patterns inside quoted strings
   let inSingleQuote = false
   let inDoubleQuote = false
   let escaped = false
+  let hasGlob = false
   // An unquoted `[` seen earlier in the current word
   let openBracketInWord = false
 
@@ -1805,7 +1844,7 @@ function containsUnquotedExpansion(command: string): boolean {
     if (currentChar === '$') {
       const next = command[i + 1]
       if (next && /[A-Za-z_@*#?!$0-9-]/.test(next)) {
-        return true
+        return 'variable'
       }
     }
 
@@ -1834,15 +1873,18 @@ function containsUnquotedExpansion(command: string): boolean {
     // Check for glob characters outside all quotes.
     // These could expand to anything, including dangerous flags.
     // `[` alone is not a glob; `[...]` within one word is.
-    if (currentChar === '?' || currentChar === '*') return true
+    if (currentChar === '?' || currentChar === '*') {
+      hasGlob = true
+      continue
+    }
     if (currentChar === '[') {
       openBracketInWord = true
       continue
     }
-    if (currentChar === ']' && openBracketInWord) return true
+    if (currentChar === ']' && openBracketInWord) hasGlob = true
   }
 
-  return false
+  return hasGlob ? 'glob' : false
 }
 
 /**
@@ -1868,11 +1910,9 @@ function isCommandReadOnly(command: string): boolean {
     return false
   }
 
-  // Check for unquoted glob characters and expandable `$` variables that could
-  // bypass our regex-based security checks. We can't know what these expand to
-  // at runtime, so we can't verify the command is read-only.
-  //
-  // Globs: `python *` could expand to `python --help` if such a file exists.
+  // Check for expandable `$` variables that could bypass our regex-based
+  // security checks. We can't know what these expand to at runtime, so we
+  // can't verify the command is read-only.
   //
   // Variables: `uniq --skip-chars=0$_` — bash expands `$_` at runtime to the
   // last arg of the previous command. With IFS word splitting, this smuggles
@@ -1880,7 +1920,7 @@ function isCommandReadOnly(command: string): boolean {
   // check inside isCommandSafeViaFlagParsing only covers COMMAND_ALLOWLIST
   // commands; hand-written regexes in READONLY_COMMAND_REGEXES (uniq, jq, cd)
   // have no such guard. See containsUnquotedExpansion for full analysis.
-  if (containsUnquotedExpansion(testCommand)) {
+  if (containsUnquotedExpansion(testCommand) === 'variable') {
     return false
   }
 
@@ -2067,12 +2107,13 @@ export function checkReadOnlyConstraints(
     }
   }
 
-  // Globs and unquoted `$` expand at runtime — the argv we check is not the
-  // argv bash will run.
-  if (containsUnquotedExpansion(command)) {
+  // Unquoted `$` expands at runtime — the argv we check is not the argv bash
+  // will run.
+  const expansion = containsUnquotedExpansion(command)
+  if (expansion === 'variable') {
     return {
       behavior: 'passthrough',
-      message: 'Command contains unquoted glob or variable expansion',
+      message: 'Command contains unquoted variable expansion',
     }
   }
 
@@ -2165,6 +2206,14 @@ export function checkReadOnlyConstraints(
       }
       if (cmd.envVars.some(v => !isSafeEnvVarName(v.name))) return false
       if (cmd.argv.some(arg => containsVulnerableUncPath(arg))) return false
+      // Commands with glob arguments are judged by command name alone
+      if (
+        expansion === 'glob' &&
+        (containsUnquotedExpansion(cmd.text) === 'glob' ||
+          cmd.argv.some(arg => /[*?]|\[.*\]/.test(arg)))
+      ) {
+        return GLOB_READONLY_COMMANDS.has(cmd.argv[0] ?? '')
+      }
       const argvReadOnly = isArgvReadOnly(cmd.argv)
       if (argvReadOnly !== null) return argvReadOnly
       return isCommandReadOnly(cmd.text)
