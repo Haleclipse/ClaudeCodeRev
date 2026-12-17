@@ -40,6 +40,8 @@ export type LSPServerManager = {
   closeFile(filePath: string): Promise<void>
   /** Check if a file is already open on a compatible LSP server */
   isFileOpen(filePath: string): boolean
+  /** Latest document version sent to a server for a file URI, if any */
+  getDocumentVersion(fileUri: string): number | undefined
 }
 
 /**
@@ -62,6 +64,14 @@ export function createLSPServerManager(): LSPServerManager {
   const extensionMap: Map<string, string[]> = new Map()
   // Track which files have been opened on which servers (URI -> server name)
   const openedFiles: Map<string, string> = new Map()
+  // Latest version number sent for each file URI (didOpen / didChange)
+  const documentVersions: Map<string, number> = new Map()
+
+  function nextDocumentVersion(fileUri: string): number {
+    const version = (documentVersions.get(fileUri) ?? 0) + 1
+    documentVersions.set(fileUri, version)
+    return version
+  }
 
   /**
    * Initialize the manager by loading all configured LSP servers.
@@ -166,6 +176,7 @@ export function createLSPServerManager(): LSPServerManager {
     servers.clear()
     extensionMap.clear()
     openedFiles.clear()
+    documentVersions.clear()
 
     const errors = results
       .map((r, i) =>
@@ -286,11 +297,12 @@ export function createLSPServerManager(): LSPServerManager {
     const languageId = server.config.extensionToLanguage[ext] || 'plaintext'
 
     try {
+      const version = nextDocumentVersion(fileUri)
       await server.sendNotification('textDocument/didOpen', {
         textDocument: {
           uri: fileUri,
           languageId,
-          version: 1,
+          version,
           text: content,
         },
       })
@@ -324,14 +336,15 @@ export function createLSPServerManager(): LSPServerManager {
     }
 
     try {
+      const version = nextDocumentVersion(fileUri)
       await server.sendNotification('textDocument/didChange', {
         textDocument: {
           uri: fileUri,
-          version: 1,
+          version,
         },
         contentChanges: [{ text: content }],
       })
-      logForDebugging(`LSP: Sent didChange for ${filePath}`)
+      logForDebugging(`LSP: Sent didChange for ${filePath} (v${version})`)
     } catch (error) {
       const err = new Error(
         `Failed to sync file change ${filePath}: ${errorMessage(error)}`,
@@ -388,6 +401,7 @@ export function createLSPServerManager(): LSPServerManager {
       })
       // Remove from tracking so file can be reopened later
       openedFiles.delete(fileUri)
+      documentVersions.delete(fileUri)
       logForDebugging(`LSP: Sent didClose for ${filePath}`)
     } catch (error) {
       const err = new Error(
@@ -404,6 +418,10 @@ export function createLSPServerManager(): LSPServerManager {
     return openedFiles.has(fileUri)
   }
 
+  function getDocumentVersion(fileUri: string): number | undefined {
+    return documentVersions.get(fileUri)
+  }
+
   return {
     initialize,
     shutdown,
@@ -416,5 +434,6 @@ export function createLSPServerManager(): LSPServerManager {
     saveFile,
     closeFile,
     isFileOpen,
+    getDocumentVersion,
   }
 }

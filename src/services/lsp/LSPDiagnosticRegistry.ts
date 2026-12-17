@@ -379,6 +379,32 @@ export function clearDeliveredDiagnosticsForFile(fileUri: string): void {
 }
 
 /**
+ * Drop pending (not yet delivered) diagnostics that reference a file.
+ * Called when the file is edited so that diagnostics produced before the edit
+ * are not delivered after it.
+ *
+ * @param fileUri - URI of the file that was edited
+ */
+export function purgePendingDiagnosticsForUri(fileUri: string): void {
+  let purged = 0
+  for (const [id, diagnostic] of pendingDiagnostics) {
+    const remaining = diagnostic.files.filter(file => file.uri !== fileUri)
+    if (remaining.length === diagnostic.files.length) continue
+    if (remaining.length === 0) {
+      pendingDiagnostics.delete(id)
+    } else {
+      diagnostic.files = remaining
+    }
+    purged++
+  }
+  if (purged > 0) {
+    logForDebugging(
+      `LSP Diagnostics: Purged ${purged} pending entry(ies) referencing ${fileUri}`,
+    )
+  }
+}
+
+/**
  * Get count of pending diagnostics (for monitoring)
  */
 export function getPendingLSPDiagnosticCount(): number {
