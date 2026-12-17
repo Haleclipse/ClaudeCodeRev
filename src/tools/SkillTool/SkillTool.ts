@@ -455,6 +455,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
           name: getCommandName(cmd),
           aliases: cmd.aliases,
         })),
+        { maxEditDistance: 2 },
       )
       return {
         result: false,

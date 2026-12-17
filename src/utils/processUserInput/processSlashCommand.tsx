@@ -459,6 +459,7 @@ export async function processSlashCommand(
         context.options.commands
           .filter(cmd => !cmd.isHidden)
           .map(cmd => ({ name: getCommandName(cmd), aliases: cmd.aliases })),
+        { maxEditDistance: 2 },
       )
       logEvent('tengu_input_slash_invalid', {
         input:
