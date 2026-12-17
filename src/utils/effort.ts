@@ -10,6 +10,7 @@ import {
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import { getCanonicalName } from './model/model.js'
 import { isEnvTruthy } from './envUtils.js'
+import { getGlobalConfig, saveGlobalConfig } from './config.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
 
 export type { EffortLevel }
@@ -18,6 +19,7 @@ export const EFFORT_LEVELS = [
   'low',
   'medium',
   'high',
+  'xhigh',
   'max',
 ] as const satisfies readonly EffortLevel[]
 
@@ -102,6 +104,14 @@ export function modelSupportsMaxEffort(model: string): boolean {
   return !MAX_EFFORT_UNSUPPORTED_MODELS.has(normalizeModelIdForMaxEffort(model))
 }
 
+export function modelSupportsXhighEffort(model: string): boolean {
+  const supported3P = get3PModelCapabilityOverride(model, 'xhigh_effort')
+  if (supported3P !== undefined) {
+    return supported3P
+  }
+  return getCanonicalName(model).includes('opus-4-7')
+}
+
 export function isEffortLevel(value: string): value is EffortLevel {
   return (EFFORT_LEVELS as readonly string[]).includes(value)
 }
@@ -133,7 +143,12 @@ export function parseEffortValue(value: unknown): EffortValue | undefined {
 export function toPersistableEffort(
   value: EffortValue | undefined,
 ): EffortLevel | undefined {
-  if (value === 'low' || value === 'medium' || value === 'high') {
+  if (
+    value === 'low' ||
+    value === 'medium' ||
+    value === 'high' ||
+    value === 'xhigh'
+  ) {
     return value
   }
   if (value === 'max' && process.env.USER_TYPE === 'ant') {
@@ -152,7 +167,7 @@ export function getInitialEffortSetting(): EffortLevel | undefined {
  * Decide what effort level (if any) to persist when the user selects a model
  * in ModelPicker. Keeps an explicit prior /effort choice sticky even when it
  * matches the picked model's default, while letting purely-default and
- * session-ephemeral effort (CLI --effort, EffortCallout default) fall through
+ * session-ephemeral effort (CLI --effort) fall through
  * to undefined so it follows future model-default changes.
  *
  * priorPersisted must come from userSettings on disk
@@ -182,26 +197,53 @@ export function getEffortEnvOverride(): EffortValue | null | undefined {
 /**
  * Resolve the effort value that will actually be sent to the API for a given
  * model, following the full precedence chain:
- *   env CLAUDE_CODE_EFFORT_LEVEL → appState.effortValue → model default
+ *   env CLAUDE_CODE_EFFORT_LEVEL → Opus 4.7 launch default (until
+ *   unpinOpus47LaunchEffort is set) → appState.effortValue → model default
  *
  * Returns undefined when no effort parameter should be sent (env set to
- * 'unset', or no default exists for the model).
+ * 'unset' and the Opus 4.7 launch default is not in effect).
  */
 export function resolveAppliedEffort(
   model: string,
   appStateEffortValue: EffortValue | undefined,
 ): EffortValue | undefined {
+  const isOpus47LaunchDefault =
+    getCanonicalName(model).includes('opus-4-7') &&
+    !getGlobalConfig().unpinOpus47LaunchEffort
+  const defaultEffort = getDefaultEffortForModel(model)
   const envOverride = getEffortEnvOverride()
   if (envOverride === null) {
-    return undefined
+    return isOpus47LaunchDefault ? defaultEffort : undefined
   }
   const resolved =
-    envOverride ?? appStateEffortValue ?? getDefaultEffortForModel(model)
+    envOverride ??
+    (isOpus47LaunchDefault ? defaultEffort : undefined) ??
+    appStateEffortValue ??
+    defaultEffort
   // API rejects 'max' on non-Opus-4.6 models — downgrade to 'high'.
   if (resolved === 'max' && !modelSupportsMaxEffort(model)) {
     return 'high'
   }
+  if (resolved === 'xhigh' && !modelSupportsXhighEffort(model)) {
+    return 'high'
+  }
   return resolved
+}
+
+/**
+ * Parse an --effort flag value. An explicitly given value also sets
+ * unpinOpus47LaunchEffort; otherwise falls back to the effort setting.
+ */
+export function resolveEffortFlag(flag: unknown): EffortValue | undefined {
+  const parsed = parseEffortValue(flag)
+  if (parsed !== undefined) {
+    saveGlobalConfig(current =>
+      current.unpinOpus47LaunchEffort
+        ? current
+        : { ...current, unpinOpus47LaunchEffort: true },
+    )
+  }
+  return parsed ?? getInitialEffortSetting()
 }
 
 /**
@@ -267,6 +309,8 @@ export function getEffortLevelDescription(level: EffortLevel): string {
       return 'Balanced approach with standard implementation and testing'
     case 'high':
       return 'Comprehensive implementation with extensive testing and documentation'
+    case 'xhigh':
+      return 'Deeper reasoning than high, just below maximum (Opus 4.7 only)'
     case 'max':
       return 'Maximum capability with deepest reasoning'
   }
@@ -298,34 +342,8 @@ export function getEffortValueDescription(value: EffortValue): string {
   return 'Balanced approach with standard implementation and testing'
 }
 
-export type OpusDefaultEffortConfig = {
-  enabled: boolean
-  dialogTitle: string
-  dialogDescription: string
-}
-
-const OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT: OpusDefaultEffortConfig = {
-  enabled: true,
-  dialogTitle: 'We recommend medium effort for Opus',
-  dialogDescription:
-    'Effort determines how long Claude thinks for when completing your task. We recommend medium effort for most tasks to balance speed and intelligence and maximize rate limits. Use ultrathink to trigger high effort when needed.',
-}
-
-export function getOpusDefaultEffortConfig(): OpusDefaultEffortConfig {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_grey_step2',
-    OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT,
-  )
-  return {
-    ...OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT,
-    ...config,
-  }
-}
-
 // @[MODEL LAUNCH]: Update the default effort levels for new models
-export function getDefaultEffortForModel(
-  model: string,
-): EffortValue | undefined {
+export function getDefaultEffortForModel(model: string): EffortValue {
   if (process.env.USER_TYPE === 'ant') {
     const config = getAntModelOverrideConfig()
     const isDefaultModel =
@@ -343,36 +361,33 @@ export function getDefaultEffortForModel(
         return antModel.defaultEffortValue
       }
     }
-    // Always default ants to undefined/high
-    return undefined
+    // Always default ants to high
+    return 'high'
   }
 
   // IMPORTANT: Do not change the default effort level without notifying
   // the model launch DRI and research. Default effort is a sensitive setting
   // that can greatly affect model quality and bashing.
 
-  // Default effort on Opus 4.6 to medium for Pro.
-  // Max also gets medium when the tengu_grey_step2 config is enabled.
-  if (model.toLowerCase().includes('opus-4-6')) {
-    if (isProSubscriber()) {
-      return 'medium'
-    }
-    if (getOpusDefaultEffortConfig().enabled && isMaxSubscriber()) {
+  const canonical = getCanonicalName(model)
+
+  // Default effort on Opus 4.7 to xhigh.
+  if (canonical.includes('opus-4-7')) {
+    return 'xhigh'
+  }
+
+  // Default effort on Opus 4.6 to medium for Pro and Max.
+  if (canonical.includes('opus-4-6')) {
+    if (isProSubscriber() || isMaxSubscriber()) {
       return 'medium'
     }
   }
 
   // When ultrathink feature is on, default effort to medium for Pro/Max
   // (ultrathink bumps to high)
-  if (
-    isUltrathinkEnabled() &&
-    modelSupportsEffort(model) &&
-    (isProSubscriber() || isMaxSubscriber())
-  ) {
+  if (isUltrathinkEnabled() && (isProSubscriber() || isMaxSubscriber())) {
     return 'medium'
   }
 
-  // Fallback to undefined, which means we don't set an effort level. This
-  // should resolve to high effort level in the API.
-  return undefined
+  return 'high'
 }

@@ -321,7 +321,7 @@ export function getRateLimitLeverHint(
     return { lever: 'model', text: 'try /model sonnet · ~2× runway' }
   }
   const effort = getDisplayedEffortLevel(model, effortValue)
-  if (effort === 'high' || effort === 'max') {
+  if (effort === 'high' || effort === 'xhigh' || effort === 'max') {
     return { lever: 'effort', text: 'try /effort medium' }
   }
   return null

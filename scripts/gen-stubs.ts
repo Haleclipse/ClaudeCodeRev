@@ -677,7 +677,7 @@ export type LspServerState = 'idle' | 'initializing' | 'running' | 'error' | 'st
 
 // --- entrypoints/sdk/runtimeTypes.ts ---
 known('entrypoints/sdk/runtimeTypes.ts', `
-export type EffortLevel = 'low' | 'medium' | 'high' | 'max'
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type AnyZodRawShape = Record<string, unknown>
 export type InferShape<T> = T
 export type NonNullableUsage = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }

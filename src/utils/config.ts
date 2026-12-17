@@ -481,6 +481,9 @@ export type GlobalConfig = {
   // Copy command behavior
   copyFullResponse: boolean // Whether /copy always copies the full response instead of showing the picker
 
+  // Set once an effort level is chosen explicitly (--effort, /effort, the model picker, or a change of effortLevel in settings). Until then Opus 4.7 keeps its launch default effort.
+  unpinOpus47LaunchEffort: boolean
+
   // Fullscreen in-app text selection behavior
   copyOnSelect?: boolean // Auto-copy to clipboard on mouse-up (undefined → true; lets cmd+c "work" via no-op)
 
@@ -645,6 +648,7 @@ function createDefaultGlobalConfig(): GlobalConfig {
     cachedGrowthBookFeatures: {},
     respectGitignore: true,
     copyFullResponse: false,
+    unpinOpus47LaunchEffort: false,
   }
 }
 
