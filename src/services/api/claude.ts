@@ -87,6 +87,7 @@ import {
   stripToolReferenceBlocksFromUserMessage,
 } from '../../utils/messages.js'
 import {
+  getCanonicalName,
   getDefaultOpusModel,
   getDefaultSonnetModel,
   getSmallFastModel,
@@ -208,6 +209,7 @@ import {
   stopSessionActivity,
 } from '../../utils/sessionActivity.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
+import { logRawApiRequestBody } from '../../utils/telemetry/rawApiBodies.js'
 import {
   isBetaTracingEnabled,
   type LLMRequestNewContext,
@@ -1089,6 +1091,7 @@ async function* queryModel(
     options.querySource === 'hook_agent' ||
     options.querySource === 'verification_agent'
   const betas = getMergedBetas(options.model, { isAgenticQuery })
+  const canonical = getCanonicalName(options.model)
 
   // Always send the advisor beta header when advisor is enabled, so
   // non-agentic queries (compact, side_question, extract_memories, etc.)
@@ -1471,6 +1474,8 @@ async function* queryModel(
       betas,
       autoModeActive: afkHeaderLatched,
       isUsingOverage: currentLimits.isUsingOverage ?? false,
+      is1hCacheTTL: should1hCacheTTL(options.querySource),
+      queryDepth: options.queryTracking?.depth,
       cachedMCEnabled: cacheEditingHeaderLatched,
       effortValue: effort,
       extraBodyParams: getExtraBodyParams(),
@@ -1611,9 +1616,12 @@ async function* queryModel(
     // without notifying the model launch DRI and research. This is a sensitive
     // setting that can greatly affect model quality and bashing.
     if (hasThinking && modelSupportsThinking(options.model)) {
+      const disableAdaptiveThinking =
+        isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING) &&
+        (canonical.includes('opus-4-6') || canonical.includes('sonnet-4-6'))
       if (
-        !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING) &&
-        modelSupportsAdaptiveThinking(options.model)
+        modelSupportsAdaptiveThinking(options.model) &&
+        !disableAdaptiveThinking
       ) {
         // For models that support adaptive thinking, always use adaptive
         // thinking without a budget.
@@ -1826,6 +1834,7 @@ async function* queryModel(
 
         const params = paramsFromContext(context)
         captureAPIRequest(params, options.querySource) // Capture for bug reports
+        logRawApiRequestBody({ ...params, stream: true }, options.querySource)
 
         maxOutputTokens = params.max_tokens
 
@@ -2778,7 +2787,10 @@ async function* queryModel(
           attemptNumber = attempt
           maxOutputTokens = tokens
         },
-        params => captureAPIRequest(params, options.querySource),
+        params => {
+          captureAPIRequest(params, options.querySource)
+          logRawApiRequestBody(params, options.querySource)
+        },
         streamRequestId,
       )
       streamRequestId = fallbackRequestId
@@ -2881,7 +2893,10 @@ async function* queryModel(
             attemptNumber = attempt
             maxOutputTokens = tokens
           },
-          params => captureAPIRequest(params, options.querySource),
+          params => {
+            captureAPIRequest(params, options.querySource)
+            logRawApiRequestBody(params, options.querySource)
+          },
           failedRequestId,
         )
         streamRequestId = fallbackRequestId
