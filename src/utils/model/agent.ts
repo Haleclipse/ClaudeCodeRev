@@ -100,14 +100,15 @@ export function getAgentModel(
 }
 
 /**
- * With the Opus 1M merge on, a resolved Opus 4.6 model without the 1M
- * context suffix gets "[1m]" appended.
+ * With the Opus 1M merge on, a resolved Opus 4.7 or Opus 4.6 model without the
+ * 1M context suffix gets "[1m]" appended.
  */
 function applyOpus1mMerge(model: string): string {
+  const canonical = getCanonicalName(model)
   if (
     isOpus1mMergeEnabled() &&
     !has1mContext(model) &&
-    getCanonicalName(model).includes('opus-4-6')
+    (canonical.includes('opus-4-7') || canonical.includes('opus-4-6'))
   ) {
     return model + '[1m]'
   }
