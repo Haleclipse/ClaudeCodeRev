@@ -2663,8 +2663,11 @@ function PromptInput({
     ? undefined
     : getEffortNotificationText(effortValue, mainLoopModel)
   useEffect(() => {
+    if (!effortNotificationText) {
+      removeNotification('effort-level')
+      return
+    }
     removeNotification('effort-level')
-    if (!effortNotificationText) return
     addNotification({
       key: 'effort-level',
       text: effortNotificationText,
