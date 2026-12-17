@@ -185,6 +185,7 @@ export type QueryEngineConfig = {
   tmuxSocket?: TmuxSocket
   customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
+  appendSubagentSystemPrompt?: string
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
   fallbackModel?: string
@@ -292,6 +293,7 @@ export class QueryEngine {
       canUseTool,
       customSystemPrompt,
       appendSystemPrompt,
+      appendSubagentSystemPrompt,
       excludeDynamicSections,
       userSpecifiedModel,
       fallbackModel,
@@ -450,6 +452,7 @@ export class QueryEngine {
         isNonInteractiveSession: true,
         customSystemPrompt,
         appendSystemPrompt,
+        appendSubagentSystemPrompt,
         agentDefinitions: { activeAgents: agents, allAgents: [] },
         theme: resolveThemeSetting(getGlobalConfig().theme),
         maxBudgetUsd,
@@ -752,6 +755,7 @@ export class QueryEngine {
         isNonInteractiveSession: true,
         customSystemPrompt,
         appendSystemPrompt,
+        appendSubagentSystemPrompt,
         theme: resolveThemeSetting(getGlobalConfig().theme),
         agentDefinitions: { activeAgents: agents, allAgents: [] },
         maxBudgetUsd,
@@ -1638,6 +1642,7 @@ export async function* ask({
   tmuxSocket,
   customSystemPrompt,
   appendSystemPrompt,
+  appendSubagentSystemPrompt,
   excludeDynamicSections,
   userSpecifiedModel,
   fallbackModel,
@@ -1676,6 +1681,7 @@ export async function* ask({
   mutableMessages?: Message[]
   customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
+  appendSubagentSystemPrompt?: string
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
   fallbackModel?: string
@@ -1713,6 +1719,7 @@ export async function* ask({
     tmuxSocket,
     customSystemPrompt,
     appendSystemPrompt,
+    appendSubagentSystemPrompt,
     excludeDynamicSections,
     userSpecifiedModel,
     fallbackModel,

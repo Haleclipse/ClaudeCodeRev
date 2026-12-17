@@ -563,6 +563,7 @@ export async function runHeadless(
     taskBudget: { total: number } | undefined
     systemPrompt: string | string[] | undefined
     appendSystemPrompt: string | undefined
+    appendSubagentSystemPrompt?: string | undefined
     excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
@@ -1109,6 +1110,7 @@ function runHeadlessStreaming(
     taskBudget: { total: number } | undefined
     systemPrompt: string | string[] | undefined
     appendSystemPrompt: string | undefined
+    appendSubagentSystemPrompt?: string | undefined
     excludeDynamicSections?: boolean | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
@@ -2388,6 +2390,7 @@ function runHeadlessStreaming(
                   },
                   customSystemPrompt: options.systemPrompt,
                   appendSystemPrompt: options.appendSystemPrompt,
+                  appendSubagentSystemPrompt: options.appendSubagentSystemPrompt,
                   excludeDynamicSections: options.excludeDynamicSections,
                   getAppState,
                   setAppState,
@@ -4767,6 +4770,9 @@ async function handleInitializeRequest(
   }
   if (request.appendSystemPrompt !== undefined) {
     options.appendSystemPrompt = request.appendSystemPrompt
+  }
+  if (request.appendSubagentSystemPrompt !== undefined) {
+    options.appendSubagentSystemPrompt = request.appendSubagentSystemPrompt
   }
   if (request.excludeDynamicSections !== undefined) {
     options.excludeDynamicSections = request.excludeDynamicSections

@@ -49,6 +49,7 @@ import type {
   UserMessage,
 } from '../../types/message.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError } from '../../utils/errors.js'
 import { getDisplayPath } from '../../utils/file.js'
 import {
@@ -357,7 +358,6 @@ export async function* runAgent({
     toolUseContext.options.mainLoopModel,
     model,
     permissionMode,
-    useExactTools ?? false,
   )
 
   const agentId = override?.agentId ? override.agentId : createAgentId()
@@ -555,7 +555,7 @@ export async function* runAgent({
     appState.toolPermissionContext.additionalWorkingDirectories.keys(),
   )
 
-  const systemPrompt = override?.systemPrompt
+  const baseSystemPrompt = override?.systemPrompt
     ? override.systemPrompt
     : asSystemPrompt(
         await getAgentSystemPrompt(
@@ -566,6 +566,15 @@ export async function* runAgent({
           agentTools,
         ),
       )
+  const systemPrompt =
+    !useExactTools &&
+    isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT) &&
+    toolUseContext.options.appendSubagentSystemPrompt
+      ? asSystemPrompt([
+          ...baseSystemPrompt,
+          toolUseContext.options.appendSubagentSystemPrompt,
+        ])
+      : baseSystemPrompt
 
   // Determine abortController:
   // - Override takes precedence
@@ -721,6 +730,7 @@ export async function* runAgent({
         ? true
         : (toolUseContext.options.isNonInteractiveSession ?? false),
     appendSystemPrompt: toolUseContext.options.appendSystemPrompt,
+    appendSubagentSystemPrompt: toolUseContext.options.appendSubagentSystemPrompt,
     tools: allTools,
     commands: [],
     debug: toolUseContext.options.debug,

@@ -211,6 +211,8 @@ export type ToolUseContext = {
     customSystemPrompt?: string | string[]
     /** Additional system prompt appended after the main system prompt */
     appendSystemPrompt?: string
+    /** Additional system prompt appended to every Task-tool subagent (and propagated to nested subagents) */
+    appendSubagentSystemPrompt?: string
     /** Override querySource for analytics tracking */
     querySource?: QuerySource
     /** Optional callback to get the latest tools (e.g., after MCP servers connect mid-query) */

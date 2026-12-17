@@ -65,6 +65,12 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
       jsonSchema: z.record(z.string(), z.unknown()).optional(),
       systemPrompt: z.array(z.string()).optional(),
       appendSystemPrompt: z.string().optional(),
+      appendSubagentSystemPrompt: z
+        .string()
+        .optional()
+        .describe(
+          '@internal Additional system prompt appended to every Task-tool subagent (and propagated to nested subagents). Gated by CLAUDE_CODE_ENABLE_APPEND_SUBAGENT_PROMPT.',
+        ),
       excludeDynamicSections: z
         .boolean()
         .optional()
