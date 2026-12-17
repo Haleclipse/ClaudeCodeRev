@@ -1,6 +1,5 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
-import type { AutoUpdaterResult } from '../utils/autoUpdater.js'
 import { isAutoUpdaterDisabled } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getCurrentInstallationType } from '../utils/doctorDiagnostic.js'
@@ -11,8 +10,6 @@ import { PackageManagerAutoUpdater } from './PackageManagerAutoUpdater.js'
 type Props = {
   isUpdating: boolean
   onChangeIsUpdating: (isUpdating: boolean) => void
-  onAutoUpdaterResult: (autoUpdaterResult: AutoUpdaterResult) => void
-  autoUpdaterResult: AutoUpdaterResult | null
   showSuccessMessage: boolean
   verbose: boolean
 }
@@ -20,8 +17,6 @@ type Props = {
 export function AutoUpdaterWrapper({
   isUpdating,
   onChangeIsUpdating,
-  onAutoUpdaterResult,
-  autoUpdaterResult,
   showSuccessMessage,
   verbose,
 }: Props): React.ReactNode {
@@ -66,8 +61,6 @@ export function AutoUpdaterWrapper({
     return (
       <PackageManagerAutoUpdater
         verbose={verbose}
-        onAutoUpdaterResult={onAutoUpdaterResult}
-        autoUpdaterResult={autoUpdaterResult}
         isUpdating={isUpdating}
         onChangeIsUpdating={onChangeIsUpdating}
         showSuccessMessage={showSuccessMessage}
@@ -80,8 +73,6 @@ export function AutoUpdaterWrapper({
   return (
     <Updater
       verbose={verbose}
-      onAutoUpdaterResult={onAutoUpdaterResult}
-      autoUpdaterResult={autoUpdaterResult}
       isUpdating={isUpdating}
       onChangeIsUpdating={onChangeIsUpdating}
       showSuccessMessage={showSuccessMessage}

@@ -7,8 +7,8 @@ import {
 import { useInterval } from 'usehooks-ts'
 import { useUpdateNotification } from '../hooks/useUpdateNotification.js'
 import { Box, Text } from '../ink.js'
+import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
-  type AutoUpdaterResult,
   getLatestVersion,
   getMaxVersion,
   type InstallStatus,
@@ -24,14 +24,12 @@ import {
   localInstallationExists,
 } from '../utils/localInstaller.js'
 import { removeInstalledSymlink } from '../utils/nativeInstaller/index.js'
+import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
 import { gt, gte } from '../utils/semver.js'
-import { getInitialSettings } from '../utils/settings/settings.js'
 
 type Props = {
   isUpdating: boolean
   onChangeIsUpdating: (isUpdating: boolean) => void
-  onAutoUpdaterResult: (autoUpdaterResult: AutoUpdaterResult) => void
-  autoUpdaterResult: AutoUpdaterResult | null
   showSuccessMessage: boolean
   verbose: boolean
 }
@@ -39,11 +37,11 @@ type Props = {
 export function AutoUpdater({
   isUpdating,
   onChangeIsUpdating,
-  onAutoUpdaterResult,
-  autoUpdaterResult,
   showSuccessMessage,
   verbose,
 }: Props): React.ReactNode {
+  const autoUpdaterResult = useAppState(s => s.autoUpdaterResult)
+  const setAppState = useSetAppState()
   const [versions, setVersions] = useState<{
     global?: string | null
     latest?: string | null
@@ -86,7 +84,7 @@ export function AutoUpdater({
     }
 
     const currentVersion = MACRO.VERSION
-    const channel = getInitialSettings()?.autoUpdatesChannel ?? 'latest'
+    const channel = getAutoUpdatesChannel()
     let latestVersion = await getLatestVersion(channel)
 
     // Check if max version is set (server-side kill switch for auto-updates)
@@ -205,9 +203,18 @@ export function AutoUpdater({
         })
       }
 
-      onAutoUpdaterResult({
-        version: latestVersion,
-        status: installStatus,
+      setAppState(prev => {
+        const current = prev.autoUpdaterResult
+        if (
+          current?.version === latestVersion &&
+          current?.status === installStatus
+        ) {
+          return prev
+        }
+        return {
+          ...prev,
+          autoUpdaterResult: { version: latestVersion, status: installStatus },
+        }
       })
     }
     // isUpdating intentionally omitted from deps; we read isUpdatingRef
@@ -215,7 +222,7 @@ export function AutoUpdater({
     // identity (which would re-trigger the initial-check useEffect below).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // biome-ignore lint/correctness/useExhaustiveDependencies: isUpdating read via ref
-  }, [onAutoUpdaterResult])
+  }, [setAppState])
 
   // Initial check
   useEffect(() => {

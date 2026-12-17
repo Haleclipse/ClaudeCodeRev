@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { useInterval } from 'usehooks-ts'
 import { Text } from '../ink.js'
 import {
-  type AutoUpdaterResult,
   getLatestVersionForHomebrew,
   getLatestVersionFromGcs,
   getMaxVersion,
@@ -16,14 +15,12 @@ import {
   getPackageManager,
   type PackageManager,
 } from '../utils/nativeInstaller/packageManagers.js'
+import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
 import { gt, gte } from '../utils/semver.js'
-import { getInitialSettings } from '../utils/settings/settings.js'
 
 type Props = {
   isUpdating: boolean
   onChangeIsUpdating: (isUpdating: boolean) => void
-  onAutoUpdaterResult: (autoUpdaterResult: AutoUpdaterResult) => void
-  autoUpdaterResult: AutoUpdaterResult | null
   showSuccessMessage: boolean
   verbose: boolean
 }
@@ -47,7 +44,7 @@ export function PackageManagerAutoUpdater({ verbose }: Props): React.ReactNode {
     }
 
     const [configuredChannel, pm] = await Promise.all([
-      Promise.resolve(getInitialSettings()?.autoUpdatesChannel ?? 'latest'),
+      getAutoUpdatesChannel(),
       getPackageManager(),
     ])
     setPackageManager(pm)

@@ -27,7 +27,6 @@ import {
   getConfiguredApiKeyHelper,
   getSubscriptionType,
 } from '../../utils/auth.js'
-import type { AutoUpdaterResult } from '../../utils/autoUpdater.js'
 import { getExternalEditor } from '../../utils/editor.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { formatDuration } from '../../utils/format.js'
@@ -55,12 +54,10 @@ const CACHE_EXPIRY_HINT_MIN_TOKENS = 50_000
 
 type Props = {
   apiKeyStatus: VerificationStatus
-  autoUpdaterResult: AutoUpdaterResult | null
   isAutoUpdating: boolean
   debug: boolean
   verbose: boolean
   messages: Message[]
-  onAutoUpdaterResult: (result: AutoUpdaterResult) => void
   onChangeIsUpdating: (isUpdating: boolean) => void
   ideSelection: IDESelection | undefined
   mcpClients?: MCPServerConnection[]
@@ -69,17 +66,16 @@ type Props = {
 
 export function Notifications({
   apiKeyStatus,
-  autoUpdaterResult,
   debug,
   isAutoUpdating,
   verbose,
   messages,
-  onAutoUpdaterResult,
   onChangeIsUpdating,
   ideSelection,
   mcpClients,
   isInputWrapped = false,
 }: Props): ReactNode {
+  const autoUpdaterStatus = useAppState(s => s.autoUpdaterResult?.status)
   const tokenUsage = useMemo(() => {
     const messagesForTokenCount = getMessagesAfterCompactBoundary(messages)
     return tokenCountFromLastAPIResponse(messagesForTokenCount)
@@ -130,7 +126,7 @@ export function Notifications({
   const shouldShowAutoUpdater =
     !shouldShowIdeSelection ||
     isAutoUpdating ||
-    autoUpdaterResult?.status !== 'success'
+    autoUpdaterStatus !== 'success'
 
   // Check if we're in overage mode for UI indicators
   const isInOverageMode = claudeAiLimits.isUsingOverage
@@ -217,10 +213,8 @@ export function Notifications({
           verbose={verbose}
           tokenUsage={tokenUsage}
           shouldShowAutoUpdater={shouldShowAutoUpdater}
-          autoUpdaterResult={autoUpdaterResult}
           isAutoUpdating={isAutoUpdating}
           isShowingCompactMessage={isShowingCompactMessage}
-          onAutoUpdaterResult={onAutoUpdaterResult}
           onChangeIsUpdating={onChangeIsUpdating}
         />
       </Box>
@@ -239,10 +233,8 @@ function NotificationContent({
   verbose,
   tokenUsage,
   shouldShowAutoUpdater,
-  autoUpdaterResult,
   isAutoUpdating,
   isShowingCompactMessage,
-  onAutoUpdaterResult,
   onChangeIsUpdating,
 }: {
   ideSelection: IDESelection | undefined
@@ -258,10 +250,8 @@ function NotificationContent({
   verbose: boolean
   tokenUsage: number
   shouldShowAutoUpdater: boolean
-  autoUpdaterResult: AutoUpdaterResult | null
   isAutoUpdating: boolean
   isShowingCompactMessage: boolean
-  onAutoUpdaterResult: (result: AutoUpdaterResult) => void
   onChangeIsUpdating: (isUpdating: boolean) => void
 }): ReactNode {
   // Pro users: show "~Nk uncached" once a large context has gone longer than
@@ -380,8 +370,6 @@ function NotificationContent({
       {shouldShowAutoUpdater && (
         <AutoUpdaterWrapper
           verbose={verbose}
-          onAutoUpdaterResult={onAutoUpdaterResult}
-          autoUpdaterResult={autoUpdaterResult}
           isUpdating={isAutoUpdating}
           onChangeIsUpdating={onChangeIsUpdating}
           showSuccessMessage={!isShowingCompactMessage}

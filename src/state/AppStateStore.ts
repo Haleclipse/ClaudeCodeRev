@@ -25,6 +25,7 @@ import type { AgentId } from '../types/ids.js'
 import type { Message, UserMessage } from '../types/message.js'
 import type { LoadedPlugin, PluginError } from '../types/plugin.js'
 import type { DeepImmutable } from '../types/utils.js'
+import type { AutoUpdaterResult } from '../utils/autoUpdater.js'
 import {
   type AttributionState,
   createEmptyAttributionState,
@@ -246,6 +247,7 @@ export type AppState = DeepImmutable<{
     current: Notification | null
     queue: Notification[]
   }
+  autoUpdaterResult: AutoUpdaterResult | null
   elicitation: {
     queue: ElicitationRequestEvent[]
   }
@@ -559,6 +561,7 @@ export function getDefaultAppState(): AppState {
       current: null,
       queue: [],
     },
+    autoUpdaterResult: null,
     elicitation: {
       queue: [],
     },

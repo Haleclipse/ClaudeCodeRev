@@ -341,7 +341,7 @@ export async function getLatestVersion(
     }
     return null
   }
-  return result.stdout.trim()
+  return result.stdout.trim() || null
 }
 
 export type NpmDistTags = {

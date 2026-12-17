@@ -6,12 +6,12 @@ import { logError } from 'src/utils/log.js'
 import { useInterval } from 'usehooks-ts'
 import { useUpdateNotification } from '../hooks/useUpdateNotification.js'
 import { Box, Text } from '../ink.js'
-import type { AutoUpdaterResult } from '../utils/autoUpdater.js'
+import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import { getMaxVersion, getMaxVersionMessage } from '../utils/autoUpdater.js'
 import { isAutoUpdaterDisabled } from '../utils/config.js'
 import { installLatest } from '../utils/nativeInstaller/index.js'
+import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
 import { gt } from '../utils/semver.js'
-import { getInitialSettings } from '../utils/settings/settings.js'
 
 /**
  * Categorize error messages for analytics
@@ -48,8 +48,6 @@ function getErrorType(errorMessage: string): string {
 type Props = {
   isUpdating: boolean
   onChangeIsUpdating: (isUpdating: boolean) => void
-  onAutoUpdaterResult: (autoUpdaterResult: AutoUpdaterResult) => void
-  autoUpdaterResult: AutoUpdaterResult | null
   showSuccessMessage: boolean
   verbose: boolean
 }
@@ -57,18 +55,18 @@ type Props = {
 export function NativeAutoUpdater({
   isUpdating,
   onChangeIsUpdating,
-  onAutoUpdaterResult,
-  autoUpdaterResult,
   showSuccessMessage,
   verbose,
 }: Props): React.ReactNode {
+  const autoUpdaterResult = useAppState(s => s.autoUpdaterResult)
+  const setAppState = useSetAppState()
   const [versions, setVersions] = useState<{
     current?: string | null
     latest?: string | null
   }>({})
   const [maxVersionIssue, setMaxVersionIssue] = useState<string | null>(null)
   const updateSemver = useUpdateNotification(autoUpdaterResult?.version)
-  const channel = getInitialSettings()?.autoUpdatesChannel ?? 'latest'
+  const channel = getAutoUpdatesChannel()
 
   // Track latest isUpdating value in a ref so the memoized checkForUpdates
   // callback always sees the current value without changing callback identity
@@ -132,9 +130,21 @@ export function NativeAutoUpdater({
           latency_ms: latencyMs,
         })
 
-        onAutoUpdaterResult({
-          version: result.latestVersion,
-          status: 'success',
+        setAppState(prev => {
+          const current = prev.autoUpdaterResult
+          if (
+            current?.version === result.latestVersion &&
+            current?.status === 'success'
+          ) {
+            return prev
+          }
+          return {
+            ...prev,
+            autoUpdaterResult: {
+              version: result.latestVersion,
+              status: 'success',
+            },
+          }
         })
       } else {
         // Already up to date
@@ -160,9 +170,15 @@ export function NativeAutoUpdater({
         error_network: errorType === 'network_error',
       })
 
-      onAutoUpdaterResult({
-        version: null,
-        status: 'install_failed',
+      setAppState(prev => {
+        const current = prev.autoUpdaterResult
+        if (current?.version === null && current?.status === 'install_failed') {
+          return prev
+        }
+        return {
+          ...prev,
+          autoUpdaterResult: { version: null, status: 'install_failed' },
+        }
       })
     } finally {
       onChangeIsUpdating(false)
@@ -172,7 +188,7 @@ export function NativeAutoUpdater({
     // identity (which would re-trigger the initial-check useEffect below).
     // eslint-disable-next-line react-hooks/exhaustive-deps
     // biome-ignore lint/correctness/useExhaustiveDependencies: isUpdating read via ref
-  }, [onAutoUpdaterResult, channel])
+  }, [setAppState, channel])
 
   // Initial check
   useEffect(() => {
