@@ -14,10 +14,8 @@ import {
   cleanupShellAliases,
   installLatest,
 } from '../utils/nativeInstaller/index.js'
-import {
-  getInitialSettings,
-  updateSettingsForSource,
-} from '../utils/settings/settings.js'
+import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
+import { updateSettingsForSource } from '../utils/settings/settings.js'
 
 interface InstallProps {
   onDone: (result: string, options?: { display?: CommandResultDisplay }) => void
@@ -79,8 +77,7 @@ function Install({ onDone, force, target }: InstallProps): React.ReactNode {
         )
 
         // Install native build first
-        const channelOrVersion =
-          target || getInitialSettings()?.autoUpdatesChannel || 'latest'
+        const channelOrVersion = target || getAutoUpdatesChannel()
         setState({ type: 'installing', version: channelOrVersion })
 
         // Pass force flag to trigger reinstall even if up to date
@@ -104,6 +101,16 @@ function Install({ onDone, force, target }: InstallProps): React.ReactNode {
           logForDebugging(
             'Install: Failed to retrieve version information during install',
             { level: 'error' },
+          )
+        }
+
+        // If user explicitly specified a channel, save it to settings
+        if (target === 'latest' || target === 'stable') {
+          updateSettingsForSource('userSettings', {
+            autoUpdatesChannel: target,
+          })
+          logForDebugging(
+            `Install: Saved autoUpdatesChannel=${target} to user settings`,
           )
         }
 
@@ -152,16 +159,6 @@ function Install({ onDone, force, target }: InstallProps): React.ReactNode {
           has_version: result.latestVersion ? 1 : 0,
           forced: force ? 1 : 0,
         })
-
-        // If user explicitly specified a channel, save it to settings
-        if (target === 'latest' || target === 'stable') {
-          updateSettingsForSource('userSettings', {
-            autoUpdatesChannel: target,
-          })
-          logForDebugging(
-            `Install: Saved autoUpdatesChannel=${target} to user settings`,
-          )
-        }
 
         // Combine all warning/info messages (convert SetupMessage to string)
         const allWarnings = [...warnings, ...aliasMessages.map(m => m.message)]

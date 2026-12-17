@@ -52,8 +52,8 @@ import {
   type LockInfo,
 } from '../utils/nativeInstaller/pidLock.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
+import { getAutoUpdatesChannel } from '../utils/releaseChannel.js'
 import { SandboxManager } from '../utils/sandbox/sandbox-adapter.js'
-import { getInitialSettings } from '../utils/settings/settings.js'
 import type { ValidationError } from '../utils/settings/validation.js'
 import {
   BASH_MAX_OUTPUT_DEFAULT,
@@ -142,8 +142,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       }),
     [],
   )
-  const autoUpdatesChannel =
-    getInitialSettings()?.autoUpdatesChannel ?? 'latest'
+  const autoUpdatesChannel = getAutoUpdatesChannel()
 
   const errorsExcludingMcp = validationErrors.filter(
     error => error.mcpErrorMetadata === undefined,

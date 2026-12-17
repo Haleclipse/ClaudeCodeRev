@@ -32,6 +32,7 @@ import {
   getPackageManager,
 } from 'src/utils/nativeInstaller/packageManagers.js'
 import { writeToStdout } from 'src/utils/process.js'
+import { getAutoUpdatesChannel } from 'src/utils/releaseChannel.js'
 import { gte } from 'src/utils/semver.js'
 import { getInitialSettings } from 'src/utils/settings/settings.js'
 
@@ -39,8 +40,7 @@ export async function update() {
   logEvent('tengu_update_check', {})
   writeToStdout(`Current version: ${MACRO.VERSION}\n`)
 
-  const configuredChannel =
-    getInitialSettings()?.autoUpdatesChannel ?? 'latest'
+  const configuredChannel = getAutoUpdatesChannel()
   // Homebrew installs follow the cask's channel: claude-code@latest → latest,
   // any other cask → stable
   const homebrewCask = getHomebrewCaskName()
