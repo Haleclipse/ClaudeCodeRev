@@ -31,9 +31,9 @@ export function SystemAPIErrorMessage({
   const resetTime = rateLimit?.resetsAt
     ? formatResetTime(rateLimit.resetsAt)
     : undefined
-  // On external builds, early retries show only the retry line without the
-  // error text; connection errors, SSL errors and rate limits show the full
-  // message from the first retry.
+  // On external builds, retries below maxRetries show only the retry line
+  // without the error text; connection errors, SSL errors and rate limits
+  // show the full message from the first retry.
   const hidden =
     "external" === 'external' &&
     retryAttempt < maxRetries &&
