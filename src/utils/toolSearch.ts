@@ -7,6 +7,7 @@
  */
 
 import memoize from 'lodash-es/memoize.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -203,6 +204,24 @@ export function getToolSearchMode(): ToolSearchMode {
 const DEFAULT_UNSUPPORTED_MODEL_PATTERNS = ['haiku']
 
 /**
+ * Model patterns that do NOT support tool_reference: the
+ * tengu_tool_search_unsupported_models config when it is an array, otherwise
+ * DEFAULT_UNSUPPORTED_MODEL_PATTERNS.
+ */
+function getToolSearchUnsupportedModels(): string[] {
+  try {
+    const configured = getFeatureValue_CACHED_MAY_BE_STALE<string[] | null>(
+      'tengu_tool_search_unsupported_models',
+      null,
+    )
+    if (Array.isArray(configured)) return configured
+  } catch {
+    // Fall back to the default patterns
+  }
+  return DEFAULT_UNSUPPORTED_MODEL_PATTERNS
+}
+
+/**
  * Check if a model supports tool_reference blocks (required for tool search).
  *
  * This uses a negative test: models are assumed to support tool_reference
@@ -218,7 +237,7 @@ export function modelSupportsToolReference(model: string): boolean {
   const normalizedModel = model.toLowerCase()
 
   // Check if model matches any unsupported pattern
-  for (const pattern of DEFAULT_UNSUPPORTED_MODEL_PATTERNS) {
+  for (const pattern of getToolSearchUnsupportedModels()) {
     if (normalizedModel.includes(pattern.toLowerCase())) {
       return false
     }
