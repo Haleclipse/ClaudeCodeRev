@@ -50,7 +50,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   HISTORY_PICKER: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   HISTORY_SNIP: false, // official 2.1.88: gated modules absent from its sourcemap
   CONTEXT_COLLAPSE: false, // official 2.1.88: gated modules absent from its sourcemap
-  AUTO_THEME: false, // official 2.1.88: gated modules absent from its sourcemap
+  AUTO_THEME: true, // official 2.1.111: on (ThemePicker offers "Auto (match terminal)" and ThemeProvider's effect dynamically imports watchSystemTheme; 2.1.88–2.1.110 off: the effect is empty and systemThemeWatcher.ts is a generated stub)
   REACTIVE_COMPACT: false, // official 2.1.88: gated modules absent from its sourcemap
   CACHED_MICROCOMPACT: false, // official 2.1.88: gated modules absent from its sourcemap
   TOKEN_BUDGET: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
