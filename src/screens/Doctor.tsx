@@ -117,6 +117,7 @@ export function DistTagsDisplay({
 }
 
 export function Doctor({ onDone }: Props): React.ReactNode {
+  'use no memo'
   const agentDefinitions = useAppState(s => s.agentDefinitions)
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
   const pluginsErrors = useAppState(s => s.plugins.errors)
@@ -131,17 +132,16 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   const validationErrors = useSettingsErrors()
 
   // Create promise once for dist-tags fetch (depends on diagnostic)
-  const distTagsPromise = useMemo(
-    () =>
-      getDoctorDiagnostic().then(diag => {
-        const isNative = diag.installationType === 'native'
-        const fetchDistTags = isNative ? getGcsDistTags : getNpmDistTags
-        return fetchDistTags()
-          .catch(() => ({ latest: null, stable: null }))
-          .then(tags => ({ tags, isNative }))
-      }),
-    [],
-  )
+  const distTagsPromise = useMemo(async () => {
+    const diag = await getDoctorDiagnostic()
+    const isNative = diag.installationType === 'native'
+    const fetchDistTags = isNative ? getGcsDistTags : getNpmDistTags
+    const tags = await fetchDistTags().catch(() => ({
+      latest: null,
+      stable: null,
+    }))
+    return { tags, isNative }
+  }, [])
   const autoUpdatesChannel = getAutoUpdatesChannel()
 
   const errorsExcludingMcp = validationErrors.filter(
