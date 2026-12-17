@@ -5,6 +5,7 @@ import * as React from 'react'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -57,6 +58,7 @@ import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { usePromptSuggestion } from '../../hooks/usePromptSuggestion.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useTypeahead } from '../../hooks/useTypeahead.js'
+import instances from '../../ink/instances.js'
 import type { BorderTextOptions } from '../../ink/render-border.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
@@ -109,7 +111,6 @@ import type {
 } from '../../types/textInputTypes.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { count } from '../../utils/array.js'
-import type { AutoUpdaterResult } from '../../utils/autoUpdater.js'
 import { Cursor } from '../../utils/Cursor.js'
 import {
   getGlobalConfig,
@@ -243,8 +244,6 @@ type Props = {
   isLoading: boolean
   verbose: boolean
   messages: Message[]
-  onAutoUpdaterResult: (result: AutoUpdaterResult) => void
-  autoUpdaterResult: AutoUpdaterResult | null
   onInputChange: (value: string) => void
   mode: PromptInputMode
   onModeChange: (mode: PromptInputMode) => void
@@ -339,8 +338,6 @@ function PromptInput({
   isLoading,
   verbose,
   messages,
-  onAutoUpdaterResult,
-  autoUpdaterResult,
   onInputChange,
   mode,
   onModeChange,
@@ -2029,6 +2026,13 @@ function PromptInput({
     setPastedContents,
   ])
 
+  // Bumped by chat:clearInput to force a full redraw of the screen
+  const [redrawCount, setRedrawCount] = useState(0)
+  useLayoutEffect(() => {
+    if (redrawCount === 0) return
+    instances.get(process.stdout)?.forceRedraw()
+  }, [redrawCount])
+
   // Handler for chat:clearInput - clear the prompt and reset input state
   const handleClearInput = useCallback(() => {
     trackAndSetInput('')
@@ -2037,6 +2041,7 @@ function PromptInput({
     resetHistory()
     onModeChange('prompt')
     setPastedContents({})
+    setRedrawCount(count => count + 1)
   }, [
     trackAndSetInput,
     clearBuffer,
@@ -2658,15 +2663,13 @@ function PromptInput({
     ? undefined
     : getEffortNotificationText(effortValue, mainLoopModel)
   useEffect(() => {
-    if (!effortNotificationText) {
-      removeNotification('effort-level')
-      return
-    }
+    removeNotification('effort-level')
+    if (!effortNotificationText) return
     addNotification({
       key: 'effort-level',
       text: effortNotificationText,
       priority: 'high',
-      timeoutMs: 12_000,
+      timeoutMs: 10_000,
     })
   }, [effortNotificationText, addNotification, removeNotification])
 
@@ -3183,10 +3186,8 @@ function PromptInput({
         exitMessage={exitMessage}
         vimMode={isVimModeEnabled() ? vimMode : undefined}
         mode={mode}
-        autoUpdaterResult={autoUpdaterResult}
         isAutoUpdating={isAutoUpdating}
         verbose={verbose}
-        onAutoUpdaterResult={onAutoUpdaterResult}
         onChangeIsUpdating={setIsAutoUpdating}
         suggestions={suggestions}
         selectedSuggestion={selectedSuggestion}
@@ -3244,12 +3245,10 @@ function PromptInput({
         >
           <Notifications
             apiKeyStatus={apiKeyStatus}
-            autoUpdaterResult={autoUpdaterResult}
             debug={debug}
             isAutoUpdating={isAutoUpdating}
             verbose={verbose}
             messages={messages}
-            onAutoUpdaterResult={onAutoUpdaterResult}
             onChangeIsUpdating={setIsAutoUpdating}
             ideSelection={ideSelection}
             mcpClients={mcpClients}
