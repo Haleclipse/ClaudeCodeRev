@@ -63,6 +63,11 @@ import {
   incrementOverageCreditUpsellSeenCount,
   createOverageCreditFeed,
 } from './OverageCreditUpsell.js'
+import {
+  useShowOpus47Upsell,
+  incrementOpus47UpsellSeenCount,
+  createOpus47Feed,
+} from './Opus47Upsell.js'
 import { plural } from '../../utils/stringUtils.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { getEffortSuffix } from '../../utils/effort.js'
@@ -80,6 +85,7 @@ export function LogoV2(): React.ReactNode {
   const showSandboxStatus = SandboxManager.isSandboxingEnabled()
   const showGuestPassesUpsell = useShowGuestPassesUpsell()
   const showOverageCreditUpsell = useShowOverageCreditUpsell()
+  const showOpus47Upsell = useShowOpus47Upsell()
   const agent = useAppState(s => s.agent)
   const effortValue = useAppState(s => s.effortValue)
 
@@ -129,15 +135,21 @@ export function LogoV2(): React.ReactNode {
     !isEnvTruthy(process.env.CLAUDE_CODE_FORCE_FULL_LOGO)
 
   useEffect(() => {
-    if (showGuestPassesUpsell && !showOnboarding && !isCondensedMode) {
+    if (
+      showGuestPassesUpsell &&
+      !showOnboarding &&
+      !showOpus47Upsell &&
+      !isCondensedMode
+    ) {
       incrementGuestPassesSeenCount()
     }
-  }, [showGuestPassesUpsell, showOnboarding, isCondensedMode])
+  }, [showGuestPassesUpsell, showOnboarding, showOpus47Upsell, isCondensedMode])
 
   useEffect(() => {
     if (
       showOverageCreditUpsell &&
       !showOnboarding &&
+      !showOpus47Upsell &&
       !showGuestPassesUpsell &&
       !isCondensedMode
     ) {
@@ -146,9 +158,16 @@ export function LogoV2(): React.ReactNode {
   }, [
     showOverageCreditUpsell,
     showOnboarding,
+    showOpus47Upsell,
     showGuestPassesUpsell,
     isCondensedMode,
   ])
+
+  useEffect(() => {
+    if (showOpus47Upsell && !showOnboarding && !isCondensedMode) {
+      incrementOpus47UpsellSeenCount()
+    }
+  }, [showOpus47Upsell, showOnboarding, isCondensedMode])
 
   const model = useMainLoopModel()
   const fullModelDisplayName = renderModelSetting(model)
@@ -384,20 +403,25 @@ export function LogoV2(): React.ReactNode {
                         createProjectOnboardingFeed(getSteps()),
                         createRecentActivityFeed(activities),
                       ]
-                    : showGuestPassesUpsell
+                    : showOpus47Upsell
                       ? [
                           createRecentActivityFeed(activities),
-                          createGuestPassesFeed(),
+                          createOpus47Feed(),
                         ]
-                      : showOverageCreditUpsell
+                      : showGuestPassesUpsell
                         ? [
                             createRecentActivityFeed(activities),
-                            createOverageCreditFeed(),
+                            createGuestPassesFeed(),
                           ]
-                        : [
-                            createRecentActivityFeed(activities),
-                            createWhatsNewFeed(changelog),
-                          ]
+                        : showOverageCreditUpsell
+                          ? [
+                              createRecentActivityFeed(activities),
+                              createOverageCreditFeed(),
+                            ]
+                          : [
+                              createRecentActivityFeed(activities),
+                              createWhatsNewFeed(changelog),
+                            ]
                 }
                 maxWidth={rightWidth}
               />

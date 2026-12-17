@@ -29,6 +29,11 @@ import {
   useShowGuestPassesUpsell,
 } from './GuestPassesUpsell.js'
 import {
+  incrementOpus47UpsellSeenCount,
+  Opus47Upsell,
+  useShowOpus47Upsell,
+} from './Opus47Upsell.js'
+import {
   incrementOverageCreditUpsellSeenCount,
   OverageCreditUpsell,
   useShowOverageCreditUpsell,
@@ -48,28 +53,45 @@ export function CondensedLogo(): ReactNode {
   const showOverageCreditUpsell = useShowOverageCreditUpsell()
   const justSwitched = process.env.CLAUDE_CODE_TUI_JUST_SWITCHED !== undefined
   const showFullscreenUpsell = useShowFullscreenUpsell() && !justSwitched
+  const showOpus47Upsell = useShowOpus47Upsell()
 
   useEffect(() => {
-    if (showGuestPassesUpsell) {
+    if (showOpus47Upsell) {
+      incrementOpus47UpsellSeenCount()
+    }
+  }, [showOpus47Upsell])
+
+  useEffect(() => {
+    if (showGuestPassesUpsell && !showOpus47Upsell) {
       incrementGuestPassesSeenCount()
     }
-  }, [showGuestPassesUpsell])
+  }, [showGuestPassesUpsell, showOpus47Upsell])
 
   useEffect(() => {
-    if (showOverageCreditUpsell && !showGuestPassesUpsell) {
+    if (
+      showOverageCreditUpsell &&
+      !showOpus47Upsell &&
+      !showGuestPassesUpsell
+    ) {
       incrementOverageCreditUpsellSeenCount()
     }
-  }, [showOverageCreditUpsell, showGuestPassesUpsell])
+  }, [showOverageCreditUpsell, showOpus47Upsell, showGuestPassesUpsell])
 
   useEffect(() => {
     if (
       showFullscreenUpsell &&
+      !showOpus47Upsell &&
       !showGuestPassesUpsell &&
       !showOverageCreditUpsell
     ) {
       incrementFullscreenUpsellSeenCount()
     }
-  }, [showFullscreenUpsell, showGuestPassesUpsell, showOverageCreditUpsell])
+  }, [
+    showFullscreenUpsell,
+    showOpus47Upsell,
+    showGuestPassesUpsell,
+    showOverageCreditUpsell,
+  ])
 
   // Calculate available width for text content
   // Account for: condensed clawd width (11 chars) + gap (2) + padding (2) = 15 chars
@@ -127,10 +149,15 @@ export function CondensedLogo(): ReactNode {
             <Text dimColor>
               {agentName ? `@${agentName} · ${truncatedCwd}` : truncatedCwd}
             </Text>
-            {showGuestPassesUpsell && <GuestPassesUpsell />}
-            {!showGuestPassesUpsell && showOverageCreditUpsell && (
-              <OverageCreditUpsell maxWidth={textWidth} twoLine />
+            {showOpus47Upsell && <Opus47Upsell maxWidth={textWidth} />}
+            {!showOpus47Upsell && showGuestPassesUpsell && (
+              <GuestPassesUpsell />
             )}
+            {!showOpus47Upsell &&
+              !showGuestPassesUpsell &&
+              showOverageCreditUpsell && (
+                <OverageCreditUpsell maxWidth={textWidth} twoLine />
+              )}
           </Box>
         </Box>
         {justSwitched && (
@@ -138,7 +165,8 @@ export function CondensedLogo(): ReactNode {
             <FullscreenSwitchNotice />
           </Box>
         )}
-        {!showGuestPassesUpsell &&
+        {!showOpus47Upsell &&
+          !showGuestPassesUpsell &&
           !showOverageCreditUpsell &&
           showFullscreenUpsell && (
             <Box paddingLeft={2} flexDirection="column" marginTop={1}>

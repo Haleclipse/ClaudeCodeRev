@@ -417,6 +417,9 @@ export type GlobalConfig = {
   effortCalloutDismissed?: boolean // v1 - legacy, read to suppress v2 for Pro users who already saw it
   effortCalloutV2Dismissed?: boolean
 
+  // Opus 4.7 launch tracking
+  opus47LaunchSeenCount?: number // Number of times the Opus 4.7 launch notice has been shown
+
   // Remote callout tracking - shown once before first bridge enable
   remoteDialogSeen?: boolean
 
