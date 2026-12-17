@@ -928,10 +928,8 @@ export async function initializeToolPermissionContext({
     const allToolNames = getToolsForDefaultPreset()
     const toolsToDisallow = allToolNames.filter(tool => !baseToolsSet.has(tool))
     // A custom (non-preset) tool list without PowerShell also disables it
-    if (
-      parseToolPreset(baseToolsCli.join(' ').trim()) === null &&
-      !baseToolsSet.has(POWERSHELL_TOOL_NAME)
-    ) {
+    const isCustomToolList = parseToolPreset(baseToolsCli.join(' ').trim()) === null
+    if (isCustomToolList && !baseToolsSet.has(POWERSHELL_TOOL_NAME)) {
       toolsToDisallow.push(POWERSHELL_TOOL_NAME)
     }
     parsedDisallowedToolsCli = [...parsedDisallowedToolsCli, ...toolsToDisallow]
