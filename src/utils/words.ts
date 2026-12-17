@@ -790,6 +790,25 @@ export function generateWordSlug(): string {
 }
 
 /**
+ * Turn free text into a slug: the first `words` whitespace-separated words,
+ * lowercased, with runs of non-alphanumerics collapsed to '-', cut to `maxLen`.
+ * Example: "Fix auth race" -> "fix-auth-race"
+ */
+export function slugify(
+  text: string,
+  { words = 4, maxLen = 40 }: { words?: number; maxLen?: number } = {},
+): string {
+  return text
+    .split(/\s+/)
+    .slice(0, words)
+    .join(' ')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, maxLen)
+    .replace(/^-+|-+$/g, '')
+}
+
+/**
  * Generate a shorter random word slug in the format "adjective-noun"
  * Example: "graceful-unicorn", "cosmic-lighthouse"
  */
