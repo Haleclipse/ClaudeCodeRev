@@ -20,6 +20,7 @@ import { getCwd } from '../cwd.js'
 import { logForDebugging } from '../debug.js'
 import { execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { findGitRoot, gitExe } from '../git.js'
+import { firstLineOf } from '../stringUtils.js'
 import { generateTempFilePath } from '../tempfile.js'
 
 // Tunable via tengu_ccr_bundle_max_bytes.
@@ -37,11 +38,25 @@ export type BundleUploadResult =
     }
   | { success: false; error: string; failReason?: BundleFailReason }
 
-type BundleFailReason = 'git_error' | 'too_large' | 'empty_repo'
+type BundleFailReason =
+  | 'git_error'
+  | 'too_large'
+  | 'empty_repo'
+  | 'stash_failed'
+  | 'no_changes'
 
 type BundleCreateResult =
   | { ok: true; size: number; scope: BundleScope }
   | { ok: false; error: string; failReason: BundleFailReason }
+
+function getBundleMaxBytes(): number {
+  return (
+    getFeatureValue_CACHED_MAY_BE_STALE<number | null>(
+      'tengu_ccr_bundle_max_bytes',
+      null,
+    ) ?? DEFAULT_BUNDLE_MAX_BYTES
+  )
+}
 
 // size-pack of the repo in bytes (count-objects -v reports KiB) and its in-pack
 // object count; null when git fails or the field is missing.
@@ -61,6 +76,27 @@ async function getSizePackBytes(
     sizeBytes: sizeMatch ? Number(sizeMatch[1]) * 1024 : null,
     inPackCount: inPackMatch ? Number(inPackMatch[1]) : null,
   }
+}
+
+// Same condition as skipSquashed in _bundleWithFallback: every bundle tier
+// would be skipped.
+export async function isRepoTooLargeToBundle(options?: {
+  cwd?: string
+  signal?: AbortSignal
+}): Promise<boolean> {
+  const gitRoot = findGitRoot(options?.cwd ?? getCwd())
+  if (!gitRoot) return false
+  const { sizeBytes, inPackCount } = await getSizePackBytes(
+    gitRoot,
+    options?.signal,
+  )
+  if (sizeBytes === null) return false
+  const maxBytes = getBundleMaxBytes()
+  return (
+    sizeBytes > 3 * maxBytes &&
+    (sizeBytes > 100 * maxBytes ||
+      (inPackCount !== null && inPackCount > 5_000_000))
+  )
 }
 
 // Bundle --all → HEAD → squashed-root. HEAD drops side branches/tags but
@@ -158,6 +194,25 @@ async function _bundleWithFallback(
   const treeRef = hasStash ? 'refs/seed/stash^{tree}' : 'HEAD^{tree}'
   let parentArgs: string[] = []
   if (baseRef) {
+    const [workTree, baseTree] = await Promise.all(
+      [treeRef, `${baseRef}^{tree}`].map(ref =>
+        execFileNoThrowWithCwd(gitExe(), ['rev-parse', ref], {
+          cwd: gitRoot,
+          abortSignal: signal,
+        }),
+      ),
+    )
+    if (
+      workTree?.code === 0 &&
+      workTree.stdout.trim() === baseTree?.stdout.trim()
+    ) {
+      return {
+        ok: false,
+        error:
+          "It doesn't look like you have any new commits or changes to review. Stage or commit them first?",
+        failReason: 'no_changes',
+      }
+    }
     const baseCommit = await execFileNoThrowWithCwd(
       gitExe(),
       ['commit-tree', `${baseRef}^{tree}`, '-m', 'seed-base'],
@@ -264,13 +319,30 @@ export async function createAndUploadGitBundle(
     ['stash', 'create'],
     { cwd: gitRoot, abortSignal: opts?.signal },
   )
-  // exit 0 + empty stdout = nothing to stash. Nonzero is rare; non-fatal.
+  // exit 0 + empty stdout = nothing to stash. A nonzero exit fails the bundle
+  // when the repo has a HEAD; without one it proceeds without WIP.
   const wipStashSha = stashResult.code === 0 ? stashResult.stdout.trim() : ''
   const hasWip = wipStashSha !== ''
   if (stashResult.code !== 0) {
     logForDebugging(
-      `[gitBundle] git stash create failed (${stashResult.code}), proceeding without WIP: ${stashResult.stderr.slice(0, 200)}`,
+      `[gitBundle] git stash create failed (${stashResult.code}): ${stashResult.stderr.slice(0, 200)}`,
     )
+    const headCheck = await execFileNoThrowWithCwd(
+      gitExe(),
+      ['rev-parse', '--verify', 'HEAD'],
+      { cwd: gitRoot },
+    )
+    if (headCheck.code === 0) {
+      logEvent('tengu_ccr_bundle_upload', {
+        outcome:
+          'stash_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      return {
+        success: false,
+        error: `Could not capture uncommitted changes (git stash create: ${firstLineOf(stashResult.stderr.trim())}). Run \`git add .\` or commit, then retry.`,
+        failReason: 'stash_failed',
+      }
+    }
   } else if (hasWip) {
     logForDebugging(`[gitBundle] Captured WIP as stash ${wipStashSha}`)
     // env-runner reads the SHA via bundle list-heads refs/seed/stash.
@@ -285,11 +357,7 @@ export async function createAndUploadGitBundle(
 
   // git leaves a partial file on nonzero exit (e.g. empty-repo 128).
   try {
-    const maxBytes =
-      getFeatureValue_CACHED_MAY_BE_STALE<number | null>(
-        'tengu_ccr_bundle_max_bytes',
-        null,
-      ) ?? DEFAULT_BUNDLE_MAX_BYTES
+    const maxBytes = getBundleMaxBytes()
 
     const bundle = await _bundleWithFallback(
       gitRoot,

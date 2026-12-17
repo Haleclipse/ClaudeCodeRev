@@ -1,16 +1,23 @@
 import React, { Suspense, use, useCallback, useRef, useState } from 'react'
 import { Select } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { GlimmerMessage } from '../../components/Spinner/GlimmerMessage.js'
+import { SpinnerGlyph } from '../../components/Spinner/SpinnerGlyph.js'
 import { getSourceNote } from '../../components/ultraplan/UltraplanLaunchDialog.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
-import { Box, Link, Text } from '../../ink.js'
+import { useSettings } from '../../hooks/useSettings.js'
+import { Box, Link, Text, useAnimationFrame } from '../../ink.js'
 import {
   probeUltraplanSource,
   type UltraplanSourceInfo,
 } from '../../utils/ultraplan/sourceViability.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { CCR_TERMS_URL } from '../ultraplan.js'
-import type { ReviewScope } from './reviewRemote.js'
+import {
+  getUltrareviewCostNote,
+  getUltrareviewDurationNote,
+  type ReviewScope,
+} from './reviewRemote.js'
 
 type Props = {
   subtitle?: string | null
@@ -70,7 +77,10 @@ export function UltrareviewOverageDialog({
   return (
     <Dialog
       title="Run ultrareview in the cloud?"
-      subtitle={subtitle ?? '~10–20 min'}
+      subtitle={
+        subtitle ??
+        `${getUltrareviewDurationNote()} · Est. cost ${getUltrareviewCostNote()} USD`
+      }
       onCancel={handleCancel}
     >
       <Suspense fallback={<Text dimColor>Loading…</Text>}>
@@ -111,6 +121,8 @@ function UltrareviewDialogBody({
     scope.mode === 'pr'
       ? `Reviewing PR #${scope.prNumber} fetched from GitHub.`
       : `Reviewing current branch against ${scope.baseBranch}.`
+  const diffStat =
+    scope.mode === 'branch' && scope.diffStat ? scope.diffStat : null
   const tip =
     scope.mode === 'pr'
       ? 'Tip: run /ultrareview (no number) to review your current branch instead.'
@@ -122,6 +134,7 @@ function UltrareviewDialogBody({
         <>
           <Box flexDirection="column">
             <Text dimColor>{scopeLine}</Text>
+            {diffStat && <Text dimColor>Scope: {diffStat}</Text>}
             <Text dimColor>
               Finds and verifies bugs using a multi-agent review fleet.
             </Text>
@@ -137,6 +150,7 @@ function UltrareviewDialogBody({
       ) : (
         <Box flexDirection="column">
           <Text dimColor>{scopeLine}</Text>
+          {diffStat && <Text dimColor>Scope: {diffStat}</Text>}
           <Text dimColor>
             Finds and verifies bugs using a multi-agent review fleet.
           </Text>
@@ -145,7 +159,7 @@ function UltrareviewDialogBody({
         </Box>
       )}
       {isLaunching ? (
-        <Text color="background">Launching…</Text>
+        <LaunchingIndicator />
       ) : (
         <Select
           options={[
@@ -160,6 +174,31 @@ function UltrareviewDialogBody({
           onCancel={onCancel}
         />
       )}
+    </Box>
+  )
+}
+
+function LaunchingIndicator(): React.ReactNode {
+  const reducedMotion = useSettings().prefersReducedMotion ?? false
+  const [ref, time] = useAnimationFrame(reducedMotion ? null : 50)
+  const glimmerIndex = reducedMotion ? -100 : 19 - (Math.floor(time / 200) % 29)
+  const frame = Math.floor(time / 120)
+  return (
+    <Box ref={ref} flexDirection="row" columnGap={1}>
+      <SpinnerGlyph
+        frame={frame}
+        messageColor="inactive"
+        reducedMotion={reducedMotion}
+        time={time}
+      />
+      <GlimmerMessage
+        message="Launching"
+        mode="responding"
+        messageColor="inactive"
+        glimmerIndex={glimmerIndex}
+        flashOpacity={0}
+        shimmerColor="subtle"
+      />
     </Box>
   )
 }

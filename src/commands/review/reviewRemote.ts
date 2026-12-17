@@ -10,7 +10,6 @@
  */
 
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -26,7 +25,17 @@ import {
 import { detectCurrentRepositoryWithHost } from '../../utils/detectRepository.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { getDefaultBranch, gitExe } from '../../utils/git.js'
+import { isRepoTooLargeToBundle } from '../../utils/teleport/gitBundle.js'
 import { teleportToRemote } from '../../utils/teleport.js'
+import {
+  getUltrareviewConfig,
+  getUltrareviewCostNote,
+  getUltrareviewDurationNote,
+  getUltrareviewModel,
+  isUltrareviewEnabled,
+} from './ultrareviewEnabled.js'
+
+export { getUltrareviewCostNote, getUltrareviewDurationNote }
 
 // One-time session flag: once the user confirms overage billing via the
 // dialog, all subsequent /ultrareview invocations in this session proceed
@@ -59,16 +68,30 @@ export async function resolveReviewScope(
     return { ok: true, scope: { mode: 'pr', prNumber: trimmed } }
   }
 
+  if (await isRepoTooLargeToBundle()) {
+    logEvent('tengu_review_remote_precondition_failed', {})
+    return {
+      ok: false,
+      error:
+        'Repo is too large to bundle. Push a PR and use `/ultrareview <PR#>` instead.',
+    }
+  }
+
   const baseBranch = (await getDefaultBranch()) || 'main'
+  const runMergeBase = async (ref: string) =>
+    execFileNoThrow(gitExe(), ['merge-base', ref, 'HEAD'], {
+      preserveOutputOnError: false,
+    })
+  let { stdout: mbOut, code: mbCode } = await runMergeBase(
+    `origin/${baseBranch}`,
+  )
+  if (mbCode !== 0) {
+    ;({ stdout: mbOut, code: mbCode } = await runMergeBase(baseBranch))
+  }
   // Env-manager's `git remote remove origin` after bundle-clone
   // deletes refs/remotes/origin/* — the base branch name won't resolve
   // in the container. Pass the merge-base SHA instead: it's reachable
   // from HEAD's history so `git diff <sha>` works without a named ref.
-  const { stdout: mbOut, code: mbCode } = await execFileNoThrow(
-    gitExe(),
-    ['merge-base', baseBranch, 'HEAD'],
-    { preserveOutputOnError: false },
-  )
   const mergeBaseSha = mbOut.trim()
   if (mbCode !== 0 || !mergeBaseSha) {
     logEvent('tengu_review_remote_precondition_failed', {})
@@ -89,7 +112,7 @@ export async function resolveReviewScope(
     logEvent('tengu_review_remote_precondition_failed', {})
     return {
       ok: false,
-      error: `No changes against the ${baseBranch} fork point. Make some commits or stage files first.`,
+      error: `It doesn't look like you have any new commits or changes to review against your ${baseBranch} branch. Stage or commit them first?`,
     }
   }
 
@@ -106,7 +129,12 @@ export async function resolveReviewScope(
 
 export type OverageGate =
   | { kind: 'proceed'; billingNote: string }
-  | { kind: 'blocked'; message: string; actionUrl: string | null }
+  | {
+      kind: 'blocked'
+      reason: string
+      message: string
+      actionUrl: string | null
+    }
   | { kind: 'needs-confirm'; body: string; billingNote: string }
 
 /**
@@ -125,12 +153,9 @@ export async function checkOverageGate(): Promise<OverageGate> {
     case 'proceed':
       return { kind: 'proceed', billingNote }
     case 'blocked':
-      logEvent('tengu_review_overage_blocked', {
-        reason: (preflight.blocked?.reason ??
-          'server') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
       return {
         kind: 'blocked',
+        reason: preflight.blocked?.reason ?? 'server',
         message:
           preflight.blocked?.message ??
           'Ultrareview is unavailable for your organization.',
@@ -140,19 +165,22 @@ export async function checkOverageGate(): Promise<OverageGate> {
       if (sessionOverageConfirmed) {
         return { kind: 'proceed', billingNote }
       }
-      logEvent('tengu_review_overage_dialog_shown', {})
       return {
         kind: 'needs-confirm',
-        body: preflight.confirm?.body ?? 'This review bills as usage (~$10).',
+        body: `This review bills as Extra Usage (${getUltrareviewCostNote()}).`,
         billingNote,
       }
   }
 }
 
-export type RemoteReviewLaunchResult = {
-  launched: boolean
-  blocks: ContentBlockParam[]
-}
+export type RemoteReviewLaunchResult =
+  | { launched: false; blocks: ContentBlockParam[] }
+  | {
+      launched: true
+      sessionId: string
+      sessionUrl: string
+      blocks: ContentBlockParam[]
+    }
 
 /**
  * Launch a teleported review session. Returns the launch outcome as
@@ -211,10 +239,7 @@ export async function launchRemoteReview(
   // total_wallclock must stay below RemoteAgentTask's 30min poll timeout
   // with headroom for finalization (~3min synthesis). Per-field guards
   // match autoDream.ts — GB cache can return stale wrong-type values.
-  const raw = getFeatureValue_CACHED_MAY_BE_STALE<Record<
-    string,
-    unknown
-  > | null>('tengu_review_bughunter_config', null)
+  const raw = getUltrareviewConfig()
   const posInt = (v: unknown, fallback: number, max?: number): number => {
     if (typeof v !== 'number' || !Number.isFinite(v)) return fallback
     const n = Math.floor(v)
@@ -224,6 +249,7 @@ export async function launchRemoteReview(
   // Upper bounds: 27min on wallclock leaves ~3min for finalization under
   // RemoteAgentTask's 30min poll timeout. If GB is set above that, the
   // hang we're fixing comes back — fall to the safe default instead.
+  const model = getUltrareviewModel()
   const commonEnvVars = {
     BUGHUNTER_DRY_RUN: '1',
     BUGHUNTER_FLEET_SIZE: String(posInt(raw?.fleet_size, 5, 20)),
@@ -234,6 +260,7 @@ export async function launchRemoteReview(
     BUGHUNTER_TOTAL_WALLCLOCK: String(
       posInt(raw?.total_wallclock_minutes, 22, 27),
     ),
+    ...(model && { BUGHUNTER_MODEL: model }),
     ...(process.env.BUGHUNTER_DEV_BUNDLE_B64 && {
       BUGHUNTER_DEV_BUNDLE_B64: process.env.BUGHUNTER_DEV_BUNDLE_B64,
     }),
@@ -257,6 +284,7 @@ export async function launchRemoteReview(
       signal: context.abortController.signal,
       branchName: `refs/pull/${scope.prNumber}/head`,
       environmentId: CODE_REVIEW_ENV_ID,
+      tags: ['ultrareview'],
       environmentVariables: {
         BUGHUNTER_PR_NUMBER: scope.prNumber,
         BUGHUNTER_REPOSITORY: `${repo.owner}/${repo.name}`,
@@ -270,6 +298,7 @@ export async function launchRemoteReview(
     // the fork point. No PR, no existing comments, no dedup.
     const { baseBranch, mergeBaseSha, diffStat } = scope
     scopeNote = diffStat
+    let bundleFailMessage: string | undefined
     session = await teleportToRemote({
       initialMessage: null,
       source: 'ultrareview',
@@ -278,15 +307,20 @@ export async function launchRemoteReview(
       useBundle: true,
       bundleBaseRef: mergeBaseSha,
       environmentId: CODE_REVIEW_ENV_ID,
+      tags: ['ultrareview'],
       environmentVariables: {
         BUGHUNTER_BASE_BRANCH: mergeBaseSha,
         ...commonEnvVars,
+      },
+      onBundleFail: message => {
+        bundleFailMessage = message
       },
     })
     if (!session) {
       logEvent('tengu_review_remote_teleport_failed', {})
       return failed(
-        'Repo is too large. Push a PR and use `/ultrareview <PR#>` instead.',
+        bundleFailMessage ??
+          'Repo is too large. Push a PR and use `/ultrareview <PR#>` instead.',
       )
     }
     command = '/ultrareview'
@@ -315,11 +349,96 @@ export async function launchRemoteReview(
   const scopeLine = scopeNote ? `\nScope: ${scopeNote}` : ''
   return {
     launched: true,
+    sessionId: session.id,
+    sessionUrl,
     blocks: [
       {
         type: 'text',
-        text: `${billingLine}Ultrareview launched for ${target} (~10–20 min, runs in the cloud). Track: ${sessionUrl}${scopeLine}`,
+        text: `${billingLine}Ultrareview launched for ${target} (${getUltrareviewDurationNote()}, runs in the cloud). Track: ${sessionUrl}${scopeLine}`,
       },
     ],
+  }
+}
+
+export type UltrareviewLaunchResult =
+  | { status: 'error'; message: string }
+  | {
+      status: 'blocked'
+      message: string
+      actionUrl: string | null
+    }
+  | { status: 'needs-confirm'; body: string; billingNote: string }
+  | {
+      status: 'launched'
+      sessionId: string
+      sessionUrl: string
+      message: string
+      billingNote: string
+    }
+
+/**
+ * SDK-side /ultrareview entry (the `ultrareview_launch` control request).
+ * Same flow as the slash command, but the confirm step is driven by the
+ * caller: without `confirm`, an overage gate that needs confirmation is
+ * reported back as `needs-confirm` instead of rendering the dialog.
+ */
+export async function launchUltrareviewFromSdk(
+  args: string,
+  { confirm, context }: { confirm: boolean; context: ToolUseContext },
+): Promise<UltrareviewLaunchResult> {
+  if (!isUltrareviewEnabled()) {
+    return { status: 'error', message: 'Ultrareview is currently unavailable.' }
+  }
+  const resolved = await resolveReviewScope(args)
+  if (!resolved.ok) {
+    return { status: 'error', message: resolved.error }
+  }
+  const gate = await checkOverageGate()
+  if (gate.kind === 'blocked') {
+    logEvent('tengu_review_overage_blocked', {
+      reason:
+        gate.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    return {
+      status: 'blocked',
+      message: gate.message,
+      actionUrl: gate.actionUrl,
+    }
+  }
+  if (gate.kind === 'needs-confirm') {
+    logEvent('tengu_review_overage_dialog_shown', {})
+    if (!confirm) {
+      return {
+        status: 'needs-confirm',
+        body: gate.body,
+        billingNote: gate.billingNote,
+      }
+    }
+    confirmOverage()
+  }
+  const result = await launchRemoteReview(
+    resolved.scope,
+    context,
+    gate.billingNote,
+  )
+  if (!result?.launched) {
+    return {
+      status: 'error',
+      message:
+        result?.blocks
+          .map(b => (b.type === 'text' ? b.text : ''))
+          .join('')
+          .trim() || 'Failed to launch remote review session.',
+    }
+  }
+  return {
+    status: 'launched',
+    sessionId: result.sessionId,
+    sessionUrl: result.sessionUrl,
+    message: result.blocks
+      .map(b => (b.type === 'text' ? b.text : ''))
+      .join('')
+      .trim(),
+    billingNote: gate.billingNote,
   }
 }

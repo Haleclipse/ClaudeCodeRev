@@ -1064,6 +1064,8 @@ export async function teleportToRemote(options: {
    * identify the PR associated with this session.
    */
   githubPr?: { owner: string; repo: string; number: number }
+  /** Sent as `tags` on the create-session request. */
+  tags?: string[]
 }): Promise<TeleportToRemoteResponse | null> {
   const { initialMessage, signal } = options
   try {
@@ -1119,6 +1121,9 @@ export async function teleportToRemote(options: {
         )
         if (!bundle.success) {
           logError(new Error(`Bundle upload failed: ${bundle.error}`))
+          if (bundle.failReason !== 'too_large') {
+            options.onBundleFail?.(bundle.error, 'bundle')
+          }
           return null
         }
         seedBundleFileId = bundle.fileId
@@ -1151,6 +1156,7 @@ export async function teleportToRemote(options: {
           environment_variables: envVars,
         },
         environment_id: options.environmentId,
+        ...(options.tags && { tags: options.tags }),
       }
       logForDebugging(
         `[teleportToRemote] explicit env ${options.environmentId}, ${Object.keys(envVars).length} env vars, ${seedBundleFileId ? `bundle=${seedBundleFileId}` : `source=${gitSource?.url ?? 'none'}@${options.branchName ?? 'default'}`}`,
@@ -1414,6 +1420,10 @@ export async function teleportToRemote(options: {
           case 'git_error':
             msg = `Failed to create git bundle (${bundle.error})${setup}`
             break
+          case 'stash_failed':
+          case 'no_changes':
+            msg = bundle.error
+            break
           case undefined:
             msg = `Bundle upload failed: ${bundle.error}${setup}`
             break
@@ -1512,6 +1522,7 @@ export async function teleportToRemote(options: {
       events,
       session_context: sessionContext,
       environment_id: environmentId,
+      ...(options.tags && { tags: options.tags }),
     }
 
     logForDebugging(

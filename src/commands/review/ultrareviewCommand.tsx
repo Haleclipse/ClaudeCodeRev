@@ -1,5 +1,9 @@
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.js'
 import React from 'react'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type {
   LocalJSXCommandCall,
@@ -10,6 +14,7 @@ import { isExtraUsageAllowed } from '../extra-usage/index.js'
 import {
   checkOverageGate,
   confirmOverage,
+  getUltrareviewDurationNote,
   launchRemoteReview,
   type ReviewScope,
   resolveReviewScope,
@@ -64,7 +69,10 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     return null
   }
 
-  const resolved = await resolveReviewScope(args)
+  const [resolved, gate] = await Promise.all([
+    resolveReviewScope(args),
+    checkOverageGate(),
+  ])
   if (!resolved.ok) {
     onDone((resolved as { ok: false; error: string }).error, {
       display: 'system',
@@ -73,10 +81,12 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   }
   const scope = resolved.scope
 
-  const gate = await checkOverageGate()
-
   switch (gate.kind) {
     case 'blocked': {
+      logEvent('tengu_review_overage_blocked', {
+        reason:
+          gate.reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
       const actionLink = gate.actionUrl ? `\n  → ${gate.actionUrl}` : ''
       // admin-settings link + extra usage allowed + no billing access:
       // point at /extra-usage.
@@ -91,10 +101,15 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     }
     case 'needs-confirm':
     case 'proceed':
+      if (gate.kind === 'needs-confirm') {
+        logEvent('tengu_review_overage_dialog_shown', {})
+      }
       return (
         <UltrareviewOverageDialog
           subtitle={
-            gate.kind === 'needs-confirm' ? null : gate.billingNote || null
+            gate.kind === 'needs-confirm'
+              ? getUltrareviewDurationNote()
+              : gate.billingNote || null
           }
           body={gate.kind === 'needs-confirm' ? gate.body : undefined}
           scope={scope}
