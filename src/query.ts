@@ -8,6 +8,7 @@ import { FallbackTriggeredError } from './services/api/withRetry.js'
 import {
   calculateTokenWarningState,
   isAutoCompactEnabled,
+  isAutoCompactWindowUserConfigured,
   RAPID_REFILL_BREAKER_MESSAGE,
   type AutoCompactTrackingState,
 } from './services/compact/autoCompact.js'
@@ -669,11 +670,19 @@ async function* queryLoop(
     // the message. PTL doesn't hoist because its withholding is ungated —
     // it predates the experiment and is already the control-arm baseline.
     const mediaRecoveryEnabled = isReactiveCompactEnabled()
+    // Not when the user set the auto-compact window explicitly
+    const reactiveSkip =
+      isReactiveCompactEnabled() &&
+      isAutoCompactEnabled() &&
+      !isAutoCompactWindowUserConfigured(
+        toolUseContext.options.mainLoopModel,
+        toolUseContext.getAppState().autoCompactWindow,
+      )
     if (
       !compactionResult &&
       querySource !== 'compact' &&
       querySource !== 'session_memory' &&
-      !(isReactiveCompactEnabled() && isAutoCompactEnabled()) &&
+      !reactiveSkip &&
       !collapseOwnsIt
     ) {
       const { isAtBlockingLimit } = calculateTokenWarningState(
@@ -1241,9 +1250,19 @@ async function* queryLoop(
         // so hooks have nothing meaningful to evaluate. Running stop hooks
         // on prompt-too-long creates a death spiral: error → hook blocking
         // → retry → error → … (the hook injects more tokens each cycle).
+        const surfacedReason = isWithheldMedia
+          ? 'image_error'
+          : 'prompt_too_long'
+        logEvent('tengu_ptl_surfaced_to_user', {
+          reason:
+            surfacedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          querySource:
+            querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          wasGatedByPriorAttempt: hasAttemptedReactiveCompact,
+        })
         yield lastMessage
         void executeStopFailureHooks(lastMessage, toolUseContext)
-        return { reason: isWithheldMedia ? 'image_error' : 'prompt_too_long' }
+        return { reason: surfacedReason }
       }
 
       // Check for max_output_tokens and inject recovery message. The error

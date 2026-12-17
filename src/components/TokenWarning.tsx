@@ -6,6 +6,7 @@ import {
   calculateTokenWarningState,
   getEffectiveContextWindowSize,
   isAutoCompactEnabled,
+  isAutoCompactWindowUserConfigured,
 } from '../services/compact/autoCompact.js'
 import { useCompactWarningSuppression } from '../services/compact/compactWarningHook.js'
 import { isReactiveOnlyMode } from '../services/compact/reactiveCompact.js'
@@ -96,7 +97,9 @@ export function TokenWarning({ tokenUsage, model }: Props): React.ReactNode {
   // The CONTEXT_COLLAPSE feature() block stands alone so its flag strings
   // DCE from external builds.
   let displayPercentLeft = percentLeft
-  const reactiveOnlyMode = isReactiveOnlyMode()
+  const reactiveOnlyMode =
+    isReactiveOnlyMode() &&
+    !isAutoCompactWindowUserConfigured(model, autoCompactWindow)
   let collapseMode = false
   if (feature('CONTEXT_COLLAPSE')) {
     /* eslint-disable @typescript-eslint/no-require-imports */

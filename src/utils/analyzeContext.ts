@@ -1156,12 +1156,16 @@ export async function analyzeContextUsage(
   // Reserved space after messages (not counted in actualUsage shown to user).
   // Under reactive-only mode (cobalt_raccoon), proactive autocompact never
   // fires and the reserved buffer is a lie — skip it entirely and let Free
-  // space fill the grid. Same for context-collapse (marble_origami) — collapse
+  // space fill the grid. Not when the auto-compact window was set explicitly
+  // (CLAUDE_CODE_AUTO_COMPACT_WINDOW or settings). Same for context-collapse (marble_origami) — collapse
   // owns the threshold ladder and autocompact is suppressed in
   // shouldAutoCompact, so the 33k buffer shown here would be a lie too.
   let reservedTokens = 0
   let reservedCategoryName: string | undefined
-  let skipReservedBuffer = isReactiveCompactEnabled()
+  let skipReservedBuffer =
+    isReactiveCompactEnabled() &&
+    autocompactSource !== 'env' &&
+    autocompactSource !== 'settings'
   if (feature('CONTEXT_COLLAPSE')) {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { isContextCollapseEnabled } =

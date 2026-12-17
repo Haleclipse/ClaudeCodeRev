@@ -122,6 +122,16 @@ export function resolveAutoCompactWindow(
   return { window: modelWindow, configured: modelWindow, source: 'model' }
 }
 
+// True when the auto-compact window comes from CLAUDE_CODE_AUTO_COMPACT_WINDOW
+// or the autoCompactWindow setting, i.e. the user configured it explicitly.
+export function isAutoCompactWindowUserConfigured(
+  model: string,
+  autoCompactWindow: number | undefined,
+): boolean {
+  const { source } = resolveAutoCompactWindow(model, autoCompactWindow)
+  return source === 'env' || source === 'settings'
+}
+
 // Returns the context window size minus the max output tokens for the model.
 // The configured auto-compact window is ignored when auto-compact is off.
 export function getEffectiveContextWindowSize(
@@ -314,7 +324,10 @@ export async function shouldAutoCompact(
 
   // Reactive-only mode: suppress proactive autocompact, let reactive compact
   // catch the API's prompt-too-long.
-  if (isReactiveCompactEnabled()) {
+  if (
+    isReactiveCompactEnabled() &&
+    !isAutoCompactWindowUserConfigured(model, autoCompactWindow)
+  ) {
     return false
   }
 
