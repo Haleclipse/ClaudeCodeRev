@@ -454,6 +454,29 @@ export async function processSlashCommand(
       // Not a file path — treat as command name
     }
     if (looksLikeCommand(commandName) && !isFilePath) {
+      if (
+        context.options.isNonInteractiveSession &&
+        builtInCommandNames().has(commandName)
+      ) {
+        const unavailableMessage = `/${commandName} isn't available in this environment.`
+        logEvent('tengu_input_slash_invalid', {
+          input:
+            commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          had_suggestion: false,
+        })
+        return {
+          messages: [
+            createCommandInputMessage(
+              `/${commandName}${parsedArgs ? ` ${parsedArgs}` : ''}`,
+            ),
+            createCommandInputMessage(
+              `<local-command-stdout>${unavailableMessage}</local-command-stdout>`,
+            ),
+          ],
+          shouldQuery: false,
+          resultText: unavailableMessage,
+        }
+      }
       const suggestion = findClosestCommand(
         commandName,
         context.options.commands
@@ -769,6 +792,24 @@ async function getMessagesForSlashCommand(
     }
   }
 
+  if (
+    command.type === 'local-jsx' &&
+    context.options.isNonInteractiveSession
+  ) {
+    const unavailableMessage = `/${getCommandName(command)} opens an interactive panel and isn't available in this environment. Run it from the Claude Code terminal instead.`
+    return {
+      messages: [
+        createCommandInputMessage(formatCommandInput(command, args)),
+        createCommandInputMessage(
+          `<local-command-stdout>${unavailableMessage}</local-command-stdout>`,
+        ),
+      ],
+      shouldQuery: false,
+      command,
+      resultText: unavailableMessage,
+    }
+  }
+
   try {
     switch (command.type) {
       case 'local-jsx': {
@@ -859,14 +900,6 @@ async function getMessagesForSlashCommand(
             .then(mod => mod.call(onDone, { ...context, canUseTool }, args))
             .then(jsx => {
               if (jsx == null) return
-              if (context.options.isNonInteractiveSession) {
-                void resolve({
-                  messages: [],
-                  shouldQuery: false,
-                  command,
-                })
-                return
-              }
               // Guard: if onDone fired during mod.call() (early-exit path
               // that calls onDone then returns JSX), skip setToolJSX. This
               // chain is fire-and-forget — the outer Promise resolves when
