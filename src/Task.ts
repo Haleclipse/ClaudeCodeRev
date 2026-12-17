@@ -101,6 +101,14 @@ export function hasRunningAgentTasks(tasks: AppState['tasks']): boolean {
   return false
 }
 
+export function hasRunningShellTasks(tasks: AppState['tasks']): boolean {
+  for (const task of Object.values(tasks)) {
+    if (task.type === 'local_bash' && !isTerminalTaskStatus(task.status))
+      return true
+  }
+  return false
+}
+
 // Task ID prefixes
 const TASK_ID_PREFIXES: Record<string, string> = {
   local_bash: 'b', // Keep as 'b' for backward compatibility

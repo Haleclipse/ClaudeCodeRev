@@ -95,7 +95,7 @@ import {
   injectUserMessageToTeammate,
   getAllInProcessTeammateTasks,
 } from '../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
-import { hasRunningAgentTasks } from '../Task.js'
+import { hasRunningAgentTasks, hasRunningShellTasks } from '../Task.js'
 import {
   isLocalAgentTask,
   queuePendingMessage,
@@ -1677,6 +1677,9 @@ export function REPL({
       : isLoading || hasRunningAgentTasks(tasks)
         ? 'busy'
         : 'idle'
+  // Activity reported to the PID file: idle with a running shell task counts as busy
+  const sessionActivityStatus: TabStatusKind =
+    sessionStatus === 'idle' && hasRunningShellTasks(tasks) ? 'busy' : sessionStatus
   const titleIsAnimating = sessionStatus === 'busy'
   // Title animation state lives in <AnimatedTerminalTitle> so the 960ms tick
   // doesn't re-render REPL. titleDisabled/terminalTitle are still computed
@@ -1708,9 +1711,9 @@ export function REPL({
   // back to transcript-tail derivation when this is missing/stale.
   useEffect(() => {
     if (feature('BG_SESSIONS')) {
-      void updateSessionActivity({ status: sessionStatus, waitingFor })
+      void updateSessionActivity({ status: sessionActivityStatus, waitingFor })
     }
-  }, [sessionStatus, waitingFor])
+  }, [sessionActivityStatus, waitingFor])
 
   // 3P default: off — OSC 21337 is ant-only while the spec stabilizes.
   // Gated so we can roll back if the sidebar indicator conflicts with
