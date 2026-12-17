@@ -1,3 +1,4 @@
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
@@ -6,17 +7,20 @@ import { getPlatform } from '../platform.js'
 export const SHELL_TOOL_NAMES: string[] = [BASH_TOOL_NAME, POWERSHELL_TOOL_NAME]
 
 /**
- * Runtime gate for PowerShellTool. Windows-only (the permission engine uses
- * Win32-specific path normalizations). Ant defaults on (opt-out via env=0);
- * external defaults off (opt-in via env=1).
+ * Runtime gate for PowerShellTool. Outside Windows it is opt-in via
+ * CLAUDE_CODE_USE_POWERSHELL_TOOL=1. On Windows the env var forces it on or
+ * off; when unset, tengu_cobalt_ridge decides (ant defaults on, opt-out via
+ * env=0).
  *
  * Used by tools.ts (tool-list visibility), processBashCommand (! routing),
  * and promptShellExecution (skill frontmatter routing) so the gate is
  * consistent across all paths that invoke PowerShellTool.call().
  */
 export function isPowerShellToolEnabled(): boolean {
-  if (getPlatform() !== 'windows') return false
-  return process.env.USER_TYPE === 'ant'
-    ? !isEnvDefinedFalsy(process.env.CLAUDE_CODE_USE_POWERSHELL_TOOL)
-    : isEnvTruthy(process.env.CLAUDE_CODE_USE_POWERSHELL_TOOL)
+  const envValue = process.env.CLAUDE_CODE_USE_POWERSHELL_TOOL
+  if (getPlatform() !== 'windows') return isEnvTruthy(envValue)
+  if (process.env.USER_TYPE === 'ant') return !isEnvDefinedFalsy(envValue)
+  if (isEnvTruthy(envValue)) return true
+  if (isEnvDefinedFalsy(envValue)) return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_ridge', false)
 }

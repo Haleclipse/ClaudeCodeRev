@@ -66,6 +66,7 @@ import { modelSupportsAutoMode } from '../betas.js'
 import { logForDebugging } from '../debug.js'
 import { gracefulShutdown } from '../gracefulShutdown.js'
 import { getMainLoopModel } from '../model/model.js'
+import { getPlatform } from '../platform.js'
 import {
   CROSS_PLATFORM_CODE_EXEC,
   DANGEROUS_BASH_PATTERNS,
@@ -926,6 +927,13 @@ export async function initializeToolPermissionContext({
     const baseToolsSet = new Set(baseToolsResult.map(normalizeLegacyToolName))
     const allToolNames = getToolsForDefaultPreset()
     const toolsToDisallow = allToolNames.filter(tool => !baseToolsSet.has(tool))
+    // A custom (non-preset) tool list without PowerShell also disables it
+    if (
+      parseToolPreset(baseToolsCli.join(' ').trim()) === null &&
+      !baseToolsSet.has(POWERSHELL_TOOL_NAME)
+    ) {
+      toolsToDisallow.push(POWERSHELL_TOOL_NAME)
+    }
     parsedDisallowedToolsCli = [...parsedDisallowedToolsCli, ...toolsToDisallow]
   }
 
@@ -964,6 +972,42 @@ export async function initializeToolPermissionContext({
 
   // Load all permission rules from disk
   const rulesFromDisk = loadAllPermissionRulesFromDisk()
+
+  const parsedDenyRules = parsedDisallowedToolsCli.map(
+    permissionRuleValueFromString,
+  )
+  const isBashDeniedEntirely = parsedDenyRules.some(
+    rule => rule.toolName === BASH_TOOL_NAME && rule.ruleContent === undefined,
+  )
+  const isBashDenied =
+    parsedDenyRules.some(rule => rule.toolName === BASH_TOOL_NAME) ||
+    rulesFromDisk.some(
+      rule =>
+        rule.ruleBehavior === 'deny' &&
+        rule.ruleValue.toolName === BASH_TOOL_NAME,
+    )
+  // PowerShell counts as enabled by the user when the env var, --tools or any
+  // allow / deny rule mentions it
+  const isPowerShellMentioned =
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_POWERSHELL_TOOL) ||
+    parseToolListFromCLI(baseToolsCli ?? [])
+      .map(normalizeLegacyToolName)
+      .includes(POWERSHELL_TOOL_NAME) ||
+    parsedAllowedToolsCli.some(
+      rule =>
+        permissionRuleValueFromString(rule).toolName === POWERSHELL_TOOL_NAME,
+    ) ||
+    parsedDenyRules.some(rule => rule.toolName === POWERSHELL_TOOL_NAME) ||
+    rulesFromDisk.some(
+      rule => rule.ruleValue.toolName === POWERSHELL_TOOL_NAME,
+    )
+  // On Windows, denying Bash without enabling PowerShell also denies PowerShell
+  if (getPlatform() === 'windows' && isBashDenied && !isPowerShellMentioned) {
+    parsedDisallowedToolsCli = [
+      ...parsedDisallowedToolsCli,
+      POWERSHELL_TOOL_NAME,
+    ]
+  }
 
   // Ant-only: Detect overly broad shell allow rules for all modes.
   // Bash(*) or PowerShell(*) are equivalent to YOLO mode for that shell.
