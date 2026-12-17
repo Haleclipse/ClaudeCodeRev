@@ -1,4 +1,5 @@
 import React from 'react'
+import { LIGHT_HORIZONTAL } from '../../constants/figures.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Ansi, Text } from '../../ink.js'
@@ -38,6 +39,13 @@ type DividerProps = {
    * <Divider title="Title" />
    */
   title?: string
+
+  /**
+   * Where the title sits on the line. 'start' leaves a short run of line
+   * characters before the title; 'center' splits the line evenly.
+   * @default 'center'
+   */
+  titleAlign?: 'start' | 'center'
 }
 
 /**
@@ -66,9 +74,10 @@ type DividerProps = {
 export function Divider({
   width,
   color,
-  char = '─',
+  char = LIGHT_HORIZONTAL,
   padding = 0,
   title,
+  titleAlign = 'center',
 }: DividerProps): React.ReactNode {
   const { columns: terminalWidth } = useTerminalSize()
   const effectiveWidth = Math.max(0, (width ?? terminalWidth) - padding)
@@ -76,7 +85,8 @@ export function Divider({
   if (title) {
     const titleWidth = stringWidth(title) + 2 // +2 for spaces around title
     const sideWidth = Math.max(0, effectiveWidth - titleWidth)
-    const leftWidth = Math.floor(sideWidth / 2)
+    const leftWidth =
+      titleAlign === 'start' ? Math.min(4, sideWidth) : Math.floor(sideWidth / 2)
     const rightWidth = sideWidth - leftWidth
     return (
       <Text color={color} dimColor={!color}>
