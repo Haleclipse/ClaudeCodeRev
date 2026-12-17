@@ -101,6 +101,9 @@ export function hasRunningAgentTasks(tasks: AppState['tasks']): boolean {
   return false
 }
 
+/**
+ * True when any local_bash task has not reached a terminal state.
+ */
 export function hasRunningShellTasks(tasks: AppState['tasks']): boolean {
   for (const task of Object.values(tasks)) {
     if (task.type === 'local_bash' && !isTerminalTaskStatus(task.status))
