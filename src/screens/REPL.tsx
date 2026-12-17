@@ -20,7 +20,10 @@ import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { useSearchHighlight } from '../ink/hooks/use-search-highlight.js'
 import type { JumpHandle } from '../components/VirtualMessageList.js'
 import { renderMessagesToPlainText } from '../utils/exportRenderer.js'
-import { openFileInExternalEditor } from '../utils/editor.js'
+import {
+  getExternalEditorShortName,
+  openFileInExternalEditor,
+} from '../utils/editor.js'
 import { writeFile } from 'fs/promises'
 import {
   Box,
@@ -262,7 +265,6 @@ import {
 import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js'
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js'
 import { createRerunAliasTable } from '../tools/BashTool/rerunAliases.js'
-import type { AutoUpdaterResult } from '../utils/autoUpdater.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { hasConsoleBillingAccess } from '../utils/billing.js'
 import {
@@ -479,10 +481,6 @@ import {
   type ActiveSpeculationState,
 } from '../services/PromptSuggestion/speculation.js'
 import { IdeOnboardingDialog } from '../components/IdeOnboardingDialog.js'
-import {
-  EffortCallout,
-  shouldShowEffortCallout,
-} from '../components/EffortCallout.js'
 import type { EffortValue } from '../utils/effort.js'
 import { RemoteCallout } from '../components/RemoteCallout.js'
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
@@ -675,6 +673,8 @@ function TranscriptModeFooter({
     'Transcript',
     'ctrl+e',
   )
+  const editorName = getExternalEditorShortName()
+  const editorAction = editorName ? `open in ${editorName}` : 'open in editor'
   return (
     <Box
       noSelect
@@ -694,9 +694,9 @@ function TranscriptModeFooter({
         {searchBadge
           ? ' · n/N to navigate'
           : virtualScroll
-            ? ` · ${figures.arrowUp}${figures.arrowDown} scroll · home/end top/bottom`
+            ? ` · ${figures.arrowUp}${figures.arrowDown} scroll · [ to print output · v to ${editorAction}`
             : suppressShowAll
-              ? ''
+              ? ` · v to ${editorAction}`
               : ` · ${showAllShortcut} to ${showAllInTranscript ? 'collapse' : 'show all'}`}
       </Text>
       <Box flexGrow={1} />
@@ -1164,9 +1164,6 @@ export function REPL({
     }
     return false
   })
-  const [showEffortCallout, setShowEffortCallout] = useState(() =>
-    shouldShowEffortCallout(mainLoopModel),
-  )
   const showRemoteCallout = useAppState(s => s.showRemoteCallout)
   const [showDesktopUpsellStartup, setShowDesktopUpsellStartup] = useState(() =>
     shouldShowDesktopUpsellStartup(),
@@ -1461,21 +1458,6 @@ export function REPL({
   // True when user is actively typing — defers interrupt dialogs so keystrokes
   // don't accidentally dismiss or answer a permission prompt the user hasn't read yet.
   const [isPromptInputActive, setIsPromptInputActive] = React.useState(false)
-
-  const [autoUpdaterResult, setAutoUpdaterResult] =
-    useState<AutoUpdaterResult | null>(null)
-
-  useEffect(() => {
-    if (autoUpdaterResult?.notifications) {
-      autoUpdaterResult.notifications.forEach(notification => {
-        addNotification({
-          key: 'auto-updater-notification',
-          text: notification,
-          priority: 'low',
-        })
-      })
-    }
-  }, [autoUpdaterResult, addNotification])
 
   // tmux + fullscreen + `mouse off`: one-time hint that wheel won't scroll.
   // We no longer mutate tmux's session-scoped mouse option (it poisoned
@@ -2132,6 +2114,7 @@ export function REPL({
     setIsLoading: setIsExternalLoading,
     setToolUseConfirmQueue,
     tools: combinedInitialTools,
+    permissionMode: toolPermissionContext.mode,
   })
 
   // Use whichever remote mode is active
@@ -2426,12 +2409,28 @@ export function REPL({
     elicitation.queue.length > 0 ||
     workerSandboxPermissions.queue.length > 0
 
+  // Post-compact survey: shown after compaction if feature gate is enabled
+  const postCompactSurvey = usePostCompactSurvey(
+    messages,
+    isLoading,
+    hasActivePrompt,
+    { enabled: !isRemoteSession },
+  )
+
+  // Memory survey: shown when the assistant mentions memory and a memory file
+  // was read this conversation
+  const memorySurvey = useMemorySurvey(messages, isLoading, hasActivePrompt, {
+    enabled: !isRemoteSession,
+    otherSurveyActive: postCompactSurvey.state !== 'closed',
+  })
+
   const feedbackSurveyOriginal = useFeedbackSurvey(
     messages,
     isLoading,
     submitCount,
     'session',
     hasActivePrompt,
+    postCompactSurvey.state !== 'closed' || memorySurvey.state !== 'closed',
   )
 
   const showIssueFlagBanner = useIssueFlagBanner(messages, submitCount)
@@ -2453,20 +2452,6 @@ export function REPL({
     }),
     [feedbackSurveyOriginal],
   )
-
-  // Post-compact survey: shown after compaction if feature gate is enabled
-  const postCompactSurvey = usePostCompactSurvey(
-    messages,
-    isLoading,
-    hasActivePrompt,
-    { enabled: !isRemoteSession },
-  )
-
-  // Memory survey: shown when the assistant mentions memory and a memory file
-  // was read this conversation
-  const memorySurvey = useMemorySurvey(messages, isLoading, hasActivePrompt, {
-    enabled: !isRemoteSession,
-  })
 
   // Frustration detection: show transcript sharing prompt after detecting frustrated messages
   const frustrationDetection = useFrustrationDetection(
@@ -2565,8 +2550,6 @@ export function REPL({
           void copyPlanForResume(log, asSessionId(sessionId))
         }
 
-        // Restore file history and attribution state from the resumed conversation
-        restoreSessionStateFromLog(log, setAppState)
         if (log.fileHistorySnapshots) {
           void copyFileHistoryForResume(log)
         }
@@ -2625,6 +2608,9 @@ export function REPL({
         )
         await renameRecordingForSession()
         await resetSessionFilePointer()
+
+        // Restore file history and attribution state from the resumed conversation
+        restoreSessionStateFromLog(log, setAppState)
 
         // Clear then restore session metadata so it's re-appended on exit via
         // reAppendSessionMetadata. clearSessionMetadata must be called first:
@@ -2871,7 +2857,6 @@ export function REPL({
     | 'ide-onboarding'
     | 'model-switch'
     | 'undercover-callout'
-    | 'effort-callout'
     | 'remote-callout'
     | 'lsp-recommendation'
     | 'plugin-hint'
@@ -2938,9 +2923,6 @@ export function REPL({
       showUndercoverCallout
     )
       return 'undercover-callout'
-
-    // Effort callout (shown once for Opus 4.6 users when effort is enabled)
-    if (allowDialogsWithAnimation && showEffortCallout) return 'effort-callout'
 
     // Remote callout (shown once before first bridge enable)
     if (allowDialogsWithAnimation && showRemoteCallout) return 'remote-callout'
@@ -6742,20 +6724,6 @@ export function REPL({
                       onDone={() => setShowUndercoverCallout(false)}
                     />
                   )}
-                {focusedInputDialog === 'effort-callout' && (
-                  <EffortCallout
-                    model={mainLoopModel}
-                    onDone={selection => {
-                      setShowEffortCallout(false)
-                      if (selection !== 'dismiss') {
-                        setAppState(prev => ({
-                          ...prev,
-                          effortValue: selection,
-                        }))
-                      }
-                    }}
-                  />
-                )}
                 {focusedInputDialog === 'remote-callout' && (
                   <RemoteCallout
                     onDone={selection => {
@@ -6956,8 +6924,6 @@ export function REPL({
                         onLeftArrowOnEmpty={undefined}
                         verbose={verbose}
                         messages={messages}
-                        onAutoUpdaterResult={setAutoUpdaterResult}
-                        autoUpdaterResult={autoUpdaterResult}
                         onInputChange={setInputValue}
                         mode={inputMode}
                         onModeChange={setInputMode}
