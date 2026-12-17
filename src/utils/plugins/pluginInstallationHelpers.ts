@@ -28,6 +28,8 @@ import { buildPluginTelemetryFields } from '../telemetry/pluginTelemetry.js'
 import { clearAllCaches } from './cacheUtils.js'
 import {
   formatDependencyCountSuffix,
+  formatNoMatchingTag,
+  formatRangeConflict,
   getEnabledPluginIdsForScope,
   intersectVersionRanges,
   qualifyDependency,
@@ -37,6 +39,7 @@ import {
 import {
   addInstalledPlugin,
   getGitCommitSha,
+  loadInstalledPluginsFromDisk,
 } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import { getMarketplaceCacheOnly, getPluginById } from './marketplaceManager.js'
@@ -352,7 +355,13 @@ export type InstallCoreResult =
       pluginName: string
       blockedDependency: string
     }
-  | { ok: false; reason: 'range-conflict'; dep: string; ranges: string[] }
+  | {
+      ok: false
+      reason: 'range-conflict'
+      dep: string
+      ranges: string[]
+      why: 'disjoint' | 'too-complex' | 'invalid'
+    }
   | { ok: false; reason: 'no-matching-tag'; dep: string; range: string }
 
 /**
@@ -508,6 +517,22 @@ export async function installResolvedPlugin({
           ?.allowCrossMarketplaceDependenciesOn
       : undefined) ?? [],
   )
+  const projectPath = scope !== 'user' ? getCwd() : undefined
+  // Only plugins that are both enabled in settings and recorded in
+  // installed_plugins.json for this scope and project count as already
+  // installed; an enabled but never-installed plugin is installed again.
+  const installedPlugins = loadInstalledPluginsFromDisk().plugins
+  const alreadyEnabled = new Set<string>()
+  for (const id of getEnabledPluginIdsForScope(settingSource)) {
+    if (
+      installedPlugins[id]?.some(
+        install =>
+          install.scope === scope && install.projectPath === projectPath,
+      )
+    ) {
+      alreadyEnabled.add(id)
+    }
+  }
   const resolution = await resolveDependencyClosure(
     pluginId,
     async id => {
@@ -517,7 +542,7 @@ export async function installResolvedPlugin({
       if (info) depInfo.set(id, info)
       return info?.entry ?? null
     },
-    getEnabledPluginIdsForScope(settingSource),
+    alreadyEnabled,
     allowedCrossMarketplaces,
   )
   if (!resolution.ok) {
@@ -561,8 +586,6 @@ export async function installResolvedPlugin({
   }
 
   // ── Materialize: cache each closure member ──
-  const projectPath = scope !== 'user' ? getCwd() : undefined
-
   function localSourcePathFor(info: {
     entry: PluginMarketplaceEntry
     marketplaceInstallLocation: string
@@ -645,16 +668,22 @@ export async function installResolvedPlugin({
       let resolvedTag: ResolvedVersionTag | undefined
       if (ranges.length > 0) {
         const merged = intersectVersionRanges(ranges)
-        if (merged === null) {
-          return { ok: false, reason: 'range-conflict', dep: id, ranges }
+        if (!merged.ok) {
+          return {
+            ok: false,
+            reason: 'range-conflict',
+            dep: id,
+            ranges,
+            why: merged.reason,
+          }
         }
-        if (merged !== '*') {
+        if (merged.range !== '*') {
           const repoUrl = getGitUrlForPluginSource(info.entry.source)
           if (repoUrl !== null) {
             const tag = await resolveVersionRange(
               repoUrl,
               info.entry.name,
-              merged,
+              merged.range,
               lsRemoteCache,
             )
             if (tag === null) {
@@ -662,7 +691,7 @@ export async function installResolvedPlugin({
                 ok: false,
                 reason: 'no-matching-tag',
                 dep: id,
-                range: merged,
+                range: merged.range,
               }
             }
             resolvedTag = tag
@@ -708,7 +737,7 @@ export async function installResolvedPlugin({
       rootManifestDeps: rootDependencies,
       pluginId,
       closureSet,
-      alreadyEnabled: getEnabledPluginIdsForScope(settingSource),
+      alreadyEnabled,
       rootMarketplace,
       allowedCrossMarketplaces,
       depInfo,
@@ -863,16 +892,25 @@ export async function installPluginFromMarketplace({
             success: false,
             error: `Cannot install "${result.pluginName}": dependency "${result.blockedDependency}" is blocked by your organization's policy`,
           }
-        case 'range-conflict':
+        case 'range-conflict': {
+          const prefix = result.dep === pluginId ? 'Plugin' : 'Dependency'
           return {
             success: false,
-            error: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has conflicting version requirements: ${result.ranges.join(', ')}`,
+            error: formatRangeConflict(
+              prefix,
+              result.dep,
+              result.ranges,
+              result.why,
+            ),
           }
-        case 'no-matching-tag':
+        }
+        case 'no-matching-tag': {
+          const prefix = result.dep === pluginId ? 'Plugin' : 'Dependency'
           return {
             success: false,
-            error: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has no git tag satisfying ${result.range}`,
+            error: formatNoMatchingTag(prefix, result.dep, result.range),
           }
+        }
       }
     }
 

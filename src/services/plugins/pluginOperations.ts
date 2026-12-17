@@ -27,6 +27,8 @@ import {
 import {
   findDependentsWithConstraints,
   findReverseDependents,
+  formatNoMatchingTag,
+  formatRangeConflict,
   formatReverseDependentsSuffix,
 } from '../../utils/plugins/dependencyResolver.js'
 import {
@@ -413,16 +415,25 @@ export async function installPluginOp(
           success: false,
           message: `Plugin "${result.pluginName}" depends on "${result.blockedDependency}", which is blocked by your organization's policy`,
         }
-      case 'range-conflict':
+      case 'range-conflict': {
+        const prefix = result.dep === pluginId ? 'Plugin' : 'Dependency'
         return {
           success: false,
-          message: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has conflicting version requirements: ${result.ranges.join(', ')}`,
+          message: formatRangeConflict(
+            prefix,
+            result.dep,
+            result.ranges,
+            result.why,
+          ),
         }
-      case 'no-matching-tag':
+      }
+      case 'no-matching-tag': {
+        const prefix = result.dep === pluginId ? 'Plugin' : 'Dependency'
         return {
           success: false,
-          message: `${result.dep === pluginId ? 'Plugin' : 'Dependency'} "${result.dep}" has no git tag satisfying ${result.range}`,
+          message: formatNoMatchingTag(prefix, result.dep, result.range),
         }
+      }
     }
   }
 

@@ -12,6 +12,7 @@
  */
 
 import { coerce, minVersion, satisfies, valid, validRange } from 'semver'
+import { stripAnsi } from '../../ink/stripAnsi.js'
 import type {
   LoadedPlugin,
   PluginDependencyConstraint,
@@ -36,6 +37,20 @@ const INLINE_MARKETPLACE = 'inline'
  * the Cartesian product of `||` alternatives.
  */
 const MAX_CONJUNCTS = 1024
+
+/**
+ * Upper bound on the combined length of all range strings handed to
+ * intersectVersionRanges; longer inputs are reported as too complex.
+ */
+const MAX_TOTAL_RANGE_LENGTH = 4096
+
+/**
+ * Width at which a version string is cut off when it is put into an error
+ * message.
+ */
+const MAX_MESSAGE_VERSION_LENGTH = 200
+
+const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
 
 /**
  * Read version / sha constraints from the raw manifest's object-form
@@ -92,40 +107,62 @@ export function qualifyDependency(
   return `${dep}@${mkt}`
 }
 
-function warnConjunctCap(size: number, step: number, total: number): boolean {
+type RangeConflictReason = 'disjoint' | 'too-complex' | 'invalid'
+
+function tooComplex(detail: string): { ok: false; reason: 'too-complex' } {
   logForDebugging(
-    `intersectConstraints: Cartesian product exceeded ${MAX_CONJUNCTS} conjuncts (${size} after ${step}/${total} inputs) — treating as unresolvable`,
+    `intersectConstraints: ${detail} — treating as too complex`,
     { level: 'warn' },
   )
-  return true
+  return { ok: false, reason: 'too-complex' }
 }
 
 /**
  * Intersect several version ranges. Each range may be a `||` union; the
  * result is the union of all pairwise intersections, joined with ` || `.
- * Returns "*" for no ranges and null when the ranges conflict (nothing
- * satisfies all of them) or when the product of alternatives exceeds
- * MAX_CONJUNCTS.
+ * Returns `{ok: true, range: "*"}` for no ranges. Otherwise `{ok: false}`
+ * with the reason: `invalid` when a range does not parse, `too-complex`
+ * when the inputs are longer than MAX_TOTAL_RANGE_LENGTH or the product of
+ * alternatives exceeds MAX_CONJUNCTS, `disjoint` when nothing satisfies all
+ * of them.
  */
-export function intersectVersionRanges(ranges: string[]): string | null {
-  if (ranges.length === 0) return '*'
-  const alternatives = ranges.map(range =>
-    range
-      .split('||')
-      .map(alt => alt.trim())
-      .filter(Boolean),
-  )
+export function intersectVersionRanges(
+  ranges: string[],
+):
+  | { ok: true; range: string }
+  | { ok: false; reason: RangeConflictReason } {
+  if (ranges.length === 0) return { ok: true, range: '*' }
+  let totalLength = 0
+  for (const range of ranges) totalLength += range.length
+  if (totalLength > MAX_TOTAL_RANGE_LENGTH) {
+    return tooComplex(
+      `total input ${totalLength} chars > ${MAX_TOTAL_RANGE_LENGTH}`,
+    )
+  }
+  const alternatives: string[][] = []
+  for (const range of ranges) {
+    const normalized = validRange(range)
+    if (normalized === null) return { ok: false, reason: 'invalid' }
+    alternatives.push(
+      normalized
+        .split('||')
+        .map(alt => alt.trim())
+        .filter(Boolean),
+    )
+  }
   let acc = alternatives[0] ?? []
   if (acc.length > MAX_CONJUNCTS) {
-    warnConjunctCap(acc.length, 1, ranges.length)
-    return null
+    return tooComplex(
+      `${acc.length} conjuncts after 1/${ranges.length} inputs > ${MAX_CONJUNCTS}`,
+    )
   }
   for (let i = 1; i < alternatives.length; i++) {
     const alts = alternatives[i] ?? []
     const size = acc.length * alts.length
     if (size > MAX_CONJUNCTS) {
-      warnConjunctCap(size, i + 1, ranges.length)
-      return null
+      return tooComplex(
+        `${size} conjuncts after ${i + 1}/${ranges.length} inputs > ${MAX_CONJUNCTS}`,
+      )
     }
     const combined: string[] = []
     for (const a of acc) for (const b of alts) combined.push(`${a} ${b}`)
@@ -135,8 +172,54 @@ export function intersectVersionRanges(ranges: string[]): string | null {
     const normalized = validRange(range)
     return normalized !== null && minVersion(normalized) !== null
   })
-  if (intersections.length === 0) return null
-  return validRange(intersections.join(' || '))
+  if (intersections.length === 0) return { ok: false, reason: 'disjoint' }
+  const result = validRange(intersections.join(' || '))
+  return result === null
+    ? { ok: false, reason: 'disjoint' }
+    : { ok: true, range: result }
+}
+
+function sanitizeForMessage(text: string): string {
+  return stripAnsi(text).replace(CONTROL_CHARS, '')
+}
+
+function truncateForMessage(text: string): string {
+  if (text.length <= MAX_MESSAGE_VERSION_LENGTH) return text
+  return `${text.slice(0, MAX_MESSAGE_VERSION_LENGTH)}… (+${text.length - MAX_MESSAGE_VERSION_LENGTH} chars)`
+}
+
+/**
+ * Error message for a dependency whose version requirements cannot be
+ * intersected. `prefix` is "Plugin" or "Dependency".
+ */
+export function formatRangeConflict(
+  prefix: string,
+  dep: string,
+  ranges: string[],
+  reason: RangeConflictReason,
+): string {
+  const rangeText = truncateForMessage(sanitizeForMessage(ranges.join(', ')))
+  const depText = sanitizeForMessage(dep)
+  switch (reason) {
+    case 'disjoint':
+      return `${prefix} "${depText}" has conflicting version requirements (no version satisfies all of: ${rangeText})`
+    case 'too-complex':
+      return `${prefix} "${depText}" has version requirements too complex to intersect — simplify the ranges: ${rangeText}`
+    case 'invalid':
+      return `${prefix} "${depText}" has an invalid version requirement among: ${rangeText}`
+  }
+}
+
+/**
+ * Error message for a dependency whose version range matches no git tag.
+ */
+export function formatNoMatchingTag(
+  prefix: string,
+  dep: string,
+  range: string,
+): string {
+  const rangeText = truncateForMessage(sanitizeForMessage(range))
+  return `${prefix} "${sanitizeForMessage(dep)}" has no git tag satisfying ${rangeText}`
 }
 
 /**
