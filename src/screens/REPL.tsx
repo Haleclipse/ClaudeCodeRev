@@ -360,7 +360,7 @@ import type { PastedContent } from '../utils/config.js'
 import {
   copyPlanForFork,
   copyPlanForResume,
-  getPlanSlug,
+  getPlanSlugIfExists,
   setPlanSlug,
 } from '../utils/plans.js'
 import {
@@ -4299,7 +4299,7 @@ export function REPL({
         // Preserve the plan slug before clearing context, so the new session
         // can access the same plan file after regenerateSessionId()
         const oldPlanSlug = initialMsg.message.planContent
-          ? getPlanSlug()
+          ? getPlanSlugIfExists()
           : undefined
 
         const { clearConversation } = await import(
