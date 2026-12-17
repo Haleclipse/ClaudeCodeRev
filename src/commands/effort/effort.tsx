@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
+import { Box, Text, useAnimationFrame, useInput } from '../../ink.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -8,6 +9,7 @@ import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { saveGlobalConfig } from '../../utils/config.js'
 import {
+  type EffortLevel,
   type EffortValue,
   getDisplayedEffortLevel,
   getEffortEnvOverride,
@@ -16,6 +18,8 @@ import {
   toPersistableEffort,
 } from '../../utils/effort.js'
 import { updateSettingsForSource } from '../../utils/settings/settings.js'
+import type { Theme } from '../../utils/theme.js'
+import { getRainbowColor } from '../../utils/thinking.js'
 
 const COMMON_HELP_ARGS = ['help', '-h', '--help']
 
@@ -171,6 +175,160 @@ function ApplyEffortAndClose({
   return null
 }
 
+type SliderLevel = {
+  value: EffortLevel
+  color: keyof Theme | 'autoAccept-shimmer' | 'rainbow-animated'
+}
+
+export const SLIDER_LEVELS: SliderLevel[] = [
+  { value: 'low', color: 'warning' },
+  { value: 'medium', color: 'success' },
+  { value: 'high', color: 'permission' },
+  { value: 'xhigh', color: 'autoAccept-shimmer' },
+  { value: 'max', color: 'rainbow-animated' },
+]
+
+// Index of xhigh in SLIDER_LEVELS
+const DEFAULT_SLIDER_INDEX = 3
+const SLIDER_WIDTH = 42
+// Column of the ▲ marker for each level
+const MARKER_POSITIONS = [1, 10, 20, 30, 40]
+// Spaces between the level labels
+const LABEL_GAPS = [5, 5, 5, 6]
+const SHIMMER_COLOR = '#d0b4ff'
+
+function SliderLevelLabel({
+  level,
+  selected,
+}: {
+  level: SliderLevel
+  selected: boolean
+}): React.ReactNode {
+  if (!selected) {
+    return <Text dimColor>{level.value}</Text>
+  }
+  if (level.color === 'rainbow-animated') {
+    return <RainbowEffortLabel text={level.value} />
+  }
+  if (level.color === 'autoAccept-shimmer') {
+    return <ShimmerEffortLabel text={level.value} />
+  }
+  return (
+    <Text bold color={level.color}>
+      {level.value}
+    </Text>
+  )
+}
+
+function RainbowEffortLabel({ text }: { text: string }): React.ReactNode {
+  const [, time] = useAnimationFrame(100)
+  const frame = Math.floor(time / 100)
+  return (
+    <Text bold>
+      {[...text].map((char, i) => (
+        <Text key={i} color={getRainbowColor(i + frame)}>
+          {char}
+        </Text>
+      ))}
+    </Text>
+  )
+}
+
+function ShimmerEffortLabel({ text }: { text: string }): React.ReactNode {
+  const [, time] = useAnimationFrame(100)
+  const cycle = text.length + 4
+  const highlight = Math.floor(time / 100) % cycle
+  return (
+    <Text bold>
+      {[...text].map((char, i) => {
+        const isHighlight = i === highlight
+        const isNeighbor = i === highlight - 1 || i === highlight + 1
+        return (
+          <Text
+            key={i}
+            color={isHighlight ? SHIMMER_COLOR : 'autoAccept'}
+            bold={isHighlight || isNeighbor}
+          >
+            {char}
+          </Text>
+        )
+      })}
+    </Text>
+  )
+}
+
+function EffortSlider({
+  onDone,
+}: {
+  onDone: (result: string) => void
+}): React.ReactNode {
+  const effortValue = useAppState(s => s.effortValue)
+  const setAppState = useSetAppState()
+  const initialIndex = React.useMemo(() => {
+    if (!effortValue) return DEFAULT_SLIDER_INDEX
+    const found = SLIDER_LEVELS.findIndex(level => level.value === effortValue)
+    return found === -1 ? DEFAULT_SLIDER_INDEX : found
+  }, [effortValue])
+  const [index, setIndex] = React.useState(initialIndex)
+
+  useInput((input, key) => {
+    if (key.leftArrow) {
+      setIndex(i => Math.max(0, i - 1))
+    } else if (key.rightArrow) {
+      setIndex(i => Math.min(SLIDER_LEVELS.length - 1, i + 1))
+    } else if (key.return) {
+      const level = SLIDER_LEVELS[index]!
+      const result = executeEffort(level.value)
+      if (result.effortUpdate) {
+        setAppState(prev => ({
+          ...prev,
+          effortValue: result.effortUpdate!.value,
+        }))
+      }
+      onDone(result.message)
+    } else if (key.escape || (key.ctrl && (input === 'c' || input === 'd'))) {
+      onDone('Cancelled')
+    }
+  })
+
+  const markerPosition = MARKER_POSITIONS[index]!
+  const trackBefore = '─'.repeat(markerPosition)
+  const trackAfter = '─'.repeat(SLIDER_WIDTH - markerPosition - 1)
+  const titleGap = ' '.repeat(SLIDER_WIDTH - 5 - 12)
+  const labelGap = (i: number) => ' '.repeat(LABEL_GAPS[i]!)
+
+  return (
+    <Box flexDirection="column">
+      <Box height={1} />
+      <Box flexDirection="column" alignItems="center" width="100%">
+        <Box>
+          <Text>Speed</Text>
+          <Text>{titleGap}</Text>
+          <Text>Intelligence</Text>
+        </Box>
+        <Box>
+          <Text dimColor>{trackBefore}</Text>
+          <Text bold>▲</Text>
+          <Text dimColor>{trackAfter}</Text>
+        </Box>
+        <Box>
+          <SliderLevelLabel level={SLIDER_LEVELS[0]!} selected={index === 0} />
+          <Text>{labelGap(0)}</Text>
+          <SliderLevelLabel level={SLIDER_LEVELS[1]!} selected={index === 1} />
+          <Text>{labelGap(1)}</Text>
+          <SliderLevelLabel level={SLIDER_LEVELS[2]!} selected={index === 2} />
+          <Text>{labelGap(2)}</Text>
+          <SliderLevelLabel level={SLIDER_LEVELS[3]!} selected={index === 3} />
+          <Text>{labelGap(3)}</Text>
+          <SliderLevelLabel level={SLIDER_LEVELS[4]!} selected={index === 4} />
+        </Box>
+      </Box>
+      <Box height={2} />
+      <Text dimColor>←/→ to change effort · Enter to confirm</Text>
+    </Box>
+  )
+}
+
 export async function call(
   onDone: LocalJSXCommandOnDone,
   _context: unknown,
@@ -180,13 +338,17 @@ export async function call(
 
   if (COMMON_HELP_ARGS.includes(args)) {
     onDone(
-      'Usage: /effort [low|medium|high|max|auto]\n\nEffort levels:\n- low: Quick, straightforward implementation\n- medium: Balanced approach with standard testing\n- high: Comprehensive implementation with extensive testing\n- max: Maximum capability with deepest reasoning (Opus 4.6 only)\n- auto: Use the default effort level for your model',
+      'Usage: /effort [low|medium|high|xhigh|max|auto]\n\nEffort levels:\n- low: Quick, straightforward implementation\n- medium: Balanced approach with standard testing\n- high: Comprehensive implementation with extensive testing\n- xhigh: Extended reasoning with thorough analysis (Opus 4.7 only)\n- max: Maximum capability with deepest reasoning (Opus 4.6/4.7 only)\n- auto: Use the default effort level for your model',
     )
     return
   }
 
-  if (!args || args === 'current' || args === 'status') {
+  if (args === 'current' || args === 'status') {
     return <ShowCurrentEffort onDone={onDone} />
+  }
+
+  if (!args) {
+    return <EffortSlider onDone={onDone} />
   }
 
   const result = executeEffort(args)
