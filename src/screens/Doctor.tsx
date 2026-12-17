@@ -531,6 +531,10 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         )}
 
       <Box marginTop={1}>
+        <Text dimColor>Still having issues? Run /feedback to report details.</Text>
+      </Box>
+
+      <Box marginTop={1}>
         <Text color="permission">
           Press <Text bold>Enter</Text> to continue
           {fixPrompt && (
