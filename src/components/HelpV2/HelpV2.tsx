@@ -16,6 +16,8 @@ import { Tab, Tabs } from '../design-system/Tabs.js'
 import { Commands } from './Commands.js'
 import { General } from './General.js'
 
+const MIN_FEEDBACK_HINT_ROWS = 44
+
 type Props = {
   onClose: (
     result?: string,
@@ -27,6 +29,7 @@ type Props = {
 export function HelpV2({ onClose, commands }: Props): React.ReactNode {
   const { rows, columns } = useTerminalSize()
   const maxHeight = Math.floor(rows / 2)
+  const showFeedbackHint = rows >= MIN_FEEDBACK_HINT_ROWS
   // Inside the modal slot, FullscreenLayout already caps height and Pane/Tabs
   // use flexShrink=0 (see #23592) — our own height= constraint would clip the
   // footer since Tabs won't shrink to fit. Let the modal slot handle sizing.
@@ -123,6 +126,13 @@ export function HelpV2({ onClose, commands }: Props): React.ReactNode {
             <Link url="https://code.claude.com/docs/en/overview" />
           </Text>
         </Box>
+        {showFeedbackHint && (
+          <Box marginTop={1} flexShrink={0}>
+            <Text dimColor>
+              Something else? Use /feedback to report bugs or request features.
+            </Text>
+          </Box>
+        )}
         <Box marginTop={1} flexShrink={0}>
           <Text dimColor>
             {exitState.pending ? (

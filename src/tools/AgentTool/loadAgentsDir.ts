@@ -220,7 +220,9 @@ export function getActiveAgentsFromList(
     }
   }
 
-  return Array.from(agentMap.values())
+  return Array.from(agentMap.values()).sort((a, b) =>
+    a.agentType.localeCompare(b.agentType),
+  )
 }
 
 /**

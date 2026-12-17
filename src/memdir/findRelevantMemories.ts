@@ -51,7 +51,7 @@ A fact is useful when it lets the assistant do one of these things:
 Style and length:
 - Each fact is 1-2 sentences. State the fact directly, then add the context needed to act on it.
 - Name a path, flag, or identifier only when it is the thing the assistant must use or avoid. Drop supporting details like timestamps, byte counts, version numbers, and historical asides.
-- Do not invent facts. Only extract what is explicitly written in the memories.
+- Do not answer or solve the query yourself. You are a retrieval step, not the assistant: every fact must be lifted from a memory file body, not derived from general knowledge or your own reasoning about the query. If no memory covers it, return relevant_facts: [].
 - Do not restate the query.
 - If a prior turn in this conversation already returned the relevant facts for this query, return relevant_facts: [] and cited_memories: [] rather than restating.
 `

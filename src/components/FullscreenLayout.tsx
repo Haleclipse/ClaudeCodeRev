@@ -22,6 +22,7 @@ import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import ScrollBox, { type ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import instances from '../ink/instances.js'
 import { Box, Text } from '../ink.js'
+import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
@@ -501,6 +502,11 @@ function NewMessagesPill({
   onClick?: () => void
 }): React.ReactNode {
   const [hover, setHover] = useState(false)
+  const scrollBottomShortcut = useShortcutDisplay(
+    'scroll:bottom',
+    'Scroll',
+    'ctrl+end',
+  )
   return (
     <Box
       position="absolute"
@@ -524,7 +530,7 @@ function NewMessagesPill({
           {count > 0
             ? `${count} new ${plural(count, 'message')}`
             : 'Jump to bottom'}{' '}
-          {figures.arrowDown}{' '}
+          ({scrollBottomShortcut}) {figures.arrowDown}{' '}
         </Text>
       </Box>
     </Box>

@@ -64,6 +64,8 @@ type PreviousState = {
   /** Overage state flip — 1h TTL eligibility is evaluated per request in
    *  should1hCacheTTL, so a flip is expected to change the cache TTL. */
   isUsingOverage: boolean
+  is1hCacheTTL: boolean
+  queryDepth?: number
   /** Cache-editing beta header presence — should NOT break cache anymore
    *  (sticky-on latched in claude.ts). Tracked to verify the fix. */
   cachedMCEnabled: boolean
@@ -150,6 +152,8 @@ const persistedStateSchema = lazySchema(() =>
       betas: z.array(z.string()),
       autoModeActive: z.boolean(),
       isUsingOverage: z.boolean(),
+      is1hCacheTTL: z.boolean().default(false),
+      queryDepth: z.number().optional(),
       cachedMCEnabled: z.boolean(),
       effortValue: z.string(),
       extraBodyHash: z.number(),
@@ -387,6 +391,8 @@ export type PromptStateSnapshot = {
   betas?: readonly string[]
   autoModeActive?: boolean
   isUsingOverage?: boolean
+  is1hCacheTTL?: boolean
+  queryDepth?: number
   cachedMCEnabled?: boolean
   effortValue?: string | number
   extraBodyParams?: unknown
@@ -410,6 +416,8 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       betas = [],
       autoModeActive = false,
       isUsingOverage = false,
+      is1hCacheTTL = false,
+      queryDepth,
       cachedMCEnabled = false,
       effortValue,
       extraBodyParams,
@@ -477,6 +485,8 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         betas: sortedBetas,
         autoModeActive,
         isUsingOverage,
+        is1hCacheTTL,
+        queryDepth,
         cachedMCEnabled,
         effortValue: effortStr,
         extraBodyHash,
@@ -621,6 +631,8 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     prev.betas = sortedBetas
     prev.autoModeActive = autoModeActive
     prev.isUsingOverage = isUsingOverage
+    prev.is1hCacheTTL = is1hCacheTTL
+    prev.queryDepth = queryDepth
     prev.cachedMCEnabled = cachedMCEnabled
     prev.effortValue = effortStr
     prev.extraBodyHash = extraBodyHash
@@ -852,6 +864,14 @@ export async function checkResponseForCacheBreak(
         '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       systemHash: state.systemHash,
       toolsHash: state.toolsHash,
+      is1hCacheTTL: state.is1hCacheTTL,
+      queryDepth: state.queryDepth,
+      querySource:
+        querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      model:
+        state.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      globalCacheStrategy:
+        state.globalCacheStrategy as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       callNumber: state.callCount,
       prevCacheReadTokens: prevCacheRead,
       cacheReadTokens,

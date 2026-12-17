@@ -26,7 +26,7 @@ import type { FeedbackSurveyResponse } from './utils.js'
 const HIDE_THANKS_AFTER_MS = 3000
 const MEMORY_SURVEY_GATE = 'tengu_dunwich_bell'
 const MEMORY_SURVEY_EVENT = 'tengu_memory_survey_event'
-const MEMORY_SURVEY_PROBABILITY = 0.2
+const MEMORY_SURVEY_PROBABILITY_GATE = 'tengu_velvet_moth'
 const TRANSCRIPT_SHARE_TRIGGER = 'memory_survey'
 
 /** A judge's evaluation of whether memory helped the last assistant turn. */
@@ -34,6 +34,13 @@ export type MemoryEvaluation = {
   classification: string
   evidence_type?: string
   memory_impact_summary?: string
+}
+
+function getMemorySurveyProbability(): number {
+  return getFeatureValue_CACHED_MAY_BE_STALE(
+    MEMORY_SURVEY_PROBABILITY_GATE,
+    0.2,
+  )
 }
 
 // Constant false in this build: when true, surveys skip the random sampling.
@@ -315,7 +322,7 @@ export function useMemorySurvey(
 
     if (
       isMemorySurveySamplingBypassed() ||
-      Math.random() < MEMORY_SURVEY_PROBABILITY
+      Math.random() < getMemorySurveyProbability()
     ) {
       open()
     }
@@ -362,7 +369,7 @@ export function useMemorySurvey(
     if (
       judged.classification !== 'harmed' &&
       !isMemorySurveySamplingBypassed() &&
-      Math.random() >= MEMORY_SURVEY_PROBABILITY
+      Math.random() >= getMemorySurveyProbability()
     ) {
       return
     }

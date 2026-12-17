@@ -665,9 +665,14 @@ function processKeysInBatch(
 
     // Handle Ctrl+Z (suspend) using parsed key to support both raw (\x1a) and
     // CSI u format (\x1b[122;5u) from Kitty keyboard protocol terminals
-    if (item.name === 'z' && item.ctrl && SUPPORTS_SUSPEND) {
-      app.handleSuspend()
-      continue
+    if (item.name === 'z' && item.ctrl) {
+      const preSuspend = { claimed: false }
+      app.internal_eventEmitter.emit('pre-suspend', preSuspend)
+      if (preSuspend.claimed) continue
+      if (SUPPORTS_SUSPEND) {
+        app.handleSuspend()
+        continue
+      }
     }
 
     // Pasted text skips the Ctrl+C exit check.

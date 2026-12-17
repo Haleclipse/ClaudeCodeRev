@@ -21,6 +21,7 @@ export function severTtyInputForRelaunch(): void {
  * effect; signals are forwarded and the child's exit code is ours.
  */
 export async function execRelaunch(): Promise<never> {
+  await new Promise<void>(resolve => setImmediate(resolve))
   const { cmd, prefixArgs } = getRelaunchCommand()
   const args = process.argv.slice(2)
   const child = spawn(cmd, [...prefixArgs, ...args], {

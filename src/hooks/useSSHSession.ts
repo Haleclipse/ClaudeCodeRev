@@ -25,7 +25,10 @@ import type { SSHSessionManager } from '../ssh/SSHSessionManager.js'
 import type { Tool } from '../Tool.js'
 import { findToolByName } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
-import type { PermissionAskDecision } from '../types/permissions.js'
+import type {
+  PermissionAskDecision,
+  PermissionMode,
+} from '../types/permissions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { gracefulShutdown } from '../utils/gracefulShutdown.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
@@ -43,6 +46,7 @@ type UseSSHSessionProps = {
   setIsLoading: (loading: boolean) => void
   setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
   tools: Tool[]
+  permissionMode: PermissionMode
 }
 
 export function useSSHSession({
@@ -51,6 +55,7 @@ export function useSSHSession({
   setIsLoading,
   setToolUseConfirmQueue,
   tools,
+  permissionMode,
 }: UseSSHSessionProps): UseSSHSessionResult {
   const isRemoteMode = !!session
 
@@ -62,6 +67,14 @@ export function useSSHSession({
   useEffect(() => {
     toolsRef.current = tools
   }, [tools])
+
+  const permissionModeRef = useRef(permissionMode)
+  useEffect(() => {
+    permissionModeRef.current = permissionMode
+    if (isConnectedRef.current) {
+      managerRef.current?.setPermissionMode(permissionMode)
+    }
+  }, [permissionMode])
 
   useEffect(() => {
     if (!session) return
@@ -158,6 +171,7 @@ export function useSSHSession({
       onConnected: () => {
         logForDebugging('[useSSHSession] connected')
         isConnectedRef.current = true
+        manager.setPermissionMode(permissionModeRef.current)
       },
       onReconnecting: (attempt, max) => {
         logForDebugging(
@@ -204,6 +218,7 @@ export function useSSHSession({
 
     managerRef.current = manager
     manager.connect()
+    manager.setPermissionMode(permissionModeRef.current)
 
     return () => {
       logForDebugging('[useSSHSession] cleanup')

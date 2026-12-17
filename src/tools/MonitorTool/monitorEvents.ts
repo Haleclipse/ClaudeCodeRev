@@ -30,8 +30,8 @@ export function enqueueMonitorEvent(
       : ''
   const message = `<${TASK_NOTIFICATION_TAG}>${taskIdLine}
 <${SUMMARY_TAG}>Monitor event: "${escapeXml(description)}"</${SUMMARY_TAG}>
-<event>${escapeXml(content)}</event>
-</${TASK_NOTIFICATION_TAG}>${housekeepingSuffix}`
+<event>${escapeXml(content)}</event>${housekeepingSuffix}
+</${TASK_NOTIFICATION_TAG}>`
   enqueuePendingNotification({
     value: message,
     mode: 'task-notification',
