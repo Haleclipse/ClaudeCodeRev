@@ -400,6 +400,7 @@ export function useReplBridge(
                         agents: state.agentDefinitions.activeAgents,
                         skills,
                         plugins: [],
+                        pluginErrors: [],
                         fastMode: state.fastMode,
                       }),
                     ])

@@ -317,6 +317,13 @@ export type PluginLoadResult = {
   errors: PluginError[]
 }
 
+export function isPluginDependencyError(error: PluginError): boolean {
+  return (
+    error.type === 'dependency-unsatisfied' ||
+    error.type === 'dependency-version-unsatisfied'
+  )
+}
+
 /**
  * Helper function to get a display message from any PluginError
  * Useful for logging and simple error displays
