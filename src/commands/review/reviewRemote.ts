@@ -161,7 +161,7 @@ export async function checkOverageGate(): Promise<OverageGate> {
           'Ultrareview is unavailable for your organization.',
         actionUrl: preflight.blocked?.action_url ?? null,
       }
-    case 'confirm':
+    case 'confirm': {
       if (sessionOverageConfirmed) {
         return { kind: 'proceed', billingNote }
       }
@@ -170,6 +170,7 @@ export async function checkOverageGate(): Promise<OverageGate> {
         body: `This review bills as Extra Usage (${getUltrareviewCostNote()}).`,
         billingNote,
       }
+    }
   }
 }
 
@@ -391,7 +392,10 @@ export async function launchUltrareviewFromSdk(
   }
   const resolved = await resolveReviewScope(args)
   if (!resolved.ok) {
-    return { status: 'error', message: resolved.error }
+    return {
+      status: 'error',
+      message: (resolved as { ok: false; error: string }).error,
+    }
   }
   const gate = await checkOverageGate()
   if (gate.kind === 'blocked') {
