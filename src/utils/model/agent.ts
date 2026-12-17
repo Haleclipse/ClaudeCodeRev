@@ -1,4 +1,3 @@
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { has1mContext } from '../context.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { capitalize } from '../stringUtils.js'
@@ -42,8 +41,6 @@ export function getAgentModel(
   parentModel: string,
   toolSpecifiedModel?: ModelAlias,
   permissionMode?: PermissionMode,
-  /** Forks (and exact-tools runs) keep the inherited model as-is */
-  isFork?: boolean,
 ): string {
   if (process.env.CLAUDE_CODE_SUBAGENT_MODEL) {
     return parseUserSpecifiedModel(process.env.CLAUDE_CODE_SUBAGENT_MODEL)
@@ -88,21 +85,11 @@ export function getAgentModel(
   if (agentModelWithExp === 'inherit') {
     // Apply runtime model resolution for inherit to get the effective model
     // This ensures agents using 'inherit' get opusplan→Opus resolution in plan mode
-    const inheritedModel = getRuntimeMainLoopModel({
+    return getRuntimeMainLoopModel({
       permissionMode: permissionMode ?? 'default',
       mainLoopModel: parentModel,
       exceeds200kTokens: false,
     })
-    // tengu_garnet_loom: non-fork subagents inheriting Opus run on Sonnet
-    if (
-      !isFork &&
-      getCanonicalName(inheritedModel).includes('opus') &&
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_garnet_loom', false)
-    ) {
-      const sonnet = parseUserSpecifiedModel('sonnet')
-      return applyParentRegionPrefix(sonnet, 'sonnet')
-    }
-    return inheritedModel
   }
 
   if (aliasMatchesParentTier(agentModelWithExp, parentModel)) {

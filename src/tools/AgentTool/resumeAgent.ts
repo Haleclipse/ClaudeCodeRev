@@ -150,7 +150,6 @@ export async function resumeAgentBackground({
     toolUseContext.options.mainLoopModel,
     undefined,
     permissionMode,
-    isResumedFork,
   )
 
   const workerPermissionContext = {

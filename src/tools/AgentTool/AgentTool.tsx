@@ -631,7 +631,6 @@ export const AgentTool = buildTool({
       toolUseContext.options.mainLoopModel,
       isForkPath ? undefined : model,
       permissionMode,
-      isForkPath,
     )
 
     // Record the agent types invoked this session
