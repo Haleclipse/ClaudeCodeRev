@@ -65,11 +65,7 @@ export function logRawApiRequestBody(
 
 export function logRawApiResponseBody(
   messages: AssistantMessage[],
-  {
-    model,
-    querySource,
-    requestId,
-  }: {
+  options: {
     model: string
     querySource: string
     requestId: string | null
@@ -83,8 +79,8 @@ export function logRawApiResponseBody(
     content: redactThinkingBlocks(content),
   }
   logRawApiBody('api_response_body', body, {
-    model,
-    query_source: querySource,
-    request_id: requestId ?? undefined,
+    model: options.model,
+    query_source: options.querySource,
+    request_id: options.requestId ?? undefined,
   })
 }
