@@ -11,10 +11,13 @@ import type { Tool, ToolUseContext } from '../../Tool.js'
 import type { AssistantMessage } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isAbortError, ShellError } from '../../utils/errors.js'
+import { createAssistantMessage } from '../../utils/messages.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { formatError, formatZodValidationError } from '../../utils/toolErrors.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import type { ReplProgressCallback } from './types.js'
+
+type InnerCall = { id: string; name: string; input: unknown }
 
 type ToolWrapper = (
   input: any,
@@ -33,12 +36,16 @@ export function createToolWrappers(
   onProgress?: ReplProgressCallback,
 ): Record<string, ToolWrapper> {
   const wrappers: Record<string, ToolWrapper> = {}
+  const calls: InnerCall[] = []
+  const allTools = [...toolUseContext.options.tools, ...tools]
   for (const tool of tools) {
     wrappers[tool.name] = createToolWrapper(
       tool,
       toolUseContext,
       canUseTool,
       parentMessage,
+      calls,
+      allTools,
       onProgress,
     )
   }
@@ -50,11 +57,14 @@ function createToolWrapper(
   toolUseContext: ToolUseContext,
   canUseTool: CanUseToolFn,
   parentMessage: AssistantMessage,
+  calls: InnerCall[],
+  allTools: Tool[],
   onProgress?: ReplProgressCallback,
 ): ToolWrapper {
   const wrapper: ToolWrapper = async (input, options) => {
     const toolUseId = options?.toolUseID ?? `repl_${randomUUID()}`
     const fail = (error: string) => {
+      calls.push({ id: toolUseId, name: tool.name, input })
       onProgress?.({
         toolUseID: toolUseId,
         data: {
@@ -111,11 +121,34 @@ function createToolWrapper(
           return fail(stopReason ?? 'Blocked by PreToolUse hook')
         }
       }
+      const permissionContext: ToolUseContext = {
+        ...toolUseContext,
+        options: {
+          ...toolUseContext.options,
+          tools: allTools,
+        },
+        messages: [
+          ...toolUseContext.messages,
+          ...calls.map(call =>
+            createAssistantMessage({
+              content: [
+                {
+                  type: 'tool_use',
+                  id: call.id,
+                  name: call.name,
+                  input: call.input,
+                },
+              ],
+              isVirtual: true,
+            }),
+          ),
+        ],
+      }
       const resolved = await resolveHookPermissionDecision(
         hookPermissionResult,
         tool,
         hookedInput,
-        toolUseContext,
+        permissionContext,
         canUseTool,
         parentMessage,
         toolUseId,
@@ -199,6 +232,7 @@ function createToolWrapper(
           }
         }
       }
+      calls.push({ id: toolUseId, name: tool.name, input: finalInput })
       onProgress?.({
         toolUseID: toolUseId,
         data: {
@@ -254,6 +288,7 @@ function createToolWrapper(
           { toolUseID: toolUseId },
         )
       }
+      calls.push({ id: toolUseId, name: tool.name, input: finalInput })
       return errorResult(tool.name, errorMessage)
     }
   }
