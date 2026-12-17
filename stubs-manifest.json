@@ -593,8 +593,8 @@
         "src/components/PromptInput/PromptInputFooterLeftSide.tsx:6",
         "src/main.tsx:149",
         "src/screens/REPL.tsx:242",
-        "src/screens/REPL.tsx:2496",
-        "src/screens/REPL.tsx:2665",
+        "src/screens/REPL.tsx:2499",
+        "src/screens/REPL.tsx:2668",
         "src/screens/ResumeConversation.tsx:293",
         "src/screens/ResumeConversation.tsx:340",
         "src/tools.ts:124",
@@ -822,7 +822,7 @@
         "src/components/ContextVisualization.tsx:30",
         "src/components/TokenWarning.tsx:107",
         "src/query.ts:25",
-        "src/screens/REPL.tsx:5110",
+        "src/screens/REPL.tsx:5113",
         "src/services/compact/autoCompact.ts:351",
         "src/services/compact/postCompactCleanup.ts:65",
         "src/setup.ts:310",
@@ -1193,7 +1193,7 @@
       "sites": [
         "src/cli/print.ts:5383",
         "src/cli/print.ts:5696",
-        "src/screens/REPL.tsx:2507",
+        "src/screens/REPL.tsx:2510",
         "src/screens/ResumeConversation.tsx:299"
       ]
     },
@@ -1895,7 +1895,7 @@
       "env": [],
       "sites": [
         "src/commands/clear/conversation.ts:259",
-        "src/screens/REPL.tsx:2663",
+        "src/screens/REPL.tsx:2666",
         "src/screens/ResumeConversation.tsx:338"
       ]
     },
@@ -3029,8 +3029,8 @@
         "src/components/TokenWarning.tsx:35 (require)",
         "src/query.ts:25 (dynamic)",
         "src/query.ts:25 (require)",
-        "src/screens/REPL.tsx:5110 (dynamic)",
-        "src/screens/REPL.tsx:5110 (require)",
+        "src/screens/REPL.tsx:5113 (dynamic)",
+        "src/screens/REPL.tsx:5113 (require)",
         "src/services/compact/autoCompact.ts:351 (dynamic)",
         "src/services/compact/autoCompact.ts:351 (require)",
         "src/services/compact/postCompactCleanup.ts:65 (dynamic)",
