@@ -187,6 +187,7 @@ export const KEYBINDING_ACTIONS = [
   'settings:close',
   'settings:periodDay',
   'settings:periodWeek',
+  'settings:sortByTokens',
   // Voice actions
   'voice:pushToTalk',
   // Scroll actions (fullscreen layout)

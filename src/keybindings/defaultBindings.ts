@@ -129,6 +129,8 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       // Switch the usage breakdown window between 24h and 7d
       d: 'settings:periodDay',
       w: 'settings:periodWeek',
+      // Toggle the skills menu between source order and estimated-token order
+      t: 'settings:sortByTokens',
     },
   },
   {

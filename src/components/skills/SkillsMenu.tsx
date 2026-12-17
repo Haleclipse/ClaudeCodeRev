@@ -106,26 +106,40 @@ function getSourceLabel(source: SkillCommand['source']): string {
 }
 
 export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
+  'use no memo'
+
+  const [sortByTokens, setSortByTokens] = useState(false)
   // Prompt skills from skill dirs, legacy commands, plugins and MCP, sorted
-  // by source then name
-  const skills = useMemo(
-    () =>
-      commands
-        .filter(
-          (cmd): cmd is SkillCommand =>
-            cmd.type === 'prompt' &&
-            (cmd.loadedFrom === 'skills' ||
-              cmd.loadedFrom === 'commands_DEPRECATED' ||
-              cmd.loadedFrom === 'plugin' ||
-              cmd.loadedFrom === 'mcp'),
-        )
-        .sort(
-          (a, b) =>
-            String(a.source).localeCompare(String(b.source)) ||
-            getCommandName(a).localeCompare(getCommandName(b)),
-        ),
-    [commands],
-  )
+  // by source then name, or by estimated frontmatter tokens (largest first)
+  // when sortByTokens is on
+  const skills = useMemo(() => {
+    const matching = commands.filter(
+      (cmd): cmd is SkillCommand =>
+        cmd.type === 'prompt' &&
+        (cmd.loadedFrom === 'skills' ||
+          cmd.loadedFrom === 'commands_DEPRECATED' ||
+          cmd.loadedFrom === 'plugin' ||
+          cmd.loadedFrom === 'mcp'),
+    )
+    if (sortByTokens) {
+      const tokenCounts = new Map(
+        matching.map((cmd): [SkillCommand, number] => [
+          cmd,
+          estimateSkillFrontmatterTokens(cmd),
+        ]),
+      )
+      return matching.sort(
+        (a, b) =>
+          (tokenCounts.get(b) ?? 0) - (tokenCounts.get(a) ?? 0) ||
+          getCommandName(a).localeCompare(getCommandName(b)),
+      )
+    }
+    return matching.sort(
+      (a, b) =>
+        String(a.source).localeCompare(String(b.source)) ||
+        getCommandName(a).localeCompare(getCommandName(b)),
+    )
+  }, [commands, sortByTokens])
 
   const localOverrides = useMemo(
     () => getSettingsForSource('localSettings')?.skillOverrides ?? {},
@@ -189,6 +203,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   const cycleKey = useShortcutDisplay('select:accept', 'Settings', 'space')
   const doneKey = useShortcutDisplay('settings:close', 'Settings', 'enter')
   const cancelKey = useShortcutDisplay('confirm:no', 'Settings', 'esc')
+  const sortKey = useShortcutDisplay('settings:sortByTokens', 'Settings', 't')
 
   useKeybindings(
     {
@@ -197,6 +212,10 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
       'select:next': () => setFocusIndex(i => (i + 1) % skills.length),
       'select:accept': handleToggle,
       'settings:close': handleDone,
+      'settings:sortByTokens': () => {
+        setSortByTokens(sort => !sort)
+        setFocusIndex(0)
+      },
       'confirm:no': () =>
         onExit('Skills dialog dismissed', { display: 'system' }),
     },
@@ -221,7 +240,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   return (
     <Dialog
       title="Skills"
-      subtitle={`${skills.length} ${plural(skills.length, 'skill')} · ${cancelKey} to close`}
+      subtitle={`${skills.length} ${plural(skills.length, 'skill')}${sortByTokens ? ' · sorted by tokens' : ''} · ${sortKey} to sort, ${cancelKey} to close`}
       onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
       hideInputGuide
     >
