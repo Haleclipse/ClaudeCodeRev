@@ -42,16 +42,23 @@ export const getMinDebugLogLevel = memoize((): DebugLogLevel => {
 
 let runtimeDebugEnabled = false
 
+function getProcessArgv(): string[] {
+  return typeof process !== 'undefined' && Array.isArray(process.argv)
+    ? process.argv
+    : []
+}
+
 export const isDebugMode = memoize((): boolean => {
+  const argv = getProcessArgv()
   return (
     runtimeDebugEnabled ||
     isEnvTruthy(process.env.DEBUG) ||
     isEnvTruthy(process.env.DEBUG_SDK) ||
-    process.argv.includes('--debug') ||
-    process.argv.includes('-d') ||
+    argv.includes('--debug') ||
+    argv.includes('-d') ||
     isDebugToStdErr() ||
     // Also check for --debug=pattern syntax
-    process.argv.some(arg => arg.startsWith('--debug=')) ||
+    argv.some(arg => arg.startsWith('--debug=')) ||
     // --debug-file implicitly enables debug mode
     getDebugFilePath() !== null
   )
@@ -73,7 +80,7 @@ export function enableDebugLogging(): boolean {
 // Exported for testing purposes
 export const getDebugFilter = memoize((): DebugFilter | null => {
   // Look for --debug=pattern in argv
-  const debugArg = process.argv.find(arg => arg.startsWith('--debug='))
+  const debugArg = getProcessArgv().find(arg => arg.startsWith('--debug='))
   if (!debugArg) {
     return null
   }
@@ -84,19 +91,19 @@ export const getDebugFilter = memoize((): DebugFilter | null => {
 })
 
 export const isDebugToStdErr = memoize((): boolean => {
-  return (
-    process.argv.includes('--debug-to-stderr') || process.argv.includes('-d2e')
-  )
+  const argv = getProcessArgv()
+  return argv.includes('--debug-to-stderr') || argv.includes('-d2e')
 })
 
 export const getDebugFilePath = memoize((): string | null => {
-  for (let i = 0; i < process.argv.length; i++) {
-    const arg = process.argv[i]!
+  const argv = getProcessArgv()
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
     if (arg.startsWith('--debug-file=')) {
       return arg.substring('--debug-file='.length)
     }
-    if (arg === '--debug-file' && i + 1 < process.argv.length) {
-      return process.argv[i + 1]!
+    if (arg === '--debug-file' && i + 1 < argv.length) {
+      return argv[i + 1]!
     }
   }
   return null

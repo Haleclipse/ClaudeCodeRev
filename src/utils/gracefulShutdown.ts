@@ -30,8 +30,6 @@ import {
   supportsTabStatus,
   wrapForMultiplexer,
 } from '../ink/termio/osc.js'
-import { shutdownDatadog } from '../services/analytics/datadog.js'
-import { shutdown1PEventLogging } from '../services/analytics/firstPartyEventLogger.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -531,6 +529,11 @@ export async function gracefulShutdown(
   // awaits all pending axios POSTs (10s each), eating the full failsafe budget.
   // Lost analytics on slow networks are acceptable; a hanging exit is not.
   try {
+    const [{ shutdown1PEventLogging }, { shutdownDatadog }] =
+      await Promise.all([
+        import('../services/analytics/firstPartyEventLogger.js'),
+        import('../services/analytics/datadog.js'),
+      ])
     await Promise.race([
       Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
       sleep(500),
