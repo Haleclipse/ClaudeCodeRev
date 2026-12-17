@@ -93,6 +93,7 @@ function checkDangerousRemovalPaths(
         decisionReason: {
           type: 'other',
           reason: `Dangerous ${command} operation on critical path: ${absolutePath}`,
+          bashMissKind: 'dangerous-path',
         },
         // Don't provide suggestions - we don't want to encourage saving dangerous commands
         suggestions: [],
@@ -754,6 +755,7 @@ function validateCommandPaths(
       decisionReason: {
         type: 'other',
         reason: `${command} command with flags requires manual approval`,
+        bashMissKind: 'flag-validation',
       },
     }
   }
@@ -781,6 +783,7 @@ function validateCommandPaths(
         type: 'other',
         reason:
           'Compound command contains cd with write operation - manual approval required to prevent path resolution bypass',
+        bashMissKind: 'cd-compound-write',
       },
     }
   }
@@ -1059,6 +1062,7 @@ function validateOutputRedirections(
         type: 'other',
         reason:
           'Compound command contains cd with output redirection - manual approval required to prevent path resolution bypass',
+        bashMissKind: 'cd-compound-redirect',
       },
     }
   }
@@ -1152,6 +1156,7 @@ export function checkPathConstraints(
       decisionReason: {
         type: 'other',
         reason: 'Process substitution requires manual approval',
+        bashMissKind: 'process-substitution',
       },
     }
   }
@@ -1181,6 +1186,10 @@ export function checkPathConstraints(
       decisionReason: {
         type: 'other',
         reason,
+        bashMissKind:
+          dangerousRedirectionReason === 'network_device'
+            ? 'net-redirect'
+            : 'shell-expansion',
       },
     }
   }

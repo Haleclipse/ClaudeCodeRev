@@ -1053,6 +1053,7 @@ export const bashToolCheckExactMatchPermission = (
   const decisionReason = {
     type: 'other' as const,
     reason: 'This command requires approval',
+    bashMissKind: 'no-rule-match',
   }
   return {
     behavior: 'passthrough',
@@ -1184,6 +1185,7 @@ export const bashToolCheckPermission = (
   const decisionReason = {
     type: 'other' as const,
     reason: 'This command requires approval',
+    bashMissKind: 'no-rule-match',
   }
   return {
     behavior: 'passthrough',
@@ -1778,6 +1780,7 @@ export async function bashToolHasPermission(
     const decisionReason: PermissionDecisionReason = {
       type: 'other' as const,
       reason: astResult.reason,
+      bashMissKind: 'too-complex',
     }
     logEvent('tengu_bash_ast_too_complex', {
       nodeTypeId: nodeTypeId(astResult.nodeType),
@@ -1823,6 +1826,7 @@ export async function bashToolHasPermission(
     const decisionReason: PermissionDecisionReason = {
       type: 'other' as const,
       reason: sem.reason,
+      bashMissKind: 'semantics',
     }
     return {
       behavior: 'ask',
@@ -1964,6 +1968,7 @@ export async function bashToolHasPermission(
           decisionReason: {
             type: 'other',
             reason: `Required by Bash prompt rule: "${askResult.matchedDescription}"`,
+            bashMissKind: 'prompt-ask-rule',
           },
           suggestions,
           ...(feature('BASH_CLASSIFIER')
@@ -2063,6 +2068,7 @@ export async function bashToolHasPermission(
       type: 'other' as const,
       reason:
         'Multiple directory changes in one command require approval for clarity',
+      bashMissKind: 'multi-cd',
     }
     return {
       behavior: 'ask',
@@ -2113,6 +2119,7 @@ export async function bashToolHasPermission(
         type: 'other' as const,
         reason:
           'Compound commands with cd and git require approval to prevent bare repository attacks',
+        bashMissKind: 'cd-git-compound',
       }
       return {
         behavior: 'ask',

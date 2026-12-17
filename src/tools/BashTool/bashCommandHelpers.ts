@@ -69,6 +69,7 @@ async function segmentedCommandPermissionResult(
       type: 'other' as const,
       reason:
         'Multiple directory changes in one command require approval for clarity',
+      bashMissKind: 'multi-cd',
     }
     return {
       behavior: 'ask',
@@ -103,6 +104,7 @@ async function segmentedCommandPermissionResult(
         type: 'other' as const,
         reason:
           'Compound commands with cd and git require approval to prevent bare repository attacks',
+        bashMissKind: 'cd-git-compound',
       }
       return {
         behavior: 'ask',
@@ -222,6 +224,7 @@ async function bashToolCheckCommandOperatorPermissions(
       type: 'other' as const,
       reason:
         'This command uses shell operators that require approval for safety',
+      bashMissKind: 'shell-operators',
     }
     return {
       behavior: 'ask',
