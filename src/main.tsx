@@ -3674,6 +3674,7 @@ async function run(): Promise<CommanderCommand> {
               : undefined,
             systemPrompt,
             appendSystemPrompt,
+            appendSubagentSystemPrompt: undefined,
             excludeDynamicSections:
               options.excludeDynamicSystemPromptSections || undefined,
             userSpecifiedModel: effectiveModel,
@@ -3842,6 +3843,7 @@ async function run(): Promise<CommanderCommand> {
           current: null,
           queue: initialNotifications,
         },
+        autoUpdaterResult: null,
         elicitation: {
           queue: [],
         },
