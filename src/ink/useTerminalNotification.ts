@@ -22,6 +22,16 @@ export type TerminalNotification = {
   progress: (state: Progress['state'] | null, percentage?: number) => void
 }
 
+/** Replace control characters (code points below 32, and 127) with spaces. */
+function sanitizeNotificationText(text: string): string {
+  let result = ''
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    result += code < 32 || code === 127 ? ' ' : text[i]
+  }
+  return result
+}
+
 export function useTerminalNotification(): TerminalNotification {
   const writeRaw = useContext(TerminalWriteContext)
   if (!writeRaw) {
@@ -32,8 +42,12 @@ export function useTerminalNotification(): TerminalNotification {
 
   const notifyITerm2 = useCallback(
     ({ message, title }: { message: string; title?: string }) => {
-      const displayString = title ? `${title}:\n${message}` : message
-      writeRaw(wrapForMultiplexer(osc(OSC.ITERM2, `\n\n${displayString}`)))
+      const displayString = title ? `${title}: ${message}` : message
+      writeRaw(
+        wrapForMultiplexer(
+          osc(OSC.ITERM2, sanitizeNotificationText(displayString)),
+        ),
+      )
     },
     [writeRaw],
   )
@@ -48,8 +62,24 @@ export function useTerminalNotification(): TerminalNotification {
       title: string
       id: number
     }) => {
-      writeRaw(wrapForMultiplexer(osc(OSC.KITTY, `i=${id}:d=0:p=title`, title)))
-      writeRaw(wrapForMultiplexer(osc(OSC.KITTY, `i=${id}:p=body`, message)))
+      writeRaw(
+        wrapForMultiplexer(
+          osc(
+            OSC.KITTY,
+            `i=${id}:d=0:p=title`,
+            sanitizeNotificationText(title),
+          ),
+        ),
+      )
+      writeRaw(
+        wrapForMultiplexer(
+          osc(
+            OSC.KITTY,
+            `i=${id}:p=body`,
+            sanitizeNotificationText(message),
+          ),
+        ),
+      )
       writeRaw(wrapForMultiplexer(osc(OSC.KITTY, `i=${id}:d=1:a=focus`, '')))
     },
     [writeRaw],
@@ -57,7 +87,16 @@ export function useTerminalNotification(): TerminalNotification {
 
   const notifyGhostty = useCallback(
     ({ message, title }: { message: string; title: string }) => {
-      writeRaw(wrapForMultiplexer(osc(OSC.GHOSTTY, 'notify', title, message)))
+      writeRaw(
+        wrapForMultiplexer(
+          osc(
+            OSC.GHOSTTY,
+            'notify',
+            sanitizeNotificationText(title),
+            sanitizeNotificationText(message),
+          ),
+        ),
+      )
     },
     [writeRaw],
   )
