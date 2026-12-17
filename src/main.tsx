@@ -3884,9 +3884,9 @@ async function run(): Promise<CommanderCommand> {
 
       const initialTools = mcpTools
 
-      // Increment numStartups synchronously — first-render readers like
-      // shouldShowEffortCallout (via useState initializer) need the updated
-      // value before setImmediate fires. Defer only telemetry.
+      // Increment numStartups synchronously — first-render readers (via
+      // useState initializer) need the updated value before setImmediate
+      // fires. Defer only telemetry.
       saveGlobalConfig(current => ({
         ...current,
         numStartups: (current.numStartups ?? 0) + 1,
