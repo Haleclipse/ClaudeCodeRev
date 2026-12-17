@@ -38,11 +38,13 @@ import {
   Option,
 } from '@commander-js/extra-typings'
 import chalk from 'chalk'
+import figures from 'figures'
 import { readFileSync } from 'fs'
 import mapValues from 'lodash-es/mapValues.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
 import { cliError, cliWarn } from './cli/exit.js'
+import { TREE_CHARS } from './constants/figures.js'
 import { getOauthConfig } from './constants/oauth.js'
 import { getRemoteSessionUrl } from './constants/product.js'
 import { getSystemContext, getUserContext } from './context.js'
@@ -125,6 +127,7 @@ import { getBaseRenderOptions } from './utils/renderOptions.js'
 import { getSessionIngressAuthToken } from './utils/sessionIngressAuth.js'
 import { settingsChangeDetector } from './utils/settings/changeDetector.js'
 import { skillChangeDetector } from './utils/skills/skillChangeDetector.js'
+import { sleep } from './utils/sleep.js'
 import { jsonParse, writeFileSync_DEPRECATED } from './utils/slowOperations.js'
 import { computeInitialTeamContext } from './utils/swarm/reconnection.js'
 import { initializeWarningHandler } from './utils/warningHandler.js'
@@ -156,6 +159,8 @@ const kairosGate = feature('KAIROS')
 
 import { relative, resolve } from 'path'
 import { isAnalyticsDisabled } from 'src/services/analytics/config.js'
+import { shutdownDatadog } from 'src/services/analytics/datadog.js'
+import { shutdown1PEventLogging } from 'src/services/analytics/firstPartyEventLogger.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -234,6 +239,7 @@ import {
   isInProtectedNamespace,
 } from './utils/envUtils.js'
 import { refreshExampleCommands } from './utils/exampleCommands.js'
+import { findClosestCommand } from './utils/findClosestCommand.js'
 import type { FpsMetrics } from './utils/fpsTracker.js'
 import { getNoFlickerEnvSetting } from './utils/fullscreen.js'
 import { getWorktreePaths } from './utils/getWorktreePaths.js'
@@ -1735,6 +1741,14 @@ async function run(): Promise<CommanderCommand> {
         prompt.length > 0
       ) {
         logEvent('tengu_single_word_prompt', { length: prompt.length })
+        if (
+          !options.print &&
+          !options.continue &&
+          !options.resume &&
+          /^[a-zA-Z][a-zA-Z-]*$/.test(prompt)
+        ) {
+          await suggestUnknownCommand(prompt, program)
+        }
       }
 
       // Assistant mode: when .claude/settings.json has assistant: true AND
@@ -6388,4 +6402,46 @@ function extractTeammateOptions(options: unknown): TeammateOptions {
         : undefined,
     agentType: typeof opts.agentType === 'string' ? opts.agentType : undefined,
   }
+}
+
+async function suggestUnknownCommand(
+  word: string,
+  program: CommanderCommand,
+): Promise<void> {
+  const names = program.commands
+    .filter(command => !('_hidden' in command && command._hidden))
+    .flatMap(command => [command.name(), ...command.aliases()])
+  const lower = word.toLowerCase()
+  const suggestion =
+    lower !== word && names.includes(lower)
+      ? lower
+      : findClosestCommand(
+          lower,
+          names.map(name => ({ name })),
+        )
+  if (!suggestion) return
+  logEvent('tengu_unknown_command_suggestion', {})
+  process.stderr.write(
+    [
+      chalk.red(figures.cross) + ` unknown command "${word}"`,
+      chalk.dim(`  ${TREE_CHARS.last} `) +
+        'Did you mean ' +
+        chalk.bold(`claude ${suggestion}`) +
+        '?',
+      '',
+      chalk.dim('Run ') +
+        chalk.dim.bold('claude --help') +
+        chalk.dim(' to list commands, or ') +
+        chalk.dim.bold(`claude -p "${word}"`) +
+        chalk.dim(' to send as a prompt.'),
+      '',
+    ].join('\n'),
+  )
+  try {
+    await Promise.race([
+      Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
+      sleep(500, undefined, { unref: true }),
+    ])
+  } catch {}
+  process.exit(1)
 }
