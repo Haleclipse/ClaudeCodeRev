@@ -25,13 +25,10 @@ import type {
   StdoutMessage,
 } from 'src/entrypoints/sdk/controlTypes.js'
 import type { CanUseToolFn } from 'src/hooks/useCanUseTool.js'
-import { shutdownDatadog } from 'src/services/analytics/datadog.js'
-import { shutdown1PEventLogging } from 'src/services/analytics/firstPartyEventLogger.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { classifyToolError } from 'src/services/tools/toolExecution.js'
 import type { Tool, ToolUseContext } from 'src/Tool.js'
 import { BASH_TOOL_NAME } from 'src/tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from 'src/tools/PowerShellTool/toolName.js'
@@ -55,7 +52,6 @@ import {
 } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
 import { summarizeToolInput } from 'src/utils/redactToolInput.js'
-import { sleep } from 'src/utils/sleep.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
 import type { CommandLifecycleListener } from '../utils/commandLifecycle.js'
@@ -523,22 +519,7 @@ export class StructuredIO {
       }
       return message
     } catch (error) {
-      logEvent('tengu_sdk_transport_error', {
-        phase:
-          'parse' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        error_name: classifyToolError(
-          error,
-        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-      // Give the 1P and Datadog loggers up to 500ms to flush before exiting
-      await Promise.race([
-        Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
-        sleep(500, undefined, { unref: true }),
-      ]).catch(() => {})
-      // biome-ignore lint/suspicious/noConsole:: intentional console output
-      console.error(`Error parsing streaming input line: ${line}: ${error}`)
-      // eslint-disable-next-line custom-rules/no-process-exit
-      process.exit(1)
+      exitWithMessage(`Error parsing streaming input line: ${line}: ${error}`)
     }
   }
 
@@ -547,12 +528,21 @@ export class StructuredIO {
   protected trackWrite(message: StdoutMessage): void {
     if (this.stallTimer) clearTimeout(this.stallTimer)
     if (!this.stallFired) {
-      this.stallTimer = setTimeout(() => {
-        this.stallFired = true
-        logEvent('tengu_sdk_stall', {
-          session_age_ms: Date.now() - this.createdAt,
-        })
-      }, SDK_STALL_THRESHOLD_MS)
+      this.stallTimer = setTimeout(
+        (lastMessageType: string) => {
+          this.stallFired = true
+          logEvent('tengu_sdk_stall', {
+            session_age_ms: Date.now() - this.createdAt,
+            session_state:
+              this.sessionState.getState() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            last_message_type:
+              lastMessageType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            pending_control_requests: this.pendingRequests.size,
+          })
+        },
+        SDK_STALL_THRESHOLD_MS,
+        message.type,
+      )
       this.stallTimer.unref()
     }
     // StdoutMessage (generated stub) doesn't list the SDK message types
