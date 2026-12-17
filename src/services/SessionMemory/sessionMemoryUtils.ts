@@ -3,11 +3,10 @@
  * These are separate from the main sessionMemory.ts to avoid importing runAgent.
  */
 
-// Side-effect imports; no visible usage in this build.
-import '../../utils/errors.js'
-import '../../utils/fsOperations.js'
-import '../../utils/permissions/filesystem.js'
-import '../analytics/index.js'
+import { isFsInaccessible } from '../../utils/errors.js'
+import { getFsImplementation } from '../../utils/fsOperations.js'
+import { getSessionMemoryPath } from '../../utils/permissions/filesystem.js'
+import { logEvent } from '../analytics/index.js'
 
 /**
  * Configuration for session memory extraction thresholds
@@ -78,6 +77,27 @@ export function markExtractionStarted(): void {
  */
 export function markExtractionCompleted(): void {
   sessionMemoryState.extractionStartedAt = undefined
+}
+
+/**
+ * Get the current session memory content
+ */
+export async function getSessionMemoryContent(): Promise<string | null> {
+  const fs = getFsImplementation()
+  const memoryPath = getSessionMemoryPath()
+
+  try {
+    const content = await fs.readFile(memoryPath, { encoding: 'utf-8' })
+
+    logEvent('tengu_session_memory_loaded', {
+      content_length: content.length,
+    })
+
+    return content
+  } catch (e: unknown) {
+    if (isFsInaccessible(e)) return null
+    throw e
+  }
 }
 
 /**
