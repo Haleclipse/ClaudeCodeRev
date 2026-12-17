@@ -357,13 +357,12 @@ export function upstreamProxyEnv(): Record<string, string> {
 
 export function subprocessEnv(): NodeJS.ProcessEnv {
   const proxyEnv = upstreamProxyEnv()
+  const hasProxyEnv = Object.keys(proxyEnv).length > 0
+  const scrub = shouldScrubSubprocessEnv()
 
-  if (!shouldScrubSubprocessEnv()) {
-    return Object.keys(proxyEnv).length > 0
-      ? { ...process.env, ...proxyEnv }
-      : process.env
-  }
+  if (!hasProxyEnv && !scrub) return process.env
   const env = { ...process.env, ...proxyEnv }
+  if (!scrub) return env
   for (const k of GHA_SUBPROCESS_SCRUB) {
     delete env[k]
     // GitHub Actions auto-creates INPUT_<NAME> for `with:` inputs, duplicating

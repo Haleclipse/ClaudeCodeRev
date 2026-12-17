@@ -537,6 +537,7 @@ async function updateLatest(
   logForDebugging(`Checking for native installer update to version ${version}`)
 
   const maxVersion = await getMaxVersion()
+  const isChannel = !/^v?\d+\.\d+\.\d+(-\S+)?$/.test(channelOrVersion)
 
   if (channelOrVersion === 'latest') {
     const canary = getCanaryVersion()
@@ -954,6 +955,7 @@ export async function checkInstall(
 type InstallLatestResult = {
   latestVersion: string | null
   wasUpdated: boolean
+  wasSkipped?: boolean
   lockFailed?: boolean
   lockHolderPid?: number
 }
@@ -1023,6 +1025,7 @@ async function installLatestImpl(
   return {
     latestVersion: updateResult.latestVersion,
     wasUpdated: updateResult.success && !updateResult.wasSkipped,
+    wasSkipped: updateResult.wasSkipped,
     lockFailed: false,
   }
 }
