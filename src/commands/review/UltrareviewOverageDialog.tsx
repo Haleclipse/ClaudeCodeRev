@@ -179,7 +179,8 @@ function UltrareviewDialogBody({
 }
 
 function LaunchingIndicator(): React.ReactNode {
-  const reducedMotion = useSettings().prefersReducedMotion ?? false
+  const settings = useSettings()
+  const reducedMotion = settings.prefersReducedMotion ?? false
   const [ref, time] = useAnimationFrame(reducedMotion ? null : 50)
   const glimmerIndex = reducedMotion ? -100 : 19 - (Math.floor(time / 200) % 29)
   const frame = Math.floor(time / 120)

@@ -260,10 +260,10 @@ export async function suggestPathUnderCwd(
   // to avoid a double-separator '//' that would never match.
   const cwdParentPrefix = cwdParent === sep ? sep : cwdParent + sep
   // On Windows the comparisons are case-insensitive
-  const normalizeCase =
-    getPlatform() === 'windows'
-      ? (path: string) => path.toLowerCase()
-      : (path: string) => path
+  const isWindows = getPlatform() === 'windows'
+  const normalizeCase = isWindows
+    ? (path: string) => path.toLowerCase()
+    : (path: string) => path
   const comparablePath = normalizeCase(resolvedPath)
   if (
     !comparablePath.startsWith(normalizeCase(cwdParentPrefix)) ||

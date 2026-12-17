@@ -979,8 +979,11 @@ export async function initializeToolPermissionContext({
   const isBashDeniedEntirely = parsedDenyRules.some(
     rule => rule.toolName === BASH_TOOL_NAME && rule.ruleContent === undefined,
   )
+  const isBashDeniedByCli = parsedDenyRules.some(
+    rule => rule.toolName === BASH_TOOL_NAME,
+  )
   const isBashDenied =
-    parsedDenyRules.some(rule => rule.toolName === BASH_TOOL_NAME) ||
+    isBashDeniedByCli ||
     rulesFromDisk.some(
       rule =>
         rule.ruleBehavior === 'deny' &&
