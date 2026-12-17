@@ -950,6 +950,9 @@ export async function initEnvLessBridgeCore(
       logForDebugging(`[remote-bridge] Sending ${filtered.length} message(s)`)
       void transport.writeBatch(events)
     },
+    reportMetadata(metadata) {
+      transport.reportMetadata(metadata)
+    },
     writeSdkMessages(messages: SDKMessage[]) {
       const filtered = messages.filter(
         m => !m.uuid || !recentPostedUUIDs.has(m.uuid),

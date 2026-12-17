@@ -27,13 +27,20 @@ import {
 } from 'src/services/analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { isPersistentRemoteSessionEnabled } from 'src/bridge/bridgeEnabled.js'
+import { classifyAPIError } from 'src/services/api/errors.js'
 import { classifyToolError } from 'src/services/tools/toolExecution.js'
+import { APIError } from '@anthropic-ai/sdk'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
   logForDiagnosticsNoPII,
   withDiagnosticsTiming,
 } from 'src/utils/diagLogs.js'
-import { toolMatchesName, type Tool, type Tools } from 'src/Tool.js'
+import {
+  toolMatchesName,
+  type Tool,
+  type ToolUseContext,
+  type Tools,
+} from 'src/Tool.js'
 import {
   type AgentDefinition,
   getActiveAgentsFromList,
@@ -157,6 +164,7 @@ import {
 } from 'src/utils/sessionTitle.js'
 import { buildSideQuestionFallbackParams } from 'src/utils/queryContext.js'
 import { runSideQuestion } from 'src/utils/sideQuestion.js'
+import { launchUltrareviewFromSdk } from 'src/commands/review/reviewRemote.js'
 import { takeInitialUserMessage } from 'src/utils/sessionStart.js'
 import { runLifecycleHooks } from 'src/utils/startup/lifecycleHooks.js'
 import {
@@ -299,6 +307,7 @@ import { getModelOptions } from 'src/utils/model/modelOptions.js'
 import {
   modelSupportsEffort,
   modelSupportsMaxEffort,
+  modelSupportsXhighEffort,
   EFFORT_LEVELS,
   resolveAppliedEffort,
 } from 'src/utils/effort.js'
@@ -355,7 +364,11 @@ import {
 import { asSessionId } from 'src/types/ids.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { skillChangeDetector } from '../utils/skills/skillChangeDetector.js'
-import { getCommands, clearCommandsCache } from '../commands.js'
+import {
+  getCommands,
+  clearCommandsCache,
+  filterNonInteractiveCommands,
+} from '../commands.js'
 import {
   isBareMode,
   isEnvTruthy,
@@ -1350,9 +1363,15 @@ function runHeadlessStreaming(
       description: option.description,
       ...(hasEffort && {
         supportsEffort: true,
-        supportedEffortLevels: modelSupportsMaxEffort(resolvedModel)
-          ? [...EFFORT_LEVELS]
-          : EFFORT_LEVELS.filter(l => l !== 'max'),
+        supportedEffortLevels: EFFORT_LEVELS.filter(level => {
+          if (level === 'max' && !modelSupportsMaxEffort(resolvedModel)) {
+            return false
+          }
+          if (level === 'xhigh' && !modelSupportsXhighEffort(resolvedModel)) {
+            return false
+          }
+          return true
+        }),
       }),
       ...(hasAdaptiveThinking && { supportsAdaptiveThinking: true }),
       ...(hasFastMode && { supportsFastMode: true }),
@@ -1650,6 +1669,20 @@ function runHeadlessStreaming(
       }
     }
     return allTools
+  }
+
+  const systemPromptGbFeature = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+    ? process.env.CLAUDE_CODE_SYSTEM_PROMPT_GB_FEATURE
+    : undefined
+  const resolveCustomSystemPrompt = () => {
+    if (!systemPromptGbFeature) return options.systemPrompt
+    const featureValue = getFeatureValue_CACHED_MAY_BE_STALE(
+      systemPromptGbFeature,
+      '',
+    )
+    return typeof featureValue === 'string' && featureValue.length > 0
+      ? featureValue
+      : options.systemPrompt
   }
 
   // Bridge handle for remote-control (SDK control message).
@@ -1952,7 +1985,7 @@ function runHeadlessStreaming(
     // Headless-specific: currentCommands/currentAgents are local mutable refs
     // captured by the query loop (REPL uses AppState instead). getCommands is
     // fresh because refreshActivePlugins cleared its cache.
-    currentCommands = await getCommands(cwd())
+    currentCommands = filterNonInteractiveCommands(await getCommands(cwd()))
 
     // Preserve SDK-provided agents (--agents CLI flag or SDK initialize
     // control_request) — both inject via parseAgentsFromJson with
@@ -2009,7 +2042,7 @@ function runHeadlessStreaming(
   const unsubscribeSkillChanges = skillChangeDetector.subscribe(() => {
     clearCommandsCache()
     void getCommands(cwd()).then(newCommands => {
-      currentCommands = newCommands
+      currentCommands = filterNonInteractiveCommands(newCommands)
     })
   })
   // Abort the current operation when a 'now' priority message arrives.
@@ -2388,7 +2421,7 @@ function runHeadlessStreaming(
                     }
                     pendingSeeds.clear()
                   },
-                  customSystemPrompt: options.systemPrompt,
+                  customSystemPrompt: resolveCustomSystemPrompt(),
                   appendSystemPrompt: options.appendSystemPrompt,
                   appendSubagentSystemPrompt: options.appendSubagentSystemPrompt,
                   excludeDynamicSections: options.excludeDynamicSections,
@@ -2683,11 +2716,7 @@ function runHeadlessStreaming(
         }
       }
     } catch (error) {
-      logEvent('tengu_sdk_session_crash', {
-        error_name: classifyToolError(
-          error,
-        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
+      logEvent('tengu_sdk_session_crash', getSessionCrashMetadata(error))
       logEvent('tengu_sdk_result', {
         subtype:
           'error_during_execution' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -3275,7 +3304,7 @@ function runHeadlessStreaming(
                   activeAgents: getActiveAgentsFromList(currentAgents),
                   allAgents: currentAgents,
                 },
-                customSystemPrompt: options.systemPrompt,
+                customSystemPrompt: resolveCustomSystemPrompt(),
                 appendSystemPrompt: options.appendSystemPrompt,
                 excludeDynamicSections: options.excludeDynamicSections,
               },
@@ -3401,7 +3430,7 @@ function runHeadlessStreaming(
               loadAllPluginsCacheOnly(),
             ])
             if (cmdsR.status === 'fulfilled') {
-              currentCommands = cmdsR.value
+              currentCommands = filterNonInteractiveCommands(cmdsR.value)
             } else {
               logError(cmdsR.reason)
             }
@@ -4172,7 +4201,7 @@ function runHeadlessStreaming(
                     readFileState,
                     getAppState,
                     setAppState,
-                    customSystemPrompt: options.systemPrompt,
+                    customSystemPrompt: resolveCustomSystemPrompt(),
                     appendSystemPrompt: options.appendSystemPrompt,
                     excludeDynamicSections: options.excludeDynamicSections,
                     thinkingConfig,
@@ -4187,6 +4216,25 @@ function runHeadlessStreaming(
                 response: result.response,
                 synthetic: result.synthetic,
               })
+            } catch (e) {
+              sendControlResponseError(message, errorMessage(e))
+            }
+          })()
+        } else if (message.request.subtype === 'ultrareview_launch') {
+          const { args = '', confirm = false } = message.request as {
+            args?: string
+            confirm?: boolean
+          }
+          void (async () => {
+            try {
+              const result = await launchUltrareviewFromSdk(args, {
+                confirm,
+                context: {
+                  abortController: createAbortController(),
+                  taskRegistry: createTaskRegistry(getAppState, setAppState),
+                } as ToolUseContext,
+              })
+              sendControlResponseSuccess(message, result)
             } catch (e) {
               sendControlResponseError(message, errorMessage(e))
             }
@@ -6200,4 +6248,30 @@ function thinkingConfigFromMaxTokens(
   if (maxTokens === null) return
   if (maxTokens === 0) return { type: 'disabled' }
   return { type: 'enabled', budgetTokens: maxTokens, display }
+}
+
+function getSessionCrashMetadata(error: unknown): {
+  error_name: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  api_error_status: number | undefined
+  cause_name:
+    | AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+    | undefined
+} {
+  const isApiError = error instanceof APIError
+  const errorName = isApiError
+    ? classifyAPIError(error)
+    : classifyToolError(error)
+  const apiErrorStatus =
+    isApiError && typeof error.status === 'number' ? error.status : undefined
+  const causeName =
+    error instanceof Error && error.cause !== undefined
+      ? classifyToolError(error.cause)
+      : undefined
+  return {
+    error_name:
+      errorName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    api_error_status: apiErrorStatus,
+    cause_name:
+      causeName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  }
 }

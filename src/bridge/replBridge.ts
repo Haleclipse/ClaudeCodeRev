@@ -10,6 +10,7 @@ export type ReplBridgeHandle = {
   environmentId: string
   sessionIngressUrl: string
   writeMessages(messages: Message[]): void
+  reportMetadata(metadata: Record<string, unknown>): void
   writeSdkMessages(messages: SDKMessage[]): void
   sendControlRequest(request: SDKControlRequest): void
   sendControlResponse(response: SDKControlResponse): void

@@ -761,6 +761,14 @@ export function filterCommandsForRemoteMode(commands: Command[]): Command[] {
   return commands.filter(cmd => REMOTE_SAFE_COMMANDS.has(cmd))
 }
 
+export function filterNonInteractiveCommands(commands: Command[]): Command[] {
+  return commands.filter(
+    command =>
+      (command.type === 'prompt' && !command.disableNonInteractive) ||
+      (command.type === 'local' && command.supportsNonInteractive),
+  )
+}
+
 export function findCommand(
   commandName: string,
   commands: Command[],
