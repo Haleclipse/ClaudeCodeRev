@@ -45,14 +45,6 @@ const MAX_CONJUNCTS = 1024
 const MAX_TOTAL_RANGE_LENGTH = 4096
 
 /**
- * Width at which a version string is cut off when it is put into an error
- * message.
- */
-const MAX_MESSAGE_VERSION_LENGTH = 200
-
-const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
-
-/**
  * Read version / sha constraints from the raw manifest's object-form
  * dependency entries ({name, version?, sha?, marketplace?}). Keyed by "name"
  * or "name@marketplace"; entries without version or sha are skipped.
@@ -178,6 +170,14 @@ export function intersectVersionRanges(
     ? { ok: false, reason: 'disjoint' }
     : { ok: true, range: result }
 }
+
+/**
+ * Width at which a version string is cut off when it is put into an error
+ * message.
+ */
+const MAX_MESSAGE_VERSION_LENGTH = 200
+
+const CONTROL_CHARS = /[\x00-\x08\x0b-\x1f\x7f]/g
 
 function sanitizeForMessage(text: string): string {
   return stripAnsi(text).replace(CONTROL_CHARS, '')
