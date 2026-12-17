@@ -1,39 +1,10 @@
-import { getSessionMemoryContent } from '../../services/SessionMemory/sessionMemoryUtils.js'
-import type { Message } from '../../types/message.js'
-import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
 import { registerBundledSkill } from '../bundledSkills.js'
-
-function extractUserMessages(messages: Message[]): string[] {
-  return messages
-    .filter((m): m is Extract<typeof m, { type: 'user' }> => m.type === 'user')
-    .map(m => {
-      const content = m.message.content
-      if (typeof content === 'string') return content
-      return content
-        .filter(
-          (b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text',
-        )
-        .map(b => b.text)
-        .join('\n')
-    })
-    .filter(text => text.trim().length > 0)
-}
 
 const SKILLIFY_PROMPT = `# Skillify {{userDescriptionBlock}}
 
 You are capturing this session's repeatable process as a reusable skill.
 
-## Your Session Context
-
-Here is the session memory summary:
-<session_memory>
-{{sessionMemory}}
-</session_memory>
-
-Here are the user's messages during this session. Pay attention to how they steered the process, to help capture their detailed preferences in the skill:
-<user_messages>
-{{userMessages}}
-</user_messages>
+Review the conversation above — it is your source material. Pay particular attention to the user's messages (how they steered and corrected the process) and the tools/commands that were actually used.
 
 ## Your Task
 
@@ -176,20 +147,15 @@ export function registerSkillifySkill(): void {
     userInvocable: true,
     disableModelInvocation: true,
     argumentHint: '[description of the process you want to capture]',
-    async getPromptForCommand(args, context) {
-      const sessionMemory =
-        (await getSessionMemoryContent()) ?? 'No session memory available.'
-      const userMessages = extractUserMessages(
-        getMessagesAfterCompactBoundary(context.messages),
-      )
-
+    async getPromptForCommand(args) {
       const userDescriptionBlock = args
         ? `The user described this process as: "${args}"`
         : ''
 
-      const prompt = SKILLIFY_PROMPT.replace('{{sessionMemory}}', sessionMemory)
-        .replace('{{userMessages}}', userMessages.join('\n\n---\n\n'))
-        .replace('{{userDescriptionBlock}}', userDescriptionBlock)
+      const prompt = SKILLIFY_PROMPT.replace(
+        '{{userDescriptionBlock}}',
+        userDescriptionBlock,
+      )
 
       return [{ type: 'text', text: prompt }]
     },
