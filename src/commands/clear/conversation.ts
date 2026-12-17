@@ -226,7 +226,12 @@ export async function clearConversation({
   }
   await resetSessionFilePointer()
   if (sessionTitle) {
-    await saveCustomTitle(getSessionId(), sessionTitle, undefined, 'user')
+    await saveCustomTitle(
+      getSessionId() as UUID,
+      sessionTitle,
+      undefined,
+      'user',
+    )
   }
 
   // Preserved local_agent tasks had their TaskOutput symlink baked against the
