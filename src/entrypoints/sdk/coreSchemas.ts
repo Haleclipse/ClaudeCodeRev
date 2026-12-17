@@ -119,11 +119,23 @@ export const McpStdioServerConfigSchema = lazySchema(() =>
   }),
 )
 
+export const McpServerToolPolicySchema = lazySchema(() =>
+  z
+    .object({
+      name: z.string(),
+      permission_policy: z.enum(['always_allow', 'always_ask', 'always_deny']),
+    })
+    .describe(
+      'Per-tool permission policy carried on mcp_set_servers for remote servers.',
+    ),
+)
+
 export const McpSSEServerConfigSchema = lazySchema(() =>
   z.object({
     type: z.literal('sse'),
     url: z.string(),
     headers: z.record(z.string(), z.string()).optional(),
+    tools: z.array(McpServerToolPolicySchema()).optional(),
   }),
 )
 
@@ -132,6 +144,7 @@ export const McpHttpServerConfigSchema = lazySchema(() =>
     type: z.literal('http'),
     url: z.string(),
     headers: z.record(z.string(), z.string()).optional(),
+    tools: z.array(McpServerToolPolicySchema()).optional(),
   }),
 )
 

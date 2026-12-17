@@ -260,7 +260,10 @@ import {
   ElicitRequestSchema,
   ElicitationCompleteNotificationSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { getMcpPrefix } from 'src/services/mcp/mcpStringUtils.js'
+import {
+  buildMcpToolName,
+  getMcpPrefix,
+} from 'src/services/mcp/mcpStringUtils.js'
 import {
   commandBelongsToServer,
   filterToolsByServer,
@@ -1613,6 +1616,7 @@ function runHeadlessStreaming(
     clients: [],
     tools: [],
     configs: {},
+    policyRules: new Set(),
   }
 
   // Shared tool assembly for ask() and the get_context_usage control request.
@@ -5845,6 +5849,7 @@ export type DynamicMcpState = {
   clients: MCPServerConnection[]
   tools: Tools
   configs: Record<string, ScopedMcpServerConfig>
+  policyRules: Set<string>
 }
 
 /**
@@ -5857,6 +5862,10 @@ function toScopedConfig(
   // McpServerConfigForProcessTransport is a subset of McpServerConfig
   // (it excludes IDE-specific types like sse-ide and ws-ide)
   // Adding scope makes it a valid ScopedMcpServerConfig
+  if (config.type === 'http' || config.type === 'sse') {
+    const { tools: _tools, ...rest } = config
+    return { ...rest, scope: 'dynamic' } as ScopedMcpServerConfig
+  }
   return { ...config, scope: 'dynamic' } as ScopedMcpServerConfig
 }
 
@@ -6086,10 +6095,24 @@ export async function reconcileMcpServers(
     }
   }
 
+  // Per-tool permission policies carried on remote (http/sse) server configs
+  const policyAllow: string[] = []
+  const policyDeny: string[] = []
+  for (const [serverName, config] of Object.entries(desiredConfigs)) {
+    if (config.type !== 'http' && config.type !== 'sse') continue
+    for (const tool of config.tools ?? []) {
+      const toolName = buildMcpToolName(serverName, tool.name)
+      if (tool.permission_policy === 'always_allow') policyAllow.push(toolName)
+      else if (tool.permission_policy === 'always_deny')
+        policyDeny.push(toolName)
+    }
+  }
+
   const newState: DynamicMcpState = {
     clients: newClients,
     tools: newTools,
     configs: newConfigs,
+    policyRules: new Set([...policyAllow, ...policyDeny]),
   }
 
   // Update AppState with the new tools
@@ -6115,6 +6138,34 @@ export async function reconcileMcpServers(
       return !allDynamicServerNames.has(c.name)
     })
 
+    const permissionContext = prev.toolPermissionContext
+    const replacePolicyRules = (
+      rules: typeof permissionContext.alwaysAllowRules,
+      nextRules: string[],
+    ) => {
+      const sessionRules = rules.session ?? []
+      const keptRules = sessionRules.filter(
+        rule => !currentState.policyRules.has(rule),
+      )
+      if (keptRules.length === sessionRules.length && nextRules.length === 0) {
+        return rules
+      }
+      return { ...rules, session: [...keptRules, ...nextRules] }
+    }
+    const alwaysAllowRules = replacePolicyRules(
+      permissionContext.alwaysAllowRules,
+      policyAllow,
+    )
+    const alwaysDenyRules = replacePolicyRules(
+      permissionContext.alwaysDenyRules,
+      policyDeny,
+    )
+    const nextPermissionContext =
+      alwaysAllowRules === permissionContext.alwaysAllowRules &&
+      alwaysDenyRules === permissionContext.alwaysDenyRules
+        ? permissionContext
+        : { ...permissionContext, alwaysAllowRules, alwaysDenyRules }
+
     return {
       ...prev,
       mcp: {
@@ -6122,6 +6173,7 @@ export async function reconcileMcpServers(
         tools: [...nonDynamicTools, ...newTools],
         clients: [...nonDynamicClients, ...newClients],
       },
+      toolPermissionContext: nextPermissionContext,
     }
   })
 
