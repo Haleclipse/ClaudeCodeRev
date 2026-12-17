@@ -268,6 +268,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .string()
         .optional()
         .describe('Path to a script that outputs authentication values'),
+      proxyAuthHelper: z
+        .string()
+        .optional()
+        .describe(
+          'Shell command that outputs a Proxy-Authorization header value (EAP)',
+        ),
       awsCredentialExport: z
         .string()
         .optional()
