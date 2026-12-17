@@ -5259,8 +5259,29 @@ export function filterWhitespaceOnlyAssistantMessages(
     return messages
   }
 
+  const idsWithNonWhitespaceContent = new Set<string>()
+  for (const message of messages) {
+    if (message.type !== 'assistant' || !message.message.id) continue
+    const content = message.message.content
+    if (!Array.isArray(content)) continue
+    if (
+      content.some(
+        block =>
+          block.type !== 'thinking' &&
+          block.type !== 'redacted_thinking' &&
+          !(block.type === 'text' && (block.text ?? '').trim() === ''),
+      )
+    ) {
+      idsWithNonWhitespaceContent.add(message.message.id)
+    }
+  }
+
   const filtered = messages.filter(message => {
     if (message.type !== 'assistant') {
+      return true
+    }
+
+    if (idsWithNonWhitespaceContent.has(message.message.id)) {
       return true
     }
 
