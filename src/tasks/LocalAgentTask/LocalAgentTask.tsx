@@ -19,7 +19,7 @@ import type { AgentDefinition } from '../../tools/AgentTool/loadAgentsDir.js'
 import { REPL_TOOL_NAME } from '../../tools/REPLTool/constants.js'
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from '../../tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { asAgentId } from '../../types/ids.js'
-import type { Message } from '../../types/message.js'
+import type { Message, MessageOrigin } from '../../types/message.js'
 import {
   createAbortController,
   createChildAbortController,
@@ -177,6 +177,14 @@ export function createActivityDescriptionResolver(
   }
 }
 
+// A queued message; origin and isMeta go onto the drained queued_command
+// attachment
+export type PendingAgentMessage = {
+  text: string
+  origin?: MessageOrigin
+  isMeta: boolean
+}
+
 export type LocalAgentTaskState = TaskStateBase & {
   type: 'local_agent'
   agentId: string
@@ -199,7 +207,7 @@ export type LocalAgentTaskState = TaskStateBase & {
   // Whether the task has been backgrounded (false = foreground running, true = backgrounded)
   isBackgrounded: boolean
   // Messages queued mid-turn via SendMessage, drained at tool-round boundaries
-  pendingMessages: string[]
+  pendingMessages: PendingAgentMessage[]
   // UI is holding this task: blocks eviction, enables stream-append, triggers
   // disk bootstrap. Set by enterTeammateView. Separate from viewingAgentTaskId
   // (which is "what am I LOOKING at") — retain is "what am I HOLDING."
@@ -236,10 +244,16 @@ export function queuePendingMessage(
   taskId: string,
   msg: string,
   taskRegistry: TaskRegistry,
+  options: { origin?: MessageOrigin; isMeta?: boolean } = {},
 ): void {
+  const entry: PendingAgentMessage = {
+    text: msg,
+    origin: options.origin,
+    isMeta: options.isMeta ?? false,
+  }
   taskRegistry.update<LocalAgentTaskState>(taskId, task => ({
     ...task,
-    pendingMessages: [...task.pendingMessages, msg],
+    pendingMessages: [...task.pendingMessages, entry],
   }))
 }
 
@@ -263,7 +277,7 @@ export function appendMessageToLocalAgent(
 export function drainPendingMessages(
   taskId: string,
   taskRegistry: TaskRegistry,
-): string[] {
+): PendingAgentMessage[] {
   const task = taskRegistry.get(taskId)
   if (!isLocalAgentTask(task) || task.pendingMessages.length === 0) {
     return []

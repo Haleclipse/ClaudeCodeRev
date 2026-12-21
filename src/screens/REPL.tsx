@@ -4936,7 +4936,7 @@ export function REPL({
           taskRegistry,
         )
         if (task.status === 'running') {
-          queuePendingMessage(task.id, input, taskRegistry)
+          queuePendingMessage(task.id, input, taskRegistry, { isMeta: true })
         } else {
           void resumeAgentBackground({
             agentId: task.id,
