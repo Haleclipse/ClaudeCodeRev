@@ -1,6 +1,6 @@
 import figures from 'figures'
 import type { ReactNode } from 'react'
-import React from 'react'
+import React, { useState } from 'react'
 import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
 import { Box, Text } from '../../ink.js'
 
@@ -60,6 +60,18 @@ type ListItemProps = {
    * @default true
    */
   declareCursor?: boolean
+
+  /**
+   * Called when the item is clicked. An item with a click handler shows a
+   * dimmed pointer while hovered. Ignored while disabled.
+   */
+  onClick?: () => void
+
+  /**
+   * Called when the mouse enters (true) or leaves (false) the item.
+   * Ignored while disabled.
+   */
+  onHoverChange?: (hovered: boolean) => void
 }
 
 /**
@@ -111,7 +123,18 @@ export function ListItem({
   styled = true,
   disabled = false,
   declareCursor,
+  onClick,
+  onHoverChange,
 }: ListItemProps): React.ReactNode {
+  const [hovered, setHovered] = useState(false)
+  const isClickable = !disabled && onClick !== undefined
+  const isHoverable =
+    !disabled && (onClick !== undefined || onHoverChange !== undefined)
+  const updateHover = (next: boolean) => {
+    setHovered(next)
+    onHoverChange?.(next)
+  }
+
   // Determine text color based on state
   function getTextColor(): 'success' | 'suggestion' | 'inactive' | undefined {
     if (disabled) {
@@ -145,13 +168,20 @@ export function ListItem({
   })
 
   return (
-    <Box ref={cursorRef} flexDirection="column">
+    <Box
+      ref={cursorRef}
+      flexDirection="column"
+      onClick={isClickable ? onClick : undefined}
+      onMouseEnter={isHoverable ? () => updateHover(true) : undefined}
+      onMouseLeave={isHoverable ? () => updateHover(false) : undefined}
+    >
       <Box flexDirection="row" gap={1}>
         <ListItemIndicator
           disabled={disabled}
           isFocused={isFocused}
           showScrollUp={showScrollUp}
           showScrollDown={showScrollDown}
+          hovered={hovered && isClickable}
         />
         {styled ? (
           <Text color={textColor} dimColor={disabled}>
@@ -177,11 +207,13 @@ function ListItemIndicator({
   isFocused,
   showScrollUp,
   showScrollDown,
+  hovered,
 }: {
   disabled: boolean
   isFocused: boolean
   showScrollUp?: boolean
   showScrollDown?: boolean
+  hovered: boolean
 }): ReactNode {
   if (disabled) {
     return <Text> </Text>
@@ -197,6 +229,10 @@ function ListItemIndicator({
 
   if (showScrollUp) {
     return <Text dimColor>{figures.arrowUp}</Text>
+  }
+
+  if (hovered) {
+    return <Text dimColor>{figures.pointer}</Text>
   }
 
   return <Text> </Text>

@@ -1,6 +1,9 @@
 import React from 'react'
 import { SEARCH_ICON } from '../constants/figures.js'
+import type { ClickEvent } from '../ink/events/click-event.js'
+import { stringWidth } from '../ink/stringWidth.js'
 import { Box, Text } from '../ink.js'
+import { Cursor } from '../utils/Cursor.js'
 
 type Props = {
   query: string
@@ -15,6 +18,8 @@ type Props = {
   highlights?: ReadonlyArray<readonly [number, number]>
   /** Render the prefix dimmed even while focused */
   prefixDim?: boolean
+  /** Makes the query clickable: receives the offset under the click */
+  onCursorOffsetChange?: (offset: number) => void
 }
 
 export function SearchBox({
@@ -28,8 +33,25 @@ export function SearchBox({
   borderless = false,
   highlights = [],
   prefixDim = false,
+  onCursorOffsetChange,
 }: Props): React.ReactNode {
   const offset = cursorOffset ?? query.length
+  const handleClick = onCursorOffsetChange
+    ? (e: ClickEvent) => {
+        if (!isFocused || !query) return
+        // The query starts after the border and padding, and on its first
+        // line after the prefix and a space
+        const leftInset = borderless ? 0 : 2
+        const line = e.localRow - (borderless ? 0 : 1)
+        if (line < 0) return
+        const prefixWidth = line === 0 ? stringWidth(prefix) + 1 : 0
+        const column = Math.max(0, e.localCol - leftInset - prefixWidth)
+        const cursor = Cursor.fromText(query, Number.MAX_SAFE_INTEGER, 0)
+        onCursorOffsetChange(
+          cursor.measuredText.getOffsetFromPosition({ line, column }),
+        )
+      }
+    : undefined
 
   return (
     <Box
@@ -39,6 +61,7 @@ export function SearchBox({
       borderDimColor={!isFocused}
       paddingX={borderless ? 0 : 1}
       width={width}
+      onClick={handleClick}
     >
       <Text dimColor={!isFocused}>
         <Text dimColor={prefixDim}>{prefix}</Text>{' '}
