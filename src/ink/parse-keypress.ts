@@ -5,6 +5,7 @@
  * then interprets sequences as keypresses.
  */
 import { Buffer } from 'buffer'
+import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 import { PASTE_END, PASTE_START } from './termio/csi.js'
 import { createTokenizer, type Tokenizer } from './termio/tokenize.js'
 
@@ -199,6 +200,29 @@ export const INITIAL_STATE: KeyParseState = {
   mode: 'NORMAL',
   incomplete: '',
   pasteBuffer: '',
+}
+
+/**
+ * Whether a BS byte (\b) stands for Ctrl+Backspace.
+ * CLAUDE_CODE_BS_AS_CTRL_BACKSPACE decides when it is set; otherwise true on
+ * Windows except under mintty / Cygwin.
+ */
+function resolveBsAsCtrlBackspace(
+  platform: string,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  const override = env.CLAUDE_CODE_BS_AS_CTRL_BACKSPACE
+  if (isEnvTruthy(override)) return true
+  if (isEnvDefinedFalsy(override)) return false
+  return (
+    platform === 'win32' &&
+    env.TERM_PROGRAM !== 'mintty' &&
+    env.TERM !== 'cygwin'
+  )
+}
+
+function isBsAsCtrlBackspace(): boolean {
+  return resolveBsAsCtrlBackspace(process.platform, process.env)
 }
 
 function inputToString(input: Buffer | string): string {
@@ -712,6 +736,7 @@ function parseKeypress(s: string = ''): ParsedKey {
   } else if (s === '\b' || s === '\x1b\b') {
     key.name = 'backspace'
     key.meta = s.charAt(0) === '\x1b'
+    if (isBsAsCtrlBackspace()) key.ctrl = true
   } else if (s === '\x7f' || s === '\x1b\x7f') {
     key.name = 'backspace'
     key.meta = s.charAt(0) === '\x1b'
