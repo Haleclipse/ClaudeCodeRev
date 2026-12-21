@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { invertText } from '../ink/colorize.js'
 
 type PlaceholderRendererProps = {
   placeholder?: string
@@ -16,7 +17,7 @@ export function renderPlaceholder({
   showCursor,
   focus,
   terminalFocus = true,
-  invert = chalk.inverse,
+  invert = invertText,
   hidePlaceholderText = false,
 }: PlaceholderRendererProps): {
   renderedPlaceholder: string | undefined

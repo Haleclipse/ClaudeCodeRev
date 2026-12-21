@@ -5,6 +5,7 @@ import { useVoiceState } from '../context/voice.js'
 import { useClipboardImageHint } from '../hooks/useClipboardImageHint.js'
 import { useSettings } from '../hooks/useSettings.js'
 import { useTextInput } from '../hooks/useTextInput.js'
+import { invertText } from '../ink/colorize.js'
 import {
   Box,
   color,
@@ -75,7 +76,7 @@ export default function TextInput(props: Props): React.ReactNode {
   useClipboardImageHint(isTerminalFocused, !!props.onImagePaste)
 
   // Cursor invert function: mini waveform during voice recording,
-  // standard chalk.inverse otherwise. No warmup pulse — the ~120ms
+  // SGR inverse otherwise. No warmup pulse — the ~120ms
   // warmup window is too short for a 1s-period pulse to register, and
   // driving TextInput re-renders at 50ms during warmup (while spaces
   // are simultaneously arriving every 30-80ms) causes visible stutter.
@@ -100,7 +101,7 @@ export default function TextInput(props: Props): React.ReactNode {
     const { r, g, b } = isSilent ? { r: 128, g: 128, b: 128 } : hueToRgb(hue)
     invert = () => chalk.rgb(r, g, b)(BARS[barIndex]!)
   } else {
-    invert = chalk.inverse
+    invert = invertText
   }
 
   const textInputState = useTextInput({

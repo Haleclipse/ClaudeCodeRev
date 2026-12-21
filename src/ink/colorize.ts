@@ -248,7 +248,16 @@ export const colorize = (
 }
 
 /**
- * Apply TextStyles to a string using chalk.
+ * Wrap text in SGR 7 / 27 (inverse on / off). The codes are written directly
+ * rather than through chalk, so they are emitted even when chalk's level is 0
+ * (NO_COLOR).
+ */
+export function invertText(text: string): string {
+  return '\x1b[7m' + text + '\x1b[27m'
+}
+
+/**
+ * Apply TextStyles to a string using chalk (inverse goes through invertText).
  * This is the inverse of parsing ANSI codes - we generate them from structured styles.
  * Theme resolution happens at component layer, not here.
  */
@@ -262,7 +271,7 @@ export function applyTextStyles(text: string, styles: TextStyles): string {
   // So we apply: text modifiers first, then foreground, then background last.
 
   if (styles.inverse) {
-    result = chalk.inverse(result)
+    result = invertText(result)
   }
 
   if (styles.strikethrough) {
