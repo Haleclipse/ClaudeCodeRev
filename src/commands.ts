@@ -710,6 +710,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   summary, // Summarize conversation
   files, // List tracked files
   exitNonInteractive,
+  extraUsageNonInteractive,
   resetLimitsNonInteractive,
   ...(recapCommand ? [recapCommand] : []),
   ...(peersCmd ? [peersCmd] : []),
