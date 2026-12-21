@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { type RefObject, useEffect, useRef } from 'react'
+import { getInputValue } from '../components/PromptInput/promptInputValueStore.js'
 import {
   getTerminalFocusState,
   subscribeTerminalFocus,
@@ -70,8 +71,9 @@ function hasEnoughUserTurnsForSummary(messages: readonly Message[]): boolean {
  * progress, (c) the last turn ended no more than 0.9× the TTL ago, (d) the
  * session has at least MIN_REAL_USER_TURNS real user turns and, after a
  * previous away_summary, at least MIN_REAL_USER_TURNS_SINCE_SUMMARY more
- * (skipped with { force: true }), and (e) the latest message is not already
- * an away_summary.
+ * (skipped with { force: true }), (e) the latest message is not already
+ * an away_summary, and (f) the prompt input is empty (also skipped with
+ * { force: true }).
  *
  * Focus state 'unknown' (terminal doesn't support DECSET 1004) is a no-op.
  */
@@ -134,6 +136,10 @@ export function useAwaySummary(
         }
         if (Date.now() - turnEndedAt > cacheTtlMs * 0.9) {
           logForDebugging('[awaySummary] skipped: cache stale')
+          return
+        }
+        if (!opts?.force && getInputValue() !== '') {
+          logForDebugging('[awaySummary] skipped: draft input present')
           return
         }
         if (
