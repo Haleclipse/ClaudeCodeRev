@@ -99,7 +99,11 @@ export function qualifyDependency(
   return `${dep}@${mkt}`
 }
 
-type RangeConflictReason = 'disjoint' | 'too-complex' | 'invalid'
+type RangeConflictReason =
+  | 'disjoint'
+  | 'too-complex'
+  | 'invalid'
+  | 'installed-unsatisfied'
 
 function tooComplex(detail: string): { ok: false; reason: 'too-complex' } {
   logForDebugging(
@@ -190,13 +194,15 @@ function truncateForMessage(text: string): string {
 
 /**
  * Error message for a dependency whose version requirements cannot be
- * intersected. `prefix` is "Plugin" or "Dependency".
+ * intersected, or whose installed version does not satisfy them. `prefix` is
+ * "Plugin" or "Dependency"; `installed` is used by 'installed-unsatisfied'.
  */
 export function formatRangeConflict(
   prefix: string,
   dep: string,
   ranges: string[],
   reason: RangeConflictReason,
+  installed?: string,
 ): string {
   const rangeText = truncateForMessage(sanitizeForMessage(ranges.join(', ')))
   const depText = sanitizeForMessage(dep)
@@ -207,6 +213,8 @@ export function formatRangeConflict(
       return `${prefix} "${depText}" has version requirements too complex to intersect — simplify the ranges: ${rangeText}`
     case 'invalid':
       return `${prefix} "${depText}" has an invalid version requirement among: ${rangeText}`
+    case 'installed-unsatisfied':
+      return `${prefix} "${depText}" is installed at ${truncateForMessage(sanitizeForMessage(installed ?? 'an unknown version'))}, which does not satisfy: ${rangeText}`
   }
 }
 
@@ -220,6 +228,18 @@ export function formatNoMatchingTag(
 ): string {
   const rangeText = truncateForMessage(sanitizeForMessage(range))
   return `${prefix} "${sanitizeForMessage(dep)}" has no git tag satisfying ${rangeText}`
+}
+
+/**
+ * Whether `version` satisfies `range`. A version that is not valid semver is
+ * coerced first; a missing one satisfies nothing.
+ */
+export function versionSatisfies(
+  version: string | undefined,
+  range: string,
+): boolean {
+  const normalized = valid(version) ?? coerce(version)?.version
+  return normalized !== undefined && satisfies(normalized, range)
 }
 
 /**
@@ -277,6 +297,8 @@ export type ResolutionResult =
  * skipped (not recursed into) — this avoids surprise settings writes when a
  * dep is already installed at a different scope. The root is never skipped,
  * even if already enabled, so re-installing a plugin always re-caches it.
+ * Already-enabled deps listed in `forceInclude` are walked like new ones; one
+ * that `lookup` cannot find is dropped from the closure instead of failing it.
  *
  * Cross-marketplace dependencies are BLOCKED by default: a plugin in
  * marketplace A cannot auto-install a plugin from marketplace B. This is
@@ -293,6 +315,7 @@ export type ResolutionResult =
  * @param alreadyEnabled Plugin IDs to skip (deps only, root is never skipped)
  * @param allowedCrossMarketplaces Marketplace names the root trusts for
  *   auto-install (from the root marketplace's manifest)
+ * @param forceInclude Already-enabled dependency IDs to resolve anyway
  * @returns Closure to install, or a cycle/not-found/cross-marketplace error
  */
 export async function resolveDependencyClosure(
@@ -300,6 +323,7 @@ export async function resolveDependencyClosure(
   lookup: (id: PluginId) => Promise<DependencyLookupResult | null>,
   alreadyEnabled: ReadonlySet<PluginId>,
   allowedCrossMarketplaces: ReadonlySet<string> = new Set(),
+  forceInclude?: ReadonlySet<PluginId>,
 ): Promise<ResolutionResult> {
   const rootMarketplace = parsePluginIdentifier(rootId).marketplace
   const closure: PluginId[] = []
@@ -317,12 +341,15 @@ export async function resolveDependencyClosure(
     // installed_plugins.json stale) would return an empty closure and
     // `cacheAndRegisterPlugin` would never fire — user sees
     // "✔ Successfully installed" but nothing materializes.
-    if (id !== rootId && alreadyEnabled.has(id)) return null
-    // Security: block auto-install across marketplace boundaries. Runs AFTER
-    // the alreadyEnabled check — if the user manually installed a cross-mkt
-    // dep, it's in alreadyEnabled and we never reach this.
+    if (id !== rootId && alreadyEnabled.has(id) && !forceInclude?.has(id)) {
+      return null
+    }
+    // Security: block auto-install across marketplace boundaries. Already-enabled
+    // deps are exempt — the user has installed a cross-mkt dep that is in
+    // alreadyEnabled.
     const idMarketplace = parsePluginIdentifier(id).marketplace
     if (
+      !alreadyEnabled.has(id) &&
       idMarketplace !== rootMarketplace &&
       !(idMarketplace && allowedCrossMarketplaces.has(idMarketplace))
     ) {
@@ -341,6 +368,12 @@ export async function resolveDependencyClosure(
 
     const entry = await lookup(id)
     if (!entry) {
+      if (id !== rootId && alreadyEnabled.has(id)) {
+        logForDebugging(
+          `resolveDependencyClosure: force-included ${id} has no catalog entry; skipping (pinner stays demoted)`,
+        )
+        return null
+      }
       return { ok: false, reason: 'not-found', missing: id, requiredBy }
     }
 
@@ -434,8 +467,7 @@ export function verifyAndDemote(plugins: readonly LoadedPlugin[]): {
             const installed =
               installedPlugin?.resolvedVersion ??
               installedPlugin?.manifest.version
-            const normalized = valid(installed) ?? coerce(installed)?.version
-            if (normalized === undefined || !satisfies(normalized, required)) {
+            if (!versionSatisfies(installed, required)) {
               error = {
                 type: 'dependency-version-unsatisfied',
                 source: p.source,

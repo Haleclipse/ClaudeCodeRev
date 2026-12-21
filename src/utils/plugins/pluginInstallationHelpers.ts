@@ -35,6 +35,7 @@ import {
   qualifyDependency,
   type ResolutionResult,
   resolveDependencyClosure,
+  versionSatisfies,
 } from './dependencyResolver.js'
 import {
   addInstalledPlugin,
@@ -360,7 +361,8 @@ export type InstallCoreResult =
       reason: 'range-conflict'
       dep: string
       ranges: string[]
-      why: 'disjoint' | 'too-complex' | 'invalid'
+      why: 'disjoint' | 'too-complex' | 'invalid' | 'installed-unsatisfied'
+      installed?: string
     }
   | { ok: false; reason: 'no-matching-tag'; dep: string; range: string }
 
@@ -395,10 +397,11 @@ export function formatResolutionError(
 }
 
 /**
- * Resolves the dependencies a plugin's plugin.json declares that are in
- * neither the install closure nor the enabled set. A declared dependency from
- * a different marketplace than the root (unless allowed) or not found in any
- * known marketplace is skipped with a warning; one blocked by policy fails the
+ * Resolves the dependencies a plugin's plugin.json declares that are not in
+ * the install closure and either not enabled or listed in `forceInclude`. A
+ * declared dependency that is not yet enabled and comes from a different
+ * marketplace than the root (unless allowed), or one not found in any known
+ * marketplace, is skipped with a warning; one blocked by policy fails the
  * whole resolution. The rest are registered in `depInfo` and returned as ids.
  */
 async function resolveManifestDependencies(params: {
@@ -406,6 +409,7 @@ async function resolveManifestDependencies(params: {
   pluginId: string
   closureSet: ReadonlySet<string>
   alreadyEnabled: ReadonlySet<string>
+  forceInclude: ReadonlySet<string>
   rootMarketplace: string | undefined
   allowedCrossMarketplaces: ReadonlySet<string>
   depInfo: Map<
@@ -418,11 +422,17 @@ async function resolveManifestDependencies(params: {
   const ids: string[] = []
   for (const rawDep of params.rootManifestDeps ?? []) {
     const dep = qualifyDependency(rawDep, params.pluginId)
-    if (params.closureSet.has(dep) || params.alreadyEnabled.has(dep)) continue
+    if (
+      params.closureSet.has(dep) ||
+      (params.alreadyEnabled.has(dep) && !params.forceInclude.has(dep))
+    ) {
+      continue
+    }
     const depMarketplace = parsePluginIdentifier(dep).marketplace
     if (
       depMarketplace !== params.rootMarketplace &&
-      !(depMarketplace && params.allowedCrossMarketplaces.has(depMarketplace))
+      !(depMarketplace && params.allowedCrossMarketplaces.has(depMarketplace)) &&
+      !params.alreadyEnabled.has(dep)
     ) {
       logForDebugging(
         `${params.pluginId} plugin.json declares dependency "${dep}" in a different marketplace; not auto-installing — install it manually`,
@@ -453,8 +463,11 @@ async function resolveManifestDependencies(params: {
  *   1. Guards against local-source plugins without a marketplace install
  *      location (would silently no-op otherwise).
  *   2. Resolves the transitive dependency closure (when PLUGIN_DEPENDENCIES
- *      is on; trivial single-plugin closure otherwise).
- *   3. Writes the entire closure to enabledPlugins in one settings update.
+ *      is on; trivial single-plugin closure otherwise). Installed
+ *      dependencies whose version fails a loaded plugin's constraint are
+ *      force-included.
+ *   3. Writes the entire closure to enabledPlugins in one settings update
+ *      (version-pinned entries keep their pin).
  *   4. Caches each closure member (downloads/copies sources as needed).
  *   5. Clears memoization caches.
  *   6. Logs the plugin_installed OTel event (with `trigger` when given).
@@ -533,6 +546,43 @@ export async function installResolvedPlugin({
       alreadyEnabled.add(id)
     }
   }
+
+  // ── Dependencies to install again ──
+  // A loaded plugin's version constraint that the dependency's installed
+  // version fails puts that dependency in the closure even when it is already
+  // enabled, unless settings pin it or policy blocks it.
+  const loaded = await loadAllPluginsCacheOnly()
+  const allPlugins = loaded.enabled.concat(loaded.disabled)
+  const installedVersions = new Map<string, string | undefined>()
+  for (const plugin of allPlugins) {
+    installedVersions.set(
+      plugin.source,
+      plugin.resolvedVersion ?? plugin.manifest.version,
+    )
+  }
+  const scopeEnabledPlugins =
+    getSettingsForSource(settingSource)?.enabledPlugins
+  const forceInclude = new Set<string>()
+  for (const plugin of allPlugins) {
+    if (!plugin.depConstraints) continue
+    for (const [dep, constraint] of plugin.depConstraints) {
+      if (constraint.version === undefined) continue
+      const qualified = qualifyDependency(dep, plugin.source)
+      if (Array.isArray(scopeEnabledPlugins?.[qualified])) continue
+      if (isPluginBlockedByPolicy(qualified)) {
+        logForDebugging(
+          `installResolvedPlugin: ${qualified} version-unsatisfied but policy-blocked; not force-including`,
+        )
+        continue
+      }
+      if (
+        !versionSatisfies(installedVersions.get(qualified), constraint.version)
+      ) {
+        forceInclude.add(qualified)
+      }
+    }
+  }
+
   const resolution = await resolveDependencyClosure(
     pluginId,
     async id => {
@@ -544,6 +594,7 @@ export async function installResolvedPlugin({
     },
     alreadyEnabled,
     allowedCrossMarketplaces,
+    forceInclude,
   )
   if (!resolution.ok) {
     return { ok: false, reason: 'resolution-failed', resolution }
@@ -554,7 +605,11 @@ export async function installResolvedPlugin({
   // closure could also be policy-blocked. Check before writing to settings
   // so a non-blocked plugin can't pull in a blocked dependency.
   for (const id of resolution.closure) {
-    if (id !== pluginId && isPluginBlockedByPolicy(id)) {
+    if (
+      id !== pluginId &&
+      !alreadyEnabled.has(id) &&
+      isPluginBlockedByPolicy(id)
+    ) {
       return {
         ok: false,
         reason: 'dependency-blocked-by-policy',
@@ -569,8 +624,11 @@ export async function installResolvedPlugin({
   const priorEnabledPlugins: Record<string, boolean | string[] | undefined> = {
     ...(getSettingsForSource(settingSource)?.enabledPlugins ?? {}),
   }
-  const closureEnabled: Record<string, true> = {}
-  for (const id of resolution.closure) closureEnabled[id] = true
+  const closureEnabled: Record<string, true | string[]> = {}
+  for (const id of resolution.closure) {
+    const prior = priorEnabledPlugins[id]
+    closureEnabled[id] = Array.isArray(prior) ? prior : true
+  }
   const { error } = updateSettingsForSource(settingSource, {
     enabledPlugins: {
       ...priorEnabledPlugins,
@@ -605,7 +663,11 @@ export async function installResolvedPlugin({
     const restored: Record<string, boolean | string[] | undefined> = {}
     for (const id of closure) {
       restored[id] =
-        id === pluginId && cachedIds.has(id) ? true : priorEnabledPlugins[id]
+        id === pluginId &&
+        cachedIds.has(id) &&
+        !Array.isArray(priorEnabledPlugins[id])
+          ? true
+          : priorEnabledPlugins[id]
     }
     const { error: rollbackError } = updateSettingsForSource(settingSource, {
       enabledPlugins: restored,
@@ -633,8 +695,7 @@ export async function installResolvedPlugin({
     // closure members
     const closureSet = new Set(closure)
     const installedConstraints = new Map<string, string[]>()
-    const loaded = await loadAllPluginsCacheOnly()
-    for (const plugin of loaded.enabled.concat(loaded.disabled)) {
+    for (const plugin of allPlugins) {
       if (!plugin.depConstraints) continue
       if (closureSet.has(plugin.source)) continue
       for (const [dep, constraint] of plugin.depConstraints) {
@@ -655,7 +716,10 @@ export async function installResolvedPlugin({
     // registers it. Does not roll back on failure; the caller does.
     async function cacheClosureMember(id: string): Promise<
       | { ok: true; dependencies: string[] | undefined }
-      | Extract<InstallCoreResult, { ok: false }>
+      | Extract<
+          InstallCoreResult,
+          { reason: 'range-conflict' | 'no-matching-tag' }
+        >
     > {
       const info = depInfo.get(id)
       if (!info) return { ok: true, dependencies: undefined }
@@ -720,16 +784,76 @@ export async function installResolvedPlugin({
 
     // The closure lists dependencies first. Walk it in reverse so a plugin is
     // cached before its dependencies, and the constraints its manifest places
-    // on them are known when they are resolved.
+    // on them are known when they are resolved. A failure on a force-included
+    // dependency skips it instead of failing the install.
     for (let i = resolution.closure.length - 1; i >= 0; i--) {
       const id = resolution.closure[i]
       if (id === undefined) continue
-      const result = await cacheClosureMember(id)
+      const isForced = id !== pluginId && alreadyEnabled.has(id)
+      let result: Awaited<ReturnType<typeof cacheClosureMember>>
+      try {
+        result = await cacheClosureMember(id)
+      } catch (error) {
+        if (isForced) {
+          logForDebugging(
+            `installResolvedPlugin: force-included ${id} fetch threw (${error instanceof Error ? error.message : String(error)}); skipping (pinner stays demoted)`,
+          )
+          continue
+        }
+        throw error
+      }
       if (!result.ok) {
+        if (isForced) {
+          logForDebugging(
+            result.reason === 'range-conflict'
+              ? `installResolvedPlugin: force-included ${id} has disjoint pinner ranges ${result.ranges.join(', ')}; skipping (pinner stays demoted)`
+              : `installResolvedPlugin: force-included ${id} has no tag satisfying ${result.range}; skipping (pinner stays demoted)`,
+          )
+          continue
+        }
         rollbackEnabledPlugins()
-        return result as Extract<InstallCoreResult, { ok: false }>
+        return result
       }
       if (id === pluginId) rootDependencies = result.dependencies
+    }
+
+    // Already-enabled dependencies constrained by plugins cached here keep
+    // their installed version, which must satisfy the merged range
+    const rootManifestIds = new Set(
+      (rootDependencies ?? []).map(dep => qualifyDependency(dep, pluginId)),
+    )
+    for (const [dep, newRanges] of newConstraints) {
+      if (
+        closureSet.has(dep) ||
+        (forceInclude.has(dep) && rootManifestIds.has(dep)) ||
+        !alreadyEnabled.has(dep)
+      ) {
+        continue
+      }
+      const ranges = newRanges.concat(installedConstraints.get(dep) ?? [])
+      const merged = intersectVersionRanges(ranges)
+      if (!merged.ok) {
+        rollbackEnabledPlugins()
+        return {
+          ok: false,
+          reason: 'range-conflict',
+          dep,
+          ranges,
+          why: merged.reason,
+        }
+      }
+      const installed = installedVersions.get(dep)
+      if (merged.range !== '*' && !versionSatisfies(installed, merged.range)) {
+        rollbackEnabledPlugins()
+        return {
+          ok: false,
+          reason: 'range-conflict',
+          dep,
+          ranges,
+          why: 'installed-unsatisfied',
+          installed,
+        }
+      }
     }
 
     // Dependencies declared in the root's plugin.json that the closure lacks
@@ -738,6 +862,7 @@ export async function installResolvedPlugin({
       pluginId,
       closureSet,
       alreadyEnabled,
+      forceInclude,
       rootMarketplace,
       allowedCrossMarketplaces,
       depInfo,
@@ -775,10 +900,28 @@ export async function installResolvedPlugin({
         }
       }
       for (const id of manifestResolution.ids) {
-        const result = await cacheClosureMember(id)
+        const isForced = alreadyEnabled.has(id)
+        let result: Awaited<ReturnType<typeof cacheClosureMember>>
+        try {
+          result = await cacheClosureMember(id)
+        } catch (error) {
+          if (isForced) {
+            logForDebugging(
+              `installResolvedPlugin: force-included ${id} fetch threw (${error instanceof Error ? error.message : String(error)}); skipping (pinner stays demoted)`,
+            )
+            continue
+          }
+          throw error
+        }
         if (!result.ok) {
+          if (isForced) {
+            logForDebugging(
+              `installResolvedPlugin: force-included ${id} ${result.reason}; skipping (pinner stays demoted)`,
+            )
+            continue
+          }
           rollbackEnabledPlugins()
-          return result as Extract<InstallCoreResult, { ok: false }>
+          return result
         }
       }
     }
@@ -815,7 +958,7 @@ export async function installResolvedPlugin({
   })
 
   const depNote = formatDependencyCountSuffix(
-    resolution.closure.filter(id => id !== pluginId),
+    [...cachedIds].filter(id => id !== pluginId),
   )
   return { ok: true, closure: resolution.closure, depNote }
 }
@@ -901,6 +1044,7 @@ export async function installPluginFromMarketplace({
               result.dep,
               result.ranges,
               result.why,
+              result.installed,
             ),
           }
         }
