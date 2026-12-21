@@ -44,9 +44,9 @@ export type BackgroundRemoteSessionPrecondition =
  * @returns Array of failed preconditions
  */
 export async function checkBackgroundRemoteSessionEligibility({
-  skipBundle = false,
+  allowBundle = false,
 }: {
-  skipBundle?: boolean
+  allowBundle?: boolean
 } = {}): Promise<BackgroundRemoteSessionPrecondition[]> {
   const errors: BackgroundRemoteSessionPrecondition[] = []
 
@@ -92,7 +92,7 @@ export async function checkBackgroundRemoteSessionEligibility({
   // a local bundle. No GitHub remote or app needed. Same gate as
   // teleport.tsx bundleSeedGateOn.
   const bundleSeedGateOn =
-    !skipBundle &&
+    allowBundle &&
     (isEnvTruthy(process.env.CCR_FORCE_BUNDLE) ||
       isEnvTruthy(process.env.CCR_ENABLE_BUNDLE) ||
       (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bundle_seed_enabled')))

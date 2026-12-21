@@ -206,7 +206,7 @@ export async function launchRemoteReview(
     launched: false,
     blocks: [{ type: 'text', text }],
   })
-  const eligibility = await checkRemoteAgentEligibility()
+  const eligibility = await checkRemoteAgentEligibility({ allowBundle: true })
   // Synthetic DEFAULT_CODE_REVIEW_ENVIRONMENT_ID works without per-org CCR
   // setup. Server-side quota consume at session creation routes billing:
   // first N zero-rate, then anthropic:cccr org-service-key (overage-only).

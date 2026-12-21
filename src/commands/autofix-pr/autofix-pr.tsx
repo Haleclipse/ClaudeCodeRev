@@ -89,7 +89,7 @@ function AutofixPr({
           await Promise.all([
             getBranch(),
             getDefaultBranch(),
-            checkRemoteAgentEligibility({ skipBundle: true }),
+            checkRemoteAgentEligibility(),
             hasUnpushedCommits(),
           ])
         if (branch === defaultBranch)
@@ -172,7 +172,6 @@ function AutofixPr({
           reuseOutcomeBranch: branch,
           title: `Autofix PR: ${owner}/${repo}#${prNumber} (${branch})`,
           useDefaultEnvironment: true,
-          skipBundle: true,
           signal: context.abortController.signal,
           githubPr: { owner, repo, number: prNumber },
           onBundleFail: msg => {

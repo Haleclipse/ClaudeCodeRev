@@ -512,7 +512,7 @@ async function launchDetached(opts: {
   // occurs after teleportToRemote succeeds (avoids 30min orphan).
   let sessionId: string | undefined
   try {
-    const eligibility = await checkRemoteAgentEligibility()
+    const eligibility = await checkRemoteAgentEligibility({ allowBundle: true })
     if (!eligibility.eligible) {
       logEvent('tengu_ultraplan_create_failed', {
         reason:
@@ -545,6 +545,7 @@ async function launchDetached(opts: {
       ultraplan: true,
       signal,
       useDefaultEnvironment: true,
+      allowBundle: true,
       onBundleFail: (msg, kind) => {
         bundleFailMsg = msg
         bundleFailKind = kind

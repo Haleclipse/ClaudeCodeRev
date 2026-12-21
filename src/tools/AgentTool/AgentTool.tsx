@@ -659,7 +659,9 @@ export const AgentTool = buildTool({
     // Remote isolation: delegate to CCR. Gated ant-only — the guard enables
     // dead code elimination of the entire block for external builds.
     if ("external" === 'ant' && effectiveIsolation === 'remote') {
-      const eligibility = await checkRemoteAgentEligibility()
+      const eligibility = await checkRemoteAgentEligibility({
+        allowBundle: true,
+      })
       if (!eligibility.eligible) {
         const reasons = eligibility.errors
           .map(formatPreconditionError)
@@ -672,6 +674,7 @@ export const AgentTool = buildTool({
         initialMessage: prompt,
         description,
         signal: toolUseContext.abortController.signal,
+        allowBundle: true,
         onBundleFail: msg => {
           bundleFailHint = msg
         },

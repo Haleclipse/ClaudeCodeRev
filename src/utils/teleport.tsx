@@ -755,6 +755,7 @@ export async function teleportToRemoteWithErrorHandling(
     signal,
     source,
     branchName,
+    allowBundle: true,
     onBundleFail: msg => process.stderr.write(`\n${msg}\n`),
   })
 }
@@ -1047,10 +1048,10 @@ export async function teleportToRemote(options: {
    */
   onCreateFail?: (message: string) => void
   /**
-   * When true, disables the git-bundle fallback entirely. Use for flows like
+   * When true, enables the git-bundle fallback. Leave unset for flows like
    * autofix where CCR must push to GitHub — a bundle can't do that.
    */
-  skipBundle?: boolean
+  allowBundle?: boolean
   /**
    * When set, reuses this branch as the outcome branch instead of generating
    * a new claude/ branch. Sets allow_unrestricted_git_push on the source and
@@ -1322,9 +1323,9 @@ export async function teleportToRemote(options: {
     // point awaiting GrowthBook when there's nothing to bundle.
     const gitRoot = findGitRoot(getCwd())
     const forceBundle =
-      !options.skipBundle && isEnvTruthy(process.env.CCR_FORCE_BUNDLE)
+      options.allowBundle && isEnvTruthy(process.env.CCR_FORCE_BUNDLE)
     const bundleSeedGateOn =
-      !options.skipBundle &&
+      options.allowBundle &&
       gitRoot !== null &&
       (isEnvTruthy(process.env.CCR_ENABLE_BUNDLE) ||
         (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bundle_seed_enabled')))

@@ -177,11 +177,11 @@ export type RemoteAgentPreconditionResult =
  * Check eligibility for creating a remote agent session.
  */
 export async function checkRemoteAgentEligibility({
-  skipBundle = false,
+  allowBundle = false,
 }: {
-  skipBundle?: boolean
+  allowBundle?: boolean
 } = {}): Promise<RemoteAgentPreconditionResult> {
-  const errors = await checkBackgroundRemoteSessionEligibility({ skipBundle })
+  const errors = await checkBackgroundRemoteSessionEligibility({ allowBundle })
   if (errors.length > 0) {
     return { eligible: false, errors }
   }
