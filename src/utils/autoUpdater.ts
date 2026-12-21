@@ -1,13 +1,14 @@
 import axios from 'axios'
 import { constants as fsConstants } from 'fs'
-import { access, writeFile } from 'fs/promises'
+import { access, readdir, rename, rm, stat, writeFile } from 'fs/promises'
 import { homedir } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { getDynamicConfig_BLOCKS_ON_INIT } from 'src/services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
+import { isInBundledMode } from './bundledMode.js'
 import { type ReleaseChannel, saveGlobalConfig } from './config.js'
 import { logForDebugging } from './debug.js'
 import { env } from './env.js'
@@ -17,6 +18,7 @@ import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
 import { gracefulShutdownSync } from './gracefulShutdown.js'
 import { logError } from './log.js'
+import { getPlatform } from './platform.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
 import { gte, lt } from './semver.js'
 import { getInitialSettings } from './settings/settings.js'
@@ -268,9 +270,24 @@ async function releaseLock(): Promise<void> {
   }
 }
 
+// Package manager that owns the global install, judged by the executable path
+function getGlobalInstallPackageManager(): 'bun' | 'npm' {
+  const execPath = process.execPath.replace(/\\/g, '/')
+  const bunInstall = (process.env.BUN_INSTALL ?? '')
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '')
+  if (
+    execPath.includes('/.bun/install/global/') ||
+    (bunInstall && execPath.startsWith(bunInstall + '/install/global/'))
+  ) {
+    return 'bun'
+  }
+  return env.isRunningWithBun() && !isInBundledMode() ? 'bun' : 'npm'
+}
+
 async function getInstallationPrefix(): Promise<string | null> {
   // Run from home directory to avoid reading project-level .npmrc/.bunfig.toml
-  const isBun = env.isRunningWithBun()
+  const isBun = getGlobalInstallPackageManager() === 'bun'
   let prefixResult = null
   if (isBun) {
     prefixResult = await execFileNoThrowWithCwd('bun', ['pm', 'bin', '-g'], {
@@ -510,8 +527,9 @@ export async function installGlobalPackage(
 
   try {
     await removeClaudeAliasesFromShellConfigs()
+    const packageManager = getGlobalInstallPackageManager()
     // Check if we're using npm from Windows path in WSL
-    if (!env.isRunningWithBun() && env.isNpmFromWindowsPath()) {
+    if (packageManager === 'npm' && env.isNpmFromWindowsPath()) {
       logError(new Error('Windows NPM detected in WSL environment'))
       logEvent('tengu_auto_updater_windows_npm_in_wsl', {
         currentVersion:
@@ -539,15 +557,82 @@ To fix this issue:
     const packageSpec = specificVersion
       ? `${MACRO.PACKAGE_URL}@${specificVersion}`
       : MACRO.PACKAGE_URL
+    // [original path, renamed path] of executables moved aside for the install
+    const retiredExecutables: [string, string][] = []
+
+    if (
+      getPlatform() === 'windows' &&
+      isInBundledMode() &&
+      process.execPath
+        .replace(/\\/g, '/')
+        .includes('/node_modules/@anthropic-ai/')
+    ) {
+      const scopeDir = join(dirname(process.execPath), '..', '..')
+      const nodeModulesDir = join(scopeDir, '..')
+      for (const parentDir of [nodeModulesDir, scopeDir]) {
+        for (const entry of await readdir(parentDir, {
+          withFileTypes: true,
+        }).catch(() => [])) {
+          if (!entry.isDirectory() || !entry.name.startsWith('.')) continue
+          const retiredDir = join(parentDir, entry.name)
+          if (
+            await Promise.all([
+              readdir(retiredDir).catch(() => []),
+              readdir(join(retiredDir, 'bin')).catch(() => []),
+            ]).then(([files, binFiles]) =>
+              [...files, ...binFiles].some(file =>
+                /\.exe\.old\.\d+$/.test(file),
+              ),
+            )
+          ) {
+            await rm(retiredDir, { recursive: true, force: true }).catch(
+              error => logForDebugging(`retired-dir cleanup failed: ${error}`),
+            )
+          }
+        }
+      }
+      const timestamp = Date.now()
+      const inode = await stat(process.execPath, { bigint: true })
+        .then(stats => stats.ino)
+        .catch(() => 0n)
+      const executables = [process.execPath]
+      for (const entry of await readdir(scopeDir).catch(() => [])) {
+        for (const binName of ['claude.exe', 'cli.exe']) {
+          const candidate = join(scopeDir, entry, binName)
+          if (candidate === process.execPath) continue
+          const candidateInode = await stat(candidate, { bigint: true })
+            .then(stats => stats.ino)
+            .catch(() => -1n)
+          if (inode && candidateInode === inode) executables.push(candidate)
+        }
+      }
+      for (const executable of executables) {
+        const retiredPath = `${executable}.old.${timestamp}`
+        await rename(executable, retiredPath).then(
+          () => retiredExecutables.push([executable, retiredPath]),
+          () => {},
+        )
+      }
+    }
 
     // Run from home directory to avoid reading project-level .npmrc/.bunfig.toml
     // which could be maliciously crafted to redirect to an attacker's registry
-    const packageManager = env.isRunningWithBun() ? 'bun' : 'npm'
     const installResult = await execFileNoThrowWithCwd(
       packageManager,
       ['install', '-g', packageSpec],
       { cwd: homedir() },
     )
+    if (retiredExecutables.length && installResult.code !== 0) {
+      for (const [original, retiredPath] of retiredExecutables) {
+        await rename(retiredPath, original).catch(error =>
+          logError(
+            new AutoUpdaterError(
+              `Failed to restore ${original} after install failure: ${error}`,
+            ),
+          ),
+        )
+      }
+    }
     if (installResult.code !== 0) {
       const output = `${installResult.stdout} ${installResult.stderr}`
       if (/\b(EACCES|EPERM|permission denied)\b/i.test(output)) {
