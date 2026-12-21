@@ -1123,9 +1123,9 @@ export function getAgentPendingMessageAttachments(
   const drained = drainPendingMessages(agentId, toolUseContext.taskRegistry)
   return drained.map(msg => ({
     type: 'queued_command' as const,
-    prompt: msg,
-    origin: { kind: 'coordinator' as const },
-    isMeta: true,
+    prompt: msg.text,
+    origin: msg.origin,
+    isMeta: msg.isMeta,
   }))
 }
 
