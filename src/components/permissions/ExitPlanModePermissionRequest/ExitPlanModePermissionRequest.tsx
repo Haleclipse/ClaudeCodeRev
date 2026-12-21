@@ -414,6 +414,7 @@ export function ExitPlanModePermissionRequest({
       )
       void launchUltraplan({
         arg: '',
+        source: 'exit_plan_mode',
         seedPlan: currentPlan,
         getAppState: store.getState,
         setAppState: store.setState,

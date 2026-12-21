@@ -513,6 +513,18 @@ async function processUserInputBase(
       isAlreadyProcessing,
       canUseTool,
     )
+    // /ultraplan records a pending launch as 'slash'; relabel it
+    context.setAppState(prev =>
+      prev.ultraplanLaunchPending
+        ? {
+            ...prev,
+            ultraplanLaunchPending: {
+              ...prev.ultraplanLaunchPending,
+              source: 'keyword',
+            },
+          }
+        : prev,
+    )
     return addImageMetadataMessage(slashResult, imageMetadataTexts)
   }
 

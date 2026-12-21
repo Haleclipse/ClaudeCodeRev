@@ -408,6 +408,9 @@ export async function stopRemoteReview(
   })
 }
 
+/** Entry point that started a launch; reported on tengu_ultraplan_launched. */
+export type UltraplanLaunchSource = 'slash' | 'keyword' | 'exit_plan_mode'
+
 /**
  * Shared entry for the slash command, keyword trigger, and the plan-approval
  * dialog's "Ultraplan" button. When seedPlan is present (dialog path), it is
@@ -419,6 +422,7 @@ export async function stopRemoteReview(
  */
 export async function launchUltraplan(opts: {
   arg: string
+  source: UltraplanLaunchSource
   seedPlan?: string
   /** Prompt variant; defaults to getUltraplanPromptIdentifier() at launch. */
   promptIdentifier?: UltraplanPromptIdentifier
@@ -431,14 +435,14 @@ export async function launchUltraplan(opts: {
    * Called once teleportToRemote resolves with a session URL, and again when
    * the remote plan first reaches plan_ready. Callers that have setMessages
    * (REPL) append this as a transcript message so the URL is visible without
-   * opening the ↓ detail view. Callers without transcript access
-   * (ExitPlanModePermissionRequest) omit this — the pill still shows live
-   * status.
+   * opening the ↓ detail view. ExitPlanModePermissionRequest has no
+   * transcript access and enqueues it as a task notification.
    */
   onStatusMessage?: (msg: string) => void
 }): Promise<string> {
   const {
     arg,
+    source,
     seedPlan,
     promptIdentifier,
     getAppState,
@@ -487,6 +491,7 @@ export async function launchUltraplan(opts: {
   )
   void launchDetached({
     arg,
+    source,
     seedPlan,
     promptIdentifier,
     getAppState,
@@ -499,6 +504,7 @@ export async function launchUltraplan(opts: {
 
 async function launchDetached(opts: {
   arg: string
+  source: UltraplanLaunchSource
   seedPlan?: string
   promptIdentifier?: UltraplanPromptIdentifier
   getAppState: () => AppState
@@ -506,8 +512,15 @@ async function launchDetached(opts: {
   signal: AbortSignal
   onStatusMessage?: (msg: string) => void
 }): Promise<void> {
-  const { arg, seedPlan, getAppState, setAppState, signal, onStatusMessage } =
-    opts
+  const {
+    arg,
+    source,
+    seedPlan,
+    getAppState,
+    setAppState,
+    signal,
+    onStatusMessage,
+  } = opts
   // Hoisted so the catch block can archive the remote session if an error
   // occurs after teleportToRemote succeeds (avoids 30min orphan).
   let sessionId: string | undefined
@@ -582,6 +595,8 @@ async function launchDetached(opts: {
       has_seed_plan: Boolean(seedPlan),
       prompt_identifier:
         promptIdentifier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      source:
+        source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     // TODO(#23985): replace registerRemoteAgentTask + startDetachedPoll with
     // ExitPlanModeScanner inside startRemoteSessionPolling.
@@ -667,6 +682,7 @@ const call: LocalJSXCommandCall = async (onDone, context, args) => {
   if (!arg) {
     const msg = await launchUltraplan({
       arg,
+      source: 'slash',
       getAppState: context.getAppState,
       setAppState: context.setAppState,
       signal: context.abortController.signal,
@@ -700,7 +716,11 @@ const call: LocalJSXCommandCall = async (onDone, context, args) => {
   // at top of scrollback). REPL.tsx handles launch/clear/cancel on choice.
   context.setAppState(prev => ({
     ...prev,
-    ultraplanLaunchPending: { ultraplanArg: arg, sourcePromise },
+    ultraplanLaunchPending: {
+      ultraplanArg: arg,
+      source: 'slash',
+      sourcePromise,
+    },
   }))
   // 'skip' suppresses the (no content) echo — the dialog's choice handler
   // adds the real /ultraplan echo + launch confirmation.
