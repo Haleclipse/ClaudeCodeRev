@@ -12,7 +12,11 @@ import type { IDESelection } from '../hooks/useIdeSelection.js'
 import type { AppState } from '../state/AppStateStore.js'
 import type { SetToolJSXFn } from '../Tool.js'
 import type { LocalJSXCommandOnDone } from '../types/command.js'
-import type { Message } from '../types/message.js'
+import type {
+  Message,
+  MessageOrigin,
+  UserMessage,
+} from '../types/message.js'
 import {
   isValidImagePaste,
   type PromptInputMode,
@@ -532,7 +536,10 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
               : undefined)
           if (origin) {
             for (const m of result.messages) {
-              if (m.type === 'user') m.origin = origin
+              if (m.type === 'user') {
+                m.origin = origin
+                handleChannelUserMessage(m, origin)
+              }
             }
           }
           newMessages.push(...result.messages)
@@ -646,4 +653,13 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
     setUserInputOnProcessing(undefined)
     endInteractionSpan()
   }
+}
+
+// Gate skeleton: the channel-message branch is empty in this build.
+function handleChannelUserMessage(
+  message: UserMessage,
+  origin: MessageOrigin,
+): void {
+  if (origin.kind !== 'channel') return
+  return
 }
