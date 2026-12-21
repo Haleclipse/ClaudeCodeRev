@@ -4,11 +4,17 @@
  * Replicates the original Bun bundler pipeline:
  *   1. Resolve feature flags → compile-time booleans
  *   2. Replace MACRO.* constants
- *   3. Bundle src/entrypoints/cli.tsx → dist/cli.js (single-file ESM)
- *   4. Prepend shebang
+ *   3. Bundle src/entrypoints/cli.tsx → dist/cli.js
+ *
+ * Two output forms:
+ *   native (default)  Bun CommonJS, the form embedded in the official native
+ *                     binaries (the only one released from 2.1.113 on)
+ *   --node            single-file ESM with a node shebang, the form of the npm
+ *                     package up to 2.1.112
  *
  * Usage:
  *   bun run scripts/build.ts            # production (external features off)
+ *   bun run scripts/build.ts --node     # npm form
  *   bun run scripts/build.ts --dev      # development (all features on)
  *   bun run scripts/build.ts --sourcemap # with sourcemap
  */
@@ -23,9 +29,16 @@ import { createRequire } from 'module'
 const args = process.argv.slice(2)
 const isDev = args.includes('--dev')
 const withSourcemap = args.includes('--sourcemap')
+const isNodeForm = args.includes('--node')
 
 const ROOT = join(dirname(import.meta.dir), '')
 const DIST = join(ROOT, 'dist')
+// Platform the native form is built for: `bun build --compile` folds
+// process.platform / process.arch to the target's values. BUILD_TARGET pins it
+// (e.g. to darwin-arm64) when comparing against an official binary.
+const [TARGET_PLATFORM, TARGET_ARCH] = (
+  process.env.BUILD_TARGET ?? `${process.platform}-${process.arch}`
+).split('-')
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
 
 mkdirSync(DIST, { recursive: true })
@@ -92,7 +105,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   TEAM_ONBOARDING: true, // official 2.1.94: on (the team-onboarding module is in the bundle — /team-onboarding command, discovery step; 2.1.90–2.1.92 off: the gate leaves `= null`); flag name invented
 
   // === Platform-specific (detected at build time) ===
-  IS_LIBC_GLIBC: process.platform === 'linux',
+  IS_LIBC_GLIBC: (isNodeForm ? process.platform : TARGET_PLATFORM) === 'linux',
   IS_LIBC_MUSL: false,
 
   // === Internal/experimental (OFF in production, ON in --dev) ===
@@ -171,6 +184,28 @@ const ENV_DEFINES: Record<string, string> = {
   'process.env.CLAUDE_CODE_PROFILE_QUERY': 'undefined',
 }
 
+// Constants of the native form only, read off the official 2.1.112 native binary:
+// platform and Bun-version reads are folded to the target, the markdown config loader takes the
+// native file search, and each native addon is required by a static path that the
+// bundler can embed (the env vars are the hook left for this in vendor/*-src and
+// @ant/computer-use-*; MODIFIERS_NODE_PATH stays a runtime lookup).
+const NATIVE_ADDONS =
+  TARGET_PLATFORM === 'darwin'
+    ? ['image-processor', 'computer-use-swift', 'computer-use-input', 'audio-capture', 'url-handler']
+    : ['image-processor', 'audio-capture']
+const NATIVE_DEFINES: Record<string, string> = {
+  'process.platform': JSON.stringify(TARGET_PLATFORM),
+  'process.arch': JSON.stringify(TARGET_ARCH),
+  'process.versions.bun': JSON.stringify(Bun.version),
+  'process.env.CLAUDE_CODE_USE_NATIVE_FILE_SEARCH': JSON.stringify('true'),
+  ...Object.fromEntries(
+    NATIVE_ADDONS.filter(name => name !== 'image-processor').map(name => [
+      `process.env.${name.replaceAll('-', '_').toUpperCase()}_NODE_PATH`,
+      JSON.stringify(`../../${name}.node`),
+    ]),
+  ),
+}
+
 // MACRO is defined as one object literal, exactly as the official build does: its
 // bundle inlines `{ISSUES_EXPLAINER:…,PACKAGE_URL:…,README_URL:…,VERSION:…,
 // FEEDBACK_CHANNEL:…,BUILD_TIME:…}` at every use site (key order matters for the
@@ -208,6 +243,27 @@ const ENABLED_FEATURES = Object.entries(FEATURE_FLAGS)
 // 2.1.105 with 1.3.13 (the "Bun v" string embedded in the native release
 // binaries).
 const EXPECTED_BUN = '1.3.13'
+
+// ---------------------------------------------------------------------------
+// Native form: `--compile` embeds each .node addon and requires it from
+// /$bunfs/root/. dist/cli.js is the bundle before compilation, so the wrapper
+// modules are produced here.
+// ---------------------------------------------------------------------------
+const nativeAddonPlugin: import('bun').BunPlugin = {
+  name: 'native-addon',
+  setup(build) {
+    const filter = new RegExp(`(?:^|/)(?:${NATIVE_ADDONS.join('|')})\\.node$`)
+    build.onResolve({ filter }, ({ path }) =>
+      path.startsWith('/$bunfs/')
+        ? { path, external: true }
+        : { path: basename(path), namespace: 'native-addon' },
+    )
+    build.onLoad({ filter: /.*/, namespace: 'native-addon' }, ({ path }) => ({
+      contents: `module.exports = require(${JSON.stringify(`/$bunfs/root/${path}`)})`,
+      loader: 'js',
+    }))
+  },
+}
 
 // ---------------------------------------------------------------------------
 // React Compiler — first-party .tsx goes through Babel before Bun bundles it.
@@ -290,7 +346,11 @@ const devMissingExportsPlugin: import('bun').BunPlugin = {
 // ---------------------------------------------------------------------------
 
 // For MACRO.*, we use `define` directly.
-const define: Record<string, string> = { ...ENV_DEFINES, MACRO: JSON.stringify(MACRO) }
+const define: Record<string, string> = {
+  ...ENV_DEFINES,
+  ...(isNodeForm ? {} : NATIVE_DEFINES),
+  MACRO: JSON.stringify(MACRO),
+}
 
 async function main() {
   const startTime = Date.now()
@@ -298,30 +358,43 @@ async function main() {
   console.log(`Building Claude Code v${VERSION}`)
   console.log(`  Bun: ${Bun.version}${Bun.version === EXPECTED_BUN ? '' : ` (expected ${EXPECTED_BUN} — output will differ from the official build)`}`)
   console.log(`  Mode: ${isDev ? 'development' : 'production'}`)
+  console.log(`  Form: ${isNodeForm ? 'node (ESM)' : `native (Bun CJS, ${TARGET_PLATFORM}-${TARGET_ARCH})`}`)
   console.log(`  Sourcemap: ${withSourcemap}`)
   console.log(`  Features ON: ${ENABLED_FEATURES.length}/${Object.keys(FEATURE_FLAGS).length}`)
 
   const result = await Bun.build({
-    entrypoints: [join(ROOT, 'src/entrypoints/cli.tsx')],
+    // The official binary lists the addons as entrypoints too: it embeds a small
+    // wrapper file for each next to cli.js, and in cli.js the addon modules come
+    // before everything else.
+    entrypoints: [
+      join(ROOT, 'src/entrypoints/cli.tsx'),
+      ...(isNodeForm ? [] : NATIVE_ADDONS.map(name => join(ROOT, `${name}.node`))),
+    ],
     outdir: DIST,
-    target: 'node',
-    format: 'esm',
+    naming: '[name].[ext]',
+    target: isNodeForm ? 'node' : 'bun',
+    format: isNodeForm ? 'esm' : 'cjs',
     minify: !isDev,
     sourcemap: withSourcemap ? 'external' : 'none',
     define,
     // devMissingExportsPlugin first: for its few files it must win over the
     // React Compiler pass (dev builds only).
-    plugins: isDev ? [devMissingExportsPlugin, reactCompilerPlugin] : [reactCompilerPlugin],
+    plugins: [
+      ...(isDev ? [devMissingExportsPlugin] : []),
+      ...(isNodeForm ? [] : [nativeAddonPlugin]),
+      reactCompilerPlugin,
+    ],
     // .md must load as raw text: Bun's default renders Markdown to HTML, while the
     // official bundle embeds the skill docs verbatim ("# Claude API — Java", not "<h1>").
     loader: { '.md': 'text', '.txt': 'text' },
     // Shebang + marker as a banner so Bun accounts for it in the sourcemap.
-    banner: `#!/usr/bin/env node\n// Claude Code v${VERSION} (rebuild)`,
+    banner: `${isNodeForm ? '#!/usr/bin/env node\n' : ''}// Claude Code v${VERSION} (rebuild)`,
     // `features` is not in older bun-types; it is honored by Bun >= 1.3.
     ...({ features: ENABLED_FEATURES } as Record<string, unknown>),
     // Externalize Node builtins (they're loaded via createRequire at runtime)
     external: [
       'bun:ffi',  // guarded by typeof Bun at runtime
+      ...(isNodeForm ? [] : ['yaml']), // Bun.YAML is used instead; the call stays as require("yaml")
     ],
   })
 
