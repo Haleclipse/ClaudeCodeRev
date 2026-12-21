@@ -195,6 +195,18 @@ const BARE_SHELL_PREFIXES = new Set([
   'nohup',
   'timeout',
   'time',
+  // more wrappers that run their args as a command
+  'watch',
+  'ionice',
+  'chrt',
+  'setsid',
+  'taskset',
+  'strace',
+  'ltrace',
+  'script',
+  'flock',
+  'unshare',
+  'nsenter',
   // privilege escalation — sudo:* from `sudo -u foo ...` would auto-approve
   // any future sudo invocation
   'sudo',
@@ -786,6 +798,265 @@ export function stripAllLeadingEnvVars(
   return stripped.trim()
 }
 
+// Options of each exec wrapper whose value is a separate word.
+const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
+  env: new Set(['-u', '-C', '--unset', '--chdir']),
+  sudo: new Set([
+    '-u',
+    '-g',
+    '-U',
+    '-C',
+    '-D',
+    '-h',
+    '-p',
+    '-r',
+    '-R',
+    '-t',
+    '-T',
+    '--user',
+    '--group',
+    '--other-user',
+    '--close-from',
+    '--chdir',
+    '--host',
+    '--prompt',
+    '--role',
+    '--chroot',
+    '--type',
+    '--command-timeout',
+    '-a',
+    '--auth-type',
+  ]),
+  doas: new Set(['-a', '-u', '-C']),
+  pkexec: new Set(['--user']),
+  watch: new Set(['-n', '--interval', '--equexit']),
+  ionice: new Set([
+    '-c',
+    '-n',
+    '-p',
+    '-P',
+    '-u',
+    '--class',
+    '--classdata',
+    '--pid',
+    '--pgid',
+    '--uid',
+  ]),
+  setsid: new Set([]),
+  taskset: new Set(['-c', '--cpu-list']),
+  chrt: new Set([
+    '-p',
+    '--pid',
+    '-T',
+    '-P',
+    '-D',
+    '--sched-runtime',
+    '--sched-period',
+    '--sched-deadline',
+  ]),
+  strace: new Set([
+    '-e',
+    '-o',
+    '-p',
+    '-s',
+    '-E',
+    '-P',
+    '-S',
+    '-a',
+    '-b',
+    '-I',
+    '-u',
+    '-X',
+    '-O',
+    '-U',
+    '--output',
+    '--trace',
+    '--expr',
+    '--attach',
+    '--string-limit',
+    '--env',
+    '--trace-path',
+    '--columns',
+    '--user',
+    '--interruptible',
+    '--detach-on',
+    '--const-print-style',
+    '--summary-sort-by',
+    '--summary-syscall-overhead',
+    '--summary-columns',
+  ]),
+  ltrace: new Set([
+    '-a',
+    '-A',
+    '-e',
+    '-l',
+    '-n',
+    '-o',
+    '-p',
+    '-s',
+    '-u',
+    '-x',
+    '-D',
+    '-F',
+    '--align',
+    '--config',
+    '--debug',
+    '--indent',
+    '--library',
+    '--output',
+    '--string-max',
+    '-w',
+    '--where',
+  ]),
+  flock: new Set(['-w', '-E', '--timeout', '--wait', '--conflict-exit-code']),
+  script: new Set([
+    '-E',
+    '-T',
+    '-m',
+    '-o',
+    '-O',
+    '-B',
+    '-I',
+    '--echo',
+    '--log-timing',
+    '--logging-format',
+    '--output-limit',
+    '--log-out',
+    '--log-io',
+    '--log-in',
+  ]),
+  unshare: new Set([
+    '-R',
+    '-w',
+    '-S',
+    '-G',
+    '--setuid',
+    '--setgid',
+    '--root',
+    '--wd',
+    '--propagation',
+    '--setgroups',
+    '--monotonic',
+    '--boottime',
+  ]),
+  nsenter: new Set(['-t', '-S', '-G', '--target', '--setuid', '--setgid']),
+  exec: new Set(['-a']),
+  command: new Set([]),
+}
+
+// Options whose value is itself the command line to run.
+const WRAPPER_COMMAND_STRING_FLAGS: Record<string, ReadonlySet<string>> = {
+  env: new Set(['-S', '--split-string']),
+  flock: new Set(['-c', '--command']),
+  script: new Set(['-c', '--command']),
+}
+
+// Wrappers with a positional argument before the command: priority (chrt), CPU
+// mask (taskset), lock file (flock), typescript file (script).
+const WRAPPER_POSITIONAL_ARG: Record<string, (arg: string) => boolean> = {
+  chrt: arg => /^\d+$/.test(arg),
+  taskset: arg => /^(0x[\da-f]+|\d+)$/i.test(arg),
+  flock: () => true,
+  script: () => true,
+}
+
+const ASSIGNMENT_WORD_RE = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
+
+/**
+ * argv with leading assignments and exec wrappers removed, for matching deny
+ * and ask rules. A command string given through env -S, flock -c or script -c
+ * is split on whitespace and unwrapped further.
+ */
+function stripExecWrappersFromArgv(argv: string[]): string[] {
+  let a = argv.slice()
+  for (;;) {
+    while (a[0] !== undefined && ASSIGNMENT_WORD_RE.test(a[0])) a = a.slice(1)
+    a = stripWrappersFromArgv(a)
+    const wrapper = a[0]
+    if (wrapper === undefined) return a
+    const valueFlags = WRAPPER_VALUE_FLAGS[wrapper]
+    if (valueFlags === undefined) return a
+    const commandStringFlags = WRAPPER_COMMAND_STRING_FLAGS[wrapper]
+    const isPositionalArg = WRAPPER_POSITIONAL_ARG[wrapper]
+    let i = 1
+    let commandString: string | undefined
+    let sawPositional = false
+    while (i < a.length) {
+      const arg = a[i]!
+      if (arg === '--') {
+        i++
+        if (
+          !sawPositional &&
+          isPositionalArg !== undefined &&
+          i + 1 < a.length &&
+          isPositionalArg(a[i]!)
+        ) {
+          sawPositional = true
+          i++
+          continue
+        }
+        break
+      }
+      if (commandStringFlags !== undefined) {
+        if (commandStringFlags.has(arg) && a[i + 1] !== undefined) {
+          const value = a[i + 1]!.trim()
+          if (value !== '') {
+            commandString = value
+            break
+          }
+          i += 2
+          continue
+        }
+        const eq = arg.indexOf('=')
+        if (eq > 0 && commandStringFlags.has(arg.slice(0, eq))) {
+          const value = arg.slice(eq + 1).trim()
+          if (value !== '') {
+            commandString = value
+            break
+          }
+          i++
+          continue
+        }
+        if (
+          arg.length > 2 &&
+          arg[1] !== '-' &&
+          commandStringFlags.has(arg.slice(0, 2))
+        ) {
+          const value = arg.slice(2).trim()
+          if (value !== '') {
+            commandString = value
+            break
+          }
+          i++
+          continue
+        }
+      }
+      if (arg.startsWith('-') && (arg !== '-' || isPositionalArg === undefined)) {
+        if (wrapper === 'command' && (arg === '-v' || arg === '-V')) return a
+        i += valueFlags.has(arg) && i + 1 < a.length ? 2 : 1
+        continue
+      }
+      if (wrapper === 'env' && ASSIGNMENT_WORD_RE.test(arg)) {
+        i++
+        continue
+      }
+      if (!sawPositional && isPositionalArg?.(arg) && i + 1 < a.length) {
+        sawPositional = true
+        i++
+        continue
+      }
+      break
+    }
+    if (commandString !== undefined) {
+      a = commandString.trim().split(/\s+/)
+      if (a.length === 0 || a[0] === '') return argv.slice()
+      continue
+    }
+    if (i >= a.length) return a
+    a = a.slice(i)
+  }
+}
+
 function filterRulesByContentsMatchingInput(
   input: z.infer<typeof BashTool.inputSchema>,
   rules: Map<string, PermissionRule>,
@@ -793,7 +1064,12 @@ function filterRulesByContentsMatchingInput(
   {
     stripAllEnvVars = false,
     skipCompoundCheck = false,
-  }: { stripAllEnvVars?: boolean; skipCompoundCheck?: boolean } = {},
+    astCommand,
+  }: {
+    stripAllEnvVars?: boolean
+    skipCompoundCheck?: boolean
+    astCommand?: SimpleCommand
+  } = {},
 ): PermissionRule[] {
   const command = input.command.trim()
 
@@ -835,6 +1111,13 @@ function filterRulesByContentsMatchingInput(
   //
   // Without iteration, single-pass compositions miss multi-layer interleaving.
   if (stripAllEnvVars) {
+    // Deny/ask rules also match the argv with exec wrappers removed
+    const argv =
+      astCommand?.argv ?? parseCommandArgv(commandWithoutRedirections)
+    const unwrapped = stripExecWrappersFromArgv(argv)
+    if (unwrapped.length > 0 && unwrapped[0] !== argv[0]) {
+      commandsToTry.push(unwrapped.join(' '))
+    }
     const seen = new Set(commandsToTry)
     let startIdx = 0
 
@@ -956,7 +1239,10 @@ function matchingRulesForInput(
   input: z.infer<typeof BashTool.inputSchema>,
   toolPermissionContext: ToolPermissionContext,
   matchMode: 'exact' | 'prefix',
-  { skipCompoundCheck = false }: { skipCompoundCheck?: boolean } = {},
+  {
+    skipCompoundCheck = false,
+    astCommand,
+  }: { skipCompoundCheck?: boolean; astCommand?: SimpleCommand } = {},
 ) {
   const denyRuleByContents = getRuleByContentsForTool(
     toolPermissionContext,
@@ -969,7 +1255,7 @@ function matchingRulesForInput(
     input,
     denyRuleByContents,
     matchMode,
-    { stripAllEnvVars: true, skipCompoundCheck: true },
+    { stripAllEnvVars: true, skipCompoundCheck: true, astCommand },
   )
 
   const askRuleByContents = getRuleByContentsForTool(
@@ -981,7 +1267,7 @@ function matchingRulesForInput(
     input,
     askRuleByContents,
     matchMode,
-    { stripAllEnvVars: true, skipCompoundCheck: true },
+    { stripAllEnvVars: true, skipCompoundCheck: true, astCommand },
   )
 
   const allowRuleByContents = getRuleByContentsForTool(
@@ -1097,6 +1383,7 @@ export const bashToolCheckPermission = (
   const { matchingDenyRules, matchingAskRules, matchingAllowRules } =
     matchingRulesForInput(input, toolPermissionContext, 'prefix', {
       skipCompoundCheck: astCommand !== undefined,
+      astCommand,
     })
 
   // 2a. Deny if command has a deny rule
@@ -1272,6 +1559,7 @@ function trySandboxAutoAllow(
   const sandboxAutoAllowResult = checkSandboxAutoAllow(
     input,
     toolPermissionContext,
+    astCommands,
   )
   if (sandboxAutoAllowResult.behavior === 'passthrough') return null
   // Not auto-allowed when a subcommand sets an unsafe env var or
@@ -1308,6 +1596,7 @@ function trySandboxAutoAllow(
 function checkSandboxAutoAllow(
   input: z.infer<typeof BashTool.inputSchema>,
   toolPermissionContext: ToolPermissionContext,
+  astCommands: SimpleCommand[],
 ): PermissionResult {
   const command = input.command.trim()
 
@@ -1316,6 +1605,7 @@ function checkSandboxAutoAllow(
     input,
     toolPermissionContext,
     'prefix',
+    { astCommand: astCommands.length === 1 ? astCommands[0] : undefined },
   )
 
   // Return immediately if there's an explicit deny rule on the full command
@@ -1338,14 +1628,14 @@ function checkSandboxAutoAllow(
   // Otherwise a wildcard ask rule matching the full command (e.g., Bash(*echo*))
   // would return 'ask' before a prefix deny rule on a subcommand (e.g., Bash(rm:*))
   // gets checked, downgrading a deny to an ask.
-  const subcommands = splitCommand_DEPRECATED(command)
-  if (subcommands.length > 1) {
+  if (astCommands.length > 1) {
     let firstAskRule: PermissionRule | undefined
-    for (const sub of subcommands) {
+    for (const astCommand of astCommands) {
       const subResult = matchingRulesForInput(
-        { command: sub },
+        { command: astCommand.text },
         toolPermissionContext,
         'prefix',
+        { astCommand },
       )
       // Deny takes priority — return immediately
       if (subResult.matchingDenyRules[0] !== undefined) {
@@ -1632,7 +1922,7 @@ function checkEarlyExitDeny(
 function checkSemanticsDeny(
   input: z.infer<typeof BashTool.inputSchema>,
   toolPermissionContext: ToolPermissionContext,
-  commands: readonly { text: string }[],
+  commands: readonly SimpleCommand[],
 ): PermissionResult | null {
   const fullCmd = checkEarlyExitDeny(input, toolPermissionContext)
   if (fullCmd !== null) return fullCmd
@@ -1641,6 +1931,7 @@ function checkSemanticsDeny(
       { ...input, command: cmd.text },
       toolPermissionContext,
       'prefix',
+      { astCommand: cmd },
     ).matchingDenyRules[0]
     if (subDeny !== undefined) {
       return {
