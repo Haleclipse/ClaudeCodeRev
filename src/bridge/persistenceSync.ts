@@ -32,14 +32,6 @@ type UploadableEntry = Record<string, unknown> & { type: string; uuid: string }
 // Most recently modified subagent transcripts synced per session.
 const MAX_SYNCED_SUBAGENT_TRANSCRIPTS = 20
 
-// Transcript entry types that are forwarded as internal events.
-const UPLOADABLE_ENTRY_TYPES = new Set([
-  'user',
-  'assistant',
-  'attachment',
-  'system',
-])
-
 export async function syncTranscriptToServer(
   write: InternalEventWriter,
   readers: InternalEventReaders,
@@ -144,6 +136,14 @@ async function readEntriesMissingOnServer(
   }
   return entries.reverse()
 }
+
+// Transcript entry types that are forwarded as internal events.
+const UPLOADABLE_ENTRY_TYPES = new Set([
+  'user',
+  'assistant',
+  'attachment',
+  'system',
+])
 
 function isUploadableEntry(value: unknown): value is UploadableEntry {
   return (

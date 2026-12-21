@@ -134,36 +134,7 @@ import { isEnvTruthy } from './envUtils.js'
 import { errorMessage, getErrnoCode } from './errors.js'
 // Per-event executors live in hooks/events/*; re-exported here with the
 // event → executor table.
-export {
-  applyHookSessionTitle,
-  executeConfigChangeHooks,
-  executeCwdChangedHooks,
-  executeElicitationHooks,
-  executeElicitationResultHooks,
-  executeFileChangedHooks,
-  executeInstructionsLoadedHooks,
-  executeNotificationHooks,
-  executePermissionDeniedHooks,
-  executePermissionRequestHooks,
-  executePostCompactHooks,
-  executePostToolHooks,
-  executePostToolUseFailureHooks,
-  executePreCompactHooks,
-  executePreToolHooks,
-  executeSessionEndHooks,
-  executeSessionStartHooks,
-  executeSetupHooks,
-  executeStopFailureHooks,
-  executeStopHooks,
-  executeSubagentStartHooks,
-  executeTaskCompletedHooks,
-  executeTaskCreatedHooks,
-  executeTeammateIdleHooks,
-  executeUserPromptSubmitHooks,
-  executeWorktreeCreateHook,
-  executeWorktreeRemoveHook,
-  HOOK_EVENT_REGISTRY,
-} from './hooks/hookEventRegistry.js'
+export * from './hooks/hookEventRegistry.js'
 export type { ConfigChangeSource } from './hooks/events/configChange.js'
 export type {
   ElicitationHookResult,

@@ -50,6 +50,10 @@ import { logOTelEvent } from './events.js'
 // Message type for API calls (UserMessage or AssistantMessage)
 type APIMessage = UserMessage | AssistantMessage
 
+function isUserPromptLoggingEnabled(): boolean {
+  return isEnvTruthy(process.env.OTEL_LOG_USER_PROMPTS)
+}
+
 /**
  * Track hashes we've already logged this session (system prompts, tools, etc).
  *
@@ -69,10 +73,6 @@ const seenHashes = new Set<string>()
  * (main thread, subagents, warmup requests) have independent conversation contexts.
  */
 const lastReportedMessageHash = new Map<string, string>()
-
-function isUserPromptLoggingEnabled(): boolean {
-  return isEnvTruthy(process.env.OTEL_LOG_USER_PROMPTS)
-}
 
 /**
  * Clear tracking state after compaction.

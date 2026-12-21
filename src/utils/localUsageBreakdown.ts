@@ -41,6 +41,38 @@ type UsageRecord = {
   uuid: string
 }
 
+// Session files above this size are not read; they are reported instead
+const MAX_SESSION_FILE_BYTES = 209715200
+// Files read in parallel per batch
+const FILE_READ_CONCURRENCY = 16
+// cache_miss: uncached input of a single request above this
+const CACHE_MISS_UNCACHED_THRESHOLD = 1e5
+// long_context: total input (cached + cache-create + uncached) above this
+const LONG_CONTEXT_THRESHOLD = 150000
+// subagent_heavy: a session with at least this many subagent requests ...
+const MIN_SUBAGENT_REQUESTS = 3
+// ... or whose subagent share of the session's cost is above this
+const SUBAGENT_COST_SHARE = 0.5
+// high_parallel: requests are bucketed into windows of this length (5 min)
+const PARALLEL_WINDOW_MS = 300000
+// high_parallel: at least this many sessions in the same window
+const HIGH_PARALLEL_SESSIONS = 4
+// cron: a session active in at least this many distinct hours
+const CRON_MIN_ACTIVE_HOURS = 8
+// Line pre-filters before the per-field regexes run
+const ASSISTANT_LINE_MARKER = '"type":"assistant"'
+const USAGE_MARKER = '"usage":{'
+const TIMESTAMP_RE = /"timestamp":"([^"]+)"/
+const SESSION_ID_RE = /"sessionId":"([^"]+)"/
+const MODEL_RE = /"model":"([^"]+)"/
+const REQUEST_ID_RE = /"requestId":"([^"]+)"/
+const MESSAGE_ID_RE = /"id":"(msg_[^"]+)"/
+const UUID_RE = /"uuid":"([^"]+)"/
+const INPUT_TOKENS_RE = /"input_tokens":(\d+)/
+const OUTPUT_TOKENS_RE = /"output_tokens":(\d+)/
+const CACHE_CREATION_RE = /"cache_creation_input_tokens":(\d+)/
+const CACHE_READ_RE = /"cache_read_input_tokens":(\d+)/
+
 function getModelTier(model: string): number {
   const lower = model.toLowerCase()
   if (lower.includes('opus')) return 5
@@ -300,35 +332,3 @@ function aggregate(records: UsageRecord[]): UsageSummary {
     behaviors,
   }
 }
-
-// Session files above this size are not read; they are reported instead
-const MAX_SESSION_FILE_BYTES = 209715200
-// Files read in parallel per batch
-const FILE_READ_CONCURRENCY = 16
-// cache_miss: uncached input of a single request above this
-const CACHE_MISS_UNCACHED_THRESHOLD = 1e5
-// long_context: total input (cached + cache-create + uncached) above this
-const LONG_CONTEXT_THRESHOLD = 150000
-// subagent_heavy: a session with at least this many subagent requests ...
-const MIN_SUBAGENT_REQUESTS = 3
-// ... or whose subagent share of the session's cost is above this
-const SUBAGENT_COST_SHARE = 0.5
-// high_parallel: requests are bucketed into windows of this length (5 min)
-const PARALLEL_WINDOW_MS = 300000
-// high_parallel: at least this many sessions in the same window
-const HIGH_PARALLEL_SESSIONS = 4
-// cron: a session active in at least this many distinct hours
-const CRON_MIN_ACTIVE_HOURS = 8
-// Line pre-filters before the per-field regexes run
-const ASSISTANT_LINE_MARKER = '"type":"assistant"'
-const USAGE_MARKER = '"usage":{'
-const TIMESTAMP_RE = /"timestamp":"([^"]+)"/
-const SESSION_ID_RE = /"sessionId":"([^"]+)"/
-const MODEL_RE = /"model":"([^"]+)"/
-const REQUEST_ID_RE = /"requestId":"([^"]+)"/
-const MESSAGE_ID_RE = /"id":"(msg_[^"]+)"/
-const UUID_RE = /"uuid":"([^"]+)"/
-const INPUT_TOKENS_RE = /"input_tokens":(\d+)/
-const OUTPUT_TOKENS_RE = /"output_tokens":(\d+)/
-const CACHE_CREATION_RE = /"cache_creation_input_tokens":(\d+)/
-const CACHE_READ_RE = /"cache_read_input_tokens":(\d+)/

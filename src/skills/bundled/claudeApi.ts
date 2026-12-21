@@ -15,6 +15,14 @@ type DetectedLanguage =
   | 'php'
   | 'curl'
 
+function buildSkillFiles(): Record<string, string> {
+  const files: Record<string, string> = {}
+  for (const [path, md] of Object.entries(skillContent.SKILL_FILES)) {
+    files[path] = processSkillMarkdown(md, skillContent.SKILL_MODEL_VARS)
+  }
+  return files
+}
+
 const LANGUAGE_INDICATORS: Record<DetectedLanguage, string[]> = {
   python: ['.py', 'requirements.txt', 'pyproject.toml', 'setup.py', 'Pipfile'],
   typescript: ['.ts', '.tsx', 'tsconfig.json', 'package.json'],
@@ -24,14 +32,6 @@ const LANGUAGE_INDICATORS: Record<DetectedLanguage, string[]> = {
   csharp: ['.cs', '.csproj'],
   php: ['.php', 'composer.json'],
   curl: [],
-}
-
-function buildSkillFiles(): Record<string, string> {
-  const files: Record<string, string> = {}
-  for (const [path, md] of Object.entries(skillContent.SKILL_FILES)) {
-    files[path] = processSkillMarkdown(md, skillContent.SKILL_MODEL_VARS)
-  }
-  return files
 }
 
 async function detectLanguage(): Promise<DetectedLanguage | null> {

@@ -50,6 +50,13 @@ let watcherStarted = false
 // suppression persisting until session restart is correct.
 let pushSuppressedReason: string | null = null
 
+// Suppression reasons that deleting a file can fix (413 / too many entries).
+// Only these are cleared on unlink; the rest last for the session.
+export const UNLINK_RECOVERABLE_REASONS = new Set([
+  'http_413',
+  'team_memory_too_many_entries',
+])
+
 /**
  * Permanent = retry without user action will fail the same way.
  * - no_oauth: pre-request client check, no status code
@@ -71,13 +78,6 @@ export function isPermanentFailure(r: TeamMemorySyncPushResult): boolean {
   }
   return false
 }
-
-// Suppression reasons that deleting a file can fix (413 / too many entries).
-// Only these are cleared on unlink; the rest last for the session.
-export const UNLINK_RECOVERABLE_REASONS = new Set([
-  'http_413',
-  'team_memory_too_many_entries',
-])
 
 // Sync state owned by the watcher — shared across all sync operations.
 let syncState: SyncState | null = null
