@@ -25,7 +25,9 @@ function markExtraUsageVisited(): void {
   invalidateOverageCreditGrantCache()
 }
 
-export async function runExtraUsage(): Promise<ExtraUsageResult> {
+export async function runExtraUsage(
+  options: { openInBrowser: boolean } = { openInBrowser: true },
+): Promise<ExtraUsageResult> {
   markExtraUsageVisited()
 
   const subscriptionType = getSubscriptionType()
@@ -108,6 +110,10 @@ export async function runExtraUsage(): Promise<ExtraUsageResult> {
   const url = isTeamOrEnterprise
     ? 'https://claude.ai/admin-settings/usage'
     : 'https://claude.ai/settings/usage'
+
+  if (!options.openInBrowser) {
+    return { type: 'browser-opened', url, opened: false }
+  }
 
   try {
     const opened = await openBrowser(url)
