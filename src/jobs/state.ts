@@ -1,5 +1,40 @@
+import { readFile } from 'fs/promises'
+import { join } from 'path'
 import { z } from 'zod/v4'
+import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { lazySchema } from '../utils/lazySchema.js'
+import { jsonParse } from '../utils/slowOperations.js'
+
+/** `~/.claude/jobs`, one directory per job. */
+export function getJobsDir(): string {
+  return join(getClaudeConfigHomeDir(), 'jobs')
+}
+
+export function getJobDir(id: string): string {
+  return join(getJobsDir(), id)
+}
+
+/**
+ * Read the state record from the job directory `dir`. A numeric `order` file
+ * next to `state.json` overrides `sortOrder`. Returns null if `state.json`
+ * cannot be read or does not parse.
+ */
+export async function readJobState(dir: string) {
+  try {
+    const [raw, order] = await Promise.all([
+      readFile(join(dir, 'state.json'), 'utf-8'),
+      readFile(join(dir, 'order'), 'utf-8').catch(() => null),
+    ])
+    const parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
+    if (!parsed.success) return null
+    const sortOrder = order !== null ? Number(order) : undefined
+    let record = parsed.data
+    if (Number.isFinite(sortOrder)) record = { ...record, sortOrder }
+    return record
+  } catch {
+    return null
+  }
+}
 
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
@@ -35,6 +70,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       worktreeHookBased: z.boolean().optional(),
       originCwd: z.string().optional(),
       tmuxSocket: z.string().optional(),
+      backend: z.enum(['tmux', 'daemon']).default('tmux'),
       sortOrder: z.number().optional(),
       pinned: z.boolean().optional(),
     })

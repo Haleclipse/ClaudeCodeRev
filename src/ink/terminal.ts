@@ -201,6 +201,10 @@ export type Terminal = {
   stderr: Writable
 }
 
+// Set once stdout is gone under the daemon backend; later output is dropped.
+let stdoutDisconnected = false
+let daemonBackend: boolean | undefined
+
 export function writeDiffToTerminal(
   terminal: Terminal,
   diff: Diff,
@@ -259,5 +263,27 @@ export function writeDiffToTerminal(
 
   // Add synchronized update end and flush buffer
   if (useSync) buffer += ESU
-  terminal.stdout.write(buffer)
+  if (stdoutDisconnected) return
+  try {
+    terminal.stdout.write(buffer)
+  } catch (e) {
+    if (
+      isDaemonBackend() &&
+      (getErrorCode(e) === 'EIO' || getErrorCode(e) === 'EPIPE')
+    ) {
+      stdoutDisconnected = true
+      return
+    }
+    throw e
+  }
+}
+
+function isDaemonBackend(): boolean {
+  return (daemonBackend ??= process.env.CLAUDE_BG_BACKEND === 'daemon')
+}
+
+function getErrorCode(err: unknown): string | undefined {
+  return err && typeof err === 'object' && 'code' in err
+    ? String(err.code)
+    : undefined
 }

@@ -50,7 +50,7 @@ import {
   logPermissionDecision,
   type PermissionDecisionArgs,
 } from './permissionLogging.js'
-import { pendingPermissionAction } from './permissionQueueSignal.js'
+import { needsInputSignal } from './permissionQueueSignal.js'
 
 type PermissionApprovalSource =
   | { type: 'hook'; permanent?: boolean }
@@ -397,14 +397,46 @@ type PermissionContext = ReturnType<typeof createPermissionContext>
  * generic queue interface used by PermissionContext.
  */
 function getPendingActionLabel(item: ToolUseConfirm): string {
-  if (item.tool.name === ASK_USER_QUESTION_TOOL_NAME) return 'answer question'
+  const input = item.input as Record<string, unknown> | undefined
+  if (item.tool.name === ASK_USER_QUESTION_TOOL_NAME) {
+    const first = Array.isArray(input?.questions)
+      ? (input.questions[0] as Record<string, unknown> | undefined)
+      : undefined
+    const question =
+      typeof first?.question === 'string'
+        ? first.question
+        : typeof first?.header === 'string'
+          ? first.header
+          : ''
+    return question
+      ? `answer: ${truncateActionDetail(question)}`
+      : 'answer question'
+  }
   if (item.tool.name === EXIT_PLAN_MODE_TOOL_NAME) return 'approve plan'
-  return `approve ${item.tool.userFacingName(item.input).trim() || item.tool.name}`
+  const userFacingName = item.tool.userFacingName(item.input).trim()
+  const detail =
+    typeof input?.command === 'string'
+      ? input.command
+      : typeof input?.file_path === 'string'
+        ? input.file_path
+        : typeof input?.url === 'string'
+          ? input.url
+          : ''
+  const name = userFacingName || item.tool.name
+  return detail && !name.includes(detail)
+    ? `approve ${name}: ${truncateActionDetail(detail)}`
+    : `approve ${name}`
+}
+
+/** Collapse runs of whitespace and cap the text at 120 characters. */
+function truncateActionDetail(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length > 120 ? flat.slice(0, 119) + '…' : flat
 }
 
 /**
  * Wrap the permission queue setter so every update broadcasts the action
- * label of the queue head via pendingPermissionAction.
+ * label of the queue head via needsInputSignal.
  */
 function withPendingActionSignal(
   setToolUseConfirmQueue: React.Dispatch<
@@ -415,7 +447,7 @@ function withPendingActionSignal(
     setToolUseConfirmQueue(queue => {
       const next = typeof action === 'function' ? action(queue) : action
       const head = next[0]
-      pendingPermissionAction.emit(head ? getPendingActionLabel(head) : null)
+      needsInputSignal.emit(head ? getPendingActionLabel(head) : null)
       return next
     })
   }

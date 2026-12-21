@@ -32,6 +32,8 @@ import { isInProcessEnabled } from '../../utils/swarm/backends/registry.js'
 import { useSubagentStatusLine } from '../../hooks/useSubagentStatusLine.js'
 import { useAppState, useAppStateStore } from 'src/state/appStoreContext.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
+import { LEFT_ARROW } from '../../constants/figures.js'
 import HistorySearchInput from './HistorySearchInput.js'
 import { usePrStatus } from '../../hooks/usePrStatus.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
@@ -59,6 +61,7 @@ type Props = {
   mode: PromptInputMode
   toolPermissionContext: ToolPermissionContext
   suppressHint: boolean
+  isInputEmpty: boolean
   isLoading: boolean
   showMemoryTypeSelector?: boolean
   tasksSelected: boolean
@@ -79,6 +82,7 @@ export function PromptInputFooterLeftSide({
   mode,
   toolPermissionContext,
   suppressHint,
+  isInputEmpty,
   isLoading,
   tasksSelected,
   teamsSelected,
@@ -127,6 +131,7 @@ export function PromptInputFooterLeftSide({
         mode={mode}
         toolPermissionContext={toolPermissionContext}
         showHint={!suppressHint && !showVim}
+        isInputEmpty={isInputEmpty}
         isLoading={isLoading}
         tasksSelected={tasksSelected}
         teamsSelected={teamsSelected}
@@ -142,6 +147,7 @@ type ModeIndicatorProps = {
   mode: PromptInputMode
   toolPermissionContext: ToolPermissionContext
   showHint: boolean
+  isInputEmpty: boolean
   isLoading: boolean
   tasksSelected: boolean
   teamsSelected: boolean
@@ -154,6 +160,7 @@ function ModeIndicator({
   mode,
   toolPermissionContext,
   showHint,
+  isInputEmpty,
   isLoading,
   tasksSelected,
   teamsSelected,
@@ -297,9 +304,7 @@ function ModeIndicator({
   // low enough to show PR status on standard 80-col terminals.
   const shouldShowPrStatus =
     isPrStatusEnabled() &&
-    prStatus.number !== null &&
-    prStatus.reviewState !== null &&
-    prStatus.url !== null &&
+    prStatus.pr !== null &&
     primaryItemCount < 2 &&
     (primaryItemCount === 0 || columns >= 80)
 
@@ -365,13 +370,13 @@ function ModeIndicator({
           />,
         ]
       : []),
-    ...(shouldShowPrStatus
+    ...(shouldShowPrStatus && prStatus.pr
       ? [
           <PrBadge
             key="pr-status"
-            number={prStatus.number!}
-            url={prStatus.url!}
-            reviewState={prStatus.reviewState!}
+            number={prStatus.pr.number}
+            url={prStatus.pr.url}
+            reviewState={prStatus.pr.reviewState}
           />,
         ]
       : []),
@@ -413,6 +418,14 @@ function ModeIndicator({
     )
   } else if (!hasTeammatePills && showHint) {
     parts.push(...hintParts)
+  }
+
+  if (isBgSession() && isInputEmpty) {
+    parts.push(
+      <Text dimColor key="bg-detach">
+        {LEFT_ARROW} for agents
+      </Text>,
+    )
   }
 
   // When we have teammate pills, always render them on their own line above other parts

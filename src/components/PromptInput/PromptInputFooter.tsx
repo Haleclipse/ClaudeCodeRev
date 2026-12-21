@@ -96,7 +96,7 @@ function PromptInputFooter({
   ideSelection,
   mcpClients,
   isPasting = false,
-  isInputWrapped = false,
+  isInputWrapped,
   messages,
   isSearching,
   historyQuery,
@@ -193,6 +193,7 @@ function PromptInputFooter({
             mode={mode}
             toolPermissionContext={toolPermissionContext}
             suppressHint={suppressHint}
+            isInputEmpty={!suppressHintFromProps}
             isLoading={isLoading}
             tasksSelected={pillSelected}
             teamsSelected={teamsSelected}
