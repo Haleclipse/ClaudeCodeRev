@@ -1727,8 +1727,8 @@ async function* queryModel(
     }
 
     // Only send temperature when thinking is disabled — the API requires
-    // temperature: 1 when thinking is enabled, which is already the default —
-    // and the model accepts it.
+    // temperature: 1 when thinking is enabled, which is already the default.
+    // Also omit it for models that don't accept the parameter.
     const temperature =
       !hasThinking && modelSupportsTemperature(options.model)
         ? (options.temperatureOverride ?? 1)
