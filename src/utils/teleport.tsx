@@ -719,7 +719,6 @@ export type RemoteSessionSource =
   | 'ultrareview'
   | 'remote'
   | 'autofix_pr'
-  | 'remote_workflow_template'
 
 function logSessionLinkEvent(
   sessionId: string,
