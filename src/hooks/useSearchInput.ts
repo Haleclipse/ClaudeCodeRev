@@ -39,6 +39,7 @@ type UseSearchInputReturn = {
   queryRef: MutableRefObject<string>
   setQuery: (q: string) => void
   cursorOffset: number
+  setCursorOffset: (offset: number) => void
   handleKeyDown: (e: KeyboardEvent) => void
   handlePaste: (e: PasteEvent) => void
 }
@@ -311,15 +312,10 @@ export function useSearchInput({
           return
         }
         case 'u': {
-          if (cursor.text !== '') {
-            killRing.dispatch({
-              type: 'kill',
-              text: cursor.text,
-              direction: 'prepend',
-            })
-          }
-          setQueryState('')
-          setCursorOffset(0)
+          const { cursor: newCursor, killed } = cursor.deleteToLineStart()
+          killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
+          setQueryState(newCursor.text)
+          setCursorOffset(newCursor.offset)
           return
         }
         case 'w': {
@@ -445,6 +441,7 @@ export function useSearchInput({
     queryRef,
     setQuery,
     cursorOffset,
+    setCursorOffset,
     handleKeyDown,
     handlePaste,
   }

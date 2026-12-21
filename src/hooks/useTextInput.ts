@@ -218,12 +218,6 @@ export function useTextInput({
     return newCursor
   }
 
-  function killWholeInput(): Cursor {
-    if (cursor.text === '') return cursor
-    killRing.dispatch({ type: 'kill', text: cursor.text, direction: 'prepend' })
-    return Cursor.fromText('', columns, 0)
-  }
-
   function killWordBefore(): Cursor {
     const { cursor: newCursor, killed } = cursor.deleteWordBefore()
     killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
@@ -258,7 +252,7 @@ export function useTextInput({
   }
 
   const handleCtrl = mapInput([
-    ['a', () => cursor.startOfLine()],
+    ['a', () => cursor.startOfLogicalLine()],
     ['b', () => cursor.left()],
     [
       'c',
@@ -268,13 +262,13 @@ export function useTextInput({
       },
     ],
     ['d', handleCtrlD],
-    ['e', () => cursor.endOfLine()],
+    ['e', () => cursor.endOfLogicalLine()],
     ['f', () => cursor.right()],
     ['h', () => cursor.deleteTokenBefore() ?? cursor.backspace()],
     ['k', killToLineEnd],
     ['n', () => downOrHistoryDown()],
     ['p', () => upOrHistoryUp()],
-    ['u', killWholeInput],
+    ['u', killToLineStart],
     ['w', killWordBefore],
     ['y', yank],
   ])
