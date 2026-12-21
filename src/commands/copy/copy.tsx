@@ -41,6 +41,74 @@ function extractCodeBlocks(markdown: string): CodeBlock[] {
   return blocks
 }
 
+function getCellMarkdown(cell: Tokens.TableCell): string {
+  return cell.tokens.map(token => token.raw).join('')
+}
+
+/** Header row first, then the data rows, each cell as its markdown source. */
+function getTableCells(table: Tokens.Table): string[][] {
+  return [
+    table.header.map(getCellMarkdown),
+    ...table.rows.map(row => row.map(getCellMarkdown)),
+  ]
+}
+
+/**
+ * Re-emit a table token with its columns padded to a common display width
+ * (at least 3), keeping the separator row's alignment markers.
+ */
+export function tableTokenToMarkdown(table: Tokens.Table): string {
+  const rows = getTableCells(table).map(row =>
+      row.map(cell => cell.replace(/\|/g, '\\|').replace(/[\r\n]/g, ' ')),
+    ),
+    widths = rows[0]!.map((_, column) =>
+      Math.max(3, ...rows.map(row => stringWidth(row[column] ?? ''))),
+    ),
+    formatRow = (row: string[]) =>
+      `| ${row.map((cell, column) => cell + ' '.repeat(Math.max(0, widths[column]! - stringWidth(cell)))).join(' | ')} |`,
+    formatSeparator = (width: number, align: Tokens.Table['align'][number]) => {
+      switch (align) {
+        case 'center':
+          return `:${'-'.repeat(width - 2)}:`
+        case 'right':
+          return `${'-'.repeat(width - 1)}:`
+        case 'left':
+          return `:${'-'.repeat(width - 1)}`
+        default:
+          return '-'.repeat(width)
+      }
+    },
+    separator = `| ${widths.map((width, column) => formatSeparator(width, table.align[column] ?? null)).join(' | ')} |`,
+    [header, ...body] = rows
+  return [formatRow(header!), separator, ...body.map(formatRow)].join('\n')
+}
+
+/**
+ * Apply tableTokenToMarkdown to every top-level table, leaving the rest of the
+ * text untouched.
+ */
+export function normalizeTablesInMarkdown(markdown: string): string {
+  const tokens = marked.lexer(markdown)
+  let result = markdown
+  let searchFrom = 0
+  let delta = 0
+  for (const token of tokens) {
+    const start = markdown.indexOf(token.raw, searchFrom)
+    if (start === -1) continue
+    searchFrom = start + token.raw.length
+    if (token.type !== 'table') continue
+    const trailingNewlines = token.raw.match(/\n*$/)?.[0] ?? '',
+      table =
+        tableTokenToMarkdown(token as Tokens.Table) + trailingNewlines
+    result =
+      result.slice(0, start + delta) +
+      table +
+      result.slice(start + token.raw.length + delta)
+    delta += table.length - token.raw.length
+  }
+  return result
+}
+
 /**
  * Walk messages newest-first, returning text from assistant messages that
  * actually said something (skips tool-use-only turns and API errors).
@@ -295,7 +363,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     age = n - 1
   }
 
-  const text = texts[age]!
+  const text = normalizeTablesInMarkdown(texts[age]!)
   const codeBlocks = extractCodeBlocks(text)
   const config = getGlobalConfig()
 
