@@ -800,6 +800,19 @@ function logToSessionMeta(log: LogOption): SessionMeta {
   }
 }
 
+// Whether `meta` should replace `other` for the same session_id: more user
+// messages wins, then longer duration.
+function isMoreCompleteMeta(
+  meta: SessionMeta,
+  other: SessionMeta | undefined,
+): boolean {
+  if (!other) return true
+  if (meta.user_message_count !== other.user_message_count) {
+    return meta.user_message_count > other.user_message_count
+  }
+  return meta.duration_minutes > other.duration_minutes
+}
+
 /**
  * Deduplicate conversation branches within the same session.
  *
@@ -815,13 +828,7 @@ export function deduplicateSessionBranches(
   const bestBySession = new Map<string, { log: LogOption; meta: SessionMeta }>()
   for (const entry of entries) {
     const id = entry.meta.session_id
-    const existing = bestBySession.get(id)
-    if (
-      !existing ||
-      entry.meta.user_message_count > existing.meta.user_message_count ||
-      (entry.meta.user_message_count === existing.meta.user_message_count &&
-        entry.meta.duration_minutes > existing.meta.duration_minutes)
-    ) {
+    if (isMoreCompleteMeta(entry.meta, bestBySession.get(id)?.meta)) {
       bestBySession.set(id, entry)
     }
   }
@@ -986,13 +993,17 @@ async function loadCachedSessionMeta(
 }
 
 async function saveSessionMeta(meta: SessionMeta): Promise<void> {
-  // recursive mkdir already tolerates an existing directory
-  await mkdir(getSessionMetaDir(), { recursive: true })
-  const metaPath = join(getSessionMetaDir(), `${meta.session_id}.json`)
-  await writeFile(metaPath, jsonStringify(meta, null, 2), {
-    encoding: 'utf-8',
-    mode: 0o600,
-  })
+  try {
+    // recursive mkdir already tolerates an existing directory
+    await mkdir(getSessionMetaDir(), { recursive: true })
+    const metaPath = join(getSessionMetaDir(), `${meta.session_id}.json`)
+    await writeFile(metaPath, jsonStringify(meta, null, 2), {
+      encoding: 'utf-8',
+      mode: 0o600,
+    })
+  } catch (error) {
+    logError(error)
+  }
 }
 
 async function extractFacetsFromAPI(
@@ -2871,32 +2882,31 @@ export async function generateUsageReport(options?: {
         }
       }),
     )
-    // Collect metas synchronously, then save them in parallel (independent writes)
-    const metasToSave: SessionMeta[] = []
+    // Collect metas synchronously, then save them in parallel (independent
+    // writes: one meta per session_id)
+    const metasToSave = new Map<string, SessionMeta>()
     for (const logs of batchResults) {
       for (const log of logs) {
         if (isMetaSession(log) || !hasValidDates(log)) continue
         const meta = logToSessionMeta(log)
         allMetas.push(meta)
-        metasToSave.push(meta)
+        if (isMoreCompleteMeta(meta, metasToSave.get(meta.session_id))) {
+          metasToSave.set(meta.session_id, meta)
+        }
         // Keep the log around for potential facet extraction
         logsForFacets.set(meta.session_id, log)
       }
     }
-    await Promise.all(metasToSave.map(meta => saveSessionMeta(meta)))
+    await Promise.all(
+      [...metasToSave.values()].map(meta => saveSessionMeta(meta)),
+    )
   }
 
   // Deduplicate session branches (keep the one with most user messages per session_id)
   // This prevents inflated totals when a session has multiple conversation branches
   const bestBySession = new Map<string, SessionMeta>()
   for (const meta of allMetas) {
-    const existing = bestBySession.get(meta.session_id)
-    if (
-      !existing ||
-      meta.user_message_count > existing.user_message_count ||
-      (meta.user_message_count === existing.user_message_count &&
-        meta.duration_minutes > existing.duration_minutes)
-    ) {
+    if (isMoreCompleteMeta(meta, bestBySession.get(meta.session_id))) {
       bestBySession.set(meta.session_id, meta)
     }
   }
