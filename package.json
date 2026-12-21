@@ -1,6 +1,6 @@
 {
   "name": "@anthropic-ai/claude-code",
-  "version": "2.1.112",
+  "version": "2.1.113",
   "bin": {
     "claude": "cli.js"
   },
@@ -41,7 +41,7 @@
     "@anthropic-ai/bedrock-sdk": "0.28.1",
     "@anthropic-ai/foundry-sdk": "0.2.3",
     "@anthropic-ai/sdk": "0.81.0",
-    "@anthropic-ai/vertex-sdk": "0.14.0",
+    "@anthropic-ai/vertex-sdk": "0.16.0",
     "@aws-sdk/client-bedrock": "3.936.0",
     "@aws-sdk/client-bedrock-runtime": "3.936.0",
     "@aws-sdk/client-sts": "3.936.0",
@@ -97,7 +97,7 @@
     "marked": "15.0.6",
     "modifiers-napi": "file:packages/modifiers-napi",
     "p-map": "7.0.3",
-    "picomatch": "4.0.3",
+    "picomatch": "4.0.4",
     "proper-lockfile": "4.1.2",
     "qrcode": "1.5.4",
     "react": "19.2.0",
@@ -203,7 +203,7 @@
     "@anthropic-ai/mcpb": "1.1.1",
     "@anthropic-ai/sandbox-runtime": "0.0.49",
     "@anthropic-ai/sdk": "0.81.0",
-    "@anthropic-ai/vertex-sdk": "0.14.0",
+    "@anthropic-ai/vertex-sdk": "0.16.0",
     "@aws-crypto/sha256-js": "4.0.0",
     "@aws-sdk/client-bedrock": "3.936.0",
     "@aws-sdk/client-bedrock-runtime": "3.936.0",
@@ -428,7 +428,7 @@
     "onetime": "6.0.0",
     "open": "10.2.0",
     "p-map": "7.0.3",
-    "picomatch": "4.0.3",
+    "picomatch": "4.0.4",
     "pkce-challenge": "5.0.0",
     "plist": "3.1.0",
     "pngjs": "5.0.0",

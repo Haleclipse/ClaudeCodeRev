@@ -1,16 +1,13 @@
 {
   "name": "@anthropic-ai/claude-agent-sdk",
-  "version": "0.2.112",
-  "claudeCodeVersion": "2.1.112",
-  "description": "Types-only copy of @anthropic-ai/claude-agent-sdk@0.2.112 (declarations for src/entrypoints/sdk/*.generated.ts); runtime files omitted. Refresh with scripts/sync-agent-sdk-types.ts.",
+  "version": "0.2.113",
+  "claudeCodeVersion": "2.1.113",
+  "description": "Types-only copy of @anthropic-ai/claude-agent-sdk@0.2.113 (declarations for src/entrypoints/sdk/*.generated.ts); runtime files omitted. Refresh with scripts/sync-agent-sdk-types.ts.",
   "type": "module",
   "types": "sdk.d.ts",
   "exports": {
     ".": {
       "types": "./sdk.d.ts"
-    },
-    "./embed": {
-      "types": "./embed.d.ts"
     },
     "./browser": {
       "types": "./browser-sdk.d.ts"
