@@ -398,7 +398,8 @@ export function ExitPlanModePermissionRequest({
 
     // Ultraplan: reject locally, teleport the plan to CCR as a seed draft.
     // Dialog dismisses immediately so the query loop unblocks; the teleport
-    // runs detached and its launch message lands via the command queue.
+    // runs detached and its launch and status messages land via the command
+    // queue.
     if (value === 'ultraplan') {
       logEvent('tengu_plan_exit', {
         planLengthChars: currentPlan.length,
@@ -412,6 +413,8 @@ export function ExitPlanModePermissionRequest({
       toolUseConfirm.onReject(
         'Plan being refined via Ultraplan — please wait for the result.',
       )
+      const enqueueStatus = (msg: string) =>
+        enqueuePendingNotification({ value: msg, mode: 'task-notification' })
       void launchUltraplan({
         arg: '',
         source: 'exit_plan_mode',
@@ -419,10 +422,9 @@ export function ExitPlanModePermissionRequest({
         getAppState: store.getState,
         setAppState: store.setState,
         signal: new AbortController().signal,
+        onStatusMessage: enqueueStatus,
       })
-        .then(msg =>
-          enqueuePendingNotification({ value: msg, mode: 'task-notification' }),
-        )
+        .then(enqueueStatus)
         .catch(logError)
       return
     }
