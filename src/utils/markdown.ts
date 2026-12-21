@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { marked, type Token, type Tokens } from 'marked'
+import { marked, type Token, Tokenizer, type Tokens } from 'marked'
 import { color } from '../components/design-system/color.js'
 import { BLOCKQUOTE_BAR } from '../constants/figures.js'
 import { stringWidth } from '../ink/stringWidth.js'
@@ -22,12 +22,25 @@ export function configureMarked(): void {
   if (markedConfigured) return
   markedConfigured = true
 
+  const tableTokenizer = Tokenizer.prototype.table
   // Disable strikethrough parsing - the model often uses ~ for "approximate"
   // (e.g., ~100) and rarely intends actual strikethrough formatting
   marked.use({
     tokenizer: {
       del() {
         return undefined
+      },
+      // Escape pipes inside inline code spans before the built-in tokenizer
+      // splits rows into cells; keep `raw` as the original text.
+      table(src) {
+        const cap = this.rules.block.table.exec(src)
+        if (!cap) return undefined
+        const raw = cap[0],
+          escaped = raw.split('\n').map(escapePipesInCodeSpans).join('\n')
+        if (escaped === raw) return tableTokenizer.call(this, src)
+        const token = tableTokenizer.call(this, escaped + src.slice(raw.length))
+        if (token) token.raw = raw
+        return token
       },
     },
   })
@@ -277,6 +290,59 @@ export function formatToken(
       return ''
   }
   return ''
+}
+
+/**
+ * Backslash-escape `|` inside the inline code spans of a table row, unless it
+ * is already escaped.
+ */
+function escapePipesInCodeSpans(line: string): string {
+  if (!line.includes('`') || !line.includes('|')) return line
+  let result = ''
+  let i = 0
+  while (i < line.length) {
+    if (line[i] !== '`') {
+      result += line[i++]
+      continue
+    }
+    let fence = 0
+    while (line[i + fence] === '`') fence++
+    const ticks = line.slice(i, i + fence)
+    let scan = i + fence
+    let close = -1
+    while (scan < line.length) {
+      if (line[scan] !== '`') {
+        scan++
+        continue
+      }
+      let run = 0
+      while (line[scan + run] === '`') run++
+      if (run === fence) {
+        close = scan
+        break
+      }
+      scan += run
+    }
+    if (close === -1) {
+      result += ticks
+      i += fence
+      continue
+    }
+    result += ticks
+    for (let j = i + fence; j < close; j++) {
+      const ch = line[j]!
+      if (ch !== '|') {
+        result += ch
+        continue
+      }
+      let backslashes = 0
+      while (line[j - 1 - backslashes] === '\\') backslashes++
+      result += backslashes % 2 === 0 ? '\\|' : '|'
+    }
+    result += ticks
+    i = close + fence
+  }
+  return result
 }
 
 // Matches owner/repo#NNN style GitHub issue/PR references. The qualified form
