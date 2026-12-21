@@ -23,6 +23,7 @@ async function segmentedCommandPermissionResult(
     input: z.infer<typeof BashTool.inputSchema>,
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
+  isCdNoop?: (subcommands: string[]) => Promise<boolean>,
 ): Promise<PermissionResult> {
   const segmentResults = new Map<string, PermissionResult>()
 
@@ -84,6 +85,7 @@ async function segmentedCommandPermissionResult(
   // bashPermissions.ts. We must detect this cross-segment pattern here.
   // Each pipe segment can itself be a compound command (e.g., "cd sub && echo"),
   // so we split each segment into subcommands before checking.
+  // The ask is skipped when isCdNoop reports that the cd commands are no-ops.
   {
     let hasCd = false
     let hasGit = false
@@ -100,16 +102,27 @@ async function segmentedCommandPermissionResult(
       }
     }
     if (hasCd && hasGit) {
-      const decisionReason = {
-        type: 'other' as const,
-        reason:
-          'Compound commands with cd and git require approval to prevent bare repository attacks',
-        bashMissKind: 'cd-git-compound',
+      const allSubcommands: string[] = []
+      for (const segment of segments) {
+        for (const sub of splitCommand_DEPRECATED(segment)) {
+          allSubcommands.push(sub.trim())
+        }
       }
-      return {
-        behavior: 'ask',
-        decisionReason,
-        message: createPermissionRequestMessage(BashTool.name, decisionReason),
+      if (!(isCdNoop ? await isCdNoop(allSubcommands) : false)) {
+        const decisionReason = {
+          type: 'other' as const,
+          reason:
+            'This command changes directory before running git, which can execute untrusted hooks from the target directory. Approve only if you trust it.',
+          bashMissKind: 'cd-git-compound',
+        }
+        return {
+          behavior: 'ask',
+          decisionReason,
+          message: createPermissionRequestMessage(
+            BashTool.name,
+            decisionReason,
+          ),
+        }
       }
     }
   }
@@ -184,6 +197,7 @@ export async function checkCommandOperatorPermissions(
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
   astRoot: Node | null | typeof PARSE_ABORTED,
+  isCdNoop?: (subcommands: string[]) => Promise<boolean>,
 ): Promise<PermissionResult> {
   const parsed =
     astRoot && astRoot !== PARSE_ABORTED
@@ -197,6 +211,7 @@ export async function checkCommandOperatorPermissions(
     bashToolHasPermissionFn,
     checkers,
     parsed,
+    isCdNoop,
   )
 }
 
@@ -211,6 +226,7 @@ async function bashToolCheckCommandOperatorPermissions(
   ) => Promise<PermissionResult>,
   checkers: CommandIdentityCheckers,
   parsed: IParsedCommand,
+  isCdNoop?: (subcommands: string[]) => Promise<boolean>,
 ): Promise<PermissionResult> {
   // 1. Check for unsafe compound commands (subshells, command groups).
   const tsAnalysis = parsed.getTreeSitterAnalysis()
@@ -256,5 +272,6 @@ async function bashToolCheckCommandOperatorPermissions(
     segments,
     bashToolHasPermissionFn,
     checkers,
+    isCdNoop,
   )
 }

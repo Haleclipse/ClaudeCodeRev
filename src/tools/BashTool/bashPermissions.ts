@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import { APIUserAbortError } from '@anthropic-ai/sdk'
-import { isAbsolute } from 'path'
+import { realpath } from 'fs/promises'
+import { isAbsolute, resolve } from 'path'
 import type { z } from 'zod/v4'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1419,20 +1420,21 @@ function filterCdCwdSubcommands(
 }
 
 /**
- * True when the command chains only with `&&`: no `||` or `;`, and no
+ * True when the command chains only with `&&`: no `||`, `;` or newline, and no
  * remaining `&` once the `&&` operators are removed.
  */
 function usesOnlyAndAnd(command: string): boolean {
   if (command.includes('||') || command.includes(';')) return false
+  if (command.includes('\n')) return false
   if (command.replaceAll('&&', '').includes('&')) return false
   return true
 }
 
 /**
  * Resolves the directory of a bare `cd <path>` subcommand (no env vars, no
- * redirects, argv exactly ['cd', path]) when the path is absolute or starts
- * with ./ or ../, passes read validation and lies inside the allowed working
- * paths. Returns null otherwise.
+ * redirects, argv exactly ['cd', path]) when the path is absolute, starts with
+ * ./ or ../, or is `.` or `..`, has no glob characters, passes read validation
+ * and lies inside the allowed working paths. Returns null otherwise.
  */
 function resolveCdPrefixTarget(
   astCommand: SimpleCommand | undefined,
@@ -1449,10 +1451,13 @@ function resolveCdPrefixTarget(
   if (
     !isAbsolute(target) &&
     !target.startsWith('./') &&
-    !target.startsWith('../')
+    !target.startsWith('../') &&
+    target !== '.' &&
+    target !== '..'
   ) {
     return null
   }
+  if (/[*?[\]]/.test(target)) return null
   const { allowed, resolvedPath } = validatePath(
     target,
     cwd,
@@ -1468,6 +1473,113 @@ function resolveCdPrefixTarget(
     return null
   }
   return resolvedPath
+}
+
+/**
+ * True when at least one subcommand is a `cd` and every `cd` is a bare
+ * `cd <path>` (no env vars, no redirects, argv exactly ['cd', path]) whose
+ * target is the current directory. astCommandsByIdx is aligned with
+ * subcommands.
+ */
+async function areAllCdsNoop(
+  astCommandsByIdx: readonly (SimpleCommand | undefined)[],
+  subcommands: string[],
+  cwd: string,
+): Promise<boolean> {
+  const realCwd = await realpathOrNull(cwd)
+  if (realCwd === null) return false
+  let hasCd = false
+  for (let i = 0; i < subcommands.length; i++) {
+    if (!isNormalizedCdCommand(subcommands[i]!)) continue
+    hasCd = true
+    const astCommand = astCommandsByIdx[i]
+    if (!astCommand) return false
+    if (astCommand.envVars.length > 0 || astCommand.redirects.length > 0) {
+      return false
+    }
+    if (astCommand.argv.length !== 2 || astCommand.argv[0] !== 'cd') return false
+    const target = extractCdTarget(subcommands[i]!)
+    if (target === null) return false
+    if (!(await isNoopCdTarget(target, cwd, realCwd))) return false
+  }
+  return hasCd
+}
+
+/**
+ * Same test as areAllCdsNoop, working from the subcommand strings alone.
+ */
+async function areAllCdStringsNoop(
+  subcommands: string[],
+  cwd: string,
+): Promise<boolean> {
+  const realCwd = await realpathOrNull(cwd)
+  if (realCwd === null) return false
+  let hasCd = false
+  for (const subcommand of subcommands) {
+    const trimmed = subcommand.trim()
+    if (!isNormalizedCdCommand(trimmed)) continue
+    hasCd = true
+    const target = extractCdTarget(trimmed)
+    if (target === null) return false
+    if (!(await isNoopCdTarget(target, cwd, realCwd))) return false
+  }
+  return hasCd
+}
+
+/**
+ * The target of a `cd <target>` string: the text inside one matching pair of
+ * quotes, or the unquoted word when it has no whitespace. Null otherwise.
+ */
+function extractCdTarget(command: string): string | null {
+  const trimmed = command.trim()
+  if (!trimmed.startsWith('cd ')) return null
+  const rest = trimmed.slice(3).trim()
+  if (rest.length === 0) return null
+  const quote = rest[0]
+  if (quote === '"' || quote === "'") {
+    if (rest.length < 2 || rest.at(-1) !== quote) return null
+    const inner = rest.slice(1, -1)
+    if (inner.includes(quote)) return null
+    return inner
+  }
+  if (/\s/.test(rest)) return null
+  return rest
+}
+
+/**
+ * True when target (absolute, or starting with ./ or ../, without `$` or glob
+ * characters) has the same real path as the current directory.
+ */
+async function isNoopCdTarget(
+  target: string,
+  cwd: string,
+  realCwd: string,
+): Promise<boolean> {
+  if (target.startsWith('-')) return false
+  if (
+    !isAbsolute(target) &&
+    !target.startsWith('./') &&
+    !target.startsWith('../')
+  ) {
+    return false
+  }
+  if (
+    target.includes('$') ||
+    /[*?[]/.test(target) ||
+    (getPlatform() === 'windows' && target.includes('%'))
+  ) {
+    return false
+  }
+  const absoluteTarget = isAbsolute(target) ? target : resolve(cwd, target)
+  const realTarget = await realpathOrNull(absoluteTarget)
+  if (realTarget === null) return false
+  return realTarget === realCwd
+}
+
+async function realpathOrNull(filePath: string): Promise<string | null> {
+  const resolved = await realpath(filePath).catch(() => null)
+  if (resolved === null) return null
+  return getPlatform() === 'windows' ? resolved.toLowerCase() : resolved
 }
 
 /**
@@ -1993,6 +2105,7 @@ export async function bashToolHasPermission(
       bashToolHasPermission(i, context, getCommandSubcommandPrefixFn),
     { isNormalizedCdCommand, isNormalizedGitCommand },
     astRoot,
+    subcommands => areAllCdStringsNoop(subcommands, getCwd()),
   )
   if (commandOperatorResult.behavior !== 'passthrough') {
     // SECURITY FIX: When pipe segment processing returns 'allow', we must still validate
@@ -2082,9 +2195,11 @@ export async function bashToolHasPermission(
   const compoundCommandHasCd = cdCommands.length > 0
   let effectiveCwd = cwd
   let hasCdForChecks = compoundCommandHasCd
+  let cdPrefixResolved = false
 
   // A leading `cd <dir> &&` into an allowed directory runs the remaining
-  // subcommands from that directory instead of counting as a compound cd
+  // subcommands from that directory instead of counting as a compound cd.
+  // The `cd` subcommand itself is still checked from the original cwd.
   if (
     compoundCommandHasCd &&
     subcommands.length > 1 &&
@@ -2100,6 +2215,7 @@ export async function bashToolHasPermission(
     if (cdTarget !== null) {
       effectiveCwd = cdTarget
       hasCdForChecks = false
+      cdPrefixResolved = true
     }
   }
 
@@ -2110,15 +2226,19 @@ export async function bashToolHasPermission(
   // because bashToolCheckPermission checks each subcommand independently via
   // BashTool.isReadOnly(), which would re-derive compoundCommandHasCd=false
   // from just "git status" alone, bypassing the readOnlyValidation.ts check.
+  // The ask is skipped when every cd targets the current directory.
   if (compoundCommandHasCd) {
     const hasGitCommand = subcommands.some(cmd =>
       isNormalizedGitCommand(cmd.trim()),
     )
-    if (hasGitCommand) {
+    if (
+      hasGitCommand &&
+      !(await areAllCdsNoop(astCommandsByIdx, subcommands, cwd))
+    ) {
       const decisionReason = {
         type: 'other' as const,
         reason:
-          'Compound commands with cd and git require approval to prevent bare repository attacks',
+          'This command changes directory before running git, which can execute untrusted hooks from the target directory. Approve only if you trust it.',
         bashMissKind: 'cd-git-compound',
       }
       return {
@@ -2147,7 +2267,7 @@ export async function bashToolHasPermission(
       appState.toolPermissionContext,
       hasCdForChecks,
       astCommandsByIdx[i],
-      effectiveCwd,
+      cdPrefixResolved && i === 0 ? cwd : effectiveCwd,
     ),
   )
 
@@ -2179,9 +2299,9 @@ export async function bashToolHasPermission(
   // checkPathConstraints uses them directly instead of re-parsing with
   // shell-quote (which has a known single-quote backslash misparsing bug
   // that can silently hide redirect operators).
-  const subcommandAstCommands = astCommandsByIdx.filter(
-    (c): c is SimpleCommand => c !== undefined,
-  )
+  const subcommandAstCommands = astCommandsByIdx
+    .slice(cdPrefixResolved ? 1 : 0)
+    .filter((c): c is SimpleCommand => c !== undefined)
   const pathResult = checkPathConstraints(
     input,
     effectiveCwd,
@@ -2327,7 +2447,7 @@ export async function bashToolHasPermission(
         commandSubcommandPrefix?.subcommandPrefixes.get(subcommand),
         hasCdForChecks,
         astCommandsByIdx[i],
-        effectiveCwd,
+        cdPrefixResolved && i === 0 ? cwd : effectiveCwd,
       ),
     )
   }
