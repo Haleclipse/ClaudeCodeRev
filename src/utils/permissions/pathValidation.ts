@@ -329,6 +329,9 @@ const WINDOWS_DRIVE_CHILD_REGEX = /^[A-Za-z]:\/[^/]+$/
  * - Home directory (~)
  * - Direct children of root (/usr, /tmp, /etc, etc.)
  * - Windows drive root (C:\, D:\) and direct children (C:\Windows, C:\Users)
+ *
+ * On macOS the /private/etc, /private/var, /private/tmp and /private/home
+ * prefixes are compared as /etc, /var, /tmp and /home.
  */
 export function isDangerousRemovalPath(resolvedPath: string): boolean {
   // Callers pass both slash forms; collapse runs so C:\\Windows (valid in
@@ -339,8 +342,14 @@ export function isDangerousRemovalPath(resolvedPath: string): boolean {
     return true
   }
 
+  const isMacOS = getPlatform() === 'macos'
+  const stripPrivatePrefix = (path: string) =>
+    isMacOS
+      ? path.replace(/^\/private\/(etc|var|tmp|home)(\/|$)/i, '/$1$2')
+      : path
+  const unprefixed = stripPrivatePrefix(forwardSlashed)
   const normalizedPath =
-    forwardSlashed === '/' ? forwardSlashed : forwardSlashed.replace(/\/$/, '')
+    unprefixed === '/' ? unprefixed : unprefixed.replace(/\/$/, '')
 
   if (normalizedPath === '/') {
     return true
@@ -350,7 +359,9 @@ export function isDangerousRemovalPath(resolvedPath: string): boolean {
     return true
   }
 
-  const normalizedHome = homedir().replace(/[\\/]+/g, '/')
+  const normalizedHome = stripPrivatePrefix(
+    homedir().replace(/[\\/]+/g, '/'),
+  )
   if (normalizedPath === normalizedHome) {
     return true
   }
