@@ -165,6 +165,16 @@ function* yieldMissingToolResultBlocks(
   }
 }
 
+// Gate skeleton: called where a turn ends on a surfaced API error; the body is
+// empty in this build.
+function onStopFailure(
+  toolUseContext: ToolUseContext,
+  querySource: QuerySource,
+  message: AssistantMessage | undefined,
+): void {
+  return
+}
+
 /**
  * The rules of thinking are lengthy and fortuitous. They require plenty of thinking
  * of most long duration and deep meditation for a wizard to wrap one's noggin around.
@@ -1262,6 +1272,7 @@ async function* queryLoop(
         })
         yield lastMessage
         void executeStopFailureHooks(lastMessage, toolUseContext)
+        onStopFailure(toolUseContext, querySource, lastMessage)
         return { reason: surfacedReason }
       }
 
@@ -1380,6 +1391,7 @@ async function* queryLoop(
         })
         yield parseFailure
         void executeStopFailureHooks(parseFailure, toolUseContext)
+        onStopFailure(toolUseContext, querySource, parseFailure)
         return { reason: 'completed' }
       }
 
@@ -1389,6 +1401,7 @@ async function* queryLoop(
       // error → hook blocking → retry → error → …
       if (lastMessage?.isApiErrorMessage) {
         void executeStopFailureHooks(lastMessage, toolUseContext)
+        onStopFailure(toolUseContext, querySource, lastMessage)
         return { reason: 'completed' }
       }
 
