@@ -328,6 +328,11 @@ export function findPlainTextUrlAt(
     urlStart = m.index
   }
   if (urlStart < 0) return undefined
+  // A URL that runs to the end of the run and is followed by an ellipsis has
+  // been truncated on screen
+  if (urlEnd === token.length && hi + 1 < width) {
+    if (cellAt(screen, hi + 1, row)?.char === '…') return undefined
+  }
   let url = token.slice(urlStart, urlEnd)
 
   // Strip trailing sentence punctuation. For closers () ] }, only strip
