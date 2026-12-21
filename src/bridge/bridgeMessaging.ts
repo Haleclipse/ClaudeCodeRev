@@ -229,6 +229,9 @@ export type ServerControlRequestHandlers = {
   onRenameSession?: (
     title: string,
   ) => { ok: true } | { ok: false; error: string }
+  onFileSuggestions?: (
+    query: string,
+  ) => Promise<{ path: string; score?: number }[]>
 }
 
 const OUTBOUND_ONLY_ERROR =
@@ -256,6 +259,7 @@ export function handleServerControlRequest(
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onRenameSession,
+    onFileSuggestions,
   } = handlers
   if (!transport) {
     logForDebugging(
@@ -389,6 +393,47 @@ export function handleServerControlRequest(
         }
       }
       break
+    }
+
+    case 'file_suggestions': {
+      if (!onFileSuggestions) {
+        response = {
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error:
+              'file_suggestions is not supported in this context (onFileSuggestions callback not registered)',
+          },
+        }
+        break
+      }
+      // The lookup is async, so the response is written once it settles.
+      void onFileSuggestions(request.request.query as string)
+        .then((suggestions): SDKControlResponse => ({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: request.request_id,
+            response: { suggestions },
+          },
+        }))
+        .catch((error): SDKControlResponse => ({
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error: errorMessage(error),
+          },
+        }))
+        .then(result => {
+          const event = { ...result, session_id: sessionId }
+          void transport.write(event)
+          logForDebugging(
+            `[bridge:repl] Sent control_response for file_suggestions request_id=${request.request_id} result=${result.response.subtype}`,
+          )
+        })
+      return
     }
 
     case 'interrupt':

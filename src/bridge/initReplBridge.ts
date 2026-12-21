@@ -13,6 +13,10 @@
 
 import type { UUID } from 'crypto'
 import { getSessionId } from '../bootstrap/state.js'
+import {
+  defaultFileSuggestionState,
+  generateFileSuggestions,
+} from '../hooks/fileSuggestions.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
 import {
@@ -502,6 +506,11 @@ export async function initReplBridge(
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onRenameSession: renameSession,
+    async onFileSuggestions(query) {
+      return (
+        await generateFileSuggestions(defaultFileSuggestionState, query, true)
+      ).map(suggestion => ({ path: suggestion.displayText }))
+    },
     onStateChange,
     outboundOnly,
     tags,
