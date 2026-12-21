@@ -47,8 +47,9 @@ export function RegionStep(): ReactNode {
       <Box flexDirection="column">
         <Text>Where Claude models are served from.</Text>
         <Text dimColor>
-          Use 'global' for the multi-region endpoint (recommended), or a
-          specific location like us-east5 if you have regional quota.
+          Use 'global', 'us', or 'eu' for a multi-region endpoint
+          (recommended), or a specific location like us-east5 if you have
+          regional quota.
         </Text>
         <Box marginTop={1}>
           <TextInput

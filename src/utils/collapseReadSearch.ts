@@ -1098,7 +1098,8 @@ function mergeCollapsedGroups(
  * informational ones, and tiny-memory synthesis attachments. Async agents
  * contribute their toolStats via `getAgentToolStats`. While loading, the
  * latest non-empty assistant text of the open turn is kept as the group's
- * pendingText.
+ * pendingText; a turn whose last visible message is a finished text is no
+ * longer open.
  */
 export function collapseForFocusView(
   messages: RenderableMessage[],
@@ -1124,7 +1125,21 @@ export function collapseForFocusView(
     ) {
       turnEnd++
     }
-    const isOpenTurn = isLoading && turnEnd === messages.length
+    let isOpenTurn = isLoading && turnEnd === messages.length
+    if (isOpenTurn) {
+      // Still loading, but the turn already ends in a finished text: treat it
+      // as closed.
+      let last = turnEnd - 1
+      while (last >= i && shouldSkipMessage(messages[last]!)) last--
+      const lastMessage = last >= i ? messages[last] : undefined
+      if (
+        lastMessage?.type === 'assistant' &&
+        lastMessage.message.stop_reason !== null &&
+        isTextBreaker(lastMessage)
+      ) {
+        isOpenTurn = false
+      }
+    }
     let breakerIndex = -1
     if (!isOpenTurn) {
       for (let j = turnEnd - 1; j >= i; j--) {

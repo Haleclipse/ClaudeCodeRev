@@ -4,7 +4,7 @@ const exit = {
   type: 'local-jsx',
   name: 'exit',
   aliases: ['quit'],
-  description: 'Exit the REPL',
+  description: 'Exit the CLI',
   immediate: true,
   load: () => import('./exit.js'),
 } satisfies Command
@@ -13,7 +13,7 @@ export const exitNonInteractive = {
   type: 'local',
   name: 'exit',
   supportsNonInteractive: true,
-  description: 'Exit the REPL',
+  description: 'Exit the CLI',
   load: () => import('./exit-noninteractive.js'),
 } satisfies Command
 

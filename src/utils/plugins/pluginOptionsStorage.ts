@@ -361,8 +361,7 @@ export function substituteUserConfigVariables(
     const configValue = userConfig[key]
     if (configValue === undefined) {
       throw new Error(
-        `Missing required user configuration value: ${key}. ` +
-          `This should have been validated before variable substitution.`,
+        `Plugin option "${key}" isn't set. Open /plugin manage to configure it, or check that the plugin's userConfig schema declares "${key}".`,
       )
     }
     return String(configValue)

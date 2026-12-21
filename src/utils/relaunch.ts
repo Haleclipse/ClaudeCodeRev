@@ -15,6 +15,8 @@ import { withTimeout } from './sleep.js'
 export type RelaunchOptions = {
   // Command to start; defaults to getRelaunchCommand().
   launcher?: { cmd: string; prefixArgs: string[] }
+  // Arguments for the child, used instead of --resume <sessionId>.
+  args?: string[]
   // Start without --resume when the current session's transcript is empty.
   freshIfNoTranscript?: boolean
   // Runs after cleanup, right before the child is spawned.
@@ -27,20 +29,26 @@ export type RelaunchOptions = {
 
 /**
  * Restart Claude Code and resume the current session: flush and clean up,
- * spawn the launcher with `--resume <sessionId>`, then exit with the child's
- * exit code (128 + n when it was killed by signal n).
+ * spawn the launcher with `--resume <sessionId>` (or `options.args`), then
+ * exit with the child's exit code (128 + n when it was killed by signal n).
  */
 export async function relaunchSession(
   options: RelaunchOptions = {},
 ): Promise<never> {
   const { cmd, prefixArgs } = options.launcher ?? getRelaunchCommand()
-  const sessionId = getSessionId()
-  let resume = true
-  if (options.freshIfNoTranscript) {
-    resume = await stat(getTranscriptPath()).then(
+  let childArgs: string[]
+  if (options.args) {
+    childArgs = options.args
+  } else if (
+    options.freshIfNoTranscript &&
+    !(await stat(getTranscriptPath()).then(
       s => s.size > 0,
       () => false,
-    )
+    ))
+  ) {
+    childArgs = []
+  } else {
+    childArgs = ['--resume', getSessionId()]
   }
   markShutdownInProgress()
   setInterval(() => {}, 2 ** 30)
@@ -58,11 +66,10 @@ export async function relaunchSession(
   Object.assign(env, options.env)
   for (const key of options.dropEnv ?? []) delete env[key]
 
-  const child = spawn(
-    cmd,
-    resume ? [...prefixArgs, '--resume', sessionId] : [...prefixArgs],
-    { stdio: 'inherit', env },
-  )
+  const child = spawn(cmd, [...prefixArgs, ...childArgs], {
+    stdio: 'inherit',
+    env,
+  })
   child.ref()
   severTtyInputForRelaunch()
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {

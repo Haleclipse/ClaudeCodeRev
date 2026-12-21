@@ -2912,7 +2912,9 @@ export async function runBridgeHeadless(
     environmentSecret = reg.environment_secret
   } catch (err) {
     // Transient — let supervisor backoff-retry.
-    throw new Error(`Bridge registration failed: ${errorMessage(err)}`)
+    throw new Error(`Bridge registration failed: ${errorMessage(err)}`, {
+      cause: err,
+    })
   }
 
   const spawner = createSessionSpawner({

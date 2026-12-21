@@ -178,12 +178,12 @@ export async function* handleStopHooks(
     await cleanupComputerUseAfterTurn(toolUseContext).catch(() => {})
   }
 
-  // Brief mode: a main-thread turn that ends without calling the Brief tool
-  // (and hasn't been reminded this turn, tracked by BRIEF_ENFORCE_SENTINEL)
+  // Brief mode: a main-thread or SDK turn that ends without calling the Brief
+  // tool (and hasn't been reminded this turn, tracked by BRIEF_ENFORCE_SENTINEL)
   // gets one blocking reminder so the model answers again.
   let briefReminder: Message | null = null
   if (
-    querySource.startsWith('repl_main_thread') &&
+    (querySource.startsWith('repl_main_thread') || querySource === 'sdk') &&
     briefGateModule?.isBriefEnabled() &&
     briefPromptModule &&
     !toolUseContext.agentId &&

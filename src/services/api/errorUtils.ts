@@ -269,6 +269,14 @@ export function formatAPIError(error: APIError): string {
     )
   }
 
+  // A raw JSON body in the message: show the inner message instead.
+  if (error.message.includes('{"')) {
+    const nestedMessage = extractNestedErrorMessage(error)
+    if (nestedMessage) {
+      return error.status ? `${error.status} ${nestedMessage}` : nestedMessage
+    }
+  }
+
   const sanitizedMessage = sanitizeAPIError(error)
   // Use sanitized message if it's different from the original (i.e., HTML was sanitized)
   return sanitizedMessage !== error.message && sanitizedMessage.length > 0

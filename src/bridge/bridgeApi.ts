@@ -492,10 +492,16 @@ function handleErrorStatus(
         errorType ?? 'environment_expired',
       )
     case 429:
-      throw new Error(`${context}: Rate limited (429). Polling too frequently.`)
+      throw Object.assign(
+        new Error(`${context}: Rate limited (429). Polling too frequently.`),
+        { status },
+      )
     default:
-      throw new Error(
-        `${context}: Failed with status ${status}${detail ? `: ${detail}` : ''}`,
+      throw Object.assign(
+        new Error(
+          `${context}: Failed with status ${status}${detail ? `: ${detail}` : ''}`,
+        ),
+        { status },
       )
   }
 }

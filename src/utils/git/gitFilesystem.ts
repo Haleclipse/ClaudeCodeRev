@@ -355,12 +355,18 @@ class GitFileWatcher {
     return this.initPromise
   }
 
+  // Register the cleanup only once, even if start() runs again after reset().
+  private cleanupRegistered = false
+
   private async start(): Promise<void> {
     this.gitDir = await resolveGitDir()
     this.initialized = true
-    registerCleanup(async () => {
-      this.stopWatching()
-    })
+    if (!this.cleanupRegistered) {
+      this.cleanupRegistered = true
+      registerCleanup(async () => {
+        this.stopWatching()
+      })
+    }
     if (!this.gitDir) {
       return
     }

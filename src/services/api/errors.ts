@@ -918,14 +918,14 @@ export function getAssistantMessageFromError(
   }
 
   const statusSuffix = isFirstPartyLikeProvider()
-    ? ` · check ${STATUS_PAGE_HOST}`
+    ? ` If it persists, check ${STATUS_PAGE_HOST}.`
     : ''
   if (
     error instanceof Error &&
     error.message.includes(REPEATED_529_ERROR_MESSAGE)
   ) {
     return createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: ${REPEATED_529_ERROR_MESSAGE}${statusSuffix}`,
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${REPEATED_529_ERROR_MESSAGE}. The API is at capacity — this is usually temporary. Try again in a moment.${statusSuffix}`,
       error: 'server_error',
     })
   }
@@ -934,8 +934,10 @@ export function getAssistantMessageFromError(
     typeof error.status === 'number' &&
     error.status >= 500
   ) {
+    // Drop trailing punctuation so the appended sentence reads cleanly.
+    const apiMessage = formatAPIError(error).replace(/[.!?…]+$/, '')
     return createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}${statusSuffix}`,
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${apiMessage}. This is a server-side issue, usually temporary — try again in a moment.${statusSuffix}`,
       error: 'server_error',
     })
   }

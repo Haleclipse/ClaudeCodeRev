@@ -715,7 +715,6 @@ export type Attachment =
     }
   | {
       type: 'ultrathink_effort'
-      level: 'high'
     }
   | {
       type: 'deferred_tools_delta'
@@ -1477,7 +1476,7 @@ function getUltrathinkEffortAttachment(input: string | null): Attachment[] {
     return []
   }
   logEvent('tengu_ultrathink', {})
-  return [{ type: 'ultrathink_effort', level: 'high' }]
+  return [{ type: 'ultrathink_effort' }]
 }
 
 // Exported for compact.ts — the gate must be identical at both call sites.

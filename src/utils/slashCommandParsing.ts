@@ -30,8 +30,8 @@ export function parseSlashCommand(input: string): ParsedSlashCommand | null {
     return null
   }
 
-  // Remove the leading '/' and split by spaces
-  const withoutSlash = trimmedInput.slice(1)
+  // Remove the leading '/' and split by spaces (non-breaking spaces included)
+  const withoutSlash = trimmedInput.slice(1).replaceAll('\u00A0', ' ')
   const words = withoutSlash.split(' ')
 
   if (!words[0]) {

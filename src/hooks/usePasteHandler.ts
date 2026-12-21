@@ -48,6 +48,11 @@ export function usePasteHandler({
   // Set while a paste is being processed; a return keydown in that window is
   // swallowed.
   const pastePendingRef = React.useRef(false)
+  // Remembers a swallowed return so a text paste can replay it once delivered.
+  const returnPendingRef = React.useRef(false)
+  // The replay runs from a timer, so it reads the latest handler from here.
+  const handleKeyDownRef = React.useRef(handleKeyDown)
+  handleKeyDownRef.current = handleKeyDown
 
   const isMacOS = React.useMemo(() => getPlatform() === 'macos', [])
 
@@ -79,6 +84,7 @@ export function usePasteHandler({
       .finally(() => {
         if (isMountedRef.current) {
           pastePendingRef.current = false
+          returnPendingRef.current = false
           setIsPasting(false)
         }
       })
@@ -113,18 +119,38 @@ export function usePasteHandler({
     )
   }
 
-  // Clear isPasting now and the pending flag on the next tick.
+  // Clear isPasting now and the pending flag on the next tick, then replay a
+  // return that arrived in between.
   function finishPaste(): void {
     setIsPasting(false)
     setTimeout(
-      (isMountedRef, pastePendingRef) => {
-        if (isMountedRef.current) {
-          pastePendingRef.current = false
+      (isMountedRef, pastePendingRef, returnPendingRef, handleKeyDownRef) => {
+        if (!isMountedRef.current) return
+        pastePendingRef.current = false
+        if (returnPendingRef.current) {
+          returnPendingRef.current = false
+          handleKeyDownRef.current(
+            new KeyboardEvent({
+              kind: 'key',
+              name: 'return',
+              sequence: '\r',
+              raw: '\r',
+              ctrl: false,
+              meta: false,
+              shift: false,
+              option: false,
+              super: false,
+              fn: false,
+              isPasted: false,
+            }),
+          )
         }
       },
       0,
       isMountedRef,
       pastePendingRef,
+      returnPendingRef,
+      handleKeyDownRef,
     )
   }
 
@@ -189,6 +215,7 @@ export function usePasteHandler({
             deliverPastedText(nonImageLines.join('\n'))
           }
           pastePendingRef.current = false
+          returnPendingRef.current = false
           setIsPasting(false)
         } else if (isTempScreenshot && isMacOS) {
           // For temporary screenshot files that no longer exist, try clipboard
@@ -196,6 +223,7 @@ export function usePasteHandler({
         } else {
           deliverPastedText(pastedText)
           pastePendingRef.current = false
+          returnPendingRef.current = false
           setIsPasting(false)
         }
       })
@@ -217,6 +245,7 @@ export function usePasteHandler({
   function wrappedHandleKeyDown(e: KeyboardEvent): void {
     if (pastePendingRef.current && e.key === 'return') {
       e.preventDefault()
+      returnPendingRef.current = true
       return
     }
     // Usually we get one or two input characters at a time. If we get more
