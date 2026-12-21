@@ -6679,21 +6679,11 @@ export function REPL({
                           })
                         }
                         if (action === 'compact') {
-                          // Summarize on the default Sonnet model, with [1m]
-                          // when the main loop model has 1M context
-                          const { getResumeCompactModel } = await import(
-                            '../utils/model/model.js'
-                          )
-                          void onSubmitRef.current(
-                            '/compact',
-                            {
-                              setCursorOffset: () => {},
-                              clearBuffer: () => {},
-                              resetHistory: () => {},
-                            },
-                            undefined,
-                            { modelOverride: getResumeCompactModel(mainLoopModel) },
-                          )
+                          void onSubmitRef.current('/compact', {
+                            setCursorOffset: () => {},
+                            clearBuffer: () => {},
+                            resetHistory: () => {},
+                          })
                         }
                       }}
                     />
