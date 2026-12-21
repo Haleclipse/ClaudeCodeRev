@@ -4,6 +4,7 @@
  * Must be rendered inside KeybindingSetup to have access to the keybinding context.
  * This component renders nothing - it just registers the cancel keybinding handler.
  */
+import { feature } from 'bun:bundle'
 import { useCallback, useRef } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
@@ -33,6 +34,12 @@ import {
   hasCommandsInQueue,
 } from '../utils/messageQueueManager.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const loopWakeupModule = feature('LOOP_DYNAMIC')
+  ? (require('../utils/loopWakeup.js') as typeof import('../utils/loopWakeup.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
 
 /** Time window in ms during which a second press kills all background agents. */
 const KILL_AGENTS_CONFIRM_WINDOW_MS = 3000
@@ -96,6 +103,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     if (abortSignal !== undefined && !abortSignal.aborted) {
       logEvent('tengu_cancel', cancelProps)
       setToolUseConfirmQueue(() => [])
+      // Aborting the turn also cancels any pending /loop wakeup.
+      if (feature('LOOP_DYNAMIC')) {
+        loopWakeupModule!.cancelAllPendingLoopSessionCrons()
+      }
       onCancel()
       return
     }

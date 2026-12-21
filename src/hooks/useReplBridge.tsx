@@ -49,6 +49,12 @@ import {
 } from '../utils/permissions/permissionSetup.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 
+/* eslint-disable @typescript-eslint/no-require-imports */
+const loopWakeupModule = feature('LOOP_DYNAMIC')
+  ? (require('../utils/loopWakeup.js') as typeof import('../utils/loopWakeup.js'))
+  : null
+/* eslint-enable @typescript-eslint/no-require-imports */
+
 /** How long after a failure before replBridgeEnabled is auto-cleared (stops retries). */
 export const BRIDGE_FAILURE_DISMISS_MS = 10_000
 
@@ -489,6 +495,10 @@ export function useReplBridge(
           onInboundMessage: handleInboundMessage,
           onPermissionResponse: handlePermissionResponse,
           onInterrupt() {
+            // A remote interrupt also cancels any pending /loop wakeup.
+            if (feature('LOOP_DYNAMIC')) {
+              loopWakeupModule!.cancelAllPendingLoopSessionCrons()
+            }
             abortControllerRef.current?.abort()
           },
           onSetModel(model) {

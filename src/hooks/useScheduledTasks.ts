@@ -28,7 +28,7 @@ type Props = {
    * bypass is now a latency nicety, not a starvation fix. The prompt is
    * enqueued at 'later' priority either way and drains between turns.
    */
-  assistantMode?: boolean
+  assistantMode: boolean
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>
 }
 
@@ -55,7 +55,7 @@ const routinesModule: {
  */
 export function useScheduledTasks({
   isLoading,
-  assistantMode = false,
+  assistantMode,
   setMessages,
 }: Props): void {
   // Latest-value ref so the scheduler's isLoading() getter doesn't capture
@@ -129,7 +129,9 @@ export function useScheduledTasks({
           return
         }
         const msg = createScheduledTaskFireMessage(
-          `Running scheduled task (${formatCronFireTime(new Date())})`,
+          task.kind === 'loop'
+            ? `Claude resuming /loop wakeup (${formatCronFireTime(new Date())})`
+            : `Running scheduled task (${formatCronFireTime(new Date())})`,
         )
         setMessages(prev => [...prev, msg])
         enqueueForLead(task.prompt)

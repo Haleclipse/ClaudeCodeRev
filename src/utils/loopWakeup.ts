@@ -6,6 +6,7 @@
 
 import {
   addSessionCronTask,
+  deleteLoopChainStartedAt,
   getLoopChainStartedAt,
   getSessionCronTasks,
   removeSessionCronTasks,
@@ -19,6 +20,7 @@ import {
 } from '../services/analytics/index.js'
 import { getCronJitterConfig } from './cronJitterConfig.js'
 import { PROMPT_CACHE_TTL_MS } from './cronTasks.js'
+import { logForDebugging } from './debug.js'
 
 export const MIN_LOOP_DELAY_SECONDS = 60
 export const MAX_LOOP_DELAY_SECONDS = 3600
@@ -157,4 +159,19 @@ function removePendingLoopWakeups(prompt: string): void {
     .map(t => t.id)
   if (ids.length === 0) return
   removeSessionCronTasks(ids)
+}
+
+/**
+ * Cancel every pending /loop wakeup and drop the chain records for their
+ * prompts. Returns the number of wakeups cancelled.
+ */
+export function cancelAllPendingLoopSessionCrons(): number {
+  const tasks = getSessionCronTasks().filter(t => t.kind === 'loop')
+  if (tasks.length === 0) return 0
+  removeSessionCronTasks(tasks.map(t => t.id))
+  for (const task of tasks) deleteLoopChainStartedAt(task.prompt)
+  logForDebugging(
+    `[loop/dynamic] cancelled ${tasks.length} pending loop wakeup(s) on user abort`,
+  )
+  return tasks.length
 }
