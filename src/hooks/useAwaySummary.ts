@@ -5,7 +5,7 @@ import {
   subscribeTerminalFocus,
 } from '../ink/terminal-focus-state.js'
 // Side-effect import; no visible usage in this build.
-import '../services/sessionState/record.js'
+import '../jobs/record.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logEvent } from '../services/analytics/index.js'
 import { getCacheControl } from '../services/api/claude.js'

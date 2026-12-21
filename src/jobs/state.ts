@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { lazySchema } from '../../utils/lazySchema.js'
+import { lazySchema } from '../utils/lazySchema.js'
 
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
