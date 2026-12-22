@@ -59,6 +59,11 @@ export type RemoteSessionConfig = {
    * session title is never updated. Used by `claude assistant`.
    */
   viewerOnly?: boolean
+  /**
+   * True when `--remote` attached to an existing session; its title is left as
+   * it is.
+   */
+  isAttachToExisting?: boolean
 }
 
 export type RemoteSessionCallbacks = {
@@ -332,6 +337,7 @@ export function createRemoteSessionConfig(
   orgUuid: string,
   hasInitialPrompt = false,
   viewerOnly = false,
+  isAttachToExisting = false,
 ): RemoteSessionConfig {
   return {
     sessionId,
@@ -339,5 +345,6 @@ export function createRemoteSessionConfig(
     orgUuid,
     hasInitialPrompt,
     viewerOnly,
+    isAttachToExisting,
   }
 }

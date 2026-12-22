@@ -508,11 +508,13 @@ export function useRemoteSession({
       // Update the session title after the first message when no initial prompt was provided.
       // This gives the session a meaningful title on claude.ai instead of "Background task".
       // Skip in viewerOnly mode — the remote agent owns the session title.
+      // Skip when attached to an existing session, which already has one.
       if (
         !hasUpdatedTitleRef.current &&
         config &&
         !config.hasInitialPrompt &&
-        !config.viewerOnly
+        !config.viewerOnly &&
+        !config.isAttachToExisting
       ) {
         hasUpdatedTitleRef.current = true
         const sessionId = config.sessionId
