@@ -891,13 +891,14 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
             getAppState: previousGetAppState,
             getToolPermissionContext: previousGetToolPermissionContext,
           } = modifiedContext
+          const getToolPermissionContext = () =>
+            addAllowedToolsToPermissionContext(
+              previousGetToolPermissionContext(),
+              allowedTools,
+            )
           modifiedContext = {
             ...modifiedContext,
-            getToolPermissionContext: () =>
-              addAllowedToolsToPermissionContext(
-                previousGetToolPermissionContext(),
-                allowedTools,
-              ),
+            getToolPermissionContext,
             getAppState() {
               // Use the previous getAppState, not the closure's context.getAppState,
               // to properly chain context modifications
@@ -1048,11 +1049,11 @@ function logSkillActivated(
   const marketplace = pluginInfo
     ? parsePluginIdentifier(pluginInfo.repository).marketplace
     : undefined
-  const canLogNames =
+  const isOfficial =
     source === 'builtin' ||
     source === 'bundled' ||
-    (source === 'plugin' && isOfficialMarketplaceName(marketplace)) ||
-    isToolDetailsLoggingEnabled()
+    (source === 'plugin' && isOfficialMarketplaceName(marketplace))
+  const canLogNames = isOfficial || isToolDetailsLoggingEnabled()
   void logOTelEvent('skill_activated', {
     'skill.name': canLogNames ? skillName : 'custom_skill',
     ...(source && { 'skill.source': source }),

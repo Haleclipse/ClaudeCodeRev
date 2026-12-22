@@ -69,8 +69,7 @@ export const TaskStopTool = buildTool({
       }
     }
 
-    const appState = getAppState()
-    const task = appState.tasks?.[id] as TaskStateBase | undefined
+    const task = getAppState().tasks?.[id] as TaskStateBase | undefined
 
     if (!task) {
       return {

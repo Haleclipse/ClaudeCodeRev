@@ -3857,8 +3857,9 @@ async function run(): Promise<CommanderCommand> {
       // above; initialIsBriefOnly just reads the resulting state.
       const initialIsBriefOnly =
         feature('KAIROS') || feature('KAIROS_BRIEF') ? getUserMsgOptIn() : false
+      const isRemoteOrTeleport = remote !== null || Boolean(teleport)
       const fullRemoteControl =
-        !(remote !== null || Boolean(teleport)) &&
+        !isRemoteOrTeleport &&
         !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
         (remoteControl || getRemoteControlAtStartup() || kairosEnabled)
       let ccrMirrorEnabled = false
