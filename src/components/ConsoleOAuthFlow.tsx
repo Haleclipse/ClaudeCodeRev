@@ -81,7 +81,7 @@ export function ConsoleOAuthFlow({
     forceLoginMethod === 'claudeai'
       ? 'Login method pre-selected: Subscription Plan (Claude Pro/Max)'
       : forceLoginMethod === 'console'
-        ? 'Login method pre-selected: API Usage Billing (Anthropic Console)'
+        ? 'Login method pre-selected: API usage billing (Anthropic Console)'
         : null
 
   const terminal = useTerminalNotification()
