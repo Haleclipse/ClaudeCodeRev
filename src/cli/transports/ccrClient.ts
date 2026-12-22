@@ -7,7 +7,7 @@ import { decodeJwtExpiry } from '../../bridge/jwtUtils.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { logForDiagnosticsNoPII } from '../../utils/diagLogs.js'
 import { errorMessage, getErrnoCode } from '../../utils/errors.js'
-import { createAxiosInstance } from '../../utils/proxy.js'
+import { getProxyFetchOptions } from '../../utils/proxy.js'
 import {
   registerSessionActivityCallback,
   unregisterSessionActivityCallback,
@@ -21,6 +21,7 @@ import type {
   SessionStateValue,
 } from '../../utils/sessionState.js'
 import { sleep } from '../../utils/sleep.js'
+import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import {
   RetryableError,
@@ -41,9 +42,19 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 20_000
  */
 const STREAM_EVENT_FLUSH_INTERVAL_MS = 100
 
-/** Hoisted axios validateStatus callback to avoid per-request closure allocation. */
-function alwaysValidStatus(): boolean {
-  return true
+/** Diagnostic code for a failed request: the errno code, else the error name. */
+function getRequestErrorCode(error: unknown): string | undefined {
+  const code = getErrnoCode(error)
+  if (code) return code
+  if (
+    error &&
+    typeof error === 'object' &&
+    'name' in error &&
+    typeof error.name === 'string'
+  ) {
+    return error.name
+  }
+  return
 }
 
 export type CCRInitFailReason =
@@ -270,7 +281,6 @@ export class CCRClient {
   private currentState: SessionStateValue | null = null
   private readonly sessionBaseUrl: string
   private readonly sessionId: string
-  private readonly http = createAxiosInstance({ keepAlive: true })
 
   // stream_event delay buffer — accumulates content deltas for up to
   // STREAM_EVENT_FLUSH_INTERVAL_MS before enqueueing (reduces POST count
@@ -564,22 +574,22 @@ export class CCRClient {
     if (Object.keys(authHeaders).length === 0) return { ok: false }
 
     try {
-      const response = await this.http[method](
-        `${this.sessionBaseUrl}${path}`,
-        body,
-        {
-          headers: {
-            ...authHeaders,
-            'Content-Type': 'application/json',
-            'anthropic-version': '2023-06-01',
-            'User-Agent': getClaudeCodeUserAgent(),
-          },
-          validateStatus: alwaysValidStatus,
-          timeout,
+      const response = await fetch(`${this.sessionBaseUrl}${path}`, {
+        method: method.toUpperCase(),
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json',
+          'anthropic-version': '2023-06-01',
+          'User-Agent': getClaudeCodeUserAgent(),
         },
-      )
+        body: jsonStringify(body),
+        signal: AbortSignal.timeout(timeout),
+        ...getProxyFetchOptions(),
+      })
+      // The response body is never read
+      void response.body?.cancel()
 
-      if (response.status >= 200 && response.status < 300) {
+      if (response.ok) {
         this.consecutiveAuthFailures = 0
         return { ok: true }
       }
@@ -621,8 +631,8 @@ export class CCRClient {
         status: response.status,
       })
       if (response.status === 429) {
-        const raw = response.headers?.['retry-after']
-        const seconds = typeof raw === 'string' ? parseInt(raw, 10) : NaN
+        const raw = response.headers.get('retry-after')
+        const seconds = raw ? parseInt(raw, 10) : NaN
         if (!isNaN(seconds) && seconds >= 0) {
           return { ok: false, retryAfterMs: seconds * 1000 }
         }
@@ -635,7 +645,7 @@ export class CCRClient {
       logForDiagnosticsNoPII('warn', 'cli_worker_request_error', {
         method,
         path,
-        error_code: getErrnoCode(error),
+        error_code: getRequestErrorCode(error),
       })
       return { ok: false }
     }
@@ -918,17 +928,20 @@ export class CCRClient {
     context: string,
   ): Promise<T | null> {
     for (let attempt = 1; attempt <= 10; attempt++) {
-      let response
+      let response: Response
       try {
-        response = await this.http.get<T>(url, {
+        response = await fetch(url, {
           headers: {
             ...authHeaders,
             'anthropic-version': '2023-06-01',
             'User-Agent': getClaudeCodeUserAgent(),
           },
-          validateStatus: alwaysValidStatus,
-          timeout: 30_000,
+          signal: AbortSignal.timeout(30_000),
+          ...getProxyFetchOptions(),
         })
+        if (response.ok) {
+          return (await response.json()) as T
+        }
       } catch (error) {
         logForDebugging(
           `CCRClient: GET ${url} failed (attempt ${attempt}/10): ${errorMessage(error)}`,
@@ -942,9 +955,7 @@ export class CCRClient {
         continue
       }
 
-      if (response.status >= 200 && response.status < 300) {
-        return response.data
-      }
+      void response.body?.cancel()
       if (response.status === 409) {
         this.handleEpochMismatch()
       }
