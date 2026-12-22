@@ -3660,7 +3660,7 @@ export function parseElicitationHookOutput(
   }
 
   try {
-    const parsed = hookJSONOutputSchema().parse(JSON.parse(trimmed))
+    const parsed = hookJSONOutputSchema().parse(jsonParse(trimmed))
     if (isAsyncHookJSONOutput(parsed)) {
       return {}
     }
