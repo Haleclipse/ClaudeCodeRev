@@ -6,6 +6,7 @@ import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { MCPRemoteServerMenu } from '../../components/mcp/MCPRemoteServerMenu.js'
 import { MCPStdioServerMenu } from '../../components/mcp/MCPStdioServerMenu.js'
 import { MCPToolDetailView } from '../../components/mcp/MCPToolDetailView.js'
@@ -102,9 +103,9 @@ import { PluginOptionsFlow } from './PluginOptionsFlow.js'
 import type { ViewState as ParentViewState } from './types.js'
 import { UnifiedInstalledCell } from './UnifiedInstalledCell.js'
 import {
-  isDisabledItem,
+  buildUnifiedRows,
   isSelectableRow,
-  needsAttention,
+  type PluginListRow,
 } from './unifiedItemFilters.js'
 import type { UnifiedInstalledItem } from './unifiedTypes.js'
 import { usePagination } from './usePagination.js'
@@ -164,17 +165,6 @@ type PluginState = {
   pendingEnable?: boolean // Toggle enable/disable
   pendingUpdate?: boolean // Marked for update
 }
-
-type PluginListRow =
-  | { kind: 'spacer' }
-  | { kind: 'section-header'; section: 'attention' | 'favorites' }
-  | { kind: 'scope-header'; scope: string }
-  | {
-      kind: 'item'
-      section: 'attention' | 'favorites' | 'main' | 'disabled'
-      item: UnifiedInstalledItem
-    }
-  | { kind: 'disabled-header'; count: number }
 
 function getScopeLabel(scope: string): string {
   switch (scope) {
@@ -627,7 +617,7 @@ export function ManagePlugins({
   const toggleMcpServer = useMcpToggleEnabled()
 
   // Handle escape to go back - viewState-dependent navigation
-  const handleBack = React.useCallback(() => {
+  const handleBack = useCallback(() => {
     if (viewState === 'plugin-details') {
       setViewState('plugin-list')
       setSelectedPlugin(null)
@@ -1017,74 +1007,15 @@ export function ManagePlugins({
 
   const [showDisabled, setShowDisabled] = useState(false)
 
-  // Rows of the Installed list: while searching, a flat list of matches
-  // (name or description); otherwise sections: needs attention, favorites,
-  // the main list grouped by scope, and a collapsible disabled section.
-  // Spacer, section-header and scope-header rows are not selectable.
-  const rows = useMemo<PluginListRow[]>(() => {
-    if (searchQuery) {
-      const lowerQuery = searchQuery.toLowerCase()
-      return unifiedItems
-        .filter(
-          item =>
-            item.name.toLowerCase().includes(lowerQuery) ||
-            ('description' in item &&
-              item.description?.toLowerCase().includes(lowerQuery)),
-        )
-        .map(item => ({ kind: 'item', section: 'main', item }))
-    }
-    const result: PluginListRow[] = []
-    let last: {
-      section: 'attention' | 'favorites' | 'main' | 'disabled'
-      item: UnifiedInstalledItem
-    } | null = null
-    const push = (
-      section: 'attention' | 'favorites' | 'main' | 'disabled',
-      item: UnifiedInstalledItem,
-    ) => {
-      const sectionChanged = last?.section !== section
-      if (sectionChanged) {
-        if (result.length > 0 && result.at(-1)?.kind !== 'disabled-header') {
-          result.push({ kind: 'spacer' })
-        }
-        if (section === 'attention' || section === 'favorites') {
-          result.push({ kind: 'section-header', section })
-        }
-      }
-      if (
-        (section === 'main' || section === 'disabled') &&
-        (sectionChanged || last?.item.scope !== item.scope)
-      ) {
-        if (!sectionChanged) result.push({ kind: 'spacer' })
-        result.push({ kind: 'scope-header', scope: item.scope })
-      }
-      const followsPlugin = !sectionChanged && last?.item.type === 'plugin'
-      const placed =
-        item.type === 'mcp' && item.indented && !followsPlugin
-          ? { ...item, indented: false }
-          : item
-      result.push({ kind: 'item', section, item: placed })
-      last = { section, item: placed }
-    }
-    for (const item of unifiedItems) {
-      if (needsAttention(item)) push('attention', item)
-    }
-    for (const item of unifiedItems) {
-      if (favoriteIds.has(item.id)) push('favorites', item)
-    }
-    for (const item of unifiedItems) {
-      if (!isDisabledItem(item)) push('main', item)
-    }
-    const disabledItems = unifiedItems.filter(isDisabledItem)
-    if (disabledItems.length > 0) {
-      if (result.length > 0) result.push({ kind: 'spacer' })
-      result.push({ kind: 'disabled-header', count: disabledItems.length })
-      if (showDisabled) {
-        for (const item of disabledItems) push('disabled', item)
-      }
-    }
-    return result
-  }, [unifiedItems, searchQuery, favoriteIds, showDisabled])
+  const rows = useMemo(
+    () =>
+      buildUnifiedRows(unifiedItems, {
+        searchQuery,
+        favoriteIds,
+        showDisabled,
+      }),
+    [unifiedItems, searchQuery, favoriteIds, showDisabled],
+  )
 
   // Nearest selectable row from `from` in the given direction, or -1
   const findSelectableIndex = useCallback(
@@ -1111,12 +1042,18 @@ export function ManagePlugins({
     const pending = pendingSelectionRef.current
     if (pending) {
       pendingSelectionRef.current = null
-      const index = rows.findIndex(
+      let index = rows.findIndex(
         row =>
           row.kind === 'item' &&
           row.section === pending.section &&
           row.item.id === pending.id,
       )
+      // The item may have moved to another section
+      if (index === -1) {
+        index = rows.findIndex(
+          row => row.kind === 'item' && row.item.id === pending.id,
+        )
+      }
       if (index !== -1) {
         setSelectedIndex(index)
         return
@@ -1540,7 +1477,7 @@ export function ManagePlugins({
   }, [viewState, selectedPlugin])
 
   // Handle toggle enable/disable
-  const handleToggle = React.useCallback(() => {
+  const handleToggle = useCallback(() => {
     const row = rows[selectedIndex]
     if (!isSelectableRow(row)) return
     if (row.kind === 'disabled-header') {
@@ -1603,7 +1540,7 @@ export function ManagePlugins({
   ])
 
   // Handle accept (Enter) in plugin-list
-  const handleAccept = React.useCallback(() => {
+  const handleAccept = useCallback(() => {
     const row = rows[selectedIndex]
     if (!isSelectableRow(row)) return
     if (row.kind === 'disabled-header') {
@@ -1680,7 +1617,7 @@ export function ManagePlugins({
     },
   )
 
-  const handleFavorite = React.useCallback(() => {
+  const handleFavorite = useCallback(() => {
     const row = rows[selectedIndex]
     if (row?.kind !== 'item') return
     pendingSelectionRef.current = { section: row.section, id: row.item.id }
@@ -1696,7 +1633,7 @@ export function ManagePlugins({
   )
 
   // Handle dismiss action in flagged-detail view
-  const handleFlaggedDismiss = React.useCallback(() => {
+  const handleFlaggedDismiss = useCallback(() => {
     if (typeof viewState !== 'object' || viewState.type !== 'flagged-detail')
       return
     void removeFlaggedPlugin(viewState.plugin.id)
@@ -1713,7 +1650,7 @@ export function ManagePlugins({
   )
 
   // Build details menu items (needed for navigation)
-  const detailsMenuItems = React.useMemo(() => {
+  const detailsMenuItems = useMemo(() => {
     if (viewState !== 'plugin-details' || !selectedPlugin) return []
 
     const mergedSettings = getSettings_DEPRECATED()
@@ -2083,7 +2020,7 @@ export function ManagePlugins({
   }
 
   // Reset selection when search query changes
-  React.useEffect(() => {
+  useEffect(() => {
     setSelectedIndex(0)
   }, [searchQuery])
 
@@ -2422,10 +2359,16 @@ export function ManagePlugins({
           {isProcessing ? (
             <Text dimColor>Uninstalling…</Text>
           ) : (
-            <Text>
-              <Text bold>y</Text> to delete · <Text bold>n</Text> to keep ·{' '}
-              <Text bold>esc</Text> to cancel
-            </Text>
+            <Byline>
+              <KeyboardShortcutHint chord="y" action="delete" bold />
+              <KeyboardShortcutHint chord="n" action="keep" bold />
+              <KeyboardShortcutHint
+                chord="escape"
+                action="cancel"
+                bold
+                format={{ keyCase: 'lower' }}
+              />
+            </Byline>
           )}
         </Box>
       </Box>
