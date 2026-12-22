@@ -602,9 +602,54 @@ export function ScrollKeybindingHandler({
   )
 
   // Keyboard selection extension (shift+arrows / shift+home/end by default).
-  // Without a selection the key is not consumed.
+  // Without a selection the key is not consumed. Shift+up/down with the focus
+  // already on the viewport edge scrolls the ScrollBox by one row instead
+  // (only when the anchor is inside the viewport).
   function extendSelection(move: FocusMove): false | void {
     if (!selection.hasSelection()) return false
+    if (move === 'up' || move === 'down') {
+      const s = scrollRef.current
+      const sel = selection.getState()
+      if (s && sel?.anchor && sel.focus) {
+        const top = s.getViewportTop()
+        const bottom = top + s.getViewportHeight() - 1
+        const anchorVisible =
+          sel.anchor.row >= top && sel.anchor.row <= bottom
+        const atTop = anchorVisible && move === 'up' && sel.focus.row <= top
+        const atBottom =
+          anchorVisible && move === 'down' && sel.focus.row >= bottom
+        if (atTop || atBottom) {
+          const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
+          const canScroll = atTop ? s.getScrollTop() > 0 : s.getScrollTop() < max
+          // Wait for an earlier scroll to drain: until then the screen still
+          // holds the old rows.
+          if (s.getPendingDelta() === 0 && canScroll) {
+            // Rows captured on the side being scrolled toward are about to
+            // come back on screen, so drop the accumulated text.
+            if (
+              (atTop ? sel.scrolledOffAbove : sel.scrolledOffBelow).length > 0
+            ) {
+              sel.scrolledOffAbove = []
+              sel.scrolledOffBelow = []
+              sel.scrolledOffAboveSW = []
+              sel.scrolledOffBelowSW = []
+              sel.virtualAnchorRow = undefined
+            }
+            if (atTop) {
+              selection.captureScrolledRows(bottom, bottom, 'below')
+              selection.shiftAnchor(1, top, bottom)
+              s.scrollBy(-1)
+            } else {
+              selection.captureScrolledRows(top, top, 'above')
+              selection.shiftAnchor(-1, top, bottom)
+              s.scrollBy(1)
+            }
+            onScroll?.(false, s)
+          }
+          return
+        }
+      }
+    }
     selection.moveFocus(move)
   }
   useKeybindings(

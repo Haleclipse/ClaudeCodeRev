@@ -58,6 +58,7 @@ import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { usePromptSuggestion } from '../../hooks/usePromptSuggestion.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useTypeahead } from '../../hooks/useTypeahead.js'
+import { useSelection } from '../../ink/hooks/use-selection.js'
 import instances from '../../ink/instances.js'
 import type { BorderTextOptions } from '../../ink/render-border.js'
 import { stringWidth } from '../../ink/stringWidth.js'
@@ -2407,11 +2408,20 @@ function PromptInput({
   })
 
   // Shift+↑ enters message-actions cursor. Separate isActive so ctrl+r search
-  // doesn't leave stale isSearchingHistory on cursor-exit remount.
-  useKeybinding('chat:messageActions', () => onMessageActionsEnter?.(), {
-    context: 'Chat',
-    isActive: !isModalOverlayActive && !isSearchingHistory,
-  })
+  // doesn't leave stale isSearchingHistory on cursor-exit remount. With a text
+  // selection the key is not consumed, leaving it to selection extension.
+  const selection = useSelection()
+  useKeybinding(
+    'chat:messageActions',
+    () => {
+      if (selection.hasSelection()) return false
+      onMessageActionsEnter?.()
+    },
+    {
+      context: 'Chat',
+      isActive: !isModalOverlayActive && !isSearchingHistory,
+    },
+  )
 
   // Fast mode keybinding is only active when fast mode is enabled and available
   useKeybinding('chat:fastMode', handleFastModePicker, {
