@@ -1,10 +1,11 @@
-// React hook for hold-to-talk voice input using Anthropic voice_stream STT.
+// React hook for hold-to-talk and tap-to-toggle voice input using Anthropic
+// voice_stream STT.
 //
-// Hold the keybinding to record; release to stop and submit.  Auto-repeat
-// key events reset an internal timer — when no keypress arrives within
-// RELEASE_TIMEOUT_MS the recording stops automatically.  Uses the native
-// audio module (macOS) or SoX for recording, and Anthropic's voice_stream
-// endpoint (conversation_engine) for STT.
+// In hold mode, hold the keybinding to record; release to stop and submit.
+// Auto-repeat key events reset an internal timer — when no keypress arrives
+// within RELEASE_TIMEOUT_MS the recording stops automatically.  Uses the
+// native audio module (macOS) or SoX for recording, and Anthropic's
+// voice_stream endpoint (conversation_engine) for STT.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSetVoiceState } from '../context/voice.js'
@@ -181,6 +182,11 @@ export const FIRST_PRESS_FALLBACK_MS = 2000
 // the next focus cycle (blur → refocus).
 const FOCUS_SILENCE_TIMEOUT_MS = 5_000
 
+// Tap mode: finish the recording after this long without any transcript.
+const TAP_SILENCE_TIMEOUT_MS = 15_000
+// Tap mode: longest a single recording can last.
+const TAP_MAX_DURATION_MS = 120_000
+
 // Number of bars shown in the recording waveform visualizer.
 const AUDIO_LEVEL_BARS = 16
 
@@ -227,7 +233,7 @@ export function useVoice({
   // True when the current recording session was started by terminal focus
   // (not by a keypress). Focus-driven sessions end on blur, not key release.
   const focusTriggeredRef = useRef(false)
-  // Tap-mode session state; tap mode is gated off in this build.
+  // Tap-mode session state.
   const tapActiveRef = useRef(false)
   // Timer that tears down the session after prolonged silence in focus mode.
   const focusSilenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -597,10 +603,45 @@ export function useVoice({
     )
   }
 
-  // Tap-mode timers; no-ops while tap mode is gated off.
-  function armTapTimer(): void {}
+  // ── Tap-mode timers ────────────────────────────────────────────────
+  // armTapTimer (re)starts the silence timeout of a tap session, and each
+  // transcript resets it. armTapStopTimer caps the length of the session.
+  function armTapTimer(): void {
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current)
+    }
+    tapTimerRef.current = setTimeout(
+      (tapTimerRef, stateRef, tapActiveRef, finishRecording) => {
+        tapTimerRef.current = null
+        if (stateRef.current === 'recording' && tapActiveRef.current) {
+          logForDebugging('[voice] Toggle silence timeout — auto-finishing')
+          finishRecording()
+        }
+      },
+      TAP_SILENCE_TIMEOUT_MS,
+      tapTimerRef,
+      stateRef,
+      tapActiveRef,
+      finishRecording,
+    )
+  }
 
-  function armTapStopTimer(): void {}
+  function armTapStopTimer(): void {
+    tapStopTimerRef.current = setTimeout(
+      (tapStopTimerRef, stateRef, tapActiveRef, finishRecording) => {
+        tapStopTimerRef.current = null
+        if (stateRef.current === 'recording' && tapActiveRef.current) {
+          logForDebugging('[voice] Toggle max-duration cap — auto-finishing')
+          finishRecording()
+        }
+      },
+      TAP_MAX_DURATION_MS,
+      tapStopTimerRef,
+      stateRef,
+      tapActiveRef,
+      finishRecording,
+    )
+  }
 
   // ── Focus-driven recording ──────────────────────────────────────────
   // In focus mode, start recording when the terminal gains focus and
@@ -837,7 +878,10 @@ export function useVoice({
                 // User is actively speaking — reset the silence timer.
                 armFocusSilenceTimer()
               } else {
-                // Hold-to-talk: accumulate final transcripts separated by spaces
+                if (tapActiveRef.current) {
+                  armTapTimer()
+                }
+                // Hold and tap: accumulate final transcripts separated by spaces
                 if (accumulatedRef.current) {
                   accumulatedRef.current += ' '
                 }
@@ -859,6 +903,8 @@ export function useVoice({
               // active speech and tears down the session.
               if (focusTriggeredRef.current) {
                 armFocusSilenceTimer()
+              } else if (tapActiveRef.current) {
+                armTapTimer()
               }
               // Show accumulated finals + current interim as live preview
               const interim = text.trim()
@@ -1043,10 +1089,11 @@ export function useVoice({
     void getVoiceKeyterms().then(attemptConnect)
   }
 
-  // ── Hold-to-talk handler ────────────────────────────────────────────
-  // Called on every keypress (including terminal auto-repeats while
-  // the key is held).  A gap longer than RELEASE_TIMEOUT_MS between
-  // events is interpreted as key release.
+  // ── Keypress handler ────────────────────────────────────────────────
+  // In tap mode one press starts recording and the next one finishes it.
+  // In hold mode it is called on every keypress (including terminal
+  // auto-repeats while the key is held).  A gap longer than
+  // RELEASE_TIMEOUT_MS between events is interpreted as key release.
   //
   // Recording starts immediately on the first keypress to eliminate
   // startup delay.  The release timer is only armed after auto-repeat
@@ -1079,6 +1126,20 @@ export function useVoice({
 
       // Ignore keypresses while processing
       if (currentState === 'processing') {
+        return
+      }
+
+      if (mode === 'tap') {
+        if (currentState === 'idle') {
+          logForDebugging('[voice] toggle: starting recording')
+          tapActiveRef.current = true
+          void startRecordingSession()
+          armTapTimer()
+          armTapStopTimer()
+        } else if (currentState === 'recording') {
+          logForDebugging('[voice] toggle: finishing recording')
+          finishRecording()
+        }
         return
       }
 

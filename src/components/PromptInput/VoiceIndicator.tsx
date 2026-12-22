@@ -1,7 +1,9 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
+import { BLACK_CIRCLE } from '../../constants/figures.js'
 import { useSettings } from '../../hooks/useSettings.js'
 import { Box, Text, useAnimationFrame } from '../../ink.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import { interpolateColor, toRGBColor } from '../Spinner/utils.js'
 
 type Props = {
@@ -20,10 +22,17 @@ export function VoiceIndicator(props: Props): React.ReactNode {
 }
 
 function VoiceIndicatorImpl({ voiceState }: Props): React.ReactNode {
-  // Not memoized by the React Compiler, matching the official build
-  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const voiceMode = useAppState(s => s.settings.voice?.mode ?? 'hold')
   switch (voiceState) {
     case 'recording':
+      if (voiceMode === 'tap') {
+        return (
+          <Text>
+            <Text color="error">{BLACK_CIRCLE} REC</Text>
+            <Text dimColor> · tap to send</Text>
+          </Text>
+        )
+      }
       return <Text dimColor>listening…</Text>
     case 'processing':
       return <ProcessingShimmer />

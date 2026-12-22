@@ -12,8 +12,15 @@ import { isVoiceModeEnabled } from '../../voice/voiceModeEnabled.js'
 
 type VoiceModeArg = 'hold' | 'tap' | 'off' | 'invalid'
 
-function parseVoiceModeArg(_args: string): VoiceModeArg | undefined {
-  return undefined
+function parseVoiceModeArg(args: string): VoiceModeArg | undefined {
+  const mode = args.trim().toLowerCase()
+  if (mode === '') {
+    return undefined
+  }
+  if (mode === 'hold' || mode === 'tap' || mode === 'off') {
+    return mode
+  }
+  return 'invalid'
 }
 
 const LANG_HINT_MAX_SHOWS = 2
@@ -144,8 +151,11 @@ export const call: LocalCommandCall = async args => {
     }
   }
   logEvent('tengu_voice_toggled', { enabled: true, tap_mode: mode === 'tap' })
-  const usage = `Hold ${getShortcutDisplay('voice:pushToTalk', 'Chat', 'Space')} to record.`
-  const modeNote = ''
+  const key = getShortcutDisplay('voice:pushToTalk', 'Chat', 'Space')
+  const usage =
+    mode === 'tap'
+      ? `Tap ${key} (with input empty) to start, tap again to send.`
+      : `Hold ${key} to record.`
   const stt = normalizeLanguageForSTT(currentSettings.language)
   const cfg = getGlobalConfig()
   // Reset the hint counter whenever the resolved STT language changes
@@ -168,6 +178,6 @@ export const call: LocalCommandCall = async args => {
   }
   return {
     type: 'text' as const,
-    value: `Voice mode enabled${modeNote}. ${usage}${langNote}`,
+    value: `Voice mode enabled (${mode}). ${usage}${langNote}`,
   }
 }
