@@ -5,6 +5,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
+import { mcpInfoFromString } from '../../services/mcp/mcpStringUtils.js'
 import {
   buildTool,
   findToolByName,
@@ -133,22 +134,24 @@ function buildSearchResult(
  */
 function parseToolName(tool: Tool): {
   parts: string[]
+  /** Server and tool names kept whole (the full name for non-MCP tools) */
+  coarseParts: string[]
   full: string
   isMcp: boolean
 } {
   const name = tool.name
   // Check if it's an MCP tool: prefer mcpInfo, fall back to the mcp__ prefix
-  const mcpSegments = tool.mcpInfo
-    ? [tool.mcpInfo.serverName, tool.mcpInfo.toolName]
-    : name.startsWith('mcp__')
-      ? name.replace(/^mcp__/, '').split('__')
-      : undefined
-  if (mcpSegments) {
-    const parts = mcpSegments
-      .flatMap(segment => segment.toLowerCase().split(/[\s_.]+/))
+  const mcpInfo = tool.mcpInfo ?? mcpInfoFromString(name)
+  if (mcpInfo) {
+    const coarseParts = [mcpInfo.serverName, mcpInfo.toolName]
+      .filter((segment): segment is string => Boolean(segment))
+      .map(segment => segment.toLowerCase())
+    const parts = coarseParts
+      .flatMap(segment => segment.split(/[\s_.]+/))
       .filter(Boolean)
     return {
       parts,
+      coarseParts,
       full: parts.join(' '),
       isMcp: true,
     }
@@ -164,6 +167,7 @@ function parseToolName(tool: Tool): {
 
   return {
     parts,
+    coarseParts: [name.toLowerCase()],
     full: parts.join(' '),
     isMcp: false,
   }
@@ -255,6 +259,8 @@ async function searchToolsWithKeywords(
           return (
             parsed.parts.includes(term) ||
             parsed.parts.some(part => part.includes(term)) ||
+            parsed.coarseParts.includes(term) ||
+            parsed.coarseParts.some(part => part.includes(term)) ||
             pattern.test(descNormalized) ||
             (hintNormalized && pattern.test(hintNormalized))
           )
@@ -281,6 +287,13 @@ async function searchToolsWithKeywords(
           score += parsed.isMcp ? 12 : 10
         } else if (parsed.parts.some(part => part.includes(term))) {
           score += parsed.isMcp ? 6 : 5
+        }
+
+        // Unsplit name match, scored on top of the part match
+        if (parsed.coarseParts.includes(term)) {
+          score += parsed.isMcp ? 12 : 10
+        } else if (parsed.coarseParts.some(part => part.includes(term))) {
+          score += parsed.isMcp ? 4 : 3
         }
 
         // Full name fallback (for edge cases)
