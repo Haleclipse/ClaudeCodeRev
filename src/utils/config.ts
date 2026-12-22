@@ -70,7 +70,7 @@ export interface HistoryEntry {
   pastedContents: Record<number, PastedContent>
 }
 
-export type ReleaseChannel = 'stable' | 'latest'
+export type ReleaseChannel = 'stable' | 'latest' | 'rc'
 
 export type ProjectConfig = {
   allowedTools: string[]

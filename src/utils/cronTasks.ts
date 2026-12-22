@@ -67,6 +67,8 @@ export type CronTask = {
    * REPL's. Never written to disk (teammate crons are always session-only).
    */
   agentId?: string
+  /** 'loop' on the wakeup tasks scheduled by loopWakeup.ts. */
+  kind?: 'loop'
 }
 
 type CronFile = { tasks: CronTask[] }
