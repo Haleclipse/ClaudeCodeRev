@@ -584,6 +584,7 @@ export async function logContextMetrics(
   logEvent('tengu_context_size', {
     git_status_size: gitStatusSize,
     claude_md_size: claudeMdSize,
+    has_user_email: Boolean(userContext.userEmail),
     total_context_size: totalContextSize,
     project_file_count_rounded: fileCount,
     mcp_tools_count: mcpToolsCount,
