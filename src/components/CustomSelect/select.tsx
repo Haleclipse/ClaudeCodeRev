@@ -1,8 +1,8 @@
 import figures from 'figures'
 import React, { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { DOMElement } from '../../ink/dom.js'
-import { getFocusManager } from '../../ink/focus.js'
 import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
+import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Ansi, Box, Text } from '../../ink.js'
 import { count } from '../../utils/array.js'
@@ -303,11 +303,9 @@ export function Select<T>({
   })
 
   const containerRef = useRef<DOMElement>(null)
-  // Take keyboard focus on mount and whenever the select becomes enabled
-  useEffect(() => {
-    if (!isDisabled && containerRef.current)
-      getFocusManager(containerRef.current).focus(containerRef.current)
-  }, [isDisabled])
+  // Take keyboard focus on mount and whenever the select becomes enabled, and
+  // hold on to it while enabled
+  useKeepFocus(containerRef, !isDisabled)
 
   const styles = {
     container: () => ({

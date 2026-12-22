@@ -1,7 +1,7 @@
 import figures from 'figures'
-import React, { useEffect, useRef } from 'react'
+import React, { useRef } from 'react'
 import type { DOMElement } from '../../ink/dom.js'
-import { getFocusManager } from '../../ink/focus.js'
+import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
 import { Box, Text } from '../../ink.js'
 import type { PastedContent } from '../../utils/config.js'
 import type { ImageDimensions } from '../../utils/imageResizer.js'
@@ -105,11 +105,9 @@ export function SelectMulti<T>({
   })
 
   const containerRef = useRef<DOMElement>(null)
-  // Take keyboard focus on mount and whenever the select becomes enabled
-  useEffect(() => {
-    if (!isDisabled && containerRef.current)
-      getFocusManager(containerRef.current).focus(containerRef.current)
-  }, [isDisabled])
+  // Take keyboard focus on mount and whenever the select becomes enabled, and
+  // hold on to it while enabled
+  useKeepFocus(containerRef, !isDisabled)
 
   const maxIndexWidth = options.length.toString().length
 

@@ -2,8 +2,8 @@ import React, { useEffect, useRef } from 'react'
 import { renderPlaceholder } from '../hooks/renderPlaceholder.js'
 import { usePasteHandler } from '../hooks/usePasteHandler.js'
 import type { DOMElement } from '../ink/dom.js'
-import { getFocusManager } from '../ink/focus.js'
 import { useDeclaredCursor } from '../ink/hooks/use-declared-cursor.js'
+import { useKeepFocus } from '../ink/hooks/use-keep-focus.js'
 import { Ansi, Box, Text } from '../ink.js'
 import type {
   BaseInputState,
@@ -72,36 +72,15 @@ export function BaseTextInput({
 
   // Notify parent when paste state changes
   const { onIsPastingChange } = props
-  React.useEffect(() => {
+  useEffect(() => {
     if (onIsPastingChange) {
       onIsPastingChange(isPasting)
     }
   }, [isPasting, onIsPastingChange])
 
-  // Take focus whenever the input becomes focused
+  // Take focus whenever the input becomes focused, and hold on to it
   const isFocused = props.focus !== false
-  useEffect(() => {
-    if (!isFocused || !boxRef.current) return
-    const focusManager = getFocusManager(boxRef.current)
-    focusManager.focus(boxRef.current)
-    // Take focus back when it is lost (or lands on an ancestor of this input)
-    return focusManager.subscribe(() => {
-      const box = boxRef.current
-      if (!box || focusManager.activeElement === box) return
-      if (!focusManager.activeElement) {
-        focusManager.focus(box)
-        return
-      }
-      let node = box.parentNode
-      while (node) {
-        if (node === focusManager.activeElement) {
-          focusManager.focus(box)
-          return
-        }
-        node = node.parentNode
-      }
-    })
-  }, [isFocused])
+  useKeepFocus(boxRef, isFocused)
 
   const { showPlaceholder, renderedPlaceholder } = renderPlaceholder({
     placeholder: props.placeholder,
