@@ -215,6 +215,14 @@ export function useTextInput({
   function killToLineStart(): Cursor {
     const { cursor: newCursor, killed } = cursor.deleteToLineStart()
     killRing.dispatch({ type: 'kill', text: killed, direction: 'prepend' })
+    if (killed.length >= 3) {
+      addNotification({
+        key: 'kill-paste-hint',
+        text: 'Ctrl+Y to paste deleted text',
+        priority: 'immediate',
+        timeoutMs: 5000,
+      })
+    }
     return newCursor
   }
 
@@ -376,12 +384,13 @@ export function useTextInput({
   // Returns the next cursor, or undefined when the key is not handled here.
   // `text` is the (possibly filtered) key text to insert.
   function mapKeyDown(e: KeyboardEvent, text: string): Cursor | undefined {
-    switch (e.key) {
+    switch (e.name) {
       case 'escape':
         if (disableEscapeDoublePress) return
         handleEscape()
         return cursor
       case 'left':
+        if (e.superKey) return cursor.startOfLine()
         if (e.ctrl || e.meta || e.fn) return cursor.prevWord()
         if (onLeftArrowOnEmpty && !e.shift && cursor.text === '') {
           onLeftArrowOnEmpty()
@@ -389,6 +398,7 @@ export function useTextInput({
         }
         return cursor.left()
       case 'right':
+        if (e.superKey) return cursor.endOfLine()
         if (e.ctrl || e.meta || e.fn) return cursor.nextWord()
         return cursor.right()
       case 'up':
@@ -429,7 +439,7 @@ export function useTextInput({
     }
     if (e.ctrl) return handleCtrl(e.key) as Cursor | undefined
     if (e.meta) return handleMeta(e.key) as Cursor | undefined
-    if (IGNORED_KEYDOWN_KEYS.has(e.key)) return
+    if (IGNORED_KEYDOWN_KEYS.has(e.name)) return
     if (text.length === 0) return
     if (cursor.isAtStart() && isInputModeCharacter(text)) {
       return cursor.insert(text).left()

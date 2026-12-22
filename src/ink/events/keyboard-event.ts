@@ -54,7 +54,14 @@ function keyFromParsed(parsed: ParsedKey): string {
   // Special keys (arrows, F-keys, return, tab, escape, etc.): sequence is
   // either an escape sequence (\x1b[B) or a control byte (\r, \t), so use
   // the parsed name. Browsers report e.key === 'ArrowDown'.
-  if (name) return name
+  if (name) {
+    // Shift+letter reported through an escape sequence (CSI u) is named by
+    // the lowercase letter.
+    if (parsed.shift && name.length === 1 && name >= 'a' && name <= 'z') {
+      return name.toUpperCase()
+    }
+    return name
+  }
 
   // Unnamed escape sequences and SGR mouse fragments (ESC-less, run
   // together, or missing the final M/m) have no key.

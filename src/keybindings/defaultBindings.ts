@@ -75,11 +75,14 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       up: 'history:previous',
       down: 'history:next',
       // Editing shortcuts (defined here, migration in progress)
-      // Undo has two bindings to support different terminal behaviors:
+      // Undo has several bindings to support different terminal behaviors:
       // - ctrl+_ for legacy terminals (send \x1f control char)
-      // - ctrl+shift+- for Kitty protocol (sends physical key with modifiers)
+      // - ctrl+-, ctrl+shift+- and ctrl+shift+_ for Kitty protocol (sends
+      //   physical key with modifiers)
       'ctrl+_': 'chat:undo',
+      'ctrl+-': 'chat:undo',
       'ctrl+shift+-': 'chat:undo',
+      'ctrl+shift+_': 'chat:undo',
       // ctrl+x ctrl+e is the readline-native edit-and-execute-command binding.
       'ctrl+x ctrl+e': 'chat:externalEditor',
       'ctrl+g': 'chat:externalEditor',
@@ -131,6 +134,8 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       w: 'settings:periodWeek',
       // Toggle the skills menu between source order and estimated-token order
       t: 'settings:sortByTokens',
+      'ctrl+u': 'scroll:halfPageUp',
+      'ctrl+d': 'scroll:halfPageDown',
     },
   },
   {
@@ -360,6 +365,10 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       k: 'select:previous',
       'ctrl+n': 'select:next',
       'ctrl+p': 'select:previous',
+      pageup: 'select:pageUp',
+      pagedown: 'select:pageDown',
+      home: 'select:first',
+      end: 'select:last',
       enter: 'select:accept',
       escape: 'select:cancel',
     },
