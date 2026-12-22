@@ -5260,8 +5260,8 @@ async function run(): Promise<CommanderCommand> {
   )
   program.addOption(
     new Option(
-      '--remote [description]',
-      'Create a remote session with the given description',
+      '--remote [description|session_id|url]',
+      'Create a remote session with the given description, or attach to an existing one by session ID or claude.ai/code URL',
     ).hideHelp(),
   )
   if (feature('BRIDGE_MODE')) {
