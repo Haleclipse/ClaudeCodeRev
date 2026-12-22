@@ -96,6 +96,11 @@ function formatPathLink(filePath: string): string {
   return `\x1b]8;;${fileUrl}\x07${filePath}\x1b]8;;\x07`
 }
 
+// Appended to the setup messages; always empty in this build.
+function getSetupMessageSuffix(): string {
+  return ''
+}
+
 export function shouldOfferTerminalSetup(): boolean {
   // iTerm2, WezTerm, Ghostty, Kitty, and Warp natively support CSI u / Kitty
   // keyboard protocol, which Claude Code already parses. No setup needed for
@@ -190,7 +195,7 @@ export async function call(
   if (env.terminal && env.terminal in NATIVE_CSIU_TERMINALS) {
     const message = `Shift+Enter is natively supported in ${NATIVE_CSIU_TERMINALS[env.terminal]}.
 
-No configuration needed. Just use Shift+Enter to add newlines.`
+No configuration needed. Just use Shift+Enter to add newlines.${getSetupMessageSuffix()}`
     onDone(message)
     return null
   }
@@ -222,13 +227,13 @@ ${platformTerminals}   • IDE: VSCode, Cursor, Windsurf, Zed
    • Other: Alacritty
 3. Return to tmux/screen - settings will persist
 
-${chalk.dim('Note: iTerm2, WezTerm, Ghostty, Kitty, and Warp support Shift+Enter natively.')}`
+${chalk.dim('Note: iTerm2, WezTerm, Ghostty, Kitty, and Warp support Shift+Enter natively.')}${getSetupMessageSuffix()}`
     onDone(message)
     return null
   }
 
   const result = await setupTerminal(context.options.theme)
-  onDone(result)
+  onDone(result + getSetupMessageSuffix())
   return null
 }
 
