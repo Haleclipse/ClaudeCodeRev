@@ -32,7 +32,6 @@ import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import type { Tool, ToolPermissionContext, Tools } from '../Tool.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
-import { BRIEF_TOOL_NAME } from '../tools/BriefTool/prompt.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../tools/ExitPlanModeTool/constants.js'
 import { TASK_OUTPUT_TOOL_NAME } from '../tools/TaskOutputTool/constants.js'
 import type { Message } from '../types/message.js'
@@ -710,20 +709,44 @@ export function normalizeToolInput<T extends Tool>(
         timeout: timeout ?? 30000,
       } as z.infer<T['inputSchema']>
     }
-    case BRIEF_TOOL_NAME: {
-      // Decode literal \uXXXX escapes in the message
-      const { message } = input as { message?: unknown }
-      if (typeof message !== 'string') return input
-      return {
-        ...input,
-        message: message.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) =>
-          String.fromCharCode(parseInt(hex, 16)),
-        ),
-      } as z.infer<T['inputSchema']>
-    }
     default:
       return input
   }
+}
+
+/**
+ * Recursively decodes literal \uXXXX escapes (including surrogate pairs) in the
+ * strings of a tool input. A sequence whose backslash is itself escaped, and a
+ * lone surrogate, are left as they are.
+ */
+export function decodeUnicodeEscapes<T>(value: T): T {
+  if (typeof value === 'string') {
+    if (!value.includes('\\u')) return value
+    return value.replace(
+      /\\u([dD][89aAbB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})/g,
+      (match, high, low, code, offset) => {
+        let start = offset
+        while (start > 0 && value[start - 1] === '\\') start--
+        // An odd run of preceding backslashes escapes this one
+        if ((offset - start) & 1) return match
+        if (high !== undefined) {
+          return String.fromCharCode(parseInt(high, 16), parseInt(low, 16))
+        }
+        const charCode = parseInt(code, 16)
+        if (charCode >= 0xd800 && charCode <= 0xdfff) return match
+        return String.fromCharCode(charCode)
+      },
+    ) as T
+  }
+  if (Array.isArray(value)) return value.map(decodeUnicodeEscapes) as T
+  if (value !== null && typeof value === 'object') {
+    const decoded: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(value)) {
+      decoded[key] = decodeUnicodeEscapes(item)
+    }
+    return decoded as T
+  }
+  return value
 }
 
 // Strips fields that were added by normalizeToolInput before sending to API
