@@ -89,8 +89,10 @@ import {
 } from './selection.js'
 import {
   DECSTBM_SUPPORTED,
+  enterAltScreenSequence,
   isSynchronizedOutputSupported,
-  supportsExtendedKeys,
+  leaveAltScreenSequence,
+  reenableExtendedKeysSequence,
   type Terminal,
   writeDiffToTerminal,
 } from './terminal.js'
@@ -100,8 +102,6 @@ import {
   cursorPosition,
   DISABLE_KITTY_KEYBOARD,
   DISABLE_MODIFY_OTHER_KEYS,
-  ENABLE_KITTY_KEYBOARD,
-  ENABLE_MODIFY_OTHER_KEYS,
   ERASE_SCREEN,
   RESET_SCROLL_REGION,
 } from './termio/csi.js'
@@ -112,7 +112,6 @@ import {
   DTN,
   ENABLE_MOUSE_TRACKING,
   ENTER_ALT_SCREEN,
-  EXIT_ALT_SCREEN,
   HIDE_CURSOR,
   SHOW_CURSOR,
 } from './termio/dec.js'
@@ -497,7 +496,6 @@ export default class Ink {
    */
   enterAlternateScreen(): void {
     this.pause()
-    this.suspendStdin()
     this.options.stdout.write(
       // Disable extended key reporting first — editors that don't speak
       // CSI-u (e.g. nano) show "Unknown sequence" for every Ctrl-<key> if
@@ -512,6 +510,7 @@ export default class Ink {
         '\x1b[2J' + // clear screen
         '\x1b[H', // cursor home
     )
+    this.suspendStdin()
   }
 
   /**
@@ -527,6 +526,7 @@ export default class Ink {
    * returns, fullscreen scroll is dead.
    */
   exitAlternateScreen(): void {
+    this.resumeStdin()
     this.options.stdout.write(
       (this.altScreenActive ? ENTER_ALT_SCREEN : '') + // re-enter alt — vim's rmcup dropped us to main
         '\x1b[2J' + // clear screen (now alt if fullscreen)
@@ -535,7 +535,6 @@ export default class Ink {
         (this.altScreenActive ? '' : '\x1b[?1049l') + // exit alt (non-fullscreen only)
         '\x1b[?25l', // hide cursor (Ink manages)
     )
-    this.resumeStdin()
     if (this.altScreenActive) {
       this.resetFramesForAltScreen()
     } else {
@@ -548,14 +547,7 @@ export default class Ink {
     // ctrl+shift+<letter> from ctrl+<letter>. Pop-before-push keeps the
     // Kitty stack balanced (a well-behaved editor restores our entry, so
     // without the pop we'd accumulate depth on each editor round-trip).
-    this.options.stdout.write(
-      '\x1b[?1004h' +
-        (supportsExtendedKeys()
-          ? DISABLE_KITTY_KEYBOARD +
-            ENABLE_KITTY_KEYBOARD +
-            ENABLE_MODIFY_OTHER_KEYS
-          : ''),
-    )
+    this.options.stdout.write('\x1b[?1004h' + reenableExtendedKeysSequence())
   }
 
   /**
@@ -1091,6 +1083,15 @@ export default class Ink {
    */
   forceRedraw(): void {
     if (!this.options.stdout.isTTY || this.isUnmounted || this.isPaused) return
+    // A terminal size the resize handler hasn't seen yet takes the resize
+    // path instead.
+    if (
+      (this.options.stdout.columns || 80) !== this.terminalColumns ||
+      (this.options.stdout.rows || 24) !== this.terminalRows
+    ) {
+      this.handleResize()
+      return
+    }
     this.options.stdout.write(ERASE_SCREEN + CURSOR_HOME)
     if (this.altScreenActive) {
       this.resetFramesForAltScreen()
@@ -1141,6 +1142,10 @@ export default class Ink {
     return this.altScreenActive
   }
 
+  get hasUnmounted(): boolean {
+    return this.isUnmounted
+  }
+
   getStylePool(): StylePool {
     return this.stylePool
   }
@@ -1184,13 +1189,7 @@ export default class Ink {
     // allowlisted terminals at raw-mode entry; a terminal reset clears them).
     // Pop-before-push keeps Kitty stack depth at 1 instead of accumulating
     // on each call.
-    if (supportsExtendedKeys()) {
-      this.options.stdout.write(
-        DISABLE_KITTY_KEYBOARD +
-          ENABLE_KITTY_KEYBOARD +
-          ENABLE_MODIFY_OTHER_KEYS,
-      )
-    }
+    this.options.stdout.write(reenableExtendedKeysSequence())
     if (!this.altScreenActive) return
     // Mouse tracking — idempotent, safe to re-assert on every stdin gap.
     if (this.altScreenMouseTracking) {
@@ -1263,17 +1262,16 @@ export default class Ink {
   }
 
   /**
-   * Re-enter alt-screen, clear, home, re-enable mouse tracking, and reset
-   * frame buffers so the next render repaints from scratch. Self-heal for
-   * SIGCONT, resize, and stdin-gap/event-loop-stall (sleep/wake) — any of
-   * which can leave the terminal in main-screen mode while altScreenActive
-   * stays true. ENTER_ALT_SCREEN is a terminal-side no-op if already in alt.
+   * Re-enter alt-screen, clear, home, re-enable extended keys and mouse
+   * tracking, and reset frame buffers so the next render repaints from
+   * scratch. Self-heal for SIGCONT, resize, and stdin-gap/event-loop-stall
+   * (sleep/wake) — any of which can leave the terminal in main-screen mode
+   * while altScreenActive stays true. ENTER_ALT_SCREEN is a terminal-side
+   * no-op if already in alt.
    */
   private reenterAltScreen(): void {
     this.options.stdout.write(
-      ENTER_ALT_SCREEN +
-        ERASE_SCREEN +
-        CURSOR_HOME +
+      enterAltScreenSequence() +
         (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : ''),
     )
     this.resetFramesForAltScreen()
@@ -1896,7 +1894,7 @@ export default class Ink {
       if (this.altScreenActive) {
         // <AlternateScreen>'s unmount effect won't run during signal-exit.
         // Exit alt screen FIRST so other cleanup sequences go to the main screen.
-        writeSync(1, EXIT_ALT_SCREEN)
+        writeSync(1, leaveAltScreenSequence())
       }
       // Disable mouse tracking — unconditional because altScreenActive can be
       // stale if AlternateScreen's unmount (which flips the flag) raced a

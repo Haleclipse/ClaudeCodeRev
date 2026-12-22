@@ -4,8 +4,25 @@ import { env } from '../utils/env.js'
 import { gte } from '../utils/semver.js'
 import { getClearTerminalSequence } from './clearTerminal.js'
 import type { Diff } from './frame.js'
-import { cursorMove, cursorTo, eraseLines } from './termio/csi.js'
-import { BSU, ESU, HIDE_CURSOR, SHOW_CURSOR } from './termio/dec.js'
+import {
+  CURSOR_HOME,
+  cursorMove,
+  cursorTo,
+  DISABLE_KITTY_KEYBOARD,
+  DISABLE_MODIFY_OTHER_KEYS,
+  ENABLE_KITTY_KEYBOARD,
+  ENABLE_MODIFY_OTHER_KEYS,
+  ERASE_SCREEN,
+  eraseLines,
+} from './termio/csi.js'
+import {
+  BSU,
+  ENTER_ALT_SCREEN,
+  ESU,
+  EXIT_ALT_SCREEN,
+  HIDE_CURSOR,
+  SHOW_CURSOR,
+} from './termio/dec.js'
 import { link } from './termio/osc.js'
 
 export type Progress = {
@@ -183,6 +200,33 @@ const EXTENDED_KEYS_TERMINALS = [
  *  (Kitty keyboard protocol + xterm modifyOtherKeys). */
 export function supportsExtendedKeys(terminal?: string): boolean {
   return EXTENDED_KEYS_TERMINALS.includes(terminal ?? env.terminal ?? '')
+}
+
+/** Sequence that (re-)enables extended key reporting on terminals that
+ *  support it, popping the Kitty stack first so that repeated writes don't
+ *  pile up entries. Empty elsewhere. */
+export function reenableExtendedKeysSequence(): string {
+  return supportsExtendedKeys()
+    ? DISABLE_KITTY_KEYBOARD + ENABLE_KITTY_KEYBOARD + ENABLE_MODIFY_OTHER_KEYS
+    : ''
+}
+
+/** Enter the alt screen, cleared and with the cursor at home. Extended keys
+ *  are enabled again inside it: the Kitty keyboard protocol keeps a separate
+ *  mode stack for each screen. */
+export function enterAltScreenSequence(): string {
+  return (
+    ENTER_ALT_SCREEN +
+    ERASE_SCREEN +
+    CURSOR_HOME +
+    reenableExtendedKeysSequence()
+  )
+}
+
+/** Leave the alt screen, popping its Kitty keyboard entry first and resetting
+ *  modifyOtherKeys once back on the main screen. */
+export function leaveAltScreenSequence(): string {
+  return DISABLE_KITTY_KEYBOARD + EXIT_ALT_SCREEN + DISABLE_MODIFY_OTHER_KEYS
 }
 
 /** True if the terminal scrolls the viewport when it receives cursor-up

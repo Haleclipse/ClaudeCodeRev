@@ -5,10 +5,13 @@ import React, {
 } from 'react'
 import instances from '../instances.js'
 import {
+  enterAltScreenSequence,
+  leaveAltScreenSequence,
+  reenableExtendedKeysSequence,
+} from '../terminal.js'
+import {
   DISABLE_MOUSE_TRACKING,
   ENABLE_MOUSE_TRACKING,
-  ENTER_ALT_SCREEN,
-  EXIT_ALT_SCREEN,
 } from '../termio/dec.js'
 import { TerminalWriteContext } from '../useTerminalNotification.js'
 import Box from './Box.js'
@@ -61,16 +64,20 @@ export function AlternateScreen({
     if (!writeRaw) return
 
     writeRaw(
-      ENTER_ALT_SCREEN +
-        '\x1b[2J\x1b[H' +
-        (mouseTracking ? ENABLE_MOUSE_TRACKING : ''),
+      enterAltScreenSequence() + (mouseTracking ? ENABLE_MOUSE_TRACKING : ''),
     )
     ink?.setAltScreenActive(true, mouseTracking)
 
     return () => {
       ink?.setAltScreenActive(false)
       ink?.clearTextSelection()
-      writeRaw((mouseTracking ? DISABLE_MOUSE_TRACKING : '') + EXIT_ALT_SCREEN)
+      writeRaw(
+        (mouseTracking ? DISABLE_MOUSE_TRACKING : '') +
+          leaveAltScreenSequence() +
+          // Turn extended keys back on for the main screen, unless Ink is
+          // shutting down.
+          (ink?.hasUnmounted ? '' : reenableExtendedKeysSequence()),
+      )
     }
   }, [writeRaw, mouseTracking])
 
