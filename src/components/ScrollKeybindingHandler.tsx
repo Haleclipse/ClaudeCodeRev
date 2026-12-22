@@ -7,6 +7,7 @@ import {
 } from '../hooks/useCopyOnSelect.js'
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
+import { recordScrollInput, recordViewport } from '../ink/scrollProbe.js'
 import type { FocusMove, SelectionState } from '../ink/selection.js'
 import { isXtermJs } from '../ink/terminal.js'
 import { getClipboardPath } from '../ink/termio/osc.js'
@@ -500,7 +501,11 @@ export function ScrollKeybindingHandler({
         // inside the centered Modal, where the paginated slice always fits).
         if (!s || s.getScrollHeight() <= s.getViewportHeight()) return false
         wheelAccel.current ??= initAndLogWheelAccel()
-        scrollUp(s, computeWheelStep(wheelAccel.current, -1, performance.now()))
+        const now = performance.now()
+        const step = computeWheelStep(wheelAccel.current, -1, now)
+        recordViewport(s)
+        recordScrollInput(-1, step, wheelAccel.current, now)
+        scrollUp(s, step)
         onScroll?.(false, s)
       },
       'scroll:lineDown': () => {
@@ -508,7 +513,10 @@ export function ScrollKeybindingHandler({
         const s = scrollRef.current
         if (!s || s.getScrollHeight() <= s.getViewportHeight()) return false
         wheelAccel.current ??= initAndLogWheelAccel()
-        const step = computeWheelStep(wheelAccel.current, 1, performance.now())
+        const now = performance.now()
+        const step = computeWheelStep(wheelAccel.current, 1, now)
+        recordViewport(s)
+        recordScrollInput(1, step, wheelAccel.current, now)
         const reachedBottom = scrollDown(s, step)
         onScroll?.(reachedBottom, s)
       },

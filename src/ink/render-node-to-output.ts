@@ -8,6 +8,7 @@ import { nodeCache, pendingClears } from './node-cache.js'
 import type Output from './output.js'
 import renderBorder from './render-border.js'
 import type { Screen } from './screen.js'
+import { recordScrollDrain } from './scrollProbe.js'
 import {
   type StyledSegment,
   squashTextNodesToSegments,
@@ -840,9 +841,16 @@ function renderNodeToOutput(
             haveClamp &&
             ((pending < 0 && cur < cMin) || (pending > 0 && cur > cMax))
           const eff = pastClamp ? Math.min(4, innerHeight >> 3) : innerHeight
-          cur += isXtermJsHost()
+          const adaptive = isXtermJsHost()
+          const applied = adaptive
             ? drainAdaptive(node, pending, eff)
             : drainProportional(node, pending, eff)
+          cur += applied
+          recordScrollDrain(
+            applied,
+            node.pendingScrollDelta ?? 0,
+            adaptive ? 'adaptive' : 'proportional',
+          )
         } else if (pending === 0) {
           // Opposite scrollBy calls cancelled to zero — clear so we don't
           // schedule an infinite loop of no-op drain frames.
