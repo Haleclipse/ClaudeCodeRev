@@ -1,16 +1,18 @@
 import type { SDKMessage } from 'src/entrypoints/agentSdkTypes.js'
 import { checkGate_CACHED_OR_BLOCKING } from '../../../services/analytics/growthbook.js'
 import { isPolicyAllowed } from '../../../services/policyLimits/index.js'
+import { getCwd } from '../../cwd.js'
 import { detectCurrentRepositoryWithHost } from '../../detectRepository.js'
 import { isEnvTruthy } from '../../envUtils.js'
+import { findGitRoot } from '../../git.js'
 import { getInitialSettings } from '../../settings/settings.js'
 import type { EnvironmentResource } from '../../teleport/environments.js'
 import type { TodoList } from '../../todo/types.js'
 import {
   checkGithubAppInstalled,
-  checkIsInGitRepo,
   checkNeedsClaudeAiLogin,
   fetchRemoteEnvironmentsForEligibility,
+  isInsideGitRepo,
 } from './preconditions.js'
 
 /**
@@ -88,7 +90,7 @@ export async function checkBackgroundRemoteSessionEligibility({
         env.environment_id === defaultEnvironmentId && env.kind === 'byoc',
     )
 
-  // When bundle seeding is on, in-git-repo is enough — CCR can seed from
+  // When bundle seeding is on, a local git root is enough — CCR can seed from
   // a local bundle. No GitHub remote or app needed. Same gate as
   // teleport.tsx bundleSeedGateOn.
   const bundleSeedGateOn =
@@ -97,9 +99,9 @@ export async function checkBackgroundRemoteSessionEligibility({
       isEnvTruthy(process.env.CCR_ENABLE_BUNDLE) ||
       (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bundle_seed_enabled')))
 
-  if (!checkIsInGitRepo()) {
+  if (!(await isInsideGitRepo())) {
     errors.push({ type: 'not_in_git_repo' })
-  } else if (bundleSeedGateOn) {
+  } else if (bundleSeedGateOn && findGitRoot(getCwd()) !== null) {
     // has .git/, bundle will work — skip remote+app checks
   } else if (repository === null) {
     errors.push({ type: 'no_git_remote' })
