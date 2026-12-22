@@ -575,16 +575,13 @@ To fix this issue:
         }).catch(() => [])) {
           if (!entry.isDirectory() || !entry.name.startsWith('.')) continue
           const retiredDir = join(parentDir, entry.name)
-          if (
-            await Promise.all([
-              readdir(retiredDir).catch(() => []),
-              readdir(join(retiredDir, 'bin')).catch(() => []),
-            ]).then(([files, binFiles]) =>
-              [...files, ...binFiles].some(file =>
-                /\.exe\.old\.\d+$/.test(file),
-              ),
-            )
-          ) {
+          const holdsRetiredExecutable = await Promise.all([
+            readdir(retiredDir).catch(() => []),
+            readdir(join(retiredDir, 'bin')).catch(() => []),
+          ]).then(([files, binFiles]) =>
+            [...files, ...binFiles].some(file => /\.exe\.old\.\d+$/.test(file)),
+          )
+          if (holdsRetiredExecutable) {
             await rm(retiredDir, { recursive: true, force: true }).catch(
               error => logForDebugging(`retired-dir cleanup failed: ${error}`),
             )
