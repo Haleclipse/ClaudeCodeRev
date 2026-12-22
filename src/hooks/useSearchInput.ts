@@ -149,7 +149,7 @@ export function useSearchInput({
     }
 
     // Exit conditions
-    if (e.key === 'return') {
+    if (e.name === 'return') {
       e.preventDefault()
       if (multiline) {
         // `\` + Enter: replace the backslash with a newline (same length,
@@ -171,20 +171,29 @@ export function useSearchInput({
       onExit()
       return
     }
-    if (e.key === 'down') {
+    // A line feed is parsed as 'enter'; in multiline queries it inserts a
+    // newline
+    if (multiline && e.name === 'enter') {
+      e.preventDefault()
+      const newCursor = cursor.insert('\n')
+      setQueryState(newCursor.text)
+      setCursorOffset(newCursor.offset)
+      return
+    }
+    if (e.name === 'down') {
       e.preventDefault()
       // Multiline queries keep ↓ for moving between lines
       if (!multiline) onExit()
       return
     }
-    if (e.key === 'up') {
+    if (e.name === 'up') {
       e.preventDefault()
       if (onExitUp) {
         onExitUp()
       }
       return
     }
-    if (e.key === 'escape') {
+    if (e.name === 'escape') {
       e.preventDefault()
       if (onCancel) {
         onCancel()
@@ -198,7 +207,7 @@ export function useSearchInput({
     }
 
     // Backspace/Delete
-    if (e.key === 'backspace') {
+    if (e.name === 'backspace') {
       e.preventDefault()
       if (e.meta) {
         // Meta+Backspace: kill word before
@@ -220,7 +229,7 @@ export function useSearchInput({
       return
     }
 
-    if (e.key === 'delete') {
+    if (e.name === 'delete') {
       e.preventDefault()
       const newCursor = cursor.del()
       setQueryState(newCursor.text)
@@ -229,13 +238,13 @@ export function useSearchInput({
     }
 
     // Arrow keys with modifiers (word jump)
-    if (e.key === 'left' && (e.ctrl || e.meta || e.fn)) {
+    if (e.name === 'left' && (e.ctrl || e.meta || e.fn)) {
       e.preventDefault()
       const newCursor = cursor.prevWord()
       setCursorOffset(newCursor.offset)
       return
     }
-    if (e.key === 'right' && (e.ctrl || e.meta || e.fn)) {
+    if (e.name === 'right' && (e.ctrl || e.meta || e.fn)) {
       e.preventDefault()
       const newCursor = cursor.nextWord()
       setCursorOffset(newCursor.offset)
@@ -243,13 +252,13 @@ export function useSearchInput({
     }
 
     // Plain arrow keys
-    if (e.key === 'left') {
+    if (e.name === 'left') {
       e.preventDefault()
       const newCursor = cursor.left()
       setCursorOffset(newCursor.offset)
       return
     }
-    if (e.key === 'right') {
+    if (e.name === 'right') {
       e.preventDefault()
       const newCursor = cursor.right()
       setCursorOffset(newCursor.offset)
@@ -257,12 +266,12 @@ export function useSearchInput({
     }
 
     // Home/End
-    if (e.key === 'home') {
+    if (e.name === 'home') {
       e.preventDefault()
       setCursorOffset(0)
       return
     }
-    if (e.key === 'end') {
+    if (e.name === 'end') {
       e.preventDefault()
       setCursorOffset(query.length)
       return
@@ -393,7 +402,7 @@ export function useSearchInput({
 
     // Tab: ignore (preventDefault so the focus manager doesn't treat it as
     // focus navigation)
-    if (e.key === 'tab') {
+    if (e.name === 'tab') {
       e.preventDefault()
       return
     }
@@ -407,7 +416,7 @@ export function useSearchInput({
     // Regular character input. Accepts multi-char e.key so batched writes
     // (stdin.write('abc') in tests, or paste outside bracketed-paste mode)
     // insert the full chunk — matching the old useInput behavior.
-    if (e.key.length >= 1 && !UNHANDLED_SPECIAL_KEYS.has(e.key)) {
+    if (e.key.length >= 1 && !UNHANDLED_SPECIAL_KEYS.has(e.name)) {
       e.preventDefault()
       const newCursor = cursor.insert(e.key)
       setQueryState(newCursor.text)

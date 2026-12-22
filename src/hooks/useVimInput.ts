@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { VimInputState, VimMode } from '../types/textInputTypes.js'
 import { Cursor } from '../utils/Cursor.js'
@@ -62,10 +62,10 @@ type UseVimInputProps = Omit<UseTextInputProps, 'inputFilter'> & {
 }
 
 export function useVimInput(props: UseVimInputProps): VimInputState {
-  const vimStateRef = React.useRef<VimState>(createInitialVimState())
+  const vimStateRef = useRef<VimState>(createInitialVimState())
   const [mode, setMode] = useState<VimMode>('INSERT')
 
-  const persistentRef = React.useRef<PersistentState>(
+  const persistentRef = useRef<PersistentState>(
     createInitialPersistentState(),
   )
 
@@ -317,7 +317,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     // NOTE(keybindings): This escape handler is intentionally NOT migrated to the keybindings system.
     // It's vim's standard INSERT->NORMAL mode switch - a vim-specific behavior that should not be
     // configurable via keybindings. Vim users expect Esc to always exit INSERT mode.
-    if (e.key === 'escape' && state.mode === 'INSERT') {
+    if (e.name === 'escape' && state.mode === 'INSERT') {
       runInputFilter()
       switchToNormalMode()
       if (!props.disableEscapeDoublePress) e.preventDefault()
@@ -325,7 +325,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     }
 
     // Escape in NORMAL mode cancels any pending command (replace, operator, etc.)
-    if (e.key === 'escape' && state.mode === 'NORMAL') {
+    if (e.name === 'escape' && state.mode === 'NORMAL') {
       runInputFilter()
       vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
       if (!props.disableEscapeDoublePress) e.preventDefault()
@@ -333,14 +333,14 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     }
 
     // Pass Enter to base handler regardless of mode (allows submission from NORMAL)
-    if (e.key === 'return') {
+    if (e.name === 'return') {
       textInput.handleKeyDown(e)
       return
     }
 
     if (state.mode === 'INSERT') {
       // Track inserted text for dot-repeat
-      if (e.key === 'backspace' || e.key === 'delete') {
+      if (e.name === 'backspace' || e.name === 'delete') {
         if (state.insertedText.length > 0) {
           vimStateRef.current = {
             mode: 'INSERT',
@@ -363,7 +363,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     // and history fallback.
     if (
       state.command.type === 'idle' &&
-      (e.key === 'up' || e.key === 'down') &&
+      (e.name === 'up' || e.name === 'down') &&
       !e.shift
     ) {
       textInput.handleKeyDown(e)
@@ -411,18 +411,18 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
 
     // Map arrow keys to vim motions in NORMAL mode
     let vimInput = e.key
-    if (e.key === 'left') vimInput = 'h'
-    else if (e.key === 'right') vimInput = 'l'
-    else if (e.key === 'up') vimInput = 'k'
-    else if (e.key === 'down') vimInput = 'j'
-    else if (expectsMotion && e.key === 'backspace') vimInput = 'h'
+    if (e.name === 'left') vimInput = 'h'
+    else if (e.name === 'right') vimInput = 'l'
+    else if (e.name === 'up') vimInput = 'k'
+    else if (e.name === 'down') vimInput = 'j'
+    else if (expectsMotion && e.name === 'backspace') vimInput = 'h'
     else if (
       expectsMotion &&
       state.command.type !== 'count' &&
-      e.key === 'delete'
+      e.name === 'delete'
     )
       vimInput = 'x'
-    else if (e.key === '' || IGNORED_VIM_KEYS.has(e.key)) return
+    else if (e.key === '' || IGNORED_VIM_KEYS.has(e.name)) return
     else if ([...e.key].length > 1) {
       handleMultiCharInput(e.key)
       e.preventDefault()
