@@ -20,6 +20,10 @@ import { getSettingSourceName } from '../../utils/settings/constants.js'
 import { getSettingsForSource } from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Dialog } from '../design-system/Dialog.js'
+import {
+  ScrollableList,
+  useIsListItemFocused,
+} from '../design-system/ScrollableList.js'
 
 // Skills are always PromptCommands with CommandBase properties
 type SkillCommand = CommandBase & PromptCommand
@@ -177,18 +181,9 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
     }
     return states
   })
-  const [focusIndex, setFocusIndex] = useState(0)
 
   const { rows } = useModalOrTerminalSize(useTerminalSize())
-  const visibleCount = clamp(rows - 8, 4, skills.length)
-  const offset = clamp(
-    focusIndex - visibleCount + 1,
-    0,
-    Math.max(0, skills.length - visibleCount),
-  )
-  const visibleSkills = skills.slice(offset, offset + visibleCount)
-  const hiddenAbove = offset
-  const hiddenBelow = skills.length - (offset + visibleCount)
+  const visibleCount = clamp(rows - 10, 4, skills.length)
 
   // Toggling and saving overrides are not visible in this build: space does
   // nothing and enter just closes.
@@ -207,15 +202,9 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
 
   useKeybindings(
     {
-      'select:previous': () =>
-        setFocusIndex(i => (i - 1 + skills.length) % skills.length),
-      'select:next': () => setFocusIndex(i => (i + 1) % skills.length),
       'select:accept': handleToggle,
       'settings:close': handleDone,
-      'settings:sortByTokens': () => {
-        setSortByTokens(sort => !sort)
-        setFocusIndex(0)
-      },
+      'settings:sortByTokens': () => setSortByTokens(sort => !sort),
       'confirm:no': () =>
         onExit('Skills dialog dismissed', { display: 'system' }),
     },
@@ -244,56 +233,64 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
       onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
       hideInputGuide
     >
-      <Box flexDirection="column">
-        {hiddenAbove > 0 && (
-          <Text dimColor>
-            {'  '}
-            {figures.arrowUp} {hiddenAbove} more above
-          </Text>
-        )}
-        {visibleSkills.map((skill, i) => {
-          const index = offset + i
-          const locked = lockedOverrides.get(skill)
-          const state = locked ? locked.value : (draftStates[skill.name] ?? 'on')
-          const display = STATE_DISPLAY[state]
-          const tokens = `~${formatTokens(estimateSkillFrontmatterTokens(skill))} tok`
-          const isFocused = index === focusIndex
-          return (
-            <Box key={`${skill.name}-${skill.source}`}>
-              <Text color={isFocused ? 'suggestion' : undefined}>
-                {isFocused ? figures.pointer : ' '}{' '}
-              </Text>
-              {locked ? (
-                <Text dimColor>{'\u{1F512} ' + display.label.padEnd(9)}</Text>
-              ) : (
-                <Text color={display.color}>
-                  {display.glyph} {display.label.padEnd(9)}
-                </Text>
-              )}
-              <Text>{'  '}</Text>
-              <Text color={isFocused ? 'suggestion' : undefined}>
-                {skill.name}
-              </Text>
-              <Text dimColor>
-                {' '}
-                · {getSourceLabel(skill.source)} · {tokens}
-                {locked ? ` · locked by ${locked.source}` : ''}
-              </Text>
-            </Box>
-          )
-        })}
-        {hiddenBelow > 0 && (
-          <Text dimColor>
-            {'  '}
-            {figures.arrowDown} {hiddenBelow} more below
-          </Text>
-        )}
-      </Box>
+      <ScrollableList
+        key={sortByTokens ? 'tok' : 'name'}
+        visibleCount={visibleCount}
+        wrap
+        overflowHint="count"
+      >
+        {skills.map(skill => (
+          <ScrollableList.Item key={`${skill.name}-${skill.source}`}>
+            <SkillRow
+              skill={skill}
+              lock={lockedOverrides.get(skill)}
+              state={
+                lockedOverrides.get(skill)?.value ??
+                draftStates[skill.name] ??
+                'on'
+              }
+            />
+          </ScrollableList.Item>
+        ))}
+      </ScrollableList>
       {skills.some(skill => skill.source === 'plugin') && (
         <Box marginTop={1}>
           <Text dimColor>Plugin skills are managed via /plugin</Text>
         </Box>
       )}
     </Dialog>
+  )
+}
+
+function SkillRow({
+  skill,
+  lock,
+  state,
+}: {
+  skill: SkillCommand
+  lock: LockedOverride | undefined
+  state: SkillOverrideState
+}): React.ReactNode {
+  const isFocused = useIsListItemFocused()
+  const display = STATE_DISPLAY[state]
+  const tokens = `~${formatTokens(estimateSkillFrontmatterTokens(skill))} tok`
+
+  return (
+    <Box>
+      {lock ? (
+        <Text dimColor>{'\u{1F512} ' + display.label.padEnd(9)}</Text>
+      ) : (
+        <Text color={display.color}>
+          {display.glyph} {display.label.padEnd(9)}
+        </Text>
+      )}
+      <Text>{'  '}</Text>
+      <Text color={isFocused ? 'suggestion' : undefined}>{skill.name}</Text>
+      <Text dimColor>
+        {' '}
+        · {getSourceLabel(skill.source)} · {tokens}
+        {lock ? ` · locked by ${lock.source}` : ''}
+      </Text>
+    </Box>
   )
 }

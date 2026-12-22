@@ -171,6 +171,10 @@ export const KEYBINDING_ACTIONS = [
   // Select component actions (distinct from confirm: to avoid collisions)
   'select:next',
   'select:previous',
+  'select:pageUp',
+  'select:pageDown',
+  'select:first',
+  'select:last',
   'select:accept',
   'select:cancel',
   // Plugin dialog actions
