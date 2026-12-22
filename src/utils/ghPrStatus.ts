@@ -1,3 +1,5 @@
+// Side-effect import; no visible usage in this build.
+import './debug.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { getBranch, getDefaultBranch, getIsGit } from './git.js'
 import { memoizeWithTTLAsync } from './memoize.js'
@@ -164,8 +166,8 @@ function summarizeStatusChecks(
 
 /**
  * `gh pr view <ref>` with state, check rollup, review decision and merge state,
- * cached for 30 seconds per ref. Throws when gh exits non-zero or prints
- * nothing; returns null when the output cannot be parsed.
+ * cached for 30 seconds per ref. Returns null when gh exits non-zero, prints
+ * nothing, or the output cannot be parsed.
  */
 export const fetchPrDetails = memoizeWithTTLAsync(
   async (ref: string): Promise<PrDetails | null> => {
@@ -181,7 +183,7 @@ export const fetchPrDetails = memoizeWithTTLAsync(
       { timeout: GH_TIMEOUT_MS, preserveOutputOnError: false },
     )
     if (code !== 0 || !stdout.trim()) {
-      throw new Error(`gh pr view failed (exit ${code})`)
+      return null
     }
     try {
       const data = jsonParse(stdout) as {
