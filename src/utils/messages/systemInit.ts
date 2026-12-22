@@ -16,6 +16,7 @@ import { getAnthropicApiKeyWithSource } from '../auth.js'
 import { getCwd } from '../cwd.js'
 import { getFastModeState } from '../fastMode.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
+import { takeRemoteStartupTiming } from '../remoteStartupTiming.js'
 
 // TODO(next-minor): remove this translation once SDK consumers have migrated
 // to the 'Agent' tool name. The wire name was renamed Task → Agent in #19647,
@@ -110,5 +111,10 @@ export function buildSystemInitMessage(inputs: SystemInitInputs): SDKMessage {
     }
   }
   initMessage.fast_mode_state = getFastModeState(inputs.model, inputs.fastMode)
+  // Not part of the public SDK types
+  const startupTiming = takeRemoteStartupTiming()
+  if (startupTiming) {
+    ;(initMessage as Record<string, unknown>).startup_timing = startupTiming
+  }
   return initMessage
 }

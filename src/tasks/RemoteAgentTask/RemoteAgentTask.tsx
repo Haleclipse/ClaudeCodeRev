@@ -24,6 +24,7 @@ import {
   type BackgroundRemoteSessionPrecondition,
   checkBackgroundRemoteSessionEligibility,
 } from '../../utils/background/remote/remoteSession.js'
+import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
@@ -198,7 +199,7 @@ export function formatPreconditionError(
     case 'not_logged_in':
       return 'Please run /login and sign in with your Claude.ai account (not Console).'
     case 'not_in_git_repo':
-      return 'Background tasks require a git repository. Initialize git or run from a git repository.'
+      return `Background tasks require a git repository (checked: ${getCwd()}). Initialize git or run from a git repository.`
     case 'no_git_remote':
       return 'Background tasks require a GitHub remote. Add one with `git remote add origin REPO_URL`.'
     case 'github_app_not_installed':
