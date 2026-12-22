@@ -1,6 +1,6 @@
 import React from 'react'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
-import { Box, Text } from '../../ink.js'
+import { Box, Button, Text } from '../../ink.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
 
 export type TranscriptShareResponse = 'yes' | 'no' | 'dont_ask_again'
@@ -21,6 +21,16 @@ const inputToResponse: Record<ResponseInput, TranscriptShareResponse> = {
   n: 'no',
   d: 'dont_ask_again',
 } as const
+
+const RESPONSE_OPTIONS: Array<{
+  key: ResponseInput
+  label: string
+  width?: number
+}> = [
+  { key: 'y', label: 'Yes', width: 10 },
+  { key: 'n', label: 'No', width: 10 },
+  { key: 'd', label: "Don't ask again" },
+]
 
 export const isValidResponseInput = (input: string): input is ResponseInput =>
   (RESPONSE_INPUTS as readonly string[]).includes(input)
@@ -59,21 +69,27 @@ export function TranscriptSharePrompt({
       </Box>
 
       <Box marginLeft={2}>
-        <Box width={10}>
-          <Text>
-            <Text color="ansi:cyan">y</Text>: Yes
-          </Text>
-        </Box>
-        <Box width={10}>
-          <Text>
-            <Text color="ansi:cyan">n</Text>: No
-          </Text>
-        </Box>
-        <Box>
-          <Text>
-            <Text color="ansi:cyan">d</Text>: Don't ask again
-          </Text>
-        </Box>
+        {RESPONSE_OPTIONS.map(({ key, label, width }) => (
+          <Box key={key} width={width}>
+            <Button
+              tabIndex={-1}
+              onAction={() => {
+                setInputValue('')
+                onSelect(inputToResponse[key])
+              }}
+            >
+              {({ hovered }) => (
+                <Text
+                  backgroundColor={
+                    hovered ? 'userMessageBackgroundHover' : undefined
+                  }
+                >
+                  <Text color="ansi:cyan">{key}</Text>: {label}
+                </Text>
+              )}
+            </Button>
+          </Box>
+        ))}
       </Box>
     </Box>
   )
