@@ -1,12 +1,12 @@
 import { feature } from 'bun:bundle'
 import { dirname } from 'path'
-import React from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
 import { getOriginalCwd, switchSession } from '../bootstrap/state.js'
 import type { Command } from '../commands.js'
 import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
+import { LoadingState } from '../components/design-system/LoadingState.js'
 import { LogSelector } from '../components/LogSelector.js'
-import { Spinner } from '../components/Spinner.js'
 import { restoreCostStateForSession } from '../cost-tracker.js'
 import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
 import { setClipboard } from '../ink/termio/osc.js'
@@ -114,11 +114,11 @@ export function ResumeConversation({
     s => s.standaloneAgentContext,
   )
   const setAppState = useSetAppState()
-  const [logs, setLogs] = React.useState<LogOption[]>([])
-  const [loading, setLoading] = React.useState(true)
-  const [resuming, setResuming] = React.useState(false)
-  const [showAllProjects, setShowAllProjects] = React.useState(false)
-  const [resumeData, setResumeData] = React.useState<{
+  const [logs, setLogs] = useState<LogOption[]>([])
+  const [loading, setLoading] = useState(true)
+  const [resuming, setResuming] = useState(false)
+  const [showAllProjects, setShowAllProjects] = useState(false)
+  const [resumeData, setResumeData] = useState<{
     messages: Message[]
     fileHistorySnapshots?: FileHistorySnapshot[]
     contentReplacements?: ContentReplacementRecord[]
@@ -126,17 +126,17 @@ export function ResumeConversation({
     agentColor?: AgentColorName
     mainThreadAgentDefinition?: AgentDefinition
   } | null>(null)
-  const [crossProjectCommand, setCrossProjectCommand] = React.useState<
+  const [crossProjectCommand, setCrossProjectCommand] = useState<
     string | null
   >(null)
-  const sessionLogResultRef = React.useRef<SessionLogResult | null>(null)
-  const [reloadGeneration, setReloadGeneration] = React.useState(0)
+  const sessionLogResultRef = useRef<SessionLogResult | null>(null)
+  const [reloadGeneration, setReloadGeneration] = useState(0)
   // Mirror of logs.length so loadMoreLogs can compute value indices outside
   // the setLogs updater (keeping it pure per React's contract).
-  const logCountRef = React.useRef(0)
-  const loadRequestIdRef = React.useRef(0)
+  const logCountRef = useRef(0)
+  const loadRequestIdRef = useRef(0)
 
-  const filteredLogs = React.useMemo(() => {
+  const filteredLogs = useMemo(() => {
     let result = logs.filter(l => !l.isSidechain)
     if (filterByPr !== undefined) {
       if (filterByPr === true) {
@@ -153,7 +153,7 @@ export function ResumeConversation({
     return result
   }, [logs, filterByPr])
   const isResumeWithRenameEnabled = isCustomTitleEnabled()
-  const terminalTitleDisabled = React.useMemo(
+  const terminalTitleDisabled = useMemo(
     () => isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE),
     [],
   )
@@ -163,7 +163,7 @@ export function ResumeConversation({
     resumeData || terminalTitleDisabled ? null : 'claude · resume',
   )
 
-  React.useEffect(() => {
+  useEffect(() => {
     loadSameRepoMessageLogsProgressive(worktreePaths)
       .then(result => {
         sessionLogResultRef.current = result
@@ -178,8 +178,8 @@ export function ResumeConversation({
   }, [worktreePaths])
 
   // In-flight guard: one enrichLogs batch at a time.
-  const loadingMoreRef = React.useRef(false)
-  const loadMoreLogs = React.useCallback((count: number) => {
+  const loadingMoreRef = useRef(false)
+  const loadMoreLogs = useCallback((count: number) => {
     if (loadingMoreRef.current) return
     const ref = sessionLogResultRef.current
     if (!ref || ref.nextIndex >= ref.allStatLogs.length) return
@@ -209,7 +209,7 @@ export function ResumeConversation({
       })
   }, [])
 
-  const loadLogs = React.useCallback(
+  const loadLogs = useCallback(
     (showAll: boolean) => {
       setLoading(true)
       const requestId = ++loadRequestIdRef.current
@@ -242,7 +242,7 @@ export function ResumeConversation({
     [worktreePaths],
   )
 
-  const handleToggleAllProjects = React.useCallback(() => {
+  const handleToggleAllProjects = useCallback(() => {
     const newValue = !showAllProjects
     setShowAllProjects(newValue)
     loadLogs(newValue)
@@ -271,7 +271,7 @@ export function ResumeConversation({
       }
     }
 
-    // Set once the not_found failure has been logged, so the catch below
+    // Set once the not_found_picker failure has been logged, so the catch below
     // doesn't log the same failure again.
     let failureLogged = false
     let failureReason: 'load_error' | 'processing_error' = 'load_error'
@@ -283,7 +283,7 @@ export function ResumeConversation({
             'picker' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           success: false,
           failure_reason:
-            'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            'not_found_picker' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
         failureLogged = true
         throw new Error('Failed to load conversation')
@@ -449,21 +449,11 @@ export function ResumeConversation({
   }
 
   if (loading && (logs.length === 0 || filteredLogs.length === 0)) {
-    return (
-      <Box>
-        <Spinner />
-        <Text> Loading conversations…</Text>
-      </Box>
-    )
+    return <LoadingState message="Loading conversations…" />
   }
 
   if (resuming) {
-    return (
-      <Box>
-        <Spinner />
-        <Text> Resuming conversation…</Text>
-      </Box>
-    )
+    return <LoadingState message="Resuming conversation…" />
   }
 
   if (filteredLogs.length === 0 && !loading) {
@@ -521,7 +511,7 @@ function CrossProjectMessage({
 }: {
   command: string
 }): React.ReactNode {
-  React.useEffect(() => {
+  useEffect(() => {
     const timeout = setTimeout(() => {
       // eslint-disable-next-line custom-rules/no-process-exit
       process.exit(0)
