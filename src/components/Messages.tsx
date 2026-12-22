@@ -466,8 +466,9 @@ const MessagesImpl = ({
   // Focus view (fullscreen only): each turn collapses to prompt, one tool
   // summary and the final reply.
   const briefTranscript = useAppState(s => s.briefTranscript)
+  const showMessageTimestampsSetting = useAppState(s => s.showMessageTimestamps)
   const showMessageTimestamps =
-    useAppState(s => s.showMessageTimestamps) &&
+    showMessageTimestampsSetting &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_silk_hinge', false)
   const appStateStore = useAppStateStore()
   // Gated state; holds its initial value in this build.
