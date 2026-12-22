@@ -49,6 +49,7 @@ export function MemorySurveyView({
       }
       messageBold={false}
       mountDelayMs={mountDelayMs}
+      showNotSure
     />
   )
 }

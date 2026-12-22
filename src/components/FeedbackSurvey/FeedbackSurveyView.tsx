@@ -11,29 +11,40 @@ type Props = {
   /** Bold question text. @default true */
   messageBold?: boolean
   mountDelayMs?: number
+  /** Offer "4: Not sure" between "Good" and "Dismiss". @default false */
+  showNotSure?: boolean
 }
 
-const RESPONSE_INPUTS = ['0', '1', '2', '3'] as const
-type ResponseInput = (typeof RESPONSE_INPUTS)[number]
+type ResponseInput = '0' | '1' | '2' | '3' | '4'
 
 const inputToResponse: Record<ResponseInput, FeedbackSurveyResponse> = {
   '0': 'dismissed',
   '1': 'bad',
   '2': 'fine',
   '3': 'good',
+  '4': 'not_sure',
 } as const
 
-const RESPONSE_OPTIONS: { key: ResponseInput; label: string }[] = [
+type ResponseOption = { key: ResponseInput; label: string }
+
+const RATING_OPTIONS: ResponseOption[] = [
   { key: '1', label: 'Bad' },
   { key: '2', label: 'Fine' },
   { key: '3', label: 'Good' },
-  { key: '0', label: 'Dismiss' },
 ]
+const NOT_SURE_OPTION: ResponseOption = { key: '4', label: 'Not sure' }
+const DISMISS_OPTION: ResponseOption = { key: '0', label: 'Dismiss' }
 
 const OPTION_WIDTH = 10
+const NOT_SURE_OPTION_WIDTH = 12
 
-export const isValidResponseInput = (input: string): input is ResponseInput =>
-  (RESPONSE_INPUTS as readonly string[]).includes(input)
+export function isValidResponseInput(
+  input: string,
+  showNotSure = false,
+): input is ResponseInput {
+  if (input === '4') return showNotSure
+  return input === '0' || input === '1' || input === '2' || input === '3'
+}
 
 const DEFAULT_MESSAGE = 'How is Claude doing this session? (optional)'
 
@@ -44,11 +55,18 @@ export function FeedbackSurveyView({
   message = DEFAULT_MESSAGE,
   messageBold = true,
   mountDelayMs,
+  showNotSure = false,
 }: Props): React.ReactNode {
+  const options = showNotSure
+    ? [...RATING_OPTIONS, NOT_SURE_OPTION, DISMISS_OPTION]
+    : [...RATING_OPTIONS, DISMISS_OPTION]
+  const itemWidth = showNotSure ? NOT_SURE_OPTION_WIDTH : OPTION_WIDTH
+
   useDebouncedDigitInput({
     inputValue,
     setInputValue,
-    isValidDigit: isValidResponseInput,
+    isValidDigit: (input: string): input is ResponseInput =>
+      isValidResponseInput(input, showNotSure),
     onDigit: digit => onSelect(inputToResponse[digit]),
     mountDelayMs,
   })
@@ -65,8 +83,8 @@ export function FeedbackSurveyView({
       </Box>
 
       <Box marginLeft={2}>
-        {RESPONSE_OPTIONS.map(({ key, label }) => (
-          <Box key={key} width={OPTION_WIDTH}>
+        {options.map(({ key, label }) => (
+          <Box key={key} width={itemWidth}>
             <Button
               tabIndex={-1}
               onAction={() => {

@@ -38,6 +38,8 @@ type Props = {
   message?: string
   /** Memory survey only: show this evaluation instead of the question. */
   memoryEvaluation?: MemoryEvaluation
+  /** Also accept "4: Not sure". @default false */
+  showNotSure?: boolean
 }
 
 export function FeedbackSurvey({
@@ -51,6 +53,7 @@ export function FeedbackSurvey({
   onRequestFeedback,
   message,
   memoryEvaluation,
+  showNotSure = false,
 }: Props): React.ReactNode {
   if (state === 'closed') {
     return null
@@ -110,7 +113,7 @@ export function FeedbackSurvey({
   // Hide the survey if the user is typing anything other than a survey response.
   // This prevents the survey from showing up when the user is typing a message,
   // which can result in accidental survey submissions (e.g. "s3cmd").
-  if (inputValue && !isValidResponseInput(inputValue)) {
+  if (inputValue && !isValidResponseInput(inputValue, showNotSure)) {
     return null
   }
 
@@ -131,6 +134,7 @@ export function FeedbackSurvey({
       inputValue={inputValue}
       setInputValue={setInputValue}
       message={message}
+      showNotSure={showNotSure}
     />
   )
 }
@@ -139,6 +143,7 @@ const RESPONSE_LABELS = {
   bad: 'Bad',
   fine: 'Fine',
   good: 'Good',
+  not_sure: 'Not sure',
 } as const
 
 type PendingProps = {
