@@ -27,25 +27,25 @@ import {
 import {
   DECSTBM_SUPPORTED,
   isXtermJs,
+  reenableExtendedKeysSequence,
+  setSynchronizedOutputDetected,
   setXtversionName,
-  supportsExtendedKeys,
 } from '../terminal.js'
 import {
   getTerminalFocused,
   setTerminalFocused,
 } from '../terminal-focus-state.js'
-import { TerminalQuerier, xtversion } from '../terminal-querier.js'
+import { decrqm, TerminalQuerier, xtversion } from '../terminal-querier.js'
 import { notifyTerminalThemeChange } from '../terminal-theme.js'
 import {
   DISABLE_KITTY_KEYBOARD,
   DISABLE_MODIFY_OTHER_KEYS,
-  ENABLE_KITTY_KEYBOARD,
-  ENABLE_MODIFY_OTHER_KEYS,
   FOCUS_IN,
   FOCUS_OUT,
 } from '../termio/csi.js'
 import {
   DBP,
+  DEC,
   DFE,
   DISABLE_MOUSE_TRACKING,
   DTN,
@@ -64,9 +64,6 @@ import ErrorOverview from './ErrorOverview.js'
 import StdinContext from './StdinContext.js'
 import { TerminalFocusProvider } from './TerminalFocusContext.js'
 import { TerminalSizeContext } from './TerminalSizeContext.js'
-
-// Platforms that support Unix-style process suspension (SIGSTOP/SIGCONT)
-const SUPPORTS_SUSPEND = process.platform !== 'win32'
 
 // After this many milliseconds of stdin silence, the next chunk triggers
 // a terminal mode re-assert (mouse tracking). Catches tmux detach→attach,
@@ -206,6 +203,8 @@ export default class App extends PureComponent<Props, State> {
   // ssh reconnect, laptop wake) and trigger terminal mode re-assert.
   // Initialized to now so startup doesn't false-trigger.
   lastStdinTime = Date.now()
+  arrowWindow: number[] = []
+  arrowWindowDir = ''
 
   // Determines if TTY is supported on the provided stdin
   isRawModeSupported(): boolean {
@@ -336,10 +335,7 @@ export default class App extends PureComponent<Props, State> {
         // push (CSI >1u) and xterm modifyOtherKeys level 2 (CSI >4;2m) —
         // terminals honor whichever they implement (tmux only accepts the
         // latter).
-        if (supportsExtendedKeys()) {
-          this.props.stdout.write(ENABLE_KITTY_KEYBOARD)
-          this.props.stdout.write(ENABLE_MODIFY_OTHER_KEYS)
-        }
+        this.props.stdout.write(reenableExtendedKeysSequence())
         // Probe terminal identity. XTVERSION survives SSH (query/reply goes
         // through the pty), unlike TERM_PROGRAM. Used for wheel-scroll base
         // detection when env vars are absent. Fire-and-forget: the DA1
@@ -348,12 +344,24 @@ export default class App extends PureComponent<Props, State> {
         // Deferred to next tick so it fires AFTER the current synchronous
         // init sequence completes — avoids interleaving with alt-screen/mouse
         // tracking enable writes that may happen in the same render cycle.
+        // The same round-trip asks whether DEC 2026 (synchronized output) is
+        // recognized; Apple Terminal is not asked.
         setImmediate(() => {
           if (!this.querier) return
+          const isAppleTerminal = process.env.TERM_PROGRAM === 'Apple_Terminal'
           void Promise.all([
             this.querier.send(xtversion()),
+            isAppleTerminal
+              ? Promise.resolve(undefined)
+              : this.querier.send(decrqm(DEC.SYNCHRONIZED_UPDATE)),
             this.querier.flush(),
-          ]).then(async ([r]) => {
+          ]).then(async ([r, sync]) => {
+            // DECRPM status 1 (set) or 2 (reset): the mode is supported
+            const syncSupported = sync?.status === 1 || sync?.status === 2
+            setSynchronizedOutputDetected(syncSupported)
+            logForDebugging(
+              `DECRQM(2026): ${isAppleTerminal ? 'skipped (Apple_Terminal)' : sync ? `status=${sync.status}` : 'no reply'} → sync ${syncSupported ? 'supported' : 'unsupported'}`,
+            )
             if (r) {
               let name = r.name
               // Inside tmux XTVERSION reports tmux itself; ask tmux for the
@@ -580,8 +588,14 @@ export default class App extends PureComponent<Props, State> {
     }
 
     process.on('SIGCONT', resumeHandler)
-    process.kill(process.pid, 'SIGSTOP')
+    // pid 0: signal the whole process group
+    process.kill(0, 'SIGTSTP')
   }
+}
+
+// Platforms that support Unix-style process suspension (SIGTSTP/SIGCONT)
+export function isSuspendSupported(): boolean {
+  return process.platform !== 'win32'
 }
 
 // Helper to process all keys within a single discrete update context.
@@ -665,14 +679,9 @@ function processKeysInBatch(
 
     // Handle Ctrl+Z (suspend) using parsed key to support both raw (\x1a) and
     // CSI u format (\x1b[122;5u) from Kitty keyboard protocol terminals
-    if (item.name === 'z' && item.ctrl) {
-      const preSuspend = { claimed: false }
-      app.internal_eventEmitter.emit('pre-suspend', preSuspend)
-      if (preSuspend.claimed) continue
-      if (SUPPORTS_SUSPEND) {
-        app.handleSuspend()
-        continue
-      }
+    if (item.name === 'z' && item.ctrl && isSuspendSupported()) {
+      app.handleSuspend()
+      continue
     }
 
     // Pasted text skips the Ctrl+C exit check.
