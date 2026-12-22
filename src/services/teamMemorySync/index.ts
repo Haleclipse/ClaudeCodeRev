@@ -318,7 +318,7 @@ async function fetchTeamMemoryOnce(
   } catch (error) {
     const { kind, status, message } = classifyAxiosError(error)
     const body = axios.isAxiosError(error)
-      ? JSON.stringify(error.response?.data ?? '')
+      ? jsonStringify(error.response?.data ?? '')
       : ''
     if (kind !== 'other') {
       logForDebugging(`team-memory-sync: fetch error ${status}: ${body}`, {
@@ -530,8 +530,8 @@ async function uploadTeamMemory(
   state: SyncState,
   repoSlug: string,
   entries: Record<string, string>,
-  ifMatchChecksum?: string | null,
-  softDeleteKeys?: string[],
+  ifMatchChecksum: string | null | undefined,
+  softDeleteKeys: string[],
 ): Promise<TeamMemorySyncUploadResult> {
   try {
     await checkAndRefreshOAuthTokenIfNeeded()
@@ -551,7 +551,7 @@ async function uploadTeamMemory(
 
     const body: { entries: Record<string, string>; soft_delete_keys?: string[] } =
       { entries }
-    if (softDeleteKeys && softDeleteKeys.length > 0) {
+    if (softDeleteKeys.length > 0) {
       body.soft_delete_keys = [...softDeleteKeys]
     }
 
@@ -579,7 +579,7 @@ async function uploadTeamMemory(
     }
 
     const softDeleted =
-      softDeleteKeys && softDeleteKeys.length > 0
+      softDeleteKeys.length > 0
         ? `, soft-deleted ${softDeleteKeys.length}`
         : ''
     logForDebugging(
@@ -593,7 +593,7 @@ async function uploadTeamMemory(
     }
   } catch (error) {
     const body = axios.isAxiosError(error)
-      ? JSON.stringify(error.response?.data ?? '')
+      ? jsonStringify(error.response?.data ?? '')
       : ''
     logForDebugging(
       `team-memory-sync: upload failed: ${error instanceof Error ? error.message : ''} ${body}`,
@@ -958,7 +958,7 @@ export async function pullTeamMemory(
       notModified: true,
     }
   }
-  if (result.isEmpty || !result.data) {
+  if (result.isEmpty) {
     // Server has no data — clear stale serverChecksums so the next push
     // doesn't skip entries it thinks the server already has.
     state.serverChecksums.clear()
@@ -973,9 +973,9 @@ export async function pullTeamMemory(
     return { success: true, filesWritten: 0, filesReaped: 0, entryCount: 0 }
   }
 
-  const entries = result.data.content.entries
-  const responseChecksums = result.data.content.entryChecksums
-  const deletedEntries = result.data.content.deletedEntries ?? {}
+  const entries = result.data!.content.entries
+  const responseChecksums = result.data!.content.entryChecksums
+  const deletedEntries = result.data!.content.deletedEntries ?? {}
 
   state.tombstonedKeys = new Set(Object.keys(deletedEntries))
 
@@ -1180,7 +1180,7 @@ export async function pushTeamMemory(
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i]!
       // Soft-delete keys ride along with the first batch only
-      const batchSoftDeleteKeys = i === 0 ? softDeleteKeys : undefined
+      const batchSoftDeleteKeys = i === 0 ? softDeleteKeys : []
       result = await uploadTeamMemory(
         state,
         repoSlug,
@@ -1194,7 +1194,7 @@ export async function pushTeamMemory(
         state.serverChecksums.set(key, localHashes.get(key)!)
       }
       filesUploaded += Object.keys(batch).length
-      if (batchSoftDeleteKeys && batchSoftDeleteKeys.length > 0) {
+      if (batchSoftDeleteKeys.length > 0) {
         for (const key of batchSoftDeleteKeys) {
           state.serverChecksums.delete(key)
         }
@@ -1321,7 +1321,7 @@ export async function pushTeamMemory(
     // serverChecksums so the next iteration's delta drops any keys a teammate just
     // pushed with identical content.
     const probe = await fetchTeamMemoryHashes(state, repoSlug)
-    if (!probe.success || !probe.entryChecksums) {
+    if (!probe.success) {
       // Requires anthropic/anthropic#283027. A transient probe failure here is
       // fine: the push is failed and the watcher will retry on the next edit.
       // Surface the probe's own failure kind (a missing-hashes parse error
@@ -1364,7 +1364,7 @@ export async function pushTeamMemory(
     // Keep only keys already known or present on disk
     const previouslyKnown = new Set(state.serverChecksums.keys())
     state.serverChecksums.clear()
-    for (const [key, hash] of Object.entries(probe.entryChecksums)) {
+    for (const [key, hash] of Object.entries(probe.entryChecksums!)) {
       if (previouslyKnown.has(key) || diskKeys.has(key)) {
         state.serverChecksums.set(key, hash)
       }

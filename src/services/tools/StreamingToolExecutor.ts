@@ -25,7 +25,7 @@ type TrackedTool = {
   status: ToolStatus
   isConcurrencySafe: boolean
   promise?: Promise<void>
-  results?: Message[]
+  results: Message[]
   // Progress messages are stored separately and yielded immediately
   pendingProgress: Message[]
   contextModifiers?: Array<(context: ToolUseContext) => ToolUseContext>
@@ -123,6 +123,7 @@ export class StreamingToolExecutor {
       status: 'queued',
       isConcurrencySafe,
       pendingProgress: [],
+      results: [],
     })
 
     void this.processQueue()
@@ -431,7 +432,7 @@ export class StreamingToolExecutor {
         continue
       }
 
-      if (tool.status === 'completed' && tool.results) {
+      if (tool.status === 'completed') {
         tool.status = 'yielded'
 
         for (const message of tool.results) {
