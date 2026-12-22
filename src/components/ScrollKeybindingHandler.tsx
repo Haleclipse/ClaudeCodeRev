@@ -1,5 +1,6 @@
 import React, { type RefObject, useEffect, useRef } from 'react'
 import { useNotifications } from '../context/notifications.js'
+import { useIsSearchOverlayActive } from '../context/overlayContext.js'
 import {
   useCopyOnSelect,
   useSelectionBgColor,
@@ -375,6 +376,9 @@ export function ScrollKeybindingHandler({
 }: Props): React.ReactNode {
   const selection = useSelection()
   const { addNotification } = useNotifications()
+  const isSearchOverlayOpen = useIsSearchOverlayActive()
+  // Scroll keys and selection handling stand down while a search overlay is open
+  const isEnabled = isActive && !isSearchOverlayOpen
   // Lazy-inited on first wheel event so the XTVERSION probe (fired at
   // raw-mode-enable time) has resolved by then — initializing in useRef()
   // would read getWheelBase() before the probe reply arrives over SSH.
@@ -525,7 +529,7 @@ export function ScrollKeybindingHandler({
       },
       'selection:copy': copyAndToast,
     },
-    { context: 'Scroll', isActive },
+    { context: 'Scroll', isActive: isEnabled },
   )
 
   // Runs a pager action by name (Scroll-context page keys, Transcript-context
@@ -563,7 +567,7 @@ export function ScrollKeybindingHandler({
       'scroll:fullPageUp': () => runPagerAction('fullPageUp'),
       'scroll:fullPageDown': () => runPagerAction('fullPageDown'),
     },
-    { context: 'Scroll', isActive },
+    { context: 'Scroll', isActive: isEnabled },
   )
 
   // Modal pager keys — transcript mode only. less/tmux copy-mode lineage:
@@ -594,7 +598,7 @@ export function ScrollKeybindingHandler({
       'scroll:top': () => runPagerAction('top'),
       'scroll:bottom': () => runPagerAction('bottom'),
     },
-    { context: 'Transcript', isActive: isActive && isModal },
+    { context: 'Transcript', isActive: isEnabled && isModal },
   )
 
   // Keyboard selection extension (shift+arrows / shift+home/end by default).
@@ -612,7 +616,7 @@ export function ScrollKeybindingHandler({
       'selection:extendLineStart': () => extendSelection('lineStart'),
       'selection:extendLineEnd': () => extendSelection('lineEnd'),
     },
-    { context: 'Scroll', isActive },
+    { context: 'Scroll', isActive: isEnabled },
   )
 
   // Esc clears selection; any other keystroke also clears it (matches
@@ -648,11 +652,11 @@ export function ScrollKeybindingHandler({
         selection.clearSelection()
       }
     },
-    { isActive },
+    { isActive: isEnabled },
   )
 
-  useDragToScroll(scrollRef, selection, isActive, onScroll)
-  useCopyOnSelect(selection, isActive, showCopiedToast)
+  useDragToScroll(scrollRef, selection, isEnabled, onScroll)
+  useCopyOnSelect(selection, isEnabled, showCopiedToast)
   useSelectionBgColor(selection)
 
   return null

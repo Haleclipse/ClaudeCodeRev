@@ -19,6 +19,13 @@ import { AppStoreContext, useAppState } from '../state/appStoreContext.js'
 // Non-modal overlays that shouldn't disable TextInput focus
 const NON_MODAL_OVERLAYS = new Set(['autocomplete'])
 
+// Search overlays: conversation scroll keys are off while one is open
+const SEARCH_OVERLAYS = new Set([
+  'history-search',
+  'quick-open',
+  'global-search',
+])
+
 /**
  * Hook to register a component as an active overlay.
  * Automatically registers on mount and unregisters on unmount.
@@ -103,6 +110,21 @@ export function useIsModalOverlayActive(): boolean {
   return useAppState(s => {
     for (const id of s.activeOverlays) {
       if (!NON_MODAL_OVERLAYS.has(id)) return true
+    }
+    return false
+  })
+}
+
+/**
+ * Hook to check if a search overlay (history search, quick open, global
+ * search) is currently active.
+ *
+ * @returns true if a search overlay is currently active
+ */
+export function useIsSearchOverlayActive(): boolean {
+  return useAppState(s => {
+    for (const id of s.activeOverlays) {
+      if (SEARCH_OVERLAYS.has(id)) return true
     }
     return false
   })
