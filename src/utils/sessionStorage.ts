@@ -3153,6 +3153,13 @@ const sessionTitleChanged = createSignal()
 export const subscribeSessionTitleChanged = sessionTitleChanged.subscribe
 
 /**
+ * Carries the persisted worktree session recorded by saveWorktreeState (null
+ * when the session left its worktree).
+ */
+export const worktreeStateSignal =
+  createSignal<[PersistedWorktreeSession | null]>()
+
+/**
  * Cache a session title set at startup (--name). Written to disk by
  * materializeSessionFile on the first user message. Cache-only here so no
  * orphan metadata-only file is created before the session ID is finalized.
@@ -3364,8 +3371,9 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
           ? contextCollapseSnapshot
           : undefined,
     }
-  } catch {
+  } catch (error) {
     // If loading fails, return the original log
+    logError(error)
     return log
   }
 }
@@ -4195,8 +4203,13 @@ async function resolveSessionFile(sessionId: UUID): Promise<string> {
  */
 const getSessionMessages = memoize(
   async (sessionId: UUID): Promise<Set<UUID>> => {
-    const { messages } = await loadSessionFile(sessionId)
-    return new Set(messages.keys())
+    try {
+      const { messages } = await loadSessionFile(sessionId)
+      return new Set(messages.keys())
+    } catch (error) {
+      logError(error)
+      return new Set<UUID>()
+    }
   },
   (sessionId: UUID) => sessionId,
 )
