@@ -63,6 +63,14 @@ export function isProgressReportingAvailable(): boolean {
   return false
 }
 
+// The terminal's own answer about DEC 2026 (DECRQM), for terminals the
+// environment checks below don't recognize. Unset until it has been asked.
+let synchronizedOutputDetected: boolean | undefined
+
+export function setSynchronizedOutputDetected(supported: boolean): void {
+  synchronizedOutputDetected = supported
+}
+
 /**
  * Checks if the terminal supports DEC mode 2026 (synchronized output).
  * When supported, BSU/ESU sequences prevent visible flicker during redraws.
@@ -119,6 +127,8 @@ export function isSynchronizedOutputSupported(): boolean {
     const version = parseInt(vteVersion, 10)
     if (version >= 6800) return true
   }
+
+  if (synchronizedOutputDetected) return true
 
   return false
 }
