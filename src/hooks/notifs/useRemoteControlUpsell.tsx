@@ -10,6 +10,7 @@ import {
   REMOTE_CONTROL_UPSELL_IDLE_MINUTES,
 } from '../../services/tips/remoteControlUpsell.js'
 import { useAppState } from '../../state/appStoreContext.js'
+import type { AppState } from '../../state/AppStateStore.js'
 
 const NOTIFICATION_KEY = 'rc-idle-upsell'
 
@@ -22,9 +23,7 @@ export function useRemoteControlUpsell(
   isLoading: boolean,
 ): void {
   const { addNotification, removeNotification } = useNotifications()
-  const replBridgeActive = useAppState(
-    s => s.replBridgeEnabled && !s.replBridgeOutboundOnly,
-  )
+  const replBridgeActive = useAppState(selectReplBridgeActive)
   const hasShownRef = useRef(false)
 
   useEffect(() => {
@@ -82,4 +81,8 @@ function showUpsell(
   logEvent('tengu_rc_upsell_notification_shown', {
     idleMinutes: Math.round((Date.now() - lastQueryCompletionTime) / 60_000),
   })
+}
+
+function selectReplBridgeActive(s: AppState): boolean {
+  return s.replBridgeEnabled && !s.replBridgeOutboundOnly
 }

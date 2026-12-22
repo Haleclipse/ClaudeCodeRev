@@ -7,19 +7,6 @@ import {
 /** Set by the CLI itself, so it says nothing about the user's environment */
 const EXCLUDED_ENV_VARS = new Set(['CLAUDE_CODE_ENTRYPOINT'])
 
-/** Config keys that record state rather than a choice the user made */
-const EXCLUDED_SETTING_KEYS = new Set([
-  'tipsHistory',
-  'installMethod',
-  'shiftEnterKeyBindingInstalled',
-  'hasUsedBackslashReturn',
-  'hasCompletedClaudeInChromeOnboarding',
-  'remoteDialogSeen',
-  'lspRecommendationIgnoredCount',
-  'autoUpdates',
-  'autoUpdatesProtectedForNative',
-])
-
 /**
  * Names (never values) of the non-empty CLAUDE_CODE_* and ANTHROPIC_*
  * environment variables, sorted.
@@ -40,6 +27,19 @@ export function getSetEnvVarNames(
   }
   return names.sort()
 }
+
+/** Config keys that record state rather than a choice the user made */
+const EXCLUDED_SETTING_KEYS = new Set([
+  'tipsHistory',
+  'installMethod',
+  'shiftEnterKeyBindingInstalled',
+  'hasUsedBackslashReturn',
+  'hasCompletedClaudeInChromeOnboarding',
+  'remoteDialogSeen',
+  'lspRecommendationIgnoredCount',
+  'autoUpdates',
+  'autoUpdatesProtectedForNative',
+])
 
 /**
  * Keys (never values) of the global config settings that differ from their
