@@ -13,6 +13,7 @@ import { getClipboardPath } from '../ink/termio/osc.js'
 import { type Key, useInput } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { logForDebugging } from '../utils/debug.js'
+import { countGraphemes } from '../utils/intl.js'
 
 type Props = {
   scrollRef: RefObject<ScrollBoxHandle | null>
@@ -384,17 +385,18 @@ export function ScrollKeybindingHandler({
     // did (native pbcopy / tmux load-buffer / raw OSC 52) so we can tell
     // the user whether paste will Just Work or needs prefix+].
     const path = getClipboardPath()
-    const n = text.length
+    const n = countGraphemes(text)
+    const unit = n === 1 ? 'char' : 'chars'
     let msg: string
     switch (path) {
       case 'native':
-        msg = `copied ${n} chars to clipboard`
+        msg = `copied ${n} ${unit} to clipboard`
         break
       case 'tmux-buffer':
-        msg = `copied ${n} chars to tmux buffer · paste with prefix + ]`
+        msg = `copied ${n} ${unit} to tmux buffer · paste with prefix + ]`
         break
       case 'osc52':
-        msg = `sent ${n} chars via OSC 52 · check terminal clipboard settings if paste fails`
+        msg = `sent ${n} ${unit} via OSC 52 · check terminal clipboard settings if paste fails`
         break
     }
     addNotification({

@@ -43,6 +43,16 @@ export function lastGrapheme(text: string): string {
   return last
 }
 
+/**
+ * Count the grapheme clusters in a string.
+ */
+export function countGraphemes(text: string): number {
+  if (!text) return 0
+  let count = 0
+  for (const _ of getGraphemeSegmenter().segment(text)) count++
+  return count
+}
+
 export function getWordSegmenter(): Intl.Segmenter {
   if (!wordSegmenter) {
     wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
