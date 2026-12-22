@@ -147,7 +147,11 @@ import { TASK_OUTPUT_TOOL_NAME } from '../tools/TaskOutputTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../tools/TaskUpdateTool/constants.js'
 import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/constants.js'
 import type { PermissionMode } from '../types/permissions.js'
-import { normalizeToolInput, normalizeToolInputForAPI } from './api.js'
+import {
+  decodeUnicodeEscapes,
+  normalizeToolInput,
+  normalizeToolInputForAPI,
+} from './api.js'
 import { getCurrentProjectConfig } from './config.js'
 import { logAntError, logForDebugging } from './debug.js'
 import { stripIdeContextTags } from './displayTags.js'
@@ -2893,9 +2897,11 @@ export function normalizeContentFromAPI(
         if (typeof normalizedInput === 'object' && normalizedInput !== null) {
           const tool = findToolByName(tools, contentBlock.name)
           if (tool) {
-            const withParsedFields = parseJsonEncodedInputFields(
-              normalizedInput as { [key: string]: unknown },
-              tool.inputSchema,
+            const withParsedFields = decodeUnicodeEscapes(
+              parseJsonEncodedInputFields(
+                normalizedInput as { [key: string]: unknown },
+                tool.inputSchema,
+              ),
             )
             try {
               normalizedInput = normalizeToolInput(
@@ -2905,7 +2911,7 @@ export function normalizeContentFromAPI(
               )
             } catch (error) {
               logError(new Error('Error normalizing tool input: ' + error))
-              // Keep the original input if normalization fails
+              // Keep the decoded input if normalization fails
               normalizedInput = withParsedFields
             }
           }
