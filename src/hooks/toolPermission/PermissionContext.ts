@@ -53,7 +53,7 @@ import {
 import { needsInputSignal } from './permissionQueueSignal.js'
 
 type PermissionApprovalSource =
-  | { type: 'hook'; permanent?: boolean }
+  | { type: 'hook'; permanent: boolean }
   | { type: 'user'; permanent: boolean }
   | { type: 'classifier' }
 
