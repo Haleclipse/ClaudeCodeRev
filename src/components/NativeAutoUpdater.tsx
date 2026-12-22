@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { logError } from 'src/utils/log.js'
@@ -77,7 +77,7 @@ export function NativeAutoUpdater({
     isUpdatingRef.current = isUpdating
   })
 
-  const checkForUpdates = React.useCallback(async () => {
+  const checkForUpdates = useCallback(async () => {
     if (isUpdatingRef.current) {
       return
     }

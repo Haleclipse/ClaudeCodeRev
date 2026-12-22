@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -63,7 +63,7 @@ export function AutoUpdater({
     isUpdatingRef.current = isUpdating
   })
 
-  const checkForUpdates = React.useCallback(async () => {
+  const checkForUpdates = useCallback(async () => {
     if (isUpdatingRef.current) {
       return
     }

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useInterval } from 'usehooks-ts'
 import { Text } from '../ink.js'
 import {
@@ -31,7 +31,7 @@ export function PackageManagerAutoUpdater({ verbose }: Props): React.ReactNode {
     useState<PackageManager>('unknown')
   const [homebrewCask, setHomebrewCask] = useState<string | null>(null)
 
-  const checkForUpdates = React.useCallback(async () => {
+  const checkForUpdates = useCallback(async () => {
     if (
       "production" === 'test' ||
       "production" === 'development'
@@ -94,7 +94,7 @@ export function PackageManagerAutoUpdater({ verbose }: Props): React.ReactNode {
   }, [])
 
   // Initial check
-  React.useEffect(() => {
+  useEffect(() => {
     void checkForUpdates()
   }, [checkForUpdates])
 
