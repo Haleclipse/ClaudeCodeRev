@@ -1,6 +1,7 @@
 import { toString as qrToString } from 'qrcode'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
@@ -25,6 +26,7 @@ function SessionInfo({ onDone }: Props): React.ReactNode {
       const qr = await qrToString(url, {
         type: 'utf8',
         errorCorrectionLevel: 'L',
+        margin: 0,
       })
       setQrCode(qr)
     }
@@ -44,7 +46,9 @@ function SessionInfo({ onDone }: Props): React.ReactNode {
         <Text color="warning">
           Not in remote mode. Start with `claude --remote` to use this command.
         </Text>
-        <Text dimColor>(press esc to close)</Text>
+        <Text dimColor>
+          <KeyboardShortcutHint chord="escape" action="close" parens />
+        </Text>
       </Pane>
     )
   }
@@ -58,22 +62,24 @@ function SessionInfo({ onDone }: Props): React.ReactNode {
         <Text bold>Remote session</Text>
       </Box>
 
+      {/* URL */}
+      <Box>
+        <Text dimColor>Open in browser: </Text>
+        <Text color="ide">{remoteSessionUrl}</Text>
+      </Box>
+
+      <Box marginBottom={1}>
+        <Text dimColor>
+          <KeyboardShortcutHint chord="escape" action="close" parens />
+        </Text>
+      </Box>
+
       {/* QR Code - silently fails if generation errors, URL is still shown */}
       {isLoading ? (
         <Text dimColor>Generating QR code…</Text>
       ) : (
         lines.map((line, i) => <Text key={i}>{line}</Text>)
       )}
-
-      {/* URL */}
-      <Box marginTop={1}>
-        <Text dimColor>Open in browser: </Text>
-        <Text color="ide">{remoteSessionUrl}</Text>
-      </Box>
-
-      <Box marginTop={1}>
-        <Text dimColor>(press esc to close)</Text>
-      </Box>
     </Pane>
   )
 }
