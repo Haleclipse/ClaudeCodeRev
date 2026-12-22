@@ -141,62 +141,19 @@ export function RunningAgentsTab({ onExit }: Props): React.ReactNode {
     }
   }
 
-  const renderRunningRow = (task: LocalAgentTaskState) => {
-    const isSelected = task.id === selected?.id && !headerFocused
-    const name = nameById.get(task.id)
-    const summary = truncateToWidth(
-      task.progress?.summary || task.description,
-      50,
-    )
-    const elapsed = formatDuration(
-      Math.max(0, Date.now() - task.startTime - (task.totalPausedMs ?? 0)),
-    )
-    const tokenCount = task.progress?.tokenCount
-    return (
-      <Box key={task.id}>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
-          <Text color="success">{PLAY_ICON}</Text>{' '}
-          <Text bold>{name || task.agentType}</Text>
-          {name && <Text dimColor> · {task.agentType}</Text>}
-          <Text dimColor> · {summary}</Text>
-          <Text dimColor> · {elapsed}</Text>
-          {tokenCount !== undefined && tokenCount > 0 && (
-            <Text dimColor> · {formatNumber(tokenCount)} tokens</Text>
-          )}
-          {isSelected && <Text dimColor> · x to stop</Text>}
-        </Text>
-      </Box>
-    )
-  }
-
-  const renderCompletedRow = (task: LocalAgentTaskState) => {
-    const isSelected = task.id === selected?.id && !headerFocused
-    const name = nameById.get(task.id)
-    return (
-      <Box key={task.id}>
-        <Text
-          color={isSelected ? 'suggestion' : undefined}
-          dimColor={!isSelected}
-        >
-          {isSelected ? `${figures.pointer} ` : '  '}
-          <StatusIcon
-            status={task.status === 'completed' ? 'success' : 'error'}
-            withSpace
-          />
-          <Text bold>{name || task.agentType}</Text>
-          <Text dimColor> · {getFinishedSummary(task)}</Text>
-        </Text>
-      </Box>
-    )
-  }
-
   return (
     <Box flexDirection="column" tabIndex={0} autoFocus onKeyDown={handleKeyDown}>
       {allAgents.length === 0 && (
         <Text dimColor>No subagents are currently running.</Text>
       )}
-      {runningAgents.map(renderRunningRow)}
+      {runningAgents.map(task => (
+        <RunningAgentRow
+          key={task.id}
+          task={task}
+          isSelected={task.id === selected?.id && !headerFocused}
+          name={nameById.get(task.id)}
+        />
+      ))}
       {completedAgents.length > 0 && (
         <>
           <Box marginTop={runningAgents.length > 0 ? 1 : 0}>
@@ -204,9 +161,76 @@ export function RunningAgentsTab({ onExit }: Props): React.ReactNode {
               Recently completed
             </Text>
           </Box>
-          {completedAgents.map(renderCompletedRow)}
+          {completedAgents.map(task => (
+            <CompletedAgentRow
+              key={task.id}
+              task={task}
+              isSelected={task.id === selected?.id && !headerFocused}
+              name={nameById.get(task.id)}
+            />
+          ))}
         </>
       )}
+    </Box>
+  )
+}
+
+type AgentRowProps = {
+  task: LocalAgentTaskState
+  isSelected: boolean
+  name: string | undefined
+}
+
+function RunningAgentRow({
+  task,
+  isSelected,
+  name,
+}: AgentRowProps): React.ReactNode {
+  const summary = truncateToWidth(
+    task.progress?.summary || task.description,
+    50,
+  )
+  const elapsed = formatDuration(
+    Math.max(0, Date.now() - task.startTime - (task.totalPausedMs ?? 0)),
+  )
+  const tokenCount = task.progress?.tokenCount
+  return (
+    <Box>
+      <Text color={isSelected ? 'suggestion' : undefined}>
+        {isSelected ? `${figures.pointer} ` : '  '}
+        <Text color="success">{PLAY_ICON}</Text>{' '}
+        <Text bold>{name || task.agentType}</Text>
+        {name && <Text dimColor> · {task.agentType}</Text>}
+        <Text dimColor> · {summary}</Text>
+        <Text dimColor> · {elapsed}</Text>
+        {tokenCount !== undefined && tokenCount > 0 && (
+          <Text dimColor> · {formatNumber(tokenCount)} tokens</Text>
+        )}
+        {isSelected && <Text dimColor> · x to stop</Text>}
+      </Text>
+    </Box>
+  )
+}
+
+function CompletedAgentRow({
+  task,
+  isSelected,
+  name,
+}: AgentRowProps): React.ReactNode {
+  return (
+    <Box>
+      <Text
+        color={isSelected ? 'suggestion' : undefined}
+        dimColor={!isSelected}
+      >
+        {isSelected ? `${figures.pointer} ` : '  '}
+        <StatusIcon
+          status={task.status === 'completed' ? 'success' : 'error'}
+          withSpace
+        />
+        <Text bold>{name || task.agentType}</Text>
+        <Text dimColor> · {getFinishedSummary(task)}</Text>
+      </Text>
     </Box>
   )
 }

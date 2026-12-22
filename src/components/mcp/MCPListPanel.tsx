@@ -9,6 +9,7 @@ import { uniq } from '../../utils/array.js'
 import { isDebugMode } from '../../utils/debug.js'
 import { plural } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
+import { Annotation } from '../design-system/Annotation.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
@@ -79,7 +80,6 @@ export function MCPListPanel({
   onSelectAgentServer,
   onComplete,
 }: Props): React.ReactNode {
-  const [theme] = useTheme()
   const [selectedIndex, setSelectedIndex] = useState(0)
 
   // Non-claudeai servers grouped by scope
@@ -185,70 +185,6 @@ export function MCPListPanel({
     return null
   }
 
-  const renderServerItem = (server: ServerInfo): React.ReactNode => {
-    const index = getServerIndex(server)
-    const isSelected = selectedIndex === index
-    let statusIcon = ''
-    let statusText = ''
-
-    if (server.client.type === 'disabled') {
-      statusIcon = color('inactive', theme)(figures.radioOff)
-      statusText = 'disabled'
-    } else if (server.client.type === 'connected') {
-      statusIcon = color('success', theme)(figures.tick)
-      statusText = 'connected'
-    } else if (server.client.type === 'pending') {
-      statusIcon = color('inactive', theme)(figures.radioOff)
-      const { reconnectAttempt, maxReconnectAttempts } = server.client
-      if (reconnectAttempt && maxReconnectAttempts) {
-        statusText = `reconnecting (${reconnectAttempt}/${maxReconnectAttempts})…`
-      } else {
-        statusText = 'connecting…'
-      }
-    } else if (server.client.type === 'needs-auth') {
-      statusIcon = color('warning', theme)(figures.triangleUpOutline)
-      statusText = 'needs authentication'
-    } else {
-      statusIcon = color('error', theme)(figures.cross)
-      statusText = 'failed'
-    }
-
-    return (
-      <Box key={`${server.name}-${index}`}>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
-        </Text>
-        <Text color={isSelected ? 'suggestion' : undefined}>{server.name}</Text>
-        <Text dimColor={!isSelected}> · {statusIcon} </Text>
-        <Text dimColor={!isSelected}>{statusText}</Text>
-      </Box>
-    )
-  }
-
-  const renderAgentServerItem = (
-    agentServer: AgentMcpServerInfo,
-  ): React.ReactNode => {
-    const index = getAgentServerIndex(agentServer)
-    const isSelected = selectedIndex === index
-    const statusIcon = agentServer.needsAuth
-      ? color('warning', theme)(figures.triangleUpOutline)
-      : color('inactive', theme)(figures.radioOff)
-    const statusText = agentServer.needsAuth ? 'may need auth' : 'agent-only'
-
-    return (
-      <Box key={`agent-${agentServer.name}-${index}`}>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
-        </Text>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {agentServer.name}
-        </Text>
-        <Text dimColor={!isSelected}> · {statusIcon} </Text>
-        <Text dimColor={!isSelected}>{statusText}</Text>
-      </Box>
-    )
-  }
-
   const totalServers = servers.length + agentServers.length
 
   return (
@@ -271,9 +207,20 @@ export function MCPListPanel({
               <Box key={scope} flexDirection="column" marginBottom={1}>
                 <Box paddingLeft={2}>
                   <Text bold>{heading.label}</Text>
-                  {heading.path && <Text dimColor> ({heading.path})</Text>}
+                  <Annotation when={heading.path ?? false}>
+                    {heading.path}
+                  </Annotation>
                 </Box>
-                {scopeServers.map(server => renderServerItem(server))}
+                {scopeServers.map(server => {
+                  const index = getServerIndex(server)
+                  return (
+                    <ServerItem
+                      key={`${server.name}-${index}`}
+                      server={server}
+                      isSelected={selectedIndex === index}
+                    />
+                  )
+                })}
               </Box>
             )
           })}
@@ -284,7 +231,16 @@ export function MCPListPanel({
               <Box paddingLeft={2}>
                 <Text bold>claude.ai</Text>
               </Box>
-              {claudeAiServers.map(server => renderServerItem(server))}
+              {claudeAiServers.map(server => {
+                const index = getServerIndex(server)
+                return (
+                  <ServerItem
+                    key={`${server.name}-${index}`}
+                    server={server}
+                    isSelected={selectedIndex === index}
+                  />
+                )
+              })}
             </Box>
           )}
 
@@ -303,7 +259,16 @@ export function MCPListPanel({
                     </Box>
                     {agentServers
                       .filter(s => s.sourceAgents.includes(agentName))
-                      .map(agentServer => renderAgentServerItem(agentServer))}
+                      .map(agentServer => {
+                        const index = getAgentServerIndex(agentServer)
+                        return (
+                          <AgentServerItem
+                            key={`agent-${agentServer.name}-${index}`}
+                            agentServer={agentServer}
+                            isSelected={selectedIndex === index}
+                          />
+                        )
+                      })}
                   </Box>
                 ),
               )}
@@ -315,11 +280,20 @@ export function MCPListPanel({
             <Box flexDirection="column" marginBottom={1}>
               <Box paddingLeft={2}>
                 <Text bold>{dynamicHeading.label}</Text>
-                {dynamicHeading.path && (
-                  <Text dimColor> ({dynamicHeading.path})</Text>
-                )}
+                <Annotation when={dynamicHeading.path ?? false}>
+                  {dynamicHeading.path}
+                </Annotation>
               </Box>
-              {dynamicServers.map(server => renderServerItem(server))}
+              {dynamicServers.map(server => {
+                const index = getServerIndex(server)
+                return (
+                  <ServerItem
+                    key={`${server.name}-${index}`}
+                    server={server}
+                    isSelected={selectedIndex === index}
+                  />
+                )
+              })}
             </Box>
           )}
 
@@ -361,6 +335,78 @@ export function MCPListPanel({
           </Byline>
         </Text>
       </Box>
+    </Box>
+  )
+}
+
+function ServerItem({
+  server,
+  isSelected,
+}: {
+  server: ServerInfo
+  isSelected: boolean
+}): React.ReactNode {
+  const [theme] = useTheme()
+  let statusIcon = ''
+  let statusText = ''
+
+  if (server.client.type === 'disabled') {
+    statusIcon = color('inactive', theme)(figures.radioOff)
+    statusText = 'disabled'
+  } else if (server.client.type === 'connected') {
+    statusIcon = color('success', theme)(figures.tick)
+    statusText = 'connected'
+  } else if (server.client.type === 'pending') {
+    statusIcon = color('inactive', theme)(figures.radioOff)
+    const { reconnectAttempt, maxReconnectAttempts } = server.client
+    if (reconnectAttempt && maxReconnectAttempts) {
+      statusText = `reconnecting (${reconnectAttempt}/${maxReconnectAttempts})…`
+    } else {
+      statusText = 'connecting…'
+    }
+  } else if (server.client.type === 'needs-auth') {
+    statusIcon = color('warning', theme)(figures.triangleUpOutline)
+    statusText = 'needs authentication'
+  } else {
+    statusIcon = color('error', theme)(figures.cross)
+    statusText = 'failed'
+  }
+
+  return (
+    <Box>
+      <Text color={isSelected ? 'suggestion' : undefined}>
+        {isSelected ? `${figures.pointer} ` : '  '}
+      </Text>
+      <Text color={isSelected ? 'suggestion' : undefined}>{server.name}</Text>
+      <Text dimColor={!isSelected}> · {statusIcon} </Text>
+      <Text dimColor={!isSelected}>{statusText}</Text>
+    </Box>
+  )
+}
+
+function AgentServerItem({
+  agentServer,
+  isSelected,
+}: {
+  agentServer: AgentMcpServerInfo
+  isSelected: boolean
+}): React.ReactNode {
+  const [theme] = useTheme()
+  const statusIcon = agentServer.needsAuth
+    ? color('warning', theme)(figures.triangleUpOutline)
+    : color('inactive', theme)(figures.radioOff)
+  const statusText = agentServer.needsAuth ? 'may need auth' : 'agent-only'
+
+  return (
+    <Box>
+      <Text color={isSelected ? 'suggestion' : undefined}>
+        {isSelected ? `${figures.pointer} ` : '  '}
+      </Text>
+      <Text color={isSelected ? 'suggestion' : undefined}>
+        {agentServer.name}
+      </Text>
+      <Text dimColor={!isSelected}> · {statusIcon} </Text>
+      <Text dimColor={!isSelected}>{statusText}</Text>
     </Box>
   )
 }

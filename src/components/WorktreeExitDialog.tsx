@@ -127,7 +127,6 @@ export function WorktreeExitDialog({
       }
     }
     void loadChanges()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     // biome-ignore lint/correctness/useExhaustiveDependencies: intentional
   }, [worktreeSession, sessionTitle])
 
@@ -236,14 +235,14 @@ export function WorktreeExitDialog({
   }
 
   if (status === 'removing-clean' || status === 'removing') {
+    const message =
+      status === 'removing-clean'
+        ? 'Cleaning up worktree (no pending changes)…'
+        : 'Removing worktree…'
     return (
       <Box flexDirection="row" marginY={1}>
         <Spinner />
-        <Text>
-          {status === 'removing-clean'
-            ? 'Cleaning up worktree (no pending changes)…'
-            : 'Removing worktree…'}
-        </Text>
+        <Text>{message}</Text>
       </Box>
     )
   }
