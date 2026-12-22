@@ -3,7 +3,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import { Box, Text, useInput } from '../../ink.js'
+import { Box, Text } from '../../ink.js'
+import { usePreDispatch } from '../../keybindings/useKeybinding.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import {
   FeedbackSurveyView,
@@ -155,10 +156,10 @@ function FeedbackSurveyPending({
   lastResponse,
   onUndo,
 }: PendingProps): React.ReactNode {
-  useInput((_input, key, event) => {
+  usePreDispatch((_input, key) => {
     if (key.escape) {
       onUndo()
-      event.stopImmediatePropagation()
+      return true
     }
   })
 
