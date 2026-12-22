@@ -11,6 +11,8 @@
 // (tests call initAutoDream() in beforeEach for a fresh closure).
 
 import { feature } from 'bun:bundle'
+import { readdir } from 'fs/promises'
+import { join } from 'path'
 import type { REPLHookContext } from '../../utils/hooks/postSamplingHooks.js'
 import {
   createCacheSafeParams,
@@ -22,7 +24,12 @@ import {
 } from '../../utils/messages.js'
 import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { errorMessage, toError } from '../../utils/errors.js'
+import {
+  errorMessage,
+  isFsInaccessible,
+  toError,
+} from '../../utils/errors.js'
+import { count } from '../../utils/array.js'
 import type { ToolUseContext } from '../../Tool.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -240,6 +247,7 @@ export function initAutoDream(): void {
     try {
       const memoryRoot = getAutoMemPath()
       const transcriptDir = getProjectDir(getOriginalCwd())
+      const dailyLogsFound = await countDailyLogs(memoryRoot)
       // Tool constraints note goes in `extra`, not the shared prompt body —
       // manual /dream runs in the main loop with normal permissions and this
       // would be misleading there.
@@ -301,6 +309,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         cache_created: result.totalUsage.cache_creation_input_tokens,
         output: result.totalUsage.output_tokens,
         sessions_reviewed: sessionIds.length,
+        daily_logs_found: dailyLogsFound,
         files_touched_count: filesTouchedCount,
         team_memory_enabled: teamMemoryEnabled,
       })
@@ -376,6 +385,20 @@ function makeDreamProgressWatcher(
       touchedPaths,
       taskRegistry,
     )
+  }
+}
+
+async function countDailyLogs(memoryRoot: string): Promise<number> {
+  try {
+    const entries = await readdir(join(memoryRoot, 'logs'), {
+      recursive: true,
+    })
+    return count(entries, entry => entry.endsWith('.md'))
+  } catch (e) {
+    if (!isFsInaccessible(e)) {
+      logForDebugging(`[autoDream] countDailyLogs: ${errorMessage(e)}`)
+    }
+    return 0
   }
 }
 
