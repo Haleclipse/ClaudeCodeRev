@@ -29,9 +29,10 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
-import type { Tool, ToolUseContext } from 'src/Tool.js'
+import type { Tool, ToolPermissionContext, ToolUseContext } from 'src/Tool.js'
 import { BASH_TOOL_NAME } from 'src/tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from 'src/tools/PowerShellTool/toolName.js'
+import { WEB_FETCH_TOOL_NAME } from 'src/tools/WebFetchTool/prompt.js'
 import { type HookCallback, hookJSONOutputSchema } from 'src/types/hooks.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { logForDiagnosticsNoPII } from 'src/utils/diagLogs.js'
@@ -52,6 +53,7 @@ import {
 } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
 import { summarizeToolInput } from 'src/utils/redactToolInput.js'
+import { SandboxManager } from 'src/utils/sandbox/sandbox-adapter.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
 import type { CommandLifecycleListener } from '../utils/commandLifecycle.js'
@@ -875,29 +877,68 @@ export class StructuredIO {
    * This piggybacks on the existing can_use_tool protocol with a synthetic
    * tool name so that SDK hosts (VS Code, CCR, etc.) can prompt the user
    * for network access without requiring a new protocol subtype.
+   *
+   * Concurrent requests for the same host share one prompt. The request
+   * suggests an allow rule for the host in local settings; when the SDK host
+   * allows and sends back updatedPermissions, they are persisted, applied to
+   * the permission context and the sandbox config, and that host is not asked
+   * about again.
    */
-  createSandboxAskCallback(): (hostPattern: {
-    host: string
-    port?: number
-  }) => Promise<boolean> {
-    return async (hostPattern): Promise<boolean> => {
+  createSandboxAskCallback(
+    updateToolPermissionContext?: (
+      update: (context: ToolPermissionContext) => ToolPermissionContext,
+    ) => void,
+  ): (hostPattern: { host: string; port?: number }) => Promise<boolean> {
+    const inFlightByHost = new Map<string, Promise<boolean>>()
+    const allowedHosts = new Set<string>()
+    const askForHost = async (host: string): Promise<boolean> => {
       try {
+        const suggestion: PermissionUpdate = {
+          type: 'addRules',
+          rules: [
+            { toolName: WEB_FETCH_TOOL_NAME, ruleContent: `domain:${host}` },
+          ],
+          behavior: 'allow',
+          destination: 'localSettings',
+        }
         const result = await this.sendRequest<PermissionToolOutput>(
           {
             subtype: 'can_use_tool',
             tool_name: SANDBOX_NETWORK_ACCESS_TOOL_NAME,
             display_name: formatToolDisplayName(SANDBOX_NETWORK_ACCESS_TOOL_NAME),
-            input: { host: hostPattern.host },
+            input: { host },
+            permission_suggestions: [suggestion],
             tool_use_id: randomUUID(),
-            description: `Allow network connection to ${hostPattern.host}?`,
+            description: `Allow network connection to ${host}?`,
           },
           permissionToolOutputSchema(),
         )
-        return result.behavior === 'allow'
+        if (result.behavior !== 'allow') return false
+        const updates = result.updatedPermissions
+        if (updates && updates.length > 0) {
+          persistPermissionUpdates(updates)
+          updateToolPermissionContext?.(context =>
+            applyPermissionUpdates(context, updates),
+          )
+          SandboxManager.refreshConfig()
+          allowedHosts.add(host)
+        }
+        return true
       } catch {
         // If the request fails (stream closed, abort, etc.), deny the connection
         return false
       }
+    }
+    return hostPattern => {
+      const host = hostPattern.host
+      if (allowedHosts.has(host)) return Promise.resolve(true)
+      const inFlight = inFlightByHost.get(host)
+      if (inFlight) return inFlight
+      const request = askForHost(host).finally(() => {
+        inFlightByHost.delete(host)
+      })
+      inFlightByHost.set(host, request)
+      return request
     }
   }
 
