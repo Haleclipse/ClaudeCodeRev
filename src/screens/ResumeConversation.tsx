@@ -110,6 +110,9 @@ export function ResumeConversation({
 }: Props): React.ReactNode {
   const { rows } = useTerminalSize()
   const agentDefinitions = useAppState(s => s.agentDefinitions)
+  const currentStandaloneAgentContext = useAppState(
+    s => s.standaloneAgentContext,
+  )
   const setAppState = useSetAppState()
   const [logs, setLogs] = React.useState<LogOption[]>([])
   const [loading, setLoading] = React.useState(true)
@@ -342,14 +345,22 @@ export function ResumeConversation({
         saveMode(isCoordinatorMode() ? 'coordinator' : 'normal')
       }
 
-      const standaloneAgentContext = computeStandaloneAgentContext(
+      const resumedStandaloneAgentContext = computeStandaloneAgentContext(
         result.agentName,
         result.agentColor,
       )
+      // A context already in AppState takes precedence over the transcript's
+      // name and color.
+      const standaloneAgentContext = currentStandaloneAgentContext
+        ? {
+            ...resumedStandaloneAgentContext,
+            ...currentStandaloneAgentContext,
+          }
+        : resumedStandaloneAgentContext
       if (standaloneAgentContext) {
         setAppState(prev => ({ ...prev, standaloneAgentContext }))
       }
-      void updateSessionName(result.agentName)
+      void updateSessionName(standaloneAgentContext?.name)
 
       restoreSessionMetadata(
         forkSession ? { ...result, worktreeSession: undefined } : result,

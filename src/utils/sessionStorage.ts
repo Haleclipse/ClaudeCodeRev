@@ -2943,12 +2943,13 @@ export function restoreSessionMetadata(meta: {
   prRepository?: string
 }): void {
   const project = getProject()
-  // ??= so --name (cacheSessionTitle) wins over the resumed
-  // session's title. REPL.tsx clears before calling, so /resume is unaffected.
+  // ??= so --name (cacheSessionTitle, cacheAgentName) wins over the resumed
+  // session's title and agent name. REPL.tsx clears before calling, so /resume
+  // is unaffected.
   if (meta.customTitle) project.currentSessionTitle ??= meta.customTitle
   if (meta.tag !== undefined) project.currentSessionTag = meta.tag || undefined
-  if (meta.agentName) project.currentSessionAgentName = meta.agentName
-  if (meta.agentColor) project.currentSessionAgentColor = meta.agentColor
+  if (meta.agentName) project.currentSessionAgentName ??= meta.agentName
+  if (meta.agentColor) project.currentSessionAgentColor ??= meta.agentColor
   if (meta.agentSetting) project.currentSessionAgentSetting = meta.agentSetting
   if (meta.mode) project.currentSessionMode = meta.mode
   if (meta.permissionMode)
@@ -3065,6 +3066,15 @@ export const subscribeSessionTitleChanged = sessionTitleChanged.subscribe
 export function cacheSessionTitle(customTitle: string): void {
   getProject().currentSessionTitle = customTitle
   sessionTitleChanged.emit()
+}
+
+/**
+ * Cache an agent name set at startup (--name). Cache-only, like
+ * cacheSessionTitle.
+ */
+export function cacheAgentName(agentName: string): void {
+  getProject().currentSessionAgentName = agentName
+  sessionAgentNameChanged.emit()
 }
 
 /**

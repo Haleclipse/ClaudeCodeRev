@@ -582,11 +582,19 @@ export async function processResumedConversation(
   const restoredAttribution = opts.includeAttribution
     ? computeRestoredAttributionState(result)
     : undefined
-  const standaloneAgentContext = computeStandaloneAgentContext(
+  const resumedStandaloneAgentContext = computeStandaloneAgentContext(
     result.agentName,
     result.agentColor,
   )
-  void updateSessionName(result.agentName)
+  // A context already in the initial state takes precedence over the
+  // transcript's name and color.
+  const standaloneAgentContext = context.initialState.standaloneAgentContext
+    ? {
+        ...resumedStandaloneAgentContext,
+        ...context.initialState.standaloneAgentContext,
+      }
+    : resumedStandaloneAgentContext
+  void updateSessionName(standaloneAgentContext?.name)
   const refreshedAgentDefs = await refreshAgentDefinitionsForModeSwitch(
     !!modeWarning,
     context.currentCwd,

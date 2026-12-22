@@ -291,6 +291,7 @@ import { getGlobExclusionsForPluginCache } from './utils/plugins/orphanedPluginF
 import { getPluginSeedDirs } from './utils/plugins/pluginDirectories.js'
 import { countFilesRoundedRg } from './utils/ripgrep.js'
 import {
+  cacheAgentName,
   cacheSessionTitle,
   getSessionIdFromLog,
   loadTranscriptFromFile,
@@ -1719,7 +1720,7 @@ async function run(): Promise<CommanderCommand> {
     )
     .option(
       '-n, --name <name>',
-      'Set a display name for this session (shown in /resume and terminal title)',
+      'Set a display name for this session (shown in the prompt box, /resume picker, and terminal title)',
     )
     .option(
       '--agents <json>',
@@ -2838,6 +2839,7 @@ async function run(): Promise<CommanderCommand> {
       const sessionNameArg = options.name?.trim()
       if (sessionNameArg) {
         cacheSessionTitle(sessionNameArg)
+        cacheAgentName(sessionNameArg)
       }
 
       // Ant model aliases (capybara-fast etc.) resolve via the
@@ -3842,6 +3844,9 @@ async function run(): Promise<CommanderCommand> {
         settings: getInitialSettings(),
         tasks: {},
         taskDecorations: {},
+        ...(sessionNameArg && {
+          standaloneAgentContext: { name: sessionNameArg },
+        }),
         agentNameRegistry: new Map(),
         agentTypesInvokedThisSession: new Set(),
         verbose: verbose ?? getGlobalConfig().verbose ?? false,
