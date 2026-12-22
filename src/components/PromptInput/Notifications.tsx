@@ -47,6 +47,8 @@ const VoiceIndicator: typeof import('./VoiceIndicator.js').VoiceIndicator =
   feature('VOICE_MODE')
     ? require('./VoiceIndicator.js').VoiceIndicator
     : () => null
+const ClosedIssueNotice: typeof import('./ClosedIssueNotice.js').ClosedIssueNotice =
+  require('./ClosedIssueNotice.js').ClosedIssueNotice
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 export const FOOTER_TEMPORARY_STATUS_TIMEOUT = 5000
@@ -375,6 +377,7 @@ function NotificationContent({
           showSuccessMessage={!isShowingCompactMessage}
         />
       )}
+      <ClosedIssueNotice />
       {feature('VOICE_MODE')
         ? voiceEnabled &&
           voiceError && (
