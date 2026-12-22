@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { getRemoteControlAtStartup } from '../../utils/config.js'
 import {
   EDITOR_MODES,
@@ -10,7 +11,11 @@ import { validateModel } from '../../utils/model/validateModel.js'
 import { THEME_NAMES, THEME_SETTINGS } from '../../utils/theme.js'
 
 /** AppState keys that can be synced for immediate UI effect */
-type SyncableAppStateKey = 'verbose' | 'mainLoopModel' | 'thinkingEnabled'
+type SyncableAppStateKey =
+  | 'verbose'
+  | 'mainLoopModel'
+  | 'thinkingEnabled'
+  | 'showMessageTimestamps'
 
 type SettingConfig = {
   source: 'global' | 'settings'
@@ -20,6 +25,8 @@ type SettingConfig = {
   options?: readonly string[]
   getOptions?: () => string[]
   appStateKey?: SyncableAppStateKey
+  /** When it returns false the setting is treated as unsupported */
+  isAvailable?: () => boolean
   /** Async validation called when writing/setting a value */
   validateOnWrite?: (v: unknown) => Promise<{ valid: boolean; error?: string }>
   /** Format value when reading/getting for display */
@@ -81,6 +88,16 @@ export const SUPPORTED_SETTINGS: Record<string, SettingConfig> = {
     type: 'boolean',
     description:
       'Show turn duration message after responses (e.g., "Cooked for 1m 6s")',
+  },
+  ...{
+    showMessageTimestamps: {
+      source: 'global' as const,
+      type: 'boolean' as const,
+      description: 'Show a timestamp above each assistant message',
+      appStateKey: 'showMessageTimestamps' as const,
+      isAvailable: () =>
+        getFeatureValue_CACHED_MAY_BE_STALE('tengu_silk_hinge', false),
+    },
   },
   terminalProgressBarEnabled: {
     source: 'global',
@@ -186,11 +203,16 @@ export const SUPPORTED_SETTINGS: Record<string, SettingConfig> = {
 }
 
 export function isSupported(key: string): boolean {
-  return key in SUPPORTED_SETTINGS
+  const config = SUPPORTED_SETTINGS[key]
+  if (!config) return false
+  return config.isAvailable?.() ?? true
 }
 
 export function getConfig(key: string): SettingConfig | undefined {
-  return SUPPORTED_SETTINGS[key]
+  const config = SUPPORTED_SETTINGS[key]
+  if (!config) return undefined
+  if (config.isAvailable?.() === false) return undefined
+  return config
 }
 
 export function getAllKeys(): string[] {

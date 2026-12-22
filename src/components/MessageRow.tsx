@@ -36,6 +36,7 @@ export type Props = {
   tools: Tools
   commands: Command[]
   verbose: boolean
+  showMessageTimestamps: boolean
   inProgressToolUseIDs: Set<string>
   streamingToolUseIDs: Set<string>
   screen: Screen
@@ -122,6 +123,7 @@ function MessageRowImpl({
   tools,
   commands,
   verbose,
+  showMessageTimestamps,
   inProgressToolUseIDs,
   streamingToolUseIDs,
   screen,
@@ -187,9 +189,10 @@ function MessageRowImpl({
   }
 
   const hasMetadata =
-    isTranscriptMode &&
     displayMsg.type === 'assistant' &&
-    displayMsg.message.content.some(c => c.type === 'text') &&
+    (showMessageTimestamps ||
+      (isTranscriptMode &&
+        displayMsg.message.content.some(c => c.type === 'text'))) &&
     (displayMsg.timestamp || displayMsg.message.model)
 
   const messageEl = (
@@ -236,6 +239,7 @@ function MessageRowImpl({
           <MessageTimestamp
             message={displayMsg}
             isTranscriptMode={isTranscriptMode}
+            showMessageTimestamps={showMessageTimestamps}
           />
           <MessageModel
             message={displayMsg}
@@ -313,6 +317,9 @@ export function areMessageRowPropsEqual(prev: Props, next: Props): boolean {
 
   // Verbose toggle changes thinking block visibility
   if (prev.verbose !== next.verbose) return false
+
+  // Toggling timestamps adds or removes the metadata row
+  if (prev.showMessageTimestamps !== next.showMessageTimestamps) return false
 
   // collapsed_read_search is never static in prompt mode (matches shouldRenderStatically)
   if (

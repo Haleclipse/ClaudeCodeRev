@@ -6,17 +6,22 @@ import type { NormalizedMessage } from '../types/message.js'
 type Props = {
   message: NormalizedMessage
   isTranscriptMode: boolean
+  showMessageTimestamps?: boolean
 }
 
 export function MessageTimestamp({
   message,
   isTranscriptMode,
+  showMessageTimestamps = false,
 }: Props): React.ReactNode {
+  // With the setting on, every assistant message gets a timestamp; otherwise
+  // only transcript mode shows them, above messages that carry text.
   const shouldShowTimestamp =
-    isTranscriptMode &&
     message.timestamp &&
     message.type === 'assistant' &&
-    message.message.content.some(c => c.type === 'text')
+    (showMessageTimestamps ||
+      (isTranscriptMode &&
+        message.message.content.some(c => c.type === 'text')))
 
   if (!shouldShowTimestamp) {
     return null

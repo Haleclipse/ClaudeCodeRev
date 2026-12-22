@@ -239,6 +239,7 @@ export type GlobalConfig = {
   autoScrollEnabled: boolean // Controls whether the conversation auto-scrolls to the bottom (fullscreen mode only)
   showTurnDuration: boolean // Controls whether to show turn duration message (e.g., "Cooked for 1m 6s")
   externalEditorContext: boolean // Whether to show the last response in the external editor
+  showMessageTimestamps: boolean // Whether to show a timestamp above each assistant message
   /**
    * @deprecated Use settings.env instead.
    */
@@ -564,6 +565,7 @@ export type GlobalConfig = {
   // Run Remote Control at startup (requires BRIDGE_MODE)
   // undefined = use default (see getRemoteControlAtStartup() for precedence)
   remoteControlAtStartup?: boolean
+  autoAddRemoteControlDaemonWorker?: boolean
 
   // Cached extra usage disabled reason from the last API response
   // undefined = no cache, null = extra usage enabled, string = disabled reason.
@@ -617,6 +619,7 @@ function createDefaultGlobalConfig(): GlobalConfig {
     autoScrollEnabled: true,
     showTurnDuration: true,
     externalEditorContext: false,
+    showMessageTimestamps: false,
     hasSeenTasksHint: false,
     hasUsedStash: false,
     hasUsedBackgroundTask: false,
@@ -665,6 +668,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'autoScrollEnabled',
   'showTurnDuration',
   'externalEditorContext',
+  'showMessageTimestamps',
   'diffTool',
   'env',
   'tipsHistory',
@@ -691,6 +695,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'permissionExplainerEnabled',
   'prStatusFooterEnabled',
   'remoteControlAtStartup',
+  'autoAddRemoteControlDaemonWorker',
   'remoteDialogSeen',
   'loopAutoEnabled',
 ] as const

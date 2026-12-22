@@ -269,6 +269,7 @@ export function Config({
       mainLoopModel: s.mainLoopModel,
       mainLoopModelForSession: s.mainLoopModelForSession,
       verbose: s.verbose,
+      showMessageTimestamps: s.showMessageTimestamps,
       thinkingEnabled: s.thinkingEnabled,
       fastMode: s.fastMode,
       promptSuggestionEnabled: s.promptSuggestionEnabled,
@@ -641,6 +642,27 @@ export function Config({
         })
       },
     },
+    ...(getFeatureValue_CACHED_MAY_BE_STALE('tengu_silk_hinge', false)
+      ? [
+          {
+            id: 'showMessageTimestamps',
+            label: 'Show message timestamps',
+            value: globalConfig.showMessageTimestamps,
+            type: 'boolean' as const,
+            onChange(showMessageTimestamps: boolean) {
+              saveGlobalConfig(current => ({
+                ...current,
+                showMessageTimestamps,
+              }))
+              setGlobalConfig({ ...getGlobalConfig(), showMessageTimestamps })
+              setAppState(prev => ({ ...prev, showMessageTimestamps }))
+              logEvent('tengu_show_message_timestamps_setting_changed', {
+                enabled: showMessageTimestamps,
+              })
+            },
+          },
+        ]
+      : []),
     {
       id: 'defaultPermissionMode',
       label: 'Default permission mode',
@@ -1531,6 +1553,14 @@ export function Config({
       )
     }
     if (
+      globalConfig.showMessageTimestamps !==
+      initialConfig.current.showMessageTimestamps
+    ) {
+      formattedChanges.push(
+        `${globalConfig.showMessageTimestamps ? 'Enabled' : 'Disabled'} message timestamps`,
+      )
+    }
+    if (
       globalConfig.remoteControlAtStartup !==
       initialConfig.current.remoteControlAtStartup
     ) {
@@ -1642,6 +1672,7 @@ export function Config({
       mainLoopModel: ia.mainLoopModel,
       mainLoopModelForSession: ia.mainLoopModelForSession,
       verbose: ia.verbose,
+      showMessageTimestamps: ia.showMessageTimestamps,
       thinkingEnabled: ia.thinkingEnabled,
       fastMode: ia.fastMode,
       promptSuggestionEnabled: ia.promptSuggestionEnabled,
@@ -1775,12 +1806,12 @@ export function Config({
         // Switching to latest - just do it and clear minimumVersion
         isDirty.current = true
         updateSettingsForSource('userSettings', {
-          autoUpdatesChannel: 'latest',
+          autoUpdatesChannel: undefined,
           minimumVersion: undefined,
         })
         setSettingsData(prev => ({
           ...prev,
-          autoUpdatesChannel: 'latest',
+          autoUpdatesChannel: undefined,
           minimumVersion: undefined,
         }))
         logEvent('tengu_autoupdate_channel_changed', {

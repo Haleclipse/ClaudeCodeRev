@@ -98,6 +98,7 @@ export type { ReplContext }
 export type AppState = DeepImmutable<{
   settings: SettingsJson
   verbose: boolean
+  showMessageTimestamps: boolean
   mainLoopModel: ModelSetting
   mainLoopModelForSession: ModelSetting
   statusLineText: string | undefined
@@ -494,6 +495,7 @@ export function getDefaultAppState(): AppState {
     agentNameRegistry: new Map(),
     agentTypesInvokedThisSession: new Set(),
     verbose: false,
+    showMessageTimestamps: false,
     mainLoopModel: null, // alias, full name (as with --model or env var), or null (default)
     mainLoopModelForSession: null,
     statusLineText: undefined,

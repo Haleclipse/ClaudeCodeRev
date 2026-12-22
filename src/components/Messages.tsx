@@ -21,6 +21,7 @@ import { useTerminalNotification } from '../ink/useTerminalNotification.js'
 import { Box, Text } from '../ink.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { Screen } from '../screens/REPL.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { useAppState, useAppStateStore } from '../state/appStoreContext.js'
 import type { Tools } from '../Tool.js'
 import { findToolByName } from '../Tool.js'
@@ -465,6 +466,9 @@ const MessagesImpl = ({
   // Focus view (fullscreen only): each turn collapses to prompt, one tool
   // summary and the final reply.
   const briefTranscript = useAppState(s => s.briefTranscript)
+  const showMessageTimestamps =
+    useAppState(s => s.showMessageTimestamps) &&
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_silk_hinge', false)
   const appStateStore = useAppStateStore()
   // Gated state; holds its initial value in this build.
   const gatedFlag = false
@@ -934,6 +938,7 @@ const MessagesImpl = ({
           isItemExpanded(msg) ||
           (cursor?.expanded === true && index === selectedIdx)
         }
+        showMessageTimestamps={showMessageTimestamps}
         inProgressToolUseIDs={inProgressToolUseIDs}
         streamingToolUseIDs={streamingToolUseIDs}
         screen={screen}
