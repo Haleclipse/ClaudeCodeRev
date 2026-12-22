@@ -288,6 +288,33 @@ async function linkSessionToPRInfo(
   )
 }
 
+// A `gh` command (other than auth/help/version/alias/completion/config) at the
+// start of the line or after `;`, `&`, `|`, `then` or `do`
+const GH_COMMAND_RE =
+  /(?:^|[;&|]|\b(?:then|do)\b)\s*gh\s+(?!auth\b|help\b|version\b|alias\b|completion\b|config\b)/
+const RATE_LIMIT_RE = /\brate limit\b/i
+const GH_RATE_LIMIT_HINT_INTERVAL_MS = 60000
+let nextGhRateLimitHintAt = 0
+
+/**
+ * Model-facing reminder for a `gh` command whose output mentions a rate limit,
+ * returned at most once per GH_RATE_LIMIT_HINT_INTERVAL_MS.
+ */
+export function getGhRateLimitHint(
+  command: string,
+  stdout: string,
+): string | undefined {
+  if (
+    !GH_COMMAND_RE.test(command) ||
+    !RATE_LIMIT_RE.test(stdout) ||
+    Date.now() < nextGhRateLimitHintAt
+  ) {
+    return
+  }
+  nextGhRateLimitHintAt = Date.now() + GH_RATE_LIMIT_HINT_INTERVAL_MS
+  return '<system-reminder>GitHub API rate limit exceeded (5,000/hr shared across all tools and agents). Run `gh api rate_limit --jq .resources` and sleep until reset before further gh calls. If polling in a loop, use ScheduleWakeup instead of retrying.</system-reminder>'
+}
+
 /** Look up a PR (by number, or the current branch's) with gh and link the session to it. */
 async function linkSessionToCurrentPR(prRef?: string): Promise<void> {
   const args = ['pr', 'view', ...(prRef ? [prRef] : []), '--json', 'url']
