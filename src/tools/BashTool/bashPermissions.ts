@@ -71,7 +71,11 @@ import { windowsPathToPosixPath } from '../../utils/windowsPaths.js'
 import { BashTool } from './BashTool.js'
 import { checkCommandOperatorPermissions } from './bashCommandHelpers.js'
 import { checkPermissionMode } from './modeValidation.js'
-import { checkPathConstraints } from './pathValidation.js'
+import {
+  checkDangerousRemovalPaths,
+  checkPathConstraints,
+  stripWrappersFromArgv as stripWrappersFromPathArgv,
+} from './pathValidation.js'
 import { checkSedConstraints } from './sedValidation.js'
 import { shouldUseSandbox } from './shouldUseSandbox.js'
 
@@ -1540,8 +1544,9 @@ export async function checkCommandAndSuggestRules(
 /**
  * Sandbox auto-allow: when sandboxing and autoAllowBashIfSandboxed are both
  * enabled and the command runs sandboxed, return checkSandboxAutoAllow's
- * decision unless it is passthrough or a subcommand sets an unsafe env var or
- * redirects to /dev/tcp or /dev/udp. Returns null when auto-allow does not
+ * decision unless it is passthrough, a subcommand sets an unsafe env var,
+ * redirects to /dev/tcp or /dev/udp or removes a dangerous path, or the
+ * command has both a cd and an rm/rmdir. Returns null when auto-allow does not
  * apply.
  */
 function trySandboxAutoAllow(
@@ -1577,6 +1582,24 @@ function trySandboxAutoAllow(
     c.redirects.some(r => /^\/dev\/(tcp|udp)\//.test(r.target)),
   )
   if (hasUnsafeEnvVar || hasNetworkRedirect) return null
+  let hasCd = false
+  let hasRemoval = false
+  for (const astCommand of astCommands) {
+    const [baseCommand, ...args] = stripWrappersFromPathArgv(astCommand.argv)
+    if (baseCommand === 'cd') {
+      hasCd = true
+      continue
+    }
+    if (baseCommand !== 'rm' && baseCommand !== 'rmdir') continue
+    hasRemoval = true
+    if (
+      checkDangerousRemovalPaths(baseCommand, args, getCwd()).behavior !==
+      'passthrough'
+    ) {
+      return null
+    }
+  }
+  if (hasCd && hasRemoval) return null
   return sandboxAutoAllowResult
 }
 
