@@ -16,6 +16,7 @@ import {
 import { truncate } from '../../utils/format.js'
 import { Clawd } from './Clawd.js'
 import { FeedColumn } from './FeedColumn.js'
+import type { FeedConfig } from './Feed.js'
 import {
   createRecentActivityFeed,
   createWhatsNewFeed,
@@ -66,13 +67,17 @@ import {
 import {
   useShowOpus47Upsell,
   incrementOpus47UpsellSeenCount,
-  createOpus47Feed,
+  Opus47Upsell,
 } from './Opus47Upsell.js'
 import { plural } from '../../utils/stringUtils.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { getEffortSuffix } from '../../utils/effort.js'
-import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
-import { renderModelSetting } from '../../utils/model/model.js'
+import { useMainLoopModelSetting } from '../../hooks/useMainLoopModel.js'
+import {
+  getCanonicalName,
+  parseUserSpecifiedModel,
+  renderModelSetting,
+} from '../../utils/model/model.js'
 
 const LEFT_PANEL_MAX_WIDTH = 50
 
@@ -164,13 +169,15 @@ export function LogoV2(): React.ReactNode {
   ])
 
   useEffect(() => {
-    if (showOpus47Upsell && !showOnboarding && !isCondensedMode) {
+    if (showOpus47Upsell && !showOnboarding) {
       incrementOpus47UpsellSeenCount()
     }
-  }, [showOpus47Upsell, showOnboarding, isCondensedMode])
+  }, [showOpus47Upsell, showOnboarding])
 
-  const model = useMainLoopModel()
-  const fullModelDisplayName = renderModelSetting(model)
+  const modelSetting = useMainLoopModelSetting()
+  const model = parseUserSpecifiedModel(modelSetting)
+  const isOnOpus47 = getCanonicalName(model) === 'claude-opus-4-7'
+  const fullModelDisplayName = renderModelSetting(modelSetting)
   const {
     version,
     cwd,
@@ -228,6 +235,11 @@ export function LogoV2(): React.ReactNode {
             <Text>{announcement}</Text>
           </Box>
         )}
+        {showOpus47Upsell && (
+          <Box paddingLeft={2}>
+            <Opus47Upsell isOnOpus47={isOnOpus47} />
+          </Box>
+        )}
         {"external" === 'ant' && !process.env.DEMO_VERSION && (
           <Box paddingLeft={2} flexDirection="column">
             <Text dimColor>Use /issue to report model behavior issues</Text>
@@ -265,7 +277,7 @@ export function LogoV2(): React.ReactNode {
         separator.length
       : columns - layoutWidth
     const truncatedCwd = truncatePath(cwd, Math.max(cwdAvailableWidth, 10))
-    // OffscreenFreeze: logo is the first thing to enter scrollback; useMainLoopModel()
+    // OffscreenFreeze: logo is the first thing to enter scrollback; useMainLoopModelSetting()
     // subscribes to model changes and getLogoDisplayData() reads cwd/subscription —
     // any change while in scrollback forces a full reset.
     return (
@@ -341,6 +353,18 @@ export function LogoV2(): React.ReactNode {
     optimalLeftWidth,
   )
 
+  const recentActivityFeed = createRecentActivityFeed(activities)
+  let feeds: FeedConfig[]
+  if (showOnboarding) {
+    feeds = [createProjectOnboardingFeed(getSteps()), recentActivityFeed]
+  } else if (showGuestPassesUpsell) {
+    feeds = [recentActivityFeed, createGuestPassesFeed()]
+  } else if (showOverageCreditUpsell) {
+    feeds = [recentActivityFeed, createOverageCreditFeed()]
+  } else {
+    feeds = [recentActivityFeed, createWhatsNewFeed(changelog)]
+  }
+
   return (
     <>
       <OffscreenFreeze>
@@ -396,35 +420,7 @@ export function LogoV2(): React.ReactNode {
 
             {/* Right Panel - Project Onboarding or Recent Activity and What's New */}
             {layoutMode === 'horizontal' && (
-              <FeedColumn
-                feeds={
-                  showOnboarding
-                    ? [
-                        createProjectOnboardingFeed(getSteps()),
-                        createRecentActivityFeed(activities),
-                      ]
-                    : showOpus47Upsell
-                      ? [
-                          createRecentActivityFeed(activities),
-                          createOpus47Feed(),
-                        ]
-                      : showGuestPassesUpsell
-                        ? [
-                            createRecentActivityFeed(activities),
-                            createGuestPassesFeed(),
-                          ]
-                        : showOverageCreditUpsell
-                          ? [
-                              createRecentActivityFeed(activities),
-                              createOverageCreditFeed(),
-                            ]
-                          : [
-                              createRecentActivityFeed(activities),
-                              createWhatsNewFeed(changelog),
-                            ]
-                }
-                maxWidth={rightWidth}
-              />
+              <FeedColumn feeds={feeds} maxWidth={rightWidth} />
             )}
           </Box>
         </Box>
@@ -467,6 +463,11 @@ export function LogoV2(): React.ReactNode {
           <Text color="warning">
             Your bash commands will be sandboxed. Disable with /sandbox.
           </Text>
+        </Box>
+      )}
+      {showOpus47Upsell && !showOnboarding && (
+        <Box paddingLeft={2}>
+          <Opus47Upsell isOnOpus47={isOnOpus47} />
         </Box>
       )}
       {"external" === 'ant' && !process.env.DEMO_VERSION && (
