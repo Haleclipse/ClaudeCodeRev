@@ -8,14 +8,15 @@ import {
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
 import { recordScrollInput, recordViewport } from '../ink/scrollProbe.js'
+import { getScrollWheelConfig } from '../ink/scrollWheelConfig.js'
 import type { FocusMove, SelectionState } from '../ink/selection.js'
-import { isXtermJs } from '../ink/terminal.js'
 import { getClipboardPath } from '../ink/termio/osc.js'
-import type { Key } from '../ink.js'
+import { type Key, useStdin } from '../ink.js'
 import {
   useKeybindings,
   usePreDispatch,
 } from '../keybindings/useKeybinding.js'
+import { logEvent } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { countGraphemes } from '../utils/intl.js'
 import { useInputSelection } from './PromptInput/inputSelectionContext.js'
@@ -73,7 +74,7 @@ const WHEEL_ACCEL_MAX = 6
 // once a bounce confirms it's a mouse, the decay curve applies until an idle
 // gap or trackpad-flick-burst signals a possible device switch.
 const WHEEL_BOUNCE_GAP_MAX_MS = 200 // flip-back must arrive within this
-// Mouse is ~9 events/sec vs VS Code's ~30 — STEP is 3× xterm.js's 5 to
+// Mouse is ~9 events/sec vs VS Code's ~30 — STEP is larger than xterm.js's to
 // compensate. At gap=100ms (m≈0.63): one click gives 1+15*0.63≈10.5.
 const WHEEL_MODE_STEP = 15
 const WHEEL_MODE_CAP = 15
@@ -95,12 +96,10 @@ const WHEEL_MODE_IDLE_DISENGAGE_MS = 1500
 // → mult→1 (precision); fast → m≈1 → carries momentum. Steady-state
 // = 1 + step×m/(1-m), capped. Measured event rates in VS Code (wheel.log):
 // sustained scroll sends events at 20-50ms gaps (20-40 Hz), plus 0-2ms
-// same-batch bursts on flicks. Cap is low (3–6, gap-dependent) because event
-// frequency is high — at 40 Hz × 6 = 240 rows/sec max demand, which the
-// adaptive drain at ~200fps (measured) handles. Higher cap → pending explosion.
+// same-batch bursts on flicks. The cap is gap-dependent.
 // Tuned empirically (boris 2026-03). See docs/research/terminal-scroll-*.
 const WHEEL_DECAY_HALFLIFE_MS = 150
-const WHEEL_DECAY_STEP = 5
+const WHEEL_DECAY_STEP = 7
 // Same-batch events (<BURST_MS) arrive in one stdin batch — the terminal
 // is doing proportional reporting. Treat as 1 row/event like native.
 const WHEEL_BURST_MS = 5
@@ -108,7 +107,7 @@ const WHEEL_BURST_MS = 5
 // fast events cap higher for throughput (adaptive drain handles backlog).
 const WHEEL_DECAY_GAP_MS = 80
 const WHEEL_DECAY_CAP_SLOW = 3 // gap ≥ GAP_MS: precision
-const WHEEL_DECAY_CAP_FAST = 6 // gap < GAP_MS: throughput
+const WHEEL_DECAY_CAP_FAST = 36 // gap < GAP_MS: throughput
 // Idle threshold: gaps beyond this reset to the kick value (2, or base if
 // larger) so the first click after a pause feels responsive regardless of
 // direction.
@@ -150,7 +149,7 @@ export type WheelAccelState = {
   time: number
   mult: number
   dir: 0 | 1 | -1
-  xtermJs: boolean
+  useDecayCurve: boolean
   /** Carried fractional scroll (xterm.js only). scrollBy floors, so without
    *  this a mult of 1.5 gives 1 row every time. Carrying the remainder gives
    *  1,2,1,2 on average for mult=1.5 — correct throughput over time. */
@@ -185,7 +184,7 @@ export function computeWheelStep(
   dir: 1 | -1,
   now: number,
 ): number {
-  if (!state.xtermJs) {
+  if (!state.useDecayCurve) {
     // Device-switch guard ①: idle disengage. Runs BEFORE pendingFlip resolve
     // so a pending bounce (28% of last-mouse-events) doesn't bypass it via
     // the real-reversal early return. state.time is either the last committed
@@ -278,9 +277,9 @@ export function computeWheelStep(
   }
 
   // ─── VSCODE (xterm.js, browser wheel events) ───
-  // Browser wheel events — no encoder bounce, no SGR bursts. Decay curve
-  // unchanged from the original tuning. Same formula shape as wheel mode
-  // above (keep in sync) but STEP=5 not 15 — higher event rate here.
+  // Browser wheel events — no encoder bounce, no SGR bursts. Same formula
+  // shape as wheel mode above (keep in sync) but STEP=7 not 15 — higher event
+  // rate here.
   const gap = now - state.time
   const sameDir = dir === state.dir
   state.time = now
@@ -288,8 +287,8 @@ export function computeWheelStep(
   // xterm.js path. Debug log shows two patterns: (a) 20-50ms gaps during
   // sustained scroll (~30 Hz), (b) <5ms same-batch bursts on flicks. For
   // (b) give 1 row/event — the burst count IS the acceleration, same as
-  // native. For (a) the decay curve gives 3-5 rows. For sparse events
-  // (100ms+, slow deliberate scroll) the curve gives 1-3.
+  // native. For (a) the decay curve applies. For sparse events (100ms+, slow
+  // deliberate scroll) the curve gives 1-3.
   if (sameDir && gap < WHEEL_BURST_MS) return 1
   if (!sameDir || gap > WHEEL_DECAY_IDLE_MS) {
     // Direction reversal or long idle: start at 2 (not 1), or at base if
@@ -310,29 +309,17 @@ export function computeWheelStep(
   return rows
 }
 
-/** Read CLAUDE_CODE_SCROLL_SPEED, default 1 (3 on win32 / Windows Terminal), clamp (0, 20].
- *  Some terminals pre-multiply wheel events (ghostty discrete=3, iTerm2
- *  "faster scroll") — base=1 is correct there. Others send 1 event/notch —
- *  set CLAUDE_CODE_SCROLL_SPEED=3 to match vim/nvim/opencode. We can't
- *  detect which kind of terminal we're in, hence the knob. Called lazily
- *  from initAndLogWheelAccel so globalSettings.env has loaded. */
-export function readScrollSpeedBase(): number {
-  const defaultBase =
-    process.platform === 'win32' || process.env.WT_SESSION ? 3 : 1
-  const raw = process.env.CLAUDE_CODE_SCROLL_SPEED
-  if (!raw) return defaultBase
-  const n = parseFloat(raw)
-  return Number.isNaN(n) || n <= 0 ? defaultBase : Math.min(n, 20)
-}
-
-/** Initial wheel accel state. xtermJs=true selects the decay curve.
+/** Initial wheel accel state. useDecayCurve=true selects the decay curve.
  *  base is the baseline rows/event (default 1). */
-export function initWheelAccel(xtermJs = false, base = 1): WheelAccelState {
+export function initWheelAccel(
+  useDecayCurve = false,
+  base = 1,
+): WheelAccelState {
   return {
     time: 0,
     mult: base,
     dir: 0,
-    xtermJs,
+    useDecayCurve,
     frac: 0,
     base,
     pendingFlip: false,
@@ -341,22 +328,18 @@ export function initWheelAccel(xtermJs = false, base = 1): WheelAccelState {
   }
 }
 
-// Lazy-init helper. isXtermJs() combines the TERM_PROGRAM env check + async
-// XTVERSION probe — the probe may not have resolved at render time, so this
-// is called on the first wheel event (>>50ms after startup) when it's settled.
-// Logs detected mode once so --debug users can verify SSH detection worked.
-// The renderer also calls isXtermJsHost() (in render-node-to-output) to
+// Lazy-init helper. The wheel config depends on isXtermJs(), which combines
+// the TERM_PROGRAM env check + async XTVERSION probe — the probe may not have
+// resolved at render time, so this is called on the first wheel event (>>50ms
+// after startup) when it's settled. Logs detected mode once so --debug users
+// can verify SSH detection worked. The renderer reads the same config to
 // select the drain algorithm — no state to pass through.
-// Windows Terminal (WT_SESSION) gets the decay curve as well.
 function initAndLogWheelAccel(): WheelAccelState {
-  const xtermJs = isXtermJs()
-  const base = readScrollSpeedBase()
-  const windowsTerminal = !!process.env.WT_SESSION
-  const decay = xtermJs || windowsTerminal
+  const config = getScrollWheelConfig()
   logForDebugging(
-    `wheel accel: ${decay ? 'decay' : 'window (native)'} · base=${base} · platform=${process.platform} · TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'}`,
+    `wheel accel: ${config.useDecayCurve ? 'decay' : 'window (native)'} · base=${config.base} · platform=${config.platform} · TERM_PROGRAM=${config.termProgram}`,
   )
-  return initWheelAccel(decay, base)
+  return initWheelAccel(config.useDecayCurve, config.base)
 }
 
 // Drag-to-scroll: when dragging past the viewport edge, scroll by this many
@@ -393,6 +376,7 @@ export function ScrollKeybindingHandler({
   // raw-mode-enable time) has resolved by then — initializing in useRef()
   // would read getWheelBase() before the probe reply arrives over SSH.
   const wheelAccel = useRef<WheelAccelState | null>(null)
+  useScrollArrowsHint(addNotification)
 
   function showCopiedToast(text: string): void {
     // getClipboardPath reads env synchronously — predicts what setClipboard
@@ -1125,4 +1109,45 @@ export function applyModalPagerAction(
       return true
     }
   }
+}
+
+type ArrowBurst = { count: number; direction: 'up' | 'down' }
+
+// Some terminals report wheel scrolling as arrow key presses. On the stdin
+// emitter's 'arrow-burst' event: log the first one, and point at
+// /terminal-setup shortly after.
+function useScrollArrowsHint(
+  addNotification: ReturnType<typeof useNotifications>['addNotification'],
+): void {
+  const { internal_eventEmitter } = useStdin()
+  const loggedRef = useRef(false)
+
+  useEffect(() => {
+    function onArrowBurst(burst: ArrowBurst): void {
+      if (!loggedRef.current) {
+        loggedRef.current = true
+        logEvent('tengu_scroll_arrows_detected', {
+          count: burst.count,
+          up: burst.direction === 'up',
+        })
+      }
+      setTimeout(showScrollArrowsHint, 200, addNotification)
+    }
+    internal_eventEmitter.on('arrow-burst', onArrowBurst)
+    return () => {
+      internal_eventEmitter.off('arrow-burst', onArrowBurst)
+    }
+  }, [internal_eventEmitter, addNotification])
+}
+
+function showScrollArrowsHint(
+  addNotification: ReturnType<typeof useNotifications>['addNotification'],
+): void {
+  return addNotification({
+    key: 'scroll-as-arrows',
+    priority: 'immediate',
+    text: 'Scroll wheel is sending arrow keys · run /terminal-setup to fix',
+    color: 'warning',
+    timeoutMs: 12000,
+  })
 }

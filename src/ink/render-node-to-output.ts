@@ -9,21 +9,14 @@ import type Output from './output.js'
 import renderBorder from './render-border.js'
 import type { Screen } from './screen.js'
 import { recordScrollDrain } from './scrollProbe.js'
+import { getScrollWheelConfig } from './scrollWheelConfig.js'
 import {
   type StyledSegment,
   squashTextNodesToSegments,
 } from './squash-text-nodes.js'
 import type { Color } from './styles.js'
-import { isXtermJs } from './terminal.js'
 import { widestLine } from './widest-line.js'
 import wrapText from './wrap-text.js'
-
-// Matches detectXtermJsWheel() in ScrollKeybindingHandler.tsx — the curve
-// and drain must agree on terminal detection. TERM_PROGRAM check is the sync
-// fallback; isXtermJs() is the authoritative XTVERSION-probe result.
-function isXtermJsHost(): boolean {
-  return process.env.TERM_PROGRAM === 'vscode' || isXtermJs()
-}
 
 // Per-frame scratch: set when any node's yoga position/size differs from
 // its cached value, or a child was removed. Read by ink.tsx to decide
@@ -814,7 +807,7 @@ function renderNodeToOutput(
         }
         // Drain pendingScrollDelta. Native terminals (proportional burst
         // events) use proportional drain; xterm.js (VS Code, sparse events +
-        // app-side accel curve) uses adaptive small-step drain. isXtermJs()
+        // app-side accel curve) uses adaptive small-step drain. The choice
         // depends on the async XTVERSION probe, but by the time this runs
         // (pendingScrollDelta is only set by wheel events, >>50ms after
         // startup) the probe has resolved — same timing guarantee the
@@ -841,7 +834,7 @@ function renderNodeToOutput(
             haveClamp &&
             ((pending < 0 && cur < cMin) || (pending > 0 && cur > cMax))
           const eff = pastClamp ? Math.min(4, innerHeight >> 3) : innerHeight
-          const adaptive = isXtermJsHost()
+          const adaptive = getScrollWheelConfig().useAdaptiveDrain
           const applied = adaptive
             ? drainAdaptive(node, pending, eff)
             : drainProportional(node, pending, eff)
