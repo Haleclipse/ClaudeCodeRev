@@ -354,9 +354,9 @@ export const ToolSearchTool = buildTool({
 
     // Check for MCP servers still connecting
     function getPendingServerNames(): string[] {
-      return getAppState()
-        .mcp.clients.filter(c => c.type === 'pending')
-        .map(s => s.name)
+      const appState = getAppState()
+      const pending = appState.mcp.clients.filter(c => c.type === 'pending')
+      return pending.map(s => s.name)
     }
 
     // Helper to log search outcome

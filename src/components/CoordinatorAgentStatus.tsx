@@ -110,8 +110,9 @@ function getRowStatus(task: LocalAgentTaskState, now: number) {
   const tokenCount = task.progress?.tokenCount
 
   // Derive direction arrow from activity state, same logic as Spinner
-  const lastActivity = task.progress?.lastActivity
-  const arrow = lastActivity ? figures.arrowDown : figures.arrowUp
+  const arrow = task.progress?.lastActivity
+    ? figures.arrowDown
+    : figures.arrowUp
 
   const tokenText =
     tokenCount !== undefined && tokenCount > 0

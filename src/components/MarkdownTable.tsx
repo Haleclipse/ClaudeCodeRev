@@ -329,8 +329,11 @@ function VerticalTable({
     row.forEach((cell, colIndex) => {
       const label = headers[colIndex] || `Column ${colIndex + 1}`
       // Clean value: trim, remove extra internal whitespace/newlines
-      const rawValue = cell.trimEnd()
-      const value = rawValue.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim()
+      const value = cell
+        .trimEnd()
+        .replace(/\n+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
 
       // Wrap value to fit terminal, accounting for label on first line
       const firstLineWidth = terminalWidth - stringWidth(label) - 3

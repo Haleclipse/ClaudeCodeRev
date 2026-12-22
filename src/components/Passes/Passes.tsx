@@ -243,7 +243,9 @@ export function Passes({ onDone }: Props): React.ReactNode {
 
 // ASCII art for tickets
 function PassTicket({ pass }: { pass: PassStatus }): React.ReactNode {
-  if (!pass.isAvailable) {
+  const isRedeemed = !pass.isAvailable
+
+  if (isRedeemed) {
     // Grayed out redeemed ticket with slashes
     return (
       <Box flexDirection="column" marginRight={1}>
