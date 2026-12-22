@@ -607,9 +607,9 @@ export type PreservedGitState = {
 }
 
 // Size limits for untracked file capture
-const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024 // 500MB per file
-const MAX_TOTAL_SIZE_BYTES = 5 * 1024 * 1024 * 1024 // 5GB total
-const MAX_FILE_COUNT = 20000
+const MAX_FILE_SIZE_BYTES = 1024 * 1024 // 1MB per file
+const MAX_TOTAL_SIZE_BYTES = 50 * 1024 * 1024 // 50MB total
+const MAX_FILE_COUNT = 200
 
 // Initial read buffer for binary detection + content reuse. 64KB covers
 // most source files in a single read; isBinaryContent() internally scans
@@ -734,7 +734,7 @@ async function captureUntrackedFiles(): Promise<
       }
 
       // Binary sniff on up to SNIFF_BUFFER_SIZE bytes. Caps binary-file reads
-      // at SNIFF_BUFFER_SIZE even though MAX_FILE_SIZE_BYTES allows up to 500MB.
+      // at SNIFF_BUFFER_SIZE even though MAX_FILE_SIZE_BYTES allows up to 1MB.
       // If the file fits in the sniff buffer we reuse it as the content; for
       // larger text files we fall back to readFile with encoding so the runtime
       // decodes to a string without materializing a full-size Buffer in JS.
