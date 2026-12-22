@@ -14,18 +14,6 @@ export type BackgroundWorkItem = {
 
 const PROMPT_PREVIEW_LENGTH = 50
 
-// Recurring tasks read as their cron schedule, one-shot tasks as the time left
-// until the first run after creation.
-function describeScheduledTask(task: SessionCronTask): string {
-  if (task.recurring) return cronToHuman(task.cron)
-  const fields = parseCronExpression(task.cron)
-  const nextRun =
-    fields && computeNextCronRun(fields, new Date(task.createdAt))
-  if (!nextRun) return cronToHuman(task.cron)
-  const remainingMs = Math.max(0, nextRun.getTime() - Date.now())
-  return `Runs once in ${formatDuration(remainingMs, { mostSignificantOnly: true })}`
-}
-
 /**
  * Background work that stops when this session exits: the session's cron
  * tasks, as "scheduled task · <schedule> · <prompt>".
@@ -39,4 +27,16 @@ export function collectBackgroundWorkItems(): BackgroundWorkItem[] {
     })
   }
   return items
+}
+
+// Recurring tasks read as their cron schedule, one-shot tasks as the time left
+// until the first run after creation.
+function describeScheduledTask(task: SessionCronTask): string {
+  if (task.recurring) return cronToHuman(task.cron)
+  const fields = parseCronExpression(task.cron)
+  const nextRun =
+    fields && computeNextCronRun(fields, new Date(task.createdAt))
+  if (!nextRun) return cronToHuman(task.cron)
+  const remainingMs = Math.max(0, nextRun.getTime() - Date.now())
+  return `Runs once in ${formatDuration(remainingMs, { mostSignificantOnly: true })}`
 }
