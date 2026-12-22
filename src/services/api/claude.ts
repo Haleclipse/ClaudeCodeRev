@@ -1097,7 +1097,7 @@ async function* queryModel(
     options.querySource === 'hook_agent' ||
     options.querySource === 'verification_agent'
   const betas = getMergedBetas(options.model, { isAgenticQuery })
-  const canonical = getCanonicalName(options.model)
+  const canonical = getCanonicalName(resolvedModel)
 
   // Always send the advisor beta header when advisor is enabled, so
   // non-agentic queries (compact, side_question, extract_memories, etc.)
@@ -1616,20 +1616,19 @@ async function* queryModel(
       thinkingConfig.type !== 'disabled' &&
       !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_THINKING)
     const thinkingDisplay = hasThinking
-      ? ((thinkingConfig as { display?: ThinkingDisplay }).display ??
-        undefined)
+      ? (thinkingConfig as { display?: ThinkingDisplay }).display
       : undefined
     let thinking: BetaMessageStreamParams['thinking'] | undefined = undefined
 
     // IMPORTANT: Do not change the adaptive-vs-budget thinking selection below
     // without notifying the model launch DRI and research. This is a sensitive
     // setting that can greatly affect model quality and bashing.
-    if (hasThinking && modelSupportsThinking(options.model)) {
+    if (hasThinking && modelSupportsThinking(resolvedModel)) {
       const disableAdaptiveThinking =
         isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING) &&
         (canonical.includes('opus-4-6') || canonical.includes('sonnet-4-6'))
       if (
-        modelSupportsAdaptiveThinking(options.model) &&
+        modelSupportsAdaptiveThinking(resolvedModel) &&
         !disableAdaptiveThinking
       ) {
         // For models that support adaptive thinking, always use adaptive
@@ -1641,7 +1640,7 @@ async function* queryModel(
       } else {
         // For models that do not support adaptive thinking, use the default
         // thinking budget unless explicitly specified.
-        let thinkingBudget = getMaxThinkingTokensForModel(options.model)
+        let thinkingBudget = getMaxThinkingTokensForModel(resolvedModel)
         if (
           thinkingConfig.type === 'enabled' &&
           thinkingConfig.budgetTokens !== undefined
