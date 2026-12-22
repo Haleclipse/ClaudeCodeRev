@@ -510,6 +510,7 @@ import { usePostCompactSurvey } from 'src/components/FeedbackSurvey/usePostCompa
 import { ActiveFeedbackSurvey } from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
 import { useInstallMessages } from 'src/hooks/notifs/useInstallMessages.js'
 import { useAwaySummary } from 'src/hooks/useAwaySummary.js'
+import { useBgSessionStateFile } from 'src/hooks/useBgSessionStateFile.js'
 import { useChromeExtensionNotification } from 'src/hooks/useChromeExtensionNotification.js'
 import { useOfficialMarketplaceNotification } from 'src/hooks/useOfficialMarketplaceNotification.js'
 import { usePromptsFromClaudeInChrome } from 'src/hooks/usePromptsFromClaudeInChrome.js'
@@ -1655,6 +1656,7 @@ export function REPL({
       })
     })
   }, [setAppState])
+  useBgSessionStateFile()
   const [haikuTitle, setHaikuTitle] = useState<string>()
   // Gates the one-shot Haiku call that generates the tab title. Seeded true
   // on resume (initialMessages present) so we don't re-title a resumed
@@ -5047,6 +5049,10 @@ export function REPL({
     })
     return true
   }, [])
+
+  // Gated: the callback is empty in this build and nothing reads either value.
+  const gatedActionRef = useRef(false)
+  const gatedAction = useCallback(() => {}, [messages, store, setMessages])
 
   const handleExit = useCallback(async () => {
     setIsExiting(true)
