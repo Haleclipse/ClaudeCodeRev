@@ -519,8 +519,6 @@ export async function maybeResizeAndDownsampleImageBlock({
     limits,
   )
   let buffer = resized.buffer
-  let resizedMediaType =
-    `image/${resized.mediaType}` as Base64ImageSource['media_type']
 
   // Still over the JPEG threshold: re-encode as JPEG (falls back to the
   // resized image if compression fails)
@@ -531,11 +529,12 @@ export async function maybeResizeAndDownsampleImageBlock({
         IMAGE_JPEG_COMPRESS_THRESHOLD_BYTES,
         resized.mediaType,
       )
-      resizedMediaType = 'image/jpeg'
     } catch (error) {
       logError(error)
     }
   }
+
+  const detectedMediaType = detectImageFormatFromBuffer(buffer)
 
   // Return resized image block with dimension info
   return {
@@ -543,7 +542,7 @@ export async function maybeResizeAndDownsampleImageBlock({
       type: 'image',
       source: {
         type: 'base64',
-        media_type: resizedMediaType,
+        media_type: detectedMediaType,
         data: buffer.toString('base64'),
       },
     },
