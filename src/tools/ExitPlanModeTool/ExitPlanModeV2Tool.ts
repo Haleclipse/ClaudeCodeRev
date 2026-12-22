@@ -39,6 +39,7 @@ import {
   isTeammate,
 } from '../../utils/teammate.js'
 import { writeToMailbox } from '../../utils/teammateMailbox.js'
+import { logPermissionModeChanged } from '../../utils/telemetry/events.js'
 import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
 import { TEAM_CREATE_TOOL_NAME } from '../TeamCreateTool/constants.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from './constants.js'
@@ -193,7 +194,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // For non-teammates, require user confirmation to exit plan mode
     return true
   },
-  async validateInput(_input, { getAppState, options }) {
+  async validateInput(_input, { getToolPermissionContext, options }) {
     // Teammate AppState may show leader's mode (runAgent.ts skips override in
     // acceptEdits/bypassPermissions/auto); isPlanModeRequired() is the real source
     if (isTeammate()) {
@@ -202,7 +203,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     // The deferred-tool list announces this tool regardless of mode, so the
     // model can call it after plan approval (fresh delta on compact/clear).
     // Reject before checkPermissions to avoid showing the approval dialog.
-    const mode = getAppState().toolPermissionContext.mode
+    const mode = getToolPermissionContext().mode
     if (mode !== 'plan') {
       logEvent('tengu_exit_plan_mode_called_outside_plan', {
         model:
@@ -366,7 +367,7 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
       })
     }
 
-    const currentPermissionContext = context.getAppState().toolPermissionContext
+    const currentPermissionContext = context.getToolPermissionContext()
     if (currentPermissionContext.mode === 'plan') {
       setHasExitedPlanMode(true)
       setNeedsPlanModeExitAttachment(true)
@@ -389,6 +390,11 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
           setNeedsAutoModeExitAttachment(true)
         }
       }
+      logPermissionModeChanged({
+        from: 'plan',
+        to: restoreMode,
+        trigger: 'exit_plan_mode',
+      })
       // If restoring to a non-auto mode and permissions were stripped (either
       // from entering plan from auto, or from shouldPlanUseAutoMode),
       // restore them. If restoring to auto, keep them stripped.

@@ -15,6 +15,7 @@ import { clearBetasCaches } from '../../utils/betas.js'
 import { saveGlobalConfig } from '../../utils/config.js'
 import { gracefulShutdownSync } from '../../utils/gracefulShutdown.js'
 import { getSecureStorage } from '../../utils/secureStorage/index.js'
+import { logAuthEvent } from '../../utils/telemetry/events.js'
 import { clearToolSchemaCache } from '../../utils/toolSchemaCache.js'
 import { resetUserCache } from '../../utils/user.js'
 
@@ -77,6 +78,7 @@ export async function clearAuthRelatedCaches(): Promise<void> {
 }
 
 export async function call(): Promise<React.ReactNode> {
+  logAuthEvent({ action: 'logout', success: true, authMethod: 'oauth' })
   await performLogout({ clearOnboarding: true })
 
   const message = (

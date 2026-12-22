@@ -18,6 +18,7 @@ import {
   useAppStateStore,
   useSetAppState,
 } from 'src/state/appStoreContext.js'
+import { logPermissionModeChanged } from 'src/utils/telemetry/events.js'
 import {
   getSdkBetas,
   getSessionId,
@@ -411,7 +412,7 @@ export function ExitPlanModePermissionRequest({
       onDone()
       onReject()
       toolUseConfirm.onReject(
-        'Plan being refined via Ultraplan — please wait for the result.',
+        "I'm sending this plan to Ultraplan to be refined remotely. Let me know it's been handed off and that a web link will appear here in a moment — I can use that to edit and iterate on the plan in the browser once the plan has been generated. I can continue to work here in the meantime; Claude Code will notify me when the cloud plan is ready for review, and I have the option to teleport the plan back here for implementation post-approval.",
       )
       const enqueueStatus = (msg: string) =>
         enqueuePendingNotification({ value: msg, mode: 'task-notification' })
@@ -502,6 +503,11 @@ export function ExitPlanModePermissionRequest({
         planStructureVariant,
         hasFeedback: !!acceptFeedback,
       })
+      logPermissionModeChanged({
+        from: 'plan',
+        to: mode,
+        trigger: 'exit_plan_mode',
+      })
 
       // Set initial message - REPL will handle context clear and fresh query
       // Add verification instruction if the feature is enabled
@@ -567,6 +573,11 @@ export function ExitPlanModePermissionRequest({
       setHasExitedPlanMode(true)
       setNeedsPlanModeExitAttachment(true)
       autoModeStateModule?.setAutoModeActive(true)
+      logPermissionModeChanged({
+        from: 'plan',
+        to: 'auto',
+        trigger: 'exit_plan_mode',
+      })
       setAppState(prev => ({
         ...prev,
         toolPermissionContext: stripDangerousPermissionsForAutoMode({
@@ -597,6 +608,11 @@ export function ExitPlanModePermissionRequest({
     }
     const keepContextMode = keepContextModes[value]
     if (keepContextMode) {
+      logPermissionModeChanged({
+        from: 'plan',
+        to: keepContextMode,
+        trigger: 'exit_plan_mode',
+      })
       logEvent('tengu_plan_exit', {
         planLengthChars: currentPlan.length,
         outcome:
@@ -624,6 +640,11 @@ export function ExitPlanModePermissionRequest({
     }
     const standardMode = standardModes[value]
     if (standardMode) {
+      logPermissionModeChanged({
+        from: 'plan',
+        to: standardMode,
+        trigger: 'exit_plan_mode',
+      })
       logEvent('tengu_plan_exit', {
         planLengthChars: currentPlan.length,
         outcome:

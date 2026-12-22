@@ -1,5 +1,6 @@
 import { logEvent } from 'src/services/analytics/index.js'
 import { openBrowser } from '../../utils/browser.js'
+import { logAuthEvent } from '../../utils/telemetry/events.js'
 import { AuthCodeListener } from './auth-code-listener.js'
 import * as client from './client.js'
 import * as crypto from './crypto.js'
@@ -123,6 +124,14 @@ export class OAuthService {
       // If we have a pending response, send an error redirect before closing
       if (isAutomaticFlow) {
         this.authCodeListener?.handleErrorRedirect()
+      }
+      if (!options?.inferenceOnly) {
+        logAuthEvent({
+          action: 'login',
+          success: false,
+          authMethod: 'oauth',
+          error,
+        })
       }
       throw error
     } finally {

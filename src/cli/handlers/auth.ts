@@ -47,6 +47,7 @@ import {
   buildAccountProperties,
   buildAPIProviderProperties,
 } from '../../utils/status.js'
+import { logAuthEvent } from '../../utils/telemetry/events.js'
 
 /**
  * Shared post-token-acquisition logic. Saves tokens, fetches profile/roles,
@@ -80,6 +81,8 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<void> {
       organizationUuid: tokens.tokenAccount.organizationUuid,
     })
   }
+
+  logAuthEvent({ action: 'login', success: true, authMethod: 'oauth' })
 
   const storageResult = saveOAuthTokensIfNeeded(tokens)
   clearOAuthTokenCache()

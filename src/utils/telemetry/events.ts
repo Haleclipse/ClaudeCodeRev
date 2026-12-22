@@ -2,6 +2,7 @@ import type { Attributes } from '@opentelemetry/api'
 import { getEventLogger, getPromptId } from 'src/bootstrap/state.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
+import { classifyAxiosError, getErrnoCode } from '../errors.js'
 import { getTelemetryAttributes } from '../telemetryAttributes.js'
 
 // Monotonically increasing counter for ordering events within a session
@@ -9,6 +10,10 @@ let eventSequence = 0
 
 // Track whether we've already warned about a null event logger to avoid spamming
 let hasWarnedNoEventLogger = false
+
+// Set while an internal_error event is being emitted, so that an error raised
+// on the way does not report itself again
+let isLoggingInternalError = false
 
 function isUserPromptLoggingEnabled() {
   return isEnvTruthy(process.env.OTEL_LOG_USER_PROMPTS)
@@ -75,6 +80,23 @@ export async function logOTelEvent(
 }
 
 /**
+ * OTel "permission_mode_changed" event: from_mode, to_mode, and the trigger
+ * when known. Nothing is emitted when the mode does not change.
+ */
+export function logPermissionModeChanged(params: {
+  from: string
+  to: string
+  trigger?: string
+}): void {
+  if (params.from === params.to) return
+  void logOTelEvent('permission_mode_changed', {
+    from_mode: params.from,
+    to_mode: params.to,
+    ...(params.trigger && { trigger: params.trigger }),
+  })
+}
+
+/**
  * OTel "compaction" event: trigger, success, duration_ms, and pre_tokens /
  * post_tokens / error when present.
  */
@@ -97,5 +119,49 @@ export function logCompactionOtelEvent(params: {
       post_tokens: String(params.postTokens),
     }),
     ...(params.error && { error: params.error }),
+  })
+}
+
+/**
+ * OTel "internal_error" event: the error's class name, plus its code when it
+ * looks like an errno constant. Messages and stacks are not included.
+ */
+export function logInternalError(error: Error): void {
+  if (isLoggingInternalError) return
+  isLoggingInternalError = true
+  try {
+    const errorName =
+      error.name !== 'Error' ? error.name : error.constructor?.name || 'Error'
+    const code = getErrnoCode(error)
+    void logOTelEvent('internal_error', {
+      error_name: errorName,
+      error_code: code && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : undefined,
+    })
+  } finally {
+    isLoggingInternalError = false
+  }
+}
+
+/**
+ * OTel "auth" event for login and logout.
+ */
+export function logAuthEvent(params: {
+  action: 'login' | 'logout'
+  success: boolean
+  authMethod: string
+  error?: unknown
+}): void {
+  const classified =
+    params.error !== undefined ? classifyAxiosError(params.error) : null
+  void logOTelEvent('auth', {
+    action: params.action,
+    success: String(params.success),
+    auth_method: params.authMethod,
+    ...(classified && {
+      error_category: classified.kind,
+      ...(classified.status !== undefined && {
+        status_code: String(classified.status),
+      }),
+    }),
   })
 }
