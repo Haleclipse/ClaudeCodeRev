@@ -17,6 +17,7 @@ import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
+import { Heading } from '../design-system/Heading.js'
 import { ProgressBar } from '../design-system/ProgressBar.js'
 import {
   isEligibleForOverageCreditGrant,
@@ -278,10 +279,9 @@ function ExtraUsageSection({
   if (!extraUsage.is_enabled) {
     if (extraUsageCommand.isEnabled()) {
       return (
-        <Box flexDirection="column">
-          <Text bold>{EXTRA_USAGE_SECTION_TITLE}</Text>
-          <Text dimColor>Extra usage not enabled · /extra-usage to enable</Text>
-        </Box>
+        <Heading subtitle="Extra usage not enabled · /extra-usage to enable">
+          {EXTRA_USAGE_SECTION_TITLE}
+        </Heading>
       )
     }
 
@@ -289,12 +289,7 @@ function ExtraUsageSection({
   }
 
   if (extraUsage.monthly_limit === null) {
-    return (
-      <Box flexDirection="column">
-        <Text bold>{EXTRA_USAGE_SECTION_TITLE}</Text>
-        <Text dimColor>Unlimited</Text>
-      </Box>
-    )
+    return <Heading subtitle="Unlimited">{EXTRA_USAGE_SECTION_TITLE}</Heading>
   }
 
   if (

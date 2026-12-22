@@ -93,7 +93,7 @@ export function Dialog({
   )
 
   if (hideBorder) {
-    return content
+    return <Box flexDirection="column">{content}</Box>
   }
 
   return <Pane color={color}>{content}</Pane>

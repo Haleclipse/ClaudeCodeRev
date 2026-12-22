@@ -60,7 +60,9 @@ import {
   sendShutdownRequestToMailbox,
   writeToMailbox,
 } from '../../utils/teammateMailbox.js'
+import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import ThemedText from '../design-system/ThemedText.js'
 
 type Props = {
@@ -435,11 +437,25 @@ function TeamDetailView({
       </Dialog>
       <Box marginLeft={1}>
         <Text dimColor>
-          {figures.arrowUp}/{figures.arrowDown} select · Enter view · k kill · s
-          shutdown · p prune idle
-          {supportsHideShow && ' · h hide/show · H hide/show all'}
-          {' · '}
-          {cycleModeShortcut} sync cycle modes for all · Esc close
+          <Byline>
+            <KeyboardShortcutHint chord={['up', 'down']} action="select" />
+            <KeyboardShortcutHint chord="enter" action="view" />
+            <KeyboardShortcutHint chord="k" action="kill" />
+            <KeyboardShortcutHint chord="s" action="shutdown" />
+            <KeyboardShortcutHint chord="p" action="prune idle" />
+            {supportsHideShow && (
+              <KeyboardShortcutHint chord="h" action="hide/show" />
+            )}
+            {supportsHideShow && (
+              <KeyboardShortcutHint
+                chord="shift+h"
+                action="hide/show all"
+                format={{ shiftAsCase: true }}
+              />
+            )}
+            <>{cycleModeShortcut} sync cycle modes for all</>
+            <KeyboardShortcutHint chord="escape" action="close" />
+          </Byline>
         </Text>
       </Box>
     </>
@@ -608,10 +624,16 @@ function TeammateDetailView({
       </Dialog>
       <Box marginLeft={1}>
         <Text dimColor>
-          {figures.arrowLeft} back · Esc close · k kill · s shutdown
-          {getCachedBackend()?.supportsHideShow && ' · h hide/show'}
-          {' · '}
-          {cycleModeShortcut} cycle mode
+          <Byline>
+            <KeyboardShortcutHint chord="left" action="back" />
+            <KeyboardShortcutHint chord="escape" action="close" />
+            <KeyboardShortcutHint chord="k" action="kill" />
+            <KeyboardShortcutHint chord="s" action="shutdown" />
+            {getCachedBackend()?.supportsHideShow && (
+              <KeyboardShortcutHint chord="h" action="hide/show" />
+            )}
+            <>{cycleModeShortcut} cycle mode</>
+          </Byline>
         </Text>
       </Box>
     </Box>

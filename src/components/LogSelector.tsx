@@ -2,7 +2,14 @@ import chalk from 'chalk'
 import figures from 'figures'
 import Fuse from 'fuse.js'
 import { basename, sep } from 'path'
-import React from 'react'
+import React, {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import { useModalOrTerminalSize } from '../context/modalContext.js'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
@@ -30,8 +37,8 @@ import { getTheme } from '../utils/theme.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
-import { Divider } from './design-system/Divider.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
+import { PANE_PADDING_X, Pane } from './design-system/Pane.js'
 import { SearchBox } from './SearchBox.js'
 import { SessionPreview } from './SessionPreview.js'
 import { Spinner } from './Spinner.js'
@@ -204,48 +211,48 @@ export function LogSelector({
   const isDeepSearchEnabled = "external" === 'ant'
   const [themeName] = useTheme()
   const theme = getTheme(themeName)
-  const highlightColor = React.useMemo(
+  const highlightColor = useMemo(
     () => (text: string) => applyColor(text, theme.warning as Color),
     [theme.warning],
   )
   const isAgenticSearchEnabled = "external" === 'ant'
 
-  const [currentBranch, setCurrentBranch] = React.useState<string | null>(null)
-  const [showAllBranches, setShowAllBranches] = React.useState(true)
-  const [showAllWorktrees, setShowAllWorktrees] = React.useState(false)
-  const [hasMultipleWorktrees, setHasMultipleWorktrees] = React.useState(false)
+  const [currentBranch, setCurrentBranch] = useState<string | null>(null)
+  const [showAllBranches, setShowAllBranches] = useState(true)
+  const [showAllWorktrees, setShowAllWorktrees] = useState(false)
+  const [hasMultipleWorktrees, setHasMultipleWorktrees] = useState(false)
   // Worktree layout of the repo: main checkout (first porcelain entry), the
   // worktree containing the cwd, and every worktree path
-  const [mainRepoPath, setMainRepoPath] = React.useState<string | null>(null)
-  const [currentWorktreeRoot, setCurrentWorktreeRoot] = React.useState<
+  const [mainRepoPath, setMainRepoPath] = useState<string | null>(null)
+  const [currentWorktreeRoot, setCurrentWorktreeRoot] = useState<
     string | null
   >(null)
-  const [worktreePaths, setWorktreePaths] = React.useState<string[]>([])
+  const [worktreePaths, setWorktreePaths] = useState<string[]>([])
   const [isWorktreeDetectionDone, setIsWorktreeDetectionDone] =
-    React.useState(false)
-  const currentCwd = React.useMemo(() => getOriginalCwd(), [])
-  const [renameValue, setRenameValue] = React.useState('')
-  const [renameCursorOffset, setRenameCursorOffset] = React.useState(0)
-  const [expandedGroupSessionIds, setExpandedGroupSessionIds] = React.useState<
+    useState(false)
+  const currentCwd = useMemo(() => getOriginalCwd(), [])
+  const [renameValue, setRenameValue] = useState('')
+  const [renameCursorOffset, setRenameCursorOffset] = useState(0)
+  const [expandedGroupSessionIds, setExpandedGroupSessionIds] = useState<
     Set<string>
   >(new Set())
-  const [focusedNode, setFocusedNode] = React.useState<LogTreeNode | null>(null)
+  const [focusedNode, setFocusedNode] = useState<LogTreeNode | null>(null)
   // Track focused index for scroll position display in title
-  const [focusedIndex, setFocusedIndex] = React.useState(1)
-  const [viewMode, setViewMode] = React.useState<
+  const [focusedIndex, setFocusedIndex] = useState(1)
+  const [viewMode, setViewMode] = useState<
     'list' | 'preview' | 'rename' | 'search'
   >(initialSearchQuery ? 'search' : 'list')
-  const [previewLog, setPreviewLog] = React.useState<LogOption | null>(null)
-  const prevFocusedIdRef = React.useRef<string | null>(null)
+  const [previewLog, setPreviewLog] = useState<LogOption | null>(null)
+  const prevFocusedIdRef = useRef<string | null>(null)
 
   // Agentic search state
   const [agenticSearchState, setAgenticSearchState] =
-    React.useState<AgenticSearchState>({ status: 'idle' })
+    useState<AgenticSearchState>({ status: 'idle' })
   // Track if the "Search deeply using Claude" option is focused
   const [isAgenticSearchOptionFocused, setIsAgenticSearchOptionFocused] =
-    React.useState(false)
+    useState(false)
   // AbortController for cancelling agentic search
-  const agenticSearchAbortRef = React.useRef<AbortController | null>(null)
+  const agenticSearchAbortRef = useRef<AbortController | null>(null)
 
   const {
     query: searchQuery,
@@ -269,12 +276,12 @@ export function LogSelector({
   })
 
   // Debounce transcript search for performance (title search is instant)
-  const deferredSearchQuery = React.useDeferredValue(searchQuery)
+  const deferredSearchQuery = useDeferredValue(searchQuery)
 
   // Additional debounce for deep search - wait 300ms after typing stops
   const [debouncedDeepSearchQuery, setDebouncedDeepSearchQuery] =
-    React.useState('')
-  React.useEffect(() => {
+    useState('')
+  useEffect(() => {
     if (!deferredSearchQuery) {
       setDebouncedDeepSearchQuery('')
       return
@@ -288,13 +295,13 @@ export function LogSelector({
   }, [deferredSearchQuery])
 
   // State for async deep search results
-  const [deepSearchResults, setDeepSearchResults] = React.useState<{
+  const [deepSearchResults, setDeepSearchResults] = useState<{
     results: Array<{ log: LogOption; score?: number; searchableText: string }>
     query: string
   } | null>(null)
-  const [isSearching, setIsSearching] = React.useState(false)
+  const [isSearching, setIsSearching] = useState(false)
 
-  React.useEffect(() => {
+  useEffect(() => {
     void getBranch().then(branch => setCurrentBranch(branch))
     const startTime = Date.now()
     void getWorktreePathsPortable(currentCwd)
@@ -327,13 +334,13 @@ export function LogSelector({
   }, [currentCwd])
 
   // Memoize searchable text extraction - only recompute when logs change
-  const searchableTextByLog = React.useMemo(
+  const searchableTextByLog = useMemo(
     () => new Map(logs.map(log => [log, buildSearchableText(log)])),
     [logs],
   )
 
   // Pre-build Fuse index once when logs change (not on every search query)
-  const fuseIndex = React.useMemo(() => {
+  const fuseIndex = useMemo(() => {
     if (!isDeepSearchEnabled) return null
 
     const logsWithText = logs
@@ -352,7 +359,7 @@ export function LogSelector({
   }, [logs, searchableTextByLog, isDeepSearchEnabled])
 
   // Base filtering (instant) - applies branch and resume filters
-  const baseFilteredLogs = React.useMemo(() => {
+  const baseFilteredLogs = useMemo(() => {
     let filtered = logs
     if (isResumeWithRenameEnabled) {
       filtered = logs.filter(log => {
@@ -422,7 +429,7 @@ export function LogSelector({
   ])
 
   // Instant title/branch/tag/PR filtering (runs on every keystroke, but is fast)
-  const titleFilteredLogs = React.useMemo(() => {
+  const titleFilteredLogs = useMemo(() => {
     if (!searchQuery) {
       return baseFilteredLogs
     }
@@ -444,7 +451,7 @@ export function LogSelector({
   }, [baseFilteredLogs, searchQuery])
 
   // Show searching indicator when query is pending debounce
-  React.useEffect(() => {
+  useEffect(() => {
     if (
       isDeepSearchEnabled &&
       deferredSearchQuery &&
@@ -455,7 +462,7 @@ export function LogSelector({
   }, [deferredSearchQuery, debouncedDeepSearchQuery, isDeepSearchEnabled])
 
   // Async deep search effect - runs after 300ms debounce
-  React.useEffect(() => {
+  useEffect(() => {
     if (!isDeepSearchEnabled || !debouncedDeepSearchQuery || !fuseIndex) {
       setDeepSearchResults(null)
       // Still debouncing a query: keep the searching indicator
@@ -513,7 +520,7 @@ export function LogSelector({
   ])
 
   // Merge title matches with async deep search results
-  const { filteredLogs, snippets } = React.useMemo(() => {
+  const { filteredLogs, snippets } = useMemo(() => {
     const snippetMap = new Map<LogOption, Snippet>()
 
     // Start with instant title matches
@@ -561,7 +568,7 @@ export function LogSelector({
   ])
 
   // Use agentic search results when available and non-empty, otherwise use regular filtered logs
-  const displayedLogs = React.useMemo(() => {
+  const displayedLogs = useMemo(() => {
     if (
       agenticSearchState.status === 'results' &&
       agenticSearchState.results.length > 0
@@ -574,10 +581,11 @@ export function LogSelector({
   }, [agenticSearchState, filteredLogs, baseFilteredLogs])
 
   // Calculate available width for the summary text
-  const maxLabelWidth = Math.max(30, columns - 4)
+  const contentWidth = columns - 2 * PANE_PADDING_X
+  const maxLabelWidth = Math.max(30, contentWidth - 4)
 
   // Build tree nodes for grouped view
-  const treeNodes = React.useMemo<LogTreeNode[]>(() => {
+  const treeNodes = useMemo<LogTreeNode[]>(() => {
     if (!isResumeWithRenameEnabled) {
       return []
     }
@@ -658,7 +666,7 @@ export function LogSelector({
   ])
 
   // Build options for old flat list view
-  const flatOptions = React.useMemo(() => {
+  const flatOptions = useMemo(() => {
     if (isResumeWithRenameEnabled) {
       return []
     }
@@ -721,7 +729,7 @@ export function LogSelector({
     return <KeyboardShortcutHint chord="right" action="expand" />
   }
 
-  const handleRenameSubmit = React.useCallback(async () => {
+  const handleRenameSubmit = useCallback(async () => {
     const sessionId = focusedLog ? getSessionIdFromLog(focusedLog) : undefined
     if (!focusedLog || !sessionId) {
       setViewMode('list')
@@ -740,19 +748,19 @@ export function LogSelector({
     setRenameValue('')
   }, [focusedLog, renameValue, onLogsChanged, isResumeWithRenameEnabled])
 
-  const exitSearchMode = React.useCallback(() => {
+  const exitSearchMode = useCallback(() => {
     setViewMode('list')
     setSearchQuery('')
     logEvent('tengu_session_search_toggled', { enabled: false })
   }, [setSearchQuery])
 
-  const enterSearchMode = React.useCallback(() => {
+  const enterSearchMode = useCallback(() => {
     setViewMode('search')
     logEvent('tengu_session_search_toggled', { enabled: true })
   }, [])
 
   // Handler for triggering agentic search
-  const handleAgenticSearch = React.useCallback(async () => {
+  const handleAgenticSearch = useCallback(async () => {
     if (!searchQuery.trim() || !onAgenticSearch || !isAgenticSearchEnabled) {
       return
     }
@@ -798,7 +806,7 @@ export function LogSelector({
   }, [searchQuery, onAgenticSearch, isAgenticSearchEnabled, baseFilteredLogs])
 
   // On reload, cancel and clear agentic / deep search results (keep the query)
-  React.useEffect(() => {
+  useEffect(() => {
     if (reloadGeneration === 0) return
     agenticSearchAbortRef.current?.abort()
     setAgenticSearchState(prev =>
@@ -809,7 +817,7 @@ export function LogSelector({
   }, [reloadGeneration])
 
   // Clear agentic search results/error when query changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (
       agenticSearchState.status !== 'idle' &&
       agenticSearchState.status !== 'searching'
@@ -826,15 +834,15 @@ export function LogSelector({
   }, [searchQuery, agenticSearchState])
 
   // Cleanup: abort any in-progress agentic search on unmount
-  React.useEffect(() => {
+  useEffect(() => {
     return () => {
       agenticSearchAbortRef.current?.abort()
     }
   }, [])
 
   // Focus first item when agentic search completes with results
-  const prevAgenticStatusRef = React.useRef(agenticSearchState.status)
-  React.useEffect(() => {
+  const prevAgenticStatusRef = useRef(agenticSearchState.status)
+  useEffect(() => {
     const prevStatus = prevAgenticStatusRef.current
     prevAgenticStatusRef.current = agenticSearchState.status
 
@@ -858,7 +866,7 @@ export function LogSelector({
     displayedLogs,
   ])
 
-  const handleFlatOptionsSelectFocus = React.useCallback(
+  const handleFlatOptionsSelectFocus = useCallback(
     (value: string) => {
       const index = parseInt(value, 10)
       const log = displayedLogs[index]
@@ -876,7 +884,7 @@ export function LogSelector({
     [displayedLogs],
   )
 
-  const handleTreeSelectFocus = React.useCallback(
+  const handleTreeSelectFocus = useCallback(
     (node: LogTreeNode) => {
       setFocusedNode(node)
       // Update focused index for scroll position display
@@ -1125,7 +1133,7 @@ export function LogSelector({
   )
 
   // Progressive loading: request more logs when user scrolls near the end
-  React.useEffect(() => {
+  useEffect(() => {
     if (!onLoadMore) return
     const buffer = visibleCount * 2
     if (focusedIndex + buffer >= displayedLogs.length) {
@@ -1159,67 +1167,70 @@ export function LogSelector({
       onKeyDown={handleKeyDown}
       onPaste={handlePaste}
     >
-      <Box flexShrink={0}>
-        <Divider color="suggestion" width={columns} />
-      </Box>
-      <Box flexShrink={0}>
-        <Text> </Text>
-      </Box>
-
-      <Box flexShrink={0}>
-        <Text bold color="suggestion">
-          Resume Session
-          {viewMode === 'list' && displayedLogs.length > visibleCount && (
-            <Text dimColor>
-              {' '}
-              ({focusedIndex} of {displayedLogs.length})
-            </Text>
-          )}
-          {isLoading && <Text dimColor> · Refreshing…</Text>}
-        </Text>
-      </Box>
-      <SearchBox
-        query={searchQuery}
-        isFocused={viewMode === 'search'}
-        isTerminalFocused={isTerminalFocused}
-        cursorOffset={searchCursorOffset}
-      />
-      {showAdditionalFilterLine &&
-        (filterIndicators.length > 0 ? (
-          <Box flexShrink={0} paddingLeft={2}>
-            <Text dimColor>
-              <Byline>{filterIndicators}</Byline>
-            </Text>
-          </Box>
-        ) : (
-          <Box flexShrink={0} height={1} />
-        ))}
-      <Box flexShrink={0}>
-        <Text> </Text>
-      </Box>
-
-      {/* Agentic search loading state */}
-      {agenticSearchState.status === 'searching' && (
-        <Box paddingLeft={1} flexShrink={0}>
-          <Spinner />
-          <Text> Searching…</Text>
+      <Pane color="suggestion">
+        <Box flexShrink={0}>
+          <Text bold color="suggestion">
+            Resume Session
+            {viewMode === 'list' && displayedLogs.length > visibleCount && (
+              <Text dimColor>
+                {' '}
+                ({focusedIndex} of {displayedLogs.length})
+              </Text>
+            )}
+            {isLoading && <Text dimColor> · Refreshing…</Text>}
+          </Text>
         </Box>
-      )}
+        <SearchBox
+          query={searchQuery}
+          isFocused={viewMode === 'search'}
+          isTerminalFocused={isTerminalFocused}
+          cursorOffset={searchCursorOffset}
+        />
+        {showAdditionalFilterLine &&
+          (filterIndicators.length > 0 ? (
+            <Box flexShrink={0} paddingLeft={2}>
+              <Text dimColor>
+                <Byline>{filterIndicators}</Byline>
+              </Text>
+            </Box>
+          ) : (
+            <Box flexShrink={0} height={1} />
+          ))}
+        <Box flexShrink={0}>
+          <Text> </Text>
+        </Box>
 
-      {/* Results header when agentic search completed with results */}
-      {agenticSearchState.status === 'results' &&
-        agenticSearchState.results.length > 0 && (
-          <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
-            <Text dimColor italic>
-              Claude found these results:
-            </Text>
+        {/* Agentic search loading state */}
+        {agenticSearchState.status === 'searching' && (
+          <Box paddingLeft={1} flexShrink={0}>
+            <Spinner />
+            <Text> Searching…</Text>
           </Box>
         )}
 
-      {/* Fallback message when agentic search found no results and deep search also has nothing */}
-      {agenticSearchState.status === 'results' &&
-        agenticSearchState.results.length === 0 &&
-        filteredLogs.length === 0 && (
+        {/* Results header when agentic search completed with results */}
+        {agenticSearchState.status === 'results' &&
+          agenticSearchState.results.length > 0 && (
+            <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
+              <Text dimColor italic>
+                Claude found these results:
+              </Text>
+            </Box>
+          )}
+
+        {/* Fallback message when agentic search found no results and deep search also has nothing */}
+        {agenticSearchState.status === 'results' &&
+          agenticSearchState.results.length === 0 &&
+          filteredLogs.length === 0 && (
+            <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
+              <Text dimColor italic>
+                No matching sessions found.
+              </Text>
+            </Box>
+          )}
+
+        {/* Error message when agentic search failed and deep search also has nothing */}
+        {agenticSearchState.status === 'error' && filteredLogs.length === 0 && (
           <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
             <Text dimColor italic>
               No matching sessions found.
@@ -1227,256 +1238,248 @@ export function LogSelector({
           </Box>
         )}
 
-      {/* Error message when agentic search failed and deep search also has nothing */}
-      {agenticSearchState.status === 'error' && filteredLogs.length === 0 && (
-        <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
-          <Text dimColor italic>
-            No matching sessions found.
-          </Text>
-        </Box>
-      )}
-
-      {/* Search settled with no matches */}
-      {viewMode === 'search' &&
-        Boolean(searchQuery.trim()) &&
-        filteredLogs.length === 0 &&
-        !isSearching &&
-        !isLoading &&
-        agenticSearchState.status === 'idle' && (
-          <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
-            <Text dimColor italic>
-              No sessions match "{searchQuery}".
-            </Text>
-          </Box>
-        )}
-
-      {/* Agentic search option - first item in list when searching */}
-      {Boolean(searchQuery.trim()) &&
-        onAgenticSearch &&
-        isAgenticSearchEnabled &&
-        agenticSearchState.status !== 'searching' &&
-        agenticSearchState.status !== 'results' &&
-        agenticSearchState.status !== 'error' && (
-          <Box flexShrink={0} flexDirection="column">
-            <Box flexDirection="row" gap={1}>
-              <Text
-                color={isAgenticSearchOptionFocused ? 'suggestion' : undefined}
-              >
-                {isAgenticSearchOptionFocused ? figures.pointer : ' '}
-              </Text>
-              <Text
-                color={isAgenticSearchOptionFocused ? 'suggestion' : undefined}
-                bold={isAgenticSearchOptionFocused}
-              >
-                Search deeply using Claude →
+        {/* Search settled with no matches */}
+        {viewMode === 'search' &&
+          Boolean(searchQuery.trim()) &&
+          filteredLogs.length === 0 &&
+          !isSearching &&
+          !isLoading &&
+          agenticSearchState.status === 'idle' && (
+            <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
+              <Text dimColor italic>
+                No sessions match "{searchQuery}".
               </Text>
             </Box>
-            <Box height={1} />
-          </Box>
-        )}
+          )}
 
-      {/* Hide session list when agentic search is in progress */}
-      {agenticSearchState.status === 'searching' ? null : viewMode ===
-          'rename' && focusedLog ? (
-        <Box paddingLeft={2} flexDirection="column">
-          <Text bold>Rename session:</Text>
-          <Box paddingTop={1}>
-            <TextInput
-              value={renameValue}
-              onChange={setRenameValue}
-              onSubmit={handleRenameSubmit}
-              placeholder={getLogDisplayTitle(
-                focusedLog!,
-                'Enter new session name',
-              )}
-              columns={columns}
-              cursorOffset={renameCursorOffset}
-              onChangeCursorOffset={setRenameCursorOffset}
-              showCursor={true}
-            />
+        {/* Agentic search option - first item in list when searching */}
+        {Boolean(searchQuery.trim()) &&
+          onAgenticSearch &&
+          isAgenticSearchEnabled &&
+          agenticSearchState.status !== 'searching' &&
+          agenticSearchState.status !== 'results' &&
+          agenticSearchState.status !== 'error' && (
+            <Box flexShrink={0} flexDirection="column">
+              <Box flexDirection="row" gap={1}>
+                <Text
+                  color={isAgenticSearchOptionFocused ? 'suggestion' : undefined}
+                >
+                  {isAgenticSearchOptionFocused ? figures.pointer : ' '}
+                </Text>
+                <Text
+                  color={isAgenticSearchOptionFocused ? 'suggestion' : undefined}
+                  bold={isAgenticSearchOptionFocused}
+                >
+                  Search deeply using Claude →
+                </Text>
+              </Box>
+              <Box height={1} />
+            </Box>
+          )}
+
+        {/* Hide session list when agentic search is in progress */}
+        {agenticSearchState.status === 'searching' ? null : viewMode ===
+            'rename' && focusedLog ? (
+          <Box paddingLeft={2} flexDirection="column">
+            <Text bold>Rename session:</Text>
+            <Box paddingTop={1}>
+              <TextInput
+                value={renameValue}
+                onChange={setRenameValue}
+                onSubmit={handleRenameSubmit}
+                placeholder={getLogDisplayTitle(
+                  focusedLog!,
+                  'Enter new session name',
+                )}
+                columns={contentWidth - 2}
+                cursorOffset={renameCursorOffset}
+                onChangeCursorOffset={setRenameCursorOffset}
+                showCursor={true}
+              />
+            </Box>
           </Box>
-        </Box>
-      ) : isResumeWithRenameEnabled ? (
-        <TreeSelect
-          nodes={treeNodes}
-          onSelect={node => {
-            onSelect(node.value.log)
-          }}
-          onFocus={handleTreeSelectFocus}
-          onCancel={onCancel}
-          focusNodeId={focusedNode?.id}
-          visibleOptionCount={visibleCount}
-          layout="expanded"
-          isDisabled={viewMode === 'search' || isAgenticSearchOptionFocused}
-          hideIndexes={false}
-          isNodeExpanded={nodeId => {
-            // Always expand if in search or branch filter mode
-            if (viewMode === 'search' || !showAllBranches) {
-              return true
-            }
-            // Extract sessionId from node ID (format: "group:sessionId")
-            const sessionId =
-              typeof nodeId === 'string' && nodeId.startsWith('group:')
-                ? nodeId.substring(6)
-                : null
-            return sessionId ? expandedGroupSessionIds.has(sessionId) : false
-          }}
-          onExpand={nodeId => {
-            const sessionId =
-              typeof nodeId === 'string' && nodeId.startsWith('group:')
-                ? nodeId.substring(6)
-                : null
-            if (sessionId) {
-              setExpandedGroupSessionIds(prev => new Set(prev).add(sessionId))
-              logEvent('tengu_session_group_expanded', {})
-            }
-          }}
-          onCollapse={nodeId => {
-            const sessionId =
-              typeof nodeId === 'string' && nodeId.startsWith('group:')
-                ? nodeId.substring(6)
-                : null
-            if (sessionId) {
-              setExpandedGroupSessionIds(prev => {
-                const newSet = new Set(prev)
-                newSet.delete(sessionId)
-                return newSet
-              })
-            }
-          }}
-          onUpFromFirstItem={enterSearchMode}
-        />
-      ) : (
-        <Select
-          options={flatOptions}
-          onChange={value => {
-            // Old flat list mode - index directly maps to displayedLogs
-            const itemIndex = parseInt(value, 10)
-            const log = displayedLogs[itemIndex]
-            if (log) {
-              onSelect(log)
-            }
-          }}
-          visibleOptionCount={visibleCount}
-          onCancel={onCancel}
-          onFocus={handleFlatOptionsSelectFocus}
-          defaultFocusValue={focusedNode?.id.toString()}
-          layout="expanded"
-          isDisabled={viewMode === 'search' || isAgenticSearchOptionFocused}
-          onUpFromFirstItem={enterSearchMode}
-        />
-      )}
-      <Box paddingLeft={2}>
-        {exitState.pending ? (
-          <Text dimColor>Press {exitState.keyName} again to exit</Text>
-        ) : viewMode === 'rename' ? (
-          <Text dimColor>
-            <Byline>
-              <KeyboardShortcutHint chord="enter" action="save" />
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="cancel"
-              />
-            </Byline>
-          </Text>
-        ) : agenticSearchState.status === 'searching' ? (
-          <Text dimColor>
-            <Byline>
-              <Text>Searching with Claude…</Text>
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="cancel"
-              />
-            </Byline>
-          </Text>
-        ) : isAgenticSearchOptionFocused ? (
-          <Text dimColor>
-            <Byline>
-              <KeyboardShortcutHint chord="enter" action="search" />
-              <KeyboardShortcutHint chord="down" action="skip" />
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="cancel"
-              />
-            </Byline>
-          </Text>
-        ) : viewMode === 'search' ? (
-          <Text dimColor>
-            <Byline>
-              <Text>
-                {isSearching && isDeepSearchEnabled
-                  ? 'Searching…'
-                  : 'Type to Search'}
-              </Text>
-              <KeyboardShortcutHint chord="enter" action="select" />
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="clear"
-              />
-            </Byline>
-          </Text>
+        ) : isResumeWithRenameEnabled ? (
+          <TreeSelect
+            nodes={treeNodes}
+            onSelect={node => {
+              onSelect(node.value.log)
+            }}
+            onFocus={handleTreeSelectFocus}
+            onCancel={onCancel}
+            focusNodeId={focusedNode?.id}
+            visibleOptionCount={visibleCount}
+            layout="expanded"
+            isDisabled={viewMode === 'search' || isAgenticSearchOptionFocused}
+            hideIndexes={false}
+            isNodeExpanded={nodeId => {
+              // Always expand if in search or branch filter mode
+              if (viewMode === 'search' || !showAllBranches) {
+                return true
+              }
+              // Extract sessionId from node ID (format: "group:sessionId")
+              const sessionId =
+                typeof nodeId === 'string' && nodeId.startsWith('group:')
+                  ? nodeId.substring(6)
+                  : null
+              return sessionId ? expandedGroupSessionIds.has(sessionId) : false
+            }}
+            onExpand={nodeId => {
+              const sessionId =
+                typeof nodeId === 'string' && nodeId.startsWith('group:')
+                  ? nodeId.substring(6)
+                  : null
+              if (sessionId) {
+                setExpandedGroupSessionIds(prev => new Set(prev).add(sessionId))
+                logEvent('tengu_session_group_expanded', {})
+              }
+            }}
+            onCollapse={nodeId => {
+              const sessionId =
+                typeof nodeId === 'string' && nodeId.startsWith('group:')
+                  ? nodeId.substring(6)
+                  : null
+              if (sessionId) {
+                setExpandedGroupSessionIds(prev => {
+                  const newSet = new Set(prev)
+                  newSet.delete(sessionId)
+                  return newSet
+                })
+              }
+            }}
+            onUpFromFirstItem={enterSearchMode}
+          />
         ) : (
-          <Text dimColor>
-            <Byline>
-              {onToggleAllProjects && (
-                <KeyboardShortcutHint
-                  chord="ctrl+a"
-                  action={
-                    showAllProjects
-                      ? 'only show current repo'
-                      : 'show all projects'
-                  }
-                  format={{ modCase: 'title', charCase: 'upper' }}
-                />
-              )}
-              {currentBranch && (
-                <KeyboardShortcutHint
-                  chord="ctrl+b"
-                  action={
-                    showAllBranches
-                      ? 'only show current branch'
-                      : 'show all branches'
-                  }
-                  format={{ modCase: 'title', charCase: 'upper' }}
-                />
-              )}
-              {hasMultipleWorktrees && (
-                <KeyboardShortcutHint
-                  chord="ctrl+w"
-                  action={
-                    showAllWorktrees
-                      ? 'only show current worktree'
-                      : 'show all worktrees'
-                  }
-                  format={{ modCase: 'title', charCase: 'upper' }}
-                />
-              )}
-              <KeyboardShortcutHint chord="space" action="preview" />
-              <KeyboardShortcutHint
-                chord="ctrl+r"
-                action="rename"
-                format={{ modCase: 'title', charCase: 'upper' }}
-              />
-              <Text>Type to search</Text>
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="cancel"
-              />
-              {getExpandCollapseHint()}
-            </Byline>
-          </Text>
+          <Select
+            options={flatOptions}
+            onChange={value => {
+              // Old flat list mode - index directly maps to displayedLogs
+              const itemIndex = parseInt(value, 10)
+              const log = displayedLogs[itemIndex]
+              if (log) {
+                onSelect(log)
+              }
+            }}
+            visibleOptionCount={visibleCount}
+            onCancel={onCancel}
+            onFocus={handleFlatOptionsSelectFocus}
+            defaultFocusValue={focusedNode?.id.toString()}
+            layout="expanded"
+            isDisabled={viewMode === 'search' || isAgenticSearchOptionFocused}
+            onUpFromFirstItem={enterSearchMode}
+          />
         )}
-      </Box>
+        <Box paddingLeft={2}>
+          {exitState.pending ? (
+            <Text dimColor>Press {exitState.keyName} again to exit</Text>
+          ) : viewMode === 'rename' ? (
+            <Text dimColor>
+              <Byline>
+                <KeyboardShortcutHint chord="enter" action="save" />
+                <ConfigurableShortcutHint
+                  action="confirm:no"
+                  context="Confirmation"
+                  fallback="Esc"
+                  description="cancel"
+                />
+              </Byline>
+            </Text>
+          ) : agenticSearchState.status === 'searching' ? (
+            <Text dimColor>
+              <Byline>
+                <Text>Searching with Claude…</Text>
+                <ConfigurableShortcutHint
+                  action="confirm:no"
+                  context="Confirmation"
+                  fallback="Esc"
+                  description="cancel"
+                />
+              </Byline>
+            </Text>
+          ) : isAgenticSearchOptionFocused ? (
+            <Text dimColor>
+              <Byline>
+                <KeyboardShortcutHint chord="enter" action="search" />
+                <KeyboardShortcutHint chord="down" action="skip" />
+                <ConfigurableShortcutHint
+                  action="confirm:no"
+                  context="Confirmation"
+                  fallback="Esc"
+                  description="cancel"
+                />
+              </Byline>
+            </Text>
+          ) : viewMode === 'search' ? (
+            <Text dimColor>
+              <Byline>
+                <Text>
+                  {isSearching && isDeepSearchEnabled
+                    ? 'Searching…'
+                    : 'Type to Search'}
+                </Text>
+                <KeyboardShortcutHint chord="enter" action="select" />
+                <ConfigurableShortcutHint
+                  action="confirm:no"
+                  context="Confirmation"
+                  fallback="Esc"
+                  description="clear"
+                />
+              </Byline>
+            </Text>
+          ) : (
+            <Text dimColor>
+              <Byline>
+                {onToggleAllProjects && (
+                  <KeyboardShortcutHint
+                    chord="ctrl+a"
+                    action={
+                      showAllProjects
+                        ? 'only show current repo'
+                        : 'show all projects'
+                    }
+                    format={{ modCase: 'title', charCase: 'upper' }}
+                  />
+                )}
+                {currentBranch && (
+                  <KeyboardShortcutHint
+                    chord="ctrl+b"
+                    action={
+                      showAllBranches
+                        ? 'only show current branch'
+                        : 'show all branches'
+                    }
+                    format={{ modCase: 'title', charCase: 'upper' }}
+                  />
+                )}
+                {hasMultipleWorktrees && (
+                  <KeyboardShortcutHint
+                    chord="ctrl+w"
+                    action={
+                      showAllWorktrees
+                        ? 'only show current worktree'
+                        : 'show all worktrees'
+                    }
+                    format={{ modCase: 'title', charCase: 'upper' }}
+                  />
+                )}
+                <KeyboardShortcutHint chord="space" action="preview" />
+                <KeyboardShortcutHint
+                  chord="ctrl+r"
+                  action="rename"
+                  format={{ modCase: 'title', charCase: 'upper' }}
+                />
+                <Text>Type to search</Text>
+                <ConfigurableShortcutHint
+                  action="confirm:no"
+                  context="Confirmation"
+                  fallback="Esc"
+                  description="cancel"
+                />
+                {getExpandCollapseHint()}
+              </Byline>
+            </Text>
+          )}
+        </Box>
+      </Pane>
     </Box>
   )
 }

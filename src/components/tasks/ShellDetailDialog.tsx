@@ -22,6 +22,7 @@ import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { Table } from '../design-system/Table.js'
 
 type Props = {
   shell: DeepImmutable<LocalShellTaskState>
@@ -141,9 +142,13 @@ export function ShellDetailDialog({
           )
         }
       >
-        <Box flexDirection="column">
-          <Text>
-            <Text bold>Status:</Text>{' '}
+        <Table
+          box="plain"
+          columns={[{ bold: true }, { width: { ratio: 1 } }]}
+          forceWidth={columns - 6}
+        >
+          <Table.Row>
+            <>Status:</>
             {shell.status === 'running' ? (
               <Text color="background">
                 {shell.status}
@@ -163,16 +168,16 @@ export function ShellDetailDialog({
                   ` (exit code: ${shell.result.code})`}
               </Text>
             )}
-          </Text>
-          <Text>
-            <Text bold>Runtime:</Text>{' '}
+          </Table.Row>
+          <Table.Row>
+            <>Runtime:</>
             {formatDuration((shell.endTime ?? Date.now()) - shell.startTime)}
-          </Text>
-          <Text wrap="wrap">
-            <Text bold>{isMonitor ? 'Script:' : 'Command:'}</Text>{' '}
+          </Table.Row>
+          <Table.Row>
+            <>{isMonitor ? 'Script:' : 'Command:'}</>
             {displayCommand}
-          </Text>
-        </Box>
+          </Table.Row>
+        </Table>
 
         <Box flexDirection="column">
           <Text bold>Output:</Text>

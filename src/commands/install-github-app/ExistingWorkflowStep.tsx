@@ -1,5 +1,6 @@
 import React from 'react'
 import { Select } from 'src/components/CustomSelect/index.js'
+import { Heading } from '../../components/design-system/Heading.js'
 import { Box, Text } from '../../ink.js'
 
 interface ExistingWorkflowStepProps {
@@ -36,9 +37,10 @@ export function ExistingWorkflowStep({
 
   return (
     <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-      <Box flexDirection="column" marginBottom={1}>
-        <Text bold>Existing Workflow Found</Text>
-        <Text dimColor>Repository: {repoName}</Text>
+      <Box marginBottom={1}>
+        <Heading subtitle={`Repository: ${repoName}`}>
+          Existing Workflow Found
+        </Heading>
       </Box>
 
       <Box flexDirection="column" marginBottom={1}>

@@ -8,6 +8,7 @@ import {
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
+import { ListItem } from '../../components/design-system/ListItem.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -794,16 +795,16 @@ export function ManageMarketplaces({
           <Box flexDirection="column" marginTop={1}>
             {menuOptions.map((option, idx) => {
               if (!option) return null
-              const isSelected = idx === detailsMenuIndex
               return (
-                <Box key={option.value}>
-                  <Text color={isSelected ? 'suggestion' : undefined}>
-                    {isSelected ? figures.pointer : ' '} {option.label}
-                  </Text>
+                <ListItem
+                  key={option.value}
+                  isFocused={idx === detailsMenuIndex}
+                >
+                  {option.label}
                   {option.secondaryLabel && (
                     <Text dimColor> {option.secondaryLabel}</Text>
                   )}
-                </Box>
+                </ListItem>
               )
             })}
           </Box>

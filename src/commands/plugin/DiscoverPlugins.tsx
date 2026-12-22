@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
-import { StatusIcon } from '../../components/design-system/StatusIcon.js'
+import { StatusRow } from '../../components/design-system/StatusRow.js'
 import { SearchBox } from '../../components/SearchBox.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -548,7 +548,7 @@ export function DiscoverPlugins({
   )
 
   // Plugin-details navigation
-  const detailsMenuOptions = React.useMemo(() => {
+  const detailsMenuOptions = useMemo(() => {
     if (!selectedPlugin) return []
     const hasHomepage = selectedPlugin.entry.homepage
     const githubRepo = extractGitHubRepo(selectedPlugin)
@@ -727,10 +727,7 @@ export function DiscoverPlugins({
         </Box>
         {warning && (
           <Box marginBottom={1}>
-            <Text color="warning">
-              <StatusIcon status="warning" withSpace />
-              {warning}
-            </Text>
+            <StatusRow status="warning">{warning}</StatusRow>
           </Box>
         )}
         <EmptyStateMessage reason={emptyReason} />
@@ -784,10 +781,7 @@ export function DiscoverPlugins({
       {/* Warning banner */}
       {warning && (
         <Box marginBottom={1}>
-          <Text color="warning">
-            <StatusIcon status="warning" withSpace />
-            {warning}
-          </Text>
+          <StatusRow status="warning">{warning}</StatusRow>
         </Box>
       )}
 
@@ -817,7 +811,7 @@ export function DiscoverPlugins({
           <Box
             key={`${pagination.startIndex}-${plugin.pluginId}`}
             flexDirection="column"
-            marginBottom={isLast && !error ? 0 : 1}
+            marginBottom={isLast ? 0 : 1}
           >
             <Box>
               <Text
@@ -863,16 +857,6 @@ export function DiscoverPlugins({
       {pagination.scrollPosition.canScrollDown && (
         <Box>
           <Text dimColor> {figures.arrowDown} more below</Text>
-        </Box>
-      )}
-
-      {/* Error messages */}
-      {error && (
-        <Box marginTop={1}>
-          <Text color="error">
-            <StatusIcon status="error" withSpace />
-            {error}
-          </Text>
         </Box>
       )}
 

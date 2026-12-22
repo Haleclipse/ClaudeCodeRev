@@ -1,7 +1,8 @@
 import figures from 'figures'
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
+import { Annotation } from '../../components/design-system/Annotation.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Box, Text } from '../../ink.js'
@@ -135,7 +136,7 @@ export function BrowseMarketplace({
   const [warning, setWarning] = useState<string | null>(null)
 
   // Handle escape to go back - viewState-dependent navigation
-  const handleBack = React.useCallback(() => {
+  const handleBack = useCallback(() => {
     if (viewState === 'plugin-list') {
       // If navigated directly to a specific marketplace via targetMarketplace,
       // go back to manage-marketplaces showing that marketplace's details
@@ -590,7 +591,7 @@ export function BrowseMarketplace({
   )
 
   // Plugin-details navigation
-  const detailsMenuOptions = React.useMemo(() => {
+  const detailsMenuOptions = useMemo(() => {
     if (!selectedPlugin) return []
     const hasHomepage = selectedPlugin.entry.homepage
     const githubRepo = extractGitHubRepo(selectedPlugin)
@@ -988,7 +989,7 @@ export function BrowseMarketplace({
                 {plugin.entry.tags?.includes('community-managed') && (
                   <Text dimColor> [Community Managed]</Text>
                 )}
-                {plugin.isInstalled && <Text dimColor> (installed)</Text>}
+                <Annotation when={plugin.isInstalled}>installed</Annotation>
                 {installCounts &&
                   selectedMarketplace === OFFICIAL_MARKETPLACE_NAME && (
                     <Text dimColor>

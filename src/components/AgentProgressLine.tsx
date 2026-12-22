@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Box, Text } from '../ink.js'
 import { formatNumber } from '../utils/format.js'
 import type { Theme } from '../utils/theme.js'
+import { TreeRow } from './design-system/Tree.js'
 
 type Props = {
   agentType: string
@@ -38,7 +39,6 @@ export function AgentProgressLine({
   lastToolInfo,
   hideType = false,
 }: Props): React.ReactNode {
-  const treeChar = isLast ? '└─' : '├─'
   const isBackgrounded = isAsync && isResolved
 
   // Determine the status text
@@ -53,9 +53,8 @@ export function AgentProgressLine({
   }
 
   return (
-    <Box flexDirection="column">
-      <Box paddingLeft={3}>
-        <Text dimColor>{treeChar} </Text>
+    <Box flexDirection="column" paddingLeft={3}>
+      <TreeRow connectors={[isLast ? 'last' : 'branch']}>
         <Text dimColor={!isResolved}>
           {hideType ? (
             <>
@@ -93,12 +92,14 @@ export function AgentProgressLine({
             </>
           )}
         </Text>
-      </Box>
+      </TreeRow>
       {!isBackgrounded && (
-        <Box paddingLeft={3} flexDirection="row">
-          <Text dimColor>{isLast ? '   ⎿  ' : '│  ⎿  '}</Text>
-          <Text dimColor>{getStatusText()}</Text>
-        </Box>
+        <TreeRow connectors={[isLast ? 'space' : 'pipe']}>
+          <Text dimColor>
+            {'⎿  '}
+            {getStatusText()}
+          </Text>
+        </TreeRow>
       )}
     </Box>
   )

@@ -9,6 +9,7 @@ import type {
   RenderableMessage,
 } from '../types/message.js'
 import { isEmptyMessageText, SYNTHETIC_MESSAGES } from '../utils/messages.js'
+import { Byline } from './design-system/Byline.js'
 
 const NAVIGABLE_TYPES = [
   'user',
@@ -304,30 +305,34 @@ export function MessageActionsBar({
         borderDimColor
       />
       <Box paddingX={2} paddingY={1}>
-        {applicable.map((a, i) => {
-          const label =
-            typeof a.label === 'function' ? a.label(cursor) : a.label
-          return (
-            <React.Fragment key={a.key}>
-              {i > 0 && <Text dimColor> · </Text>}
-              {/* dimColor={false} forces SGR 22 — borderDimColor sibling bleeds dim into first cell */}
-              <Text bold dimColor={false}>
-                {a.key}
-              </Text>
-              <Text dimColor> {label}</Text>
-            </React.Fragment>
-          )
-        })}
-        <Text dimColor> · </Text>
-        <Text bold dimColor={false}>
-          {figures.arrowUp}
-          {figures.arrowDown}
-        </Text>
-        <Text dimColor> navigate · </Text>
-        <Text bold dimColor={false}>
-          esc
-        </Text>
-        <Text dimColor> back</Text>
+        <Byline>
+          {applicable.map(a => {
+            const label =
+              typeof a.label === 'function' ? a.label(cursor) : a.label
+            return (
+              <React.Fragment key={a.key}>
+                {/* dimColor={false} forces SGR 22 — borderDimColor sibling bleeds dim into first cell */}
+                <Text bold dimColor={false}>
+                  {a.key}
+                </Text>
+                <Text dimColor> {label}</Text>
+              </React.Fragment>
+            )
+          })}
+          <>
+            <Text bold dimColor={false}>
+              {figures.arrowUp}
+              {figures.arrowDown}
+            </Text>
+            <Text dimColor> navigate</Text>
+          </>
+          <>
+            <Text bold dimColor={false}>
+              esc
+            </Text>
+            <Text dimColor> back</Text>
+          </>
+        </Byline>
       </Box>
     </Box>
   )

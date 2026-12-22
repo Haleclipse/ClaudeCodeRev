@@ -1,7 +1,10 @@
 import { toString as qrToString } from 'qrcode'
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
+import { Byline } from '../../components/design-system/Byline.js'
+import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
+import { Tab, Tabs } from '../../components/design-system/Tabs.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
@@ -22,15 +25,30 @@ const PLATFORMS: Record<Platform, { url: string }> = {
   },
 }
 
+function PlatformQRCode({
+  qrCode,
+  url,
+}: {
+  qrCode: string
+  url: string
+}): React.ReactNode {
+  const lines = qrCode.split('\n').filter(line => line.length > 0)
+
+  return (
+    <Box flexDirection="column">
+      {lines.map((line, i) => (
+        <Text key={i}>{line}</Text>
+      ))}
+      <Text dimColor>{url}</Text>
+    </Box>
+  )
+}
+
 function MobileQRCode({ onDone }: Props): React.ReactNode {
-  const [platform, setPlatform] = useState<Platform>('ios')
   const [qrCodes, setQrCodes] = useState<Record<Platform, string>>({
     ios: '',
     android: '',
   })
-
-  const { url } = PLATFORMS[platform]
-  const qrCode = qrCodes[platform]
 
   // Generate both QR codes upfront to avoid flicker when switching
   useEffect(() => {
@@ -39,10 +57,12 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
         qrToString(PLATFORMS.ios.url, {
           type: 'utf8',
           errorCorrectionLevel: 'L',
+          margin: 2,
         }),
         qrToString(PLATFORMS.android.url, {
           type: 'utf8',
           errorCorrectionLevel: 'L',
+          margin: 2,
         }),
       ])
       setQrCodes({ ios, android })
@@ -62,49 +82,31 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
     if ((e.key === 'q' && !e.ctrl && !e.meta) || (e.ctrl && e.key === 'c')) {
       e.preventDefault()
       onDone()
-      return
-    }
-    if (e.key === 'tab' || e.key === 'left' || e.key === 'right') {
-      e.preventDefault()
-      setPlatform(prev => (prev === 'ios' ? 'android' : 'ios'))
     }
   }
 
-  const lines = qrCode.split('\n').filter(line => line.length > 0)
-
   return (
     <Pane>
-      <Box
-        flexDirection="column"
-        tabIndex={0}
-        autoFocus
-        onKeyDown={handleKeyDown}
-      >
-        <Text> </Text>
-        <Text> </Text>
-        {lines.map((line, i) => (
-          <Text key={i}>{line}</Text>
-        ))}
-        <Text> </Text>
-        <Text> </Text>
+      <Box flexDirection="column" onKeyDown={handleKeyDown}>
+        <Tabs>
+          <Tab title="iOS" id="ios">
+            <PlatformQRCode qrCode={qrCodes.ios} url={PLATFORMS.ios.url} />
+          </Tab>
+          <Tab title="Android" id="android">
+            <PlatformQRCode
+              qrCode={qrCodes.android}
+              url={PLATFORMS.android.url}
+            />
+          </Tab>
+        </Tabs>
 
         {/* Controls */}
-        <Box flexDirection="row" gap={2}>
-          <Text>
-            <Text bold={platform === 'ios'} underline={platform === 'ios'}>
-              iOS
-            </Text>
-            <Text dimColor>{' / '}</Text>
-            <Text
-              bold={platform === 'android'}
-              underline={platform === 'android'}
-            >
-              Android
-            </Text>
-          </Text>
-          <Text dimColor>(tab to switch, esc to close)</Text>
-        </Box>
-        <Text dimColor>{url}</Text>
+        <Text dimColor>
+          <Byline>
+            <KeyboardShortcutHint chord="tab" action="switch" />
+            <KeyboardShortcutHint chord="escape" action="close" />
+          </Byline>
+        </Text>
       </Box>
     </Pane>
   )

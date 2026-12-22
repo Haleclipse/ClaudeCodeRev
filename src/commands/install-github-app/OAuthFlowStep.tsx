@@ -4,7 +4,7 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
-import { Spinner } from '../../components/Spinner.js'
+import { LoadingState } from '../../components/design-system/LoadingState.js'
 import TextInput from '../../components/TextInput.js'
 import { LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS } from '../../constants/oauth.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -290,23 +290,13 @@ function OAuthStatusMessage({
 }): React.ReactNode {
   switch (oauthStatus.state) {
     case 'starting':
-      return (
-        <Box>
-          <Spinner />
-          <Text>Starting authentication…</Text>
-        </Box>
-      )
+      return <LoadingState message="Starting authentication…" />
 
     case 'waiting_for_login':
       return (
         <Box flexDirection="column" gap={1}>
           {!showPastePrompt && (
-            <Box>
-              <Spinner />
-              <Text>
-                Opening browser to sign in with your Claude account…
-              </Text>
-            </Box>
+            <LoadingState message="Opening browser to sign in with your Claude account…" />
           )}
 
           {showPastePrompt && (
@@ -328,12 +318,7 @@ function OAuthStatusMessage({
       )
 
     case 'processing':
-      return (
-        <Box>
-          <Spinner />
-          <Text>Processing authentication…</Text>
-        </Box>
-      )
+      return <LoadingState message="Processing authentication…" />
 
     case 'success':
       return (

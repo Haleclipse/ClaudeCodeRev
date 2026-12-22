@@ -4,7 +4,7 @@ import type { CommandResultDisplay } from '../../commands.js'
 import { Box, color, Text, useTheme } from '../../ink.js'
 import { useMcpReconnect } from '../../services/mcp/MCPConnectionManager.js'
 import { useAppStateStore } from '../../state/appStoreContext.js'
-import { Spinner } from '../Spinner.js'
+import { LoadingState } from '../design-system/LoadingState.js'
 
 type Props = {
   serverName: string
@@ -81,10 +81,7 @@ export function MCPReconnect({
         <Text color="text">
           Reconnecting to <Text bold>{serverName}</Text>
         </Text>
-        <Box>
-          <Spinner />
-          <Text> Establishing connection to MCP server</Text>
-        </Box>
+        <LoadingState message="Establishing connection to MCP server" />
       </Box>
     )
   }

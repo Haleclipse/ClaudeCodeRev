@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { handlePlanModeTransition } from '../../bootstrap/state.js'
+import { Heading } from '../../components/design-system/Heading.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { Box, Text } from '../../ink.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
@@ -22,8 +23,7 @@ function PlanDisplay({
 }): React.ReactNode {
   return (
     <Box flexDirection="column">
-      <Text bold>Current Plan</Text>
-      <Text dimColor>{planPath}</Text>
+      <Heading subtitle={planPath}>Current Plan</Heading>
       <Box marginTop={1}>
         <Text>{planContent}</Text>
       </Box>

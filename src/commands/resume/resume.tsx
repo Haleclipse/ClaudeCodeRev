@@ -2,11 +2,12 @@ import chalk from 'chalk'
 import type { UUID } from 'crypto'
 import figures from 'figures'
 import * as React from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { CommandResultDisplay, ResumeEntrypoint } from '../../commands.js'
+import { LoadingState } from '../../components/design-system/LoadingState.js'
 import { LogSelector } from '../../components/LogSelector.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
-import { Spinner } from '../../components/Spinner.js'
 import { useIsInsideModal } from '../../context/modalContext.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { setClipboard } from '../../ink/termio/osc.js'
@@ -52,7 +53,7 @@ function ResumeError({
   args: string
   onDone: () => void
 }): React.ReactNode {
-  React.useEffect(() => {
+  useEffect(() => {
     const timer = setTimeout(onDone, 0)
     return () => clearTimeout(timer)
   }, [onDone])
@@ -83,17 +84,17 @@ function ResumeCommand({
     entrypoint: ResumeEntrypoint,
   ) => Promise<void>
 }): React.ReactNode {
-  const [logs, setLogs] = React.useState<LogOption[]>([])
-  const [worktreePaths, setWorktreePaths] = React.useState<string[]>([])
-  const [loading, setLoading] = React.useState(true)
-  const [resuming, setResuming] = React.useState(false)
-  const [showAllProjects, setShowAllProjects] = React.useState(false)
+  const [logs, setLogs] = useState<LogOption[]>([])
+  const [worktreePaths, setWorktreePaths] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [resuming, setResuming] = useState(false)
+  const [showAllProjects, setShowAllProjects] = useState(false)
   const { rows } = useTerminalSize()
   const insideModal = useIsInsideModal()
 
   // Loads this repo's sessions (including its worktrees) by default, or every
   // project's sessions when showAll is set.
-  const loadLogs = React.useCallback(
+  const loadLogs = useCallback(
     async (showAll: boolean, paths: string[]) => {
       setLoading(true)
       try {
@@ -115,7 +116,7 @@ function ResumeCommand({
     [onDone],
   )
 
-  React.useEffect(() => {
+  useEffect(() => {
     async function init() {
       const paths = await getWorktreePaths(getOriginalCwd())
       setWorktreePaths(paths)
@@ -124,7 +125,7 @@ function ResumeCommand({
     void init()
   }, [loadLogs])
 
-  const handleToggleAllProjects = React.useCallback(() => {
+  const handleToggleAllProjects = useCallback(() => {
     const newValue = !showAllProjects
     setShowAllProjects(newValue)
     void loadLogs(newValue, worktreePaths)
@@ -184,21 +185,11 @@ function ResumeCommand({
   }
 
   if (loading) {
-    return (
-      <Box>
-        <Spinner />
-        <Text> Loading conversations…</Text>
-      </Box>
-    )
+    return <LoadingState message="Loading conversations…" />
   }
 
   if (resuming) {
-    return (
-      <Box>
-        <Spinner />
-        <Text> Resuming conversation…</Text>
-      </Box>
-    )
+    return <LoadingState message="Resuming conversation…" />
   }
 
   return (

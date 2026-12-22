@@ -1,6 +1,7 @@
 import figures from 'figures'
 import * as React from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
+import { ListItem } from '../../components/design-system/ListItem.js'
 import { Box, color, Text, useTheme } from '../../ink.js'
 import { plural } from '../../utils/stringUtils.js'
 import type { UnifiedInstalledItem } from './unifiedTypes.js'
@@ -38,19 +39,18 @@ export function UnifiedInstalledCell({
     }
 
     return (
-      <Box>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
+      <ListItem isFocused={isSelected} styled={false}>
+        <Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
+          <Text dimColor={!isSelected}>
+            {' '}
+            <Text backgroundColor="userMessageBackground">Plugin</Text>
+          </Text>
+          <Text dimColor> · {item.marketplace}</Text>
+          <Text dimColor={!isSelected}> · {statusIcon} </Text>
+          <Text dimColor={!isSelected}>{statusText}</Text>
         </Text>
-        <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
-        <Text dimColor={!isSelected}>
-          {' '}
-          <Text backgroundColor="userMessageBackground">Plugin</Text>
-        </Text>
-        <Text dimColor> · {item.marketplace}</Text>
-        <Text dimColor={!isSelected}> · {statusIcon} </Text>
-        <Text dimColor={!isSelected}>{statusText}</Text>
-      </Box>
+      </ListItem>
     )
   }
 
@@ -58,19 +58,18 @@ export function UnifiedInstalledCell({
     const statusIcon = color('warning', theme)(figures.warning)
 
     return (
-      <Box>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
+      <ListItem isFocused={isSelected} styled={false}>
+        <Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
+          <Text dimColor={!isSelected}>
+            {' '}
+            <Text backgroundColor="userMessageBackground">Plugin</Text>
+          </Text>
+          <Text dimColor> · {item.marketplace}</Text>
+          <Text dimColor={!isSelected}> · {statusIcon} </Text>
+          <Text dimColor={!isSelected}>removed</Text>
         </Text>
-        <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
-        <Text dimColor={!isSelected}>
-          {' '}
-          <Text backgroundColor="userMessageBackground">Plugin</Text>
-        </Text>
-        <Text dimColor> · {item.marketplace}</Text>
-        <Text dimColor={!isSelected}> · {statusIcon} </Text>
-        <Text dimColor={!isSelected}>removed</Text>
-      </Box>
+      </ListItem>
     )
   }
 
@@ -79,19 +78,18 @@ export function UnifiedInstalledCell({
     const statusText = `failed to load · ${item.errorCount} ${plural(item.errorCount, 'error')}`
 
     return (
-      <Box>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
+      <ListItem isFocused={isSelected} styled={false}>
+        <Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
+          <Text dimColor={!isSelected}>
+            {' '}
+            <Text backgroundColor="userMessageBackground">Plugin</Text>
+          </Text>
+          <Text dimColor> · {item.marketplace}</Text>
+          <Text dimColor={!isSelected}> · {statusIcon} </Text>
+          <Text dimColor={!isSelected}>{statusText}</Text>
         </Text>
-        <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
-        <Text dimColor={!isSelected}>
-          {' '}
-          <Text backgroundColor="userMessageBackground">Plugin</Text>
-        </Text>
-        <Text dimColor> · {item.marketplace}</Text>
-        <Text dimColor={!isSelected}> · {statusIcon} </Text>
-        <Text dimColor={!isSelected}>{statusText}</Text>
-      </Box>
+      </ListItem>
     )
   }
 
@@ -126,11 +124,24 @@ export function UnifiedInstalledCell({
   // Indented MCPs (child of a plugin)
   if (item.indented) {
     return (
-      <Box>
-        <Text color={isSelected ? 'suggestion' : undefined}>
-          {isSelected ? `${figures.pointer} ` : '  '}
+      <ListItem isFocused={isSelected} styled={false}>
+        <Text>
+          <Text dimColor={!isSelected}>└ </Text>
+          <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
+          <Text dimColor={!isSelected}>
+            {' '}
+            <Text backgroundColor="userMessageBackground">MCP</Text>
+          </Text>
+          <Text dimColor={!isSelected}> · {statusIcon} </Text>
+          <Text dimColor={!isSelected}>{statusText}</Text>
         </Text>
-        <Text dimColor={!isSelected}>└ </Text>
+      </ListItem>
+    )
+  }
+
+  return (
+    <ListItem isFocused={isSelected} styled={false}>
+      <Text>
         <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
         <Text dimColor={!isSelected}>
           {' '}
@@ -138,22 +149,7 @@ export function UnifiedInstalledCell({
         </Text>
         <Text dimColor={!isSelected}> · {statusIcon} </Text>
         <Text dimColor={!isSelected}>{statusText}</Text>
-      </Box>
-    )
-  }
-
-  return (
-    <Box>
-      <Text color={isSelected ? 'suggestion' : undefined}>
-        {isSelected ? `${figures.pointer} ` : '  '}
       </Text>
-      <Text color={isSelected ? 'suggestion' : undefined}>{item.name}</Text>
-      <Text dimColor={!isSelected}>
-        {' '}
-        <Text backgroundColor="userMessageBackground">MCP</Text>
-      </Text>
-      <Text dimColor={!isSelected}> · {statusIcon} </Text>
-      <Text dimColor={!isSelected}>{statusText}</Text>
-    </Box>
+    </ListItem>
   )
 }
