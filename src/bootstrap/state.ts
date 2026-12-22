@@ -216,6 +216,8 @@ type State = {
   // allowlist, 'server' → allowlist always fails (schema is plugin-only).
   // Either kind needs entry.dev to bypass allowlist.
   allowedChannels: ChannelEntry[]
+  // Active input names per MCP server name
+  activeInputs: Map<string, Set<string>>
   // True if any entry in allowedChannels came from
   // --dangerously-load-development-channels (so ChannelsNotice can name the
   // right flag in policy-blocked messages)
@@ -400,6 +402,7 @@ function getInitialState(): State {
     additionalDirectoriesForClaudeMd: [],
     // Channel server allowlist from --channels flag
     allowedChannels: [],
+    activeInputs: new Map(),
     hasDevChannels: false,
     // Session project dir (null = derive from originalCwd)
     sessionProjectDir: null,
@@ -1723,6 +1726,31 @@ export function getAllowedChannels(): ChannelEntry[] {
 
 export function setAllowedChannels(entries: ChannelEntry[]): void {
   STATE.allowedChannels = entries
+}
+
+export function activateInput(serverName: string, inputName: string): void {
+  let inputs = STATE.activeInputs.get(serverName)
+  if (!inputs) {
+    inputs = new Set()
+    STATE.activeInputs.set(serverName, inputs)
+  }
+  inputs.add(inputName)
+}
+
+export function deactivateInput(serverName: string, inputName: string): void {
+  STATE.activeInputs.get(serverName)?.delete(inputName)
+}
+
+export function clearInputsForServer(serverName: string): void {
+  STATE.activeInputs.delete(serverName)
+}
+
+export function isInputActive(serverName: string, inputName: string): boolean {
+  return STATE.activeInputs.get(serverName)?.has(inputName) ?? false
+}
+
+export function getActiveInputsForServer(serverName: string): Set<string> {
+  return STATE.activeInputs.get(serverName) ?? new Set()
 }
 
 export function getHasDevChannels(): boolean {
