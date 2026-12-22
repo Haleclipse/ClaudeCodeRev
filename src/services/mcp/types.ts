@@ -192,8 +192,9 @@ export type ConnectedMCPServer = {
   config: ScopedMcpServerConfig
   cleanup: () => Promise<void>
   transportErrorState?: {
-    lastErrorAt: number
     consecutiveErrors: number
+    /** One entry per in-flight tool call; armedAt stays 0 until a transport error */
+    activeCallWatchdogs: Set<{ armedAt: number }>
   }
 }
 

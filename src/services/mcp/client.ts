@@ -1253,7 +1253,17 @@ export const connectToServer = memoize(
       // which CC uses to trigger reconnection. We bridge this gap by tracking consecutive
       // terminal errors and manually closing after MAX_ERRORS_BEFORE_RECONNECT failures.
       const MAX_ERRORS_BEFORE_RECONNECT = 3
-      const transportErrorState = { lastErrorAt: 0, consecutiveErrors: 0 }
+      const transportErrorState = {
+        consecutiveErrors: 0,
+        activeCallWatchdogs: new Set<{ armedAt: number }>(),
+      }
+      // Start the countdown on every in-flight call that isn't already counting
+      function armCallWatchdogs(): void {
+        const now = Date.now()
+        for (const watchdog of transportErrorState.activeCallWatchdogs) {
+          if (watchdog.armedAt === 0) watchdog.armedAt = now
+        }
+      }
 
       // Guard against re-entry: close() aborts in-flight streams which may fire
       // onerror again before the close chain completes.
@@ -1309,7 +1319,7 @@ export const connectToServer = memoize(
           error instanceof SyntaxError
         ) {
           hasErrorOccurred = true
-          transportErrorState.lastErrorAt = Date.now()
+          armCallWatchdogs()
           closeTransportAndRejectPending(
             'malformed JSON-RPC message (response truncated)',
           )
@@ -1415,7 +1425,7 @@ export const connectToServer = memoize(
 
           if (isTerminalConnectionError(error.message)) {
             transportErrorState.consecutiveErrors++
-            transportErrorState.lastErrorAt = Date.now()
+            armCallWatchdogs()
             logMCPDebug(
               name,
               `Terminal connection error ${transportErrorState.consecutiveErrors}/${MAX_ERRORS_BEFORE_RECONNECT}`,
@@ -1443,8 +1453,7 @@ export const connectToServer = memoize(
       if (client.transport) {
         const originalOnmessage = client.transport.onmessage
         client.transport.onmessage = (message, extra) => {
-          if (transportErrorState.lastErrorAt !== 0) {
-            transportErrorState.lastErrorAt = 0
+          if (transportErrorState.consecutiveErrors !== 0) {
             transportErrorState.consecutiveErrors = 0
           }
           originalOnmessage?.(message, extra)
@@ -3334,6 +3343,10 @@ async function callMCPTool({
 }> {
   const toolStartTime = Date.now()
   let progressInterval: NodeJS.Timeout | undefined
+  // Armed by a transport error while this call is in flight; a progress
+  // notification disarms it
+  const watchdog = { armedAt: 0 }
+  transportErrorState?.activeCallWatchdogs.add(watchdog)
 
   try {
     logMCPDebug(name, `Calling MCP tool: ${tool}`)
@@ -3350,14 +3363,10 @@ async function callMCPTool({
         name,
         `Tool '${tool}' still running (${elapsedSeconds}s elapsed)`,
       )
-      if (
-        transportErrorState &&
-        transportErrorState.lastErrorAt > toolStartTime &&
-        Date.now() - transportErrorState.lastErrorAt > 90000
-      ) {
+      if (watchdog.armedAt > 0 && Date.now() - watchdog.armedAt > 90000) {
         logMCPDebug(
           name,
-          `Tool '${tool}' aborting: transport error ${Math.floor((Date.now() - transportErrorState.lastErrorAt) / 1000)}s ago, response presumed lost`,
+          `Tool '${tool}' aborting: transport error ${Math.floor((Date.now() - watchdog.armedAt) / 1000)}s ago, response presumed lost`,
         )
         rejectTransportLost(
           new TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS(
@@ -3402,19 +3411,20 @@ async function callMCPTool({
         {
           signal,
           timeout: timeoutMs,
-          onprogress: onProgress
-            ? sdkProgress => {
-                onProgress({
-                  type: 'mcp_progress',
-                  status: 'progress',
-                  serverName: name,
-                  toolName: tool,
-                  progress: sdkProgress.progress,
-                  total: sdkProgress.total,
-                  progressMessage: sdkProgress.message,
-                })
-              }
-            : undefined,
+          onprogress: sdkProgress => {
+            watchdog.armedAt = 0
+            if (onProgress) {
+              onProgress({
+                type: 'mcp_progress',
+                status: 'progress',
+                serverName: name,
+                toolName: tool,
+                progress: sdkProgress.progress,
+                total: sdkProgress.total,
+                progressMessage: sdkProgress.message,
+              })
+            }
+          },
         },
       ),
       timeoutPromise,
@@ -3427,6 +3437,7 @@ async function callMCPTool({
         clearInterval(progressInterval)
         progressInterval = undefined
       }
+      transportErrorState?.activeCallWatchdogs.delete(watchdog)
     })
 
     if ('isError' in result && result.isError) {
@@ -3498,6 +3509,7 @@ async function callMCPTool({
     if (progressInterval !== undefined) {
       clearInterval(progressInterval)
     }
+    transportErrorState?.activeCallWatchdogs.delete(watchdog)
 
     const elapsed = Date.now() - toolStartTime
 
