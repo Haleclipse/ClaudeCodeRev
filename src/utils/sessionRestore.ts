@@ -41,6 +41,7 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
 import { fileHistoryRestoreStateFromLog } from './fileHistory.js'
+import { registerMainThreadAgentHooks } from './mainThreadAgentHooks.js'
 import { createSystemMessage } from './messages.js'
 import { parseUserSpecifiedModel } from './model/model.js'
 import { permissionModeFromString } from './permissions/PermissionMode.js'
@@ -194,7 +195,8 @@ export function computeStandaloneAgentContext(
  *
  * When resuming a conversation that used a custom agent, this re-applies the
  * agent type and model override (unless the user specified --agent on the CLI).
- * Mutates bootstrap state via setMainThreadAgentType / setMainLoopModelOverride.
+ * Mutates bootstrap state via setMainThreadAgentType /
+ * registerMainThreadAgentHooks / setMainLoopModelOverride.
  *
  * Returns the restored agent definition and its agentType string, or undefined
  * if no agent was restored.
@@ -215,6 +217,7 @@ export function restoreAgentFromSession(
   // If session had no agent, clear any stale bootstrap state
   if (!agentSetting) {
     setMainThreadAgentType(undefined)
+    registerMainThreadAgentHooks(undefined)
     return { agentDefinition: undefined, agentType: undefined }
   }
 
@@ -226,10 +229,12 @@ export function restoreAgentFromSession(
       `Resumed session had agent "${agentSetting}" but it is no longer available. Using default behavior.`,
     )
     setMainThreadAgentType(undefined)
+    registerMainThreadAgentHooks(undefined)
     return { agentDefinition: undefined, agentType: undefined }
   }
 
   setMainThreadAgentType(resumedAgent.agentType)
+  registerMainThreadAgentHooks(resumedAgent)
 
   // Apply agent's model if user didn't specify one
   if (

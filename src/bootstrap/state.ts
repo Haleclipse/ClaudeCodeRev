@@ -20,7 +20,10 @@ import type { ModelSetting } from 'src/utils/model/model.js'
 import type { ModelStrings } from 'src/utils/model/modelStrings.js'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import { resetSettingsCache } from 'src/utils/settings/settingsCache.js'
-import type { PluginHookMatcher } from 'src/utils/settings/types.js'
+import type {
+  HooksSettings,
+  PluginHookMatcher,
+} from 'src/utils/settings/types.js'
 import { createSignal } from 'src/utils/signal.js'
 
 // Union type for registered hooks - can be SDK callbacks or native plugin hooks
@@ -80,6 +83,8 @@ type State = {
   userMsgOptIn: boolean
   clientType: string
   sessionSource: string | undefined
+  // How this process started its session
+  sessionStartType: 'fresh' | 'continue' | 'resume'
   questionPreviewFormat: 'markdown' | 'html' | undefined
   flagSettingsPath: string | undefined
   flagSettingsInline: Record<string, unknown> | null
@@ -198,6 +203,10 @@ type State = {
   sdkOAuthTokenRefreshCallback: (() => Promise<string | null>) | null
   // Main thread agent type (from --agent flag or settings)
   mainThreadAgentType: string | undefined
+  // Hooks from the main thread agent's frontmatter
+  mainThreadAgentHooks: HooksSettings | undefined
+  // Skill names the SDK initialize request limits this session to
+  sessionSkillAllowlist: string[] | undefined
   // Remote mode (--remote flag)
   isRemoteMode: boolean
   replBridgeActive?: boolean
@@ -304,6 +313,7 @@ function getInitialState(): State {
     userMsgOptIn: false,
     clientType: 'cli',
     sessionSource: undefined,
+    sessionStartType: 'fresh',
     questionPreviewFormat: undefined,
     sessionIngressToken: undefined,
     oauthTokenFromFd: undefined,
@@ -388,6 +398,8 @@ function getInitialState(): State {
     sdkOAuthTokenRefreshCallback: null,
     // Main thread agent type
     mainThreadAgentType: undefined,
+    mainThreadAgentHooks: undefined,
+    sessionSkillAllowlist: undefined,
     // Remote mode
     isRemoteMode: false,
     replBridgeActive: false,
@@ -1145,6 +1157,16 @@ export function setSessionSource(source: string): void {
   STATE.sessionSource = source
 }
 
+export function getSessionStartType(): 'fresh' | 'continue' | 'resume' {
+  return STATE.sessionStartType
+}
+
+export function setSessionStartType(
+  startType: 'fresh' | 'continue' | 'resume',
+): void {
+  STATE.sessionStartType = startType
+}
+
 export function getQuestionPreviewFormat(): 'markdown' | 'html' | undefined {
   return STATE.questionPreviewFormat
 }
@@ -1673,6 +1695,24 @@ export function getMainThreadAgentType(): string | undefined {
 
 export function setMainThreadAgentType(agentType: string | undefined): void {
   STATE.mainThreadAgentType = agentType
+}
+
+export function getMainThreadAgentHooks(): HooksSettings | undefined {
+  return STATE.mainThreadAgentHooks
+}
+
+export function setMainThreadAgentHooks(
+  hooks: HooksSettings | undefined,
+): void {
+  STATE.mainThreadAgentHooks = hooks
+}
+
+export function getSessionSkillAllowlist(): string[] | undefined {
+  return STATE.sessionSkillAllowlist
+}
+
+export function setSessionSkillAllowlist(skills: string[] | undefined): void {
+  STATE.sessionSkillAllowlist = skills
 }
 
 export function getIsRemoteMode(): boolean {

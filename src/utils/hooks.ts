@@ -32,6 +32,7 @@ import {
   getStatsStore,
   getOriginalCwd,
   getMainThreadAgentType,
+  getMainThreadAgentHooks,
   getHasStreamingInput,
 } from '../bootstrap/state.js'
 import { checkHasTrustDialogAccepted } from './config.js'
@@ -170,7 +171,14 @@ export function getSessionEndHookTimeoutMs(): number {
   const parsed = raw ? parseInt(raw, 10) : NaN
   if (Number.isFinite(parsed) && parsed > 0) return parsed
   let maxHookTimeoutMs = 0
-  for (const matcher of getHooksConfigFromSnapshot()?.SessionEnd ?? []) {
+  const agentMatchers = shouldAllowManagedHooksOnly()
+    ? []
+    : (getMainThreadAgentHooks()?.SessionEnd ?? [])
+  const matchers = [
+    ...(getHooksConfigFromSnapshot()?.SessionEnd ?? []),
+    ...agentMatchers,
+  ]
+  for (const matcher of matchers) {
     for (const hook of matcher.hooks) {
       if (hook.timeout && hook.timeout * 1000 > maxHookTimeoutMs) {
         maxHookTimeoutMs = hook.timeout * 1000
@@ -1617,12 +1625,22 @@ function getHooksConfig(
     | SessionDerivedHookMatcher
   > = [...(getHooksConfigFromSnapshot()?.[hookEvent] ?? [])]
 
-  // Check if only managed hooks should run (used for both registered and session hooks)
+  // Check if only managed hooks should run (used for agent, registered and session hooks)
   const managedOnly = shouldAllowManagedHooksOnly()
   // Plugins force-enabled by managed settings keep their hooks in managed-only mode
   const managedPluginIds = managedOnly
     ? getManagedForceEnabledPluginIds()
     : null
+
+  // Frontmatter hooks of the main thread agent
+  if (!managedOnly) {
+    const agentHooks = getMainThreadAgentHooks()?.[hookEvent]
+    if (agentHooks) {
+      for (const matcher of agentHooks) {
+        hooks.push(matcher)
+      }
+    }
+  }
 
   // Process registered hooks (SDK callbacks and plugin native hooks)
   const registeredHooks = getRegisteredHooks()?.[hookEvent]
@@ -1700,6 +1718,10 @@ export function hasHookForEvent(
 ): boolean {
   const snap = getHooksConfigFromSnapshot()?.[hookEvent]
   if (snap && snap.length > 0) return true
+  if (!shouldAllowManagedHooksOnly()) {
+    const agent = getMainThreadAgentHooks()?.[hookEvent]
+    if (agent && agent.length > 0) return true
+  }
   const reg = getRegisteredHooks()?.[hookEvent]
   if (reg && reg.length > 0) return true
   if (appState?.sessionHooks.get(sessionId)?.hooks[hookEvent]) return true
@@ -3588,13 +3610,18 @@ export async function executeHooksOutsideREPL({
  * Callers should check this before invoking executeInstructionsLoadedHooks to avoid
  * building hook inputs for every instruction file when no hook is configured.
  *
- * Checks both settings-file hooks (getHooksConfigFromSnapshot) and registered
- * hooks (plugin hooks + SDK callback hooks via registerHookCallbacks). Session-
- * derived hooks (structured output enforcement etc.) are internal and not checked.
+ * Checks settings-file hooks (getHooksConfigFromSnapshot), main thread agent
+ * hooks and registered hooks (plugin hooks + SDK callback hooks via
+ * registerHookCallbacks). Session-derived hooks (structured output enforcement
+ * etc.) are internal and not checked.
  */
 export function hasInstructionsLoadedHook(): boolean {
   const snapshotHooks = getHooksConfigFromSnapshot()?.['InstructionsLoaded']
   if (snapshotHooks && snapshotHooks.length > 0) return true
+  if (!shouldAllowManagedHooksOnly()) {
+    const agentHooks = getMainThreadAgentHooks()?.['InstructionsLoaded']
+    if (agentHooks && agentHooks.length > 0) return true
+  }
   const registeredHooks = getRegisteredHooks()?.['InstructionsLoaded']
   if (registeredHooks && registeredHooks.length > 0) return true
   return false
@@ -4011,8 +4038,9 @@ async function executeHookCallback({
 /**
  * Check if WorktreeCreate hooks are configured (without executing them).
  *
- * Checks both settings-file hooks (getHooksConfigFromSnapshot) and registered
- * hooks (plugin hooks + SDK callback hooks via registerHookCallbacks).
+ * Checks settings-file hooks (getHooksConfigFromSnapshot), main thread agent
+ * hooks and registered hooks (plugin hooks + SDK callback hooks via
+ * registerHookCallbacks).
  *
  * Must mirror the managedOnly filtering in getHooksConfig() — when
  * shouldAllowManagedHooksOnly() is true, plugin hooks (pluginRoot set) are
@@ -4024,6 +4052,10 @@ async function executeHookCallback({
 export function hasWorktreeCreateHook(): boolean {
   const snapshotHooks = getHooksConfigFromSnapshot()?.['WorktreeCreate']
   if (snapshotHooks && snapshotHooks.length > 0) return true
+  if (!shouldAllowManagedHooksOnly()) {
+    const agentHooks = getMainThreadAgentHooks()?.['WorktreeCreate']
+    if (agentHooks && agentHooks.length > 0) return true
+  }
   const registeredHooks = getRegisteredHooks()?.['WorktreeCreate']
   if (!registeredHooks || registeredHooks.length === 0) return false
   // Mirror getHooksConfig(): skip plugin hooks in managed-only mode unless

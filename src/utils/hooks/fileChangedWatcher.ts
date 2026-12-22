@@ -1,5 +1,6 @@
 import chokidar, { type FSWatcher } from 'chokidar'
 import { isAbsolute, join } from 'path'
+import { getMainThreadAgentHooks } from '../../bootstrap/state.js'
 import { uniq } from '../array.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
@@ -10,7 +11,10 @@ import {
   type HookOutsideReplResult,
 } from '../hooks.js'
 import { clearCwdEnvFiles } from '../sessionEnvironment.js'
-import { getHooksConfigFromSnapshot } from './hooksConfigSnapshot.js'
+import {
+  getHooksConfigFromSnapshot,
+  shouldAllowManagedHooksOnly,
+} from './hooksConfigSnapshot.js'
 
 export type FileChangedWatcher = {
   initialize(cwd: string): void
@@ -62,8 +66,12 @@ export function createFileChangedWatcher(): FileChangedWatcher {
   function resolveWatchPaths(
     config?: ReturnType<typeof getHooksConfigFromSnapshot>,
   ): string[] {
-    const matchers =
+    const snapshotMatchers =
       (config ?? getHooksConfigFromSnapshot())?.FileChanged ?? []
+    const agentMatchers = shouldAllowManagedHooksOnly()
+      ? []
+      : (getMainThreadAgentHooks()?.FileChanged ?? [])
+    const matchers = [...snapshotMatchers, ...agentMatchers]
 
     // Matcher field: filenames to watch in cwd, pipe-separated (e.g. ".envrc|.env")
     const staticPaths: string[] = []
@@ -150,9 +158,14 @@ export function createFileChangedWatcher(): FileChangedWatcher {
 
     // Re-evaluate from the current snapshot so mid-session hook changes are picked up
     const config = getHooksConfigFromSnapshot()
+    const agentConfig = shouldAllowManagedHooksOnly()
+      ? undefined
+      : getMainThreadAgentHooks()
     const currentHasEnvHooks =
       (config?.CwdChanged?.length ?? 0) > 0 ||
-      (config?.FileChanged?.length ?? 0) > 0
+      (config?.FileChanged?.length ?? 0) > 0 ||
+      (agentConfig?.CwdChanged?.length ?? 0) > 0 ||
+      (agentConfig?.FileChanged?.length ?? 0) > 0
     if (!currentHasEnvHooks) return
     currentCwd = newCwd
 

@@ -7,6 +7,7 @@
 //    sequentially via sync spawn inside applySafeConfigEnvironmentVariables()
 //    (~65ms on every macOS startup)
 import { profileCheckpoint, profileReport } from './utils/startupProfiler.js'
+import { recordRemoteStartupPhase } from './utils/remoteStartupTiming.js'
 
 // SECURITY: Prevent Windows from executing commands from current directory
 // This must be set before ANY command execution to prevent PATH hijacking attacks
@@ -84,6 +85,7 @@ import {
   refreshRemoteManagedSettings,
   validateRequiredRemoteManagedSettings,
 } from './services/remoteManagedSettings/index.js'
+import { markRemoteControlUsed } from './services/tips/remoteControlUpsell.js'
 import type { ToolInputJSONSchema } from './Tool.js'
 import {
   createSyntheticOutputTool,
@@ -110,6 +112,7 @@ import {
   checkHasTrustDialogAccepted,
   getGlobalConfig,
   getProjectPathForConfig,
+  type GlobalConfig,
   getRemoteControlAtStartup,
   isAutoUpdaterDisabled,
   resetTrustDialogAcceptedCache,
@@ -123,6 +126,11 @@ import {
   prefetchFastModeStatus,
   resolveFastModeStatusFromCache,
 } from './utils/fastMode.js'
+import {
+  getExplicitCliFlags,
+  getNonDefaultSettingKeys,
+  getSetEnvVarNames,
+} from './utils/launchTelemetry.js'
 import { applyConfigEnvironmentVariables } from './utils/managedEnv.js'
 import { createSystemMessage, createUserMessage } from './utils/messages.js'
 import { getPlatform } from './utils/platform.js'
@@ -243,7 +251,10 @@ import {
   sanitizeDeepLinkQuery,
   validateDeepLinkCwd,
 } from './utils/deepLink/parseDeepLink.js'
-import { initializeEntrypoint } from './utils/entrypoint.js'
+import {
+  detectSessionStartType,
+  initializeEntrypoint,
+} from './utils/entrypoint.js'
 import {
   hasNodeOption,
   isBareMode,
@@ -266,6 +277,7 @@ import { getGhAuthStatus } from './utils/github/ghAuthStatus.js'
 import { updateHooksConfigSnapshot } from './utils/hooks/hooksConfigSnapshot.js'
 import { safeParseJSON } from './utils/json.js'
 import { logError } from './utils/log.js'
+import { registerMainThreadAgentHooks } from './utils/mainThreadAgentHooks.js'
 import { getModelDeprecationWarning } from './utils/model/deprecation.js'
 import {
   getDefaultMainLoopModel,
@@ -317,6 +329,7 @@ import {
 import { logSkillsLoaded } from './utils/telemetry/skillLoadedEvent.js'
 import { generateTempFilePath } from './utils/tempfile.js'
 import { validateUuid } from './utils/uuid.js'
+import { getVersionSuffix } from './utils/versionSuffix.js'
 // Plugin startup checks are now handled non-blockingly in REPL.tsx
 
 import { registerMcpAddCommand } from 'src/commands/mcp/addCommand.js'
@@ -401,6 +414,7 @@ import {
   setSessionBypassPermissionsMode,
   setSessionPersistenceDisabled,
   setSessionSource,
+  setSessionStartType,
   setUserMsgOptIn,
   switchSession,
 } from './bootstrap/state.js'
@@ -411,6 +425,7 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
   : null
 
 // TeleportRepoMismatchDialog, TeleportResumeWrapper dynamically imported at call sites
+import { toCompatSessionId } from './bridge/sessionIdCompat.js'
 import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToSettings.js'
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
@@ -594,13 +609,15 @@ function getCertEnvVarTelemetry(): Record<string, boolean | string> {
   return result
 }
 
-async function logStartupTelemetry(): Promise<void> {
+async function logStartupTelemetry(config: GlobalConfig): Promise<void> {
   if (isAnalyticsDisabled()) return
   const [isGit, worktreeCount, ghAuthStatus] = await Promise.all([
     getIsGit(),
     getWorktreeCount(),
     getGhAuthStatus(),
   ])
+  const envVarNames = getSetEnvVarNames()
+  const settingKeys = getNonDefaultSettingKeys(config)
 
   logEvent('tengu_startup_telemetry', {
     is_git: isGit,
@@ -614,6 +631,16 @@ async function logStartupTelemetry(): Promise<void> {
       SandboxManager.isAutoAllowBashIfSandboxedEnabled(),
     auto_updater_disabled: isAutoUpdaterDisabled(),
     prefers_reduced_motion: getInitialSettings().prefersReducedMotion ?? false,
+    theme:
+      config.theme as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    set_env_var_count: envVarNames.length,
+    set_env_vars: envVarNames.join(
+      ',',
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    nondefault_setting_count: settingKeys.length,
+    nondefault_settings: settingKeys.join(
+      ',',
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...getCertEnvVarTelemetry(),
   })
 }
@@ -1119,6 +1146,7 @@ export async function main() {
 
   // Initialize entrypoint based on mode - needs to be set before any event is logged
   initializeEntrypoint(isNonInteractive)
+  setSessionStartType(detectSessionStartType(cliArgs))
 
   // Determine client type
   const clientType = (() => {
@@ -1889,6 +1917,18 @@ async function run(): Promise<CommanderCommand> {
               await assistantModule.initializeAssistantTeam()
           }
         }
+      }
+
+      if (!isAnalyticsDisabled()) {
+        const explicitFlags = getExplicitCliFlags(options, name =>
+          program.getOptionValueSource(name),
+        )
+        logEvent('tengu_cli_flags', {
+          flag_count: explicitFlags.length,
+          flags: explicitFlags.join(
+            ',',
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
       }
 
       const {
@@ -2900,9 +2940,31 @@ async function run(): Promise<CommanderCommand> {
       let tools = startupLoad.tools
       let mainThreadAgentDefinition = startupLoad.mainThreadAgentDefinition
       const { commands, agentDefinitions, cliAgents } = startupLoad
+      // A spawned teammate with a custom --agent-type runs that agent on its
+      // main thread
+      if (
+        !mainThreadAgentDefinition &&
+        isAgentSwarmsEnabled() &&
+        storedTeammateOpts?.agentId &&
+        storedTeammateOpts?.agentName &&
+        storedTeammateOpts?.teamName &&
+        storedTeammateOpts?.agentType
+      ) {
+        const teammateAgent = agentDefinitions.activeAgents.find(
+          a => a.agentType === storedTeammateOpts.agentType,
+        )
+        if (teammateAgent) {
+          mainThreadAgentDefinition = teammateAgent
+          setMainThreadAgentType(teammateAgent.agentType)
+        } else {
+          logForDebugging(
+            `[teammate] Custom agent ${storedTeammateOpts.agentType} not found in available agents`,
+          )
+        }
+      }
       // Look up main thread agent from CLI flag or settings
       const agentSetting = agentCli ?? getSettingsAfterPluginLoad('agent')
-      if (!agentCli && agentSetting) {
+      if (!mainThreadAgentDefinition && !agentCli && agentSetting) {
         mainThreadAgentDefinition = findStartupAgent(
           agentDefinitions.activeAgents,
           agentSetting,
@@ -3017,59 +3079,6 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      // For tmux teammates with --agent-type, append the custom agent's prompt
-      if (
-        isAgentSwarmsEnabled() &&
-        storedTeammateOpts?.agentId &&
-        storedTeammateOpts?.agentName &&
-        storedTeammateOpts?.teamName &&
-        storedTeammateOpts?.agentType
-      ) {
-        // Look up the custom agent definition
-        const customAgent = agentDefinitions.activeAgents.find(
-          a => a.agentType === storedTeammateOpts.agentType,
-        )
-        if (customAgent) {
-          // Get the prompt - need to handle both built-in and custom agents
-          let customPrompt: string | undefined
-          if (customAgent.source === 'built-in') {
-            // Built-in agents have getSystemPrompt that takes toolUseContext
-            // We can't access full toolUseContext here, so skip for now
-            logForDebugging(
-              `[teammate] Built-in agent ${storedTeammateOpts.agentType} - skipping custom prompt (not supported)`,
-            )
-          } else {
-            // Custom agents have getSystemPrompt that takes no args
-            customPrompt = customAgent.getSystemPrompt()
-          }
-
-          // Log agent memory loaded event for tmux teammates
-          if (customAgent.memory) {
-            logEvent('tengu_agent_memory_loaded', {
-              ...("external" === 'ant' && {
-                agent_type:
-                  customAgent.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              }),
-              scope:
-                customAgent.memory as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              source:
-                'teammate' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            })
-          }
-
-          if (customPrompt) {
-            const customInstructions = `\n# Custom Agent Instructions\n${customPrompt}`
-            appendSystemPrompt = appendSystemPrompt
-              ? `${appendSystemPrompt}\n\n${customInstructions}`
-              : customInstructions
-          }
-        } else {
-          logForDebugging(
-            `[teammate] Custom agent ${storedTeammateOpts.agentType} not found in available agents`,
-          )
-        }
-      }
-
       maybeActivateBrief(options)
       // defaultView: 'chat' is a persisted opt-in — check entitlement and set
       // userMsgOptIn so the tool + prompt section activate. Interactive-only:
@@ -3148,13 +3157,24 @@ async function run(): Promise<CommanderCommand> {
         // Now that trust is established and GrowthBook has auth headers,
         // resolve the --remote-control / --rc entitlement gate.
         if (feature('BRIDGE_MODE') && remoteControlOption !== undefined) {
-          const { getBridgeDisabledReason } = await import(
-            './bridge/bridgeEnabled.js'
-          )
-          const disabledReason = await getBridgeDisabledReason()
+          let disabledReason: string | null
+          if (remote !== null) {
+            disabledReason =
+              'Remote Control is not available inside --remote sessions.'
+          } else if (teleport) {
+            disabledReason =
+              '--teleport sessions start without Remote Control. Use /remote-control to enable it.'
+          } else {
+            const { getBridgeDisabledReason } = await import(
+              './bridge/bridgeEnabled.js'
+            )
+            disabledReason = await getBridgeDisabledReason()
+          }
           remoteControl = disabledReason === null
           if (disabledReason) {
             cliWarn(`${disabledReason}\n--rc flag ignored.`)
+          } else {
+            markRemoteControlUsed()
           }
         }
 
@@ -3372,6 +3392,9 @@ async function run(): Promise<CommanderCommand> {
         tools: uniqBy([...local.tools, ...claudeai.tools], 'name'),
         commands: uniqBy([...local.commands, ...claudeai.commands], 'name'),
       }))
+
+      // The main thread agent's hooks are in place before any session hook runs
+      registerMainThreadAgentHooks(mainThreadAgentDefinition)
 
       // Start hooks early so they run in parallel with MCP connections.
       // Skip for initOnly/init/maintenance (handled separately), non-interactive
@@ -3689,7 +3712,12 @@ async function run(): Promise<CommanderCommand> {
           },
         })
         profileCheckpoint('before_connectMcp')
+        const mcpConnectStart = performance.now()
         await headlessMcp.connect()
+        recordRemoteStartupPhase(
+          'mcp_connect_ms',
+          performance.now() - mcpConnectStart,
+        )
         profileCheckpoint('after_connectMcp_claudeai')
 
         // In headless mode, start deferred prefetches immediately (no user typing delay)
@@ -3830,7 +3858,9 @@ async function run(): Promise<CommanderCommand> {
       const initialIsBriefOnly =
         feature('KAIROS') || feature('KAIROS_BRIEF') ? getUserMsgOptIn() : false
       const fullRemoteControl =
-        remoteControl || getRemoteControlAtStartup() || kairosEnabled
+        !(remote !== null || Boolean(teleport)) &&
+        !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
+        (remoteControl || getRemoteControlAtStartup() || kairosEnabled)
       let ccrMirrorEnabled = false
       if (feature('CCR_MIRROR') && !fullRemoteControl) {
         /* eslint-disable @typescript-eslint/no-require-imports */
@@ -3990,7 +4020,7 @@ async function run(): Promise<CommanderCommand> {
         numStartups: (current.numStartups ?? 0) + 1,
       }))
       setImmediate(() => {
-        void logStartupTelemetry()
+        void logStartupTelemetry(getGlobalConfig())
         logSessionTelemetry()
       })
 
@@ -4453,14 +4483,35 @@ async function run(): Promise<CommanderCommand> {
         }
 
         if (remote !== null) {
+          // `--remote <id or session URL>` attaches to an existing session
+          const sessionIdPattern = /^(?:session|cse)_[A-Za-z0-9_]+$/
+          let attachSessionId: string | null = null
+          if (sessionIdPattern.test(remote)) {
+            attachSessionId = toCompatSessionId(remote)
+          } else if (remote.includes('/') && !/\s/.test(remote)) {
+            for (const segment of remote.split(/[/?#]/)) {
+              if (sessionIdPattern.test(segment)) {
+                attachSessionId = toCompatSessionId(segment)
+                break
+              }
+            }
+          }
+
           // Create remote session (optionally with initial prompt)
-          const hasInitialPrompt = remote.length > 0
+          const hasInitialPrompt = !attachSessionId && remote.length > 0
 
           // Check if TUI mode is enabled - description is only optional in TUI mode
           const isRemoteTuiEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
             'tengu_remote_backend',
             false,
           )
+          if (attachSessionId && !isRemoteTuiEnabled) {
+            return await exitWithError(
+              root,
+              'Error: Attaching to an existing remote session is not enabled for your account.',
+              () => gracefulShutdown(1),
+            )
+          }
           if (!isRemoteTuiEnabled && !hasInitialPrompt) {
             return await exitWithError(
               root,
@@ -4469,57 +4520,67 @@ async function run(): Promise<CommanderCommand> {
             )
           }
 
-          logEvent('tengu_remote_create_session', {
-            has_initial_prompt: String(
-              hasInitialPrompt,
-            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          })
-
-          // Pass current branch so CCR clones the repo at the right revision
-          const currentBranch = await getBranch()
-          const createdSession = await teleportToRemoteWithErrorHandling(
-            root,
-            hasInitialPrompt ? remote : null,
-            new AbortController().signal,
-            'remote',
-            currentBranch || undefined,
-          )
-          if (!createdSession) {
-            logEvent('tengu_remote_create_session_error', {
-              error:
-                'unable_to_create_session' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          let remoteSessionId: string
+          if (attachSessionId) {
+            logEvent('tengu_remote_attach_session', {
+              session_id:
+                attachSessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
-            return await exitWithError(
-              root,
-              'Error: Unable to create remote session',
-              () => gracefulShutdown(1),
-            )
-          }
-          logEvent('tengu_remote_create_session_success', {
-            session_id:
-              createdSession.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          })
+            remoteSessionId = attachSessionId
+          } else {
+            logEvent('tengu_remote_create_session', {
+              has_initial_prompt: String(
+                hasInitialPrompt,
+              ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
 
-          // Check if new remote TUI mode is enabled via feature gate
-          if (!isRemoteTuiEnabled) {
-            // Original behavior: print session info and exit
-            process.stdout.write(
-              `Created remote session: ${createdSession.title}\n`,
+            // Pass current branch so CCR clones the repo at the right revision
+            const currentBranch = await getBranch()
+            const createdSession = await teleportToRemoteWithErrorHandling(
+              root,
+              hasInitialPrompt ? remote : null,
+              new AbortController().signal,
+              'remote',
+              currentBranch || undefined,
             )
-            process.stdout.write(
-              `View: ${getRemoteSessionUrl(createdSession.id)}?m=0\n`,
-            )
-            process.stdout.write(
-              `Resume with: claude --teleport ${createdSession.id}\n`,
-            )
-            await gracefulShutdown(0)
-            process.exit(0)
+            if (!createdSession) {
+              logEvent('tengu_remote_create_session_error', {
+                error:
+                  'unable_to_create_session' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              })
+              return await exitWithError(
+                root,
+                'Error: Unable to create remote session',
+                () => gracefulShutdown(1),
+              )
+            }
+            logEvent('tengu_remote_create_session_success', {
+              session_id:
+                createdSession.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+
+            // Check if new remote TUI mode is enabled via feature gate
+            if (!isRemoteTuiEnabled) {
+              // Original behavior: print session info and exit
+              process.stdout.write(
+                `Created remote session: ${createdSession.title}\n`,
+              )
+              process.stdout.write(
+                `View: ${getRemoteSessionUrl(createdSession.id)}?m=0\n`,
+              )
+              process.stdout.write(
+                `Resume with: claude --teleport ${createdSession.id}\n`,
+              )
+              await gracefulShutdown(0)
+              process.exit(0)
+            }
+            remoteSessionId = createdSession.id
           }
 
           // New behavior: start local TUI with CCR engine
           // Mark that we're in remote mode for command visibility
           setIsRemoteMode(true)
-          switchSession(asSessionId(createdSession.id))
+          switchSession(asSessionId(remoteSessionId))
 
           // Get OAuth credentials for remote session
           let apiCreds: { accessToken: string; orgUUID: string }
@@ -4541,16 +4602,20 @@ async function run(): Promise<CommanderCommand> {
           const getAccessTokenForRemote = (): string =>
             getTokensForRemote()?.accessToken ?? apiCreds.accessToken
           const remoteSessionConfig = createRemoteSessionConfig(
-            createdSession.id,
+            remoteSessionId,
             getAccessTokenForRemote,
             apiCreds.orgUUID,
             hasInitialPrompt,
+            false,
+            attachSessionId !== null,
           )
 
           // Add remote session info as initial system message
-          const remoteSessionUrl = `${getRemoteSessionUrl(createdSession.id)}?m=0`
+          const remoteSessionUrl = `${getRemoteSessionUrl(remoteSessionId)}?m=0`
           const remoteInfoMessage = createSystemMessage(
-            `/remote-control is active. Code in CLI or at ${remoteSessionUrl}`,
+            attachSessionId
+              ? `Attached to remote session · code here or at ${remoteSessionUrl}`
+              : `Remote session active · code here or at ${remoteSessionUrl}`,
             'info',
           )
 
@@ -4832,7 +4897,7 @@ async function run(): Promise<CommanderCommand> {
                   'cli_flag' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 success: false,
                 failure_reason:
-                  'not_found' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                  'not_found_explicit_id' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
               })
               const message = `No conversation found with session ID: ${sessionId}`
               logForDebugging(message, { level: 'error' })
@@ -5015,7 +5080,7 @@ async function run(): Promise<CommanderCommand> {
       }
     })
     .version(
-      `${MACRO.VERSION} (Claude Code)`,
+      `${MACRO.VERSION} (Claude Code)${getVersionSuffix()}`,
       '-v, --version',
       'Output the version number',
     )

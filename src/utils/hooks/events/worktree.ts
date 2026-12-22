@@ -1,14 +1,20 @@
 /**
  * WorktreeCreate / WorktreeRemove hooks.
  */
-import { getRegisteredHooks } from '../../../bootstrap/state.js'
+import {
+  getMainThreadAgentHooks,
+  getRegisteredHooks,
+} from '../../../bootstrap/state.js'
 import { logForDebugging } from '../../debug.js'
 import {
   createBaseHookInput,
   executeHooksOutsideREPL,
   TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
-import { getHooksConfigFromSnapshot } from '../hooksConfigSnapshot.js'
+import {
+  getHooksConfigFromSnapshot,
+  shouldAllowManagedHooksOnly,
+} from '../hooksConfigSnapshot.js'
 
 /**
  * Execute WorktreeCreate hooks.
@@ -52,17 +58,22 @@ export async function executeWorktreeCreateHook(
  * Execute WorktreeRemove hooks if configured.
  * Returns true if hooks were configured and ran, false if no hooks are configured.
  *
- * Checks both settings-file hooks (getHooksConfigFromSnapshot) and registered
- * hooks (plugin hooks + SDK callback hooks via registerHookCallbacks).
+ * Checks settings-file hooks (getHooksConfigFromSnapshot), main thread agent
+ * hooks and registered hooks (plugin hooks + SDK callback hooks via
+ * registerHookCallbacks).
  */
 export async function executeWorktreeRemoveHook(
   worktreePath: string,
 ): Promise<boolean> {
   const snapshotHooks = getHooksConfigFromSnapshot()?.['WorktreeRemove']
   const registeredHooks = getRegisteredHooks()?.['WorktreeRemove']
+  const agentHooks = shouldAllowManagedHooksOnly()
+    ? undefined
+    : getMainThreadAgentHooks()?.['WorktreeRemove']
   const hasSnapshotHooks = snapshotHooks && snapshotHooks.length > 0
   const hasRegisteredHooks = registeredHooks && registeredHooks.length > 0
-  if (!hasSnapshotHooks && !hasRegisteredHooks) {
+  const hasAgentHooks = agentHooks && agentHooks.length > 0
+  if (!hasSnapshotHooks && !hasRegisteredHooks && !hasAgentHooks) {
     return false
   }
 
