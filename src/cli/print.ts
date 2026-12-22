@@ -345,6 +345,7 @@ import {
   setAllowedChannels,
   setHasStreamingInput,
   setSdkOAuthTokenRefreshCallback,
+  setSessionSkillAllowlist,
   getTotalAPIDuration,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
@@ -5111,6 +5112,9 @@ async function handleInitializeRequest(
   }
   if (request.promptSuggestions !== undefined) {
     options.promptSuggestions = request.promptSuggestions
+  }
+  if (request.skills !== undefined) {
+    setSessionSkillAllowlist(request.skills)
   }
 
   // Merge agents from stdin to avoid ARG_MAX limits

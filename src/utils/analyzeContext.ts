@@ -6,7 +6,7 @@ import {
   SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
 } from 'src/constants/prompts.js'
 import { microcompactMessages } from 'src/services/compact/microCompact.js'
-import { getCommandName } from '../commands.js'
+import { getCommandName, getSkillToolCommands } from '../commands.js'
 import { getSystemContext } from '../context.js'
 import {
   AUTOCOMPACT_BUFFER_TOKENS,
@@ -628,11 +628,13 @@ async function countSkillTokens(
         | 'plugin',
       tokens: estimateSkillFrontmatterTokens(skill),
     }))
+    // Every skill, including those the session's skills allowlist leaves out
+    const totalSkills = (await getSkillToolCommands(getCwd())).length
 
     return {
       skillTokens,
       skillInfo: {
-        totalSkills: skills.length,
+        totalSkills: totalSkills,
         includedSkills: skills.length,
         skillFrontmatter,
       },
