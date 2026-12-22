@@ -217,7 +217,7 @@ export type TextSegment = {
 /** A grapheme (visual character unit) with width info */
 export type Grapheme = {
   value: string
-  width: 1 | 2 // Display width in columns
+  width: number // Display width in columns
 }
 
 /** All possible parsed actions */
