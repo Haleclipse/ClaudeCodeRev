@@ -109,8 +109,10 @@ import {
 import {
   checkHasTrustDialogAccepted,
   getGlobalConfig,
+  getProjectPathForConfig,
   getRemoteControlAtStartup,
   isAutoUpdaterDisabled,
+  resetTrustDialogAcceptedCacheForTesting,
   saveGlobalConfig,
 } from './utils/config.js'
 import { seedEarlyInput, stopCapturingEarlyInput } from './utils/earlyInput.js'
@@ -233,9 +235,14 @@ import {
   shouldAutoEnableClaudeInChrome,
   shouldEnableClaudeInChrome,
 } from './utils/claudeInChrome/setup.js'
+import { clearMemoryFileCaches } from './utils/claudemd.js'
 import { getContextWindowForModel } from './utils/context.js'
 import { loadConversationForResume } from './utils/conversationRecovery.js'
 import { buildDeepLinkBanner } from './utils/deepLink/banner.js'
+import {
+  sanitizeDeepLinkQuery,
+  validateDeepLinkCwd,
+} from './utils/deepLink/parseDeepLink.js'
 import { initializeEntrypoint } from './utils/entrypoint.js'
 import {
   hasNodeOption,
@@ -248,6 +255,7 @@ import { findClosestCommand } from './utils/findClosestCommand.js'
 import type { FpsMetrics } from './utils/fpsTracker.js'
 import { getNoFlickerEnvSetting } from './utils/fullscreen.js'
 import { getWorktreePaths } from './utils/getWorktreePaths.js'
+import { resetGitFileWatcher } from './utils/git/gitFilesystem.js'
 import {
   findGitRoot,
   getBranch,
@@ -255,6 +263,7 @@ import {
   getWorktreeCount,
 } from './utils/git.js'
 import { getGhAuthStatus } from './utils/github/ghAuthStatus.js'
+import { updateHooksConfigSnapshot } from './utils/hooks/hooksConfigSnapshot.js'
 import { safeParseJSON } from './utils/json.js'
 import { logError } from './utils/log.js'
 import { getModelDeprecationWarning } from './utils/model/deprecation.js'
@@ -385,6 +394,7 @@ import {
   setKairosActive,
   setMainThreadAgentType,
   setOriginalCwd,
+  setProjectRoot,
   setQuestionPreviewFormat,
   setSdkBetas,
   setSessionBypassPermissionsMode,
@@ -1608,6 +1618,22 @@ async function run(): Promise<CommanderCommand> {
         })
         .hideHelp(),
     )
+    .addOption(
+      new Option(
+        '--prefill-b64 <b64>',
+        'Base64url-encoded --prefill value (deep-link shell-safe launch paths)',
+      )
+        .argParser(v => Buffer.from(v, 'base64url').toString('utf8'))
+        .hideHelp(),
+    )
+    .addOption(
+      new Option(
+        '--deep-link-cwd-b64 <b64>',
+        'Base64url-encoded working directory (deep-link shell-safe launch paths)',
+      )
+        .argParser(v => Buffer.from(v, 'base64url').toString('utf8'))
+        .hideHelp(),
+    )
     .option(
       '--from-pr [value]',
       'Resume a session linked to a PR by PR number/URL, or open interactive picker with optional search term',
@@ -1723,6 +1749,41 @@ async function run(): Promise<CommanderCommand> {
     )
     .action(async (prompt, options) => {
       profileCheckpoint('action_handler_start')
+
+      // Deep-link shell-safe launch paths pass the prefill and cwd
+      // base64url-encoded; the option parsers above have already decoded them.
+      if (
+        options.deepLinkOrigin &&
+        options.prefillB64 !== undefined &&
+        options.prefill === undefined
+      ) {
+        try {
+          options.prefill = sanitizeDeepLinkQuery(options.prefillB64)
+        } catch (error) {
+          logError(
+            `Ignoring invalid --prefill-b64: ${error instanceof Error ? error.message : error}`,
+          )
+        }
+      }
+      if (options.deepLinkOrigin && options.deepLinkCwdB64 !== undefined) {
+        try {
+          validateDeepLinkCwd(options.deepLinkCwdB64)
+          process.chdir(options.deepLinkCwdB64)
+          setCwd(options.deepLinkCwdB64)
+          setOriginalCwd(getCwd())
+          setProjectRoot(getCwd())
+          getProjectPathForConfig.cache?.clear?.()
+          resetTrustDialogAcceptedCacheForTesting()
+          clearMemoryFileCaches()
+          resetSettingsCache()
+          resetGitFileWatcher()
+          updateHooksConfigSnapshot()
+        } catch (error) {
+          logError(
+            `Ignoring invalid --deep-link-cwd-b64: ${error instanceof Error ? error.message : error}`,
+          )
+        }
+      }
 
       // --bare = one-switch minimal mode. Sets SIMPLE so all the existing
       // gates fire (CLAUDE.md, skills, hooks inside executeHooks, agent

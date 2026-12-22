@@ -23,6 +23,13 @@ export type TerminalInfo = {
   command: string
 }
 
+type LaunchAction = {
+  query?: string
+  cwd?: string
+  repo?: string
+  lastFetchMs?: number
+}
+
 // macOS terminals in preference order.
 // Each entry: [display name, app bundle name or CLI command, detection method]
 const MACOS_TERMINALS: Array<{
@@ -174,7 +181,12 @@ async function detectWindowsTerminal(): Promise<TerminalInfo> {
   }
 
   // cmd.exe is always available
-  return { name: 'Command Prompt', command: 'cmd.exe' }
+  return {
+    name: 'Command Prompt',
+    command:
+      process.env.ComSpec ||
+      `${process.env.SystemRoot || 'C:\\Windows'}\\System32\\cmd.exe`,
+  }
 }
 
 /**
@@ -201,24 +213,20 @@ export async function detectTerminal(): Promise<TerminalInfo | null> {
  *   Linux — all ten in LINUX_TERMINALS
  *   Windows — Windows Terminal
  *
- * Shell-string paths (user input is shell-quoted and relied upon):
+ * Shell-string paths (query and cwd are passed base64url-encoded):
  *   macOS — iTerm2, Terminal.app (AppleScript `write text` / `do script`
  *           are inherently shell-interpreted; no argv interface exists)
  *   Windows — PowerShell -Command, cmd.exe /k (no argv exec mode)
  *
  * For pure-argv paths: claudePath, --prefill, query, cwd travel as distinct
- * argv elements end-to-end. No sh -c. No shellQuote(). The terminal does
- * chdir(cwd) and execvp(claude, argv). Spaces/quotes/metacharacters in
- * query or cwd are preserved by argv boundaries with zero interpretation.
+ * argv elements end-to-end. No sh -c. The terminal does chdir(cwd) and
+ * execvp(claude, argv). Spaces/quotes/metacharacters in query or cwd are
+ * preserved by argv boundaries with zero interpretation. Ghostty, tilix and
+ * the `-e` fallback also receive query and cwd base64url-encoded.
  */
 export async function launchInTerminal(
   claudePath: string,
-  action: {
-    query?: string
-    cwd?: string
-    repo?: string
-    lastFetchMs?: number
-  },
+  action: LaunchAction,
 ): Promise<boolean> {
   const terminal = await detectTerminal()
   if (!terminal) {
@@ -231,22 +239,22 @@ export async function launchInTerminal(
   )
   const claudeArgs = ['--deep-link-origin']
   if (action.repo) {
-    claudeArgs.push('--deep-link-repo', action.repo)
+    claudeArgs.push(`--deep-link-repo=${action.repo}`)
     if (action.lastFetchMs !== undefined) {
-      claudeArgs.push('--deep-link-last-fetch', String(action.lastFetchMs))
+      claudeArgs.push(`--deep-link-last-fetch=${action.lastFetchMs}`)
     }
   }
   if (action.query) {
-    claudeArgs.push('--prefill', action.query)
+    claudeArgs.push(`--prefill=${action.query}`)
   }
 
   switch (process.platform) {
     case 'darwin':
-      return launchMacosTerminal(terminal, claudePath, claudeArgs, action.cwd)
+      return launchMacosTerminal(terminal, claudePath, claudeArgs, action)
     case 'linux':
-      return launchLinuxTerminal(terminal, claudePath, claudeArgs, action.cwd)
+      return launchLinuxTerminal(terminal, claudePath, claudeArgs, action)
     case 'win32':
-      return launchWindowsTerminal(terminal, claudePath, claudeArgs, action.cwd)
+      return launchWindowsTerminal(terminal, claudePath, action)
     default:
       return false
   }
@@ -256,15 +264,16 @@ async function launchMacosTerminal(
   terminal: TerminalInfo,
   claudePath: string,
   claudeArgs: string[],
-  cwd?: string,
+  action: LaunchAction,
 ): Promise<boolean> {
+  const { cwd } = action
   switch (terminal.command) {
     // --- SHELL-STRING PATHS (AppleScript has no argv interface) ---
-    // User input is shell-quoted via shellQuote(). These two are the only
-    // macOS paths where shellQuote() correctness is load-bearing.
+    // query and cwd are passed base64url-encoded; buildShellSafeCommand()
+    // quotes only the claude binary path.
 
     case 'iTerm': {
-      const shCmd = buildShellCommand(claudePath, claudeArgs, cwd)
+      const shCmd = buildShellSafeCommand(claudePath, action)
       // If iTerm isn't running, `tell application` launches it and iTerm's
       // default startup behavior opens a window — so `create window` would
       // make a second one. Check `running` first: if already running (even
@@ -288,7 +297,7 @@ end tell`
     }
 
     case 'Terminal': {
-      const shCmd = buildShellCommand(claudePath, claudeArgs, cwd)
+      const shCmd = buildShellSafeCommand(claudePath, action)
       const script = `tell application "Terminal"
   do script ${appleScriptQuote(shCmd)}
   activate
@@ -299,7 +308,7 @@ end tell`
       return code === 0
     }
 
-    // --- PURE ARGV PATHS (no shell, no shellQuote) ---
+    // --- PURE ARGV PATHS (no shell) ---
     // open -na <App> --args <argv> → app receives argv verbatim →
     // terminal's native --working-directory + -e exec the command directly.
 
@@ -311,7 +320,7 @@ end tell`
         '--window-save-state=never',
       ]
       if (cwd) args.push(`--working-directory=${cwd}`)
-      args.push('-e', claudePath, ...claudeArgs)
+      args.push('-e', claudePath, ...buildClaudeArgs(action))
       const { code } = await execFileNoThrow('open', args, { useCwd: false })
       if (code === 0) return true
       break
@@ -352,7 +361,7 @@ end tell`
     { name: 'Terminal.app', command: 'Terminal' },
     claudePath,
     claudeArgs,
-    cwd,
+    action,
   )
 }
 
@@ -360,7 +369,7 @@ async function launchLinuxTerminal(
   terminal: TerminalInfo,
   claudePath: string,
   claudeArgs: string[],
-  cwd?: string,
+  action: LaunchAction,
 ): Promise<boolean> {
   // All Linux paths are pure argv. Each terminal's --working-directory
   // (or equivalent) sets cwd natively; the command is exec'd directly.
@@ -368,6 +377,7 @@ async function launchLinuxTerminal(
   // x-terminal-emulator / $TERMINAL), spawn({cwd}) sets the terminal
   // process's cwd — most inherit it for the child.
 
+  const { cwd } = action
   let args: string[]
   let spawnCwd: string | undefined
 
@@ -394,7 +404,7 @@ async function launchLinuxTerminal(
       break
     case 'ghostty':
       args = cwd ? [`--working-directory=${cwd}`, '-e'] : ['-e']
-      args.push(claudePath, ...claudeArgs)
+      args.push(claudePath, ...buildClaudeArgs(action))
       break
     case 'xfce4-terminal':
     case 'mate-terminal':
@@ -403,12 +413,12 @@ async function launchLinuxTerminal(
       break
     case 'tilix':
       args = cwd ? [`--working-directory=${cwd}`, '-e'] : ['-e']
-      args.push(claudePath, ...claudeArgs)
+      args.push(claudePath, ...buildClaudeArgs(action))
       break
     default:
       // xterm, x-terminal-emulator, $TERMINAL — no reliable cwd flag.
       // spawn({cwd}) sets the terminal's own cwd; most inherit.
-      args = ['-e', claudePath, ...claudeArgs]
+      args = ['-e', claudePath, ...buildClaudeArgs(action)]
       spawnCwd = cwd
       break
   }
@@ -419,43 +429,42 @@ async function launchLinuxTerminal(
 async function launchWindowsTerminal(
   terminal: TerminalInfo,
   claudePath: string,
-  claudeArgs: string[],
-  cwd?: string,
+  action: LaunchAction,
 ): Promise<boolean> {
   const args: string[] = []
+  const claudeArgs = buildClaudeArgs(action)
+  const cwd = action.cwd
 
   switch (terminal.name) {
     // --- PURE ARGV PATH ---
-    case 'Windows Terminal':
-      if (cwd) args.push('-d', cwd)
-      args.push('--', claudePath, ...claudeArgs)
+    case 'Windows Terminal': {
+      const escapeSemicolons = (s: string) => s.replaceAll(';', '\\;')
+      if (cwd) args.push('-d', escapeSemicolons(cwd))
+      args.push('--', escapeSemicolons(claudePath), ...claudeArgs)
       break
+    }
 
     // --- SHELL-STRING PATHS ---
     // PowerShell -Command and cmd /k take a command string. No argv exec
     // mode that also keeps the session interactive after claude exits.
-    // User input is escaped per-shell; correctness of that escaping is
-    // load-bearing here.
+    // query and cwd are passed base64url-encoded; the claude binary path is
+    // quoted per shell, and correctness of that quoting is load-bearing here.
 
     case 'PowerShell': {
       // Single-quoted PowerShell strings have NO escape sequences (only
       // '' for a literal quote). Double-quoted strings interpret backtick
-      // escapes — a query containing `" could break out.
-      const cdCmd = cwd ? `Set-Location ${psQuote(cwd)}; ` : ''
+      // escapes.
       args.push(
         '-NoExit',
         '-Command',
-        `${cdCmd}& ${psQuote(claudePath)} ${claudeArgs.map(psQuote).join(' ')}`,
+        `& ${psQuote(claudePath)} ${claudeArgs.join(' ')}`,
       )
       break
     }
 
     default: {
-      const cdCmd = cwd ? `cd /d ${cmdQuote(cwd)} && ` : ''
-      args.push(
-        '/k',
-        `${cdCmd}${cmdQuote(claudePath)} ${claudeArgs.map(a => cmdQuote(a)).join(' ')}`,
-      )
+      const command = `${cmdQuote(claudePath)} ${claudeArgs.map(cmdQuote).join(' ')}`
+      args.push('/d', '/v:off', '/s', '/k', `"${command}"`)
       break
     }
   }
@@ -465,59 +474,89 @@ async function launchWindowsTerminal(
   // escape our already-cmdQuote'd string. Bypass it for cmd.exe only.
   return spawnDetached(terminal.command, args, {
     windowsVerbatimArguments: terminal.name === 'Command Prompt',
+    cwd: action.cwd,
   })
 }
 
 /**
  * Spawn a terminal detached so the handler process can exit without
  * waiting for the terminal to close. Resolves false on spawn failure
- * (ENOENT, EACCES) rather than crashing.
+ * (ENOENT, EACCES) rather than crashing. If spawning with a cwd fails, it
+ * is retried without one.
  */
-function spawnDetached(
+async function spawnDetached(
   command: string,
   args: string[],
   opts: { cwd?: string; windowsVerbatimArguments?: boolean } = {},
 ): Promise<boolean> {
-  return new Promise<boolean>(resolve => {
-    const child = spawn(command, args, {
-      detached: true,
-      stdio: 'ignore',
-      cwd: opts.cwd,
-      windowsVerbatimArguments: opts.windowsVerbatimArguments,
-    })
-    child.once('error', err => {
-      logForDebugging(`Failed to spawn ${command}: ${err.message}`, {
-        level: 'error',
+  const attempt = (cwd: string | undefined) =>
+    new Promise<boolean>(resolve => {
+      const onError = (err: Error) => {
+        logForDebugging(`Failed to spawn ${command}: ${err.message}`, {
+          level: 'error',
+        })
+        void resolve(false)
+      }
+      let child: ReturnType<typeof spawn>
+      try {
+        child = spawn(command, args, {
+          detached: true,
+          stdio: 'ignore',
+          cwd,
+          windowsVerbatimArguments: opts.windowsVerbatimArguments,
+        })
+      } catch (error) {
+        return onError(error as Error)
+      }
+      child.once('error', onError)
+      child.once('spawn', () => {
+        child.unref()
+        void resolve(true)
       })
-      void resolve(false)
     })
-    child.once('spawn', () => {
-      child.unref()
-      void resolve(true)
-    })
-  })
+  if (await attempt(opts.cwd)) return true
+  if (opts.cwd) return attempt(undefined)
+  return false
 }
 
 /**
- * Build a single-quoted POSIX shell command string. ONLY used by the
- * AppleScript paths (iTerm, Terminal.app) which have no argv interface.
+ * Arguments for the launched Claude with cwd and query base64url-encoded.
  */
-function buildShellCommand(
+function buildClaudeArgs(action: LaunchAction): string[] {
+  const encode = (s: string) => Buffer.from(s, 'utf8').toString('base64url')
+  const args = ['--deep-link-origin']
+  if (action.repo) args.push(`--deep-link-repo=${action.repo}`)
+  if (action.lastFetchMs !== undefined) {
+    args.push(`--deep-link-last-fetch=${action.lastFetchMs}`)
+  }
+  if (action.cwd) args.push(`--deep-link-cwd-b64=${encode(action.cwd)}`)
+  if (action.query) args.push(`--prefill-b64=${encode(action.query)}`)
+  return args
+}
+
+const SHELL_SAFE_ARGS = /^[A-Za-z0-9 /._=-]+$/
+
+/**
+ * Build the command string for the AppleScript paths (iTerm, Terminal.app),
+ * which have no argv interface.
+ */
+function buildShellSafeCommand(
   claudePath: string,
-  claudeArgs: string[],
-  cwd?: string,
+  action: LaunchAction,
 ): string {
-  const cdPrefix = cwd ? `cd ${shellQuote(cwd)} && ` : ''
-  return `${cdPrefix}${[claudePath, ...claudeArgs].map(shellQuote).join(' ')}`
-}
-
-/**
- * POSIX single-quote escaping. Single-quoted strings have zero
- * interpretation except for the closing single quote itself.
- * Only used by buildShellCommand() for the AppleScript paths.
- */
-function shellQuote(s: string): string {
-  return `'${s.replaceAll("'", "'\\''")}'`
+  const args = buildClaudeArgs(action).join(' ')
+  if (!SHELL_SAFE_ARGS.test(args)) {
+    throw new Error(
+      `Internal error: shell-safe args contain metacharacters: ${args}`,
+    )
+  }
+  if (/^[A-Za-z0-9/._-]+$/.test(claudePath)) return `${claudePath} ${args}`
+  if (/['\\!$\n]/.test(claudePath)) {
+    throw new Error(
+      `Deep-link launch unsupported: the claude binary path "${claudePath}" contains a single quote, backslash, exclamation mark, dollar sign, or newline, which cannot be portably quoted for every login shell. Reinstall claude to a path without these characters to use deep links with iTerm2 or Terminal.app.`,
+    )
+  }
+  return `'${claudePath}' ${args}`
 }
 
 /**
@@ -535,10 +574,17 @@ function appleScriptQuote(s: string): string {
  * PowerShell single-quoted string. The ONLY special sequence is '' for a
  * literal single quote — no backtick escapes, no variable expansion, no
  * subexpressions. This is the safe PowerShell quoting; double-quoted
- * strings interpret `n `t `" etc. and can be escaped out of.
+ * strings interpret `n `t `" etc. and can be escaped out of. PowerShell also
+ * treats U+2018–U+201B as single quotes, so those are rejected; double quotes
+ * are removed.
  */
 function psQuote(s: string): string {
-  return `'${s.replaceAll("'", "''")}'`
+  if (/[\u2018\u2019\u201A\u201B]/.test(s)) {
+    throw new Error(
+      'Cannot safely quote a Unicode single-quote variant (U+2018-U+201B) in a PowerShell path; install Windows Terminal (wt.exe).',
+    )
+  }
+  return `'${s.replaceAll('"', '').replaceAll("'", "''")}'`
 }
 
 /**
@@ -548,17 +594,14 @@ function psQuote(s: string): string {
  * metacharacters (& | < > ^) to cmd.exe interpretation = command injection.
  *
  * Strategy: strip " from the input (it cannot be safely represented in a
- * cmd.exe double-quoted string). Escape % as %% to prevent environment
- * variable expansion (%PATH% etc.) which cmd.exe performs even inside
- * double quotes. Trailing backslashes are still doubled because the
- * *child process* (claude.exe) uses CommandLineToArgvW, where a trailing
- * \ before our closing " would eat the close-quote.
+ * cmd.exe double-quoted string). Strip % as well: cmd.exe performs
+ * environment variable expansion (%PATH% etc.) even inside double quotes.
+ * Trailing backslashes are still doubled because the *child process*
+ * (claude.exe) uses CommandLineToArgvW, where a trailing \ before our
+ * closing " would eat the close-quote.
  */
 function cmdQuote(arg: string): string {
-  const stripped = arg
-    .replace(/[\n\t]/g, ' ')
-    .replaceAll('"', '')
-    .replaceAll('%', '%%')
+  const stripped = arg.replace(/[\n\t]/g, ' ').replace(/["%]/g, '')
   const escaped = stripped.replace(/(\\+)$/, '$1$1')
   return `"${escaped}"`
 }

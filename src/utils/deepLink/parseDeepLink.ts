@@ -13,9 +13,9 @@
  *   claude-cli://open?cwd=/path/to/project
  *
  * Security: values are URL-decoded, Unicode-sanitized, and rejected if they
- * contain ASCII control characters (newlines etc. can act as command
- * separators). All values are single-quote shell-escaped at the point of
- * use (terminalLauncher.ts) — that escaping is the injection boundary.
+ * contain C0/C1 control characters (newlines etc. can act as command
+ * separators). Shell-string launch paths pass query and cwd base64url-encoded
+ * (terminalLauncher.ts).
  */
 
 import { partiallySanitizeUnicode } from '../sanitization.js'
@@ -29,7 +29,8 @@ export type DeepLinkAction = {
 }
 
 /**
- * Check if a string contains ASCII control characters (0x00-0x1F, 0x7F).
+ * Check if a string contains control characters: C0 (0x00-0x1F), DEL and C1
+ * (0x7F-0x9F).
  * These can act as command separators in shells (newlines, carriage returns, etc.).
  * Allows printable ASCII and Unicode (CJK, emoji, accented chars, etc.).
  */
@@ -39,14 +40,71 @@ function containsControlChars(
 ): boolean {
   for (let i = 0; i < s.length; i++) {
     const code = s.charCodeAt(i)
-    if (code <= 0x1f || code === 0x7f) {
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
       // Multi-line prompts: LF and TAB are allowed in the query; the terminal
-      // launchers escape them before they reach a shell.
+      // launchers encode them before they reach a shell.
       if (allowNewlineAndTab && (code === 0x0a || code === 0x09)) continue
       return true
     }
   }
   return false
+}
+
+/**
+ * Validate a deep-link working directory. Rejects UNC / network paths,
+ * relative paths, control characters, invisible or bidirectional Unicode
+ * characters and over-long values.
+ *
+ * @throws {Error} if the path is not acceptable
+ */
+export function validateDeepLinkCwd(cwd: string): void {
+  if (/^[/\\]{2}/.test(cwd)) {
+    throw new Error(
+      `Invalid cwd in deep link: UNC / network paths are not supported, got "${cwd}"`,
+    )
+  }
+  if (!cwd.startsWith('/') && !/^[a-zA-Z]:[/\\]/.test(cwd)) {
+    throw new Error(
+      `Invalid cwd in deep link: must be an absolute path, got "${cwd}"`,
+    )
+  }
+  // Reject control characters in cwd (newlines, etc.) but allow path chars like backslash.
+  if (containsControlChars(cwd)) {
+    throw new Error('Deep link cwd contains disallowed control characters')
+  }
+  if (
+    /(?![\u200C\u200D\uFE00-\uFE0F\u{E0100}-\u{E01EF}])[\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800\uFFF9-\uFFFB\u{1D173}-\u{1D17A}]/u.test(
+      cwd,
+    )
+  ) {
+    throw new Error(
+      'Deep link cwd contains invisible or bidirectional control characters',
+    )
+  }
+  if (cwd.length > MAX_CWD_LENGTH) {
+    throw new Error(
+      `Deep link cwd exceeds ${MAX_CWD_LENGTH} characters (got ${cwd.length})`,
+    )
+  }
+}
+
+/**
+ * Sanitize a pre-fill prompt taken from a deep link.
+ *
+ * @throws {Error} if the prompt contains control characters or is too long
+ */
+export function sanitizeDeepLinkQuery(rawQuery: string): string {
+  // Strip hidden Unicode characters (ASCII smuggling / hidden prompt injection)
+  const query = partiallySanitizeUnicode(rawQuery).replace(/\r\n?/g, '\n')
+  if (containsControlChars(query, { allowNewlineAndTab: true })) {
+    throw new Error('Deep link query contains disallowed control characters')
+  }
+  if (query.length > MAX_QUERY_LENGTH) {
+    throw new Error(
+      `Deep link query exceeds ${MAX_QUERY_LENGTH} characters (got ${query.length})`,
+    )
+  }
+  return query
 }
 
 /**
@@ -64,14 +122,10 @@ const REPO_SLUG_PATTERN = /^[\w.-]+\/[\w.-]+$/
  * Reject, don't truncate — truncation changes meaning.
  *
  * 5000 is the practical ceiling: the Windows cmd.exe fallback
- * (terminalLauncher.ts) has an 8191-char command-string limit, and after
- * the `cd /d <cwd> && <claude.exe> --deep-link-origin ... --prefill "<q>"`
- * wrapper plus cmdQuote's %→%% expansion, ~7000 chars of query is the
- * hard stop for typical inputs. A pathological >60%-percent-sign query
- * would 2× past the limit, but cmd.exe is the last-resort fallback
+ * (terminalLauncher.ts) has an 8191-char command-string limit, and the query
+ * travels there base64url-encoded. cmd.exe is the last-resort fallback
  * (wt.exe and PowerShell are tried first) and the failure mode is a
- * launch error, not a security issue — so we don't penalize real users
- * for an implausible input.
+ * launch error, not a security issue.
  */
 const MAX_QUERY_LENGTH = 5000
 
@@ -117,21 +171,7 @@ export function parseDeepLink(uri: string): DeepLinkAction {
   const rawQuery = url.searchParams.get('q')
 
   // Validate cwd if present — must be an absolute path
-  if (cwd && !cwd.startsWith('/') && !/^[a-zA-Z]:[/\\]/.test(cwd)) {
-    throw new Error(
-      `Invalid cwd in deep link: must be an absolute path, got "${cwd}"`,
-    )
-  }
-
-  // Reject control characters in cwd (newlines, etc.) but allow path chars like backslash.
-  if (cwd && containsControlChars(cwd)) {
-    throw new Error('Deep link cwd contains disallowed control characters')
-  }
-  if (cwd && cwd.length > MAX_CWD_LENGTH) {
-    throw new Error(
-      `Deep link cwd exceeds ${MAX_CWD_LENGTH} characters (got ${cwd.length})`,
-    )
-  }
+  if (cwd) validateDeepLinkCwd(cwd)
 
   // Validate repo slug format. Resolution happens later (protocolHandler.ts) —
   // this parser stays pure with no config/filesystem access.
@@ -143,16 +183,7 @@ export function parseDeepLink(uri: string): DeepLinkAction {
 
   let query: string | undefined
   if (rawQuery && rawQuery.trim().length > 0) {
-    // Strip hidden Unicode characters (ASCII smuggling / hidden prompt injection)
-    query = partiallySanitizeUnicode(rawQuery.trim()).replace(/\r\n?/g, '\n')
-    if (containsControlChars(query, { allowNewlineAndTab: true })) {
-      throw new Error('Deep link query contains disallowed control characters')
-    }
-    if (query.length > MAX_QUERY_LENGTH) {
-      throw new Error(
-        `Deep link query exceeds ${MAX_QUERY_LENGTH} characters (got ${query.length})`,
-      )
-    }
+    query = sanitizeDeepLinkQuery(rawQuery.trim())
   }
 
   return { query, cwd, repo }

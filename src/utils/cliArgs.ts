@@ -1,6 +1,22 @@
 /**
+ * Flags that take a value; eagerParseCliFlag steps over the space-separated
+ * value so it is not read as a flag.
+ */
+const VALUE_TAKING_FLAGS = new Set([
+  '--prefill',
+  '--prefill-b64',
+  '--deep-link-repo',
+  '--deep-link-last-fetch',
+  '--deep-link-cwd-b64',
+  '--handle-uri',
+  '--settings',
+  '--setting-sources',
+])
+
+/**
  * Parse a CLI flag value early, before Commander.js processes arguments.
  * Supports both space-separated (--flag value) and equals-separated (--flag=value) syntax.
+ * Scanning stops at the `--` separator.
  *
  * This function is intended for flags that must be parsed before init() runs,
  * such as --settings which affects configuration loading. For normal flag parsing,
@@ -16,6 +32,7 @@ export function eagerParseCliFlag(
 ): string | undefined {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
+    if (arg === '--') break
     // Handle --flag=value syntax
     if (arg?.startsWith(`${flagName}=`)) {
       return arg.slice(flagName.length + 1)
@@ -24,6 +41,7 @@ export function eagerParseCliFlag(
     if (arg === flagName && i + 1 < argv.length) {
       return argv[i + 1]
     }
+    if (arg !== undefined && VALUE_TAKING_FLAGS.has(arg)) i++
   }
   return undefined
 }
