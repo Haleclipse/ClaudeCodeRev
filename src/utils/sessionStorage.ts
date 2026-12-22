@@ -6,6 +6,7 @@ import type { Dirent } from 'fs'
 // with the async-suffixed names.
 import { closeSync, fstatSync, openSync, readSync } from 'fs'
 import {
+  type FileHandle,
   appendFile as fsAppendFile,
   open as fsOpen,
   mkdir,
@@ -869,7 +870,7 @@ class Project {
 
     if (this.bytesSinceMetadataReAppend >= LITE_READ_BUF_SIZE / 2) {
       try {
-        this.reAppendSessionMetadata()
+        await this.reAppendSessionMetadataAsync()
       } catch (err) {
         logError(err)
       }
@@ -912,8 +913,6 @@ class Project {
    */
   reAppendSessionMetadata(skipTitleRefresh = false): void {
     if (!this.sessionFile) return
-    const sessionId = getSessionId() as UUID
-    if (!sessionId) return
 
     this.bytesSinceMetadataReAppend = 0
 
@@ -921,6 +920,40 @@ class Project {
     // LITE_READ_BUF_SIZE window readLiteMetadata uses. Empty string on
     // failure → extract returns null → cache is the only source of truth.
     const tail = readFileTailSync(this.sessionFile)
+    const plan = this.planReAppendSessionMetadata(tail, skipTitleRefresh)
+    if (!plan) return
+    for (const entry of plan.entries) {
+      appendEntryToFile(plan.sessionFile, entry)
+    }
+  }
+
+  private async reAppendSessionMetadataAsync(
+    skipTitleRefresh = false,
+  ): Promise<void> {
+    const sessionFile = this.sessionFile
+    if (!sessionFile) return
+
+    this.bytesSinceMetadataReAppend = 0
+
+    const tail = await readFileTailAsync(sessionFile)
+    const plan = this.planReAppendSessionMetadata(tail, skipTitleRefresh)
+    if (!plan) return
+    for (const entry of plan.entries) {
+      await appendEntryToFileAsync(plan.sessionFile, entry)
+    }
+  }
+
+  /**
+   * Refresh the SDK-mutable caches from the tail, then build the metadata
+   * entries to re-append. Shared by the sync and async re-append paths.
+   */
+  private planReAppendSessionMetadata(
+    tail: string,
+    skipTitleRefresh: boolean,
+  ): { sessionFile: string; entries: Record<string, unknown>[] } | null {
+    if (!this.sessionFile) return null
+    const sessionId = getSessionId() as UUID
+    if (!sessionId) return null
 
     // Absorb any fresher SDK-written title/tag into our cache. If the SDK
     // wrote while we had the session open, our cache is stale — the tail
@@ -929,7 +962,8 @@ class Project {
     //
     // A line matches when it holds both the type marker and the target field
     // key.
-    const tailLines = tail.split('\n')
+    const sessionFile = this.sessionFile,
+      tailLines = tail.split('\n')
     if (!skipTitleRefresh) {
       const titleLine = tailLines.findLast(
         l =>
@@ -957,11 +991,12 @@ class Project {
       }
     }
 
+    const entries: Record<string, unknown>[] = []
     // lastPrompt is re-appended so readLiteMetadata can show what the
     // user was most recently doing. Written first so customTitle/tag/etc
     // land closer to EOF (they're the more critical fields for tail reads).
     if (this.currentSessionLastPrompt) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'last-prompt',
         lastPrompt: this.currentSessionLastPrompt,
         sessionId,
@@ -970,56 +1005,56 @@ class Project {
     // Unconditional: cache was refreshed from tail above; re-append keeps
     // the entry at EOF so compaction-pushed content doesn't evict it.
     if (this.currentSessionTitle) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'custom-title',
         customTitle: this.currentSessionTitle,
         sessionId,
       })
     }
     if (this.currentSessionTag) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'tag',
         tag: this.currentSessionTag,
         sessionId,
       })
     }
     if (this.currentSessionAgentName) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'agent-name',
         agentName: this.currentSessionAgentName,
         sessionId,
       })
     }
     if (this.currentSessionAgentColor) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'agent-color',
         agentColor: this.currentSessionAgentColor,
         sessionId,
       })
     }
     if (this.currentSessionAgentSetting) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'agent-setting',
         agentSetting: this.currentSessionAgentSetting,
         sessionId,
       })
     }
     if (this.currentSessionMode) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'mode',
         mode: this.currentSessionMode,
         sessionId,
       })
     }
     if (this.currentSessionPermissionMode) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'permission-mode',
         permissionMode: this.currentSessionPermissionMode,
         sessionId,
       })
     }
     if (this.currentSessionWorktree !== undefined) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'worktree-state',
         worktreeSession: this.currentSessionWorktree,
         sessionId,
@@ -1030,7 +1065,7 @@ class Project {
       this.currentSessionPrUrl &&
       this.currentSessionPrRepository
     ) {
-      appendEntryToFile(this.sessionFile, {
+      entries.push({
         type: 'pr-link',
         sessionId,
         prNumber: this.currentSessionPrNumber,
@@ -1039,6 +1074,7 @@ class Project {
         timestamp: new Date().toISOString(),
       })
     }
+    return { sessionFile, entries }
   }
 
   async flush(): Promise<void> {
@@ -1170,13 +1206,13 @@ class Project {
    * buffered entries. Called on the first user/assistant message.
    */
   private async materializeSessionFile(): Promise<void> {
-    // Guard here too — reAppendSessionMetadata writes via appendEntryToFile
+    // Guard here too — reAppendSessionMetadata writes via appendEntryToFileAsync
     // (not appendEntry) so it would bypass the per-entry persistence check
     // and create a metadata-only file despite --no-session-persistence.
     if (this.shouldSkipPersistence()) return
     this.ensureCurrentSessionFile()
     // mode/agentSetting are cache-only pre-materialization; write them now.
-    this.reAppendSessionMetadata()
+    await this.reAppendSessionMetadataAsync()
     if (this.pendingEntries.length > 0) {
       const buffered = this.pendingEntries
       this.pendingEntries = []
@@ -2784,7 +2820,7 @@ export async function fetchLogs(limit?: number): Promise<LogOption[]> {
 /**
  * Append an entry to a session file. Creates the parent dir if missing.
  */
-/* eslint-disable custom-rules/no-sync-fs -- sync callers (exit cleanup, materialize) */
+/* eslint-disable custom-rules/no-sync-fs -- sync callers (exit cleanup, compaction) */
 function appendEntryToFile(
   fullPath: string,
   entry: Record<string, unknown>,
@@ -2830,6 +2866,50 @@ function readFileTailSync(fullPath: string): string {
   }
 }
 /* eslint-enable custom-rules/no-sync-fs */
+
+/**
+ * Async counterpart of appendEntryToFile.
+ */
+async function appendEntryToFileAsync(
+  fullPath: string,
+  entry: Record<string, unknown>,
+): Promise<void> {
+  const line = jsonStringify(entry) + '\n'
+  try {
+    await fsAppendFile(fullPath, line, { mode: 0o600 })
+  } catch {
+    await mkdir(dirname(fullPath), { recursive: true, mode: 0o700 })
+    await fsAppendFile(fullPath, line, { mode: 0o600 })
+  }
+  getProject().fireMirror(fullPath, [entry])
+}
+
+/**
+ * Async counterpart of readFileTailSync.
+ */
+async function readFileTailAsync(fullPath: string): Promise<string> {
+  let handle: FileHandle | undefined
+  try {
+    handle = await fsOpen(fullPath, 'r')
+    const st = await handle.stat()
+    const tailOffset = Math.max(0, st.size - LITE_READ_BUF_SIZE)
+    const length = Math.min(LITE_READ_BUF_SIZE, st.size - tailOffset)
+    if (length <= 0) return ''
+    const buf = Buffer.allocUnsafe(length)
+    const { bytesRead } = await handle.read(buf, 0, length, tailOffset)
+    return buf.toString('utf8', 0, bytesRead)
+  } catch {
+    return ''
+  } finally {
+    if (handle) {
+      try {
+        await handle.close()
+      } catch {
+        // close can reject; swallow to preserve return '' contract
+      }
+    }
+  }
+}
 
 export async function saveCustomTitle(
   sessionId: UUID,
