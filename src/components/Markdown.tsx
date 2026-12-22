@@ -1,11 +1,11 @@
 import chalk from 'chalk'
 import { marked, type Token, type Tokens } from 'marked'
-import React, { Suspense, use, useMemo, useRef } from 'react'
+import React, { useMemo, useRef } from 'react'
 import { useSettings } from '../hooks/useSettings.js'
 import { Ansi, Box, useTheme } from '../ink.js'
 import {
   type CliHighlight,
-  getCliHighlightPromise,
+  getCliHighlight,
 } from '../utils/cliHighlight.js'
 import { hashContent } from '../utils/hash.js'
 import { configureMarked, formatToken } from '../utils/markdown.js'
@@ -81,20 +81,9 @@ function cachedLexer(content: string): Token[] {
  */
 export function Markdown(props: Props): React.ReactNode {
   const settings = useSettings()
-  if (settings.syntaxHighlightingDisabled) {
-    return <MarkdownBody {...props} highlight={null} />
-  }
-  // Suspense fallback renders with highlight=null until the highlighter
-  // promise resolves.
-  return (
-    <Suspense fallback={<MarkdownBody {...props} highlight={null} />}>
-      <MarkdownWithHighlight {...props} />
-    </Suspense>
-  )
-}
-
-function MarkdownWithHighlight(props: Props): React.ReactNode {
-  const highlight = use(getCliHighlightPromise())
+  const highlight = settings.syntaxHighlightingDisabled
+    ? null
+    : getCliHighlight()
   return <MarkdownBody {...props} highlight={highlight} />
 }
 

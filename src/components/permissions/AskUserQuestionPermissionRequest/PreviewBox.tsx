@@ -1,11 +1,11 @@
-import React, { Suspense, use, useMemo } from 'react'
+import React, { useMemo } from 'react'
 import { useSettings } from '../../../hooks/useSettings.js'
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../../ink/stringWidth.js'
 import { Ansi, Box, Text, useTheme } from '../../../ink.js'
 import {
   type CliHighlight,
-  getCliHighlightPromise,
+  getCliHighlight,
 } from '../../../utils/cliHighlight.js'
 import { applyMarkdown } from '../../../utils/markdown.js'
 import sliceAnsi from '../../../utils/sliceAnsi.js'
@@ -42,18 +42,9 @@ const BOX_CHARS = {
  */
 export function PreviewBox(props: PreviewBoxProps): React.ReactNode {
   const settings = useSettings()
-  if (settings.syntaxHighlightingDisabled) {
-    return <PreviewBoxBody {...props} highlight={null} />
-  }
-  return (
-    <Suspense fallback={<PreviewBoxBody {...props} highlight={null} />}>
-      <PreviewBoxWithHighlight {...props} />
-    </Suspense>
-  )
-}
-
-function PreviewBoxWithHighlight(props: PreviewBoxProps): React.ReactNode {
-  const highlight = use(getCliHighlightPromise())
+  const highlight = settings.syntaxHighlightingDisabled
+    ? null
+    : getCliHighlight()
   return <PreviewBoxBody {...props} highlight={highlight} />
 }
 

@@ -1,7 +1,10 @@
 import { extname } from 'path'
-import React, { Suspense, use, useMemo } from 'react'
+import React, { useMemo } from 'react'
 import { Ansi, Text } from '../../ink.js'
-import { getCliHighlightPromise } from '../../utils/cliHighlight.js'
+import {
+  type CliHighlight,
+  getCliHighlight,
+} from '../../utils/cliHighlight.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { convertLeadingTabsToSpaces } from '../../utils/file.js'
 import { hashPair } from '../../utils/hash.js'
@@ -19,7 +22,7 @@ type Props = {
 const HL_CACHE_MAX = 500
 const hlCache = new Map<string, string>()
 function cachedHighlight(
-  hl: NonNullable<Awaited<ReturnType<typeof getCliHighlightPromise>>>,
+  hl: CliHighlight,
   code: string,
   language: string,
 ): string {
@@ -56,9 +59,7 @@ export function HighlightedCodeFallback({
   const language = extname(filePath).slice(1)
   return (
     <Text dimColor={dim}>
-      <Suspense fallback={<Ansi>{codeWithSpaces}</Ansi>}>
-        <Highlighted codeWithSpaces={codeWithSpaces} language={language} />
-      </Suspense>
+      <Highlighted codeWithSpaces={codeWithSpaces} language={language} />
     </Text>
   )
 }
@@ -70,9 +71,8 @@ function Highlighted({
   codeWithSpaces: string
   language: string
 }): React.ReactElement {
-  const hl = use(getCliHighlightPromise())
+  const hl = getCliHighlight()
   const out = useMemo(() => {
-    if (!hl) return codeWithSpaces
     let highlightLang = 'markdown'
     if (language) {
       if (hl.supportsLanguage(language)) {

@@ -1,12 +1,5 @@
 import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
-import React, {
-  Suspense,
-  use,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import { useSettings } from '../../../hooks/useSettings.js'
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
@@ -22,7 +15,7 @@ import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestio
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import {
   type CliHighlight,
-  getCliHighlightPromise,
+  getCliHighlight,
 } from '../../../utils/cliHighlight.js'
 import type { PastedContent } from '../../../utils/config.js'
 import type { ImageLimits } from '../../../constants/apiLimits.js'
@@ -51,24 +44,9 @@ export function AskUserQuestionPermissionRequest(
   props: PermissionRequestProps,
 ): React.ReactNode {
   const settings = useSettings()
-  if (settings.syntaxHighlightingDisabled) {
-    return <AskUserQuestionPermissionRequestBody {...props} highlight={null} />
-  }
-  return (
-    <Suspense
-      fallback={
-        <AskUserQuestionPermissionRequestBody {...props} highlight={null} />
-      }
-    >
-      <AskUserQuestionWithHighlight {...props} />
-    </Suspense>
-  )
-}
-
-function AskUserQuestionWithHighlight(
-  props: PermissionRequestProps,
-): React.ReactNode {
-  const highlight = use(getCliHighlightPromise())
+  const highlight = settings.syntaxHighlightingDisabled
+    ? null
+    : getCliHighlight()
   return (
     <AskUserQuestionPermissionRequestBody {...props} highlight={highlight} />
   )

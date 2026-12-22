@@ -95,12 +95,10 @@ function supportsLanguage(language: string): boolean {
 
 const cliHighlight: CliHighlight = { highlight, supportsLanguage }
 
-let cliHighlightPromise: Promise<CliHighlight> | undefined
-
-// One promise shared by Fallback.tsx, markdown.ts, events.ts, getLanguageName.
-export function getCliHighlightPromise(): Promise<CliHighlight> {
-  cliHighlightPromise ??= Promise.resolve(cliHighlight)
-  return cliHighlightPromise
+// The highlighter used by Fallback.tsx, Markdown.tsx and the AskUserQuestion
+// views.
+export function getCliHighlight(): CliHighlight {
+  return cliHighlight
 }
 
 /**
