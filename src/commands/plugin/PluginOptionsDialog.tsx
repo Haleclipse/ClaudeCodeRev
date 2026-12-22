@@ -29,9 +29,9 @@ export function buildFinalValues(
   const finalValues: PluginOptionValues = {}
   for (const fieldKey of fields) {
     const schema = configSchema[fieldKey]
-    const value = (
+    const firstLine =
       (collected[fieldKey] ?? '').split(/\r\n|\r|\n/, 1)[0] ?? ''
-    ).trim()
+    const value = firstLine.trim()
 
     if (
       schema?.sensitive === true &&
