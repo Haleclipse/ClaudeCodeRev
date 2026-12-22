@@ -1,5 +1,3 @@
-// Side-effect import; no visible usage in this build.
-import './debug.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { getBranch, getDefaultBranch, getIsGit } from './git.js'
 import { memoizeWithTTLAsync } from './memoize.js'
