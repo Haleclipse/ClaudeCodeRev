@@ -1,9 +1,9 @@
 import chalk from 'chalk'
 import { join } from 'path'
-import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
+import { getSessionId } from '../../bootstrap/state.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
-import { relaunchSession } from '../../utils/relaunch.js'
+import { getRelaunchCwd, relaunchSession } from '../../utils/relaunch.js'
 import { getRelaunchCommand } from '../../utils/relaunchCommand.js'
 import {
   getMaterializedSessionFile,
@@ -39,7 +39,7 @@ export const call: LocalCommandCall = async (_args, context) => {
   }
   const sessionFile = getMaterializedSessionFile()
   const childSessionFile = join(
-    getProjectDir(getOriginalCwd()),
+    getProjectDir(getRelaunchCwd()),
     `${getSessionId()}.jsonl`,
   )
   if (sessionFile && sessionFile !== childSessionFile) {
@@ -47,7 +47,7 @@ export const call: LocalCommandCall = async (_args, context) => {
     return {
       type: 'text',
       value:
-        'Cannot /update — session transcript is in a different project directory than the child would resolve. Exit the worktree or restart manually.',
+        'Cannot /update — this session was resumed from a different project directory. Restart manually with --resume to continue on the latest version.',
     }
   }
   const teamName = context.getAppState().teamContext?.teamName

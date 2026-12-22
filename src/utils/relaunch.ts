@@ -1,7 +1,12 @@
 import { spawn } from 'child_process'
 import { stat } from 'fs/promises'
 import { constants } from 'os'
-import { getSessionId } from '../bootstrap/state.js'
+import { dirname } from 'path'
+import {
+  getOriginalCwd,
+  getProjectRoot,
+  getSessionId,
+} from '../bootstrap/state.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
 import {
   cleanupTerminalModes,
@@ -9,7 +14,11 @@ import {
 } from './gracefulShutdown.js'
 import { severTtyInputForRelaunch } from './execRelaunch.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
-import { flushSessionStorage, getTranscriptPath } from './sessionStorage.js'
+import {
+  flushSessionStorage,
+  getMaterializedSessionFile,
+  getProjectDir,
+} from './sessionStorage.js'
 import { withTimeout } from './sleep.js'
 
 export type RelaunchOptions = {
@@ -36,15 +45,17 @@ export async function relaunchSession(
   options: RelaunchOptions = {},
 ): Promise<never> {
   const { cmd, prefixArgs } = options.launcher ?? getRelaunchCommand()
+  const sessionFile = getMaterializedSessionFile()
   let childArgs: string[]
   if (options.args) {
     childArgs = options.args
   } else if (
     options.freshIfNoTranscript &&
-    !(await stat(getTranscriptPath()).then(
-      s => s.size > 0,
-      () => false,
-    ))
+    (!sessionFile ||
+      !(await stat(sessionFile).then(
+        s => s.size > 0,
+        () => false,
+      )))
   ) {
     childArgs = []
   } else {
@@ -69,6 +80,7 @@ export async function relaunchSession(
   const child = spawn(cmd, [...prefixArgs, ...childArgs], {
     stdio: 'inherit',
     env,
+    cwd: getRelaunchCwd(),
   })
   child.ref()
   severTtyInputForRelaunch()
@@ -88,4 +100,17 @@ export async function relaunchSession(
       process.exit(1)
     })
   })
+}
+
+/**
+ * Working directory for the relaunched process: originalCwd when the current
+ * session file is in that directory's project dir, otherwise the project root.
+ */
+export function getRelaunchCwd(): string {
+  const sessionFile = getMaterializedSessionFile()
+  const originalCwd = getOriginalCwd()
+  if (sessionFile && dirname(sessionFile) === getProjectDir(originalCwd)) {
+    return originalCwd
+  }
+  return getProjectRoot()
 }
