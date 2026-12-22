@@ -1,18 +1,19 @@
 import * as React from 'react'
 import { useState } from 'react'
-import { Box, Text } from '../../ink.js'
+import { stringWidth } from '../../ink/stringWidth.js'
+import { Text } from '../../ink.js'
 import { logEvent } from '../../services/analytics/index.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { truncate } from '../../utils/format.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
-import type { FeedConfig } from './Feed.js'
 
-const MAX_SEEN_COUNT = 12
+const MAX_SEEN_COUNT = 5
 
 function shouldShowOpus47Upsell(): boolean {
   if (getAPIProvider() !== 'firstParty') return false
-  if ((getGlobalConfig().opus47LaunchSeenCount ?? 0) >= MAX_SEEN_COUNT)
-    return false
+  const config = getGlobalConfig()
+  if (config.unpinOpus47LaunchEffort) return false
+  if ((config.opus47LaunchSeenCount ?? 0) >= MAX_SEEN_COUNT) return false
   return true
 }
 
@@ -29,44 +30,37 @@ export function incrementOpus47UpsellSeenCount(): void {
   logEvent('tengu_opus47_launch_shown', {})
 }
 
-const UPSELL_TEXT =
-  'Welcome to Opus 4.7 xhigh! · /effort to tune speed vs. intelligence'
-const UPSELL_HIGHLIGHT = 'Welcome to Opus 4.7 xhigh!'
+const XHIGH_WELCOME = 'Welcome to Opus 4.7 xhigh!'
+const XHIGH_AVAILABLE = 'Opus 4.7 xhigh is now available!'
 
-type Props = { maxWidth?: number }
+type Props = {
+  maxWidth?: number
+  isOnOpus47: boolean
+}
 
-export function Opus47Upsell({ maxWidth }: Props): React.ReactNode {
-  const text = maxWidth ? truncate(UPSELL_TEXT, maxWidth) : UPSELL_TEXT
-  const highlightLen = UPSELL_HIGHLIGHT.length
-  if (highlightLen < text.length) {
+export function Opus47Upsell({
+  maxWidth,
+  isOnOpus47,
+}: Props): React.ReactNode {
+  const headline = isOnOpus47 ? XHIGH_WELCOME : XHIGH_AVAILABLE
+  const tail = isOnOpus47
+    ? ' · /effort to tune speed vs. intelligence'
+    : ' · /model to switch'
+  const headlineWidth = stringWidth(headline)
+  if (maxWidth && maxWidth <= headlineWidth) {
     return (
-      <Text dimColor>
-        <Text color="claude">{text.slice(0, highlightLen)}</Text>
-        {text.slice(highlightLen)}
+      <Text color="claude" bold>
+        {truncate(headline, maxWidth)}
       </Text>
     )
   }
+  const visibleTail = maxWidth ? truncate(tail, maxWidth - headlineWidth) : tail
   return (
     <Text dimColor>
-      <Text color="claude">{text}</Text>
+      <Text color="claude" bold>
+        {headline}
+      </Text>
+      {visibleTail}
     </Text>
   )
-}
-
-export function createOpus47Feed(): FeedConfig {
-  return {
-    title: 'Opus 4.7 is here',
-    lines: [],
-    customContent: {
-      content: (
-        <Box marginY={1}>
-          <Text bold color="claude">
-            Welcome to Opus 4.7 xhigh!
-          </Text>
-        </Box>
-      ),
-      width: 48,
-    },
-    footer: '/effort to tune speed vs. intelligence',
-  }
 }

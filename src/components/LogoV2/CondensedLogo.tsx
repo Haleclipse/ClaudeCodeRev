@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { type ReactNode, useEffect } from 'react'
-import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
+import { useMainLoopModelSetting } from '../../hooks/useMainLoopModel.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
@@ -13,7 +13,10 @@ import {
   getLogoDisplayData,
   truncatePath,
 } from '../../utils/logoV2Utils.js'
-import { renderModelSetting } from '../../utils/model/model.js'
+import {
+  parseUserSpecifiedModel,
+  renderModelSetting,
+} from '../../utils/model/model.js'
 import { OffscreenFreeze } from '../OffscreenFreeze.js'
 import { AnimatedClawd } from './AnimatedClawd.js'
 import { Clawd } from './Clawd.js'
@@ -28,11 +31,7 @@ import {
   incrementGuestPassesSeenCount,
   useShowGuestPassesUpsell,
 } from './GuestPassesUpsell.js'
-import {
-  incrementOpus47UpsellSeenCount,
-  Opus47Upsell,
-  useShowOpus47Upsell,
-} from './Opus47Upsell.js'
+import { useShowOpus47Upsell } from './Opus47Upsell.js'
 import {
   incrementOverageCreditUpsellSeenCount,
   OverageCreditUpsell,
@@ -43,8 +42,9 @@ export function CondensedLogo(): ReactNode {
   const { columns } = useTerminalSize()
   const agent = useAppState(s => s.agent)
   const effortValue = useAppState(s => s.effortValue)
-  const model = useMainLoopModel()
-  const modelDisplayName = renderModelSetting(model)
+  const modelSetting = useMainLoopModelSetting()
+  const model = parseUserSpecifiedModel(modelSetting)
+  const modelDisplayName = renderModelSetting(modelSetting)
   const { version, cwd, billingType, agentName: agentNameFromSettings } = getLogoDisplayData()
 
   // Prefer AppState.agent (set from --agent CLI flag) over settings
@@ -54,12 +54,6 @@ export function CondensedLogo(): ReactNode {
   const justSwitched = process.env.CLAUDE_CODE_TUI_JUST_SWITCHED !== undefined
   const showFullscreenUpsell = useShowFullscreenUpsell() && !justSwitched
   const showOpus47Upsell = useShowOpus47Upsell()
-
-  useEffect(() => {
-    if (showOpus47Upsell) {
-      incrementOpus47UpsellSeenCount()
-    }
-  }, [showOpus47Upsell])
 
   useEffect(() => {
     if (showGuestPassesUpsell && !showOpus47Upsell) {
@@ -121,9 +115,9 @@ export function CondensedLogo(): ReactNode {
   const truncatedCwd = truncatePath(cwd, Math.max(cwdAvailableWidth, 10))
 
   // OffscreenFreeze: the logo sits at the top of the message list and is the
-  // first thing to enter scrollback. useMainLoopModel() subscribes to model
-  // changes and getLogoDisplayData() reads getCwd()/subscription state — any
-  // of which changing while in scrollback would force a full terminal reset.
+  // first thing to enter scrollback. useMainLoopModelSetting() subscribes to
+  // model changes and getLogoDisplayData() reads getCwd()/subscription state —
+  // any of which changing while in scrollback would force a full terminal reset.
   return (
     <OffscreenFreeze>
       <Box flexDirection="column">
@@ -149,7 +143,6 @@ export function CondensedLogo(): ReactNode {
             <Text dimColor>
               {agentName ? `@${agentName} · ${truncatedCwd}` : truncatedCwd}
             </Text>
-            {showOpus47Upsell && <Opus47Upsell maxWidth={textWidth} />}
             {!showOpus47Upsell && showGuestPassesUpsell && (
               <GuestPassesUpsell />
             )}
