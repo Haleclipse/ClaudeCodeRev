@@ -66,6 +66,8 @@ export type ScrollBoxHandle = {
    * cold start).
    */
   setClampBounds: (min: number | undefined, max: number | undefined) => void
+  /** The underlying ink-box node (null while unmounted). */
+  getDomElement: () => DOMElement | null
 }
 
 export type ScrollBoxProps = Except<
@@ -213,6 +215,9 @@ function ScrollBox({
         el.scrollClampMin = min
         el.scrollClampMax = max
       },
+      getDomElement() {
+        return domRef.current
+      },
     }),
     // notify/scrollMutated are inline (no useCallback) but only close over
     // refs + imports — stable. Empty deps avoids rebuilding the handle on
@@ -247,7 +252,7 @@ function ScrollBox({
         overflowX: 'scroll',
         overflowY: 'scroll',
       }}
-      {...(stickyScroll ? { stickyScroll: true } : {})}
+      {...(stickyScroll && { stickyScroll: true })}
     >
       <Box flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
         {children}

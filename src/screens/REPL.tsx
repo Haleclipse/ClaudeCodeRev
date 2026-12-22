@@ -579,6 +579,8 @@ import {
   useUnseenDivider,
   computeUnseenDivider,
 } from '../components/FullscreenLayout.js'
+import { isInlineViewportEnabled } from '../decstbm/isInlineViewportEnabled.js'
+import { TranscriptEndMarker } from '../decstbm/transcriptEnd.js'
 import {
   isFullscreenEnvEnabled,
   maybeGetTmuxMouseHint,
@@ -6339,7 +6341,11 @@ export function REPL({
                 showThinkingHint={!viewedAgentTask}
                 isBriefOnly={viewedAgentTask ? false : isBriefOnly}
                 unseenDivider={viewedAgentTask ? undefined : unseenDivider}
-                scrollRef={isFullscreenEnvEnabled() ? scrollRef : undefined}
+                scrollRef={
+                  isFullscreenEnvEnabled() || isInlineViewportEnabled()
+                    ? scrollRef
+                    : undefined
+                }
                 trackStickyPrompt={isFullscreenEnvEnabled() ? true : undefined}
                 cursor={cursor}
                 setCursor={setCursor}
@@ -6354,6 +6360,7 @@ export function REPL({
               )}
               </MessageRatingProvider>
               <AwsAuthStatusBox />
+              <TranscriptEndMarker />
               {toolJSX &&
                 !(toolJSX.isLocalJSXCommand && toolJSX.isImmediate) &&
                 !toolJsxCentered && (

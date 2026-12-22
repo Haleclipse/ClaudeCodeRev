@@ -18,6 +18,8 @@ import {
   usePromptOverlay,
   usePromptOverlayDialog,
 } from '../context/promptOverlayContext.js'
+import { InlineViewport } from '../decstbm/InlineViewport.js'
+import { isInlineViewportEnabled } from '../decstbm/isInlineViewportEnabled.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import ScrollBox, { type ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import instances from '../ink/instances.js'
@@ -54,7 +56,8 @@ type Props = {
   /** Slash-command dialog content. Rendered in an absolute-positioned
    *  bottom-anchored pane (▔ divider, paddingX=2) that paints over the
    *  ScrollBox AND bottom slot. Provides ModalContext so Pane/Dialog inside
-   *  skip their own frame. Fullscreen only; inline after overlay otherwise. */
+   *  skip their own frame. In the inline viewport it is drawn over the bottom
+   *  of the screen; otherwise inline after overlay. */
   modal?: ReactNode
   /** Ref passed via ModalContext so Tabs (or any scroll-owning descendant)
    *  can attach it to their own ScrollBox for tall content. */
@@ -290,7 +293,8 @@ export function computeUnseenDivider(
  * Layout wrapper for the REPL. In fullscreen mode, puts scrollable
  * content in a sticky-scroll box and pins bottom content via flexbox.
  * Outside fullscreen mode, renders content sequentially so the existing
- * main-screen scrollback rendering works unchanged.
+ * main-screen scrollback rendering works unchanged, unless the inline
+ * viewport is enabled (see InlineViewport).
  *
  * Fullscreen mode defaults on for ants (CLAUDE_CODE_NO_FLICKER=0 to opt out)
  * and off for external users (CLAUDE_CODE_NO_FLICKER=1 to opt in).
@@ -473,6 +477,53 @@ export function FullscreenLayout({
             </Box>
           </ModalContext>
         )}
+      </PromptOverlayProvider>
+    )
+  }
+
+  if (isInlineViewportEnabled()) {
+    // Main-screen variant of the layout above: the overlay is pinned with the
+    // bottom content and the modal is drawn over the bottom of the screen.
+    return (
+      <PromptOverlayProvider>
+        <InlineViewport
+          scrollRef={scrollRef}
+          scrollable={
+            <ScrollChromeContext value={chromeCtx}>
+              {scrollable}
+            </ScrollChromeContext>
+          }
+          pushUp={
+            overlay != null ? (
+              <Box flexDirection="column" flexShrink={0}>
+                <Text color="permission">{'▔'.repeat(columns)}</Text>
+                {overlay}
+              </Box>
+            ) : null
+          }
+          bottom={
+            <>
+              <SuggestionsOverlay />
+              <DialogOverlay />
+              {bottom}
+            </>
+          }
+          overlay={
+            modal != null ? (
+              <ModalContext
+                value={{
+                  rows: terminalRows - MODAL_TRANSCRIPT_PEEK - 1,
+                  columns: columns - 2 * MODAL_PADDING_X,
+                  scrollRef: modalScrollRef ?? null,
+                }}
+              >
+                <Box flexDirection="column" paddingX={MODAL_PADDING_X}>
+                  {modal}
+                </Box>
+              </ModalContext>
+            ) : null
+          }
+        />
       </PromptOverlayProvider>
     )
   }

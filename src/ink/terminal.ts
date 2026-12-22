@@ -190,7 +190,7 @@ export const SYNC_OUTPUT_SUPPORTED = isSynchronizedOutputSupported()
 
 /** True if the DECSTBM scroll-region optimization may be used: it needs
  *  synchronized output, and is off inside zellij (ZELLIJ set). */
-function isDecstbmSupported(): boolean {
+export function isDecstbmSupported(): boolean {
   return isSynchronizedOutputSupported() && process.env.ZELLIJ == null
 }
 

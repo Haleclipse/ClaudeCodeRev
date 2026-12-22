@@ -103,6 +103,7 @@ import {
   ENABLE_KITTY_KEYBOARD,
   ENABLE_MODIFY_OTHER_KEYS,
   ERASE_SCREEN,
+  RESET_SCROLL_REGION,
 } from './termio/csi.js'
 import {
   DBP,
@@ -215,6 +216,11 @@ export default class Ink {
   // Fired alongside the terminal repaint whenever the selection mutates
   // so UI (e.g. footer hints) can react to selection appearing/clearing.
   private readonly selectionListeners = new Set<() => void>()
+  // Set by InlineViewport to take over frame output. A falsy result falls
+  // through to the regular log output; 'tick' asks for another frame soon.
+  frameSink:
+    | ((frame: Frame, stylePool: StylePool) => boolean | 'tick')
+    | null = null
   // DOM nodes currently under the pointer (mode-1003 motion). Held here
   // so App.tsx's handleMouseEvent is stateless — dispatchHover diffs
   // against this set and mutates it in place.
@@ -274,6 +280,16 @@ export default class Ink {
     this.terminal = {
       stdout: options.stdout,
       stderr: options.stderr,
+    }
+
+    // Reset the scroll region (keeping the cursor where it is) and show the
+    // cursor before the first frame.
+    if (options.stdout === process.stdout) {
+      if (options.stdout.isTTY) {
+        options.stdout.write(
+          '\x1b7' + RESET_SCROLL_REGION + '\x1b8' + SHOW_CURSOR,
+        )
+      }
     }
 
     this.terminalColumns = options.stdout.columns || 80
@@ -625,6 +641,26 @@ export default class Ink {
       overlayActive,
     })
     const rendererMs = performance.now() - renderStart
+
+    if (this.frameSink) {
+      const consumed = this.frameSink(frame, this.stylePool)
+      if (consumed) {
+        this.backFrame = this.frontFrame
+        this.frontFrame = frame
+        this.prevFrameContaminated = false
+        if (consumed === 'tick') {
+          this.drainTimer = setTimeout(
+            () => this.onRender(),
+            FRAME_INTERVAL_MS >> 2,
+          )
+        }
+        this.options.onFrame?.({
+          durationMs: performance.now() - renderStart,
+          flickers: [],
+        })
+        return
+      }
+    }
 
     // Sticky/auto-follow scrolled the ScrollBox this frame. Translate the
     // selection by the same delta so the highlight stays anchored to the
@@ -1103,6 +1139,18 @@ export default class Ink {
 
   get isAltScreenActive(): boolean {
     return this.altScreenActive
+  }
+
+  getStylePool(): StylePool {
+    return this.stylePool
+  }
+
+  getCharPool(): CharPool {
+    return this.charPool
+  }
+
+  getHyperlinkPool(): HyperlinkPool {
+    return this.hyperlinkPool
   }
 
   /**
@@ -1867,6 +1915,8 @@ export default class Ink {
       writeSync(1, DBP)
       // Show cursor
       writeSync(1, SHOW_CURSOR)
+      // Reset the scroll region, keeping the cursor where it is
+      writeSync(1, '\x1b7' + RESET_SCROLL_REGION + '\x1b8')
       // Clear iTerm2 progress bar
       writeSync(1, CLEAR_ITERM2_PROGRESS)
       // Clear tab status (OSC 21337) so a stale dot doesn't linger
