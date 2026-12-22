@@ -189,9 +189,14 @@ export function hasCursorUpViewportYankBug(): boolean {
 export const SYNC_OUTPUT_SUPPORTED = isSynchronizedOutputSupported()
 
 /** True if the DECSTBM scroll-region optimization may be used: it needs
- *  synchronized output, and is off inside zellij (ZELLIJ set). */
+ *  synchronized output, and is off inside zellij (ZELLIJ set) and in
+ *  xterm.js-based terminals. */
 export function isDecstbmSupported(): boolean {
-  return isSynchronizedOutputSupported() && process.env.ZELLIJ == null
+  return (
+    isSynchronizedOutputSupported() &&
+    process.env.ZELLIJ == null &&
+    !isXtermJs()
+  )
 }
 
 export const DECSTBM_SUPPORTED = isDecstbmSupported()
