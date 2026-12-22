@@ -2,7 +2,7 @@
 // dynamically in getAWSClientProxyConfig() to defer ~929KB of AWS SDK.
 // undici is lazy-required inside getProxyAgent/configureGlobalAgents to defer
 // ~1.5MB when no HTTPS_PROXY/mTLS env vars are set (the common case).
-import axios, { type AxiosInstance } from 'axios'
+import axios from 'axios'
 import type { LookupOptions } from 'dns'
 import type { Agent } from 'http'
 import { HttpsProxyAgent, type HttpsProxyAgentOptions } from 'https-proxy-agent'
@@ -134,10 +134,7 @@ export function shouldBypassProxy(
  * Create an HttpsProxyAgent with optional mTLS configuration
  * Skips local DNS resolution to let the proxy handle it
  */
-function createHttpsProxyAgent(
-  proxyUrl: string,
-  extra: HttpsProxyAgentOptions<string> = {},
-): HttpsProxyAgent<string> {
+function createHttpsProxyAgent(proxyUrl: string): HttpsProxyAgent<string> {
   const mtlsConfig = getMTLSConfig()
   const caCerts = getCACertificates()
 
@@ -159,39 +156,7 @@ function createHttpsProxyAgent(
     }
   }
 
-  return new HttpsProxyAgent(proxyUrl, { ...agentOptions, ...extra })
-}
-
-/**
- * Axios instance with its own proxy agent. Same NO_PROXY/mTLS/CA
- * resolution as the global interceptor, but agent options stay
- * scoped to this instance.
- */
-export function createAxiosInstance(
-  extra: HttpsProxyAgentOptions<string> = {},
-): AxiosInstance {
-  const proxyUrl = getProxyUrl()
-  const mtlsAgent = getMTLSAgent()
-  const instance = axios.create({ proxy: false })
-
-  if (!proxyUrl) {
-    if (mtlsAgent) instance.defaults.httpsAgent = mtlsAgent
-    return instance
-  }
-
-  const proxyAgent = createHttpsProxyAgent(proxyUrl, extra)
-  instance.interceptors.request.use(config => {
-    if (config.url && shouldBypassProxy(config.url)) {
-      config.httpsAgent = mtlsAgent
-      // The mTLS agent is an HTTPS agent; plain-HTTP requests use the default.
-      config.httpAgent = undefined
-    } else {
-      config.httpsAgent = proxyAgent
-      config.httpAgent = proxyAgent
-    }
-    return config
-  })
-  return instance
+  return new HttpsProxyAgent(proxyUrl, agentOptions)
 }
 
 /**
@@ -288,7 +253,7 @@ type ProxyAuthHelperConfig = {
 let proxyAuthHelperConfig: ProxyAuthHelperConfig = {
   helper: undefined,
   fromProjectOrLocal: false,
-  trustAccepted: () => true,
+  trustAccepted: () => false,
 }
 let proxyAuthCache: { value: string; timestamp: number } | null = null
 let pendingProxyAuthenticate: string | undefined
@@ -298,7 +263,9 @@ export function _setProxyAuthHelperConfig(config: ProxyAuthHelperConfig): void {
 }
 
 export function getConfiguredProxyAuthHelper(): string | undefined {
-  if (process.env.CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER !== '1') return undefined
+  if (!isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_PROXY_AUTH_HELPER)) {
+    return undefined
+  }
   return proxyAuthHelperConfig.helper
 }
 
@@ -401,7 +368,7 @@ export function _resetProxyAuthHelperForTesting(): void {
   proxyAuthHelperConfig = {
     helper: undefined,
     fromProjectOrLocal: false,
-    trustAccepted: () => true,
+    trustAccepted: () => false,
   }
 }
 
