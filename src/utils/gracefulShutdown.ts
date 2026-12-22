@@ -11,6 +11,7 @@ import {
   isSessionPersistenceDisabled,
 } from '../bootstrap/state.js'
 import instances from '../ink/instances.js'
+import { leaveAltScreenSequence } from '../ink/terminal.js'
 import {
   DISABLE_KITTY_KEYBOARD,
   DISABLE_MODIFY_OTHER_KEYS,
@@ -20,7 +21,6 @@ import {
   DFE,
   DISABLE_MOUSE_TRACKING,
   DTN,
-  EXIT_ALT_SCREEN,
   SHOW_CURSOR,
 } from '../ink/termio/dec.js'
 import {
@@ -91,7 +91,7 @@ export function cleanupTerminalModes(): void {
       } catch {
         // Reconciler/render threw — fall back to manual alt-screen exit
         // so printResumeHint still hits the main buffer.
-        writeSync(1, EXIT_ALT_SCREEN)
+        writeSync(1, leaveAltScreenSequence())
       }
     }
     // Catches events that arrived during the unmount tree-walk.
@@ -290,27 +290,7 @@ export const setupGracefulShutdown = memoize(() => {
         void gracefulShutdown(129) // Exit code 129 (128 + 1) for SIGHUP
       })
 
-      // Detect orphaned process when terminal closes without delivering SIGHUP.
-      // macOS revokes TTY file descriptors instead of signaling, leaving the
-      // process alive but unable to read/write. Periodically check stdin
-      // validity.
-      if (process.stdin.isTTY) {
-        orphanCheckInterval = setInterval(() => {
-          // Skip during scroll drain — even a cheap check consumes an event
-          // loop tick that scroll frames need. 30s interval → missing one is
-          // fine.
-          if (getIsScrollDraining()) return
-          // process.stdout.writable becomes false when the TTY is revoked
-          if (!process.stdout.writable || !process.stdin.readable) {
-            clearInterval(orphanCheckInterval)
-            logForDiagnosticsNoPII('info', 'shutdown_signal', {
-              signal: 'orphan_detected',
-            })
-            void gracefulShutdown(129)
-          }
-        }, 30_000) // Check every 30 seconds
-        orphanCheckInterval.unref() // Don't keep process alive just for this check
-      }
+      startOrphanCheck()
     }
   }
 
@@ -405,6 +385,30 @@ export function resetShutdownState(): void {
  */
 export function getPendingShutdownForTesting(): Promise<void> | undefined {
   return pendingShutdown
+}
+
+/**
+ * Detect orphaned process when terminal closes without delivering SIGHUP.
+ * macOS revokes TTY file descriptors instead of signaling, leaving the process
+ * alive but unable to read/write. Periodically check stdin validity. Does
+ * nothing if the check is already running or stdin is not a TTY.
+ */
+function startOrphanCheck(): void {
+  if (orphanCheckInterval !== undefined || !process.stdin.isTTY) return
+  orphanCheckInterval = setInterval(() => {
+    // Skip during scroll drain — even a cheap check consumes an event loop
+    // tick that scroll frames need. 30s interval → missing one is fine.
+    if (getIsScrollDraining()) return
+    // process.stdout.writable becomes false when the TTY is revoked
+    if (!process.stdout.writable || !process.stdin.readable) {
+      clearInterval(orphanCheckInterval)
+      logForDiagnosticsNoPII('info', 'shutdown_signal', {
+        signal: 'orphan_detected',
+      })
+      void gracefulShutdown(129)
+    }
+  }, 30_000) // Check every 30 seconds
+  orphanCheckInterval.unref() // Don't keep process alive just for this check
 }
 
 /** Stop the orphan-check interval, if running. */
