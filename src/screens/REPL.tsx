@@ -48,6 +48,7 @@ import {
   useState,
   useCallback,
   useLayoutEffect,
+  useSyncExternalStore,
   type RefObject,
 } from 'react'
 import { useNotifications } from '../context/notifications.js'
@@ -789,10 +790,10 @@ function TranscriptSearchBar({
   // null initial, warmDone would be true on mount → [query] fires →
   // setSearchQuery fills cache → warm reports ~0ms while the user felt
   // the real lag.
-  const [indexStatus, setIndexStatus] = React.useState<
+  const [indexStatus, setIndexStatus] = useState<
     'building' | { ms: number } | null
   >('building')
-  React.useEffect(() => {
+  useEffect(() => {
     let alive = true
     const warm = jumpRef.current?.warmSearchIndex
     if (!warm) {
@@ -1379,11 +1380,11 @@ export function REPL({
   // Synchronous state machine for the query lifecycle. Replaces the
   // error-prone dual-state pattern where isLoading (React state, async
   // batched) and isQueryRunning (ref, sync) could desync. See QueryGuard.ts.
-  const queryGuard = React.useRef(new QueryGuard()).current
+  const queryGuard = useRef(new QueryGuard()).current
 
   // Subscribe to the guard — true during dispatching or running.
   // This is the single source of truth for "is a local query in flight".
-  const isQueryActive = React.useSyncExternalStore(
+  const isQueryActive = useSyncExternalStore(
     queryGuard.subscribe,
     queryGuard.getSnapshot,
   )
@@ -1393,7 +1394,7 @@ export function REPL({
   // background tasks (useSessionBackgrounding). These don't route through
   // onQuery / queryGuard, so they need their own spinner-visibility state.
   // Initialize true if remote mode with initial prompt (CCR processing it).
-  const [isExternalLoading, setIsExternalLoadingRaw] = React.useState(
+  const [isExternalLoading, setIsExternalLoadingRaw] = useState(
     remoteSessionConfig?.hasInitialPrompt ?? false,
   )
 
@@ -1404,24 +1405,24 @@ export function REPL({
 
   // Elapsed time is computed by SpinnerWithVerb from these refs on each
   // animation frame, avoiding a useInterval that re-renders the entire REPL.
-  const [userInputOnProcessing, setUserInputOnProcessingRaw] = React.useState<
+  const [userInputOnProcessing, setUserInputOnProcessingRaw] = useState<
     string | undefined
   >(undefined)
   // messagesRef.current.length at the moment userInputOnProcessing was set.
   // The placeholder hides once displayedMessages grows past this — i.e. the
   // real user message has landed in the visible transcript.
-  const userInputBaselineRef = React.useRef(0)
+  const userInputBaselineRef = useRef(0)
   // True while the submitted prompt is being processed but its user message
   // hasn't reached setMessages yet. setMessages uses this to keep the
   // baseline in sync when unrelated async messages (bridge status, hook
   // results, scheduled tasks) land during that window.
-  const userMessagePendingRef = React.useRef(false)
+  const userMessagePendingRef = useRef(false)
 
   // Wall-clock time tracking refs for accurate elapsed time calculation
-  const loadingStartTimeRef = React.useRef<number>(0)
-  const totalPausedMsRef = React.useRef(0)
-  const pauseStartTimeRef = React.useRef<number | null>(null)
-  const resetTimingRefs = React.useCallback(() => {
+  const loadingStartTimeRef = useRef<number>(0)
+  const totalPausedMsRef = useRef(0)
+  const pauseStartTimeRef = useRef<number | null>(null)
+  const resetTimingRefs = useCallback(() => {
     loadingStartTimeRef.current = Date.now()
     totalPausedMsRef.current = 0
     pauseStartTimeRef.current = null
@@ -1435,7 +1436,7 @@ export function REPL({
   // first render where isQueryActive is observed true — the same render that
   // first shows the spinner — so the ref is correct by the time the spinner
   // reads it. See INC-4549.
-  const wasQueryActiveRef = React.useRef(false)
+  const wasQueryActiveRef = useRef(false)
   if (isQueryActive && !wasQueryActiveRef.current) {
     resetTimingRefs()
   }
@@ -1446,7 +1447,7 @@ export function REPL({
   // reset for remote sessions / foregrounded tasks too (not just local
   // queries, which reset them in onQuery). Without this, a remote-only
   // session would show ~56 years elapsed (Date.now() - 0).
-  const setIsExternalLoading = React.useCallback(
+  const setIsExternalLoading = useCallback(
     (value: boolean) => {
       setIsExternalLoadingRaw(value)
       if (value) resetTimingRefs()
@@ -1456,21 +1457,21 @@ export function REPL({
 
   // Start time of the first turn that had swarm teammates running
   // Used to compute total elapsed time (including teammate execution) for the deferred message
-  const swarmStartTimeRef = React.useRef<number | null>(null)
-  const swarmBudgetInfoRef = React.useRef<
+  const swarmStartTimeRef = useRef<number | null>(null)
+  const swarmBudgetInfoRef = useRef<
     { tokens: number; limit: number; nudges: number } | undefined
   >(undefined)
 
   // Ref to track current focusedInputDialog for use in callbacks
   // This avoids stale closures when checking dialog state in timer callbacks
   const focusedInputDialogRef =
-    React.useRef<ReturnType<typeof getFocusedInputDialog>>(undefined)
+    useRef<ReturnType<typeof getFocusedInputDialog>>(undefined)
 
   // How long after the last keystroke before deferred dialogs are shown
   const PROMPT_SUPPRESSION_MS = 1500
   // True when user is actively typing — defers interrupt dialogs so keystrokes
   // don't accidentally dismiss or answer a permission prompt the user hasn't read yet.
-  const [isPromptInputActive, setIsPromptInputActive] = React.useState(false)
+  const [isPromptInputActive, setIsPromptInputActive] = useState(false)
 
   // tmux + fullscreen + `mouse off`: one-time hint that wheel won't scroll.
   // We no longer mutate tmux's session-scoped mouse option (it poisoned
@@ -1639,7 +1640,7 @@ export function REPL({
   const terminalTitleFromRename =
     useAppState(s => s.settings.terminalTitleFromRename) !== false
   // Subscribed so a title cached after mount (cacheSessionTitle) re-renders.
-  const sessionTitle = React.useSyncExternalStore(
+  const sessionTitle = useSyncExternalStore(
     subscribeSessionTitleChanged,
     () =>
       terminalTitleFromRename
@@ -1685,15 +1686,17 @@ export function REPL({
     toolJSX?.isLocalJSXCommand === true && toolJSX?.jsx != null
   // Busy while a turn is loading or a background agent task (local / remote
   // agent, in-process teammate, local workflow) is still running.
+  const hasRunningAgents = useMemo(() => hasRunningAgentTasks(tasks), [tasks])
   const sessionStatus: TabStatusKind =
     isWaitingForApproval || isShowingLocalJSXCommand
       ? 'waiting'
-      : isLoading || hasRunningAgentTasks(tasks)
+      : isLoading || hasRunningAgents
         ? 'busy'
         : 'idle'
   // Activity reported to the PID file: idle with a running shell task counts as busy
+  const hasRunningShells = useMemo(() => hasRunningShellTasks(tasks), [tasks])
   const sessionActivityStatus: TabStatusKind =
-    sessionStatus === 'idle' && hasRunningShellTasks(tasks) ? 'busy' : sessionStatus
+    sessionStatus === 'idle' && hasRunningShells ? 'busy' : sessionStatus
   const titleIsAnimating = sessionStatus === 'busy'
   // Title animation state lives in <AnimatedTerminalTitle> so the 960ms tick
   // doesn't re-render REPL. titleDisabled/terminalTitle are still computed
@@ -2251,7 +2254,7 @@ export function REPL({
   // resetLoadingState runs twice per turn (onQueryImpl tail + onQuery finally).
   // Without this guard, both calls pick a tip → two recordShownTip → two
   // saveGlobalConfig writes back-to-back. Reset at submit in onSubmit.
-  const tipPickedThisTurnRef = React.useRef(false)
+  const tipPickedThisTurnRef = useRef(false)
   const pickNewSpinnerTip = useCallback(() => {
     if (tipPickedThisTurnRef.current) return
     tipPickedThisTurnRef.current = true
@@ -5847,8 +5850,8 @@ export function REPL({
   // which clears positionsCache + setPositions(null). Bar closes.
   // User hits / again → fresh everything.
   const transcriptCols = useTerminalSize().columns
-  const prevColsRef = React.useRef(transcriptCols)
-  React.useEffect(() => {
+  const prevColsRef = useRef(transcriptCols)
+  useEffect(() => {
     if (prevColsRef.current !== transcriptCols) {
       prevColsRef.current = transcriptCols
       if (searchQuery || searchOpen) {
