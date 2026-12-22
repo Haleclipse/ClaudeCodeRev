@@ -42,6 +42,12 @@ export type BaseTextInputProps = {
   readonly onLeftArrowOnEmpty?: () => void
 
   /**
+   * When provided, left arrow on an empty input needs a second press; the first
+   * one calls this with `true`, and `false` when the double-press window ends.
+   */
+  readonly onLeftArrowOnEmptyMessage?: (show: boolean) => void
+
+  /**
    * Text to display when `value` is empty.
    */
   readonly placeholder?: string

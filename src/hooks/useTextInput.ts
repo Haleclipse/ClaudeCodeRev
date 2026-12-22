@@ -61,6 +61,11 @@ export type UseTextInputProps = {
   onExitMessage?: (show: boolean, key?: string) => void
   /** Called on ← (without Shift) while the input is empty. */
   onLeftArrowOnEmpty?: () => void
+  /**
+   * When provided, ← on an empty input needs a second press: the first press
+   * only calls this with `true`, and `false` when the double-press window ends.
+   */
+  onLeftArrowOnEmptyMessage?: (show: boolean) => void
   onHistoryUp?: () => void
   onHistoryDown?: () => void
   onHistoryReset?: () => void
@@ -98,6 +103,7 @@ export function useTextInput({
   onExit,
   onExitMessage,
   onLeftArrowOnEmpty,
+  onLeftArrowOnEmptyMessage,
   onHistoryUp,
   onHistoryDown,
   onHistoryReset,
@@ -194,6 +200,11 @@ export function useTextInput({
       }
       onExit?.()
     },
+  )
+
+  const handleEmptyLeftArrow = useDoublePress(
+    show => onLeftArrowOnEmptyMessage?.(show),
+    () => onLeftArrowOnEmpty?.(),
   )
 
   function handleCtrlD(): MaybeCursor {
@@ -393,7 +404,8 @@ export function useTextInput({
         if (e.superKey) return cursor.startOfLine()
         if (e.ctrl || e.meta || e.fn) return cursor.prevWord()
         if (onLeftArrowOnEmpty && !e.shift && cursor.text === '') {
-          onLeftArrowOnEmpty()
+          if (onLeftArrowOnEmptyMessage) handleEmptyLeftArrow()
+          else onLeftArrowOnEmpty()
           return cursor
         }
         return cursor.left()

@@ -25,6 +25,7 @@ export default function VimTextInput(props: Props): React.ReactNode {
     onExit: props.onExit,
     onExitMessage: props.onExitMessage,
     onLeftArrowOnEmpty: props.onLeftArrowOnEmpty,
+    onLeftArrowOnEmptyMessage: props.onLeftArrowOnEmptyMessage,
     onHistoryReset: props.onHistoryReset,
     onHistoryUp: props.onHistoryUp,
     onHistoryDown: props.onHistoryDown,
