@@ -630,7 +630,8 @@ export function buildFixPrompt(
   }
   if (
     SandboxManager.isSupportedPlatform() &&
-    SandboxManager.isSandboxEnabledInSettings()
+    SandboxManager.isSandboxEnabledInSettings() &&
+    SandboxManager.isPlatformInEnabledList()
   ) {
     for (const err of SandboxManager.checkDependencies().errors) {
       issues.push(`- Sandbox: ${err}\n  (See /sandbox for install instructions)`)
