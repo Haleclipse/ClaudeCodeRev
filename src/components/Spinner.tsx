@@ -348,12 +348,17 @@ function SpinnerWithVerbInner({
   // off the 50ms clock) is fine. Other triggers (mode change, setMessages)
   // cause re-renders that refresh this in practice.
   let contextTipsActive = false
+  // Gated override that shows spinnerTip as is; its condition is not visible
+  // in this build.
+  let pinSpinnerTip = false
   const tipsEnabled = settings.spinnerTipsEnabled !== false
   const showClearTip = tipsEnabled && elapsedSnapshot > 1_800_000
   const showBtwTip =
     tipsEnabled && elapsedSnapshot > 30_000 && !getGlobalConfig().btwUseCount
 
-  const effectiveTip = contextTipsActive
+  const effectiveTip = pinSpinnerTip
+    ? spinnerTip
+    : contextTipsActive
     ? undefined
     : showClearTip && !nextTask
       ? 'Use /clear to start fresh when switching topics and free up context'

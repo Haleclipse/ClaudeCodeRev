@@ -3222,6 +3222,7 @@ async function loadSessionOnlyPlugins(
 export function mergePluginSources(sources: {
   session: LoadedPlugin[]
   marketplace: LoadedPlugin[]
+  skill?: LoadedPlugin[]
   builtin: LoadedPlugin[]
   managedNames?: Set<string> | null
 }): { plugins: LoadedPlugin[]; errors: PluginError[] } {
@@ -3267,11 +3268,29 @@ export function mergePluginSources(sources: {
     }
     return true
   })
-  // Session first, then non-overridden marketplace, then builtin.
+  // Skill plugins never override: drop names already taken by session or
+  // marketplace plugins, and names locked by managed settings.
+  let skillPlugins: LoadedPlugin[] = []
+  if (sources.skill?.length) {
+    const takenNames = new Set([
+      ...sessionNames,
+      ...marketplacePlugins.map(p => p.name),
+    ])
+    skillPlugins = sources.skill.filter(
+      p => !takenNames.has(p.name) && !managed?.has(p.name),
+    )
+  }
+
+  // Session first, then non-overridden marketplace, then skill, then builtin.
   // Downstream first-match consumers see session plugins before
   // installed ones for any that slipped past the name filter.
   return {
-    plugins: [...sessionPlugins, ...marketplacePlugins, ...sources.builtin],
+    plugins: [
+      ...sessionPlugins,
+      ...marketplacePlugins,
+      ...skillPlugins,
+      ...sources.builtin,
+    ],
     errors,
   }
 }
@@ -3395,11 +3414,13 @@ async function assemblePluginLoadResult(
   // getInlinePlugins() is a synchronous state read with no dependency on
   // marketplace loading, so these two sources can be fetched concurrently.
   const inlinePlugins = getInlinePlugins()
-  const [marketplaceResult, sessionResult] = await Promise.all([
+  const [marketplaceResult, sessionResult, skillResult] = await Promise.all([
     marketplaceLoader(),
     inlinePlugins.length > 0
       ? loadSessionOnlyPlugins(inlinePlugins)
       : Promise.resolve({ plugins: [], errors: [] }),
+    // Skill plugin source; it has no loader in this build.
+    Promise.resolve({ plugins: [], errors: [] }),
   ])
   // 3. Load built-in plugins that ship with the CLI
   const builtinResult = getBuiltinPlugins()
@@ -3410,12 +3431,14 @@ async function assemblePluginLoadResult(
   const { plugins: allPlugins, errors: mergeErrors } = mergePluginSources({
     session: sessionResult.plugins,
     marketplace: marketplaceResult.plugins,
+    skill: skillResult.plugins,
     builtin: [...builtinResult.enabled, ...builtinResult.disabled],
     managedNames: getManagedPluginNames(),
   })
   const allErrors = [
     ...marketplaceResult.errors,
     ...sessionResult.errors,
+    ...skillResult.errors,
     ...mergeErrors,
   ]
 
