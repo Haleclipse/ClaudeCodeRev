@@ -20,6 +20,7 @@ import {
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import {
   applyKeepRecentMicrocompact,
+  collectCompactableToolIds,
   resetMicrocompactState,
 } from './microCompact.js'
 
@@ -127,7 +128,7 @@ export type ContextHintController = {
   logThinkingClearLatched: typeof logThinkingClearLatched
   buildRequestParams(messages: APIMessages): {
     betaHeader: string
-    body: { context_hint: { enabled: boolean } }
+    body: { context_hint: { enabled: boolean } } | null
   } | null
   onRequestError(error: unknown, messages: APIMessages): HintRejectResult | null
   classifyStreamError(error: unknown): boolean
@@ -152,13 +153,17 @@ export function createContextHintController(params: {
   return {
     active,
     logThinkingClearLatched,
-    buildRequestParams() {
+    buildRequestParams(messages: APIMessages) {
       requestParamsSent = false
       if (!active || disabled) return null
       requestParamsSent = true
+      // The beta header goes out either way; the hint itself only once there
+      // are more compactable tool results than a reject would keep
+      const hasClearable =
+        collectCompactableToolIds(messages).length > HINT_KEEP_RECENT
       return {
         betaHeader: CONTEXT_HINT_BETA_HEADER,
-        body: { context_hint: { enabled: true } },
+        body: hasClearable ? { context_hint: { enabled: true } } : null,
       }
     },
     onRequestError(
