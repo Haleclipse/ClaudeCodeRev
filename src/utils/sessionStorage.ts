@@ -312,6 +312,11 @@ export function getTranscriptPathForSession(sessionId: string): string {
 // read the raw transcript must bail out above this threshold to avoid OOM.
 export const MAX_TRANSCRIPT_READ_BYTES = 50 * 1024 * 1024
 
+// Prefix of each line the large-transcript index pass searches: the sidechain
+// flag sits near the start of a line, so does the compact_boundary subtype.
+export const INDEX_HEAD_SCAN_BYTES = 256
+export const INDEX_BOUNDARY_SCAN_BYTES = 4096
+
 // In-memory map of agentId → subdirectory for grouping related subagent
 // transcripts (e.g. workflow runs write to subagents/workflows/<runId>/).
 // Populated before the agent runs; consulted by getAgentTranscriptPath.
@@ -2038,11 +2043,12 @@ export function removeExtraFields(
  * preservedUuids) is deleted, which handles all multi-boundary shapes
  * without special-casing.
  *
- * Mutates the Map in place.
+ * Mutates the Map in place. Returns the preserved tail's uuid when a live
+ * segment was relinked, else undefined.
  */
 function applyPreservedSegmentRelinks(
   messages: Map<UUID, TranscriptMessage>,
-): void {
+): UUID | undefined {
   type Seg = NonNullable<
     SystemCompactBoundaryMessage['compactMetadata']['preservedSegment']
   >
@@ -2157,6 +2163,7 @@ function applyPreservedSegmentRelinks(
     }
   }
   for (const uuid of toDelete) messages.delete(uuid)
+  return segIsLive ? lastSeg.tailUuid : undefined
 }
 
 /**
@@ -3465,6 +3472,51 @@ export async function searchSessionsByCustomTitle(
  */
 
 /**
+ * Byte offset of `key` where it appears as a key of the top-level object in
+ * buf[start, end) — outside strings and at brace depth 1 — or -1.
+ */
+function findDepthOneKey(
+  buf: Buffer,
+  start: number,
+  end: number,
+  key: Buffer,
+): number {
+  const QUOTE = 0x22
+  const BACKSLASH = 0x5c
+  const OPEN_BRACE = 0x7b
+  const CLOSE_BRACE = 0x7d
+  const first = key[0]
+  const keyLen = key.length
+  let depth = 0
+  let inString = false
+  let escapeNext = false
+  for (let i = start; i < end; i++) {
+    const b = buf[i]!
+    if (escapeNext) {
+      escapeNext = false
+      continue
+    }
+    if (inString) {
+      if (b === BACKSLASH) escapeNext = true
+      else if (b === QUOTE) inString = false
+      continue
+    }
+    if (
+      depth === 1 &&
+      b === first &&
+      i + keyLen <= end &&
+      buf.compare(key, 0, keyLen, i, i + keyLen) === 0
+    ) {
+      return i
+    }
+    if (b === QUOTE) inString = true
+    else if (b === OPEN_BRACE) depth++
+    else if (b === CLOSE_BRACE) depth--
+  }
+  return -1
+}
+
+/**
  * Disambiguate multiple `"uuid":"<36>","timestamp":"` matches in one line by
  * finding the one at JSON nesting depth 1. String-aware brace counter:
  * `{`/`}` inside string values don't count; `\"` and `\\` inside strings are
@@ -3672,114 +3724,213 @@ function walkChainBeforeParse(buf: Buffer): Buffer {
 }
 
 /**
- * Single forward pass over a large transcript in fixed-size chunks, handing
- * each parsed line to `onEntry` as it goes. Nothing larger than one chunk (or
- * one oversized line) is ever buffered.
+ * Two passes over a large transcript in fixed-size chunks. Nothing larger than
+ * one chunk (or one oversized line) is ever buffered.
+ *
+ * The first pass indexes message lines (uuid, parentUuid, sidechain flag)
+ * without parsing them. The second parses metadata lines plus either every
+ * indexed message or — unless `keepAllLeaves` is set or a preserved segment
+ * has to be relinked — just the chain from the last main-chain message back to
+ * its root.
  *
  * - Attribution-snapshot lines are never decoded: only the byte range of the
  *   most recent one is recorded, so the caller can re-read just that line.
- *   Lines spanning a chunk boundary are classified by reading their prefix
- *   back from the fd before deciding whether to materialize them.
- * - A compact_boundary without a preservedSegment calls `onCompactBoundary`
- *   (the caller resets its message state) before the boundary itself is fed
- *   to `onEntry`, and forgets any earlier attribution snapshot.
+ * - A compact_boundary without a preservedSegment drops the index built so
+ *   far and forgets any earlier attribution snapshot. The second pass calls
+ *   `onCompactBoundary` (the caller resets its message state) before the
+ *   boundary itself is fed to `onEntry`.
  */
 function scanTranscriptChunks(
   filePath: string,
   size: number,
   onEntry: (entry: Entry) => void,
   onCompactBoundary: () => void,
+  keepAllLeaves: boolean,
 ): { lastAttributionOffset: number; lastAttributionLength: number } {
   const CHUNK_SIZE = 1024 * 1024
   const NEWLINE = 0x0a
+  const QUOTE = 0x22
   const attrPrefix = Buffer.from('{"type":"attribution-snapshot"')
+  const parentPrefix = Buffer.from('{"parentUuid":')
+  const parentKey = Buffer.from('"parentUuid":')
+  const uuidKey = Buffer.from('"uuid":"')
+  const tsSuffix = Buffer.from('","timestamp":"')
+  const sidechainTrue = Buffer.from('"isSidechain":true')
   const boundaryMarker = Buffer.from('"compact_boundary"')
+  const UUID_LEN = 36
+  const PREFIX_LEN = parentPrefix.length
+  const KEY_LEN = uuidKey.length
+  const TS_SUFFIX_LEN = tsSuffix.length
   const chunk = Buffer.allocUnsafe(CHUNK_SIZE)
-  const prefixBuf = Buffer.allocUnsafe(attrPrefix.length)
   const fd = openSync(filePath, 'r')
+  // One slot per message line, in file order.
+  const offsets: number[] = []
+  const parents: (string | null)[] = []
+  const sidechains: boolean[] = []
+  const uuidToSlot = new Map<string, number>()
+  // Lines without parentUuid / uuid are session metadata; all are parsed.
+  const metaOffsets: number[] = []
+  // Offsets of the non-preserved compact boundaries.
+  const resetOffsets = new Set<number>()
+  let hasPreservedSegment = false
   let lastAttributionOffset = -1
   let lastAttributionLength = 0
-  // File offset of a line that started in an earlier chunk (-1 = none).
-  let pendingStart = -1
-  let pos = 0
+  const headScanBytes = INDEX_HEAD_SCAN_BYTES
+  const boundaryScanBytes = INDEX_BOUNDARY_SCAN_BYTES
 
-  const handleLine = (
+  // Position of the line's own `"uuid":"` key: the one followed by
+  // `","timestamp":"` (depth check when several match), else the first.
+  function findLineUuid(line: Buffer, length: number): number {
+    let firstAny = -1
+    let suffix0 = -1
+    let suffixN: number[] | undefined
+    let from = 0
+    for (;;) {
+      const next = line.indexOf(uuidKey, from)
+      if (next < 0) break
+      if (firstAny < 0) firstAny = next
+      const after = next + KEY_LEN + UUID_LEN
+      if (
+        after + TS_SUFFIX_LEN <= length &&
+        line.compare(
+          tsSuffix,
+          0,
+          TS_SUFFIX_LEN,
+          after,
+          after + TS_SUFFIX_LEN,
+        ) === 0
+      ) {
+        if (suffix0 < 0) suffix0 = next
+        else (suffixN ??= [suffix0]).push(next)
+      }
+      from = next + KEY_LEN
+    }
+    return suffixN
+      ? pickDepthOneUuidCandidate(line, 0, suffixN)
+      : suffix0 >= 0
+        ? suffix0
+        : firstAny
+  }
+
+  function indexLine(
     buf: Buffer,
     start: number,
     length: number,
     fileOffset: number,
-  ): void => {
+  ): void {
+    const line = buf.subarray(start, start + length)
     if (
       length >= attrPrefix.length &&
-      buf.compare(
+      line.compare(
         attrPrefix,
         0,
         attrPrefix.length,
-        start,
-        start + attrPrefix.length,
+        0,
+        attrPrefix.length,
       ) === 0
     ) {
       lastAttributionOffset = fileOffset
       lastAttributionLength = length
       return
     }
-    const text = buf.toString('utf8', start, start + length)
-    if (
-      buf.includes(boundaryMarker, start) &&
-      buf.indexOf(boundaryMarker, start) < start + length
-    ) {
-      const boundary = jsonParse(text)
+    const boundaryHead =
+      length <= boundaryScanBytes ? line : line.subarray(0, boundaryScanBytes)
+    if (boundaryHead.includes(boundaryMarker)) {
+      const boundary = jsonParse(line.toString('utf8'))
       if (
         boundary?.type === 'system' &&
         boundary.subtype === 'compact_boundary'
       ) {
-        if (!boundary.compactMetadata?.preservedSegment) {
-          onCompactBoundary()
+        if (boundary.compactMetadata?.preservedSegment) {
+          hasPreservedSegment = true
+        } else {
+          resetOffsets.add(fileOffset)
+          offsets.length = 0
+          parents.length = 0
+          sidechains.length = 0
+          uuidToSlot.clear()
+          hasPreservedSegment = false
           lastAttributionOffset = -1
           lastAttributionLength = 0
         }
       }
     }
-    const entry = jsonParse(text)
-    if (entry) onEntry(entry)
+    // Transcript messages serialize parentUuid first; anything else needs a
+    // top-level key search.
+    let parentPos: number
+    if (
+      length > PREFIX_LEN &&
+      line.compare(parentPrefix, 0, PREFIX_LEN, 0, PREFIX_LEN) === 0
+    ) {
+      parentPos = PREFIX_LEN
+    } else {
+      parentPos = findDepthOneKey(line, 0, length, parentKey)
+      if (parentPos < 0) {
+        metaOffsets.push(fileOffset)
+        return
+      }
+      parentPos += parentKey.length
+    }
+    const parent =
+      line[parentPos] === QUOTE
+        ? line.toString('latin1', parentPos + 1, parentPos + 1 + UUID_LEN)
+        : null
+    const uuidPos = findLineUuid(line, length)
+    if (uuidPos < 0) {
+      metaOffsets.push(fileOffset)
+      return
+    }
+    const uuid = line.toString(
+      'latin1',
+      uuidPos + KEY_LEN,
+      uuidPos + KEY_LEN + UUID_LEN,
+    )
+    const head =
+      length <= headScanBytes ? line : line.subarray(0, headScanBytes)
+    const isSidechain = head.includes(sidechainTrue)
+    uuidToSlot.set(uuid, offsets.length)
+    offsets.push(fileOffset)
+    parents.push(parent)
+    sidechains.push(isSidechain)
   }
 
-  try {
+  let lineBuf = Buffer.allocUnsafe(65536)
+
+  // Calls onLine for every non-empty line (all lines accepted by `filter`).
+  // Lines spanning chunks are re-read from the fd into lineBuf.
+  function forEachLine(
+    onLine: (
+      buf: Buffer,
+      start: number,
+      length: number,
+      fileOffset: number,
+    ) => void,
+    filter?: (fileOffset: number) => boolean,
+  ): void {
+    // File offset of a line that started in an earlier chunk (-1 = none).
+    let pendingStart = -1
+    let pos = 0
     while (pos < size) {
       const bytesRead = readSync(fd, chunk, 0, CHUNK_SIZE, pos)
       if (bytesRead === 0) break
       let lineStart = 0
       for (let i = 0; i < bytesRead; i++) {
-        if (chunk[i] === NEWLINE) {
-          if (pendingStart >= 0) {
-            // Line started in an earlier chunk: peek its prefix from the fd
-            // so attribution snapshots are still skipped without buffering.
+        if (chunk[i] !== NEWLINE) continue
+        if (pendingStart >= 0) {
+          if (filter === undefined || filter(pendingStart)) {
             const length = pos + i - pendingStart
-            const peek = Math.min(attrPrefix.length, length)
-            readSync(fd, prefixBuf, 0, peek, pendingStart)
-            if (
-              peek === attrPrefix.length &&
-              prefixBuf.compare(
-                attrPrefix,
-                0,
-                attrPrefix.length,
-                0,
-                attrPrefix.length,
-              ) === 0
-            ) {
-              lastAttributionOffset = pendingStart
-              lastAttributionLength = length
-            } else {
-              const lineBuf = Buffer.allocUnsafe(length)
-              readSync(fd, lineBuf, 0, length, pendingStart)
-              handleLine(lineBuf, 0, length, pendingStart)
-            }
-            pendingStart = -1
-          } else if (i > lineStart) {
-            handleLine(chunk, lineStart, i - lineStart, pos + lineStart)
+            if (length > lineBuf.length) lineBuf = Buffer.allocUnsafe(length)
+            readSync(fd, lineBuf, 0, length, pendingStart)
+            onLine(lineBuf, 0, length, pendingStart)
           }
-          lineStart = i + 1
+          pendingStart = -1
+        } else if (i > lineStart) {
+          const fileOffset = pos + lineStart
+          if (filter === undefined || filter(fileOffset)) {
+            onLine(chunk, lineStart, i - lineStart, fileOffset)
+          }
         }
+        lineStart = i + 1
       }
       if (lineStart < bytesRead && pendingStart < 0) {
         pendingStart = pos + lineStart
@@ -3787,12 +3938,48 @@ function scanTranscriptChunks(
       pos += bytesRead
     }
     // Final line without a trailing newline.
-    if (pendingStart >= 0) {
+    if (
+      pendingStart >= 0 &&
+      (filter === undefined || filter(pendingStart))
+    ) {
       const length = size - pendingStart
-      const lineBuf = Buffer.allocUnsafe(length)
+      if (length > lineBuf.length) lineBuf = Buffer.allocUnsafe(length)
       readSync(fd, lineBuf, 0, length, pendingStart)
-      handleLine(lineBuf, 0, length, pendingStart)
+      onLine(lineBuf, 0, length, pendingStart)
     }
+  }
+
+  try {
+    forEachLine(indexLine)
+    let kept: Set<number> | null = null
+    if (!keepAllLeaves && !hasPreservedSegment) {
+      let leaf = -1
+      for (let i = offsets.length - 1; i >= 0; i--) {
+        if (!sidechains[i]) {
+          leaf = i
+          break
+        }
+      }
+      kept = new Set()
+      const seen = new Set<number>()
+      let slot: number | undefined = leaf >= 0 ? leaf : undefined
+      while (slot !== undefined && !seen.has(slot)) {
+        seen.add(slot)
+        kept.add(offsets[slot]!)
+        const parent: string | null | undefined = parents[slot]
+        slot = parent != null ? uuidToSlot.get(parent) : undefined
+      }
+    }
+    const wanted = kept ?? new Set(offsets)
+    for (const offset of metaOffsets) wanted.add(offset)
+    forEachLine(
+      (buf, start, length, fileOffset) => {
+        if (resetOffsets.has(fileOffset)) onCompactBoundary()
+        const entry = jsonParse(buf.toString('utf8', start, start + length))
+        if (entry) onEntry(entry)
+      },
+      fileOffset => wanted.has(fileOffset),
+    )
   } finally {
     closeSync(fd)
   }
@@ -3963,8 +4150,8 @@ export async function loadTranscriptFile(
 
   try {
     // For large transcripts, avoid materializing megabytes of stale content.
-    // Single forward chunked read (scanTranscriptChunks): each line is parsed
-    // and handed to processEntry as it streams past, so peak allocation is
+    // scanTranscriptChunks indexes the lines first, then parses only the ones
+    // the load needs and hands them to processEntry, so peak allocation is
     // one chunk plus the live state rather than the whole file. Attribution
     // snapshots are skipped at the fd level (only the last one's byte range is
     // remembered and re-read afterwards), and a non-preserved compact
@@ -3974,11 +4161,17 @@ export async function loadTranscriptFile(
     if (!isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP)) {
       const { size } = await stat(filePath)
       if (size > SKIP_PRECOMPACT_THRESHOLD) {
-        const scan = scanTranscriptChunks(filePath, size, processEntry, () => {
-          messages.clear()
-          fileHistorySnapshots.clear()
-          progressBridge.clear()
-        })
+        const scan = scanTranscriptChunks(
+          filePath,
+          size,
+          processEntry,
+          () => {
+            messages.clear()
+            fileHistorySnapshots.clear()
+            progressBridge.clear()
+          },
+          opts?.keepAllLeaves ?? false,
+        )
         const lastAttribution = readAttributionSnapshotAt(
           filePath,
           scan.lastAttributionOffset,
@@ -3987,9 +4180,7 @@ export async function loadTranscriptFile(
         if (lastAttribution) {
           attributionSnapshots.set(lastAttribution.messageId, lastAttribution)
         }
-        applyPreservedSegmentRelinks(messages)
-        if (feature('HISTORY_SNIP')) applySnipRemovals(messages)
-        return computeLeavesAndResult()
+        return computeLeavesAndResult(applyPreservedSegmentRelinks(messages))
       }
     }
     let buf: Buffer = await readFile(filePath)
@@ -4001,15 +4192,19 @@ export async function loadTranscriptFile(
       buf = walkChainBeforeParse(buf)
     }
     for (const entry of parseJSONL<Entry>(buf)) processEntry(entry)
-  } catch {
-    // File doesn't exist or can't be read
+  } catch (error) {
+    // A missing or unreadable file loads as empty; other failures propagate.
+    if (!isFsInaccessible(error)) {
+      logError(error)
+      throw error
+    }
   }
 
-  applyPreservedSegmentRelinks(messages)
-  if (feature('HISTORY_SNIP')) applySnipRemovals(messages)
-  return computeLeavesAndResult()
+  return computeLeavesAndResult(applyPreservedSegmentRelinks(messages))
 
-  function computeLeavesAndResult() {
+  function computeLeavesAndResult(relinkedTail: UUID | undefined) {
+    if (feature('HISTORY_SNIP')) applySnipRemovals(messages)
+
     // Compute leaf UUIDs once at load time
     // Only user/assistant messages should be considered as leaves for anchoring resume.
     // Other message types (system, attachment) are metadata or auxiliary and shouldn't
@@ -4019,31 +4214,66 @@ export async function loadTranscriptFile(
     // handle cases where the last message is a system/metadata message.
     // For each conversation chain (identified by following parent links), the leaf
     // is the most recent user/assistant message.
-    const allMessages = [...messages.values()]
+    const leafUuids = new Set<UUID>()
+
+    // Without a preserved-segment relink, the last main-chain message alone
+    // gives the leaf to resume from, without visiting every dead fork.
+    if (
+      !opts?.keepAllLeaves &&
+      !relinkedTail &&
+      lastMainUuid &&
+      messages.has(lastMainUuid)
+    ) {
+      const seen = new Set<UUID>()
+      let current: TranscriptMessage | undefined = messages.get(lastMainUuid)
+      while (current) {
+        if (seen.has(current.uuid)) {
+          logEvent('tengu_transcript_parent_cycle', {})
+          break
+        }
+        seen.add(current.uuid)
+        if (current.type === 'user' || current.type === 'assistant') {
+          leafUuids.add(current.uuid)
+          break
+        }
+        current = current.parentUuid
+          ? messages.get(current.parentUuid)
+          : undefined
+      }
+      if (leafUuids.size === 1) return buildResult(leafUuids)
+    }
 
     // Standard leaf computation using parent relationships
-    const parentUuids = new Set(
-      allMessages
-        .map(msg => msg.parentUuid)
-        .filter((uuid): uuid is UUID => uuid !== null),
+    const parentUuids = new Set<UUID>()
+    // With the prune gate on, also collect the UUIDs that have user/assistant
+    // children (these are mid-conversation nodes, not dead ends)
+    const hasUserAssistantChild = getFeatureValue_CACHED_MAY_BE_STALE(
+      'tengu_pebble_leaf_prune',
+      false,
     )
-
-    // Find all terminal messages (messages with no children)
-    const terminalMessages = allMessages.filter(msg => !parentUuids.has(msg.uuid))
-
-    const leafUuids = new Set<UUID>()
-    let hasCycle = false
-
-    if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_pebble_leaf_prune', false)) {
-      // Build a set of UUIDs that have user/assistant children
-      // (these are mid-conversation nodes, not dead ends)
-      const hasUserAssistantChild = new Set<UUID>()
-      for (const msg of allMessages) {
-        if (msg.parentUuid && (msg.type === 'user' || msg.type === 'assistant')) {
+      ? new Set<UUID>()
+      : null
+    for (const msg of messages.values()) {
+      if (msg.parentUuid !== null) {
+        parentUuids.add(msg.parentUuid)
+        if (
+          hasUserAssistantChild &&
+          (msg.type === 'user' || msg.type === 'assistant')
+        ) {
           hasUserAssistantChild.add(msg.parentUuid)
         }
       }
+    }
 
+    // Find all terminal messages (messages with no children)
+    const terminalMessages: TranscriptMessage[] = []
+    for (const msg of messages.values()) {
+      if (!parentUuids.has(msg.uuid)) terminalMessages.push(msg)
+    }
+
+    let hasCycle = false
+
+    if (hasUserAssistantChild) {
       // For each terminal message, walk back to find the nearest user/assistant ancestor.
       // Skip ancestors that already have user/assistant children - those are mid-conversation
       // nodes where the conversation continued (e.g., an assistant tool_use message whose
@@ -4120,6 +4350,10 @@ export async function loadTranscriptFile(
       }
     }
 
+    return buildResult(leafUuids)
+  }
+
+  function buildResult(leafUuids: Set<UUID>) {
     return {
       messages,
       summaries,
