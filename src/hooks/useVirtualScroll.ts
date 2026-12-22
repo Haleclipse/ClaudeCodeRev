@@ -594,6 +594,45 @@ export function useVirtualScroll(
       ? Infinity
       : Math.max(effTopSpacer, offsets[effEnd]! - viewportH)
 
+  // Keeps the item at the top of the viewport in place while not sticky: when
+  // its list offset moves between commits and nothing else scrolled, move
+  // scrollTop by the same amount. Otherwise record the current top item.
+  const viewportAnchorRef = useRef<{
+    key: string
+    offset: number
+    scrollTop: number
+  } | null>(null)
+  useLayoutEffect(() => {
+    if (isSticky || scrollTop < 0 || viewportH === 0) {
+      viewportAnchorRef.current = null
+      return
+    }
+    const anchor = viewportAnchorRef.current
+    if (anchor && anchor.scrollTop === scrollTop && pendingDelta === 0) {
+      const anchorIndex = itemKeys.indexOf(anchor.key)
+      if (anchorIndex >= 0) {
+        const offset = offsets[anchorIndex]!
+        const shift = offset - anchor.offset
+        if (shift !== 0) {
+          scrollRef.current?.scrollTo(scrollTop + shift)
+          viewportAnchorRef.current = {
+            key: anchor.key,
+            offset,
+            scrollTop: scrollTop + shift,
+          }
+          return
+        }
+      }
+    }
+    const target = Math.max(0, scrollTop - listOriginRef.current)
+    let index = effStart
+    while (index + 1 < effEnd && offsets[index + 1]! <= target) index++
+    const key = itemKeys[index]
+    viewportAnchorRef.current = key
+      ? { key, offset: offsets[index]!, scrollTop }
+      : null
+  })
+
   // Measure heights from the PREVIOUS Ink render. Runs every commit (no
   // deps) because Yoga recomputes layout without React knowing. yogaNode
   // heights for items mounted ≥1 frame ago are valid; brand-new items
