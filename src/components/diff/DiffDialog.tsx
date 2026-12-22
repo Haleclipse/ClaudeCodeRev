@@ -11,6 +11,7 @@ import type { Message } from '../../types/message.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { Tab, Tabs } from '../design-system/Tabs.js'
 import { DiffDetailView } from './DiffDetailView.js'
 import { DiffFileList } from './DiffFileList.js'
 
@@ -120,13 +121,13 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
       'diff:previousSource': () => {
         if (viewMode === 'detail') {
           setViewMode('list')
-        } else if (viewMode === 'list' && sources.length > 1) {
-          setSourceIndex(prev => Math.max(0, prev - 1))
+        } else if (sources.length > 1) {
+          setSourceIndex(prev => (prev - 1 + sources.length) % sources.length)
         }
       },
       'diff:nextSource': () => {
         if (viewMode === 'list' && sources.length > 1) {
-          setSourceIndex(prev => Math.min(sources.length - 1, prev + 1))
+          setSourceIndex(prev => (prev + 1) % sources.length)
         }
       },
       'diff:back': () => {
@@ -178,26 +179,6 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
       : ''
     : '(git diff HEAD)'
 
-  // Source selector pills
-  const sourceSelector =
-    sources.length > 1 ? (
-      <Box>
-        {sourceIndex > 0 && <Text dimColor>◀ </Text>}
-        {sources.map((source, i) => {
-          const isSelected = i === sourceIndex
-          const label =
-            source.type === 'current' ? 'Current' : `T${source.turn.turnIndex}`
-          return (
-            <Text key={i} dimColor={!isSelected} bold={isSelected}>
-              {i > 0 ? ' · ' : ''}
-              {label}
-            </Text>
-          )
-        })}
-        {sourceIndex < sources.length - 1 && <Text dimColor> ▶</Text>}
-      </Box>
-    ) : null
-
   const dismissShortcut = useShortcutDisplay(
     'diff:dismiss',
     'DiffDialog',
@@ -239,6 +220,32 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
     }
   }
 
+  const body = (
+    <Box flexDirection="column">
+      {subtitle}
+      {diffData.files.length === 0 ? (
+        <Box marginTop={1}>
+          <Text dimColor>{emptyMessage}</Text>
+        </Box>
+      ) : viewMode === 'list' ? (
+        <Box flexDirection="column" marginTop={1}>
+          <DiffFileList files={diffData.files} selectedIndex={selectedIndex} />
+        </Box>
+      ) : (
+        <Box flexDirection="column" marginTop={1}>
+          <DiffDetailView
+            filePath={selectedFile?.path || ''}
+            hunks={selectedHunks}
+            isLargeFile={selectedFile?.isLargeFile}
+            isBinary={selectedFile?.isBinary}
+            isTruncated={selectedFile?.isTruncated}
+            isUntracked={selectedFile?.isUntracked}
+          />
+        </Box>
+      )}
+    </Box>
+  )
+
   return (
     <Dialog
       title={title}
@@ -262,28 +269,26 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
         )
       }
     >
-      {sourceSelector}
-      {subtitle}
-      {diffData.files.length === 0 ? (
-        <Box marginTop={1}>
-          <Text dimColor>{emptyMessage}</Text>
-        </Box>
-      ) : viewMode === 'list' ? (
-        <Box flexDirection="column" marginTop={1}>
-          <DiffFileList files={diffData.files} selectedIndex={selectedIndex} />
-        </Box>
-      ) : (
-        <Box flexDirection="column" marginTop={1}>
-          <DiffDetailView
-            filePath={selectedFile?.path || ''}
-            hunks={selectedHunks}
-            isLargeFile={selectedFile?.isLargeFile}
-            isBinary={selectedFile?.isBinary}
-            isTruncated={selectedFile?.isTruncated}
-            isUntracked={selectedFile?.isUntracked}
-          />
-        </Box>
-      )}
+      <Tabs
+        hidden={sources.length <= 1}
+        selectedTab={String(sourceIndex)}
+        onTabChange={id => setSourceIndex(Number(id))}
+        disableNavigation={viewMode === 'detail'}
+      >
+        {sources.map((source, i) => (
+          <Tab
+            key={i}
+            id={String(i)}
+            title={
+              source.type === 'current'
+                ? 'Current'
+                : `T${source.turn.turnIndex}`
+            }
+          >
+            {body}
+          </Tab>
+        ))}
+      </Tabs>
     </Dialog>
   )
 }
