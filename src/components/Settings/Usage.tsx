@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { extraUsage as extraUsageCommand } from 'src/commands/extra-usage/index.js'
 import { formatCost } from 'src/cost-tracker.js'
 import { getSubscriptionType } from 'src/utils/auth.js'
@@ -12,6 +12,7 @@ import {
   type RateLimit,
   type Utilization,
 } from '../../services/api/usage.js'
+import { getRawUtilization } from '../../services/claudeAiLimits.js'
 import { formatResetText } from '../../utils/format.js'
 import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -103,32 +104,74 @@ function LimitBar({
   }
 }
 
+/**
+ * The 5-hour and weekly limits as last reported in response headers, or null
+ * if neither has been seen.
+ */
+function getCachedUtilization(): Utilization | null {
+  const raw = getRawUtilization()
+  if (!raw.five_hour && !raw.seven_day) return null
+  const toRateLimit = (
+    window: ReturnType<typeof getRawUtilization>['five_hour'],
+  ) =>
+    window
+      ? {
+          utilization: window.utilization * 100,
+          resets_at: new Date(window.resets_at * 1000).toISOString(),
+        }
+      : undefined
+  return {
+    five_hour: toRateLimit(raw.five_hour),
+    seven_day: toRateLimit(raw.seven_day),
+  }
+}
+
 export function Usage(): React.ReactNode {
-  const [utilization, setUtilization] = useState<Utilization | null>(null)
+  const [utilization, setUtilization] = useState<Utilization | null>(
+    getCachedUtilization,
+  )
   const [error, setError] = useState<string | null>(null)
+  // Shown under the bars when the request fails but cached limits are on screen
+  const [notice, setNotice] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const { columns } = useTerminalSize()
 
   const availableWidth = columns - 2 // 2 for screen padding
   const maxWidth = Math.min(availableWidth, 80)
 
-  const loadUtilization = React.useCallback(async () => {
+  const loadUtilization = useCallback(async () => {
     setIsLoading(true)
     setError(null)
+    setNotice(null)
     try {
       const data = await fetchUtilization()
       setUtilization(data)
     } catch (err) {
       logError(err as Error)
-      const axiosError = err as { response?: { data?: unknown } }
-      const responseBody = axiosError.response?.data
-        ? jsonStringify(axiosError.response.data)
-        : undefined
-      setError(
-        responseBody
-          ? `Failed to load usage data: ${responseBody}`
-          : 'Failed to load usage data',
-      )
+      const axiosError = err as {
+        response?: { status?: number; data?: unknown }
+      }
+      const status = axiosError.response?.status
+      const cached = getCachedUtilization()
+      if (cached) {
+        setUtilization(prev => prev ?? cached)
+        setNotice(
+          status === 429
+            ? 'Per-model breakdown unavailable (rate limited — try again in a moment)'
+            : 'Could not refresh usage data',
+        )
+      } else if (status === 429) {
+        setError('Usage endpoint is rate limited. Please try again in a moment.')
+      } else {
+        const responseBody = axiosError.response?.data
+          ? jsonStringify(axiosError.response.data)
+          : undefined
+        setError(
+          responseBody
+            ? `Failed to load usage data: ${responseBody}`
+            : 'Failed to load usage data',
+        )
+      }
     } finally {
       setIsLoading(false)
     }
@@ -143,7 +186,7 @@ export function Usage(): React.ReactNode {
     () => {
       void loadUtilization()
     },
-    { context: 'Settings', isActive: !!error && !isLoading },
+    { context: 'Settings', isActive: (!!error || !!notice) && !isLoading },
   )
 
   if (error) {
@@ -246,13 +289,26 @@ export function Usage(): React.ReactNode {
         <OverageCreditUpsell maxWidth={maxWidth} />
       )}
 
+      {notice && <Text dimColor>{notice}</Text>}
+      {isLoading && !notice && <Text dimColor>Refreshing…</Text>}
+
       <Text dimColor>
-        <ConfigurableShortcutHint
-          action="confirm:no"
-          context="Settings"
-          fallback="Esc"
-          description="cancel"
-        />
+        <Byline>
+          {notice && (
+            <ConfigurableShortcutHint
+              action="settings:retry"
+              context="Settings"
+              fallback="r"
+              description="retry"
+            />
+          )}
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Settings"
+            fallback="Esc"
+            description="cancel"
+          />
+        </Byline>
       </Text>
     </Box>
   )
