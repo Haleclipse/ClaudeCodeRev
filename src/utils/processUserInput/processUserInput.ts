@@ -46,6 +46,7 @@ import {
 } from '../hooks.js'
 import {
   createImageMetadataText,
+  ImageResizeError,
   maybeResizeAndDownsampleImageBlock,
   maybeResizeAndDownsampleImageContentBlock,
 } from '../imageResizer.js'
@@ -324,18 +325,31 @@ async function processUserInputBase(
     const processedBlocks: ContentBlockParam[] = []
     for (const block of input) {
       if (block.type === 'image') {
-        const resized = await maybeResizeAndDownsampleImageContentBlock(
-          block,
-          imageLimits,
-        )
-        // Collect image metadata for isMeta message
-        if (resized.dimensions) {
-          const metadataText = createImageMetadataText(resized.dimensions)
-          if (metadataText) {
-            imageMetadataTexts.push(metadataText)
+        try {
+          const resized = await maybeResizeAndDownsampleImageContentBlock(
+            block,
+            imageLimits,
+          )
+          // Collect image metadata for isMeta message
+          if (resized.dimensions) {
+            const metadataText = createImageMetadataText(resized.dimensions)
+            if (metadataText) {
+              imageMetadataTexts.push(metadataText)
+            }
+          }
+          processedBlocks.push(resized.block)
+        } catch (error) {
+          // An image that can't be resized becomes a text placeholder
+          if (error instanceof ImageResizeError) {
+            logEvent('tengu_image_resize_degraded', {})
+            processedBlocks.push({
+              type: 'text',
+              text: `[Image could not be processed: ${error.message}]`,
+            })
+          } else {
+            throw error
           }
         }
-        processedBlocks.push(resized.block)
       } else {
         processedBlocks.push(block)
       }
