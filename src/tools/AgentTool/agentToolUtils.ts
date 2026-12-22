@@ -660,6 +660,7 @@ export async function runAsyncAgentLifecycle({
   abortController: AbortController
   makeStream: (
     onCacheSafeParams: ((p: CacheSafeParams) => void) | undefined,
+    onQueryProgress: () => void,
   ) => AsyncGenerator<MessageType, void>
   metadata: Parameters<typeof finalizeAgentTool>[2]
   description: string
@@ -687,7 +688,8 @@ export async function runAsyncAgentLifecycle({
       stallTimer = null
     }
   }
-  // Fail the agent if the stream yields nothing for stallTimeoutMs
+  // Fail the agent if the stream yields nothing and reports no query progress
+  // for stallTimeoutMs
   const resetStallTimer = () => {
     clearStallTimer()
     stallTimer = setTimeout(() => {
@@ -723,6 +725,16 @@ export async function runAsyncAgentLifecycle({
     }, stallTimeoutMs)
     stallTimer.unref?.()
   }
+  // Query progress re-arms the watchdog, at most once per heartbeat interval
+  let lastHeartbeatAt = 0
+  const heartbeatIntervalMs = Math.min(stallTimeoutMs * 0.1, 1000)
+  const onQueryProgress = () => {
+    const now = Date.now()
+    if (now - lastHeartbeatAt < heartbeatIntervalMs) return
+    lastHeartbeatAt = now
+    lastMessageType = 'query_progress'
+    resetStallTimer()
+  }
   try {
     const tracker = createProgressTracker()
     const resolveActivity = createActivityDescriptionResolver(
@@ -740,9 +752,17 @@ export async function runAsyncAgentLifecycle({
         }
       : undefined
     resetStallTimer()
-    for await (const message of makeStream(onCacheSafeParams)) {
-      lastMessageType = message.type
+    for await (const message of makeStream(
+      onCacheSafeParams,
+      onQueryProgress,
+    )) {
+      lastMessageType =
+        message.type === 'system' && 'subtype' in message
+          ? `system:${message.subtype}`
+          : message.type
       resetStallTimer()
+      // API error notices count as activity but are not kept as messages
+      if (message.type === 'system' && message.subtype === 'api_error') continue
       agentMessages.push(message)
       // Append immediately when UI holds the task (retain). Bootstrap reads
       // disk in parallel and UUID-merges the prefix — disk-write-before-yield
@@ -795,8 +815,7 @@ export async function runAsyncAgentLifecycle({
       const handoffWarning = await classifyHandoffIfNeeded({
         agentMessages,
         tools: toolUseContext.options.tools,
-        toolPermissionContext:
-          toolUseContext.getAppState().toolPermissionContext,
+        toolPermissionContext: toolUseContext.getToolPermissionContext(),
         abortSignal: abortController.signal,
         subagentType: metadata.agentType,
         totalToolUseCount: agentResult.totalToolUseCount,

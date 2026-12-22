@@ -1020,7 +1020,7 @@ export const AgentTool = buildTool({
           runAsyncAgentLifecycle({
             taskId: agentBackgroundTask.agentId,
             abortController: agentBackgroundTask.abortController!,
-            makeStream: onCacheSafeParams =>
+            makeStream: (onCacheSafeParams, onQueryProgress) =>
               runAgent({
                 ...runAgentParams,
                 override: {
@@ -1029,6 +1029,7 @@ export const AgentTool = buildTool({
                   abortController: agentBackgroundTask.abortController!,
                 },
                 onCacheSafeParams,
+                onQueryProgress,
               }),
             metadata,
             description,
@@ -1327,13 +1328,11 @@ export const AgentTool = buildTool({
                       )
 
                       if (feature('TRANSCRIPT_CLASSIFIER')) {
-                        const backgroundedAppState =
-                          toolUseContext.getAppState()
                         const handoffWarning = await classifyHandoffIfNeeded({
                           agentMessages,
                           tools: toolUseContext.options.tools,
                           toolPermissionContext:
-                            backgroundedAppState.toolPermissionContext,
+                            toolUseContext.getToolPermissionContext(),
                           abortSignal: task.abortController!.signal,
                           subagentType: selectedAgent.agentType,
                           totalToolUseCount: agentResult.totalToolUseCount,
@@ -1675,11 +1674,10 @@ export const AgentTool = buildTool({
           )
 
           if (feature('TRANSCRIPT_CLASSIFIER')) {
-            const currentAppState = toolUseContext.getAppState()
             const handoffWarning = await classifyHandoffIfNeeded({
               agentMessages,
               tools: toolUseContext.options.tools,
-              toolPermissionContext: currentAppState.toolPermissionContext,
+              toolPermissionContext: toolUseContext.getToolPermissionContext(),
               abortSignal: toolUseContext.abortController.signal,
               subagentType: selectedAgent.agentType,
               totalToolUseCount: agentResult.totalToolUseCount,

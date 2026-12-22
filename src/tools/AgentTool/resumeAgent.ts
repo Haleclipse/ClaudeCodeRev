@@ -234,7 +234,7 @@ export async function resumeAgentBackground({
       runAsyncAgentLifecycle({
         taskId: agentBackgroundTask.agentId,
         abortController: agentBackgroundTask.abortController!,
-        makeStream: onCacheSafeParams =>
+        makeStream: (onCacheSafeParams, onQueryProgress) =>
           runAgent({
             ...runAgentParams,
             override: {
@@ -243,6 +243,7 @@ export async function resumeAgentBackground({
               abortController: agentBackgroundTask.abortController!,
             },
             onCacheSafeParams,
+            onQueryProgress,
           }),
         metadata,
         description: uiDescription,
