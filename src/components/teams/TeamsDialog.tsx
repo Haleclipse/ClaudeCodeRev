@@ -66,7 +66,7 @@ import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import ThemedText from '../design-system/ThemedText.js'
 
 type Props = {
-  initialTeams?: TeamSummary[]
+  initialTeams: TeamSummary[]
   onDone: () => void
 }
 
@@ -85,7 +85,7 @@ export function TeamsDialog({ initialTeams, onDone }: Props): React.ReactNode {
   const setAppState = useSetAppState()
 
   // Initialize dialogLevel with first team name if available
-  const firstTeamName = initialTeams?.[0]?.name ?? ''
+  const firstTeamName = initialTeams[0]?.name ?? ''
   const [dialogLevel, setDialogLevel] = useState<DialogLevel>({
     type: 'teammateList',
     teamName: firstTeamName,
@@ -98,7 +98,6 @@ export function TeamsDialog({ initialTeams, onDone }: Props): React.ReactNode {
 
   const teammateStatuses = useMemo(() => {
     return getTeammateStatuses(dialogLevel.teamName)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     // biome-ignore lint/correctness/useExhaustiveDependencies: intentional
   }, [dialogLevel.teamName, refreshKey])
 
