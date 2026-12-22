@@ -113,17 +113,16 @@ function buildSearchResult(
   matches: string[],
   query: string,
   totalDeferredTools: number,
-  pendingMcpServers?: string[],
+  pendingMcpServers: string[],
 ): { data: Output } {
   return {
     data: {
       matches,
       query,
       total_deferred_tools: totalDeferredTools,
-      ...(pendingMcpServers &&
-        pendingMcpServers.length > 0 && {
-          pending_mcp_servers: pendingMcpServers,
-        }),
+      ...(pendingMcpServers.length > 0 && {
+        pending_mcp_servers: pendingMcpServers,
+      }),
     },
   }
 }
@@ -354,10 +353,10 @@ export const ToolSearchTool = buildTool({
     maybeInvalidateCache(deferredTools)
 
     // Check for MCP servers still connecting
-    function getPendingServerNames(): string[] | undefined {
-      const appState = getAppState()
-      const pending = appState.mcp.clients.filter(c => c.type === 'pending')
-      return pending.length > 0 ? pending.map(s => s.name) : undefined
+    function getPendingServerNames(): string[] {
+      return getAppState()
+        .mcp.clients.filter(c => c.type === 'pending')
+        .map(s => s.name)
     }
 
     // Helper to log search outcome
@@ -429,7 +428,7 @@ export const ToolSearchTool = buildTool({
         logForDebugging(`ToolSearchTool: selected ${found.join(', ')}`)
       }
       logSearchOutcome(found, 'select')
-      return buildSearchResult(found, query, deferredTools.length)
+      return buildSearchResult(found, query, deferredTools.length, [])
     }
 
     // Keyword search
@@ -457,7 +456,7 @@ export const ToolSearchTool = buildTool({
       )
     }
 
-    return buildSearchResult(matches, query, deferredTools.length)
+    return buildSearchResult(matches, query, deferredTools.length, [])
   },
   renderToolUseMessage() {
     return null

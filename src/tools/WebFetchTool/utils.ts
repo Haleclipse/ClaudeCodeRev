@@ -13,6 +13,7 @@ import {
   persistBinaryContent,
 } from '../../utils/mcpOutputStorage.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
+import { jsonStringify } from '../../utils/slowOperations.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { isPreapprovedHost } from './preapproved.js'
 import { makeSecondaryModelPrompt } from './prompt.js'
@@ -37,7 +38,7 @@ class DomainCheckFailedError extends Error {
 class EgressBlockedError extends Error {
   constructor(public readonly domain: string) {
     super(
-      JSON.stringify({
+      jsonStringify({
         error_type: 'EGRESS_BLOCKED',
         domain,
         message: `Access to ${domain} is blocked by the network egress proxy.`,

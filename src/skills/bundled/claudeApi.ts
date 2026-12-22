@@ -122,7 +122,10 @@ The relevant documentation for your detected language is included below in \`<do
 
 **Long-running conversations (may exceed context window):**
 → Refer to \`{lang}/claude-api/README.md\` — see Compaction section
-<!-- __G2__ -->
+
+**Migrating to a newer model or replacing a retired model:**
+→ Refer to \`shared/model-migration.md\`
+
 **Prompt caching / optimize caching / "why is my cache hit rate low":**
 → Refer to \`shared/prompt-caching.md\` + \`{lang}/claude-api/README.md\` (Prompt Caching section)
 
@@ -169,11 +172,10 @@ function buildPrompt(
       : cleanPrompt
 
   const parts: string[] = [basePrompt]
-  const gatedPlaceholder = `\n**Migrating to a newer model or replacing a retired model:**\n→ Refer to \`shared/model-migration.md\`\n`
   const readingGuide = INLINE_READING_GUIDE.replace(
-    '<!-- __G2__ -->',
-    gatedPlaceholder,
-  ).replace(/\{lang\}/g, lang ?? 'unknown')
+    /\{lang\}/g,
+    lang ?? 'unknown',
+  )
 
   if (lang) {
     const filePaths = getFilesForLanguage(lang, content.SKILL_FILES)

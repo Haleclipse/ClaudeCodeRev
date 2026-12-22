@@ -1,5 +1,6 @@
 import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
+import { jsonParse } from './slowOperations.js'
 
 /**
  * Sentinel written to stderr ahead of any diverted non-JSON line, so that
@@ -18,7 +19,7 @@ function isJsonLine(line: string): boolean {
     return true
   }
   try {
-    JSON.parse(line)
+    jsonParse(line)
     return true
   } catch {
     return false
