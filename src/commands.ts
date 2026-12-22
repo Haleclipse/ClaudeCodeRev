@@ -40,7 +40,7 @@ import mobile from './commands/mobile/index.js'
 import onboarding from './commands/onboarding/index.js'
 import powerup from './commands/powerup/index.js'
 import releaseNotes from './commands/release-notes/index.js'
-import rename from './commands/rename/index.js'
+import rename, { renameNonInteractive } from './commands/rename/index.js'
 import resume from './commands/resume/index.js'
 import setupBedrock from './commands/setup-bedrock/index.js'
 import setupVertex from './commands/setup-vertex/index.js'
@@ -134,7 +134,7 @@ const proactive =
 /* eslint-enable @typescript-eslint/no-require-imports */
 import permissions from './commands/permissions/index.js'
 import plan from './commands/plan/index.js'
-import fast from './commands/fast/index.js'
+import fast, { fastNonInteractive } from './commands/fast/index.js'
 import passes from './commands/passes/index.js'
 import privacySettings from './commands/privacy-settings/index.js'
 import hooks from './commands/hooks/index.js'
@@ -186,7 +186,7 @@ import exit, { exitNonInteractive } from './commands/exit/index.js'
 import update from './commands/update/index.js'
 import exportCommand from './commands/export/index.js'
 import mode from './commands/mode/index.js'
-import model from './commands/model/index.js'
+import model, { modelNonInteractive } from './commands/model/index.js'
 import remoteEnv from './commands/remote-env/index.js'
 import upgrade from './commands/upgrade/index.js'
 import {
@@ -195,7 +195,7 @@ import {
 } from './commands/extra-usage/index.js'
 import rateLimitOptions from './commands/rate-limit-options/index.js'
 import statusline from './commands/statusline.js'
-import effort from './commands/effort/index.js'
+import effort, { effortNonInteractive } from './commands/effort/index.js'
 import focus from './commands/focus/index.js'
 import stats from './commands/stats/index.js'
 // insights.ts is 113KB (3200 lines, includes diffLines/html rendering). Lazy
@@ -717,6 +717,10 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   files, // List tracked files
   exitNonInteractive,
   extraUsageNonInteractive,
+  renameNonInteractive,
+  fastNonInteractive,
+  effortNonInteractive,
+  modelNonInteractive,
   resetLimitsNonInteractive,
   ...(recapCommand ? [recapCommand] : []),
   ...(peersCmd ? [peersCmd] : []),
@@ -797,6 +801,18 @@ export function findCommand(
 
 export function hasCommand(commandName: string, commands: Command[]): boolean {
   return findCommand(commandName, commands) !== undefined
+}
+
+export function filterSkillsByAllowlist(
+  commands: Command[],
+  allowlist: string[] | undefined,
+): Command[] {
+  if (allowlist === undefined) return commands
+  return commands.filter(cmd =>
+    allowlist.some(
+      name => commandMatchesName(cmd, name) || cmd.name.endsWith(`:${name}`),
+    ),
+  )
 }
 
 export function getCommand(commandName: string, commands: Command[]): Command {

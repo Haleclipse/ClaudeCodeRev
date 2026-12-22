@@ -20,18 +20,13 @@ import {
 import { isTeammate } from '../../utils/teammate.js'
 import { generateSessionName } from './generateSessionName.js'
 
-export async function call(
-  onDone: LocalJSXCommandOnDone,
-  context: ToolUseContext & LocalJSXCommandContext,
+export async function performRename(
   args: string,
-): Promise<null> {
+  context: ToolUseContext & LocalJSXCommandContext,
+): Promise<string> {
   // Prevent teammates from renaming - their names are set by team leader
   if (isTeammate()) {
-    onDone(
-      'Cannot rename: This session is a swarm teammate. Teammate names are set by the team leader.',
-      { display: 'system' },
-    )
-    return null
+    return 'Cannot rename: This session is a swarm teammate. Teammate names are set by the team leader.'
   }
 
   let newName: string
@@ -41,11 +36,7 @@ export async function call(
       context.abortController.signal,
     )
     if (!generated) {
-      onDone(
-        'Could not generate a name: no conversation context yet. Usage: /rename <name>',
-        { display: 'system' },
-      )
-      return null
+      return 'Could not generate a name: no conversation context yet. Usage: /rename <name>'
     }
     newName = generated
   } else {
@@ -84,6 +75,15 @@ export async function call(
     },
   }))
 
-  onDone(`Session renamed to: ${newName}`, { display: 'system' })
+  return `Session renamed to: ${newName}`
+}
+
+export async function call(
+  onDone: LocalJSXCommandOnDone,
+  context: ToolUseContext & LocalJSXCommandContext,
+  args: string,
+): Promise<null> {
+  const message = await performRename(args, context)
+  onDone(message, { display: 'system' })
   return null
 }
