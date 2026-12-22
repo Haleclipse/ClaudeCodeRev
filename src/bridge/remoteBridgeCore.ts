@@ -348,6 +348,7 @@ export async function initEnvLessBridgeCore(
 
   let initialFlushDone = false
   let tornDown = false
+  let teardownPromise: Promise<void> | undefined
   let authRecoveryInFlight = false
   let hasPendingAction = false
   const reportState = (
@@ -800,10 +801,17 @@ export async function initEnvLessBridgeCore(
   // against a 2s cap before forceExit kills the process. Budget accordingly:
   //   - archive: teardown_archive_timeout_ms (default 1500, cap 2000)
   //   - result write: fire-and-forget, archive latency covers the drain
-  //   - 401 retry: only if first archive 401s, shares the same budget
-  async function teardown(): Promise<void> {
-    if (tornDown) return
+  //   - 401 retry: only if first archive 401s, shares the same budget and is
+  //     skipped when less than 200ms of it is left
+  // Repeated calls get the in-flight promise, so every caller waits for the
+  // archive to finish.
+  function teardown(): Promise<void> {
+    if (teardownPromise) return teardownPromise
     tornDown = true
+    teardownPromise = runTeardown()
+    return teardownPromise
+  }
+  async function runTeardown(): Promise<void> {
     unsubscribeBranchChange?.()
     onTransportPersistenceTeardown?.()
     refresh.cancelAll()
@@ -819,14 +827,17 @@ export async function initEnvLessBridgeCore(
     reportState('idle')
     void transport.write(makeResultMessage(sessionId))
 
+    const budgetMs = cfg.teardown_archive_timeout_ms
+    const startedAt = Date.now()
     let token = getAccessToken()
     let status = await archiveSession(
       sessionId,
       baseUrl,
       token,
       orgUUID,
-      cfg.teardown_archive_timeout_ms,
+      budgetMs,
     )
+    const remainingMs = budgetMs - (Date.now() - startedAt)
 
     // Token is usually fresh (refresh scheduler runs 5min before expiry) but
     // laptop-wake past the refresh window leaves getAccessToken() returning a
@@ -836,16 +847,16 @@ export async function initEnvLessBridgeCore(
     // which would waste budget 99% of the time. try/catch mirrors
     // recoverFromAuthFailure: keychain reads can throw (macOS locked after
     // wake); an uncaught throw here would skip transport.close + telemetry.
-    if (status === 401 && onAuth401) {
+    if (status === 401 && onAuth401 && remainingMs >= 200) {
       try {
-        await onAuth401(token ?? '')
+        await Promise.race([onAuth401(token ?? ''), sleep(remainingMs)])
         token = getAccessToken()
         status = await archiveSession(
           sessionId,
           baseUrl,
           token,
           orgUUID,
-          cfg.teardown_archive_timeout_ms,
+          Math.max(1, budgetMs - (Date.now() - startedAt)),
         )
       } catch (err) {
         logForDebugging(
@@ -884,6 +895,7 @@ export async function initEnvLessBridgeCore(
         archive_no_token: status === 'no_token',
       },
     )
+    unregister()
   }
   const unregister = registerCleanup(teardown)
 
@@ -1052,10 +1064,7 @@ export async function initEnvLessBridgeCore(
       void transport.write(makeResultMessage(sessionId))
       logForDebugging(`[remote-bridge] Sent result`)
     },
-    async teardown() {
-      unregister()
-      await teardown()
-    },
+    teardown,
     [Symbol.asyncDispose]() {
       return handle.teardown()
     },
