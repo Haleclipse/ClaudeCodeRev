@@ -10,7 +10,15 @@ import {
 import Link from '../../ink/components/Link.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import * as React from 'react'
-import { useState, useCallback, useSyncExternalStore } from 'react'
+import {
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   useKeybinding,
   useKeybindings,
@@ -51,7 +59,10 @@ import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
-import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
+import {
+  applyRemoteControlToAppState,
+  isBridgeEnabled,
+} from '../../bridge/bridgeEnabled.js'
 import { ThemePicker } from '../ThemePicker.js'
 import {
   useAppState,
@@ -139,7 +150,7 @@ type Props = {
   ) => void
   context: LocalJSXCommandContext
   setTabsHidden: (hidden: boolean) => void
-  onIsSearchModeChange?: (inSearchMode: boolean) => void
+  onIsSearchModeChange: (inSearchMode: boolean) => void
   contentHeight?: number
 }
 
@@ -195,17 +206,17 @@ export function Config({
   const [, setTheme] = useTheme()
   const themeSetting = useThemeSetting()
   const [globalConfig, setGlobalConfig] = useState(getGlobalConfig())
-  const initialConfig = React.useRef(getGlobalConfig())
+  const initialConfig = useRef(getGlobalConfig())
   const [settingsData, setSettingsData] = useState(getInitialSettings())
-  const initialSettingsData = React.useRef(getInitialSettings())
+  const initialSettingsData = useRef(getInitialSettings())
   const [currentOutputStyle, setCurrentOutputStyle] = useState<OutputStyle>(
     settingsData?.outputStyle || DEFAULT_OUTPUT_STYLE_NAME,
   )
-  const initialOutputStyle = React.useRef(currentOutputStyle)
+  const initialOutputStyle = useRef(currentOutputStyle)
   const [currentLanguage, setCurrentLanguage] = useState<string | undefined>(
     settingsData?.language,
   )
-  const initialLanguage = React.useRef(currentLanguage)
+  const initialLanguage = useRef(currentLanguage)
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [scrollOffset, setScrollOffset] = useState(0)
   const [isSearchMode, setIsSearchMode] = useState(true)
@@ -247,7 +258,7 @@ export function Config({
   /* eslint-enable @typescript-eslint/no-require-imports */
   const setAppState = useSetAppState()
   const [changes, setChanges] = useState<{ [key: string]: unknown }>({})
-  const initialThinkingEnabled = React.useRef(thinkingEnabled)
+  const initialThinkingEnabled = useRef(thinkingEnabled)
   // Per-source settings snapshots for revert-on-escape. getInitialSettings()
   // returns merged-across-sources which can't tell us what to delete vs
   // restore; per-source snapshots + updateSettingsForSource's
@@ -260,7 +271,7 @@ export function Config({
   const [initialUserSettings] = useState(() =>
     getSettingsForSource('userSettings'),
   )
-  const initialThemeSetting = React.useRef(themeSetting)
+  const initialThemeSetting = useRef(themeSetting)
   // AppState fields Config may modify — snapshot once at mount.
   const store = useAppStateStore()
   const [initialAppState] = useState(() => {
@@ -288,17 +299,17 @@ export function Config({
   const [initialUserMsgOptIn] = useState(() => getUserMsgOptIn())
   // Set on first user-visible change; gates revertChanges() on Escape so
   // opening-then-closing doesn't trigger redundant disk writes.
-  const isDirty = React.useRef(false)
+  const isDirty = useRef(false)
   // inputNeededNotifEnabled / agentPushNotifEnabled values changed in this
   // dialog; revertChanges keeps the current global value of any key not
   // recorded here.
-  const pushNotifChangesRef = React.useRef<{
+  const pushNotifChangesRef = useRef<{
     inputNeededNotifEnabled?: boolean
     agentPushNotifEnabled?: boolean
   }>({})
   const hasPushNotifChanges = () =>
     Object.keys(pushNotifChangesRef.current).length > 0
-  React.useEffect(
+  useEffect(
     () =>
       subscribeToPreferencesHydrated(() => setGlobalConfig(getGlobalConfig())),
     [],
@@ -324,8 +335,8 @@ export function Config({
   // confirm:no. Only true when search mode owns the keyboard — not when the
   // tab header is focused (then Settings must handle Esc-to-close).
   const ownsEsc = isSearchMode && !headerFocused
-  React.useEffect(() => {
-    onIsSearchModeChange?.(ownsEsc)
+  useEffect(() => {
+    onIsSearchModeChange(ownsEsc)
   }, [ownsEsc, onIsSearchModeChange])
 
   const isConnectedToIde = hasAccessToIDEExtensionDiffFeature(
@@ -336,7 +347,7 @@ export function Config({
     process.env.CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING,
   )
 
-  const memoryFiles = React.use(getMemoryFiles(true))
+  const memoryFiles = use(getMemoryFiles(true))
   const shouldShowExternalIncludesToggle =
     hasExternalClaudeMdIncludes(memoryFiles)
 
@@ -1242,18 +1253,7 @@ export function Config({
               }
               // Sync to AppState so useReplBridge reacts immediately
               const resolved = getRemoteControlAtStartup()
-              setAppState(prev => {
-                if (
-                  prev.replBridgeEnabled === resolved &&
-                  !prev.replBridgeOutboundOnly
-                )
-                  return prev
-                return {
-                  ...prev,
-                  replBridgeEnabled: resolved,
-                  replBridgeOutboundOnly: false,
-                }
-              })
+              setAppState(prev => applyRemoteControlToAppState(prev, resolved))
             },
           },
         ]
@@ -1360,21 +1360,25 @@ export function Config({
       : []),
   ]
 
-  // Filter settings based on search query
-  const filteredSettingsItems = React.useMemo(() => {
+  // Filter settings based on search query: id, title, or an enum option value
+  const filteredSettingsItems = useMemo(() => {
     if (!searchQuery) return settingsItems
     const lowerQuery = searchQuery.toLowerCase()
     return settingsItems.filter(setting => {
       if (setting.id.toLowerCase().includes(lowerQuery)) return true
       const searchableText =
         'searchText' in setting ? setting.searchText : setting.label
-      return searchableText.toLowerCase().includes(lowerQuery)
+      if (searchableText.toLowerCase().includes(lowerQuery)) return true
+      if (setting.type === 'enum') {
+        return setting.options.some(o => o.toLowerCase().includes(lowerQuery))
+      }
+      return false
     })
   }, [settingsItems, searchQuery])
 
   // Adjust selected index when filtered list shrinks, and keep the selected
   // item visible when maxVisible changes (e.g., terminal resize).
-  React.useEffect(() => {
+  useEffect(() => {
     if (selectedIndex >= filteredSettingsItems.length) {
       const newIndex = Math.max(0, filteredSettingsItems.length - 1)
       setSelectedIndex(newIndex)
