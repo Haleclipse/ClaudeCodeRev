@@ -456,7 +456,12 @@ function configureEffortParams(
   betas: string[],
   model: string,
 ): void {
-  if (!modelSupportsEffort(model) || 'effort' in outputConfig) {
+  if (!modelSupportsEffort(model)) {
+    // CLAUDE_CODE_EXTRA_BODY may carry an effort the model can't take
+    delete outputConfig.effort
+    return
+  }
+  if ('effort' in outputConfig) {
     return
   }
 
@@ -1570,6 +1575,9 @@ async function* queryModel(
     const outputConfig: BetaOutputConfig = {
       ...((extraBodyParams.output_config as BetaOutputConfig) ?? {}),
     }
+    // Only outputConfig is sent; otherwise ...extraBodyParams below would
+    // bring back a dropped effort
+    delete extraBodyParams.output_config
 
     configureEffortParams(
       effort,
@@ -1585,7 +1593,7 @@ async function* queryModel(
       betasParams,
     )
 
-    // Merge outputFormat into extraBodyParams.output_config alongside effort
+    // Merge outputFormat into output_config alongside effort
     // Requires structured-outputs beta header per SDK (see parse() in messages.mjs)
     if (options.outputFormat && !('format' in outputConfig)) {
       outputConfig.format = options.outputFormat as BetaJSONOutputFormat
