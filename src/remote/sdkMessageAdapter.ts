@@ -8,6 +8,7 @@ import type {
   SDKSystemMessage,
   SDKToolProgressMessage,
 } from '../entrypoints/agentSdkTypes.js'
+import type { StdoutMessage } from '../entrypoints/sdk/controlTypes.js'
 import type {
   AssistantMessage,
   Message,
@@ -24,6 +25,32 @@ import { createUserMessage } from '../utils/messages.js'
  * The CCR backend sends SDK-format messages via WebSocket. The REPL expects
  * internal Message types for rendering. This adapter bridges the two.
  */
+
+export function isStdoutMessage(value: unknown): value is StdoutMessage {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'type' in value &&
+    typeof value.type === 'string'
+  )
+}
+
+/**
+ * Whether an inbound message is an SDK message to hand to the consumer, as
+ * opposed to control-channel or transport-only traffic.
+ */
+export function isForwardableMessage(
+  message: StdoutMessage,
+): message is SDKMessage {
+  return (
+    message.type !== 'control_request' &&
+    message.type !== 'control_response' &&
+    message.type !== 'keep_alive' &&
+    message.type !== 'control_cancel_request' &&
+    message.type !== 'transcript_mirror' &&
+    !(message.type === 'system' && message.subtype === 'post_turn_summary')
+  )
+}
 
 /**
  * Convert an SDKAssistantMessage to an AssistantMessage
@@ -46,7 +73,7 @@ function convertStreamEvent(msg: SDKPartialAssistantMessage): StreamEvent {
   return {
     type: 'stream_event',
     event: msg.event,
-    ...(msg.ttft_ms !== undefined ? { ttftMs: msg.ttft_ms } : {}),
+    ...(msg.ttft_ms !== undefined && { ttftMs: msg.ttft_ms }),
   }
 }
 

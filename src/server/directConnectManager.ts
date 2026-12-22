@@ -1,11 +1,12 @@
 /* eslint-disable eslint-plugin-n/no-unsupported-features/node-builtins */
 
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
-import type {
-  SDKControlPermissionRequest,
-  StdoutMessage,
-} from '../entrypoints/sdk/controlTypes.js'
+import type { SDKControlPermissionRequest } from '../entrypoints/sdk/controlTypes.js'
 import type { RemotePermissionResponse } from '../remote/RemoteSessionManager.js'
+import {
+  isForwardableMessage,
+  isStdoutMessage,
+} from '../remote/sdkMessageAdapter.js'
 import { logForDebugging } from '../utils/debug.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
@@ -26,15 +27,6 @@ export type DirectConnectCallbacks = {
   onConnected?: () => void
   onDisconnected?: () => void
   onError?: (error: Error) => void
-}
-
-function isStdoutMessage(value: unknown): value is StdoutMessage {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'type' in value &&
-    typeof value.type === 'string'
-  )
 }
 
 export class DirectConnectSessionManager {
@@ -100,13 +92,7 @@ export class DirectConnectSessionManager {
         }
 
         // Forward SDK messages (assistant, result, system, etc.)
-        if (
-          parsed.type !== 'control_response' &&
-          parsed.type !== 'keep_alive' &&
-          parsed.type !== 'control_cancel_request' &&
-          parsed.type !== 'transcript_mirror' &&
-          !(parsed.type === 'system' && parsed.subtype === 'post_turn_summary')
-        ) {
+        if (isForwardableMessage(parsed)) {
           this.callbacks.onMessage(parsed)
         }
       }
