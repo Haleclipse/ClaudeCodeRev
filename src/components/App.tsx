@@ -8,6 +8,7 @@ import { AppStateProvider } from '../state/AppState.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { onChangeAppState } from '../state/onChangeAppState.js'
 import type { FpsMetrics } from '../utils/fpsTracker.js'
+import { InputSelectionProvider } from './PromptInput/inputSelectionContext.js'
 
 type Props = {
   getFpsMetrics: () => FpsMetrics | undefined
@@ -35,7 +36,9 @@ export function App({
         >
           <NotificationsProvider>
             <AutoModeDenialsProvider>
-              <KillRingProvider>{children}</KillRingProvider>
+              <KillRingProvider>
+                <InputSelectionProvider>{children}</InputSelectionProvider>
+              </KillRingProvider>
             </AutoModeDenialsProvider>
           </NotificationsProvider>
         </AppStateProvider>

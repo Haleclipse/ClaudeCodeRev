@@ -58,9 +58,12 @@ import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { usePromptSuggestion } from '../../hooks/usePromptSuggestion.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useTypeahead } from '../../hooks/useTypeahead.js'
+import type { DOMElement } from '../../ink/dom.js'
 import { useSelection } from '../../ink/hooks/use-selection.js'
 import instances from '../../ink/instances.js'
+import { nodeCache } from '../../ink/node-cache.js'
 import type { BorderTextOptions } from '../../ink/render-border.js'
+import { type SelectionState, selectionBounds } from '../../ink/selection.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -214,6 +217,7 @@ import { shouldHideTasksFooter } from '../tasks/taskStatusUtils.js'
 import { TeamsDialog } from '../teams/TeamsDialog.js'
 import VimTextInput from '../VimTextInput.js'
 import { getModeFromInput, getValueFromInput } from './inputModes.js'
+import { useInputSelection } from './inputSelectionContext.js'
 import {
   FOOTER_TEMPORARY_STATUS_TIMEOUT,
   Notifications,
@@ -2725,6 +2729,51 @@ function PromptInput({
     ],
   )
 
+  // Deletes the mouse-selected text from the input. The selection is in screen
+  // cells, so both ends are mapped through the input box's rendered position;
+  // a selection that reaches outside the box is left alone.
+  const inputBoxRef = useRef<DOMElement>(null)
+  const deleteSelectionRef = useRef<
+    ((selection: SelectionState) => boolean) | null
+  >(null)
+  deleteSelectionRef.current = selection => {
+    if (!input || isSearchingHistory || isModalOverlayActive) return false
+    const node = inputBoxRef.current
+    const rect = node ? nodeCache.get(node) : undefined
+    const bounds = selectionBounds(selection)
+    if (!rect || !bounds) return false
+    const { start, end } = bounds
+    if (
+      start.row < rect.y ||
+      end.row < rect.y ||
+      start.row >= rect.y + rect.height ||
+      end.row >= rect.y + rect.height
+    ) {
+      return false
+    }
+    const cursor = Cursor.fromText(input, textInputColumns, cursorOffset)
+    const viewportStart = cursor.getViewportStartLine(maxVisibleLines)
+    const offsetAt = (row: number, col: number) =>
+      cursor.measuredText.getOffsetFromPosition({
+        line: row - rect.y + viewportStart,
+        column: Math.max(0, col - rect.x),
+      })
+    const from = Math.max(0, offsetAt(start.row, start.col))
+    const to = Math.min(input.length, offsetAt(end.row, end.col + 1))
+    if (to <= from) return false
+    pushToBuffer(input, cursorOffset, pastedContents)
+    trackAndSetInput(input.slice(0, from) + input.slice(to))
+    setCursorOffset(from)
+    return true
+  }
+  const inputSelection = useInputSelection()
+  useEffect(() => {
+    inputSelection.setHandler(
+      selection => deleteSelectionRef.current?.(selection) ?? false,
+    )
+    return () => inputSelection.setHandler(null)
+  }, [inputSelection])
+
   const handleOpenTasksDialog = useCallback(
     (taskId?: string) => setShowBashesDialog(taskId ?? true),
     [setShowBashesDialog],
@@ -3155,6 +3204,7 @@ function PromptInput({
               viewingAgentColor={viewingAgentColor}
             />
             <Box
+              ref={inputBoxRef}
               flexGrow={1}
               flexShrink={1}
               tabIndex={-1}
@@ -3189,6 +3239,7 @@ function PromptInput({
             viewingAgentColor={viewingAgentColor}
           />
           <Box
+            ref={inputBoxRef}
             flexGrow={1}
             flexShrink={1}
             tabIndex={-1}

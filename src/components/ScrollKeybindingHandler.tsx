@@ -10,11 +10,14 @@ import { useSelection } from '../ink/hooks/use-selection.js'
 import type { FocusMove, SelectionState } from '../ink/selection.js'
 import { isXtermJs } from '../ink/terminal.js'
 import { getClipboardPath } from '../ink/termio/osc.js'
-// eslint-disable-next-line custom-rules/prefer-use-keybindings -- Esc needs conditional propagation based on selection state
-import { type Key, useInput } from '../ink.js'
-import { useKeybindings } from '../keybindings/useKeybinding.js'
+import type { Key } from '../ink.js'
+import {
+  useKeybindings,
+  usePreDispatch,
+} from '../keybindings/useKeybinding.js'
 import { logForDebugging } from '../utils/debug.js'
 import { countGraphemes } from '../utils/intl.js'
+import { useInputSelection } from './PromptInput/inputSelectionContext.js'
 
 type Props = {
   scrollRef: RefObject<ScrollBoxHandle | null>
@@ -380,6 +383,7 @@ export function ScrollKeybindingHandler({
   isModal = false,
 }: Props): React.ReactNode {
   const selection = useSelection()
+  const inputSelection = useInputSelection()
   const { addNotification } = useNotifications()
   const isSearchOverlayOpen = useIsSearchOverlayActive()
   // Scroll keys and selection handling stand down while a search overlay is open
@@ -674,30 +678,39 @@ export function ScrollKeybindingHandler({
   // Ctrl+C copies when a selection exists — needed on legacy terminals
   // where ctrl+shift+c sends the same byte (\x03, shift is lost) and
   // cmd+c never reaches the pty (terminal intercepts it for Edit > Copy).
-  // Handled via raw useInput so we can conditionally consume: Esc/Ctrl+C
-  // only stop propagation when a selection exists, letting them still work
-  // for cancel-request / interrupt otherwise. Other keys never stop
-  // propagation — they're observed to clear selection as a side-effect.
-  // The selection:copy keybinding (ctrl+shift+c / cmd+c) registers above
-  // via useKeybindings and consumes its event before reaching here.
-  useInput(
-    (input, key, event) => {
-      if (isModal && runRepeatedPagerInput(input, key)) {
-        event.stopImmediatePropagation()
-        return
-      }
+  // Outside transcript mode, Backspace/Delete removes the selected text from
+  // the input box. Handled by a pre-dispatch handler so we can conditionally
+  // consume: it returns true for the keys it acts on, and only when there is
+  // something to act on, letting Esc/Ctrl+C still work for cancel-request /
+  // interrupt otherwise. Other keys are not consumed — they're observed to
+  // clear selection as a side-effect.
+  usePreDispatch(
+    (input, key) => {
+      if (isModal && runRepeatedPagerInput(input, key)) return true
       if (!selection.hasSelection()) return
       if (key.escape) {
         selection.clearSelection()
-        event.stopImmediatePropagation()
-        return
+        return true
       }
       if (key.ctrl && !key.shift && !key.meta && input === 'c') {
         copyAndToast()
-        event.stopImmediatePropagation()
-        return
+        return true
       }
       if (isModal && isModalPagerKey(input, key)) return
+      if (
+        !isModal &&
+        (key.backspace || key.delete) &&
+        !key.ctrl &&
+        !key.meta &&
+        !key.shift &&
+        !key.super
+      ) {
+        const state = selection.getState()
+        if (state && inputSelection.tryDelete(state)) {
+          selection.clearSelection()
+          return true
+        }
+      }
       if (shouldClearSelectionOnKey(key)) {
         selection.clearSelection()
       }
