@@ -408,7 +408,7 @@ export interface CompactionResult {
   summaryMessages: UserMessage[]
   attachments: AttachmentMessage[]
   hookResults: HookResultMessage[]
-  messagesToKeep?: Message[]
+  messagesToKeep: Message[]
   userDisplayMessage?: string
   preCompactTokenCount?: number
   postCompactTokenCount?: number
@@ -465,7 +465,7 @@ export function buildPostCompactMessages(result: CompactionResult): Message[] {
   return [
     result.boundaryMarker,
     ...result.summaryMessages,
-    ...(result.messagesToKeep ?? []),
+    ...result.messagesToKeep,
     ...result.attachments,
     ...result.hookResults,
   ]
@@ -483,18 +483,17 @@ export function buildPostCompactMessages(result: CompactionResult): Message[] {
 export function annotateBoundaryWithPreservedSegment(
   boundary: SystemCompactBoundaryMessage,
   anchorUuid: UUID,
-  messagesToKeep: readonly Message[] | undefined,
+  messagesToKeep: readonly Message[],
 ): SystemCompactBoundaryMessage {
-  const keep = messagesToKeep ?? []
-  if (keep.length === 0) return boundary
+  if (messagesToKeep.length === 0) return boundary
   return {
     ...boundary,
     compactMetadata: {
       ...boundary.compactMetadata,
       preservedSegment: {
-        headUuid: keep[0]!.uuid,
+        headUuid: messagesToKeep[0]!.uuid,
         anchorUuid,
-        tailUuid: keep.at(-1)!.uuid,
+        tailUuid: messagesToKeep.at(-1)!.uuid,
       },
     },
   }
@@ -898,6 +897,7 @@ export async function compactConversation(
     return {
       boundaryMarker,
       summaryMessages,
+      messagesToKeep: [],
       attachments: postCompactFileAttachments,
       hookResults: hookMessages,
       userDisplayMessage: combinedUserDisplayMessage || undefined,
@@ -1271,7 +1271,7 @@ export async function partialCompactConversation(
     postTokens = roughTokenCountEstimationForMessages([
       boundaryMarker,
       ...summaryMessages,
-      ...(messagesToKeep ?? []),
+      ...messagesToKeep,
       ...postCompactFileAttachments,
       ...hookMessages,
     ])
@@ -1558,7 +1558,7 @@ async function streamCompactSummary({
         querySource: 'compact',
         agents: context.options.agentDefinitions.activeAgents,
         mcpTools: [],
-        effortValue: appState.effortValue,
+        effortValue: context.getEffortValue(),
         enablePromptCaching: false,
       },
     })
