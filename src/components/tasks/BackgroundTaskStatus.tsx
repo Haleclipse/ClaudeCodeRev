@@ -15,6 +15,7 @@ import {
   isBackgroundTask,
   type TaskState,
 } from 'src/tasks/types.js'
+import { isAntBuild } from 'src/utils/antBuild.js'
 import { calculateHorizontalScrollWindow } from 'src/utils/horizontalScroll.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -49,9 +50,7 @@ export function BackgroundTaskStatus({
   const runningTasks = useMemo(
     () =>
       (Object.values(tasks ?? {}) as TaskState[]).filter(
-        t =>
-          isBackgroundTask(t) &&
-          !("external" === 'ant' && isPanelAgentTask(t)),
+        t => isBackgroundTask(t) && !(isAntBuild() && isPanelAgentTask(t)),
       ),
     [tasks],
   )

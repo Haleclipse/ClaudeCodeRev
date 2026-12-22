@@ -8,10 +8,10 @@
 
 import figures from 'figures'
 import * as React from 'react'
-import { BLACK_CIRCLE, PAUSE_ICON, PLAY_ICON } from '../constants/figures.js'
-import { useTerminalSize } from '../hooks/useTerminalSize.js'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { BLACK_CIRCLE } from '../constants/figures.js'
 import { stringWidth } from '../ink/stringWidth.js'
-import { Box, Text, wrapText } from '../ink.js'
+import { Ansi, Box, Text } from '../ink.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
@@ -23,7 +23,12 @@ import {
   isPanelAgentTask,
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
+import type { TaskStatus } from '../Task.js'
+import { isAntBuild } from '../utils/antBuild.js'
 import { formatDuration, formatNumber } from '../utils/format.js'
+import { SUBAGENT_STATUS_LINE_COLUMN_RESERVE } from '../utils/subagentStatusLine.js'
+import { Byline } from './design-system/Byline.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { isTerminalStatus } from './tasks/taskStatusUtils.js'
 
 /**
@@ -77,8 +82,54 @@ export function remapSelectedIndex(
   return 0
 }
 
+function getStatusColor(
+  status: TaskStatus,
+): 'success' | 'error' | 'inactive' | undefined {
+  switch (status) {
+    case 'completed':
+      return 'success'
+    case 'failed':
+      return 'error'
+    case 'killed':
+      return 'inactive'
+    default:
+      return undefined
+  }
+}
+
+/** The right-hand column of an agent row: elapsed time, tokens, queue depth. */
+function getRowStatus(task: LocalAgentTaskState, now: number) {
+  const isRunning = !isTerminalStatus(task.status)
+  const pausedMs = task.totalPausedMs ?? 0
+  const elapsedMs = Math.max(
+    0,
+    isRunning
+      ? now - task.startTime - pausedMs
+      : (task.endTime ?? task.startTime) - task.startTime - pausedMs,
+  )
+  const tokenCount = task.progress?.tokenCount
+
+  // Derive direction arrow from activity state, same logic as Spinner
+  const lastActivity = task.progress?.lastActivity
+  const arrow = lastActivity ? figures.arrowDown : figures.arrowUp
+
+  const tokenText =
+    tokenCount !== undefined && tokenCount > 0
+      ? ` · ${arrow} ${formatNumber(tokenCount)} tokens`
+      : ''
+
+  const queuedCount = task.pendingMessages.length
+  return {
+    elapsed: formatDuration(elapsedMs),
+    tokenText,
+    queuedText: queuedCount > 0 ? ` · ${queuedCount} queued` : '',
+    queuedCount,
+  }
+}
+
 export function CoordinatorTaskPanel(): React.ReactNode {
   const tasks = useAppState(s => s.tasks)
+  const taskDecorations = useAppState(s => s.taskDecorations)
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   const agentNameRegistry = useAppState(s => s.agentNameRegistry)
   const coordinatorTaskIndex = useAppState(s => s.coordinatorTaskIndex)
@@ -87,16 +138,16 @@ export function CoordinatorTaskPanel(): React.ReactNode {
   const setAppState = useSetAppState()
   const taskRegistry = useTaskRegistry()
 
-  const visibleTasks = getVisibleAgentTasks(tasks)
+  const visibleTasks = getDisplayedAgentTasks(tasks, taskDecorations)
   const hasTasks = Object.values(tasks).some(isPanelAgentTask)
 
   // 1s tick: re-render for elapsed time + evict tasks past their deadline.
   // The eviction deletes from prev.tasks, which makes useCoordinatorTaskCount
   // (and other consumers) see the updated count without their own tick.
-  const tasksRef = React.useRef(tasks)
+  const tasksRef = useRef(tasks)
   tasksRef.current = tasks
-  const [, setTick] = React.useState(0)
-  React.useEffect(() => {
+  const [, setTick] = useState(0)
+  useEffect(() => {
     if (!hasTasks) return
     const interval = setInterval(
       (tasksRef, taskRegistry, setTick) => {
@@ -115,7 +166,7 @@ export function CoordinatorTaskPanel(): React.ReactNode {
     )
     return () => clearInterval(interval)
   }, [hasTasks, taskRegistry])
-  const nameByAgentId = React.useMemo(() => {
+  const nameByAgentId = useMemo(() => {
     const inv = new Map<string, string>()
     for (const [n, id] of agentNameRegistry) inv.set(id, n)
     return inv
@@ -125,11 +176,55 @@ export function CoordinatorTaskPanel(): React.ReactNode {
     return null
   }
 
+  // Column widths only count rows without a decoration.
+  const undecorated = visibleTasks.filter(
+    t => taskDecorations[t.id]?.content === undefined,
+  )
+  const labelWidth = Math.min(
+    24,
+    Math.max(
+      4,
+      ...undecorated.map(t =>
+        stringWidth(nameByAgentId.get(t.id) ?? t.agentType),
+      ),
+    ),
+  )
+  const now = Date.now()
+  const rowStatuses = visibleTasks.map(t => getRowStatus(t, now))
+  const statusWidth = Math.max(
+    0,
+    ...rowStatuses.map((s, i) =>
+      taskDecorations[visibleTasks[i]!.id]?.content === undefined
+        ? stringWidth(s.elapsed + s.tokenText + s.queuedText)
+        : 0,
+    ),
+  )
+  const selectedTask =
+    selectedIndex !== undefined && selectedIndex > 0
+      ? visibleTasks[selectedIndex - 1]
+      : undefined
+  const hint = selectedTask ? (
+    <Byline>
+      <KeyboardShortcutHint chord="enter" action="view" />
+      <KeyboardShortcutHint
+        chord="x"
+        action={isTerminalStatus(selectedTask.status) ? 'clear' : 'stop'}
+      />
+    </Byline>
+  ) : (
+    <Byline>
+      <KeyboardShortcutHint chord={['up', 'down']} action="select" />
+      <KeyboardShortcutHint chord="enter" action="view" />
+    </Byline>
+  )
+
   return (
     <Box flexDirection="column" marginTop={1}>
       <MainLine
         isSelected={selectedIndex === 0}
         isViewed={viewingAgentTaskId === undefined}
+        hint={hint}
+        labelWidth={labelWidth}
         onClick={() => exitTeammateView(setAppState)}
       />
       {visibleTasks.map((task, i) => (
@@ -137,8 +232,12 @@ export function CoordinatorTaskPanel(): React.ReactNode {
           key={task.id}
           task={task}
           name={nameByAgentId.get(task.id)}
+          decoration={taskDecorations[task.id]}
           isSelected={selectedIndex === i + 1}
           isViewed={viewingAgentTaskId === task.id}
+          labelWidth={labelWidth}
+          statusWidth={statusWidth}
+          statusParts={rowStatuses[i]!}
           onClick={() => enterTeammateView(task.id, setAppState)}
         />
       ))}
@@ -154,8 +253,8 @@ export function CoordinatorTaskPanel(): React.ReactNode {
 export function useCoordinatorTaskCount(): number {
   const tasks = useAppState(s => s.tasks)
   const taskDecorations = useAppState(s => s.taskDecorations)
-  return React.useMemo(() => {
-    if ("external" !== 'ant') return 0
+  return useMemo(() => {
+    if (!isAntBuild()) return 0
     const count = getDisplayedAgentTasks(tasks, taskDecorations).length
     return count > 0 ? count + 1 : 0
   }, [tasks, taskDecorations])
@@ -164,25 +263,36 @@ export function useCoordinatorTaskCount(): number {
 function MainLine({
   isSelected,
   isViewed,
+  hint,
+  labelWidth,
   onClick,
 }: {
   isSelected?: boolean
   isViewed?: boolean
+  hint: React.ReactNode
+  labelWidth: number
   onClick: () => void
 }): React.ReactNode {
-  const [hover, setHover] = React.useState(false)
+  const [hover, setHover] = useState(false)
   const prefix = isSelected || hover ? figures.pointer + ' ' : '  '
   const bullet = isViewed ? BLACK_CIRCLE : figures.circle
   return (
     <Box
+      justifyContent="space-between"
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <Text dimColor={!isSelected && !isViewed && !hover} bold={isViewed}>
-        {prefix}
-        {bullet} main
-      </Text>
+      <Box
+        width={labelWidth + SUBAGENT_STATUS_LINE_COLUMN_RESERVE}
+        flexShrink={0}
+      >
+        <Text dimColor={!isSelected && !isViewed && !hover} bold={isViewed}>
+          {prefix}
+          {bullet} main
+        </Text>
+      </Box>
+      <Text dimColor>{hint}</Text>
     </Box>
   )
 }
@@ -190,43 +300,28 @@ function MainLine({
 type AgentLineProps = {
   task: LocalAgentTaskState
   name?: string
+  decoration?: AppState['taskDecorations'][string]
+  labelWidth: number
+  statusWidth: number
+  statusParts: ReturnType<typeof getRowStatus>
   isSelected?: boolean
   isViewed?: boolean
-  onClick?: () => void
+  onClick: () => void
 }
 
 function AgentLine({
   task,
   name,
+  decoration,
+  labelWidth,
+  statusWidth,
+  statusParts,
   isSelected,
   isViewed,
   onClick,
 }: AgentLineProps): React.ReactNode {
-  const { columns } = useTerminalSize()
-  const [hover, setHover] = React.useState(false)
-  const isRunning = !isTerminalStatus(task.status)
-  const pausedMs = task.totalPausedMs ?? 0
-  const elapsedMs = Math.max(
-    0,
-    isRunning
-      ? Date.now() - task.startTime - pausedMs
-      : (task.endTime ?? task.startTime) - task.startTime - pausedMs,
-  )
-
-  const elapsed = formatDuration(elapsedMs)
-  const tokenCount = task.progress?.tokenCount
-
-  // Derive direction arrow from activity state, same logic as Spinner
-  const lastActivity = task.progress?.lastActivity
-  const arrow = lastActivity ? figures.arrowDown : figures.arrowUp
-
-  const tokenText =
-    tokenCount !== undefined && tokenCount > 0
-      ? ` · ${arrow} ${formatNumber(tokenCount)} tokens`
-      : ''
-
-  const queuedCount = task.pendingMessages.length
-  const queuedText = queuedCount > 0 ? ` · ${queuedCount} queued` : ''
+  const [hover, setHover] = useState(false)
+  const { elapsed, tokenText, queuedText, queuedCount } = statusParts
 
   // Precedence: AI summary > static description (no tool-call activity noise)
   const displayDescription = task.progress?.summary || task.description
@@ -234,55 +329,73 @@ function AgentLine({
   const highlighted = isSelected || hover
   const prefix = highlighted ? figures.pointer + ' ' : '  '
   const bullet = isViewed ? BLACK_CIRCLE : figures.circle
+  const color = getStatusColor(task.status)
   const dim = !highlighted && !isViewed
-
-  const sep = isRunning ? PLAY_ICON : PAUSE_ICON
-  // Name is the steering handle — kept out of truncation and undimmed so it
-  // stays readable even when the row is inactive. Short by convention (the
-  // Agent tool prompt asks for "one or two words, lowercase").
-  const namePart = name ? `${name}: ` : ''
-  const hintPart =
-    isSelected && !isViewed ? ` · x to ${isRunning ? 'stop' : 'clear'}` : ''
-  const suffixPart = ` ${sep} ${elapsed}${tokenText}${queuedText}${hintPart}`
-  const availableForDesc =
-    columns -
-    stringWidth(prefix) -
-    stringWidth(`${bullet} `) -
-    stringWidth(namePart) -
-    stringWidth(suffixPart)
-  const truncated = wrapText(
-    displayDescription,
-    Math.max(0, availableForDesc),
-    'truncate-end',
+  const marker = (
+    <>
+      <Text dimColor={dim} bold={isViewed}>
+        {prefix}
+      </Text>
+      <Text color={color} dimColor={!color && dim} bold={isViewed}>
+        {bullet}{' '}
+      </Text>
+    </>
   )
 
-  const line = (
-    <Text dimColor={dim} bold={isViewed}>
-      {prefix}
-      {bullet}{' '}
-      {name && (
-        <>
-          <Text dimColor={false} bold>
-            {name}
+  if (decoration?.content !== undefined) {
+    return (
+      <Box
+        onClick={onClick}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+      >
+        <Box width={SUBAGENT_STATUS_LINE_COLUMN_RESERVE} flexShrink={0}>
+          {marker}
+        </Box>
+        <Box flexGrow={1} width={0}>
+          <Text dimColor={dim} bold={isViewed} wrap="truncate">
+            <Ansi>{decoration.content}</Ansi>
           </Text>
-          {': '}
-        </>
-      )}
-      {truncated} {sep} {elapsed}
-      {tokenText}
-      {queuedCount > 0 && <Text color="warning">{queuedText}</Text>}
-      {hintPart && <Text dimColor>{hintPart}</Text>}
-    </Text>
-  )
+        </Box>
+      </Box>
+    )
+  }
 
-  if (!onClick) return line
   return (
     <Box
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      {line}
+      <Box width={SUBAGENT_STATUS_LINE_COLUMN_RESERVE} flexShrink={0}>
+        {marker}
+      </Box>
+      <Box width={labelWidth} flexShrink={0}>
+        <Text
+          bold={!!name || isViewed}
+          dimColor={!name && dim}
+          wrap="truncate"
+        >
+          {name ?? task.agentType}
+        </Text>
+      </Box>
+      <Box flexGrow={1} width={0} paddingLeft={2}>
+        <Text dimColor={dim} bold={isViewed} wrap="truncate">
+          {displayDescription}
+        </Text>
+      </Box>
+      <Box
+        minWidth={statusWidth}
+        flexShrink={0}
+        marginLeft={1}
+        justifyContent="flex-end"
+      >
+        <Text dimColor={dim} bold={isViewed}>
+          {elapsed}
+          {tokenText}
+          {queuedCount > 0 && <Text color="warning">{queuedText}</Text>}
+        </Text>
+      </Box>
     </Box>
   )
 }

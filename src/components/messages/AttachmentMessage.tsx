@@ -11,6 +11,7 @@ import { Ansi, Box, Text } from '../../ink.js'
 import { isTinyMemoryEnabled } from '../../memdir/paths.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
+import { isAntBuild } from '../../utils/antBuild.js'
 import { toInkColor } from '../../utils/ink.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { plural, textBefore } from '../../utils/stringUtils.js'
@@ -506,7 +507,7 @@ function TaskStatusMessage({
 }): React.ReactNode {
   // For ants, killed task status is shown in the CoordinatorTaskPanel.
   // Don't render it again in the chat.
-  if ("external" === 'ant' && attachment.status === 'killed') {
+  if (isAntBuild() && attachment.status === 'killed') {
     return null
   }
 
