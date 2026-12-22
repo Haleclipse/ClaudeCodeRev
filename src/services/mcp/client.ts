@@ -137,6 +137,7 @@ import {
 } from './elicitationHandler.js'
 import { buildMcpToolName } from './mcpStringUtils.js'
 import { normalizeNameForMCP } from './normalization.js'
+import { getConnectionTimeoutMs } from './timeouts.js'
 import { getLoggingSafeMcpBaseUrl } from './utils.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -539,11 +540,6 @@ const IMAGE_MIME_TYPES = new Set([
   'image/gif',
   'image/webp',
 ])
-
-function getConnectionTimeoutMs(): number {
-  const parsed = parseInt(process.env.MCP_TIMEOUT || '', 10)
-  return parsed > 0 ? parsed : 30000
-}
 
 /**
  * Default timeout for individual MCP requests (auth, tool calls, etc.)
