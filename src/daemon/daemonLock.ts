@@ -37,31 +37,41 @@ async function readDaemonLock(): Promise<DaemonLock | null> {
   return null
 }
 
-/** The daemon lock, if the process it names is still alive. */
+/**
+ * Whether the process at pid looks like the claude daemon, judged by
+ * /proc/<pid>/cmdline. Counts as a match when that file cannot be read.
+ */
+async function isClaudeDaemonProcess(pid: number): Promise<boolean> {
+  let cmdline: string
+  try {
+    cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8')
+  } catch {
+    return true
+  }
+  const args = cmdline.split('\x00')
+  return (
+    !!args[0]?.includes('claude') &&
+    (args[0] === 'claude daemon' || args[1] === 'daemon')
+  )
+}
+
+/** The daemon lock, if the process it names is still alive and is the daemon. */
 async function readLiveDaemonLock(): Promise<DaemonLock | null> {
   const lock = await readDaemonLock()
   if (!lock) return null
   try {
     process.kill(lock.pid, 0)
-    return lock
   } catch {
     return null
   }
+  if (!(await isClaudeDaemonProcess(lock.pid))) return null
+  return lock
 }
 
-/**
- * Send SIGTERM to a live daemon whose version differs from newVersion.
- * Returns true if a signal was sent; any failure returns false.
- */
-export async function signalDaemonRestart(
+/** Whether a live daemon is running a version other than newVersion. */
+export async function hasDaemonVersionMismatch(
   newVersion: string,
 ): Promise<boolean> {
-  try {
-    const lock = await readLiveDaemonLock()
-    if (!lock || lock.version === newVersion) return false
-    process.kill(lock.pid, 'SIGTERM')
-    return true
-  } catch {
-    return false
-  }
+  const lock = await readLiveDaemonLock().catch(() => null)
+  return !!lock && lock.version !== newVersion
 }

@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import { signalDaemonRestart } from 'src/daemon/daemonLock.js'
+import { hasDaemonVersionMismatch } from 'src/daemon/daemonLock.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import {
   getLatestVersion,
@@ -284,8 +284,12 @@ export async function update() {
           ) + '\n',
         )
         await regenerateCompletionCache()
-        if (await signalDaemonRestart(result.latestVersion!)) {
-          writeToStdout(chalk.dim('Signaled claude daemon to restart') + '\n')
+        if (await hasDaemonVersionMismatch(result.latestVersion!)) {
+          writeToStdout(
+            chalk.dim(
+              'Claude daemon will restart for the upgrade once background jobs finish',
+            ) + '\n',
+          )
         }
       } else {
         writeToStdout(
@@ -432,8 +436,12 @@ export async function update() {
         ) + '\n',
       )
       await regenerateCompletionCache()
-      if (await signalDaemonRestart(latestVersion!)) {
-        writeToStdout(chalk.dim('Signaled claude daemon to restart') + '\n')
+      if (await hasDaemonVersionMismatch(latestVersion!)) {
+        writeToStdout(
+          chalk.dim(
+            'Claude daemon will restart for the upgrade once background jobs finish',
+          ) + '\n',
+        )
       }
       break
     case 'no_permissions':
