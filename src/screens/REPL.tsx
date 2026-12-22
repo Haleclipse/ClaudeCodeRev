@@ -6807,7 +6807,7 @@ export function REPL({
                       <UltraplanLaunchDialog
                         sourcePromise={ultraplanLaunchPending.sourcePromise}
                         onChoice={(choice, opts) => {
-                          const ultraplanArg = ultraplanLaunchPending.ultraplanArg
+                          const { ultraplanArg, source } = ultraplanLaunchPending
                           setAppState(prev =>
                             prev.ultraplanLaunchPending
                               ? { ...prev, ultraplanLaunchPending: undefined }
@@ -6869,6 +6869,7 @@ export function REPL({
                           }
                           void launchUltraplan({
                             arg: ultraplanArg,
+                            source,
                             promptIdentifier: opts?.promptIdentifier,
                             getAppState: () => store.getState(),
                             setAppState,
