@@ -221,8 +221,9 @@ export async function detectTerminal(): Promise<TerminalInfo | null> {
  * For pure-argv paths: claudePath, --prefill, query, cwd travel as distinct
  * argv elements end-to-end. No sh -c. The terminal does chdir(cwd) and
  * execvp(claude, argv). Spaces/quotes/metacharacters in query or cwd are
- * preserved by argv boundaries with zero interpretation. Ghostty, tilix and
- * the `-e` fallback also receive query and cwd base64url-encoded.
+ * preserved by argv boundaries with zero interpretation. Ghostty, tilix,
+ * Windows Terminal and the `-e` fallback also receive query and cwd
+ * base64url-encoded.
  */
 export async function launchInTerminal(
   claudePath: string,

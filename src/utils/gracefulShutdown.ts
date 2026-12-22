@@ -277,8 +277,8 @@ export const setupGracefulShutdown = memoize(() => {
   })
   if (process.platform !== 'win32') {
     if (process.env.CLAUDE_BG_BACKEND === 'daemon') {
-      // Under the daemon backend SIGHUP is only recorded; the session keeps
-      // running without its terminal, so there is no orphan check either.
+      // Under the daemon backend SIGHUP is only recorded and the process does
+      // not exit; this branch installs no orphan check.
       process.on('SIGHUP', () => {
         logForDiagnosticsNoPII('info', 'shutdown_signal', {
           signal: 'SIGHUP_ignored_bg',

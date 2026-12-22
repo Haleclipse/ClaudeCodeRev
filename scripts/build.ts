@@ -188,7 +188,8 @@ const ENV_DEFINES: Record<string, string> = {
 // platform and Bun-version reads are folded to the target, the markdown config loader takes the
 // native file search, and each native addon is required by a static path that the
 // bundler can embed (the env vars are the hook left for this in vendor/*-src and
-// @ant/computer-use-*; MODIFIERS_NODE_PATH stays a runtime lookup).
+// @ant/computer-use-*; MODIFIERS_NODE_PATH stays a runtime lookup). Only the
+// darwin-arm64 binary was examined: the non-darwin addon list is inferred.
 const NATIVE_ADDONS =
   TARGET_PLATFORM === 'darwin'
     ? ['image-processor', 'computer-use-swift', 'computer-use-input', 'audio-capture', 'url-handler']

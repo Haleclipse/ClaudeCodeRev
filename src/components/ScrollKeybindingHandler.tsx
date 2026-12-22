@@ -629,8 +629,8 @@ export function ScrollKeybindingHandler({
           // Wait for an earlier scroll to drain: until then the screen still
           // holds the old rows.
           if (s.getPendingDelta() === 0 && canScroll) {
-            // Rows captured on the side being scrolled toward are about to
-            // come back on screen, so drop the accumulated text.
+            // When the side being scrolled toward already has captured rows,
+            // the captured rows and anchors of both sides are cleared.
             if (
               (atTop ? sel.scrolledOffAbove : sel.scrolledOffBelow).length > 0
             ) {

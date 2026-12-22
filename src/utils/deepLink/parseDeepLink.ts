@@ -121,11 +121,10 @@ const REPO_SLUG_PATTERN = /^[\w.-]+\/[\w.-]+$/
  * to review the entire prompt" warning above LONG_PREFILL_THRESHOLD.
  * Reject, don't truncate — truncation changes meaning.
  *
- * 5000 is the practical ceiling: the Windows cmd.exe fallback
- * (terminalLauncher.ts) has an 8191-char command-string limit, and the query
- * travels there base64url-encoded. cmd.exe is the last-resort fallback
- * (wt.exe and PowerShell are tried first) and the failure mode is a
- * launch error, not a security issue.
+ * The Windows cmd.exe fallback (terminalLauncher.ts) has an 8191-char
+ * command-string limit, and the query travels there base64url-encoded (UTF-8
+ * bytes). cmd.exe is the last-resort fallback (wt.exe and PowerShell are
+ * tried first) and the failure mode is a launch error, not a security issue.
  */
 const MAX_QUERY_LENGTH = 5000
 

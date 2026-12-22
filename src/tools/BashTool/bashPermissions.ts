@@ -1838,7 +1838,8 @@ function extractCdTarget(command: string): string | null {
 
 /**
  * True when target (absolute, or starting with ./ or ../, without `$` or glob
- * characters) has the same real path as the current directory.
+ * characters) has the same real path as the current directory. Targets
+ * starting with `-`, and on Windows targets containing `%`, are never no-ops.
  */
 async function isNoopCdTarget(
   target: string,
