@@ -490,7 +490,7 @@ export async function installResolvedPlugin({
   entry: PluginMarketplaceEntry
   scope: 'user' | 'project' | 'local'
   marketplaceInstallLocation?: string
-  trigger?: 'cli' | 'ui'
+  trigger?: 'cli' | 'ui' | 'dependency-resolution'
 }): Promise<InstallCoreResult> {
   const settingSource = scopeToSettingSource(scope)
 

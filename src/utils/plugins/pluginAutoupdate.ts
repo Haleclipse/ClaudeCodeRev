@@ -5,6 +5,9 @@
  * 1. First updates marketplaces that have autoUpdate enabled
  * 2. Then checks all installed plugins from those marketplaces and updates them
  *
+ * After updating, dependencies that the loaded plugins report as missing are
+ * installed.
+ *
  * Updates are non-inplace (disk-only), requiring a restart to take effect.
  * Official Anthropic marketplaces have autoUpdate enabled by default,
  * but users can disable it per-marketplace.
@@ -15,6 +18,7 @@ import { shouldSkipPluginAutoupdate } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import { logError } from '../log.js'
+import { sleep } from '../sleep.js'
 import {
   getPendingUpdatesDetails,
   hasPendingUpdates,
@@ -26,8 +30,13 @@ import {
   loadKnownMarketplacesConfig,
   refreshMarketplace,
 } from './marketplaceManager.js'
+import { resolveMissingDependencies } from './missingDependencies.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
+import { clearPluginCache, loadAllPluginsCacheOnly } from './pluginLoader.js'
 import { isMarketplaceAutoUpdate, type PluginScope } from './schemas.js'
+
+// Upper bound of the random delay before the background autoupdate starts
+const AUTOUPDATE_JITTER_MS = 600_000
 
 /**
  * Callback type for notifying when plugins have been updated
@@ -243,6 +252,10 @@ export function autoUpdateMarketplacesAndPluginsInBackground(): Promise<void> {
         return
       }
 
+      // Spread out the marketplace refreshes of sessions starting together
+      const jitterMs = Math.floor(Math.random() * AUTOUPDATE_JITTER_MS)
+      await sleep(jitterMs, undefined, { unref: true })
+
       // Refresh only marketplaces with autoUpdate enabled
       const refreshResults = await Promise.allSettled(
         Array.from(autoUpdateEnabledMarketplaces).map(async name => {
@@ -270,6 +283,28 @@ export function autoUpdateMarketplacesAndPluginsInBackground(): Promise<void> {
 
       logForDebugging('Plugin autoupdate: checking installed plugins')
       const updatedPlugins = await updatePlugins(autoUpdateEnabledMarketplaces)
+
+      // Install dependencies that the (possibly updated) plugins now lack
+      if (updatedPlugins.length > 0) {
+        clearPluginCache('autoupdate dep-resolution')
+      }
+      const { errors } = await loadAllPluginsCacheOnly()
+      const resolved = await resolveMissingDependencies(
+        errors.filter(error => {
+          if (error.type !== 'dependency-unsatisfied') return false
+          const marketplace = parsePluginIdentifier(error.source).marketplace
+          return (
+            marketplace !== undefined &&
+            autoUpdateEnabledMarketplaces.has(marketplace.toLowerCase())
+          )
+        }),
+      )
+      if (resolved.installed.length > 0) {
+        logForDebugging(
+          `Plugin autoupdate: resolved ${resolved.installed.length} missing plugin dependencies: ${resolved.installed.join(', ')}`,
+        )
+        updatedPlugins.push(...resolved.installed)
+      }
 
       if (updatedPlugins.length > 0) {
         if (pluginUpdateCallback) {
