@@ -38,6 +38,7 @@ import type { DOMElement } from '../ink.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { TabStatusKind } from '../ink/hooks/use-tab-status.js'
 import { CostThresholdDialog } from '../components/CostThresholdDialog.js'
+import { Byline } from '../components/design-system/Byline.js'
 import { ResumeReturnDialog } from '../components/ResumeReturnDialog.js'
 import * as React from 'react'
 import {
@@ -696,14 +697,17 @@ function TranscriptModeFooter({
       width="100%"
     >
       <Text dimColor>
-        Showing detailed transcript · {toggleShortcut} to toggle
-        {searchBadge
-          ? ' · n/N to navigate'
-          : virtualScroll
-            ? ` · ${figures.arrowUp}${figures.arrowDown} scroll · [ to print output · v to ${editorAction}`
-            : suppressShowAll
-              ? ` · v to ${editorAction}`
-              : ` · ${showAllShortcut} to ${showAllInTranscript ? 'collapse' : 'show all'}`}
+        <Byline>
+          <>Showing detailed transcript</>
+          <>{toggleShortcut} to toggle</>
+          {searchBadge
+            ? 'n/N to navigate'
+            : virtualScroll
+              ? `${figures.arrowUp}${figures.arrowDown} scroll · [ to print output · v to ${editorAction}`
+              : suppressShowAll
+                ? `v to ${editorAction}`
+                : `${showAllShortcut} to ${showAllInTranscript ? 'collapse' : 'show all'}`}
+        </Byline>
       </Text>
       <Box flexGrow={1} />
       <TranscriptFooterStatus status={status} searchBadge={searchBadge} />
