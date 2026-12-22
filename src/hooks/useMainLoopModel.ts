@@ -1,16 +1,16 @@
 import { useEffect, useReducer } from 'react'
 import { onGrowthBookRefresh } from '../services/analytics/growthbook.js'
 import { useAppState } from '../state/appStoreContext.js'
+import type { ModelAlias } from '../utils/model/aliases.js'
 import {
   getDefaultMainLoopModelSetting,
   type ModelName,
   parseUserSpecifiedModel,
 } from '../utils/model/model.js'
 
-// The value of the selector is a full model name that can be used directly in
-// API calls. Use this over getMainLoopModel() when the component needs to
-// update upon a model config change.
-export function useMainLoopModel(): ModelName {
+// The model setting in effect (session override, then user setting, then
+// default), before it is resolved to a full model name.
+export function useMainLoopModelSetting(): ModelName | ModelAlias {
   const mainLoopModel = useAppState(s => s.mainLoopModel)
   const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
 
@@ -25,10 +25,16 @@ export function useMainLoopModel(): ModelName {
   const [, forceRerender] = useReducer(x => x + 1, 0)
   useEffect(() => onGrowthBookRefresh(forceRerender), [])
 
-  const model = parseUserSpecifiedModel(
+  return (
     mainLoopModelForSession ??
-      mainLoopModel ??
-      getDefaultMainLoopModelSetting(),
+    mainLoopModel ??
+    getDefaultMainLoopModelSetting()
   )
-  return model
+}
+
+// The value of the selector is a full model name that can be used directly in
+// API calls. Use this over getMainLoopModel() when the component needs to
+// update upon a model config change.
+export function useMainLoopModel(): ModelName {
+  return parseUserSpecifiedModel(useMainLoopModelSetting())
 }
