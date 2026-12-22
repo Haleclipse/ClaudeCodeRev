@@ -212,6 +212,7 @@ import {
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { logRawApiRequestBody } from '../../utils/telemetry/rawApiBodies.js'
 import {
+  addLLMRequestAttemptEvent,
   isBetaTracingEnabled,
   type LLMRequestNewContext,
   startLLMRequestSpan,
@@ -1885,6 +1886,10 @@ async function* queryModel(
           (provider === 'anthropicAws' && !process.env.ANTHROPIC_AWS_BASE_URL)
             ? randomUUID()
             : undefined
+        addLLMRequestAttemptEvent(llmSpan, {
+          attempt: attemptStartTimes.length,
+          clientRequestId,
+        })
 
         // Use raw stream instead of BetaMessageStream to avoid O(n²) partial JSON parsing
         // BetaMessageStream calls partialParse() on every input_json_delta, which we don't need
@@ -3112,6 +3117,7 @@ async function* queryModel(
       messageCount: logMessageCount,
       messageTokens: logMessageTokens,
       requestId: streamRequestId ?? null,
+      clientRequestId: didFallBackToNonStreaming ? undefined : clientRequestId,
       firstAttemptRequestId: firstAttemptRequestId ?? null,
       stopReason,
       ttftMs,

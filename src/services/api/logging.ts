@@ -371,6 +371,8 @@ export function logAPIError({
     error: errStr,
     attempt,
     requestId: requestId ?? undefined,
+    // the client ID belongs to the streaming request, not the fallback
+    clientRequestId: didFallBackToNonStreaming ? undefined : clientRequestId,
   })
 
   // Log first error for teleported sessions (reliability tracking)
@@ -575,6 +577,7 @@ export function logAPISuccessAndDuration({
   messageCount,
   messageTokens,
   requestId,
+  clientRequestId,
   firstAttemptRequestId,
   stopReason,
   didFallBackToNonStreaming,
@@ -602,6 +605,7 @@ export function logAPISuccessAndDuration({
   messageCount: number
   messageTokens: number
   requestId: string | null
+  clientRequestId?: string
   /** Request ID of the failed streaming attempt when a non-streaming fallback succeeded */
   firstAttemptRequestId?: string | null
   stopReason: BetaStopReason | null
@@ -770,6 +774,7 @@ export function logAPISuccessAndDuration({
     thinkingOutput,
     hasToolCall,
     requestId: requestId ?? undefined,
+    clientRequestId,
     ttftMs: ttftMs ?? undefined,
     requestSetupMs,
     attemptStartTimes,

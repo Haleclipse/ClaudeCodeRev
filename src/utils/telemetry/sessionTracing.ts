@@ -35,6 +35,7 @@ import {
   truncateContent,
 } from './betaSessionTracing.js'
 import {
+  emitPerfettoInstant,
   endInteractionPerfettoSpan,
   endLLMRequestPerfettoSpan,
   endToolPerfettoSpan,
@@ -369,6 +370,8 @@ export function startLLMRequestSpan(
 
   const attributes = createSpanAttributes('llm_request', {
     model: model,
+    'gen_ai.system': 'anthropic',
+    'gen_ai.request.model': model,
     'llm_request.context': toolSpanCtx
       ? 'tool'
       : parentSpanCtx
@@ -404,6 +407,25 @@ export function startLLMRequestSpan(
 }
 
 /**
+ * Record one attempt of an LLM request as a span event and a Perfetto instant.
+ */
+export function addLLMRequestAttemptEvent(
+  span: Span | undefined,
+  {
+    attempt,
+    clientRequestId,
+  }: { attempt: number; clientRequestId: string | undefined },
+): void {
+  const eventAttributes: Record<string, string | number> = { attempt }
+  if (clientRequestId !== undefined)
+    eventAttributes.client_request_id = clientRequestId
+  if (span && isAnyTracingEnabled()) {
+    span.addEvent('gen_ai.request.attempt', eventAttributes)
+  }
+  emitPerfettoInstant('LLM Attempt', 'api,attempt', eventAttributes)
+}
+
+/**
  * End an LLM request span and attach response metadata.
  *
  * @param span - Optional. The exact span returned by startLLMRequestSpan().
@@ -433,6 +455,7 @@ export function endLLMRequestSpan(
     /** Whether the output included tool calls (look at tool spans for details) */
     hasToolCall?: boolean
     requestId?: string
+    clientRequestId?: string
     /** Time to first token in milliseconds */
     ttftMs?: number
     /** Time spent in pre-request setup before the successful attempt */
@@ -481,6 +504,8 @@ export function endLLMRequestSpan(
       error: metadata?.error,
       requestSetupMs: metadata?.requestSetupMs,
       attemptStartTimes: metadata?.attemptStartTimes,
+      requestId: metadata?.requestId,
+      clientRequestId: metadata?.clientRequestId,
     })
   }
 
@@ -513,8 +538,12 @@ export function endLLMRequestSpan(
       endAttributes['attempt'] = metadata.attempt
     if (metadata.hasToolCall !== undefined)
       endAttributes['response.has_tool_call'] = metadata.hasToolCall
-    if (metadata.requestId !== undefined)
+    if (metadata.requestId !== undefined) {
       endAttributes['request_id'] = metadata.requestId
+      endAttributes['gen_ai.response.id'] = metadata.requestId
+    }
+    if (metadata.clientRequestId !== undefined)
+      endAttributes['client_request_id'] = metadata.clientRequestId
     if (metadata.ttftMs !== undefined)
       endAttributes['ttft_ms'] = metadata.ttftMs
 
@@ -738,9 +767,7 @@ export function endToolExecutionSpan(metadata?: {
     return
   }
 
-  const executionSpanContext = Array.from(activeSpans.values())
-    .findLast(r => r.deref()?.attributes['span.type'] === 'tool.execution')
-    ?.deref()
+  const executionSpanContext = toolExecutionContext.getStore()
 
   if (!executionSpanContext) {
     return
