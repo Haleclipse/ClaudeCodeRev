@@ -151,7 +151,7 @@ function getOpus47Option(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
     value: is3P ? getModelStrings().opus47 : 'opus',
-    label: 'Opus',
+    label: 'Opus 4.7',
     description: `Opus 4.7 · Most capable for complex work${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel: 'Opus 4.7 - most capable for complex work',
   }
@@ -187,7 +187,7 @@ function getOpus47_1MOption(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
-    label: 'Opus (1M context)',
+    label: 'Opus 4.7 (1M context)',
     description: `Opus 4.7 for long sessions${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel:
       'Opus 4.7 with 1M context window - for long sessions with large codebases',
@@ -276,7 +276,7 @@ export function getMaxOpus46_1MOption(): ModelOption {
   const showPricing = billingInfo !== '' && !is3P
   return {
     value: 'opus[1m]',
-    label: 'Opus (1M context)',
+    label: 'Opus 4.7 (1M context)',
     description: `Opus 4.7 with 1M context${getProOpusUsageSuffix()}${billingInfo}${!showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
   }
 }
@@ -285,7 +285,7 @@ function getMergedOpus1MOption(showPricing = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
-    label: 'Opus (1M context)',
+    label: 'Opus 4.7 (1M context)',
     description: `Opus 4.7 with 1M context · Most capable for complex work${getProOpusUsageSuffix()}${is3P || !showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel:
       'Opus 4.7 with 1M context - most capable for complex work',
