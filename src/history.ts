@@ -18,6 +18,8 @@ import { jsonParse, jsonStringify } from './utils/slowOperations.js'
 
 const MAX_HISTORY_ITEMS = 100
 const MAX_PASTED_CONTENT_LENGTH = 1024
+// Longest pasted text that can still be expanded back into the input
+export const MAX_EXPANDABLE_PASTE_LENGTH = 100_000
 
 /**
  * Stored paste content - either inline content or a hash reference to paste store.
@@ -98,6 +100,33 @@ export function expandPastedTextRefs(
       expanded.slice(ref.index + ref.match.length)
   }
   return expanded
+}
+
+/**
+ * Expand the most recently pasted text placeholder (the highest id) in place.
+ * Returns null when the input has no text placeholder, or when its content is
+ * longer than MAX_EXPANDABLE_PASTE_LENGTH.
+ */
+export function expandLatestPastedTextRef(
+  input: string,
+  pastedContents: Record<number, PastedContent>,
+): { expanded: string; id: number; cursorOffset: number } | null {
+  let latest: { id: number; match: string; index: number } | null = null
+  for (const ref of parseReferences(input)) {
+    if (pastedContents[ref.id]?.type !== 'text') continue
+    if (!latest || ref.id > latest.id) latest = ref
+  }
+  if (!latest) return null
+  const content = pastedContents[latest.id]!.content
+  if (content.length > MAX_EXPANDABLE_PASTE_LENGTH) return null
+  return {
+    expanded:
+      input.slice(0, latest.index) +
+      content +
+      input.slice(latest.index + latest.match.length),
+    id: latest.id,
+    cursorOffset: latest.index + content.length,
+  }
 }
 
 function deserializeLogEntry(line: string): LogEntry {

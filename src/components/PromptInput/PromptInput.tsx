@@ -40,9 +40,11 @@ import { type Command, hasCommand } from '../../commands.js'
 import { useIsModalOverlayActive } from '../../context/overlayContext.js'
 import { useSetPromptOverlayDialog } from '../../context/promptOverlayContext.js'
 import {
+  expandLatestPastedTextRef,
   formatImageRef,
   formatPastedTextRef,
   getPastedTextRefNumLines,
+  MAX_EXPANDABLE_PASTE_LENGTH,
   parseReferences,
 } from '../../history.js'
 import type { VerificationStatus } from '../../hooks/useApiKeyVerification.js'
@@ -204,6 +206,7 @@ import {
   remapSelectedIndex,
   useCoordinatorTaskCount,
 } from '../CoordinatorAgentStatus.js'
+import { Divider } from '../design-system/Divider.js'
 import { getEffortNotificationText } from '../EffortIndicator.js'
 import { getFastIconString } from '../FastIcon.js'
 import { GlobalSearchDialog } from '../GlobalSearchDialog.js'
@@ -632,6 +635,16 @@ function PromptInput({
     setCoordinatorTaskIndex,
   ])
   const [isPasting, setIsPasting] = useState(false)
+  const [showExpandPasteHint, setShowExpandPasteHint] = useState(false)
+  const expandPasteHintTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  useEffect(
+    () => () => {
+      if (expandPasteHintTimeoutRef.current) {
+        clearTimeout(expandPasteHintTimeoutRef.current)
+      }
+    },
+    [],
+  )
   const [isExternalEditorActive, setIsExternalEditorActive] = useState(false)
   const [showModelPicker, setShowModelPicker] = useState(false)
   const [showQuickOpen, setShowQuickOpen] = useState(false)
@@ -1801,6 +1814,25 @@ function PromptInput({
     })
   }, [input, hasImagePaste, setPastedContents])
 
+  // Pasting the same text again expands its placeholder back into the input
+  function expandPastedRef(pasteId: number): boolean {
+    const result = expandLatestPastedTextRef(input, pastedContents)
+    if (result?.id !== pasteId) return false
+    pushToBuffer(input, cursorOffset, pastedContents)
+    trackAndSetInput(result.expanded)
+    setCursorOffset(result.cursorOffset)
+    setPastedContents(prev => {
+      const { [result.id]: _expanded, ...rest } = prev
+      return rest
+    })
+    if (expandPasteHintTimeoutRef.current) {
+      clearTimeout(expandPasteHintTimeoutRef.current)
+      expandPasteHintTimeoutRef.current = null
+    }
+    setShowExpandPasteHint(false)
+    return true
+  }
+
   function onTextPaste(rawText: string) {
     pendingSpaceAfterPillRef.current = false
     // Clean up pasted text - strip ANSI escape codes and normalize line endings and tabs
@@ -1813,6 +1845,15 @@ function PromptInput({
         onModeChange(pastedMode)
         text = getValueFromInput(text)
       }
+    }
+
+    const lastPasteId = nextPasteIdRef.current - 1
+    if (
+      pastedContents[lastPasteId]?.type === 'text' &&
+      pastedContents[lastPasteId].content === text &&
+      expandPastedRef(lastPasteId)
+    ) {
+      return
     }
 
     const numLines = getPastedTextRefNumLines(text)
@@ -1837,6 +1878,22 @@ function PromptInput({
       setPastedContents(prev => ({ ...prev, [pasteId]: newContent }))
 
       insertTextAtCursor(formatPastedTextRef(pasteId, numLines))
+
+      if (text.length <= MAX_EXPANDABLE_PASTE_LENGTH) {
+        setShowExpandPasteHint(true)
+        if (expandPasteHintTimeoutRef.current) {
+          clearTimeout(expandPasteHintTimeoutRef.current)
+        }
+        expandPasteHintTimeoutRef.current = setTimeout(
+          (setShowHint, timeoutRef) => {
+            setShowHint(false)
+            timeoutRef.current = null
+          },
+          8000,
+          setShowExpandPasteHint,
+          expandPasteHintTimeoutRef,
+        )
+      }
     } else {
       // For shorter pastes, just insert the text normally
       insertTextAtCursor(text)
@@ -3213,7 +3270,7 @@ function PromptInput({
               {textInputElement}
             </Box>
           </Box>
-          <Text color={swarmBanner.bgColor}>{'─'.repeat(columns)}</Text>
+          <Divider color={swarmBanner.bgColor} />
         </>
       ) : (
         <Box
@@ -3273,6 +3330,7 @@ function PromptInput({
         ideSelection={ideSelection}
         mcpClients={mcpClients}
         isPasting={isPasting}
+        showExpandPasteHint={showExpandPasteHint}
         isInputWrapped={isInputWrapped}
         messages={messages}
         isSearching={isSearchingHistory}
