@@ -81,6 +81,8 @@ export type MemoryDiagnostics = {
   }
   smapsRollup?: string // Linux only - detailed memory breakdown
   objectTypeCounts?: Record<string, number> // Bun only
+  protectedObjectTypeCounts?: Record<string, number> // Bun only
+  mimalloc?: unknown // Bun only
   platform: string
   nodeVersion: string
   ccVersion: string
@@ -132,10 +134,20 @@ export async function captureMemoryDiagnostics(
   }
 
   let objectTypeCounts: Record<string, number> | undefined
+  let protectedObjectTypeCounts: Record<string, number> | undefined
+  let mimalloc: unknown
   if (typeof Bun !== 'undefined') {
     try {
       const { heapStats } = await import('bun:jsc')
-      objectTypeCounts = heapStats().objectTypeCounts
+      // bun-types declares neither the argument nor the mimalloc field
+      const jscStats = (
+        heapStats as (
+          detailed: boolean,
+        ) => ReturnType<typeof heapStats> & { mimalloc?: unknown }
+      )(true)
+      objectTypeCounts = jscStats.objectTypeCounts
+      protectedObjectTypeCounts = jscStats.protectedObjectTypeCounts
+      mimalloc = jscStats.mimalloc || undefined
     } catch {
       // Ignore: counts are optional
     }
@@ -222,6 +234,8 @@ export async function captureMemoryDiagnostics(
     },
     smapsRollup,
     objectTypeCounts,
+    protectedObjectTypeCounts,
+    mimalloc,
     platform: process.platform,
     nodeVersion: process.version,
     ccVersion: MACRO.VERSION,
