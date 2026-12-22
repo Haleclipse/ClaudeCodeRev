@@ -2,11 +2,16 @@ import * as React from 'react'
 import { useLayoutEffect } from 'react'
 import { PassThrough } from 'stream'
 import { stripAnsi } from '../ink/stripAnsi.js'
+import { TerminalWriteProvider } from '../ink/useTerminalNotification.js'
 import { render, useApp } from '../ink.js'
 
 // This is a workaround for the fact that Ink doesn't support multiple <Static>
 // components in the same render tree. Instead of using a <Static> we just render
 // the component to a string and then print it to stdout
+
+// There is no terminal behind a static render, so escape sequences that
+// components write (progress reporting and the like) are dropped.
+function discardTerminalWrite(): void {}
 
 /**
  * Wrapper component that exits after rendering.
@@ -60,7 +65,11 @@ export async function renderToAnsiString(
   // Render the component wrapped in RenderOnceAndExit
   // Non-TTY stdout (PassThrough) gives full-frame output instead of diffs
   const instance = await render(
-    <RenderOnceAndExit>{node}</RenderOnceAndExit>,
+    <RenderOnceAndExit>
+      <TerminalWriteProvider value={discardTerminalWrite}>
+        {node}
+      </TerminalWriteProvider>
+    </RenderOnceAndExit>,
     {
       stdout: stream as unknown as NodeJS.WriteStream,
       patchConsole: false,
