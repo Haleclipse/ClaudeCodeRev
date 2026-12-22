@@ -58,6 +58,7 @@ import {
 import { getFsImplementation } from '../fsOperations.js'
 import { isFullscreenEnvEnabled } from '../fullscreen.js'
 import { toArray } from '../generators.js'
+import { executeUserPromptExpansionHooks } from '../hooks/events/userPromptExpansion.js'
 import { registerSkillHooks } from '../hooks/registerSkillHooks.js'
 import { logError } from '../log.js'
 import { enqueuePendingNotification } from '../messageQueueManager.js'
@@ -120,6 +121,7 @@ async function executeForkedSlashCommand(
   precedingInputBlocks: ContentBlockParam[],
   setToolJSX: SetToolJSXFn,
   canUseTool: CanUseToolFn,
+  hookMessages: Message[] = [],
 ): Promise<SlashCommandResult> {
   const agentId = createAgentId()
 
@@ -155,6 +157,7 @@ async function executeForkedSlashCommand(
     baseAgent,
     promptMessages,
   } = await prepareForkedCommandContext(command, args, context)
+  promptMessages.push(...hookMessages)
 
   // Merge skill's effort into the agent definition so runAgent applies it
   const agentDefinition =
@@ -985,7 +988,7 @@ async function getMessagesForSlashCommand(
             const compactionResultWithSlashMessages = {
               ...result.compactionResult,
               messagesToKeep: [
-                ...(result.compactionResult.messagesToKeep ?? []),
+                ...result.compactionResult.messagesToKeep!,
                 ...slashCommandMessages,
               ],
             }
@@ -1031,6 +1034,15 @@ async function getMessagesForSlashCommand(
       }
       case 'prompt': {
         try {
+          const expansion = await runUserPromptExpansionHook(
+            command,
+            args,
+            context,
+          )
+          if ('blocked' in expansion) {
+            return expansion.blocked
+          }
+
           // Check if command should run as forked sub-agent
           if (command.context === 'fork') {
             return await executeForkedSlashCommand(
@@ -1040,6 +1052,7 @@ async function getMessagesForSlashCommand(
               precedingInputBlocks,
               setToolJSX,
               canUseTool ?? hasPermissionsToUseTool,
+              expansion.hookMessages,
             )
           }
 
@@ -1050,6 +1063,7 @@ async function getMessagesForSlashCommand(
             precedingInputBlocks,
             imageContentBlocks,
             uuid,
+            expansion.hookMessages,
           )
         } catch (e) {
           // Handle abort errors specially to show proper "Interrupted" message
@@ -1168,6 +1182,91 @@ function formatCommandLoadingMetadata(
   return formatSlashCommandLoadingMetadata(command.name, args)
 }
 
+/**
+ * Runs UserPromptExpansion hooks for a user-typed slash command. Returns the
+ * final result when a hook blocks or stops it, otherwise the messages the
+ * hooks produced, to be sent along with the expanded prompt.
+ */
+export async function runUserPromptExpansionHook(
+  command: CommandBase & PromptCommand,
+  args: string,
+  context: ProcessUserInputContext,
+): Promise<{ blocked: SlashCommandResult } | { hookMessages: Message[] }> {
+  const hookMessages: Message[] = []
+  const prompt = args ? `/${command.name} ${args}` : `/${command.name}`
+  for await (const result of executeUserPromptExpansionHooks(
+    command.source === 'mcp' ? 'mcp_prompt' : 'slash_command',
+    command.name,
+    args,
+    command.source,
+    prompt,
+    context.getAppState().toolPermissionContext.mode,
+    context,
+  )) {
+    if ((result.message as Message | undefined)?.type === 'progress') {
+      continue
+    }
+
+    if (result.blockingError) {
+      return {
+        blocked: {
+          messages: [
+            createSystemMessage(
+              `UserPromptExpansion operation blocked by hook:\n${result.blockingError.blockingError}\n\nOriginal prompt: ${prompt}`,
+              'warning',
+            ),
+          ],
+          shouldQuery: false,
+          command,
+        },
+      }
+    }
+
+    if (result.preventContinuation) {
+      return {
+        blocked: {
+          messages: [
+            createUserMessage({
+              content: result.stopReason
+                ? `Operation stopped by hook: ${result.stopReason}`
+                : 'Operation stopped by hook',
+            }),
+          ],
+          shouldQuery: false,
+          command,
+        },
+      }
+    }
+
+    if (result.additionalContexts?.length) {
+      hookMessages.push(
+        createAttachmentMessage({
+          type: 'hook_additional_context',
+          content: result.additionalContexts,
+          hookName: 'UserPromptExpansion',
+          toolUseID: `hook-${randomUUID()}`,
+          hookEvent: 'UserPromptExpansion',
+        }),
+      )
+    }
+
+    // A silent successful hook has nothing to show.
+    if (
+      result.message &&
+      !(
+        (result.message as Message).type === 'attachment' &&
+        (result.message as unknown as AttachmentMessage).attachment.type ===
+          'hook_success' &&
+        (result.message as unknown as AttachmentMessage).attachment.content ===
+          ''
+      )
+    ) {
+      hookMessages.push(result.message)
+    }
+  }
+  return { hookMessages }
+}
+
 export async function processPromptSlashCommand(
   commandName: string,
   args: string,
@@ -1200,6 +1299,7 @@ async function getMessagesForPromptSlashCommand(
   precedingInputBlocks: ContentBlockParam[] = [],
   imageContentBlocks: ContentBlockParam[] = [],
   uuid?: string,
+  hookMessages: Message[] = [],
 ): Promise<SlashCommandResult> {
   // In coordinator mode (main thread only), skip loading the full skill content
   // and permissions. The coordinator only has Agent + TaskStop tools, so the
@@ -1326,6 +1426,7 @@ async function getMessagesForPromptSlashCommand(
       isMeta: true,
     }),
     ...attachmentMessages,
+    ...hookMessages,
     createAttachmentMessage({
       type: 'command_permissions',
       allowedTools: additionalAllowedTools,

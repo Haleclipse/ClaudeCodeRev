@@ -83,6 +83,15 @@ export const getHookEventMetadata = memoize(
         description:
           'Input to command is JSON with original user prompt text.\nExit code 0 - stdout shown to Claude\nExit code 2 - block processing, erase original prompt, and show stderr to user only\nOther exit codes - show stderr to user only',
       },
+      UserPromptExpansion: {
+        summary: 'When a user-typed slash command expands into a prompt',
+        description:
+          'Input to command is JSON with expansion_type, command_name, command_args, command_source, and original prompt.\nExit code 0 - stdout shown to Claude\nExit code 2 - block expansion and show stderr to user only\nOther exit codes - show stderr to user only',
+        matcherMetadata: {
+          fieldToMatch: 'command_name',
+          values: [],
+        },
+      },
       SessionStart: {
         summary: 'When a new session is started',
         description:
@@ -278,6 +287,7 @@ export function groupHooksByEventAndMatcher(
     PermissionDenied: {},
     Notification: {},
     UserPromptSubmit: {},
+    UserPromptExpansion: {},
     SessionStart: {},
     SessionEnd: {},
     Stop: {},

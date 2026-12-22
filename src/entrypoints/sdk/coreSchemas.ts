@@ -388,6 +388,7 @@ export const HOOK_EVENTS = [
   'PostToolUseFailure',
   'Notification',
   'UserPromptSubmit',
+  'UserPromptExpansion',
   'SessionStart',
   'SessionEnd',
   'Stop',
@@ -517,6 +518,19 @@ export const UserPromptSubmitHookInputSchema = lazySchema(() =>
       hook_event_name: z.literal('UserPromptSubmit'),
       prompt: z.string(),
       session_title: z.string().optional(),
+    }),
+  ),
+)
+
+export const UserPromptExpansionHookInputSchema = lazySchema(() =>
+  BaseHookInputSchema().and(
+    z.object({
+      hook_event_name: z.literal('UserPromptExpansion'),
+      expansion_type: z.enum(['slash_command', 'mcp_prompt']),
+      command_name: z.string(),
+      command_args: z.string(),
+      command_source: z.string().optional(),
+      prompt: z.string(),
     }),
   ),
 )
@@ -803,6 +817,7 @@ export const HookInputSchema = lazySchema(() =>
     PermissionDeniedHookInputSchema(),
     NotificationHookInputSchema(),
     UserPromptSubmitHookInputSchema(),
+    UserPromptExpansionHookInputSchema(),
     SessionStartHookInputSchema(),
     SessionEndHookInputSchema(),
     StopHookInputSchema(),
@@ -849,6 +864,13 @@ export const UserPromptSubmitHookSpecificOutputSchema = lazySchema(() =>
     hookEventName: z.literal('UserPromptSubmit'),
     additionalContext: z.string().optional(),
     sessionTitle: z.string().optional(),
+  }),
+)
+
+export const UserPromptExpansionHookSpecificOutputSchema = lazySchema(() =>
+  z.object({
+    hookEventName: z.literal('UserPromptExpansion'),
+    additionalContext: z.string().optional(),
   }),
 )
 
@@ -948,6 +970,7 @@ export const SyncHookJSONOutputSchema = lazySchema(() =>
       .union([
         PreToolUseHookSpecificOutputSchema(),
         UserPromptSubmitHookSpecificOutputSchema(),
+        UserPromptExpansionHookSpecificOutputSchema(),
         SessionStartHookSpecificOutputSchema(),
         SetupHookSpecificOutputSchema(),
         SubagentStartHookSpecificOutputSchema(),
@@ -1654,8 +1677,6 @@ export const SDKPostTurnSummaryMessageSchema = lazySchema(() =>
       status_category: z.enum(['blocked', 'completed', 'review_ready']),
       status_detail: z.string(),
       title: z.string(),
-      description: z.string(),
-      recent_action: z.string(),
       needs_action: z.string(),
       uuid: UUIDPlaceholder(),
       session_id: z.string(),

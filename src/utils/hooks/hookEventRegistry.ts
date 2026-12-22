@@ -37,6 +37,7 @@ import {
   executePostToolUseFailureHooks,
   executePreToolHooks,
 } from './events/toolUse.js'
+import { executeUserPromptExpansionHooks } from './events/userPromptExpansion.js'
 import {
   applyHookSessionTitle,
   executeUserPromptSubmitHooks,
@@ -64,6 +65,7 @@ export const HOOK_EVENT_REGISTRY: Record<
   TaskCreated: executeTaskCreatedHooks,
   TaskCompleted: executeTaskCompletedHooks,
   UserPromptSubmit: executeUserPromptSubmitHooks,
+  UserPromptExpansion: executeUserPromptExpansionHooks,
   SessionStart: executeSessionStartHooks,
   SessionEnd: executeSessionEndHooks,
   Setup: executeSetupHooks,
@@ -105,6 +107,7 @@ export {
   executeTaskCompletedHooks,
   executeTaskCreatedHooks,
   executeTeammateIdleHooks,
+  executeUserPromptExpansionHooks,
   executeUserPromptSubmitHooks,
   executeWorktreeCreateHook,
   executeWorktreeRemoveHook,

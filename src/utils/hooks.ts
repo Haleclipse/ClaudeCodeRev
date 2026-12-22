@@ -697,6 +697,9 @@ function processHookJSONOutput({
         result.additionalContext = json.hookSpecificOutput.additionalContext
         result.sessionTitle = json.hookSpecificOutput.sessionTitle
         break
+      case 'UserPromptExpansion':
+        result.additionalContext = json.hookSpecificOutput.additionalContext
+        break
       case 'SessionStart':
         result.additionalContext = json.hookSpecificOutput.additionalContext
         result.initialUserMessage = json.hookSpecificOutput.initialUserMessage
@@ -1731,6 +1734,9 @@ export async function getMatchingHooks(
       case 'PermissionRequest':
       case 'PermissionDenied':
         matchQuery = hookInput.tool_name
+        break
+      case 'UserPromptExpansion':
+        matchQuery = hookInput.command_name
         break
       case 'SessionStart':
         matchQuery = hookInput.source
