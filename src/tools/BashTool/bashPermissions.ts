@@ -1738,15 +1738,7 @@ function resolveCdPrefixTarget(
   if (astCommand.argv.length !== 2 || astCommand.argv[0] !== 'cd') return null
   const target = astCommand.argv[1]!
   if (target.startsWith('-')) return null
-  if (
-    !isAbsolute(target) &&
-    !target.startsWith('./') &&
-    !target.startsWith('../') &&
-    target !== '.' &&
-    target !== '..'
-  ) {
-    return null
-  }
+  if (!isAbsoluteOrDotPath(target)) return null
   if (/[*?[\]]/.test(target)) return null
   const { allowed, resolvedPath } = validatePath(
     target,
@@ -1837,9 +1829,23 @@ function extractCdTarget(command: string): string | null {
 }
 
 /**
- * True when target (absolute, or starting with ./ or ../, without `$` or glob
- * characters) has the same real path as the current directory. Targets
- * starting with `-`, and on Windows targets containing `%`, are never no-ops.
+ * True when the path is absolute, starts with ./ or ../, or is `.` or `..`.
+ */
+function isAbsoluteOrDotPath(path: string): boolean {
+  return (
+    isAbsolute(path) ||
+    path.startsWith('./') ||
+    path.startsWith('../') ||
+    path === '.' ||
+    path === '..'
+  )
+}
+
+/**
+ * True when target (absolute, starting with ./ or ../, or `.` / `..`, without
+ * `$` or glob characters) has the same real path as the current directory.
+ * Targets starting with `-`, and on Windows targets containing `%`, are never
+ * no-ops.
  */
 async function isNoopCdTarget(
   target: string,
@@ -1847,13 +1853,7 @@ async function isNoopCdTarget(
   realCwd: string,
 ): Promise<boolean> {
   if (target.startsWith('-')) return false
-  if (
-    !isAbsolute(target) &&
-    !target.startsWith('./') &&
-    !target.startsWith('../')
-  ) {
-    return false
-  }
+  if (!isAbsoluteOrDotPath(target)) return false
   if (
     target.includes('$') ||
     /[*?[]/.test(target) ||
