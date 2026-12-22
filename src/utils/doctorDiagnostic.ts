@@ -42,6 +42,7 @@ import {
   getShellConfigPaths,
 } from './shellConfig.js'
 import { jsonParse } from './slowOperations.js'
+import { getVersionSuffix } from './versionSuffix.js'
 import { which } from './which.js'
 
 export type InstallationType =
@@ -562,7 +563,9 @@ export async function getDoctorDiagnostic({
 }: { probeKeychain?: boolean } = {}): Promise<DiagnosticInfo> {
   const installationType = await getCurrentInstallationType()
   const version =
-    typeof MACRO !== 'undefined' && MACRO.VERSION ? MACRO.VERSION : 'unknown'
+    typeof MACRO !== 'undefined' && MACRO.VERSION
+      ? `${MACRO.VERSION}${getVersionSuffix()}`
+      : 'unknown'
   const installationPath = await getInstallationPath()
   const invokedBinary = getInvokedBinary()
   const multipleInstallations = await detectMultipleInstallations()

@@ -4,6 +4,8 @@
 [define]
 "MACRO.VERSION" = '"2.1.88"'
 "MACRO.BUILD_TIME" = '"dev"'
+"MACRO.GIT_SHA" = '""'
+"MACRO.BUILD_REF_NAME" = 'undefined'
 "MACRO.PACKAGE_URL" = '"https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.88"'
 "MACRO.NATIVE_PACKAGE_URL" = '""'
 "MACRO.VERSION_CHANGELOG" = '""'

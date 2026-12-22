@@ -209,10 +209,12 @@ const NATIVE_DEFINES: Record<string, string> = {
 
 // MACRO is defined as one object literal, exactly as the official build does: its
 // bundle inlines `{ISSUES_EXPLAINER:…,PACKAGE_URL:…,README_URL:…,VERSION:…,
-// FEEDBACK_CHANNEL:…,BUILD_TIME:…}` at every use site (key order matters for the
-// output). NATIVE_PACKAGE_URL / VERSION_CHANGELOG are not part of it, so they read
-// as undefined. BUILD_TIME is second-precision; BUILD_TIME env pins it (e.g. to
-// 2026-03-30T21:59:52Z) when comparing against the official bundle.
+// FEEDBACK_CHANNEL:…,BUILD_TIME:…,GIT_SHA:…}` at every use site (key order matters
+// for the output). NATIVE_PACKAGE_URL / VERSION_CHANGELOG / BUILD_REF_NAME are not
+// part of it, so they read as undefined. BUILD_TIME is second-precision; BUILD_TIME
+// env pins it (e.g. to 2026-03-30T21:59:52Z) when comparing against the official
+// bundle. GIT_SHA is the full hash of the commit being built (empty outside a git
+// checkout); GIT_SHA env pins it the same way.
 const MACRO = {
   ISSUES_EXPLAINER: 'report the issue at https://github.com/anthropics/claude-code/issues',
   PACKAGE_URL: '@anthropic-ai/claude-code',
@@ -220,6 +222,9 @@ const MACRO = {
   VERSION,
   FEEDBACK_CHANNEL: 'https://github.com/anthropics/claude-code/issues',
   BUILD_TIME: process.env.BUILD_TIME ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+  GIT_SHA:
+    process.env.GIT_SHA ??
+    Bun.spawnSync(['git', 'rev-parse', '--verify', 'HEAD'], { cwd: ROOT }).stdout.toString().trim(),
 }
 
 // ---------------------------------------------------------------------------

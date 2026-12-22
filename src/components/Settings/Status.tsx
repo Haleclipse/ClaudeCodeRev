@@ -23,6 +23,7 @@ import {
   type Property,
 } from '../../utils/status.js'
 import type { ThemeName } from '../../utils/theme.js'
+import { getVersionSuffix } from '../../utils/versionSuffix.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { Table } from '../design-system/Table.js'
@@ -38,7 +39,7 @@ function buildPrimarySection(): Property[] {
   const nameValue = customTitle ?? <Text dimColor>/rename to add a name</Text>
 
   return [
-    { label: 'Version', value: MACRO.VERSION },
+    { label: 'Version', value: `${MACRO.VERSION}${getVersionSuffix()}` },
     { label: 'Session name', value: nameValue },
     { label: 'Session ID', value: sessionId },
     { label: 'cwd', value: getCwd() },

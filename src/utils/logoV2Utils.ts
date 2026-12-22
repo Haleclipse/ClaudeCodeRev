@@ -13,6 +13,7 @@ import { getStoredChangelogFromMemory, parseChangelog } from './releaseNotes.js'
 import { gt } from './semver.js'
 import { loadMessageLogs } from './sessionStorage.js'
 import { getInitialSettings } from './settings/settings.js'
+import { getVersionSuffix } from './versionSuffix.js'
 
 // Layout constants
 const MAX_LEFT_WIDTH = 50
@@ -245,7 +246,8 @@ export function getLogoDisplayData(): {
   billingType: string
   agentName: string | undefined
 } {
-  const version = process.env.DEMO_VERSION ?? MACRO.VERSION
+  const version =
+    process.env.DEMO_VERSION ?? `${MACRO.VERSION}${getVersionSuffix()}`
   const serverUrl = getDirectConnectServerUrl()
   const displayPath = process.env.DEMO_VERSION
     ? '/code/claude'

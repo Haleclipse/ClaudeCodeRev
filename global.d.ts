@@ -7,6 +7,10 @@ declare const MACRO: {
   readonly VERSION: string
   /** ISO 8601 build timestamp */
   readonly BUILD_TIME: string
+  /** Full hash of the commit the build was made from, empty if unknown */
+  readonly GIT_SHA: string
+  /** Git ref name of the build; scripts/build.ts does not define it */
+  readonly BUILD_REF_NAME?: string
   /** npm package URL for this version */
   readonly PACKAGE_URL: string
   /** Native package URL (empty string if N/A) */
