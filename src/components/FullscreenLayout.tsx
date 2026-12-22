@@ -13,6 +13,7 @@ import React, {
 } from 'react'
 import { fileURLToPath } from 'url'
 import { ModalContext } from '../context/modalContext.js'
+import { useIsSearchOverlayActive } from '../context/overlayContext.js'
 import {
   PromptOverlayProvider,
   usePromptOverlay,
@@ -29,6 +30,7 @@ import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { plural } from '../utils/stringUtils.js'
+import { Divider } from './design-system/Divider.js'
 import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
 import PromptInputFooterSuggestions from './PromptInput/PromptInputFooterSuggestions.js'
@@ -318,6 +320,12 @@ export function FullscreenLayout({
   onPillClick,
 }: Props): React.ReactNode {
   const { rows: terminalRows, columns } = useTerminalSize()
+  // A search overlay (history search, quick open, global search) renders in
+  // the bottom slot; let it take more than half the screen so a short
+  // terminal doesn't cut it off.
+  const maxHeight = useIsSearchOverlayActive()
+    ? terminalRows - MODAL_TRANSCRIPT_PEEK
+    : '50%'
   // Scroll-derived chrome state lives HERE, not in REPL. StickyTracker
   // writes via ScrollChromeContext; pillVisible subscribes directly to
   // ScrollBox. Both change rarely (pill flips once per threshold crossing,
@@ -415,7 +423,12 @@ export function FullscreenLayout({
             <NewMessagesPill count={newMessageCount} onClick={onPillClick} />
           )}
         </Box>
-        <Box flexDirection="column" flexShrink={0} width="100%" maxHeight="50%">
+        <Box
+          flexDirection="column"
+          flexShrink={0}
+          width="100%"
+          maxHeight={maxHeight}
+        >
           <SuggestionsOverlay />
           <DialogOverlay />
           <Box
@@ -466,7 +479,7 @@ export function FullscreenLayout({
               opaque
             >
               <Box flexShrink={0}>
-                <Text color="permission">{'▔'.repeat(columns)}</Text>
+                <Divider color="permission" char="▔" />
               </Box>
               <Box
                 flexDirection="column"
