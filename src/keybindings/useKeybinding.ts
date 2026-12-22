@@ -3,6 +3,7 @@ import type { InputEvent } from '../ink/events/input-event.js'
 import { type Key, useInput } from '../ink.js'
 import { uniq } from '../utils/array.js'
 import { useOptionalKeybindingContext } from './KeybindingContext.js'
+import { logKeybindingFired } from './telemetry.js'
 import type { KeybindingContextName } from './types.js'
 
 type Options = {
@@ -73,6 +74,7 @@ export function useKeybinding(
           keybindingContext.setPendingChord(null)
           if (result.action === action) {
             if (handler() !== false) {
+              logKeybindingFired(result.action)
               event.stopImmediatePropagation()
             }
           }
@@ -177,6 +179,7 @@ export function useKeybindings(
           if (result.action in handlers) {
             const handler = handlers[result.action]
             if (handler && handler() !== false) {
+              logKeybindingFired(result.action)
               event.stopImmediatePropagation()
             }
           }

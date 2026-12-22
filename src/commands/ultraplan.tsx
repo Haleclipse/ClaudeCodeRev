@@ -201,6 +201,9 @@ function startDetachedPoll(
               logEvent('tengu_ultraplan_awaiting_input', {})
             if (phase === 'plan_ready' && !planReadyNotified) {
               planReadyNotified = true
+              logEvent('tengu_ultraplan_plan_ready', {
+                duration_ms: Date.now() - started,
+              })
               onStatusMessage?.(buildPlanReadyMessage(url))
               enqueuePendingNotification({
                 value: `The remote ultraplan session produced a plan and is waiting for approval. Tell the user to open ${url} to review it.`,
@@ -277,13 +280,24 @@ function startDetachedPoll(
       const task = getAppState().tasks?.[taskId]
       if (task?.status !== 'running') return
       failed = true
+      const now = Date.now()
+      const stats = e instanceof UltraplanPollError ? e.eventStats : undefined
       logEvent('tengu_ultraplan_failed', {
-        duration_ms: Date.now() - started,
+        duration_ms: now - started,
         reason: (e instanceof UltraplanPollError
           ? e.reason
           : 'network_or_unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         reject_count:
           e instanceof UltraplanPollError ? e.rejectCount : undefined,
+        events_received: stats?.eventsReceived,
+        first_event_ms:
+          stats?.firstEventAt !== undefined
+            ? stats.firstEventAt - started
+            : undefined,
+        last_event_age_ms:
+          stats?.lastEventAt !== undefined
+            ? now - stats.lastEventAt
+            : undefined,
       })
       enqueuePendingNotification({
         value: `Ultraplan terminated: ${errorMessage(e)}\n\nSession: ${url}`,

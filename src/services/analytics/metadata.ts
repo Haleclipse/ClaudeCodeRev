@@ -236,6 +236,30 @@ export function extractSkillName(
   return undefined
 }
 
+/**
+ * The subagent_type of an Agent tool call (or of its older Task name).
+ */
+export function extractSubagentType(
+  toolName: string,
+  input: unknown,
+): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS | undefined {
+  if (toolName !== 'Agent' && toolName !== 'Task') {
+    return undefined
+  }
+
+  if (
+    typeof input === 'object' &&
+    input !== null &&
+    'subagent_type' in input &&
+    typeof (input as { subagent_type: unknown }).subagent_type === 'string'
+  ) {
+    return (input as { subagent_type: string })
+      .subagent_type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  }
+
+  return undefined
+}
+
 const TOOL_INPUT_STRING_TRUNCATE_AT = 512
 const TOOL_INPUT_STRING_TRUNCATE_TO = 128
 const TOOL_INPUT_MAX_JSON_CHARS = 4 * 1024

@@ -11,6 +11,7 @@ import {
   getBindingDisplayText,
   resolveKeyWithChordState,
 } from './resolver.js'
+import { logKeybindingFired } from './telemetry.js'
 import type {
   KeybindingContextName,
   ParsedBinding,
@@ -147,6 +148,7 @@ export function KeybindingProvider({
       for (const registration of handlers) {
         if (activeContexts.has(registration.context)) {
           registration.handler()
+          logKeybindingFired(action)
           return true
         }
       }
