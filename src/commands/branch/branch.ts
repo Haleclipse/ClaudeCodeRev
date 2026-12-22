@@ -127,6 +127,7 @@ export async function createFork(
     }
   }
 
+  // Build forked entries with new sessionId and preserved metadata
   try {
     for await (const line of lines) {
       if (line.length === 0) continue
