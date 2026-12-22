@@ -21,7 +21,7 @@ import {
 import { logError } from 'src/utils/log.js'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Text } from '../ink.js'
-import { useKeybinding, useKeybindings } from '../keybindings/useKeybinding.js'
+import { useKeybindings } from '../keybindings/useKeybinding.js'
 import type {
   Message,
   PartialCompactDirection,
@@ -58,9 +58,10 @@ import {
 } from '../constants/xml.js'
 import { count } from '../utils/array.js'
 import { formatRelativeTimeAgo, truncate } from '../utils/format.js'
+import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import type { Theme } from '../utils/theme.js'
 import { Byline } from './design-system/Byline.js'
-import { Divider } from './design-system/Divider.js'
+import { Dialog } from './design-system/Dialog.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 type RestoreOption =
@@ -92,8 +93,6 @@ type Props = {
   preselectedMessage?: UserMessage
 }
 
-const MAX_VISIBLE_MESSAGES = 7
-
 export function MessageSelector({
   messages,
   onPreRestore,
@@ -106,6 +105,14 @@ export function MessageSelector({
   const fileHistory = useAppState(s => s.fileHistory)
   const [error, setError] = useState<string | undefined>(undefined)
   const isFileHistoryEnabled = fileHistoryEnabled()
+  const { rows } = useTerminalSize()
+  const availableRows = isFullscreenEnvEnabled() ? Math.floor(rows / 2) : rows
+  const rowsPerMessage = isFileHistoryEnabled ? 3 : 2
+  const DIALOG_CHROME_ROWS = 12
+  const maxVisibleMessages = Math.max(
+    2,
+    Math.floor((availableRows - DIALOG_CHROME_ROWS) / rowsPerMessage),
+  )
 
   // Add current prompt as a virtual message
   const currentUUID = useMemo(randomUUID, [])
@@ -127,10 +134,11 @@ export function MessageSelector({
   const firstVisibleIndex = Math.max(
     0,
     Math.min(
-      selectedIndex - Math.floor(MAX_VISIBLE_MESSAGES / 2),
-      messageOptions.length - MAX_VISIBLE_MESSAGES,
+      selectedIndex - Math.floor(maxVisibleMessages / 2),
+      messageOptions.length - maxVisibleMessages,
     ),
   )
+  const lastVisibleIndex = firstVisibleIndex + maxVisibleMessages
 
   const hasMessagesToSelect = messageOptions.length > 1
 
@@ -340,8 +348,6 @@ export function MessageSelector({
     }
   }
 
-  const exitState = useExitOnCtrlCDWithKeybindings()
-
   const handleEscape = useCallback(() => {
     if (messageToRestore && !preselectedMessage) {
       // Go back to message list instead of closing entirely
@@ -373,11 +379,8 @@ export function MessageSelector({
     }
   }, [messageOptions, selectedIndex, handleSelect])
 
-  // Escape to close - uses Confirmation context where escape is bound
-  useKeybinding('confirm:no', handleEscape, {
-    context: 'Confirmation',
-    isActive: !messageToRestore,
-  })
+  // The dialog drops its own exit keys while a restore is being confirmed
+  useExitOnCtrlCDWithKeybindings(undefined, undefined, !!messageToRestore)
 
   // Message selector navigation keybindings
   useKeybindings(
@@ -450,188 +453,197 @@ export function MessageSelector({
     !error && !messageToRestore && !preselectedMessage && hasMessagesToSelect
 
   return (
-    <Box flexDirection="column" width="100%">
-      <Divider color="suggestion" />
-      <Box flexDirection="column" marginX={1} gap={1}>
-        <Text bold color="suggestion">
-          Rewind
-        </Text>
-
-        {error && (
-          <>
-            <Text color="error">Error: {error}</Text>
-          </>
-        )}
-        {!hasMessagesToSelect && (
-          <>
-            <Text>Nothing to rewind to yet.</Text>
-          </>
-        )}
-        {!error && messageToRestore && hasMessagesToSelect && (
-          <>
-            <Text>
-              Confirm you want to restore{' '}
-              {!diffStatsForRestore && 'the conversation '}to the point before
-              you sent this message:
-            </Text>
-            <Box
-              flexDirection="column"
-              paddingLeft={1}
-              borderStyle="single"
-              borderRight={false}
-              borderTop={false}
-              borderBottom={false}
-              borderLeft={true}
-              borderLeftDimColor
-            >
-              <UserMessageOption
-                userMessage={messageToRestore}
-                color="text"
-                isCurrent={false}
-              />
-              <Text dimColor>
-                ({formatRelativeTimeAgo(new Date(messageToRestore.timestamp))})
-              </Text>
-            </Box>
-            <RestoreOptionDescription
-              selectedRestoreOption={selectedRestoreOption}
-              canRestoreCode={!!canRestoreCode}
-              diffStatsForRestore={diffStatsForRestore}
-            />
-            {isRestoring && isSummarizeOption(restoringOption) ? (
-              <Box flexDirection="row" gap={1}>
-                <Spinner />
-                <Text>Summarizing…</Text>
-              </Box>
-            ) : (
-              <Select
-                isDisabled={isRestoring}
-                options={getRestoreOptions(!!canRestoreCode)}
-                defaultFocusValue={canRestoreCode ? 'both' : 'conversation'}
-                onFocus={value =>
-                  setSelectedRestoreOption(value as RestoreOption)
-                }
-                onChange={value =>
-                  onSelectRestoreOption(value as RestoreOption)
-                }
-                onCancel={() =>
-                  preselectedMessage
-                    ? onClose()
-                    : setMessageToRestore(undefined)
-                }
-              />
+    <Dialog
+      title="Rewind"
+      color="suggestion"
+      onCancel={handleEscape}
+      isCancelActive={!messageToRestore}
+      hideInputGuide={!!messageToRestore}
+      inputGuide={exitState =>
+        exitState.pending ? (
+          <Text>Press {exitState.keyName} again to exit</Text>
+        ) : (
+          <Byline>
+            {!error && hasMessagesToSelect && (
+              <KeyboardShortcutHint chord="enter" action="continue" />
             )}
-            {canRestoreCode && (
-              <Box marginBottom={1}>
-                <Text dimColor>
-                  {figures.warning} Rewinding does not affect files edited
-                  manually or via bash.
-                </Text>
-              </Box>
-            )}
-          </>
-        )}
-        {showPickList && (
-          <>
-            {isFileHistoryEnabled ? (
-              <Text>
-                Restore the code and/or conversation to the point before…
-              </Text>
-            ) : (
-              <Text>
-                Restore and fork the conversation to the point before…
-              </Text>
-            )}
-            <Box width="100%" flexDirection="column">
-              {messageOptions
-                .slice(
-                  firstVisibleIndex,
-                  firstVisibleIndex + MAX_VISIBLE_MESSAGES,
-                )
-                .map((msg, visibleOptionIndex) => {
-                  const optionIndex = firstVisibleIndex + visibleOptionIndex
-                  const isSelected = optionIndex === selectedIndex
-                  const isCurrent = msg.uuid === currentUUID
-
-                  const metadataLoaded = optionIndex in fileHistoryMetadata
-                  const metadata = fileHistoryMetadata[optionIndex]
-                  const numFilesChanged =
-                    metadata?.filesChanged && metadata.filesChanged.length
-
-                  return (
-                    <Box
-                      key={msg.uuid}
-                      height={isFileHistoryEnabled ? 3 : 2}
-                      overflow="hidden"
-                      width="100%"
-                      flexDirection="row"
-                    >
-                      <Box width={2} minWidth={2}>
-                        {isSelected ? (
-                          <Text color="permission" bold>
-                            {figures.pointer}{' '}
-                          </Text>
-                        ) : (
-                          <Text>{'  '}</Text>
-                        )}
-                      </Box>
-                      <Box flexDirection="column">
-                        <Box flexShrink={1} height={1} overflow="hidden">
-                          <UserMessageOption
-                            userMessage={msg}
-                            color={isSelected ? 'suggestion' : undefined}
-                            isCurrent={isCurrent}
-                            paddingRight={10}
-                          />
-                        </Box>
-                        {isFileHistoryEnabled && metadataLoaded && (
-                          <Box height={1} flexDirection="row">
-                            {metadata ? (
-                              <>
-                                <Text dimColor={!isSelected} color="inactive">
-                                  {numFilesChanged ? (
-                                    <>
-                                      {numFilesChanged === 1 &&
-                                      metadata.filesChanged![0]
-                                        ? `${path.basename(metadata.filesChanged![0])} `
-                                        : `${numFilesChanged} files changed `}
-                                      <DiffStatsText diffStats={metadata} />
-                                    </>
-                                  ) : (
-                                    <>No code changes</>
-                                  )}
-                                </Text>
-                              </>
-                            ) : (
-                              <Text dimColor color="warning">
-                                {figures.warning} No code restore
-                              </Text>
-                            )}
-                          </Box>
-                        )}
-                      </Box>
-                    </Box>
-                  )
-                })}
-            </Box>
-          </>
-        )}
-        {!messageToRestore && (
-          <Text dimColor italic>
-            {exitState.pending ? (
-              <>Press {exitState.keyName} again to exit</>
-            ) : (
-              <Byline>
-                {!error && hasMessagesToSelect && (
-                  <KeyboardShortcutHint chord="enter" action="continue" />
-                )}
-                <KeyboardShortcutHint chord="escape" action="exit" />
-              </Byline>
-            )}
+            <KeyboardShortcutHint chord="escape" action="exit" />
+          </Byline>
+        )
+      }
+    >
+      {error && (
+        <>
+          <Text color="error">Error: {error}</Text>
+        </>
+      )}
+      {!hasMessagesToSelect && (
+        <>
+          <Text>Nothing to rewind to yet.</Text>
+        </>
+      )}
+      {!error && messageToRestore && hasMessagesToSelect && (
+        <>
+          <Text>
+            Confirm you want to restore{' '}
+            {!diffStatsForRestore && 'the conversation '}to the point before
+            you sent this message:
           </Text>
-        )}
-      </Box>
-    </Box>
+          <Box
+            flexDirection="column"
+            paddingLeft={1}
+            borderStyle="single"
+            borderRight={false}
+            borderTop={false}
+            borderBottom={false}
+            borderLeft={true}
+            borderLeftDimColor
+          >
+            <UserMessageOption
+              userMessage={messageToRestore}
+              color="text"
+              isCurrent={false}
+            />
+            <Text dimColor>
+              ({formatRelativeTimeAgo(new Date(messageToRestore.timestamp))})
+            </Text>
+          </Box>
+          <RestoreOptionDescription
+            selectedRestoreOption={selectedRestoreOption}
+            canRestoreCode={!!canRestoreCode}
+            diffStatsForRestore={diffStatsForRestore}
+          />
+          {isRestoring && isSummarizeOption(restoringOption) ? (
+            <Box flexDirection="row" gap={1}>
+              <Spinner />
+              <Text>Summarizing…</Text>
+            </Box>
+          ) : (
+            <Select
+              isDisabled={isRestoring}
+              options={getRestoreOptions(!!canRestoreCode)}
+              defaultFocusValue={canRestoreCode ? 'both' : 'conversation'}
+              onFocus={value =>
+                setSelectedRestoreOption(value as RestoreOption)
+              }
+              onChange={value =>
+                onSelectRestoreOption(value as RestoreOption)
+              }
+              onCancel={() =>
+                preselectedMessage
+                  ? onClose()
+                  : setMessageToRestore(undefined)
+              }
+            />
+          )}
+          {canRestoreCode && (
+            <Box marginBottom={1}>
+              <Text dimColor>
+                {figures.warning} Rewinding does not affect files edited
+                manually or via bash.
+              </Text>
+            </Box>
+          )}
+        </>
+      )}
+      {showPickList && (
+        <>
+          {isFileHistoryEnabled ? (
+            <Text>
+              Restore the code and/or conversation to the point before…
+            </Text>
+          ) : (
+            <Text>
+              Restore and fork the conversation to the point before…
+            </Text>
+          )}
+          {firstVisibleIndex > 0 && (
+            <Box paddingLeft={1}>
+              <Text dimColor>
+                {figures.arrowUp} {firstVisibleIndex} more above
+              </Text>
+            </Box>
+          )}
+          <Box width="100%" flexDirection="column">
+            {messageOptions
+              .slice(firstVisibleIndex, lastVisibleIndex)
+              .map((msg, visibleOptionIndex) => {
+                const optionIndex = firstVisibleIndex + visibleOptionIndex
+                const isSelected = optionIndex === selectedIndex
+                const isCurrent = msg.uuid === currentUUID
+
+                const metadataLoaded = optionIndex in fileHistoryMetadata
+                const metadata = fileHistoryMetadata[optionIndex]
+                const numFilesChanged =
+                  metadata?.filesChanged && metadata.filesChanged.length
+
+                return (
+                  <Box
+                    key={msg.uuid}
+                    height={isFileHistoryEnabled ? 3 : 2}
+                    overflow="hidden"
+                    width="100%"
+                    flexDirection="row"
+                  >
+                    <Box width={2} minWidth={2}>
+                      {isSelected ? (
+                        <Text color="permission" bold>
+                          {figures.pointer}{' '}
+                        </Text>
+                      ) : (
+                        <Text>{'  '}</Text>
+                      )}
+                    </Box>
+                    <Box flexDirection="column">
+                      <Box flexShrink={1} height={1} overflow="hidden">
+                        <UserMessageOption
+                          userMessage={msg}
+                          color={isSelected ? 'suggestion' : undefined}
+                          isCurrent={isCurrent}
+                          paddingRight={10}
+                        />
+                      </Box>
+                      {isFileHistoryEnabled && metadataLoaded && (
+                        <Box height={1} flexDirection="row">
+                          {metadata ? (
+                            <>
+                              <Text dimColor={!isSelected} color="inactive">
+                                {numFilesChanged ? (
+                                  <>
+                                    {numFilesChanged === 1 &&
+                                    metadata.filesChanged![0]
+                                      ? `${path.basename(metadata.filesChanged![0])} `
+                                      : `${numFilesChanged} files changed `}
+                                    <DiffStatsText diffStats={metadata} />
+                                  </>
+                                ) : (
+                                  <>No code changes</>
+                                )}
+                              </Text>
+                            </>
+                          ) : (
+                            <Text dimColor color="warning">
+                              {figures.warning} No code restore
+                            </Text>
+                          )}
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+                )
+              })}
+          </Box>
+          {lastVisibleIndex < messageOptions.length && (
+            <Box paddingLeft={1}>
+              <Text dimColor>
+                {figures.arrowDown} {messageOptions.length - lastVisibleIndex}{' '}
+                more below
+              </Text>
+            </Box>
+          )}
+        </>
+      )}
+    </Dialog>
   )
 }
 

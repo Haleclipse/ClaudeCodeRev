@@ -14,7 +14,11 @@
  */
 import { useContext, useEffect, useLayoutEffect } from 'react'
 import instances from '../ink/instances.js'
-import { AppStoreContext, useAppState } from '../state/appStoreContext.js'
+import {
+  AppStoreContext,
+  useAppState,
+  useAppStateMaybeOutsideOfProvider,
+} from '../state/appStoreContext.js'
 
 // Non-modal overlays that shouldn't disable TextInput focus
 const NON_MODAL_OVERLAYS = new Set(['autocomplete'])
@@ -122,10 +126,12 @@ export function useIsModalOverlayActive(): boolean {
  * @returns true if a search overlay is currently active
  */
 export function useIsSearchOverlayActive(): boolean {
-  return useAppState(s => {
-    for (const id of s.activeOverlays) {
-      if (SEARCH_OVERLAYS.has(id)) return true
-    }
-    return false
-  })
+  return (
+    useAppStateMaybeOutsideOfProvider(s => {
+      for (const id of s.activeOverlays) {
+        if (SEARCH_OVERLAYS.has(id)) return true
+      }
+      return false
+    }) ?? false
+  )
 }

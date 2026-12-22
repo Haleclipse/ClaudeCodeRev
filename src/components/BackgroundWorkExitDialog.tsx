@@ -1,7 +1,10 @@
 import React from 'react'
+import { useIsInsideModal, useModalOrTerminalSize } from '../context/modalContext.js'
+import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { Box, Text } from '../ink.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { BackgroundWorkItem } from '../utils/backgroundWorkItems.js'
+import { isFullscreenActive } from '../utils/fullscreen.js'
 import { Select } from './CustomSelect/select.js'
 import { Dialog } from './design-system/Dialog.js'
 
@@ -41,6 +44,14 @@ export function BackgroundWorkExitDialog({
     onCancel()
   }
 
+  const terminalSize = useTerminalSize()
+  const { rows } = useModalOrTerminalSize(terminalSize)
+  const isInsideModal = useIsInsideModal()
+  const availableRows =
+    !isInsideModal && isFullscreenActive() ? Math.floor(rows / 2) : rows
+  const maxVisibleItems = Math.max(1, availableRows - 12)
+  const visibleItems = items.slice(0, maxVisibleItems)
+
   return (
     <Dialog
       title="Background work is running"
@@ -48,12 +59,15 @@ export function BackgroundWorkExitDialog({
       onCancel={handleCancel}
     >
       <Box flexDirection="column" gap={0}>
-        {items.map((item, i) => (
+        {visibleItems.map((item, i) => (
           <Box key={i} flexDirection="row">
             <Text bold>{item.label}</Text>
             {item.detail ? <Text dimColor> · {item.detail}</Text> : null}
           </Box>
         ))}
+        {items.length > maxVisibleItems && (
+          <Text dimColor>…and {items.length - maxVisibleItems} more</Text>
+        )}
       </Box>
       <Select
         options={[
