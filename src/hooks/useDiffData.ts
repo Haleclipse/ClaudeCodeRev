@@ -82,7 +82,7 @@ export function useDiffData(): DiffData {
     // Iterate over perFileStats to get all files including large/skipped ones
     for (const [path, fileStats] of perFileStats) {
       const fileHunks = hunks.get(path)
-      const isUntracked = fileStats.isUntracked ?? false
+      const isUntracked = fileStats.isUntracked
 
       // Detect large file (in perFileStats but not in hunks, and not binary/untracked)
       const isLargeFile = !fileStats.isBinary && !isUntracked && !fileHunks

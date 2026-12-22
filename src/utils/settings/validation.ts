@@ -257,8 +257,7 @@ export function filterInvalidPermissionRules(
       }
       const result = validatePermissionRule(rule)
       if (!result.valid) {
-        let message = `Invalid permission rule "${rule}" was skipped`
-        if (result.error) message += `: ${result.error}`
+        let message = `Invalid permission rule "${rule}" was skipped: ${result.error}`
         if (result.suggestion) message += `. ${result.suggestion}`
         warnings.push({
           file: filePath,

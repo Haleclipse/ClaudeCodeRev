@@ -71,7 +71,7 @@ export function It2SetupPrompt({
         setStep('success')
         setTimeout(onDone, 1500, 'installed' as const)
       } else {
-        setError(result.error || 'Verification failed')
+        setError(result.error)
         setStep('failed')
       }
     })
@@ -100,7 +100,7 @@ export function It2SetupPrompt({
       // Show Python API instructions
       setStep('api-instructions')
     } else {
-      setError(result.error || 'Installation failed')
+      setError(result.error)
       setStep('install-failed')
     }
   }

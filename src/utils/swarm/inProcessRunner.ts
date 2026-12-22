@@ -129,7 +129,7 @@ const PERMISSION_POLL_INTERVAL_MS = 500
 function createInProcessCanUseTool(
   identity: TeammateIdentity,
   abortController: AbortController,
-  onPermissionWaitMs?: (waitMs: number) => void,
+  onPermissionWaitMs: (waitMs: number) => void,
 ): CanUseToolFn {
   return async (
     tool,
@@ -204,7 +204,7 @@ function createInProcessCanUseTool(
         // Report permission wait time to the caller so it can be
         // subtracted from the displayed elapsed time.
         const reportPermissionWait = () => {
-          onPermissionWaitMs?.(Date.now() - permissionStartMs)
+          onPermissionWaitMs(Date.now() - permissionStartMs)
         }
 
         const onAbortListener = () => {

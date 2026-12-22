@@ -7,13 +7,11 @@ import { hasClaudeAiMcpEverConnected } from '../../services/mcp/claudeai.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 
 type Props = {
-  mcpClients?: MCPServerConnection[]
+  mcpClients: MCPServerConnection[]
 }
 
-const EMPTY_MCP_CLIENTS: MCPServerConnection[] = []
-
 export function useMcpConnectivityStatus({
-  mcpClients = EMPTY_MCP_CLIENTS,
+  mcpClients,
 }: Props): void {
   const { addNotification } = useNotifications()
   useEffect(() => {

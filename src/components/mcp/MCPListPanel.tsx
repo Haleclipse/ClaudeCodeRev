@@ -17,9 +17,9 @@ import type { AgentMcpServerInfo, ServerInfo } from './types.js'
 
 type Props = {
   servers: ServerInfo[]
-  agentServers?: AgentMcpServerInfo[]
+  agentServers: AgentMcpServerInfo[]
   onSelectServer: (server: ServerInfo) => void
-  onSelectAgentServer?: (agentServer: AgentMcpServerInfo) => void
+  onSelectAgentServer: (agentServer: AgentMcpServerInfo) => void
   onComplete: (
     result?: string,
     options?: { display?: CommandResultDisplay },
@@ -74,7 +74,7 @@ function groupServersByScope(
 
 export function MCPListPanel({
   servers,
-  agentServers = [],
+  agentServers,
   onSelectServer,
   onSelectAgentServer,
   onComplete,
@@ -143,7 +143,7 @@ export function MCPListPanel({
     if (!item) return
     if (item.type === 'server') {
       onSelectServer(item.server)
-    } else if (item.type === 'agent-server' && onSelectAgentServer) {
+    } else if (item.type === 'agent-server') {
       onSelectAgentServer(item.agentServer)
     }
   }, [selectableItems, selectedIndex, onSelectServer, onSelectAgentServer])

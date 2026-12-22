@@ -112,8 +112,8 @@ import { usePagination } from './usePagination.js'
 type Props = {
   setViewState: (state: ParentViewState) => void
   setResult: (result: string | null) => void
-  onManageComplete?: () => void | Promise<void>
-  onSearchModeChange?: (isActive: boolean) => void
+  onManageComplete: () => void | Promise<void>
+  onSearchModeChange: (isActive: boolean) => void
   targetPlugin?: string
   targetMarketplace?: string
   action?: 'enable' | 'disable' | 'uninstall'
@@ -578,7 +578,7 @@ export function ManagePlugins({
   const setIsSearchMode = useCallback(
     (active: boolean) => {
       setIsSearchModeRaw(active)
-      onSearchModeChange?.(active)
+      onSearchModeChange(active)
     },
     [onSearchModeChange],
   )
@@ -653,9 +653,7 @@ export function ManagePlugins({
       setResult(
         'Plugin enabled. Configuration skipped — run /reload-plugins to apply.',
       )
-      if (onManageComplete) {
-        void onManageComplete()
-      }
+      void onManageComplete()
     } else if (
       typeof viewState === 'object' &&
       viewState.type === 'flagged-detail'
@@ -1464,9 +1462,7 @@ export function ManagePlugins({
           // If already up to date (or skipped), show message and exit
           if (result.alreadyUpToDate || result.skipped) {
             setResult(result.message)
-            if (onManageComplete) {
-              await onManageComplete()
-            }
+            await onManageComplete()
             setParentViewState({ type: 'menu' })
             return
           }
@@ -1512,9 +1508,7 @@ export function ManagePlugins({
       const message = `✓ ${operationName} ${selectedPlugin.plugin.name}${depWarn}. Run /reload-plugins to apply.`
       setResult(message)
 
-      if (onManageComplete) {
-        await onManageComplete()
-      }
+      await onManageComplete()
 
       setParentViewState({ type: 'menu' })
     } catch (error) {
@@ -1971,9 +1965,7 @@ export function ManagePlugins({
               clearAllCaches()
             }
             if (success) {
-              if (onManageComplete) {
-                await onManageComplete()
-              }
+              await onManageComplete()
               setIsProcessing(false)
               // Return to list (don't setResult — that closes the whole dialog)
               setViewState('plugin-list')
@@ -2020,7 +2012,7 @@ export function ManagePlugins({
         setResult(
           `✓ Disabled ${selectedPlugin.plugin.name} in .claude/settings.local.json. Run /reload-plugins to apply.`,
         )
-        if (onManageComplete) void onManageComplete()
+        void onManageComplete()
         setParentViewState({ type: 'menu' })
       },
       'confirm:no': () => {
@@ -2070,7 +2062,7 @@ export function ManagePlugins({
         clearAllCaches()
         const suffix = deleteDataDir ? '' : ' · data preserved'
         setResult(`${figures.tick} ${result.message}${suffix}`)
-        if (onManageComplete) void onManageComplete()
+        void onManageComplete()
         setParentViewState({ type: 'menu' })
       } catch (e) {
         setIsProcessing(false)
@@ -2168,9 +2160,7 @@ export function ManagePlugins({
       // Plugin is enabled regardless of whether config was saved or
       // skipped — onManageComplete → markPluginsChanged → the
       // persistent "run /reload-plugins" notice.
-      if (onManageComplete) {
-        void onManageComplete()
-      }
+      void onManageComplete()
       setParentViewState({ type: 'menu' })
     }
     return (

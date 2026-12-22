@@ -61,7 +61,7 @@ type Props = {
   tmuxSelected: boolean
   teammateFooterIndex?: number
   ideSelection: IDESelection | undefined
-  mcpClients?: MCPServerConnection[]
+  mcpClients: MCPServerConnection[]
   isPasting?: boolean
   isInputWrapped?: boolean
   messages: Message[]

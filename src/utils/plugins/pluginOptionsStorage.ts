@@ -13,6 +13,7 @@
  */
 
 import memoize from 'lodash-es/memoize.js'
+import omitBy from 'lodash-es/omitBy.js'
 import type { LoadedPlugin } from '../../types/plugin.js'
 import { logForDebugging } from '../debug.js'
 import { logError } from '../log.js'
@@ -115,10 +116,8 @@ export function savePluginOptions(
   const existingInSecureStorage =
     storage.read()?.pluginSecrets?.[pluginId] ?? undefined
   const secureScrubbed = existingInSecureStorage
-    ? Object.fromEntries(
-        Object.entries(existingInSecureStorage).filter(
-          ([k]) => !nonSensitiveKeysInThisSave.has(k),
-        ),
+    ? omitBy(existingInSecureStorage, (_value, k) =>
+        nonSensitiveKeysInThisSave.has(k),
       )
     : undefined
   const needSecureScrub =

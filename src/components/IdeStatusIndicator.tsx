@@ -7,7 +7,7 @@ import type { MCPServerConnection } from '../services/mcp/types.js'
 
 type IdeStatusIndicatorProps = {
   ideSelection: IDESelection | undefined
-  mcpClients?: MCPServerConnection[]
+  mcpClients: MCPServerConnection[]
 }
 
 export function IdeStatusIndicator({

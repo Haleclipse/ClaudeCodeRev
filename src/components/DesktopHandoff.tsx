@@ -100,7 +100,7 @@ export function DesktopHandoff({ onDone }: Props): React.ReactNode {
       const result = await openCurrentSessionInDesktop()
 
       if (!result.success) {
-        setError(result.error ?? 'Failed to open Claude Desktop')
+        setError(result.error)
         setState('error')
         return
       }

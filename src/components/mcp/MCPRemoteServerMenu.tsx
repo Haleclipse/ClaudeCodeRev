@@ -57,7 +57,7 @@ type Props = {
   serverToolsCount: number
   onViewTools: () => void
   onCancel: () => void
-  onComplete?: (
+  onComplete: (
     result?: string,
     options?: { display?: CommandResultDisplay },
   ) => void
@@ -139,19 +139,19 @@ export function MCPRemoteServerMenu({
       const success = result.client.type === 'connected'
       logEvent('tengu_claudeai_mcp_auth_completed', { success })
       if (success) {
-        onComplete?.(`Authentication successful. Connected to ${server.name}.`)
+        onComplete(`Authentication successful. Connected to ${server.name}.`)
       } else if (result.client.type === 'needs-auth') {
-        onComplete?.(
+        onComplete(
           'Authentication successful, but server still requires authentication. You may need to manually restart Claude Code.',
         )
       } else {
-        onComplete?.(
+        onComplete(
           'Authentication successful, but server reconnection failed. You may need to manually restart Claude Code for the changes to take effect.',
         )
       }
     } catch (err) {
       logEvent('tengu_claudeai_mcp_auth_completed', { success: false })
-      onComplete?.(handleReconnectError(err, server.name))
+      onComplete(handleReconnectError(err, server.name))
     } finally {
       setIsReconnecting(false)
     }
@@ -190,7 +190,7 @@ export function MCPRemoteServerMenu({
     })
 
     logEvent('tengu_claudeai_mcp_clear_auth_completed', {})
-    onComplete?.(`Disconnected from ${server.name}.`)
+    onComplete(`Disconnected from ${server.name}.`)
     setIsClaudeAIClearingAuth(false)
     setClaudeAIClearAuthUrl(null)
     setClaudeAIClearAuthBrowserOpened(false)
@@ -338,7 +338,7 @@ export function MCPRemoteServerMenu({
       onCancel()
     } catch (err) {
       const action = wasEnabled ? 'disable' : 'enable'
-      onComplete?.(
+      onComplete(
         `Failed to ${action} MCP server '${server.name}': ${errorMessage(err)}`,
       )
     }
@@ -392,15 +392,15 @@ export function MCPRemoteServerMenu({
           const message = isEffectivelyAuthenticated
             ? `Authentication successful. Reconnected to ${server.name}.`
             : `Authentication successful. Connected to ${server.name}.`
-          onComplete?.(message)
+          onComplete(message)
         } else if (result.client.type === 'needs-auth') {
-          onComplete?.(
+          onComplete(
             'Authentication successful, but server still requires authentication. You may need to manually restart Claude Code.',
           )
         } else {
           // result.client.type === 'failed'
           logMCPDebug(server.name, `Reconnection failed after authentication`)
-          onComplete?.(
+          onComplete(
             'Authentication successful, but server reconnection failed. You may need to manually restart Claude Code for the changes to take effect.',
           )
         }
@@ -470,7 +470,7 @@ export function MCPRemoteServerMenu({
         }
       })
 
-      onComplete?.(`Authentication cleared for ${server.name}.`)
+      onComplete(`Authentication cleared for ${server.name}.`)
     }
   }
 
@@ -879,14 +879,14 @@ export function MCPRemoteServerMenu({
                         server.name,
                         { hasHeadersHelper },
                       )
-                      onComplete?.(message)
+                      onComplete(message)
                     } catch (err) {
                       if (server.config.type === 'claudeai-proxy') {
                         logEvent('tengu_claudeai_mcp_reconnect', {
                           success: false,
                         })
                       }
-                      onComplete?.(handleReconnectError(err, server.name))
+                      onComplete(handleReconnectError(err, server.name))
                     } finally {
                       setIsReconnecting(false)
                     }

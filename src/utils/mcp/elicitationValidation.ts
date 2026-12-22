@@ -12,11 +12,9 @@ import {
   parseNaturalLanguageDateTime,
 } from './dateTimeParser.js'
 
-export type ValidationResult = {
-  value?: string | number | boolean
-  isValid: boolean
-  error?: string
-}
+export type ValidationResult =
+  | { isValid: true; value: string | number | boolean; error?: never }
+  | { isValid: false; value?: never; error: string }
 
 const STRING_FORMATS = {
   email: {

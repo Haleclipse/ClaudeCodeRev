@@ -16,20 +16,16 @@ export type PythonPackageManager = 'uvx' | 'pipx' | 'pip'
 /**
  * Result of attempting to install it2.
  */
-export type It2InstallResult = {
-  success: boolean
-  error?: string
-  packageManager?: PythonPackageManager
-}
+export type It2InstallResult =
+  | { success: true; error?: never; packageManager?: PythonPackageManager }
+  | { success: false; error: string; packageManager?: PythonPackageManager }
 
 /**
  * Result of verifying it2 setup.
  */
-export type It2VerifyResult = {
-  success: boolean
-  error?: string
-  needsPythonApiEnabled?: boolean
-}
+export type It2VerifyResult =
+  | { success: true; error?: never; needsPythonApiEnabled?: boolean }
+  | { success: false; error: string; needsPythonApiEnabled?: boolean }
 
 /**
  * Detects which Python package manager is available on the system.

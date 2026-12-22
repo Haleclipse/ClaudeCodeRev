@@ -60,7 +60,7 @@ type Props = {
   messages: Message[]
   onChangeIsUpdating: (isUpdating: boolean) => void
   ideSelection: IDESelection | undefined
-  mcpClients?: MCPServerConnection[]
+  mcpClients: MCPServerConnection[]
   isInputWrapped?: boolean
 }
 
@@ -238,7 +238,7 @@ function NotificationContent({
   onChangeIsUpdating,
 }: {
   ideSelection: IDESelection | undefined
-  mcpClients?: MCPServerConnection[]
+  mcpClients: MCPServerConnection[]
   notifications: {
     current: Notification | null
     queue: Notification[]

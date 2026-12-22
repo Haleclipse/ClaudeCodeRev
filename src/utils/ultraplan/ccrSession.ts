@@ -199,8 +199,8 @@ export type PollResult = {
 export async function pollForApprovedExitPlanMode(
   sessionId: string,
   timeoutMs: number,
-  onPhaseChange?: (phase: UltraplanPhase) => void,
-  shouldStop?: () => boolean,
+  onPhaseChange: (phase: UltraplanPhase) => void,
+  shouldStop: () => boolean,
 ): Promise<PollResult> {
   const deadline = Date.now() + timeoutMs
   const scanner = new ExitPlanModeScanner()
@@ -209,7 +209,7 @@ export async function pollForApprovedExitPlanMode(
   let lastPhase: UltraplanPhase = 'running'
 
   while (Date.now() < deadline) {
-    if (shouldStop?.()) {
+    if (shouldStop()) {
       throw new Error('poll stopped by caller')
     }
     let newEvents: SDKMessage[]
@@ -295,7 +295,7 @@ export async function pollForApprovedExitPlanMode(
     if (phase !== lastPhase) {
       logForDebugging(`[ultraplan] phase ${lastPhase} → ${phase}`)
       lastPhase = phase
-      onPhaseChange?.(phase)
+      onPhaseChange(phase)
     }
     await sleep(POLL_INTERVAL_MS)
   }

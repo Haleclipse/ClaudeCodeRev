@@ -228,12 +228,12 @@ function SetModelAndClose({
       try {
         // Don't use parseUserSpecifiedModel for non-aliases since it lowercases the input
         // and model names are case-sensitive
-        const { valid, error } = await validateModel(model)
+        const validation = await validateModel(model)
 
-        if (valid) {
+        if (validation.valid) {
           setModel(model)
         } else {
-          onDone(error || `Model '${model}' not found`, {
+          onDone(validation.error, {
             display: 'system',
           })
         }

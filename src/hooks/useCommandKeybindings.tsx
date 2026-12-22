@@ -26,7 +26,7 @@ type Props = {
     ]
   ) => void
   /** Set to false to disable command keybindings (e.g., when a dialog is open) */
-  isActive?: boolean
+  isActive: boolean
 }
 
 const NOOP_HELPERS: PromptInputHelpers = {
@@ -42,7 +42,7 @@ const NOOP_HELPERS: PromptInputHelpers = {
  */
 export function CommandKeybindingHandlers({
   onSubmit,
-  isActive = true,
+  isActive,
 }: Props): null {
   const keybindingContext = useOptionalKeybindingContext()
   const isModalOverlayActive = useIsModalOverlayActive()

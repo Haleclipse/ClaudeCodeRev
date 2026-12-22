@@ -179,12 +179,14 @@ export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
     return <ApplyAdvisorChoice choice="off" onDone={onDone} />
   }
   const resolvedModel = parseUserSpecifiedModel(arg)
-  const { valid, error } = await validateModel(resolvedModel)
-  if (!valid || !isValidAdvisorModel(resolvedModel)) {
+  const validation = await validateModel(resolvedModel)
+  if (!validation.valid) {
+    onDone(`Invalid advisor model: ${validation.error}`)
+    return null
+  }
+  if (!isValidAdvisorModel(resolvedModel)) {
     onDone(
-      error
-        ? `Invalid advisor model: ${error}`
-        : `${arg} cannot be used as an advisor. Valid options: ${ADVISOR_TIERS.join(', ')}, off`,
+      `${arg} cannot be used as an advisor. Valid options: ${ADVISOR_TIERS.join(', ')}, off`,
     )
     return null
   }

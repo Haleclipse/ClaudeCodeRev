@@ -44,13 +44,13 @@ import type { ViewState } from './types.js'
 type Props = {
   setViewState: (state: ViewState) => void
   error?: string | null
-  setError?: (error: string | null) => void
+  setError: (error: string | null) => void
   setResult: (result: string | null) => void
   exitState: {
     pending: boolean
     keyName: 'Ctrl-C' | 'Ctrl-D' | null
   }
-  onManageComplete?: () => void | Promise<void>
+  onManageComplete: () => void | Promise<void>
   targetMarketplace?: string
   action?: 'update' | 'remove'
 }
@@ -60,7 +60,7 @@ type MarketplaceState = {
   source: string
   lastUpdated?: string
   pluginCount?: number
-  installedPlugins?: LoadedPlugin[]
+  installedPlugins: LoadedPlugin[]
   pendingUpdate?: boolean
   pendingRemove?: boolean
   autoUpdate?: boolean
@@ -188,16 +188,14 @@ export function ManageMarketplaces({
               clearTimeout(menuTimerRef.current)
               setInternalView('details')
             }
-          } else if (setError) {
+          } else {
             setError(`Marketplace not found: ${targetMarketplace}`)
           }
         }
       } catch (err) {
-        if (setError) {
-          setError(
-            err instanceof Error ? err.message : 'Failed to load marketplaces',
-          )
-        }
+        setError(
+          err instanceof Error ? err.message : 'Failed to load marketplaces',
+        )
         setProcessError(
           err instanceof Error ? err.message : 'Failed to load marketplaces',
         )
@@ -243,7 +241,7 @@ export function ManageMarketplaces({
         // Handle remove
         if (state.pendingRemove) {
           // First uninstall all plugins from this marketplace
-          if (state.installedPlugins && state.installedPlugins.length > 0) {
+          if (state.installedPlugins.length > 0) {
             const newEnabledPlugins = { ...settings?.enabledPlugins }
             for (const plugin of state.installedPlugins) {
               const pluginId = createPluginId(plugin.name, state.name)
@@ -262,7 +260,7 @@ export function ManageMarketplaces({
           logEvent('tengu_marketplace_removed', {
             marketplace_name:
               state.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            plugins_uninstalled: state.installedPlugins?.length || 0,
+            plugins_uninstalled: state.installedPlugins.length,
           })
           continue
         }
@@ -303,9 +301,7 @@ export function ManageMarketplaces({
       clearAllCaches()
 
       // Call completion callback
-      if (onManageComplete) {
-        await onManageComplete()
-      }
+      await onManageComplete()
       if (!isMountedRef.current) return
 
       // Reload marketplace data to show updated timestamps
@@ -393,9 +389,7 @@ export function ManageMarketplaces({
       const errorMsg = errorMessage(err)
       if (!isMountedRef.current) return
       setProcessError(errorMsg)
-      if (setError) {
-        setError(errorMsg)
-      }
+      setError(errorMsg)
     } finally {
       if (isMountedRef.current) {
         setIsProcessing(false)
@@ -693,7 +687,7 @@ export function ManageMarketplaces({
 
   // Show confirmation dialog
   if (internalView === 'confirm-remove' && selectedMarketplace) {
-    const pluginCount = selectedMarketplace.installedPlugins?.length || 0
+    const pluginCount = selectedMarketplace.installedPlugins.length
     return (
       <Box
         flexDirection="column"
@@ -713,16 +707,15 @@ export function ManageMarketplaces({
               </Text>
             </Box>
           )}
-          {selectedMarketplace.installedPlugins &&
-            selectedMarketplace.installedPlugins.length > 0 && (
-              <Box flexDirection="column" marginTop={1} marginLeft={2}>
-                {selectedMarketplace.installedPlugins.map(plugin => (
-                  <Text key={plugin.name} dimColor>
-                    • {plugin.name}
-                  </Text>
-                ))}
-              </Box>
-            )}
+          {selectedMarketplace.installedPlugins.length > 0 && (
+            <Box flexDirection="column" marginTop={1} marginLeft={2}>
+              {selectedMarketplace.installedPlugins.map(plugin => (
+                <Text key={plugin.name} dimColor>
+                  • {plugin.name}
+                </Text>
+              ))}
+            </Box>
+          )}
           <Box marginTop={1}>
             <Text>
               Press <Text bold>y</Text> to confirm or <Text bold>n</Text> to
@@ -754,26 +747,25 @@ export function ManageMarketplaces({
         </Box>
 
         {/* Installed plugins section */}
-        {selectedMarketplace.installedPlugins &&
-          selectedMarketplace.installedPlugins.length > 0 && (
-            <Box flexDirection="column" marginTop={1}>
-              <Text bold>
-                Installed plugins ({selectedMarketplace.installedPlugins.length}
-                ):
-              </Text>
-              <Box flexDirection="column" marginLeft={1}>
-                {selectedMarketplace.installedPlugins.map(plugin => (
-                  <Box key={plugin.name} flexDirection="row" gap={1}>
-                    <Text>{figures.bullet}</Text>
-                    <Box flexDirection="column">
-                      <Text>{plugin.name}</Text>
-                      <Text dimColor>{plugin.manifest.description}</Text>
-                    </Box>
+        {selectedMarketplace.installedPlugins.length > 0 && (
+          <Box flexDirection="column" marginTop={1}>
+            <Text bold>
+              Installed plugins ({selectedMarketplace.installedPlugins.length}
+              ):
+            </Text>
+            <Box flexDirection="column" marginLeft={1}>
+              {selectedMarketplace.installedPlugins.map(plugin => (
+                <Box key={plugin.name} flexDirection="row" gap={1}>
+                  <Text>{figures.bullet}</Text>
+                  <Box flexDirection="column">
+                    <Text>{plugin.name}</Text>
+                    <Text dimColor>{plugin.manifest.description}</Text>
                   </Box>
-                ))}
-              </Box>
+                </Box>
+              ))}
             </Box>
-          )}
+          </Box>
+        )}
 
         {/* Processing indicator */}
         {isUpdating && (
@@ -919,10 +911,9 @@ export function ManageMarketplaces({
                   {state.pluginCount !== undefined && (
                     <>{state.pluginCount} available</>
                   )}
-                  {state.installedPlugins &&
-                    state.installedPlugins.length > 0 && (
-                      <> • {state.installedPlugins.length} installed</>
-                    )}
+                  {state.installedPlugins.length > 0 && (
+                    <> • {state.installedPlugins.length} installed</>
+                  )}
                   {state.lastUpdated && (
                     <>
                       {' '}

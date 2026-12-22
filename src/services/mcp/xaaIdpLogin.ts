@@ -69,7 +69,7 @@ export type IdpLoginOptions = {
    */
   callbackPort?: number
   /** Called with the authorization URL before (or instead of) opening the browser */
-  onAuthorizationUrl?: (url: string) => void
+  onAuthorizationUrl: (url: string) => void
   /** If true, don't auto-open the browser — just call onAuthorizationUrl */
   skipBrowserOpen?: boolean
   abortSignal?: AbortSignal
@@ -417,7 +417,7 @@ export async function acquireIdpIdToken(
   const state = randomBytes(32).toString('base64url')
   const clientInformation: OAuthClientInformation = {
     client_id: idpClientId,
-    ...(opts.idpClientSecret ? { client_secret: opts.idpClientSecret } : {}),
+    ...(opts.idpClientSecret && { client_secret: opts.idpClientSecret }),
   }
 
   const { authorizationUrl, codeVerifier } = await startAuthorization(
@@ -440,9 +440,7 @@ export async function acquireIdpIdToken(
     state,
     opts.abortSignal,
     () => {
-      if (opts.onAuthorizationUrl) {
-        opts.onAuthorizationUrl(authorizationUrl.toString())
-      }
+      opts.onAuthorizationUrl(authorizationUrl.toString())
       if (!opts.skipBrowserOpen) {
         logMCPDebug('xaa', `Opening browser to IdP authorization endpoint`)
         void openBrowser(authorizationUrl.toString())

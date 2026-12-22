@@ -19,7 +19,7 @@ const validModelCache = new Map<string, boolean>()
  */
 export async function validateModel(
   model: string,
-): Promise<{ valid: boolean; error?: string }> {
+): Promise<{ valid: true; error?: never } | { valid: false; error: string }> {
   const normalizedModel = model.trim()
 
   // Empty model is invalid
@@ -84,7 +84,7 @@ export async function validateModel(
 function handleValidationError(
   error: unknown,
   modelName: string,
-): { valid: boolean; error: string } {
+): { valid: false; error: string } {
   // NotFoundError (404) means the model doesn't exist
   if (error instanceof NotFoundError) {
     const fallback = get3PFallbackSuggestion(modelName)

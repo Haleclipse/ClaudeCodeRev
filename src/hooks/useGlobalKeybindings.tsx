@@ -24,8 +24,8 @@ type Props = {
   showAllInTranscript: boolean
   setShowAllInTranscript: React.Dispatch<React.SetStateAction<boolean>>
   messageCount: number
-  onEnterTranscript?: () => void
-  onExitTranscript?: () => void
+  onEnterTranscript: () => void
+  onExitTranscript: () => void
   virtualScrollActive?: boolean
   searchBarOpen?: boolean
 }
@@ -123,10 +123,9 @@ export function GlobalKeybindingHandlers({
     })
     setScreen(s => (s === 'transcript' ? 'prompt' : 'transcript'))
     setShowAllInTranscript(false)
-    if (isEnteringTranscript && onEnterTranscript) {
+    if (isEnteringTranscript) {
       onEnterTranscript()
-    }
-    if (!isEnteringTranscript && onExitTranscript) {
+    } else {
       onExitTranscript()
     }
   }, [
@@ -158,9 +157,7 @@ export function GlobalKeybindingHandlers({
     })
     setScreen('prompt')
     setShowAllInTranscript(false)
-    if (onExitTranscript) {
-      onExitTranscript()
-    }
+    onExitTranscript()
   }, [
     setScreen,
     showAllInTranscript,

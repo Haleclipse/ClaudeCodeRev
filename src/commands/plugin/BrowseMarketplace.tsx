@@ -59,7 +59,7 @@ type Props = {
   result: string | null
   setResult: (result: string | null) => void
   setViewState: (state: ParentViewState) => void
-  onInstallComplete?: () => void | Promise<void>
+  onInstallComplete: () => void | Promise<void>
   targetMarketplace?: string
   targetPlugin?: string
 }
@@ -450,9 +450,7 @@ export function BrowseMarketplace({
 
     // Handle completion callback and navigation
     if (successCount > 0) {
-      if (onInstallComplete) {
-        await onInstallComplete()
-      }
+      await onInstallComplete()
     }
 
     setParentViewState({ type: 'menu' })
@@ -486,9 +484,7 @@ export function BrowseMarketplace({
         return
       }
       setResult(result.message)
-      if (onInstallComplete) {
-        await onInstallComplete()
-      }
+      await onInstallComplete()
       setParentViewState({ type: 'menu' })
     } else {
       setIsInstalling(false)
@@ -644,9 +640,7 @@ export function BrowseMarketplace({
     const { plugin, pluginId, depNote } = viewState
     function finish(msg: string): void {
       setResult(msg)
-      if (onInstallComplete) {
-        void onInstallComplete()
-      }
+      void onInstallComplete()
       setParentViewState({ type: 'menu' })
     }
     return (

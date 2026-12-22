@@ -19,7 +19,7 @@ import type { AgentMcpServerInfo } from './types.js'
 type Props = {
   agentServer: AgentMcpServerInfo
   onCancel: () => void
-  onComplete?: (
+  onComplete: (
     result?: string,
     options?: { display?: CommandResultDisplay },
   ) => void
@@ -85,7 +85,7 @@ export function MCPAgentServerMenu({
         controller.signal,
       )
 
-      onComplete?.(
+      onComplete(
         `Authentication successful for ${agentServer.name}. The server will connect when the agent runs.`,
       )
     } catch (err) {

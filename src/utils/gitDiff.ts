@@ -24,7 +24,7 @@ export type PerFileStats = {
   added: number
   removed: number
   isBinary: boolean
-  isUntracked?: boolean
+  isUntracked: boolean
 }
 
 export type GitDiffResult = {
@@ -175,6 +175,7 @@ export function parseGitNumstat(stdout: string): NumstatResult {
         added: fileAdded,
         removed: fileRemoved,
         isBinary,
+        isUntracked: false,
       })
     }
   }

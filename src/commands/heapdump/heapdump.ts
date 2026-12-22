@@ -6,17 +6,19 @@ import {
 export async function call(): Promise<{ type: 'text'; value: string }> {
   const result = await performHeapDump()
 
-  if (!result.success || !result.heapPath || !result.diagPath) {
+  if (!result.success) {
     return {
       type: 'text',
       value: `Failed to create heap dump: ${result.error}`,
     }
   }
 
-  const lines = [result.heapPath, result.diagPath]
-  if (result.diagnostics) {
-    lines.push('', formatDiagnosticsSummary(result.diagnostics))
-  }
+  const lines = [
+    result.heapPath,
+    result.diagPath,
+    '',
+    formatDiagnosticsSummary(result.diagnostics),
+  ]
   lines.push(
     '',
     'Open the .heapsnapshot in Chrome DevTools → Memory → Load to inspect retainers.',

@@ -140,7 +140,7 @@ function logApprovalEvent(
     case 'hook':
       logEvent('tengu_tool_use_granted_by_permission_hook', {
         ...baseMetadata(messageId, tool.name, waitMs),
-        permanent: source.permanent ?? false,
+        permanent: source.permanent,
       })
       break
     default:

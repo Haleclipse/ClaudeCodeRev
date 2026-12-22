@@ -145,7 +145,7 @@ type VoiceState = 'idle' | 'recording' | 'processing'
 
 type UseVoiceOptions = {
   onTranscript: (text: string) => void
-  onError?: (message: string) => void
+  onError: (message: string) => void
   enabled: boolean
   focusMode: boolean
   /** 'hold' (hold-to-talk) or 'tap' (tap to start, tap to stop + submit) */
@@ -523,16 +523,16 @@ export function useVoice({
           if (!wsConnected) {
             // WS never connected → audio never reached backend. Not a silent
             // drop; a connection failure (slow OAuth refresh, network, etc).
-            onErrorRef.current?.(
+            onErrorRef.current(
               'Voice connection failed. Check your network and try again.',
             )
           } else if (!hadAudioSignal) {
             // Distinguish silent mic (capture issue) from speech not recognized.
-            onErrorRef.current?.(
+            onErrorRef.current(
               'No audio detected from microphone. Check that the correct input device is selected and that Claude Code has microphone access.',
             )
           } else {
-            onErrorRef.current?.('No speech detected.')
+            onErrorRef.current('No speech detected.')
           }
         }
 
@@ -665,7 +665,7 @@ export function useVoice({
   // ── Start a new recording session (voice_stream connect + audio) ──
   async function startRecordingSession(): Promise<void> {
     if (!voiceModule) {
-      onErrorRef.current?.(
+      onErrorRef.current(
         'Voice module not loaded yet. Try again in a moment.',
       )
       return
@@ -696,7 +696,7 @@ export function useVoice({
       logForDebugging(
         `[voice] Recording not available: ${availability.reason ?? 'unknown'}`,
       )
-      onErrorRef.current?.(
+      onErrorRef.current(
         availability.reason ?? 'Audio recording is not available.',
       )
       cleanup()
@@ -765,7 +765,7 @@ export function useVoice({
 
     if (!started) {
       logError(new Error('[voice] Recording failed — no audio tool found'))
-      onErrorRef.current?.(
+      onErrorRef.current(
         'Failed to start audio capture. Check that your microphone is accessible.',
       )
       cleanup()
@@ -927,7 +927,7 @@ export function useVoice({
             // (ws fires error then close 1006) is swallowed above.
             attemptGenRef.current++
             logError(new Error(`[voice] voice_stream error: ${error}`))
-            onErrorRef.current?.(`Voice stream error: ${error}`)
+            onErrorRef.current(`Voice stream error: ${error}`)
             // Clear the audio buffer on error to avoid memory leaks
             audioBuffer.length = 0
             focusTriggeredRef.current = false
@@ -1020,7 +1020,7 @@ export function useVoice({
           logForDebugging(
             '[voice] Failed to connect to voice_stream (no OAuth token?)',
           )
-          onErrorRef.current?.(
+          onErrorRef.current(
             'Voice mode requires a Claude.ai account. Please run /login to sign in.',
           )
           // Clear the audio buffer on failure

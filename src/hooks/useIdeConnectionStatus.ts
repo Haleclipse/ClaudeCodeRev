@@ -9,10 +9,10 @@ type IdeConnectionResult = {
 }
 
 export function useIdeConnectionStatus(
-  mcpClients?: MCPServerConnection[],
+  mcpClients: MCPServerConnection[],
 ): IdeConnectionResult {
   return useMemo(() => {
-    const ideClient = mcpClients?.find(client => client.name === 'ide')
+    const ideClient = mcpClients.find(client => client.name === 'ide')
     if (!ideClient) {
       return { status: null, ideName: null }
     }

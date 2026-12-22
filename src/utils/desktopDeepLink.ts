@@ -203,11 +203,10 @@ async function openDeepLink(deepLinkUrl: string): Promise<boolean> {
  * Build and open a deep link to resume the current session in Claude Desktop.
  * Returns an object with success status and any error message.
  */
-export async function openCurrentSessionInDesktop(): Promise<{
-  success: boolean
-  error?: string
-  deepLinkUrl?: string
-}> {
+export async function openCurrentSessionInDesktop(): Promise<
+  | { success: true; error?: never; deepLinkUrl: string }
+  | { success: false; error: string; deepLinkUrl?: string }
+> {
   const sessionId = getSessionId()
 
   // Check that Desktop is installed and new enough to resume CLI sessions

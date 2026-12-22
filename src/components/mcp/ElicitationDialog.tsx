@@ -189,7 +189,7 @@ function ElicitationFormDialog({
           String(propSchema.default),
           propSchema,
         )
-        if (!validation.isValid && validation.error) {
+        if (!validation.isValid) {
           initialErrors[propName] = validation.error
         }
       }

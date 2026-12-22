@@ -79,8 +79,8 @@ export function useArrowKeyHistory(
   ) => void,
   currentInput: string,
   pastedContents: Record<number, PastedContent>,
-  setCursorOffset?: (offset: number) => void,
-  currentMode?: HistoryMode,
+  setCursorOffset: ((offset: number) => void) | undefined,
+  currentMode: HistoryMode,
 ): {
   historyIndex: number
   setHistoryIndex: (index: number) => void
@@ -91,7 +91,7 @@ export function useArrowKeyHistory(
 } {
   const [historyIndex, setHistoryIndex] = useState(0)
   const [lastShownHistoryEntry, setLastShownHistoryEntry] = useState<
-    (HistoryEntry & { mode?: HistoryMode }) | undefined
+    (HistoryEntry & { mode: HistoryMode }) | undefined
   >(undefined)
   const hasShownSearchHintRef = useRef(false)
   const { addNotification, removeNotification } = useNotifications()
@@ -244,17 +244,12 @@ export function useArrowKeyHistory(
       historyIndexRef.current = 0
       setHistoryIndex(0)
       if (lastShownHistoryEntry) {
-        // Restore the draft with its saved mode if available
-        const savedMode = lastShownHistoryEntry.mode
-        if (savedMode) {
-          setInputWithCursor(
-            lastShownHistoryEntry.display,
-            savedMode,
-            lastShownHistoryEntry.pastedContents ?? {},
-          )
-        } else {
-          updateInput(lastShownHistoryEntry)
-        }
+        // Restore the draft with its saved mode
+        setInputWithCursor(
+          lastShownHistoryEntry.display,
+          lastShownHistoryEntry.mode,
+          lastShownHistoryEntry.pastedContents ?? {},
+        )
       } else {
         // When in filtered mode, stay in that mode when clearing input
         setInputWithCursor('', initialModeFilterRef.current ?? 'prompt', {})

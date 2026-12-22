@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { getLastInteractionTime } from '../bootstrap/state.js'
-import { fetchPrStatus, type PrReviewState } from '../utils/ghPrStatus.js'
+import { fetchPrStatus, type PrStatus } from '../utils/ghPrStatus.js'
 
 const POLL_INTERVAL_MS = 60_000
 const SLOW_GH_THRESHOLD_MS = 4_000
 const IDLE_STOP_MS = 60 * 60_000 // stop polling after 60 min idle
 
 export type PrStatusState = {
-  number: number | null
-  url: string | null
-  reviewState: PrReviewState | null
+  pr: PrStatus | null
   lastUpdated: number
 }
 
 const INITIAL_STATE: PrStatusState = {
-  number: null,
-  url: null,
-  reviewState: null,
+  pr: null,
   lastUpdated: 0,
 }
 
@@ -63,17 +59,13 @@ export function usePrStatus(isLoading: boolean, enabled = true): PrStatusState {
       lastFetchRef.current = start
 
       setPrStatus(prev => {
-        const newNumber = result?.number ?? null
-        const newReviewState = result?.reviewState ?? null
-        if (prev.number === newNumber && prev.reviewState === newReviewState) {
+        if (
+          prev.pr?.number === result?.number &&
+          prev.pr?.reviewState === result?.reviewState
+        ) {
           return prev
         }
-        return {
-          number: newNumber,
-          url: result?.url ?? null,
-          reviewState: newReviewState,
-          lastUpdated: Date.now(),
-        }
+        return { pr: result, lastUpdated: Date.now() }
       })
 
       if (Date.now() - start > SLOW_GH_THRESHOLD_MS) {

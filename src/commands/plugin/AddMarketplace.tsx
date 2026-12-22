@@ -30,7 +30,7 @@ type Props = {
   result: string | null
   setResult: (result: string | null) => void
   setViewState: (state: ViewState) => void
-  onAddComplete?: () => void | Promise<void>
+  onAddComplete: () => void | Promise<void>
   cliMode?: boolean
 }
 
@@ -97,9 +97,7 @@ export function AddMarketplace({
           sourceType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
 
-      if (onAddComplete) {
-        await onAddComplete()
-      }
+      await onAddComplete()
 
       setProgressMessage('')
       setLoading(false)

@@ -51,7 +51,7 @@ export type ReadFileRangeResult = {
   readBytes: number
   mtimeMs: number
   /** true when output was clipped to maxBytes under truncate mode */
-  truncatedByBytes?: boolean
+  truncatedByBytes: boolean
 }
 
 export class FileTooLargeError extends Error {
@@ -158,6 +158,7 @@ function readFileInRangeFast(
       totalBytes: size,
       readBytes: Buffer.byteLength(whole, 'utf8'),
       mtimeMs,
+      truncatedByBytes: false,
     }
   }
 
@@ -208,16 +209,15 @@ function readFileInRangeFast(
   lineIndex++
 
   const content = selectedLines.join('\n')
-  const result: ReadFileRangeResult = {
+  return {
     content,
     lineCount: selectedLines.length,
     totalLines: lineIndex,
     totalBytes: size,
     readBytes: Buffer.byteLength(content, 'utf8'),
     mtimeMs,
+    truncatedByBytes,
   }
-  if (truncatedByBytes) result.truncatedByBytes = true
-  return result
 }
 
 // ---------------------------------------------------------------------------
@@ -356,16 +356,15 @@ function streamOnEnd(this: StreamState): void {
   const content = this.selectedLines.join('\n')
   const truncated = this.truncatedByBytes
   this.mtimeReady.then(mtimeMs => {
-    const result: ReadFileRangeResult = {
+    this.resolve({
       content,
       lineCount: this.selectedLines.length,
       totalLines: this.currentLineIndex,
       totalBytes: this.totalBytesRead,
       readBytes: Buffer.byteLength(content, 'utf8'),
       mtimeMs,
-    }
-    if (truncated) result.truncatedByBytes = true
-    this.resolve(result)
+      truncatedByBytes: truncated,
+    })
   })
 }
 

@@ -167,9 +167,9 @@ type Props = {
     selectedSuggestion: number
     commandArgumentHint?: string
   }
-  suppressSuggestions?: boolean
+  suppressSuggestions: boolean
   markAccepted: () => void
-  onModeChange?: (mode: PromptInputMode) => void
+  onModeChange: (mode: PromptInputMode) => void
   sessionEnvVars?: Map<string, string>
 }
 
@@ -475,7 +475,7 @@ export function useTypeahead({
   agents,
   setSuggestionsState,
   suggestionsState: { suggestions, selectedSuggestion, commandArgumentHint },
-  suppressSuggestions = false,
+  suppressSuggestions,
   markAccepted,
   onModeChange,
   sessionEnvVars,
@@ -1838,7 +1838,7 @@ export function useTypeahead({
 
   function acceptSuggestionText(text: string): void {
     const detectedMode = getModeFromInput(text)
-    if (detectedMode !== 'prompt' && onModeChange) {
+    if (detectedMode !== 'prompt') {
       onModeChange(detectedMode)
       const stripped = getValueFromInput(text)
       onInputChange(stripped)

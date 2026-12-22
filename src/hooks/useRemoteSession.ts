@@ -45,14 +45,14 @@ type UseRemoteSessionProps = {
   config: RemoteSessionConfig | undefined
   setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>
   setIsLoading: (loading: boolean) => void
-  onInit?: (slashCommands: string[]) => void
+  onInit: (slashCommands: string[]) => void
   setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
   tools: Tool[]
-  setStreamingToolUses?: React.Dispatch<
+  setStreamingToolUses: React.Dispatch<
     React.SetStateAction<StreamingToolUse[]>
   >
-  setStreamMode?: React.Dispatch<React.SetStateAction<SpinnerMode>>
-  setInProgressToolUseIDs?: (action: InProgressToolUseIDsAction) => void
+  setStreamMode: React.Dispatch<React.SetStateAction<SpinnerMode>>
+  setInProgressToolUseIDs: (action: InProgressToolUseIDsAction) => void
   recordApiMetricsEvent?: (metrics: ApiMetricsEvent) => void
 }
 
@@ -163,7 +163,7 @@ export function useRemoteSession({
         isCompactingRef.current = false
         runningTaskIdsRef.current.clear()
         writeTaskCount()
-        setInProgressToolUseIDs?.({ action: 'clear' })
+        setInProgressToolUseIDs({ action: 'clear' })
       }
       return
     }
@@ -210,11 +210,7 @@ export function useRemoteSession({
           return
         }
         // Handle init message - extract available slash commands
-        if (
-          sdkMessage.type === 'system' &&
-          sdkMessage.subtype === 'init' &&
-          onInit
-        ) {
+        if (sdkMessage.type === 'system' && sdkMessage.subtype === 'init') {
           logForDebugging(
             `[useRemoteSession] Init received with ${sdkMessage.slash_commands.length} slash commands`,
           )
@@ -271,7 +267,7 @@ export function useRemoteSession({
         // delete would never fire post-conversion. Mirrors the add site below
         // and inProcessRunner.ts; without this the set grows unbounded for the
         // session lifetime (BQ: CCR cohort shows 5.2x higher RSS slope).
-        if (setInProgressToolUseIDs && sdkMessage.type === 'user') {
+        if (sdkMessage.type === 'user') {
           const content = sdkMessage.message?.content
           if (Array.isArray(content)) {
             const resultIds: string[] = []
@@ -300,16 +296,13 @@ export function useRemoteSession({
         if (converted.type === 'message') {
           // When we receive a complete message, clear streaming tool uses
           // since the complete message replaces the partial streaming state
-          setStreamingToolUses?.(prev => (prev.length > 0 ? [] : prev))
+          setStreamingToolUses(prev => (prev.length > 0 ? [] : prev))
 
           // Mark tool_use blocks as in-progress so the UI shows the correct
           // spinner state instead of "Waiting…" (queued). In local sessions,
           // toolOrchestration.ts handles this, but remote sessions receive
           // pre-built assistant messages without running local tool execution.
-          if (
-            setInProgressToolUseIDs &&
-            converted.message.type === 'assistant'
-          ) {
+          if (converted.message.type === 'assistant') {
             const toolUseIds = converted.message.message.content
               .filter(block => block.type === 'tool_use')
               .map(block => block.id)
@@ -323,24 +316,18 @@ export function useRemoteSession({
           // working (tool use loops). Loading stops only on session end or permission request.
         } else if (converted.type === 'stream_event') {
           // Process streaming events to update UI in real-time
-          if (setStreamingToolUses && setStreamMode) {
-            handleMessageFromStream(
-              converted.event,
-              message => setMessages(prev => [...prev, message]),
-              () => {
-                // No-op for response length - remote sessions don't track this
-              },
-              setStreamMode,
-              setStreamingToolUses,
-              undefined,
-              undefined,
-              recordApiMetricsEvent,
-            )
-          } else {
-            logForDebugging(
-              `[useRemoteSession] Stream event received but streaming callbacks not provided`,
-            )
-          }
+          handleMessageFromStream(
+            converted.event,
+            message => setMessages(prev => [...prev, message]),
+            () => {
+              // No-op for response length - remote sessions don't track this
+            },
+            setStreamMode,
+            setStreamingToolUses,
+            undefined,
+            undefined,
+            recordApiMetricsEvent,
+          )
         }
         // 'ignored' messages are silently dropped
       },
@@ -444,7 +431,7 @@ export function useRemoteSession({
         writeTaskCount()
         // Same for tool_use IDs: missed tool_result during the gap would
         // leave stale spinner state forever.
-        setInProgressToolUseIDs?.({ action: 'clear' })
+        setInProgressToolUseIDs({ action: 'clear' })
       },
       onDisconnected: () => {
         logForDebugging('[useRemoteSession] Disconnected')
@@ -452,7 +439,7 @@ export function useRemoteSession({
         setIsLoading(false)
         runningTaskIdsRef.current.clear()
         writeTaskCount()
-        setInProgressToolUseIDs?.({ action: 'clear' })
+        setInProgressToolUseIDs({ action: 'clear' })
       },
       onError: error => {
         logForDebugging(`[useRemoteSession] Error: ${error.message}`)

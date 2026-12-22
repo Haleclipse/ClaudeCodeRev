@@ -18,7 +18,6 @@ export type VerificationStatus =
 export type ApiKeyVerificationResult = {
   status: VerificationStatus
   reverify: () => Promise<void>
-  error: Error | null
 }
 
 export function useApiKeyVerification(): ApiKeyVerificationResult {
@@ -38,7 +37,6 @@ export function useApiKeyVerification(): ApiKeyVerificationResult {
     }
     return 'missing'
   })
-  const [error, setError] = useState<Error | null>(null)
 
   const verify = useCallback(async (): Promise<void> => {
     if (!isAnthropicAuthEnabled() || isClaudeAISubscriber()) {
@@ -52,7 +50,6 @@ export function useApiKeyVerification(): ApiKeyVerificationResult {
     if (!apiKey) {
       if (source === 'apiKeyHelper') {
         setStatus('error')
-        setError(new Error('API key helper did not return a valid key'))
         return
       }
       const newStatus = 'missing'
@@ -65,11 +62,8 @@ export function useApiKeyVerification(): ApiKeyVerificationResult {
       const newStatus = isValid ? 'valid' : 'invalid'
       setStatus(newStatus)
       return
-    } catch (error) {
+    } catch {
       // This happens when there an error response from the API but it's not an invalid API key error
-      // In this case, we still mark the API key as invalid - but we also log the error so we can
-      // display it to the user to be more helpful
-      setError(error as Error)
       const newStatus = 'error'
       setStatus(newStatus)
       return
@@ -79,6 +73,5 @@ export function useApiKeyVerification(): ApiKeyVerificationResult {
   return {
     status,
     reverify: verify,
-    error,
   }
 }
