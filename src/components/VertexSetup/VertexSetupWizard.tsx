@@ -1,4 +1,4 @@
-import React, { type ReactNode, useRef } from 'react'
+import React, { type ReactNode, useRef, useState } from 'react'
 import { WizardProvider } from '../wizard/index.js'
 import { AuthMethodStep } from './AuthMethodStep.js'
 import { ConfirmStep } from './ConfirmStep.js'
@@ -19,7 +19,7 @@ export function VertexSetupWizard({ onComplete, onCancel }: Props): ReactNode {
   onCompleteRef.current = onComplete
 
   // Step order must match VERTEX_STEP.
-  const [steps] = React.useState(() => [
+  const [steps] = useState(() => [
     AuthMethodStep,
     ServiceAccountStep,
     ProjectStep,

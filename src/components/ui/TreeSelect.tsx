@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box } from '../../ink.js'
 import { type OptionWithDescription, Select } from '../CustomSelect/select.js'
@@ -127,18 +127,18 @@ export function TreeSelect<T>({
   onUpFromFirstItem,
 }: TreeSelectProps<T>): React.ReactNode {
   // Track which nodes are expanded (internal state if not controlled externally)
-  const [internalExpandedIds, setInternalExpandedIds] = React.useState<
+  const [internalExpandedIds, setInternalExpandedIds] = useState<
     Set<string | number>
   >(new Set())
 
   // Track if we're programmatically setting focus to avoid infinite loops
-  const isProgrammaticFocusRef = React.useRef(false)
+  const isProgrammaticFocusRef = useRef(false)
 
   // Track last focused ID to prevent duplicate focus calls
-  const lastFocusedIdRef = React.useRef<string | number | null>(null)
+  const lastFocusedIdRef = useRef<string | number | null>(null)
 
   // Determine if a node is expanded (use external function if provided, otherwise use internal state)
-  const isExpanded = React.useCallback(
+  const isExpanded = useCallback(
     (nodeId: string | number): boolean => {
       if (isNodeExpanded) {
         return isNodeExpanded(nodeId)
@@ -149,7 +149,7 @@ export function TreeSelect<T>({
   )
 
   // Flatten the tree into a linear list for the Select component
-  const flattenedNodes = React.useMemo((): FlattenedNode<T>[] => {
+  const flattenedNodes = useMemo((): FlattenedNode<T>[] => {
     const result: FlattenedNode<T>[] = []
 
     function traverse(
@@ -184,11 +184,11 @@ export function TreeSelect<T>({
   }, [nodes, isExpanded])
 
   // Default prefix functions
-  const defaultGetParentPrefix = React.useCallback(
+  const defaultGetParentPrefix = useCallback(
     (isExpanded: boolean): string => (isExpanded ? '▼ ' : '▶ '),
     [],
   )
-  const defaultGetChildPrefix = React.useCallback(
+  const defaultGetChildPrefix = useCallback(
     (_depth: number): string => '  ▸ ',
     [],
   )
@@ -197,7 +197,7 @@ export function TreeSelect<T>({
   const childPrefixFn = getChildPrefix ?? defaultGetChildPrefix
 
   // Build the label with appropriate prefixes based on tree position
-  const buildLabel = React.useCallback(
+  const buildLabel = useCallback(
     (flatNode: FlattenedNode<T>): string => {
       let prefix = ''
 
@@ -215,7 +215,7 @@ export function TreeSelect<T>({
   )
 
   // Convert flattened nodes to Select options
-  const options = React.useMemo((): OptionWithDescription<
+  const options = useMemo((): OptionWithDescription<
     string | number
   >[] => {
     return flattenedNodes.map(flatNode => ({
@@ -227,14 +227,14 @@ export function TreeSelect<T>({
   }, [flattenedNodes, buildLabel])
 
   // Map from node ID to the actual node for quick lookup
-  const nodeMap = React.useMemo(() => {
+  const nodeMap = useMemo(() => {
     const map = new Map<string | number, TreeNode<T>>()
     flattenedNodes.forEach(fn => map.set(fn.node.id, fn.node))
     return map
   }, [flattenedNodes])
 
   // Find the flattened node by ID
-  const findFlattenedNode = React.useCallback(
+  const findFlattenedNode = useCallback(
     (nodeId: string | number): FlattenedNode<T> | undefined => {
       return flattenedNodes.find(fn => fn.node.id === nodeId)
     },
@@ -242,7 +242,7 @@ export function TreeSelect<T>({
   )
 
   // Handle expand/collapse
-  const toggleExpand = React.useCallback(
+  const toggleExpand = useCallback(
     (nodeId: string | number, shouldExpand: boolean) => {
       const flatNode = findFlattenedNode(nodeId)
       if (!flatNode || !flatNode.hasChildren) return
@@ -301,7 +301,7 @@ export function TreeSelect<T>({
   }
 
   // Handle selection
-  const handleChange = React.useCallback(
+  const handleChange = useCallback(
     (nodeId: string | number) => {
       const node = nodeMap.get(nodeId)
       if (!node) return
@@ -313,7 +313,7 @@ export function TreeSelect<T>({
   )
 
   // Handle focus changes
-  const handleFocus = React.useCallback(
+  const handleFocus = useCallback(
     (nodeId: string | number) => {
       // Skip if this is a programmatic focus change
       if (isProgrammaticFocusRef.current) {

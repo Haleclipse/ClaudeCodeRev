@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useContext, useMemo } from 'react'
 import { Box } from '../ink.js'
 
 type QueuedMessageContextValue = {
@@ -13,7 +14,7 @@ const QueuedMessageContext = React.createContext<
 >(undefined)
 
 export function useQueuedMessage(): QueuedMessageContextValue | undefined {
-  return React.useContext(QueuedMessageContext)
+  return useContext(QueuedMessageContext)
 }
 
 const PADDING_X = 2
@@ -32,7 +33,7 @@ export function QueuedMessageProvider({
   // Brief mode already indents via paddingLeft in HighlightedThinkingText /
   // BriefTool UI — adding paddingX here would double-indent the queue.
   const padding = useBriefLayout ? 0 : PADDING_X
-  const value = React.useMemo(
+  const value = useMemo(
     () => ({ isQueued: true, isFirst, paddingWidth: padding * 2 }),
     [isFirst, padding],
   )

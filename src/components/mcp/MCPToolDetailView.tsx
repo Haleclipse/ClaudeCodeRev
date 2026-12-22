@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Box, Text } from '../../ink.js'
 import {
   extractMcpToolDisplayName,
@@ -21,7 +21,7 @@ export function MCPToolDetailView({
   server,
   onBack,
 }: Props): React.ReactNode {
-  const [toolDescription, setToolDescription] = React.useState<string>('')
+  const [toolDescription, setToolDescription] = useState<string>('')
 
   const toolName = getMcpDisplayName(tool.name, server.name)
   const fullDisplayName = tool.userFacingName
@@ -33,7 +33,7 @@ export function MCPToolDetailView({
   const isDestructive = tool.isDestructive?.({}) ?? false
   const isOpenWorld = tool.isOpenWorld?.({}) ?? false
 
-  React.useEffect(() => {
+  useEffect(() => {
     async function loadDescription() {
       try {
         const desc = await tool.description(

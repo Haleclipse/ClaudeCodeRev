@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { Box, Link, Text } from '../ink.js'
 import type { ExternalClaudeMdInclude } from '../utils/claudemd.js'
@@ -17,7 +17,7 @@ export function ClaudeMdExternalIncludesDialog({
   isStandaloneDialog,
   externalIncludes,
 }: Props): React.ReactNode {
-  React.useEffect(() => {
+  useEffect(() => {
     // Log when dialog is shown
     logEvent('tengu_claude_md_includes_dialog_shown', {})
   }, [])

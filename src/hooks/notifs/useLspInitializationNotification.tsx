@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInterval } from 'usehooks-ts'
 import { getIsRemoteMode, getIsScrollDraining } from '../../bootstrap/state.js'
 import { useNotifications } from '../../context/notifications.js'
@@ -29,13 +30,13 @@ export function useLspInitializationNotification(): void {
   // render (the arg expression runs even though useState ignores it after
   // mount). Showed up as 7.2s isEnvTruthy self-time during PageUp spam
   // after #24498 swapped cheap !!process.env.X for isEnvTruthy().
-  const [shouldPoll, setShouldPoll] = React.useState(() =>
+  const [shouldPoll, setShouldPoll] = useState(() =>
     isEnvTruthy("true"),
   )
   // Track which errors we've already notified about to avoid duplicates
-  const notifiedErrorsRef = React.useRef<Set<string>>(new Set())
+  const notifiedErrorsRef = useRef<Set<string>>(new Set())
 
-  const addError = React.useCallback(
+  const addError = useCallback(
     (source: string, errorMessage: string) => {
       const errorKey = `${source}:${errorMessage}`
       if (notifiedErrorsRef.current.has(errorKey)) {
@@ -98,7 +99,7 @@ export function useLspInitializationNotification(): void {
     [addNotification, setAppState],
   )
 
-  const poll = React.useCallback(() => {
+  const poll = useCallback(() => {
     if (getIsRemoteMode()) return
     // Skip during scroll drain — iterating all LSP servers + setAppState
     // competes for the event loop with scroll frames. Next interval picks up.
@@ -134,7 +135,7 @@ export function useLspInitializationNotification(): void {
   useInterval(poll, shouldPoll ? LSP_POLL_INTERVAL_MS : null)
 
   // Initial poll on mount
-  React.useEffect(() => {
+  useEffect(() => {
     if (getIsRemoteMode() || !shouldPoll) return
     poll()
   }, [poll, shouldPoll])

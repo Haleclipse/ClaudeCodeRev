@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
+import { useEffect, useState } from 'react'
 import { isAutoUpdaterDisabled } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getCurrentInstallationType } from '../utils/doctorDiagnostic.js'
@@ -20,14 +21,14 @@ export function AutoUpdaterWrapper({
   showSuccessMessage,
   verbose,
 }: Props): React.ReactNode {
-  const [useNativeInstaller, setUseNativeInstaller] = React.useState<
+  const [useNativeInstaller, setUseNativeInstaller] = useState<
     boolean | null
   >(null)
-  const [isPackageManager, setIsPackageManager] = React.useState<
+  const [isPackageManager, setIsPackageManager] = useState<
     boolean | null
   >(null)
 
-  React.useEffect(() => {
+  useEffect(() => {
     async function checkInstallation() {
       // Skip installation type detection if auto-updates are disabled (ant-only)
       // This avoids potentially slow package manager detection (spawnSync calls)

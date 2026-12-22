@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -63,7 +63,7 @@ function InstallGitHubApp(props: {
   })
   useExitOnCtrlCDWithKeybindings()
 
-  React.useEffect(() => {
+  useEffect(() => {
     logEvent('tengu_install_github_app_started', {})
   }, [])
 
@@ -154,7 +154,7 @@ function InstallGitHubApp(props: {
     }))
   }, [])
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (state.step === 'check-gh') {
       void checkGitHubCLI()
     }

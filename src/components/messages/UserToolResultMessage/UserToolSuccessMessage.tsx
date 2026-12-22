@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import figures from 'figures'
 import * as React from 'react'
+import { useEffect, useState } from 'react'
 import { SentryErrorBoundary } from 'src/components/SentryErrorBoundary.js'
 import { Box, Text, useTheme } from '../../../ink.js'
 import {
@@ -64,13 +65,13 @@ export function UserToolSuccessMessage({
   // Capture classifier approval once on mount, then delete from AppState to prevent linear growth.
   // useState lazy initializer ensures the value persists across re-renders.
   const store = useAppStateStore()
-  const [classifierRule] = React.useState(() =>
+  const [classifierRule] = useState(() =>
     getClassifierApproval(store.getState(), toolUseID),
   )
-  const [yoloReason] = React.useState(() =>
+  const [yoloReason] = useState(() =>
     getYoloClassifierApproval(store.getState(), toolUseID),
   )
-  React.useEffect(() => {
+  useEffect(() => {
     deleteClassifierApproval(
       createClassifierApprovalsSetter(store.setState),
       toolUseID,

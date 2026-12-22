@@ -1,5 +1,5 @@
 import type { UUID } from 'crypto'
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { getAllBaseTools } from '../tools.js'
@@ -30,10 +30,10 @@ export function SessionPreview({
   // fullLog holds the complete log with messages loaded.
   // The input `log` may be a "lite log" (empty messages array),
   // so we load the full messages on mount and store them here.
-  const [fullLog, setFullLog] = React.useState<LogOption | null>(null)
+  const [fullLog, setFullLog] = useState<LogOption | null>(null)
 
   // Load full messages if this is a lite log
-  React.useEffect(() => {
+  useEffect(() => {
     setFullLog(null)
     if (isLiteLog(log)) {
       void loadFullLog(log).then(setFullLog)

@@ -1,5 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -37,15 +38,15 @@ export function AgentsList({
   changes,
 }: Props): React.ReactNode {
   const [selectedAgent, setSelectedAgent] =
-    React.useState<ResolvedAgent | null>(null)
-  const [isCreateNewSelected, setIsCreateNewSelected] = React.useState(true)
+    useState<ResolvedAgent | null>(null)
+  const [isCreateNewSelected, setIsCreateNewSelected] = useState(true)
   // Rendered as the Library tab of /agents: while the tab header has focus,
   // nothing is highlighted and keys go to the header.
   const { headerFocused, focusHeader } = useTabHeaderFocus()
 
   // Sort agents alphabetically by name within each source group; in the
   // "all" view, agent types invoked this session come first (stable sort)
-  const sortedAgents = React.useMemo(() => {
+  const sortedAgents = useMemo(() => {
     const sorted = [...agents].sort(compareAgentsByName)
     if (source !== 'all' || !usedThisSession || usedThisSession.size === 0) {
       return sorted
@@ -61,7 +62,7 @@ export function AgentsList({
   const activeSelection =
     headerFocused || isCreateNewSelected ? null : selectedAgent
 
-  const selectableAgentsInOrder = React.useMemo(() => {
+  const selectableAgentsInOrder = useMemo(() => {
     const nonBuiltIn = sortedAgents.filter(a => a.source !== 'built-in')
     if (source === 'all') {
       return AGENT_SOURCE_GROUPS.filter(g => g.source !== 'built-in').flatMap(
@@ -73,7 +74,7 @@ export function AgentsList({
   }, [sortedAgents, source])
 
   // Set initial selection
-  React.useEffect(() => {
+  useEffect(() => {
     if (
       !selectedAgent &&
       !isCreateNewSelected &&

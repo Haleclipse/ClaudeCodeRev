@@ -5,6 +5,7 @@
  */
 
 import * as React from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { getIsRemoteMode } from '../bootstrap/state.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import type { useNotifications } from '../context/notifications.js'
@@ -26,10 +27,10 @@ export function usePluginRecommendationBase<T>(): {
   clearRecommendation: () => void
   tryResolve: (resolve: () => Promise<T | null>) => void
 } {
-  const [recommendation, setRecommendation] = React.useState<T | null>(null)
-  const isCheckingRef = React.useRef(false)
+  const [recommendation, setRecommendation] = useState<T | null>(null)
+  const isCheckingRef = useRef(false)
 
-  const tryResolve = React.useCallback(
+  const tryResolve = useCallback(
     (resolve: () => Promise<T | null>) => {
       if (getIsRemoteMode()) return
       if (recommendation) return
@@ -48,7 +49,7 @@ export function usePluginRecommendationBase<T>(): {
     [recommendation],
   )
 
-  const clearRecommendation = React.useCallback(
+  const clearRecommendation = useCallback(
     () => setRecommendation(null),
     [],
   )

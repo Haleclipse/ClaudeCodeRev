@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { Box, Link, Text } from '../ink.js'
 import { updateSettingsForSource } from '../utils/settings/settings.js'
@@ -21,7 +21,7 @@ export function AutoModeOptInDialog({
   onDecline,
   declineExits,
 }: Props): React.ReactNode {
-  React.useEffect(() => {
+  useEffect(() => {
     logEvent('tengu_auto_mode_opt_in_dialog_shown', {})
   }, [])
 

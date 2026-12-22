@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import type { CommandResultDisplay } from '../../commands.js'
 import { ClaudeAuthProvider } from '../../services/mcp/auth.js'
 import type {
@@ -32,10 +32,10 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
   const mcp = useAppState(s => s.mcp)
   const agentDefinitions = useAppState(s => s.agentDefinitions)
   const mcpClients = mcp.clients
-  const [viewState, setViewState] = React.useState<MCPViewState>({
+  const [viewState, setViewState] = useState<MCPViewState>({
     type: 'list',
   })
-  const [servers, setServers] = React.useState<ServerInfo[]>([])
+  const [servers, setServers] = useState<ServerInfo[]>([])
 
   // Extract agent-specific MCP servers from agent definitions
   const agentMcpServers = useMemo(
@@ -43,7 +43,7 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
     [agentDefinitions.allAgents],
   )
 
-  const filteredClients = React.useMemo(
+  const filteredClients = useMemo(
     () =>
       mcpClients
         .filter(client => client.name !== 'ide')
@@ -51,7 +51,7 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
     [mcpClients],
   )
 
-  React.useEffect(() => {
+  useEffect(() => {
     let cancelled = false
     async function prepareServers() {
       const serverInfos = await Promise.all(

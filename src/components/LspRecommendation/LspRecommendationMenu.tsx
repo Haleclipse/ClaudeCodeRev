@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useEffect, useRef } from 'react'
 import { Box, Text } from '../../ink.js'
 import { Select } from '../CustomSelect/select.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
@@ -19,13 +20,13 @@ export function LspRecommendationMenu({
   onResponse,
 }: Props): React.ReactNode {
   // Use ref to avoid timer reset when onResponse changes
-  const onResponseRef = React.useRef(onResponse)
-  React.useEffect(() => {
+  const onResponseRef = useRef(onResponse)
+  useEffect(() => {
     onResponseRef.current = onResponse
   })
 
   // 30-second auto-dismiss timer - counts as ignored (no)
-  React.useEffect(() => {
+  useEffect(() => {
     const timeoutId = setTimeout(
       ref => ref.current('no'),
       AUTO_DISMISS_MS,

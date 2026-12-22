@@ -320,7 +320,7 @@ export function PrivacySettingsDialog({
 }: PrivacySettingsDialogProps): React.ReactNode {
   const [groveEnabled, setGroveEnabled] = useState(settings.grove_enabled)
 
-  React.useEffect(() => {
+  useEffect(() => {
     logEvent('tengu_grove_privacy_settings_viewed', {})
   }, [])
 

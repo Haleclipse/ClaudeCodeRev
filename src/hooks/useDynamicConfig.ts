@@ -1,4 +1,4 @@
-import React from 'react'
+import { useEffect, useState } from 'react'
 import { getDynamicConfig_BLOCKS_ON_INIT } from '../services/analytics/growthbook.js'
 
 /**
@@ -6,9 +6,9 @@ import { getDynamicConfig_BLOCKS_ON_INIT } from '../services/analytics/growthboo
  * Returns the default value initially, then updates when the config is fetched.
  */
 export function useDynamicConfig<T>(configName: string, defaultValue: T): T {
-  const [configValue, setConfigValue] = React.useState<T>(defaultValue)
+  const [configValue, setConfigValue] = useState<T>(defaultValue)
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (process.env.NODE_ENV === 'test') {
       // Prevents a test hang when using this hook in tests
       return

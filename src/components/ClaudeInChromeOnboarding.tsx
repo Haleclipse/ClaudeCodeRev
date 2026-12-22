@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { Box, Link, Newline, Text } from '../ink.js'
 import { isChromeExtensionInstalled } from '../utils/claudeInChrome/setup.js'
@@ -14,9 +14,9 @@ type Props = {
 }
 
 export function ClaudeInChromeOnboarding({ onDone }: Props): React.ReactNode {
-  const [isExtensionInstalled, setIsExtensionInstalled] = React.useState(false)
+  const [isExtensionInstalled, setIsExtensionInstalled] = useState(false)
 
-  React.useEffect(() => {
+  useEffect(() => {
     logEvent('tengu_claude_in_chrome_onboarding_shown', {})
     isChromeExtensionInstalled().then(setIsExtensionInstalled).catch(logError)
     saveGlobalConfig(current => {

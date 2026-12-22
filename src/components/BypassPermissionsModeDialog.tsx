@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react'
+import React, { useCallback, useEffect } from 'react'
 import { logEvent } from 'src/services/analytics/index.js'
 import { Box, Link, Newline, Text } from '../ink.js'
 import { gracefulShutdownSync } from '../utils/gracefulShutdown.js'
@@ -13,7 +13,7 @@ type Props = {
 export function BypassPermissionsModeDialog({
   onAccept,
 }: Props): React.ReactNode {
-  React.useEffect(() => {
+  useEffect(() => {
     logEvent('tengu_bypass_permissions_mode_dialog_shown', {})
   }, [])
 

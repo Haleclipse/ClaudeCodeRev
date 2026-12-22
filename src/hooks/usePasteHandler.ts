@@ -1,5 +1,5 @@
 import { basename } from 'path'
-import React from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { logError } from 'src/utils/log.js'
 import { useDebounceCallback } from 'usehooks-ts'
 import { KeyboardEvent } from '../ink/events/keyboard-event.js'
@@ -43,26 +43,26 @@ export function usePasteHandler({
   handlePaste: (e: PasteEvent) => void
   isPasting: boolean
 } {
-  const [isPasting, setIsPasting] = React.useState(false)
-  const isMountedRef = React.useRef(true)
+  const [isPasting, setIsPasting] = useState(false)
+  const isMountedRef = useRef(true)
   // Set while a paste is being processed; a return keydown in that window is
   // swallowed.
-  const pastePendingRef = React.useRef(false)
+  const pastePendingRef = useRef(false)
   // Remembers a swallowed return so a text paste can replay it once delivered.
-  const returnPendingRef = React.useRef(false)
+  const returnPendingRef = useRef(false)
   // The replay runs from a timer, so it reads the latest handler from here.
-  const handleKeyDownRef = React.useRef(handleKeyDown)
+  const handleKeyDownRef = useRef(handleKeyDown)
   handleKeyDownRef.current = handleKeyDown
 
-  const isMacOS = React.useMemo(() => getPlatform() === 'macos', [])
+  const isMacOS = useMemo(() => getPlatform() === 'macos', [])
 
-  React.useEffect(() => {
+  useEffect(() => {
     return () => {
       isMountedRef.current = false
     }
   }, [])
 
-  const checkClipboardForImageImpl = React.useCallback(() => {
+  const checkClipboardForImageImpl = useCallback(() => {
     if (!onImagePaste || !isMountedRef.current) return
 
     void getImageFromClipboard(getPasteImageLimits())

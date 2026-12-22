@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { EnterPlanModeTool } from 'src/tools/EnterPlanModeTool/EnterPlanModeTool.js'
 import { ExitPlanModeV2Tool } from 'src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.js'
 import { useNotifyAfterTimeout } from '../../hooks/useNotifyAfterTimeout.js'
@@ -207,11 +208,11 @@ export function PermissionRequest({
   const { tool, input } = toolUseConfirm
   // Malformed tool input must not reach the per-tool permission UIs (they
   // assume a schema-valid input and can crash rendering it).
-  const inputValidation = React.useMemo(
+  const inputValidation = useMemo(
     () => tool.inputSchema.safeParse(input),
     [input, tool.inputSchema],
   )
-  const rejectedInvalidInput = React.useRef(false)
+  const rejectedInvalidInput = useRef(false)
 
   // Handle Ctrl+C (app:interrupt) to reject
   useKeybinding(
@@ -231,7 +232,7 @@ export function PermissionRequest({
 
   // Invalid input: reject the tool use once (with the validation error) and
   // close the dialog instead of rendering it.
-  React.useEffect(() => {
+  useEffect(() => {
     if (inputValidation.success || rejectedInvalidInput.current) return
     rejectedInvalidInput.current = true
     const message = formatZodValidationError(tool.name, inputValidation.error)

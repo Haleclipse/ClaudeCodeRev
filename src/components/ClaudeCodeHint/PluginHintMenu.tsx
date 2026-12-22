@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useEffect, useRef } from 'react'
 import { Box, Text } from '../../ink.js'
 import { Select } from '../CustomSelect/select.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
@@ -20,12 +21,12 @@ export function PluginHintMenu({
   sourceCommand,
   onResponse,
 }: Props): React.ReactNode {
-  const onResponseRef = React.useRef(onResponse)
-  React.useEffect(() => {
+  const onResponseRef = useRef(onResponse)
+  useEffect(() => {
     onResponseRef.current = onResponse
   })
 
-  React.useEffect(() => {
+  useEffect(() => {
     const timeoutId = setTimeout(
       ref => ref.current('no'),
       AUTO_DISMISS_MS,
