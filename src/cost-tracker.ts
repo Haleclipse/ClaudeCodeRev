@@ -28,11 +28,13 @@ import {
   setCostStateForRestore,
   setHasUnknownModelCost,
 } from './bootstrap/state.js'
+import type { QuerySource } from './constants/querySource.js'
 import type { ModelUsage } from './entrypoints/agentSdkTypes.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from './services/analytics/index.js'
+import { getQuerySourceCategory } from './services/analytics/querySourceCategory.js'
 import { getAdvisorUsage } from './utils/advisor.js'
 import {
   getCurrentProjectConfig,
@@ -318,14 +320,17 @@ export function addToTotalSessionCost(
   cost: number,
   usage: Usage,
   model: string,
+  querySource?: QuerySource,
 ): number {
   const modelUsage = addToTotalModelUsage(cost, usage, model)
   addToTotalCostState(cost, modelUsage, model)
 
-  const attrs =
-    isFastModeEnabled() && usage.speed === 'fast'
-      ? { model, speed: 'fast' }
-      : { model }
+  const querySourceCategory = getQuerySourceCategory(querySource)
+  const attrs = {
+    model,
+    ...(isFastModeEnabled() && usage.speed === 'fast' && { speed: 'fast' }),
+    ...(querySourceCategory && { query_source: querySourceCategory }),
+  }
 
   getCostCounter()?.add(cost, attrs)
   getTokenCounter()?.add(usage.input_tokens, { ...attrs, type: 'input' })
@@ -356,6 +361,7 @@ export function addToTotalSessionCost(
       advisorCost,
       advisorUsage,
       advisorUsage.model,
+      querySource,
     )
   }
   return totalCost

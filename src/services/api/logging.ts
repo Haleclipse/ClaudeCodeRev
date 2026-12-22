@@ -351,6 +351,7 @@ export function logAPIError({
     attempt: String(attempt),
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
+    ...(querySource && { query_source: querySource }),
   })
 
   if (attempt > 1) {
@@ -361,6 +362,7 @@ export function logAPIError({
       total_attempts: String(attempt),
       total_retry_duration_ms: String(durationMsIncludingRetries),
       speed: fastMode ? 'fast' : 'normal',
+      ...(querySource && { query_source: querySource }),
     })
   }
 
@@ -719,6 +721,7 @@ export function logAPISuccessAndDuration({
     duration_ms: String(durationMs),
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
+    query_source: querySource,
   })
   if (newMessages) {
     logRawApiResponseBody(newMessages, {

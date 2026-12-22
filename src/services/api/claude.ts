@@ -2393,6 +2393,7 @@ async function* queryModel(
               costUSDForPart,
               usage,
               options.model,
+              options.querySource,
             )
 
             const refusalMessage = getErrorMessageIfRefusal(
@@ -3078,6 +3079,7 @@ async function* queryModel(
         fallbackCost,
         fallbackUsage,
         options.model,
+        options.querySource,
       )
     }
   }
