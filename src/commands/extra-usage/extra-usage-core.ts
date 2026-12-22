@@ -1,3 +1,4 @@
+import axios from 'axios'
 import {
   checkAdminRequestEligibility,
   createAdminRequest,
@@ -14,6 +15,26 @@ import { logError } from '../../utils/log.js'
 type ExtraUsageResult =
   | { type: 'message'; value: string }
   | { type: 'browser-opened'; url: string; opened: boolean }
+
+/** The message the server sent along with a 4xx response, if there is one. */
+function getServerErrorMessage(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null
+  const status = error.response?.status
+  if (typeof status !== 'number' || status >= 500) return null
+  const data = error.response?.data
+  if (!data || typeof data !== 'object') return null
+  const body = data as Record<string, unknown>
+  const nested = body.error
+  if (nested && typeof nested === 'object') {
+    const message = (nested as { message?: unknown }).message
+    if (typeof message === 'string' && message.length > 0) return message
+  }
+  for (const key of ['message', 'detail']) {
+    const value = body[key]
+    if (typeof value === 'string' && value.length > 0) return value
+  }
+  return null
+}
 
 function markExtraUsageVisited(): void {
   if (!getGlobalConfig().hasVisitedExtraUsage) {
@@ -98,6 +119,10 @@ export async function runExtraUsage(
       }
     } catch (error) {
       logError(error as Error)
+      const serverMessage = getServerErrorMessage(error)
+      if (serverMessage) {
+        return { type: 'message', value: serverMessage }
+      }
       // Fall through to generic message below
     }
 
