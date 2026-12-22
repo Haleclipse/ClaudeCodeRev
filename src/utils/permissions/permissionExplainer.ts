@@ -36,7 +36,7 @@ type GenerateExplanationParams = {
   toolName: string
   toolInput: unknown
   toolDescription?: string
-  messages?: Message[]
+  messages: Message[]
   signal: AbortSignal
 }
 
@@ -160,7 +160,7 @@ export async function generatePermissionExplanation({
 
   try {
     const formattedInput = formatToolInput(toolInput)
-    const conversationContext = messages?.length
+    const conversationContext = messages.length
       ? extractConversationContext(messages)
       : ''
 

@@ -65,7 +65,7 @@ type PermissionExplanationProps = {
   toolName: string
   toolInput: unknown
   toolDescription?: string
-  messages?: Message[]
+  messages: Message[]
 }
 
 type ExplainerState = {

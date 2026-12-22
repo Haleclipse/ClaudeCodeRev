@@ -36,7 +36,7 @@ import {
   type RemoteAgentMetadata,
   writeRemoteAgentMetadata,
 } from '../../utils/sessionStorage.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
+import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 import {
   appendTaskOutput,
   evictTaskOutput,
@@ -818,7 +818,7 @@ function startRemoteSessionPolling(
             const openAt = closeAt === -1 ? -1 : s.lastIndexOf(open, closeAt)
             if (openAt !== -1 && closeAt > openAt) {
               try {
-                const p = JSON.parse(
+                const p = jsonParse(
                   s.slice(openAt + open.length, closeAt),
                 ) as {
                   stage?: 'finding' | 'verifying' | 'synthesizing'
