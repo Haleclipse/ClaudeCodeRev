@@ -1,8 +1,9 @@
 /**
  * Watches the terminal's background color for the 'auto' theme setting.
  *
- * Queries OSC 11 once on start, then again each time the terminal reports a
- * dark/light switch (DEC private mode 2031, see ink/terminal-theme.ts).
+ * Queries OSC 11 once on start (skipped once a query has gone unanswered),
+ * then again each time the terminal reports a dark/light switch (DEC private
+ * mode 2031, see ink/terminal-theme.ts).
  */
 
 import { oscColor, type TerminalQuerier } from '../ink/terminal-querier.js'
@@ -18,6 +19,13 @@ import {
 } from './systemTheme.js'
 
 const DEFAULT_MUX_TIMEOUT_MS = 2000
+
+// Whether the last OSC 11 query got a reply.
+let initialProbeAnswered: boolean | undefined
+
+export function _resetInitialProbeForTesting(): void {
+  initialProbeAnswered = undefined
+}
 
 /**
  * Start watching the terminal theme. `setSystemTheme` is called whenever the
@@ -76,8 +84,10 @@ export function watchSystemTheme(
           `systemTheme: OSC 11 query (via=${via}) got no response`,
           { level: 'debug' },
         )
+        initialProbeAnswered = false
         return
       }
+      initialProbeAnswered = true
       const detected = themeFromOscColor(response.data)
       logForDebugging(
         `systemTheme: OSC 11 response=${response.data} detected=${detected} via=${via}`,
@@ -92,7 +102,7 @@ export function watchSystemTheme(
     }
   }
 
-  void check()
+  if (initialProbeAnswered !== false) void check()
   const unsubscribe = subscribeTerminalThemeChange(() => void check())
   return () => {
     disposed = true
