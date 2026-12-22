@@ -563,11 +563,15 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // auto. classifierApprovable safetyChecks (sensitive-file paths) fall
       // through to the classifier — the fast-paths below naturally don't fire
       // because the tool's own checkPermissions still returns 'ask'.
+      // Sandbox override asks (leaving the sandbox) are immune as well.
       const nonApprovableSafetyCheck = findSafetyCheckReason(
         result.decisionReason,
         reason => !reason.classifierApprovable,
       )
-      if (nonApprovableSafetyCheck) {
+      if (
+        nonApprovableSafetyCheck ||
+        result.decisionReason?.type === 'sandboxOverride'
+      ) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',
@@ -1209,9 +1213,11 @@ export async function checkRuleBasedPermissions(
   // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) are
   // bypass-immune — they must prompt even when a PreToolUse hook returned
   // allow. checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these.
+  // A sandbox override ask (leaving the sandbox) is treated the same way.
   if (
     toolPermissionResult?.behavior === 'ask' &&
-    findSafetyCheckReason(toolPermissionResult.decisionReason)
+    (findSafetyCheckReason(toolPermissionResult.decisionReason) ||
+      toolPermissionResult.decisionReason?.type === 'sandboxOverride')
   ) {
     return toolPermissionResult
   }
@@ -1316,9 +1322,11 @@ async function hasPermissionsToUseToolInner(
   // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) are
   // bypass-immune — they must prompt even in bypassPermissions mode.
   // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these paths.
+  // A sandbox override ask (leaving the sandbox) is treated the same way.
   if (
     toolPermissionResult?.behavior === 'ask' &&
-    findSafetyCheckReason(toolPermissionResult.decisionReason)
+    (findSafetyCheckReason(toolPermissionResult.decisionReason) ||
+      toolPermissionResult.decisionReason?.type === 'sandboxOverride')
   ) {
     return toolPermissionResult
   }

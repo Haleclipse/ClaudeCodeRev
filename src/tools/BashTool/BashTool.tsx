@@ -57,7 +57,10 @@ import { getFsImplementation } from '../../utils/fsOperations.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
 import { expandPath } from '../../utils/path.js'
-import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
+import type {
+  PermissionDecisionReason,
+  PermissionResult,
+} from '../../utils/permissions/PermissionResult.js'
 import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js'
 import { exec } from '../../utils/Shell.js'
 import type { ExecResult } from '../../utils/ShellCommand.js'
@@ -670,6 +673,22 @@ async function findStaleReadFileStateEntries(
   return stale
 }
 
+/**
+ * True when the decision rests only on explicit permission rules: a rule, or
+ * subcommand results that each rest on rules.
+ */
+function isAllowedByExplicitRules(
+  decisionReason: PermissionDecisionReason | undefined,
+): boolean {
+  if (decisionReason?.type === 'rule') return true
+  if (decisionReason?.type === 'subcommandResults') {
+    return [...decisionReason.reasons.values()].every(result =>
+      isAllowedByExplicitRules(result.decisionReason),
+    )
+  }
+  return false
+}
+
 export const BashTool = buildTool({
   name: BASH_TOOL_NAME,
   searchHint: 'execute shell commands',
@@ -798,7 +817,27 @@ export const BashTool = buildTool({
     return { result: true }
   },
   async checkPermissions(input, context): Promise<PermissionResult> {
-    return bashToolHasPermission(input, context)
+    const result = await bashToolHasPermission(input, context)
+    // Leaving the sandbox through dangerouslyDisableSandbox needs approval,
+    // unless explicit rules already allow the command.
+    if (
+      input.dangerouslyDisableSandbox &&
+      result.behavior !== 'deny' &&
+      result.behavior !== 'ask' &&
+      !isAllowedByExplicitRules(result.decisionReason) &&
+      !shouldUseSandbox(input) &&
+      shouldUseSandbox({ ...input, dangerouslyDisableSandbox: false })
+    ) {
+      return {
+        behavior: 'ask',
+        decisionReason: {
+          type: 'sandboxOverride',
+          reason: 'dangerouslyDisableSandbox',
+        },
+        message: 'Run outside of the sandbox',
+      }
+    }
+    return result
   },
   renderToolUseMessage,
   renderToolUseProgressMessage,
