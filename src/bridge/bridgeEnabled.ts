@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { getIsRemoteMode } from '../bootstrap/state.js'
 import {
   checkGate_CACHED_OR_BLOCKING,
   getDynamicConfig_CACHED_MAY_BE_STALE,
@@ -10,6 +11,8 @@ import {
 // deferral, but require() hits a CJS cache that diverges from the ESM
 // namespace after mock.module() (daemon/auth.test.ts), breaking spyOn.
 import * as authModule from '../utils/auth.js'
+import type { AppState } from '../state/AppStateStore.js'
+import { getGlobalConfig } from '../utils/config.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { lt } from '../utils/semver.js'
 
@@ -25,13 +28,23 @@ import { lt } from '../utils/semver.js'
  * The `feature('BRIDGE_MODE')` guard ensures the GrowthBook string literal
  * is only referenced when bridge mode is enabled at build time.
  */
-export function isBridgeEnabled(): boolean {
+export function hasBridgeEntitlement(): boolean {
   // Positive ternary pattern — see docs/feature-gating.md.
   // Negative pattern (if (!feature(...)) return) does not eliminate
   // inline string literals from external builds.
   return feature('BRIDGE_MODE')
     ? isClaudeAISubscriber() &&
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_ccr_bridge', false)
+    : false
+}
+
+/**
+ * Whether Remote Control can be used in this session: entitlement, and not
+ * already running inside a remote session.
+ */
+export function isBridgeEnabled(): boolean {
+  return feature('BRIDGE_MODE')
+    ? !isRunningInRemoteEnvironment() && hasBridgeEntitlement()
     : false
 }
 
@@ -49,7 +62,8 @@ export function isBridgeEnabled(): boolean {
  */
 export async function isBridgeEnabledBlocking(): Promise<boolean> {
   return feature('BRIDGE_MODE')
-    ? isClaudeAISubscriber() &&
+    ? !isRunningInRemoteEnvironment() &&
+        isClaudeAISubscriber() &&
         (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bridge'))
     : false
 }
@@ -69,6 +83,9 @@ export async function isBridgeEnabledBlocking(): Promise<boolean> {
  */
 export async function getBridgeDisabledReason(): Promise<string | null> {
   if (feature('BRIDGE_MODE')) {
+    if (isRunningInRemoteEnvironment()) {
+      return 'Remote Control is not available inside a remote session.'
+    }
     if (!isClaudeAISubscriber()) {
       return 'Remote Control requires a claude.ai subscription. Run `claude auth login` to sign in with your claude.ai account.'
     }
@@ -113,6 +130,18 @@ function getOauthAccountInfo(): ReturnType<
   } catch {
     return undefined
   }
+}
+function getAutoUploadSessionsSetting(): boolean | undefined {
+  try {
+    return getGlobalConfig().autoUploadSessions
+  } catch {
+    return undefined
+  }
+}
+
+/** Running in a remote environment, or driving one (`--remote`). */
+export function isRunningInRemoteEnvironment(): boolean {
+  return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || getIsRemoteMode()
 }
 
 /**
@@ -164,6 +193,7 @@ export function checkBridgeMinVersion(): string | null {
  * config.ts → growthbook.ts import cycle (growthbook.ts → user.ts → config.ts).
  */
 export function getCcrAutoConnectDefault(): boolean {
+  if (isRunningInRemoteEnvironment()) return false
   if (isPersistentRemoteSessionEnabled()) return true
   return feature('CCR_AUTO_CONNECT')
     ? getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_harbor', false)
@@ -190,4 +220,46 @@ export function isCcrMirrorEnabled(): boolean {
     ? isEnvTruthy(process.env.CLAUDE_CODE_CCR_MIRROR) ||
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_ccr_mirror', false)
     : false
+}
+
+/**
+ * Set the Remote Control toggle in app state (used when
+ * remoteControlAtStartup changes). Turning it off leaves an outbound-only
+ * mirror running; any other change makes the bridge bidirectional.
+ */
+export function applyRemoteControlToAppState(
+  state: AppState,
+  enabled: boolean,
+): AppState {
+  if (state.replBridgeOutboundOnly && !enabled) return state
+  if (state.replBridgeEnabled === enabled && !state.replBridgeOutboundOnly) {
+    return state
+  }
+  return {
+    ...state,
+    replBridgeEnabled: enabled,
+    replBridgeOutboundOnly: false,
+  }
+}
+
+/**
+ * Turn the outbound-only mirror on or off, unless Remote Control is already
+ * enabled in bidirectional mode.
+ */
+export function applyAutoUploadSessionsToAppState(
+  state: AppState,
+  enabled: boolean,
+): AppState {
+  if (state.replBridgeEnabled && !state.replBridgeOutboundOnly) return state
+  if (
+    state.replBridgeEnabled === enabled &&
+    state.replBridgeOutboundOnly === enabled
+  ) {
+    return state
+  }
+  return {
+    ...state,
+    replBridgeEnabled: enabled,
+    replBridgeOutboundOnly: enabled,
+  }
 }

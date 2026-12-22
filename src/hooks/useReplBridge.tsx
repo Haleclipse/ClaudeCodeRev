@@ -125,6 +125,81 @@ export function useReplBridge(
     ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
       useAppState(s => s.replBridgeInitialName)
     : undefined
+  const permissionMode = feature('BRIDGE_MODE')
+    ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
+      useAppState(s => s.toolPermissionContext.mode)
+    : undefined
+  const fastMode = feature('BRIDGE_MODE')
+    ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
+      useAppState(s => s.fastMode)
+    : undefined
+
+  // Send system/init so remote clients (web/iOS/Android) get
+  // session metadata. REPL uses query() directly — never hits
+  // QueryEngine's SDKMessage layer — so this is the only path
+  // to put system/init on the REPL-bridge wire. Skills load is
+  // async (memoized, cheap after REPL startup); fire-and-forget
+  // so callers aren't blocked.
+  const sendSystemInit = useCallback(() => {
+    const handle = handleRef.current
+    if (
+      !handle ||
+      !getFeatureValue_CACHED_MAY_BE_STALE('tengu_bridge_system_init', false)
+    ) {
+      return
+    }
+    void (async () => {
+      try {
+        const skills = await getSlashCommandToolSkills(getCwd())
+        const state = store.getState()
+        handle.writeSdkMessages([
+          buildSystemInitMessage({
+            // tools/mcpClients/plugins redacted for REPL-bridge:
+            // MCP-prefixed tool names and server names leak which
+            // integrations the user has wired up; plugin paths leak
+            // raw filesystem paths (username, project structure).
+            // CCR v2 persists SDK messages to Spanner — users who
+            // tap "Connect from phone" may not expect these on
+            // Anthropic's servers. QueryEngine (SDK) still emits
+            // full lists — SDK consumers expect full telemetry.
+            tools: [],
+            mcpClients: [],
+            model: mainLoopModelRef.current,
+            permissionMode: state.toolPermissionContext
+              .mode as PermissionMode, // TODO: avoid the cast
+            // Remote clients can only invoke bridge-safe commands —
+            // advertising unsafe ones (local-jsx, unallowed local)
+            // would let mobile/web attempt them and hit errors.
+            commands: commandsRef.current.filter(isBridgeExecutableCommand),
+            agents: state.agentDefinitions.activeAgents,
+            skills,
+            plugins: [],
+            pluginErrors: [],
+            fastMode: state.fastMode,
+          }),
+        ])
+      } catch (err) {
+        logForDebugging(
+          `[bridge:repl] Failed to send system/init: ${errorMessage(err)}`,
+          { level: 'error' },
+        )
+      }
+    })()
+  }, [store])
+
+  // Send system/init once connected (not for the outbound-only mirror), and
+  // again when the model, permission mode or fast mode changes.
+  useEffect(() => {
+    if (!replBridgeConnected || replBridgeOutboundOnly) return
+    sendSystemInit()
+  }, [
+    replBridgeConnected,
+    replBridgeOutboundOnly,
+    mainLoopModel,
+    permissionMode,
+    fastMode,
+    sendSystemInit,
+  ])
 
   // Initialize/teardown bridge when enabled state changes.
   // Passes current messages as initialMessages so the remote session
@@ -205,6 +280,22 @@ export function useReplBridge(
     // Capture messages.length now so we don't re-send initial messages
     // through writeMessages after the bridge connects.
     const initialMessageCount = messages.length
+
+    // Auto-disable after timeout so the hook stops retrying.
+    function scheduleFailureDismiss(): void {
+      failureTimeoutRef.current = setTimeout(() => {
+        if (cancelled) return
+        failureTimeoutRef.current = undefined
+        setAppState(prev => {
+          if (!prev.replBridgeError) return prev
+          return {
+            ...prev,
+            replBridgeEnabled: false,
+            replBridgeError: undefined,
+          }
+        })
+      }, BRIDGE_FAILURE_DISMISS_MS)
+    }
 
     void (async () => {
       try {
@@ -366,58 +457,7 @@ export function useReplBridge(
                   replBridgeError: undefined,
                 }
               })
-              // Send system/init so remote clients (web/iOS/Android) get
-              // session metadata. REPL uses query() directly — never hits
-              // QueryEngine's SDKMessage layer — so this is the only path
-              // to put system/init on the REPL-bridge wire. Skills load is
-              // async (memoized, cheap after REPL startup); fire-and-forget
-              // so the connected-state transition isn't blocked.
-              if (
-                getFeatureValue_CACHED_MAY_BE_STALE(
-                  'tengu_bridge_system_init',
-                  false,
-                )
-              ) {
-                void (async () => {
-                  try {
-                    const skills = await getSlashCommandToolSkills(getCwd())
-                    if (cancelled) return
-                    const state = store.getState()
-                    handleRef.current?.writeSdkMessages([
-                      buildSystemInitMessage({
-                        // tools/mcpClients/plugins redacted for REPL-bridge:
-                        // MCP-prefixed tool names and server names leak which
-                        // integrations the user has wired up; plugin paths leak
-                        // raw filesystem paths (username, project structure).
-                        // CCR v2 persists SDK messages to Spanner — users who
-                        // tap "Connect from phone" may not expect these on
-                        // Anthropic's servers. QueryEngine (SDK) still emits
-                        // full lists — SDK consumers expect full telemetry.
-                        tools: [],
-                        mcpClients: [],
-                        model: mainLoopModelRef.current,
-                        permissionMode: state.toolPermissionContext
-                          .mode as PermissionMode, // TODO: avoid the cast
-                        // Remote clients can only invoke bridge-safe commands —
-                        // advertising unsafe ones (local-jsx, unallowed local)
-                        // would let mobile/web attempt them and hit errors.
-                        commands:
-                          commandsRef.current.filter(isBridgeExecutableCommand),
-                        agents: state.agentDefinitions.activeAgents,
-                        skills,
-                        plugins: [],
-                        pluginErrors: [],
-                        fastMode: state.fastMode,
-                      }),
-                    ])
-                  } catch (err) {
-                    logForDebugging(
-                      `[bridge:repl] Failed to send system/init: ${errorMessage(err)}`,
-                      { level: 'error' },
-                    )
-                  }
-                })()
-              }
+              sendSystemInit()
               break
             }
             case 'reconnecting':
@@ -441,19 +481,7 @@ export function useReplBridge(
                 replBridgeSessionActive: false,
                 replBridgeConnected: false,
               }))
-              // Auto-disable after timeout so the hook stops retrying.
-              failureTimeoutRef.current = setTimeout(() => {
-                if (cancelled) return
-                failureTimeoutRef.current = undefined
-                setAppState(prev => {
-                  if (!prev.replBridgeError) return prev
-                  return {
-                    ...prev,
-                    replBridgeEnabled: false,
-                    replBridgeError: undefined,
-                  }
-                })
-              }, BRIDGE_FAILURE_DISMISS_MS)
+              scheduleFailureDismiss()
               break
           }
         }
@@ -591,7 +619,8 @@ export function useReplBridge(
           initialMessages: messages.length > 0 ? messages : undefined,
           getMessages: () => messagesRef.current,
           initialName: replBridgeInitialName,
-          enableSessionPersistence: isPersistentRemoteSessionEnabled(),
+          enableSessionPersistence:
+            outboundOnly || isPersistentRemoteSessionEnabled(),
         })
         if (cancelled) {
           // Effect was cancelled while initReplBridge was in flight.
@@ -620,18 +649,7 @@ export function useReplBridge(
             replBridgeError:
               prev.replBridgeError ?? 'check debug logs for details',
           }))
-          failureTimeoutRef.current = setTimeout(() => {
-            if (cancelled) return
-            failureTimeoutRef.current = undefined
-            setAppState(prev => {
-              if (!prev.replBridgeError) return prev
-              return {
-                ...prev,
-                replBridgeEnabled: false,
-                replBridgeError: undefined,
-              }
-            })
-          }, BRIDGE_FAILURE_DISMISS_MS)
+          scheduleFailureDismiss()
           return
         }
         handleRef.current = handle
@@ -778,18 +796,7 @@ export function useReplBridge(
           ...prev,
           replBridgeError: errMsg,
         }))
-        failureTimeoutRef.current = setTimeout(() => {
-          if (cancelled) return
-          failureTimeoutRef.current = undefined
-          setAppState(prev => {
-            if (!prev.replBridgeError) return prev
-            return {
-              ...prev,
-              replBridgeEnabled: false,
-              replBridgeError: undefined,
-            }
-          })
-        }, BRIDGE_FAILURE_DISMISS_MS)
+        scheduleFailureDismiss()
       }
     })()
 
@@ -834,6 +841,7 @@ export function useReplBridge(
     setAppState,
     setMessages,
     addNotification,
+    sendSystemInit,
   ])
 
   // Write new messages as they appear.

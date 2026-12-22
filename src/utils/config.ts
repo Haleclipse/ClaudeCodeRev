@@ -565,6 +565,7 @@ export type GlobalConfig = {
   // Run Remote Control at startup (requires BRIDGE_MODE)
   // undefined = use default (see getRemoteControlAtStartup() for precedence)
   remoteControlAtStartup?: boolean
+  autoUploadSessions?: boolean
   autoAddRemoteControlDaemonWorker?: boolean
 
   // Cached extra usage disabled reason from the last API response
@@ -695,6 +696,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'permissionExplainerEnabled',
   'prStatusFooterEnabled',
   'remoteControlAtStartup',
+  'autoUploadSessions',
   'autoAddRemoteControlDaemonWorker',
   'remoteDialogSeen',
   'loopAutoEnabled',

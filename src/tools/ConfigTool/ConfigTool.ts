@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { z } from 'zod/v4'
+import { applyRemoteControlToAppState } from '../../bridge/bridgeEnabled.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -160,15 +161,9 @@ export const ConfigTool = buildTool({
       })
       const resolved = getRemoteControlAtStartup()
       // Sync to AppState so useReplBridge reacts immediately
-      context.setAppState(prev => {
-        if (prev.replBridgeEnabled === resolved && !prev.replBridgeOutboundOnly)
-          return prev
-        return {
-          ...prev,
-          replBridgeEnabled: resolved,
-          replBridgeOutboundOnly: false,
-        }
-      })
+      context.setAppState(prev =>
+        applyRemoteControlToAppState(prev, resolved),
+      )
       return {
         data: {
           success: true,
@@ -356,18 +351,9 @@ export const ConfigTool = buildTool({
       // so the generic appStateKey mechanism can't handle this).
       if (setting === 'remoteControlAtStartup') {
         const resolved = getRemoteControlAtStartup()
-        context.setAppState(prev => {
-          if (
-            prev.replBridgeEnabled === resolved &&
-            !prev.replBridgeOutboundOnly
-          )
-            return prev
-          return {
-            ...prev,
-            replBridgeEnabled: resolved,
-            replBridgeOutboundOnly: false,
-          }
-        })
+        context.setAppState(prev =>
+          applyRemoteControlToAppState(prev, resolved),
+        )
       }
 
       logEvent('tengu_config_tool_changed', {
