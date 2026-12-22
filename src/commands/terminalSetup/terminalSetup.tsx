@@ -364,15 +364,7 @@ async function installBindingsForVSCodeTerminal(
 ]`)}${EOL}`
   }
 
-  const editorDir = editor === 'VSCode' ? 'Code' : editor
-  const userDirPath = join(
-    homedir(),
-    platform() === 'win32'
-      ? join('AppData', 'Roaming', editorDir, 'User')
-      : platform() === 'darwin'
-        ? join('Library', 'Application Support', editorDir, 'User')
-        : join('.config', editorDir, 'User'),
-  )
+  const userDirPath = getVSCodeUserDir(editor)
   const keybindingsPath = join(userDirPath, 'keybindings.json')
 
   try {
@@ -407,28 +399,39 @@ async function installBindingsForVSCodeTerminal(
       }
     }
 
-    // Check if keybinding already exists
-    const existingBinding = keybindings.find(
-      binding =>
-        binding.key === 'shift+enter' &&
-        binding.command === 'workbench.action.terminal.sendSequence' &&
-        binding.when === 'terminalFocus',
-    )
-    if (existingBinding) {
-      return `${color(
-        'warning',
-        theme,
-      )(
-        `Found existing ${editor} terminal Shift+Enter key binding. Remove it to continue.`,
-      )}${EOL}${chalk.dim(`See ${formatPathLink(keybindingsPath)}`)}${EOL}`
-    }
-
     // Create the new keybinding
     const newKeybinding: VSCodeKeybinding = {
       key: 'shift+enter',
       command: 'workbench.action.terminal.sendSequence',
       args: { text: '\u001b\r' },
       when: 'terminalFocus',
+    }
+
+    // Check if keybinding already exists
+    const existingBinding = keybindings.find(
+      binding =>
+        binding.key === newKeybinding.key &&
+        binding.command === newKeybinding.command &&
+        binding.when === newKeybinding.when,
+    )
+    if (existingBinding) {
+      const seeKeybindings = chalk.dim(
+        `See ${formatPathLink(keybindingsPath)}`,
+      )
+      if (existingBinding.args?.text === newKeybinding.args.text) {
+        return `${color(
+          'success',
+          theme,
+        )(
+          `${editor} terminal Shift+Enter key binding already configured`,
+        )}${EOL}${seeKeybindings}${EOL}`
+      }
+      return `${color(
+        'warning',
+        theme,
+      )(
+        `${editor} already has a Shift+Enter terminal binding with different args; leaving it as-is.`,
+      )}${EOL}${seeKeybindings}${EOL}`
     }
 
     // Modify the content by adding the new keybinding while preserving comments and formatting
@@ -677,10 +680,10 @@ chars = "\\u001B\\r"`
         configContent.includes('key = "Return"')
       ) {
         return `${color(
-          'warning',
+          'success',
           theme,
         )(
-          'Found existing Alacritty Shift+Enter key binding. Remove it to continue.',
+          'Alacritty Shift+Enter key binding already configured',
         )}${EOL}${chalk.dim(`See ${formatPathLink(configPath)}`)}${EOL}`
       }
 
@@ -750,10 +753,10 @@ async function installBindingsForZed(theme: ThemeName): Promise<string> {
       // Check if keybinding already exists
       if (keymapContent.includes('shift-enter')) {
         return `${color(
-          'warning',
+          'success',
           theme,
         )(
-          'Found existing Zed Shift+Enter key binding. Remove it to continue.',
+          'Zed Shift+Enter key binding already configured',
         )}${EOL}${chalk.dim(`See ${formatPathLink(keymapPath)}`)}${EOL}`
       }
 
