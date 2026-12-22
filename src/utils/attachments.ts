@@ -79,10 +79,17 @@ import {
   getDefaultOpusModel,
 } from './model/model.js'
 import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js'
-import { getSkillToolCommands, getMcpSkillCommands } from '../commands.js'
+import {
+  filterSkillsByAllowlist,
+  getSkillToolCommands,
+  getMcpSkillCommands,
+} from '../commands.js'
 import type { Command } from '../types/command.js'
 import uniqBy from 'lodash-es/uniqBy.js'
-import { getProjectRoot } from '../bootstrap/state.js'
+import {
+  getProjectRoot,
+  getSessionSkillAllowlist,
+} from '../bootstrap/state.js'
 import { shouldSteerAgentCost } from '../tools/AgentTool/prompt.js'
 import { formatCommandsWithinBudget } from '../tools/SkillTool/prompt.js'
 import { getSkillUsageScore } from './suggestions/skillUsageTracking.js'
@@ -2735,6 +2742,14 @@ async function getSkillListingAttachments(
     skillSearchModules?.featureCheck.isSkillSearchEnabled()
   ) {
     allCommands = filterToBundledAndMcp(allCommands)
+  }
+
+  // The SDK skills allowlist applies to the main thread only
+  if (toolUseContext.agentId === undefined) {
+    allCommands = filterSkillsByAllowlist(
+      allCommands,
+      getSessionSkillAllowlist(),
+    )
   }
 
   const agentKey = toolUseContext.agentId ?? ''

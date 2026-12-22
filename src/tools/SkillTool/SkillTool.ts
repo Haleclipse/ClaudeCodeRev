@@ -5,6 +5,7 @@ import { dirname } from 'path'
 import { getProjectRoot } from 'src/bootstrap/state.js'
 import {
   builtInCommandNames,
+  filterSkillsByAllowlist,
   findCommand,
   getCommandName,
   getCommands,
@@ -45,6 +46,7 @@ import {
   addInvokedSkill,
   clearInvokedSkillsForAgent,
   getSessionId,
+  getSessionSkillAllowlist,
 } from '../../bootstrap/state.js'
 import { COMMAND_MESSAGE_TAG } from '../../constants/xml.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
@@ -452,6 +454,10 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       }
     }
 
+    // The SDK skills allowlist applies to the main thread only
+    const allowlist =
+      context.agentId === undefined ? getSessionSkillAllowlist() : undefined
+
     // Get available commands (including MCP skills)
     const commands = await getAllCommands(context)
 
@@ -484,6 +490,17 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         result: false,
         message: `Skill ${normalizedCommandName} cannot be used with ${SKILL_TOOL_NAME} tool due to disable-model-invocation`,
         errorCode: 4,
+      }
+    }
+
+    if (
+      allowlist !== undefined &&
+      filterSkillsByAllowlist([foundCommand], allowlist).length === 0
+    ) {
+      return {
+        result: false,
+        message: `Skill ${normalizedCommandName} is not in this session's skills allowlist`,
+        errorCode: 8,
       }
     }
 
