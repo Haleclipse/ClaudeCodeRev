@@ -147,6 +147,7 @@ import { getCwd } from 'src/utils/cwd.js'
 import omit from 'lodash-es/omit.js'
 import reject from 'lodash-es/reject.js'
 import { isPolicyAllowed } from 'src/services/policyLimits/index.js'
+import { DEFAULT_IMAGE_LIMITS } from 'src/constants/apiLimits.js'
 import type { ReplBridgeHandle } from 'src/bridge/replBridge.js'
 import { getRemoteSessionUrl } from 'src/constants/product.js'
 import { buildBridgeConnectUrl } from 'src/bridge/bridgeStatusUtil.js'
@@ -252,6 +253,11 @@ import {
   areMcpConfigsEqual,
   reconnectMcpServerImpl,
   cleanupAllConnectedClients,
+  callMCPToolWithUrlElicitationRetry,
+  getUrlElicitations,
+  markMcpServerNeedsAuth,
+  McpAuthError,
+  McpSessionExpiredError,
 } from 'src/services/mcp/client.js'
 import {
   filterMcpServersByPolicy,
@@ -274,11 +280,15 @@ import { executeNotificationHooks } from 'src/utils/hooks.js'
 import {
   ElicitRequestSchema,
   ElicitationCompleteNotificationSchema,
+  ErrorCode,
+  McpError,
 } from '@modelcontextprotocol/sdk/types.js'
 import {
   buildMcpToolName,
   getMcpPrefix,
+  mcpInfoFromString,
 } from 'src/services/mcp/mcpStringUtils.js'
+import { normalizeNameForMCP } from 'src/services/mcp/normalization.js'
 import {
   commandBelongsToServer,
   filterToolsByServer,
@@ -1198,6 +1208,9 @@ function runHeadlessStreaming(
   const isMainThread = (cmd: QueuedCommand) => cmd.agentId === undefined
   let heldBackResult: StdoutMessage | null = null
   let abortController: AbortController | undefined
+  // Aborted when the session is shutting down; cancels in-flight mcp_call
+  // requests.
+  const sessionAbortController = createAbortController(500)
   // Same queue sendRequest() enqueues to — one FIFO for everything.
   const output = structuredIO.outbound
 
@@ -1217,6 +1230,7 @@ function runHeadlessStreaming(
     if (abortController && !abortController.signal.aborted) {
       abortController.abort()
     }
+    sessionAbortController.abort()
     void gracefulShutdown(0)
   }
   process.on('SIGINT', sigintHandler)
@@ -3298,6 +3312,7 @@ function runHeadlessStreaming(
           if (abortController) {
             abortController.abort()
           }
+          sessionAbortController.abort()
           suggestionState.abortController?.abort()
           suggestionState.abortController = null
           suggestionState.lastEmitted = null
@@ -3667,6 +3682,106 @@ function runHeadlessStreaming(
                   ? (result.client.error ?? 'Connection failed')
                   : `Server status: ${result.client.type}`
               sendControlResponseError(message, errorMessage)
+            }
+          }
+        } else if (message.request.subtype === 'mcp_call') {
+          const { tool: toolName, arguments: toolArgs } = message.request
+          const mcpInfo = mcpInfoFromString(toolName)
+          if (!mcpInfo || !mcpInfo.toolName) {
+            sendControlResponseError(
+              message,
+              `Not a fully-qualified MCP tool name: ${toolName}`,
+            )
+          } else {
+            const client = [
+              ...getAppState().mcp.clients,
+              ...sdkClients,
+              ...dynamicMcpState.clients,
+            ].find(
+              c =>
+                c.type === 'connected' &&
+                normalizeNameForMCP(c.name) === mcpInfo.serverName,
+            )
+            if (!client || client.type !== 'connected') {
+              sendControlResponseError(
+                message,
+                `MCP server not connected: ${mcpInfo.serverName}`,
+              )
+            } else if (client.config.type === 'sdk') {
+              sendControlResponseError(
+                message,
+                'mcp_call does not support SDK MCP servers. ' +
+                  `SDK servers are caller-provided — invoke ${mcpInfo.serverName} directly.`,
+              )
+            } else {
+              const mcpToolName =
+                [...getAppState().mcp.tools, ...dynamicMcpState.tools].find(
+                  t => toolMatchesName(t, toolName),
+                )?.mcpInfo?.toolName ?? mcpInfo.toolName
+              void (async () => {
+                if (sessionAbortController.signal.aborted) return
+                const callAbortController = createAbortController()
+                const onSessionAbort = () =>
+                  callAbortController.abort(sessionAbortController.signal.reason)
+                sessionAbortController.signal.addEventListener(
+                  'abort',
+                  onSessionAbort,
+                  { once: true },
+                )
+                try {
+                  const result = await callMCPToolWithUrlElicitationRetry({
+                    client,
+                    clientConnection: client,
+                    tool: mcpToolName,
+                    args: toolArgs ?? {},
+                    imageLimits: DEFAULT_IMAGE_LIMITS,
+                    signal: callAbortController.signal,
+                    setAppState,
+                    handleElicitation: async () => ({ action: 'cancel' }),
+                  })
+                  if (sessionAbortController.signal.aborted) return
+                  if (result.urlElicitationDeclined) {
+                    sendControlResponseError(
+                      message,
+                      `URL elicitation required (open URL, then retry mcp_call): ${result.urlElicitationDeclined.url}` +
+                        (typeof result.content === 'string'
+                          ? ` — ${result.content}`
+                          : ''),
+                    )
+                  } else {
+                    sendControlResponseSuccess(message, {
+                      content: result.content,
+                      structuredContent: result.structuredContent,
+                      _meta: result._meta,
+                    })
+                  }
+                } catch (error) {
+                  if (sessionAbortController.signal.aborted) return
+                  if (error instanceof McpAuthError) {
+                    markMcpServerNeedsAuth(error.serverName, setAppState)
+                  }
+                  let reason =
+                    error instanceof Error ? error.message : String(error)
+                  if (error instanceof McpSessionExpiredError) {
+                    reason = `MCP session expired for ${mcpInfo.serverName} — send mcp_reconnect and retry mcp_call: ${reason}`
+                  } else if (
+                    error instanceof McpError &&
+                    error.code === ErrorCode.UrlElicitationRequired
+                  ) {
+                    const urls = getUrlElicitations(error).map(e => e.url)
+                    reason =
+                      urls.length > 0
+                        ? `URL elicitation required (open URL, then retry mcp_call): ${urls.join(', ')} — ${reason}`
+                        : `URL elicitation required (no URL in error data): ${reason}`
+                  }
+                  sendControlResponseError(message, reason)
+                } finally {
+                  sessionAbortController.signal.removeEventListener(
+                    'abort',
+                    onSessionAbort,
+                  )
+                }
+              })()
             }
           }
         } else if (message.request.subtype === 'mcp_toggle') {
@@ -4368,6 +4483,23 @@ function runHeadlessStreaming(
               sendControlResponseError(message, errorMessage(e))
             }
           })()
+        } else if (message.request.subtype === 'message_rated') {
+          const {
+            messageUuid,
+            sentiment,
+            surface = 'tool_use',
+            cleared = false,
+          } = message.request
+          logEvent('tengu_message_rated', {
+            message_uuid:
+              messageUuid as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            sentiment:
+              sentiment as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            surface:
+              surface as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            cleared,
+          })
+          sendControlResponseSuccess(message, {})
         } else if (message.request.subtype === 'remote_control') {
           if (message.request.enabled) {
             if (bridgeHandle) {
@@ -4643,6 +4775,7 @@ function runHeadlessStreaming(
       void run()
     }
     inputClosed = true
+    sessionAbortController.abort()
     cronScheduler?.stop()
     if (!running) {
       // If a push-suggestion is in-flight, wait for it to emit before closing

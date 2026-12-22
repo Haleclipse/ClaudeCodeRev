@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod/v4'
+import { PERMISSION_DECISION_REASON_TYPES } from '../../types/permissions.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import {
   AccountInfoSchema,
@@ -84,6 +85,12 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
         .describe(
           'Custom session title. When provided, the session uses this title and skips automatic title generation. Has no effect on the persisted title when resuming an existing session.',
         ),
+      skills: z
+        .array(z.string())
+        .optional()
+        .describe(
+          'When provided, only skills whose names match an entry are loaded into the main session system prompt, using the same rules as AgentDefinition.skills: exact name, plugin-qualified name, or ":name" suffix. Omit to load every discovered skill. Applies to the main session only; subagents use AgentDefinition.skills.',
+        ),
       promptSuggestions: z.boolean().optional(),
       agentProgressSummaries: z.boolean().optional(),
     })
@@ -130,6 +137,18 @@ export const SDKControlPermissionRequestSchema = lazySchema(() =>
       permission_suggestions: z.array(PermissionUpdateSchema()).optional(),
       blocked_path: z.string().optional(),
       decision_reason: z.string().optional(),
+      decision_reason_type: z
+        .enum(PERMISSION_DECISION_REASON_TYPES)
+        .optional()
+        .describe(
+          'Structured discriminator for why auto-mode escalated. Lets SDK hosts make policy (e.g. auto-deny safetyCheck) without parsing decision_reason text. For compound bash commands this is "subcommandResults" even when a safetyCheck is nested inside — check classifier_approvable for that case.',
+        ),
+      classifier_approvable: z
+        .boolean()
+        .optional()
+        .describe(
+          'Set when a safetyCheck is present anywhere in the decision reason (including nested inside subcommandResults for compound bash). false = at least one safety check requires manual approval (e.g. Windows path bypass, dangerous rm); true = all safety checks MAY be classifier-approved (e.g. sensitive-file paths). Absent when no safetyCheck is involved.',
+        ),
       title: z.string().optional(),
       display_name: z.string().optional(),
       tool_use_id: z.string(),
@@ -357,6 +376,39 @@ export const SDKControlGetContextUsageResponseSchema = lazySchema(() =>
     })
     .describe(
       'Breakdown of current context window usage by category (system prompt, tools, messages, etc.).',
+    ),
+)
+
+export const SDKControlMcpCallRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('mcp_call'),
+      tool: z
+        .string()
+        .describe(
+          'Fully-qualified MCP tool name, e.g. mcp__server__tool_name.',
+        ),
+      arguments: z.record(z.string(), z.unknown()).optional(),
+    })
+    .describe(
+      'Invokes an MCP tool via the subprocess MCP client without a model turn. No permission check (control channel is trusted, same as other ' +
+        'subtypes). SDK-type MCP servers (config.type === "sdk") are rejected — ' +
+        'they are caller-provided, so the caller can invoke them directly without the subprocess round-trip. Result content passes through the same processing as model-turn MCP calls. Session expiry is not retried automatically; callers can mcp_reconnect and retry. UrlElicitationRequired (-32042) tries Elicitation hooks; if no hook ' +
+        'resolves, the call errors with the URL in the message — open it ' +
+        'out-of-band, then retry mcp_call.',
+    ),
+)
+
+export const SDKControlMcpCallResponseSchema = lazySchema(() =>
+  z
+    .object({
+      content: z.unknown(),
+      structuredContent: z.record(z.string(), z.unknown()).optional(),
+      _meta: z.record(z.string(), z.unknown()).optional(),
+    })
+    .describe(
+      'MCP tool result — the content array, structuredContent, and _meta ' +
+        'from CallToolResult. Content passes through the same processing as model-turn MCP calls (large results may be truncated or redirected to a file). Caller interprets.',
     ),
 )
 
@@ -700,6 +752,40 @@ export const SDKControlOAuthTokenRefreshResponseSchema = lazySchema(() =>
     ),
 )
 
+export const SDKControlMessageRatedRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('message_rated'),
+      messageUuid: z
+        .string()
+        .describe('UUID of the assistant message being rated.'),
+      sentiment: z
+        .enum(['positive', 'negative'])
+        .describe(
+          'User rating: positive (thumbs up) or negative (thumbs down).',
+        ),
+      surface: z
+        .enum(['tool_use', 'assistant_text'])
+        .optional()
+        .describe(
+          'Which in-conversation surface the rating came from. If omitted, logged as tool_use.',
+        ),
+      cleared: z
+        .boolean()
+        .optional()
+        .describe(
+          'True when the caller is un-rating a message (clicking the same control a second time).',
+        ),
+    })
+    .describe(
+      '@internal Records a per-message thumbs up/down rating. Logs tengu_message_rated with the same shape as the in-conversation rating controls so Desktop / IDE callers can surface their own native thumbs UI.',
+    ),
+)
+
+export const SDKControlMessageRatedResponseSchema = lazySchema(() =>
+  z.object({}).describe('@internal Empty response for message_rated.'),
+)
+
 
 // ============================================================================
 // Control Request/Response Wrappers
@@ -716,6 +802,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlRenameSessionRequestSchema(),
     SDKControlMcpStatusRequestSchema(),
     SDKControlGetContextUsageRequestSchema(),
+    SDKControlMcpCallRequestSchema(),
     SDKControlFileSuggestionsRequestSchema(),
     SDKHookCallbackRequestSchema(),
     SDKControlMcpMessageRequestSchema(),
@@ -727,6 +814,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlReloadPluginsRequestSchema(),
     SDKControlMcpReconnectRequestSchema(),
     SDKControlMcpToggleRequestSchema(),
+    SDKControlMessageRatedRequestSchema(),
     SDKControlOAuthTokenRefreshRequestSchema(),
     SDKControlStopTaskRequestSchema(),
     SDKControlApplyFlagSettingsRequestSchema(),

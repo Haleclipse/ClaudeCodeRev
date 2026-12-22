@@ -49,6 +49,7 @@ import type {
 import {
   checkRuleBasedPermissions,
   describeRuleOverrideOfHookInput,
+  findSafetyCheckReason,
   hasPermissionsToUseTool,
 } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
@@ -703,6 +704,8 @@ export class StructuredIO {
         onPermissionPrompt?.(
           buildRequiresActionDetails(tool, input, toolUseID, requestId),
         )
+        const decisionReason = mainPermissionResult.decisionReason
+        const safetyCheck = findSafetyCheckReason(decisionReason)
         const sdkPromise = this.sendRequest<PermissionToolOutput>(
           {
             subtype: 'can_use_tool',
@@ -711,9 +714,14 @@ export class StructuredIO {
             input,
             permission_suggestions: mainPermissionResult.suggestions,
             blocked_path: mainPermissionResult.blockedPath,
-            decision_reason: serializeDecisionReason(
-              mainPermissionResult.decisionReason,
-            ),
+            decision_reason: serializeDecisionReason(decisionReason),
+            decision_reason_type: decisionReason?.type,
+            classifier_approvable: safetyCheck
+              ? !findSafetyCheckReason(
+                  decisionReason,
+                  check => !check.classifierApprovable,
+                )
+              : undefined,
             tool_use_id: toolUseID,
             agent_id: toolUseContext.agentId,
           },

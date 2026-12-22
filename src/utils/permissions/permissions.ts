@@ -1555,7 +1555,7 @@ function getUpdatedInputOrFallback(
  * Find a safetyCheck decision reason (optionally matching `predicate`),
  * directly or nested in the subcommand results of a compound command.
  */
-function findSafetyCheckReason(
+export function findSafetyCheckReason(
   reason: PermissionDecisionReason | undefined,
   predicate: (
     reason: Extract<PermissionDecisionReason, { type: 'safetyCheck' }>,

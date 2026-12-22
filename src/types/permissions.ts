@@ -323,6 +323,21 @@ export type PermissionDecisionReason =
       bashMissKind?: string
     }
 
+/** Every `PermissionDecisionReason['type']`, for the SDK control protocol. */
+export const PERMISSION_DECISION_REASON_TYPES = [
+  'rule',
+  'mode',
+  'subcommandResults',
+  'permissionPromptTool',
+  'hook',
+  'asyncAgent',
+  'sandboxOverride',
+  'workingDir',
+  'safetyCheck',
+  'classifier',
+  'other',
+] as const satisfies readonly PermissionDecisionReason['type'][]
+
 // ============================================================================
 // Bash Classifier Types
 // ============================================================================
