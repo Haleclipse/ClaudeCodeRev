@@ -2267,6 +2267,7 @@ function PromptInput({
     const { context: preparedContext } = cyclePermissionMode(
       toolPermissionContext,
       teamContext,
+      'shift_tab',
     )
 
     logEvent('tengu_mode_cycle', {
@@ -2328,6 +2329,7 @@ function PromptInput({
         previousModeBeforeAuto ?? toolPermissionContext.mode,
         'auto',
         toolPermissionContext,
+        'auto_opt_in',
       )
       setAppState(prev => ({
         ...prev,
