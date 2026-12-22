@@ -570,6 +570,10 @@ export type GlobalConfig = {
   // undefined = use default (see getRemoteControlAtStartup() for precedence)
   remoteControlAtStartup?: boolean
   autoUploadSessions?: boolean
+  // Set once Remote Control has been used; stops the suggestions for it
+  hasUsedRemoteControl?: boolean
+  // How many times the idle Remote Control suggestion has been shown
+  remoteControlUpsellSeenCount?: number
   autoAddRemoteControlDaemonWorker?: boolean
 
   // Cached extra usage disabled reason from the last API response

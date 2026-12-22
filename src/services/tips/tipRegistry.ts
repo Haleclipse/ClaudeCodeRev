@@ -6,6 +6,7 @@ import {
   getSettings_DEPRECATED,
   getSettingsForSource,
 } from 'src/utils/settings/settings.js'
+import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
 import { shouldOfferTerminalSetup } from '../../commands/terminalSetup/terminalSetup.js'
 import { getDesktopUpsellConfig } from '../../components/DesktopUpsell/DesktopUpsellStartup.js'
 import { color } from '../../components/design-system/color.js'
@@ -15,7 +16,10 @@ import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { isKairosCronEnabled } from '../../tools/ScheduleCronTool/prompt.js'
 import { is1PApiCustomer } from '../../utils/auth.js'
 import { countConcurrentSessions } from '../../utils/concurrentSessions.js'
-import { getGlobalConfig } from '../../utils/config.js'
+import {
+  getGlobalConfig,
+  getRemoteControlAtStartup,
+} from '../../utils/config.js'
 import {
   getEffortEnvOverride,
   modelSupportsEffort,
@@ -25,6 +29,7 @@ import { isEnvTruthy, isRunningOnHomespace } from '../../utils/envUtils.js'
 import { cacheKeys } from '../../utils/fileStateCache.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { getWorktreeCount } from '../../utils/git.js'
+import { createHyperlink } from '../../utils/hyperlink.js'
 import {
   detectRunningIDEsCached,
   getSortedIdeLockfiles,
@@ -468,11 +473,16 @@ const externalTips: Tip[] = [
     isRelevant: async () => true,
   },
   {
-    id: 'mobile-app',
-    content: async () =>
-      '/mobile to use Claude Code from the Claude app on your phone',
+    id: 'remote-control',
+    content: async ctx => {
+      const blue = color('suggestion', ctx.theme)
+      return `Control this session from ${createHyperlink('https://claude.com/download#mobile', 'the Claude mobile app')} · run ${blue('/remote-control')}`
+    },
     cooldownSessions: 15,
-    isRelevant: async () => true,
+    isRelevant: async () =>
+      isBridgeEnabled() &&
+      !getGlobalConfig().hasUsedRemoteControl &&
+      !getRemoteControlAtStartup(),
   },
   {
     id: 'voice-mode',
