@@ -1,11 +1,8 @@
-import figures from 'figures'
-import React, { useCallback, useState } from 'react'
-import { Dialog } from '../../components/design-system/Dialog.js'
-import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
-import type { PasteEvent } from '../../ink/events/paste-event.js'
-import { stringWidth } from '../../ink/stringWidth.js'
-import { Box, Text } from '../../ink.js'
-import { useKeybinding } from '../../keybindings/useKeybinding.js'
+import React, { useState } from 'react'
+import {
+  type FormField,
+  MultiFieldForm,
+} from '../../components/design-system/MultiFieldForm.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import type {
   PluginOptionSchema,
@@ -16,11 +13,10 @@ import type {
  * Build the onSave payload from collected string inputs.
  *
  * Sensitive fields are never prepopulated in the text buffer (security), so
- * by the time the user reaches the last field every sensitive field they
- * stepped through contains '' in collected. To avoid silently wiping saved
- * secrets on reconfigure: if a sensitive field is '' AND initialValues has
- * a value for it, OMIT the key entirely. savePluginOptions only writes keys
- * it receives, so omitting = keep existing.
+ * an untouched sensitive field contains '' in collected. To avoid silently
+ * wiping saved secrets on reconfigure: if a sensitive field is '' AND
+ * initialValues has a value for it, OMIT the key entirely. savePluginOptions
+ * only writes keys it receives, so omitting = keep existing.
  *
  * Exported for unit testing.
  */
@@ -33,7 +29,9 @@ export function buildFinalValues(
   const finalValues: PluginOptionValues = {}
   for (const fieldKey of fields) {
     const schema = configSchema[fieldKey]
-    const value = collected[fieldKey] ?? ''
+    const value = (
+      (collected[fieldKey] ?? '').split(/\r\n|\r|\n/, 1)[0] ?? ''
+    ).trim()
 
     if (
       schema?.sensitive === true &&
@@ -46,7 +44,7 @@ export function buildFinalValues(
     if (schema?.type === 'number') {
       // Number('') returns 0, not NaN — omit blank number inputs so
       // validateUserConfig's required check actually catches them.
-      if (value.trim() === '') continue
+      if (value === '') continue
       const num = Number(value)
       finalValues[fieldKey] = Number.isNaN(num) ? value : num
     } else if (schema?.type === 'boolean') {
@@ -77,156 +75,48 @@ export function PluginOptionsDialog({
   onCancel,
 }: Props): React.ReactNode {
   const fields = Object.keys(configSchema)
-
   // Prepopulate from initialValues but skip sensitive fields — we don't
   // want to echo secrets back into the text buffer.
-  const initialFor = useCallback(
-    (key: string): string => {
-      if (configSchema[key]?.sensitive === true) return ''
-      const v = initialValues?.[key]
-      return v === undefined ? '' : String(v)
-    },
-    [configSchema, initialValues],
-  )
-
-  const [currentFieldIndex, setCurrentFieldIndex] = useState(0)
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [currentInput, setCurrentInput] = useState(() =>
-    fields[0] ? initialFor(fields[0]) : '',
-  )
-
-  const currentField = fields[currentFieldIndex]
-  const fieldSchema = currentField ? configSchema[currentField] : null
-
-  // Use Settings context so 'n' key doesn't cancel (allows typing 'n' in input).
-  // isCancelActive={false} on Dialog keeps its own confirm:no out of the way.
-  useKeybinding('confirm:no', onCancel, { context: 'Settings' })
-
-  // Tab to next field
-  const handleNextField = useCallback(() => {
-    if (currentFieldIndex < fields.length - 1 && currentField) {
-      setValues(prev => ({ ...prev, [currentField]: currentInput }))
-      setCurrentFieldIndex(prev => prev + 1)
-      const nextKey = fields[currentFieldIndex + 1]
-      setCurrentInput(nextKey ? initialFor(nextKey) : '')
+  const [values, setValues] = useState(() => {
+    const initial: Record<string, string> = {}
+    for (const key of fields) {
+      const v =
+        configSchema[key]?.sensitive === true ? undefined : initialValues?.[key]
+      initial[key] = v === undefined ? '' : String(v)
     }
-  }, [currentFieldIndex, fields, currentField, currentInput, initialFor])
-
-  // Enter to save current field and move to next, or save all if last
-  const handleConfirm = useCallback(() => {
-    if (!currentField) return
-
-    const newValues = { ...values, [currentField]: currentInput }
-
-    if (currentFieldIndex === fields.length - 1) {
-      onSave(buildFinalValues(fields, newValues, configSchema, initialValues))
-    } else {
-      // Move to next field
-      setValues(newValues)
-      setCurrentFieldIndex(prev => prev + 1)
-      const nextKey = fields[currentFieldIndex + 1]
-      setCurrentInput(nextKey ? initialFor(nextKey) : '')
+    return initial
+  })
+  const formFields = fields.map((key): FormField => {
+    const schema = configSchema[key]
+    const isSensitive = schema?.sensitive === true
+    const hasSavedSecret = isSensitive && initialValues?.[key] !== undefined
+    return {
+      type: 'text',
+      key,
+      label: schema?.title || key,
+      required: schema?.required === true && !hasSavedSecret,
+      mask: isSensitive ? '*' : undefined,
+      placeholder: hasSavedSecret ? '(unchanged)' : undefined,
+      hint: () => schema?.description,
     }
-  }, [
-    currentField,
-    values,
-    currentInput,
-    currentFieldIndex,
-    fields,
-    configSchema,
-    onSave,
-    initialFor,
-    initialValues,
-  ])
+  })
 
-  // Enter saves, Tab moves to the next field; other keys edit the input
-  function handleKeyDown(e: KeyboardEvent): void {
-    if (e.key === 'return') {
-      e.preventDefault()
-      handleConfirm()
-      return
-    }
-    if (e.key === 'tab') {
-      e.preventDefault()
-      handleNextField()
-      return
-    }
-
-    // Backspace
-    if (e.key === 'backspace' || e.key === 'delete') {
-      e.preventDefault()
-      setCurrentInput(prev => prev.slice(0, -1))
-      return
-    }
-
-    // Regular character input
-    if (e.ctrl || e.meta) return
-    if (e.key.length === 1) {
-      e.preventDefault()
-      setCurrentInput(prev => prev + e.key)
-    }
-  }
-
-  // Paste appends the first pasted line
-  function handlePaste(e: PasteEvent): void {
-    e.preventDefault()
-    setCurrentInput(
-      prev => prev + (e.text.split(/\r\n|\r|\n/, 2)[0] ?? '').trim(),
-    )
-  }
-
-  if (!fieldSchema || !currentField) {
+  if (fields.length === 0) {
     return null
   }
 
-  const isSensitive = fieldSchema.sensitive === true
-  const isRequired = fieldSchema.required === true
-  const displayValue = isSensitive
-    ? '*'.repeat(stringWidth(currentInput))
-    : currentInput
-
   return (
-    <Dialog
+    <MultiFieldForm
       title={title}
       subtitle={subtitle}
+      fields={formFields}
+      values={values}
+      onChange={(key, value) => setValues(prev => ({ ...prev, [key]: value }))}
+      onSubmit={() =>
+        onSave(buildFinalValues(fields, values, configSchema, initialValues))
+      }
       onCancel={onCancel}
-      isCancelActive={false}
-    >
-      <Box
-        flexDirection="column"
-        tabIndex={0}
-        autoFocus
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-      >
-        <Text bold={true}>
-          {fieldSchema.title || currentField}
-          {isRequired && <Text color="error"> *</Text>}
-        </Text>
-        {fieldSchema.description && (
-          <Text dimColor={true}>{fieldSchema.description}</Text>
-        )}
-
-        <Box marginTop={1}>
-          <Text>{figures.pointerSmall} </Text>
-          <Text>{displayValue}</Text>
-          <Text>█</Text>
-        </Box>
-      </Box>
-
-      <Box flexDirection="column">
-        <Text dimColor={true}>
-          Field {currentFieldIndex + 1} of {fields.length}
-        </Text>
-        {currentFieldIndex < fields.length - 1 && (
-          <Text dimColor={true}>
-            Tab: Next field · Enter: Save and continue
-          </Text>
-        )}
-        {currentFieldIndex === fields.length - 1 && (
-          <Text dimColor={true}>Enter: Save configuration</Text>
-        )}
-      </Box>
-    </Dialog>
+      submitLabel="Save configuration"
+    />
   )
 }

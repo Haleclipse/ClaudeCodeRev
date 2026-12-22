@@ -1,14 +1,12 @@
-import React, { type ReactNode, useRef } from 'react'
+import React, { type ReactNode, useRef, useState } from 'react'
 import { WizardProvider } from '../wizard/index.js'
-import { AccessKeyIdStep } from './AccessKeyIdStep.js'
+import { AccessKeyStep } from './AccessKeyStep.js'
 import { AuthMethodStep } from './AuthMethodStep.js'
 import { BearerTokenStep } from './BearerTokenStep.js'
 import { ConfirmStep } from './ConfirmStep.js'
 import { PinModelsStep } from './PinModelsStep.js'
 import { ProfileStep } from './ProfileStep.js'
 import { RegionStep } from './RegionStep.js'
-import { SecretAccessKeyStep } from './SecretAccessKeyStep.js'
-import { SessionTokenStep } from './SessionTokenStep.js'
 import type { BedrockWizardData } from './steps.js'
 import { VerifyStep } from './VerifyStep.js'
 
@@ -22,13 +20,11 @@ export function BedrockSetupWizard({ onComplete, onCancel }: Props): ReactNode {
   onCompleteRef.current = onComplete
 
   // Step order must match BEDROCK_STEP.
-  const [steps] = React.useState(() => [
+  const [steps] = useState(() => [
     AuthMethodStep,
     ProfileStep,
     BearerTokenStep,
-    AccessKeyIdStep,
-    SecretAccessKeyStep,
-    SessionTokenStep,
+    AccessKeyStep,
     RegionStep,
     VerifyStep,
     PinModelsStep,

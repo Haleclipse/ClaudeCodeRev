@@ -157,7 +157,7 @@ export function PluginOptionsFlow({
 
   // key forces a remount when advancing to the next step — React would
   // otherwise reuse the instance and carry PluginOptionsDialog's
-  // internal useState (field index, typed values) over.
+  // internal useState (typed values) over.
   return (
     <PluginOptionsDialog
       key={current.key}
