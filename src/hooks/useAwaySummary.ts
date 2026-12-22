@@ -9,7 +9,7 @@ import {
 import '../jobs/record.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logEvent } from '../services/analytics/index.js'
-import { getCacheControl } from '../services/api/claude.js'
+import { should1hCacheTTL } from '../services/api/claude.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { Message } from '../types/message.js'
@@ -102,10 +102,9 @@ export function useAwaySummary(
   messagesRef.current = messages
   if (isLoadingRef.current && !isLoading) {
     turnEndedAtRef.current = Date.now()
-    cacheTtlMsRef.current =
-      getCacheControl({ querySource: 'repl_main_thread' }).ttl === '1h'
-        ? 3_600_000
-        : 300_000
+    cacheTtlMsRef.current = should1hCacheTTL('repl_main_thread')
+      ? 3_600_000
+      : 300_000
   }
   isLoadingRef.current = isLoading
 
