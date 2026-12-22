@@ -380,6 +380,7 @@ import {
 } from 'src/utils/queryProfiler.js'
 import { asSessionId } from 'src/types/ids.js'
 import { jsonStringify } from '../utils/slowOperations.js'
+import { registerMainThreadAgentHooks } from '../utils/hooks/mainThreadAgentHooks.js'
 import { skillChangeDetector } from '../utils/skills/skillChangeDetector.js'
 import {
   getCommands,
@@ -419,6 +420,7 @@ import { stopTask } from '../tasks/stopTask.js'
 import { drainSdkEvents } from '../utils/sdkEventQueue.js'
 import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import { errorMessage, toError } from '../utils/errors.js'
+import { createIsolationLatch } from '../services/tools/toolIsolationLatch.js'
 import { sleep } from '../utils/sleep.js'
 import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { isExtractModeActive } from '../memdir/paths.js'
@@ -1376,6 +1378,9 @@ function runHeadlessStreaming(
 
   // Passed to ask() as ToolUseContext.tmuxSocket; nothing here assigns it.
   let tmuxSocket: TmuxSocket | undefined = undefined
+
+  // Passed to every ask() as ToolUseContext.isolationLatch: one latch per process.
+  const isolationLatch = createIsolationLatch()
 
   // Client-supplied readFileState seeds (via seed_read_state control request).
   // The stdin IIFE runs concurrently with ask() — a seed arriving mid-turn
@@ -2513,6 +2518,7 @@ function runHeadlessStreaming(
                   mutableMessages,
                   sessionEnvVars,
                   tmuxSocket,
+                  isolationLatch,
                   getReadFileCache: () =>
                     pendingSeeds.size === 0
                       ? readFileState
@@ -5109,6 +5115,7 @@ async function handleInitializeRequest(
     if (mainThreadAgent && !alreadyResolved) {
       // Update the main thread agent type in bootstrap state
       setMainThreadAgentType(mainThreadAgent.agentType)
+      registerMainThreadAgentHooks(mainThreadAgent)
 
       // Apply the agent's system prompt if user hasn't specified a custom one
       // SDK agents are always custom agents (not built-in), so getSystemPrompt() takes no args
