@@ -11,6 +11,7 @@ import {
 import type {
   ToolPermissionContext,
   ToolPermissionRulesBySource,
+  ToolUseContext,
 } from '../../Tool.js'
 import { getCwd } from '../cwd.js'
 import { isEnvTruthy } from '../envUtils.js'
@@ -26,6 +27,7 @@ import {
   hasAutoModeOptIn,
 } from '../settings/settings.js'
 import { isScrubEnabled } from '../subprocessEnv.js'
+import { getLeaderToolUseConfirmQueue } from '../swarm/leaderPermissionBridge.js'
 import {
   type PermissionMode,
   permissionModeFromString,
@@ -651,6 +653,59 @@ export function transitionPermissionMode(
   }
 
   return context
+}
+
+/**
+ * Switch the permission mode after checking that the target mode is allowed,
+ * then re-check queued permission prompts against it.
+ */
+export function setPermissionModeWithGuards(
+  mode: PermissionMode,
+  context: ToolPermissionContext,
+  setToolPermissionContext: ToolUseContext['setToolPermissionContext'],
+): { ok: true; mode: PermissionMode } | { ok: false; error: string } {
+  if (mode === 'bypassPermissions') {
+    if (isBypassPermissionsModeDisabled()) {
+      return {
+        ok: false,
+        error:
+          'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration',
+      }
+    }
+    if (!context.isBypassPermissionsModeAvailable) {
+      return {
+        ok: false,
+        error:
+          'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions',
+      }
+    }
+  }
+  if (
+    feature('TRANSCRIPT_CLASSIFIER') &&
+    mode === 'auto' &&
+    !isAutoModeGateEnabled()
+  ) {
+    const reason = getAutoModeUnavailableReason()
+    return {
+      ok: false,
+      error: reason
+        ? `Cannot set permission mode to auto: ${getAutoModeUnavailableNotification(reason)}`
+        : 'Cannot set permission mode to auto',
+    }
+  }
+  setToolPermissionContext(prev => {
+    if (prev.mode === mode) return prev
+    return { ...transitionPermissionMode(prev.mode, mode, prev), mode }
+  })
+  setImmediate(() => {
+    getLeaderToolUseConfirmQueue()?.(currentQueue => {
+      currentQueue.forEach(item => {
+        void item.recheckPermission()
+      })
+      return currentQueue
+    })
+  })
+  return { ok: true, mode }
 }
 
 /**

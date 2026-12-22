@@ -185,6 +185,7 @@ import env from './commands/env/index.js'
 import exit, { exitNonInteractive } from './commands/exit/index.js'
 import update from './commands/update/index.js'
 import exportCommand from './commands/export/index.js'
+import mode from './commands/mode/index.js'
 import model from './commands/model/index.js'
 import remoteEnv from './commands/remote-env/index.js'
 import upgrade from './commands/upgrade/index.js'
@@ -215,6 +216,8 @@ const usageReport: Command = {
 }
 import oauthRefresh from './commands/oauth-refresh/index.js'
 import debugToolCall from './commands/debug-tool-call/index.js'
+import internalStubA from './commands/internal-stub-a/index.js'
+import internalStubB from './commands/internal-stub-b/index.js'
 import { getSettingSourceName } from './utils/settings/constants.js'
 import {
   type Command,
@@ -264,6 +267,8 @@ export const INTERNAL_ONLY_COMMANDS = [
   env,
   oauthRefresh,
   debugToolCall,
+  internalStubA,
+  internalStubB,
   agentsPlatform,
 ].filter(Boolean)
 
@@ -303,6 +308,7 @@ const COMMANDS = memoize((): Command[] => [
   mcp,
   memory,
   mobile,
+  mode,
   toggleMemory,
   model,
   remoteEnv,
@@ -715,6 +721,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   ...(recapCommand ? [recapCommand] : []),
   ...(peersCmd ? [peersCmd] : []),
   reloadPlugins,
+  mode,
 ])
 
 /**
