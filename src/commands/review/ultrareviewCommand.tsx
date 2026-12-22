@@ -69,10 +69,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     return null
   }
 
-  const [resolved, gate] = await Promise.all([
-    resolveReviewScope(args),
-    checkOverageGate(),
-  ])
+  const resolved = await resolveReviewScope(args)
   if (!resolved.ok) {
     onDone((resolved as { ok: false; error: string }).error, {
       display: 'system',
@@ -80,6 +77,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
     return null
   }
   const scope = resolved.scope
+  const gate = await checkOverageGate()
 
   switch (gate.kind) {
     case 'blocked': {

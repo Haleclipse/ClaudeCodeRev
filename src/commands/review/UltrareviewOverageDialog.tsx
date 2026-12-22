@@ -119,8 +119,10 @@ function UltrareviewDialogBody({
   const sourceNote = source && getSourceNote(source)
   const scopeLine =
     scope.mode === 'pr'
-      ? `Reviewing PR #${scope.prNumber} fetched from GitHub.`
-      : `Reviewing current branch against ${scope.baseBranch}.`
+      ? `Reviewing ${scope.repo}#${scope.prNumber} fetched from GitHub.`
+      : scope.headBranch === scope.baseBranch
+        ? `Reviewing local changes on ${scope.baseBranch}.`
+        : `Reviewing ${scope.headBranch} against ${scope.baseBranch}.`
   const diffStat =
     scope.mode === 'branch' && scope.diffStat ? scope.diffStat : null
   const tip =

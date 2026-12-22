@@ -24,7 +24,7 @@ import {
 } from '../../tasks/RemoteAgentTask/RemoteAgentTask.js'
 import { detectCurrentRepositoryWithHost } from '../../utils/detectRepository.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
-import { getDefaultBranch, gitExe } from '../../utils/git.js'
+import { getBranch, getDefaultBranch, gitExe } from '../../utils/git.js'
 import { isRepoTooLargeToBundle } from '../../utils/teleport/gitBundle.js'
 import { teleportToRemote } from '../../utils/teleport.js'
 import {
@@ -47,9 +47,10 @@ export function confirmOverage(): void {
 }
 
 export type ReviewScope =
-  | { mode: 'pr'; prNumber: string }
+  | { mode: 'pr'; prNumber: string; repo: string }
   | {
       mode: 'branch'
+      headBranch: string
       baseBranch: string
       mergeBaseSha: string
       diffStat: string
@@ -57,15 +58,40 @@ export type ReviewScope =
 
 /**
  * Work out what to review from the command args: a bare number selects that
- * PR; anything else reviews the current branch against the default branch's
- * fork point, and fails early when there is no fork point or nothing changed.
+ * PR of the current GitHub repository; anything else reviews the current branch
+ * against the fork point with the named base branch (the default branch when
+ * no name is given), and fails early when there is no fork point or nothing
+ * changed.
  */
 export async function resolveReviewScope(
   args: string,
 ): Promise<{ ok: true; scope: ReviewScope } | { ok: false; error: string }> {
   const trimmed = args.trim()
   if (/^\d+$/.test(trimmed)) {
-    return { ok: true, scope: { mode: 'pr', prNumber: trimmed } }
+    const repo = await detectCurrentRepositoryWithHost()
+    if (!repo) {
+      logEvent('tengu_review_remote_precondition_failed', {})
+      return {
+        ok: false,
+        error:
+          "Could not detect a GitHub repository for the current directory. Run `/ultrareview <PR#>` from inside the repo's checkout.",
+      }
+    }
+    if (repo.host !== 'github.com') {
+      logEvent('tengu_review_remote_precondition_failed', {})
+      return {
+        ok: false,
+        error: `PR mode only supports github.com repositories — this remote is on ${repo.host}. Run \`/ultrareview\` (no number) to review your current branch instead.`,
+      }
+    }
+    return {
+      ok: true,
+      scope: {
+        mode: 'pr',
+        prNumber: trimmed,
+        repo: `${repo.owner}/${repo.name}`,
+      },
+    }
   }
 
   if (await isRepoTooLargeToBundle()) {
@@ -77,7 +103,8 @@ export async function resolveReviewScope(
     }
   }
 
-  const baseBranch = (await getDefaultBranch()) || 'main'
+  const baseBranch = trimmed || (await getDefaultBranch()) || 'main'
+  const headBranch = (await getBranch()) || 'HEAD'
   const runMergeBase = async (ref: string) =>
     execFileNoThrow(gitExe(), ['merge-base', ref, 'HEAD'], {
       preserveOutputOnError: false,
@@ -95,9 +122,12 @@ export async function resolveReviewScope(
   const mergeBaseSha = mbOut.trim()
   if (mbCode !== 0 || !mergeBaseSha) {
     logEvent('tengu_review_remote_precondition_failed', {})
+    const hint = trimmed
+      ? `Make sure ${baseBranch} exists locally or on origin (try \`git fetch origin ${baseBranch}\`).`
+      : `Pass the base branch explicitly (e.g. \`/ultrareview develop\`) or make sure you're in a git repo with a ${baseBranch} branch.`
     return {
       ok: false,
-      error: `Could not find merge-base with ${baseBranch}. Make sure you're in a git repo with a ${baseBranch} branch.`,
+      error: `Could not find merge-base with ${baseBranch}. ${hint}`,
     }
   }
 
@@ -120,6 +150,7 @@ export async function resolveReviewScope(
     ok: true,
     scope: {
       mode: 'branch',
+      headBranch,
       baseBranch,
       mergeBaseSha,
       diffStat: diffStat.trim(),
@@ -200,7 +231,7 @@ export type RemoteReviewLaunchResult =
 export async function launchRemoteReview(
   scope: ReviewScope,
   context: ToolUseContext,
-  billingNote?: string,
+  billingNote: string,
 ): Promise<RemoteReviewLaunchResult | null> {
   const failed = (text: string): RemoteReviewLaunchResult => ({
     launched: false,
@@ -225,8 +256,6 @@ export async function launchRemoteReview(
     }
   }
 
-  const resolvedBillingNote = billingNote ?? ''
-
   // Synthetic code_review env. Go taggedid.FromUUID(TagEnvironment,
   // UUID{...,0x02}) encodes with version prefix '01' — NOT Python's
   // legacy tagged_id() format. Verified in prod.
@@ -241,11 +270,11 @@ export async function launchRemoteReview(
   // with headroom for finalization (~3min synthesis). Per-field guards
   // match autoDream.ts — GB cache can return stale wrong-type values.
   const raw = getUltrareviewConfig()
-  const posInt = (v: unknown, fallback: number, max?: number): number => {
+  const posInt = (v: unknown, fallback: number, max: number): number => {
     if (typeof v !== 'number' || !Number.isFinite(v)) return fallback
     const n = Math.floor(v)
     if (n <= 0) return fallback
-    return max !== undefined && n > max ? fallback : n
+    return n > max ? fallback : n
   }
   // Upper bounds: 27min on wallclock leaves ~3min for finalization under
   // RemoteAgentTask's 30min poll timeout. If GB is set above that, the
@@ -297,13 +326,13 @@ export async function launchRemoteReview(
   } else {
     // Branch mode: bundle the working tree, orchestrator diffs against
     // the fork point. No PR, no existing comments, no dedup.
-    const { baseBranch, mergeBaseSha, diffStat } = scope
+    const { headBranch, baseBranch, mergeBaseSha, diffStat } = scope
     scopeNote = diffStat
     let bundleFailMessage: string | undefined
     session = await teleportToRemote({
       initialMessage: null,
       source: 'ultrareview',
-      description: `ultrareview: ${baseBranch}`,
+      description: `ultrareview: ${headBranch}`,
       signal: context.abortController.signal,
       useBundle: true,
       bundleBaseRef: mergeBaseSha,
@@ -325,7 +354,8 @@ export async function launchRemoteReview(
       )
     }
     command = '/ultrareview'
-    target = baseBranch
+    target =
+      headBranch === baseBranch ? headBranch : `${headBranch} → ${baseBranch}`
   }
 
   if (!session) {
@@ -344,9 +374,7 @@ export async function launchRemoteReview(
   // Concise — the tool-output block is visible to the user. The instruction to
   // acknowledge the launch without repeating the target, URL or billing note is
   // sent separately as metaMessages (launchAndDone in ultrareviewCommand.tsx).
-  const billingLine = resolvedBillingNote.trim()
-    ? `${resolvedBillingNote.trim()}\n`
-    : ''
+  const billingLine = billingNote.trim() ? `${billingNote.trim()}\n` : ''
   const scopeLine = scopeNote ? `\nScope: ${scopeNote}` : ''
   return {
     launched: true,
