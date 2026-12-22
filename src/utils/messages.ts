@@ -4456,7 +4456,8 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
     case 'hook_success':
       if (
         attachment.hookEvent !== 'SessionStart' &&
-        attachment.hookEvent !== 'UserPromptSubmit'
+        attachment.hookEvent !== 'UserPromptSubmit' &&
+        attachment.hookEvent !== 'UserPromptExpansion'
       ) {
         return []
       }
