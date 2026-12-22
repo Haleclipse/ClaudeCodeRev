@@ -115,15 +115,21 @@ import {
   subprocessEnv,
   upstreamProxyEnv,
 } from '../../utils/subprocessEnv.js'
+import { logOTelEvent } from '../../utils/telemetry/events.js'
 import {
   isPersistError,
   persistToolResult,
 } from '../../utils/toolResultStorage.js'
+// Side-effect import; no visible usage in this build.
+import '../analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
-import { isAnalyticsToolDetailsLoggingEnabled } from '../analytics/metadata.js'
+import {
+  isAnalyticsToolDetailsLoggingEnabled,
+  isToolDetailsLoggingEnabled,
+} from '../analytics/metadata.js'
 import {
   type ElicitationWaitingState,
   runElicitationHooks,
@@ -208,6 +214,38 @@ export class McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS extends T
     super(message, telemetryMessage)
     this.name = 'McpToolCallError'
   }
+}
+
+/**
+ * Marks a connected MCP server as needing authentication.
+ */
+export function markMcpServerNeedsAuth(
+  serverName: string,
+  setAppState: (f: (prevState: AppState) => AppState) => void,
+): void {
+  setAppState(prevState => {
+    const existingClientIndex = prevState.mcp.clients.findIndex(
+      c => c.name === serverName,
+    )
+    if (existingClientIndex === -1) {
+      return prevState
+    }
+    const existingClient = prevState.mcp.clients[existingClientIndex]
+    // Don't update if client was disabled or already needs auth
+    if (!existingClient || existingClient.type !== 'connected') {
+      return prevState
+    }
+    const updatedClients = [...prevState.mcp.clients]
+    updatedClients[existingClientIndex] = {
+      name: serverName,
+      type: 'needs-auth' as const,
+      config: existingClient.config,
+    }
+    return {
+      ...prevState,
+      mcp: { ...prevState.mcp, clients: updatedClients },
+    }
+  })
 }
 
 /**
@@ -351,6 +389,33 @@ function mcpBaseUrlAnalytics(serverRef: ScopedMcpServerConfig): {
           url as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }
     : {}
+}
+
+/**
+ * OTel event for connection lifecycle changes. The server name and error
+ * message are only included when tool detail logging is enabled.
+ */
+function logMcpServerConnection(
+  name: string,
+  serverRef: ScopedMcpServerConfig,
+  event: {
+    status: 'connected' | 'failed' | 'disconnected'
+    durationMs: number
+    errorCode?: string
+    error?: string
+  },
+): void {
+  void logOTelEvent('mcp_server_connection', {
+    status: event.status,
+    transport_type: serverRef.type ?? 'stdio',
+    server_scope: serverRef.scope,
+    duration_ms: String(Math.round(event.durationMs)),
+    ...(event.errorCode && { error_code: event.errorCode }),
+    ...(isToolDetailsLoggingEnabled() && {
+      server_name: name,
+      ...(event.error && { error: event.error }),
+    }),
+  })
 }
 
 /**
@@ -1469,6 +1534,10 @@ export const connectToServer = memoize(
           name,
           `${transportType.toUpperCase()} connection closed after ${Math.floor(uptime / 1000)}s (${hasErrorOccurred ? 'with errors' : 'cleanly'})`,
         )
+        logMcpServerConnection(name, serverRef, {
+          status: 'disconnected',
+          durationMs: uptime,
+        })
 
         // Clear the memoization cache so next operation reconnects
         const key = getServerCacheKey(name, serverRef)
@@ -1671,6 +1740,10 @@ export const connectToServer = memoize(
       }
 
       const connectionDurationMs = Date.now() - connectStartTime
+      logMcpServerConnection(name, serverRef, {
+        status: 'connected',
+        durationMs: connectionDurationMs,
+      })
       logEvent('tengu_mcp_server_connection_succeeded', {
         connectionDurationMs,
         transportType: (serverRef.type ??
@@ -1696,17 +1769,23 @@ export const connectToServer = memoize(
       }
     } catch (error) {
       const connectionDurationMs = Date.now() - connectStartTime
+      const errorCode =
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code !== undefined
+          ? String(error.code)
+          : undefined
+      logMcpServerConnection(name, serverRef, {
+        status: 'failed',
+        durationMs: connectionDurationMs,
+        errorCode,
+        error: errorMessage(error),
+      })
       logEvent('tengu_mcp_server_connection_failed', {
         connectionDurationMs,
         errorCode:
-          error &&
-          typeof error === 'object' &&
-          'code' in error &&
-          error.code !== undefined
-            ? (String(
-                error.code,
-              ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS)
-            : undefined,
+          errorCode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         totalServers: serverStats?.totalServers || 1,
         stdioCount:
           serverStats?.stdioCount || (serverRef.type === 'stdio' ? 1 : 0),
@@ -1854,6 +1933,7 @@ export const fetchToolsForClient = memoizeWithLRU(
       const result = (await client.client.request(
         { method: 'tools/list' },
         ListToolsResultSchema,
+        { timeout: getConnectionTimeoutMs() },
       )) as ListToolsResult
 
       // Sanitize tool data from MCP server
@@ -2131,6 +2211,7 @@ export const fetchResourcesForClient = memoizeWithLRU(
       const result = await client.client.request(
         { method: 'resources/list' },
         ListResourcesResultSchema,
+        { timeout: getConnectionTimeoutMs() },
       )
 
       if (!result.resources) return []
@@ -2164,16 +2245,22 @@ export const fetchResourceTemplatesForClient = memoizeWithLRU(
       const result = await client.client.request(
         { method: 'resources/templates/list' },
         ListResourceTemplatesResultSchema,
+        { timeout: getConnectionTimeoutMs() },
       )
+      const templates = result.resourceTemplates ?? []
 
-      if (!result.resourceTemplates) return []
+      logEvent('tengu_mcp_resource_templates_fetched', {
+        template_count: templates.length,
+      })
 
       // Add server name to each resource template
-      return result.resourceTemplates.map(template => ({
+      return templates.map(template => ({
         ...template,
         server: client.name,
       }))
     } catch (error) {
+      // Drop the cached failure so a later request retries
+      fetchResourceTemplatesForClient.cache.delete(client.name)
       logMCPDebug(
         client.name,
         `Failed to fetch resource templates: ${errorMessage(error)}`,
@@ -2184,6 +2271,33 @@ export const fetchResourceTemplatesForClient = memoizeWithLRU(
   (client: MCPServerConnection) => client.name,
   MCP_FETCH_CACHE_SIZE,
 )
+
+/**
+ * Fetches the resource templates of every connected server that has none in
+ * `existingTemplates`.
+ */
+export function fetchMissingResourceTemplates(
+  clients: MCPServerConnection[],
+  existingTemplates: Record<string, ServerResourceTemplate[]>,
+): Promise<
+  { client: ConnectedMCPServer; templates: ServerResourceTemplate[] }[]
+> {
+  const pending: Promise<{
+    client: ConnectedMCPServer
+    templates: ServerResourceTemplate[]
+  }>[] = []
+  for (const client of clients) {
+    if (client.type !== 'connected') continue
+    if (client.name in existingTemplates) continue
+    pending.push(
+      fetchResourceTemplatesForClient(client).then(templates => ({
+        client,
+        templates,
+      })),
+    )
+  }
+  return Promise.all(pending)
+}
 
 /**
  * Ask the server for completion values of a resource template variable
@@ -2230,6 +2344,7 @@ export const fetchCommandsForClient = memoizeWithLRU(
       const result = (await client.client.request(
         { method: 'prompts/list' },
         ListPromptsResultSchema,
+        { timeout: getConnectionTimeoutMs() },
       )) as ListPromptsResult
 
       if (!result.prompts) return []
@@ -2366,20 +2481,14 @@ export async function reconnectMcpServerImpl(
 
     const supportsResources = !!client.capabilities?.resources
 
-    const [tools, mcpCommands, mcpSkills, resources, resourceTemplates] =
-      await Promise.all([
-        fetchToolsForClient(client),
-        fetchCommandsForClient(client),
-        feature('MCP_SKILLS') && supportsResources
-          ? fetchMcpSkillsForClient!(client)
-          : Promise.resolve([]),
-        supportsResources
-          ? fetchResourcesForClient(client)
-          : Promise.resolve([]),
-        supportsResources
-          ? fetchResourceTemplatesForClient(client)
-          : Promise.resolve([]),
-      ])
+    const [tools, mcpCommands, mcpSkills, resources] = await Promise.all([
+      fetchToolsForClient(client),
+      fetchCommandsForClient(client),
+      feature('MCP_SKILLS') && supportsResources
+        ? fetchMcpSkillsForClient!(client)
+        : Promise.resolve([]),
+      supportsResources ? fetchResourcesForClient(client) : Promise.resolve([]),
+    ])
     const commands = [...mcpCommands, ...mcpSkills]
 
     // Check if we need to add resource tools
@@ -2399,7 +2508,8 @@ export async function reconnectMcpServerImpl(
       tools: [...tools, ...resourceTools],
       commands,
       resources: resources.length > 0 ? resources : undefined,
-      resourceTemplates,
+      // Templates are fetched on demand
+      resourceTemplates: [],
     }
   } catch (error) {
     // Handle errors gracefully - connection might have closed during fetch
@@ -2516,6 +2626,10 @@ export async function getMcpToolsCommandsAndResources(
     wsIdeCount,
   }
 
+  // Tool/command/resource fetches run outside the connection concurrency
+  // limits, so a slow listing doesn't hold a connection slot
+  const pendingFetches: Promise<void>[] = []
+
   const processServer = async ([name, config]: [
     string,
     ScopedMcpServerConfig,
@@ -2586,42 +2700,58 @@ export async function getMcpToolsCommandsAndResources(
         markClaudeAiMcpConnected(name)
       }
 
-      const supportsResources = !!client.capabilities?.resources
+      pendingFetches.push(
+        (async () => {
+          try {
+            const supportsResources = !!client.capabilities?.resources
 
-      const [tools, mcpCommands, mcpSkills, resources, resourceTemplates] =
-        await Promise.all([
-          fetchToolsForClient(client),
-          fetchCommandsForClient(client),
-          // Discover skills from skill:// resources
-          feature('MCP_SKILLS') && supportsResources
-            ? fetchMcpSkillsForClient!(client)
-            : Promise.resolve([]),
-          // Fetch resources if supported
-          supportsResources
-            ? fetchResourcesForClient(client)
-            : Promise.resolve([]),
-          // Fetch resource templates if supported
-          supportsResources
-            ? fetchResourceTemplatesForClient(client)
-            : Promise.resolve([]),
-        ])
-      const commands = [...mcpCommands, ...mcpSkills]
+            const [tools, mcpCommands, mcpSkills, resources] =
+              await Promise.all([
+                fetchToolsForClient(client),
+                fetchCommandsForClient(client),
+                // Discover skills from skill:// resources
+                feature('MCP_SKILLS') && supportsResources
+                  ? fetchMcpSkillsForClient!(client)
+                  : Promise.resolve([]),
+                // Fetch resources if supported
+                supportsResources
+                  ? fetchResourcesForClient(client)
+                  : Promise.resolve([]),
+              ])
+            const commands = [...mcpCommands, ...mcpSkills]
 
-      // If this server resources and we haven't added resource tools yet,
-      // include our resource tools with this client's tools
-      const resourceTools: Tool[] = []
-      if (supportsResources && !resourceToolsAdded) {
-        resourceToolsAdded = true
-        resourceTools.push(ListMcpResourcesTool, ReadMcpResourceTool)
-      }
+            // If this server resources and we haven't added resource tools yet,
+            // include our resource tools with this client's tools
+            const resourceTools: Tool[] = []
+            if (supportsResources && !resourceToolsAdded) {
+              resourceToolsAdded = true
+              resourceTools.push(ListMcpResourcesTool, ReadMcpResourceTool)
+            }
 
-      onConnectionAttempt({
-        client,
-        tools: [...tools, ...resourceTools],
-        commands,
-        resources: resources.length > 0 ? resources : undefined,
-        resourceTemplates,
-      })
+            onConnectionAttempt({
+              client,
+              tools: [...tools, ...resourceTools],
+              commands,
+              resources: resources.length > 0 ? resources : undefined,
+              // Templates are fetched on demand
+              resourceTemplates: undefined,
+            })
+          } catch (error) {
+            // Handle errors gracefully - connection might have closed during fetch
+            logMCPError(
+              name,
+              `Error fetching tools/commands/resources: ${errorMessage(error)}`,
+            )
+
+            // Still update with the client but no tools/commands
+            onConnectionAttempt({
+              client: { name, type: 'failed' as const, config },
+              tools: [],
+              commands: [],
+            })
+          }
+        })(),
+      )
     } catch (error) {
       // Handle errors gracefully - connection might have closed during fetch
       logMCPError(
@@ -2653,6 +2783,7 @@ export async function getMcpToolsCommandsAndResources(
       processServer,
     ),
   ])
+  await Promise.all(pendingFetches)
 }
 
 // Not memoized: called only 2-3 times at startup/reconfig. The inner work

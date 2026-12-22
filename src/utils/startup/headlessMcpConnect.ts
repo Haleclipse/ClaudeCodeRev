@@ -27,6 +27,8 @@ import {
   excludeResourcesByServer,
 } from '../../services/mcp/utils.js'
 import type { AppState } from '../../state/AppStateStore.js'
+import type { Command } from '../../commands.js'
+import type { Tool } from '../../Tool.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { sleep } from '../sleep.js'
@@ -37,6 +39,8 @@ export type HeadlessMcpState = {
 }
 
 const MCP_CONNECT_TIMEOUT_MS = 5_000
+// Upper bound on waiting for the claude.ai connector config fetch
+const CLAUDE_AI_CONFIG_TIMEOUT_MS = 1_000
 const REMOTE_RETRY_BACKOFF_MS = [500, 1500, 4000]
 const RETRYABLE_REMOTE_TYPES = new Set(['http', 'sse', 'claudeai-proxy'])
 
@@ -55,19 +59,49 @@ export function createHeadlessMcpConnector(opts: {
   // early in main.tsx so only residual time blocks below. --bare skips
   // claude.ai entirely for perf-sensitive scripts.
   async function connect(): Promise<void> {
-    await awaitMcpConnect(
-      mcpNonBlocking,
-      connectMcpBatch(regularMcpConfigs, 'regular', state),
-      '--mcp-config servers',
-    )
-    const claudeaiConnect = claudeaiConfigPromise.then(claudeaiConfigs =>
-      connectClaudeAiConnectors({ claudeaiConfigs, regularMcpConfigs, state }),
-    )
-    await awaitMcpConnect(
-      mcpNonBlocking,
-      claudeaiConnect,
-      'claude.ai connectors',
-    )
+    // Either connect both groups side by side, or claude.ai after the
+    // --mcp-config servers
+    if (
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_concurrent_connect', false)
+    ) {
+      await Promise.all([
+        awaitMcpConnect(
+          mcpNonBlocking,
+          () => connectMcpBatch(regularMcpConfigs, 'regular', state),
+          '--mcp-config servers',
+        ),
+        awaitMcpConnect(
+          mcpNonBlocking,
+          () =>
+            claudeaiConfigPromise.then(claudeaiConfigs =>
+              connectClaudeAiConnectors({
+                claudeaiConfigs,
+                regularMcpConfigs,
+                state,
+              }),
+            ),
+          'claude.ai connectors',
+        ),
+      ])
+    } else {
+      await awaitMcpConnect(
+        mcpNonBlocking,
+        () => connectMcpBatch(regularMcpConfigs, 'regular', state),
+        '--mcp-config servers',
+      )
+      await awaitMcpConnect(
+        mcpNonBlocking,
+        () =>
+          claudeaiConfigPromise.then(claudeaiConfigs =>
+            connectClaudeAiConnectors({
+              claudeaiConfigs,
+              regularMcpConfigs,
+              state,
+            }),
+          ),
+        'claude.ai connectors',
+      )
+    }
   }
   return { connect }
 }
@@ -100,16 +134,9 @@ function connectMcpBatch(
   const serverReady = names.map(
     name => new Promise<void>(resolve => markReady.set(name, resolve)),
   )
-  void getMcpToolsCommandsAndResources(({ client, tools, commands }) => {
-    state.applyMcpUpdate(mcp => ({
-      ...mcp,
-      clients: mcp.clients.some(c => c.name === client.name)
-        ? mcp.clients.map(c => (c.name === client.name ? client : c))
-        : [...mcp.clients, client],
-      tools: uniqBy([...mcp.tools, ...tools], 'name'),
-      commands: uniqBy([...mcp.commands, ...commands], 'name'),
-    }))
-    markReady.get(client.name)?.()
+  void getMcpToolsCommandsAndResources(update => {
+    applyServerUpdate(state, update)
+    markReady.get(update.client.name)?.()
   }, configs)
     .catch(err => logForDebugging(`[MCP] ${label} connect error: ${err}`))
     .finally(() => {
@@ -123,6 +150,33 @@ function connectMcpBatch(
       }
     })
   return serverReady
+}
+
+// Write one server's connection result into the headless store. A server that
+// is no longer in the store is dropped, closing its connection.
+function applyServerUpdate(
+  state: HeadlessMcpState,
+  update: {
+    client: MCPServerConnection
+    tools: Tool[]
+    commands: Command[]
+  },
+): void {
+  const { client, tools, commands } = update
+  state.applyMcpUpdate(mcp => {
+    if (!mcp.clients.some(c => c.name === client.name)) {
+      if (client.type === 'connected') {
+        void clearServerCache(client.name, client.config).catch(() => {})
+      }
+      return mcp
+    }
+    return {
+      ...mcp,
+      clients: mcp.clients.map(c => (c.name === client.name ? client : c)),
+      tools: uniqBy([...mcp.tools, ...tools], 'name'),
+      commands: uniqBy([...mcp.commands, ...commands], 'name'),
+    }
+  })
 }
 
 // Remote (http / sse / claudeai-proxy) servers that failed to connect get up
@@ -151,22 +205,10 @@ async function retryFailedRemoteServers(
       connectToServer.cache.delete(getServerCacheKey(name, config))
     }
     const failedConfigs = Object.fromEntries(failedEntries)
-    await getMcpToolsCommandsAndResources(({ client, tools, commands }) => {
-      state.applyMcpUpdate(mcp => {
-        if (!mcp.clients.some(c => c.name === client.name)) {
-          if (client.type === 'connected') {
-            void clearServerCache(client.name, client.config).catch(() => {})
-          }
-          return mcp
-        }
-        return {
-          ...mcp,
-          clients: mcp.clients.map(c => (c.name === client.name ? client : c)),
-          tools: uniqBy([...mcp.tools, ...tools], 'name'),
-          commands: uniqBy([...mcp.commands, ...commands], 'name'),
-        }
-      })
-    }, failedConfigs)
+    await getMcpToolsCommandsAndResources(
+      update => applyServerUpdate(state, update),
+      failedConfigs,
+    )
   }
   const stillFailed = remoteEntries.filter(([name]) =>
     state.getClients().some(c => c.name === name && c.type === 'failed'),
@@ -184,19 +226,26 @@ async function retryFailedRemoteServers(
 // climbed to 76s. Servers that haven't reported by the deadline are
 // counted and skipped; their connections keep running and update
 // the headless store in the background so turn 2+ still sees those servers.
-// One deadline covers both resolving the batch and the servers in it.
+// Resolving the batch has its own shorter cap, and the time it takes also
+// counts against the servers' deadline.
 async function awaitMcpConnect(
   mcpNonBlocking: boolean,
-  connect: Promise<void>[] | Promise<Promise<void>[]>,
+  startConnect: () => Promise<void>[] | Promise<Promise<void>[]>,
   label: string,
 ): Promise<void> {
   if (mcpNonBlocking) {
-    Promise.resolve(connect).catch(() => {})
+    // Defer the start so the caller is not held up by it
+    setImmediate(
+      (start: typeof startConnect) =>
+        void Promise.resolve(start()).catch(() => {}),
+      startConnect,
+    )
     logForDebugging(
       `[MCP] ${label} running fully async (MCP_CONNECTION_NONBLOCKING)`,
     )
     return
   }
+  const connect = startConnect()
   const startedAt = Date.now()
   let serverReady: Promise<void>[]
   if (Array.isArray(connect)) {
@@ -206,14 +255,18 @@ async function awaitMcpConnect(
     const result = await Promise.race([
       connect,
       new Promise<'deadline'>(resolve => {
-        timer = setTimeout(r => r('deadline'), MCP_CONNECT_TIMEOUT_MS, resolve)
+        timer = setTimeout(
+          r => r('deadline'),
+          CLAUDE_AI_CONFIG_TIMEOUT_MS,
+          resolve,
+        )
       }),
     ])
     clearTimeout(timer)
     if (result === 'deadline') {
       connect.catch(() => {})
       logForDebugging(
-        `[MCP] ${label} not ready after ${MCP_CONNECT_TIMEOUT_MS}ms — proceeding; background connection continues`,
+        `[MCP] ${label} config fetch not ready after ${CLAUDE_AI_CONFIG_TIMEOUT_MS}ms — proceeding; background connection continues`,
       )
       return
     }
@@ -256,9 +309,7 @@ function connectClaudeAiConnectors(opts: {
         `[MCP] Lazy dedup: suppressing ${suppressed.size} plugin server(s) that duplicate claude.ai connectors: ${[...suppressed].join(', ')}`,
       )
       // Disconnect before filtering from state. Only connected
-      // servers need cleanup — clearServerCache on a never-connected
-      // server triggers a real connect just to kill it (memoize
-      // cache-miss path, see useManageMCPConnections.ts:870).
+      // servers need cleanup (see useManageMCPConnections.ts:870).
       for (const c of state.getClients()) {
         if (!suppressed.has(c.name) || c.type !== 'connected') continue
         c.client.onclose = undefined

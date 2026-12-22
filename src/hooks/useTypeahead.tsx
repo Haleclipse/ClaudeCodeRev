@@ -24,7 +24,12 @@ import {
 } from '../keybindings/KeybindingContext.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
-import { useAppState, useAppStateStore } from '../state/appStoreContext.js'
+import { fetchMissingResourceTemplates } from '../services/mcp/client.js'
+import {
+  useAppState,
+  useAppStateStore,
+  useSetAppState,
+} from '../state/appStoreContext.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type {
   InlineGhostText,
@@ -156,16 +161,19 @@ type Props = {
       suggestions: SuggestionItem[]
       selectedSuggestion: number
       commandArgumentHint?: string
+      suggestionsEmptyMessage?: string
     }) => {
       suggestions: SuggestionItem[]
       selectedSuggestion: number
       commandArgumentHint?: string
+      suggestionsEmptyMessage?: string
     },
   ) => void
   suggestionsState: {
     suggestions: SuggestionItem[]
     selectedSuggestion: number
     commandArgumentHint?: string
+    suggestionsEmptyMessage?: string
   }
   suppressSuggestions: boolean
   markAccepted: () => void
@@ -179,6 +187,7 @@ type UseTypeaheadResult = {
   suggestionType: SuggestionType
   maxColumnWidth?: number
   commandArgumentHint?: string
+  suggestionsEmptyMessage?: string
   inlineGhostText?: InlineGhostText
   handleKeyDown: (e: KeyboardEvent) => void
 }
@@ -474,7 +483,12 @@ export function useTypeahead({
   mode,
   agents,
   setSuggestionsState,
-  suggestionsState: { suggestions, selectedSuggestion, commandArgumentHint },
+  suggestionsState: {
+    suggestions,
+    selectedSuggestion,
+    commandArgumentHint,
+    suggestionsEmptyMessage,
+  },
   suppressSuggestions,
   markAccepted,
   onModeChange,
@@ -505,6 +519,43 @@ export function useTypeahead({
   const mcpResources = useAppState(s => s.mcp.resources)
   const mcpResourceTemplates = useAppState(s => s.mcp.resourceTemplates)
   const store = useAppStateStore()
+  const setAppState = useSetAppState()
+  // Fill in resource templates of connected servers that have none in AppState
+  const loadMissingResourceTemplates = useCallback(() => {
+    const state = store.getState()
+    void fetchMissingResourceTemplates(
+      state.mcp.clients,
+      state.mcp.resourceTemplates,
+    ).then(results => {
+      if (results.length === 0) return
+      let changed = false
+      setAppState(prev => {
+        let resourceTemplates = prev.mcp.resourceTemplates
+        for (const { client, templates } of results) {
+          // Skip servers that were filled or replaced while the fetch ran
+          if (
+            client.name in resourceTemplates ||
+            !prev.mcp.clients.some(
+              c => c.type === 'connected' && c.client === client.client,
+            )
+          ) {
+            continue
+          }
+          resourceTemplates = {
+            ...resourceTemplates,
+            [client.name]: templates,
+          }
+        }
+        if (resourceTemplates === prev.mcp.resourceTemplates) return prev
+        changed = true
+        return { ...prev, mcp: { ...prev.mcp, resourceTemplates } }
+      })
+      // Let the pending @-mention search run again with the new templates
+      if (changed && latestSearchIsAtSymbolRef.current) {
+        latestSearchTokenRef.current = null
+      }
+    })
+  }, [store, setAppState])
   const promptSuggestion = useAppState(s => s.promptSuggestion)
   // PromptInput hides suggestion ghost text in teammate view — mirror that
   // gate here so Tab/rightArrow can't accept what isn't displayed.
@@ -586,10 +637,14 @@ export function useTypeahead({
       // MCP resource template completion (`server:...`) takes precedence for
       // @-mentions; null means the token isn't a template reference.
       let combinedItems: SuggestionItem[] | null = null
+      const resourceTemplates = isAtSymbol
+        ? store.getState().mcp.resourceTemplates
+        : mcpResourceTemplates
       if (isAtSymbol) {
+        loadMissingResourceTemplates()
         combinedItems = await generateResourceTemplateSuggestions(
           searchToken,
-          mcpResourceTemplates,
+          resourceTemplates,
           store.getState().mcp.clients,
         )
         if (latestSearchTokenRef.current !== searchToken) return
@@ -601,7 +656,7 @@ export function useTypeahead({
           mcpResources,
           agents,
           isAtSymbol,
-          mcpResourceTemplates,
+          resourceTemplates,
         )
       }
       // Discard stale results if a newer query was initiated while waiting
@@ -635,6 +690,7 @@ export function useTypeahead({
       mcpResources,
       mcpResourceTemplates,
       store,
+      loadMissingResourceTemplates,
       setSuggestionsState,
       setSuggestionType,
       setMaxColumnWidth,
@@ -1022,8 +1078,12 @@ export function useTypeahead({
           commandArgumentHint,
           suggestions: commandItems,
           selectedSuggestion: commandItems.length > 0 ? 0 : -1,
+          suggestionsEmptyMessage:
+            commandItems.length === 0 && value.length > 1
+              ? `No commands match "${value}"`
+              : undefined,
         }))
-        setSuggestionType(commandItems.length > 0 ? 'command' : 'none')
+        setSuggestionType('command')
 
         // Use stable width from all commands (prevents layout shift when filtering)
         if (commandItems.length > 0) {
@@ -1516,11 +1576,15 @@ export function useTypeahead({
 
           latestSearchTokenRef.current = searchToken
           latestSearchIsAtSymbolRef.current = isAtSymbol
+          const resourceTemplates = isAtSymbol
+            ? store.getState().mcp.resourceTemplates
+            : mcpResourceTemplates
           let templateSuggestions: SuggestionItem[] | null = null
           if (isAtSymbol) {
+            loadMissingResourceTemplates()
             templateSuggestions = await generateResourceTemplateSuggestions(
               searchToken,
-              mcpResourceTemplates,
+              resourceTemplates,
               store.getState().mcp.clients,
             )
             if (latestSearchTokenRef.current !== searchToken) return
@@ -1533,7 +1597,7 @@ export function useTypeahead({
               mcpResources,
               agents,
               isAtSymbol,
-              mcpResourceTemplates,
+              resourceTemplates,
             ))
           // Discard stale results if a newer query was initiated while waiting
           if (latestSearchTokenRef.current !== searchToken) return
@@ -1573,6 +1637,7 @@ export function useTypeahead({
     mcpResources,
     mcpResourceTemplates,
     store,
+    loadMissingResourceTemplates,
     setSuggestionsState,
     agents,
     debouncedFetchFileSuggestions,
@@ -1935,6 +2000,7 @@ export function useTypeahead({
     suggestionType,
     maxColumnWidth,
     commandArgumentHint,
+    suggestionsEmptyMessage,
     inlineGhostText: effectiveGhostText,
     handleKeyDown,
   }
