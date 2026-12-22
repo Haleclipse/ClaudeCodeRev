@@ -32,6 +32,8 @@ import { plural } from '../utils/stringUtils.js'
 import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
 import PromptInputFooterSuggestions from './PromptInput/PromptInputFooterSuggestions.js'
+// Side-effect import; no visible usage in this build.
+import './unusedConstants.js'
 import type { StickyPrompt } from './VirtualMessageList.js'
 
 /** Rows of transcript context kept visible above the modal pane's ▔ divider. */
