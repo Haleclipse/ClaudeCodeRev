@@ -411,14 +411,14 @@ function PromptInput({
   const [cursorOffset, setCursorOffset] = useState<number>(input.length)
   // Track the last input value set via internal handlers so we can detect
   // external input changes (e.g. speech-to-text injection) and move cursor to end.
-  const lastInternalInputRef = React.useRef(input)
+  const lastInternalInputRef = useRef(input)
   if (input !== lastInternalInputRef.current) {
     // Input changed externally (not through any internal handler) — move cursor to end
     setCursorOffset(input.length)
     lastInternalInputRef.current = input
   }
   // Wrap onInputChange to track internal changes before they trigger re-render
-  const trackAndSetInput = React.useCallback(
+  const trackAndSetInput = useCallback(
     (value: string) => {
       lastInternalInputRef.current = value
       onInputChange(value)
