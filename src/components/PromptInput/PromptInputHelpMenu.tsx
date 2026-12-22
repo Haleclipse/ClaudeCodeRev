@@ -1,7 +1,7 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
+import { isSuspendSupported } from 'src/ink/components/App.js'
 import { Box, Text } from 'src/ink.js'
-import { getPlatform } from 'src/utils/platform.js'
 import type { ChordFormat } from '../../keybindings/chordFormat.js'
 import { isKeybindingCustomizationEnabled } from '../../keybindings/loadUserBindings.js'
 import { useShortcutChord } from '../../keybindings/useShortcutChord.js'
@@ -134,7 +134,7 @@ export function PromptInputHelpMenu(props: Props): React.ReactNode {
             />
           </Text>
         </Box>
-        {getPlatform() !== 'windows' && (
+        {isSuspendSupported() && (
           <Box>
             <Text dimColor={dimColor}>
               <KeyboardShortcutHint
