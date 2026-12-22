@@ -492,6 +492,8 @@ export function useReplBridge(
         const handle = await initReplBridge({
           outboundOnly,
           tags: outboundOnly ? ['ccr-mirror'] : undefined,
+          getToolPermissionContext: () =>
+            store.getState().toolPermissionContext,
           onInboundMessage: handleInboundMessage,
           onPermissionResponse: handlePermissionResponse,
           onInterrupt() {

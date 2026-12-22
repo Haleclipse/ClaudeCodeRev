@@ -403,6 +403,28 @@ export const SDKControlCancelAsyncMessageResponseSchema = lazySchema(() =>
     ),
 )
 
+export const SDKControlReadFileRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('read_file'),
+      path: z.string(),
+      max_bytes: z.number().optional(),
+    })
+    .describe(
+      'Read a file from the session filesystem for the remote sidebar viewer. Path is resolved against cwd and gated by the same read-permission rules as the Read tool.',
+    ),
+)
+
+export const SDKControlReadFileResponseSchema = lazySchema(() =>
+  z
+    .object({
+      contents: z.string(),
+      absPath: z.string(),
+      truncated: z.boolean().optional(),
+    })
+    .describe('File contents for the remote sidebar viewer.'),
+)
+
 export const SDKControlSeedReadStateRequestSchema = lazySchema(() =>
   z
     .object({
@@ -699,6 +721,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlMcpMessageRequestSchema(),
     SDKControlRewindFilesRequestSchema(),
     SDKControlCancelAsyncMessageRequestSchema(),
+    SDKControlReadFileRequestSchema(),
     SDKControlSeedReadStateRequestSchema(),
     SDKControlMcpSetServersRequestSchema(),
     SDKControlReloadPluginsRequestSchema(),

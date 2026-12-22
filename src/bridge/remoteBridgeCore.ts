@@ -142,6 +142,10 @@ export type EnvLessBridgeParams = {
   onFileSuggestions?: (
     query: string,
   ) => Promise<{ path: string; score?: number }[]>
+  onReadFile?: (
+    path: string,
+    maxBytes?: number,
+  ) => Promise<{ contents: string; absPath: string; truncated?: boolean }>
   onStateChange?: (state: BridgeState, detail?: string) => void
   /**
    * When true, skip opening the SSE read stream — only the CCRClient write
@@ -195,6 +199,7 @@ export async function initEnvLessBridgeCore(
     onSetPermissionMode,
     onRenameSession,
     onFileSuggestions,
+    onReadFile,
     onStateChange,
     outboundOnly,
     tags,
@@ -575,6 +580,7 @@ export async function initEnvLessBridgeCore(
             onSetPermissionMode,
             onRenameSession,
             onFileSuggestions,
+            onReadFile,
             outboundOnly,
           }),
       )

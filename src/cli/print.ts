@@ -3428,6 +3428,20 @@ function runHeadlessStreaming(
           sendControlResponseSuccess(message, {
             cancelled: removed.length > 0,
           })
+        } else if (message.request.subtype === 'read_file') {
+          try {
+            const { readFileForRemote } = await import(
+              '../utils/readFileForRemote.js'
+            )
+            const result = await readFileForRemote(
+              message.request.path,
+              message.request.max_bytes,
+              getAppState().toolPermissionContext,
+            )
+            sendControlResponseSuccess(message, result)
+          } catch (error) {
+            sendControlResponseError(message, errorMessage(error))
+          }
         } else if (message.request.subtype === 'seed_read_state') {
           // Client observed a Read that was later removed from context (e.g.
           // by snip), so transcript-based seeding missed it. Queued into
@@ -4343,6 +4357,8 @@ function runHeadlessStreaming(
                   'src/bridge/initReplBridge.js'
                 )
                 const handle = await initReplBridge({
+                  getToolPermissionContext: () =>
+                    getAppState().toolPermissionContext,
                   onInboundMessage(msg) {
                     const fields = extractInboundMessageFields(msg)
                     if (!fields) return

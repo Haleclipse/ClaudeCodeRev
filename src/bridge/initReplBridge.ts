@@ -29,6 +29,10 @@ import {
   isPolicyAllowed,
   waitForPolicyLimitsToLoad,
 } from '../services/policyLimits/index.js'
+import {
+  getEmptyToolPermissionContext,
+  type ToolPermissionContext,
+} from '../Tool.js'
 import { isPushNotificationEnabled } from '../tools/PushNotificationTool/prompt.js'
 import type { Message } from '../types/message.js'
 import {
@@ -49,6 +53,7 @@ import {
 } from '../utils/messages.js'
 import type { PermissionMode } from '../utils/permissions/PermissionMode.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
+import { readFileForRemote } from '../utils/readFileForRemote.js'
 import {
   clearInternalEventWriter,
   getCurrentSessionTitle,
@@ -82,6 +87,11 @@ import type {
 import { setCseShimGate, toInfraSessionId } from './sessionIdCompat.js'
 
 export type InitBridgeOptions = {
+  /**
+   * Current permission context, used to check `read_file` control requests.
+   * Without it, only the empty context's read rules apply.
+   */
+  getToolPermissionContext?: () => ToolPermissionContext
   onInboundMessage?: (msg: SDKMessage) => void | Promise<void>
   onPermissionResponse?: (response: SDKControlResponse) => void
   onInterrupt?: () => void
@@ -119,6 +129,7 @@ export async function initReplBridge(
   options?: InitBridgeOptions,
 ): Promise<ReplBridgeHandle | null> {
   const {
+    getToolPermissionContext,
     onInboundMessage,
     onPermissionResponse,
     onInterrupt,
@@ -204,6 +215,14 @@ export async function initReplBridge(
     logBridgeSkip(
       'policy_denied',
       '[bridge:repl] Skipping: allow_remote_control policy not allowed',
+    )
+    onStateChange?.('failed', "disabled by your organization's policy")
+    return null
+  }
+  if (outboundOnly && !isPolicyAllowed('allow_remote_sessions')) {
+    logBridgeSkip(
+      'policy_denied',
+      '[bridge:repl] Skipping mirror: allow_remote_sessions policy not allowed',
     )
     onStateChange?.('failed', "disabled by your organization's policy")
     return null
@@ -517,6 +536,12 @@ export async function initReplBridge(
       )
       return suggestions.map(suggestion => ({ path: suggestion.displayText }))
     },
+    onReadFile: (path, maxBytes) =>
+      readFileForRemote(
+        path,
+        maxBytes,
+        getToolPermissionContext?.() ?? getEmptyToolPermissionContext(),
+      ),
     onStateChange,
     outboundOnly,
     tags,

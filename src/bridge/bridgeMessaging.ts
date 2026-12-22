@@ -232,6 +232,10 @@ export type ServerControlRequestHandlers = {
   onFileSuggestions?: (
     query: string,
   ) => Promise<{ path: string; score?: number }[]>
+  onReadFile?: (
+    path: string,
+    maxBytes?: number,
+  ) => Promise<{ contents: string; absPath: string; truncated?: boolean }>
 }
 
 const OUTBOUND_ONLY_ERROR =
@@ -260,6 +264,7 @@ export function handleServerControlRequest(
     onSetPermissionMode,
     onRenameSession,
     onFileSuggestions,
+    onReadFile,
   } = handlers
   if (!transport) {
     logForDebugging(
@@ -431,6 +436,49 @@ export function handleServerControlRequest(
           void transport.write(event)
           logForDebugging(
             `[bridge:repl] Sent control_response for file_suggestions request_id=${request.request_id} result=${result.response.subtype}`,
+          )
+        })
+      return
+    }
+
+    case 'read_file': {
+      if (!onReadFile) {
+        response = {
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error:
+              'read_file is not supported in this context (onReadFile callback not registered)',
+          },
+        }
+        break
+      }
+      void onReadFile(
+        request.request.path as string,
+        request.request.max_bytes as number | undefined,
+      )
+        .then((file): SDKControlResponse => ({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: request.request_id,
+            response: file,
+          },
+        }))
+        .catch((error): SDKControlResponse => ({
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error: errorMessage(error),
+          },
+        }))
+        .then(result => {
+          const event = { ...result, session_id: sessionId }
+          void transport.write(event)
+          logForDebugging(
+            `[bridge:repl] Sent control_response for read_file request_id=${request.request_id} result=${result.response.subtype}`,
           )
         })
       return
