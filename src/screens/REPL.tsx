@@ -3924,17 +3924,20 @@ export function REPL({
       }
 
       queryCheckpoint('query_context_loading_start')
+      // Current value from the store, not the one captured when this callback
+      // was created.
+      const freshToolPermissionContext = store.getState().toolPermissionContext
       const [, , defaultSystemPrompt, baseUserContext, systemContext] =
         await Promise.all([
           // IMPORTANT: do this after setMessages() above, to avoid UI jank
           checkAndDisableBypassPermissionsIfNeeded(
-            toolPermissionContext,
+            freshToolPermissionContext,
             setAppState,
           ),
           // Gated on TRANSCRIPT_CLASSIFIER so GrowthBook kill switch runs wherever auto mode is built in
           feature('TRANSCRIPT_CLASSIFIER')
             ? checkAndDisableAutoModeIfNeeded(
-                toolPermissionContext,
+                freshToolPermissionContext,
                 setAppState,
                 store.getState().fastMode,
               )
@@ -3943,7 +3946,7 @@ export function REPL({
             freshTools,
             mainLoopModelParam,
             Array.from(
-              toolPermissionContext.additionalWorkingDirectories.keys(),
+              freshToolPermissionContext.additionalWorkingDirectories.keys(),
             ),
           ),
           getUserContext(),
@@ -4030,7 +4033,6 @@ export function REPL({
       initialMcpClients,
       resetLoadingState,
       getToolUseContext,
-      toolPermissionContext,
       setAppState,
       customSystemPrompt,
       onTurnComplete,
@@ -5796,18 +5798,19 @@ export function REPL({
   }, [transcriptCols, searchQuery, searchOpen, setHighlight])
 
   // Transcript keys (/, n/N, [, v) go to a focusable Box that takes focus
-  // while the transcript is open and the search bar is closed. Bare letters
+  // while the transcript is open and the search bar is closed, and gives it
+  // up otherwise. tabIndex -1 keeps it out of Tab navigation. Bare letters
   // in modal context (no prompt competing for input) — same class as
   // g/G/j/k in ScrollKeybindingHandler. q exits via the Transcript
   // keybinding (transcript:exit).
   const transcriptKeysRef = useRef<DOMElement>(null)
   const transcriptKeysActive = screen === 'transcript' && !searchOpen
   useEffect(() => {
-    if (transcriptKeysActive && transcriptKeysRef.current) {
-      getFocusManager(transcriptKeysRef.current).focus(
-        transcriptKeysRef.current,
-      )
-    }
+    const node = transcriptKeysRef.current
+    if (!node) return
+    const focusManager = getFocusManager(node)
+    if (transcriptKeysActive) focusManager.focus(node)
+    else if (focusManager.activeElement === node) focusManager.blur()
   }, [transcriptKeysActive, dumpMode])
 
   function handleTranscriptKeyDown(e: KeyboardEvent): void {
@@ -6078,7 +6081,7 @@ export function REPL({
         <CancelRequestHandler {...cancelRequestProps} />
         <Box
           ref={transcriptKeysRef}
-          tabIndex={0}
+          tabIndex={-1}
           onKeyDown={handleTranscriptKeyDown}
         />
         {transcriptScrollRef ? (
