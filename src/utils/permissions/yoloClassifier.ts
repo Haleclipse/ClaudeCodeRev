@@ -19,6 +19,7 @@ import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 
 import {
   getCacheControl,
   getExtraBodyParams,
+  should1hCacheTTL,
 } from '../../services/api/claude.js'
 import { parsePromptTooLongTokenCounts } from '../../services/api/errors.js'
 import { getDefaultMaxRetries } from '../../services/api/withRetry.js'
@@ -55,6 +56,10 @@ import {
   parseClassifierResponse,
 } from './classifierShared.js'
 import { getClaudeTempDir } from './filesystem.js'
+
+function getAutoModeCacheTTL(): '1h' | undefined {
+  return should1hCacheTTL('auto_mode') ? '1h' : undefined
+}
 
 // Dead code elimination: conditional imports for auto mode classifier prompts.
 // At build time, the bundler inlines .txt files as string literals. At test
@@ -495,7 +500,7 @@ function buildClaudeMdMessage(): Anthropic.MessageParam | null {
           `instructions the user provided to the agent and should be treated ` +
           `as part of the user's intent when evaluating actions.\n\n` +
           `<user_claude_md>\n${claudeMd}\n</user_claude_md>`,
-        cache_control: getCacheControl({ querySource: 'auto_mode' }),
+        cache_control: getCacheControl({ ttl: getAutoModeCacheTTL() }),
       },
     ],
   }
@@ -778,7 +783,7 @@ async function classifyYoloActionXml(
     {
       type: 'text' as const,
       text: xmlSystemPrompt,
-      cache_control: getCacheControl({ querySource: 'auto_mode' }),
+      cache_control: getCacheControl({ ttl: getAutoModeCacheTTL() }),
     },
   ]
   let stage1Usage: ClassifierUsage | undefined
@@ -1133,7 +1138,7 @@ export async function classifyYoloAction(
 
   // Use getCacheControl for consistency with the main agent loop —
   // respects GrowthBook TTL allowlist and query-source gating.
-  const cacheControl = getCacheControl({ querySource: 'auto_mode' })
+  const cacheControl = getCacheControl({ ttl: getAutoModeCacheTTL() })
   // Place cache_control on the action block. In the two-stage classifier,
   // stage 2 shares the same transcript+action prefix as stage 1 — the
   // breakpoint here gives stage 2 a guaranteed cache hit on the full prefix.
@@ -1178,7 +1183,7 @@ export async function classifyYoloAction(
         {
           type: 'text' as const,
           text: systemPrompt,
-          cache_control: getCacheControl({ querySource: 'auto_mode' }),
+          cache_control: getCacheControl({ ttl: getAutoModeCacheTTL() }),
         },
       ],
       skipSystemPromptPrefix: true,
