@@ -24,6 +24,7 @@ import {
   getClaudeAIOAuthTokens,
   getSubscriptionType,
 } from '../../utils/auth.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
 import { getSettingsForSource } from '../../utils/settings/settings.js'
@@ -108,11 +109,31 @@ export function wrapChannelMessage(
   content: string,
   meta?: Record<string, string>,
 ): string {
-  const attrs = Object.entries(meta ?? {})
-    .filter(([k]) => SAFE_META_KEY.test(k))
+  const entries = Object.entries(meta ?? {})
+  const [safeEntries, droppedEntries] = partition(entries, ([k]) =>
+    SAFE_META_KEY.test(k),
+  )
+  if (droppedEntries.length > 0) {
+    logForDebugging(
+      `[channel] ${serverName}: dropped ${droppedEntries.length} meta key(s) that don't match ${SAFE_META_KEY.source}: ${droppedEntries.map(([k]) => k).join(', ')}`,
+      { level: 'warn' },
+    )
+  }
+  const attrs = safeEntries
     .map(([k, v]) => ` ${k}="${escapeXmlAttr(v)}"`)
     .join('')
   return `<${CHANNEL_TAG} source="${escapeXmlAttr(serverName)}"${attrs}>\n${content}\n</${CHANNEL_TAG}>`
+}
+
+/** Splits `items` into [those matching `predicate`, the rest] */
+function partition<T>(
+  items: T[],
+  predicate: (item: T) => boolean,
+): [T[], T[]] {
+  const matched: T[] = []
+  const rest: T[] = []
+  for (const item of items) (predicate(item) ? matched : rest).push(item)
+  return [matched, rest]
 }
 
 /**
