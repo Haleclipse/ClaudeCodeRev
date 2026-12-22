@@ -1,5 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { Box, Text } from '../ink.js'
@@ -39,18 +40,18 @@ export function TaskListV2({
 }: Props): React.ReactNode {
   const teamContext = useAppState(s => s.teamContext)
   const appStateTasks = useAppState(s => s.tasks)
-  const [, forceUpdate] = React.useState(0)
+  const [, forceUpdate] = useState(0)
   const { rows, columns } = useTerminalSize()
 
   // Track when each task was last observed transitioning to completed
-  const completionTimestampsRef = React.useRef(new Map<string, number>())
-  const previousCompletedIdsRef = React.useRef<Set<string> | null>(null)
+  const completionTimestampsRef = useRef(new Map<string, number>())
+  const previousCompletedIdsRef = useRef<Set<string> | null>(null)
   if (previousCompletedIdsRef.current === null) {
     previousCompletedIdsRef.current = new Set(
       tasks.filter(t => t.status === 'completed').map(t => t.id),
     )
   }
-  const maxDisplay = rows <= 10 ? 0 : Math.min(10, Math.max(3, rows - 14))
+  const maxDisplay = rows <= 10 ? 0 : Math.min(5, Math.max(3, rows - 14))
 
   // Update completion timestamps: reset when a task transitions to completed
   const currentCompletedIds = new Set(
@@ -72,7 +73,7 @@ export function TaskListV2({
   // Schedule re-render when the next recent completion expires.
   // Depend on `tasks` so the timer is only reset when the task list changes,
   // not on every render (which was causing unnecessary work).
-  React.useEffect(() => {
+  useEffect(() => {
     if (completionTimestampsRef.current.size === 0) {
       return
     }
