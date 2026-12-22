@@ -4,6 +4,9 @@ import { lazySchema } from '../utils/lazySchema.js'
 /** Daemon protocol version, carried as `proto` in the records below. */
 export const DAEMON_PROTOCOL_VERSION = 1
 
+/** Oldest `proto` value the schemas below accept. */
+export const MIN_DAEMON_PROTOCOL_VERSION = 1
+
 const SHORT_ID_RE = /^[a-f0-9]{8}$/
 
 /** Terminal escape sequence for detaching an attached client. */
@@ -12,7 +15,11 @@ export const DAEMON_DETACH_SEQUENCE = '\x1B_cc-daemon-detach\x1B\\'
 /** A session dispatched to the daemon. */
 export const dispatchSchema = lazySchema(() =>
   z.object({
-    proto: z.literal(DAEMON_PROTOCOL_VERSION),
+    proto: z
+      .number()
+      .int()
+      .min(MIN_DAEMON_PROTOCOL_VERSION)
+      .max(DAEMON_PROTOCOL_VERSION),
     short: z.string().regex(SHORT_ID_RE),
     nonce: z.string().regex(SHORT_ID_RE).optional(),
     sessionId: z.string(),
@@ -48,6 +55,8 @@ export const dispatchSchema = lazySchema(() =>
         name: z.string().optional(),
       })
       .optional(),
+    cols: z.number().int().positive().optional(),
+    rows: z.number().int().positive().optional(),
   }),
 )
 
@@ -55,8 +64,10 @@ export const dispatchSchema = lazySchema(() =>
 export const workerRecordSchema = lazySchema(() =>
   z.object({
     pid: z.number(),
+    procStart: z.string().optional(),
     sessionId: z.string(),
     rendezvousSock: z.string(),
+    ptySock: z.string().optional(),
     messagingSock: z.string().optional(),
     startedAt: z.number(),
     attempt: z.number(),
@@ -69,7 +80,11 @@ export const workerRecordSchema = lazySchema(() =>
 /** The supervisor's roster of workers. */
 export const rosterSchema = lazySchema(() =>
   z.object({
-    proto: z.literal(DAEMON_PROTOCOL_VERSION),
+    proto: z
+      .number()
+      .int()
+      .min(MIN_DAEMON_PROTOCOL_VERSION)
+      .max(DAEMON_PROTOCOL_VERSION),
     supervisorPid: z.number(),
     updatedAt: z.number(),
     workers: z.record(z.string(), workerRecordSchema()),
@@ -79,61 +94,81 @@ export const rosterSchema = lazySchema(() =>
 /** Requests accepted on the control channel, discriminated by `op`. */
 export const controlRequestSchema = lazySchema(() => {
   const short = z.string().regex(SHORT_ID_RE)
+  const proto = z
+    .number()
+    .int()
+    .min(MIN_DAEMON_PROTOCOL_VERSION)
+    .max(DAEMON_PROTOCOL_VERSION)
   return z.discriminatedUnion('op', [
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('ping'),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
+      op: z.literal('nudge'),
+    }),
+    z.object({
+      proto,
       op: z.literal('await-ack'),
       short,
       nonce: short.optional(),
       timeoutMs: z.number(),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
+      op: z.literal('dispatch'),
+      d: dispatchSchema(),
+      timeoutMs: z.number(),
+    }),
+    z.object({
+      proto,
       op: z.literal('list'),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
+      op: z.literal('has'),
+      short,
+    }),
+    z.object({
+      proto,
       op: z.literal('kill'),
       short,
       signal: z.enum(['SIGTERM', 'SIGKILL']).optional(),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('reply'),
       short,
       text: z.string(),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('subscribe'),
       short,
       tail: z.number().optional(),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('attach'),
       short,
       cols: z.number().int().min(1),
       rows: z.number().int().min(1),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('resize'),
       short,
       cols: z.number().int().min(1),
       rows: z.number().int().min(1),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('ensure-spare'),
       cwd: z.string(),
     }),
     z.object({
-      proto: z.literal(DAEMON_PROTOCOL_VERSION),
+      proto,
       op: z.literal('permission-response'),
       short,
       requestId: z.string(),
