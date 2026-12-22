@@ -54,6 +54,8 @@ const NO_PROXY_LIST = [
   '.anthropic.com',
   '*.anthropic.com',
   'registry.npmjs.org',
+  'jsr.io',
+  'npm.jsr.io',
   'pypi.org',
   'files.pythonhosted.org',
   'index.crates.io',

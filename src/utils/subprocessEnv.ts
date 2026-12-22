@@ -5,6 +5,7 @@ import { getOriginalCwd } from '../bootstrap/state.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { jsonParse } from './slowOperations.js'
 import { getTempDir } from './tempfile.js'
+import { getToolchainProxyEnv } from './toolchainProxyEnv.js'
 import { whichSync } from './which.js'
 
 let scrubEnabled: boolean | undefined
@@ -358,10 +359,17 @@ export function upstreamProxyEnv(): Record<string, string> {
 export function subprocessEnv(): NodeJS.ProcessEnv {
   const proxyEnv = upstreamProxyEnv()
   const hasProxyEnv = Object.keys(proxyEnv).length > 0
+  // Remote environments also pass the proxy on in each toolchain's own terms.
+  const toolchainEnv = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+    ? getToolchainProxyEnv(
+        hasProxyEnv ? { ...process.env, ...proxyEnv } : process.env,
+      )
+    : {}
+  const hasToolchainEnv = Object.keys(toolchainEnv).length > 0
   const scrub = shouldScrubSubprocessEnv()
 
-  if (!hasProxyEnv && !scrub) return process.env
-  const env = { ...process.env, ...proxyEnv }
+  if (!hasProxyEnv && !hasToolchainEnv && !scrub) return process.env
+  const env = { ...process.env, ...proxyEnv, ...toolchainEnv }
   if (!scrub) return env
   for (const k of GHA_SUBPROCESS_SCRUB) {
     delete env[k]
