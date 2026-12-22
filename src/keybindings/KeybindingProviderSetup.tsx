@@ -37,6 +37,7 @@ import {
   loadKeybindingsSyncWithWarnings,
 } from './loadUserBindings.js'
 import { resolveKeyWithChordState } from './resolver.js'
+import { logKeybindingFired } from './telemetry.js'
 import type {
   KeybindingContextName,
   ParsedBinding,
@@ -369,6 +370,7 @@ function KeybindingDispatcher({
             if (handlers) {
               for (const registration of handlers) {
                 registration.handler()
+                logKeybindingFired(result.action)
                 stop()
                 break // Only invoke the first matching handler
               }
@@ -418,6 +420,7 @@ function KeybindingDispatcher({
           }
           if (action === registration.action) {
             if (registration.handler() !== false) {
+              logKeybindingFired(action)
               stop()
               return
             }
