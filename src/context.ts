@@ -164,13 +164,16 @@ export const getUserContext = memoize(
     // cycle through permissions/filesystem → permissions → yoloClassifier).
     setCachedClaudeMdContent(claudeMd || null)
 
+    const userEmail = process.env.ANTHROPIC_UNIX_SOCKET
+      ? undefined
+      : getOauthAccountInfo()?.emailAddress
     logForDiagnosticsNoPII('info', 'user_context_completed', {
       duration_ms: Date.now() - startTime,
       claudemd_length: claudeMd?.length ?? 0,
       claudemd_disabled: Boolean(shouldDisableClaudeMd),
+      has_user_email: Boolean(userEmail),
     })
 
-    const userEmail = getOauthAccountInfo()?.emailAddress
     return {
       ...(claudeMd && { claudeMd }),
       ...(userEmail && {
