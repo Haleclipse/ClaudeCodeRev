@@ -71,9 +71,10 @@ export async function fetchClosedIssues(): Promise<number | null> {
   let issues: ClosedIssue[] | null = null
   if (code === 0) {
     try {
-      issues = (
-        jsonParse(stdout) as Array<ClosedIssue & { stateReason: string }>
-      )
+      const results = jsonParse(stdout) as Array<
+        ClosedIssue & { stateReason: string }
+      >
+      issues = results
         .filter(issue => issue.stateReason === 'COMPLETED')
         .map(issue => ({
           number: issue.number,
