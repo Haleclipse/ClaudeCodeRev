@@ -36,7 +36,6 @@ import { settingsChangeDetector } from '../settings/changeDetector.js'
 import { SETTING_SOURCES, type SettingSource } from '../settings/constants.js'
 import { getManagedSettingsDropInDir } from '../settings/managedPath.js'
 import {
-  getInitialSettings,
   getSettings_DEPRECATED,
   getSettingsFilePathForSource,
   getSettingsForSource,
@@ -500,6 +499,7 @@ function isSandboxRequired(): boolean {
   const settings = getSettings_DEPRECATED()
   return (
     getSandboxEnabledSetting() &&
+    isPlatformInEnabledList() &&
     (settings?.sandbox?.failIfUnavailable ?? false)
   )
 }
@@ -521,12 +521,14 @@ const isSupportedPlatform = memoize((): boolean => {
  * Added to unblock NVIDIA enterprise rollout: they want to enable autoAllowBashIfSandboxed
  * but only on macOS initially, since Linux/WSL sandbox support is newer. This allows
  * setting enabledPlatforms: ["macos"] to disable sandbox (and auto-allow) on other platforms.
+ * Only the managed (policy) settings are consulted.
  */
 function isPlatformInEnabledList(): boolean {
   try {
-    const settings = getInitialSettings()
     const enabledPlatforms = (
-      settings?.sandbox as { enabledPlatforms?: Platform[] } | undefined
+      getSettingsForSource('policySettings')?.sandbox as
+        | { enabledPlatforms?: Platform[] }
+        | undefined
     )?.enabledPlatforms
 
     if (enabledPlatforms === undefined) {
@@ -596,16 +598,17 @@ function getSandboxUnavailableReason(): string | undefined {
     return undefined
   }
 
+  // Platforms excluded via enabledPlatforms have nothing to report
+  if (!isPlatformInEnabledList()) {
+    return undefined
+  }
+
   if (!isSupportedPlatform()) {
     const platform = getPlatform()
     if (platform === 'wsl') {
       return 'sandbox.enabled is set but WSL1 is not supported (requires WSL2)'
     }
     return `sandbox.enabled is set but ${platform} is not supported (requires macOS, Linux, or WSL2)`
-  }
-
-  if (!isPlatformInEnabledList()) {
-    return `sandbox.enabled is set but ${getPlatform()} is not in sandbox.enabledPlatforms`
   }
 
   const deps = checkDependencies()

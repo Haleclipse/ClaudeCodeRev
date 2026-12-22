@@ -263,7 +263,8 @@ export function detectBlockedSleepPattern(command: string): string | null {
  * unsandboxed commands, PowerShell cannot comply — refuse execution
  * rather than silently bypass the policy. On Linux/macOS/WSL2, pwsh
  * runs as a native binary under the sandbox same as bash, so this
- * gate does not apply.
+ * gate does not apply. Platforms left out of sandbox.enabledPlatforms are
+ * exempt as well.
  *
  * Checked in BOTH validateInput (clean tool-runner error) and call()
  * (covers direct callers like promptShellExecution.ts that skip
@@ -275,6 +276,7 @@ function isWindowsSandboxPolicyViolation(): boolean {
   return (
     getPlatform() === 'windows' &&
     SandboxManager.isSandboxEnabledInSettings() &&
+    SandboxManager.isPlatformInEnabledList() &&
     !SandboxManager.areUnsandboxedCommandsAllowed()
   )
 }

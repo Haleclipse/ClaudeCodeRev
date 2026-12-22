@@ -13,6 +13,10 @@ export function SandboxDoctorSection(): React.ReactNode {
     return null
   }
 
+  if (!SandboxManager.isPlatformInEnabledList()) {
+    return null
+  }
+
   const depCheck = SandboxManager.checkDependencies()
   const hasErrors = depCheck.errors.length > 0
   const hasWarnings = depCheck.warnings.length > 0
