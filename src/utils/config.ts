@@ -725,7 +725,7 @@ export type ProjectConfigKey = (typeof PROJECT_CONFIG_KEYS)[number]
  */
 let _trustAccepted = false
 
-export function resetTrustDialogAcceptedCacheForTesting(): void {
+export function resetTrustDialogAcceptedCache(): void {
   _trustAccepted = false
 }
 

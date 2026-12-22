@@ -112,7 +112,7 @@ import {
   getProjectPathForConfig,
   getRemoteControlAtStartup,
   isAutoUpdaterDisabled,
-  resetTrustDialogAcceptedCacheForTesting,
+  resetTrustDialogAcceptedCache,
   saveGlobalConfig,
 } from './utils/config.js'
 import { seedEarlyInput, stopCapturingEarlyInput } from './utils/earlyInput.js'
@@ -1774,7 +1774,7 @@ async function run(): Promise<CommanderCommand> {
           setOriginalCwd(getCwd())
           setProjectRoot(getCwd())
           getProjectPathForConfig.cache?.clear?.()
-          resetTrustDialogAcceptedCacheForTesting()
+          resetTrustDialogAcceptedCache()
           clearMemoryFileCaches()
           resetSettingsCache()
           resetGitFileWatcher()
