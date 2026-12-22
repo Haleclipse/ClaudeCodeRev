@@ -425,8 +425,6 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
   return payg3pOptions
 }
 
-// @[MODEL LAUNCH]: Add the new model ID to the appropriate family pattern below
-// so the "newer version available" hint works correctly.
 /**
  * Map a full model name to its family alias and the marketing name of the
  * version the alias currently resolves to. Used to detect when a user has
@@ -438,13 +436,7 @@ function getModelFamilyInfo(
   const canonical = getCanonicalName(model)
 
   // Sonnet family
-  if (
-    canonical.includes('claude-sonnet-4-6') ||
-    canonical.includes('claude-sonnet-4-5') ||
-    canonical.includes('claude-sonnet-4-') ||
-    canonical.includes('claude-3-7-sonnet') ||
-    canonical.includes('claude-3-5-sonnet')
-  ) {
+  if (canonical.includes('sonnet')) {
     const currentName = getMarketingNameForModel(getDefaultSonnetModel())
     if (currentName) {
       return { alias: 'Sonnet', currentVersionName: currentName }
@@ -452,7 +444,7 @@ function getModelFamilyInfo(
   }
 
   // Opus family
-  if (canonical.includes('claude-opus-4')) {
+  if (canonical.includes('opus')) {
     const currentName = getMarketingNameForModel(getDefaultOpusModel())
     if (currentName) {
       return { alias: 'Opus', currentVersionName: currentName }
@@ -460,10 +452,7 @@ function getModelFamilyInfo(
   }
 
   // Haiku family
-  if (
-    canonical.includes('claude-haiku') ||
-    canonical.includes('claude-3-5-haiku')
-  ) {
+  if (canonical.includes('haiku')) {
     const currentName = getMarketingNameForModel(getDefaultHaikuModel())
     if (currentName) {
       return { alias: 'Haiku', currentVersionName: currentName }
