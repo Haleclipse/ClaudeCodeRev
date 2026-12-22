@@ -10,10 +10,15 @@ import instances from '../ink/instances.js'
 import { nodeCache } from '../ink/node-cache.js'
 import Output from '../ink/output.js'
 import renderNodeToOutput, {
+  dropSubtreeCache,
   resetLayoutShifted,
 } from '../ink/render-node-to-output.js'
 import { createScreen, type StylePool } from '../ink/screen.js'
-import { DecstbmRenderer, MIN_BOTTOM_ROWS } from './renderer.js'
+import {
+  DecstbmRenderer,
+  MAX_HISTORY_LINES,
+  MIN_BOTTOM_ROWS,
+} from './renderer.js'
 import { rowToAnsi } from './rowToAnsi.js'
 import { TranscriptEndContext } from './transcriptEnd.js'
 
@@ -215,28 +220,37 @@ function renderContentRows(
   if (scrollHeight <= 0 || to <= from) return []
   const ink = instances.get(process.stdout)
   if (!ink) return []
-  const height = Math.ceil(to)
+  const end = Math.ceil(to)
+  // The renderer keeps at most MAX_HISTORY_LINES rows of history.
+  const start = Math.max(0, Math.floor(from), end - MAX_HISTORY_LINES)
+  const height = end - start
+  if (height <= 0) return []
   const screen = createScreen(
     cols,
-    Math.max(1, height),
+    height,
     stylePool,
     ink.getCharPool(),
     ink.getHyperlinkPool(),
   )
   const output = new Output({ width: cols, height, stylePool, screen })
+  output.clip({ x1: undefined, x2: undefined, y1: 0, y2: height })
   resetLayoutShifted()
+  // The offscreen pass caches offscreen positions: drop them and put the
+  // content node's own entry back.
+  const cached = nodeCache.get(content)
   renderNodeToOutput(content, output, {
     offsetX: 0,
-    offsetY: 0,
+    offsetY: -start,
     prevScreen: undefined,
   })
+  output.unclip()
+  dropSubtreeCache(content)
+  if (cached) nodeCache.set(content, cached)
   const rendered = output.get()
   // The offscreen pass must not leave the node looking clean to the next frame.
   content.dirty = true
   const lines: string[] = []
-  const start = Math.max(0, Math.floor(from))
-  const end = Math.min(height, Math.ceil(to))
-  for (let row = start; row < end; row++) {
+  for (let row = 0; row < height; row++) {
     lines.push(rowToAnsi(rendered, stylePool, row))
   }
   return lines

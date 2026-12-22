@@ -145,6 +145,12 @@ export class LogUpdate {
     const cursorAtBottom = prev.cursor.y >= prev.screen.height
     const prevHadScrollback =
       cursorAtBottom && prev.screen.height >= prev.viewport.height
+    // Rows of the previous frame that are already in scrollback, the row
+    // pushed there by the cursor restore included. A full reset on the main
+    // screen starts below them so they don't show up twice.
+    const scrolledOffRows = prevHadScrollback
+      ? prev.screen.height - prev.viewport.height + 1
+      : 0
 
     // Since we assume the cursor is at the bottom on the screen, we only need
     // to clear when the viewport gets shorter (i.e. the cursor position drifts)
@@ -163,6 +169,7 @@ export class LogUpdate {
         'resize',
         stylePool,
         altScreen,
+        scrolledOffRows,
       )
     }
 
@@ -227,6 +234,7 @@ export class LogUpdate {
         'offscreen',
         stylePool,
         altScreen,
+        scrolledOffRows,
       )
     }
 
@@ -251,6 +259,7 @@ export class LogUpdate {
           'offscreen',
           this.options.stylePool,
           altScreen,
+          scrolledOffRows,
         )
       }
 
@@ -373,6 +382,7 @@ export class LogUpdate {
         'offscreen',
         stylePool,
         altScreen,
+        scrolledOffRows,
         {
           triggerY: resetTriggerY,
           prevLine: readLine(prev.screen, resetTriggerY),
@@ -499,23 +509,24 @@ function fullResetSequence_CAUSES_FLICKER(
   reason: FlickerReason,
   stylePool: StylePool,
   altScreen: boolean,
+  scrolledOffRows: number,
   debug?: { triggerY: number; prevLine: string; nextLine: string },
 ): Diff {
-  // After clearTerminal, cursor is at (0, 0)
-  const screen = new VirtualScreen({ x: 0, y: 0 }, frame.viewport.width)
-  renderFrame(screen, frame, stylePool)
+  // Skip the rows already in scrollback, but never more than the new frame
+  // itself overflows the viewport by. The alt screen has no scrollback.
+  const startY = altScreen
+    ? 0
+    : Math.min(
+        scrolledOffRows,
+        Math.max(0, frame.screen.height - frame.viewport.height + 1),
+      )
+  // After clearTerminal, cursor is at (0, 0), which shows row startY
+  const screen = new VirtualScreen({ x: 0, y: startY }, frame.viewport.width)
+  renderFrameSlice(screen, frame, startY, frame.screen.height, stylePool)
   return [
     { type: 'clearTerminal', reason, altScreen, debug },
     ...screen.diff,
   ]
-}
-
-function renderFrame(
-  screen: VirtualScreen,
-  frame: Frame,
-  stylePool: StylePool,
-): void {
-  renderFrameSlice(screen, frame, 0, frame.screen.height, stylePool)
 }
 
 /**

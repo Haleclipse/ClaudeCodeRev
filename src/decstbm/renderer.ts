@@ -418,5 +418,5 @@ export class DecstbmRenderer {
 const RESET_SGR = '\x1B[0m'
 const ERASE_TO_LINE_END = '\x1B[K'
 const PUMP_BATCH_SIZE = 100
-const MAX_HISTORY_LINES = 10_000
+export const MAX_HISTORY_LINES = 10_000
 export const MIN_BOTTOM_ROWS = 4
