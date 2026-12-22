@@ -467,6 +467,11 @@ export class QueryEngine {
       },
       getAppState,
       setAppState,
+      getToolPermissionContext: () => getAppState().toolPermissionContext,
+      getEffortValue: () => getAppState().effortValue,
+      getAutoCompactWindow: () => getAppState().autoCompactWindow,
+      getFastMode: () => getAppState().fastMode,
+      getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =
@@ -771,6 +776,11 @@ export class QueryEngine {
       },
       getAppState,
       setAppState,
+      getToolPermissionContext: () => getAppState().toolPermissionContext,
+      getEffortValue: () => getAppState().effortValue,
+      getAutoCompactWindow: () => getAppState().autoCompactWindow,
+      getFastMode: () => getAppState().fastMode,
+      getCacheBreakerPhrase: () => getAppState().cacheBreakerPhrase,
       setToolPermissionContext: update =>
         setAppState(prev => {
           const next =

@@ -392,7 +392,7 @@ export const REPLTool = buildTool({
         ctx,
         mergeReplTools(
           toolUseContext.options.tools,
-          toolUseContext.getAppState().toolPermissionContext,
+          toolUseContext.getToolPermissionContext(),
         ),
         innerContext,
         canUseTool,
@@ -404,7 +404,7 @@ export const REPLTool = buildTool({
       existing?.console.clear()
       const tools = mergeReplTools(
         toolUseContext.options.tools,
-        toolUseContext.getAppState().toolPermissionContext,
+        toolUseContext.getToolPermissionContext(),
       )
       ctx = createReplContext(
         tools,

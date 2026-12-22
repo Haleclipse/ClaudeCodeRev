@@ -223,6 +223,11 @@ export type ToolUseContext = {
   readFileState: FileStateCache
   getAppState(): AppState
   setAppState(f: (prev: AppState) => AppState): void
+  getToolPermissionContext: () => ToolPermissionContext
+  getEffortValue: () => AppState['effortValue']
+  getAutoCompactWindow: () => AppState['autoCompactWindow']
+  getFastMode: () => AppState['fastMode']
+  getCacheBreakerPhrase: () => AppState['cacheBreakerPhrase']
   /** Update only toolPermissionContext; accepts a value or an updater. No-op for async subagents. */
   setToolPermissionContext: (
     update:

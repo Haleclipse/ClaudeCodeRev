@@ -18,7 +18,9 @@ let bypassPermissionsCheckRan = false
 
 export async function checkAndDisableBypassPermissionsIfNeeded(
   toolPermissionContext: ToolPermissionContext,
-  setAppState: (f: (prev: AppState) => AppState) => void,
+  setToolPermissionContext: (
+    update: (prev: ToolPermissionContext) => ToolPermissionContext,
+  ) => void,
 ): Promise<void> {
   // Check if bypassPermissions should be disabled based on Statsig gate
   // Do this only once, before the first query, to ensure we have the latest gate value
@@ -36,14 +38,9 @@ export async function checkAndDisableBypassPermissionsIfNeeded(
     return
   }
 
-  setAppState(prev => {
-    return {
-      ...prev,
-      toolPermissionContext: createDisabledBypassPermissionsContext(
-        prev.toolPermissionContext,
-      ),
-    }
-  })
+  setToolPermissionContext(prev =>
+    createDisabledBypassPermissionsContext(prev),
+  )
 }
 
 /**
@@ -63,7 +60,11 @@ export function useKickOffCheckAndDisableBypassPermissionsIfNeeded(): void {
     if (getIsRemoteMode()) return
     void checkAndDisableBypassPermissionsIfNeeded(
       toolPermissionContext,
-      setAppState,
+      update =>
+        setAppState(prev => ({
+          ...prev,
+          toolPermissionContext: update(prev.toolPermissionContext),
+        })),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

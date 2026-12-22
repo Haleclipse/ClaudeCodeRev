@@ -253,8 +253,7 @@ export async function* resumeDeferredTool(
   processUserInputContext: ProcessUserInputContext,
 ): AsyncGenerator<SDKMessage, void, unknown> {
   const persistSession = !isSessionPersistenceDisabled()
-  const currentMode =
-    processUserInputContext.getAppState().toolPermissionContext.mode
+  const currentMode = processUserInputContext.getToolPermissionContext().mode
   if (currentMode !== deferred.permissionMode) {
     logForDebugging(
       `Deferred tool resume: permissionMode mismatch (deferred under '${deferred.permissionMode}', resuming under '${currentMode}'). --resume does not restore permissionMode — pass --permission-mode ${deferred.permissionMode} to match.`,

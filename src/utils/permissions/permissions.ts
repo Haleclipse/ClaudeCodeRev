@@ -643,6 +643,10 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           const parsedInput = tool.inputSchema.parse(input)
           const acceptEditsResult = await tool.checkPermissions(parsedInput, {
             ...context,
+            getToolPermissionContext: () => ({
+              ...context.getToolPermissionContext(),
+              mode: 'acceptEdits' as const,
+            }),
             getAppState: () => {
               const state = context.getAppState()
               return {

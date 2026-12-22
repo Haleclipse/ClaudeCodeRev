@@ -416,6 +416,16 @@ export function createSkillCommand({
           finalContent,
           {
             ...toolUseContext,
+            getToolPermissionContext() {
+              const permissionContext = toolUseContext.getToolPermissionContext()
+              return {
+                ...permissionContext,
+                alwaysAllowRules: {
+                  ...permissionContext.alwaysAllowRules,
+                  command: allowedTools,
+                },
+              }
+            },
             getAppState() {
               const appState = toolUseContext.getAppState()
               return {

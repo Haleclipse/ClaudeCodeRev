@@ -419,6 +419,16 @@ function createPluginCommand(
             finalContent,
             {
               ...context,
+              getToolPermissionContext() {
+                const permissionContext = context.getToolPermissionContext()
+                return {
+                  ...permissionContext,
+                  alwaysAllowRules: {
+                    ...permissionContext.alwaysAllowRules,
+                    command: allowedTools,
+                  },
+                }
+              },
               getAppState() {
                 const appState = context.getAppState()
                 return {

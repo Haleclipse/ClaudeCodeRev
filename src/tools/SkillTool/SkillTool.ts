@@ -20,7 +20,6 @@ import type {
 } from 'src/Tool.js'
 import { buildTool, type ToolDef } from 'src/Tool.js'
 import type { Command } from 'src/types/command.js'
-import { uniq } from 'src/utils/array.js'
 import type {
   AssistantMessage,
   AttachmentMessage,
@@ -58,6 +57,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { findClosestCommand } from '../../utils/findClosestCommand.js'
 import {
   extractResultText,
+  addAllowedToolsToPermissionContext,
   prepareForkedCommandContext,
 } from '../../utils/forkedAgent.js'
 import { parseFrontmatter } from '../../utils/frontmatterParser.js'
@@ -250,8 +250,13 @@ async function executeForkedSkill(
   })
   logSkillActivated(commandName, command)
 
-  const { modifiedGetAppState, baseAgent, promptMessages, skillContent } =
-    await prepareForkedCommandContext(command, args || '', context)
+  const {
+    modifiedGetAppState,
+    modifiedGetToolPermissionContext,
+    baseAgent,
+    promptMessages,
+    skillContent,
+  } = await prepareForkedCommandContext(command, args || '', context)
 
   // Merge skill's effort into the agent definition so runAgent applies it
   const agentDefinition =
@@ -274,6 +279,7 @@ async function executeForkedSkill(
       toolUseContext: {
         ...context,
         getAppState: modifiedGetAppState,
+        getToolPermissionContext: modifiedGetToolPermissionContext,
       },
       canUseTool,
       isAsync: false,
@@ -862,27 +868,28 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
         // Update allowed tools if specified
         if (allowedTools.length > 0) {
-          // Capture the current getAppState to chain modifications properly
-          const previousGetAppState = modifiedContext.getAppState
+          // Capture the current accessors to chain modifications properly
+          const {
+            getAppState: previousGetAppState,
+            getToolPermissionContext: previousGetToolPermissionContext,
+          } = modifiedContext
           modifiedContext = {
             ...modifiedContext,
+            getToolPermissionContext: () =>
+              addAllowedToolsToPermissionContext(
+                previousGetToolPermissionContext(),
+                allowedTools,
+              ),
             getAppState() {
               // Use the previous getAppState, not the closure's context.getAppState,
               // to properly chain context modifications
               const appState = previousGetAppState()
               return {
                 ...appState,
-                toolPermissionContext: {
-                  ...appState.toolPermissionContext,
-                  alwaysAllowRules: {
-                    ...appState.toolPermissionContext.alwaysAllowRules,
-                    command: uniq([
-                      ...(appState.toolPermissionContext.alwaysAllowRules
-                        .command || []),
-                      ...allowedTools,
-                    ]),
-                  },
-                },
+                toolPermissionContext: addAllowedToolsToPermissionContext(
+                  appState.toolPermissionContext,
+                  allowedTools,
+                ),
               }
             },
           }
@@ -905,16 +912,9 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
         // Override effort level if skill specifies one
         if (effort !== undefined) {
-          const previousGetAppState = modifiedContext.getAppState
           modifiedContext = {
             ...modifiedContext,
-            getAppState() {
-              const appState = previousGetAppState()
-              return {
-                ...appState,
-                effortValue: effort,
-              }
-            },
+            getEffortValue: () => effort,
           }
         }
 

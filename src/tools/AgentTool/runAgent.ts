@@ -521,27 +521,26 @@ export async function* runAgent({
     lastPermissionContextOutput = toolPermissionContext
     return toolPermissionContext
   }
+  const agentGetToolPermissionContext = () =>
+    deriveAgentPermissionContext(toolUseContext.getToolPermissionContext())
   const agentGetAppState = () => {
     const state = toolUseContext.getAppState()
     const toolPermissionContext = deriveAgentPermissionContext(
       state.toolPermissionContext,
     )
-
-    // Override effort level if agent defines one
-    const effortValue = agentDefinition.effort ?? state.effortValue
-
-    if (
-      toolPermissionContext === state.toolPermissionContext &&
-      effortValue === state.effortValue
-    ) {
+    if (toolPermissionContext === state.toolPermissionContext) {
       return state
     }
     return {
       ...state,
       toolPermissionContext,
-      effortValue,
     }
   }
+  // Override effort level if agent defines one
+  const agentGetEffortValue =
+    agentDefinition.effort !== undefined
+      ? () => agentDefinition.effort
+      : toolUseContext.getEffortValue
 
   const resolvedTools = useExactTools
     ? availableTools
@@ -766,6 +765,8 @@ export async function* runAgent({
     readFileState: agentReadFileState,
     abortController: agentAbortController,
     getAppState: agentGetAppState,
+    getToolPermissionContext: agentGetToolPermissionContext,
+    getEffortValue: agentGetEffortValue,
     // Sync agents share these callbacks with parent
     shareSetAppState: !isAsync,
     shareSetResponseLength: true, // Both sync and async contribute to response metrics
@@ -864,6 +865,12 @@ export async function* runAgent({
           id: apiMetricsEntryId,
         })
         apiMetricsEntryId = undefined
+      }
+
+      // Hand API errors to the caller without recording them
+      if (message.type === 'system' && message.subtype === 'api_error') {
+        yield message
+        continue
       }
 
       // Yield attachment messages (e.g., structured_output) without recording them

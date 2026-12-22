@@ -148,8 +148,13 @@ async function executeForkedSlashCommand(
     }),
   })
 
-  const { skillContent, modifiedGetAppState, baseAgent, promptMessages } =
-    await prepareForkedCommandContext(command, args, context)
+  const {
+    skillContent,
+    modifiedGetAppState,
+    modifiedGetToolPermissionContext,
+    baseAgent,
+    promptMessages,
+  } = await prepareForkedCommandContext(command, args, context)
 
   // Merge skill's effort into the agent definition so runAgent applies it
   const agentDefinition =
@@ -230,6 +235,7 @@ async function executeForkedSlashCommand(
         toolUseContext: {
           ...context,
           getAppState: modifiedGetAppState,
+          getToolPermissionContext: modifiedGetToolPermissionContext,
           abortController: bgAbortController,
         },
         canUseTool,
@@ -318,6 +324,7 @@ async function executeForkedSlashCommand(
       toolUseContext: {
         ...context,
         getAppState: modifiedGetAppState,
+        getToolPermissionContext: modifiedGetToolPermissionContext,
       },
       canUseTool,
       isAsync: false,

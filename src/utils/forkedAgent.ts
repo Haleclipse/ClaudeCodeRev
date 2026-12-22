@@ -22,7 +22,7 @@ import {
 import { accumulateUsage, updateUsage } from '../services/api/claude.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../services/api/logging.js'
 import { createToolResultDedupState } from '../services/tools/dedupToolResults.js'
-import type { ToolUseContext } from '../Tool.js'
+import type { ToolPermissionContext, ToolUseContext } from '../Tool.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { AgentId } from '../types/ids.js'
 import type { Message } from '../types/message.js'
@@ -148,6 +148,26 @@ export function createCacheSafeParams(
 }
 
 /**
+ * Adds allowed tools to the permission context's command-level allow rules.
+ */
+export function addAllowedToolsToPermissionContext(
+  toolPermissionContext: ToolPermissionContext,
+  allowedTools: string[],
+): ToolPermissionContext {
+  if (allowedTools.length === 0) return toolPermissionContext
+  return {
+    ...toolPermissionContext,
+    alwaysAllowRules: {
+      ...toolPermissionContext.alwaysAllowRules,
+      command: uniq([
+        ...(toolPermissionContext.alwaysAllowRules.command || []),
+        ...allowedTools,
+      ]),
+    },
+  }
+}
+
+/**
  * Creates a modified getAppState that adds allowed tools to the permission context.
  * This is used by forked skill/command execution to grant tool permissions.
  */
@@ -160,16 +180,10 @@ export function createGetAppStateWithAllowedTools(
     const appState = baseGetAppState()
     return {
       ...appState,
-      toolPermissionContext: {
-        ...appState.toolPermissionContext,
-        alwaysAllowRules: {
-          ...appState.toolPermissionContext.alwaysAllowRules,
-          command: uniq([
-            ...(appState.toolPermissionContext.alwaysAllowRules.command || []),
-            ...allowedTools,
-          ]),
-        },
-      },
+      toolPermissionContext: addAllowedToolsToPermissionContext(
+        appState.toolPermissionContext,
+        allowedTools,
+      ),
     }
   }
 }
@@ -182,6 +196,8 @@ export type PreparedForkedContext = {
   skillContent: string
   /** Modified getAppState with allowed tools */
   modifiedGetAppState: ToolUseContext['getAppState']
+  /** Modified getToolPermissionContext with allowed tools */
+  modifiedGetToolPermissionContext: ToolUseContext['getToolPermissionContext']
   /** The general-purpose agent to use */
   baseAgent: AgentDefinition
   /** Initial prompt messages */
@@ -211,6 +227,14 @@ export async function prepareForkedCommandContext(
     context.getAppState,
     allowedTools,
   )
+  const modifiedGetToolPermissionContext =
+    allowedTools.length === 0
+      ? context.getToolPermissionContext
+      : () =>
+          addAllowedToolsToPermissionContext(
+            context.getToolPermissionContext(),
+            allowedTools,
+          )
 
   // Use command.agent if specified, otherwise 'general-purpose'
   const agentTypeName = command.agent ?? 'general-purpose'
@@ -230,6 +254,7 @@ export async function prepareForkedCommandContext(
   return {
     skillContent,
     modifiedGetAppState,
+    modifiedGetToolPermissionContext,
     baseAgent,
     promptMessages,
   }
@@ -276,6 +301,10 @@ export type SubagentContextOverrides = {
   abortController?: AbortController
   /** Override the getAppState function */
   getAppState?: ToolUseContext['getAppState']
+  /** Override the getToolPermissionContext function */
+  getToolPermissionContext?: ToolUseContext['getToolPermissionContext']
+  /** Override the getEffortValue function */
+  getEffortValue?: ToolUseContext['getEffortValue']
 
   /**
    * Explicit opt-in to share parent's setAppState callback.
@@ -315,7 +344,8 @@ export type SubagentContextOverrides = {
  * By default, ALL mutable state is isolated to prevent interference:
  * - readFileState: cloned from parent
  * - abortController: new controller linked to parent (parent abort propagates)
- * - getAppState: wrapped to set shouldAvoidPermissionPrompts
+ * - getAppState / getToolPermissionContext: wrapped to set
+ *   shouldAvoidPermissionPrompts
  * - All mutation callbacks (setAppState, etc.): no-op
  * - Fresh collections: nestedMemoryAttachmentTriggers, toolDecisions
  *
@@ -359,7 +389,7 @@ export function createSubagentContext(
       ? parentContext.abortController
       : createChildAbortController(parentContext.abortController))
 
-  // Determine getAppState - wrap to set shouldAvoidPermissionPrompts unless sharing abortController
+  // Determine getAppState / getToolPermissionContext - wrap to set shouldAvoidPermissionPrompts unless sharing abortController
   // (if sharing abortController, it's an interactive agent that CAN show UI)
   const getAppState: ToolUseContext['getAppState'] = overrides?.getAppState
     ? overrides.getAppState
@@ -378,6 +408,21 @@ export function createSubagentContext(
             },
           }
         }
+  const getToolPermissionContext: ToolUseContext['getToolPermissionContext'] =
+    overrides?.getToolPermissionContext
+      ? overrides.getToolPermissionContext
+      : overrides?.shareAbortController
+        ? parentContext.getToolPermissionContext
+        : () => {
+            const permissionContext = parentContext.getToolPermissionContext()
+            if (permissionContext.shouldAvoidPermissionPrompts) {
+              return permissionContext
+            }
+            return {
+              ...permissionContext,
+              shouldAvoidPermissionPrompts: true,
+            }
+          }
 
   return {
     // Mutable state - cloned by default to maintain isolation
@@ -422,12 +467,17 @@ export function createSubagentContext(
 
     // AppState access
     getAppState,
+    getToolPermissionContext,
+    getEffortValue: overrides?.getEffortValue ?? parentContext.getEffortValue,
     setAppState: overrides?.shareSetAppState
       ? parentContext.setAppState
       : () => {},
     setToolPermissionContext: overrides?.shareSetAppState
       ? parentContext.setToolPermissionContext
       : () => {},
+    getAutoCompactWindow: parentContext.getAutoCompactWindow,
+    getFastMode: parentContext.getFastMode,
+    getCacheBreakerPhrase: parentContext.getCacheBreakerPhrase,
     isolationLatch: overrides?.isolationLatch ?? parentContext.isolationLatch,
     // Registries and slice setters are the parent's, so they reach the root
     // store even when setAppState is a no-op — otherwise async agents'

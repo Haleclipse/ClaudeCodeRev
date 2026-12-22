@@ -1537,7 +1537,7 @@ export function getAgentListingDeltaAttachment(
     const serverName = getMcpServerNameForTool(tool)
     if (serverName) mcpServers.add(serverName)
   }
-  const permissionContext = toolUseContext.getAppState().toolPermissionContext
+  const permissionContext = toolUseContext.getToolPermissionContext()
   let filtered = filterDeniedAgents(
     filterAgentsByMcpRequirements(activeAgents, [...mcpServers]),
     permissionContext,

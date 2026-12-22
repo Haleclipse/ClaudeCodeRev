@@ -638,7 +638,7 @@ export async function powershellToolHasPermission(
   input: PowerShellInput,
   context: ToolUseContext,
 ): Promise<PermissionResult> {
-  const toolPermissionContext = context.getAppState().toolPermissionContext
+  const toolPermissionContext = context.getToolPermissionContext()
   const command = input.command.trim()
 
   // Empty command check
@@ -892,10 +892,7 @@ export async function powershellToolHasPermission(
   if (safetyResult.behavior !== 'passthrough') {
     const decisionReason: PermissionDecisionReason = {
       type: 'other' as const,
-      reason:
-        safetyResult.behavior === 'ask' && safetyResult.message
-          ? safetyResult.message
-          : 'This command contains patterns that could pose security risks and requires approval',
+      reason: safetyResult.message!,
     }
     decisions.push({
       behavior: 'ask',

@@ -63,7 +63,7 @@ export async function call(
           const appState = context.getAppState()
           void checkAndDisableBypassPermissionsIfNeeded(
             appState.toolPermissionContext,
-            context.setAppState,
+            context.setToolPermissionContext,
           )
           if (feature('TRANSCRIPT_CLASSIFIER')) {
             resetAutoModeGateCheck()

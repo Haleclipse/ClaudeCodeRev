@@ -121,6 +121,12 @@ export function createMCPServer(debug: boolean, verbose: boolean): Server {
         },
         getAppState: () => getDefaultAppState(),
         setAppState: () => {},
+        getToolPermissionContext: () =>
+          getDefaultAppState().toolPermissionContext,
+        getEffortValue: () => undefined,
+        getAutoCompactWindow: () => undefined,
+        getFastMode: () => false,
+        getCacheBreakerPhrase: () => undefined,
         setToolPermissionContext: () => {},
         taskRegistry: NOOP_TASK_REGISTRY,
         sessionHooksRegistry: NOOP_SESSION_HOOKS_REGISTRY,

@@ -3441,6 +3441,11 @@ export function REPL({
         },
         getAppState: () => store.getState(),
         setAppState,
+        getToolPermissionContext: () => store.getState().toolPermissionContext,
+        getEffortValue: () => store.getState().effortValue,
+        getAutoCompactWindow: () => store.getState().autoCompactWindow,
+        getFastMode: () => store.getState().fastMode,
+        getCacheBreakerPhrase: () => store.getState().cacheBreakerPhrase,
         setToolPermissionContext: update =>
           setAppState(prev => {
             const next =
@@ -3625,7 +3630,7 @@ export function REPL({
             ),
           ),
           getUserContext(),
-          getSystemContext(store.getState().cacheBreakerPhrase),
+          getSystemContext(toolUseContext.getCacheBreakerPhrase()),
         ])
 
       const systemPrompt = buildEffectiveSystemPrompt({
@@ -3766,12 +3771,10 @@ export function REPL({
             )
           }
         },
-        newContent => {
-          // addResponseLength handles updating both responseLengthRef (for
-          // spinner animation) and apiMetricsRef (endResponseLength/lastTokenTime
-          // for OTPS). No separate metrics update needed here.
-          addResponseLength(newContent.length)
-        },
+        // addResponseLength handles updating both responseLengthRef (for
+        // spinner animation) and apiMetricsRef (endResponseLength/lastTokenTime
+        // for OTPS). No separate metrics update needed here.
+        addResponseLength,
         setSpinnerMode,
         setStreamingToolUses,
         tombstonedMessage => {
@@ -3871,7 +3874,7 @@ export function REPL({
       // (~85 calls/turn); hoisting it here makes getAppState a pure read and stops
       // ephemeral contexts (permission dialog, BackgroundTasksDialog) from
       // accidentally clearing it mid-turn.
-      store.setState(prev => {
+      setAppState(prev => {
         const cur = prev.toolPermissionContext.alwaysAllowRules.command
         if (
           cur === additionalAllowedTools ||
@@ -3922,14 +3925,10 @@ export function REPL({
         toolUseContext.options
 
       // Scope the skill's effort override to this turn's context only —
-      // wrapping getAppState keeps the override out of the global store so
+      // overriding getEffortValue keeps it out of the global store so
       // background agents and UI subscribers (Spinner, LogoV2) never see it.
       if (effort !== undefined) {
-        const previousGetAppState = toolUseContext.getAppState
-        toolUseContext.getAppState = () => ({
-          ...previousGetAppState(),
-          effortValue: effort,
-        })
+        toolUseContext.getEffortValue = () => effort
       }
 
       queryCheckpoint('query_context_loading_start')
@@ -3941,14 +3940,14 @@ export function REPL({
           // IMPORTANT: do this after setMessages() above, to avoid UI jank
           checkAndDisableBypassPermissionsIfNeeded(
             freshToolPermissionContext,
-            setAppState,
+            toolUseContext.setToolPermissionContext,
           ),
           // Gated on TRANSCRIPT_CLASSIFIER so GrowthBook kill switch runs wherever auto mode is built in
           feature('TRANSCRIPT_CLASSIFIER')
             ? checkAndDisableAutoModeIfNeeded(
                 freshToolPermissionContext,
                 setAppState,
-                store.getState().fastMode,
+                toolUseContext.getFastMode(),
               )
             : undefined,
           getSystemPrompt(
@@ -3959,7 +3958,7 @@ export function REPL({
             ),
           ),
           getUserContext(),
-          getSystemContext(store.getState().cacheBreakerPhrase),
+          getSystemContext(toolUseContext.getCacheBreakerPhrase()),
         ])
       const userContext = {
         ...baseUserContext,
