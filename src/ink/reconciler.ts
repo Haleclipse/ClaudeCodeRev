@@ -501,6 +501,12 @@ const reconciler = createReconciler<
 
     if (inputHandlerChanged) syncRawModeRef(node, getRootNode(node))
 
+    // autoFocus turned on for a mounted node. Only the change counts, so that
+    // later re-renders don't take focus back.
+    if (props?.['autoFocus'] === true) {
+      getFocusManager(node).handleAutoFocus(node)
+    }
+
     if (style && node.yogaNode) {
       applyStyles(node.yogaNode, style, newProps['style'] as Styles)
     }
