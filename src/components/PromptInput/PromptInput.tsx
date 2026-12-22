@@ -118,6 +118,7 @@ import type {
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { count } from '../../utils/array.js'
 import { Cursor } from '../../utils/Cursor.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
 import {
   getGlobalConfig,
   type PastedContent,
@@ -405,6 +406,7 @@ function PromptInput({
     show: boolean
     key?: string
   }>({ show: false })
+  const [leftArrowPending, setLeftArrowPending] = useState(false)
   const [cursorOffset, setCursorOffset] = useState<number>(input.length)
   // Track the last input value set via internal handlers so we can detect
   // external input changes (e.g. speech-to-text injection) and move cursor to end.
@@ -3131,6 +3133,7 @@ function PromptInput({
     onExit,
     onExitMessage: (show, key) => setExitMessage({ show, key }),
     onLeftArrowOnEmpty,
+    onLeftArrowOnEmptyMessage: isBgSession() ? undefined : setLeftArrowPending,
     onImagePaste,
     columns: textInputColumns,
     maxVisibleLines,
@@ -3310,6 +3313,7 @@ function PromptInput({
         apiKeyStatus={apiKeyStatus}
         debug={debug}
         exitMessage={exitMessage}
+        leftArrowPending={leftArrowPending}
         vimMode={isVimModeEnabled() ? vimMode : undefined}
         mode={mode}
         isAutoUpdating={isAutoUpdating}
