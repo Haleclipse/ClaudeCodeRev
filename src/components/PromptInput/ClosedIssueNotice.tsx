@@ -54,7 +54,7 @@ export function ClosedIssueNotice(): null {
     if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_gouda_loop', false)) {
       let cancelled = false
       const shown: ClosedIssue[] = []
-      function show(issues: ClosedIssue[]) {
+      const show = function (issues: ClosedIssue[]) {
         const shownNumbers = new Set(shown.map(issue => issue.number))
         const fresh = issues.filter(issue => !shownNumbers.has(issue.number))
         if (fresh.length === 0) return
@@ -68,7 +68,7 @@ export function ClosedIssueNotice(): null {
         })
         acknowledgeClosedIssues(fresh.map(issue => issue.number))
       }
-      void (async function () {
+      const showCachedThenRefreshed = async function () {
         const cached = await readCachedClosedIssues()
         const pending = filterUnacknowledgedIssues(cached)
         if (!cancelled && pending.length > 0) show(pending)
@@ -78,10 +78,12 @@ export function ClosedIssueNotice(): null {
           await readCachedClosedIssues(),
         )
         if (!cancelled && refreshed.length > 0) show(refreshed)
-      })().catch(logError)
-      return () => {
+      }
+      void showCachedThenRefreshed().catch(logError)
+      const cancel = () => {
         cancelled = true
       }
+      return cancel
     }
   }, [addNotification])
 
