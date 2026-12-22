@@ -6,7 +6,7 @@ import { Box, Text } from '../../ink.js'
 interface ErrorStepProps {
   error: string | undefined
   errorReason?: string
-  errorInstructions?: string[]
+  errorInstructions: string[]
 }
 
 export function ErrorStep({
@@ -26,7 +26,7 @@ export function ErrorStep({
             <Text dimColor>Reason: {errorReason}</Text>
           </Box>
         )}
-        {errorInstructions && errorInstructions.length > 0 && (
+        {errorInstructions.length > 0 && (
           <Box flexDirection="column" marginTop={1}>
             <Text dimColor>How to fix:</Text>
             {errorInstructions.map((instruction, index) => (

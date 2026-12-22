@@ -780,16 +780,19 @@ export function filterNonInteractiveCommands(commands: Command[]): Command[] {
   )
 }
 
+function commandMatchesName(command: Command, name: string): boolean {
+  return (
+    command.name === name ||
+    getCommandName(command) === name ||
+    (command.aliases?.includes(name) ?? false)
+  )
+}
+
 export function findCommand(
   commandName: string,
   commands: Command[],
 ): Command | undefined {
-  return commands.find(
-    _ =>
-      _.name === commandName ||
-      getCommandName(_) === commandName ||
-      _.aliases?.includes(commandName),
-  )
+  return commands.find(command => commandMatchesName(command, commandName))
 }
 
 export function hasCommand(commandName: string, commands: Command[]): boolean {

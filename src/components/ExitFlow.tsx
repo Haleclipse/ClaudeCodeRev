@@ -16,7 +16,7 @@ type Props = {
   onCancel?: () => void
   showWorktree: boolean
   /** Background work that stops on exit; confirmed first when non-empty. */
-  backgroundItems?: BackgroundWorkItem[]
+  backgroundItems: BackgroundWorkItem[]
 }
 
 export function ExitFlow({
@@ -35,7 +35,7 @@ export function ExitFlow({
     return <WorktreeExitDialog onDone={onExit} onCancel={onCancel} />
   }
 
-  if (backgroundItems && backgroundItems.length > 0) {
+  if (backgroundItems.length > 0) {
     return (
       <BackgroundWorkExitDialog
         items={backgroundItems}

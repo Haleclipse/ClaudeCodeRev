@@ -8,9 +8,11 @@ import { isCompactBoundaryMessage } from '../utils/messages.js'
 import {
   getAgentTranscriptPath,
   getTranscriptPathForSession,
+  isTranscriptMessage,
 } from '../utils/sessionStorage.js'
 import { SKIP_PRECOMPACT_THRESHOLD } from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
+import type { Entry } from '../types/logs.js'
 import type {
   InternalEventReaders,
   InternalEventWriter,
@@ -137,21 +139,14 @@ async function readEntriesMissingOnServer(
   return entries.reverse()
 }
 
-// Transcript entry types that are forwarded as internal events.
-const UPLOADABLE_ENTRY_TYPES = new Set([
-  'user',
-  'assistant',
-  'attachment',
-  'system',
-])
-
+// Transcript messages with a uuid are forwarded as internal events.
 function isUploadableEntry(value: unknown): value is UploadableEntry {
   return (
     typeof value === 'object' &&
     value !== null &&
     'type' in value &&
-    UPLOADABLE_ENTRY_TYPES.has(value.type as string) &&
     'uuid' in value &&
-    typeof value.uuid === 'string'
+    typeof value.uuid === 'string' &&
+    isTranscriptMessage(value as Entry)
   )
 }

@@ -325,30 +325,28 @@ export function Feedback({
     setTitle(t)
 
     if (result.success) {
-      if (result.feedbackId) {
-        setFeedbackId(result.feedbackId)
-        logEvent('tengu_bug_report_submitted', {
-          skip_github: String(
-            skipGitHub,
-          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          // The first attempt was too large and the stripped retry succeeded
-          retried_after_too_large: String(
-            !initialResult.success && initialResult.payloadTooLarge === true,
-          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          feedback_id:
-            result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          last_assistant_message_id:
-            lastAssistantMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-        // 1P-only: freeform text approved for BQ. Join on feedback_id.
-        logEventTo1P('tengu_bug_report_description', {
-          feedback_id:
-            result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          description: redactSensitiveInfo(
-            description,
-          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-      }
+      setFeedbackId(result.feedbackId!)
+      logEvent('tengu_bug_report_submitted', {
+        skip_github: String(
+          skipGitHub,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        // The first attempt was too large and the stripped retry succeeded
+        retried_after_too_large: String(
+          !initialResult.success && initialResult.payloadTooLarge === true,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        feedback_id:
+          result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        last_assistant_message_id:
+          lastAssistantMessageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      // 1P-only: freeform text approved for BQ. Join on feedback_id.
+      logEventTo1P('tengu_bug_report_description', {
+        feedback_id:
+          result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        description: redactSensitiveInfo(
+          description,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
       setStep('done')
     } else {
       if (result.failureReason) {

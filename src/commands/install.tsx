@@ -29,7 +29,7 @@ type InstallState =
   | { type: 'installing'; version: string }
   | { type: 'setting-up' }
   | { type: 'set-up'; messages: string[] }
-  | { type: 'success'; version: string; setupMessages?: string[] }
+  | { type: 'success'; version: string; setupMessages: string[] }
   | { type: 'error'; message: string; warnings?: string[] }
 
 function getInstallationPath(): string {
@@ -186,7 +186,7 @@ function Install({ onDone, force, target }: InstallProps): React.ReactNode {
           setState({
             type: 'success',
             version: result.latestVersion || 'current',
-            setupMessages: allWarnings.length > 0 ? allWarnings : undefined,
+            setupMessages: allWarnings,
           })
         }
       } catch (error) {
@@ -273,7 +273,9 @@ function Install({ onDone, force, target }: InstallProps): React.ReactNode {
               <Text dimColor> to get started</Text>
             </Box>
           </Box>
-          {state.setupMessages && <SetupNotes messages={state.setupMessages} />}
+          {state.setupMessages.length > 0 && (
+            <SetupNotes messages={state.setupMessages} />
+          )}
         </Box>
       )}
 

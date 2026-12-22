@@ -37,6 +37,7 @@ const INITIAL_STATE: State = {
   apiKeyOrOAuthToken: '',
   useExistingKey: true,
   currentWorkflowInstallStep: 0,
+  errorInstructions: [],
   warnings: [],
   secretExists: false,
   secretName: 'ANTHROPIC_API_KEY',

@@ -12,7 +12,7 @@ import { Pane } from './design-system/Pane.js'
 export type Props = {
   currentValue: boolean
   onSelect: (enabled: boolean) => void
-  onCancel?: () => void
+  onCancel: () => void
   isMidConversation?: boolean
 }
 
@@ -47,7 +47,7 @@ export function ThinkingToggle({
       if (confirmationPending !== null) {
         setConfirmationPending(null)
       } else {
-        onCancel?.()
+        onCancel()
       }
     },
     { context: 'Confirmation' },
@@ -99,7 +99,7 @@ export function ThinkingToggle({
               defaultFocusValue={currentValue ? 'true' : 'false'}
               options={options}
               onChange={handleSelectChange}
-              onCancel={onCancel ?? (() => {})}
+              onCancel={onCancel}
               visibleOptionCount={2}
             />
           </Box>

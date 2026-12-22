@@ -108,7 +108,7 @@ export function ThemeProvider({
         if (newSetting === 'auto') {
           setSystemTheme(getSystemThemeName())
         }
-        onThemeSave?.(newSetting)
+        onThemeSave(newSetting)
       },
       setPreviewTheme: (newSetting: ThemeSetting) => {
         setPreviewTheme(newSetting)
@@ -120,7 +120,7 @@ export function ThemeProvider({
         if (previewTheme !== null) {
           setThemeSetting(previewTheme)
           setPreviewTheme(null)
-          onThemeSave?.(previewTheme)
+          onThemeSave(previewTheme)
         }
       },
       cancelPreview: () => {

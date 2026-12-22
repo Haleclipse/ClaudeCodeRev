@@ -165,7 +165,7 @@ export function FilePermissionDialog<T extends ToolInput = ToolInput>({
         },
         toolUseContext,
         filePath: ideDiffConfig.filePath,
-        edits: (ideDiffConfig.edits || []).map(e => ({
+        edits: ideDiffConfig.edits.map(e => ({
           old_string: e.old_string,
           new_string: e.new_string,
           replace_all: e.replace_all || false,
@@ -183,7 +183,7 @@ export function FilePermissionDialog<T extends ToolInput = ToolInput>({
   const { closeTabInIDE, showingDiffInIDE, ideName } = useDiffInIDE(diffParams)
 
   const onChange = (option: PermissionOption, feedback?: string) => {
-    closeTabInIDE?.()
+    closeTabInIDE()
     fileDialogResult.onChange(option, parsedInput, feedback?.trim())
   }
 
