@@ -361,6 +361,40 @@ export function getProjectDir(projectDir: string): string {
 }
 
 /**
+ * The existing project directories that may hold sessions for a path: the
+ * exact directory first, plus — for paths long enough to be truncated — every
+ * other directory sharing the truncated prefix.
+ */
+export async function listProjectDirCandidates(
+  projectPath: string,
+): Promise<string[]> {
+  const exact = getProjectDir(projectPath)
+  const candidates: string[] = []
+  try {
+    await readdir(exact)
+    candidates.push(exact)
+  } catch {}
+  const sanitized = sanitizePath(projectPath)
+  if (sanitized.length <= MAX_SANITIZED_LENGTH) return candidates
+  const prefix = sanitized.slice(0, MAX_SANITIZED_LENGTH) + '-'
+  const projectsDir = getProjectsDir()
+  try {
+    for (const dirent of await readdir(projectsDir, { withFileTypes: true })) {
+      if (!dirent.isDirectory() || !dirent.name.startsWith(prefix)) continue
+      const candidate = join(projectsDir, dirent.name)
+      if (candidate !== exact) candidates.push(candidate)
+    }
+  } catch {}
+  return candidates
+}
+
+export async function resolveExistingProjectDir(
+  projectPath: string,
+): Promise<string | undefined> {
+  return (await listProjectDirCandidates(projectPath))[0]
+}
+
+/**
  * Resolves a directory path to its canonical form using realpath + NFC
  * normalization. Falls back to NFC-only if realpath fails (e.g., the
  * directory doesn't exist yet). Ensures symlinked paths (e.g.,

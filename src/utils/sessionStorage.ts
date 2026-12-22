@@ -98,8 +98,10 @@ import { sanitizePath } from './path.js'
 import {
   extractJsonStringField,
   extractLastJsonStringField,
+  listProjectDirCandidates,
   LITE_READ_BUF_SIZE,
   readHeadAndTail,
+  resolveExistingProjectDir,
   SKIP_PRECOMPACT_THRESHOLD,
   writeJsonlEntries,
 } from './sessionStoragePortable.js'
@@ -2759,8 +2761,10 @@ async function trackSessionBranchingAnalytics(
 }
 
 export async function fetchLogs(limit?: number): Promise<LogOption[]> {
-  const projectDir = getProjectDir(getOriginalCwd())
-  const logs = await getSessionFilesLite(projectDir, limit, getOriginalCwd())
+  const originalCwd = getOriginalCwd()
+  const projectDir =
+    (await resolveExistingProjectDir(originalCwd)) ?? getProjectDir(originalCwd)
+  const logs = await getSessionFilesLite(projectDir, limit, originalCwd)
 
   await trackSessionBranchingAnalytics(logs)
 
@@ -4064,12 +4068,35 @@ async function loadSessionFile(sessionId: UUID): Promise<{
   contextCollapseCommits: ContextCollapseCommitEntry[]
   contextCollapseSnapshot: ContextCollapseSnapshotEntry | undefined
   leafUuids: Set<UUID>
+  sessionFile: string
 }> {
-  const sessionFile = join(
-    getSessionProjectDir() ?? getProjectDir(getOriginalCwd()),
-    `${sessionId}.jsonl`,
+  const sessionFile = await resolveSessionFile(sessionId)
+  const transcript = await loadTranscriptFile(sessionFile)
+  return Object.assign(transcript, { sessionFile })
+}
+
+/**
+ * Path of a session's transcript file. Under the session project directory when
+ * one is set; otherwise the first candidate project directory for the original
+ * cwd that has the file, falling back to the default project directory.
+ */
+async function resolveSessionFile(sessionId: UUID): Promise<string> {
+  const sessionProjectDir = getSessionProjectDir()
+  const originalCwd = getOriginalCwd()
+  const fileName = `${sessionId}.jsonl`
+  const defaultPath = join(
+    sessionProjectDir ?? getProjectDir(originalCwd),
+    fileName,
   )
-  return loadTranscriptFile(sessionFile)
+  if (sessionProjectDir !== null) return defaultPath
+  for (const projectDir of await listProjectDirCandidates(originalCwd)) {
+    const candidate = join(projectDir, fileName)
+    try {
+      await stat(candidate)
+      return candidate
+    } catch {}
+  }
+  return defaultPath
 }
 
 /**
@@ -4127,6 +4154,7 @@ export async function getLastSessionLog(
     contextCollapseCommits,
     contextCollapseSnapshot,
     leafUuids,
+    sessionFile,
   } = await loadSessionFile(sessionId)
   if (messages.size === 0) return null
   // Prime getSessionMessages cache so recordTranscript (called after REPL
@@ -4165,7 +4193,7 @@ export async function getLastSessionLog(
     customTitle,
     buildFileHistorySnapshotChain(fileHistorySnapshots, transcript),
     tag,
-    getTranscriptPathForSession(sessionId),
+    sessionFile,
     buildAttributionSnapshotChain(attributionSnapshots, transcript),
     agentSetting,
     contentReplacements.get(sessionId) ?? [],
