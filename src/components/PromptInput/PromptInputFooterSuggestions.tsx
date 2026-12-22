@@ -192,6 +192,8 @@ type Props = {
   suggestions: SuggestionItem[]
   selectedSuggestion: number
   maxColumnWidth?: number
+  /** Shown in place of the list when there are no suggestions. */
+  emptyMessage?: string
   /**
    * When true, the suggestions are rendered inside a position=absolute
    * overlay. We omit minHeight and flex-end so the y-clamp in the
@@ -206,6 +208,7 @@ export function PromptInputFooterSuggestions({
   suggestions,
   selectedSuggestion,
   maxColumnWidth: maxColumnWidthProp,
+  emptyMessage,
   overlay,
   noPad,
 }: Props): ReactNode {
@@ -219,7 +222,21 @@ export function PromptInputFooterSuggestions({
 
   // No suggestions to display
   if (suggestions.length === 0) {
-    return null
+    if (!emptyMessage) return null
+    const emptyPaddingRows = noPad ? 0 : Math.max(0, maxVisibleItems - 1)
+    return (
+      <Box
+        flexDirection="column"
+        justifyContent={overlay ? undefined : 'flex-end'}
+      >
+        <Text dimColor wrap="truncate">
+          {emptyMessage}
+        </Text>
+        {Array.from({ length: emptyPaddingRows }, (_, i) => (
+          <Text key={`pad-${i}`}> </Text>
+        ))}
+      </Box>
+    )
   }
 
   // Use prop if provided (stable width from all commands), otherwise calculate from visible

@@ -1552,6 +1552,7 @@ function PromptInput({
     suggestions,
     selectedSuggestion,
     commandArgumentHint,
+    suggestionsEmptyMessage,
     inlineGhostText,
     maxColumnWidth,
     handleKeyDown: handleTypeaheadKeyDown,
@@ -3324,6 +3325,7 @@ function PromptInput({
         onChangeIsUpdating={setIsAutoUpdating}
         suggestions={suggestions}
         selectedSuggestion={selectedSuggestion}
+        suggestionsEmptyMessage={suggestionsEmptyMessage}
         maxColumnWidth={maxColumnWidth}
         toolPermissionContext={effectiveToolPermissionContext}
         helpOpen={helpOpen}
