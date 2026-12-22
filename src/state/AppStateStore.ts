@@ -461,6 +461,7 @@ export type AppState = DeepImmutable<{
   // cleared by UltraplanLaunchDialog on choice.
   ultraplanLaunchPending?: {
     ultraplanArg: string
+    source: 'slash' | 'keyword' | 'exit_plan_mode'
     sourcePromise?: Promise<UltraplanSourceInfo | null>
   }
   // Remote-harness side: set via set_permission_mode control_request,
