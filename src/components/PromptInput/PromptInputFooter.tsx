@@ -13,6 +13,8 @@ import { useAppState } from '../../state/appStoreContext.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import type { PromptInputMode, VimMode } from '../../types/textInputTypes.js'
+import { isAntBuild } from '../../utils/antBuild.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { isUndercover } from '../../utils/undercover.js'
 import {
@@ -43,6 +45,7 @@ type Props = {
     show: boolean
     key?: string
   }
+  leftArrowPending: boolean
   vimMode: VimMode | undefined
   mode: PromptInputMode
   isAutoUpdating: boolean
@@ -50,6 +53,8 @@ type Props = {
   onChangeIsUpdating: (isUpdating: boolean) => void
   suggestions: SuggestionItem[]
   selectedSuggestion: number
+  /** Shown in place of the suggestion list when it is empty */
+  suggestionsEmptyMessage?: string
   maxColumnWidth?: number
   toolPermissionContext: ToolPermissionContext
   helpOpen: boolean
@@ -63,6 +68,7 @@ type Props = {
   ideSelection: IDESelection | undefined
   mcpClients: MCPServerConnection[]
   isPasting?: boolean
+  showExpandPasteHint?: boolean
   isInputWrapped?: boolean
   messages: Message[]
   isSearching: boolean
@@ -76,6 +82,7 @@ function PromptInputFooter({
   apiKeyStatus,
   debug,
   exitMessage,
+  leftArrowPending,
   vimMode,
   mode,
   isAutoUpdating,
@@ -83,6 +90,7 @@ function PromptInputFooter({
   onChangeIsUpdating,
   suggestions,
   selectedSuggestion,
+  suggestionsEmptyMessage,
   maxColumnWidth,
   toolPermissionContext,
   helpOpen,
@@ -96,6 +104,7 @@ function PromptInputFooter({
   ideSelection,
   mcpClients,
   isPasting = false,
+  showExpandPasteHint = false,
   isInputWrapped,
   messages,
   isSearching,
@@ -121,6 +130,7 @@ function PromptInputFooter({
   // Mode labels shown at the right end of the footer, joined with " & "
   const modeLabels = [
     "external" === 'ant' && isUndercover() && 'undercover',
+    isBgSession() && 'background',
     isFullscreen && briefTranscript && 'focus',
   ].filter(label => Boolean(label))
 
@@ -138,22 +148,37 @@ function PromptInputFooter({
   const suppressHint =
     suppressHintFromProps || statusLineShouldDisplay(settings) || isSearching
   // Fullscreen: portal data to FullscreenLayout — see promptOverlayContext.tsx
+  const hasSuggestionsContent =
+    suggestions.length > 0 || !!suggestionsEmptyMessage
   const overlayData = useMemo(
     () =>
-      isFullscreen && suggestions.length
-        ? { suggestions, selectedSuggestion, maxColumnWidth }
+      isFullscreen && hasSuggestionsContent
+        ? {
+            suggestions,
+            selectedSuggestion,
+            maxColumnWidth,
+            emptyMessage: suggestionsEmptyMessage,
+          }
         : null,
-    [isFullscreen, suggestions, selectedSuggestion, maxColumnWidth],
+    [
+      isFullscreen,
+      hasSuggestionsContent,
+      suggestions,
+      selectedSuggestion,
+      maxColumnWidth,
+      suggestionsEmptyMessage,
+    ],
   )
   useSetPromptOverlay(overlayData)
 
-  if (suggestions.length && !isFullscreen) {
+  if (hasSuggestionsContent && !isFullscreen) {
     return (
       <Box paddingX={2} paddingY={0}>
         <PromptInputFooterSuggestions
           suggestions={suggestions}
           selectedSuggestion={selectedSuggestion}
           maxColumnWidth={maxColumnWidth}
+          emptyMessage={suggestionsEmptyMessage}
         />
       </Box>
     )
@@ -189,6 +214,7 @@ function PromptInputFooter({
             )}
           <PromptInputFooterLeftSide
             exitMessage={exitMessage}
+            leftArrowPending={leftArrowPending}
             vimMode={vimMode}
             mode={mode}
             toolPermissionContext={toolPermissionContext}
@@ -200,6 +226,7 @@ function PromptInputFooter({
             teammateFooterIndex={teammateFooterIndex}
             tmuxSelected={tmuxSelected}
             isPasting={isPasting}
+            showExpandPasteHint={showExpandPasteHint}
             isSearching={isSearching}
             historyQuery={historyQuery}
             setHistoryQuery={setHistoryQuery}
@@ -227,7 +254,7 @@ function PromptInputFooter({
           )}
         </Box>
       </Box>
-      {"external" === 'ant' && <CoordinatorTaskPanel />}
+      {isAntBuild() && <CoordinatorTaskPanel />}
     </>
   )
 }

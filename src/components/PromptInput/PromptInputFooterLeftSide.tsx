@@ -23,7 +23,7 @@ import {
 import { BackgroundTaskStatus } from '../tasks/BackgroundTaskStatus.js'
 import { isBackgroundTask } from '../../tasks/types.js'
 import { isPanelAgentTask } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
-import { getVisibleAgentTasks } from '../CoordinatorAgentStatus.js'
+import { getDisplayedAgentTasks } from '../CoordinatorAgentStatus.js'
 import { count } from '../../utils/array.js'
 import { shouldHideTasksFooter } from '../tasks/taskStatusUtils.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
@@ -49,6 +49,7 @@ import { useHasSelection, useSelection } from '../../ink/hooks/use-selection.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { getPlatform } from '../../utils/platform.js'
 import { PrBadge } from '../PrBadge.js'
+import { isAntBuild } from '../../utils/antBuild.js'
 
 const MAX_VOICE_HINT_SHOWS = 3
 
@@ -57,6 +58,7 @@ type Props = {
     show: boolean
     key?: string
   }
+  leftArrowPending: boolean
   vimMode: VimMode | undefined
   mode: PromptInputMode
   toolPermissionContext: ToolPermissionContext
@@ -69,6 +71,7 @@ type Props = {
   tmuxSelected: boolean
   teammateFooterIndex?: number
   isPasting?: boolean
+  showExpandPasteHint?: boolean
   isSearching: boolean
   historyQuery: string
   setHistoryQuery: (query: string) => void
@@ -78,6 +81,7 @@ type Props = {
 
 export function PromptInputFooterLeftSide({
   exitMessage,
+  leftArrowPending,
   vimMode,
   mode,
   toolPermissionContext,
@@ -89,6 +93,7 @@ export function PromptInputFooterLeftSide({
   tmuxSelected,
   teammateFooterIndex,
   isPasting,
+  showExpandPasteHint,
   isSearching,
   historyQuery,
   setHistoryQuery,
@@ -107,6 +112,13 @@ export function PromptInputFooterLeftSide({
     return (
       <Text dimColor key="pasting-message">
         Pasting text…
+      </Text>
+    )
+  }
+  if (showExpandPasteHint && !isSearching) {
+    return (
+      <Text dimColor key="expand-paste-hint">
+        paste again to expand
       </Text>
     )
   }
@@ -133,6 +145,7 @@ export function PromptInputFooterLeftSide({
         showHint={!suppressHint && !showVim}
         isInputEmpty={isInputEmpty}
         isLoading={isLoading}
+        leftArrowPending={leftArrowPending}
         tasksSelected={tasksSelected}
         teamsSelected={teamsSelected}
         teammateFooterIndex={teammateFooterIndex}
@@ -149,6 +162,8 @@ type ModeIndicatorProps = {
   showHint: boolean
   isInputEmpty: boolean
   isLoading: boolean
+  /** Passed in, but nothing in ModeIndicator reads it */
+  leftArrowPending: boolean
   tasksSelected: boolean
   teamsSelected: boolean
   tmuxSelected: boolean
@@ -162,6 +177,7 @@ function ModeIndicator({
   showHint,
   isInputEmpty,
   isLoading,
+  leftArrowPending,
   tasksSelected,
   teamsSelected,
   tmuxSelected,
@@ -211,9 +227,7 @@ function ModeIndicator({
     () =>
       count(
         Object.values(tasks),
-        t =>
-          isBackgroundTask(t) &&
-          !("external" === 'ant' && isPanelAgentTask(t)),
+        t => isBackgroundTask(t) && !(isAntBuild() && isPanelAgentTask(t)),
       ),
     [tasks],
   )
@@ -298,18 +312,22 @@ function ModeIndicator({
     (hasBackgroundTasks ? 1 : 0) +
     (hasTeams ? 1 : 0)
 
-  // PR indicator is short (~10 chars) — unlike the old diff indicator the
-  // >=100 threshold was tuned for. Now that auto mode is effectively the
-  // baseline, primaryItemCount is ≥1 for most sessions; keep the threshold
-  // low enough to show PR status on standard 80-col terminals.
-  const shouldShowPrStatus =
-    isPrStatusEnabled() &&
-    prStatus.pr !== null &&
-    primaryItemCount < 2 &&
-    (primaryItemCount === 0 || columns >= 80)
+  // The PR badge renders as its own Box sibling (not a parts entry), so it is
+  // shown however many primary items there are.
+  const prBadge =
+    isPrStatusEnabled() && prStatus.pr ? (
+      <PrBadge
+        key="pr-status"
+        number={prStatus.pr.number}
+        url={prStatus.pr.url}
+        reviewState={prStatus.pr.reviewState}
+      />
+    ) : null
 
-  // Hide the shift+tab hint when there are 2 primary items
-  const shouldShowModeHint = primaryItemCount < 2
+  // Hide the shift+tab hint when there are 2 primary items, or when a narrow
+  // terminal also has the PR badge to fit
+  const shouldShowModeHint =
+    primaryItemCount < 2 && !(prBadge && columns < 60)
 
   // Check if we have in-process teammates (showing pills)
   // In spinner-tree mode, pills are disabled - teammates appear in the spinner tree instead
@@ -370,16 +388,6 @@ function ModeIndicator({
           />,
         ]
       : []),
-    ...(shouldShowPrStatus && prStatus.pr
-      ? [
-          <PrBadge
-            key="pr-status"
-            number={prStatus.pr.number}
-            url={prStatus.pr.url}
-            reviewState={prStatus.pr.reviewState}
-          />,
-        ]
-      : []),
   ]
 
   // Check if any in-process teammates exist (for hint text cycling)
@@ -434,6 +442,7 @@ function ModeIndicator({
     // the "esc to return to team lead" hint already replaces "esc to interrupt"
     const otherParts = [
       ...(modePart ? [modePart] : []),
+      ...(prBadge ? [prBadge] : []),
       ...parts,
       ...(isViewingCompletedTeammate ? [] : hintParts),
     ]
@@ -459,7 +468,7 @@ function ModeIndicator({
 
   // Add "↓ to manage tasks" hint when panel has visible rows
   const hasCoordinatorTasks =
-    "external" === 'ant' && getVisibleAgentTasks(tasks).length > 0
+    isAntBuild() && getDisplayedAgentTasks(tasks, taskDecorations).length > 0
 
   // Tasks pill renders as a Box sibling (not a parts entry) so its
   // click-target Box isn't nested inside <Text wrap="truncate"> — the
@@ -478,7 +487,13 @@ function ModeIndicator({
       />
     ) : null
 
-  if (parts.length === 0 && !tasksPart && !modePart && showHint) {
+  if (
+    parts.length === 0 &&
+    !tasksPart &&
+    !modePart &&
+    !prBadge &&
+    showHint
+  ) {
     parts.push(
       <Text dimColor key="shortcuts-hint">
         ? for shortcuts
@@ -563,17 +578,25 @@ function ModeIndicator({
   // part (e.g. the selection copy/native-select hints) grow the column
   // from 0→1 row. Always render 1 row in fullscreen; return a space when
   // empty so Yoga reserves the row without painting anything visible.
-  if (parts.length === 0 && !tasksPart && !modePart) {
+  if (parts.length === 0 && !tasksPart && !modePart && !prBadge) {
     return isFullscreenEnvEnabled() ? <Text> </Text> : null
   }
 
-  // flexShrink=0 keeps mode + pill at natural width; the remaining parts
-  // truncate at the tail as one string inside the Text wrapper.
+  // flexShrink=0 keeps mode, PR badge and pill at natural width; the remaining
+  // parts truncate at the tail as one string inside the Text wrapper.
   return (
     <Box height={1} overflow="hidden">
       {modePart && (
         <Box flexShrink={0}>
           {modePart}
+          {(prBadge || tasksPart || parts.length > 0) && (
+            <Text dimColor> · </Text>
+          )}
+        </Box>
+      )}
+      {prBadge && (
+        <Box flexShrink={0}>
+          {prBadge}
           {(tasksPart || parts.length > 0) && <Text dimColor> · </Text>}
         </Box>
       )}
@@ -664,5 +687,7 @@ function getSpinnerHintParts(
 }
 
 function isPrStatusEnabled(): boolean {
+  // Background sessions do not show PR status
+  if (isBgSession()) return false
   return getGlobalConfig().prStatusFooterEnabled ?? true
 }
