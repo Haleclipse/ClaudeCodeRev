@@ -24,6 +24,9 @@ import { getAgentId } from './teammate.js'
 export type SessionKind = 'interactive' | 'bg' | 'daemon' | 'daemon-worker'
 export type SessionStatus = 'busy' | 'idle' | 'waiting'
 
+/** Written to the PID file as `peerProtocol`. */
+const PEER_PROTOCOL_VERSION = 1
+
 /** The fields of a PID file needed to report a session that never exited. */
 const sessionRecordSchema = lazySchema(() =>
   z.object({
@@ -105,6 +108,7 @@ export async function registerSession(): Promise<boolean> {
         cwd: getOriginalCwd(),
         startedAt: Date.now(),
         version: MACRO.VERSION,
+        peerProtocol: PEER_PROTOCOL_VERSION,
         kind,
         entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
         ...(feature('UDS_INBOX')
@@ -164,7 +168,7 @@ export async function updateSessionName(
   name: string | undefined,
 ): Promise<void> {
   if (!name) return
-  await updatePidFile({ name })
+  await updatePidFile({ name, updatedAt: Date.now() })
 }
 
 /**

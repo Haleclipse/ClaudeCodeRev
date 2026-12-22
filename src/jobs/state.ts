@@ -84,7 +84,9 @@ export const sessionStateRecordSchema = lazySchema(() =>
       worktreeHookBased: z.boolean().optional(),
       originCwd: z.string().optional(),
       tmuxSocket: z.string().optional(),
-      backend: z.enum(['tmux', 'daemon']).default('tmux'),
+      backend: z.enum(['tmux', 'daemon', 'peer']).default('tmux'),
+      sock: z.string().optional(),
+      pid: z.number().optional(),
       sortOrder: z.number().optional(),
       pinned: z.boolean().optional(),
     })
