@@ -254,7 +254,7 @@ export async function* handleStopHooks(
       permissionMode,
       toolUseContext.abortController.signal,
       undefined,
-      stopHookActive ?? false,
+      stopHookActive,
       toolUseContext.agentId,
       toolUseContext,
       // History plus this turn's assistant messages, so hooks see the

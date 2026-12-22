@@ -300,7 +300,7 @@ async function* queryLoop(
     toolUseContext: params.toolUseContext,
     maxOutputTokensOverride: params.maxOutputTokensOverride,
     autoCompactTracking: undefined,
-    stopHookActive: params.stopHookActive,
+    stopHookActive: params.stopHookActive ?? false,
     maxOutputTokensRecoveryCount: 0,
     hasAttemptedReactiveCompact: false,
     turnCount: 1,
@@ -624,7 +624,7 @@ async function* queryLoop(
       : null
 
     const appState = toolUseContext.getAppState()
-    const permissionMode = appState.toolPermissionContext.mode
+    const permissionMode = toolUseContext.getToolPermissionContext().mode
     let currentModel = getRuntimeMainLoopModel({
       permissionMode,
       mainLoopModel: toolUseContext.options.mainLoopModel,
@@ -698,7 +698,7 @@ async function* queryLoop(
       const { isAtBlockingLimit } = calculateTokenWarningState(
         tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
         toolUseContext.options.mainLoopModel,
-        toolUseContext.getAppState().autoCompactWindow,
+        toolUseContext.getAutoCompactWindow(),
       )
       if (isAtBlockingLimit) {
         yield createAssistantAPIErrorMessage({
@@ -732,12 +732,11 @@ async function* queryLoop(
             signal: toolUseContext.abortController.signal,
             options: {
               async getToolPermissionContext() {
-                const appState = toolUseContext.getAppState()
-                return appState.toolPermissionContext
+                return toolUseContext.getToolPermissionContext()
               },
               model: currentModel,
               ...(config.gates.fastModeEnabled && {
-                fastMode: appState.fastMode,
+                fastMode: toolUseContext.getFastMode(),
               }),
               toolChoice: undefined,
               isNonInteractiveSession:
@@ -766,7 +765,7 @@ async function* queryLoop(
                 c => c.type === 'pending',
               ),
               queryTracking,
-              effortValue: appState.effortValue,
+              effortValue: toolUseContext.getEffortValue(),
               advisorModel: appState.advisorModel,
               skipCacheWrite,
               agentId: toolUseContext.agentId,
