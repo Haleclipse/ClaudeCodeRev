@@ -1191,8 +1191,8 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:5459",
-        "src/cli/print.ts:5772",
+        "src/cli/print.ts:5460",
+        "src/cli/print.ts:5773",
         "src/screens/REPL.tsx:2528",
         "src/screens/ResumeConversation.tsx:302"
       ]
@@ -1971,7 +1971,7 @@
       ],
       "env": [],
       "sites": [
-        "src/cli/print.ts:3068",
+        "src/cli/print.ts:3069",
         "src/utils/messages/systemInit.ts:96"
       ]
     }
@@ -4015,7 +4015,7 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/cli/print.ts:3068 (require)",
+        "src/cli/print.ts:3069 (require)",
         "src/setup.ts:108 (dynamic)",
         "src/utils/messages/systemInit.ts:96 (require)"
       ]

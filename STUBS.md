@@ -87,7 +87,7 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 | `src/tasks/LocalWorkflowTask/LocalWorkflowTask.ts` | stub | `feature('WORKFLOW_SCRIPTS')` | src/components/tasks/BackgroundTasksDialog.tsx:144<br>src/tasks.ts:10 |
 | `src/tasks/MonitorMcpTask/MonitorMcpTask.ts` | stub | `feature('MONITOR_MCP')` | src/components/tasks/BackgroundTasksDialog.tsx:153<br>src/tasks.ts:13<br>src/tools/AgentTool/runAgent.ts:979 |
 | `src/tools/AgentTool/forkSubagent.ts` | source | `feature('FORK_SUBAGENT') && tool.name === AGENT_TOOL_NAME` | src/tools/ToolSearchTool/prompt.ts:70 |
-| `src/tools/AgentTool/loadAgentsDir.ts` | source | `(feature('COORDINATOR_MODE') && coordinatorModeModule) && (warning)`<br>`(feature('COORDINATOR_MODE')) && (warning)`<br>`(options.continue) && (result) && (feature('COORDINATOR_MODE') && coordinatorModeModule) && (warning)` | src/cli/print.ts:5459<br>src/cli/print.ts:5772<br>src/screens/REPL.tsx:2528<br>src/screens/ResumeConversation.tsx:302 |
+| `src/tools/AgentTool/loadAgentsDir.ts` | source | `(feature('COORDINATOR_MODE') && coordinatorModeModule) && (warning)`<br>`(feature('COORDINATOR_MODE')) && (warning)`<br>`(options.continue) && (result) && (feature('COORDINATOR_MODE') && coordinatorModeModule) && (warning)` | src/cli/print.ts:5460<br>src/cli/print.ts:5773<br>src/screens/REPL.tsx:2528<br>src/screens/ResumeConversation.tsx:302 |
 | `src/tools/BriefTool/prompt.ts` | source | `(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && baseTools.length > 0`<br>`feature('KAIROS') \|\| feature('KAIROS_BRIEF')` | src/components/Messages.tsx:117<br>src/constants/prompts.ts:67<br>src/main.tsx:2593<br>src/query/stopHooks.ts:56<br>src/tools/ToolSearchTool/prompt.ts:11<br>src/utils/attachments.ts:208<br>src/utils/conversationRecovery.ts:62<br>src/utils/conversationRecovery.ts:68<br>src/utils/permissions/permissionRuleParser.ts:13 |
 | `src/tools/BriefTool/status.ts` | source | `(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && !getIsNonInteractiveSession() && !getUserMsgOptIn() && getInitialSettings().defaultView === 'chat'`<br>`(feature('KAIROS') \|\| feature('KAIROS_BRIEF')) && baseTools.length > 0`<br>`feature('KAIROS') \|\| feature('KAIROS_BRIEF')` | src/components/Settings/Config.tsx:244<br>src/constants/prompts.ts:72<br>src/hooks/useGlobalKeybindings.tsx:107<br>src/hooks/useGlobalKeybindings.tsx:177<br>src/main.tsx:2595<br>src/main.tsx:3090<br>src/query/stopHooks.ts:52 |
 | `src/tools/CtxInspectTool/CtxInspectTool.ts` | stub | `feature('CONTEXT_COLLAPSE')` | src/tools.ts:114 |
@@ -135,7 +135,7 @@ Reached only when a build-time gate is on: `feature(…)` flags, or `process.env
 | `src/utils/taskSummary.ts` | stub | `feature('BG_SESSIONS')` | src/query.ts:136 |
 | `src/utils/teamMemoryOps.ts` | source | `feature('TEAMMEM')` | src/utils/collapseReadSearch.ts:42 |
 | `src/utils/udsClient.ts` | stub | `(feature('UDS_INBOX') && typeof input.message === 'string') && (addr.scheme === 'uds')` | src/tools/SendMessageTool/SendMessageTool.ts:778 |
-| `src/utils/udsMessaging.ts` | stub | `feature('UDS_INBOX')` | src/cli/print.ts:3068<br>src/utils/messages/systemInit.ts:96 |
+| `src/utils/udsMessaging.ts` | stub | `feature('UDS_INBOX')` | src/cli/print.ts:3069<br>src/utils/messages/systemInit.ts:96 |
 
 ## Lazy require() under runtime conditions
 
@@ -311,4 +311,4 @@ Imported by gated code but absent from the published module (stripped internal-o
 | `src/utils/sessionDataUploader.ts` | inferred | — | src/main.tsx:4007 (dynamic) |
 | `src/utils/taskSummary.ts` | inferred | — | src/query.ts:136 (dynamic)<br>src/query.ts:136 (require) |
 | `src/utils/udsClient.ts` | inferred | — | src/tools/SendMessageTool/SendMessageTool.ts:778 (dynamic)<br>src/tools/SendMessageTool/SendMessageTool.ts:778 (require)<br>src/utils/conversationRecovery.ts:521 (dynamic) |
-| `src/utils/udsMessaging.ts` | inferred | — | src/cli/print.ts:3068 (require)<br>src/setup.ts:108 (dynamic)<br>src/utils/messages/systemInit.ts:96 (require) |
+| `src/utils/udsMessaging.ts` | inferred | — | src/cli/print.ts:3069 (require)<br>src/setup.ts:108 (dynamic)<br>src/utils/messages/systemInit.ts:96 (require) |
