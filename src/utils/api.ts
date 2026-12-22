@@ -320,7 +320,7 @@ export function logAPIPrefix(systemPrompt: SystemPrompt): void {
  *
  * Behavior depends on feature flags and options:
  *
- * 1. MCP tools present (skipGlobalCacheForSystemPrompt=true):
+ * 1. MCP tools present (skipGlobalCacheForSystemPrompt=true) and boundary missing:
  *    Returns up to 3 blocks with org-level caching (no global cache on system prompt):
  *    - Attribution header (cacheScope=null)
  *    - System prompt prefix (cacheScope='org')
@@ -331,7 +331,7 @@ export function logAPIPrefix(systemPrompt: SystemPrompt): void {
  *    - Attribution header (cacheScope=null)
  *    - System prompt prefix (cacheScope=null)
  *    - Static content before boundary (cacheScope='global')
- *    - Dynamic content after boundary (cacheScope=null)
+ *    - Dynamic content after boundary (cacheScope='org')
  *
  * 3. Default mode (3P providers, or boundary missing):
  *    Returns up to 3 blocks with org-level caching:
@@ -344,7 +344,14 @@ export function splitSysPromptPrefix(
   options?: { skipGlobalCacheForSystemPrompt?: boolean },
 ): SystemPromptBlock[] {
   const useGlobalCacheFeature = shouldUseGlobalCacheScope()
-  if (useGlobalCacheFeature && options?.skipGlobalCacheForSystemPrompt) {
+  const boundaryIndex = systemPrompt.findIndex(
+    s => s === SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
+  )
+  if (
+    useGlobalCacheFeature &&
+    options?.skipGlobalCacheForSystemPrompt &&
+    boundaryIndex === -1
+  ) {
     logEvent('tengu_sysprompt_using_tool_based_cache', {
       promptBlockCount: systemPrompt.length,
     })
@@ -381,9 +388,6 @@ export function splitSysPromptPrefix(
   }
 
   if (useGlobalCacheFeature) {
-    const boundaryIndex = systemPrompt.findIndex(
-      s => s === SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
-    )
     if (boundaryIndex !== -1) {
       let attributionHeader: string | undefined
       let systemPromptPrefix: string | undefined
@@ -414,7 +418,7 @@ export function splitSysPromptPrefix(
       if (staticJoined)
         result.push({ text: staticJoined, cacheScope: 'global' })
       const dynamicJoined = dynamicBlocks.join('\n\n')
-      if (dynamicJoined) result.push({ text: dynamicJoined, cacheScope: null })
+      if (dynamicJoined) result.push({ text: dynamicJoined, cacheScope: 'org' })
 
       logEvent('tengu_sysprompt_boundary_found', {
         blockCount: result.length,
