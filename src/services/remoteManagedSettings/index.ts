@@ -32,7 +32,7 @@ import {
 } from '../../utils/settings/types.js'
 import { filterInvalidSettingsEntries } from '../../utils/settings/validation.js'
 import { sleep } from '../../utils/sleep.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
+import { clone, jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import { getRetryDelay } from '../api/withRetry.js'
 import {
@@ -120,7 +120,7 @@ function sanitizeRemoteSettings<T extends SettingsJson | null | undefined>(
   settings: T,
 ): T {
   if (!settings) return settings
-  const sanitized = structuredClone(settings)
+  const sanitized = clone(settings)
   filterInvalidSettingsEntries(sanitized, 'remote managed settings')
   return sanitized
 }
@@ -349,7 +349,7 @@ async function fetchRemoteManagedSettings(
 
     // Full validation of settings structure, on a copy with invalid permission
     // rules and unknown hook events filtered out
-    const sanitized = structuredClone(parsed.data.settings)
+    const sanitized = clone(parsed.data.settings)
     filterInvalidSettingsEntries(sanitized, 'remote managed settings')
     const settingsValidation = SettingsSchema().safeParse(sanitized)
     if (!settingsValidation.success) {

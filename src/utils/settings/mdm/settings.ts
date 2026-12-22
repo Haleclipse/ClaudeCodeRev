@@ -24,6 +24,7 @@ import { logForDiagnosticsNoPII } from '../../diagLogs.js'
 import { readFileSync } from '../../fileRead.js'
 import { getFsImplementation } from '../../fsOperations.js'
 import { safeParseJSON } from '../../json.js'
+import { clone } from '../../slowOperations.js'
 import { profileCheckpoint } from '../../startupProfiler.js'
 import {
   getManagedFilePath,
@@ -184,7 +185,7 @@ export function parseCommandOutputAsSettings(
   stdout: string,
   sourcePath: string,
 ): { settings: SettingsJson; errors: ValidationError[] } {
-  const data = structuredClone(safeParseJSON(stdout, false))
+  const data = clone(safeParseJSON(stdout, false))
   if (!data || typeof data !== 'object') {
     return { settings: {}, errors: [] }
   }
@@ -287,7 +288,7 @@ function consumeRawReadResult(raw: RawReadResult): {
  */
 function hasManagedSettingsFile(): boolean {
   function hasSettingsAfterFiltering(filePath: string): boolean {
-    const data = structuredClone(safeParseJSON(readFileSync(filePath), false))
+    const data = clone(safeParseJSON(readFileSync(filePath), false))
     if (!data || typeof data !== 'object') return false
     filterInvalidSettingsEntries(data, filePath)
     return Object.keys(data).length > 0

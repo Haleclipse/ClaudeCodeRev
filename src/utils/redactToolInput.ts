@@ -1,4 +1,5 @@
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
+import { jsonStringify } from './slowOperations.js'
 
 const SENSITIVE_KEY_PATTERN =
   /api[_-]?key|secret|token|password|passwd|credential|bearer|authorization|auth[_-]?header|cookie|session[_-]?(id|key)|connection[_-]?string|private[_-]?key|client[_-]?secret/i
@@ -17,7 +18,7 @@ export function summarizeToolInput(
   input: Record<string, unknown>,
   maxLength = 200,
 ): string {
-  const redacted = redactSecrets(JSON.stringify(redactSensitiveKeys(input)))
+  const redacted = redactSecrets(jsonStringify(redactSensitiveKeys(input)))
   return redacted.length > maxLength
     ? redacted.slice(0, maxLength - 3) + '...'
     : redacted

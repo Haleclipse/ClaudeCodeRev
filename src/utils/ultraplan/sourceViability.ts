@@ -1,10 +1,9 @@
 import { checkGate_CACHED_OR_BLOCKING } from '../../services/analytics/growthbook.js'
+import { getCwd } from '../cwd.js'
 import { detectCurrentRepositoryWithHost } from '../detectRepository.js'
 import { isEnvTruthy } from '../envUtils.js'
-import {
-  checkGithubAppInstalled,
-  checkIsInGitRepo,
-} from '../background/remote/preconditions.js'
+import { findGitRoot } from '../git.js'
+import { checkGithubAppInstalled } from '../background/remote/preconditions.js'
 
 /**
  * Where an ultraplan session can source the repository from, for the
@@ -28,7 +27,7 @@ export async function probeUltraplanSource(): Promise<UltraplanSourceInfo> {
     checkGate_CACHED_OR_BLOCKING('tengu_ccr_bundle_seed_enabled'),
   ])
   const bundleSeedEnabled =
-    checkIsInGitRepo() &&
+    findGitRoot(getCwd()) !== null &&
     (isEnvTruthy(process.env.CCR_ENABLE_BUNDLE) || bundleSeedGateOn)
   if (!bundleSeedEnabled) {
     return { cloneViable: false, bundleSeedEnabled }

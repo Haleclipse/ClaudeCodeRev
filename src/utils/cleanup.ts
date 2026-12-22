@@ -25,6 +25,33 @@ import { cleanupStaleAgentWorktrees } from './worktree.js'
 
 const DEFAULT_CLEANUP_PERIOD_DAYS = 30
 
+function isRetentionCleanupAllowed(): boolean {
+  // userSettings disabled via --setting-sources and no enabled source sets
+  // cleanupPeriodDays: skip the retention-based cleanup below.
+  if (
+    !isSettingSourceEnabled('userSettings') &&
+    getSettings_DEPRECATED()?.cleanupPeriodDays === undefined
+  ) {
+    logForDebugging(
+      'Skipping retention cleanup: userSettings source is disabled (--setting-sources) and no enabled source provides cleanupPeriodDays.',
+    )
+    return false
+  }
+
+  // If settings have validation errors but the user explicitly set cleanupPeriodDays,
+  // skip cleanup entirely rather than falling back to the default (30 days).
+  // This prevents accidentally deleting files when the user intended a different retention period.
+  const { errors } = getSettingsWithAllErrors()
+  if (errors.length > 0 && rawSettingsContainsKey('cleanupPeriodDays')) {
+    logForDebugging(
+      'Skipping cleanup: settings have validation errors but cleanupPeriodDays was explicitly set. Fix settings errors to enable cleanup.',
+    )
+    return false
+  }
+
+  return true
+}
+
 // Returns null (skip cleanup) for cleanupPeriodDays 0. The schema now requires
 // >= 1; this is the defensive side — 0 used to compute a cutoff of "now",
 // i.e. treat every transcript as expired.
@@ -655,28 +682,7 @@ export async function cleanupOldVersionsThrottled(): Promise<void> {
 export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldImageCaches()
 
-  // userSettings disabled via --setting-sources and no enabled source sets
-  // cleanupPeriodDays: skip the retention-based cleanup below.
-  if (
-    !isSettingSourceEnabled('userSettings') &&
-    getSettings_DEPRECATED()?.cleanupPeriodDays === undefined
-  ) {
-    logForDebugging(
-      'Skipping retention cleanup: userSettings source is disabled (--setting-sources) and no enabled source provides cleanupPeriodDays.',
-    )
-    return
-  }
-
-  // If settings have validation errors but the user explicitly set cleanupPeriodDays,
-  // skip cleanup entirely rather than falling back to the default (30 days).
-  // This prevents accidentally deleting files when the user intended a different retention period.
-  const { errors } = getSettingsWithAllErrors()
-  if (errors.length > 0 && rawSettingsContainsKey('cleanupPeriodDays')) {
-    logForDebugging(
-      'Skipping cleanup: settings have validation errors but cleanupPeriodDays was explicitly set. Fix settings errors to enable cleanup.',
-    )
-    return
-  }
+  if (!isRetentionCleanupAllowed()) return
 
   await cleanupOldMessageFiles()
   await cleanupOldSessionFiles()

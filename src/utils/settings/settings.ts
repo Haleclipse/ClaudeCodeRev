@@ -207,7 +207,7 @@ export function parseSettingsFile(path: string): {
 function getValidatedRemoteManagedSettings(): SettingsJson | null {
   const remoteSettings = getRemoteManagedSettingsSyncFromCache()
   if (!remoteSettings || Object.keys(remoteSettings).length === 0) return null
-  const data = structuredClone(remoteSettings)
+  const data = clone(remoteSettings)
   filterInvalidSettingsEntries(data, 'remote managed settings')
   const result = SettingsSchema().safeParse(data)
   return result.success && Object.keys(result.data).length > 0
@@ -225,7 +225,7 @@ function parseFlagSettingsInline(): {
 } {
   const inlineSettings = getFlagSettingsInline()
   if (!inlineSettings) return { settings: null, errors: [] }
-  const data = structuredClone(inlineSettings)
+  const data = clone(inlineSettings)
   const warnings = filterInvalidSettingsEntries(data, 'SDK inline settings')
   const result = SettingsSchema().safeParse(data)
   if (!result.success) {
@@ -252,7 +252,7 @@ function parseSettingsFileUncached(path: string): {
       return { settings: {}, errors: [] }
     }
 
-    const data = structuredClone(safeParseJSON(content, false))
+    const data = clone(safeParseJSON(content, false))
 
     // Filter invalid permission rules and unknown hook events before schema
     // validation so one bad entry doesn't cause the entire settings file to
@@ -727,7 +727,7 @@ function loadSettingsFromDisk(): SettingsWithErrors {
         // 1. Remote (highest priority)
         const remoteSettings = getRemoteManagedSettingsSyncFromCache()
         if (remoteSettings && Object.keys(remoteSettings).length > 0) {
-          const data = structuredClone(remoteSettings)
+          const data = clone(remoteSettings)
           policyErrors.push(
             ...filterInvalidSettingsEntries(data, 'remote managed settings'),
           )

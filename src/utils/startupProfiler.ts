@@ -110,7 +110,7 @@ function getReport(): string {
     prevTime = mark.startTime
   }
 
-  const lastMark = marks[marks.length - 1]
+  const lastMark = marks.at(-1)
   lines.push('')
   lines.push(`Total startup time: ${formatMs(lastMark?.startTime ?? 0)}ms`)
   lines.push('='.repeat(80))
