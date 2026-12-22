@@ -1404,15 +1404,19 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
     }
   }
 
-  // 1.5. Allow writes to internal editable paths (plan files, scratchpad)
-  // This MUST come before isDangerousFilePathToAutoEdit check since .claude is a dangerous directory
+  // 1.5. /toggle-memory turned automemory off for this session: memory writes
+  // are denied before any of the rules below can allow or prompt for them
   const absolutePathForEdit = expandPath(path)
-  const internalEditResult = checkEditableInternalPath(
-    absolutePathForEdit,
-    input,
-  )
-  if (internalEditResult.behavior !== 'passthrough') {
-    return internalEditResult
+  if (isAutoMemPath(absolutePathForEdit) && getMemoryToggledOff()) {
+    return {
+      behavior: 'deny',
+      message:
+        'Cannot write to memory while it is toggled off. Run /toggle-memory to re-enable automemory.',
+      decisionReason: {
+        type: 'other',
+        reason: 'memory access blocked by /toggle-memory',
+      },
+    }
   }
 
   // 1.6. Check for .claude/** allow rules BEFORE safety checks
@@ -1465,7 +1469,37 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
     }
   }
 
-  // 1.7. Check comprehensive safety validations (Windows patterns, Claude config, dangerous files)
+  // 2. Check for ask rules - check both the original path and resolved symlink path
+  for (const pathToCheck of pathsToCheck) {
+    const askRule = matchingRuleForInput(
+      pathToCheck,
+      toolPermissionContext,
+      'edit',
+      'ask',
+    )
+    if (askRule) {
+      return {
+        behavior: 'ask',
+        message: `Claude requested permissions to write to ${path}, but you haven't granted it yet.`,
+        decisionReason: {
+          type: 'rule',
+          rule: askRule,
+        },
+      }
+    }
+  }
+
+  // 2.5. Allow writes to internal editable paths (plan files, scratchpad)
+  // This MUST come before isDangerousFilePathToAutoEdit check since .claude is a dangerous directory
+  const internalEditResult = checkEditableInternalPath(
+    absolutePathForEdit,
+    input,
+  )
+  if (internalEditResult.behavior !== 'passthrough') {
+    return internalEditResult
+  }
+
+  // 2.7. Check comprehensive safety validations (Windows patterns, Claude config, dangerous files)
   // This MUST come before checking allow rules to prevent users from accidentally granting
   // permission to edit protected files
   const safetyCheck = checkPathSafetyForAutoEdit(
@@ -1505,26 +1539,6 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
         reason: safetyCheck.message,
         classifierApprovable: safetyCheck.classifierApprovable,
       },
-    }
-  }
-
-  // 2. Check for ask rules - check both the original path and resolved symlink path
-  for (const pathToCheck of pathsToCheck) {
-    const askRule = matchingRuleForInput(
-      pathToCheck,
-      toolPermissionContext,
-      'edit',
-      'ask',
-    )
-    if (askRule) {
-      return {
-        behavior: 'ask',
-        message: `Claude requested permissions to write to ${path}, but you haven't granted it yet.`,
-        decisionReason: {
-          type: 'rule',
-          rule: askRule,
-        },
-      }
     }
   }
 
