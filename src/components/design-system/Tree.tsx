@@ -5,7 +5,7 @@ import { Box, NoSelect, Text } from '../../ink.js'
 
 type Connector = 'branch' | 'last' | 'pipe' | 'space'
 
-type TreeVariant = 'outline' | 'branches'
+type TreeVariant = 'outline' | 'tree'
 
 const CONNECTORS: Record<Connector, string> = {
   branch: TREE_CHARS.branch,
@@ -48,10 +48,13 @@ const TreeContext = createContext<{
 
 const IsLastContext = createContext(true)
 
-function wrapChildren(children: React.ReactNode): React.ReactNode[] {
+function wrapChildren(
+  children: React.ReactNode,
+  inLast = true,
+): React.ReactNode[] {
   const items = Children.toArray(children)
   return items.map((child, i) => (
-    <IsLastContext.Provider key={i} value={i === items.length - 1}>
+    <IsLastContext.Provider key={i} value={inLast && i === items.length - 1}>
       {child}
     </IsLastContext.Provider>
   ))
@@ -116,4 +119,18 @@ function TreeNode({
   )
 }
 
-export const Tree = Object.assign(TreeRoot, { Node: TreeNode })
+// For a component that renders several rows in one sibling slot: only its last
+// row counts as last, and only when the slot itself is last.
+function TreeGroup({
+  children,
+}: {
+  children: React.ReactNode
+}): React.ReactNode {
+  const isLast = useContext(IsLastContext)
+  return wrapChildren(children, isLast)
+}
+
+export const Tree = Object.assign(TreeRoot, {
+  Node: TreeNode,
+  Group: TreeGroup,
+})

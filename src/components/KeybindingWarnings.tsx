@@ -40,7 +40,7 @@ export function KeybindingWarnings(): React.ReactNode {
         <Text bold>Keybinding configuration issues</Text>
         <Text dimColor> · {getKeybindingsPath()}</Text>
       </Text>
-      <Tree>
+      <Tree variant="tree">
         {sorted.map((warning, i) => (
           <Tree.Node
             key={i}

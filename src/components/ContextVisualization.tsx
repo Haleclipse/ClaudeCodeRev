@@ -277,7 +277,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
             {mcpTools.some(t => t.isLoaded) && (
               <Box flexDirection="column" marginTop={1}>
                 <Text dimColor>Loaded</Text>
-                <Tree>
+                <Tree variant="tree">
                   {mcpTools
                     .filter(t => t.isLoaded)
                     .map((tool, i) => (
@@ -295,7 +295,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
             {hasDeferredMcpTools && mcpTools.some(t => !t.isLoaded) && (
               <Box flexDirection="column" marginTop={1}>
                 <Text dimColor>Available</Text>
-                <Tree>
+                <Tree variant="tree">
                   {mcpTools
                     .filter(t => !t.isLoaded)
                     .map((tool, i) => (
@@ -308,7 +308,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
             )}
             {/* Show all tools normally when not deferred */}
             {!hasDeferredMcpTools && (
-              <Tree>
+              <Tree variant="tree">
                 {mcpTools.map((tool, i) => (
                   <Tree.Node key={i}>
                     <Text>
@@ -391,7 +391,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
               ([sourceDisplay, sourceAgents]) => (
                 <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
                   <Text dimColor>{sourceDisplay}</Text>
-                  <Tree>
+                  <Tree variant="tree">
                     {sourceAgents.map((agent, i) => (
                       <Tree.Node key={i}>
                         <Text>
@@ -413,7 +413,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
               <Text bold>Memory files</Text>
               <Text dimColor> · /memory</Text>
             </Box>
-            <Tree>
+            <Tree variant="tree">
               {memoryFiles.map((file, i) => (
                 <Tree.Node key={i}>
                   <Text>
@@ -436,7 +436,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
               ([sourceDisplay, sourceSkills]) => (
                 <Box key={sourceDisplay} flexDirection="column" marginTop={1}>
                   <Text dimColor>{sourceDisplay}</Text>
-                  <Tree>
+                  <Tree variant="tree">
                     {sourceSkills.map((skill, i) => (
                       <Tree.Node key={i}>
                         <Text>

@@ -32,7 +32,7 @@ export function SandboxDoctorSection(): React.ReactNode {
         <StatusIcon status={hasErrors ? 'error' : 'warning'} withSpace />
         <Text bold>Sandbox</Text>
       </Text>
-      <Tree>
+      <Tree variant="tree">
         <Tree.Node>
           <Text>
             Status: <Text color={statusColor}>{statusText}</Text>

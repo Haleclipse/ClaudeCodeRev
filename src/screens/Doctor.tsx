@@ -107,12 +107,12 @@ export function DistTagsDisplay({
     )
   }
   return (
-    <>
+    <Tree.Group>
       {distTags.stable && (
         <Tree.Node>Stable version: {distTags.stable}</Tree.Node>
       )}
       <Tree.Node>Latest version: {distTags.latest}</Tree.Node>
-    </>
+    </Tree.Group>
   )
 }
 
@@ -299,7 +299,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
     <Pane>
       <Box flexDirection="column">
         <Text bold>Diagnostics</Text>
-        <Tree>
+        <Tree variant="tree">
           <Tree.Node>
             Currently running: {diagnostic.installationType} (
             {diagnostic.version})
@@ -333,7 +333,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="warning" withSpace />
             Multiple installations found
           </Text>
-          <Tree>
+          <Tree variant="tree">
             {diagnostic.multipleInstallations.map((install, i) => (
               <Tree.Node key={i}>
                 {install.type} at {install.path}
@@ -371,7 +371,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       {/* Updates section */}
       <Box flexDirection="column" marginTop={1}>
         <Text bold>Updates</Text>
-        <Tree>
+        <Tree variant="tree">
           <Tree.Node>
             Auto-updates:{' '}
             {diagnostic.packageManager
@@ -385,7 +385,9 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             </Tree.Node>
           )}
           <Tree.Node>Auto-update channel: {autoUpdatesChannel}</Tree.Node>
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={<Tree.Node dimColor>Checking for updates…</Tree.Node>}
+          >
             <DistTagsDisplay promise={distTagsPromise} />
           </Suspense>
         </Tree>
@@ -401,7 +403,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       {envValidationErrors.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <Text bold>Environment variables</Text>
-          <Tree>
+          <Tree variant="tree">
             {envValidationErrors.map((validation, i) => (
               <Tree.Node key={i}>
                 <Text>
@@ -424,7 +426,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
           versionLockInfo.staleLocksCleaned > 0) && (
           <Box flexDirection="column" marginTop={1}>
             <Text bold>Version locks</Text>
-            <Tree>
+            <Tree variant="tree">
               {versionLockInfo.staleLocksCleaned > 0 && (
                 <Tree.Node dimColor>
                   Cleaned {versionLockInfo.staleLocksCleaned} stale lock(s)
@@ -452,7 +454,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="error" withSpace />
             <Text bold>Agent parse errors</Text>
           </Text>
-          <Tree>
+          <Tree variant="tree">
             <Tree.Node
               color="error"
               label={`Failed to parse ${agentInfo.failedFiles.length} agent file(s):`}
@@ -474,7 +476,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="error" withSpace />
             <Text bold>Plugin errors</Text>
           </Text>
-          <Tree>
+          <Tree variant="tree">
             <Tree.Node
               color="error"
               label={`${pluginsErrors.length} plugin error(s) detected:`}
@@ -498,7 +500,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             <StatusIcon status="warning" withSpace />
             <Text bold>Unreachable permission rules</Text>
           </Text>
-          <Tree>
+          <Tree variant="tree">
             <Tree.Node
               color="warning"
               label={contextWarnings.unreachableRulesWarning.message}
@@ -523,9 +525,15 @@ export function Doctor({ onDone }: Props): React.ReactNode {
               <StatusIcon status="warning" withSpace />
               <Text bold>Context usage warnings</Text>
             </Text>
-            <Tree>
-              <ContextWarningSection warning={contextWarnings.claudeMdWarning} />
-              <ContextWarningSection warning={contextWarnings.agentWarning} />
+            <Tree variant="tree">
+              {contextWarnings.claudeMdWarning && (
+                <ContextWarningSection
+                  warning={contextWarnings.claudeMdWarning}
+                />
+              )}
+              {contextWarnings.agentWarning && (
+                <ContextWarningSection warning={contextWarnings.agentWarning} />
+              )}
             </Tree>
           </Box>
         )}
@@ -624,22 +632,15 @@ export function buildFixPrompt(
 function ContextWarningSection({
   warning,
 }: {
-  warning: ContextWarning | null
+  warning: ContextWarning
 }): React.ReactNode {
-  if (!warning) return null
   return (
     <Tree.Node color="warning" label={warning.message}>
-      {warning.details.map((detail, i) =>
-        detail.startsWith('(') ? (
-          <TreeRow key={i} connectors={['space', 'space']}>
-            <Text dimColor>{detail}</Text>
-          </TreeRow>
-        ) : (
-          <Tree.Node key={i} dimColor>
-            {detail}
-          </Tree.Node>
-        ),
-      )}
+      {warning.details.map((detail, i) => (
+        <Tree.Node key={i} dimColor>
+          {detail}
+        </Tree.Node>
+      ))}
     </Tree.Node>
   )
 }

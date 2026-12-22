@@ -46,7 +46,7 @@ function McpConfigErrorSection({
         <Text dimColor>{describeMcpConfigFilePath(scope)}</Text>
       </Box>
       <Box marginLeft={1}>
-        <Tree>
+        <Tree variant="tree">
           {parsingErrors.map((error, i) => {
             const serverName = error.mcpErrorMetadata?.serverName
             return (
