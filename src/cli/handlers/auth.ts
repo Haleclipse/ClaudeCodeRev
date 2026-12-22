@@ -5,6 +5,7 @@ import {
   clearAuthRelatedCaches,
   performLogout,
 } from '../../commands/logout/logout.js'
+import { LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS } from '../../constants/oauth.js'
 import type { Root } from '../../ink.js'
 import { Text } from '../../ink.js'
 import {
@@ -162,7 +163,10 @@ export async function authLogin({
     try {
       logEvent('tengu_login_from_refresh_token', {})
 
-      const tokens = await refreshOAuthToken(envRefreshToken, { scopes })
+      const tokens = await refreshOAuthToken(envRefreshToken, {
+        scopes,
+        expiresIn: LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS,
+      })
       await installOAuthTokens(tokens)
 
       const orgResult = await validateForceLoginOrg()

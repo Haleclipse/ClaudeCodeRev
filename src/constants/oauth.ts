@@ -1,3 +1,4 @@
+import { uniq } from 'src/utils/array.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
 
 // Default to prod config, override with test/staging if enabled
@@ -30,6 +31,7 @@ export function fileSuffixForOauthConfig(): string {
   }
 }
 
+export const LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS = 365 * 24 * 60 * 60 // 1 year
 export const CLAUDE_AI_INFERENCE_SCOPE = 'user:inference' as const
 export const CLAUDE_AI_PROFILE_SCOPE = 'user:profile' as const
 const CONSOLE_SCOPE = 'org:create_api_key' as const
@@ -53,9 +55,10 @@ export const CLAUDE_AI_OAUTH_SCOPES = [
 // All OAuth scopes - union of all scopes used in Claude CLI
 // When logging in, request all scopes in order to handle both Console -> Claude.ai redirect
 // Ensure that `OAuthConsentPage` in apps repo is kept in sync with this list.
-export const ALL_OAUTH_SCOPES = Array.from(
-  new Set([...CONSOLE_OAUTH_SCOPES, ...CLAUDE_AI_OAUTH_SCOPES]),
-)
+export const ALL_OAUTH_SCOPES = uniq([
+  ...CONSOLE_OAUTH_SCOPES,
+  ...CLAUDE_AI_OAUTH_SCOPES,
+])
 
 type OauthConfig = {
   BASE_API_URL: string

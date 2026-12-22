@@ -146,9 +146,12 @@ export async function exchangeCodeForTokens(
 
 export async function refreshOAuthToken(
   refreshToken: string,
-  { scopes: requestedScopes }: { scopes?: string[] } = {},
+  {
+    scopes: requestedScopes,
+    expiresIn,
+  }: { scopes?: string[]; expiresIn?: number } = {},
 ): Promise<OAuthTokens> {
-  const requestBody = {
+  const requestBody: Record<string, string | number> = {
     grant_type: 'refresh_token',
     refresh_token: refreshToken,
     client_id: getOauthConfig().CLIENT_ID,
@@ -161,6 +164,9 @@ export async function refreshOAuthToken(
       ? requestedScopes
       : CLAUDE_AI_OAUTH_SCOPES
     ).join(' '),
+  }
+  if (expiresIn !== undefined) {
+    requestBody.expires_in = expiresIn
   }
 
   try {

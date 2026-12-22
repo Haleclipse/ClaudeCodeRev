@@ -4,6 +4,7 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { installOAuthTokens } from '../cli/handlers/auth.js'
+import { LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS } from '../constants/oauth.js'
 import { useIsInsideModal } from '../context/modalContext.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
@@ -239,7 +240,10 @@ export function ConsoleOAuthFlow({
           {
             loginWithClaudeAi,
             inferenceOnly: mode === 'setup-token',
-            expiresIn: mode === 'setup-token' ? 365 * 24 * 60 * 60 : undefined, // 1 year for setup-token
+            expiresIn:
+              mode === 'setup-token'
+                ? LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS
+                : undefined, // 1 year for setup-token
             orgUUID,
           },
         )
