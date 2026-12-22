@@ -29,3 +29,28 @@ export function initializeEntrypoint(isNonInteractive: boolean): void {
   // Set based on interactive status
   process.env.CLAUDE_CODE_ENTRYPOINT = isNonInteractive ? 'sdk-cli' : 'cli'
 }
+
+/**
+ * How this launch starts its session, read from the command line. Arguments
+ * after "--" are not options, so they are not looked at.
+ */
+export function detectSessionStartType(
+  args: string[],
+): 'fresh' | 'resume' | 'continue' {
+  const separator = args.indexOf('--')
+  const options = separator === -1 ? args : args.slice(0, separator)
+  if (
+    options.includes('-r') ||
+    options.includes('--resume') ||
+    options.includes('--from-pr') ||
+    options.some(
+      arg => arg.startsWith('--resume=') || arg.startsWith('--from-pr='),
+    )
+  ) {
+    return 'resume'
+  }
+  if (options.includes('-c') || options.includes('--continue')) {
+    return 'continue'
+  }
+  return 'fresh'
+}
