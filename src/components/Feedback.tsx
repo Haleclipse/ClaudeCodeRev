@@ -16,6 +16,7 @@ import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { queryHaiku } from '../services/api/claude.js'
 import { startsWithApiErrorPrefix } from '../services/api/errors.js'
 import type { Message } from '../types/message.js'
@@ -40,6 +41,7 @@ import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
+import { StatusIcon } from './design-system/StatusIcon.js'
 import TextInput from './TextInput.js'
 
 // This value was determined experimentally by testing the URL length limit
@@ -241,6 +243,12 @@ export function Feedback({
   }>({ isGit: false, gitState: null })
   const [title, setTitle] = useState<string | null>(null)
   const textInputColumns = useTerminalSize().columns - 4
+  // On: no GitHub issue title is generated and the done step shows a
+  // reference ID instead of offering to draft an issue
+  const skipGitHub = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_amber_lynx',
+    false,
+  )
 
   useEffect(() => {
     async function loadEnvInfo() {
@@ -294,7 +302,9 @@ export function Feedback({
 
     const [initialResult, t] = await Promise.all([
       submitFeedback(reportData, abortSignal),
-      generateTitle(description, abortSignal),
+      skipGitHub
+        ? Promise.resolve(null)
+        : generateTitle(description, abortSignal),
     ])
     let result = initialResult
     if (!result.success && result.payloadTooLarge) {
@@ -318,6 +328,9 @@ export function Feedback({
       if (result.feedbackId) {
         setFeedbackId(result.feedbackId)
         logEvent('tengu_bug_report_submitted', {
+          skip_github: String(
+            skipGitHub,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           // The first attempt was too large and the stripped retry succeeded
           retried_after_too_large: String(
             !initialResult.success && initialResult.payloadTooLarge === true,
@@ -354,13 +367,24 @@ export function Feedback({
         setError(
           'Feedback collection is not available for organizations with custom data retention policies.',
         )
+      } else if (result.failureReason === 'auth_error') {
+        setError("Couldn't send feedback: not signed in. Run /login, then retry.")
       } else {
-        setError('Could not submit feedback. Please try again later.')
+        const cause = result.statusCode
+          ? ` (server returned ${result.statusCode})`
+          : result.failureReason === 'timeout'
+            ? ' (request timed out)'
+            : result.failureReason === 'network_error'
+              ? " (couldn't reach the service)"
+              : ''
+        setError(
+          `Couldn't send feedback${cause}. If it keeps failing, you can file at ${GITHUB_ISSUES_REPO_URL} instead.`,
+        )
       }
       // Stay on userInput step so user can retry with their content preserved
       setStep('userInput')
     }
-  }, [description, envInfo.isGit, messages])
+  }, [description, envInfo.isGit, messages, skipGitHub])
 
   // Handle cancel - this will be called by Dialog's automatic Esc handling
   const handleCancel = useCallback(() => {
@@ -383,7 +407,7 @@ export function Feedback({
     // Allow any key press to close the dialog when done or when there's an error
     if (step === 'done') {
       e.preventDefault()
-      if (e.key === 'return' && title) {
+      if (!skipGitHub && e.key === 'return' && title) {
         // Open GitHub issue URL when Enter is pressed
         const issueUrl = createGitHubIssueUrl(
           feedbackId ?? '',
@@ -544,24 +568,54 @@ export function Feedback({
           </Box>
         )}
 
-        {step === 'done' && (
-          <Box flexDirection="column">
-            {error ? (
-              <Text color="error">{error}</Text>
-            ) : (
-              <Text color="success">Thank you for your report!</Text>
-            )}
-            {feedbackId && <Text dimColor>Feedback ID: {feedbackId}</Text>}
-            <Box marginTop={1}>
-              <Text>Press </Text>
-              <Text bold>Enter </Text>
-              <Text>
-                to open your browser and draft a GitHub issue, or any other key to
-                close.
-              </Text>
+        {step === 'done' &&
+          (skipGitHub ? (
+            <Box flexDirection="column">
+              {error ? (
+                <Text color="error">{error}</Text>
+              ) : (
+                <Text color="success">
+                  <StatusIcon status="success" withSpace />
+                  Feedback sent
+                </Text>
+              )}
+              {feedbackId && (
+                <>
+                  <Box marginTop={1}>
+                    <Text>
+                      Reference ID: <Text dimColor>{feedbackId}</Text>
+                    </Text>
+                  </Box>
+                  <Box marginTop={1}>
+                    <Text wrap="wrap">
+                      If you&apos;re working with Anthropic support, please
+                      include the ID above.
+                    </Text>
+                  </Box>
+                </>
+              )}
+              <Box marginTop={1}>
+                <Text dimColor>Press any key to close</Text>
+              </Box>
             </Box>
-          </Box>
-        )}
+          ) : (
+            <Box flexDirection="column">
+              {error ? (
+                <Text color="error">{error}</Text>
+              ) : (
+                <Text color="success">Thank you for your report!</Text>
+              )}
+              {feedbackId && <Text dimColor>Feedback ID: {feedbackId}</Text>}
+              <Box marginTop={1}>
+                <Text>Press </Text>
+                <Text bold>Enter </Text>
+                <Text>
+                  to open your browser and draft a GitHub issue, or any other key
+                  to close.
+                </Text>
+              </Box>
+            </Box>
+          ))}
       </Dialog>
     </Box>
   )
