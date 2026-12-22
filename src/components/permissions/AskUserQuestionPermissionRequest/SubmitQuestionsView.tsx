@@ -5,6 +5,7 @@ import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestio
 import type { PermissionDecision } from '../../../utils/permissions/PermissionResult.js'
 import { Select } from '../../CustomSelect/index.js'
 import { Divider } from '../../design-system/Divider.js'
+import { StatusRow } from '../../design-system/StatusRow.js'
 import { PermissionRequestTitle } from '../PermissionRequestTitle.js'
 import { PermissionRuleExplanation } from '../PermissionRuleExplanation.js'
 import { QuestionNavigationBar } from './QuestionNavigationBar.js'
@@ -15,7 +16,6 @@ type Props = {
   answers: Record<string, string>
   allQuestionsAnswered: boolean
   permissionResult: PermissionDecision
-  minContentHeight?: number
   onFinalResponse: (value: 'submit' | 'cancel') => void
 }
 
@@ -25,7 +25,6 @@ export function SubmitQuestionsView({
   answers,
   allQuestionsAnswered,
   permissionResult,
-  minContentHeight,
   onFinalResponse,
 }: Props): React.ReactNode {
   return (
@@ -43,12 +42,12 @@ export function SubmitQuestionsView({
           answers={answers}
         />
         <PermissionRequestTitle title="Review your answers" color="text" />
-        <Box flexDirection="column" marginTop={1} minHeight={minContentHeight}>
+        <Box flexDirection="column" marginTop={1}>
           {!allQuestionsAnswered && (
             <Box marginBottom={1}>
-              <Text color="warning">
-                {figures.warning} You have not answered all questions
-              </Text>
+              <StatusRow status="warning">
+                You have not answered all questions
+              </StatusRow>
             </Box>
           )}
           {Object.keys(answers).length > 0 && (

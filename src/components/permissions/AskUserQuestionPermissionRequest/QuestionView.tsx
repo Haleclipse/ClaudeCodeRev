@@ -35,7 +35,6 @@ type Props = {
   hideSubmitTab?: boolean
   planFilePath?: string
   pastedContents?: Record<number, PastedContent>
-  minContentHeight?: number
   minContentWidth?: number
   onUpdateQuestionState: (
     questionText: string,
@@ -51,8 +50,8 @@ type Props = {
   onTextInputFocus: (isInInput: boolean) => void
   onCancel: () => void
   onSubmit: () => void
-  onTabPrev?: () => void
-  onTabNext?: () => void
+  onTabPrev: () => void
+  onTabNext: () => void
   onRespondToClaude: () => void
   onFinishPlanInterview: () => void
   onImagePaste?: (
@@ -73,7 +72,6 @@ export function QuestionView({
   questionStates,
   hideSubmitTab = false,
   planFilePath,
-  minContentHeight,
   minContentWidth,
   onUpdateQuestionState,
   onAnswer,
@@ -224,7 +222,6 @@ export function QuestionView({
         answers={answers}
         questionStates={questionStates}
         hideSubmitTab={hideSubmitTab}
-        minContentHeight={minContentHeight}
         minContentWidth={minContentWidth}
         onUpdateQuestionState={onUpdateQuestionState}
         onAnswer={onAnswer}
@@ -266,7 +263,7 @@ export function QuestionView({
         />
         <PermissionRequestTitle title={question.question} color={'text'} />
 
-        <Box flexDirection="column" minHeight={minContentHeight}>
+        <Box flexDirection="column">
           <Box marginTop={1}>
             {question.multiSelect ? (
               <SelectMulti

@@ -2,7 +2,6 @@ import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { useMainLoopModel } from '../../../hooks/useMainLoopModel.js'
 import { useSettings } from '../../../hooks/useSettings.js'
-import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../../ink/stringWidth.js'
 import { useTheme } from '../../../ink.js'
 import { useKeybindings } from '../../../keybindings/useKeybinding.js'
@@ -30,15 +29,13 @@ import { applyMarkdown } from '../../../utils/markdown.js'
 import { getImageLimits } from '../../../utils/model/imageLimits.js'
 import { isPlanModeInterviewPhaseEnabled } from '../../../utils/planModeV2.js'
 import { getPlanFilePath } from '../../../utils/plans.js'
+import { Ratchet } from '../../design-system/Ratchet.js'
 import type { PermissionRequestProps } from '../PermissionRequest.js'
 import { QuestionView } from './QuestionView.js'
 import { SubmitQuestionsView } from './SubmitQuestionsView.js'
 import { useMultipleChoiceState } from './use-multiple-choice-state.js'
 
-const MIN_CONTENT_HEIGHT = 12
 const MIN_CONTENT_WIDTH = 40
-// Lines used by chrome around the content area (nav bar, title, footer, help text, etc.)
-const CONTENT_CHROME_OVERHEAD = 15
 
 export function AskUserQuestionPermissionRequest(
   props: PermissionRequestProps,
@@ -63,8 +60,7 @@ function AskUserQuestionPermissionRequestBody({
   // Memoize parse result: safeParse returns a new object (and new `questions`
   // array) on every call. Without this, the render-body ref writes below make
   // React Compiler bail out on this component, so nothing is auto-memoized —
-  // `questions` changes identity every render, and the `globalContentHeight`
-  // useMemo (which runs applyMarkdown over every preview) never hits its cache.
+  // `questions` changes identity every render.
   // `toolUseConfirm.input` is stable for the dialog's lifetime (this tool
   // returns `behavior: 'ask'` directly and never goes through the classifier).
   const result = useMemo(
@@ -72,90 +68,28 @@ function AskUserQuestionPermissionRequestBody({
     [toolUseConfirm.input],
   )
   const questions = result.success ? result.data.questions || [] : []
-  const { rows: terminalRows } = useTerminalSize()
   const [theme] = useTheme()
 
-  // Calculate consistent content dimensions across all questions to prevent layout shifts.
-  // globalContentHeight represents the total height of the content area below the nav/title,
-  // INCLUDING footer and help text, so all views (questions, previews, submit) match.
-  const { globalContentHeight, globalContentWidth } = useMemo(() => {
-    let maxHeight = 0
-    let maxWidth = 0
-
-    // Footer (divider + "Chat about this" + optional plan) + help text ≈ 7 lines
-    const FOOTER_HELP_LINES = 7
-
-    // Cap at terminal height minus chrome overhead, but ensure at least MIN_CONTENT_HEIGHT
-    const maxAllowedHeight = Math.max(
-      MIN_CONTENT_HEIGHT,
-      terminalRows - CONTENT_CHROME_OVERHEAD,
-    )
-
-    // PREVIEW_OVERHEAD matches the constant in PreviewQuestionView.tsx — lines
-    // used by non-preview elements within the content area (margins, borders,
-    // notes, footer, help text). Used here to cap preview content so that
-    // globalContentHeight reflects the *truncated* height, not the raw height.
-    const PREVIEW_OVERHEAD = 11
+  // Calculate a consistent content width across all questions to prevent
+  // layout shifts.
+  const globalContentWidth = useMemo(() => {
+    let maxWidth = MIN_CONTENT_WIDTH
 
     for (const q of questions) {
-      const hasPreview = q.options.some(opt => opt.preview)
-
-      if (hasPreview) {
-        // Compute the max preview content lines that would actually display
-        // after truncation, matching the logic in PreviewQuestionView.
-        const maxPreviewContentLines = Math.max(
-          1,
-          maxAllowedHeight - PREVIEW_OVERHEAD,
-        )
-
-        // For preview questions, total = side-by-side height + footer/help
-        // Side-by-side = max(left panel, right panel)
-        // Right panel = preview box (content + borders + truncation indicator) + notes
-        let maxPreviewBoxHeight = 0
-        for (const opt of q.options) {
-          if (opt.preview) {
-            // Measure the *rendered* markdown (same transform as PreviewBox) so
-            // that line counts and widths match what will actually be displayed.
-            // applyMarkdown removes code fence markers, bold/italic syntax, etc.
-            const rendered = applyMarkdown(opt.preview, theme, highlight)
-            const previewLines = rendered.split('\n')
-            const isTruncated = previewLines.length > maxPreviewContentLines
-            const displayedLines = isTruncated
-              ? maxPreviewContentLines
-              : previewLines.length
-            // Preview box: displayed content + truncation indicator + 2 borders
-            maxPreviewBoxHeight = Math.max(
-              maxPreviewBoxHeight,
-              displayedLines + (isTruncated ? 1 : 0) + 2,
-            )
-            for (const line of previewLines) {
-              maxWidth = Math.max(maxWidth, stringWidth(line))
-            }
-          }
+      for (const opt of q.options) {
+        if (!opt.preview) continue
+        // Measure the *rendered* markdown (same transform as PreviewBox) so
+        // that widths match what will actually be displayed.
+        // applyMarkdown removes code fence markers, bold/italic syntax, etc.
+        const rendered = applyMarkdown(opt.preview, theme, highlight)
+        for (const line of rendered.split('\n')) {
+          maxWidth = Math.max(maxWidth, stringWidth(line))
         }
-        // Right panel: preview box + notes (2 lines with margin)
-        const rightPanelHeight = maxPreviewBoxHeight + 2
-        // Left panel: options + description
-        const leftPanelHeight = q.options.length + 2
-        const sideByHeight = Math.max(leftPanelHeight, rightPanelHeight)
-        maxHeight = Math.max(maxHeight, sideByHeight + FOOTER_HELP_LINES)
-      } else {
-        // For regular questions: options + "Other" + footer/help
-        maxHeight = Math.max(
-          maxHeight,
-          q.options.length + 3 + FOOTER_HELP_LINES,
-        )
       }
     }
 
-    return {
-      globalContentHeight: Math.min(
-        Math.max(maxHeight, MIN_CONTENT_HEIGHT),
-        maxAllowedHeight,
-      ),
-      globalContentWidth: Math.max(maxWidth, MIN_CONTENT_WIDTH),
-    }
-  }, [questions, terminalRows, theme, highlight])
+    return maxWidth
+  }, [questions, theme, highlight])
   const metadataSource = result.success
     ? result.data.metadata?.source
     : undefined
@@ -519,9 +453,9 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
     { context: 'Tabs', isActive: !(isInTextInput && !isInSubmitView) },
   )
 
-  if (currentQuestion) {
-    return (
-      <>
+  return (
+    <Ratchet>
+      {currentQuestion ? (
         <QuestionView
           question={currentQuestion}
           questions={questions}
@@ -529,7 +463,6 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
           answers={answers}
           questionStates={questionStates}
           hideSubmitTab={hideSubmitTab}
-          minContentHeight={globalContentHeight}
           minContentWidth={globalContentWidth}
           planFilePath={planFilePath}
           onUpdateQuestionState={updateQuestionState}
@@ -556,28 +489,18 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
           }
           onRemoveImage={id => onRemoveImage(currentQuestion.question, id)}
         />
-      </>
-    )
-  }
-
-  if (isInSubmitView) {
-    return (
-      <>
+      ) : isInSubmitView ? (
         <SubmitQuestionsView
           questions={questions}
           currentQuestionIndex={currentQuestionIndex}
           answers={answers}
           allQuestionsAnswered={allQuestionsAnswered}
           permissionResult={toolUseConfirm.permissionResult}
-          minContentHeight={globalContentHeight}
           onFinalResponse={handleFinalResponse}
         />
-      </>
-    )
-  }
-
-  // This should never be reached
-  return null
+      ) : null}
+    </Ratchet>
+  )
 }
 
 async function convertImagesToBlocks(

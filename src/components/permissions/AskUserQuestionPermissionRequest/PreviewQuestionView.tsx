@@ -1,5 +1,5 @@
 import figures from 'figures'
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useRef, useState } from 'react'
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../../ink.js'
@@ -28,7 +28,6 @@ type Props = {
   answers: Record<string, string>
   questionStates: Record<string, QuestionState>
   hideSubmitTab?: boolean
-  minContentHeight?: number
   minContentWidth?: number
   onUpdateQuestionState: (
     questionText: string,
@@ -43,8 +42,8 @@ type Props = {
   ) => void
   onTextInputFocus: (isInInput: boolean) => void
   onCancel: () => void
-  onTabPrev?: () => void
-  onTabNext?: () => void
+  onTabPrev: () => void
+  onTabNext: () => void
   onRespondToClaude: () => void
   onFinishPlanInterview: () => void
 }
@@ -60,7 +59,6 @@ export function PreviewQuestionView({
   answers,
   questionStates,
   hideSubmitTab = false,
-  minContentHeight,
   minContentWidth,
   onUpdateQuestionState,
   onAnswer,
@@ -166,8 +164,8 @@ export function PreviewQuestionView({
   // listener ordering in the event emitter.
   useKeybindings(
     {
-      'tabs:previous': () => onTabPrev?.(),
-      'tabs:next': () => onTabNext?.(),
+      'tabs:previous': onTabPrev,
+      'tabs:next': onTabNext,
     },
     { context: 'Tabs', isActive: !isInNotesInput && !isFooterFocused },
   )
@@ -296,10 +294,12 @@ export function PreviewQuestionView({
   // The right panel's available width is terminal minus the left panel and gap.
   const LEFT_PANEL_WIDTH = 30
   const GAP = 4
-  const { columns } = useTerminalSize()
+  const { columns, rows } = useTerminalSize()
   const previewMaxWidth = columns - LEFT_PANEL_WIDTH - GAP
 
-  // Lines used within the content area that aren't preview content:
+  // Cap the preview by terminal height to prevent overflow. 26 lines go to
+  // everything else:
+  // 15: chrome around the content area (nav bar, title, footer, help text, etc.)
   // 1: marginTop on side-by-side box
   // 2: PreviewBox borders (top + bottom)
   // 2: notes section (marginTop=1 + text)
@@ -307,17 +307,9 @@ export function PreviewQuestionView({
   // 1: "Chat about this" line
   // 1: plan mode line (may or may not show)
   // 2: help text (marginTop=1 + text)
-  const PREVIEW_OVERHEAD = 11
-
-  // Compute the max lines available for preview content from the parent's
-  // height budget to prevent terminal overflow. We do NOT pad shorter options
-  // to match the tallest — the outer box's minHeight handles cross-question
-  // layout consistency, and within-question shifts are acceptable.
-  const previewMaxLines = useMemo(() => {
-    return minContentHeight
-      ? Math.max(1, minContentHeight - PREVIEW_OVERHEAD)
-      : undefined
-  }, [minContentHeight])
+  // We do NOT pad shorter options to match the tallest — within-question
+  // shifts are acceptable.
+  const previewMaxLines = Math.max(1, rows - 26)
 
   return (
     <Box
@@ -337,7 +329,7 @@ export function PreviewQuestionView({
         />
         <PermissionRequestTitle title={question.question} color={'text'} />
 
-        <Box flexDirection="column" minHeight={minContentHeight}>
+        <Box flexDirection="column">
           {/* Side-by-side layout: options on left, preview on right */}
           <Box marginTop={1} flexDirection="row" gap={4}>
             {/* Left panel: vertical option list */}
