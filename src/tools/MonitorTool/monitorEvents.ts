@@ -1,9 +1,12 @@
 import { feature } from 'bun:bundle'
 import {
+  STATUS_TAG,
   SUMMARY_TAG,
   TASK_ID_TAG,
   TASK_NOTIFICATION_TAG,
+  TOOL_USE_ID_TAG,
 } from '../../constants/xml.js'
+import { type AgentId, asAgentId } from '../../types/ids.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { escapeXml } from '../../utils/xml.js'
 import {
@@ -15,7 +18,7 @@ export function enqueueMonitorEvent(
   description: string,
   content: string,
   taskId?: string,
-  opts?: { isHousekeeping?: boolean },
+  opts?: { isHousekeeping?: boolean; agentId?: AgentId },
 ): void {
   const taskIdLine = taskId
     ? `\n<${TASK_ID_TAG}>${escapeXml(taskId)}</${TASK_ID_TAG}>`
@@ -36,6 +39,34 @@ export function enqueueMonitorEvent(
     value: message,
     mode: 'task-notification',
     priority: 'next',
+    agentId: opts?.agentId,
+  })
+}
+
+/**
+ * Tell the agent that owns a task that the main session stopped it.
+ */
+export function notifyOwnerAgentTaskStopped(task: {
+  taskId: string
+  toolUseId: string | undefined
+  description: string
+  ownerAgentId: string
+}): void {
+  const { taskId, toolUseId, description, ownerAgentId } = task
+  const summary = `Task "${description}" was stopped by main session`
+  const toolUseIdLine = toolUseId
+    ? `\n<${TOOL_USE_ID_TAG}>${escapeXml(toolUseId)}</${TOOL_USE_ID_TAG}>`
+    : ''
+  const message = `<${TASK_NOTIFICATION_TAG}>
+<${TASK_ID_TAG}>${escapeXml(taskId)}</${TASK_ID_TAG}>${toolUseIdLine}
+<${STATUS_TAG}>stopped</${STATUS_TAG}>
+<${SUMMARY_TAG}>${escapeXml(summary)}</${SUMMARY_TAG}>
+</${TASK_NOTIFICATION_TAG}>`
+  enqueuePendingNotification({
+    value: message,
+    mode: 'task-notification',
+    priority: 'next',
+    agentId: asAgentId(ownerAgentId),
   })
 }
 
