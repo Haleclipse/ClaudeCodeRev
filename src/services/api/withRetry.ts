@@ -34,6 +34,7 @@ import {
   triggerFastModeCooldown,
 } from '../../utils/fastMode.js'
 import { isNonCustomOpusModel } from '../../utils/model/model.js'
+import { getPlatform } from '../../utils/platform.js'
 import {
   clearProxyAuthHelperCache,
   disableKeepAlive,
@@ -104,9 +105,11 @@ function shouldRetry529(querySource: QuerySource | undefined): boolean {
   return FOREGROUND_529_RETRY_SOURCES.has(querySource)
 }
 
-// CLAUDE_CODE_UNATTENDED_RETRY: for unattended sessions (ant-only). Retries 429/529
-// indefinitely with higher backoff and periodic keep-alive yields so the host
-// environment does not mark the session idle mid-wait.
+// Persistent retry: for unattended sessions. Enabled by
+// CLAUDE_CODE_UNATTENDED_RETRY (ant-only), or by CLAUDE_CODE_RETRY_WATCHDOG in a
+// remote session on Linux. Retries 429/529 indefinitely with higher backoff and
+// periodic keep-alive yields so the host environment does not mark the session
+// idle mid-wait.
 // TODO(ANT-344): the keep-alive via SystemAPIErrorMessage yields is a stopgap
 // until there's a dedicated keep-alive channel.
 const PERSISTENT_MAX_BACKOFF_MS = 5 * 60 * 1000
@@ -114,9 +117,14 @@ const PERSISTENT_RESET_CAP_MS = 6 * 60 * 60 * 1000
 const HEARTBEAT_INTERVAL_MS = 30_000
 
 function isPersistentRetryEnabled(): boolean {
-  return feature('UNATTENDED_RETRY')
-    ? isEnvTruthy(process.env.CLAUDE_CODE_UNATTENDED_RETRY)
-    : false
+  if (feature('UNATTENDED_RETRY')) {
+    if (isEnvTruthy(process.env.CLAUDE_CODE_UNATTENDED_RETRY)) return true
+  }
+  return (
+    getPlatform() === 'linux' &&
+    process.env.CLAUDE_CODE_ENTRYPOINT === 'remote' &&
+    isEnvTruthy(process.env.CLAUDE_CODE_RETRY_WATCHDOG)
+  )
 }
 
 function isTransientCapacityError(error: unknown): boolean {
