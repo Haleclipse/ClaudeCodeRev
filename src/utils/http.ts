@@ -4,12 +4,14 @@
 
 import axios from 'axios'
 import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
+import { isWIFActive } from '../services/oauth/wifDetect.js'
 import {
   getAnthropicApiKey,
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
   isClaudeAISubscriber,
 } from './auth.js'
+import { logError } from './log.js'
 import { getClaudeCodeUserAgent } from './userAgent.js'
 import { getWorkload } from './workloadContext.js'
 
@@ -60,6 +62,28 @@ export function getWebFetchUserAgent(): string {
 export type AuthHeaders = {
   headers: Record<string, string>
   error?: string
+}
+
+export async function getAuthHeadersAsync(): Promise<AuthHeaders> {
+  if (!isClaudeAISubscriber() && !getAnthropicApiKey() && isWIFActive()) {
+    try {
+      const { getWIFTokenCache } = await import(
+        '../services/oauth/workloadIdentity.js'
+      )
+      const tokenCache = await getWIFTokenCache()
+      if (tokenCache !== null) {
+        return {
+          headers: {
+            Authorization: `Bearer ${await tokenCache.getToken()}`,
+            'anthropic-beta': OAUTH_BETA_HEADER,
+          },
+        }
+      }
+    } catch (error) {
+      logError(error)
+    }
+  }
+  return getAuthHeaders()
 }
 
 /**
