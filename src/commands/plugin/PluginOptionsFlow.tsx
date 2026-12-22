@@ -8,6 +8,7 @@
  */
 
 import * as React from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LoadedPlugin } from '../../types/plugin.js'
 import { errorMessage } from '../../utils/errors.js'
 import {
@@ -78,7 +79,7 @@ export function PluginOptionsFlow({
 }: Props): React.ReactNode {
   // Build the step list once at mount. Re-calling after a save would drop the
   // item we just configured.
-  const [steps] = React.useState<ConfigStep[]>(() => {
+  const [steps] = useState<ConfigStep[]>(() => {
     const result: ConfigStep[] = []
 
     // Top-level manifest.userConfig
@@ -118,17 +119,17 @@ export function PluginOptionsFlow({
     return result
   })
 
-  const [index, setIndex] = React.useState(0)
+  const [index, setIndex] = useState(0)
 
   // Latest-ref: lets the effect close over the current onDone without
   // re-running when the parent re-renders.
-  const onDoneRef = React.useRef(onDone)
+  const onDoneRef = useRef(onDone)
   onDoneRef.current = onDone
 
   // Nothing to configure → tell the caller and render nothing. Effect,
   // not inline call: calling setState in the parent during our render
   // is a React rules-of-hooks violation.
-  React.useEffect(() => {
+  useEffect(() => {
     if (steps.length === 0) {
       onDoneRef.current('skipped')
     }
