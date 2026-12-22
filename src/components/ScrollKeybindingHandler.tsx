@@ -105,8 +105,9 @@ const WHEEL_BURST_MS = 5
 const WHEEL_DECAY_GAP_MS = 80
 const WHEEL_DECAY_CAP_SLOW = 3 // gap ≥ GAP_MS: precision
 const WHEEL_DECAY_CAP_FAST = 6 // gap < GAP_MS: throughput
-// Idle threshold: gaps beyond this reset to the kick value (2) so the
-// first click after a pause feels responsive regardless of direction.
+// Idle threshold: gaps beyond this reset to the kick value (2, or base if
+// larger) so the first click after a pause feels responsive regardless of
+// direction.
 const WHEEL_DECAY_IDLE_MS = 500
 
 /**
@@ -150,8 +151,8 @@ export type WheelAccelState = {
    *  this a mult of 1.5 gives 1 row every time. Carrying the remainder gives
    *  1,2,1,2 on average for mult=1.5 — correct throughput over time. */
   frac: number
-  /** Native-path baseline rows/event. Reset value on idle/reversal; ramp
-   *  builds on top. xterm.js path ignores this (own kick=2 tuning). */
+  /** Baseline rows/event. Native path: reset value on idle/reversal; ramp
+   *  builds on top. Decay (xterm.js) path: kick value is max(2, base). */
   base: number
   /** Deferred direction flip (native only). Might be encoder bounce or a
    *  real reversal — resolved by the NEXT event. Real reversal loses 1 row
@@ -287,10 +288,11 @@ export function computeWheelStep(
   // (100ms+, slow deliberate scroll) the curve gives 1-3.
   if (sameDir && gap < WHEEL_BURST_MS) return 1
   if (!sameDir || gap > WHEEL_DECAY_IDLE_MS) {
-    // Direction reversal or long idle: start at 2 (not 1) so the first
-    // click after a pause moves a visible amount. Without this, idle-
-    // then-resume in the same direction decays to mult≈1 (1 row).
-    state.mult = 2
+    // Direction reversal or long idle: start at 2 (not 1), or at base if
+    // that is larger, so the first click after a pause moves a visible
+    // amount. Without this, idle-then-resume in the same direction decays
+    // to mult≈1 (1 row).
+    state.mult = Math.max(2, state.base)
     state.frac = 0
   } else {
     const m = Math.pow(0.5, gap / WHEEL_DECAY_HALFLIFE_MS)
@@ -320,7 +322,7 @@ export function readScrollSpeedBase(): number {
 }
 
 /** Initial wheel accel state. xtermJs=true selects the decay curve.
- *  base is the native-path baseline rows/event (default 1). */
+ *  base is the baseline rows/event (default 1). */
 export function initWheelAccel(xtermJs = false, base = 1): WheelAccelState {
   return {
     time: 0,
@@ -341,13 +343,16 @@ export function initWheelAccel(xtermJs = false, base = 1): WheelAccelState {
 // Logs detected mode once so --debug users can verify SSH detection worked.
 // The renderer also calls isXtermJsHost() (in render-node-to-output) to
 // select the drain algorithm — no state to pass through.
+// Windows Terminal (WT_SESSION) gets the decay curve as well.
 function initAndLogWheelAccel(): WheelAccelState {
   const xtermJs = isXtermJs()
   const base = readScrollSpeedBase()
+  const windowsTerminal = !!process.env.WT_SESSION
+  const decay = xtermJs || windowsTerminal
   logForDebugging(
-    `wheel accel: ${xtermJs ? 'decay (xterm.js)' : 'window (native)'} · base=${base} · TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'}`,
+    `wheel accel: ${decay ? 'decay' : 'window (native)'} · base=${base} · platform=${process.platform} · TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'}`,
   )
-  return initWheelAccel(xtermJs, base)
+  return initWheelAccel(decay, base)
 }
 
 // Drag-to-scroll: when dragging past the viewport edge, scroll by this many
