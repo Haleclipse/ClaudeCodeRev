@@ -201,7 +201,6 @@ import { useBackgroundTaskNavigation } from '../hooks/useBackgroundTaskNavigatio
 import { useSwarmInitialization } from '../hooks/useSwarmInitialization.js'
 import { useTeammateViewAutoExit } from '../hooks/useTeammateViewAutoExit.js'
 import { errorMessage, toError } from '../utils/errors.js'
-import { applyMessageOp, type MessageOp } from '../utils/messageOps.js'
 import { isHumanTurn } from '../utils/messagePredicates.js'
 import { logError } from '../utils/log.js'
 // Dead code elimination: conditional imports
@@ -308,6 +307,7 @@ import {
 } from '../utils/handlePromptSubmit.js'
 import { useQueueProcessor } from '../hooks/useQueueProcessor.js'
 import { useMailboxBridge } from '../hooks/useMailboxBridge.js'
+import { applyMessageOp, type MessageOp } from '../utils/messageOps.js'
 import {
   queryCheckpoint,
   logQueryProfileReport,
