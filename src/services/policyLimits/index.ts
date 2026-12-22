@@ -547,6 +547,13 @@ export function isPolicyAllowed(policy: string): boolean {
 }
 
 /**
+ * Unlike isPolicyAllowed, true only when the cached restrictions say so.
+ */
+export function isPolicyExplicitlyAllowed(policy: string): boolean {
+  return getRestrictionsFromCache()?.[policy]?.allowed === true
+}
+
+/**
  * Get restrictions synchronously from session cache or file
  */
 function getRestrictionsFromCache():

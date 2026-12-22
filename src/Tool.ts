@@ -65,6 +65,7 @@ import type { SystemPrompt } from './utils/systemPromptType.js'
 import type { ContentReplacementState } from './utils/toolResultStorage.js'
 import type { RerunAliasTable } from './tools/BashTool/rerunAliases.js'
 import type { ToolResultDedupState } from './services/tools/dedupToolResults.js'
+import type { IsolationLatch } from './services/tools/toolIsolationLatch.js'
 
 // Re-export progress types for backwards compatibility
 export type {
@@ -344,6 +345,8 @@ export type ToolUseContext = {
   bashRerunAliases?: RerunAliasTable
   /** Per-session state for deduplicating identical tool results */
   resultDedupState?: ToolResultDedupState
+  /** Which side of web search / connector isolation this session is on */
+  isolationLatch?: IsolationLatch
   toolDecisions?: Map<
     string,
     {

@@ -401,6 +401,7 @@ import {
   resetToolResultDedupState,
   restoreToolResultDedupState,
 } from '../services/tools/dedupToolResults.js'
+import { createIsolationLatch } from '../services/tools/toolIsolationLatch.js'
 import { partialCompactConversation } from '../services/compact/compact.js'
 import type { LogOption } from '../types/logs.js'
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js'
@@ -2774,6 +2775,7 @@ export function REPL({
   // prior selections). Reset in clearConversation and on compaction.
   const memorySelectorRef = useRef(createMemorySelector())
   const bashRerunAliasesRef = useRef(createRerunAliasTable())
+  const isolationLatchRef = useRef(createIsolationLatch())
 
   // Helper to restore read file state from messages (used for resume flows)
   // This allows Claude to edit files that were read in previous sessions
@@ -3514,6 +3516,7 @@ export function REPL({
         discoveredRemoteSkills: discoveredRemoteSkillsRef.current,
         memorySelector: memorySelectorRef.current,
         bashRerunAliases: bashRerunAliasesRef.current,
+        isolationLatch: isolationLatchRef.current,
         addResponseLength,
         resetResponseLength,
         pushApiMetricsEntry:
@@ -4337,6 +4340,7 @@ export function REPL({
           setAppState,
           setConversationId,
           resultDedupState: resultDedupStateRef.current,
+          isolationLatch: isolationLatchRef.current,
         })
         haikuTitleAttemptedRef.current = false
         setHaikuTitle(undefined)
@@ -6810,6 +6814,7 @@ export function REPL({
                         getAppState={() => store.getState()}
                         setConversationId={setConversationId}
                         resultDedupState={resultDedupStateRef.current}
+                        isolationLatch={isolationLatchRef.current}
                       />
                     )
                   : null}

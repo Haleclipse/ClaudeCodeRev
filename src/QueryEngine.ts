@@ -42,6 +42,10 @@ import {
 } from './services/analytics/index.js'
 import { categorizeRetryableAPIError } from './services/api/errors.js'
 import type { MCPServerConnection } from './services/mcp/types.js'
+import {
+  createIsolationLatch,
+  type IsolationLatch,
+} from './services/tools/toolIsolationLatch.js'
 import type { AppState } from './state/AppStateStore.js'
 import {
   findToolByName,
@@ -183,6 +187,8 @@ export type QueryEngineConfig = {
   sessionEnvVars?: Map<string, string>
   /** ToolUseContext.tmuxSocket for shell commands. */
   tmuxSocket?: TmuxSocket
+  /** ToolUseContext.isolationLatch; a fresh one is created when not given. */
+  isolationLatch?: IsolationLatch
   customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
   appendSubagentSystemPrompt?: string
@@ -254,6 +260,7 @@ export class QueryEngine {
   private loadedNestedMemoryPaths = new Set<string>()
   private sessionEnvVars: Map<string, string>
   private tmuxSocket: TmuxSocket | undefined
+  private isolationLatch: IsolationLatch
   private memorySelector = createMemorySelector()
   private bashRerunAliases = createRerunAliasTable()
 
@@ -265,6 +272,7 @@ export class QueryEngine {
     this.readFileState = config.readFileCache
     this.sessionEnvVars = config.sessionEnvVars ?? new Map()
     this.tmuxSocket = config.tmuxSocket
+    this.isolationLatch = config.isolationLatch ?? createIsolationLatch()
     this.totalUsage = EMPTY_USAGE
   }
 
@@ -488,6 +496,7 @@ export class QueryEngine {
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       bashRerunAliases: this.bashRerunAliases,
+      isolationLatch: this.isolationLatch,
       setInProgressToolUseIDs: () => {},
       addResponseLength: () => {},
       resetResponseLength: () => {},
@@ -791,6 +800,7 @@ export class QueryEngine {
       discoveredRemoteSkills: this.discoveredRemoteSkills,
       memorySelector: this.memorySelector,
       bashRerunAliases: this.bashRerunAliases,
+      isolationLatch: this.isolationLatch,
       setInProgressToolUseIDs: () => {},
       addResponseLength: () => {},
       resetResponseLength: () => {},
@@ -1640,6 +1650,7 @@ export async function* ask({
   setReadFileCache,
   sessionEnvVars,
   tmuxSocket,
+  isolationLatch,
   customSystemPrompt,
   appendSystemPrompt,
   appendSubagentSystemPrompt,
@@ -1692,6 +1703,7 @@ export async function* ask({
   setReadFileCache: (cache: FileStateCache) => void
   sessionEnvVars?: Map<string, string>
   tmuxSocket?: TmuxSocket
+  isolationLatch?: IsolationLatch
   abortController?: AbortController
   replayUserMessages?: boolean
   includePartialMessages?: boolean
@@ -1717,6 +1729,7 @@ export async function* ask({
     readFileCache: cloneFileStateCache(getReadFileCache()),
     sessionEnvVars,
     tmuxSocket,
+    isolationLatch,
     customSystemPrompt,
     appendSystemPrompt,
     appendSubagentSystemPrompt,

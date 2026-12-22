@@ -19,6 +19,7 @@ import {
   logEvent,
 } from '../../services/analytics/index.js'
 import type { ToolResultDedupState } from '../../services/tools/dedupToolResults.js'
+import type { IsolationLatch } from '../../services/tools/toolIsolationLatch.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { isInProcessTeammateTask } from '../../tasks/InProcessTeammateTask/types.js'
 import {
@@ -65,6 +66,7 @@ export async function clearConversation({
   setAppState,
   setConversationId,
   resultDedupState,
+  isolationLatch,
 }: {
   setMessages: (updater: (prev: Message[]) => Message[]) => void
   readFileState: FileStateCache
@@ -77,6 +79,7 @@ export async function clearConversation({
   setAppState?: (f: (prev: AppState) => AppState) => void
   setConversationId?: (id: UUID) => void
   resultDedupState?: ToolResultDedupState
+  isolationLatch?: IsolationLatch
 }): Promise<void> {
   // Execute SessionEnd hooks before clearing (bounded by
   // getSessionEndHookTimeoutMs())
@@ -142,6 +145,10 @@ export async function clearConversation({
   if (resultDedupState) {
     resultDedupState.seen.clear()
     resultDedupState.counter = 0
+  }
+  // The isolation latch survives /clear while preserved background agents do
+  if (isolationLatch && preservedAgentIds.size === 0) {
+    isolationLatch.current = null
   }
 
   // Clean out necessary items from App State

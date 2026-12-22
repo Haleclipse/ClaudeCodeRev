@@ -305,6 +305,8 @@ export type SubagentContextOverrides = {
    * state reconstructed from the resumed sidechain so the same results
    * are re-replaced (prompt cache stability). */
   contentReplacementState?: ContentReplacementState
+  /** Override the isolation latch (defaults to the parent's, shared) */
+  isolationLatch?: ToolUseContext['isolationLatch']
 }
 
 /**
@@ -426,6 +428,7 @@ export function createSubagentContext(
     setToolPermissionContext: overrides?.shareSetAppState
       ? parentContext.setToolPermissionContext
       : () => {},
+    isolationLatch: overrides?.isolationLatch ?? parentContext.isolationLatch,
     // Registries and slice setters are the parent's, so they reach the root
     // store even when setAppState is a no-op — otherwise async agents'
     // background bash tasks are never registered and never killed (PPID=1
@@ -543,10 +546,13 @@ export async function runForkedAgent({
   } = cacheSafeParams
 
   // Create isolated context to prevent mutation of parent state
-  const isolatedToolUseContext = createSubagentContext(
-    toolUseContext,
-    overrides,
-  )
+  const isolatedToolUseContext = createSubagentContext(toolUseContext, {
+    ...overrides,
+    // Forks start on the parent's side but latch on their own
+    isolationLatch: overrides?.isolationLatch ?? {
+      current: toolUseContext.isolationLatch?.current ?? null,
+    },
+  })
 
   // Do NOT filterIncompleteToolCalls here — it drops the whole assistant on
   // partial tool batches, orphaning the paired results (API 400). Dangling

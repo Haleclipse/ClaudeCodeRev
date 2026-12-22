@@ -1,4 +1,9 @@
 import { randomUUID } from 'crypto'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
+import { sanitizeToolNameForAnalytics } from '../../services/analytics/metadata.js'
 import { resyncFileStateAfterPostToolUse } from '../../services/tools/postToolUseFileSync.js'
 import {
   resolveHookPermissionDecision,
@@ -6,6 +11,7 @@ import {
   runPostToolUseHooks,
   runPreToolUseHooks,
 } from '../../services/tools/toolHooks.js'
+import { checkToolIsolationLatch } from '../../services/tools/toolIsolationLatch.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import type { Tool, ToolUseContext } from '../../Tool.js'
 import type { AssistantMessage } from '../../types/message.js'
@@ -13,6 +19,7 @@ import { logForDebugging } from '../../utils/debug.js'
 import { isAbortError, ShellError } from '../../utils/errors.js'
 import { createAssistantMessage } from '../../utils/messages.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
+import { jsonParse } from '../../utils/slowOperations.js'
 import { formatError, formatZodValidationError } from '../../utils/toolErrors.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import type { ReplProgressCallback } from './types.js'
@@ -95,6 +102,21 @@ function createToolWrapper(
         return fail(formatZodValidationError(tool.name, parsed.error))
       }
       const parsedInput = parsed.data
+      const isolation = checkToolIsolationLatch(tool, toolUseContext)
+      if (isolation.denyMessage) {
+        logEvent('tengu_tool_use_isolation_latch_denied', {
+          toolName: sanitizeToolNameForAnalytics(tool.name),
+          toolUseID:
+            toolUseId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          isMcp: tool.isMcp ?? false,
+          isolationLatch:
+            isolation.activeLatch as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          isolationClassifiedAs:
+            isolation.classifiedAs as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          replInnerCall: true,
+        })
+        return fail(isolation.denyMessage)
+      }
       let hookedInput = parsedInput
       let hookPermissionResult
       let stopReason
@@ -226,7 +248,7 @@ function createToolWrapper(
         if (texts.length === callResult.data.length && texts.length > 0) {
           const joined = texts.join('\n')
           try {
-            result = JSON.parse(joined)
+            result = jsonParse(joined)
           } catch {
             result = joined
           }
