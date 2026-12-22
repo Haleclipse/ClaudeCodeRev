@@ -27,6 +27,12 @@ const THINKING_INACTIVE_SHIMMER = { r: 185, g: 185, b: 185 }
 const THINKING_DELAY_MS = 3000
 const THINKING_GLOW_PERIOD_S = 2
 
+// Elapsed times at which the thinking label moves on to the next wording
+const THINKING_STILL_MS = 15_000
+const THINKING_MORE_MS = 30_000
+const THINKING_SOME_MORE_MS = 45_000
+const THINKING_ALMOST_DONE_MS = 60_000
+
 export type SpinnerAnimationRowProps = {
   // Animation inputs
   mode: SpinnerMode
@@ -61,6 +67,14 @@ export type SpinnerAnimationRowProps = {
   thinkingStatus: 'thinking' | number | null
   effortSuffix: string
 
+}
+
+function getThinkingStatusText(elapsedMs: number): string {
+  if (elapsedMs >= THINKING_ALMOST_DONE_MS) return 'almost done thinking'
+  if (elapsedMs >= THINKING_SOME_MORE_MS) return 'thinking some more'
+  if (elapsedMs >= THINKING_MORE_MS) return 'thinking more'
+  if (elapsedMs >= THINKING_STILL_MS) return 'still thinking'
+  return 'thinking'
 }
 
 /**
@@ -196,9 +210,10 @@ export function SpinnerAnimationRow({
   const tokensWidth = stringWidth(tokensText)
 
   // === Thinking text (may shrink to fit) ===
+  const thinkingLabel = getThinkingStatusText(effectiveElapsedMs)
   let thinkingText =
     thinkingStatus === 'thinking'
-      ? `thinking${effortSuffix}`
+      ? `${thinkingLabel}${effortSuffix}`
       : typeof thinkingStatus === 'number'
         ? `thought for ${Math.max(1, Math.round(thinkingStatus / 1000))}s`
         : null
@@ -210,7 +225,11 @@ export function SpinnerAnimationRow({
 
   const wantsThinking = thinkingStatus !== null
   const wantsTimerAndTokens =
-    verbose || hasRunningTeammates || effectiveElapsedMs > SHOW_TOKENS_AFTER_MS
+    verbose ||
+    hasRunningTeammates ||
+    wantsThinking ||
+    totalTokens > 0 ||
+    effectiveElapsedMs > SHOW_TOKENS_AFTER_MS
 
   const availableSpace = columns - messageWidth - 5
 
@@ -219,7 +238,7 @@ export function SpinnerAnimationRow({
     !showThinking &&
     wantsThinking &&
     thinkingStatus === 'thinking' &&
-    effortSuffix
+    (effortSuffix || thinkingLabel !== 'thinking')
   ) {
     if (availableSpace > THINKING_BARE_WIDTH) {
       thinkingText = 'thinking'

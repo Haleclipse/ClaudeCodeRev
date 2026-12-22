@@ -1,7 +1,11 @@
 import type { BetaUsage as Usage } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import { roughTokenCountEstimationForMessages } from '../services/tokenEstimation.js'
 import type { AssistantMessage, Message } from '../types/message.js'
-import { SYNTHETIC_MESSAGES, SYNTHETIC_MODEL } from './messages.js'
+import {
+  estimateThinkingCharsFromSignature,
+  SYNTHETIC_MESSAGES,
+  SYNTHETIC_MODEL,
+} from './messages.js'
 import { jsonStringify } from './slowOperations.js'
 
 export function getTokenUsage(message: Message): Usage | undefined {
@@ -175,10 +179,9 @@ export function doesMostRecentAssistantMessageExceed200k(
  *
  * Counts the same content that handleMessageFromStream would count via deltas:
  * - text (text_delta)
- * - thinking (thinking_delta)
+ * - thinking, estimated from the signature length (signature_delta)
  * - redacted_thinking data
  * - tool_use input (input_json_delta)
- * Note: signature_delta is excluded from streaming counts (not model output).
  */
 export function getAssistantMessageContentLength(
   message: AssistantMessage,
@@ -188,7 +191,9 @@ export function getAssistantMessageContentLength(
     if (block.type === 'text') {
       contentLength += block.text.length
     } else if (block.type === 'thinking') {
-      contentLength += block.thinking.length
+      contentLength += estimateThinkingCharsFromSignature(
+        block.signature?.length ?? 0,
+      )
     } else if (block.type === 'redacted_thinking') {
       contentLength += block.data.length
     } else if (block.type === 'tool_use') {

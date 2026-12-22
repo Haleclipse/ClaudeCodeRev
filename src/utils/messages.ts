@@ -3199,6 +3199,16 @@ export type ApiMetricsEvent =
   | { type: 'end'; outputTokens: number }
 
 /**
+ * Number of thinking characters that a thinking block counts as, estimated from
+ * the length of its signature.
+ */
+export function estimateThinkingCharsFromSignature(
+  signatureLength: number,
+): number {
+  return Math.round(signatureLength * 0.75)
+}
+
+/**
  * Handles messages from a stream, updating response length for deltas and appending completed messages
  */
 export function handleMessageFromStream(
@@ -3209,7 +3219,7 @@ export function handleMessageFromStream(
     | RequestStartEvent
     | ToolUseSummaryMessage,
   onMessage: (message: Message) => void,
-  onUpdateLength: (newContent: string) => void,
+  onUpdateLength: (length: number) => void,
   onSetStreamMode: (mode: SpinnerMode) => void,
   onStreamingToolUses: (
     f: (streamingToolUse: StreamingToolUse[]) => StreamingToolUse[],
@@ -3328,14 +3338,14 @@ export function handleMessageFromStream(
       switch (message.event.delta.type) {
         case 'text_delta': {
           const deltaText = message.event.delta.text
-          onUpdateLength(deltaText)
+          onUpdateLength(deltaText.length)
           onStreamingText?.(text => (text ?? '') + deltaText)
           return
         }
         case 'input_json_delta': {
           const delta = message.event.delta.partial_json
           const index = message.event.index
-          onUpdateLength(delta)
+          onUpdateLength(delta.length)
           onStreamingToolUses(_ => {
             const element = _.find(_ => _.index === index)
             if (!element) {
@@ -3352,12 +3362,15 @@ export function handleMessageFromStream(
           return
         }
         case 'thinking_delta':
-          onUpdateLength(message.event.delta.thinking)
           return
         case 'signature_delta':
-          // Signatures are cryptographic authentication strings, not model
-          // output. Excluding them from onUpdateLength prevents them from
-          // inflating the OTPS metric and the animated token counter.
+          // The signature is not model output itself; thinking is counted
+          // here by the estimate derived from its length.
+          onUpdateLength(
+            estimateThinkingCharsFromSignature(
+              message.event.delta.signature.length,
+            ),
+          )
           return
         default:
           return

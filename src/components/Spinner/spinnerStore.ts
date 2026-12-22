@@ -4,8 +4,7 @@ import type { Theme } from '../../utils/theme.js'
 import type { SpinnerMode } from './types.js'
 
 // Spinner mode and the three spinner overrides (message, color, shimmer color),
-// held outside React state. SpinnerWithVerb subscribes to the whole store;
-// REPL only subscribes to whether the mode is 'thinking'.
+// held outside React state. SpinnerWithVerb subscribes to the whole store.
 export type SpinnerState = {
   mode: SpinnerMode
   overrideMessage: string | null
@@ -24,13 +23,6 @@ export const spinnerStore = createStore<SpinnerState>(INITIAL_SPINNER_STATE)
 
 export function useSpinnerState(): SpinnerState {
   return useSyncExternalStore(spinnerStore.subscribe, spinnerStore.getState)
-}
-
-export function useIsSpinnerThinking(): boolean {
-  return useSyncExternalStore(
-    spinnerStore.subscribe,
-    () => spinnerStore.getState().mode === 'thinking',
-  )
 }
 
 export function setSpinnerMode(mode: SpinnerMode): void {
