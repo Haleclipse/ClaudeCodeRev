@@ -927,13 +927,13 @@ class Project {
     // value is authoritative. If the tail has nothing (evicted or never
     // written externally), the cache stands.
     //
-    // Filter with startsWith to match only top-level JSONL entries (col 0)
-    // and not "type":"tag" appearing inside a nested tool_use input that
-    // happens to be JSON-serialized into a message.
+    // A line matches when it holds both the type marker and the target field
+    // key.
     const tailLines = tail.split('\n')
     if (!skipTitleRefresh) {
-      const titleLine = tailLines.findLast(l =>
-        l.startsWith('{"type":"custom-title"'),
+      const titleLine = tailLines.findLast(
+        l =>
+          l.includes('"type":"custom-title"') && l.includes('"customTitle":"'),
       )
       if (titleLine) {
         const tailTitle = extractLastJsonStringField(titleLine, 'customTitle')
@@ -946,7 +946,9 @@ class Project {
         }
       }
     }
-    const tagLine = tailLines.findLast(l => l.startsWith('{"type":"tag"'))
+    const tagLine = tailLines.findLast(
+      l => l.includes('"type":"tag"') && l.includes('"tag":"'),
+    )
     if (tagLine) {
       const tailTag = extractLastJsonStringField(tagLine, 'tag')
       // Same: tagSession(id, null) writes `tag:""` to clear.
@@ -5302,13 +5304,14 @@ function extractLastJsonStringFieldOfType(
   type: string,
   key: string,
 ): string | undefined {
-  const prefix = `{"type":"${type}"`
+  const typeMarker = `"type":"${type}"`
+  const keyMarker = `"${key}":`
   let end = text.length
   while (end > 0) {
     const nl = text.lastIndexOf('\n', end - 1)
     const line = text.slice(nl + 1, end)
     end = nl
-    if (line.startsWith(prefix)) {
+    if (line.includes(typeMarker) && line.includes(keyMarker)) {
       const value = extractJsonStringField(line, key)
       if (value !== undefined) return value
     }
