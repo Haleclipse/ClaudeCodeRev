@@ -161,13 +161,18 @@ function IDEScreen({
               their workspace/project directories do not match the current cwd.
             </Text>
             <Box marginTop={1} flexDirection="column">
-              {unavailableIDEs.map((ide, index) => (
+              {unavailableIDEs.slice(0, 4).map((ide, index) => (
                 <Box key={index} paddingLeft={3}>
                   <Text dimColor>
                     • {ide.name}: {formatWorkspaceFolders(ide.workspaceFolders)}
                   </Text>
                 </Box>
               ))}
+              {unavailableIDEs.length > 4 && (
+                <Box paddingLeft={3}>
+                  <Text dimColor>…and {unavailableIDEs.length - 4} more</Text>
+                </Box>
+              )}
             </Box>
           </Box>
         )}
