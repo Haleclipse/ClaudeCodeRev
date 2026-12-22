@@ -116,6 +116,7 @@ import type {
   VimMode,
 } from '../../types/textInputTypes.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
+import { isAntBuild } from '../../utils/antBuild.js'
 import { count } from '../../utils/array.js'
 import { Cursor } from '../../utils/Cursor.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
@@ -598,7 +599,7 @@ function PromptInput({
       Object.values(tasks).some(
         t =>
           isBackgroundTask(t) &&
-          !("external" === 'ant' && isPanelAgentTask(t)),
+          !(isAntBuild() && isPanelAgentTask(t)),
       ),
     [tasks],
   )
@@ -721,7 +722,7 @@ function PromptInput({
   // something is running.
   const tasksFooterVisible =
     (runningTaskCount > 0 ||
-      ("external" === 'ant' && coordinatorTaskCount > 0)) &&
+      (isAntBuild() && coordinatorTaskCount > 0)) &&
     !shouldHideTasksFooter(tasks, showSpinnerTree)
   const teamsFooterVisible = cachedTeams.length > 0
 
@@ -2566,7 +2567,7 @@ function PromptInput({
     // ↑ scrolls within the coordinator task list before leaving the pill
     if (
       tasksSelected &&
-      "external" === 'ant' &&
+      isAntBuild() &&
       coordinatorTaskCount > 0 &&
       coordinatorTaskIndex > minCoordinatorIndex
     ) {
@@ -2580,7 +2581,7 @@ function PromptInput({
     // ↓ scrolls within the coordinator task list, never leaves the pill
     if (
       tasksSelected &&
-      "external" === 'ant' &&
+      isAntBuild() &&
       coordinatorTaskCount > 0
     ) {
       if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
