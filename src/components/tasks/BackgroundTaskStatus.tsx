@@ -15,7 +15,6 @@ import {
   isBackgroundTask,
   type TaskState,
 } from 'src/tasks/types.js'
-import { isAntBuild } from 'src/utils/antBuild.js'
 import { calculateHorizontalScrollWindow } from 'src/utils/horizontalScroll.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -23,6 +22,7 @@ import {
   AGENT_COLORS,
   type AgentColorName,
 } from '../../tools/AgentTool/agentColorManager.js'
+import { isAntBuild } from '../../utils/antBuild.js'
 import type { Theme } from '../../utils/theme.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { shouldHideTasksFooter } from './taskStatusUtils.js'
