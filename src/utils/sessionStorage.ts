@@ -3160,13 +3160,6 @@ const sessionTitleChanged = createSignal()
 export const subscribeSessionTitleChanged = sessionTitleChanged.subscribe
 
 /**
- * Carries the persisted worktree session recorded by saveWorktreeState (null
- * when the session left its worktree).
- */
-export const worktreeStateSignal =
-  createSignal<[PersistedWorktreeSession | null]>()
-
-/**
  * Cache a session title set at startup (--name). Written to disk by
  * materializeSessionFile on the first user message. Cache-only here so no
  * orphan metadata-only file is created before the session ID is finalized.
@@ -3202,6 +3195,13 @@ export function saveMode(mode: 'coordinator' | 'normal'): void {
 export function savePermissionMode(mode: PermissionMode): void {
   getProject().currentSessionPermissionMode = mode
 }
+
+/**
+ * Carries the persisted worktree session recorded by saveWorktreeState (null
+ * when the session left its worktree).
+ */
+export const worktreeStateSignal =
+  createSignal<[PersistedWorktreeSession | null]>()
 
 /**
  * Record the session's worktree state for --resume. Written to disk by
