@@ -54,6 +54,7 @@ import {
   getCurrentSessionTitle,
   listSubagentIdsFromDisk,
   saveCustomTitle,
+  setInternalEventReader,
   setInternalEventWriter,
 } from '../utils/sessionStorage.js'
 import {
@@ -140,8 +141,9 @@ export async function initReplBridge(
   // Session persistence hooks, handed to the bridge core when enabled. When a
   // v2 transport is ready: upload transcript entries the server is missing,
   // then route new transcript writes through the transport's internal-event
-  // writer. Teardown (or a newer transport) uninstalls the writer; the
-  // generation counter stops a slow sync from installing a stale writer.
+  // writer and register its readers for hydration. Teardown (or a newer
+  // transport) uninstalls the writer; the generation counter stops a slow sync
+  // from installing a stale writer.
   let persistenceGeneration = 0
   const persistenceCallbacks = {
     onTransportPersistenceReady: (
@@ -166,8 +168,9 @@ export async function initReplBridge(
           return
         }
         setInternalEventWriter(writer)
+        setInternalEventReader(readers.readMain, readers.readSubagents)
         logForDebugging(
-          '[bridge:repl] Session persistence enabled — transcript entries forwarded as internal events',
+          '[bridge:repl] Session persistence enabled — transcript writer + hydrate readers registered',
         )
       })()
     },
