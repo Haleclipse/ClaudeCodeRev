@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { getVersionSuffix } from '../utils/versionSuffix.js'
 
 // SECURITY: Prevent Windows from executing commands from the current directory
 // (PATH hijacking). Set at the very top of the entrypoint so it is in effect
@@ -43,20 +44,24 @@ if (feature('ABLATION_BASELINE') && process.env.CLAUDE_CODE_ABLATION_BASELINE) {
 
 /**
  * Bootstrap entrypoint - checks for special flags before loading the full CLI.
- * All imports are dynamic to minimize module evaluation for fast paths.
- * Fast-path for --version has zero imports beyond this file.
+ * Imports here are dynamic to minimize module evaluation for fast paths.
+ * Fast-path for --version loads nothing dynamically.
  */
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
 
   // Fast-path for --version/-v: zero module loading needed
   if (
-    args.length === 1 &&
+    (args.length === 1 || (args.length === 2 && args[1] === '--verbose')) &&
     (args[0] === '--version' || args[0] === '-v' || args[0] === '-V')
   ) {
     // MACRO.VERSION is inlined at build time
     // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.log(`${MACRO.VERSION} (Claude Code)`)
+    console.log(`${MACRO.VERSION} (Claude Code)${getVersionSuffix()}`)
+    if (args.length === 2 && MACRO.GIT_SHA) {
+      // biome-ignore lint/suspicious/noConsole:: intentional console output
+      console.log(`Commit: ${MACRO.GIT_SHA}`)
+    }
     return
   }
 
