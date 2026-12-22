@@ -3,6 +3,9 @@
 
 import type { SetAppState } from '../Task.js'
 import { getTaskByType } from '../tasks.js'
+import { notifyOwnerAgentTaskStopped } from '../tools/MonitorTool/monitorEvents.js'
+import type { AgentId } from '../types/ids.js'
+import { canAgentAccessTask } from '../utils/agentOwnership.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 import type { TaskRegistry } from '../utils/task/framework.js'
 import { isLocalShellTask } from './LocalShellTask/guards.js'
@@ -10,7 +13,11 @@ import { isLocalShellTask } from './LocalShellTask/guards.js'
 export class StopTaskError extends Error {
   constructor(
     message: string,
-    public readonly code: 'not_found' | 'not_running' | 'unsupported_type',
+    public readonly code:
+      | 'not_found'
+      | 'not_running'
+      | 'unsupported_type'
+      | 'not_owner',
   ) {
     super(message)
     this.name = 'StopTaskError'
@@ -20,6 +27,8 @@ export class StopTaskError extends Error {
 type StopTaskContext = {
   taskRegistry: TaskRegistry
   setAppState: SetAppState
+  /** Agent asking for the stop; omitted for the main session. */
+  callerAgentId?: AgentId
 }
 
 type StopTaskResult = {
@@ -32,14 +41,14 @@ type StopTaskResult = {
  * Look up a task by ID, validate it is running, kill it, and mark it as notified.
  *
  * Throws {@link StopTaskError} when the task cannot be stopped (not found,
- * not running, or unsupported type). Callers can inspect `error.code` to
- * distinguish the failure reason.
+ * not running, owned by another agent, or unsupported type). Callers can
+ * inspect `error.code` to distinguish the failure reason.
  */
 export async function stopTask(
   taskId: string,
   context: StopTaskContext,
 ): Promise<StopTaskResult> {
-  const { taskRegistry, setAppState } = context
+  const { taskRegistry, setAppState, callerAgentId } = context
   const task = taskRegistry.get(taskId)
 
   if (!task) {
@@ -50,6 +59,13 @@ export async function stopTask(
     throw new StopTaskError(
       `Task ${taskId} is not running (status: ${task.status})`,
       'not_running',
+    )
+  }
+
+  if (!canAgentAccessTask(callerAgentId, task.agentId)) {
+    throw new StopTaskError(
+      `Task ${taskId} is owned by ${task.agentId ?? 'main session'}; agent ${callerAgentId} cannot stop it.`,
+      'not_owner',
     )
   }
 
@@ -84,6 +100,20 @@ export async function stopTask(
         summary: task.description,
       })
     }
+  }
+
+  // Tell the owning agent when someone else stopped one of its shell tasks.
+  if (
+    isLocalShellTask(task) &&
+    task.agentId !== undefined &&
+    callerAgentId !== task.agentId
+  ) {
+    notifyOwnerAgentTaskStopped({
+      taskId,
+      toolUseId: task.toolUseId,
+      description: task.description,
+      ownerAgentId: task.agentId,
+    })
   }
 
   const command = isLocalShellTask(task) ? task.command : task.description

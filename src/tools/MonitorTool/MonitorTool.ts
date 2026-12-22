@@ -3,6 +3,7 @@ import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { killTask } from '../../tasks/LocalShellTask/killShellTasks.js'
 import { spawnShellTask } from '../../tasks/LocalShellTask/LocalShellTask.js'
+import { getCurrentAgentId } from '../../utils/agentOwnership.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { exec } from '../../utils/Shell.js'
 import { bashToolHasPermission } from '../BashTool/bashPermissions.js'
@@ -103,7 +104,8 @@ async function runMonitor(
   context: ToolUseContext,
 ): Promise<{ data: Output }> {
   const { description, timeout_ms: timeoutMs, persistent } = input
-  const { abortController, toolUseId, agentId, taskRegistry } = context
+  const { abortController, toolUseId, taskRegistry } = context
+  const agentId = getCurrentAgentId(context)
   const taskRef: { id?: string } = {}
   let suppressedCount = 0
   let suppressionStartedAt: number | undefined
@@ -121,7 +123,7 @@ async function runMonitor(
           description,
           `[${suppressedCount} events suppressed — output rate too high. Consider using TaskStop to restart this monitor with a more selective filter.]`,
           taskRef.id,
-          { isHousekeeping: true },
+          { isHousekeeping: true, agentId },
         )
         suppressedCount = 0
         if (
@@ -131,7 +133,7 @@ async function runMonitor(
           suppressionStartedAt = undefined
         }
       }
-      enqueueMonitorEvent(description, batch, taskRef.id)
+      enqueueMonitorEvent(description, batch, taskRef.id, { agentId })
       return
     }
     suppressedCount++
@@ -145,7 +147,7 @@ async function runMonitor(
         description,
         `[Monitor stopped — your script produced too much output (${suppressedCount} events suppressed over ${Math.round((Date.now() - suppressionStartedAt) / 1000)}s). Write a new monitor command that filters more aggressively — pipe through grep --line-buffered, awk, or a wrapper script that only emits the specific events you need.]`,
         taskRef.id,
-        { isHousekeeping: true },
+        { isHousekeeping: true, agentId },
       )
       // killTask emits the SDK 'stopped' event.
       if (taskRef.id) killTask(taskRef.id, taskRegistry)
@@ -188,7 +190,7 @@ async function runMonitor(
           description,
           '[Monitor timed out — re-arm if needed.]',
           handle.taskId,
-          { isHousekeeping: true },
+          { isHousekeeping: true, agentId },
         )
         killTask(handle.taskId, taskRegistry)
       }, timeoutMs)

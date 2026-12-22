@@ -2,6 +2,7 @@ import { z } from 'zod/v4'
 import type { TaskStateBase } from '../../Task.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { stopTask } from '../../tasks/stopTask.js'
+import { getCurrentAgentId } from '../../utils/agentOwnership.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { DESCRIPTION, TASK_STOP_TOOL_NAME } from './prompt.js'
@@ -104,10 +105,8 @@ export const TaskStopTool = buildTool({
   },
   renderToolUseMessage,
   renderToolResultMessage,
-  async call(
-    { task_id, shell_id },
-    { taskRegistry, setAppState, abortController },
-  ) {
+  async call({ task_id, shell_id }, context) {
+    const { taskRegistry, setAppState } = context
     // Support both task_id and shell_id (deprecated KillShell compat)
     const id = task_id ?? shell_id
     if (!id) {
@@ -117,6 +116,7 @@ export const TaskStopTool = buildTool({
     const result = await stopTask(id, {
       taskRegistry,
       setAppState,
+      callerAgentId: getCurrentAgentId(context),
     })
 
     return {
