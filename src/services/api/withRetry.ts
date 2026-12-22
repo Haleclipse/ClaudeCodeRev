@@ -17,6 +17,7 @@ import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
   clearGcpCredentialsCache,
+  getAnthropicApiKey,
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
   isClaudeAISubscriber,
@@ -49,6 +50,9 @@ import {
   checkMockRateLimitError,
   isMockRateLimitError,
 } from '../rateLimitMocking.js'
+import { WorkloadIdentityError } from '../wif/sdkCredentials/types.js'
+import { isWIFActive } from '../wif/wifDetect.js'
+import { getWIFTokenCache } from '../wif/workloadIdentity.js'
 import { REPEATED_529_ERROR_MESSAGE } from './errors.js'
 import { extractConnectionErrorDetails } from './errorUtils.js'
 
@@ -273,6 +277,14 @@ export async function* withRetry<T>(
           (lastError instanceof APIError && lastError.status === 401) ||
           isOAuthTokenRevokedError(lastError)
         ) {
+          // Drop the cached WIF token so the next request exchanges a new one
+          if (
+            !isClaudeAISubscriber() &&
+            !getAnthropicApiKey() &&
+            isWIFActive()
+          ) {
+            ;(await getWIFTokenCache())?.invalidate()
+          }
           const failedAccessToken = getClaudeAIOAuthTokens()?.accessToken
           if (failedAccessToken) {
             await handleOAuth401Error(failedAccessToken)
@@ -427,9 +439,12 @@ export async function* withRetry<T>(
         remoteAuthRetries++
       }
 
-      // AWS/GCP errors aren't always APIError, but can be retried
+      // AWS/GCP errors aren't always APIError, but can be retried, and so can
+      // some WIF token exchange errors
       const handledCloudAuthError =
-        handleAwsCredentialError(error) || handleGcpCredentialError(error)
+        handleAwsCredentialError(error) ||
+        handleGcpCredentialError(error) ||
+        (await handleWIFCredentialError(error))
       if (
         !handledCloudAuthError &&
         (!(error instanceof APIError) || !shouldRetry(error))
@@ -762,6 +777,24 @@ function handleGcpCredentialError(error: unknown): boolean {
   return false
 }
 
+/**
+ * Invalidate the WIF token cache when a token exchange failed in a way that
+ * another attempt may fix (no HTTP status, 401 or a server error).
+ * @returns true if action was taken.
+ */
+async function handleWIFCredentialError(error: unknown): Promise<boolean> {
+  if (
+    error instanceof WorkloadIdentityError &&
+    (error.statusCode === null ||
+      error.statusCode === 401 ||
+      error.statusCode >= 500)
+  ) {
+    ;(await getWIFTokenCache())?.invalidate()
+    return true
+  }
+  return false
+}
+
 function shouldRetry(error: APIError): boolean {
   // Never retry mock errors - they're from /mock-limits command for testing
   if (isMockRateLimitError(error)) {
@@ -799,6 +832,16 @@ function shouldRetry(error: APIError): boolean {
   if (
     getSdkOAuthTokenRefreshCallback() !== null &&
     getClaudeAIOAuthTokens()?.accessToken &&
+    (error.status === 401 || isOAuthTokenRevokedError(error))
+  ) {
+    return true
+  }
+
+  // With WIF, the cached token is invalidated before the retry
+  if (
+    !isClaudeAISubscriber() &&
+    !getAnthropicApiKey() &&
+    isWIFActive() &&
     (error.status === 401 || isOAuthTokenRevokedError(error))
   ) {
     return true

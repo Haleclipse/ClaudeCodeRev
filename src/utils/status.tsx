@@ -3,6 +3,7 @@ import figures from 'figures'
 import * as React from 'react'
 import { color, Text } from '../ink.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
+import { getWIFStatusLine, isWIFActive } from '../services/wif/wifDetect.js'
 import { uniq } from './array.js'
 import { getAccountInformation, isClaudeAISubscriber } from './auth.js'
 import {
@@ -312,6 +313,13 @@ export function buildAccountProperties(): Property[] {
     properties.push({
       label: 'API key',
       value: accountInfo.apiKeySource,
+    })
+  }
+
+  if (isWIFActive()) {
+    properties.push({
+      label: 'WIF',
+      value: getWIFStatusLine(),
     })
   }
 

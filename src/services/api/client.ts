@@ -34,6 +34,11 @@ import {
   isEnvTruthy,
 } from '../../utils/envUtils.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import { isWIFActive } from '../wif/wifDetect.js'
+import {
+  getWIFCredentials,
+  getWIFTokenCache,
+} from '../wif/workloadIdentity.js'
 
 /**
  * Environment variables for different client types:
@@ -108,8 +113,9 @@ export async function getAnthropicClient({
   const remoteSessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID
   const clientApp = process.env.CLAUDE_AGENT_SDK_CLIENT_APP
   const customHeaders = getCustomHeaders()
+  const isBg = isBgSession()
   const defaultHeaders: { [key: string]: string } = {
-    'x-app': isBgSession() ? 'cli-bg' : 'cli',
+    'x-app': isBg ? 'cli-bg' : 'cli',
     'User-Agent': getUserAgent(),
     'X-Claude-Code-Session-Id': getSessionId(),
     ...customHeaders,
@@ -382,8 +388,28 @@ export async function getAnthropicClient({
   }
 
   // Determine authentication method based on available tokens
+  const resolvedApiKey = apiKey || getAnthropicApiKey()
+
+  // Workload Identity Federation: used when there is neither a subscription
+  // nor an API key. The WIF token replaces any Authorization header.
+  if (!isClaudeAISubscriber() && !resolvedApiKey && isWIFActive()) {
+    const tokenCache = await getWIFTokenCache()
+    if (tokenCache !== null) {
+      const credentials = await getWIFCredentials()
+      const { rest } = splitAuthorizationHeader(defaultHeaders)
+      return new Anthropic({
+        apiKey: null,
+        authToken: await tokenCache.getToken(),
+        baseURL: credentials?.baseURL ?? process.env.ANTHROPIC_BASE_URL,
+        ...ARGS,
+        defaultHeaders: rest,
+        ...(isDebugToStdErr() && { logger: createStderrLogger() }),
+      })
+    }
+  }
+
   const clientConfig: ConstructorParameters<typeof Anthropic>[0] = {
-    apiKey: isClaudeAISubscriber() ? null : apiKey || getAnthropicApiKey(),
+    apiKey: isClaudeAISubscriber() ? null : resolvedApiKey,
     authToken: isClaudeAISubscriber()
       ? getClaudeAIOAuthTokens()?.accessToken
       : undefined,
