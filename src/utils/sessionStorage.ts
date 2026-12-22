@@ -378,7 +378,7 @@ export async function writeAgentMetadata(
 ): Promise<void> {
   const path = getAgentMetadataPath(agentId)
   await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, JSON.stringify(metadata))
+  await writeFile(path, jsonStringify(metadata))
   const transcriptPath = path.replace(/\.meta\.json$/, '.jsonl')
   getProject().fireMirror(transcriptPath, [
     {
@@ -396,7 +396,7 @@ export async function readAgentMetadata(
   const path = getAgentMetadataPath(agentId)
   try {
     const raw = await readFile(path, 'utf-8')
-    return JSON.parse(raw) as AgentMetadata
+    return jsonParse(raw) as AgentMetadata
   } catch (e) {
     if (isFsInaccessible(e)) return null
     throw e
@@ -441,7 +441,7 @@ export async function writeRemoteAgentMetadata(
 ): Promise<void> {
   const path = getRemoteAgentMetadataPath(taskId)
   await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, JSON.stringify(metadata))
+  await writeFile(path, jsonStringify(metadata))
 }
 
 export async function readRemoteAgentMetadata(
@@ -450,7 +450,7 @@ export async function readRemoteAgentMetadata(
   const path = getRemoteAgentMetadataPath(taskId)
   try {
     const raw = await readFile(path, 'utf-8')
-    return JSON.parse(raw) as RemoteAgentMetadata
+    return jsonParse(raw) as RemoteAgentMetadata
   } catch (e) {
     if (isFsInaccessible(e)) return null
     throw e
@@ -487,7 +487,7 @@ export async function listRemoteAgentMetadata(): Promise<
     if (!entry.isFile() || !entry.name.endsWith('.meta.json')) continue
     try {
       const raw = await readFile(join(dir, entry.name), 'utf-8')
-      results.push(JSON.parse(raw) as RemoteAgentMetadata)
+      results.push(jsonParse(raw) as RemoteAgentMetadata)
     } catch (e) {
       // Skip unreadable or corrupt files — a partial write from a crashed
       // fire-and-forget persist shouldn't take down the whole restore.
