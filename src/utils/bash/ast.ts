@@ -2298,6 +2298,69 @@ const ZSH_DANGEROUS_BUILTINS = new Set([
 ])
 
 /**
+ * find actions that run commands or write / delete files. A `Bash(find:*)`
+ * prefix rule must not auto-allow them.
+ */
+const FIND_ACTION_FLAGS = new Set([
+  '-exec',
+  '-execdir',
+  '-ok',
+  '-okdir',
+  '-delete',
+  '-fprint',
+  '-fprint0',
+  '-fprintf',
+  '-fls',
+])
+
+/**
+ * find options whose next argument is an operand. The operand is skipped so
+ * that its value is not read as an action.
+ */
+const FIND_OPERAND_FLAGS = new Set([
+  '-name',
+  '-iname',
+  '-path',
+  '-ipath',
+  '-lname',
+  '-ilname',
+  '-regex',
+  '-iregex',
+  '-wholename',
+  '-iwholename',
+  '-samefile',
+  '-newer',
+  '-anewer',
+  '-cnewer',
+  '-perm',
+  '-user',
+  '-group',
+  '-uid',
+  '-gid',
+  '-size',
+  '-type',
+  '-xtype',
+  '-fstype',
+  '-inum',
+  '-links',
+  '-used',
+  '-context',
+  '-amin',
+  '-cmin',
+  '-mmin',
+  '-atime',
+  '-ctime',
+  '-mtime',
+  '-mindepth',
+  '-maxdepth',
+  '-printf',
+  '-regextype',
+])
+
+// -newerXY forms take an operand as well
+const FIND_NEWER_XY_RE = /^-newer[aBcm][aBcmt]$/
+
+/**
  * Shell builtins that evaluate their arguments as code or otherwise escape
  * the argv abstraction. A command like `eval "rm -rf /"` has argv
  * ['eval', 'rm -rf /'] which looks inert to flag validation but executes
@@ -2351,6 +2414,24 @@ const EVAL_LIKE_BUILTINS = new Set([
   // tree-sitter sees the raw_string as an opaque leaf. Same primitive
   // walkArithmetic guards, but `let` is a plain command node.
   'let',
+])
+
+/**
+ * Commands that run one of their arguments as another command, so argv[0] does
+ * not name what actually executes.
+ */
+const EXEC_WRAPPER_COMMANDS = new Set([
+  'watch',
+  'ionice',
+  'chrt',
+  'setsid',
+  'taskset',
+  'strace',
+  'ltrace',
+  'script',
+  'flock',
+  'unshare',
+  'nsenter',
 ])
 
 /**
@@ -2813,6 +2894,22 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
       }
     }
 
+    if (name === 'find') {
+      for (let i = 1; i < a.length; i++) {
+        const arg = a[i]!
+        if (FIND_OPERAND_FLAGS.has(arg) || FIND_NEWER_XY_RE.test(arg)) {
+          i++
+          continue
+        }
+        if (FIND_ACTION_FLAGS.has(arg)) {
+          return {
+            ok: false,
+            reason: `find with '${arg}' executes commands or modifies files — cannot be auto-allowed by a Bash(find:*) prefix rule`,
+          }
+        }
+      }
+    }
+
     if (ZSH_DANGEROUS_BUILTINS.has(name)) {
       return {
         ok: false,
@@ -2821,10 +2918,16 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
     }
 
     if (EVAL_LIKE_BUILTINS.has(name)) {
-      // `command -v foo` / `command -V foo` are POSIX existence checks that
-      // only print paths — they never execute argv[1]. Bare `command foo`
-      // does bypass function/alias lookup (the concern), so keep blocking it.
-      if (name === 'command' && (a[1] === '-v' || a[1] === '-V')) {
+      // `command -v foo` / `command -V foo`, also after a leading `-p`, are
+      // POSIX existence checks that only print paths — they never execute
+      // argv[1]. Bare `command foo` does bypass function/alias lookup (the
+      // concern), so keep blocking it.
+      if (
+        name === 'command' &&
+        (a[1] === '-v' ||
+          a[1] === '-V' ||
+          (a[1] === '-p' && (a[2] === '-v' || a[2] === '-V')))
+      ) {
         // fall through to remaining checks
       } else if (
         name === 'fc' &&
@@ -2849,6 +2952,13 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
           ok: false,
           reason: `'${name}' evaluates arguments as shell code`,
         }
+      }
+    }
+
+    if (EXEC_WRAPPER_COMMANDS.has(name) && a.length > 1) {
+      return {
+        ok: false,
+        reason: `'${name}' runs its argument as a command — cannot be statically analyzed`,
       }
     }
 
