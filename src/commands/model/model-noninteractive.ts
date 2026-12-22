@@ -30,10 +30,10 @@ export async function call(
   logEvent('tengu_model_command_inline', {
     args: trimmed as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  return {
-    type: 'text',
-    value: (
-      await setModelFromArg(trimmed, context.getAppState, context.setAppState)
-    ).message,
-  }
+  const result = await setModelFromArg(
+    trimmed,
+    context.getAppState,
+    context.setAppState,
+  )
+  return { type: 'text', value: result.message }
 }
