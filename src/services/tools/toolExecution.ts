@@ -11,6 +11,7 @@ import {
 import {
   extractMcpToolDetails,
   extractSkillName,
+  extractSubagentType,
   extractToolInputForTelemetry,
   getFileExtensionForAnalytics,
   getFileExtensionsFromBashCommand,
@@ -129,6 +130,7 @@ import {
   isToolSearchToolAvailable,
 } from '../../utils/toolSearch.js'
 import {
+  markMcpServerNeedsAuth,
   McpAuthError,
   McpToolCallError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from '../mcp/client.js'
@@ -1121,6 +1123,15 @@ async function checkPermissionsAndCallTool(
     ) {
       const bashInput = processedInput as BashToolInput
       toolAttributes.full_command = bashInput.command
+    } else if (isToolDetailsLoggingEnabled()) {
+      const skillName = extractSkillName(tool.name, processedInput)
+      if (skillName) {
+        toolAttributes.skill_name = skillName
+      }
+      const subagentType = extractSubagentType(tool.name, processedInput)
+      if (subagentType) {
+        toolAttributes.subagent_type = subagentType
+      }
     }
   }
 
@@ -1135,7 +1146,7 @@ async function checkPermissionsAndCallTool(
 
   // Check whether we have permission to use the tool,
   // and ask the user for permission if we don't
-  const permissionMode = toolUseContext.getAppState().toolPermissionContext.mode
+  const permissionMode = toolUseContext.getToolPermissionContext().mode
   const permissionStart = Date.now()
 
   const resolved = await resolveHookPermissionDecision(
@@ -1390,6 +1401,10 @@ async function checkPermissionsAndCallTool(
     const skillName = extractSkillName(tool.name, processedInput)
     if (skillName) {
       toolParameters.skill_name = skillName
+    }
+    const subagentType = extractSubagentType(tool.name, processedInput)
+    if (subagentType) {
+      toolParameters.subagent_type = subagentType
     }
   }
 
@@ -1897,47 +1912,23 @@ async function checkPermissionsAndCallTool(
   } catch (error) {
     const durationMs = Date.now() - startTime
     addToToolDuration(durationMs)
+    const errorMsg = errorMessage(error)
+    const errorType = classifyToolError(error)
 
     endToolExecutionSpan({
       success: false,
-      error: errorMessage(error),
+      // The message can carry paths or commands, so it is opt-in
+      error: isToolDetailsLoggingEnabled() ? errorMsg : errorType,
     })
     endToolSpan(toolSpan)
 
     // Handle MCP auth errors by updating the client status to 'needs-auth'
     // This updates the /mcp display to show the server needs re-authorization
     if (error instanceof McpAuthError) {
-      toolUseContext.setAppState(prevState => {
-        const serverName = error.serverName
-        const existingClientIndex = prevState.mcp.clients.findIndex(
-          c => c.name === serverName,
-        )
-        if (existingClientIndex === -1) {
-          return prevState
-        }
-        const existingClient = prevState.mcp.clients[existingClientIndex]
-        // Only update if client was connected (don't overwrite other states)
-        if (!existingClient || existingClient.type !== 'connected') {
-          return prevState
-        }
-        const updatedClients = [...prevState.mcp.clients]
-        updatedClients[existingClientIndex] = {
-          name: serverName,
-          type: 'needs-auth' as const,
-          config: existingClient.config,
-        }
-        return {
-          ...prevState,
-          mcp: {
-            ...prevState.mcp,
-            clients: updatedClients,
-          },
-        }
-      })
+      markMcpServerNeedsAuth(error.serverName, toolUseContext.setAppState)
     }
 
     if (!(error instanceof AbortError)) {
-      const errorMsg = errorMessage(error)
       logForDebugging(
         `${tool.name} tool error (${durationMs}ms): ${errorMsg.slice(0, 200)}`,
       )
@@ -1948,9 +1939,8 @@ async function checkPermissionsAndCallTool(
         messageID:
           messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         toolName: sanitizeToolNameForAnalytics(tool.name),
-        error: classifyToolError(
-          error,
-        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        error:
+          errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         isMcp: tool.isMcp ?? false,
 
         queryChainId: toolUseContext.queryTracking
@@ -1984,7 +1974,8 @@ async function checkPermissionsAndCallTool(
         use_id: toolUseID,
         success: 'false',
         duration_ms: String(durationMs),
-        error: errorMessage(error),
+        error_type: errorType,
+        ...(isToolDetailsLoggingEnabled() && { error: errorMsg }),
         ...(Object.keys(toolParameters).length > 0 && {
           tool_parameters: jsonStringify(toolParameters),
         }),

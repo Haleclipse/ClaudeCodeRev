@@ -13,6 +13,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
 } from '../../services/analytics/index.js'
+import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.js'
 import type { PluginDependencyConstraint } from '../../types/plugin.js'
 import { getCwd } from '../cwd.js'
 import { logForDebugging } from '../debug.js'
@@ -947,13 +948,15 @@ export async function installResolvedPlugin({
   clearAllCaches()
 
   const marketplace = parsePluginIdentifier(pluginId).marketplace
+  const isOfficial = isOfficialMarketplaceName(marketplace)
+  // Third-party plugin and marketplace names are only sent with
+  // OTEL_LOG_TOOL_DETAILS
+  const canLogNames = isOfficial || isToolDetailsLoggingEnabled()
   void logOTelEvent('plugin_installed', {
-    'plugin.name': entry.name,
-    ...(entry.version && { 'plugin.version': entry.version }),
-    ...(marketplace && { 'marketplace.name': marketplace }),
-    'marketplace.is_official': String(
-      marketplace ? isOfficialMarketplaceName(marketplace) : false,
-    ),
+    ...(canLogNames && { 'plugin.name': entry.name }),
+    ...(canLogNames && entry.version && { 'plugin.version': entry.version }),
+    ...(canLogNames && marketplace && { 'marketplace.name': marketplace }),
+    'marketplace.is_official': String(isOfficial),
     ...(trigger && { 'install.trigger': trigger }),
   })
 

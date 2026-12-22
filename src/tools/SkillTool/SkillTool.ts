@@ -11,6 +11,7 @@ import {
   getSkillOverride,
   type PromptCommand,
 } from 'src/commands.js'
+import { isToolDetailsLoggingEnabled } from 'src/services/analytics/metadata.js'
 import type {
   Tool,
   ToolCallProgress,
@@ -1018,22 +1019,30 @@ function skillHasOnlySafeProperties(command: Command): boolean {
 
 /**
  * OTel skill_activated event, logged after the tengu_skill_tool_invocation
- * event for both inline and forked invocations.
+ * event for both inline and forked invocations. Names of custom skills and
+ * third-party plugins are only sent with OTEL_LOG_TOOL_DETAILS.
  */
 function logSkillActivated(
   skillName: string,
   command: Command | undefined,
 ): void {
+  const source = command?.type === 'prompt' ? command.source : undefined
   const pluginInfo = command?.type === 'prompt' ? command.pluginInfo : undefined
   const marketplace = pluginInfo
     ? parsePluginIdentifier(pluginInfo.repository).marketplace
     : undefined
+  const canLogNames =
+    source === 'builtin' ||
+    source === 'bundled' ||
+    (source === 'plugin' && isOfficialMarketplaceName(marketplace)) ||
+    isToolDetailsLoggingEnabled()
   void logOTelEvent('skill_activated', {
-    'skill.name': skillName,
-    ...(command?.type === 'prompt' && { 'skill.source': command.source }),
+    'skill.name': canLogNames ? skillName : 'custom_skill',
+    ...(source && { 'skill.source': source }),
     ...(command?.kind && { 'skill.kind': command.kind }),
-    ...(pluginInfo && { 'plugin.name': pluginInfo.pluginManifest.name }),
-    ...(marketplace && { 'marketplace.name': marketplace }),
+    ...(canLogNames &&
+      pluginInfo && { 'plugin.name': pluginInfo.pluginManifest.name }),
+    ...(canLogNames && marketplace && { 'marketplace.name': marketplace }),
   })
 }
 
