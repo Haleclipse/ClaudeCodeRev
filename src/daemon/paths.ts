@@ -1,12 +1,7 @@
 import { createHash } from 'crypto'
 import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
-// Side-effect import; no visible usage in this build.
-import '../jobs/state.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
-// Side-effect imports; no visible usage in this build.
-import '../utils/errors.js'
-import '../utils/platform.js'
 
 /** First 8 hex of sha256(config home). */
 const getConfigHomeHash = memoize(

@@ -1,8 +1,6 @@
 import { randomUUID } from 'crypto'
 import { z } from 'zod/v4'
 import { getSessionId } from '../bootstrap/state.js'
-// Side-effect import; no visible usage in this build.
-import '../bridge/replBridgeHandle.js'
 import type { StdoutMessage } from '../entrypoints/sdk/controlTypes.js'
 import type { Message } from '../types/message.js'
 import { logForDebugging } from '../utils/debug.js'
