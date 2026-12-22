@@ -176,7 +176,7 @@ type RulesTabContentProps = {
   onCancel: () => void
   lastFocusedRuleKey: string | undefined
   cursorOffset?: number
-  onHeaderFocusChange?: (focused: boolean) => void
+  onHeaderFocusChange: (focused: boolean) => void
 }
 
 // Component for rendering rules tab content with full width support
@@ -198,7 +198,7 @@ function RulesTabContent(props: RulesTabContentProps): React.ReactNode {
     if (isSearchMode && headerFocused) blurHeader()
   }, [isSearchMode, headerFocused, blurHeader])
   useEffect(() => {
-    onHeaderFocusChange?.(headerFocused)
+    onHeaderFocusChange(headerFocused)
   }, [headerFocused, onHeaderFocusChange])
   return (
     <Box flexDirection="column">
@@ -265,7 +265,7 @@ type Props = {
     },
   ) => void
   initialTab?: TabType
-  onRetryDenials?: (commands: string[]) => void
+  onRetryDenials: (commands: string[]) => void
 }
 
 export function PermissionRuleList({
@@ -490,7 +490,7 @@ export function PermissionRuleList({
   )
 
   const handleAddRulesSuccess = useCallback(
-    (rules: PermissionRule[], unreachable?: UnreachableRule[]) => {
+    (rules: PermissionRule[], unreachable: UnreachableRule[]) => {
       setValidatedRule(null)
       for (const rule of rules) {
         setChanges(prev => [
@@ -500,18 +500,16 @@ export function PermissionRuleList({
       }
 
       // Show warnings for any unreachable rules we just added
-      if (unreachable && unreachable.length > 0) {
-        for (const u of unreachable) {
-          const severity = u.shadowType === 'deny' ? 'blocked' : 'shadowed'
-          setChanges(prev => [
-            ...prev,
-            chalk.yellow(
-              `${figures.warning} Warning: ${permissionRuleValueToString(u.rule.ruleValue)} is ${severity}`,
-            ),
-            chalk.dim(`  ${u.reason}`),
-            chalk.dim(`  Fix: ${u.fix}`),
-          ])
-        }
+      for (const u of unreachable) {
+        const severity = u.shadowType === 'deny' ? 'blocked' : 'shadowed'
+        setChanges(prev => [
+          ...prev,
+          chalk.yellow(
+            `${figures.warning} Warning: ${permissionRuleValueToString(u.rule.ruleValue)} is ${severity}`,
+          ),
+          chalk.dim(`  ${u.reason}`),
+          chalk.dim(`  Fix: ${u.fix}`),
+        ])
       }
     },
     [],
@@ -539,7 +537,7 @@ export function PermissionRuleList({
     const retryDenials = denialsFor(s.retry)
     if (retryDenials.length > 0) {
       const commands = retryDenials.map(d => d.display)
-      onRetryDenials?.(commands)
+      onRetryDenials(commands)
       onExit(undefined, {
         shouldQuery: true,
         metaMessages: [

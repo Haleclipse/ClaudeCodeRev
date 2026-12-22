@@ -16,7 +16,7 @@ type Props = {
   toolPermissionContext: ToolPermissionContext
   onRequestAddDirectory: () => void
   onRequestRemoveDirectory: (path: string) => void
-  onHeaderFocusChange?: (focused: boolean) => void
+  onHeaderFocusChange: (focused: boolean) => void
 }
 
 type DirectoryItem = {
@@ -34,7 +34,7 @@ export function WorkspaceTab({
 }: Props): React.ReactNode {
   const { headerFocused, focusHeader } = useTabHeaderFocus()
   useEffect(() => {
-    onHeaderFocusChange?.(headerFocused)
+    onHeaderFocusChange(headerFocused)
   }, [headerFocused, onHeaderFocusChange])
   // Get only additional workspace directories (not the current working directory)
   const additionalDirectories = React.useMemo((): DirectoryItem[] => {

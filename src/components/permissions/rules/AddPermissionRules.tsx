@@ -54,7 +54,7 @@ export function optionForPermissionSaveDestination(
 }
 
 type Props = {
-  onAddRules: (rules: PermissionRule[], unreachable?: UnreachableRule[]) => void
+  onAddRules: (rules: PermissionRule[], unreachable: UnreachableRule[]) => void
   onCancel: () => void
   ruleValues: PermissionRuleValue[]
   ruleBehavior: PermissionBehavior
@@ -120,10 +120,7 @@ export function AddPermissionRules({
           ),
         )
 
-        onAddRules(
-          rules,
-          newUnreachable.length > 0 ? newUnreachable : undefined,
-        )
+        onAddRules(rules, newUnreachable)
       }
     },
     [

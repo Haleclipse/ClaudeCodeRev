@@ -11,7 +11,7 @@ import { StatusIcon } from '../../design-system/StatusIcon.js'
 import { useTabHeaderFocus } from '../../design-system/Tabs.js'
 
 type Props = {
-  onHeaderFocusChange?: (focused: boolean) => void
+  onHeaderFocusChange: (focused: boolean) => void
   /** Called when approved/retry state changes so parent can act on exit */
   onStateChange: (state: {
     approved: Set<number>
@@ -26,7 +26,7 @@ export function RecentDenialsTab({
 }: Props): React.ReactNode {
   const { headerFocused, focusHeader } = useTabHeaderFocus()
   useEffect(() => {
-    onHeaderFocusChange?.(headerFocused)
+    onHeaderFocusChange(headerFocused)
   }, [headerFocused, onHeaderFocusChange])
 
   // Snapshot on mount — approved/retry Sets key by index, and the live store

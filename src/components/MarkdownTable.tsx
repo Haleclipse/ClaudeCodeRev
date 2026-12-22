@@ -258,71 +258,15 @@ export function MarkdownTable({
     return line
   }
 
-  // Render vertical format (key-value pairs) for extra-narrow terminals
-  function renderVerticalFormat(): string {
-    const lines: string[] = []
-    const headers = token.header.map(h => getPlainText(h.tokens))
-    const separatorWidth = Math.min(terminalWidth - 1, 40)
-    const separator = '─'.repeat(separatorWidth)
-    // Small indent for wrapped lines (just 2 spaces)
-    const wrapIndent = '  '
-
-    token.rows.forEach((row, rowIndex) => {
-      if (rowIndex > 0) {
-        lines.push(separator)
-      }
-
-      row.forEach((cell, colIndex) => {
-        const label = headers[colIndex] || `Column ${colIndex + 1}`
-        // Clean value: trim, remove extra internal whitespace/newlines
-        const rawValue = formatCell(cell.tokens).trimEnd()
-        const value = rawValue.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim()
-
-        // Wrap value to fit terminal, accounting for label on first line
-        const firstLineWidth = terminalWidth - stringWidth(label) - 3
-        const subsequentLineWidth = terminalWidth - wrapIndent.length - 1
-
-        // Two-pass wrap: first line is narrower (label takes space),
-        // continuation lines get the full width minus indent.
-        const firstPassLines = wrapText(value, Math.max(firstLineWidth, 10))
-        const firstLine = firstPassLines[0] || ''
-
-        let wrappedValue: string[]
-        if (
-          firstPassLines.length <= 1 ||
-          subsequentLineWidth <= firstLineWidth
-        ) {
-          wrappedValue = firstPassLines
-        } else {
-          // Re-join remaining text and re-wrap to the wider continuation width
-          const remainingText = firstPassLines
-            .slice(1)
-            .map(l => l.trim())
-            .join(' ')
-          const rewrapped = wrapText(remainingText, subsequentLineWidth)
-          wrappedValue = [firstLine, ...rewrapped]
-        }
-
-        // First line: bold label + value
-        lines.push(
-          `${ANSI_BOLD_START}${label}:${ANSI_BOLD_END} ${wrappedValue[0] || ''}`,
-        )
-
-        // Subsequent lines with small indent (skip empty lines)
-        for (let i = 1; i < wrappedValue.length; i++) {
-          const line = wrappedValue[i]!
-          if (!line.trim()) continue
-          lines.push(`${wrapIndent}${line}`)
-        }
-      })
-    })
-
-    return lines.join('\n')
-  }
-
   // Choose format based on available width
   if (useVerticalFormat) {
-    return <Ansi>{renderVerticalFormat()}</Ansi>
+    return (
+      <VerticalTable
+        headers={token.header.map(h => getPlainText(h.tokens))}
+        rows={token.rows.map(row => row.map(cell => formatCell(cell.tokens)))}
+        terminalWidth={terminalWidth}
+      />
+    )
   }
 
   // Build the complete horizontal table as an array of strings
@@ -348,9 +292,84 @@ export function MarkdownTable({
   // If we're within SAFETY_MARGIN characters of the edge, use vertical format
   // to account for terminal resize race conditions.
   if (maxLineWidth > terminalWidth - SAFETY_MARGIN) {
-    return <Ansi>{renderVerticalFormat()}</Ansi>
+    return (
+      <VerticalTable
+        headers={token.header.map(h => getPlainText(h.tokens))}
+        rows={token.rows.map(row => row.map(cell => formatCell(cell.tokens)))}
+        terminalWidth={terminalWidth}
+      />
+    )
   }
 
   // Render as a single Ansi block to prevent Ink from wrapping mid-row
   return <Ansi>{tableLines.join('\n')}</Ansi>
+}
+
+// Vertical format (key-value pairs) for extra-narrow terminals
+function VerticalTable({
+  headers,
+  rows,
+  terminalWidth,
+}: {
+  headers: string[]
+  rows: string[][]
+  terminalWidth: number
+}): React.ReactNode {
+  const lines: string[] = []
+  const separatorWidth = Math.min(terminalWidth - 1, 40)
+  const separator = '─'.repeat(separatorWidth)
+  // Small indent for wrapped lines (just 2 spaces)
+  const wrapIndent = '  '
+
+  rows.forEach((row, rowIndex) => {
+    if (rowIndex > 0) {
+      lines.push(separator)
+    }
+
+    row.forEach((cell, colIndex) => {
+      const label = headers[colIndex] || `Column ${colIndex + 1}`
+      // Clean value: trim, remove extra internal whitespace/newlines
+      const rawValue = cell.trimEnd()
+      const value = rawValue.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim()
+
+      // Wrap value to fit terminal, accounting for label on first line
+      const firstLineWidth = terminalWidth - stringWidth(label) - 3
+      const subsequentLineWidth = terminalWidth - wrapIndent.length - 1
+
+      // Two-pass wrap: first line is narrower (label takes space),
+      // continuation lines get the full width minus indent.
+      const firstPassLines = wrapText(value, Math.max(firstLineWidth, 10))
+      const firstLine = firstPassLines[0] || ''
+
+      let wrappedValue: string[]
+      if (
+        firstPassLines.length <= 1 ||
+        subsequentLineWidth <= firstLineWidth
+      ) {
+        wrappedValue = firstPassLines
+      } else {
+        // Re-join remaining text and re-wrap to the wider continuation width
+        const remainingText = firstPassLines
+          .slice(1)
+          .map(l => l.trim())
+          .join(' ')
+        const rewrapped = wrapText(remainingText, subsequentLineWidth)
+        wrappedValue = [firstLine, ...rewrapped]
+      }
+
+      // First line: bold label + value
+      lines.push(
+        `${ANSI_BOLD_START}${label}:${ANSI_BOLD_END} ${wrappedValue[0] || ''}`,
+      )
+
+      // Subsequent lines with small indent (skip empty lines)
+      for (let i = 1; i < wrappedValue.length; i++) {
+        const line = wrappedValue[i]!
+        if (!line.trim()) continue
+        lines.push(`${wrapIndent}${line}`)
+      }
+    })
+  })
+
+  return <Ansi>{lines.join('\n')}</Ansi>
 }

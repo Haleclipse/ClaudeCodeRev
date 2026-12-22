@@ -138,30 +138,6 @@ export function LoopsDialog({
     }
   }
 
-  function renderLoop(loop: LoopEntry, index: number): React.ReactNode {
-    const isFocused = index === selected
-    if (loop.kind === 'cron') {
-      return (
-        <ListItem key={loop.id} isFocused={isFocused}>
-          <Text>
-            <Text bold>{loop.human}</Text>
-            <Text dimColor> · </Text>
-            {truncate(loop.prompt, MAX_ITEM_TEXT_LENGTH)}
-            <Text dimColor> · {loop.id}</Text>
-          </Text>
-        </ListItem>
-      )
-    }
-    return (
-      <ListItem key={loop.id} isFocused={isFocused}>
-        <Text>
-          until <Text bold>{truncate(loop.condition, MAX_ITEM_TEXT_LENGTH)}</Text>
-          <Text dimColor> · stop-hook</Text>
-        </Text>
-      </ListItem>
-    )
-  }
-
   function renderListGuide(): React.ReactNode {
     return (
       <Byline>
@@ -249,7 +225,9 @@ export function LoopsDialog({
       {loops.length === 0 ? (
         <Text dimColor>No active loops</Text>
       ) : (
-        loops.map(renderLoop)
+        loops.map((loop, index) => (
+          <LoopRow key={loop.id} loop={loop} focused={index === selected} />
+        ))
       )}
     </Box>
   )
@@ -276,5 +254,34 @@ export function LoopsDialog({
         {view === 'list' ? listBody : createBody}
       </Dialog>
     </Box>
+  )
+}
+
+function LoopRow({
+  loop,
+  focused,
+}: {
+  loop: LoopEntry
+  focused: boolean
+}): React.ReactNode {
+  if (loop.kind === 'cron') {
+    return (
+      <ListItem isFocused={focused}>
+        <Text>
+          <Text bold>{loop.human}</Text>
+          <Text dimColor> · </Text>
+          {truncate(loop.prompt, MAX_ITEM_TEXT_LENGTH)}
+          <Text dimColor> · {loop.id}</Text>
+        </Text>
+      </ListItem>
+    )
+  }
+  return (
+    <ListItem isFocused={focused}>
+      <Text>
+        until <Text bold>{truncate(loop.condition, MAX_ITEM_TEXT_LENGTH)}</Text>
+        <Text dimColor> · stop-hook</Text>
+      </Text>
+    </ListItem>
   )
 }

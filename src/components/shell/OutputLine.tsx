@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { OSC8_PREFIX } from '../../ink/screen.js'
 import { Ansi, Text } from '../../ink.js'
@@ -74,20 +74,24 @@ export function OutputLine({
   const { columns } = useTerminalSize()
   // Context-based expansion for latest user shell output (from ! commands)
   const expandShellOutput = useExpandShellOutput()
-  const inVirtualList = React.useContext(InVirtualListContext)
+  const inVirtualList = useContext(InVirtualListContext)
 
   // Show full output if verbose mode OR if this is the latest user shell output
   const shouldShowFull = verbose || expandShellOutput
 
-  const formattedContent = useMemo(() => {
-    const formatted = linkifyUrlsInText(tryJsonFormatContent(content))
+  const formatted = useMemo(
+    () => linkifyUrlsInText(tryJsonFormatContent(content)),
+    [content],
+  )
+
+  const formattedContent = (() => {
     if (shouldShowFull) {
       return stripUnderlineAnsi(formatted)
     }
     return stripUnderlineAnsi(
       renderTruncatedContent(formatted, columns, inVirtualList),
     )
-  }, [content, shouldShowFull, columns, inVirtualList])
+  })()
 
   const color = isError ? 'error' : isWarning ? 'warning' : undefined
 

@@ -184,34 +184,6 @@ export function Passes({ onDone }: Props): React.ReactNode {
     (a, b) => +b.isAvailable - +a.isAvailable,
   )
 
-  // ASCII art for tickets
-  const renderTicket = (pass: PassStatus) => {
-    const isRedeemed = !pass.isAvailable
-
-    if (isRedeemed) {
-      // Grayed out redeemed ticket with slashes
-      return (
-        <Box key={pass.passNumber} flexDirection="column" marginRight={1}>
-          <Text dimColor>{'┌─────────╱'}</Text>
-          <Text dimColor>{` ) CC ${TEARDROP_ASTERISK} ┊╱`}</Text>
-          <Text dimColor>{'└───────╱'}</Text>
-        </Box>
-      )
-    }
-
-    return (
-      <Box key={pass.passNumber} flexDirection="column" marginRight={1}>
-        <Text>{'┌──────────┐'}</Text>
-        <Text>
-          {' ) CC '}
-          <Text color="claude">{TEARDROP_ASTERISK}</Text>
-          {' ┊ ( '}
-        </Text>
-        <Text>{'└──────────┘'}</Text>
-      </Box>
-    )
-  }
-
   return (
     <Pane>
       <Box
@@ -224,7 +196,9 @@ export function Passes({ onDone }: Props): React.ReactNode {
         <Text color="permission">Guest passes · {availableCount} left</Text>
 
         <Box flexDirection="row" marginLeft={2}>
-          {sortedPasses.slice(0, 3).map(pass => renderTicket(pass))}
+          {sortedPasses.slice(0, 3).map(pass => (
+            <PassTicket key={pass.passNumber} pass={pass} />
+          ))}
         </Box>
 
         {referralLink && (
@@ -264,5 +238,31 @@ export function Passes({ onDone }: Props): React.ReactNode {
         </Box>
       </Box>
     </Pane>
+  )
+}
+
+// ASCII art for tickets
+function PassTicket({ pass }: { pass: PassStatus }): React.ReactNode {
+  if (!pass.isAvailable) {
+    // Grayed out redeemed ticket with slashes
+    return (
+      <Box flexDirection="column" marginRight={1}>
+        <Text dimColor>{'┌─────────╱'}</Text>
+        <Text dimColor>{` ) CC ${TEARDROP_ASTERISK} ┊╱`}</Text>
+        <Text dimColor>{'└───────╱'}</Text>
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="column" marginRight={1}>
+      <Text>{'┌──────────┐'}</Text>
+      <Text>
+        {' ) CC '}
+        <Text color="claude">{TEARDROP_ASTERISK}</Text>
+        {' ┊ ( '}
+      </Text>
+      <Text>{'└──────────┘'}</Text>
+    </Box>
   )
 }
