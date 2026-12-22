@@ -4,7 +4,7 @@
 
 import axios from 'axios'
 import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
-import { isWIFActive } from '../services/oauth/wifDetect.js'
+import { isWIFActive } from '../services/wif/wifDetect.js'
 import {
   getAnthropicApiKey,
   getClaudeAIOAuthTokens,
@@ -68,7 +68,7 @@ export async function getAuthHeadersAsync(): Promise<AuthHeaders> {
   if (!isClaudeAISubscriber() && !getAnthropicApiKey() && isWIFActive()) {
     try {
       const { getWIFTokenCache } = await import(
-        '../services/oauth/workloadIdentity.js'
+        '../services/wif/workloadIdentity.js'
       )
       const tokenCache = await getWIFTokenCache()
       if (tokenCache !== null) {

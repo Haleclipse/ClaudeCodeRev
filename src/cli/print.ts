@@ -382,7 +382,7 @@ import {
 } from 'src/utils/queryProfiler.js'
 import { asSessionId } from 'src/types/ids.js'
 import { jsonStringify } from '../utils/slowOperations.js'
-import { registerMainThreadAgentHooks } from '../utils/hooks/mainThreadAgentHooks.js'
+import { registerMainThreadAgentHooks } from '../utils/mainThreadAgentHooks.js'
 import { skillChangeDetector } from '../utils/skills/skillChangeDetector.js'
 import {
   getCommands,

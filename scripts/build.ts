@@ -222,9 +222,17 @@ const MACRO = {
   VERSION,
   FEEDBACK_CHANNEL: 'https://github.com/anthropics/claude-code/issues',
   BUILD_TIME: process.env.BUILD_TIME ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-  GIT_SHA:
-    process.env.GIT_SHA ??
-    Bun.spawnSync(['git', 'rev-parse', '--verify', 'HEAD'], { cwd: ROOT }).stdout.toString().trim(),
+  GIT_SHA: process.env.GIT_SHA ?? gitHead(),
+}
+
+// Bun.spawnSync throws when the git executable is missing; that case reads as
+// empty too, like building outside a git checkout.
+function gitHead(): string {
+  try {
+    return Bun.spawnSync(['git', 'rev-parse', '--verify', 'HEAD'], { cwd: ROOT }).stdout.toString().trim()
+  } catch {
+    return ''
+  }
 }
 
 // ---------------------------------------------------------------------------
