@@ -108,7 +108,8 @@ async function segmentedCommandPermissionResult(
           allSubcommands.push(sub.trim())
         }
       }
-      if (!(isCdNoop ? await isCdNoop(allSubcommands) : false)) {
+      const onlyNoopCds = isCdNoop ? await isCdNoop(allSubcommands) : false
+      if (!onlyNoopCds) {
         const decisionReason = {
           type: 'other' as const,
           reason:
