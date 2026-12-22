@@ -47,6 +47,7 @@ import setupVertex from './commands/setup-vertex/index.js'
 import review, { ultrareview } from './commands/review.js'
 import session from './commands/session/index.js'
 import share from './commands/share/index.js'
+import internalStubA from './commands/internal-stub-a/index.js'
 import skills from './commands/skills/index.js'
 import status from './commands/status/index.js'
 import tasks from './commands/tasks/index.js'
@@ -216,7 +217,6 @@ const usageReport: Command = {
 }
 import oauthRefresh from './commands/oauth-refresh/index.js'
 import debugToolCall from './commands/debug-tool-call/index.js'
-import internalStubA from './commands/internal-stub-a/index.js'
 import internalStubB from './commands/internal-stub-b/index.js'
 import { getSettingSourceName } from './utils/settings/constants.js'
 import {
@@ -260,6 +260,7 @@ export const INTERNAL_ONLY_COMMANDS = [
   resetLimitsNonInteractive,
   onboarding,
   share,
+  internalStubA,
   summary,
   antTrace,
   perfIssue,
@@ -267,7 +268,6 @@ export const INTERNAL_ONLY_COMMANDS = [
   env,
   oauthRefresh,
   debugToolCall,
-  internalStubA,
   internalStubB,
   agentsPlatform,
 ].filter(Boolean)
