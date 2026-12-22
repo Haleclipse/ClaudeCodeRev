@@ -26,6 +26,7 @@ import sharedManagedAgentsEvents from './claude-api/shared/managed-agents-events
 import sharedManagedAgentsOnboarding from './claude-api/shared/managed-agents-onboarding.md'
 import sharedManagedAgentsOverview from './claude-api/shared/managed-agents-overview.md'
 import sharedManagedAgentsTools from './claude-api/shared/managed-agents-tools.md'
+import sharedModelMigration from './claude-api/shared/model-migration.md'
 import sharedModels from './claude-api/shared/models.md'
 import sharedPromptCaching from './claude-api/shared/prompt-caching.md'
 import sharedToolUseConcepts from './claude-api/shared/tool-use-concepts.md'
@@ -54,11 +55,6 @@ export const SKILL_MODEL_VARS = {
 
 export const SKILL_PROMPT: string = skillPrompt
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const modelMigration: string | undefined =
-  require('./claude-api/shared/model-migration.md').default
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 export const SKILL_FILES: Record<string, string> = {
   'csharp/claude-api.md': csharpClaudeApi,
   'curl/examples.md': curlExamples,
@@ -84,6 +80,7 @@ export const SKILL_FILES: Record<string, string> = {
   'shared/managed-agents-onboarding.md': sharedManagedAgentsOnboarding,
   'shared/managed-agents-overview.md': sharedManagedAgentsOverview,
   'shared/managed-agents-tools.md': sharedManagedAgentsTools,
+  'shared/model-migration.md': sharedModelMigration,
   'shared/models.md': sharedModels,
   'shared/prompt-caching.md': sharedPromptCaching,
   'shared/tool-use-concepts.md': sharedToolUseConcepts,
@@ -93,5 +90,4 @@ export const SKILL_FILES: Record<string, string> = {
   'typescript/claude-api/streaming.md': typescriptClaudeApiStreaming,
   'typescript/claude-api/tool-use.md': typescriptClaudeApiToolUse,
   'typescript/managed-agents/README.md': typescriptManagedAgentsReadme,
-  ...(modelMigration ? { 'shared/model-migration.md': modelMigration } : {}),
 }
