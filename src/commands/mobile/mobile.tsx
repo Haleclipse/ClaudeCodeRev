@@ -25,25 +25,6 @@ const PLATFORMS: Record<Platform, { url: string }> = {
   },
 }
 
-function PlatformQRCode({
-  qrCode,
-  url,
-}: {
-  qrCode: string
-  url: string
-}): React.ReactNode {
-  const lines = qrCode.split('\n').filter(line => line.length > 0)
-
-  return (
-    <Box flexDirection="column">
-      {lines.map((line, i) => (
-        <Text key={i}>{line}</Text>
-      ))}
-      <Text dimColor>{url}</Text>
-    </Box>
-  )
-}
-
 function MobileQRCode({ onDone }: Props): React.ReactNode {
   const [qrCodes, setQrCodes] = useState<Record<Platform, string>>({
     ios: '',
@@ -109,6 +90,25 @@ function MobileQRCode({ onDone }: Props): React.ReactNode {
         </Text>
       </Box>
     </Pane>
+  )
+}
+
+function PlatformQRCode({
+  qrCode,
+  url,
+}: {
+  qrCode: string
+  url: string
+}): React.ReactNode {
+  const lines = qrCode.split('\n').filter(line => line.length > 0)
+
+  return (
+    <Box flexDirection="column">
+      {lines.map((line, i) => (
+        <Text key={i}>{line}</Text>
+      ))}
+      <Text dimColor>{url}</Text>
+    </Box>
   )
 }
 

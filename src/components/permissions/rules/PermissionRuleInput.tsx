@@ -29,17 +29,6 @@ export type PermissionRuleInputProps = {
   ruleBehavior: PermissionBehavior
 }
 
-function renderInputGuide(exitState: ExitState): React.ReactNode {
-  return exitState.pending ? (
-    <Text>Press {exitState.keyName} again to exit</Text>
-  ) : (
-    <Byline>
-      <KeyboardShortcutHint chord="enter" action="submit" />
-      <KeyboardShortcutHint chord="escape" action="cancel" />
-    </Byline>
-  )
-}
-
 export function PermissionRuleInput({
   onCancel,
   onSubmit,
@@ -103,5 +92,16 @@ export function PermissionRuleInput({
         </Box>
       </Box>
     </Dialog>
+  )
+}
+
+function renderInputGuide(exitState: ExitState): React.ReactNode {
+  return exitState.pending ? (
+    <Text>Press {exitState.keyName} again to exit</Text>
+  ) : (
+    <Byline>
+      <KeyboardShortcutHint chord="enter" action="submit" />
+      <KeyboardShortcutHint chord="escape" action="cancel" />
+    </Byline>
   )
 }
