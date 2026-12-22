@@ -79,7 +79,7 @@ export function useArrowKeyHistory(
   ) => void,
   currentInput: string,
   pastedContents: Record<number, PastedContent>,
-  setCursorOffset: ((offset: number) => void) | undefined,
+  setCursorOffset: (offset: number) => void,
   currentMode: HistoryMode,
 ): {
   historyIndex: number
@@ -128,7 +128,7 @@ export function useArrowKeyHistory(
       cursorToStart = false,
     ): void => {
       onSetInput(value, mode, contents)
-      setCursorOffset?.(cursorToStart ? 0 : value.length)
+      setCursorOffset(cursorToStart ? 0 : value.length)
     },
     [onSetInput, setCursorOffset],
   )

@@ -61,7 +61,7 @@ type Props = {
   result: string | null
   setResult: (result: string | null) => void
   setViewState: (state: ParentViewState) => void
-  onInstallComplete: () => void | Promise<void>
+  onInstallComplete?: () => void | Promise<void>
   onSearchModeChange: (isActive: boolean) => void
   targetPlugin?: string
 }
@@ -362,7 +362,9 @@ export function DiscoverPlugins({
     }
 
     if (successCount > 0) {
-      await onInstallComplete()
+      if (onInstallComplete) {
+        await onInstallComplete()
+      }
     }
 
     setParentViewState({ type: 'menu' })
@@ -396,7 +398,9 @@ export function DiscoverPlugins({
         return
       }
       setResult(result.message)
-      await onInstallComplete()
+      if (onInstallComplete) {
+        await onInstallComplete()
+      }
       setParentViewState({ type: 'menu' })
     } else {
       setIsInstalling(false)
@@ -594,7 +598,9 @@ export function DiscoverPlugins({
     const { plugin, pluginId, depNote } = viewState
     function finish(msg: string): void {
       setResult(msg)
-      void onInstallComplete()
+      if (onInstallComplete) {
+        void onInstallComplete()
+      }
       setParentViewState({ type: 'menu' })
     }
     return (
