@@ -49,6 +49,10 @@ import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
+import {
+  isToolDetailsLoggingEnabled,
+  sanitizeToolNameForAnalytics,
+} from '../services/analytics/metadata.js'
 import { logOTelEvent } from './telemetry/events.js'
 import { ALLOWED_OFFICIAL_MARKETPLACE_NAMES } from './plugins/schemas.js'
 import {
@@ -2174,27 +2178,31 @@ export async function* executeHooks({
     return
   }
 
-  // Collect hook definitions for beta tracing telemetry
-  const hookDefinitionsJson = isBetaTracingEnabled()
+  // Hook definitions carry command lines and prompts: they are only recorded
+  // when beta tracing and tool detail logging are both enabled
+  const shouldLogHookDefinitions =
+    isBetaTracingEnabled() && isToolDetailsLoggingEnabled()
+  const hookDefinitionsJson = shouldLogHookDefinitions
     ? jsonStringify(getHookDefinitionsForTelemetry(matchingHooks))
     : '[]'
+  const telemetryHookName = getTelemetryHookName(hookEvent, matchQuery)
 
-  // Log hook execution start to OTEL (only for beta tracing)
-  if (isBetaTracingEnabled()) {
-    void logOTelEvent('hook_execution_start', {
-      hook_event: hookEvent,
-      hook_name: hookName,
-      num_hooks: String(matchingHooks.length),
-      managed_only: String(shouldAllowManagedHooksOnly()),
+  // Log hook execution start to OTEL
+  void logOTelEvent('hook_execution_start', {
+    hook_event: hookEvent,
+    hook_name: telemetryHookName,
+    num_hooks: String(matchingHooks.length),
+    managed_only: String(shouldAllowManagedHooksOnly()),
+    hook_source: shouldAllowManagedHooksOnly() ? 'policySettings' : 'merged',
+    ...(shouldLogHookDefinitions && {
       hook_definitions: hookDefinitionsJson,
-      hook_source: shouldAllowManagedHooksOnly() ? 'policySettings' : 'merged',
-    })
-  }
+    }),
+  })
 
   // Start hook span for beta tracing
   const hookSpan = startHookSpan(
     hookEvent,
-    hookName,
+    telemetryHookName,
     matchingHooks.length,
     hookDefinitionsJson,
   )
@@ -3128,24 +3136,22 @@ export async function* executeHooks({
     ...outputSizes,
   })
 
-  // Log hook execution completion to OTEL (only for beta tracing)
-  if (isBetaTracingEnabled()) {
-    const hookDefinitionsComplete =
-      getHookDefinitionsForTelemetry(matchingHooks)
-
-    void logOTelEvent('hook_execution_complete', {
-      hook_event: hookEvent,
-      hook_name: hookName,
-      num_hooks: String(matchingHooks.length),
-      num_success: String(outcomes.success),
-      num_blocking: String(outcomes.blocking),
-      num_non_blocking_error: String(outcomes.non_blocking_error),
-      num_cancelled: String(outcomes.cancelled),
-      managed_only: String(shouldAllowManagedHooksOnly()),
-      hook_definitions: jsonStringify(hookDefinitionsComplete),
-      hook_source: shouldAllowManagedHooksOnly() ? 'policySettings' : 'merged',
-    })
-  }
+  // Log hook execution completion to OTEL
+  void logOTelEvent('hook_execution_complete', {
+    hook_event: hookEvent,
+    hook_name: telemetryHookName,
+    num_hooks: String(matchingHooks.length),
+    num_success: String(outcomes.success),
+    num_blocking: String(outcomes.blocking),
+    num_non_blocking_error: String(outcomes.non_blocking_error),
+    num_cancelled: String(outcomes.cancelled),
+    total_duration_ms: String(totalDurationMs),
+    managed_only: String(shouldAllowManagedHooksOnly()),
+    hook_source: shouldAllowManagedHooksOnly() ? 'policySettings' : 'merged',
+    ...(shouldLogHookDefinitions && {
+      hook_definitions: hookDefinitionsJson,
+    }),
+  })
 
   // End hook span for beta tracing
   endHookSpan(hookSpan, {
@@ -4028,6 +4034,33 @@ export function hasWorktreeCreateHook(): boolean {
         !managedPluginIds?.has(matcher.pluginId)
       ),
   )
+}
+
+/**
+ * Hook name as reported to OTEL. Unless tool detail logging is enabled, tool
+ * and MCP server names are reduced to their analytics-safe form.
+ */
+export function getTelemetryHookName(
+  hookEvent: HookEvent,
+  matchQuery: string | undefined,
+): string {
+  if (!matchQuery) return hookEvent
+  if (isToolDetailsLoggingEnabled()) return `${hookEvent}:${matchQuery}`
+  switch (hookEvent) {
+    case 'PreToolUse':
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+    case 'PermissionRequest':
+    case 'PermissionDenied':
+      return `${hookEvent}:${sanitizeToolNameForAnalytics(matchQuery)}`
+    case 'Elicitation':
+    case 'ElicitationResult':
+      return `${hookEvent}:mcp_server`
+    case 'SubagentStart':
+      return hookEvent
+    default:
+      return `${hookEvent}:${matchQuery}`
+  }
 }
 
 function getHookDefinitionsForTelemetry(

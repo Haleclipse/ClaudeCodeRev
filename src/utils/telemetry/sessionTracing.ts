@@ -20,7 +20,10 @@ import {
 } from '@opentelemetry/api'
 import { AsyncLocalStorage } from 'async_hooks'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
-import { isToolContentLoggingEnabled } from '../../services/analytics/metadata.js'
+import {
+  isToolContentLoggingEnabled,
+  isToolDetailsLoggingEnabled,
+} from '../../services/analytics/metadata.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { getTelemetryAttributes } from '../telemetryAttributes.js'
@@ -984,7 +987,8 @@ export async function executeInSpan<T>(
  * @param hookEvent The hook event type (e.g., 'PreToolUse', 'PostToolUse')
  * @param hookName The full hook name (e.g., 'PreToolUse:Write')
  * @param numHooks The number of hooks being executed
- * @param hookDefinitions JSON string of hook definitions for tracing
+ * @param hookDefinitions JSON string of hook definitions for tracing,
+ * recorded only when tool detail logging is enabled
  * @returns The span (or a dummy span if tracing is disabled)
  */
 export function startHookSpan(
@@ -1004,7 +1008,9 @@ export function startHookSpan(
     hook_event: hookEvent,
     hook_name: hookName,
     num_hooks: numHooks,
-    hook_definitions: hookDefinitions,
+    ...(isToolDetailsLoggingEnabled() && {
+      hook_definitions: hookDefinitions,
+    }),
   })
 
   const ctx = parentSpanCtx
