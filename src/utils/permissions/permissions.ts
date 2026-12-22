@@ -563,15 +563,16 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // auto. classifierApprovable safetyChecks (sensitive-file paths) fall
       // through to the classifier — the fast-paths below naturally don't fire
       // because the tool's own checkPermissions still returns 'ask'.
-      // Sandbox override asks (leaving the sandbox) are immune as well.
+      // Sandbox override asks (leaving the sandbox) go to the classifier, but
+      // not through the acceptEdits fast-path; without a way to prompt they are
+      // denied here like the safetyChecks above.
       const nonApprovableSafetyCheck = findSafetyCheckReason(
         result.decisionReason,
         reason => !reason.classifierApprovable,
       )
-      if (
-        nonApprovableSafetyCheck ||
+      const isSandboxOverride =
         result.decisionReason?.type === 'sandboxOverride'
-      ) {
+      if (nonApprovableSafetyCheck || isSandboxOverride) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',
@@ -583,7 +584,9 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             },
           }
         }
-        return result
+        if (nonApprovableSafetyCheck) {
+          return result
+        }
       }
       if (tool.requiresUserInteraction?.() && result.behavior === 'ask') {
         return result
@@ -633,8 +636,9 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // allow this action. This avoids expensive classifier API calls for safe
       // operations like file edits in the working directory.
       // Skip for Agent — its checkPermissions returns 'allow' for acceptEdits
-      // mode, which would silently bypass the classifier.
-      if (tool.name !== AGENT_TOOL_NAME) {
+      // mode, which would silently bypass the classifier. Sandbox override asks
+      // skip it as well.
+      if (tool.name !== AGENT_TOOL_NAME && !isSandboxOverride) {
         try {
           const parsedInput = tool.inputSchema.parse(input)
           const acceptEditsResult = await tool.checkPermissions(parsedInput, {
