@@ -397,13 +397,20 @@ function getSimpleToneAndStyleSection(): string {
   return [`# Tone and style`, ...prependBullets(items)].join(`\n`)
 }
 
+export function isSimpleSystemPrompt(): boolean {
+  return (
+    isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT)
+  )
+}
+
 export async function getSystemPrompt(
   tools: Tools,
   model: string,
   additionalWorkingDirectories?: string[],
   opts?: { excludeDynamicSections?: boolean },
 ): Promise<string[]> {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) {
+  if (isSimpleSystemPrompt()) {
     return [
       opts?.excludeDynamicSections
         ? "You are Claude Code, Anthropic's official CLI for Claude."
@@ -459,13 +466,6 @@ export async function getSystemPrompt(
     systemPromptSection(
       'summarize_tool_results',
       () => SUMMARIZE_TOOL_RESULTS_SECTION,
-    ),
-    // Numeric length anchors — research shows ~1.2% output token reduction vs
-    // qualitative "be concise".
-    systemPromptSection(
-      'numeric_length_anchors',
-      () =>
-        'Length limits: keep text between tool calls to \u226425 words. Keep final responses to \u2264100 words unless the task requires more detail.',
     ),
     ...(feature('TOKEN_BUDGET')
       ? [

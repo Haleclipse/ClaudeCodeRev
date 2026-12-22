@@ -4,7 +4,10 @@ import type {
   BetaToolUnion,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import { createHash } from 'crypto'
-import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from 'src/constants/prompts.js'
+import {
+  isSimpleSystemPrompt,
+  SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
+} from 'src/constants/prompts.js'
 import { getSystemContext, getUserContext } from 'src/context.js'
 import { isAnalyticsDisabled } from 'src/services/analytics/config.js'
 import {
@@ -123,6 +126,16 @@ function filterSwarmFieldsFromSchema(
   return omitSchemaProperties(schema, SWARM_FIELDS_BY_TOOL[toolName] ?? [])
 }
 
+async function getToolDescriptionForAPI(
+  tool: Tool,
+  options: Parameters<Tool['prompt']>[0],
+): Promise<string> {
+  if (!isSimpleSystemPrompt()) return tool.prompt(options)
+  if (tool.searchHint) return tool.searchHint
+  const prompt = await tool.prompt(options)
+  return prompt.split('\n\n', 1)[0]!.trim() || prompt
+}
+
 export async function toolToAPISchema(
   tool: Tool,
   options: {
@@ -175,12 +188,7 @@ export async function toolToAPISchema(
 
     base = {
       name: tool.name,
-      description: await tool.prompt({
-        getToolPermissionContext: options.getToolPermissionContext,
-        tools: options.tools,
-        agents: options.agents,
-        allowedAgentTypes: options.allowedAgentTypes,
-      }),
+      description: await getToolDescriptionForAPI(tool, options),
       input_schema,
     }
 
