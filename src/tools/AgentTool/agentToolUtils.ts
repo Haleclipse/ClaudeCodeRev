@@ -674,6 +674,55 @@ export async function runAsyncAgentLifecycle({
 }): Promise<void> {
   let stopSummarization: (() => void) | undefined
   const agentMessages: MessageType[] = []
+  const stallTimeoutMs =
+    parseInt(process.env.CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS || '', 10) ||
+    600_000
+  let stallTimer: ReturnType<typeof setTimeout> | null = null
+  let lastMessageType = 'none'
+  // Set by whichever of the stall watchdog and the stream finishes the task
+  let settled = false
+  const clearStallTimer = () => {
+    if (stallTimer !== null) {
+      clearTimeout(stallTimer)
+      stallTimer = null
+    }
+  }
+  // Fail the agent if the stream yields nothing for stallTimeoutMs
+  const resetStallTimer = () => {
+    clearStallTimer()
+    stallTimer = setTimeout(() => {
+      stallTimer = null
+      if (settled) return
+      settled = true
+      logForDebugging(
+        `[AsyncAgent ${taskId}] stall watchdog fired after ${stallTimeoutMs}ms with no progress (last message: ${lastMessageType}); aborting`,
+        { level: 'error' },
+      )
+      logEvent('tengu_async_agent_stall_timeout', {
+        agent_type:
+          metadata.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        stall_ms: stallTimeoutMs,
+        last_message_type:
+          lastMessageType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        message_count: agentMessages.length,
+      })
+      abortController.abort()
+      stopSummarization?.()
+      const msg = `Agent stalled: no progress for ${stallTimeoutMs / 1000}s (stream watchdog did not recover)`
+      failAsyncAgent(taskId, msg, taskRegistry)
+      enqueueAgentNotification({
+        taskId,
+        description,
+        status: 'failed',
+        error: msg,
+        taskRegistry,
+        abortSpeculation: toolUseContext.abortSpeculation,
+        toolUseId: toolUseContext.toolUseId,
+        finalMessage: extractPartialResult(agentMessages),
+      })
+    }, stallTimeoutMs)
+    stallTimer.unref?.()
+  }
   try {
     const tracker = createProgressTracker()
     const resolveActivity = createActivityDescriptionResolver(
@@ -690,7 +739,10 @@ export async function runAsyncAgentLifecycle({
           stopSummarization = stop
         }
       : undefined
+    resetStallTimer()
     for await (const message of makeStream(onCacheSafeParams)) {
+      lastMessageType = message.type
+      resetStallTimer()
       agentMessages.push(message)
       // Append immediately when UI holds the task (retain). Bootstrap reads
       // disk in parallel and UUID-merges the prefix — disk-write-before-yield
@@ -724,6 +776,9 @@ export async function runAsyncAgentLifecycle({
       }
     }
 
+    clearStallTimer()
+    if (settled) return
+    settled = true
     stopSummarization?.()
 
     const agentResult = finalizeAgentTool(agentMessages, taskId, metadata)
@@ -769,6 +824,9 @@ export async function runAsyncAgentLifecycle({
       ...worktreeResult,
     })
   } catch (error) {
+    clearStallTimer()
+    if (settled) return
+    settled = true
     stopSummarization?.()
     if (error instanceof AbortError) {
       // killAsyncAgent is a no-op if TaskStop already set status='killed' —
@@ -816,6 +874,7 @@ export async function runAsyncAgentLifecycle({
       ...worktreeResult,
     })
   } finally {
+    clearStallTimer()
     clearInvokedSkillsForAgent(agentIdForCleanup)
     clearDumpState(agentIdForCleanup)
   }
