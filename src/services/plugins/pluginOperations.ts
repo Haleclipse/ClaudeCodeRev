@@ -424,7 +424,7 @@ export async function installPluginOp(
             result.dep,
             result.ranges,
             result.why,
-            result.installed,
+            (result as { installed?: string }).installed,
           ),
         }
       }

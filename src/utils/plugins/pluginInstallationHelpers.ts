@@ -805,14 +805,14 @@ export async function installResolvedPlugin({
       if (!result.ok) {
         if (isForced) {
           logForDebugging(
-            result.reason === 'range-conflict'
-              ? `installResolvedPlugin: force-included ${id} has disjoint pinner ranges ${result.ranges.join(', ')}; skipping (pinner stays demoted)`
-              : `installResolvedPlugin: force-included ${id} has no tag satisfying ${result.range}; skipping (pinner stays demoted)`,
+            (result as { reason: string }).reason === 'range-conflict'
+              ? `installResolvedPlugin: force-included ${id} has disjoint pinner ranges ${(result as { ranges: string[] }).ranges.join(', ')}; skipping (pinner stays demoted)`
+              : `installResolvedPlugin: force-included ${id} has no tag satisfying ${(result as { range: string }).range}; skipping (pinner stays demoted)`,
           )
           continue
         }
         rollbackEnabledPlugins()
-        return result
+        return result as Extract<InstallCoreResult, { ok: false }>
       }
       if (id === pluginId) rootDependencies = result.dependencies
     }
@@ -839,7 +839,7 @@ export async function installResolvedPlugin({
           reason: 'range-conflict',
           dep,
           ranges,
-          why: merged.reason,
+          why: (merged as Extract<typeof merged, { ok: false }>).reason,
         }
       }
       const installed = installedVersions.get(dep)
@@ -916,12 +916,12 @@ export async function installResolvedPlugin({
         if (!result.ok) {
           if (isForced) {
             logForDebugging(
-              `installResolvedPlugin: force-included ${id} ${result.reason}; skipping (pinner stays demoted)`,
+              `installResolvedPlugin: force-included ${id} ${(result as { reason: string }).reason}; skipping (pinner stays demoted)`,
             )
             continue
           }
           rollbackEnabledPlugins()
-          return result
+          return result as Extract<InstallCoreResult, { ok: false }>
         }
       }
     }
@@ -1044,7 +1044,7 @@ export async function installPluginFromMarketplace({
               result.dep,
               result.ranges,
               result.why,
-              result.installed,
+              (result as { installed?: string }).installed,
             ),
           }
         }
