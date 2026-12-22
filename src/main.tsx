@@ -3850,6 +3850,8 @@ async function run(): Promise<CommanderCommand> {
         agentNameRegistry: new Map(),
         agentTypesInvokedThisSession: new Set(),
         verbose: verbose ?? getGlobalConfig().verbose ?? false,
+        showMessageTimestamps:
+          getGlobalConfig().showMessageTimestamps ?? false,
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
         isBriefOnly: initialIsBriefOnly,
