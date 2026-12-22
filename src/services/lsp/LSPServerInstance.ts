@@ -405,9 +405,14 @@ export function createLSPServerInstance(
       }
     }
 
-    // All retries failed or non-retryable error
-    const requestError = new Error(
-      `LSP request '${method}' failed for server '${name}': ${lastAttemptError?.message ?? 'unknown error'}`,
+    // All retries failed or non-retryable error. The original error is kept as
+    // `cause`, and its JSON-RPC error code is copied to `code`.
+    const requestError = Object.assign(
+      new Error(
+        `LSP request '${method}' failed for server '${name}': ${lastAttemptError?.message ?? 'unknown error'}`,
+        { cause: lastAttemptError },
+      ),
+      { code: (lastAttemptError as { code?: number } | undefined)?.code },
     )
     logError(requestError)
     throw requestError

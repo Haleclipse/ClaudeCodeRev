@@ -30,6 +30,8 @@ export type LSPServerManager = {
   ): Promise<T | undefined>
   /** Get all running server instances */
   getAllServers(): Map<string, LSPServerInstance>
+  /** List the registered file extensions in sorted order */
+  getSupportedExtensions(): string[]
   /** Synchronize file open to LSP server (sends didOpen notification) */
   openFile(filePath: string, content: string): Promise<void>
   /** Synchronize file change to LSP server (sends didChange notification) */
@@ -278,6 +280,10 @@ export function createLSPServerManager(): LSPServerManager {
     return servers
   }
 
+  function getSupportedExtensions(): string[] {
+    return Array.from(extensionMap.keys()).sort()
+  }
+
   async function openFile(filePath: string, content: string): Promise<void> {
     const server = await ensureServerStarted(filePath)
     if (!server) return
@@ -429,6 +435,7 @@ export function createLSPServerManager(): LSPServerManager {
     ensureServerStarted,
     sendRequest,
     getAllServers,
+    getSupportedExtensions,
     openFile,
     changeFile,
     saveFile,
