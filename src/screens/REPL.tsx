@@ -429,6 +429,8 @@ import {
   updateSessionName,
   updateSessionActivity,
 } from '../utils/concurrentSessions.js'
+// Imported for its module initialization only.
+import '../routines/loadRoutines.js'
 import {
   isInProcessTeammateTask,
   type InProcessTeammateTaskState,
