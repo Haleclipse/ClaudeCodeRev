@@ -821,7 +821,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .optional()
         .describe(
           '@internal When false, the session recap (shown when you return after being away for 5+ minutes) is disabled. ' +
-            'When absent or true, recap is enabled. Hidden from public SDK types until external launch; mirrors voiceHandsfree pattern above.',
+            'When absent or true, recap is enabled. Hidden from public SDK types until external launch.',
         ),
       showClearContextOnPlanAccept: z
         .boolean()
@@ -940,10 +940,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
             ),
         })
         .optional()
-        .describe(
-          '@internal Voice handsfree settings; behavior gated at read sites by feature(VOICE_HANDSFREE). ' +
-            'Hidden from public SDK types until external launch; see TODO on voiceEnabled in entitlements.ts.',
-        ),
+        .describe('Voice mode settings (hold-to-talk / tap-to-toggle dictation)'),
       // Teams/Enterprise opt-IN for channel notifications. Default OFF.
       // MCP servers that declare the claude/channel capability can push
       // inbound messages into the conversation; for managed orgs this only
