@@ -567,6 +567,7 @@ function NewMessagesPill({
       justifyContent="center"
     >
       <Box
+        noSelect
         onClick={onClick}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}

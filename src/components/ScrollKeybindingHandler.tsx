@@ -17,6 +17,11 @@ import {
   usePreDispatch,
 } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
+import {
+  getSessionsSinceLastShown,
+  recordTipShown,
+} from '../services/tips/tipHistory.js'
+import { getGlobalConfig } from '../utils/config.js'
 import { logForDebugging } from '../utils/debug.js'
 import { countGraphemes } from '../utils/intl.js'
 import { useInputSelection } from './PromptInput/inputSelectionContext.js'
@@ -354,6 +359,11 @@ const AUTOSCROLL_INTERVAL_MS = 50
 // event restarts the count via check()→start().
 const AUTOSCROLL_MAX_TICKS = 200 // 10s @ 50ms
 
+const AUTO_COPY_HINT_ID = 'auto-copy-config-hint'
+// Startups between two sessions that show the hint
+const AUTO_COPY_HINT_SESSION_INTERVAL = 10
+const AUTO_COPY_HINT_MAX_PER_SESSION = 5
+
 /**
  * Keyboard scroll navigation for the fullscreen layout's message scroll box.
  * PgUp/PgDn scroll by half-viewport. Mouse wheel scrolls by a few lines.
@@ -376,9 +386,12 @@ export function ScrollKeybindingHandler({
   // raw-mode-enable time) has resolved by then — initializing in useRef()
   // would read getWheelBase() before the probe reply arrives over SSH.
   const wheelAccel = useRef<WheelAccelState | null>(null)
+  // Times the auto-copy hint was appended in this session; -1 until the first
+  // toast that could carry it
+  const autoCopyHintCountRef = useRef(-1)
   useScrollArrowsHint(addNotification)
 
-  function showCopiedToast(text: string): void {
+  function showCopiedToast(text: string, isAutoCopy = false): void {
     // getClipboardPath reads env synchronously — predicts what setClipboard
     // did (native pbcopy / tmux load-buffer / raw OSC 52) so we can tell
     // the user whether paste will Just Work or needs prefix+].
@@ -397,12 +410,35 @@ export function ScrollKeybindingHandler({
         msg = `sent ${n} ${unit} via OSC 52 · check terminal clipboard settings if paste fails`
         break
     }
+    let timeoutMs = path === 'native' ? 2000 : 4000
+    if (
+      isAutoCopy &&
+      path === 'native' &&
+      getGlobalConfig().copyOnSelect === undefined
+    ) {
+      if (autoCopyHintCountRef.current === -1) {
+        if (
+          getSessionsSinceLastShown(AUTO_COPY_HINT_ID) >=
+          AUTO_COPY_HINT_SESSION_INTERVAL
+        ) {
+          recordTipShown(AUTO_COPY_HINT_ID)
+          autoCopyHintCountRef.current = 0
+        } else {
+          autoCopyHintCountRef.current = AUTO_COPY_HINT_MAX_PER_SESSION
+        }
+      }
+      if (autoCopyHintCountRef.current < AUTO_COPY_HINT_MAX_PER_SESSION) {
+        autoCopyHintCountRef.current++
+        msg += ' · disable auto-copy in /config'
+        timeoutMs = 4000
+      }
+    }
     addNotification({
       key: 'selection-copied',
       text: msg,
       color: 'suggestion',
       priority: 'immediate',
-      timeoutMs: path === 'native' ? 2000 : 4000,
+      timeoutMs,
     })
   }
 
@@ -711,7 +747,7 @@ export function ScrollKeybindingHandler({
   )
 
   useDragToScroll(scrollRef, selection, isEnabled, onScroll)
-  useCopyOnSelect(selection, isEnabled, showCopiedToast)
+  useCopyOnSelect(selection, isEnabled, text => showCopiedToast(text, true))
   useSelectionBgColor(selection)
 
   return null
