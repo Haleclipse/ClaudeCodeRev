@@ -2,6 +2,7 @@ import { open, readFile, stat } from 'fs/promises'
 import {
   applyEdits,
   modify,
+  type ParseError,
   parse as parseJsonc,
 } from 'jsonc-parser/lib/esm/main.js'
 import { stripBOM } from './jsonRead.js'
@@ -223,6 +224,47 @@ export async function readJSONLFile<T>(filePath: string): Promise<T[]> {
     return parseJSONL<T>(buf.subarray(newlineIndex + 1, totalRead))
   }
   return parseJSONL<T>(buf.subarray(0, totalRead))
+}
+
+/**
+ * Set a top-level key in the text of a JSONC object, keeping its comments.
+ * Returns the content as is when it does not parse as an object.
+ */
+export function setJSONCObjectKey(
+  content: string,
+  key: string,
+  value: unknown,
+): string {
+  // If the content is empty or whitespace, create a new JSON file
+  if (!content || content.trim() === '') {
+    return jsonStringify({ [key]: value }, null, 4)
+  }
+
+  // Strip BOM before parsing - PowerShell 5.x adds BOM to UTF-8 files
+  const cleanContent = stripBOM(content)
+
+  try {
+    const errors: ParseError[] = []
+    const parsedContent = parseJsonc(cleanContent, errors)
+    if (
+      errors.length > 0 ||
+      parsedContent === null ||
+      typeof parsedContent !== 'object' ||
+      Array.isArray(parsedContent)
+    ) {
+      return content
+    }
+
+    const edits = modify(cleanContent, [key], value, {
+      formattingOptions: { insertSpaces: true, tabSize: 4 },
+    })
+    if (!edits || edits.length === 0) return cleanContent
+
+    return applyEdits(cleanContent, edits)
+  } catch (e) {
+    logError(e)
+    return content
+  }
 }
 
 export function addItemToJSONCArray(content: string, newItem: unknown): string {

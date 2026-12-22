@@ -24,7 +24,11 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
 import { isFsInaccessible } from '../../utils/errors.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
-import { addItemToJSONCArray, safeParseJSONC } from '../../utils/json.js'
+import {
+  addItemToJSONCArray,
+  safeParseJSONC,
+  setJSONCObjectKey,
+} from '../../utils/json.js'
 import { logError } from '../../utils/log.js'
 import { getMacOSMajorVersion, getPlatform } from '../../utils/platform.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
@@ -39,6 +43,10 @@ const NATIVE_CSIU_TERMINALS: Record<string, string> = {
   WezTerm: 'WezTerm',
   WarpTerminal: 'Warp',
 }
+
+const VSCODE_SCROLL_SENSITIVITY_KEY =
+  'terminal.integrated.mouseWheelScrollSensitivity'
+const VSCODE_SCROLL_SENSITIVITY = 3
 
 /**
  * Detect if we're running in a VSCode Remote SSH session.
@@ -111,12 +119,15 @@ export async function setupTerminal(theme: ThemeName): Promise<string> {
       break
     case 'vscode':
       result = await installBindingsForVSCodeTerminal('VSCode', theme)
+      result += await configureVSCodeScrollSensitivity('VSCode', theme)
       break
     case 'cursor':
       result = await installBindingsForVSCodeTerminal('Cursor', theme)
+      result += await configureVSCodeScrollSensitivity('Cursor', theme)
       break
     case 'windsurf':
       result = await installBindingsForVSCodeTerminal('Windsurf', theme)
+      result += await configureVSCodeScrollSensitivity('Windsurf', theme)
       break
     case 'alacritty':
       result = await installBindingsForAlacritty(theme)
@@ -219,6 +230,109 @@ ${chalk.dim('Note: iTerm2, WezTerm, Ghostty, Kitty, and Warp support Shift+Enter
   const result = await setupTerminal(context.options.theme)
   onDone(result)
   return null
+}
+
+function getVSCodeUserDir(editor: 'VSCode' | 'Cursor' | 'Windsurf'): string {
+  const editorDir = editor === 'VSCode' ? 'Code' : editor
+  return join(
+    homedir(),
+    platform() === 'win32'
+      ? join('AppData', 'Roaming', editorDir, 'User')
+      : platform() === 'darwin'
+        ? join('Library', 'Application Support', editorDir, 'User')
+        : join('.config', editorDir, 'User'),
+  )
+}
+
+/**
+ * Add the terminal mouse wheel sensitivity setting to the editor's user
+ * settings.json, leaving an existing value alone. Returns the text to append to
+ * the setup message.
+ */
+async function configureVSCodeScrollSensitivity(
+  editor: 'VSCode' | 'Cursor' | 'Windsurf',
+  theme: ThemeName,
+): Promise<string> {
+  const manualHint = chalk.dim(
+    `For smoother scrolling, set "${VSCODE_SCROLL_SENSITIVITY_KEY}": ${VSCODE_SCROLL_SENSITIVITY} in ${editor} settings.`,
+  )
+  // Same as for keybindings: the settings file is on the local machine
+  if (isVSCodeRemoteSSH()) return `${manualHint}${EOL}`
+
+  const settingsPath = join(getVSCodeUserDir(editor), 'settings.json')
+
+  try {
+    let content = '{}'
+    let fileExists = false
+    try {
+      content = await readFile(settingsPath, { encoding: 'utf-8' })
+      fileExists = true
+    } catch (e: unknown) {
+      if (!isFsInaccessible(e)) throw e
+    }
+
+    const settings = safeParseJSONC(content)
+    if (
+      settings === null ||
+      typeof settings !== 'object' ||
+      Array.isArray(settings)
+    ) {
+      return `${color(
+        'warning',
+        theme,
+      )(
+        `${editor} settings.json isn't a JSON object; not modifying it.`,
+      )}${EOL}${manualHint}${EOL}`
+    }
+    if (VSCODE_SCROLL_SENSITIVITY_KEY in settings) {
+      return `${color(
+        'success',
+        theme,
+      )(
+        `${editor} ${VSCODE_SCROLL_SENSITIVITY_KEY} already set; leaving as-is`,
+      )}${EOL}${chalk.dim(`See ${formatPathLink(settingsPath)}`)}${EOL}`
+    }
+
+    const updatedContent = setJSONCObjectKey(
+      content,
+      VSCODE_SCROLL_SENSITIVITY_KEY,
+      VSCODE_SCROLL_SENSITIVITY,
+    )
+    if (updatedContent === content) {
+      return `${color(
+        'warning',
+        theme,
+      )(`Couldn't update ${editor} settings.json.`)}${EOL}${manualHint}${EOL}`
+    }
+
+    if (fileExists) {
+      const backupPath = `${settingsPath}.${randomBytes(4).toString('hex')}.bak`
+      try {
+        await copyFile(settingsPath, backupPath)
+      } catch {
+        return `${color(
+          'warning',
+          theme,
+        )(
+          `Couldn't back up ${editor} settings.json; not modifying it.`,
+        )}${EOL}${manualHint}${EOL}`
+      }
+    }
+
+    await writeFile(settingsPath, updatedContent, { encoding: 'utf-8' })
+    return `${color(
+      'success',
+      theme,
+    )(
+      `Set ${editor} terminal scroll sensitivity to ${VSCODE_SCROLL_SENSITIVITY}`,
+    )}${EOL}${chalk.dim(`See ${formatPathLink(settingsPath)}`)}${EOL}`
+  } catch (error) {
+    logError(error)
+    return `${color(
+      'warning',
+      theme,
+    )(`Couldn't update ${editor} settings.json.`)}${EOL}${manualHint}${EOL}`
+  }
 }
 
 type VSCodeKeybinding = {
