@@ -30,8 +30,7 @@ import {
 } from './shellConfig.js'
 import { jsonParse } from './slowOperations.js'
 
-const GCS_BUCKET_URL =
-  'https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases'
+const GCS_BUCKET_URL = 'https://downloads.claude.ai/claude-code-releases'
 
 class AutoUpdaterError extends ClaudeError {}
 
