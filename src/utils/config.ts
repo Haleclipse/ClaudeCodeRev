@@ -207,6 +207,10 @@ export type GlobalConfig = {
   changelogLastFetched?: number
   // @deprecated - Migrated to ~/.claude/cache/changelog.md. Keep for migration support.
   cachedChangelog?: string
+  // Issues the closed-issue notice has already covered, and when it last checked
+  // (see utils/closedIssues.ts).
+  closedIssuesAcknowledged?: number[]
+  closedIssuesLastChecked?: number
   mcpServers?: Record<string, McpServerConfig>
   // claude.ai MCP connectors that have successfully connected at least once.
   // Used to gate "connector unavailable" / "needs auth" startup notifications:
