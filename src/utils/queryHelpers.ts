@@ -449,49 +449,49 @@ export function extractReadFilesFromMessages(
       Array.isArray(message.message.content)
     ) {
       for (const content of message.message.content) {
-        if (
-          content.type === 'tool_use' &&
-          content.name === FILE_READ_TOOL_NAME
-        ) {
-          // Extract file_path from the tool use input
-          const input = content.input as FileReadInput | undefined
-          // Ranged reads are not added to the cache.
-          if (
-            input?.file_path &&
-            input?.offset === undefined &&
-            input?.limit === undefined
-          ) {
-            // Normalize to absolute path for consistent cache lookups
-            const absolutePath = expandPath(input.file_path, cwd)
-            fileReadToolUseIds.set(content.id, absolutePath)
+        if (content.type !== 'tool_use') continue
+        // Transcripts can carry malformed inputs; one bad call is skipped
+        // without dropping the rest.
+        try {
+          if (content.name === FILE_READ_TOOL_NAME) {
+            // Extract file_path from the tool use input
+            const input = content.input as FileReadInput | undefined
+            // Ranged reads are not added to the cache.
+            if (
+              typeof input?.file_path === 'string' &&
+              input.offset === undefined &&
+              input.limit === undefined
+            ) {
+              // Normalize to absolute path for consistent cache lookups
+              fileReadToolUseIds.set(content.id, expandPath(input.file_path, cwd))
+            }
+          } else if (content.name === FILE_WRITE_TOOL_NAME) {
+            // Extract file_path and content from the Write tool use input
+            const input = content.input as
+              | { file_path?: string; content?: string }
+              | undefined
+            if (
+              typeof input?.file_path === 'string' &&
+              typeof input.content === 'string'
+            ) {
+              // Normalize to absolute path for consistent cache lookups
+              fileWriteToolUseIds.set(content.id, {
+                filePath: expandPath(input.file_path, cwd),
+                content: input.content,
+              })
+            }
+          } else if (content.name === FILE_EDIT_TOOL_NAME) {
+            // Edit's input has old_string/new_string, not the resulting content.
+            // Track the path so the second pass can read current disk state.
+            const input = content.input as { file_path?: string } | undefined
+            if (typeof input?.file_path === 'string') {
+              fileEditToolUseIds.set(content.id, expandPath(input.file_path, cwd))
+            }
           }
-        } else if (
-          content.type === 'tool_use' &&
-          content.name === FILE_WRITE_TOOL_NAME
-        ) {
-          // Extract file_path and content from the Write tool use input
-          const input = content.input as
-            | { file_path?: string; content?: string }
-            | undefined
-          if (input?.file_path && input?.content) {
-            // Normalize to absolute path for consistent cache lookups
-            const absolutePath = expandPath(input.file_path, cwd)
-            fileWriteToolUseIds.set(content.id, {
-              filePath: absolutePath,
-              content: input.content,
-            })
-          }
-        } else if (
-          content.type === 'tool_use' &&
-          content.name === FILE_EDIT_TOOL_NAME
-        ) {
-          // Edit's input has old_string/new_string, not the resulting content.
-          // Track the path so the second pass can read current disk state.
-          const input = content.input as { file_path?: string } | undefined
-          if (input?.file_path) {
-            const absolutePath = expandPath(input.file_path, cwd)
-            fileEditToolUseIds.set(content.id, absolutePath)
-          }
+        } catch (error) {
+          logForDebugging(
+            `extractReadFilesFromMessages: skipping malformed ${content.name} tool_use: ${error}`,
+          )
         }
       }
     }
@@ -506,6 +506,7 @@ export function extractReadFilesFromMessages(
           const readFilePath = fileReadToolUseIds.get(content.tool_use_id)
           if (
             readFilePath &&
+            content.is_error !== true &&
             typeof content.content === 'string' &&
             // Dedup stubs contain no file content — the earlier real Read
             // already cached it. Chronological last-wins would otherwise
@@ -545,7 +546,11 @@ export function extractReadFilesFromMessages(
 
           // Handle Write tool results - use content from the tool input
           const writeToolData = fileWriteToolUseIds.get(content.tool_use_id)
-          if (writeToolData && message.timestamp) {
+          if (
+            writeToolData &&
+            content.is_error !== true &&
+            message.timestamp
+          ) {
             const timestamp = new Date(message.timestamp).getTime()
             cache.set(writeToolData.filePath, {
               content: writeToolData.content,
