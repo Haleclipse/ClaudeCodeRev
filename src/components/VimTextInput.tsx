@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { useClipboardImageHint } from '../hooks/useClipboardImageHint.js'
 import { useVimInput } from '../hooks/useVimInput.js'
 import { invertText } from '../ink/colorize.js'
@@ -52,7 +52,7 @@ export default function VimTextInput(props: Props): React.ReactNode {
 
   const { mode, setMode } = vimInputState
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (props.initialMode && props.initialMode !== mode) {
       setMode(props.initialMode)
     }
