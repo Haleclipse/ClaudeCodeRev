@@ -1,6 +1,6 @@
 import { registerBundledSkill } from '../bundledSkills.js'
 
-const LESS_PERMISSION_PROMPTS_PROMPT = `# Less Permission Prompts
+const FEWER_PERMISSION_PROMPTS_PROMPT = `# Fewer Permission Prompts
 
 Look through my transcripts' MCP and bash tool calls, and based on those, make a prioritized list of patterns that I should add to my permission allowlist to reduce permission prompts. Focus on read-only commands.
 
@@ -65,14 +65,14 @@ Then, add these to the project \`.claude/settings.json\` under \`permissions.all
 Do not add anything to \`permissions.deny\` or \`permissions.ask\`. Do not touch any other settings field.
 `
 
-export function registerLessPermissionPromptsSkill(): void {
+export function registerFewerPermissionPromptsSkill(): void {
   registerBundledSkill({
-    name: 'less-permission-prompts',
+    name: 'fewer-permission-prompts',
     description:
       'Scan your transcripts for common read-only Bash and MCP tool calls, then add a prioritized allowlist to project .claude/settings.json to reduce permission prompts.',
     userInvocable: true,
     async getPromptForCommand(args) {
-      let prompt = LESS_PERMISSION_PROMPTS_PROMPT
+      let prompt = FEWER_PERMISSION_PROMPTS_PROMPT
       if (args) {
         prompt += `\n\n## Additional instructions from the user\n\n${args}`
       }
