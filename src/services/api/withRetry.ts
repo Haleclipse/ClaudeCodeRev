@@ -94,9 +94,10 @@ const FOREGROUND_529_RETRY_SOURCES = new Set<QuerySource>([
 
 function shouldRetry529(querySource: QuerySource | undefined): boolean {
   // undefined → retry (conservative for untagged call paths)
-  return (
-    querySource === undefined || FOREGROUND_529_RETRY_SOURCES.has(querySource)
-  )
+  if (querySource === undefined) return true
+  // every agent source, including ones not listed above
+  if (querySource.startsWith('agent:')) return true
+  return FOREGROUND_529_RETRY_SOURCES.has(querySource)
 }
 
 // CLAUDE_CODE_UNATTENDED_RETRY: for unattended sessions (ant-only). Retries 429/529
