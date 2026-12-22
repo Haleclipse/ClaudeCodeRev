@@ -69,6 +69,7 @@ import { logForDebugging } from '../debug.js'
 import { gracefulShutdown } from '../gracefulShutdown.js'
 import { getMainLoopModel } from '../model/model.js'
 import { getPlatform } from '../platform.js'
+import { logPermissionModeChanged } from '../telemetry/events.js'
 import {
   CROSS_PLATFORM_CODE_EXEC,
   DANGEROUS_BASH_PATTERNS,
@@ -596,6 +597,7 @@ export function restoreDangerousPermissions(
  * Currently handles:
  * - Plan mode enter/exit attachments (via handlePlanModeTransition)
  * - Auto mode activation: setAutoModeActive, stripDangerousPermissionsForAutoMode
+ * - permission_mode_changed telemetry event
  *
  * Returns the (possibly modified) context. Caller is responsible for setting
  * the mode on the returned context.
@@ -603,15 +605,18 @@ export function restoreDangerousPermissions(
  * @param fromMode The current permission mode
  * @param toMode The target permission mode
  * @param context The current tool permission context
+ * @param trigger What caused the change, when known
  */
 export function transitionPermissionMode(
   fromMode: string,
   toMode: string,
   context: ToolPermissionContext,
+  trigger?: string,
 ): ToolPermissionContext {
   // plan→plan (SDK set_permission_mode) would wrongly hit the leave branch below
   if (fromMode === toMode) return context
 
+  logPermissionModeChanged({ from: fromMode, to: toMode, trigger })
   handlePlanModeTransition(fromMode, toMode)
   handleAutoModeTransition(fromMode, toMode)
 
@@ -1343,6 +1348,11 @@ export async function verifyAutoModeGateAccess(
     if (inAuto) {
       autoModeStateModule?.setAutoModeActive(false)
       setNeedsAutoModeExitAttachment(true)
+      logPermissionModeChanged({
+        from: 'auto',
+        to: 'default',
+        trigger: 'auto_gate_denied',
+      })
       return {
         ...applyPermissionUpdate(restoreDangerousPermissions(ctx), {
           type: 'setMode',
