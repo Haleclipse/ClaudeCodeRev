@@ -254,6 +254,7 @@ export function markMcpServerNeedsAuth(
  * We check both signals to avoid false positives from generic 404s (wrong URL, server gone, etc.).
  */
 export function isMcpSessionExpiredError(error: Error): boolean {
+  if (error instanceof McpSessionExpiredError) return true
   const httpStatus =
     'code' in error ? (error as Error & { code?: number }).code : undefined
   if (httpStatus !== 404) {
@@ -1830,20 +1831,25 @@ export async function clearServerCache(
   serverRef: ScopedMcpServerConfig,
 ): Promise<void> {
   const key = getServerCacheKey(name, serverRef)
+  // Only clean up a connection that exists (or is in flight); don't open one
+  // just to close it
+  const cached = connectToServer.cache?.get?.(key)
 
-  try {
-    const wrappedClient = await connectToServer(name, serverRef)
+  if (cached) {
+    try {
+      const wrappedClient = await cached
 
-    if (wrappedClient.type === 'connected') {
-      await wrappedClient.cleanup()
+      if (wrappedClient.type === 'connected') {
+        await wrappedClient.cleanup()
+      }
+    } catch {
+      // Ignore errors - server might have failed to connect
     }
-  } catch {
-    // Ignore errors - server might have failed to connect
   }
 
   // Clear from cache (both connection and fetch caches so reconnect
   // fetches fresh tools/resources/commands instead of stale ones)
-  connectToServer.cache.delete(key)
+  connectToServer.cache?.delete?.(key)
   fetchToolsForClient.cache.delete(name)
   fetchResourcesForClient.cache.delete(name)
   fetchResourceTemplatesForClient.cache.delete(name)
@@ -2461,7 +2467,17 @@ export async function reconnectMcpServerImpl(
     clearKeychainCache()
 
     await clearServerCache(name, config)
-    const client = await connectToServer(name, config)
+    let client = await connectToServer(name, config)
+
+    if (client.type === 'needs-auth') {
+      logMCPDebug(
+        name,
+        "Reconnect returned 'needs-auth'; retrying once after cache clear",
+      )
+      const key = getServerCacheKey(name, config)
+      connectToServer.cache?.delete?.(key)
+      client = await connectToServer(name, config)
+    }
 
     if (client.type !== 'connected') {
       return {

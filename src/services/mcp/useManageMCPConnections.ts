@@ -867,10 +867,8 @@ export function useManageMCPConnections(
         //      OLD config from its closure — it checks isMcpServerDisabled
         //      but config-changed servers aren't disabled, so it'd race the
         //      fresh connection and last updateServer wins.
-        //   3. clearServerCache internally calls connectToServer (memoized).
-        //      For never-connected servers (disabled/pending/failed) the
-        //      cache is empty → real connect attempt → spawn/OAuth just to
-        //      immediately kill it. Only connected servers need cleanup.
+        //   3. Only connected servers need cleanup. clearServerCache does not
+        //      open a connection for a server that has none cached.
         for (const s of stale) {
           const timer = reconnectTimersRef.current.get(s.name)
           if (timer) {
