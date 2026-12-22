@@ -235,11 +235,12 @@ export async function countConcurrentSessions(): Promise<number> {
         : await readFile(path, 'utf8')
             .then(raw => sessionRecordSchema().safeParse(jsonParse(raw)))
             .catch(() => null)
+      const removed = await unlink(path).then(
+        () => true,
+        () => false,
+      )
       if (
-        (await unlink(path).then(
-          () => true,
-          () => false,
-        )) &&
+        removed &&
         record?.success &&
         record.data.kind === 'interactive'
       ) {

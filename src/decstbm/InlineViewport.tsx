@@ -211,7 +211,8 @@ function renderContentRows(
 ): string[] {
   const content = box.childNodes[0] as DOMElement | undefined
   if (!content) return []
-  if ((box.scrollHeight ?? 0) <= 0 || to <= from) return []
+  const scrollHeight = box.scrollHeight ?? 0
+  if (scrollHeight <= 0 || to <= from) return []
   const ink = instances.get(process.stdout)
   if (!ink) return []
   const height = Math.ceil(to)

@@ -563,11 +563,12 @@ function createKeepAliveTicker(
   output: Stream<StdoutMessage>,
   enabled: boolean,
 ): () => void {
+  const intervalMs = 30_000
   let lastSentAt = Date.now()
   return () => {
     if (!enabled) return
     const now = Date.now()
-    if (now - lastSentAt >= 30_000) {
+    if (now - lastSentAt >= intervalMs) {
       output.enqueue({ type: 'keep_alive' })
       lastSentAt = now
     }

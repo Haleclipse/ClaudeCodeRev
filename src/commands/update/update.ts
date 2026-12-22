@@ -26,11 +26,10 @@ export async function resolveLauncher(): Promise<{
 
 export const call: LocalCommandCall = async (_args, context) => {
   const tasks = context.getAppState().tasks
-  if (
-    Object.values(tasks).some(
-      task => task.status === 'running' || task.status === 'pending',
-    )
-  ) {
+  const hasActiveTasks = Object.values(tasks).some(
+    task => task.status === 'running' || task.status === 'pending',
+  )
+  if (hasActiveTasks) {
     logEvent('tengu_update_refused', { active_tasks: true })
     return {
       type: 'text',
