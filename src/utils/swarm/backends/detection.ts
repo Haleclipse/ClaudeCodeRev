@@ -1,5 +1,6 @@
 import { env } from '../../../utils/env.js'
 import { execFileNoThrow } from '../../../utils/execFileNoThrow.js'
+import { textBefore } from '../../../utils/stringUtils.js'
 import { TMUX_COMMAND } from '../constants.js'
 
 /**
@@ -35,6 +36,23 @@ let isInITerm2Cached: boolean | null = null
  */
 export function isInsideTmuxSync(): boolean {
   return !!ORIGINAL_USER_TMUX
+}
+
+/**
+ * Lists the session names on the tmux server Claude was started from.
+ * Returns undefined when not started inside tmux, or when the command fails.
+ */
+export async function listUserTmuxSessions(): Promise<string[] | undefined> {
+  if (!ORIGINAL_USER_TMUX) return
+  const socketPath = textBefore(ORIGINAL_USER_TMUX, ',')
+  if (!socketPath) return
+  const { code, stdout } = await execFileNoThrow(
+    TMUX_COMMAND,
+    ['-S', socketPath, 'list-sessions', '-F', '#{session_name}'],
+    { useCwd: false, timeout: 2000 },
+  )
+  if (code !== 0) return
+  return stdout.split('\n').filter(Boolean)
 }
 
 /**
