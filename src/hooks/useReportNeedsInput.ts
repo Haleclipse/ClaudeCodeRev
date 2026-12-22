@@ -14,12 +14,9 @@ type Props = {
  * `needsInputSignal`, one slot per source. Tool permission requests are
  * reported by their queue (PermissionContext).
  */
-export function useReportNeedsInput({
-  sandboxHost,
-  promptTitle,
-  elicitationServer,
-  workerSandboxHost,
-}: Props): void {
+export function useReportNeedsInput(props: Props): void {
+  const { sandboxHost, promptTitle, elicitationServer, workerSandboxHost } =
+    props
   const bg = isBgSession()
 
   useEffect(() => {
