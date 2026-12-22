@@ -28,7 +28,6 @@ import { getAPIProvider, isFirstPartyLikeProvider } from './providers.js'
 import { LIGHTNING_BOLT } from '../../constants/figures.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import { type ModelAlias, isModelAlias } from './aliases.js'
-import { capitalize } from '../stringUtils.js'
 
 export type ModelShortName = string
 export type ModelName = string
@@ -343,7 +342,7 @@ export function renderModelSetting(setting: ModelName | ModelAlias): string {
     return 'Opus Plan'
   }
   if (isModelAlias(setting)) {
-    return capitalize(setting)
+    return renderModelName(parseUserSpecifiedModel(setting))
   }
   return renderModelName(setting)
 }
