@@ -1,6 +1,6 @@
 import figures from 'figures'
 import type { RefObject } from 'react'
-import React, { useCallback, useMemo, useRef } from 'react'
+import React, { useCallback, useContext, useMemo, useRef } from 'react'
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
@@ -210,7 +210,7 @@ export const InVirtualListContext = React.createContext(false)
 
 // bg must go on the Box that HAS marginTop (margin stays outside paint) — that's inside each consumer.
 export function useSelectedMessageBg(): 'messageActionsBackground' | undefined {
-  return React.useContext(MessageActionsSelectedContext)
+  return useContext(MessageActionsSelectedContext)
     ? 'messageActionsBackground'
     : undefined
 }
