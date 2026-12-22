@@ -26,6 +26,11 @@ type HandlerRegistration = {
   singleKey?: boolean
 }
 
+/**
+ * Sees a key before keybinding resolution; returning true consumes the key.
+ */
+export type PreDispatchHandler = (input: string, key: Key) => boolean | void
+
 type KeybindingContextValue = {
   /** Resolve a key input to an action name (with chord support) */
   resolve: (
@@ -63,6 +68,9 @@ type KeybindingContextValue = {
 
   /** Invoke all handlers for an action (used by KeybindingDispatcher) */
   invokeAction: (action: string) => boolean
+
+  /** Register a handler that runs before keybinding resolution (used by usePreDispatch) */
+  registerPreDispatch: (handler: PreDispatchHandler) => () => void
 }
 
 const KeybindingContext = createContext<KeybindingContextValue | null>(null)
@@ -79,6 +87,8 @@ type ProviderProps = {
   unregisterActiveContext: (context: KeybindingContextName) => void
   /** Ref to handler registry (used by KeybindingDispatcher) */
   handlerRegistryRef: RefObject<Map<string, Set<HandlerRegistration>>>
+  /** Ref to the handlers that run before keybinding resolution */
+  preDispatchRef: RefObject<Set<PreDispatchHandler>>
   children: React.ReactNode
 }
 
@@ -91,11 +101,17 @@ export function KeybindingProvider({
   registerActiveContext,
   unregisterActiveContext,
   handlerRegistryRef,
+  preDispatchRef,
   children,
 }: ProviderProps): React.ReactNode {
   const value = useMemo<KeybindingContextValue>(() => {
     const getDisplay = (action: string, context: KeybindingContextName) =>
       getBindingDisplayText(action, context, bindings)
+
+    const registerPreDispatch = (handler: PreDispatchHandler) => {
+      preDispatchRef.current.add(handler)
+      return () => preDispatchRef.current.delete(handler)
+    }
 
     // Register a handler for an action
     const registerHandler = (registration: HandlerRegistration) => {
@@ -158,6 +174,7 @@ export function KeybindingProvider({
       unregisterActiveContext,
       registerHandler,
       invokeAction,
+      registerPreDispatch,
     }
   }, [
     bindings,
@@ -168,6 +185,7 @@ export function KeybindingProvider({
     registerActiveContext,
     unregisterActiveContext,
     handlerRegistryRef,
+    preDispatchRef,
   ])
 
   return (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { InputEvent } from '../ink/events/input-event.js'
 import { type Key, useInput } from '../ink.js'
 import { uniq } from '../utils/array.js'
@@ -204,4 +204,36 @@ export function useKeybindings(
   )
 
   useInput(handleInput, { isActive })
+}
+
+/**
+ * Handle a key before keybinding resolution. The handler returns true to
+ * consume the key.
+ *
+ * Inside KeybindingProvider the handler is registered as a pre-dispatch
+ * handler; it also listens through useInput.
+ */
+export function usePreDispatch(
+  handler: (input: string, key: Key) => boolean | void,
+  { isActive = true }: { isActive?: boolean } = {},
+): void {
+  const keybindingContext = useOptionalKeybindingContext()
+  const handlerRef = useRef(handler)
+  handlerRef.current = handler
+
+  useEffect(() => {
+    if (!isActive || !keybindingContext) return
+    return keybindingContext.registerPreDispatch((input, key) =>
+      handlerRef.current(input, key),
+    )
+  }, [isActive, keybindingContext])
+
+  useInput(
+    (input, key, event) => {
+      if (handlerRef.current(input, key) === true) {
+        event.stopImmediatePropagation()
+      }
+    },
+    { isActive },
+  )
 }
