@@ -19,8 +19,14 @@ import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { Tree, TreeRow } from '../components/design-system/Tree.js'
 import { SandboxDoctorSection } from '../components/sandbox/SandboxDoctorSection.js'
 import { ValidationErrorsList } from '../components/ValidationErrorsList.js'
+import {
+  useModalOrTerminalSize,
+  useModalScrollRef,
+} from '../context/modalContext.js'
 import { useSettingsErrors } from '../hooks/notifs/useSettingsErrors.js'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
+import { useTerminalSize } from '../hooks/useTerminalSize.js'
+import ScrollBox from '../ink/components/ScrollBox.js'
 import { Box, Text } from '../ink.js'
 import {
   defaultKeybindingLoaderStore,
@@ -81,7 +87,7 @@ type AgentInfo = {
   projectAgentsDir: string
   userDirExists: boolean
   projectDirExists: boolean
-  failedFiles?: Array<{ path: string; error: string }>
+  failedFiles: Array<{ path: string; error: string }>
 }
 
 type VersionLockInfo = {
@@ -122,6 +128,8 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   const toolPermissionContext = useAppState(s => s.toolPermissionContext)
   const pluginsErrors = useAppState(s => s.plugins.errors)
   useExitOnCtrlCDWithKeybindings()
+  const { rows } = useModalOrTerminalSize(useTerminalSize())
+  const scrollRef = useModalScrollRef()
 
   const [diagnostic, setDiagnostic] = useState<DiagnosticInfo | null>(null)
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null)
@@ -203,7 +211,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
         projectAgentsDir,
         userDirExists,
         projectDirExists,
-        failedFiles,
+        failedFiles: failedFiles ?? [],
       }
       setAgentInfo(agentInfoData)
 
@@ -295,14 +303,20 @@ export function Doctor({ onDone }: Props): React.ReactNode {
   }
 
   // Format the diagnostic output according to spec
-  return (
-    <Pane>
+  const body = (
+    <>
       <Box flexDirection="column">
         <Text bold>Diagnostics</Text>
         <Tree variant="tree">
           <Tree.Node>
             Currently running: {diagnostic.installationType} (
             {diagnostic.version})
+          </Tree.Node>
+          {MACRO.GIT_SHA && (
+            <Tree.Node>Commit: {MACRO.GIT_SHA.slice(0, 12)}</Tree.Node>
+          )}
+          <Tree.Node>
+            Platform: {process.platform}-{process.arch}
           </Tree.Node>
           {diagnostic.packageManager && (
             <Tree.Node>Package manager: {diagnostic.packageManager}</Tree.Node>
@@ -448,7 +462,7 @@ export function Doctor({ onDone }: Props): React.ReactNode {
           </Box>
         )}
 
-      {agentInfo?.failedFiles && agentInfo.failedFiles.length > 0 && (
+      {agentInfo && agentInfo.failedFiles.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <Text>
             <StatusIcon status="error" withSpace />
@@ -537,6 +551,23 @@ export function Doctor({ onDone }: Props): React.ReactNode {
             </Tree>
           </Box>
         )}
+    </>
+  )
+
+  return (
+    <Pane>
+      {scrollRef ? (
+        <ScrollBox
+          ref={scrollRef}
+          maxHeight={Math.max(3, rows - 4)}
+          flexDirection="column"
+          flexShrink={0}
+        >
+          {body}
+        </ScrollBox>
+      ) : (
+        <Box flexDirection="column">{body}</Box>
+      )}
 
       <Box marginTop={1}>
         <Text dimColor>Still having issues? Run /feedback to report details.</Text>
