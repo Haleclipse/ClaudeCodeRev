@@ -6,7 +6,7 @@ import { WEB_SEARCH_TOOL_NAME } from '../../tools/WebSearchTool/prompt.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { getMcpServerNameForTool } from '../mcp/mcpToolName.js'
 import { normalizeNameForMCP } from '../mcp/normalization.js'
-import { isPolicyExplicitlyAllowed } from '../policyLimits/index.js'
+import { isPolicyEnforced } from '../policyLimits/index.js'
 
 /**
  * Web search / connector isolation: under the organization policy, a session
@@ -56,7 +56,7 @@ const NO_ISOLATION_DECISION: IsolationDecision = {
 function isToolIsolationEnabled(): boolean {
   return (
     getFeatureValue_CACHED_MAY_BE_STALE(ISOLATION_FLAG, false) &&
-    isPolicyExplicitlyAllowed(ISOLATION_POLICY)
+    isPolicyEnforced(ISOLATION_POLICY)
   )
 }
 

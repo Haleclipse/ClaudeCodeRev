@@ -13,17 +13,17 @@ import { gt } from '../../utils/semver.js'
 
 const SHOW_ALL_VALUE = '__show_all__'
 
-function formatReleaseNotes(version: string, notes: string[]): string {
+export function formatVersion(version: string, notes: string[]): string {
   const header = `Version ${version}:`
   const bulletPoints = notes.map(note => `· ${note}`).join('\n')
   return `${header}\n${bulletPoints}`
 }
 
-function formatAllReleaseNotes(notes: Array<[string, string[]]>): string {
+export function formatAll(notes: Array<[string, string[]]>): string {
   return notes
     .slice()
     .sort(([a], [b]) => (gt(a, b) ? 1 : -1))
-    .map(([version, items]) => formatReleaseNotes(version, items))
+    .map(([version, items]) => formatVersion(version, items))
     .join('\n\n')
 }
 
@@ -56,7 +56,7 @@ export async function call(
   return <ReleaseNotesPicker notes={notes} onDone={onDone} />
 }
 
-function ReleaseNotesPicker({
+export function ReleaseNotesPicker({
   notes,
   onDone,
 }: {
@@ -78,7 +78,7 @@ function ReleaseNotesPicker({
 
   function handleChange(value: string): void {
     if (value === SHOW_ALL_VALUE) {
-      onDone(formatAllReleaseNotes(notes), { display: 'system' })
+      onDone(formatAll(notes), { display: 'system' })
       return
     }
     const entry = notes.find(([version]) => version === value)
@@ -86,7 +86,7 @@ function ReleaseNotesPicker({
       onDone(undefined, { display: 'skip' })
       return
     }
-    onDone(formatReleaseNotes(entry[0], entry[1]), { display: 'system' })
+    onDone(formatVersion(entry[0], entry[1]), { display: 'system' })
   }
 
   return (

@@ -549,7 +549,7 @@ export function isPolicyAllowed(policy: string): boolean {
 /**
  * Unlike isPolicyAllowed, true only when the cached restrictions say so.
  */
-export function isPolicyExplicitlyAllowed(policy: string): boolean {
+export function isPolicyEnforced(policy: string): boolean {
   return getRestrictionsFromCache()?.[policy]?.allowed === true
 }
 
