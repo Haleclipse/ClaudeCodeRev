@@ -893,7 +893,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .optional()
         .describe('Remote session configuration'),
       autoUpdatesChannel: z
-        .enum(['latest', 'stable'])
+        .enum(['latest', 'stable', 'rc'])
         .optional()
         .describe('Release channel for auto-updates (latest or stable)'),
       minimumVersion: z

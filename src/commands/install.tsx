@@ -105,12 +105,14 @@ function Install({ onDone, force, target }: InstallProps): React.ReactNode {
         }
 
         // If user explicitly specified a channel, save it to settings
-        if (target === 'latest' || target === 'stable') {
+        // (rc is saved as stable)
+        if (target === 'latest' || target === 'stable' || target === 'rc') {
+          const channel = target === 'rc' ? 'stable' : target
           updateSettingsForSource('userSettings', {
-            autoUpdatesChannel: target,
+            autoUpdatesChannel: channel,
           })
           logForDebugging(
-            `Install: Saved autoUpdatesChannel=${target} to user settings`,
+            `Install: Saved autoUpdatesChannel=${channel} to user settings`,
           )
         }
 
