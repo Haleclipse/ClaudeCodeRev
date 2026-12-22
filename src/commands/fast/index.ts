@@ -22,4 +22,16 @@ const fast = {
   load: () => import('./fast.js'),
 } satisfies Command
 
+// Text-only variant, run for -p and Remote Control input.
+export const fastNonInteractive = {
+  type: 'local',
+  name: 'fast',
+  supportsNonInteractive: true,
+  get description() {
+    return `Toggle fast mode (${FAST_MODE_MODEL_DISPLAY} only)`
+  },
+  argumentHint: '[on|off]',
+  load: () => import('./fast-noninteractive.js'),
+} satisfies Command
+
 export default fast

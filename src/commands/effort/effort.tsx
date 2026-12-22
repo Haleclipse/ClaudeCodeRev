@@ -1,4 +1,6 @@
 import * as React from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { COMMON_HELP_ARGS } from '../../constants/xml.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text, useAnimationFrame } from '../../ink.js'
@@ -22,7 +24,8 @@ import { updateSettingsForSource } from '../../utils/settings/settings.js'
 import type { Theme } from '../../utils/theme.js'
 import { getRainbowColor } from '../../utils/thinking.js'
 
-const COMMON_HELP_ARGS = ['help', '-h', '--help']
+export const EFFORT_HELP_TEXT =
+  'Usage: /effort [low|medium|high|xhigh|max|auto]\n\nEffort levels:\n- low: Quick, straightforward implementation\n- medium: Balanced approach with standard testing\n- high: Comprehensive implementation with extensive testing\n- xhigh: Extended reasoning with thorough analysis (Opus 4.7 only)\n- max: Maximum capability with deepest reasoning (Opus 4.6/4.7 only)\n- auto: Use the default effort level for your model'
 
 type EffortCommandResult = {
   message: string
@@ -164,7 +167,7 @@ function ApplyEffortAndClose({
 }): React.ReactNode {
   const setAppState = useSetAppState()
   const { effortUpdate, message } = result
-  React.useEffect(() => {
+  useEffect(() => {
     if (effortUpdate) {
       setAppState(prev => ({
         ...prev,
@@ -265,12 +268,12 @@ function EffortSlider({
 }): React.ReactNode {
   const effortValue = useAppState(s => s.effortValue)
   const setAppState = useSetAppState()
-  const initialIndex = React.useMemo(() => {
+  const initialIndex = useMemo(() => {
     if (!effortValue) return DEFAULT_SLIDER_INDEX
     const found = SLIDER_LEVELS.findIndex(level => level.value === effortValue)
     return found === -1 ? DEFAULT_SLIDER_INDEX : found
   }, [effortValue])
-  const [index, setIndex] = React.useState(initialIndex)
+  const [index, setIndex] = useState(initialIndex)
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.key === 'left') {
@@ -350,9 +353,7 @@ export async function call(
   args = args?.trim() || ''
 
   if (COMMON_HELP_ARGS.includes(args)) {
-    onDone(
-      'Usage: /effort [low|medium|high|xhigh|max|auto]\n\nEffort levels:\n- low: Quick, straightforward implementation\n- medium: Balanced approach with standard testing\n- high: Comprehensive implementation with extensive testing\n- xhigh: Extended reasoning with thorough analysis (Opus 4.7 only)\n- max: Maximum capability with deepest reasoning (Opus 4.6/4.7 only)\n- auto: Use the default effort level for your model',
-    )
+    onDone(EFFORT_HELP_TEXT)
     return
   }
 

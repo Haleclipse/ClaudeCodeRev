@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { useEffect, useRef } from 'react'
 import { Select } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
@@ -24,7 +25,7 @@ import {
 } from '../../utils/model/model.js'
 import { validateModel } from '../../utils/model/validateModel.js'
 import { updateSettingsForSource } from '../../utils/settings/settings.js'
-import { renderModelLabel } from '../model/model.js'
+import { renderModelLabel } from '../model/setModel.js'
 
 type SetAppState = (updater: (prev: AppState) => AppState) => void
 
@@ -87,7 +88,7 @@ function AdvisorDialog({
   ]
   const initialValue = customOption ? customOption.value : (currentTier ?? 'off')
 
-  React.useEffect(() => {
+  useEffect(() => {
     logEvent('tengu_advisor_dialog_shown', {})
   }, [])
 
@@ -145,10 +146,10 @@ function ApplyAdvisorChoice({
   const setAppState = useSetAppState()
   const baseModel = useMainLoopModel()
   // Read the model at apply time rather than at mount
-  const baseModelRef = React.useRef(baseModel)
+  const baseModelRef = useRef(baseModel)
   baseModelRef.current = baseModel
-  const appliedRef = React.useRef(false)
-  React.useEffect(() => {
+  const appliedRef = useRef(false)
+  useEffect(() => {
     if (appliedRef.current) return
     appliedRef.current = true
     // Apply on the next tick
