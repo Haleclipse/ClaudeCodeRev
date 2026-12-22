@@ -1692,7 +1692,7 @@ export const SDKMirrorErrorMessageSchema = lazySchema(() =>
       session_id: z.string(),
     })
     .describe(
-      '@internal Emitted when SessionStore.append() rejects or times out for a transcript-mirror batch. The batch is dropped (at-most-once delivery); this surfaces the failure so consumers are not silent on data loss.',
+      'Emitted when SessionStore.append() rejects or times out for a transcript-mirror batch. The batch is dropped (at-most-once delivery); this surfaces the failure so consumers are not silent on data loss.',
     ),
 )
 
@@ -2107,6 +2107,7 @@ export const SDKMessageSchema = lazySchema(() =>
     SDKRateLimitEventSchema(),
     SDKElicitationCompleteMessageSchema(),
     SDKPromptSuggestionMessageSchema(),
+    SDKMirrorErrorMessageSchema(),
   ]),
 )
 

@@ -171,7 +171,7 @@ const MAX_RESOLVED_TOOL_USE_IDS = 1000
 
 // Timeout for the oauth_token_refresh control request
 const OAUTH_TOKEN_REFRESH_TIMEOUT_MS = 30_000
-// No output for this long logs tengu_sdk_stall (once per session)
+// No output for this long while running logs tengu_sdk_stall (once per run)
 const SDK_STALL_THRESHOLD_MS = 300_000
 // Fraction of non-system outbound messages checked against StdoutMessageSchema
 const SCHEMA_VIOLATION_SAMPLE_RATE = 0.01
@@ -523,13 +523,19 @@ export class StructuredIO {
     }
   }
 
-  // Called for every outbound message: re-arms the stall timer and samples
-  // messages for schema validation.
+  // Re-arms stall detection for a new run
+  resetStallWatchdog(): void {
+    this.stallFired = false
+  }
+
+  // Called for every outbound message: re-arms the stall timer (not after a
+  // result message) and samples messages for schema validation.
   protected trackWrite(message: StdoutMessage): void {
     if (this.stallTimer) clearTimeout(this.stallTimer)
-    if (!this.stallFired) {
+    if (message.type !== 'result' && !this.stallFired) {
       this.stallTimer = setTimeout(
         (lastMessageType: string) => {
+          if (this.sessionState.getState() !== 'running') return
           this.stallFired = true
           logEvent('tengu_sdk_stall', {
             session_age_ms: Date.now() - this.createdAt,

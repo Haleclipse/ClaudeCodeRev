@@ -78,6 +78,12 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
           'When true, omit per-user dynamic sections (working directory, auto-memory path) from the cached system prompt and re-inject them as the first user message. Lets cross-user prompt caching hit on a static system prompt prefix. Tradeoff: the model sees this context slightly later in the prompt, so steering on the working directory and memory location is marginally less authoritative. Has no effect when a custom (non-preset) system prompt is in use.',
         ),
       agents: z.record(z.string(), AgentDefinitionSchema()).optional(),
+      title: z
+        .string()
+        .optional()
+        .describe(
+          'Custom session title. When provided, the session uses this title and skips automatic title generation. Has no effect on the persisted title when resuming an existing session.',
+        ),
       promptSuggestions: z.boolean().optional(),
       agentProgressSummaries: z.boolean().optional(),
     })

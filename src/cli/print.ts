@@ -234,6 +234,7 @@ import {
   searchSessionsByCustomTitle,
   getSessionIdFromLog,
   getCurrentSessionTitle,
+  cacheSessionTitle,
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import 'src/utils/attributionHooks.js'
@@ -551,6 +552,26 @@ function originsEqual(
   if (a.kind === 'peer' && b.kind === 'peer') return a.from === b.from
   if (a.kind === 'channel' && b.kind === 'channel') return a.server === b.server
   return true
+}
+
+/**
+ * Returns a tick function for the headless wait loops. When enabled, it
+ * enqueues a keep_alive message once at least 30s have passed since the last
+ * one (counted from creation).
+ */
+function createKeepAliveTicker(
+  output: Stream<StdoutMessage>,
+  enabled: boolean,
+): () => void {
+  let lastSentAt = Date.now()
+  return () => {
+    if (!enabled) return
+    const now = Date.now()
+    if (now - lastSentAt >= 30_000) {
+      output.enqueue({ type: 'keep_alive' })
+      lastSentAt = now
+    }
+  }
 }
 
 export async function runHeadless(
@@ -1141,6 +1162,10 @@ function runHeadlessStreaming(
   deferredToolUse?: HookDeferredToolAttachment,
 ): AsyncIterable<StdoutMessage> {
   let running = false
+  // Start time of the turn that has not reported a result yet. The
+  // termination / crash tengu_sdk_result is reported at most once.
+  let turnStartedAt: number | undefined
+  let exitResultSent = false
   // Handed to the first ask() only; QueryEngine re-runs it through PreToolUse
   let pendingDeferredToolUse = deferredToolUse
   let runPhase:
@@ -1182,8 +1207,22 @@ function runHeadlessStreaming(
   process.on('SIGINT', sigintHandler)
 
   // Dump run()'s state at SIGTERM so a stuck session's healthsweep can name
-  // the do/while(waitingForAgents) poll without reading the transcript.
+  // the do/while(waitingForAgents) poll without reading the transcript. A turn
+  // still open and not aborted at this point is reported as terminated.
   registerCleanup(async () => {
+    if (turnStartedAt && !abortController?.signal.aborted && !exitResultSent) {
+      logEvent('tengu_sdk_result', {
+        subtype:
+          'terminated' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        is_error: true,
+        duration_ms: Date.now() - turnStartedAt,
+        run_phase: (runPhase ??
+          'init') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        exit_code: process.exitCode as number | undefined,
+      })
+      exitResultSent = true
+      turnStartedAt = undefined
+    }
     const bg: Record<string, number> = {}
     for (const t of getRunningTasks(getAppState())) {
       if (isBackgroundTask(t)) bg[t.type] = (bg[t.type] ?? 0) + 1
@@ -1911,10 +1950,15 @@ function runHeadlessStreaming(
 
     let pluginsInstalled = false
     try {
+      // Servers configured before the install are left out of the refresh, so
+      // only the ones the plugins add get connected.
+      const configuredServerNames = new Set(
+        Object.keys((await getAllMcpConfigs()).servers),
+      )
       pluginsInstalled = await installPluginsForHeadless(onProgress)
 
       if (pluginsInstalled) {
-        await applyPluginMcpDiff()
+        await applyPluginMcpDiff(configuredServerNames)
       }
     } catch (error) {
       logError(error)
@@ -2007,11 +2051,12 @@ function runHeadlessStreaming(
   // so applyMcpServerChanges' diff doesn't close their transports.
   // Nested: needs closure access to sdkMcpConfigs, applyMcpServerChanges,
   // updateSdkMcp.
-  async function applyPluginMcpDiff(): Promise<void> {
+  async function applyPluginMcpDiff(skipNames?: Set<string>): Promise<void> {
     const { servers: newConfigs } = await getAllMcpConfigs()
     const supportedConfigs: Record<string, McpServerConfigForProcessTransport> =
       {}
     for (const [name, config] of Object.entries(newConfigs)) {
+      if (skipNames?.has(name)) continue
       const type = config.type
       if (
         type === undefined ||
@@ -2060,6 +2105,7 @@ function runHeadlessStreaming(
     running = true
     runPhase = undefined
     structuredIO.sessionState.notifyStateChanged('running')
+    structuredIO.resetStallWatchdog()
     idleTimeout.stop()
 
     headlessProfilerCheckpoint('run_entry')
@@ -2128,6 +2174,10 @@ function runHeadlessStreaming(
       }
     }
 
+    const keepAlive = createKeepAliveTicker(
+      output,
+      isEnvTruthy(process.env.CLAUDE_CODE_REMOTE),
+    )
     try {
       let command: QueuedCommand | undefined
       let waitingForAgents = false
@@ -2374,6 +2424,7 @@ function runHeadlessStreaming(
               let sawCompact = false
               let maxRetryStatus = 0
               const apiDurationAtStart = getTotalAPIDuration()
+              turnStartedAt = Date.now()
               try {
                 for await (const message of ask({
                   commands: uniqBy(
@@ -2482,22 +2533,25 @@ function runHeadlessStreaming(
                   }
 
                   if (message.type === 'result') {
-                    logEvent('tengu_sdk_result', {
-                      subtype:
-                        message.subtype as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-                      is_error: message.is_error,
-                      num_turns: message.num_turns,
-                      duration_ms: message.duration_ms,
-                      duration_api_ms:
-                        getTotalAPIDuration() - apiDurationAtStart,
-                      saw_retry: sawRetry,
-                      saw_compact: sawCompact,
-                      retry_status: sawRetry ? maxRetryStatus : undefined,
-                      api_error_status:
-                        message.subtype === 'success'
-                          ? (message.api_error_status ?? undefined)
-                          : undefined,
-                    })
+                    if (turnStartedAt !== undefined) {
+                      logEvent('tengu_sdk_result', {
+                        subtype:
+                          message.subtype as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                        is_error: message.is_error,
+                        num_turns: message.num_turns,
+                        duration_ms: message.duration_ms,
+                        duration_api_ms:
+                          getTotalAPIDuration() - apiDurationAtStart,
+                        saw_retry: sawRetry,
+                        saw_compact: sawCompact,
+                        retry_status: sawRetry ? maxRetryStatus : undefined,
+                        api_error_status:
+                          message.subtype === 'success'
+                            ? (message.api_error_status ?? undefined)
+                            : undefined,
+                      })
+                      turnStartedAt = undefined
+                    }
                     // Flush pending SDK events so they appear before result on the stream.
                     for (const event of drainSdkEvents()) {
                       output.enqueue(event)
@@ -2691,6 +2745,7 @@ function runHeadlessStreaming(
             if (!hasMainThreadQueued) {
               runPhase = 'waiting_for_agents'
               // No commands ready yet, wait for tasks to complete
+              keepAlive()
               await sleep(100)
             }
             // Loop back to drain any newly queued commands
@@ -2717,16 +2772,19 @@ function runHeadlessStreaming(
       }
     } catch (error) {
       logEvent('tengu_sdk_session_crash', getSessionCrashMetadata(error))
-      logEvent('tengu_sdk_result', {
-        subtype:
-          'error_during_execution' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        is_error: true,
-        num_turns: 0,
-        duration_ms: 0,
-        duration_api_ms: 0,
-        saw_retry: false,
-        saw_compact: false,
-      })
+      if (!exitResultSent) {
+        logEvent('tengu_sdk_result', {
+          subtype:
+            'error_during_execution' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          is_error: true,
+          num_turns: 0,
+          duration_ms: 0,
+          duration_api_ms: 0,
+          saw_retry: false,
+          saw_compact: false,
+        })
+        exitResultSent = true
+      }
       // Emit error result message before shutting down
       // Write directly to structuredIO to ensure immediate delivery
       try {
@@ -2930,6 +2988,7 @@ function runHeadlessStreaming(
           }
 
           // Wait and check again
+          keepAlive()
           await sleep(POLL_INTERVAL_MS)
         }
       }
@@ -3200,6 +3259,16 @@ function runHeadlessStreaming(
           sendControlResponseSuccess(message)
           break // exits for-await → falls through to inputClosed=true drain below
         } else if (message.request.subtype === 'initialize') {
+          // A session title supplied by the SDK host is used as is, and no
+          // title is generated.
+          const title =
+            typeof message.request.title === 'string'
+              ? message.request.title.trim()
+              : undefined
+          if (title) {
+            autoTitleAttempted = true
+            cacheSessionTitle(title)
+          }
           // SDK MCP server names from the initialize message
           // Populated by both browser and ProcessTransport sessions
           if (
@@ -4547,9 +4616,9 @@ function runHeadlessStreaming(
 }
 
 /**
- * Headless MCP pre-wait: when MCP servers are still pending and no MCP tools
- * have arrived yet, poll every 50 ms until no client is pending, for at most
- * maxWaitMs, then log tengu_headless_mcp_prewait.
+ * Headless MCP pre-wait: when MCP servers are still pending, poll every 50 ms
+ * until no client is pending, for at most maxWaitMs, then log
+ * tengu_headless_mcp_prewait.
  */
 export async function waitForPendingMcpBeforeFirstCommand(
   getAppState: () => AppState,
@@ -4561,7 +4630,7 @@ export async function waitForPendingMcpBeforeFirstCommand(
     client => client.type === 'pending',
   )
   const toolsBefore = mcpBefore.tools.length
-  if (pendingBefore === 0 || toolsBefore > 0) return
+  if (pendingBefore === 0) return
 
   const startedAt = Date.now()
   const deadline = startedAt + maxWaitMs
