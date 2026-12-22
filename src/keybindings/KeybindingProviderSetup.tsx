@@ -23,9 +23,13 @@ import type { WheelEvent } from '../ink/events/wheel-event.js'
 import { type Key, useInput } from '../ink.js'
 import { count } from '../utils/array.js'
 import { logForDebugging } from '../utils/debug.js'
+import { logError } from '../utils/log.js'
 import { plural } from '../utils/stringUtils.js'
 import { eventToInput } from './eventToInput.js'
-import { KeybindingProvider } from './KeybindingContext.js'
+import {
+  KeybindingProvider,
+  type PreDispatchHandler,
+} from './KeybindingContext.js'
 import {
   defaultKeybindingLoaderStore,
   initializeKeybindingWatcher,
@@ -156,6 +160,9 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
   // to see the current value immediately, not after a React render cycle.
   const activeContextsRef = useRef<Set<KeybindingContextName>>(new Set())
 
+  // Pre-dispatch handlers registered by usePreDispatch
+  const preDispatchRef = useRef(new Set<PreDispatchHandler>())
+
   const registerActiveContext = useCallback(
     (context: KeybindingContextName) => {
       activeContextsRef.current.add(context)
@@ -237,6 +244,7 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
       registerActiveContext={registerActiveContext}
       unregisterActiveContext={unregisterActiveContext}
       handlerRegistryRef={handlerRegistryRef}
+      preDispatchRef={preDispatchRef}
     >
       <>
         <KeybindingDispatcher
@@ -245,6 +253,7 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
           setPendingChord={setPendingChord}
           activeContexts={activeContextsRef.current}
           handlerRegistryRef={handlerRegistryRef}
+          preDispatchRef={preDispatchRef}
         />
         {children}
       </>
@@ -275,6 +284,7 @@ function KeybindingDispatcher({
   setPendingChord,
   activeContexts,
   handlerRegistryRef,
+  preDispatchRef,
   children,
 }: {
   bindings: ParsedBinding[]
@@ -282,6 +292,7 @@ function KeybindingDispatcher({
   setPendingChord: (pending: ParsedKeystroke[] | null) => void
   activeContexts: Set<KeybindingContextName>
   handlerRegistryRef: React.RefObject<Map<string, Set<HandlerRegistration>>>
+  preDispatchRef: React.RefObject<Set<PreDispatchHandler>>
   children?: React.ReactNode
 }): React.ReactNode {
   // Shared by the useInput path and the DOM event path (isDom). `stop`
@@ -374,6 +385,19 @@ function KeybindingDispatcher({
 
       if (!isDom || !registry) return
 
+      // Pre-dispatch handlers see the key before single-key resolution;
+      // returning true consumes the event.
+      for (const preDispatch of preDispatchRef.current) {
+        try {
+          if (preDispatch(input, key) === true) {
+            stop()
+            return
+          }
+        } catch (error) {
+          logError(error)
+        }
+      }
+
       // DOM path: single-key handlers registered by useKeybinding(s) are
       // resolved per handler context and consumed directly.
       const actionByContext = new Map<KeybindingContextName, string | null>()
@@ -407,6 +431,7 @@ function KeybindingDispatcher({
       setPendingChord,
       activeContexts,
       handlerRegistryRef,
+      preDispatchRef,
     ],
   )
 

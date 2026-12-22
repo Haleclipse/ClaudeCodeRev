@@ -1,7 +1,10 @@
 import React, { useRef } from 'react'
 import { Messages } from '../components/Messages.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
-import { KeybindingProvider } from '../keybindings/KeybindingContext.js'
+import {
+  KeybindingProvider,
+  type PreDispatchHandler,
+} from '../keybindings/KeybindingContext.js'
 import {
   defaultKeybindingLoaderStore,
   loadKeybindingsSyncWithWarnings,
@@ -25,6 +28,7 @@ function StaticKeybindingProvider({
   const { bindings } = loadKeybindingsSyncWithWarnings(defaultKeybindingLoaderStore)
   const pendingChordRef = useRef(null)
   const handlerRegistryRef = useRef(new Map())
+  const preDispatchRef = useRef(new Set<PreDispatchHandler>())
   const activeContexts = useRef(new Set<KeybindingContextName>()).current
 
   return (
@@ -37,6 +41,7 @@ function StaticKeybindingProvider({
       registerActiveContext={() => {}}
       unregisterActiveContext={() => {}}
       handlerRegistryRef={handlerRegistryRef}
+      preDispatchRef={preDispatchRef}
     >
       {children}
     </KeybindingProvider>
