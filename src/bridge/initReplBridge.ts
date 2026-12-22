@@ -510,9 +510,12 @@ export async function initReplBridge(
     onSetPermissionMode,
     onRenameSession: renameSession,
     async onFileSuggestions(query) {
-      return (
-        await generateFileSuggestions(defaultFileSuggestionState, query, true)
-      ).map(suggestion => ({ path: suggestion.displayText }))
+      const suggestions = await generateFileSuggestions(
+        defaultFileSuggestionState,
+        query,
+        true,
+      )
+      return suggestions.map(suggestion => ({ path: suggestion.displayText }))
     },
     onStateChange,
     outboundOnly,
