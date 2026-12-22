@@ -3111,8 +3111,13 @@ function PromptInput({
     <TextInput {...baseProps} />
   )
 
+  // In fullscreen the suggestion list and the auto-mode opt-in dialog open
+  // right above the prompt: drop the top margin so they sit on its border.
+  const hasMenuAbove =
+    isFullscreenEnvEnabled() && (suggestions.length > 0 || showAutoModeOptIn)
+
   return (
-    <Box flexDirection="column" marginTop={briefOwnsGap ? 0 : 1}>
+    <Box flexDirection="column" marginTop={briefOwnsGap || hasMenuAbove ? 0 : 1}>
       {/* Takes focus while a footer pill is selected (the input has focus=false) */}
       {footerItemSelected && !isModalOverlayActive && (
         <Box tabIndex={0} autoFocus onKeyDown={handleFooterKeyDown} />
