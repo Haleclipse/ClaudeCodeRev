@@ -1,22 +1,45 @@
 import { feature } from 'bun:bundle'
 import { chmod, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { z } from 'zod'
 import {
   getOriginalCwd,
   getSessionId,
   onSessionSwitch,
 } from '../bootstrap/state.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { errorMessage, isFsInaccessible } from './errors.js'
 import { isProcessRunning } from './genericProcessUtils.js'
+import { lazySchema } from './lazySchema.js'
 import { getPlatform } from './platform.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import { getAgentId } from './teammate.js'
 
 export type SessionKind = 'interactive' | 'bg' | 'daemon' | 'daemon-worker'
 export type SessionStatus = 'busy' | 'idle' | 'waiting'
+
+/** The fields of a PID file needed to report a session that never exited. */
+const sessionRecordSchema = lazySchema(() =>
+  z.object({
+    pid: z.number(),
+    sessionId: z.string(),
+    cwd: z.string().optional(),
+    startedAt: z.number(),
+    version: z.string().optional(),
+    kind: z.enum(['interactive', 'bg', 'daemon', 'daemon-worker']),
+  }),
+)
+
+// Interactive sessions whose PID files were left behind, newest first.
+// Collected once, by the first sweep of this process.
+const uncleanExits: z.infer<ReturnType<typeof sessionRecordSchema>>[] = []
+let uncleanExitsCollected = false
 
 function getSessionsDir(): string {
   return join(getClaudeConfigHomeDir(), 'sessions')
@@ -81,6 +104,7 @@ export async function registerSession(): Promise<boolean> {
         sessionId: getSessionId(),
         cwd: getOriginalCwd(),
         startedAt: Date.now(),
+        version: MACRO.VERSION,
         kind,
         entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
         ...(feature('UDS_INBOX')
@@ -205,8 +229,40 @@ export async function countConcurrentSessions(): Promise<number> {
       // or CLAUDE_CONFIG_DIR), a Windows PID won't be probeable from WSL
       // and we'd falsely delete a live session's file. This is just
       // telemetry so conservative undercount is acceptable.
-      void unlink(join(dir, file)).catch(() => {})
+      const path = join(dir, file)
+      const record = uncleanExitsCollected
+        ? null
+        : await readFile(path, 'utf8')
+            .then(raw => sessionRecordSchema().safeParse(jsonParse(raw)))
+            .catch(() => null)
+      if (
+        (await unlink(path).then(
+          () => true,
+          () => false,
+        )) &&
+        record?.success &&
+        record.data.kind === 'interactive'
+      ) {
+        uncleanExits.push(record.data)
+        logForDebugging(
+          `Prior session exited uncleanly: ${record.data.sessionId} (v${record.data.version ?? '?'})`,
+        )
+        logEvent('tengu_unclean_exit', {
+          session_age_sec: Math.round(
+            (Date.now() - record.data.startedAt) / 1000,
+          ),
+          prior_version: (record.data.version ??
+            'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          on_current_version: record.data.version === MACRO.VERSION,
+          prior_session_id: record.data
+            .sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+      }
     }
+  }
+  if (!uncleanExitsCollected) {
+    uncleanExits.sort((a, b) => b.startedAt - a.startedAt)
+    uncleanExitsCollected = true
   }
   return count
 }
