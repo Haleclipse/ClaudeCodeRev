@@ -1,5 +1,9 @@
 import { randomUUID, type UUID } from 'crypto'
-import { mkdir, readFile, stat, writeFile } from 'fs/promises'
+import { once } from 'events'
+import { createReadStream, createWriteStream, type ReadStream } from 'fs'
+import { mkdir, unlink } from 'fs/promises'
+import { createInterface } from 'readline'
+import { finished } from 'stream/promises'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { logEvent } from '../../services/analytics/index.js'
@@ -11,19 +15,17 @@ import type {
   SerializedMessage,
   TranscriptMessage,
 } from '../../types/logs.js'
-import { isENOENT } from '../../utils/errors.js'
-import { parseJSONL } from '../../utils/json.js'
+import { isENOENT, toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import {
   getProjectDir,
   getTranscriptPath,
   getTranscriptPathForSession,
   isTranscriptMessage,
-  MAX_TRANSCRIPT_READ_BYTES,
   saveCustomTitle,
   searchSessionsByCustomTitle,
 } from '../../utils/sessionStorage.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
+import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 import { escapeRegExp, textBefore } from '../../utils/stringUtils.js'
 
 type TranscriptEntry = TranscriptMessage & {
@@ -80,27 +82,12 @@ export async function createFork(
   // Ensure project directory exists
   await mkdir(projectDir, { recursive: true, mode: 0o700 })
 
-  // Check the transcript size before reading it
-  let transcriptSize: number
+  // Open the current transcript before creating the fork file, so a missing
+  // transcript fails without leaving anything behind
+  let input: ReadStream
   try {
-    transcriptSize = (await stat(currentTranscriptPath)).size
-  } catch (error) {
-    if (isENOENT(error)) {
-      throw new Error('No conversation to branch')
-    }
-    logError(error)
-    throw error
-  }
-  if (transcriptSize > MAX_TRANSCRIPT_READ_BYTES) {
-    throw new Error(
-      `Conversation transcript is too large to branch (${transcriptSize} bytes)`,
-    )
-  }
-
-  // Read current transcript file
-  let transcriptContent: Buffer
-  try {
-    transcriptContent = await readFile(currentTranscriptPath)
+    input = createReadStream(currentTranscriptPath, { encoding: 'utf8' })
+    await once(input, 'open')
   } catch (error) {
     if (isENOENT(error)) {
       throw new Error('No conversation to branch')
@@ -109,73 +96,107 @@ export async function createFork(
     throw error
   }
 
-  if (transcriptContent.length === 0) {
-    throw new Error('No conversation to branch')
-  }
+  // The transcript is copied line by line, so its size is not limited by what
+  // fits in memory
+  const output = createWriteStream(forkSessionPath, {
+    encoding: 'utf8',
+    mode: 0o600,
+  })
+  let writeError: Error | null = null
+  output.on('error', error => {
+    writeError = toError(error)
+  })
 
-  // Parse all transcript entries (messages + metadata entries like content-replacement)
-  const entries = parseJSONL<Entry>(transcriptContent)
-
-  // Filter to only main conversation messages (exclude sidechains and non-message entries)
-  const mainConversationEntries = entries.filter(
-    (entry): entry is TranscriptMessage =>
-      isTranscriptMessage(entry) && !entry.isSidechain,
-  )
-
-  // Content-replacement entries for the original session. These record which
-  // tool_result blocks were replaced with previews by the per-message budget.
-  // Without them in the fork JSONL, `claude -r {forkId}` reconstructs state
-  // with an empty replacements Map → previously-replaced results are classified
-  // as FROZEN and sent as full content (prompt cache miss + permanent overage).
-  // sessionId must be rewritten since loadTranscriptFile keys lookup by the
-  // session's messages' sessionId.
-  const contentReplacementRecords = entries
-    .filter(
-      (entry): entry is ContentReplacementEntry =>
-        entry.type === 'content-replacement' &&
-        entry.sessionId === originalSessionId,
-    )
-    .flatMap(entry => entry.replacements)
-
-  if (mainConversationEntries.length === 0) {
-    throw new Error('No messages to branch')
-  }
-
-  // Build forked entries with new sessionId and preserved metadata
+  const lines = createInterface({ input, crlfDelay: Infinity })
   let parentUuid: UUID | null = null
-  const lines: string[] = []
+  let lastEntry: TranscriptMessage | null = null
   const serializedMessages: SerializedMessage[] = []
-
-  for (const entry of mainConversationEntries) {
-    // Create forked transcript entry preserving all original metadata
-    const forkedEntry: TranscriptEntry = {
-      ...entry,
-      sessionId: forkSessionId,
-      parentUuid,
-      isSidechain: false,
-      forkedFrom: {
-        sessionId: originalSessionId,
-        messageUuid: entry.uuid,
-      },
+  const contentReplacementRecords: ContentReplacementEntry['replacements'] = []
+  // Remove the partially written fork file
+  const discardFork = async (): Promise<void> => {
+    output.destroy()
+    await unlink(forkSessionPath).catch(() => {})
+  }
+  const writeLine = async (line: string): Promise<void> => {
+    if (writeError) {
+      await discardFork()
+      throw writeError
     }
-
-    // Build serialized message for LogOption
-    const serialized: SerializedMessage = {
-      ...entry,
-      sessionId: forkSessionId,
+    if (!output.write(line)) {
+      await once(output, 'drain').catch(() => {})
     }
+  }
 
-    serializedMessages.push(serialized)
-    lines.push(jsonStringify(forkedEntry))
-    if (entry.type !== 'progress') {
-      parentUuid = entry.uuid
+  try {
+    for await (const line of lines) {
+      if (line.length === 0) continue
+      let entry: Entry
+      try {
+        entry = jsonParse(line) as Entry
+      } catch {
+        continue
+      }
+
+      // Content-replacement entries for the original session. These record which
+      // tool_result blocks were replaced with previews by the per-message budget.
+      // Without them in the fork JSONL, `claude -r {forkId}` reconstructs state
+      // with an empty replacements Map → previously-replaced results are classified
+      // as FROZEN and sent as full content (prompt cache miss + permanent overage).
+      // sessionId must be rewritten since loadTranscriptFile keys lookup by the
+      // session's messages' sessionId.
+      if (
+        entry.type === 'content-replacement' &&
+        entry.sessionId === originalSessionId
+      ) {
+        contentReplacementRecords.push(...entry.replacements)
+        continue
+      }
+
+      // Only main conversation messages are copied (no sidechains or
+      // non-message entries)
+      if (!isTranscriptMessage(entry) || entry.isSidechain) continue
+
+      // Create forked transcript entry preserving all original metadata
+      const forkedEntry: TranscriptEntry = {
+        ...entry,
+        sessionId: forkSessionId,
+        parentUuid,
+        isSidechain: false,
+        forkedFrom: {
+          sessionId: originalSessionId,
+          messageUuid: entry.uuid,
+        },
+      }
+
+      // Build serialized message for LogOption
+      const serialized: SerializedMessage = {
+        ...entry,
+        sessionId: forkSessionId,
+      }
+
+      serializedMessages.push(serialized)
+      lastEntry = entry
+      await writeLine(jsonStringify(forkedEntry) + '\n')
+      if (entry.type !== 'progress') {
+        parentUuid = entry.uuid
+      }
     }
+  } catch (error) {
+    await discardFork()
+    throw error
+  } finally {
+    lines.close()
+    input.destroy()
+  }
+
+  if (lastEntry === null) {
+    await discardFork()
+    throw new Error('No messages to branch')
   }
 
   // Append extra messages (e.g. a /btw thread) after the copied conversation,
   // taking session metadata from the last copied entry.
   if (extraMessages?.length) {
-    const lastEntry = mainConversationEntries.at(-1)!
     for (const message of extraMessages) {
       const serialized = {
         ...message,
@@ -193,7 +214,7 @@ export async function createFork(
         isSidechain: false,
       } as TranscriptEntry
       serializedMessages.push(serialized)
-      lines.push(jsonStringify(forkedEntry))
+      await writeLine(jsonStringify(forkedEntry) + '\n')
       if (message.type !== 'progress') {
         parentUuid = message.uuid
       }
@@ -204,19 +225,21 @@ export async function createFork(
   // Written as a SINGLE entry (same shape as insertContentReplacement) so
   // loadTranscriptFile's content-replacement branch picks it up.
   if (contentReplacementRecords.length > 0) {
-    const forkedReplacementEntry: ContentReplacementEntry = {
-      type: 'content-replacement',
-      sessionId: forkSessionId,
-      replacements: contentReplacementRecords,
-    }
-    lines.push(jsonStringify(forkedReplacementEntry))
+    await writeLine(
+      jsonStringify({
+        type: 'content-replacement',
+        sessionId: forkSessionId,
+        replacements: contentReplacementRecords,
+      }) + '\n',
+    )
   }
 
-  // Write the fork session file
-  await writeFile(forkSessionPath, lines.join('\n') + '\n', {
-    encoding: 'utf8',
-    mode: 0o600,
-  })
+  output.end()
+  await finished(output).catch(() => {})
+  if (writeError) {
+    await discardFork()
+    throw writeError
+  }
 
   return {
     sessionId: forkSessionId,
