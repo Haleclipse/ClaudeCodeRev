@@ -89,6 +89,7 @@ import {
   sendSandboxPermissionResponseViaMailbox,
 } from '../utils/swarm/permissionSync.js'
 import { registerSandboxPermissionCallback } from '../hooks/useSwarmPermissionPoller.js'
+import { useReportNeedsInput } from '../hooks/useReportNeedsInput.js'
 import { getTeamName, getAgentName } from '../utils/teammate.js'
 import { WorkerPendingPermission } from '../components/permissions/WorkerPendingPermission.js'
 import {
@@ -2413,6 +2414,13 @@ export function REPL({
     sandboxPermissionRequestQueue.length > 0 ||
     elicitation.queue.length > 0 ||
     workerSandboxPermissions.queue.length > 0
+
+  useReportNeedsInput({
+    sandboxHost: sandboxPermissionRequestQueue[0]?.hostPattern.host,
+    promptTitle: promptQueue[0]?.title,
+    elicitationServer: elicitation.queue[0]?.serverName,
+    workerSandboxHost: workerSandboxPermissions.queue[0]?.host,
+  })
 
   // Post-compact survey: shown after compaction if feature gate is enabled
   const postCompactSurvey = usePostCompactSurvey(
