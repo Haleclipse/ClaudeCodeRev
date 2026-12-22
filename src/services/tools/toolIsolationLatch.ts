@@ -43,14 +43,14 @@ const ISOLATION_EXEMPT_MCP_SERVERS = new Set([
   'ide',
 ])
 
+export function createIsolationLatch(): IsolationLatch {
+  return { current: null }
+}
+
 const NO_ISOLATION_DECISION: IsolationDecision = {
   denyMessage: null,
   classifiedAs: null,
   activeLatch: null,
-}
-
-export function createIsolationLatch(): IsolationLatch {
-  return { current: null }
 }
 
 function isToolIsolationEnabled(): boolean {
