@@ -18,6 +18,8 @@ export type RoutineTrigger =
 
 type ParsedEntry = { trigger: RoutineTrigger | null; warnings: string[] }
 
+const EVENT_NAME_RE = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/
+
 /**
  * Parse all triggers declared in `frontmatter`. Entries that cannot be
  * understood are dropped and described in `warnings`.
@@ -156,6 +158,22 @@ function parsePredicates(
   }
   return filters
 }
+
+const OPERATORS: Record<string, { op: string; list: boolean }> = {
+  is: { op: 'eq', list: false },
+  is_not: { op: 'not_in', list: false },
+  one_of: { op: 'in', list: true },
+  none_of: { op: 'not_in', list: true },
+  starts_with: { op: 'starts_with', list: false },
+  contains: { op: 'contains', list: false },
+  matches: { op: 'matches', list: false },
+  glob: { op: 'glob', list: false },
+  eq: { op: 'eq', list: false },
+  in: { op: 'in', list: true },
+  not_in: { op: 'not_in', list: true },
+}
+
+const OPERATOR_NAMES = Object.keys(OPERATORS)
 
 function parseOperator(
   field: string,
@@ -333,21 +351,3 @@ function toStringList(value: unknown): string[] {
     .map(item => (typeof item === 'string' ? item.trim() : ''))
     .filter(item => item !== '')
 }
-
-const EVENT_NAME_RE = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/
-
-const OPERATORS: Record<string, { op: string; list: boolean }> = {
-  is: { op: 'eq', list: false },
-  is_not: { op: 'not_in', list: false },
-  one_of: { op: 'in', list: true },
-  none_of: { op: 'not_in', list: true },
-  starts_with: { op: 'starts_with', list: false },
-  contains: { op: 'contains', list: false },
-  matches: { op: 'matches', list: false },
-  glob: { op: 'glob', list: false },
-  eq: { op: 'eq', list: false },
-  in: { op: 'in', list: true },
-  not_in: { op: 'not_in', list: true },
-}
-
-const OPERATOR_NAMES = Object.keys(OPERATORS)
