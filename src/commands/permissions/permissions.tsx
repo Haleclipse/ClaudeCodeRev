@@ -8,10 +8,10 @@ export const call: LocalJSXCommandCall = async (onDone, context) => {
     <PermissionRuleList
       onExit={onDone}
       onRetryDenials={commands => {
-        context.setMessages(prev => [
-          ...prev,
-          createPermissionRetryMessage(commands),
-        ])
+        context.applyMessageOp({
+          type: 'append',
+          messages: [createPermissionRetryMessage(commands)],
+        })
       }}
     />
   )

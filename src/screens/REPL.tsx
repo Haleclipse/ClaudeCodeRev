@@ -200,6 +200,7 @@ import { useBackgroundTaskNavigation } from '../hooks/useBackgroundTaskNavigatio
 import { useSwarmInitialization } from '../hooks/useSwarmInitialization.js'
 import { useTeammateViewAutoExit } from '../hooks/useTeammateViewAutoExit.js'
 import { errorMessage, toError } from '../utils/errors.js'
+import { applyMessageOp, type MessageOp } from '../utils/messageOps.js'
 import { isHumanTurn } from '../utils/messagePredicates.js'
 import { logError } from '../utils/log.js'
 // Dead code elimination: conditional imports
@@ -520,6 +521,7 @@ import {
   getTipToShowOnSpinner,
   recordShownTip,
 } from 'src/services/tips/tipScheduler.js'
+import { useRemoteControlUpsell } from 'src/hooks/notifs/useRemoteControlUpsell.js'
 import {
   checkAndDisableBypassPermissionsIfNeeded,
   checkAndDisableAutoModeIfNeeded,
@@ -1801,6 +1803,10 @@ export function REPL({
     },
     [],
   )
+  const dispatchMessageOp = useCallback(
+    (op: MessageOp) => setMessages(prev => applyMessageOp(prev, op)),
+    [setMessages],
+  )
   // Capture the baseline message count alongside the placeholder text so
   // the render can hide it once displayedMessages grows past the baseline.
   const setUserInputOnProcessing = useCallback((input: string | undefined) => {
@@ -2087,10 +2093,16 @@ export function REPL({
         const entry =
           event.id != null
             ? apiMetricsRef.current.find(e => e.id === event.id)
-            : apiMetricsRef.current.at(-1)
+            : apiMetricsRef.current.findLast(e => e.id == null)
         if (entry) {
           entry.outputTokens = event.outputTokens
           entry.lastTokenTime = Date.now()
+          if (event.id == null) {
+            responseLengthRef.current = Math.max(
+              responseLengthRef.current,
+              entry.responseLengthBaseline + event.outputTokens * 4,
+            )
+          }
         }
       }
     },
@@ -2554,10 +2566,21 @@ export function REPL({
           signal: AbortSignal.timeout(sessionEndTimeoutMs),
         })
 
+        // Restore agent setting from the resumed conversation
+        // Always reset to the new session's values (or clear if none),
+        // matching the standaloneAgentContext pattern below
+        const { agentDefinition: restoredAgent } = restoreAgentFromSession(
+          log.agentSetting,
+          initialMainThreadAgentDefinition,
+          agentDefinitions,
+        )
+        setMainThreadAgentDefinition(restoredAgent)
+        setAppState(prev => ({ ...prev, agent: restoredAgent?.agentType }))
+
         // Process session start hooks for resume
         const hookMessages = await processSessionStartHooks('resume', {
           sessionId,
-          agentType: mainThreadAgentDefinition?.agentType,
+          agentType: restoredAgent?.agentType,
           model: mainLoopModel,
         })
 
@@ -2575,17 +2598,6 @@ export function REPL({
         if (log.fileHistorySnapshots) {
           void copyFileHistoryForResume(log)
         }
-
-        // Restore agent setting from the resumed conversation
-        // Always reset to the new session's values (or clear if none),
-        // matching the standaloneAgentContext pattern below
-        const { agentDefinition: restoredAgent } = restoreAgentFromSession(
-          log.agentSetting,
-          initialMainThreadAgentDefinition,
-          agentDefinitions,
-        )
-        setMainThreadAgentDefinition(restoredAgent)
-        setAppState(prev => ({ ...prev, agent: restoredAgent?.agentType }))
 
         // Restore standalone agent context from the resumed conversation
         // Always reset to the new session's values (or clear if none)
@@ -3007,12 +3019,26 @@ export function REPL({
   //    overlay, and onScroll was suppressed so the pill state is stale
   // useLayoutEffect so the re-pin commits before the Ink frame renders —
   // no 1-frame flash of the wrong scroll position.
+  // A user who was scrolled up when the overlay appeared is returned to
+  // that position on dismiss instead of being re-pinned.
   const prevDialogRef = useRef(focusedInputDialog)
+  const scrollTopBeforeDialogRef = useRef<number | null>(null)
   useLayoutEffect(() => {
     const was = prevDialogRef.current === 'tool-permission'
     const now = focusedInputDialog === 'tool-permission'
-    if (was !== now) repinScroll(true)
     prevDialogRef.current = focusedInputDialog
+    if (was === now) return
+    const scrollBox = scrollRef.current
+    if (now) {
+      scrollTopBeforeDialogRef.current =
+        scrollBox && !scrollBox.isSticky() ? scrollBox.getScrollTop() : null
+      repinScroll(true)
+    } else if (scrollTopBeforeDialogRef.current !== null) {
+      scrollBox?.scrollTo(scrollTopBeforeDialogRef.current)
+      scrollTopBeforeDialogRef.current = null
+    } else {
+      repinScroll(true)
+    }
   }, [focusedInputDialog, repinScroll])
 
   // Same re-pin when tool JSX appears or goes away.
@@ -3475,6 +3501,7 @@ export function REPL({
         turnStartIndex: 0,
         replHydration: { kind: 'resume' },
         setMessages,
+        applyMessageOp: dispatchMessageOp,
         getFileHistoryState: () => store.getState().fileHistory,
         applyFileHistoryOp(op) {
           // Perf: skip the setState when the reducer returns the same reference
@@ -3506,7 +3533,8 @@ export function REPL({
         setToolJSX,
         emitToolProgress,
         addNotification,
-        appendSystemMessage: msg => setMessages(prev => [...prev, msg]),
+        appendSystemMessage: msg =>
+          dispatchMessageOp({ type: 'append', messages: [msg] }),
         sendOSNotification: opts => {
           void sendNotification(opts, terminal)
         },
@@ -3590,6 +3618,7 @@ export function REPL({
       reverify,
       addNotification,
       setMessages,
+      dispatchMessageOp,
       onChangeDynamicMcpConfig,
       resume,
       requestPrompt,
@@ -3722,15 +3751,23 @@ export function REPL({
             // are O(n) per render, so drop everything before the previous
             // boundary to keep n bounded across multi-day sessions.
             if (isFullscreenEnvEnabled()) {
-              setMessages(old => [
-                ...getMessagesAfterCompactBoundary(
-                  old,
-                  feature('HISTORY_SNIP') ? { includeSnipped: true } : undefined,
-                ),
-                newMessage,
-              ])
+              dispatchMessageOp({
+                type: 'update',
+                updater: old => [
+                  ...getMessagesAfterCompactBoundary(
+                    old,
+                    feature('HISTORY_SNIP')
+                      ? { includeSnipped: true }
+                      : undefined,
+                  ),
+                  newMessage,
+                ],
+              })
             } else {
-              setMessages(() => [newMessage])
+              dispatchMessageOp({
+                type: 'replace-all',
+                messages: [newMessage],
+              })
             }
             // Bump conversationId so Messages.tsx row keys change and
             // stale memoized rows remount with post-compact content.
@@ -3749,26 +3786,31 @@ export function REPL({
             // — each carries distinct state the UI needs (e.g. subagent tool
             // history). Replacing those leaves the AgentTool UI stuck at
             // "Initializing…" because it renders the full progress trail.
-            setMessages(oldMessages => {
-              const last = oldMessages.at(-1)
-              if (
-                last?.type === 'progress' &&
-                last.parentToolUseID === newMessage.parentToolUseID &&
-                last.data.type === newMessage.data.type
-              ) {
-                const copy = oldMessages.slice()
-                copy[copy.length - 1] = newMessage
-                return copy
-              }
-              return [...oldMessages, newMessage]
+            dispatchMessageOp({
+              type: 'update',
+              updater: oldMessages => {
+                const last = oldMessages.at(-1)
+                if (
+                  last?.type === 'progress' &&
+                  last.parentToolUseID === newMessage.parentToolUseID &&
+                  last.data.type === newMessage.data.type
+                ) {
+                  const copy = oldMessages.slice()
+                  copy[copy.length - 1] = newMessage
+                  return copy
+                }
+                return [...oldMessages, newMessage]
+              },
+            })
+          } else if (isFullscreenEnvEnabled()) {
+            // Upsert by uuid only in fullscreen; the inline renderer appends.
+            dispatchMessageOp({
+              type: 'update',
+              updater: oldMessages =>
+                upsertMessageByUuid(oldMessages, newMessage),
             })
           } else {
-            // Upsert by uuid only in fullscreen; the inline renderer appends.
-            setMessages(oldMessages =>
-              isFullscreenEnvEnabled()
-                ? upsertMessageByUuid(oldMessages, newMessage)
-                : [...oldMessages, newMessage],
-            )
+            dispatchMessageOp({ type: 'append', messages: [newMessage] })
           }
         },
         // addResponseLength handles updating both responseLengthRef (for
@@ -3778,9 +3820,10 @@ export function REPL({
         setSpinnerMode,
         setStreamingToolUses,
         tombstonedMessage => {
-          setMessages(oldMessages =>
-            oldMessages.filter(m => m !== tombstonedMessage),
-          )
+          dispatchMessageOp({
+            type: 'remove-by-uuid',
+            uuid: tombstonedMessage.uuid,
+          })
           void removeTranscriptMessage(tombstonedMessage.uuid)
         },
         setStreamingThinking,
@@ -3789,7 +3832,7 @@ export function REPL({
       )
     },
     [
-      setMessages,
+      dispatchMessageOp,
       addResponseLength,
       setStreamingToolUses,
       setStreamingThinking,
@@ -3993,9 +4036,11 @@ export function REPL({
         onQueryEvent(event)
       }
 
-      setMessages(prev =>
-        stripOldToolResultsForStorage(prev, toolUseContext.options.tools),
-      )
+      dispatchMessageOp({
+        type: 'update',
+        updater: prev =>
+          stripOldToolResultsForStorage(prev, toolUseContext.options.tools),
+      })
 
       queryCheckpoint('query_end')
 
@@ -4117,7 +4162,7 @@ export function REPL({
         // isLoading is derived from queryGuard — tryStart() above already
         // transitioned dispatching→running, so no setter call needed here.
         resetTimingRefs()
-        setMessages(oldMessages => [...oldMessages, ...newMessages])
+        dispatchMessageOp({ type: 'append', messages: newMessages })
         responseLengthRef.current = 0
         if (feature('TOKEN_BUDGET')) {
           const parsedBudget = input ? parseTokenBudget(input) : null
@@ -4241,14 +4286,17 @@ export function REPL({
                 swarmBudgetInfoRef.current = budgetInfo
               }
             } else {
-              setMessages(prev => [
-                ...prev,
-                createTurnDurationMessage(
-                  turnDurationMs,
-                  budgetInfo,
-                  count(prev, isLoggableMessage),
-                ),
-              ])
+              dispatchMessageOp({
+                type: 'update',
+                updater: prev => [
+                  ...prev,
+                  createTurnDurationMessage(
+                    turnDurationMs,
+                    budgetInfo,
+                    count(prev, isLoggableMessage),
+                  ),
+                ],
+              })
             }
           }
           // Clear the controller so CancelRequestHandler's canCancelRunningTask
@@ -4564,6 +4612,7 @@ export function REPL({
               result?: string,
               doneOptions?: {
                 display?: CommandResultDisplay
+                shouldQuery?: boolean
                 metaMessages?: string[]
               },
             ): void => {
@@ -4574,7 +4623,9 @@ export function REPL({
                 clearLocalJSX: true,
               })
               const newMessages: MessageType[] = []
-              if (result && doneOptions?.display !== 'skip') {
+              if (result && doneOptions?.shouldQuery) {
+                enqueue({ value: result, mode: 'prompt' })
+              } else if (result && doneOptions?.display !== 'skip') {
                 addNotification({
                   key: `immediate-${matchingCommand.name}`,
                   text: result,
@@ -5546,6 +5597,7 @@ export function REPL({
       idleHintShownRef.current = false
     }
   }, [lastQueryCompletionTime, isLoading, addNotification, removeNotification])
+  useRemoteControlUpsell(lastQueryCompletionTime, isLoading)
 
   // Submits incoming prompts from teammate messages or tasks mode as new turns
   // Returns true if submission succeeded, false if a query is already running
@@ -6364,7 +6416,6 @@ export function REPL({
                 streamingText={
                   isLoading && !viewedAgentTask ? visibleStreamingText : null
                 }
-                showThinkingHint={!viewedAgentTask}
                 isBriefOnly={viewedAgentTask ? false : isBriefOnly}
                 unseenDivider={viewedAgentTask ? undefined : unseenDivider}
                 scrollRef={
@@ -6840,9 +6891,12 @@ export function REPL({
                           // ~5s teleportToRemote resolves.
                           setMessages(prev => [
                             ...prev,
-                            createCommandInputMessage(
-                              formatCommandInputTags('ultraplan', ultraplanArg),
-                            ),
+                            createUserMessage({
+                              content: formatCommandInputTags(
+                                'ultraplan',
+                                ultraplanArg,
+                              ),
+                            }),
                           ])
                           const toStdoutMessage = (msg: string) =>
                             createCommandInputMessage(
@@ -7075,7 +7129,7 @@ export function REPL({
                         direction,
                       )
 
-                      const kept = result.messagesToKeep ?? []
+                      const kept = result.messagesToKeep!
                       const ordered =
                         direction === 'up_to'
                           ? [...result.summaryMessages, ...kept]

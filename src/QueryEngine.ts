@@ -90,6 +90,7 @@ import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import { registerStructuredOutputEnforcement } from './utils/hooks/hookHelpers.js'
 import { createSessionHooksRegistry } from './utils/hooks/sessionHooks.js'
 import { getInMemoryErrors } from './utils/log.js'
+import { applyMessageOp } from './utils/messageOps.js'
 import { countToolCalls, SYNTHETIC_MESSAGES } from './utils/messages.js'
 import {
   getMainLoopModel,
@@ -441,6 +442,9 @@ export class QueryEngine {
       setMessages: fn => {
         this.mutableMessages = fn(this.mutableMessages)
       },
+      applyMessageOp: op => {
+        this.mutableMessages = applyMessageOp(this.mutableMessages, op)
+      },
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
       handleElicitation: this.config.handleElicitation,
@@ -750,6 +754,7 @@ export class QueryEngine {
       messages,
       turnStartIndex: 0,
       setMessages: () => {},
+      applyMessageOp: () => {},
       onChangeAPIKey: () => {},
       onPermissionDenial: recordPermissionDenial,
       handleElicitation: this.config.handleElicitation,

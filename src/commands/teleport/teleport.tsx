@@ -16,7 +16,7 @@ export function Teleport({
   return (
     <TeleportResumeWrapper
       onComplete={result => {
-        context.setMessages(() => result.log)
+        context.applyMessageOp({ type: 'replace-all', messages: result.log })
         onExit('Session resumed successfully', { display: 'system' })
       }}
       onCancel={() => {
