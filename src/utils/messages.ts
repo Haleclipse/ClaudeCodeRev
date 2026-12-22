@@ -24,6 +24,7 @@ import type { AgentId } from 'src/types/ids.js'
 import { CHANNEL_MESSAGE_ARRIVAL_PREFIX } from '../constants/channelMessage.js'
 import { NO_CONTENT_MESSAGE } from '../constants/messages.js'
 import { OUTPUT_STYLE_CONFIG } from '../constants/outputStyles.js'
+import { INPUT_SOURCE_TAG_OPEN } from '../constants/xml.js'
 import { isAutoMemoryEnabled } from '../memdir/paths.js'
 import {
   checkStatsigFeatureGate_CACHED_MAY_BE_STALE,
@@ -126,7 +127,6 @@ import {
   COMMAND_ARGS_TAG,
   COMMAND_MESSAGE_TAG,
   COMMAND_NAME_TAG,
-  INPUT_SOURCE_TAG_OPEN,
   LOCAL_COMMAND_CAVEAT_TAG,
   LOCAL_COMMAND_STDOUT_TAG,
 } from '../constants/xml.js'
@@ -3943,10 +3943,11 @@ You have exited auto mode. The user may now want to interact more directly. You 
         isMeta: true,
       }),
     ]),
-  ultrathink_effort: attachment =>
+  ultrathink_effort: () =>
     wrapMessagesInSystemReminder([
       createUserMessage({
-        content: `The user has requested reasoning effort level: ${attachment.level}. Apply this to the current turn.`,
+        content:
+          'The user included the keyword "ultrathink", requesting deeper reasoning on this turn. Reason as thoroughly as the task warrants.',
         isMeta: true,
       }),
     ]),
