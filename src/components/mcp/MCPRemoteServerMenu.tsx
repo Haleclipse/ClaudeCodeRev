@@ -1,5 +1,5 @@
 import figures from 'figures'
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -38,7 +38,10 @@ import { capitalize } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
+import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
+import { Table } from '../design-system/Table.js'
 import { Spinner } from '../Spinner.js'
 import TextInput from '../TextInput.js'
 import { CapabilitiesSection } from './CapabilitiesSection.js'
@@ -73,13 +76,13 @@ export function MCPRemoteServerMenu({
   borderless = false,
 }: Props): React.ReactNode {
   const [theme] = useTheme()
-  const exitState = useExitOnCtrlCDWithKeybindings()
+  useExitOnCtrlCDWithKeybindings()
   const { columns: terminalColumns } = useTerminalSize()
-  const [isAuthenticating, setIsAuthenticating] = React.useState(false)
-  const [error, setError] = React.useState<string | null>(null)
+  const [isAuthenticating, setIsAuthenticating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const mcp = useAppState(s => s.mcp)
   const setAppState = useSetAppState()
-  const [authorizationUrl, setAuthorizationUrl] = React.useState<string | null>(
+  const [authorizationUrl, setAuthorizationUrl] = useState<string | null>(
     null,
   )
   const [isReconnecting, setIsReconnecting] = useState(false)
@@ -130,7 +133,7 @@ export function MCPRemoteServerMenu({
 
   const reconnectMcpServer = useMcpReconnect()
 
-  const handleClaudeAIAuthComplete = React.useCallback(async () => {
+  const handleClaudeAIAuthComplete = useCallback(async () => {
     setIsClaudeAIAuthenticating(false)
     setClaudeAIAuthUrl(null)
     setIsReconnecting(true)
@@ -157,7 +160,7 @@ export function MCPRemoteServerMenu({
     }
   }, [reconnectMcpServer, server.name, onComplete])
 
-  const handleClaudeAIClearAuthComplete = React.useCallback(async () => {
+  const handleClaudeAIClearAuthComplete = useCallback(async () => {
     await clearServerCache(server.name, {
       ...server.config,
       scope: server.scope,
@@ -250,7 +253,7 @@ export function MCPRemoteServerMenu({
         void handleClaudeAIClearAuthComplete()
       } else {
         // First Enter: open the browser
-        const connectorsUrl = `${getOauthConfig().CLAUDE_AI_ORIGIN}/settings/connectors`
+        const connectorsUrl = `${getOauthConfig().CLAUDE_AI_ORIGIN}/customize/connectors`
         setClaudeAIClearAuthUrl(connectorsUrl)
         setClaudeAIClearAuthBrowserOpened(true)
         void openBrowser(connectorsUrl)
@@ -284,7 +287,7 @@ export function MCPRemoteServerMenu({
 
   const toggleMcpServer = useMcpToggleEnabled()
 
-  const handleClaudeAIAuth = React.useCallback(async () => {
+  const handleClaudeAIAuth = useCallback(async () => {
     const claudeAiBaseUrl = getOauthConfig().CLAUDE_AI_ORIGIN
     const accountInfo = getOauthAccountInfo()
     const orgUuid = accountInfo?.organizationUuid
@@ -305,8 +308,8 @@ export function MCPRemoteServerMenu({
       )
       authUrl = `${claudeAiBaseUrl}/api/organizations/${orgUuid}/mcp/start-auth/${serverId}?product_surface=${productSurface}`
     } else {
-      // Fall back to settings/connectors if we don't have the required IDs
-      authUrl = `${claudeAiBaseUrl}/settings/connectors`
+      // Fall back to customize/connectors if we don't have the required IDs
+      authUrl = `${claudeAiBaseUrl}/customize/connectors`
     }
 
     setClaudeAIAuthUrl(authUrl)
@@ -315,12 +318,12 @@ export function MCPRemoteServerMenu({
     await openBrowser(authUrl)
   }, [server.config])
 
-  const handleClaudeAIClearAuth = React.useCallback(() => {
+  const handleClaudeAIClearAuth = useCallback(() => {
     setIsClaudeAIClearingAuth(true)
     logEvent('tengu_claudeai_mcp_clear_auth_started', {})
   }, [])
 
-  const handleToggleEnabled = React.useCallback(async () => {
+  const handleToggleEnabled = useCallback(async () => {
     const wasEnabled = server.client.type !== 'disabled'
 
     try {
@@ -351,7 +354,7 @@ export function MCPRemoteServerMenu({
     onComplete,
   ])
 
-  const handleAuthenticate = React.useCallback(async () => {
+  const handleAuthenticate = useCallback(async () => {
     if (server.config.type === 'claudeai-proxy') return
 
     setIsAuthenticating(true)
@@ -764,62 +767,89 @@ export function MCPRemoteServerMenu({
   }
 
   return (
-    <Box flexDirection="column">
-      <Box
-        flexDirection="column"
-        paddingX={1}
-        borderStyle={borderless ? undefined : 'round'}
+    <Box flexDirection="column" paddingX={borderless ? 1 : 0}>
+      <Dialog
+        title={`${capitalizedServerName} MCP Server`}
+        onCancel={onCancel}
+        hideBorder={borderless}
+        inputGuide={exitState =>
+          exitState.pending ? (
+            <Text>Press {exitState.keyName} again to exit</Text>
+          ) : (
+            <Byline>
+              <KeyboardShortcutHint
+                chord={['up', 'down']}
+                format={{ arrowSep: '' }}
+                action="navigate"
+              />
+              <KeyboardShortcutHint chord="enter" action="select" />
+              <ConfigurableShortcutHint
+                action="confirm:no"
+                context="Confirmation"
+                fallback="Esc"
+                description="back"
+              />
+            </Byline>
+          )
+        }
       >
-        <Box marginBottom={1}>
-          <Text bold>{capitalizedServerName} MCP Server</Text>
-        </Box>
-
         <Box flexDirection="column" gap={0}>
-          <Box>
-            <Text bold>Status: </Text>
-            {server.client.type === 'disabled' ? (
-              <Text>{color('inactive', theme)(figures.radioOff)} disabled</Text>
-            ) : server.client.type === 'connected' ? (
-              <Text>{color('success', theme)(figures.tick)} connected</Text>
-            ) : server.client.type === 'pending' ? (
-              <>
-                <Text dimColor>{figures.radioOff}</Text>
-                <Text> connecting…</Text>
-              </>
-            ) : server.client.type === 'needs-auth' ? (
-              <Text>
-                {color('warning', theme)(figures.triangleUpOutline)} needs
-                authentication
-              </Text>
-            ) : (
-              <Text>{color('error', theme)(figures.cross)} failed</Text>
-            )}
-          </Box>
-
-          {server.transport !== 'claudeai-proxy' && (
-            <Box>
-              <Text bold>Auth: </Text>
-              {isEffectivelyAuthenticated ? (
+          <Table box="plain" columns={[{ bold: true }, {}]}>
+            <Table.Row>
+              <>Status:</>
+              {server.client.type === 'disabled' ? (
                 <Text>
-                  {color('success', theme)(figures.tick)} authenticated
+                  {color('inactive', theme)(figures.radioOff)} disabled
+                </Text>
+              ) : server.client.type === 'connected' ? (
+                <Text>
+                  <StatusIcon status="success" withSpace />
+                  connected
+                </Text>
+              ) : server.client.type === 'pending' ? (
+                <Text>
+                  <Text dimColor>{figures.radioOff}</Text> connecting…
+                </Text>
+              ) : server.client.type === 'needs-auth' ? (
+                <Text>
+                  {color('warning', theme)(figures.triangleUpOutline)} needs
+                  authentication
                 </Text>
               ) : (
                 <Text>
-                  {color('error', theme)(figures.cross)} not authenticated
+                  <StatusIcon status="error" withSpace />
+                  failed
                 </Text>
               )}
-            </Box>
-          )}
+            </Table.Row>
 
-          <Box>
-            <Text bold>URL: </Text>
-            <Text dimColor>{server.config.url}</Text>
-          </Box>
+            {server.transport !== 'claudeai-proxy' && (
+              <Table.Row>
+                <>Auth:</>
+                {isEffectivelyAuthenticated ? (
+                  <Text>
+                    <StatusIcon status="success" withSpace />
+                    authenticated
+                  </Text>
+                ) : (
+                  <Text>
+                    <StatusIcon status="error" withSpace />
+                    not authenticated
+                  </Text>
+                )}
+              </Table.Row>
+            )}
 
-          <Box>
-            <Text bold>Config location: </Text>
-            <Text dimColor>{describeMcpConfigFilePath(server.scope)}</Text>
-          </Box>
+            <Table.Row>
+              <>URL:</>
+              <Text dimColor>{server.config.url}</Text>
+            </Table.Row>
+
+            <Table.Row>
+              <>Config location:</>
+              <Text dimColor>{describeMcpConfigFilePath(server.scope)}</Text>
+            </Table.Row>
+          </Table>
 
           {server.client.type === 'connected' && (
             <CapabilitiesSection
@@ -838,13 +868,13 @@ export function MCPRemoteServerMenu({
         </Box>
 
         {error && (
-          <Box marginTop={1}>
+          <Box>
             <Text color="error">Error: {error}</Text>
           </Box>
         )}
 
         {menuOptions.length > 0 && (
-          <Box marginTop={1}>
+          <Box>
             <Select
               options={menuOptions}
               onChange={async value => {
@@ -903,30 +933,7 @@ export function MCPRemoteServerMenu({
             />
           </Box>
         )}
-      </Box>
-
-      <Box marginTop={1}>
-        <Text dimColor italic>
-          {exitState.pending ? (
-            <>Press {exitState.keyName} again to exit</>
-          ) : (
-            <Byline>
-              <KeyboardShortcutHint
-                chord={['up', 'down']}
-                format={{ arrowSep: '' }}
-                action="navigate"
-              />
-              <KeyboardShortcutHint chord="enter" action="select" />
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="back"
-              />
-            </Byline>
-          )}
-        </Text>
-      </Box>
+      </Dialog>
     </Box>
   )
 }

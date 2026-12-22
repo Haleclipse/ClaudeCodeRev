@@ -1,7 +1,6 @@
 import figures from 'figures'
-import React, { useState } from 'react'
+import React, { useCallback, useState } from 'react'
 import type { CommandResultDisplay } from '../../commands.js'
-import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, color, Text, useTheme } from '../../ink.js'
 import { getMcpConfigByName } from '../../services/mcp/config.js'
 import {
@@ -18,7 +17,9 @@ import { capitalize } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
+import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
+import { StatusIcon } from '../design-system/StatusIcon.js'
 import { Table } from '../design-system/Table.js'
 import { Spinner } from '../Spinner.js'
 import { CapabilitiesSection } from './CapabilitiesSection.js'
@@ -49,13 +50,12 @@ export function MCPStdioServerMenu({
   borderless = false,
 }: Props): React.ReactNode {
   const [theme] = useTheme()
-  const exitState = useExitOnCtrlCDWithKeybindings()
   const mcp = useAppState(s => s.mcp)
   const reconnectMcpServer = useMcpReconnect()
   const toggleMcpServer = useMcpToggleEnabled()
   const [isReconnecting, setIsReconnecting] = useState(false)
 
-  const handleToggleEnabled = React.useCallback(async () => {
+  const handleToggleEnabled = useCallback(async () => {
     const wasEnabled = server.client.type !== 'disabled'
 
     try {
@@ -111,7 +111,12 @@ export function MCPStdioServerMenu({
 
   if (isReconnecting) {
     return (
-      <Box flexDirection="column" gap={1} padding={1}>
+      <Dialog
+        title={`${capitalizedServerName} MCP Server`}
+        onCancel={() => {}}
+        hideBorder={borderless}
+        hideInputGuide
+      >
         <Text color="text">
           Reconnecting to <Text bold>{server.name}</Text>
         </Text>
@@ -120,133 +125,131 @@ export function MCPStdioServerMenu({
           <Text> Restarting MCP server process</Text>
         </Box>
         <Text dimColor>This may take a few moments.</Text>
-      </Box>
+      </Dialog>
     )
   }
 
   return (
-    <Box flexDirection="column">
-      <Box
-        flexDirection="column"
-        paddingX={1}
-        borderStyle={borderless ? undefined : 'round'}
-      >
-        <Box marginBottom={1}>
-          <Text bold>{capitalizedServerName} MCP Server</Text>
-        </Box>
-
-        <Box flexDirection="column" gap={0}>
-          <Table box="plain" columns={[{ bold: true }, {}]}>
-            <Table.Row>
-              <>Status:</>
-              {server.client.type === 'disabled' ? (
-                <Text>
-                  {color('inactive', theme)(figures.radioOff)} disabled
-                </Text>
-              ) : server.client.type === 'connected' ? (
-                <Text>{color('success', theme)(figures.tick)} connected</Text>
-              ) : server.client.type === 'pending' ? (
-                <Text>
-                  <Text dimColor>{figures.radioOff}</Text> connecting…
-                </Text>
-              ) : (
-                <Text>{color('error', theme)(figures.cross)} failed</Text>
-              )}
-            </Table.Row>
-
-            <Table.Row>
-              <>Command:</>
-              <Text dimColor>{server.config.command}</Text>
-            </Table.Row>
-
-            {server.config.args && server.config.args.length > 0 && (
-              <Table.Row>
-                <>Args:</>
-                <Text dimColor>{server.config.args.join(' ')}</Text>
-              </Table.Row>
-            )}
-
-            <Table.Row>
-              <>Config location:</>
-              <Text dimColor>
-                {describeMcpConfigFilePath(
-                  getMcpConfigByName(server.name)?.scope ?? 'dynamic',
-                )}
+    <Dialog
+      title={`${capitalizedServerName} MCP Server`}
+      onCancel={onCancel}
+      hideBorder={borderless}
+      inputGuide={exitState =>
+        exitState.pending ? (
+          <Text>Press {exitState.keyName} again to exit</Text>
+        ) : (
+          <Byline>
+            <KeyboardShortcutHint
+              chord={['up', 'down']}
+              format={{ arrowSep: '' }}
+              action="navigate"
+            />
+            <KeyboardShortcutHint chord="enter" action="select" />
+            <ConfigurableShortcutHint
+              action="confirm:no"
+              context="Confirmation"
+              fallback="Esc"
+              description="back"
+            />
+          </Byline>
+        )
+      }
+    >
+      <Box flexDirection="column" gap={0}>
+        <Table box="plain" columns={[{ bold: true }, {}]}>
+          <Table.Row>
+            <>Status:</>
+            {server.client.type === 'disabled' ? (
+              <Text>
+                {color('inactive', theme)(figures.radioOff)} disabled
               </Text>
+            ) : server.client.type === 'connected' ? (
+              <Text>
+                <StatusIcon status="success" withSpace />
+                connected
+              </Text>
+            ) : server.client.type === 'pending' ? (
+              <Text>
+                <StatusIcon status="pending" withSpace />
+                connecting…
+              </Text>
+            ) : (
+              <Text>
+                <StatusIcon status="error" withSpace />
+                failed
+              </Text>
+            )}
+          </Table.Row>
+
+          <Table.Row>
+            <>Command:</>
+            <Text dimColor>{server.config.command}</Text>
+          </Table.Row>
+
+          {server.config.args && server.config.args.length > 0 && (
+            <Table.Row>
+              <>Args:</>
+              <Text dimColor>{server.config.args.join(' ')}</Text>
             </Table.Row>
-          </Table>
-
-          {server.client.type === 'connected' && (
-            <CapabilitiesSection
-              serverToolsCount={serverToolsCount}
-              serverPromptsCount={serverCommandsCount}
-              serverResourcesCount={mcp.resources[server.name]?.length || 0}
-            />
           )}
 
-          {server.client.type === 'connected' && serverToolsCount > 0 && (
-            <Box>
-              <Text bold>Tools: </Text>
-              <Text dimColor>{serverToolsCount} tools</Text>
-            </Box>
-          )}
-        </Box>
+          <Table.Row>
+            <>Config location:</>
+            <Text dimColor>
+              {describeMcpConfigFilePath(
+                getMcpConfigByName(server.name)?.scope ?? 'dynamic',
+              )}
+            </Text>
+          </Table.Row>
+        </Table>
 
-        {menuOptions.length > 0 && (
-          <Box marginTop={1}>
-            <Select
-              options={menuOptions}
-              onChange={async value => {
-                if (value === 'tools') {
-                  onViewTools()
-                } else if (value === 'reconnectMcpServer') {
-                  setIsReconnecting(true)
-                  try {
-                    const result = await reconnectMcpServer(server.name)
-                    const { message } = handleReconnectResult(
-                      result,
-                      server.name,
-                    )
-                    onComplete?.(message)
-                  } catch (err) {
-                    onComplete?.(handleReconnectError(err, server.name))
-                  } finally {
-                    setIsReconnecting(false)
-                  }
-                } else if (value === 'toggle-enabled') {
-                  await handleToggleEnabled()
-                } else if (value === 'back') {
-                  onCancel()
-                }
-              }}
-              onCancel={onCancel}
-            />
+        {server.client.type === 'connected' && (
+          <CapabilitiesSection
+            serverToolsCount={serverToolsCount}
+            serverPromptsCount={serverCommandsCount}
+            serverResourcesCount={mcp.resources[server.name]?.length || 0}
+          />
+        )}
+
+        {server.client.type === 'connected' && serverToolsCount > 0 && (
+          <Box>
+            <Text bold>Tools: </Text>
+            <Text dimColor>{serverToolsCount} tools</Text>
           </Box>
         )}
       </Box>
 
-      <Box marginTop={1}>
-        <Text dimColor italic>
-          {exitState.pending ? (
-            <>Press {exitState.keyName} again to exit</>
-          ) : (
-            <Byline>
-              <KeyboardShortcutHint
-                chord={['up', 'down']}
-                format={{ arrowSep: '' }}
-                action="navigate"
-              />
-              <KeyboardShortcutHint chord="enter" action="select" />
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="back"
-              />
-            </Byline>
-          )}
-        </Text>
-      </Box>
-    </Box>
+      {menuOptions.length > 0 && (
+        <Box>
+          <Select
+            options={menuOptions}
+            onChange={async value => {
+              if (value === 'tools') {
+                onViewTools()
+              } else if (value === 'reconnectMcpServer') {
+                setIsReconnecting(true)
+                try {
+                  const result = await reconnectMcpServer(server.name)
+                  const { message } = handleReconnectResult(
+                    result,
+                    server.name,
+                  )
+                  onComplete?.(message)
+                } catch (err) {
+                  onComplete?.(handleReconnectError(err, server.name))
+                } finally {
+                  setIsReconnecting(false)
+                }
+              } else if (value === 'toggle-enabled') {
+                await handleToggleEnabled()
+              } else if (value === 'back') {
+                onCancel()
+              }
+            }}
+            onCancel={onCancel}
+          />
+        </Box>
+      )}
+    </Dialog>
   )
 }
