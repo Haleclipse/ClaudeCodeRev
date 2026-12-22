@@ -1,7 +1,14 @@
 import chalk from 'chalk'
+import { join } from 'path'
+import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
+import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import { relaunchSession } from '../../utils/relaunch.js'
 import { getRelaunchCommand } from '../../utils/relaunchCommand.js'
+import {
+  getMaterializedSessionFile,
+  getProjectDir,
+} from '../../utils/sessionStorage.js'
 import { which } from '../../utils/which.js'
 
 /**
@@ -18,12 +25,39 @@ export async function resolveLauncher(): Promise<{
 }
 
 export const call: LocalCommandCall = async (_args, context) => {
+  const tasks = context.getAppState().tasks
+  if (
+    Object.values(tasks).some(
+      task => task.status === 'running' || task.status === 'pending',
+    )
+  ) {
+    logEvent('tengu_update_refused', { active_tasks: true })
+    return {
+      type: 'text',
+      value:
+        'Cannot /update while background tasks are running — wait for them to finish, then try again.',
+    }
+  }
+  const sessionFile = getMaterializedSessionFile()
+  const childSessionFile = join(
+    getProjectDir(getOriginalCwd()),
+    `${getSessionId()}.jsonl`,
+  )
+  if (sessionFile && sessionFile !== childSessionFile) {
+    logEvent('tengu_update_refused', { transcript_path_drift: true })
+    return {
+      type: 'text',
+      value:
+        'Cannot /update — session transcript is in a different project directory than the child would resolve. Exit the worktree or restart manually.',
+    }
+  }
   const teamName = context.getAppState().teamContext?.teamName
   const assistantTeamName = teamName?.startsWith('assistant-')
     ? teamName
     : undefined
   return relaunchSession({
     launcher: await resolveLauncher(),
+    freshIfNoTranscript: true,
     env: assistantTeamName
       ? { CLAUDE_INTERNAL_ASSISTANT_TEAM_NAME: assistantTeamName }
       : undefined,

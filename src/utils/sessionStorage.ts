@@ -281,6 +281,12 @@ export function getTranscriptPath(): string {
   return join(projectDir, `${getSessionId()}.jsonl`)
 }
 
+// Path of the transcript file the current Project writes to, or null when none
+// has been materialized.
+export function getMaterializedSessionFile(): string | null {
+  return project?.sessionFile ?? null
+}
+
 export function getTranscriptPathForSession(sessionId: string): string {
   // When asking for the CURRENT session's transcript, honor sessionProjectDir
   // the same way getTranscriptPath() does. Without this, hooks get a
