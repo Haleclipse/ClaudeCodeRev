@@ -11,7 +11,9 @@ import { getCwd } from '../../cwd.js'
 import { logForDebugging } from '../../debug.js'
 import { detectCurrentRepository } from '../../detectRepository.js'
 import { errorMessage } from '../../errors.js'
-import { findGitRoot, getIsClean } from '../../git.js'
+import { execFileNoThrow } from '../../execFileNoThrow.js'
+import { findGitRoot, getIsClean, gitExe } from '../../git.js'
+import { jsonStringify } from '../../slowOperations.js'
 import { getOAuthHeaders } from '../../teleport/api.js'
 import {
   type EnvironmentResource,
@@ -61,6 +63,19 @@ export async function fetchRemoteEnvironmentsForEligibility(): Promise<
     )
     return null
   }
+}
+
+/**
+ * Checks whether the current directory is inside a git work tree, asking git
+ * when no repository root is found by walking up the directory tree
+ */
+export async function isInsideGitRepo(): Promise<boolean> {
+  if (findGitRoot(getCwd()) !== null) return true
+  const { stdout, code } = await execFileNoThrow(gitExe(), [
+    'rev-parse',
+    '--is-inside-work-tree',
+  ])
+  return code === 0 && stdout.trim() === 'true'
 }
 
 /**
@@ -202,7 +217,7 @@ export async function checkGithubTokenSynced(): Promise<boolean> {
     const synced =
       response.status === 200 && response.data?.is_authenticated === true
     logForDebugging(
-      `GitHub token synced: ${synced} (status=${response.status}, data=${JSON.stringify(response.data)})`,
+      `GitHub token synced: ${synced} (status=${response.status}, data=${jsonStringify(response.data)})`,
     )
     return synced
   } catch (error) {
