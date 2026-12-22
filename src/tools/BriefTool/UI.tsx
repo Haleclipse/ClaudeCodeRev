@@ -91,7 +91,7 @@ export function AttachmentList({
   return (
     <Box flexDirection="column" marginTop={1}>
       {attachments.map(att => (
-        <Box key={att.path} flexDirection="row">
+        <Box key={att.file_uuid ?? att.path} flexDirection="row">
           <Text dimColor>
             {figures.pointerSmall} {att.isImage ? '[image]' : '[file]'}{' '}
           </Text>

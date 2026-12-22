@@ -21,11 +21,29 @@ export type ResolvedAttachment = {
   file_uuid?: string
 }
 
+// A file that is already in the filestore (e.g. uploaded by the device
+// attach_file tool). It is passed through without touching the local disk.
+export type PreUploadedAttachment = {
+  file_uuid: string
+  file_name: string
+  size: number
+  is_image: boolean
+}
+
+export type AttachmentInput = string | PreUploadedAttachment
+
+function isPreUploadedAttachment(
+  attachment: AttachmentInput,
+): attachment is PreUploadedAttachment {
+  return typeof attachment !== 'string'
+}
+
 export async function validateAttachmentPaths(
-  rawPaths: string[],
+  attachments: AttachmentInput[],
 ): Promise<ValidationResult> {
   const cwd = getCwd()
-  for (const rawPath of rawPaths) {
+  for (const rawPath of attachments) {
+    if (isPreUploadedAttachment(rawPath)) continue
     const fullPath = expandPath(rawPath)
     try {
       const stats = await stat(fullPath)
@@ -59,25 +77,38 @@ export async function validateAttachmentPaths(
 }
 
 export async function resolveAttachments(
-  rawPaths: string[],
+  attachments: AttachmentInput[],
   uploadCtx: { replBridgeEnabled: boolean; signal?: AbortSignal },
 ): Promise<ResolvedAttachment[]> {
   // Stat serially (local, fast) to keep ordering deterministic, then upload
   // in parallel (network, slow). Upload failures resolve undefined — the
   // attachment still carries {path, size, isImage} for local renderers.
-  const stated: ResolvedAttachment[] = []
-  for (const rawPath of rawPaths) {
-    const fullPath = expandPath(rawPath)
+  // Pre-uploaded entries skip both and keep their position in the list.
+  const resolved: ResolvedAttachment[] = []
+  const toUpload: number[] = []
+  for (const attachment of attachments) {
+    if (isPreUploadedAttachment(attachment)) {
+      resolved.push({
+        path: attachment.file_name,
+        size: attachment.size,
+        isImage: attachment.is_image,
+        file_uuid: attachment.file_uuid,
+      })
+      continue
+    }
+    const fullPath = expandPath(attachment)
     // Single stat — we need size, so this is the operation, not a guard.
     // validateInput ran before us, but the file could have moved since
     // (TOCTOU); if it did, let the error propagate so the model sees it.
     const stats = await stat(fullPath)
-    stated.push({
+    toUpload.push(resolved.length)
+    resolved.push({
       path: fullPath,
       size: stats.size,
       isImage: IMAGE_EXTENSION_REGEX.test(fullPath),
     })
   }
+  if (toUpload.length === 0) return resolved
   // upload.ts (axios, crypto, zod, auth utils, MIME map) is loaded via a
   // dynamic import.
   // Headless/SDK callers never set appState.replBridgeEnabled (only the TTY
@@ -91,14 +122,17 @@ export async function resolveAttachments(
     !!process.env.CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE
   const { uploadBriefAttachment } = await import('./upload.js')
   const uuids = await Promise.all(
-    stated.map(a =>
-      uploadBriefAttachment(a.path, a.size, {
+    toUpload.map(index =>
+      uploadBriefAttachment(resolved[index].path, resolved[index].size, {
         replBridgeEnabled: shouldUpload,
         signal: uploadCtx.signal,
       }),
     ),
   )
-  return stated.map((a, i) =>
-    uuids[i] === undefined ? a : { ...a, file_uuid: uuids[i] },
-  )
+  toUpload.forEach((index, i) => {
+    if (uuids[i] !== undefined) {
+      resolved[index] = { ...resolved[index], file_uuid: uuids[i] }
+    }
+  })
+  return resolved
 }
