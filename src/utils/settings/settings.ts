@@ -642,6 +642,7 @@ export function getManagedSettingsKeysForLogging(
       'PostToolUse',
       'Notification',
       'UserPromptSubmit',
+      'UserPromptExpansion',
       'SessionStart',
       'SessionEnd',
       'Stop',
