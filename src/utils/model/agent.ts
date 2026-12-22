@@ -1,4 +1,4 @@
-import { has1mContext } from '../context.js'
+import { has1mContext, modelSupports1M } from '../context.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { capitalize } from '../stringUtils.js'
 import { MODEL_ALIASES, type ModelAlias } from './aliases.js'
@@ -100,16 +100,13 @@ export function getAgentModel(
 }
 
 /**
- * With the Opus 1M merge on, a resolved Opus 4.7 or Opus 4.6 model without the
- * 1M context suffix gets "[1m]" appended.
+ * With the Opus 1M merge on, a resolved Opus model that supports 1M context but
+ * lacks the 1M context suffix gets "[1m]" appended.
  */
 function applyOpus1mMerge(model: string): string {
   const canonical = getCanonicalName(model)
-  if (
-    isOpus1mMergeEnabled() &&
-    !has1mContext(model) &&
-    (canonical.includes('opus-4-7') || canonical.includes('opus-4-6'))
-  ) {
+  const supportsOpus1m = canonical.includes('opus') && modelSupports1M(model)
+  if (isOpus1mMergeEnabled() && !has1mContext(model) && supportsOpus1m) {
     return model + '[1m]'
   }
   return model

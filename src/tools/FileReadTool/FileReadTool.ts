@@ -56,7 +56,10 @@ import { logError } from '../../utils/log.js'
 import { isAutoMemFile } from '../../utils/memoryFileDetection.js'
 import { createUserMessage } from '../../utils/messages.js'
 import { getImageLimits } from '../../utils/model/imageLimits.js'
-import { getMainLoopModel } from '../../utils/model/model.js'
+import {
+  getCanonicalName,
+  getMainLoopModel,
+} from '../../utils/model/model.js'
 import {
   mapNotebookCellsToToolResult,
   readNotebook,
@@ -760,25 +763,24 @@ export const CYBER_RISK_MITIGATION_REMINDER =
   '\n\n<system-reminder>\nWhenever you read a file, you should consider whether it would be considered malware. You CAN and SHOULD provide analysis of malware, what it is doing. But you MUST refuse to improve or augment the code. You can still analyze existing code, write reports, or answer questions about the code behavior.\n</system-reminder>\n'
 
 // Models that get the cyber risk mitigation reminder, matched against the
-// lowercased main-loop model ID
-const MITIGATION_MODEL_PATTERNS = [
-  /claude-3-opus/,
-  /claude-3-sonnet/,
-  /claude-3-haiku/,
-  /claude-3-5-sonnet/,
-  /claude-3-5-haiku/,
-  /claude-3-7-sonnet/,
-  /claude-sonnet-4(?:$|[-@]\d{8}|[^-@\d])/,
-  /claude-sonnet-4-5/,
-  /claude-opus-4(?:$|[-@]\d{8}|[^-@\d])/,
-  /claude-opus-4-1/,
-  /claude-opus-4-5/,
-  /claude-haiku-4-5/,
-]
+// canonical name of the main-loop model
+const MITIGATION_MODELS = new Set([
+  'claude-3-opus',
+  'claude-3-sonnet',
+  'claude-3-haiku',
+  'claude-3-5-sonnet',
+  'claude-3-5-haiku',
+  'claude-3-7-sonnet',
+  'claude-sonnet-4-0',
+  'claude-sonnet-4-5',
+  'claude-opus-4-0',
+  'claude-opus-4-1',
+  'claude-opus-4-5',
+  'claude-haiku-4-5',
+])
 
 function shouldIncludeFileReadMitigation(): boolean {
-  const model = getMainLoopModel().toLowerCase()
-  return MITIGATION_MODEL_PATTERNS.some(pattern => pattern.test(model))
+  return MITIGATION_MODELS.has(getCanonicalName(getMainLoopModel()))
 }
 
 /**

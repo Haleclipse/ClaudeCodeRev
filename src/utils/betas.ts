@@ -111,7 +111,7 @@ export function modelSupportsISP(model: string): boolean {
   if (isFirstPartyFeatureProvider(provider)) {
     return !canonical.includes('claude-3-')
   }
-  if (canonical.includes('claude-haiku-4') || canonical.includes('claude-3-')) {
+  if (canonical === 'claude-haiku-4-5' || canonical.includes('claude-3-')) {
     return false
   }
   return true
@@ -121,9 +121,15 @@ function vertexModelSupportsWebSearch(model: string): boolean {
   const canonical = getCanonicalName(model)
   // Web search only supported on Claude 4.0+ models on Vertex
   return (
-    canonical.includes('claude-opus-4') ||
-    canonical.includes('claude-sonnet-4') ||
-    canonical.includes('claude-haiku-4')
+    canonical === 'claude-opus-4-0' ||
+    canonical === 'claude-opus-4-1' ||
+    canonical === 'claude-opus-4-5' ||
+    canonical === 'claude-opus-4-6' ||
+    canonical === 'claude-opus-4-7' ||
+    canonical === 'claude-sonnet-4-0' ||
+    canonical === 'claude-sonnet-4-5' ||
+    canonical === 'claude-sonnet-4-6' ||
+    canonical === 'claude-haiku-4-5'
   )
 }
 
@@ -138,13 +144,19 @@ export function modelSupportsContextManagement(model: string): boolean {
     return !canonical.includes('claude-3-')
   }
   return (
-    canonical.includes('claude-opus-4') ||
-    canonical.includes('claude-sonnet-4') ||
-    canonical.includes('claude-haiku-4')
+    canonical === 'claude-opus-4-0' ||
+    canonical === 'claude-opus-4-1' ||
+    canonical === 'claude-opus-4-5' ||
+    canonical === 'claude-opus-4-6' ||
+    canonical === 'claude-opus-4-7' ||
+    canonical === 'claude-sonnet-4-0' ||
+    canonical === 'claude-sonnet-4-5' ||
+    canonical === 'claude-sonnet-4-6' ||
+    canonical === 'claude-haiku-4-5'
   )
 }
 
-// @[MODEL LAUNCH]: Add the new model ID to this list if it supports structured outputs.
+// @[MODEL LAUNCH]: Exclude the new model ID here if it lacks structured outputs.
 export function modelSupportsStructuredOutputs(model: string): boolean {
   const canonical = getCanonicalName(model)
   // Structured outputs only supported on firstParty, Claude Platform on AWS,
@@ -152,15 +164,14 @@ export function modelSupportsStructuredOutputs(model: string): boolean {
   if (!isFirstPartyFeatureProvider(getAPIProviderForModel(model))) {
     return false
   }
-  return (
-    canonical.includes('claude-sonnet-4-6') ||
-    canonical.includes('claude-sonnet-4-5') ||
-    canonical.includes('claude-opus-4-1') ||
-    canonical.includes('claude-opus-4-5') ||
-    canonical.includes('claude-opus-4-6') ||
-    canonical.includes('claude-opus-4-7') ||
-    canonical.includes('claude-haiku-4-5')
-  )
+  if (
+    canonical.includes('claude-3-') ||
+    canonical === 'claude-opus-4-0' ||
+    canonical === 'claude-sonnet-4-0'
+  ) {
+    return false
+  }
+  return true
 }
 
 /**

@@ -4,6 +4,10 @@ import { getGlobalConfig } from './config.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getCanonicalName } from './model/model.js'
 import { getModelCapability } from './model/modelCapabilities.js'
+import {
+  getAPIProviderForModel,
+  isFirstPartyFeatureProvider,
+} from './model/providers.js'
 
 // Model context window size (200k tokens for all models right now)
 export const MODEL_CONTEXT_WINDOW_DEFAULT = 200_000
@@ -38,17 +42,31 @@ export function has1mContext(model: string): boolean {
   return /\[1m\]/i.test(model)
 }
 
-// @[MODEL LAUNCH]: Update this pattern if the new model supports 1M context
+// @[MODEL LAUNCH]: Update these lists if the new model supports 1M context
 export function modelSupports1M(model: string): boolean {
   if (is1mContextDisabled()) {
     return false
   }
   const canonical = getCanonicalName(model)
-  return (
-    canonical.includes('claude-sonnet-4') ||
-    canonical.includes('opus-4-6') ||
-    canonical.includes('opus-4-7')
-  )
+  if (
+    canonical.includes('claude-3-') ||
+    canonical === 'claude-opus-4-0' ||
+    canonical === 'claude-opus-4-1' ||
+    canonical === 'claude-opus-4-5' ||
+    canonical === 'claude-haiku-4-5'
+  ) {
+    return false
+  }
+  if (
+    canonical === 'claude-opus-4-7' ||
+    canonical === 'claude-opus-4-6' ||
+    canonical === 'claude-sonnet-4-6' ||
+    canonical === 'claude-sonnet-4-5' ||
+    canonical === 'claude-sonnet-4-0'
+  ) {
+    return true
+  }
+  return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
 }
 
 export function getContextWindowForModel(
@@ -98,7 +116,7 @@ export function getSonnet1mExpTreatmentEnabled(model: string): boolean {
   if (has1mContext(model)) {
     return false
   }
-  if (!getCanonicalName(model).includes('sonnet-4-6')) {
+  if (getCanonicalName(model) !== 'claude-sonnet-4-6') {
     return false
   }
   return getGlobalConfig().clientDataCache?.['coral_reef_sonnet'] === 'true'
@@ -157,38 +175,39 @@ export function getModelMaxOutputTokens(model: string): {
 
   const m = getCanonicalName(model)
 
-  if (m.includes('opus-4-7')) {
+  if (m === 'claude-opus-4-7') {
     defaultTokens = 64_000
     upperLimit = 128_000
-  } else if (m.includes('sonnet-4-6')) {
+  } else if (m === 'claude-sonnet-4-6') {
     defaultTokens = 32_000
     upperLimit = 128_000
-  } else if (m.includes('opus-4-6')) {
+  } else if (m === 'claude-opus-4-6') {
     defaultTokens = 64_000
     upperLimit = 128_000
   } else if (
-    m.includes('opus-4-5') ||
-    m.includes('sonnet-4') ||
-    m.includes('haiku-4')
+    m === 'claude-opus-4-5' ||
+    m === 'claude-sonnet-4-0' ||
+    m === 'claude-sonnet-4-5' ||
+    m === 'claude-haiku-4-5'
   ) {
     defaultTokens = 32_000
     upperLimit = 64_000
-  } else if (m.includes('opus-4-1') || m.includes('opus-4')) {
+  } else if (m === 'claude-opus-4-1' || m === 'claude-opus-4-0') {
     defaultTokens = 32_000
     upperLimit = 32_000
-  } else if (m.includes('claude-3-opus')) {
+  } else if (m === 'claude-3-opus') {
     defaultTokens = 4_096
     upperLimit = 4_096
-  } else if (m.includes('claude-3-sonnet')) {
+  } else if (m === 'claude-3-sonnet') {
     defaultTokens = 8_192
     upperLimit = 8_192
-  } else if (m.includes('claude-3-haiku')) {
+  } else if (m === 'claude-3-haiku') {
     defaultTokens = 4_096
     upperLimit = 4_096
-  } else if (m.includes('3-5-sonnet') || m.includes('3-5-haiku')) {
+  } else if (m === 'claude-3-5-sonnet' || m === 'claude-3-5-haiku') {
     defaultTokens = 8_192
     upperLimit = 8_192
-  } else if (m.includes('3-7-sonnet')) {
+  } else if (m === 'claude-3-7-sonnet') {
     defaultTokens = 32_000
     upperLimit = 64_000
   } else {

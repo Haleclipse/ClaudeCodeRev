@@ -652,19 +652,21 @@ export async function computeSimpleEnvInfo(
 // @[MODEL LAUNCH]: Add a knowledge cutoff date for the new model.
 function getKnowledgeCutoff(modelId: string): string | null {
   const canonical = getCanonicalName(modelId)
-  if (canonical.includes('claude-opus-4-7')) {
+  if (canonical === 'claude-opus-4-7') {
     return 'January 2026'
-  } else if (canonical.includes('claude-sonnet-4-6')) {
+  } else if (canonical === 'claude-sonnet-4-6') {
     return 'August 2025'
-  } else if (canonical.includes('claude-opus-4-6')) {
+  } else if (canonical === 'claude-opus-4-6') {
     return 'May 2025'
-  } else if (canonical.includes('claude-opus-4-5')) {
+  } else if (canonical === 'claude-opus-4-5') {
     return 'May 2025'
-  } else if (canonical.includes('claude-haiku-4')) {
+  } else if (canonical === 'claude-haiku-4-5') {
     return 'February 2025'
   } else if (
-    canonical.includes('claude-opus-4') ||
-    canonical.includes('claude-sonnet-4')
+    canonical === 'claude-opus-4-0' ||
+    canonical === 'claude-opus-4-1' ||
+    canonical === 'claude-sonnet-4-0' ||
+    canonical === 'claude-sonnet-4-5'
   ) {
     return 'January 2025'
   }

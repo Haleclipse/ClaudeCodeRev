@@ -41,7 +41,7 @@ export function getSmallFastModel(): ModelName {
 export function isNonCustomOpusModel(model: ModelName): boolean {
   const canonical = getCanonicalName(model)
   return (
-    canonical === 'claude-opus-4' ||
+    canonical === 'claude-opus-4-0' ||
     canonical === 'claude-opus-4-1' ||
     canonical === 'claude-opus-4-5' ||
     canonical === 'claude-opus-4-6' ||
@@ -237,8 +237,9 @@ export function firstPartyNameToCanonical(name: ModelName): ModelShortName {
   if (name.includes('claude-opus-4-1')) {
     return 'claude-opus-4-1'
   }
-  if (name.includes('claude-opus-4')) {
-    return 'claude-opus-4'
+  // 4.0 is the bare or dated name; a later single-digit minor version is not
+  if (/claude-opus-4(?!-\d(?!\d))/.test(name)) {
+    return 'claude-opus-4-0'
   }
   if (name.includes('claude-sonnet-4-6')) {
     return 'claude-sonnet-4-6'
@@ -246,8 +247,8 @@ export function firstPartyNameToCanonical(name: ModelName): ModelShortName {
   if (name.includes('claude-sonnet-4-5')) {
     return 'claude-sonnet-4-5'
   }
-  if (name.includes('claude-sonnet-4')) {
-    return 'claude-sonnet-4'
+  if (/claude-sonnet-4(?!-\d(?!\d))/.test(name)) {
+    return 'claude-sonnet-4-0'
   }
   if (name.includes('claude-haiku-4-5')) {
     return 'claude-haiku-4-5'
@@ -363,13 +364,13 @@ export function getPublicModelDisplayName(model: ModelName): string | null {
       return 'Opus 4.5' + suffix
     case 'claude-opus-4-1':
       return 'Opus 4.1' + suffix
-    case 'claude-opus-4':
+    case 'claude-opus-4-0':
       return 'Opus 4' + suffix
     case 'claude-sonnet-4-6':
       return 'Sonnet 4.6' + suffix
     case 'claude-sonnet-4-5':
       return 'Sonnet 4.5' + suffix
-    case 'claude-sonnet-4':
+    case 'claude-sonnet-4-0':
       return 'Sonnet 4' + suffix
     case 'claude-3-7-sonnet':
       return 'Sonnet 3.7'
@@ -528,7 +529,7 @@ export function resolveSkillModelOverride(
   if (has1mContext(skillModel) || !has1mContext(currentModel)) {
     return skillModel
   }
-  // modelSupports1M matches on canonical IDs ('claude-opus-4-6', 'claude-sonnet-4');
+  // modelSupports1M matches on canonical IDs ('claude-opus-4-6', 'claude-sonnet-4-0');
   // a bare 'opus' alias falls through getCanonicalName unmatched. Resolve first.
   if (modelSupports1M(parseUserSpecifiedModel(skillModel))) {
     return skillModel + '[1m]'
@@ -577,40 +578,40 @@ export function getMarketingNameForModel(modelId: string): string | undefined {
   const has1m = modelId.toLowerCase().includes('[1m]')
   const canonical = getCanonicalName(modelId)
 
-  if (canonical.includes('claude-opus-4-7')) {
+  if (canonical === 'claude-opus-4-7') {
     return has1m ? 'Opus 4.7 (1M context)' : 'Opus 4.7'
   }
-  if (canonical.includes('claude-opus-4-6')) {
+  if (canonical === 'claude-opus-4-6') {
     return has1m ? 'Opus 4.6 (1M context)' : 'Opus 4.6'
   }
-  if (canonical.includes('claude-opus-4-5')) {
+  if (canonical === 'claude-opus-4-5') {
     return 'Opus 4.5'
   }
-  if (canonical.includes('claude-opus-4-1')) {
+  if (canonical === 'claude-opus-4-1') {
     return 'Opus 4.1'
   }
-  if (canonical.includes('claude-opus-4')) {
+  if (canonical === 'claude-opus-4-0') {
     return 'Opus 4'
   }
-  if (canonical.includes('claude-sonnet-4-6')) {
+  if (canonical === 'claude-sonnet-4-6') {
     return has1m ? 'Sonnet 4.6 (1M context)' : 'Sonnet 4.6'
   }
-  if (canonical.includes('claude-sonnet-4-5')) {
+  if (canonical === 'claude-sonnet-4-5') {
     return has1m ? 'Sonnet 4.5 (1M context)' : 'Sonnet 4.5'
   }
-  if (canonical.includes('claude-sonnet-4')) {
+  if (canonical === 'claude-sonnet-4-0') {
     return has1m ? 'Sonnet 4 (1M context)' : 'Sonnet 4'
   }
-  if (canonical.includes('claude-3-7-sonnet')) {
+  if (canonical === 'claude-3-7-sonnet') {
     return 'Claude 3.7 Sonnet'
   }
-  if (canonical.includes('claude-3-5-sonnet')) {
+  if (canonical === 'claude-3-5-sonnet') {
     return 'Claude 3.5 Sonnet'
   }
-  if (canonical.includes('claude-haiku-4-5')) {
+  if (canonical === 'claude-haiku-4-5') {
     return 'Haiku 4.5'
   }
-  if (canonical.includes('claude-3-5-haiku')) {
+  if (canonical === 'claude-3-5-haiku') {
     return 'Claude 3.5 Haiku'
   }
 

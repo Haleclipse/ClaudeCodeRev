@@ -3,12 +3,12 @@ import { isUltrathinkEnabled } from './thinking.js'
 import { getInitialSettings } from './settings/settings.js'
 import { isProSubscriber, isMaxSubscriber } from './auth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
+import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
+import { getCanonicalName } from './model/model.js'
 import {
   getAPIProviderForModel,
   isFirstPartyFeatureProvider,
 } from './model/providers.js'
-import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
-import { getCanonicalName } from './model/model.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
@@ -35,17 +35,25 @@ export function modelSupportsEffort(model: string): boolean {
     return supported3P
   }
   const m = getCanonicalName(model)
+  // Exclude known legacy models (haiku, older opus/sonnet variants)
+  if (
+    m.includes('claude-3-') ||
+    m === 'claude-opus-4-0' ||
+    m === 'claude-opus-4-1' ||
+    m === 'claude-sonnet-4-0' ||
+    m === 'claude-sonnet-4-5' ||
+    m === 'claude-haiku-4-5'
+  ) {
+    return false
+  }
   // Supported by a subset of Claude 4 models
   if (
-    m.includes('opus-4-7') ||
-    m.includes('opus-4-6') ||
-    m.includes('sonnet-4-6')
+    m === 'claude-opus-4-7' ||
+    m === 'claude-opus-4-6' ||
+    m === 'claude-opus-4-5' ||
+    m === 'claude-sonnet-4-6'
   ) {
     return true
-  }
-  // Exclude any other known legacy models (haiku, older opus/sonnet variants)
-  if (m.includes('haiku') || m.includes('sonnet') || m.includes('opus')) {
-    return false
   }
 
   // IMPORTANT: Do not change the default effort support without notifying
@@ -58,50 +66,37 @@ export function modelSupportsEffort(model: string): boolean {
   return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
 }
 
-// Models that don't support 'max' effort, by normalized id
-// (see normalizeModelIdForMaxEffort).
-const MAX_EFFORT_UNSUPPORTED_MODELS = new Set([
-  'claude-3-opus',
-  'claude-3-sonnet',
-  'claude-3-5-sonnet',
-  'claude-3-7-sonnet',
-  'claude-sonnet-4',
-  'claude-sonnet-4-0',
-  'claude-sonnet-4-5',
-  'claude-opus-4',
-  'claude-opus-4-0',
-  'claude-opus-4-1',
-  'claude-opus-4-5',
-])
-
-/**
- * Normalizes a model id for the 'max' effort denylist: takes the first
- * `claude-…` segment (so ARNs, `anthropic.` prefixes and `@date` suffixes
- * reduce to it), then strips a Bedrock `-vN[:M]` suffix and an 8-digit date
- * suffix.
- */
-function normalizeModelIdForMaxEffort(model: string): string {
-  const lower = model.toLowerCase()
-  const match = lower.match(/claude-[a-z0-9-]+/)
-  let id = match ? match[0] : lower
-  id = id.replace(/-v\d+(:\d+)?$/, '')
-  id = id.replace(/-\d{8}$/, '')
-  return id
-}
-
-// @[MODEL LAUNCH]: Add the new model to MAX_EFFORT_UNSUPPORTED_MODELS if it doesn't support 'max' effort.
-// Haiku and the listed older models don't support 'max'; any other model
-// (including unknown / future ids and non-Claude names on 3P) does.
+// @[MODEL LAUNCH]: Add the new model to the lists below to set its 'max' effort support.
+// Haiku and the listed older models don't support 'max'; unknown / future ids
+// only do on 1P.
 export function modelSupportsMaxEffort(model: string): boolean {
   const supported3P = get3PModelCapabilityOverride(model, 'max_effort')
   if (supported3P !== undefined) {
     return supported3P
   }
-  if (model.toLowerCase().includes('haiku')) return false
   if (process.env.USER_TYPE === 'ant' && resolveAntModel(model)) {
     return true
   }
-  return !MAX_EFFORT_UNSUPPORTED_MODELS.has(normalizeModelIdForMaxEffort(model))
+  const m = getCanonicalName(model)
+  if (
+    m.includes('claude-3-') ||
+    m === 'claude-opus-4-0' ||
+    m === 'claude-opus-4-1' ||
+    m === 'claude-opus-4-5' ||
+    m === 'claude-sonnet-4-0' ||
+    m === 'claude-sonnet-4-5' ||
+    m === 'claude-haiku-4-5'
+  ) {
+    return false
+  }
+  if (
+    m === 'claude-opus-4-7' ||
+    m === 'claude-opus-4-6' ||
+    m === 'claude-sonnet-4-6'
+  ) {
+    return true
+  }
+  return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
 }
 
 export function modelSupportsXhighEffort(model: string): boolean {
@@ -109,7 +104,24 @@ export function modelSupportsXhighEffort(model: string): boolean {
   if (supported3P !== undefined) {
     return supported3P
   }
-  return getCanonicalName(model).includes('opus-4-7')
+  const m = getCanonicalName(model)
+  if (
+    m.includes('claude-3-') ||
+    m === 'claude-opus-4-0' ||
+    m === 'claude-opus-4-1' ||
+    m === 'claude-opus-4-5' ||
+    m === 'claude-opus-4-6' ||
+    m === 'claude-sonnet-4-0' ||
+    m === 'claude-sonnet-4-5' ||
+    m === 'claude-sonnet-4-6' ||
+    m === 'claude-haiku-4-5'
+  ) {
+    return false
+  }
+  if (m === 'claude-opus-4-7') {
+    return true
+  }
+  return isFirstPartyFeatureProvider(getAPIProviderForModel(model))
 }
 
 export function isEffortLevel(value: string): value is EffortLevel {
@@ -374,12 +386,12 @@ export function getDefaultEffortForModel(
   const canonical = getCanonicalName(model)
 
   // Default effort on Opus 4.7 to xhigh.
-  if (canonical.includes('opus-4-7')) {
+  if (canonical === 'claude-opus-4-7') {
     return 'xhigh'
   }
 
   // Default effort on Opus 4.6 to medium for Pro and Max.
-  if (canonical.includes('opus-4-6')) {
+  if (canonical === 'claude-opus-4-6') {
     if (isProSubscriber() || isMaxSubscriber()) {
       return 'medium'
     }
