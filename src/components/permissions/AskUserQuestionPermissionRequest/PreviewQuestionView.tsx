@@ -297,8 +297,7 @@ export function PreviewQuestionView({
   const { columns, rows } = useTerminalSize()
   const previewMaxWidth = columns - LEFT_PANEL_WIDTH - GAP
 
-  // Cap the preview by terminal height to prevent overflow. 26 lines go to
-  // everything else:
+  // Lines used by everything other than the preview content:
   // 15: chrome around the content area (nav bar, title, footer, help text, etc.)
   // 1: marginTop on side-by-side box
   // 2: PreviewBox borders (top + bottom)
@@ -307,9 +306,12 @@ export function PreviewQuestionView({
   // 1: "Chat about this" line
   // 1: plan mode line (may or may not show)
   // 2: help text (marginTop=1 + text)
-  // We do NOT pad shorter options to match the tallest — within-question
-  // shifts are acceptable.
-  const previewMaxLines = Math.max(1, rows - 26)
+  const PREVIEW_OVERHEAD = 26
+
+  // Cap the preview by terminal height to prevent overflow. We do NOT pad
+  // shorter options to match the tallest — within-question shifts are
+  // acceptable.
+  const previewMaxLines = Math.max(1, rows - PREVIEW_OVERHEAD)
 
   return (
     <Box
