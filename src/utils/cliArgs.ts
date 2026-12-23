@@ -10,6 +10,7 @@ const VALUE_TAKING_FLAGS = new Set([
   '--deep-link-cwd-b64',
   '--handle-uri',
   '--settings',
+  '--managed-settings',
   '--setting-sources',
 ])
 

@@ -411,6 +411,7 @@ import {
   setKairosActive,
   setMainThreadAgentType,
   setOriginalCwd,
+  setParentManagedSettings,
   setProjectRoot,
   setQuestionPreviewFormat,
   setSdkBetas,
@@ -558,6 +559,17 @@ if ("external" !== 'ant' && isBeingDebugged()) {
   // eslint-disable-next-line custom-rules/no-top-level-side-effects
   process.exit(1)
 }
+
+// Entrypoints of SDK parent processes, the only ones --managed-settings is
+// honored from
+const MANAGED_SETTINGS_ENTRYPOINTS = new Set([
+  'sdk-ts',
+  'sdk-py',
+  'claude-desktop',
+  'claude-desktop-3p',
+  'local-agent',
+  'claude-vscode',
+])
 
 /**
  * Per-session skill/plugin telemetry. Called from both the interactive path
@@ -828,6 +840,32 @@ function loadSettingsFromFlag(settingsFile: string): void {
   }
 }
 
+// Policy-tier settings handed down by the parent process
+function loadManagedSettingsFromFlag(managedSettingsArg: string): void {
+  if (
+    !MANAGED_SETTINGS_ENTRYPOINTS.has(process.env.CLAUDE_CODE_ENTRYPOINT ?? '')
+  ) {
+    logForDebugging(
+      '--managed-settings ignored: only honored when spawned by an SDK parent',
+      { level: 'warn' },
+    )
+    return
+  }
+  const parsedJson = safeParseJSON(managedSettingsArg.trim())
+  if (
+    !parsedJson ||
+    typeof parsedJson !== 'object' ||
+    Array.isArray(parsedJson)
+  ) {
+    logForDebugging('--managed-settings ignored: invalid JSON object', {
+      level: 'warn',
+    })
+    return
+  }
+  setParentManagedSettings(parsedJson as Record<string, unknown>)
+  resetSettingsCache()
+}
+
 function loadSettingSourcesFromFlag(settingSourcesArg: string): void {
   try {
     const sources = parseSettingSourcesFlag(settingSourcesArg)
@@ -851,6 +889,11 @@ function eagerLoadSettings(): void {
   const settingsFile = eagerParseCliFlag('--settings')
   if (settingsFile) {
     loadSettingsFromFlag(settingsFile)
+  }
+
+  const managedSettingsArg = eagerParseCliFlag('--managed-settings')
+  if (managedSettingsArg) {
+    loadManagedSettingsFromFlag(managedSettingsArg)
   }
 
   // Parse --setting-sources flag early to control which sources are loaded
@@ -1730,6 +1773,12 @@ async function run(): Promise<CommanderCommand> {
     .option(
       '--settings <file-or-json>',
       'Path to a settings JSON file or a JSON string to load additional settings from',
+    )
+    .addOption(
+      new Option(
+        '--managed-settings <json>',
+        'Policy-tier settings JSON from a spawning parent process (SDK use only)',
+      ).hideHelp(),
     )
     .option(
       '--add-dir <directories...>',
