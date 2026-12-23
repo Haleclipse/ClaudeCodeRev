@@ -339,7 +339,8 @@ async function resolveJobShort(
     process.stderr.write(`Usage: ${usage}\n`)
     process.exit(1)
   }
-  const matches = (await readdir(getJobsDir()).catch(() => []))
+  const entries = await readdir(getJobsDir()).catch(() => [])
+  const matches = entries
     .filter(name => SHORT_ID_RE.test(name))
     .filter(name => name.startsWith(prefix))
   if (matches.length === 1) return matches[0]!
@@ -461,9 +462,8 @@ export async function respawnHandler(
     return
   }
   if (target === '--all') {
-    const live = (await listJobs()).filter(
-      job => !isTerminalJobState(job.state.state),
-    )
+    const jobs = await listJobs()
+    const live = jobs.filter(job => !isTerminalJobState(job.state.state))
     if (live.length === 0) {
       process.stdout.write('no live jobs to respawn\n')
       return
@@ -481,7 +481,8 @@ export async function respawnHandler(
     }
     return
   }
-  const matches = (await readdir(getJobsDir()).catch(() => []))
+  const entries = await readdir(getJobsDir()).catch(() => [])
+  const matches = entries
     .filter(name => SHORT_ID_RE.test(name))
     .filter(name => name.startsWith(target))
   if (matches.length !== 1) {
@@ -544,7 +545,8 @@ export async function rmHandler(id: string | undefined): Promise<void> {
     process.stderr.write('Usage: claude rm <id>\n')
     process.exit(1)
   }
-  const matches = (await readdir(getJobsDir()).catch(() => []))
+  const entries = await readdir(getJobsDir()).catch(() => [])
+  const matches = entries
     .filter(name => SHORT_ID_RE.test(name))
     .filter(name => name.startsWith(id))
   if (matches.length !== 1) {
