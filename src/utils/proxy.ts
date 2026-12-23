@@ -382,8 +382,13 @@ export function _resetProxyAuthHelperForTesting(): void {
  *   into non-Anthropic-API fetch paths (MCP HTTP/SSE transports, etc.) or those
  *   requests get misrouted to api.anthropic.com. Only the Anthropic SDK client
  *   should pass `true` here.
+ * @param opts.url - Target URL of the request. Under Bun, a NO_PROXY match
+ *   sends the request directly instead of through the proxy.
  */
-export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
+export function getProxyFetchOptions(opts?: {
+  forAnthropicAPI?: boolean
+  url?: string
+}): {
   tls?: TLSConfig
   dispatcher?: undici.Dispatcher
   proxy?: string | { url: string; headers: Record<string, string> }
@@ -392,11 +397,14 @@ export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
   timeout?: false
 } {
   // Anthropic API requests under Bun: timeout: false turns off Bun fetch's
-  // built-in request timeout
+  // built-in request timeout, unless API_FORCE_IDLE_TIMEOUT keeps it on
   const base = {
     ...(keepAliveDisabled && { keepalive: false as const }),
     ...(opts?.forAnthropicAPI &&
-      typeof Bun !== 'undefined' && { timeout: false as const }),
+      typeof Bun !== 'undefined' &&
+      !isEnvTruthy(process.env.API_FORCE_IDLE_TIMEOUT) && {
+        timeout: false as const,
+      }),
   }
 
   // ANTHROPIC_UNIX_SOCKET tunnels through the `claude ssh` auth proxy, which
@@ -414,6 +422,9 @@ export function getProxyFetchOptions(opts?: { forAnthropicAPI?: boolean }): {
   // If we have a proxy, use the proxy agent (which includes mTLS config)
   if (proxyUrl) {
     if (typeof Bun !== 'undefined') {
+      if (opts?.url && shouldBypassProxy(opts.url)) {
+        return { ...base, ...getTLSFetchOptions() }
+      }
       const proxyAuth = getProxyAuthFromHelperCached()
       return {
         ...base,
