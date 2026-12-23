@@ -3885,6 +3885,7 @@ export function REPL({
       mainLoopModelParam: string,
       effort?: EffortValue,
       stopHookActive?: boolean,
+      clientPlatform?: string,
     ) => {
       // Prepare IDE integration for new prompt. Read mcpClients fresh from
       // store — useManageMCPConnections may have populated it since the
@@ -3994,6 +3995,9 @@ export function REPL({
         abortController,
         mainLoopModelParam,
       )
+      if (clientPlatform) {
+        toolUseContext.options.messageClientPlatform = clientPlatform
+      }
       // getToolUseContext reads tools/mcpClients fresh from store.getState()
       // (via computeTools/mergeClients). Use those rather than the closure-
       // captured `tools`/`mcpClients` — useManageMCPConnections may have
@@ -4147,6 +4151,7 @@ export function REPL({
       input?: string,
       effort?: EffortValue,
       stopHookActive?: boolean,
+      clientPlatform?: string,
     ): Promise<void> => {
       // If this is a teammate, mark them as active when starting a turn
       if (isAgentSwarmsEnabled()) {
@@ -4182,6 +4187,7 @@ export function REPL({
             isMeta: m.isMeta,
             skipSlashCommands: isChannelOrigin(m.origin),
             stopHookActive,
+            clientPlatform,
           })
           if (!loggedEnqueue) {
             loggedEnqueue = true
@@ -4241,6 +4247,7 @@ export function REPL({
           mainLoopModelParam,
           effort,
           stopHookActive,
+          clientPlatform,
         )
         gatedQueryCompleted = true
       } finally {
