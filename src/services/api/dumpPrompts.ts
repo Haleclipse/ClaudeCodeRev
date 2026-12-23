@@ -22,6 +22,8 @@ type DumpState = {
   // Cheap proxy for change detection — skips the expensive stringify+hash
   // when model/tools/system are structurally identical to the last call.
   lastInitFingerprint: string
+  // Set while a deferred dump is pending; requests made meanwhile are skipped
+  dumpInFlight: boolean
 }
 
 // Track state per session to avoid duplicating data
@@ -170,6 +172,8 @@ function dumpRequest(
     appendToFile(filePath, entries)
   } catch {
     // Ignore parsing errors
+  } finally {
+    state.dumpInFlight = false
   }
 }
 
@@ -184,10 +188,12 @@ export function createDumpPromptsFetch(
       messageCountSeen: 0,
       lastInitDataHash: '',
       lastInitFingerprint: '',
+      dumpInFlight: false,
     }
     dumpState.set(agentIdOrSessionId, state)
 
-    if (init?.method === 'POST' && init.body) {
+    if (init?.method === 'POST' && init.body && !state.dumpInFlight) {
+      state.dumpInFlight = true
       const timestamp = new Date().toISOString()
       // Parsing + stringifying the request (system prompt + tool schemas = MBs)
       // takes hundreds of ms. Defer so it doesn't block the actual API call —
