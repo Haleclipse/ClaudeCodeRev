@@ -1998,7 +1998,11 @@ async function run(): Promise<CommanderCommand> {
 
       // --autocompact is an ANT-ONLY flag; external builds fall through to
       // settings.autoCompactWindow.
-      const autocompactOption = undefined as number | 'auto' | undefined
+      const autocompactOption = (
+        "external" === 'ant'
+          ? (options as { autocompact?: number | 'auto' }).autocompact
+          : undefined
+      ) as number | 'auto' | undefined
       const autoCompactWindow =
         autocompactOption === undefined
           ? getInitialSettings().autoCompactWindow
