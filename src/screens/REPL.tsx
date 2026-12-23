@@ -35,6 +35,7 @@ import {
   useTabStatus,
 } from '../ink.js'
 import type { DOMElement } from '../ink.js'
+import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { TabStatusKind } from '../ink/hooks/use-tab-status.js'
 import { CostThresholdDialog } from '../components/CostThresholdDialog.js'
@@ -2009,10 +2010,11 @@ export function REPL({
     | undefined
   >()
 
-  // Callback to filter commands based on CCR's available slash commands
+  // Callback for CCR's init message: filter commands based on its available
+  // slash commands and take over its model
   const handleRemoteInit = useCallback(
-    (remoteSlashCommands: string[]) => {
-      const remoteCommandSet = new Set(remoteSlashCommands)
+    (initMessage: SDKSystemMessage) => {
+      const remoteCommandSet = new Set(initMessage.slash_commands)
       // Keep commands that CCR lists OR that are in the local-safe set
       setLocalCommands(prev =>
         prev.filter(
@@ -2020,8 +2022,13 @@ export function REPL({
             remoteCommandSet.has(cmd.name) || REMOTE_SAFE_COMMANDS.has(cmd),
         ),
       )
+      setAppState(prev =>
+        prev.mainLoopModel === initMessage.model
+          ? prev
+          : { ...prev, mainLoopModel: initMessage.model },
+      )
     },
-    [setLocalCommands],
+    [setLocalCommands, setAppState],
   )
 
   const [inProgressToolUseIDs, setInProgressToolUseIDsState] = useState<

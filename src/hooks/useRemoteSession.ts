@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { BoundedUUIDSet } from '../bridge/bridgeMessaging.js'
+import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import type { SpinnerMode } from '../components/Spinner/types.js'
 import type { SDKControlRequestInner } from '../entrypoints/sdk/controlTypes.js'
@@ -46,7 +47,7 @@ type UseRemoteSessionProps = {
   config: RemoteSessionConfig | undefined
   setMessages: React.Dispatch<React.SetStateAction<MessageType[]>>
   setIsLoading: (loading: boolean) => void
-  onInit: (slashCommands: string[]) => void
+  onInit: (initMessage: SDKSystemMessage) => void
   setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
   tools: Tool[]
   setStreamingToolUses: React.Dispatch<
@@ -211,12 +212,12 @@ export function useRemoteSession({
           )
           return
         }
-        // Handle init message - extract available slash commands
+        // Handle init message - available slash commands and model
         if (sdkMessage.type === 'system' && sdkMessage.subtype === 'init') {
           logForDebugging(
             `[useRemoteSession] Init received with ${sdkMessage.slash_commands.length} slash commands`,
           )
-          onInit(sdkMessage.slash_commands)
+          onInit(sdkMessage)
         }
 
         // Track remote subagent lifecycle for the "N in background" counter.

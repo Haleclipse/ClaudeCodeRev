@@ -1,4 +1,7 @@
-import { setMainLoopModelOverride } from '../bootstrap/state.js'
+import {
+  getIsRemoteMode,
+  setMainLoopModelOverride,
+} from '../bootstrap/state.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
@@ -97,19 +100,22 @@ export function onChangeAppState(
   // mainLoopModel: persist the choice to user settings. A model set in project
   // or local settings would win on the next start, so a different choice is
   // also written to local settings; otherwise a local value is removed.
+  // Nothing is persisted in a --remote session.
   if (newState.mainLoopModel !== oldState.mainLoopModel) {
     const model = newState.mainLoopModel
-    updateSettingsForSource('userSettings', { model: model ?? undefined })
-    const projectModel = getSettingsForSource('projectSettings')?.model
-    const localModel = getSettingsForSource('localSettings')?.model
-    if (
-      model !== null &&
-      (projectModel !== undefined || localModel !== undefined) &&
-      model !== projectModel
-    ) {
-      updateSettingsForSource('localSettings', { model })
-    } else if (localModel !== undefined) {
-      updateSettingsForSource('localSettings', { model: undefined })
+    if (!getIsRemoteMode()) {
+      updateSettingsForSource('userSettings', { model: model ?? undefined })
+      const projectModel = getSettingsForSource('projectSettings')?.model
+      const localModel = getSettingsForSource('localSettings')?.model
+      if (
+        model !== null &&
+        (projectModel !== undefined || localModel !== undefined) &&
+        model !== projectModel
+      ) {
+        updateSettingsForSource('localSettings', { model })
+      } else if (localModel !== undefined) {
+        updateSettingsForSource('localSettings', { model: undefined })
+      }
     }
     setMainLoopModelOverride(model)
   }
