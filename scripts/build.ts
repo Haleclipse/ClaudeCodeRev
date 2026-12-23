@@ -53,7 +53,7 @@ mkdirSync(DIST, { recursive: true })
 const FEATURE_FLAGS: Record<string, boolean> = {
   // === Generally available (ON in production) ===
   BRIDGE_MODE: true,
-  BG_SESSIONS: false, // official 2.1.88: gated modules absent from its sourcemap
+  BG_SESSIONS: true, // official 2.1.119: on (14 of the 16 tokens the flag newly adds are in the bundle — "--bg", handleBgFlag, CLAUDE_CODE_SESSION_KIND, the logs / attach / kill / rm handlers …; the other two are maybeGenerateTaskSummary / shouldGenerateTaskSummary); 2.1.88–2.1.118 off: "--bg", handleBgFlag and CLAUDE_CODE_SESSION_KIND are not in the bundle (2.1.88: gated modules absent from its sourcemap)
   TEMPLATES: false, // official 2.1.88: gated modules absent from its sourcemap
   BUILTIN_EXPLORE_PLAN_AGENTS: true,
   FORK_SUBAGENT: true, // official 2.1.117: on (its 8 dedicated tokens — isInForkChild, isForkSubagentEnabled, <fork-boilerplate> … — all appear in the bundle; /fork and the fork-subagent paths are visible); 2.1.88–2.1.116 off: none of them in the bundle (2.1.88: gated modules absent from its sourcemap)
@@ -93,7 +93,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   AWAY_SUMMARY: true, // official 2.1.101: on (the away-summary hook and generator are in the bundle — useAwaySummary, "[awaySummary] generation failed: ", tengu_sedge_lantern; 2.1.89–2.1.100 off: the bundle displays away_summary messages but has no code that generates them)
   AGENT_TRIGGERS: true,
   AGENT_TRIGGERS_REMOTE: true,
-  POWERSHELL_AUTO_MODE: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
+  POWERSHELL_AUTO_MODE: true, // official 2.1.119: on (the PowerShell guard of hasPermissionsToUseTool is folded away — only the reads of tool.name and the tool name constant remain before the acceptEdits fast path, the same shape as a build with just this flag on; "PowerShell tool requires interactive approval" is gone, and the classifier's PowerShell deny guidance is not in this bundle either); 2.1.88–2.1.118 off: that string is in the bundle
   TEAMMEM: true,
   REVIEW_ARTIFACT: false, // official 2.1.88: gated modules absent from its sourcemap
   ULTRAPLAN: true, // official 2.1.91: on (gated ultraplan code is in the bundle — tengu_ultraplan_keyword, ultraplan-launch/choice dialogs; 2.1.88–2.1.90 off: bundle token-distance search, module-presence evidence was a false positive)
@@ -111,7 +111,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   // === Internal/experimental (OFF in production, ON in --dev) ===
   ABLATION_BASELINE: isDev,
   DUMP_SYSTEM_PROMPT: isDev,
-  DAEMON: isDev,
+  DAEMON: true, // official 2.1.119: on (both tokens the flag newly adds are in the bundle — the "--daemon-worker" entry and the "cli_daemon_path" checkpoint); 2.1.88–2.1.118 off: neither is in the bundle; was `isDev`
   SELF_HOSTED_RUNNER: isDev,
   BYOC_ENVIRONMENT_RUNNER: isDev,
   CHICAGO_MCP: true, // official 2.1.88: gated modules present in its sourcemap
