@@ -6,6 +6,7 @@
  */
 import { feature } from 'bun:bundle'
 import { useCallback } from 'react'
+import { useNotifications } from '../context/notifications.js'
 import instances from '../ink/instances.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import type { Screen } from '../screens/REPL.js'
@@ -50,6 +51,7 @@ export function GlobalKeybindingHandlers({
 }: Props): null {
   const expandedView = useAppState(s => s.expandedView)
   const setAppState = useSetAppState()
+  const { addNotification } = useNotifications()
 
   // Toggle todo list (ctrl+t) - cycles through views
   const handleToggleTodos = useCallback(() => {
@@ -228,7 +230,7 @@ export function GlobalKeybindingHandlers({
       }
       getTerminalPanel().toggle()
     }
-  }, [])
+  }, [addNotification])
   useKeybinding('app:toggleTerminal', handleToggleTerminal, {
     context: 'Global',
   })
