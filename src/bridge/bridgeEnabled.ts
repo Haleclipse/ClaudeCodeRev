@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { getIsRemoteMode } from '../bootstrap/state.js'
+import { CLAUDE_AI_INFERENCE_SCOPE } from '../constants/oauth.js'
 import {
   checkGate_CACHED_OR_BLOCKING,
   getDynamicConfig_CACHED_MAY_BE_STALE,
@@ -21,9 +22,8 @@ import { lt } from '../utils/semver.js'
  * Runtime check for bridge mode entitlement.
  *
  * Remote Control requires a claude.ai subscription (the bridge auths to CCR
- * with the claude.ai OAuth token). isClaudeAISubscriber() excludes
- * Bedrock/Vertex/Foundry, apiKeyHelper/gateway deployments, env-var API keys,
- * and Console API logins — none of which have the OAuth token CCR needs.
+ * with the claude.ai OAuth token). hasClaudeAIInferenceScope() looks for the
+ * inference scope on the stored claude.ai token.
  * See github.com/deshaw/anthropic-issues/issues/24.
  *
  * The `feature('BRIDGE_MODE')` guard ensures the GrowthBook string literal
@@ -34,7 +34,7 @@ export function hasBridgeEntitlement(): boolean {
   // Negative pattern (if (!feature(...)) return) does not eliminate
   // inline string literals from external builds.
   return feature('BRIDGE_MODE')
-    ? isClaudeAISubscriber() &&
+    ? hasClaudeAIInferenceScope() &&
         getFeatureValue_CACHED_MAY_BE_STALE('tengu_ccr_bridge', false)
     : false
 }
@@ -64,7 +64,7 @@ export function isBridgeEnabled(): boolean {
 export async function isBridgeEnabledBlocking(): Promise<boolean> {
   return feature('BRIDGE_MODE')
     ? !isRunningInRemoteEnvironment() &&
-        isClaudeAISubscriber() &&
+        hasClaudeAIInferenceScope() &&
         (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bridge'))
     : false
 }
@@ -87,7 +87,7 @@ export async function getBridgeDisabledReason(): Promise<string | null> {
     if (isRunningInRemoteEnvironment()) {
       return 'Remote Control is not available inside a remote session.'
     }
-    if (!isClaudeAISubscriber()) {
+    if (!hasClaudeAIInferenceScope()) {
       return 'Remote Control requires a claude.ai subscription. Run `claude auth login` to sign in with your claude.ai account.'
     }
     if (!hasProfileScope()) {
@@ -127,8 +127,7 @@ export function getBridgeAuthDebugInfo(): string {
       `  isBareMode=${isBareMode()}`,
       `  hasOAuthAccessToken=${!!tokens?.accessToken}`,
       `  oauthScopes=${tokens?.scopes?.join(',') ?? 'none'}`,
-      `  isAnthropicAuthEnabled=${authModule.isAnthropicAuthEnabled()}`,
-      `  isClaudeAISubscriber=${isClaudeAISubscriber()}`,
+      `  hasClaudeAIInferenceScope=${hasClaudeAIInferenceScope()}`,
       `  hasProfileScope=${hasProfileScope()}`,
       `  oauthAccount.organizationUuid=${getOauthAccountInfo()?.organizationUuid ? 'set' : 'unset'}`,
       `  ANTHROPIC_API_KEY=${presence(process.env.ANTHROPIC_API_KEY)}`,
@@ -145,13 +144,17 @@ export function getBridgeAuthDebugInfo(): string {
 }
 
 // try/catch: main.tsx:5698 calls isBridgeEnabled() while defining the Commander
-// program, before enableConfigs() runs. isClaudeAISubscriber() → getGlobalConfig()
-// throws "Config accessed before allowed" there. Pre-config, no OAuth token can
-// exist anyway — false is correct. Same swallow getFeatureValue_CACHED_MAY_BE_STALE
-// already does at growthbook.ts:775-780.
-function isClaudeAISubscriber(): boolean {
+// program, before enableConfigs() runs, and getGlobalConfig() throws "Config
+// accessed before allowed" there. Pre-config, no OAuth token can exist anyway —
+// false is correct. Same swallow getFeatureValue_CACHED_MAY_BE_STALE already
+// does at growthbook.ts:775-780.
+function hasClaudeAIInferenceScope(): boolean {
   try {
-    return authModule.isClaudeAISubscriber()
+    return Boolean(
+      authModule
+        .getClaudeAIOAuthTokens()
+        ?.scopes?.includes(CLAUDE_AI_INFERENCE_SCOPE),
+    )
   } catch {
     return false
   }
@@ -164,10 +167,10 @@ function hasProfileScope(): boolean {
   }
 }
 function getOauthAccountInfo(): ReturnType<
-  typeof authModule.getOauthAccountInfo
-> {
+  typeof getGlobalConfig
+>['oauthAccount'] {
   try {
-    return authModule.getOauthAccountInfo()
+    return getGlobalConfig().oauthAccount
   } catch {
     return undefined
   }
