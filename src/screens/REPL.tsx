@@ -39,7 +39,10 @@ import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { TabStatusKind } from '../ink/hooks/use-tab-status.js'
 import { CostThresholdDialog } from '../components/CostThresholdDialog.js'
 import { Byline } from '../components/design-system/Byline.js'
-import { ResumeReturnDialog } from '../components/ResumeReturnDialog.js'
+import {
+  getResumeReturnPrompt,
+  ResumeReturnDialog,
+} from '../components/ResumeReturnDialog.js'
 import * as React from 'react'
 import {
   useEffect,
@@ -2224,6 +2227,12 @@ export function REPL({
     sessionAgeMinutes: number
     estimatedTokens: number
   } | null>(null)
+  // Resuming an old, large session re-sends the whole history against a cold
+  // prompt cache. Offer to resume from a summary instead.
+  const maybeOfferResumeSummary = useCallback((messages: MessageType[]) => {
+    const prompt = getResumeReturnPrompt(messages, tokenCountWithEstimation)
+    if (prompt) setResumeReturnPrompt(prompt)
+  }, [])
   const lastQueryCompletionTimeRef = useRef(lastQueryCompletionTime)
   lastQueryCompletionTimeRef.current = lastQueryCompletionTime
 
@@ -2766,6 +2775,8 @@ export function REPL({
         // Clear input to ensure no residual state
         setInputValue('')
 
+        if (entrypoint !== 'fork') maybeOfferResumeSummary(messages)
+
         logEvent('tengu_session_resumed', {
           entrypoint:
             entrypoint as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -2785,7 +2796,7 @@ export function REPL({
         throw error
       }
     },
-    [resetLoadingState, setAppState, taskRegistry],
+    [resetLoadingState, setAppState, taskRegistry, maybeOfferResumeSummary],
   )
 
   // Lazy init: useRef(createX()) would call createX on every render and
@@ -2851,39 +2862,7 @@ export function REPL({
         taskRegistry,
       })
       resurrectSessionCronsFromMessages(initialMessages)
-      // Resuming an old, large session re-sends the whole history against a
-      // cold prompt cache. Offer to resume from a summary instead.
-      if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_gleaming_fair', false)) {
-        const thresholdMinutes = Number(
-          process.env.CLAUDE_CODE_RESUME_THRESHOLD_MINUTES ?? 70,
-        )
-        const tokenThreshold = Number(
-          process.env.CLAUDE_CODE_RESUME_TOKEN_THRESHOLD ?? 100_000,
-        )
-        // Skip anything from the last minute (e.g. messages written while
-        // resuming) so the age reflects the real last turn
-        const cutoff = Date.now() - 60_000
-        const lastTimestamp = initialMessages.findLast(
-          m =>
-            (m.type === 'user' || m.type === 'assistant') &&
-            Date.parse(m.timestamp) < cutoff,
-        )?.timestamp
-        if (lastTimestamp && !getGlobalConfig().resumeReturnDismissed) {
-          const sessionAgeMinutes =
-            (Date.now() - Date.parse(lastTimestamp)) / 60_000
-          if (sessionAgeMinutes >= thresholdMinutes) {
-            void import('../utils/tokens.js').then(
-              ({ tokenCountWithEstimation }) => {
-                const estimatedTokens =
-                  tokenCountWithEstimation(initialMessages)
-                if (estimatedTokens >= tokenThreshold) {
-                  setResumeReturnPrompt({ sessionAgeMinutes, estimatedTokens })
-                }
-              },
-            )
-          }
-        }
-      }
+      maybeOfferResumeSummary(initialMessages)
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
