@@ -573,18 +573,19 @@ function indentLines(
   to: number,
   dir: '>' | '<',
 ): void {
+  const indent = '  ' // Two spaces
   for (let i = from; i <= to; i++) {
     const line = lines[i] ?? ''
     if (dir === '>') {
-      lines[i] = '  ' + line
-    } else if (line.startsWith('  ')) {
-      lines[i] = line.slice(2)
+      lines[i] = indent + line
+    } else if (line.startsWith(indent)) {
+      lines[i] = line.slice(indent.length)
     } else if (line.startsWith('\t')) {
       lines[i] = line.slice(1)
     } else {
-      // Remove as much leading whitespace as possible up to two characters
+      // Remove as much leading whitespace as possible up to indent length
       let idx = 0
-      while (idx < line.length && idx < 2 && /\s/.test(line[idx]!)) {
+      while (idx < line.length && idx < indent.length && /\s/.test(line[idx]!)) {
         idx++
       }
       lines[i] = line.slice(idx)
@@ -652,8 +653,8 @@ export function executeVisualIndent(
   }
 
   const newText = lines.join('\n')
-  const firstNonBlank = ((lines[startLine] ?? '').match(/^\s*/)?.[0] ?? '')
-    .length
+  const startLineText = lines[startLine] ?? ''
+  const firstNonBlank = (startLineText.match(/^\s*/)?.[0] ?? '').length
 
   ctx.setText(newText)
   ctx.setOffset(getLineStartOffset(lines, startLine) + firstNonBlank)
