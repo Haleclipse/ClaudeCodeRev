@@ -7,6 +7,8 @@ import {
   type ShutdownRejectedMessage,
   type ShutdownRequestMessage,
 } from '../../utils/teammateMailbox.js'
+import { DashedBox } from '../design-system/DashedBox.js'
+import { RoundedBox } from '../design-system/RoundedBox.js'
 
 type ShutdownRequestProps = {
   request: ShutdownRequestMessage
@@ -18,26 +20,12 @@ type ShutdownRequestProps = {
 export function ShutdownRequestDisplay({
   request,
 }: ShutdownRequestProps): React.ReactNode {
+  const title = `Shutdown request from ${request.from}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <Box
-        borderStyle="round"
-        borderColor="warning"
-        flexDirection="column"
-        paddingX={1}
-        paddingY={1}
-      >
-        <Box marginBottom={1}>
-          <Text color="warning" bold>
-            Shutdown request from {request.from}
-          </Text>
-        </Box>
-        {request.reason && (
-          <Box>
-            <Text>Reason: {request.reason}</Text>
-          </Box>
-        )}
-      </Box>
+      <RoundedBox color="warning" title={title}>
+        {request.reason && <Text>Reason: {request.reason}</Text>}
+      </RoundedBox>
     </Box>
   )
 }
@@ -52,35 +40,17 @@ type ShutdownRejectedProps = {
 export function ShutdownRejectedDisplay({
   response,
 }: ShutdownRejectedProps): React.ReactNode {
+  const title = `Shutdown rejected by ${response.from}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <Box
-        borderStyle="round"
-        borderColor="subtle"
-        flexDirection="column"
-        paddingX={1}
-        paddingY={1}
-      >
-        <Text color="subtle" bold>
-          Shutdown rejected by {response.from}
-        </Text>
-        <Box
-          marginTop={1}
-          borderStyle="dashed"
-          borderColor="subtle"
-          borderLeft={false}
-          borderRight={false}
-          paddingX={1}
-        >
+      <RoundedBox color="subtle" title={title}>
+        <DashedBox>
           <Text>Reason: {response.reason}</Text>
-        </Box>
-        <Box marginTop={1}>
-          <Text dimColor>
-            Teammate is continuing to work. You may request shutdown again
-            later.
-          </Text>
-        </Box>
-      </Box>
+        </DashedBox>
+        <Text dimColor>
+          Teammate is continuing to work. You may request shutdown again later.
+        </Text>
+      </RoundedBox>
     </Box>
   )
 }

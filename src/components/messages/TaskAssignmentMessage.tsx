@@ -4,6 +4,7 @@ import {
   isTaskAssignment,
   type TaskAssignmentMessage,
 } from '../../utils/teammateMailbox.js'
+import { RoundedBox } from '../design-system/RoundedBox.js'
 
 type Props = {
   assignment: TaskAssignmentMessage
@@ -13,29 +14,15 @@ type Props = {
  * Renders a task assignment with a cyan border (team-related color).
  */
 export function TaskAssignmentDisplay({ assignment }: Props): React.ReactNode {
+  const title = `Task #${assignment.taskId} assigned by ${assignment.assignedBy}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <Box
-        borderStyle="round"
-        borderColor="cyan_FOR_SUBAGENTS_ONLY"
-        flexDirection="column"
-        paddingX={1}
-        paddingY={1}
-      >
-        <Box marginBottom={1}>
-          <Text color="cyan_FOR_SUBAGENTS_ONLY" bold>
-            Task #{assignment.taskId} assigned by {assignment.assignedBy}
-          </Text>
-        </Box>
-        <Box>
-          <Text bold>{assignment.subject}</Text>
-        </Box>
+      <RoundedBox color="cyan_FOR_SUBAGENTS_ONLY" title={title}>
+        <Text bold>{assignment.subject}</Text>
         {assignment.description && (
-          <Box marginTop={1}>
-            <Text dimColor>{assignment.description}</Text>
-          </Box>
+          <Text dimColor>{assignment.description}</Text>
         )}
-      </Box>
+      </RoundedBox>
     </Box>
   )
 }

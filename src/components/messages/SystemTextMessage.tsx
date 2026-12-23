@@ -40,6 +40,7 @@ import {
 } from '../../utils/format.js'
 import { getGlobalConfig } from '../../utils/config.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
+import { MoreLines } from '../design-system/MoreLines.js'
 import { useAppStateStore } from '../../state/appStoreContext.js'
 import { isBackgroundTask, type TaskState } from '../../tasks/types.js'
 import { getPillLabel } from '../../tasks/pillLabel.js'
@@ -459,9 +460,7 @@ function MemorySavedMessage({
       ))}
       {hiddenCount > 0 && (
         <MessageResponse>
-          <Text dimColor>
-            +{hiddenCount} more <CtrlOToExpand />
-          </Text>
+          <MoreLines count={hiddenCount} unit="file" expandable />
         </MessageResponse>
       )}
     </Box>

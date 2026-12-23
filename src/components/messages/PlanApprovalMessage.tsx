@@ -10,6 +10,8 @@ import {
   type PlanApprovalRequestMessage,
   type PlanApprovalResponseMessage,
 } from '../../utils/teammateMailbox.js'
+import { DashedBox } from '../design-system/DashedBox.js'
+import { RoundedBox } from '../design-system/RoundedBox.js'
 import { getShutdownMessageSummary } from './ShutdownMessage.js'
 import { getTaskAssignmentSummary } from './TaskAssignmentMessage.js'
 
@@ -24,32 +26,15 @@ type PlanApprovalRequestProps = {
 export function PlanApprovalRequestDisplay({
   request,
 }: PlanApprovalRequestProps): React.ReactNode {
+  const title = `Plan Approval Request from ${request.from}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <Box
-        borderStyle="round"
-        borderColor="planMode"
-        flexDirection="column"
-        paddingX={1}
-      >
-        <Box marginBottom={1}>
-          <Text color="planMode" bold>
-            Plan Approval Request from {request.from}
-          </Text>
-        </Box>
-        <Box
-          borderStyle="dashed"
-          borderColor="subtle"
-          borderLeft={false}
-          borderRight={false}
-          flexDirection="column"
-          paddingX={1}
-          marginBottom={1}
-        >
+      <RoundedBox color="planMode" title={title}>
+        <DashedBox>
           <Markdown>{request.planContent}</Markdown>
-        </Box>
+        </DashedBox>
         <Text dimColor>Plan file: {request.planFilePath}</Text>
-      </Box>
+      </RoundedBox>
     </Box>
   )
 }
@@ -67,64 +52,33 @@ export function PlanApprovalResponseDisplay({
   senderName,
 }: PlanApprovalResponseProps): React.ReactNode {
   if (response.approved) {
+    const title = `✓ Plan Approved by ${senderName}`
     return (
       <Box flexDirection="column" marginY={1}>
-        <Box
-          borderStyle="round"
-          borderColor="success"
-          flexDirection="column"
-          paddingX={1}
-          paddingY={1}
-        >
-          <Box>
-            <Text color="success" bold>
-              ✓ Plan Approved by {senderName}
-            </Text>
-          </Box>
-          <Box marginTop={1}>
-            <Text>
-              You can now proceed with implementation. Your plan mode
-              restrictions have been lifted.
-            </Text>
-          </Box>
-        </Box>
+        <RoundedBox color="success" title={title}>
+          <Text>
+            You can now proceed with implementation. Your plan mode
+            restrictions have been lifted.
+          </Text>
+        </RoundedBox>
       </Box>
     )
   }
 
+  const title = `✗ Plan Rejected by ${senderName}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <Box
-        borderStyle="round"
-        borderColor="error"
-        flexDirection="column"
-        paddingX={1}
-        paddingY={1}
-      >
-        <Box>
-          <Text color="error" bold>
-            ✗ Plan Rejected by {senderName}
-          </Text>
-        </Box>
+      <RoundedBox color="error" title={title}>
         {response.feedback && (
-          <Box
-            marginTop={1}
-            borderStyle="dashed"
-            borderColor="subtle"
-            borderLeft={false}
-            borderRight={false}
-            paddingX={1}
-          >
+          <DashedBox>
             <Text>Feedback: {response.feedback}</Text>
-          </Box>
+          </DashedBox>
         )}
-        <Box marginTop={1}>
-          <Text dimColor>
-            Please revise your plan based on the feedback and call ExitPlanMode
-            again.
-          </Text>
-        </Box>
-      </Box>
+        <Text dimColor>
+          Please revise your plan based on the feedback and call ExitPlanMode
+          again.
+        </Text>
+      </RoundedBox>
     </Box>
   )
 }
