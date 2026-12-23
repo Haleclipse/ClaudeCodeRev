@@ -550,8 +550,10 @@ export default class App extends PureComponent<Props, State> {
   }
 }
 
-// Platforms that support Unix-style process suspension (SIGTSTP/SIGCONT)
+// Platforms that support Unix-style process suspension (SIGTSTP/SIGCONT).
+// Background sessions don't suspend.
 export function isSuspendSupported(): boolean {
+  if (process.env.CLAUDE_CODE_SESSION_KIND === 'bg') return false
   return process.platform !== 'win32'
 }
 
