@@ -595,6 +595,10 @@ export async function gitClone(
   ref?: string,
   sha?: string,
 ): Promise<void> {
+  if (sha?.startsWith('-')) {
+    throw new Error(`Invalid sha "${sha}": cannot start with "-"`)
+  }
+
   // Use --recurse-submodules to initialize submodules
   // Always start with shallow clone for efficiency
   const args = [
@@ -616,7 +620,7 @@ export async function gitClone(
     args.push('--no-checkout')
   }
 
-  args.push(gitUrl, targetPath)
+  args.push('--', gitUrl, targetPath)
 
   // Never let git prompt (credentials, askpass, stdin)
   const env = { ...process.env, ...GIT_NO_PROMPT_ENV }
@@ -793,6 +797,9 @@ export async function installFromGitSubdir(
         'Install git (version 2.25 or later for sparse-checkout cone mode) and try again.',
     )
   }
+  if (sha?.startsWith('-')) {
+    throw new Error(`Invalid sha "${sha}": cannot start with "-"`)
+  }
 
   const gitUrl = resolveGitSubdirUrl(url)
   // Clone into a sibling temp dir (same filesystem → rename works, no EXDEV).
@@ -809,7 +816,7 @@ export async function installFromGitSubdir(
   if (ref) {
     cloneArgs.push('--branch', ref)
   }
-  cloneArgs.push(gitUrl, cloneDir)
+  cloneArgs.push('--', gitUrl, cloneDir)
 
   // Never let git prompt (credentials, askpass, stdin)
   const env = { ...process.env, ...GIT_NO_PROMPT_ENV }
