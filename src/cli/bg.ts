@@ -109,7 +109,7 @@ export async function spawnBgSession(
       freshDir: sessionId === undefined,
     })
   } catch (error) {
-    // The fleet view removes its own job record
+    // Job records of fleet view sessions are the caller's to remove
     if (source !== 'fleet') {
       await rm(jobDir, { recursive: true, force: true }).catch(() => {})
     }

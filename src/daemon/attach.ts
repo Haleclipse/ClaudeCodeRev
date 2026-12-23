@@ -85,7 +85,7 @@ export async function attachToSession(
     if (done) return
     const newCols = 'columns' in stdout ? (stdout.columns ?? cols) : cols
     const newRows = 'rows' in stdout ? (stdout.rows ?? rows) : rows
-    // Shrinking leaves stale cells on screen
+    // Clear the screen when the terminal shrinks
     if (newCols < lastCols || newRows < lastRows) {
       stdout.write(ERASE_SCREEN + CURSOR_HOME)
     }
