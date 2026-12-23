@@ -15,4 +15,14 @@ const color = {
   load: () => import('./color.js'),
 } satisfies Command
 
+// Text-only variant for Remote Control input.
+export const colorNonInteractive = {
+  type: 'local',
+  name: 'color',
+  supportsNonInteractive: true,
+  description: 'Set the prompt bar color for this session',
+  argumentHint: `<${[...AGENT_COLORS, 'default'].join('|')}>`,
+  load: () => import('./color-noninteractive.js'),
+} satisfies Command
+
 export default color

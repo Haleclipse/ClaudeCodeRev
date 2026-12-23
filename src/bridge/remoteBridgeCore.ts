@@ -149,6 +149,7 @@ export type EnvLessBridgeParams = {
   onRenameSession?: (
     title: string,
   ) => { ok: true } | { ok: false; error: string }
+  onSetColor?: (color: string) => { ok: true } | { ok: false; error: string }
   onFileSuggestions?: (
     query: string,
   ) => Promise<{ path: string; score?: number }[]>
@@ -216,6 +217,7 @@ export async function initEnvLessBridgeCore(
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onRenameSession,
+    onSetColor,
     onFileSuggestions,
     onReadFile,
     onStateChange,
@@ -621,6 +623,7 @@ export async function initEnvLessBridgeCore(
             onSetMaxThinkingTokens,
             onSetPermissionMode,
             onRenameSession,
+            onSetColor,
             onFileSuggestions,
             onReadFile,
             outboundOnly,

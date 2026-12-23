@@ -264,16 +264,15 @@ export async function archiveBridgeSession(
 }
 
 /**
- * Update the title of a bridge session via PATCH /v1/sessions/{id}.
+ * PATCH a bridge session via /v1/sessions/{id} with `body`. `label` names what
+ * is updated in the logs.
  *
- * Called when the user renames a session via /rename while a bridge
- * connection is active, so the title stays in sync on claude.ai/code.
- *
- * Errors are swallowed — title sync is best-effort.
+ * Errors are swallowed — the update is best-effort.
  */
-export async function updateBridgeSessionTitle(
+async function updateBridgeSession(
   sessionId: string,
-  title: string,
+  body: Record<string, unknown>,
+  label: string,
   opts?: { baseUrl?: string; getAccessToken?: () => string | undefined },
 ): Promise<void> {
   const { getClaudeAIOAuthTokens } = await import('../utils/auth.js')
@@ -285,13 +284,13 @@ export async function updateBridgeSessionTitle(
   const accessToken =
     opts?.getAccessToken?.() ?? getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) {
-    logForDebugging('[bridge] No access token for session title update')
+    logForDebugging(`[bridge] No access token for session ${label} update`)
     return
   }
 
   const orgUUID = await getOrganizationUUID()
   if (!orgUUID) {
-    logForDebugging('[bridge] No org UUID for session title update')
+    logForDebugging(`[bridge] No org UUID for session ${label} update`)
     return
   }
 
@@ -306,26 +305,65 @@ export async function updateBridgeSessionTitle(
   // Idempotent for v1's session_* and bridgeMain's pre-converted compatSessionId.
   const compatId = toCompatSessionId(sessionId)
   const url = `${opts?.baseUrl ?? getOauthConfig().BASE_API_URL}/v1/sessions/${compatId}`
-  logForDebugging(`[bridge] Updating session title: ${compatId} → ${title}`)
+  logForDebugging(`[bridge] Updating session ${label}: ${compatId}`)
 
   try {
-    const response = await axios.patch(
-      url,
-      { title },
-      { headers, timeout: 10_000, validateStatus: s => s < 500 },
-    )
+    const response = await axios.patch(url, body, {
+      headers,
+      timeout: 10_000,
+      validateStatus: s => s < 500,
+    })
 
     if (response.status === 200) {
-      logForDebugging(`[bridge] Session title updated successfully`)
+      logForDebugging(`[bridge] Session ${label} updated successfully`)
     } else {
       const detail = extractErrorDetail(response.data)
       logForDebugging(
-        `[bridge] Session title update failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
+        `[bridge] Session ${label} update failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
       )
     }
   } catch (err: unknown) {
     logForDebugging(
-      `[bridge] Session title update request failed: ${errorMessage(err)}`,
+      `[bridge] Session ${label} update request failed: ${errorMessage(err)}`,
     )
   }
 }
+
+/**
+ * Update the title of a bridge session.
+ *
+ * Called when the user renames a session via /rename while a bridge
+ * connection is active, so the title stays in sync on claude.ai/code.
+ */
+export async function updateBridgeSessionTitle(
+  sessionId: string,
+  title: string,
+  opts?: { baseUrl?: string; getAccessToken?: () => string | undefined },
+): Promise<void> {
+  return updateBridgeSession(sessionId, { title }, 'title', opts)
+}
+
+/**
+ * Set the session's color on claude.ai/code as a "color:<name>" tag, removing
+ * the other color tags. "default" removes all of them.
+ */
+export async function updateBridgeSessionColorTag(
+  sessionId: string,
+  color: string,
+  allColors: readonly string[],
+  opts?: { baseUrl?: string; getAccessToken?: () => string | undefined },
+): Promise<void> {
+  const isDefault = color === 'default'
+  const removeTags = allColors
+    .filter(c => isDefault || c !== color)
+    .map(c => SESSION_COLOR_TAG_PREFIX + c)
+  const addTags = isDefault ? undefined : [SESSION_COLOR_TAG_PREFIX + color]
+  return updateBridgeSession(
+    sessionId,
+    { add_tags: addTags, remove_tags: removeTags },
+    'color tag',
+    opts,
+  )
+}
+
+export const SESSION_COLOR_TAG_PREFIX = 'color:'

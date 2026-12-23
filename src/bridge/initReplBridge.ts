@@ -33,6 +33,7 @@ import {
   getEmptyToolPermissionContext,
   type ToolPermissionContext,
 } from '../Tool.js'
+import { AGENT_COLORS } from '../tools/AgentTool/agentColorManager.js'
 import { isPushNotificationEnabled } from '../tools/PushNotificationTool/prompt.js'
 import type { Message } from '../types/message.js'
 import {
@@ -56,6 +57,7 @@ import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { readFileForRemote } from '../utils/readFileForRemote.js'
 import {
   clearInternalEventWriter,
+  getCurrentSessionAgentColor,
   getCurrentSessionTitle,
   listSubagentIdsFromDisk,
   saveCustomTitle,
@@ -74,7 +76,11 @@ import {
   getBridgeTokenOverride,
 } from './bridgeConfig.js'
 import { isBridgeEnabledBlocking, isCseShimEnabled } from './bridgeEnabled.js'
-import { getBridgeSession, updateBridgeSessionTitle } from './createSession.js'
+import {
+  getBridgeSession,
+  updateBridgeSessionColorTag,
+  updateBridgeSessionTitle,
+} from './createSession.js'
 import { logBridgeSkip } from './debugUtils.js'
 import { syncTranscriptToServer } from './persistenceSync.js'
 import { initEnvLessBridgeCore } from './remoteBridgeCore.js'
@@ -100,6 +106,7 @@ export type InitBridgeOptions = {
   onSetPermissionMode?: (
     mode: PermissionMode,
   ) => { ok: true } | { ok: false; error: string }
+  onSetColor?: (color: string) => { ok: true } | { ok: false; error: string }
   onStateChange?: (state: BridgeState, detail?: string) => void
   initialMessages?: Message[]
   // Explicit session name from `/remote-control <name>`. When set, overrides
@@ -136,6 +143,7 @@ export async function initReplBridge(
     onSetModel,
     onSetMaxThinkingTokens,
     onSetPermissionMode,
+    onSetColor,
     onStateChange,
     initialMessages,
     getMessages,
@@ -538,6 +546,14 @@ export async function initReplBridge(
       if (isPushNotificationEnabled() && !isEssentialTrafficOnly()) {
         hydratePreferencesFromServer()
       }
+      // Push a color chosen before the bridge connected
+      const color = getCurrentSessionAgentColor()
+      if (color && color !== 'default') {
+        void updateBridgeSessionColorTag(sessionId, color, AGENT_COLORS, {
+          baseUrl,
+          getAccessToken: getBridgeAccessToken,
+        })
+      }
     },
     onPermissionResponse,
     onInterrupt,
@@ -545,6 +561,7 @@ export async function initReplBridge(
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onRenameSession: renameSession,
+    onSetColor,
     async onFileSuggestions(query) {
       const suggestions = await generateFileSuggestions(
         defaultFileSuggestionState,

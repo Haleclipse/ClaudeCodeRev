@@ -229,6 +229,7 @@ export type ServerControlRequestHandlers = {
   onRenameSession?: (
     title: string,
   ) => { ok: true } | { ok: false; error: string }
+  onSetColor?: (color: string) => { ok: true } | { ok: false; error: string }
   onFileSuggestions?: (
     query: string,
   ) => Promise<{ path: string; score?: number }[]>
@@ -263,6 +264,7 @@ export function handleServerControlRequest(
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onRenameSession,
+    onSetColor,
     onFileSuggestions,
     onReadFile,
   } = handlers
@@ -379,6 +381,35 @@ export function handleServerControlRequest(
           error:
             'rename_session is not supported in this context (onRenameSession callback not registered)',
         }
+      if (verdict.ok) {
+        response = {
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: request.request_id,
+          },
+        }
+      } else {
+        response = {
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error: (verdict as { ok: false; error: string }).error,
+          },
+        }
+      }
+      break
+    }
+
+    case 'set_color': {
+      const verdict: { ok: true } | { ok: false; error: string } = onSetColor?.(
+        request.request.color as string,
+      ) ?? {
+        ok: false,
+        error:
+          'set_color is not supported in this context (onSetColor callback not registered)',
+      }
       if (verdict.ok) {
         response = {
           type: 'control_response',

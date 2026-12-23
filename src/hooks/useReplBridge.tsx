@@ -1,7 +1,9 @@
 import { feature } from 'bun:bundle'
+import type { UUID } from 'crypto'
 import React, { useCallback, useEffect, useRef } from 'react'
 import {
   getIsRemoteMode,
+  getSessionId,
   setMainLoopModelOverride,
 } from '../bootstrap/state.js'
 import { isPersistentRemoteSessionEnabled } from '../bridge/bridgeEnabled.js'
@@ -34,7 +36,12 @@ import {
   useSetAppState,
 } from '../state/appStoreContext.js'
 import type { AppStateStore } from '../state/AppStateStore.js'
+import { useTaskRegistry } from '../state/useTaskRegistry.js'
 import type { SetAppState } from '../Task.js'
+import {
+  AGENT_COLORS,
+  type AgentColorName,
+} from '../tools/AgentTool/agentColorManager.js'
 import type { Message } from '../types/message.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -53,6 +60,10 @@ import {
   transitionPermissionMode,
 } from '../utils/permissions/permissionSetup.js'
 import type { PermissionMode as InternalPermissionMode } from '../utils/permissions/PermissionMode.js'
+import {
+  getTranscriptPath,
+  saveAgentColor,
+} from '../utils/sessionStorage.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -114,6 +125,7 @@ export function useReplBridge(
   const messagesRef = useRef(messages)
   messagesRef.current = messages
   const store = useAppStateStore()
+  const taskRegistry = useTaskRegistry()
   const { addNotification } = useNotifications()
   const replBridgeEnabled = feature('BRIDGE_MODE')
     ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
@@ -488,6 +500,35 @@ export function useReplBridge(
           },
           onSetPermissionMode: mode =>
             handleSetPermissionMode(mode, store, setAppState),
+          onSetColor(color) {
+            const isDefault = color === 'default'
+            if (!isDefault && !AGENT_COLORS.includes(color as AgentColorName)) {
+              return {
+                ok: false,
+                error: `Unknown color "${color}". Available: ${AGENT_COLORS.join(', ')}, default`,
+              }
+            }
+            void saveAgentColor(
+              getSessionId() as UUID,
+              color,
+              getTranscriptPath(),
+            )
+            setAppState(prev => {
+              const nextColor = isDefault
+                ? undefined
+                : (color as AgentColorName)
+              if (prev.standaloneAgentContext?.color === nextColor) return prev
+              return {
+                ...prev,
+                standaloneAgentContext: {
+                  ...prev.standaloneAgentContext,
+                  name: prev.standaloneAgentContext?.name ?? '',
+                  color: nextColor,
+                },
+              }
+            })
+            return { ok: true }
+          },
           onStateChange: handleStateChange,
           initialMessages: messages.length > 0 ? messages : undefined,
           getMessages: () => messagesRef.current,
