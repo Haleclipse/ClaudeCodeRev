@@ -16,6 +16,7 @@ import {
 } from 'src/utils/config.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { getDoctorDiagnostic } from 'src/utils/doctorDiagnostic.js'
+import { isEnvTruthy } from 'src/utils/envUtils.js'
 import { gracefulShutdown } from 'src/utils/gracefulShutdown.js'
 import {
   installOrUpdateClaudePackage,
@@ -37,6 +38,12 @@ import { gte } from 'src/utils/semver.js'
 import { getInitialSettings } from 'src/utils/settings/settings.js'
 
 export async function update() {
+  if (isEnvTruthy(process.env.DISABLE_UPDATES)) {
+    writeToStdout(
+      'Updates are disabled by your administrator. Contact your IT team to get the latest version.\n',
+    )
+    await gracefulShutdown(0)
+  }
   logEvent('tengu_update_check', {})
   writeToStdout(`Current version: ${MACRO.VERSION}\n`)
 
@@ -158,6 +165,19 @@ export async function update() {
         writeToStdout(chalk.bold(`  ${upgradeCommand}`) + '\n')
       } else {
         writeToStdout('Claude is up to date!\n')
+      }
+      if (homebrewCask !== 'claude-code@latest') {
+        writeToStdout('\n')
+        writeToStdout(
+          chalk.dim(
+            'Tip: For more frequent updates, use the claude-code@latest cask:\n',
+          ),
+        )
+        writeToStdout(
+          chalk.dim(
+            `  brew uninstall --cask ${homebrewCask ?? 'claude-code'} && brew install --cask claude-code@latest`,
+          ) + '\n',
+        )
       }
     } else if (packageManager === 'winget') {
       writeToStdout('Claude is managed by winget.\n')

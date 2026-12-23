@@ -16,6 +16,7 @@ import { MCPConnectionManager } from '../../services/mcp/MCPConnectionManager.js
 import { AppStateProvider } from '../../state/AppState.js'
 import { onChangeAppState } from '../../state/onChangeAppState.js'
 import { isAnthropicAuthEnabled } from '../../utils/auth.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getBaseRenderOptions } from '../../utils/renderOptions.js'
 
 /**
@@ -114,6 +115,12 @@ export async function installHandler(
   target: string | undefined,
   options: { force?: boolean },
 ): Promise<void> {
+  if (isEnvTruthy(process.env.DISABLE_UPDATES)) {
+    process.stdout.write(
+      'Updates are disabled by your administrator. Contact your IT team to get the latest version.\n',
+    )
+    process.exit(0)
+  }
   const { setup } = await import('../../setup.js')
   await setup(cwd(), 'default', false, false, undefined, false)
   const { install } = await import('../../commands/install.js')
