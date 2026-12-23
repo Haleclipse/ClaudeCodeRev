@@ -28,8 +28,10 @@ import {
 import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { Select } from '../CustomSelect/select.js'
+import { Byline } from '../design-system/Byline.js'
 import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { ExitHint } from '../design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../design-system/Pane.js'
 import { Tab, Tabs } from '../design-system/Tabs.js'
@@ -37,7 +39,6 @@ import TextInput from '../TextInput.js'
 import { BackgroundTasksDialog } from '../tasks/BackgroundTasksDialog.js'
 import { AgentDetail } from './AgentDetail.js'
 import { AgentEditor } from './AgentEditor.js'
-import { AgentNavigationFooter } from './AgentNavigationFooter.js'
 import { AgentsList } from './AgentsList.js'
 import { deleteAgentFromFile } from './agentFileUtils.js'
 import { CreateAgentWizard } from './new-agent-creation/CreateAgentWizard.js'
@@ -63,6 +64,21 @@ export function AgentsMenu({
   onExit,
   toolUseContext,
 }: Props): React.ReactNode {
+  // Footer under the agent menu and editor screens
+  const navigationHint = (
+    <ExitHint>
+      Press{' '}
+      <Byline>
+        <KeyboardShortcutHint
+          chord={['up', 'down']}
+          format={{ arrowSep: '' }}
+          action="navigate"
+        />
+        <KeyboardShortcutHint chord="enter" action="select" />
+        <KeyboardShortcutHint chord="escape" action="go back" />
+      </Byline>
+    </ExitHint>
+  )
   const [modeState, setModeState] = useState<ModeState>({
     mode: 'list-agents',
     source: 'all',
@@ -383,7 +399,9 @@ export function AgentsMenu({
               )}
             </Box>
           </Dialog>
-          <AgentNavigationFooter />
+          <Box marginLeft={2} marginTop={1}>
+            {navigationHint}
+          </Box>
         </>
       )
     }
@@ -423,7 +441,9 @@ export function AgentsMenu({
               }
             />
           </Dialog>
-          <AgentNavigationFooter instructions="Press Enter or Esc to go back" />
+          <Box marginLeft={2} marginTop={1}>
+            <ExitHint>Press Enter or Esc to go back</ExitHint>
+          </Box>
         </>
       )
     }
@@ -452,22 +472,20 @@ export function AgentsMenu({
               />
             </Box>
           </Dialog>
-          <AgentNavigationFooter
-            instructions={
-              <Text>
-                Press{' '}
-                <KeyboardShortcutHint
-                  chord={['up', 'down']}
-                  format={{ arrowSep: '' }}
-                  action="navigate"
-                />
-                {', '}
-                <KeyboardShortcutHint chord="enter" action="select" />
-                {', '}
-                <KeyboardShortcutHint chord="escape" action="cancel" />
-              </Text>
-            }
-          />
+          <Box marginLeft={2} marginTop={1}>
+            <ExitHint>
+              Press{' '}
+              <KeyboardShortcutHint
+                chord={['up', 'down']}
+                format={{ arrowSep: '' }}
+                action="navigate"
+              />
+              {', '}
+              <KeyboardShortcutHint chord="enter" action="select" />
+              {', '}
+              <KeyboardShortcutHint chord="escape" action="cancel" />
+            </ExitHint>
+          </Box>
         </>
       )
     }
@@ -507,7 +525,9 @@ export function AgentsMenu({
               />
             </Box>
           </Dialog>
-          <AgentNavigationFooter instructions="Enter to run · Esc to go back" />
+          <Box marginLeft={2} marginTop={1}>
+            <ExitHint>Enter to run · Esc to go back</ExitHint>
+          </Box>
         </>
       )
     }
@@ -538,7 +558,9 @@ export function AgentsMenu({
               onBack={() => setModeState(modeState.previousMode)}
             />
           </Dialog>
-          <AgentNavigationFooter />
+          <Box marginLeft={2} marginTop={1}>
+            {navigationHint}
+          </Box>
         </>
       )
     }

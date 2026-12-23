@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useState } from 'react'
-import { useExitOnCtrlCDWithKeybindings } from 'src/hooks/useExitOnCtrlCDWithKeybindings.js'
+import { ExitHint } from 'src/components/design-system/ExitHint.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
@@ -22,7 +22,6 @@ export function ThinkingToggle({
   onCancel,
   isMidConversation,
 }: Props): React.ReactNode {
-  const exitState = useExitOnCtrlCDWithKeybindings()
   const [confirmationPending, setConfirmationPending] = useState<
     boolean | null
   >(null)
@@ -105,10 +104,8 @@ export function ThinkingToggle({
           </Box>
         )}
       </Box>
-      <Text dimColor italic>
-        {exitState.pending ? (
-          <>Press {exitState.keyName} again to exit</>
-        ) : confirmationPending !== null ? (
+      <ExitHint>
+        {confirmationPending !== null ? (
           <Byline>
             <KeyboardShortcutHint chord="enter" action="confirm" />
             <ConfigurableShortcutHint
@@ -129,7 +126,7 @@ export function ThinkingToggle({
             />
           </Byline>
         )}
-      </Text>
+      </ExitHint>
     </Pane>
   )
 }

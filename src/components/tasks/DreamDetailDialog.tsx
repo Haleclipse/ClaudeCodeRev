@@ -79,18 +79,14 @@ export function DreamDetailDialog({
         }
         onCancel={onDone}
         color="background"
-        inputGuide={exitState =>
-          exitState.pending ? (
-            <Text>Press {exitState.keyName} again to exit</Text>
-          ) : (
-            <Byline>
-              {onBack && <KeyboardShortcutHint chord="left" action="go back" />}
-              <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
-              {task.status === 'running' && onKill && (
-                <KeyboardShortcutHint chord="x" action="stop" />
-              )}
-            </Byline>
-          )
+        inputGuide={
+          <Byline>
+            {onBack && <KeyboardShortcutHint chord="left" action="go back" />}
+            <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
+            {task.status === 'running' && onKill && (
+              <KeyboardShortcutHint chord="x" action="stop" />
+            )}
+          </Byline>
         }
       >
         <Box flexDirection="column" gap={1}>

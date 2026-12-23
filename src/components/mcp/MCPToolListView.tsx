@@ -1,5 +1,4 @@
 import React from 'react'
-import { Text } from '../../ink.js'
 import {
   extractMcpToolDisplayName,
   getMcpDisplayName,
@@ -68,25 +67,21 @@ export function MCPToolListView({
       title={`Tools for ${server.name}`}
       subtitle={`${serverTools.length} ${plural(serverTools.length, 'tool')}`}
       onCancel={onBack}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            <KeyboardShortcutHint
-              chord={['up', 'down']}
-              format={{ arrowSep: '' }}
-              action="navigate"
-            />
-            <KeyboardShortcutHint chord="enter" action="select" />
-            <ConfigurableShortcutHint
-              action="confirm:no"
-              context="Confirmation"
-              fallback="Esc"
-              description="back"
-            />
-          </Byline>
-        )
+      inputGuide={
+        <Byline>
+          <KeyboardShortcutHint
+            chord={['up', 'down']}
+            format={{ arrowSep: '' }}
+            action="navigate"
+          />
+          <KeyboardShortcutHint chord="enter" action="select" />
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="back"
+          />
+        </Byline>
       }
     >
       {serverTools.length === 0 ? (

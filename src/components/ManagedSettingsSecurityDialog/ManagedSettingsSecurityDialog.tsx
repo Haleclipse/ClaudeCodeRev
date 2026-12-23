@@ -1,10 +1,10 @@
 import React from 'react'
-import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { SettingsJson } from '../../utils/settings/types.js'
 import { Byline } from '../design-system/Byline.js'
 import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
+import { ExitHint } from '../design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
 import {
@@ -25,8 +25,6 @@ export function ManagedSettingsSecurityDialog({
 }: Props): React.ReactNode {
   const dangerous = extractDangerousSettings(settings)
   const settingsList = formatDangerousSettingsList(dangerous)
-
-  const exitState = useExitOnCtrlCDWithKeybindings()
 
   useKeybinding('confirm:no', onReject, { context: 'Confirmation' })
 
@@ -67,16 +65,12 @@ export function ManagedSettingsSecurityDialog({
           onCancel={onReject}
         />
 
-        <Text dimColor>
-          {exitState.pending ? (
-            <>Press {exitState.keyName} again to exit</>
-          ) : (
-            <Byline>
-              <KeyboardShortcutHint chord="enter" action="confirm" />
-              <KeyboardShortcutHint chord="escape" action="exit" />
-            </Byline>
-          )}
-        </Text>
+        <ExitHint>
+          <Byline>
+            <KeyboardShortcutHint chord="enter" action="confirm" />
+            <KeyboardShortcutHint chord="escape" action="exit" />
+          </Byline>
+        </ExitHint>
       </Box>
     </PermissionDialog>
   )

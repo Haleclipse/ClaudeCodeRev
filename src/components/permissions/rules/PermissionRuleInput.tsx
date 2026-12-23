@@ -2,7 +2,6 @@ import figures from 'figures'
 import * as React from 'react'
 import { useState } from 'react'
 import TextInput from '../../../components/TextInput.js'
-import type { ExitState } from '../../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js'
 import { Box, Newline, Text } from '../../../ink.js'
 import { useKeybinding } from '../../../keybindings/useKeybinding.js'
@@ -59,7 +58,12 @@ export function PermissionRuleInput({
       onCancel={onCancel}
       color="permission"
       isCancelActive={false}
-      inputGuide={renderInputGuide}
+      inputGuide={
+        <Byline>
+          <KeyboardShortcutHint chord="enter" action="submit" />
+          <KeyboardShortcutHint chord="escape" action="cancel" />
+        </Byline>
+      }
     >
       <Box flexDirection="column">
         <Text>
@@ -92,16 +96,5 @@ export function PermissionRuleInput({
         </Box>
       </Box>
     </Dialog>
-  )
-}
-
-function renderInputGuide(exitState: ExitState): React.ReactNode {
-  return exitState.pending ? (
-    <Text>Press {exitState.keyName} again to exit</Text>
-  ) : (
-    <Byline>
-      <KeyboardShortcutHint chord="enter" action="submit" />
-      <KeyboardShortcutHint chord="escape" action="cancel" />
-    </Byline>
   )
 }

@@ -14,7 +14,6 @@ import {
   type AutoModeDenial,
   useAutoModeDenials,
 } from '../../../context/autoModeDenials.js'
-import { useExitOnCtrlCDWithKeybindings } from '../../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useSearchInput } from '../../../hooks/useSearchInput.js'
 import type { KeyboardEvent } from '../../../ink/events/keyboard-event.js'
 import { Box, Text, useTerminalFocus } from '../../../ink.js'
@@ -35,6 +34,7 @@ import {
 import type { UnreachableRule } from '../../../utils/permissions/shadowedRuleDetection.js'
 import { jsonStringify } from '../../../utils/slowOperations.js'
 import { ConfirmSelect } from '../../design-system/ConfirmSelect.js'
+import { ExitHint } from '../../design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../design-system/Pane.js'
 import { RoundedBox } from '../../design-system/RoundedBox.js'
@@ -89,7 +89,6 @@ function RuleDetails({
   onDelete: () => void
   onCancel: () => void
 }): React.ReactNode {
-  const exitState = useExitOnCtrlCDWithKeybindings()
   // Use configurable keybinding for ESC to cancel
   useKeybinding('confirm:no', onCancel, { context: 'Confirmation' })
 
@@ -103,13 +102,9 @@ function RuleDetails({
 
   const footer = (
     <Box marginLeft={3}>
-      {exitState.pending ? (
-        <Text dimColor>Press {exitState.keyName} again to exit</Text>
-      ) : (
-        <Text dimColor>
-          <KeyboardShortcutHint chord="escape" action="cancel" />
-        </Text>
-      )}
+      <ExitHint>
+        <KeyboardShortcutHint chord="escape" action="cancel" />
+      </ExitHint>
     </Box>
   )
 
@@ -389,8 +384,6 @@ export function PermissionRuleList({
     },
     [allowRulesByKey, denyRulesByKey, askRulesByKey],
   )
-
-  const exitState = useExitOnCtrlCDWithKeybindings()
 
   const isSearchModeActive =
     !selectedRule &&
@@ -770,10 +763,8 @@ export function PermissionRuleList({
           </Tab>
         </Tabs>
         <Box marginTop={1} paddingLeft={1}>
-          <Text dimColor>
-            {exitState.pending ? (
-              <>Press {exitState.keyName} again to exit</>
-            ) : headerFocused ? (
+          <ExitHint>
+            {headerFocused ? (
               <>←/→ tab switch · ↓ return · Esc cancel</>
             ) : isSearchMode ? (
               <>Type to filter · Enter/↓ select · ↑ tabs · Esc clear</>
@@ -787,7 +778,7 @@ export function PermissionRuleList({
                 cancel
               </>
             )}
-          </Text>
+          </ExitHint>
         </Box>
       </Pane>
     </Box>

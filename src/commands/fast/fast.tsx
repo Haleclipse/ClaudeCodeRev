@@ -113,10 +113,8 @@ export function FastModePicker({
       subtitle={`High-speed mode for ${FAST_MODE_MODEL_DISPLAY}. Billed as extra usage at a premium rate. Separate rate limits apply.`}
       onCancel={handleCancel}
       color="fastMode"
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : isUnavailable ? (
+      inputGuide={
+        isUnavailable ? (
           <KeyboardShortcutHint chord="escape" action="cancel" />
         ) : (
           <Byline>

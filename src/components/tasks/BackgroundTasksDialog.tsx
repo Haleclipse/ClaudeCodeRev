@@ -45,7 +45,6 @@ import { TEAM_LEAD_NAME } from 'src/utils/swarm/constants.js'
 import { stopRemoteReview, stopUltraplan } from '../../commands/ultraplan.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { useRegisterOverlay } from '../../context/overlayContext.js'
-import type { ExitState } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
@@ -691,13 +690,6 @@ export function BackgroundTasksDialog({
   const handleCancel = () =>
     onDone('Background tasks dialog dismissed', { display: 'system' })
 
-  function renderInputGuide(exitState: ExitState): React.ReactNode {
-    if (exitState.pending) {
-      return <Text>Press {exitState.keyName} again to exit</Text>
-    }
-    return <Byline>{actions}</Byline>
-  }
-
   return (
     <Box
       flexDirection="column"
@@ -710,7 +702,7 @@ export function BackgroundTasksDialog({
         subtitle={<>{subtitle}</>}
         onCancel={handleCancel}
         color="background"
-        inputGuide={renderInputGuide}
+        inputGuide={<Byline>{actions}</Byline>}
       >
         {allSelectableItems.length === 0 ? (
           <EmptyState>No tasks currently running</EmptyState>

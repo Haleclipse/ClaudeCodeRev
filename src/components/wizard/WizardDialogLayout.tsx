@@ -1,8 +1,12 @@
 import React, { type ReactNode } from 'react'
+import { Box } from '../../ink.js'
 import type { Theme } from '../../utils/theme.js'
+import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
+import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { ExitHint } from '../design-system/ExitHint.js'
+import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { useWizard } from './useWizard.js'
-import { WizardNavigationFooter } from './WizardNavigationFooter.js'
 
 type Props = {
   title?: string
@@ -42,7 +46,26 @@ export function WizardDialogLayout({
       >
         {children}
       </Dialog>
-      <WizardNavigationFooter instructions={footerText} />
+      <Box marginLeft={3} marginTop={1}>
+        <ExitHint>
+          {footerText ?? (
+            <Byline>
+              <KeyboardShortcutHint
+                chord={['up', 'down']}
+                format={{ arrowSep: '' }}
+                action="navigate"
+              />
+              <KeyboardShortcutHint chord="enter" action="select" />
+              <ConfigurableShortcutHint
+                action="confirm:no"
+                context="Confirmation"
+                fallback="Esc"
+                description="go back"
+              />
+            </Byline>
+          )}
+        </ExitHint>
+      </Box>
     </>
   )
 }

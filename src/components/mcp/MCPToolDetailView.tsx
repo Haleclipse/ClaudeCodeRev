@@ -73,17 +73,13 @@ export function MCPToolDetailView({
       title={titleContent}
       subtitle={server.name}
       onCancel={onBack}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <ConfigurableShortcutHint
-            action="confirm:no"
-            context="Confirmation"
-            fallback="Esc"
-            description="go back"
-          />
-        )
+      inputGuide={
+        <ConfigurableShortcutHint
+          action="confirm:no"
+          context="Confirmation"
+          fallback="Esc"
+          description="go back"
+        />
       }
     >
       <Box flexDirection="column">

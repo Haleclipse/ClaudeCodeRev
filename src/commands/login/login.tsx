@@ -15,7 +15,6 @@ import {
 } from '../../components/design-system/Pane.js'
 import { useIsInsideModal } from '../../context/modalContext.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
-import { Text } from '../../ink.js'
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js'
 import { refreshPolicyLimits } from '../../services/policyLimits/index.js'
 import { refreshRemoteManagedSettings } from '../../services/remoteManagedSettings/index.js'
@@ -100,17 +99,13 @@ export function Login(props: {
       title="Login"
       onCancel={() => props.onDone(false, mainLoopModel)}
       color="permission"
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <ConfigurableShortcutHint
-            action="confirm:no"
-            context="Confirmation"
-            fallback="Esc"
-            description="cancel"
-          />
-        )
+      inputGuide={
+        <ConfigurableShortcutHint
+          action="confirm:no"
+          context="Confirmation"
+          fallback="Esc"
+          description="cancel"
+        />
       }
     >
       <ConsoleOAuthFlow

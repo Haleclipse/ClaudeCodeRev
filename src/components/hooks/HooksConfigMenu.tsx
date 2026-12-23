@@ -215,9 +215,7 @@ export function HooksConfigMenu({ toolNames, onExit }: Props): React.ReactNode {
       <Dialog
         title="Hook Configuration - Disabled"
         onCancel={handleExit}
-        inputGuide={() => (
-          <KeyboardShortcutHint chord="escape" action="close" />
-        )}
+        inputGuide={<KeyboardShortcutHint chord="escape" action="close" />}
       >
         <Box flexDirection="column" gap={1}>
           <Box flexDirection="column">

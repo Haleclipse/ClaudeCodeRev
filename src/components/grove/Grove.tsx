@@ -259,15 +259,11 @@ export function GroveDialog({
       title="Updates to Consumer Terms and Policies"
       color="professionalBlue"
       onCancel={handleCancel}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            <KeyboardShortcutHint chord="enter" action="confirm" />
-            <KeyboardShortcutHint chord="escape" action="cancel" />
-          </Byline>
-        )
+      inputGuide={
+        <Byline>
+          <KeyboardShortcutHint chord="enter" action="confirm" />
+          <KeyboardShortcutHint chord="escape" action="cancel" />
+        </Byline>
       }
     >
       <Box flexDirection="row">
@@ -352,10 +348,8 @@ export function PrivacySettingsDialog({
       title="Data Privacy"
       color="professionalBlue"
       onCancel={onDone}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : domainExcluded ? (
+      inputGuide={
+        domainExcluded ? (
           <KeyboardShortcutHint chord="escape" action="cancel" />
         ) : (
           <Byline>

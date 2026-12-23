@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react'
 import { writeExportFile } from '../commands/export/exportFile.js'
-import type { ExitState } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { setClipboard } from '../ink/termio/osc.js'
 import { Box, Text } from '../ink.js'
@@ -90,34 +89,24 @@ export function ExportDialog({
   ]
 
   // Custom input guide that changes based on dialog state
-  function renderInputGuide(exitState: ExitState): React.ReactNode {
-    if (showFilenameInput) {
-      return (
-        <Byline>
-          <KeyboardShortcutHint chord="enter" action="save" />
-          <ConfigurableShortcutHint
-            action="confirm:no"
-            context="Confirmation"
-            fallback="Esc"
-            description="go back"
-          />
-        </Byline>
-      )
-    }
-
-    if (exitState.pending) {
-      return <Text>Press {exitState.keyName} again to exit</Text>
-    }
-
-    return (
+  const inputGuide = showFilenameInput ? (
+    <Byline>
+      <KeyboardShortcutHint chord="enter" action="save" />
       <ConfigurableShortcutHint
         action="confirm:no"
         context="Confirmation"
         fallback="Esc"
-        description="cancel"
+        description="go back"
       />
-    )
-  }
+    </Byline>
+  ) : (
+    <ConfigurableShortcutHint
+      action="confirm:no"
+      context="Confirmation"
+      fallback="Esc"
+      description="cancel"
+    />
+  )
 
   // Use Settings context so 'n' key doesn't cancel (allows typing 'n' in filename input)
   useKeybinding('confirm:no', handleCancel, {
@@ -131,7 +120,7 @@ export function ExportDialog({
       subtitle="Select export method:"
       color="permission"
       onCancel={handleCancel}
-      inputGuide={renderInputGuide}
+      inputGuide={inputGuide}
       isCancelActive={!showFilenameInput}
     >
       {!showFilenameInput ? (

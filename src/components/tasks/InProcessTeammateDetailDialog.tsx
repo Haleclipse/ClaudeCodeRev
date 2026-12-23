@@ -128,21 +128,17 @@ export function InProcessTeammateDetailDialog({
         subtitle={subtitle}
         onCancel={onDone}
         color="background"
-        inputGuide={exitState =>
-          exitState.pending ? (
-            <Text>Press {exitState.keyName} again to exit</Text>
-          ) : (
-            <Byline>
-              {onBack && <KeyboardShortcutHint chord="left" action="go back" />}
-              <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
-              {teammate.status === 'running' && onKill && (
-                <KeyboardShortcutHint chord="x" action="stop" />
-              )}
-              {teammate.status === 'running' && onForeground && (
-                <KeyboardShortcutHint chord="f" action="foreground" />
-              )}
-            </Byline>
-          )
+        inputGuide={
+          <Byline>
+            {onBack && <KeyboardShortcutHint chord="left" action="go back" />}
+            <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
+            {teammate.status === 'running' && onKill && (
+              <KeyboardShortcutHint chord="x" action="stop" />
+            )}
+            {teammate.status === 'running' && onForeground && (
+              <KeyboardShortcutHint chord="f" action="foreground" />
+            )}
+          </Byline>
         }
       >
         {/* Recent activities for running teammates */}

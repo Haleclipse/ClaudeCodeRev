@@ -139,33 +139,29 @@ export function LoopsDialog({
     }
   }
 
-  function renderListGuide(): React.ReactNode {
-    return (
-      <Byline>
-        {loops.length > 0 && (
-          <KeyboardShortcutHint chord={['up', 'down']} action="select" />
-        )}
-        {loops.length > 0 && (
-          <KeyboardShortcutHint chord="d" action="delete" />
-        )}
-        <KeyboardShortcutHint chord="n" action="new" />
-        <KeyboardShortcutHint chord="escape" action="close" />
-      </Byline>
-    )
-  }
+  const listGuide = (
+    <Byline>
+      {loops.length > 0 && (
+        <KeyboardShortcutHint chord={['up', 'down']} action="select" />
+      )}
+      {loops.length > 0 && (
+        <KeyboardShortcutHint chord="d" action="delete" />
+      )}
+      <KeyboardShortcutHint chord="n" action="new" />
+      <KeyboardShortcutHint chord="escape" action="close" />
+    </Byline>
+  )
 
-  function renderCreateGuide(): React.ReactNode {
-    return (
-      <Byline>
-        <KeyboardShortcutHint chord="tab" action="switch mode" />
-        {mode === 'every' && (
-          <KeyboardShortcutHint chord={['up', 'down']} action="next field" />
-        )}
-        <KeyboardShortcutHint chord="enter" action="create" />
-        <KeyboardShortcutHint chord="escape" action="back" />
-      </Byline>
-    )
-  }
+  const createGuide = (
+    <Byline>
+      <KeyboardShortcutHint chord="tab" action="switch mode" />
+      {mode === 'every' && (
+        <KeyboardShortcutHint chord={['up', 'down']} action="next field" />
+      )}
+      <KeyboardShortcutHint chord="enter" action="create" />
+      <KeyboardShortcutHint chord="escape" action="back" />
+    </Byline>
+  )
 
   const createBody = (
     <Box flexDirection="column" marginTop={1}>
@@ -250,7 +246,7 @@ export function LoopsDialog({
         color="permission"
         onCancel={view === 'list' ? onCancel : () => setView('list')}
         isCancelActive={false}
-        inputGuide={view === 'list' ? renderListGuide : renderCreateGuide}
+        inputGuide={view === 'list' ? listGuide : createGuide}
       >
         {view === 'list' ? listBody : createBody}
       </Dialog>

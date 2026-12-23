@@ -47,9 +47,7 @@ export function SelectHookMode({
         title={title}
         subtitle={hookEventMetadata.description}
         onCancel={onCancel}
-        inputGuide={() => (
-          <KeyboardShortcutHint chord="escape" action="go back" />
-        )}
+        inputGuide={<KeyboardShortcutHint chord="escape" action="go back" />}
       >
         <EmptyState hint="To add hooks, edit settings.json directly or ask Claude.">
           No hooks configured for this event.

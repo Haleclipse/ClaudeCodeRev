@@ -983,44 +983,40 @@ function ElicitationFormDialog({
       color="permission"
       onCancel={() => onResponse('cancel')}
       isCancelActive={(!currentField || !!focusedButton) && !expandedAccordion}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            <ConfigurableShortcutHint
-              action="confirm:no"
-              context="Confirmation"
-              fallback="Esc"
-              description="cancel"
-            />
-            <KeyboardShortcutHint
-              chord={['up', 'down']}
-              format={{ arrowSep: '' }}
-              action="navigate"
-            />
-            {currentField && (
-              <KeyboardShortcutHint chord="backspace" action="unset" />
-            )}
-            {currentField && currentField.schema.type === 'boolean' && (
+      inputGuide={
+        <Byline>
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="cancel"
+          />
+          <KeyboardShortcutHint
+            chord={['up', 'down']}
+            format={{ arrowSep: '' }}
+            action="navigate"
+          />
+          {currentField && (
+            <KeyboardShortcutHint chord="backspace" action="unset" />
+          )}
+          {currentField && currentField.schema.type === 'boolean' && (
+            <KeyboardShortcutHint chord="space" action="toggle" />
+          )}
+          {currentField &&
+            isEnumSchema(currentField.schema) &&
+            (expandedAccordion ? (
+              <KeyboardShortcutHint chord="space" action="select" />
+            ) : (
+              <KeyboardShortcutHint chord="right" action="expand" />
+            ))}
+          {currentField &&
+            isMultiSelectEnumSchema(currentField.schema) &&
+            (expandedAccordion ? (
               <KeyboardShortcutHint chord="space" action="toggle" />
-            )}
-            {currentField &&
-              isEnumSchema(currentField.schema) &&
-              (expandedAccordion ? (
-                <KeyboardShortcutHint chord="space" action="select" />
-              ) : (
-                <KeyboardShortcutHint chord="right" action="expand" />
-              ))}
-            {currentField &&
-              isMultiSelectEnumSchema(currentField.schema) &&
-              (expandedAccordion ? (
-                <KeyboardShortcutHint chord="space" action="toggle" />
-              ) : (
-                <KeyboardShortcutHint chord="right" action="expand" />
-              ))}
-          </Byline>
-        )
+            ) : (
+              <KeyboardShortcutHint chord="right" action="expand" />
+            ))}
+        </Byline>
       }
     >
       <Box
@@ -1210,20 +1206,16 @@ function ElicitationURLDialog({
         color="permission"
         onCancel={() => onWaitingDismiss?.('cancel')}
         isCancelActive
-        inputGuide={exitState =>
-          exitState.pending ? (
-            <Text>Press {exitState.keyName} again to exit</Text>
-          ) : (
-            <Byline>
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="cancel"
-              />
-              <KeyboardShortcutHint chord={['left', 'right']} action="switch" />
-            </Byline>
-          )
+        inputGuide={
+          <Byline>
+            <ConfigurableShortcutHint
+              action="confirm:no"
+              context="Confirmation"
+              fallback="Esc"
+              description="cancel"
+            />
+            <KeyboardShortcutHint chord={['left', 'right']} action="switch" />
+          </Byline>
         }
       >
         <Box
@@ -1293,20 +1285,16 @@ function ElicitationURLDialog({
       color="permission"
       onCancel={() => onResponse('cancel')}
       isCancelActive
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            <ConfigurableShortcutHint
-              action="confirm:no"
-              context="Confirmation"
-              fallback="Esc"
-              description="cancel"
-            />
-            <KeyboardShortcutHint chord={['left', 'right']} action="switch" />
-          </Byline>
-        )
+      inputGuide={
+        <Byline>
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="cancel"
+          />
+          <KeyboardShortcutHint chord={['left', 'right']} action="switch" />
+        </Byline>
       }
     >
       <Box

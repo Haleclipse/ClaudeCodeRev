@@ -246,23 +246,18 @@ export function AddWorkspaceDirectory({
         color="permission"
         isCancelActive={false}
         inputGuide={
-          directoryPath
-            ? undefined
-            : exitState =>
-                exitState.pending ? (
-                  <Text>Press {exitState.keyName} again to exit</Text>
-                ) : (
-                  <Byline>
-                    <KeyboardShortcutHint chord="tab" action="complete" />
-                    <KeyboardShortcutHint chord="enter" action="add" />
-                    <ConfigurableShortcutHint
-                      action="confirm:no"
-                      context="Settings"
-                      fallback="Esc"
-                      description="cancel"
-                    />
-                  </Byline>
-                )
+          directoryPath ? undefined : (
+            <Byline>
+              <KeyboardShortcutHint chord="tab" action="complete" />
+              <KeyboardShortcutHint chord="enter" action="add" />
+              <ConfigurableShortcutHint
+                action="confirm:no"
+                context="Settings"
+                fallback="Esc"
+                description="cancel"
+              />
+            </Byline>
+          )
         }
       >
         {directoryPath ? (

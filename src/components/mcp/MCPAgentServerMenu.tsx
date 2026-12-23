@@ -158,25 +158,21 @@ export function MCPAgentServerMenu({
       title={`${capitalizedServerName} MCP Server`}
       subtitle="agent-only"
       onCancel={onCancel}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            <KeyboardShortcutHint
-              chord={['up', 'down']}
-              format={{ arrowSep: '' }}
-              action="navigate"
-            />
-            <KeyboardShortcutHint chord="enter" action="confirm" />
-            <ConfigurableShortcutHint
-              action="confirm:no"
-              context="Confirmation"
-              fallback="Esc"
-              description="go back"
-            />
-          </Byline>
-        )
+      inputGuide={
+        <Byline>
+          <KeyboardShortcutHint
+            chord={['up', 'down']}
+            format={{ arrowSep: '' }}
+            action="navigate"
+          />
+          <KeyboardShortcutHint chord="enter" action="confirm" />
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="go back"
+          />
+        </Byline>
       }
     >
       <Table box="plain" columns={[{ bold: true, width: 8 }, {}]}>

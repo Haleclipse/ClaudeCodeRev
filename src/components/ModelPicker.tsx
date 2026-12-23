@@ -1,7 +1,7 @@
 import capitalize from 'lodash-es/capitalize.js'
 import * as React from 'react'
 import { useCallback, useMemo, useState } from 'react'
-import { useExitOnCtrlCDWithKeybindings } from 'src/hooks/useExitOnCtrlCDWithKeybindings.js'
+import { ExitHint } from 'src/components/design-system/ExitHint.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -77,7 +77,6 @@ export function ModelPicker({
   skipSettingsWrite,
 }: Props): React.ReactNode {
   const setAppState = useSetAppState()
-  const exitState = useExitOnCtrlCDWithKeybindings()
   const maxVisible = 10
 
   const initialValue = initial === null ? NO_PREFERENCE : initial
@@ -331,21 +330,17 @@ export function ModelPicker({
       </Box>
 
       {isStandaloneCommand && (
-        <Text dimColor italic>
-          {exitState.pending ? (
-            <>Press {exitState.keyName} again to exit</>
-          ) : (
-            <Byline>
-              <KeyboardShortcutHint chord="enter" action="confirm" />
-              <ConfigurableShortcutHint
-                action="select:cancel"
-                context="Select"
-                fallback="Esc"
-                description="exit"
-              />
-            </Byline>
-          )}
-        </Text>
+        <ExitHint>
+          <Byline>
+            <KeyboardShortcutHint chord="enter" action="confirm" />
+            <ConfigurableShortcutHint
+              action="select:cancel"
+              context="Select"
+              fallback="Esc"
+              description="exit"
+            />
+          </Byline>
+        </ExitHint>
       )}
     </Box>
   )

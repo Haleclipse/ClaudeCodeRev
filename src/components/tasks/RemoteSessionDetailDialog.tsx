@@ -450,15 +450,11 @@ function ReviewSessionDetail({
       }
       onCancel={goBackOrClose}
       color="background"
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            <KeyboardShortcutHint chord="enter" action="select" />
-            <KeyboardShortcutHint chord="escape" action="go back" />
-          </Byline>
-        )
+      inputGuide={
+        <Byline>
+          <KeyboardShortcutHint chord="enter" action="select" />
+          <KeyboardShortcutHint chord="escape" action="go back" />
+        </Byline>
       }
     >
       <Box flexDirection="column" gap={1}>
@@ -580,18 +576,14 @@ export function RemoteSessionDetailDialog({
         title="Remote session details"
         onCancel={handleClose}
         color="background"
-        inputGuide={exitState =>
-          exitState.pending ? (
-            <Text>Press {exitState.keyName} again to exit</Text>
-          ) : (
-            <Byline>
-              {onBack && <KeyboardShortcutHint chord="left" action="go back" />}
-              <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
-              {!isTeleporting && (
-                <KeyboardShortcutHint chord="t" action="teleport" />
-              )}
-            </Byline>
-          )
+        inputGuide={
+          <Byline>
+            {onBack && <KeyboardShortcutHint chord="left" action="go back" />}
+            <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
+            {!isTeleporting && (
+              <KeyboardShortcutHint chord="t" action="teleport" />
+            )}
+          </Byline>
         }
       >
         <Box flexDirection="column">

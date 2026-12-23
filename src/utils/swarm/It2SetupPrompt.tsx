@@ -3,11 +3,11 @@ import {
   type OptionWithDescription,
   Select,
 } from '../../components/CustomSelect/index.js'
+import { ExitHint } from '../../components/design-system/ExitHint.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Spinner } from '../../components/Spinner.js'
-import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Text } from '../../ink.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
@@ -44,8 +44,6 @@ export function It2SetupPrompt({
   const [packageManager, setPackageManager] =
     useState<PythonPackageManager | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const exitState = useExitOnCtrlCDWithKeybindings()
-
   // Detect package manager on mount
   useEffect(() => {
     void detectPythonPackageManager().then(pm => {
@@ -161,13 +159,9 @@ export function It2SetupPrompt({
         {step !== 'installing' &&
           step !== 'verifying' &&
           step !== 'success' && (
-            <Text dimColor italic>
-              {exitState.pending ? (
-                <>Press {exitState.keyName} again to exit</>
-              ) : (
-                <KeyboardShortcutHint chord="escape" action="cancel" />
-              )}
-            </Text>
+            <ExitHint>
+              <KeyboardShortcutHint chord="escape" action="cancel" />
+            </ExitHint>
           )}
       </Box>
     </Pane>
