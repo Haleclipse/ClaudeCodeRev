@@ -333,6 +333,7 @@ export function MemoryFileSelector({
             void mkdir(folderPath, { recursive: true })
               .catch(() => {})
               .then(() => openPath(folderPath))
+              .catch(() => {})
             return
           }
           lastSelectedPath = value // Remember the selection
