@@ -567,17 +567,6 @@ if ("external" !== 'ant' && isBeingDebugged()) {
   process.exit(1)
 }
 
-// Entrypoints of SDK parent processes, the only ones --managed-settings is
-// honored from
-const MANAGED_SETTINGS_ENTRYPOINTS = new Set([
-  'sdk-ts',
-  'sdk-py',
-  'claude-desktop',
-  'claude-desktop-3p',
-  'local-agent',
-  'claude-vscode',
-])
-
 /**
  * Per-session skill/plugin telemetry. Called from both the interactive path
  * and the headless -p path (before runHeadless) — both go through
@@ -846,6 +835,17 @@ function loadSettingsFromFlag(settingsFile: string): void {
     return cliError(`Error processing settings: ${errorMessage(error)}`)
   }
 }
+
+// Entrypoints of SDK parent processes, the only ones --managed-settings is
+// honored from
+const MANAGED_SETTINGS_ENTRYPOINTS = new Set([
+  'sdk-ts',
+  'sdk-py',
+  'claude-desktop',
+  'claude-desktop-3p',
+  'local-agent',
+  'claude-vscode',
+])
 
 // Policy-tier settings handed down by the parent process
 function loadManagedSettingsFromFlag(managedSettingsArg: string): void {
