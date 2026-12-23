@@ -23,12 +23,13 @@ export const call: LocalCommandCall = async (_args, context) => {
     const response = (await remote.sendControlRequest({
       subtype: 'reload_plugins',
     })) as ReloadPluginsResponse
-    let remoteMsg = `Reloaded on remote: ${[
+    const parts = [
       n(response.plugins.length, 'plugin'),
       n(response.commands.length, 'skill'),
       n(response.agents.length, 'agent'),
       n(response.mcpServers.length, 'plugin MCP server'),
-    ].join(' · ')}`
+    ]
+    let remoteMsg = `Reloaded on remote: ${parts.join(' · ')}`
     if (response.error_count > 0) {
       remoteMsg += `\n${n(response.error_count, 'error')} during load. Run /doctor on the remote for details.`
     }
