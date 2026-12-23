@@ -1,5 +1,40 @@
+// FleetView dispatch: the selectable agents and repositories, new jobs, the
+// pre-warmed spare session and respawn.
+import { randomUUID } from 'crypto'
+import { mkdir, readdir, rm, stat } from 'fs/promises'
+import { join } from 'path'
+import { spawnBgSession } from '../cli/bg.js'
+import { logEvent } from '../services/analytics/index.js'
 import { CLAUDE_AGENT } from '../tools/AgentTool/built-in/claudeAgent.js'
-import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
+import {
+  type AgentDefinition,
+  getAgentDefinitionsWithOverrides,
+  isCustomAgent,
+} from '../tools/AgentTool/loadAgentsDir.js'
+import { getCwd } from '../utils/cwd.js'
+import { logForDebugging } from '../utils/debug.js'
+import { errorMessage } from '../utils/errors.js'
+import { logError } from '../utils/log.js'
+import {
+  getProjectDir,
+  hasConversationMessages,
+} from '../utils/sessionStoragePortable.js'
+import { sleep } from '../utils/sleep.js'
+import {
+  deleteJob,
+  isJobAlive,
+  JOB_NOT_RUNNING_MESSAGE,
+  replyToJob,
+  stopJob,
+  withPendingReply,
+} from './record.js'
+import {
+  createJobRecord,
+  getJobDir,
+  type JobState,
+  readJobState,
+  writeJobState,
+} from './state.js'
 
 // The `{name, description, initialPrompt}` entry for an agent definition
 function toFleetViewAgentEntry(agent: AgentDefinition) {
@@ -10,4 +45,331 @@ function toFleetViewAgentEntry(agent: AgentDefinition) {
   }
 }
 
+export type FleetViewAgent = ReturnType<typeof toFleetViewAgentEntry>
+
+/** The agents FleetView offers: custom ones, not built-in or plugin agents. */
+export async function listFleetViewAgents(
+  cwd: string,
+): Promise<FleetViewAgent[]> {
+  const { activeAgents } = await getAgentDefinitionsWithOverrides(cwd)
+  return activeAgents.filter(isCustomAgent).map(toFleetViewAgentEntry)
+}
+
+/**
+ * Git repositories directly under `dir`, by name: directories and symlinks
+ * holding `.git`, skipping dot files and names with whitespace.
+ */
+export async function listSubRepos(
+  dir: string,
+): Promise<Record<string, string>> {
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return {}
+  }
+  const checks = entries
+      .filter(
+        entry =>
+          (entry.isDirectory() || entry.isSymbolicLink()) &&
+          !entry.name.startsWith('.') &&
+          !/\s/.test(entry.name),
+      )
+      .map(async entry => {
+        const path = join(dir, entry.name)
+        try {
+          await stat(join(path, '.git'))
+          return [entry.name, path] as const
+        } catch {
+          return null
+        }
+      }),
+    repos = (await Promise.all(checks)).filter(repo => repo !== null)
+  return Object.fromEntries(repos)
+}
+
+export type DispatchResult =
+  | { ok: true; jobId: string }
+  | { ok: false; error: string }
+
+/**
+ * Create a job record and start its session. With a routine and no prompt the
+ * job waits for the routine's trigger.
+ */
+export async function dispatchFleetViewJob(
+  agent: FleetViewAgent,
+  prompt: string,
+  sessionId?: string,
+  cwd?: string,
+  routine?: string,
+): Promise<DispatchResult> {
+  logForDebugging('[PERF:bg-dispatch-start]')
+  const newSessionId = sessionId ?? randomUUID(),
+    short = newSessionId.slice(0, 8),
+    jobCwd = cwd ?? getCwd(),
+    jobDir = getJobDir(short)
+  try {
+    await mkdir(jobDir, { recursive: true })
+    await writeJobState(
+      jobDir,
+      createJobRecord({
+        template: routine ? { name: routine, description: '' } : agent,
+        routine,
+        intent: prompt,
+        ...(routine &&
+          !prompt && {
+            tempo: 'idle' as const,
+            detail: '(idle — waiting for trigger)',
+          }),
+        sessionId: newSessionId,
+        cwd: jobCwd,
+        originCwd: jobCwd,
+      }),
+    )
+  } catch (error) {
+    await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+    return {
+      ok: false,
+      error: `Couldn't create the job — ${errorMessage(error)}`,
+    }
+  }
+  const agentArgs = routine ? ['--routine', routine] : ['--agent', agent.name],
+    spawned = await spawnBgSession(
+      prompt ? [...agentArgs, '--', prompt] : agentArgs,
+      newSessionId,
+      'fleet',
+      jobCwd,
+    )
+  if (!spawned.ok) {
+    await deleteJob(short)
+    return { ok: false, error: spawned.error }
+  }
+  logForDebugging('[PERF:bg-dispatch-end]')
+  return { ok: true, jobId: spawned.short }
+}
+
 export const FLEET_VIEW_DEFAULT_AGENT = toFleetViewAgentEntry(CLAUDE_AGENT)
+
+/** A pre-warmed session of the default agent, waiting for a prompt. */
+type SpareSession = {
+  jobId: string
+  sessionId: string
+  cwd: string
+  ready: boolean
+}
+
+let spareSession: SpareSession | null = null
+let sparePrewarm: Promise<void> | null = null
+let spareDisabled = false
+
+export function getSpareSession(): SpareSession | null {
+  return spareSession
+}
+
+/** Called when the spare shows up in the session registry. */
+export function markSpareSessionReady(sessionId: string): void {
+  if (spareSession?.sessionId === sessionId) spareSession.ready = true
+}
+
+/**
+ * Start a spare session in `cwd` unless there is one, one is being started or
+ * the spare has been discarded. `reset` lifts the latter first.
+ */
+export async function prewarmSpareSession(
+  cwd: string,
+  reset = false,
+): Promise<void> {
+  if (reset) spareDisabled = false
+  if (spareSession || sparePrewarm || spareDisabled) return
+  const sessionId = randomUUID(),
+    short = sessionId.slice(0, 8)
+  logForDebugging(`[PERF:bg-spare-start] ${short}`)
+  sparePrewarm = (async () => {
+    try {
+      const spawned = await spawnBgSession(
+        ['--agent', FLEET_VIEW_DEFAULT_AGENT.name],
+        sessionId,
+        'fleet',
+        cwd,
+      )
+      if (!spawned.ok) {
+        await rm(getJobDir(short), { recursive: true, force: true }).catch(
+          () => {},
+        )
+        return
+      }
+      if (spareDisabled) {
+        await deleteJob(short)
+        return
+      }
+      spareSession = { jobId: short, sessionId, cwd, ready: false }
+      logForDebugging(`[PERF:bg-spare-spawned] ${short}`)
+    } catch {
+      await rm(getJobDir(short), { recursive: true, force: true }).catch(
+        () => {},
+      )
+    }
+  })()
+  try {
+    await sparePrewarm
+  } finally {
+    sparePrewarm = null
+  }
+}
+
+/** Turn the spare into the job for `prompt` by replying to it. */
+export async function claimSpareSession(
+  prompt: string,
+): Promise<DispatchResult> {
+  logForDebugging('[PERF:bg-claim-start]')
+  const spare = spareSession
+  spareSession = null
+  if (!spare) {
+    return {
+      ok: false,
+      error: "The pre-warmed session wasn't ready — press Enter to try again",
+    }
+  }
+  const state = withPendingReply(
+    createJobRecord({
+      template: FLEET_VIEW_DEFAULT_AGENT,
+      intent: prompt,
+      sessionId: spare.sessionId,
+      cwd: spare.cwd,
+      originCwd: spare.cwd,
+    }),
+    prompt,
+  )
+  try {
+    await writeJobState(getJobDir(spare.jobId), state)
+  } catch (error) {
+    await deleteJob(spare.jobId)
+    return {
+      ok: false,
+      error: `Couldn't create the job — ${errorMessage(error)}`,
+    }
+  }
+  try {
+    const failure = await replyToJob(spare.jobId, prompt, undefined, state)
+    if (failure) {
+      await deleteJob(spare.jobId)
+      return {
+        ok: false,
+        error:
+          failure === JOB_NOT_RUNNING_MESSAGE
+            ? "The pre-warmed session wasn't ready — press Enter to try again"
+            : failure,
+      }
+    }
+  } catch (error) {
+    await deleteJob(spare.jobId)
+    return {
+      ok: false,
+      error: `Couldn't send your message — ${errorMessage(error)}`,
+    }
+  }
+  logForDebugging('[PERF:bg-claim-end]')
+  return { ok: true, jobId: spare.jobId }
+}
+
+/** Stop pre-warming and delete the spare. */
+export async function discardSpareSession(): Promise<void> {
+  spareDisabled = true
+  if (sparePrewarm) await sparePrewarm.catch(() => {})
+  const spare = spareSession
+  spareSession = null
+  if (spare) await deleteJob(spare.jobId)
+}
+
+export type RespawnResult =
+  | { ok: true; state: JobState }
+  | { ok: false; alive: boolean; state?: JobState; error: string }
+
+/**
+ * Restart a job's session, resuming its transcript when it has a
+ * conversation and otherwise sending its intent again. A running job is left
+ * alone unless `force` is set.
+ */
+export async function respawnJob(
+  short: string,
+  opts?: {
+    force?: boolean
+    knownState?: JobState
+    knownAlive?: boolean
+    initialPrompt?: string
+  },
+): Promise<RespawnResult> {
+  if (opts?.knownAlive && opts.knownState && !opts.force) {
+    return {
+      ok: false,
+      alive: true,
+      state: opts.knownState,
+      error: `Session ${short} is already running`,
+    }
+  }
+  const jobDir = getJobDir(short),
+    state = opts?.knownState ?? (await readJobState(jobDir))
+  if (!state) {
+    return {
+      ok: false,
+      error: "Can't respawn — that job's saved state is missing",
+      alive: false,
+    }
+  }
+  const alive = await isJobAlive(short)
+  if (!opts?.force && alive) {
+    return {
+      ok: false,
+      alive: true,
+      state,
+      error: `Session ${short} is already running`,
+    }
+  }
+  await stopJob(short, state)
+  const deadline = Date.now() + 3000
+  while (Date.now() < deadline) {
+    if (!(await isJobAlive(short))) break
+    await sleep(100)
+  }
+  const transcriptPath = join(
+      getProjectDir(state.cwd),
+      `${state.sessionId}.jsonl`,
+    ),
+    hasConversation = await hasConversationMessages(transcriptPath)
+  if (!hasConversation) {
+    await rm(transcriptPath, { force: true }).catch(() => {})
+  }
+  const templateArgs = state.routine
+      ? ['--routine', state.routine]
+      : state.template !== 'bg'
+        ? ['--agent', state.template]
+        : [],
+    prompt =
+      opts?.initialPrompt ?? (hasConversation ? undefined : state.intent),
+    argv = [
+      ...(hasConversation ? ['--resume', state.sessionId] : []),
+      ...templateArgs,
+      ...(prompt ? ['--', prompt] : []),
+    ],
+    spawned = await spawnBgSession(argv, state.sessionId, 'fleet', state.cwd)
+  if (!spawned.ok) {
+    return { ok: false, error: spawned.error, alive: false }
+  }
+  logEvent('tengu_bg_agent_action', {
+    action: 'respawn',
+    agent: state.template,
+  })
+  const respawned = {
+    ...(opts?.initialPrompt
+      ? withPendingReply(state, opts.initialPrompt)
+      : state),
+    tempo: 'active' as const,
+    inFlight: undefined,
+    needs: undefined,
+    output: null,
+    updatedAt: new Date().toISOString(),
+    backend: 'daemon' as const,
+  }
+  await writeJobState(jobDir, respawned).catch(logError)
+  return { ok: true, state: respawned }
+}
