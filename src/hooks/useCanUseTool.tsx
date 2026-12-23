@@ -8,7 +8,10 @@ import {
 } from 'src/services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
-import { useAutoModeDenials } from '../context/autoModeDenials.js'
+import {
+  type AutoModeDenial,
+  useAutoModeDenials,
+} from '../context/autoModeDenials.js'
 import { Text } from '../ink.js'
 import type {
   ToolPermissionContext,
@@ -52,13 +55,23 @@ export type CanUseToolFn<
   forceDecision?: PermissionDecision<Input>,
 ) => Promise<PermissionDecision<Input>>
 
+// Key of a denied call: the command for Bash, the whole input for other tools
+function denialInputKey(
+  toolName: string,
+  input: Record<string, unknown>,
+): string {
+  return toolName === BASH_TOOL_NAME
+    ? jsonStringify({ command: input.command })
+    : jsonStringify(input)
+}
+
 function useCanUseTool(
   setToolUseConfirmQueue: React.Dispatch<
     React.SetStateAction<ToolUseConfirm[]>
   >,
   setToolPermissionContext: (context: ToolPermissionContext) => void,
 ): CanUseToolFn {
-  const { recordDenial } = useAutoModeDenials()
+  const { recordDenial, getDenials, removeDenial } = useAutoModeDenials()
   return useCallback<CanUseToolFn>(
     async (
       tool,
@@ -69,7 +82,18 @@ function useCanUseTool(
       forceDecision,
     ) => {
       const { setClassifierApprovals } = toolUseContext
-      return new Promise(resolve => {
+      // A recent auto mode denial of this same call, if there is one
+      let priorDenial: AutoModeDenial | undefined
+      if (feature('TRANSCRIPT_CLASSIFIER')) {
+        const denials = getDenials()
+        if (denials.length > 0) {
+          const inputKey = denialInputKey(tool.name, input)
+          priorDenial = denials.find(
+            d => d.toolName === tool.name && d.inputKey === inputKey,
+          )
+        }
+      }
+      const decision = new Promise<PermissionDecision>(resolve => {
         const ctx = createPermissionContext(
           tool,
           input,
@@ -168,6 +192,7 @@ function useCanUseTool(
                   recordDenial({
                     toolName: tool.name,
                     display: description,
+                    inputKey: denialInputKey(tool.name, input),
                     reason: result.decisionReason.reason ?? '',
                     timestamp: Date.now(),
                   })
@@ -353,8 +378,29 @@ function useCanUseTool(
             clearClassifierChecking(setClassifierApprovals, toolUseID)
           })
       })
+      if (priorDenial) {
+        const denial = priorDenial
+        void decision.then(result => {
+          if (result.behavior === 'allow') {
+            logEvent('tengu_auto_mode_subsequent_approval', {
+              toolName: sanitizeToolNameForAnalytics(tool.name),
+              msSinceDeny: Date.now() - denial.timestamp,
+              allowReasonType: result.decisionReason
+                ?.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+            removeDenial(denial)
+          }
+        })
+      }
+      return decision
     },
-    [setToolUseConfirmQueue, setToolPermissionContext, recordDenial],
+    [
+      setToolUseConfirmQueue,
+      setToolPermissionContext,
+      recordDenial,
+      getDenials,
+      removeDenial,
+    ],
   )
 }
 
