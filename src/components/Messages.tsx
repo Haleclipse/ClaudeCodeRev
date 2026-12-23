@@ -66,6 +66,7 @@ import { renderableSearchText } from '../utils/transcriptSearch.js'
 import { Divider } from './design-system/Divider.js'
 import type { UnseenDivider } from './FullscreenLayout.js'
 import { LogoV2 } from './LogoV2/LogoV2.js'
+import { WarmResumeHint } from './LogoV2/WarmResumeHint.js'
 import { StreamingMarkdown } from './Markdown.js'
 import { hasContentAfterIndex, MessageRow } from './MessageRow.js'
 import {
@@ -101,6 +102,7 @@ const LogoHeader = React.memo(function LogoHeader({
     <OffscreenFreeze>
       <Box flexDirection="column" gap={1}>
         <LogoV2 />
+        <WarmResumeHint />
         <React.Suspense fallback={null}>
           <StatusNotices agentDefinitions={agentDefinitions} />
         </React.Suspense>

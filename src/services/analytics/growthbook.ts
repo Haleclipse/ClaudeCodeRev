@@ -201,6 +201,11 @@ export function hasGrowthBookEnvOverride(feature: string): boolean {
   return overrides !== null && feature in overrides
 }
 
+/** Whether a feature's value was assigned by an experiment. */
+export function isFeatureFromExperiment(feature: string): boolean {
+  return experimentDataByFeature.has(feature)
+}
+
 /**
  * Local config overrides set via /config Gates tab (ant-only). Checked after
  * env-var overrides — env wins so eval harnesses remain deterministic. Unlike

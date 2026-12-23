@@ -270,7 +270,7 @@ type TaskItemProps = {
   columns: number
 }
 
-function getTaskIcon(status: Task['status']): {
+export function getTaskIcon(status: Task['status']): {
   icon: string
   color: keyof Theme | undefined
 } {
