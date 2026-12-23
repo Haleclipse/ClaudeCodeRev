@@ -7,6 +7,7 @@ import { stripAnsi } from '../ink/stripAnsi.js'
 import { supportsHyperlinks } from '../ink/supports-hyperlinks.js'
 import type { CliHighlight } from './cliHighlight.js'
 import { logForDebugging } from './debug.js'
+import { getCachedRepositoryHost } from './detectRepository.js'
 import { createHyperlink } from './hyperlink.js'
 import { stripPromptXMLTags } from './messages.js'
 import type { ThemeName } from './theme.js'
@@ -377,19 +378,34 @@ function escapePipesInCodeSpans(line: string): string {
 const ISSUE_REF_PATTERN =
   /(^|[^\w./-])([A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w.-]*)#(\d+)\b/g
 
+// Remotes on these hosts link issue references to github.com
+const NON_GITHUB_HOSTS = new Set([
+  'gitlab.com',
+  'bitbucket.org',
+  'codeberg.org',
+  'gitea.com',
+  'git.sr.ht',
+  'dev.azure.com',
+])
+
 /**
- * Replaces owner/repo#123 references with clickable hyperlinks to GitHub.
+ * Replaces owner/repo#123 references with clickable hyperlinks to the issue on
+ * the current repository's host (github.com when it is unknown or not a
+ * GitHub host).
  */
 function linkifyIssueReferences(text: string): string {
   if (!supportsHyperlinks()) {
     return text
   }
+  const repoHost = getCachedRepositoryHost()
+  const host =
+    repoHost && !NON_GITHUB_HOSTS.has(repoHost) ? repoHost : 'github.com'
   return text.replace(
     ISSUE_REF_PATTERN,
     (_match, prefix, repo, num) =>
       prefix +
       createHyperlink(
-        `https://github.com/${repo}/issues/${num}`,
+        `https://${host}/${repo}/issues/${num}`,
         `${repo}#${num}`,
       ),
   )
