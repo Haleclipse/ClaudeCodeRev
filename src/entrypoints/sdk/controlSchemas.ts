@@ -66,6 +66,12 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
       jsonSchema: z.record(z.string(), z.unknown()).optional(),
       systemPrompt: z.array(z.string()).optional(),
       appendSystemPrompt: z.string().optional(),
+      planModeInstructions: z
+        .string()
+        .optional()
+        .describe(
+          'Custom workflow body for the plan-mode system reminder. Replaces the default code-implementation phases; the CLI still wraps it with the read-only enforcement preamble and the ExitPlanMode protocol footer.',
+        ),
       appendSubagentSystemPrompt: z
         .string()
         .optional()
@@ -200,6 +206,17 @@ export const SDKControlRenameSessionRequestSchema = lazySchema(() =>
     .describe('Sets the user-facing title for the current session.'),
 )
 
+export const SDKControlSetColorRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('set_color'),
+      color: z.string(),
+    })
+    .describe(
+      'Sets the session accent color. Accepts an agent color name or "default" to reset.',
+    ),
+)
+
 export const SDKControlMcpStatusRequestSchema = lazySchema(() =>
   z
     .object({
@@ -252,6 +269,24 @@ export const SDKControlGetContextUsageRequestSchema = lazySchema(() =>
     .describe(
       'Requests a breakdown of current context window usage by category.',
     ),
+)
+
+export const SDKControlGetSessionCostRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('get_session_cost'),
+    })
+    .describe(
+      'Requests the formatted session cost summary (the same text /usage prints in non-interactive mode). Used by the thin-client /usage dialog to show the remote container cost instead of the local $0.00.',
+    ),
+)
+
+export const SDKControlGetSessionCostResponseSchema = lazySchema(() =>
+  z
+    .object({
+      text: z.string(),
+    })
+    .describe('Formatted session cost text, ANSI-stripped.'),
 )
 
 const ContextCategorySchema = lazySchema(() =>
@@ -800,8 +835,10 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlSetModelRequestSchema(),
     SDKControlSetMaxThinkingTokensRequestSchema(),
     SDKControlRenameSessionRequestSchema(),
+    SDKControlSetColorRequestSchema(),
     SDKControlMcpStatusRequestSchema(),
     SDKControlGetContextUsageRequestSchema(),
+    SDKControlGetSessionCostRequestSchema(),
     SDKControlMcpCallRequestSchema(),
     SDKControlFileSuggestionsRequestSchema(),
     SDKHookCallbackRequestSchema(),

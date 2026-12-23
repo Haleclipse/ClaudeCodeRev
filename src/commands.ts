@@ -7,7 +7,7 @@ import goodClaude from './commands/good-claude/index.js'
 import issue from './commands/issue/index.js'
 import feedback from './commands/feedback/index.js'
 import clear from './commands/clear/index.js'
-import color from './commands/color/index.js'
+import color, { colorNonInteractive } from './commands/color/index.js'
 import commit from './commands/commit.js'
 import copy from './commands/copy/index.js'
 import desktop from './commands/desktop/index.js'
@@ -15,7 +15,6 @@ import commitPushPr from './commands/commit-push-pr.js'
 import compact from './commands/compact/index.js'
 import config from './commands/config/index.js'
 import { context, contextNonInteractive } from './commands/context/index.js'
-import cost from './commands/cost/index.js'
 import diff from './commands/diff/index.js'
 import doctor from './commands/doctor/index.js'
 import memory from './commands/memory/index.js'
@@ -57,7 +56,7 @@ import securityReview from './commands/security-review.js'
 import bughunter from './commands/bughunter/index.js'
 import terminalSetup from './commands/terminalSetup/index.js'
 import ultraplan from './commands/ultraplan.js'
-import usage from './commands/usage/index.js'
+import { usage, usageNonInteractive } from './commands/usage/index.js'
 import theme from './commands/theme/index.js'
 import tui from './commands/tui/index.js'
 import { feature } from 'bun:bundle'
@@ -102,8 +101,6 @@ const remoteWorkflowCommands: Command[] = []
 const subscribePr = feature('KAIROS_GITHUB_WEBHOOKS')
   ? require('./commands/subscribe-pr.js').default
   : null
-// Slot for a command that this build does not include
-const gatedInternalCommand: Command | null = null
 const teamOnboarding = feature('TEAM_ONBOARDING')
   ? require('./commands/team-onboarding/index.js').default
   : null
@@ -127,6 +124,8 @@ const proactive =
 const forceSnip = feature('HISTORY_SNIP')
   ? require('./commands/force-snip.js').default
   : null
+// Slot for a command that this build does not include
+const gatedInternalCommand: Command | null = null
 /* eslint-enable @typescript-eslint/no-require-imports */
 import permissions from './commands/permissions/index.js'
 import plan from './commands/plan/index.js'
@@ -186,11 +185,11 @@ import {
   extraUsage,
   extraUsageNonInteractive,
 } from './commands/extra-usage/index.js'
+import proTrialExpired from './commands/pro-trial-expired/index.js'
 import rateLimitOptions from './commands/rate-limit-options/index.js'
 import statusline from './commands/statusline.js'
 import effort, { effortNonInteractive } from './commands/effort/index.js'
 import focus from './commands/focus/index.js'
-import stats from './commands/stats/index.js'
 // insights.ts is 113KB (3200 lines, includes diffLines/html rendering). Lazy
 // shim defers the heavy module until /insights is actually invoked.
 const usageReport: Command = {
@@ -243,9 +242,9 @@ export const INTERNAL_ONLY_COMMANDS = [
   ...(forceSnip ? [forceSnip] : []),
   mockLimits,
   bridgeKick,
+  ...(gatedInternalCommand ? [gatedInternalCommand] : []),
   version,
   ...(subscribePr ? [subscribePr] : []),
-  ...(gatedInternalCommand ? [gatedInternalCommand] : []),
   resetLimits,
   resetLimitsNonInteractive,
   onboarding,
@@ -280,7 +279,6 @@ const COMMANDS = memoize((): Command[] => [
   desktop,
   context,
   contextNonInteractive,
-  cost,
   diff,
   ...(assistantCommand ? [assistantCommand] : []),
   doctor,
@@ -310,7 +308,6 @@ const COMMANDS = memoize((): Command[] => [
   setupVertex,
   session,
   skills,
-  stats,
   status,
   statusline,
   stickers,
@@ -328,7 +325,9 @@ const COMMANDS = memoize((): Command[] => [
   extraUsage,
   extraUsageNonInteractive,
   rateLimitOptions,
+  proTrialExpired,
   usage,
+  usageNonInteractive,
   usageReport,
   ...(webCmd ? [webCmd] : []),
   ...(proactive ? [proactive] : []),
@@ -662,7 +661,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   help, // Show help
   theme, // Change terminal theme
   color, // Change agent color
-  usage, // Show usage info
+  usage, // Show session cost, plan usage and activity stats
   copy, // Copy last message
   feedback, // Send feedback
   goodClaude,
@@ -673,7 +672,6 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   doctor,
   terminalSetup,
   privacySettings,
-  stats,
   focus,
   powerup,
   passes,
@@ -685,8 +683,10 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   rename,
   btw,
   context,
+  plan,
+  effort,
+  fast,
   clear, // Clear screen
-  cost, // Show session cost (local cost tracking)
   compact,
   summary,
   version,
@@ -694,6 +694,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   breakCache,
   env,
   toggleMemory,
+  reloadPlugins,
   ...(forceSnip ? [forceSnip] : []),
   ...(recapCommand ? [recapCommand] : []),
 ])
@@ -713,12 +714,14 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
 export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   compact, // Shrink context — useful mid-session from a phone
   clear, // Wipe transcript
-  cost, // Show session cost
+  usageNonInteractive, // Show session cost
   contextNonInteractive,
   summary, // Summarize conversation
   exitNonInteractive,
   extraUsageNonInteractive,
   renameNonInteractive,
+  colorNonInteractive,
+  ...(gatedInternalCommand ? [gatedInternalCommand] : []),
   fastNonInteractive,
   effortNonInteractive,
   modelNonInteractive,
@@ -726,6 +729,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   ...(recapCommand ? [recapCommand] : []),
   ...(peersCmd ? [peersCmd] : []),
   reloadPlugins,
+  update,
 ])
 
 /**

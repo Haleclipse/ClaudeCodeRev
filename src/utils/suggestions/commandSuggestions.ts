@@ -1,6 +1,7 @@
 import Fuse from 'fuse.js'
 import {
   type Command,
+  findCommand,
   formatDescriptionWithSource,
   getCommand,
   getCommandName,
@@ -311,6 +312,7 @@ function createCommandSuggestionItem(
     tag: isWorkflow ? 'workflow' : undefined,
     description: fullDescription,
     metadata: cmd,
+    matchedAlias,
   }
 }
 
@@ -577,7 +579,12 @@ export function applyCommandSuggestion(
     if (!isCommandMetadata(suggestion.metadata)) {
       return null // Invalid suggestion, nothing to apply
     }
-    commandName = suggestion.metadata.name
+    // A suggestion that matched by alias inserts the alias itself
+    const alias = suggestion.matchedAlias
+    commandName =
+      alias && findCommand(alias, commands) === suggestion.metadata
+        ? alias
+        : suggestion.metadata.name
     commandObj = suggestion.metadata
   }
 

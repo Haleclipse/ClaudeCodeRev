@@ -311,7 +311,7 @@ export async function handlePromptSubmit(
       }
 
       const impl = await immediateCommand.load()
-      const jsx = await impl.call(onDone, context, commandArgs)
+      const jsx = await impl.call(onDone, context, commandArgs, commandName)
 
       // Skip if onDone already fired — prevents stuck isLocalJSXCommand
       // (see processSlashCommand.tsx local-jsx case for full mechanism).

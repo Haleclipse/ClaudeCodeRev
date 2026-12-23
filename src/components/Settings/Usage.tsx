@@ -1,9 +1,12 @@
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { extraUsage as extraUsageCommand } from 'src/commands/extra-usage/index.js'
-import { formatCost } from 'src/cost-tracker.js'
-import { getSubscriptionType } from 'src/utils/auth.js'
+import { formatCost, formatTotalCost } from 'src/cost-tracker.js'
+import { getRemoteSessionHandle } from 'src/remote/remoteSessionHandle.js'
+import { getSubscriptionType, isClaudeAISubscriber } from 'src/utils/auth.js'
+import { errorMessage } from 'src/utils/errors.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import { stripAnsi } from '../../ink/stripAnsi.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import {
@@ -127,6 +130,82 @@ function getCachedUtilization(): Utilization | null {
 }
 
 export function Usage(): React.ReactNode {
+  const { columns } = useTerminalSize()
+
+  const availableWidth = columns - 2 // 2 for screen padding
+  const maxWidth = Math.min(availableWidth, 80)
+  const isSubscriber = isClaudeAISubscriber()
+  const isThinClient = getRemoteSessionHandle() !== null
+
+  return (
+    <Box flexDirection="column" gap={1} width="100%">
+      <SessionCost isThinClient={isThinClient} />
+      {isSubscriber ? (
+        <PlanLimits maxWidth={maxWidth} />
+      ) : (
+        <Text dimColor>
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Settings"
+            fallback="Esc"
+            description="cancel"
+          />
+        </Text>
+      )}
+    </Box>
+  )
+}
+
+/** Cost statistics of this session, or of the attached remote session. */
+function SessionCost({
+  isThinClient,
+}: {
+  isThinClient: boolean
+}): React.ReactNode {
+  const localCost = stripAnsi(formatTotalCost())
+  const remoteCost = useRemoteSessionCost(isThinClient)
+  const suffix = isThinClient ? ' (remote)' : ''
+
+  return (
+    <Box flexDirection="column">
+      <Heading>Session{suffix}</Heading>
+      <Text dimColor>{isThinClient ? remoteCost : localCost}</Text>
+    </Box>
+  )
+}
+
+/** The remote session's cost text, fetched with get_session_cost. */
+function useRemoteSessionCost(isThinClient: boolean): string {
+  const [text, setText] = useState('Loading remote cost…')
+
+  useEffect(() => {
+    if (!isThinClient) return
+    let cancelled = false
+    const remote = getRemoteSessionHandle()
+    if (!remote) {
+      setText('Remote cost unavailable')
+      return
+    }
+    void remote
+      .sendControlRequest({ subtype: 'get_session_cost' })
+      .then(response => {
+        if (!cancelled) setText((response as { text: string }).text)
+      })
+      .catch(error => {
+        if (!cancelled) {
+          setText(`Remote cost unavailable (${errorMessage(error)})`)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isThinClient])
+
+  return text
+}
+
+/** The claude.ai plan limits, shown to subscribers. */
+function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
   const [utilization, setUtilization] = useState<Utilization | null>(
     getCachedUtilization,
   )
@@ -134,10 +213,6 @@ export function Usage(): React.ReactNode {
   // Shown under the bars when the request fails but cached limits are on screen
   const [notice, setNotice] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const { columns } = useTerminalSize()
-
-  const availableWidth = columns - 2 // 2 for screen padding
-  const maxWidth = Math.min(availableWidth, 80)
 
   const loadUtilization = useCallback(async () => {
     setIsLoading(true)
@@ -260,10 +335,6 @@ export function Usage(): React.ReactNode {
 
   return (
     <Box flexDirection="column" gap={1} width="100%">
-      {limits.some(({ limit }) => limit) || (
-        <Text dimColor>/usage is only available for subscription plans.</Text>
-      )}
-
       {limits.map(
         ({ title, limit }) =>
           limit && (

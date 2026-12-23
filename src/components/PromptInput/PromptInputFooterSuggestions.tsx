@@ -19,6 +19,8 @@ export type SuggestionItem = {
   description?: string
   metadata?: unknown
   color?: keyof Theme
+  /** The alias the typed text matched, for command suggestions. */
+  matchedAlias?: string
 }
 
 export type SuggestionType =

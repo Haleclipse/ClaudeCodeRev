@@ -135,6 +135,8 @@ export type LocalJSXCommandCall = (
   onDone: LocalJSXCommandOnDone,
   context: ToolUseContext & LocalJSXCommandContext,
   args: string,
+  /** The name the command was invoked by: its name or one of its aliases. */
+  commandName?: string,
 ) => Promise<React.ReactNode>
 
 /**
