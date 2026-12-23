@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import type Anthropic from '@anthropic-ai/sdk'
 import type { BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages.js'
+import { randomUUID } from 'crypto'
 import { mkdir, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { z } from 'zod/v4'
@@ -38,7 +39,7 @@ import type {
 } from '../../types/permissions.js'
 import { isDebugMode, logForDebugging } from '../debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
-import { errorMessage } from '../errors.js'
+import { errorMessage, isAbortError } from '../errors.js'
 import { lazySchema } from '../lazySchema.js'
 import { extractTextContent } from '../messages.js'
 import { resolveAntModel } from '../model/antModels.js'
@@ -827,6 +828,7 @@ async function classifyYoloActionXml(
     action: string
   },
   mode: TwoStageMode,
+  toolName: string,
 ): Promise<YoloClassifierResult> {
   const classifierType =
     mode === 'both'
@@ -892,7 +894,12 @@ async function classifyYoloActionXml(
         querySource: 'auto_mode',
         extraBodyParams: getExtraBodyParams(),
       }
-      const stage1Raw = await sideQuery(stage1Opts)
+      const stage1Raw = await logClassifierRequestStall(sideQuery(stage1Opts), {
+        toolName,
+        classifierModel: model,
+        classifierStage: 'xml_s1',
+        promptTokensEstimate: dumpContextInfo.classifierTokensEst,
+      })
       stage1DurationMs = Date.now() - stage1Start
       stage1Usage = extractUsage(stage1Raw)
       stage1RequestId = extractRequestId(stage1Raw)
@@ -992,7 +999,12 @@ async function classifyYoloActionXml(
       querySource: 'auto_mode' as const,
       extraBodyParams: getExtraBodyParams(),
     }
-    const stage2Raw = await sideQuery(stage2Opts)
+    const stage2Raw = await logClassifierRequestStall(sideQuery(stage2Opts), {
+      toolName,
+      classifierModel: model,
+      classifierStage: 'xml_s2',
+      promptTokensEstimate: dumpContextInfo.classifierTokensEst,
+    })
     const stage2DurationMs = Date.now() - stage2Start
     const stage2Usage = extractUsage(stage2Raw)
     const stage2RequestId = extractRequestId(stage2Raw)
@@ -1120,6 +1132,77 @@ async function classifyYoloActionXml(
       promptLengths,
     }
   }
+}
+
+/**
+ * Wrap a classifier request with [Stall] debug logs: its start, a progress line
+ * 15 s in and then every 30 s (at most 10 lines) while it is pending, and its
+ * outcome.
+ */
+async function logClassifierRequestStall<T>(
+  request: Promise<T>,
+  info: {
+    toolName: string
+    classifierModel: string
+    classifierStage: string
+    promptTokensEstimate?: number
+  },
+): Promise<T> {
+  const start = Date.now()
+  const reqId = randomUUID()
+  const estimate =
+    info.promptTokensEstimate !== undefined
+      ? ` promptTokensEst=${info.promptTokensEstimate}`
+      : ''
+  logForDebugging(
+    `[Stall] classifier_request_started reqId=${reqId} tool=${info.toolName} model=${info.classifierModel} stage=${info.classifierStage}${estimate}`,
+    { level: 'info' },
+  )
+  let progressCount = 0
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const scheduleProgressLog = (delayMs: number) => {
+    timer = setTimeout(() => {
+      timer = null
+      const ageMs = Date.now() - start
+      logForDebugging(
+        `[Stall] classifier_request_progress reqId=${reqId} tool=${info.toolName} stage=${info.classifierStage} ageMs=${ageMs}`,
+        { level: 'warn' },
+      )
+      if (++progressCount < 10) scheduleProgressLog(30_000)
+    }, delayMs)
+    timer.unref?.()
+  }
+  scheduleProgressLog(15_000)
+  try {
+    const response = await request
+    const durationMs = Date.now() - start
+    logForDebugging(
+      `[Stall] classifier_request_finished reqId=${reqId} tool=${info.toolName} stage=${info.classifierStage} outcome=ok durationMs=${durationMs}`,
+      { level: 'info' },
+    )
+    return response
+  } catch (error) {
+    const durationMs = Date.now() - start
+    const aborted = isAbortError(error)
+    const outcome = aborted ? 'aborted' : 'error'
+    const errorKind =
+      error instanceof Error
+        ? `${error.name}:${error.message.slice(0, 80)}`
+        : 'unknown'
+    logForDebugging(
+      `[Stall] classifier_request_finished reqId=${reqId} tool=${info.toolName} stage=${info.classifierStage} outcome=${outcome} durationMs=${durationMs} errorKind=${errorKind}`,
+      { level: aborted ? 'info' : 'warn' },
+    )
+    throw error
+  } finally {
+    if (timer !== null) clearTimeout(timer)
+  }
+}
+
+/** Name of the action's first tool_use block, for the stall logs. */
+function getActionToolName(action: TranscriptEntry): string {
+  const block = action.content.find(c => c.type === 'tool_use')
+  return block && block.type === 'tool_use' ? block.name : 'unknown'
 }
 
 /**
@@ -1253,6 +1336,7 @@ export async function classifyYoloAction(
         action: actionCompact,
       },
       getTwoStageMode(),
+      getActionToolName(action),
     )
   }
   const [disableThinking, thinkingPadding] = getClassifierThinkingConfig(model)
@@ -1285,7 +1369,12 @@ export async function classifyYoloAction(
       querySource: 'auto_mode' as const,
       extraBodyParams: getExtraBodyParams(),
     }
-    const result = await sideQuery(sideQueryOpts)
+    const result = await logClassifierRequestStall(sideQuery(sideQueryOpts), {
+      toolName: getActionToolName(action),
+      classifierModel: model,
+      classifierStage: 'tool_use',
+      promptTokensEstimate: classifierTokensEst,
+    })
     void maybeDumpAutoMode(sideQueryOpts, result, start)
     setLastClassifierRequests([sideQueryOpts])
     const durationMs = Date.now() - start
