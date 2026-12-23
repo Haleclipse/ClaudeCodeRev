@@ -336,54 +336,11 @@ export default class App extends PureComponent<Props, State> {
         // terminals honor whichever they implement (tmux only accepts the
         // latter).
         this.props.stdout.write(reenableExtendedKeysSequence())
-        // Probe terminal identity. XTVERSION survives SSH (query/reply goes
-        // through the pty), unlike TERM_PROGRAM. Used for wheel-scroll base
-        // detection when env vars are absent. Fire-and-forget: the DA1
-        // sentinel bounds the round-trip, and if the terminal ignores the
-        // query, flush() still resolves and name stays undefined.
         // Deferred to next tick so it fires AFTER the current synchronous
         // init sequence completes — avoids interleaving with alt-screen/mouse
         // tracking enable writes that may happen in the same render cycle.
-        // The same round-trip asks whether DEC 2026 (synchronized output) is
-        // recognized; Apple Terminal is not asked.
         setImmediate(() => {
-          if (!this.querier) return
-          const isAppleTerminal = process.env.TERM_PROGRAM === 'Apple_Terminal'
-          void Promise.all([
-            this.querier.send(xtversion()),
-            isAppleTerminal
-              ? Promise.resolve(undefined)
-              : this.querier.send(decrqm(DEC.SYNCHRONIZED_UPDATE)),
-            this.querier.flush(),
-          ]).then(async ([r, sync]) => {
-            // DECRPM status 1 (set) or 2 (reset): the mode is supported
-            const syncSupported = sync?.status === 1 || sync?.status === 2
-            setSynchronizedOutputDetected(syncSupported)
-            logForDebugging(
-              `DECRQM(2026): ${isAppleTerminal ? 'skipped (Apple_Terminal)' : sync ? `status=${sync.status}` : 'no reply'} → sync ${syncSupported ? 'supported' : 'unsupported'}`,
-            )
-            if (r) {
-              let name = r.name
-              // Inside tmux XTVERSION reports tmux itself; ask tmux for the
-              // outer terminal's name
-              if (process.env.TMUX && name.startsWith('tmux ')) {
-                const { stdout } = await execFileNoThrow(
-                  'tmux',
-                  ['display-message', '-p', '#{client_termtype}'],
-                  { timeout: 1000, useCwd: false },
-                )
-                const clientTermType = stdout.trim()
-                if (clientTermType) name = clientTermType
-              }
-              setXtversionName(name)
-              logForDebugging(`XTVERSION: terminal identified as "${name}"`)
-            } else {
-              logForDebugging('XTVERSION: no reply (terminal ignored query)')
-            }
-            logForDebugging(
-              `DECSTBM: ${DECSTBM_SUPPORTED ? 'enabled' : 'gated'} (TMUX=${process.env.TMUX ? 'set' : 'unset'} ZELLIJ=${process.env.ZELLIJ != null ? 'set' : 'unset'} TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'} TERM=${process.env.TERM ?? 'unset'})`,
-            )
-          })
+          if (this.querier) void probeTerminalCapabilities(this.querier)
         })
       }
 
@@ -596,6 +553,53 @@ export default class App extends PureComponent<Props, State> {
 // Platforms that support Unix-style process suspension (SIGTSTP/SIGCONT)
 export function isSuspendSupported(): boolean {
   return process.platform !== 'win32'
+}
+
+// Probe terminal identity. XTVERSION survives SSH (query/reply goes through
+// the pty), unlike TERM_PROGRAM. Used for wheel-scroll base detection when env
+// vars are absent. Fire-and-forget: the DA1 sentinel bounds the round-trip, and
+// if the terminal ignores the query, flush() still resolves and name stays
+// undefined.
+// Whether DEC 2026 (synchronized output) is recognized is asked afterwards, and
+// only when XTVERSION got a reply; Apple Terminal is not asked.
+async function probeTerminalCapabilities(
+  querier: TerminalQuerier,
+): Promise<void> {
+  const [r] = await Promise.all([querier.send(xtversion()), querier.flush()])
+  if (r) {
+    let name = r.name
+    // Inside tmux XTVERSION reports tmux itself; ask tmux for the outer
+    // terminal's name
+    if (process.env.TMUX && name.startsWith('tmux ')) {
+      const { stdout } = await execFileNoThrow(
+        'tmux',
+        ['display-message', '-p', '#{client_termtype}'],
+        { timeout: 1000, useCwd: false },
+      )
+      const clientTermType = stdout.trim()
+      if (clientTermType) name = clientTermType
+    }
+    setXtversionName(name)
+    logForDebugging(`XTVERSION: terminal identified as "${name}"`)
+  } else {
+    logForDebugging('XTVERSION: no reply (terminal ignored query)')
+  }
+  const skipSyncQuery = !r || process.env.TERM_PROGRAM === 'Apple_Terminal'
+  const [sync] = await Promise.all([
+    skipSyncQuery
+      ? Promise.resolve(undefined)
+      : querier.send(decrqm(DEC.SYNCHRONIZED_UPDATE)),
+    skipSyncQuery ? Promise.resolve() : querier.flush(),
+  ])
+  // DECRPM status 1 (set) or 2 (reset): the mode is supported
+  const syncSupported = sync?.status === 1 || sync?.status === 2
+  setSynchronizedOutputDetected(syncSupported)
+  logForDebugging(
+    `DECRQM(2026): ${skipSyncQuery ? `skipped (${r ? 'Apple_Terminal' : 'no XTVERSION reply'})` : sync ? `status=${sync.status}` : 'no reply'} → sync ${syncSupported ? 'supported' : 'unsupported'}`,
+  )
+  logForDebugging(
+    `DECSTBM: ${DECSTBM_SUPPORTED ? 'enabled' : 'gated'} (TMUX=${process.env.TMUX ? 'set' : 'unset'} ZELLIJ=${process.env.ZELLIJ != null ? 'set' : 'unset'} TERM_PROGRAM=${process.env.TERM_PROGRAM ?? 'unset'} TERM=${process.env.TERM ?? 'unset'})`,
+  )
 }
 
 // Helper to process all keys within a single discrete update context.

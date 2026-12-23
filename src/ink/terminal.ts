@@ -163,9 +163,10 @@ export function isSynchronizedOutputSupported(): boolean {
 let xtversionName: string | undefined
 
 /** Record the XTVERSION response. Called once from App.tsx when the reply
- *  arrives on stdin. No-op if already set (defend against re-probe). */
-export function setXtversionName(name: string): void {
-  if (xtversionName === undefined) xtversionName = name
+ *  arrives on stdin. No-op if already set (defend against re-probe); passing
+ *  undefined resets it. */
+export function setXtversionName(name: string | undefined): void {
+  if (name === undefined || xtversionName === undefined) xtversionName = name
 }
 
 /** The terminal name from the XTVERSION reply; undefined until one arrives. */
