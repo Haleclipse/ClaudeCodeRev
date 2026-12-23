@@ -125,6 +125,7 @@ import { execPromptHook } from './hooks/execPromptHook.js'
 import type { Message } from '../types/message.js'
 import { execAgentHook } from './hooks/execAgentHook.js'
 import { execHttpHook } from './hooks/execHttpHook.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from './hooks/hookTimeouts.js'
 import type { ShellCommand } from './ShellCommand.js'
 import {
   getSessionHooks,
@@ -149,8 +150,6 @@ export type {
   InstructionsLoadReason,
   InstructionsMemoryType,
 } from './hooks/events/instructionsLoaded.js'
-
-export const TOOL_HOOK_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000
 
 /**
  * SessionEnd hooks run during shutdown/clear and need a much tighter bound
@@ -2443,7 +2442,7 @@ export async function* executeHooks({
         emitHookStarted(hookId, hookName, hookEvent)
 
         // execHttpHook manages its own timeout internally via hook.timeout or
-        // DEFAULT_HTTP_HOOK_TIMEOUT_MS, so pass the parent signal directly
+        // TOOL_HOOK_EXECUTION_TIMEOUT_MS, so pass the parent signal directly
         // to avoid double-stacking timeouts with abortSignal.
         const httpResult = await execHttpHook(
           hook,
@@ -3406,7 +3405,7 @@ export async function executeHooksOutsideREPL({
 
       // Handle HTTP hooks (no toolUseContext needed - just HTTP POST).
       // execHttpHook handles its own timeout internally via hook.timeout or
-      // DEFAULT_HTTP_HOOK_TIMEOUT_MS, so we pass signal directly.
+      // TOOL_HOOK_EXECUTION_TIMEOUT_MS, so we pass signal directly.
       if (hook.type === 'http') {
         try {
           const httpResult = await execHttpHook(

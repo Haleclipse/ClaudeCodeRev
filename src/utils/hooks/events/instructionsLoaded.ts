@@ -5,8 +5,8 @@ import type { InstructionsLoadedHookInput } from 'src/entrypoints/agentSdkTypes.
 import {
   createBaseHookInput,
   executeHooksOutsideREPL,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 export type InstructionsLoadReason =
   | 'session_start'

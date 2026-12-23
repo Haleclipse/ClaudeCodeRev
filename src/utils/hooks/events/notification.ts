@@ -5,8 +5,8 @@ import type { NotificationHookInput } from 'src/entrypoints/agentSdkTypes.js'
 import {
   createBaseHookInput,
   executeHooksOutsideREPL,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 /**
  * Execute notification hooks if configured

@@ -8,8 +8,8 @@ import type {
 import {
   createBaseHookInput,
   executeHooksOutsideREPL,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 /**
  * Execute pre-compact hooks if configured

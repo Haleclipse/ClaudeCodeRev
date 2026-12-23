@@ -6,8 +6,8 @@ import {
   createBaseHookInput,
   executeHooksOutsideREPL,
   type HookOutsideReplResult,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 export type ConfigChangeSource =
   | 'user_settings'

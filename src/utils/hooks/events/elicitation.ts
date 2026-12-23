@@ -11,8 +11,8 @@ import {
   executeHooksOutsideREPL,
   type HookBlockingError,
   parseElicitationHookOutput,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 /** Result of an elicitation hook execution (non-REPL path). */
 export type ElicitationHookResult = {

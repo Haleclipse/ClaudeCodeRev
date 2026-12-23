@@ -17,8 +17,8 @@ import {
   executeHooks,
   executeHooksOutsideREPL,
   SESSION_END_HOOK_TIMEOUT_MS_DEFAULT,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 import { clearSessionHooks } from '../sessionHooks.js'
 
 /**

@@ -1,0 +1,1 @@
+export const TOOL_HOOK_EXECUTION_TIMEOUT_MS = 10 * 60 * 1000

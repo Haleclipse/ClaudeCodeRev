@@ -9,8 +9,8 @@ import { logForDebugging } from '../../debug.js'
 import {
   createBaseHookInput,
   executeHooksOutsideREPL,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 import {
   getHooksConfigFromSnapshot,
   shouldAllowManagedHooksOnly,

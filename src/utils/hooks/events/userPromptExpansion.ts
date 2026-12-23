@@ -11,8 +11,8 @@ import {
   createBaseHookInput,
   executeHooks,
   hasHookForEvent,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 export async function* executeUserPromptExpansionHooks(
   expansionType: 'slash_command' | 'mcp_prompt',

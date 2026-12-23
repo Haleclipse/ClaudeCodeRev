@@ -12,8 +12,8 @@ import {
   type AggregatedHookResult,
   createBaseHookInput,
   executeHooks,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 
 /**
  * Execute TeammateIdle hooks when a teammate is about to go idle.

@@ -8,9 +8,8 @@ import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
 import * as settingsModule from '../settings/settings.js'
 import type { HttpHook } from '../settings/types.js'
 import { subprocessEnv } from '../subprocessEnv.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from './hookTimeouts.js'
 import { ssrfGuardedLookup } from './ssrfGuard.js'
-
-const DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes (matches TOOL_HOOK_EXECUTION_TIMEOUT_MS)
 
 /**
  * Get the sandbox proxy config for routing HTTP hook requests through the
@@ -148,7 +147,7 @@ export async function execHttpHook(
 
   const timeoutMs = hook.timeout
     ? hook.timeout * 1000
-    : DEFAULT_HTTP_HOOK_TIMEOUT_MS
+    : TOOL_HOOK_EXECUTION_TIMEOUT_MS
 
   const { signal: combinedSignal, cleanup } = createCombinedAbortSignal(
     signal,

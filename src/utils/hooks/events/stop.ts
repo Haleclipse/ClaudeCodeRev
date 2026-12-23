@@ -18,8 +18,8 @@ import {
   executeHooks,
   executeHooksOutsideREPL,
   hasHookForEvent,
-  TOOL_HOOK_EXECUTION_TIMEOUT_MS,
 } from '../../hooks.js'
+import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
 import { extractTextContent, getLastAssistantMessage } from '../../messages.js'
 import { getAgentTranscriptPath } from '../../sessionStorage.js'
 
