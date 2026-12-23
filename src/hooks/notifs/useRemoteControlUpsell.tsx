@@ -5,25 +5,34 @@ import { useNotifications } from '../../context/notifications.js'
 import { Text } from '../../ink.js'
 import { logEvent } from '../../services/analytics/index.js'
 import {
+  isPushNotifUpsellEligible,
   isRemoteControlUpsellEligible,
+  recordPushNotifUpsellSeen,
   recordRemoteControlUpsellSeen,
   REMOTE_CONTROL_UPSELL_IDLE_MINUTES,
 } from '../../services/tips/remoteControlUpsell.js'
 import { useAppState } from '../../state/appStoreContext.js'
-import type { AppState } from '../../state/AppStateStore.js'
 
 const NOTIFICATION_KEY = 'rc-idle-upsell'
+const PUSH_NOTIFICATION_KEY = 'push-idle-upsell'
 
 /**
- * Suggest Remote Control when the session has been idle for a while since the
- * last query and the bidirectional bridge isn't on. At most once per session.
+ * When the session has been idle for a while since the last query, suggest
+ * Remote Control (if the bidirectional bridge isn't on) or else push
+ * notifications. At most once per session.
  */
-export function useRemoteControlUpsell(
+export function useIdleUpsellNotification(
   lastQueryCompletionTime: number,
   isLoading: boolean,
 ): void {
+  'use no memo'
+
   const { addNotification, removeNotification } = useNotifications()
-  const replBridgeActive = useAppState(selectReplBridgeActive)
+  const replBridgeActive = useAppState(
+    s => s.replBridgeEnabled && !s.replBridgeOutboundOnly,
+  )
+  const replBridgeActiveRef = useRef(replBridgeActive)
+  replBridgeActiveRef.current = replBridgeActive
   const hasShownRef = useRef(false)
 
   useEffect(() => {
@@ -31,58 +40,80 @@ export function useRemoteControlUpsell(
       getIsRemoteMode() ||
       lastQueryCompletionTime === 0 ||
       isLoading ||
-      replBridgeActive ||
-      hasShownRef.current ||
-      !isRemoteControlUpsellEligible()
+      hasShownRef.current
     ) {
       return
     }
+    // Which suggestion to show is decided when the timer starts
+    const upsell =
+      !replBridgeActiveRef.current && isRemoteControlUpsellEligible()
+        ? 'rc'
+        : isPushNotifUpsellEligible()
+          ? 'push'
+          : null
+    if (upsell === null) return
     const idleMs = Date.now() - lastQueryCompletionTime
     const remainingMs = REMOTE_CONTROL_UPSELL_IDLE_MINUTES * 60_000 - idleMs
     const timer = setTimeout(
-      showUpsell,
+      (
+        completionTime,
+        notify: typeof addNotification,
+        shownRef: typeof hasShownRef,
+        bridgeActiveRef: typeof replBridgeActiveRef,
+        kind: typeof upsell,
+      ) => {
+        if (shownRef.current) return
+        const idleMinutes = Math.round((Date.now() - completionTime) / 60_000)
+        if (kind === 'rc') {
+          if (bridgeActiveRef.current || !isRemoteControlUpsellEligible()) return
+          shownRef.current = true
+          recordRemoteControlUpsellSeen()
+          notify({
+            key: NOTIFICATION_KEY,
+            jsx: (
+              <>
+                <Text dimColor>control this session from your phone · </Text>
+                <Text color="suggestion">/remote-control</Text>
+              </>
+            ),
+            priority: 'medium',
+            timeoutMs: 2147483647,
+          })
+          logEvent('tengu_rc_upsell_notification_shown', { idleMinutes })
+        } else {
+          if (!isPushNotifUpsellEligible()) return
+          shownRef.current = true
+          recordPushNotifUpsellSeen()
+          notify({
+            key: PUSH_NOTIFICATION_KEY,
+            jsx: (
+              <>
+                <Text dimColor>
+                  get pinged when Claude finishes · enable push notifications
+                  in{' '}
+                </Text>
+                <Text color="suggestion">/config</Text>
+              </>
+            ),
+            priority: 'medium',
+            timeoutMs: 2147483647,
+          })
+          logEvent('tengu_push_notif_upsell_notification_shown', {
+            idleMinutes,
+          })
+        }
+      },
       Math.max(0, remainingMs),
       lastQueryCompletionTime,
       addNotification,
       hasShownRef,
+      replBridgeActiveRef,
+      upsell,
     )
     return () => {
       clearTimeout(timer)
       removeNotification(NOTIFICATION_KEY)
+      removeNotification(PUSH_NOTIFICATION_KEY)
     }
-  }, [
-    lastQueryCompletionTime,
-    isLoading,
-    replBridgeActive,
-    addNotification,
-    removeNotification,
-  ])
-}
-
-function showUpsell(
-  lastQueryCompletionTime: number,
-  addNotification: ReturnType<typeof useNotifications>['addNotification'],
-  hasShownRef: React.RefObject<boolean>,
-): void {
-  if (hasShownRef.current || !isRemoteControlUpsellEligible()) return
-  hasShownRef.current = true
-  recordRemoteControlUpsellSeen()
-  addNotification({
-    key: NOTIFICATION_KEY,
-    jsx: (
-      <>
-        <Text dimColor>control this session from your phone · </Text>
-        <Text color="suggestion">/remote-control</Text>
-      </>
-    ),
-    priority: 'medium',
-    timeoutMs: 2147483647,
-  })
-  logEvent('tengu_rc_upsell_notification_shown', {
-    idleMinutes: Math.round((Date.now() - lastQueryCompletionTime) / 60_000),
-  })
-}
-
-function selectReplBridgeActive(s: AppState): boolean {
-  return s.replBridgeEnabled && !s.replBridgeOutboundOnly
+  }, [lastQueryCompletionTime, isLoading, addNotification, removeNotification])
 }

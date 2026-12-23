@@ -534,7 +534,7 @@ import {
   getTipToShowOnSpinner,
   recordShownTip,
 } from 'src/services/tips/tipScheduler.js'
-import { useRemoteControlUpsell } from 'src/hooks/notifs/useRemoteControlUpsell.js'
+import { useIdleUpsellNotification } from 'src/hooks/notifs/useRemoteControlUpsell.js'
 import {
   checkAndDisableBypassPermissionsIfNeeded,
   checkAndDisableAutoModeIfNeeded,
@@ -5674,7 +5674,7 @@ export function REPL({
       idleHintShownRef.current = false
     }
   }, [lastQueryCompletionTime, isLoading, addNotification, removeNotification])
-  useRemoteControlUpsell(lastQueryCompletionTime, isLoading)
+  useIdleUpsellNotification(lastQueryCompletionTime, isLoading)
 
   // Submits incoming prompts from teammate messages or tasks mode as new turns
   // Returns true if submission succeeded, false if a query is already running

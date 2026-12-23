@@ -1,4 +1,5 @@
 import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
+import { isPushNotificationEnabled } from '../../tools/PushNotificationTool/prompt.js'
 import {
   getGlobalConfig,
   getRemoteControlAtStartup,
@@ -7,6 +8,7 @@ import {
 
 // The idle notification stops after this many showings.
 const MAX_UPSELL_SEEN_COUNT = 3
+const MAX_PUSH_UPSELL_SEEN_COUNT = 3
 export const REMOTE_CONTROL_UPSELL_IDLE_MINUTES = 20
 
 /**
@@ -30,6 +32,48 @@ export function recordRemoteControlUpsellSeen(): void {
     (current.remoteControlUpsellSeenCount ?? 0) >= count
       ? current
       : { ...current, remoteControlUpsellSeenCount: count },
+  )
+}
+
+function hasUsedRemoteControl(): boolean {
+  return (
+    getGlobalConfig().hasUsedRemoteControl === true ||
+    getRemoteControlAtStartup()
+  )
+}
+
+/**
+ * Whether the idle notification suggests push notifications: Remote Control
+ * and push notifications are available, Remote Control has been used (or
+ * starts automatically), the preference is off and the suggestion hasn't been
+ * shown too often.
+ */
+export function isPushNotifUpsellEligible(): boolean {
+  if (!isBridgeEnabled() || !isPushNotificationEnabled()) return false
+  const config = getGlobalConfig()
+  return (
+    hasUsedRemoteControl() &&
+    config.agentPushNotifEnabled !== true &&
+    (config.pushNotifUpsellSeenCount ?? 0) < MAX_PUSH_UPSELL_SEEN_COUNT
+  )
+}
+
+/** The same conditions without the showing limit, for the startup tip. */
+export function isPushNotifUpsellRelevant(): boolean {
+  return (
+    isBridgeEnabled() &&
+    isPushNotificationEnabled() &&
+    hasUsedRemoteControl() &&
+    getGlobalConfig().agentPushNotifEnabled !== true
+  )
+}
+
+export function recordPushNotifUpsellSeen(): void {
+  const count = (getGlobalConfig().pushNotifUpsellSeenCount ?? 0) + 1
+  saveGlobalConfig(current =>
+    (current.pushNotifUpsellSeenCount ?? 0) >= count
+      ? current
+      : { ...current, pushNotifUpsellSeenCount: count },
   )
 }
 

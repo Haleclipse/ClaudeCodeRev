@@ -62,6 +62,7 @@ import {
   formatCreditAmount,
   getCachedReferrerReward,
 } from '../api/referral.js'
+import { isPushNotifUpsellRelevant } from './remoteControlUpsell.js'
 import {
   formatTeamArtifactTip,
   getUnseenTeamArtifacts,
@@ -507,6 +508,14 @@ const externalTips: Tip[] = [
       isBridgeEnabled() &&
       !getGlobalConfig().hasUsedRemoteControl &&
       !getRemoteControlAtStartup(),
+  },
+  {
+    id: 'push-notif',
+    content: async ctx => {
+      return `Get pinged on your phone when long tasks finish · enable push notifications in ${color('suggestion', ctx.theme)('/config')}`
+    },
+    cooldownSessions: 15,
+    isRelevant: async () => isPushNotifUpsellRelevant(),
   },
   {
     id: 'voice-mode',
