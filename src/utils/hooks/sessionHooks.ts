@@ -64,7 +64,8 @@ export type SessionStore = {
 export type SessionHooksState = Map<string, SessionStore>
 
 /**
- * Check if two hooks are equal (comparing only command/prompt content, not timeout)
+ * Check if two hooks are equal (comparing only command/prompt/url content, or
+ * server, tool and input for mcp_tool; not timeout)
  */
 export function isHookEqual(
   a: HookCommand | { type: 'function'; timeout?: number },
@@ -73,7 +74,7 @@ export function isHookEqual(
   if (a.type !== b.type) return false
 
   // Use switch for exhaustive type checking
-  // Note: We only compare command/prompt content, not timeout
+  // Note: We only compare the hook's content, not timeout
   // `if` is part of identity: same command with different `if` conditions
   // are distinct hooks (e.g., setup.sh if=Bash(git *) vs if=Bash(npm *)).
   const sameIf = (x: { if?: string }, y: { if?: string }) =>

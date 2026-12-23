@@ -103,7 +103,7 @@ function getContentFieldLabel(config: IndividualHookConfig['config']): string {
 
 /**
  * Get the actual content value for a hook's primary field, bypassing
- * statusMessage so the detail view always shows the real command/prompt/URL.
+ * statusMessage so the detail view always shows the real command/prompt/URL/tool.
  */
 function getContentFieldValue(config: IndividualHookConfig['config']): string {
   switch (config.type) {

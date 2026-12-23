@@ -1857,7 +1857,8 @@ export async function getMatchingHooks(
       }))
     })
 
-    // Deduplicate hooks by command/prompt/url within the same source context.
+    // Deduplicate hooks by command/prompt/url (server, tool and input for
+    // mcp_tool) within the same source context.
     // Key is namespaced by pluginRoot/skillRoot (see hookDedupKey above) so
     // cross-plugin template collisions don't drop hooks (gh-29724).
     //
@@ -1865,7 +1866,7 @@ export async function getMatchingHooks(
     // For settings hooks this means the last-merged scope wins; for
     // same-plugin duplicates the pluginRoot is identical so it doesn't matter.
     // Fast-path: callback/function hooks don't need dedup (each is unique).
-    // Skip the 6-pass filter + 4×Map + 4×Array.from below when all hooks are
+    // Skip the 7-pass filter + 5×Map + 5×Array.from below when all hooks are
     // callback/function — the common case for internal hooks like
     // sessionFileAccessHooks/attributionHooks (44x faster in microbench).
     if (
