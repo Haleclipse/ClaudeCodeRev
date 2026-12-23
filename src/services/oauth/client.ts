@@ -277,7 +277,7 @@ export async function refreshOAuthToken(
       error: errorMessage(
         error,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...getOAuthErrorFields(error),
+      ...extractOAuthErrorFields(error),
     })
     throw error
   }
@@ -622,7 +622,7 @@ const OAUTH_ERROR_TYPE_PATTERN = /^[a-z][a-z_]{0,39}$/
 
 // HTTP status and error type of a failed token request, without the response
 // body
-function getOAuthErrorFields(error: unknown): {
+export function extractOAuthErrorFields(error: unknown): {
   oauth_error_status?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
   oauth_error_type?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 } {
