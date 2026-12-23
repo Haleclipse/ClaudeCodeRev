@@ -28,7 +28,28 @@ import { defaultStyle } from './types.js'
 // =============================================================================
 
 function* segmentGraphemes(str: string): Generator<Grapheme> {
+  // All printable ASCII: one column per char, no segmentation needed
+  let asciiOnly = true
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i)
+    if (code < 32 || code >= 127) {
+      asciiOnly = false
+      break
+    }
+  }
+  if (asciiOnly) {
+    for (let i = 0; i < str.length; i++) yield { value: str[i]!, width: 1 }
+    return
+  }
+
   for (const { segment } of getGraphemeSegmenter().segment(str)) {
+    if (segment.length === 1) {
+      const code = segment.charCodeAt(0)
+      if (code >= 32 && code < 127) {
+        yield { value: segment, width: 1 }
+        continue
+      }
+    }
     yield { value: segment, width: Math.max(1, stringWidth(segment)) }
   }
 }
