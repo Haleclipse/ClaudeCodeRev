@@ -114,7 +114,8 @@ function hexComponent(hex: string): number {
 function detectFromColorFgBg(): SystemTheme | undefined {
   const colorfgbg = process.env['COLORFGBG']
   if (!colorfgbg) return undefined
-  const bg = colorfgbg.split(';').at(-1)
+  const parts = colorfgbg.split(';')
+  const bg = parts.at(-1)
   if (bg === undefined || bg === '') return undefined
   const bgNum = Number(bg)
   if (!Number.isInteger(bgNum) || bgNum < 0 || bgNum > 15) return undefined
