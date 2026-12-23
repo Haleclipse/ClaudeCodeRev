@@ -11,9 +11,6 @@ import { enqueue } from '../utils/messageQueueManager.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 
-/** Longest line buffered before the connection is dropped. */
-const MAX_LINE_LENGTH = 1048576
-
 let server: Server | undefined
 let client: Socket | undefined
 
@@ -43,7 +40,8 @@ export async function startRendezvousServer(): Promise<void> {
         buffer = buffer.slice(newline + 1)
         if (line) handleLine(line)
       }
-      if (buffer.length > MAX_LINE_LENGTH) {
+      // A line past 1 MiB drops the connection
+      if (buffer.length > 1048576) {
         buffer = ''
         socket.destroy()
       }
