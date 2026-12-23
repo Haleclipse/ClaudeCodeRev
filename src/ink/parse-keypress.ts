@@ -273,8 +273,9 @@ export function parseMultipleKeypresses(
         inPaste = false
         pasteBuffer = ''
       } else if (inPaste) {
-        // Sequences inside paste are treated as literal text
-        pasteBuffer += token.value
+        // Sequences inside paste are treated as literal text; CSI u and
+        // modifyOtherKeys sequences become the characters they stand for
+        pasteBuffer += decodeKeySequenceToText(token.value)
       } else {
         const response = parseTerminalResponse(token.value)
         if (response) {
@@ -617,6 +618,20 @@ export type ParsedMouse = {
 /** Everything that can come out of the input parser: a user keypress/paste,
  *  a mouse click/drag event, or a terminal response to a query we sent. */
 export type ParsedInput = ParsedKey | ParsedMouse | ParsedResponse
+
+/** The character a CSI u or modifyOtherKeys sequence stands for; other
+ *  sequences are returned unchanged. */
+function decodeKeySequenceToText(sequence: string): string {
+  let match = CSI_U_RE.exec(sequence)
+  let codepoint = match ? parseInt(match[1]!, 10) : undefined
+  if (codepoint === undefined && (match = MODIFY_OTHER_KEYS_RE.exec(sequence))) {
+    codepoint = parseInt(match[2]!, 10)
+  }
+  if (codepoint !== undefined && codepoint <= 0x10ffff) {
+    return String.fromCodePoint(codepoint)
+  }
+  return sequence
+}
 
 /**
  * Parse an SGR mouse event sequence into a ParsedMouse, or null if not a
