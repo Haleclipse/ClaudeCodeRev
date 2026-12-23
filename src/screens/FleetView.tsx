@@ -58,7 +58,6 @@ import ScrollBox, {
 import { PasteEvent } from '../ink/events/paste-event.js'
 import { useAnimationFrame } from '../ink/hooks/use-animation-frame.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
-import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
 import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
 import instances from '../ink/instances.js'
 import { clamp } from '../ink/layout/geometry.js'
@@ -68,7 +67,14 @@ import {
   leaveAltScreenSequence,
 } from '../ink/terminal.js'
 import { OSC, osc } from '../ink/termio/osc.js'
-import { Box, createRoot, Link, type Root, Text } from '../ink.js'
+import {
+  Box,
+  createRoot,
+  Link,
+  type Root,
+  Text,
+  useTerminalFocus,
+} from '../ink.js'
 import {
   claimSpareSession,
   discardSpareSession,
@@ -107,11 +113,11 @@ import {
   writeJobState,
 } from '../jobs/state.js'
 import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { AppStateProvider } from '../state/AppState.js'
 import type { AppState } from '../state/AppStateStore.js'
 import type { Theme } from '../utils/theme.js'
