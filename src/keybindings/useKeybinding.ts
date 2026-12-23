@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { InputEvent } from '../ink/events/input-event.js'
 import { type Key, useInput } from '../ink.js'
 import { uniq } from '../utils/array.js'
+import { isDomKeybindingDispatchEnabled } from './isDomDispatchEnabled.js'
 import { useOptionalKeybindingContext } from './KeybindingContext.js'
 import { logKeybindingFired } from './telemetry.js'
 import type { KeybindingContextName } from './types.js'
@@ -12,6 +13,9 @@ type Options = {
   /** Only handle when active (like useInput's isActive) */
   isActive?: boolean
 }
+
+// Given to useInput while KeybindingDispatcher handles the keys on DOM events
+const ignoreInput = () => {}
 
 /**
  * Ink-native hook for handling a keybinding.
@@ -101,7 +105,9 @@ export function useKeybinding(
     [action, context, handler, keybindingContext],
   )
 
-  useInput(handleInput, { isActive })
+  useInput(isDomKeybindingDispatchEnabled() ? ignoreInput : handleInput, {
+    isActive,
+  })
 }
 
 /**
@@ -206,7 +212,9 @@ export function useKeybindings(
     [context, handlers, keybindingContext],
   )
 
-  useInput(handleInput, { isActive })
+  useInput(isDomKeybindingDispatchEnabled() ? ignoreInput : handleInput, {
+    isActive,
+  })
 }
 
 /**
@@ -214,7 +222,8 @@ export function useKeybindings(
  * consume the key.
  *
  * Inside KeybindingProvider the handler is registered as a pre-dispatch
- * handler; it also listens through useInput.
+ * handler; it also listens through useInput unless keys are dispatched from
+ * DOM events.
  */
 export function usePreDispatch(
   handler: (input: string, key: Key) => boolean | void,
@@ -232,11 +241,13 @@ export function usePreDispatch(
   }, [isActive, keybindingContext])
 
   useInput(
-    (input, key, event) => {
-      if (handlerRef.current(input, key) === true) {
-        event.stopImmediatePropagation()
-      }
-    },
+    isDomKeybindingDispatchEnabled()
+      ? ignoreInput
+      : (input, key, event) => {
+          if (handlerRef.current(input, key) === true) {
+            event.stopImmediatePropagation()
+          }
+        },
     { isActive },
   )
 }

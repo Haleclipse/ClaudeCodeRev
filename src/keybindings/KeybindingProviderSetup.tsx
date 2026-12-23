@@ -14,18 +14,21 @@ import React, {
   useState,
 } from 'react'
 import { useNotifications } from '../context/notifications.js'
+import type { DOMElement } from '../ink/dom.js'
 import type { InputEvent } from '../ink/events/input-event.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { WheelEvent } from '../ink/events/wheel-event.js'
+import { getFocusManager } from '../ink/focus.js'
 // KeybindingDispatcher intentionally uses useInput to intercept all keystrokes before
 // other handlers process them - this is required for chord sequence support
 // eslint-disable-next-line custom-rules/prefer-use-keybindings
-import { type Key, useInput } from '../ink.js'
+import { Box, type Key, useInput } from '../ink.js'
 import { count } from '../utils/array.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { plural } from '../utils/stringUtils.js'
 import { eventToInput } from './eventToInput.js'
+import { isDomKeybindingDispatchEnabled } from './isDomDispatchEnabled.js'
 import {
   KeybindingProvider,
   type PreDispatchHandler,
@@ -247,7 +250,7 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
       handlerRegistryRef={handlerRegistryRef}
       preDispatchRef={preDispatchRef}
     >
-      <>
+      {isDomKeybindingDispatchEnabled() ? (
         <KeybindingDispatcher
           bindings={bindings}
           pendingChordRef={pendingChordRef}
@@ -255,15 +258,30 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
           activeContexts={activeContextsRef.current}
           handlerRegistryRef={handlerRegistryRef}
           preDispatchRef={preDispatchRef}
-        />
-        {children}
-      </>
+        >
+          {children}
+        </KeybindingDispatcher>
+      ) : (
+        <>
+          <KeybindingDispatcher
+            bindings={bindings}
+            pendingChordRef={pendingChordRef}
+            setPendingChord={setPendingChord}
+            activeContexts={activeContextsRef.current}
+            handlerRegistryRef={handlerRegistryRef}
+            preDispatchRef={preDispatchRef}
+          />
+          {children}
+        </>
+      )}
     </KeybindingProvider>
   )
 }
 
 /**
- * Global keybinding dispatcher that registers useInput FIRST (before children).
+ * Global keybinding dispatcher. It registers useInput FIRST (before children),
+ * or, when keys are dispatched from DOM events, wraps the children in a Box
+ * that captures their key and wheel events.
  *
  * This component intercepts keystrokes that are part of chord sequences and
  * stops propagation before other handlers (like PromptInput) can see them.
@@ -494,14 +512,36 @@ function KeybindingDispatcher({
     [dispatchKey],
   )
 
-  useInput(handleInput)
+  useInput(isDomKeybindingDispatchEnabled() ? () => {} : handleInput)
 
-  // handleKeyDown / handleWheel are not attached; the ref and the layout
-  // effect are unused.
-  const ref = useRef(null)
+  const ref = useRef<DOMElement>(null)
+  // Take focus whenever no element holds it, so key events pass through the Box
   useLayoutEffect(() => {
-    return
+    if (!isDomKeybindingDispatchEnabled()) return
+    if (!ref.current) return
+    const focusManager = getFocusManager(ref.current)
+    const focusIfUnfocused = () => {
+      if (ref.current && focusManager.activeElement === null) {
+        focusManager.focus(ref.current)
+      }
+    }
+    focusIfUnfocused()
+    return focusManager.subscribe(focusIfUnfocused)
   }, [])
 
+  if (isDomKeybindingDispatchEnabled()) {
+    return (
+      <Box
+        ref={ref}
+        tabIndex={-1}
+        flexDirection="column"
+        flexGrow={1}
+        onKeyDownCapture={handleKeyDown}
+        onWheelCapture={handleWheel}
+      >
+        {children}
+      </Box>
+    )
+  }
   return <>{children}</>
 }
