@@ -1,0 +1,728 @@
+// The supervisor's handle on one background session: the process behind its PTY
+// host, restarts, the rendezvous connection and the clients attached to it.
+
+import { mkdir, unlink } from 'fs/promises'
+import { join } from 'path'
+import { getJobDir, readJobState } from '../jobs/state.js'
+import { logEvent } from '../services/analytics/index.js'
+import { isInBundledMode } from '../utils/bundledMode.js'
+import { errorMessage, getErrnoCode } from '../utils/errors.js'
+import {
+  getProcessStartTime,
+  getProcessStartTokenSync,
+} from '../utils/genericProcessUtils.js'
+import { getPlatform } from '../utils/platform.js'
+import {
+  canonicalizePath,
+  getProjectDir,
+  hasConversationMessages,
+} from '../utils/sessionStoragePortable.js'
+import { createSignal } from '../utils/signal.js'
+import type { AuthSnapshot } from './authManager.js'
+import { getDaemonPtySockPath, getDaemonRvSockPath } from './paths.js'
+import {
+  DAEMON_DETACH_SEQUENCE,
+  type Dispatch,
+  type WorkerRecord,
+} from './protocol.js'
+import { connectPtyHost, type PtyHandle } from './ptyClient.js'
+import { PTY_RING_BYTES } from './ptyProtocol.js'
+import {
+  connectRendezvous,
+  type RendezvousConnection,
+} from './rendezvousClient.js'
+
+/** Delay before a worker that exited abnormally is started again. */
+const RESPAWN_DELAY_MS = 10000
+/** Starts after which a worker is recorded as crashed. */
+const MAX_ATTEMPTS = 20
+/** Liveness poll of an adopted worker without a PTY host. */
+const PID_POLL_MS = 5000
+/** Longest string of a dispatch written to the roster. */
+const ROSTER_STRING_LIMIT = 4096
+
+export type SettledOutcome = 'done' | 'failed' | 'crashed' | 'killed'
+
+/** What the supervisor knows about a worker. */
+export type BgWorkerRecord = {
+  short: string
+  nonce?: string
+  sessionId: string
+  pid: number
+  attempt: number
+  startedAt: number
+  cwd: string
+  backend: 'daemon'
+  tempo: 'active' | 'idle' | 'blocked'
+  state: string
+  detail: string
+  intent: string
+  name?: string
+  agent?: string
+  routine?: string
+  worktreePath?: string
+  cliVersion?: string
+  messagingSock?: string
+  legacy?: boolean
+  outcome?: SettledOutcome
+  settledAt?: number
+}
+
+export type PtySpawnOptions = {
+  cols: number
+  rows: number
+  cwd: string
+  env: Record<string, string | undefined>
+  ptySock: string
+}
+
+export type PtySpawner = (
+  file: string,
+  args: string[],
+  options: PtySpawnOptions,
+) => PtyHandle
+
+export type RespawnStaleResult =
+  | { respawned: true }
+  | {
+      respawned: false
+      reason: 'in-progress' | 'no-state' | 'attached' | 'not-stale' | 'busy'
+    }
+
+/** A spawner that runs commands under a PTY host process; none without Bun. */
+export function createPtySpawner(): PtySpawner | undefined {
+  if (typeof Bun === 'undefined') return
+  return (file, args, options) => {
+    const host = Bun.spawn(
+      [
+        getWorkerExecutablePath(),
+        '--bg-pty-host',
+        options.ptySock,
+        String(options.cols),
+        String(options.rows),
+        '--',
+        file,
+        ...args,
+      ],
+      {
+        cwd: options.cwd,
+        env: options.env,
+        stdio: ['ignore', 'ignore', 'ignore'],
+        detached: true,
+      },
+    )
+    host.unref()
+    return connectPtyHost(options.ptySock, host.pid)
+  }
+}
+
+/** The program of a worker: the running binary, or the script without one. */
+function getWorkerExecutablePath(): string {
+  return isInBundledMode() ? process.execPath : process.argv[1]!
+}
+
+/**
+ * Arguments of the worker session. A restart that has a transcript resumes it.
+ */
+function buildWorkerArgs(
+  dispatch: Dispatch,
+  attempt: number,
+  hasTranscript: boolean,
+): string[] {
+  if (attempt > 1 && hasTranscript) {
+    return ['--resume', dispatch.sessionId, ...dispatch.respawnFlags]
+  }
+  if (dispatch.launch.mode === 'resume') {
+    return [
+      ...(dispatch.launch.fork
+        ? ['--session-id', dispatch.sessionId, '--fork-session']
+        : []),
+      '--resume',
+      dispatch.launch.sessionId,
+      ...dispatch.launch.flagArgs,
+    ]
+  }
+  return dispatch.launch.args
+}
+
+/** Removed from a worker's environment unless the dispatch sets them. */
+const STRIPPED_ENV_VARS = [
+  'CLAUDE_CODE_QUESTION_PREVIEW_FORMAT',
+  'GITHUB_ACTIONS',
+  'CLAUDECODE',
+  'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_EXECPATH',
+]
+
+/**
+ * The supervisor's environment, the OAuth token on macOS, the dispatched
+ * variables, then the variables that mark a background session.
+ */
+function buildWorkerEnv(
+  dispatch: Dispatch,
+  jobDir: string,
+  auth: AuthSnapshot | undefined,
+  rendezvousSock: string,
+): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    ...(auth &&
+      getPlatform() === 'macos' && {
+        CLAUDE_CODE_OAUTH_TOKEN: auth.accessToken,
+        ...(auth.subscriptionType && {
+          CLAUDE_CODE_SUBSCRIPTION_TYPE: auth.subscriptionType,
+        }),
+        ...(auth.rateLimitTier && {
+          CLAUDE_CODE_RATE_LIMIT_TIER: auth.rateLimitTier,
+        }),
+      }),
+    ...dispatch.env,
+    CLAUDE_CODE_SESSION_KIND: 'bg',
+    CLAUDE_BG_BACKEND: 'daemon',
+    CLAUDE_ENABLE_STREAM_WATCHDOG: '1',
+    CLAUDE_BG_SOURCE: dispatch.source,
+    CLAUDE_JOB_DIR: jobDir,
+    CLAUDE_CODE_SESSION_NAME:
+      dispatch.seed?.name || dispatch.seed?.intent || dispatch.short,
+    CLAUDE_BG_RENDEZVOUS_SOCK: rendezvousSock,
+    FORCE_COLOR: '3',
+    COLORTERM: 'truecolor',
+    BROWSER: 'true',
+  }
+  if (process.env.CLAUDE_CONFIG_DIR) {
+    env.CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR
+  }
+  if (dispatch.isolation === 'worktree') env.CLAUDE_BG_ISOLATION = 'worktree'
+  for (const name of STRIPPED_ENV_VARS) {
+    if (!dispatch.env?.[name]) delete env[name]
+  }
+  return env
+}
+
+export class BgWorker {
+  record: BgWorkerRecord
+  readonly onStream = createSignal<[string]>()
+  readonly onState = createSignal<[Partial<BgWorkerRecord>]>()
+  readonly onSettle = createSignal<[SettledOutcome]>()
+  /** Terminal size of each attached client. */
+  readonly attachers = new Map<unknown, { cols: number; rows: number }>()
+  private pty?: PtyHandle
+  private procStart?: string
+  private ptyCols = 200
+  private ptyRows = 50
+  private offData?: { dispose(): void }
+  private offExit?: { dispose(): void }
+  /** The latest output, up to 256 KiB. */
+  private ring: string[] = []
+  private ringBytes = 0
+  private attempt = 0
+  private backoffTimer: ReturnType<typeof setTimeout> | null = null
+  private pidPoll: ReturnType<typeof setInterval> | null = null
+  private rv?: RendezvousConnection
+  private rvSockPath?: string
+  private ptySockPath?: string
+  private disconnected = false
+  private killed = false
+  private upgrading = false
+
+  get isKilling(): boolean {
+    return this.killed
+  }
+
+  /**
+   * Restart an idle, unattached worker that runs another version: ask it to
+   * shut down over rendezvous, and SIGTERM it if it does not.
+   */
+  async respawnIfIdleStale(): Promise<RespawnStaleResult> {
+    if (this.upgrading || !this.pty || this.record.pid === 0) {
+      return { respawned: false, reason: 'in-progress' }
+    }
+    if (this.killed || this.disconnected || this.record.outcome) {
+      return { respawned: false, reason: 'no-state' }
+    }
+    if (this.attachers.size > 0) {
+      return { respawned: false, reason: 'attached' }
+    }
+    const state = await readJobState(getJobDir(this.dispatch.short))
+    // The worker may have changed while the state was read
+    if (this.upgrading || !this.pty || this.record.pid === 0) {
+      return { respawned: false, reason: 'in-progress' }
+    }
+    if (!state) return { respawned: false, reason: 'no-state' }
+    if (!state.cliVersion || state.cliVersion === MACRO.VERSION) {
+      return { respawned: false, reason: 'not-stale' }
+    }
+    if (state.tempo !== 'idle') return { respawned: false, reason: 'busy' }
+    this.upgrading = true
+    const rvSent = this.rv?.send({ type: 'shutdown' }) ?? false
+    if (!rvSent) {
+      this.sigtermForUpgrade()
+    } else {
+      setTimeout(
+        (worker: BgWorker) => {
+          if (worker.upgrading && !worker.record.outcome) {
+            worker.sigtermForUpgrade()
+          }
+        },
+        2000,
+        this,
+      ).unref()
+    }
+    logEvent('tengu_bg_respawn_stale', { rvSent })
+    return { respawned: true }
+  }
+
+  private sigtermForUpgrade(): void {
+    try {
+      this.pty?.kill('SIGTERM')
+    } catch {}
+  }
+
+  constructor(
+    readonly dispatch: Dispatch,
+    private readonly spawnPty: PtySpawner | undefined,
+    private readonly getAuthSnapshot?: () => AuthSnapshot | undefined,
+    initial?: Partial<BgWorkerRecord>,
+  ) {
+    this.record = {
+      short: dispatch.short,
+      nonce: dispatch.nonce,
+      sessionId: dispatch.sessionId,
+      pid: 0,
+      attempt: 0,
+      startedAt: Date.now(),
+      cwd: dispatch.cwd,
+      backend: 'daemon',
+      tempo: 'active',
+      state: 'starting',
+      detail: '',
+      intent: dispatch.seed?.intent ?? '',
+      name: dispatch.seed?.name,
+      agent: dispatch.agent,
+      routine: dispatch.routine,
+      worktreePath: dispatch.worktree?.path,
+      cliVersion: MACRO.VERSION,
+      ...initial,
+    }
+    if (dispatch.cols) this.ptyCols = dispatch.cols
+    if (dispatch.rows) this.ptyRows = dispatch.rows
+  }
+
+  static spawn(
+    dispatch: Dispatch,
+    spawnPty: PtySpawner | undefined,
+    getAuthSnapshot?: () => AuthSnapshot | undefined,
+  ): BgWorker {
+    const worker = new BgWorker(
+      dispatch,
+      spawnPty ?? createPtySpawner(),
+      getAuthSnapshot,
+    )
+    void worker.doSpawn()
+    worker.connectRv()
+    return worker
+  }
+
+  /**
+   * Take over a worker of a previous supervisor. Null when its process is gone
+   * or the pid now belongs to another one.
+   */
+  static async adopt(
+    short: string,
+    entry: WorkerRecord,
+    spawnPty: PtySpawner | undefined,
+    getAuthSnapshot?: () => AuthSnapshot | undefined,
+  ): Promise<BgWorker | null> {
+    try {
+      process.kill(entry.pid, 0)
+    } catch (error) {
+      const code = getErrnoCode(error)
+      if (code === 'ESRCH' || code === 'EPERM') return null
+    }
+    const procStart = await getProcessStartTime(entry.pid)
+    if (entry.procStart && procStart && entry.procStart !== procStart) {
+      return null
+    }
+    const worker = new BgWorker(entry.dispatch, spawnPty, getAuthSnapshot, {
+      pid: entry.pid,
+      attempt: entry.attempt,
+      startedAt: entry.startedAt,
+      messagingSock: entry.messagingSock,
+      state: 'adopted',
+      detail: 'adopted from previous supervisor',
+      cliVersion: entry.cliVersion,
+      // A worker without a PTY host is only watched by its pid
+      ...(entry.ptySock ? {} : { legacy: true }),
+    })
+    worker.attempt = entry.attempt
+    worker.procStart = entry.procStart ?? procStart
+    worker.rvSockPath = entry.rendezvousSock
+    worker.ptySockPath = entry.ptySock
+    if (entry.ptySock) {
+      worker.wirePty(
+        connectPtyHost(entry.ptySock, entry.pid, worker.procStart),
+      )
+      worker.ptyCols = 0
+    } else {
+      worker.startPidPoll()
+    }
+    worker.connectRv()
+    return worker
+  }
+
+  tail(count: number): string[] {
+    return count > 0 ? this.ring.slice(-count) : []
+  }
+
+  write(data: string): void {
+    this.pty?.write(data)
+  }
+
+  resize(cols: number, rows: number): void {
+    try {
+      this.pty?.resize(cols, rows)
+      this.ptyCols = cols
+      this.ptyRows = rows
+    } catch {}
+  }
+
+  private signalPtyPgrp(): void {
+    if (getPlatform() === 'windows' || !this.record.pid) return
+    setTimeout(
+      (pid: number) => {
+        try {
+          process.kill(-pid, 'SIGWINCH')
+        } catch {}
+      },
+      15,
+      this.record.pid,
+    )
+  }
+
+  /**
+   * Resize for a (re)attached client and have the session repaint; when the
+   * size is unchanged, shrink by one column first. Returns a function that
+   * cancels the pending restore.
+   */
+  resizeForRepaint(cols: number, rows: number): () => void {
+    if (cols !== this.ptyCols || rows !== this.ptyRows) {
+      this.resize(cols, rows)
+      this.signalPtyPgrp()
+      this.rv?.send({ type: 'repaint' })
+      return () => {}
+    }
+    this.rv?.send({ type: 'repaint' })
+    const narrowed = Math.max(2, cols - 1)
+    this.resize(narrowed, rows)
+    this.signalPtyPgrp()
+    const timer = setTimeout(
+      (fullCols: number, fullRows: number, shrunk: number) => {
+        if (this.ptyCols === shrunk && this.ptyRows === fullRows) {
+          this.resize(fullCols, fullRows)
+          this.signalPtyPgrp()
+        }
+      },
+      30,
+      cols,
+      rows,
+      narrowed,
+    )
+    return () => clearTimeout(timer)
+  }
+
+  rosterEntry(): WorkerRecord {
+    return {
+      pid: this.record.pid,
+      procStart: this.procStart,
+      sessionId: this.record.sessionId,
+      rendezvousSock:
+        this.rvSockPath ?? getDaemonRvSockPath(this.dispatch.short),
+      ptySock: this.record.legacy
+        ? undefined
+        : (this.ptySockPath ?? getDaemonPtySockPath(this.dispatch.short)),
+      messagingSock: this.record.messagingSock,
+      cliVersion: this.record.cliVersion,
+      startedAt: this.record.startedAt,
+      attempt: this.attempt,
+      cwd: this.dispatch.cwd,
+      worktreePath: this.dispatch.worktree?.path,
+      dispatch: this.cappedDispatch(),
+    }
+  }
+
+  /** The dispatch with long strings truncated. */
+  private cappedDispatch(): Dispatch {
+    // eslint-disable-next-line custom-rules/no-direct-json-operations
+    return JSON.parse(
+      // eslint-disable-next-line custom-rules/no-direct-json-operations
+      JSON.stringify(this.dispatch, (_key, value) =>
+        typeof value === 'string' && value.length > ROSTER_STRING_LIMIT
+          ? value.slice(0, ROSTER_STRING_LIMIT)
+          : value,
+      ),
+    )
+  }
+
+  /** Send text to the session: typed into its PTY, or over rendezvous. */
+  reply(text: string): boolean {
+    if (this.pty) {
+      this.pty.write(`\x1B[200~${text}\x1B[201~`)
+      setTimeout(() => this.pty?.write('\r'), 10)
+      return true
+    }
+    return this.rv?.send({ type: 'reply', text }) ?? false
+  }
+
+  kill(signal: NodeJS.Signals = 'SIGTERM'): void {
+    this.killed = true
+    if (this.backoffTimer) {
+      clearTimeout(this.backoffTimer)
+      this.backoffTimer = null
+    }
+    if (this.pty) {
+      try {
+        this.pty.kill(signal)
+      } catch {}
+    } else if (this.record.pid && !this.pidRecycled()) {
+      try {
+        process.kill(-this.record.pid, signal)
+      } catch {
+        try {
+          process.kill(this.record.pid, signal)
+        } catch {}
+      }
+    }
+    if (!this.pty) this.settle('killed')
+  }
+
+  /** Let go of the worker; its process keeps running. */
+  stop(): void {
+    if (this.killed) this.settle('killed')
+    this.disconnected = true
+    if (this.backoffTimer) {
+      clearTimeout(this.backoffTimer)
+      this.backoffTimer = null
+    }
+    this.clearLiveness()
+    this.offData?.dispose()
+    this.offExit?.dispose()
+    this.pty?.dispose()
+    this.pty = undefined
+  }
+
+  private async doSpawn(): Promise<void> {
+    this.attempt++
+    const dispatch = this.dispatch
+    const jobDir = getJobDir(dispatch.short)
+    await mkdir(jobDir, { recursive: true }).catch(() => {})
+    const sourceSessionId =
+      dispatch.launch.mode === 'resume' ? dispatch.launch.sessionId : undefined
+    let hasTranscript = false
+    let sourceMissing = false
+    if (this.attempt > 1) {
+      const cwd = await canonicalizePath(dispatch.cwd)
+      const transcriptPath = join(
+        getProjectDir(cwd),
+        `${dispatch.sessionId}.jsonl`,
+      )
+      hasTranscript = await hasConversationMessages(transcriptPath)
+      sourceMissing =
+        !hasTranscript &&
+        sourceSessionId !== undefined &&
+        !(await hasConversationMessages(
+          join(getProjectDir(cwd), `${sourceSessionId}.jsonl`),
+        ))
+      // A transcript without any message would stop the restart
+      if (!hasTranscript) await unlink(transcriptPath).catch(() => {})
+    }
+    if (this.killed || this.disconnected || this.record.outcome) return
+    if (sourceMissing) {
+      this.patch({
+        state: 'crashed',
+        detail: `source session ${sourceSessionId} not found`,
+      })
+      return this.settle('crashed')
+    }
+    if (!this.spawnPty) {
+      this.patch({
+        state: 'crashed',
+        detail: 'Bun.Terminal unavailable (running under Node?)',
+      })
+      logEvent('tengu_bg_pty_unavailable', {})
+      return this.settle('crashed')
+    }
+    const args = buildWorkerArgs(dispatch, this.attempt, hasTranscript)
+    const env = buildWorkerEnv(
+      dispatch,
+      jobDir,
+      this.getAuthSnapshot?.(),
+      this.rvSockPath ?? getDaemonRvSockPath(dispatch.short),
+    )
+    if (this.attempt > 1 && hasTranscript) {
+      env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN = '1'
+    }
+    const cols = this.ptyCols || (dispatch.cols ?? 200)
+    const rows = this.ptyRows || (dispatch.rows ?? 50)
+    let pty: PtyHandle
+    try {
+      pty = this.spawnPty(getWorkerExecutablePath(), args, {
+        cols,
+        rows,
+        cwd: dispatch.cwd,
+        env,
+        ptySock: this.ptySockPath ?? getDaemonPtySockPath(dispatch.short),
+      })
+    } catch (error) {
+      return this.scheduleRespawn(errorMessage(error))
+    }
+    this.wirePty(pty)
+    this.patch({
+      pid: pty.pid,
+      attempt: this.attempt,
+      state: this.attempt > 1 ? 'resuming' : 'running',
+      cliVersion: MACRO.VERSION,
+    })
+    logEvent('tengu_bg_worker_spawn', { attempt: this.attempt })
+    void getProcessStartTime(pty.pid).then(procStart => {
+      if (
+        !procStart ||
+        this.record.pid !== pty.pid ||
+        this.disconnected ||
+        this.record.outcome
+      ) {
+        return
+      }
+      this.procStart = procStart
+      this.patch({ pid: pty.pid })
+    })
+  }
+
+  private wirePty(pty: PtyHandle): void {
+    this.pty = pty
+    pty.onResume?.(() => {
+      this.rv?.send({ type: 'repaint' })
+    })
+    this.offData = pty.onData(data => {
+      // The replay buffer drops detach sequences
+      this.pushRing(
+        data.includes(DAEMON_DETACH_SEQUENCE)
+          ? data.replaceAll(DAEMON_DETACH_SEQUENCE, '')
+          : data,
+      )
+      this.onStream.emit(data)
+    })
+    let exited = false
+    this.offExit = pty.onExit(({ exitCode }) => {
+      if (exited) return
+      exited = true
+      this.offData?.dispose()
+      this.pty = undefined
+      this.onExit(exitCode)
+    })
+  }
+
+  private pushRing(data: string): void {
+    this.ring.push(data)
+    this.ringBytes += data.length
+    while (this.ringBytes > PTY_RING_BYTES && this.ring.length > 1) {
+      this.ringBytes -= this.ring.shift()!.length
+    }
+  }
+
+  private patch(changes: Partial<BgWorkerRecord>): void {
+    Object.assign(this.record, changes)
+    this.onState.emit(changes)
+  }
+
+  private onExit(code: number): void {
+    if (this.disconnected) return
+    logEvent('tengu_bg_worker_exit', {
+      code: code ?? undefined,
+      attempt: this.attempt,
+    })
+    if (this.killed) return this.settle('killed')
+    if (this.upgrading) {
+      this.upgrading = false
+      this.attempt = 1
+      this.patch({ pid: 0, state: 'starting', detail: 'upgrading' })
+      this.procStart = undefined
+      void this.doSpawn()
+      return
+    }
+    if (code === 0) return this.settle('done')
+    this.scheduleRespawn(`exit ${code}`)
+  }
+
+  private scheduleRespawn(reason: string): void {
+    if (this.attempt >= MAX_ATTEMPTS) {
+      logEvent('tengu_bg_respawn_exhausted', { attempts: this.attempt })
+      this.patch({ state: 'crashed', detail: reason })
+      return this.settle('crashed')
+    }
+    this.patch({ pid: 0, state: 'crashed', detail: `${reason}; respawning` })
+    this.procStart = undefined
+    this.backoffTimer = setTimeout(() => {
+      this.backoffTimer = null
+      if (!this.disconnected && !this.killed) void this.doSpawn()
+    }, RESPAWN_DELAY_MS)
+    this.backoffTimer.unref()
+  }
+
+  private settle(outcome: SettledOutcome): void {
+    if (this.record.outcome) return
+    this.clearLiveness()
+    this.patch({ outcome, settledAt: Date.now(), tempo: 'idle' })
+    this.onSettle.emit(outcome)
+  }
+
+  private connectRv(): void {
+    if (this.rv || this.disconnected || this.record.outcome) return
+    this.rv = connectRendezvous(
+      this.rvSockPath ?? getDaemonRvSockPath(this.dispatch.short),
+      message => {
+        if (message.type === 'done') this.settle(message.outcome)
+        else if (message.type === 'state') this.patch(message.patch)
+      },
+      () => this.checkPid(),
+    )
+  }
+
+  private startPidPoll(): void {
+    if (this.pidPoll) return
+    this.pidPoll = setInterval(() => this.checkPid(true), PID_POLL_MS)
+    this.pidPoll.unref()
+  }
+
+  private pidRecycled(): boolean {
+    if (!this.procStart || !this.record.pid) return false
+    const current = getProcessStartTokenSync(this.record.pid)
+    return current !== undefined && current !== this.procStart
+  }
+
+  private pidPollTick = 0
+
+  private checkPid(fromPoll = false): void {
+    if (this.record.outcome || !this.record.pid) return
+    try {
+      process.kill(this.record.pid, 0)
+    } catch (error) {
+      const code = getErrnoCode(error)
+      if (code === 'ESRCH' || code === 'EPERM') {
+        this.settle(this.killed ? 'killed' : 'crashed')
+      }
+      return
+    }
+    // The poll reads the start time on every 12th tick only
+    if (fromPoll && this.pidPollTick++ % 12 !== 0) return
+    if (this.pidRecycled()) this.settle(this.killed ? 'killed' : 'crashed')
+  }
+
+  private clearLiveness(): void {
+    if (this.pidPoll) {
+      clearInterval(this.pidPoll)
+      this.pidPoll = null
+    }
+    this.rv?.close()
+    this.rv = undefined
+  }
+}
