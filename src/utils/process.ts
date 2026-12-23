@@ -1,17 +1,15 @@
-function handleEPIPE(
-  stream: NodeJS.WriteStream,
-): (err: NodeJS.ErrnoException) => void {
-  return (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EPIPE') {
-      stream.destroy()
-    }
-  }
-}
-
 // Prevents memory leak when pipe is broken (e.g., `claude -p | head -1`)
-export function registerProcessOutputErrorHandlers(): void {
-  process.stdout.on('error', handleEPIPE(process.stdout))
-  process.stderr.on('error', handleEPIPE(process.stderr))
+export function registerProcessOutputErrorHandlers(
+  onStdoutError: (code: string) => void,
+): void {
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EPIPE' || err.code === 'EIO') {
+        stream.destroy()
+        if (stream === process.stdout) onStdoutError(err.code)
+      }
+    })
+  }
 }
 
 function writeOut(stream: NodeJS.WriteStream, data: string): void {

@@ -67,10 +67,7 @@ import type {
 } from 'src/utils/sessionState.js'
 import { externalMetadataToAppState } from 'src/state/onChangeAppState.js'
 import { getInMemoryErrors, logError, logMCPDebug } from 'src/utils/log.js'
-import {
-  writeToStdout,
-  registerProcessOutputErrorHandlers,
-} from 'src/utils/process.js'
+import { writeToStdout } from 'src/utils/process.js'
 import type { Stream } from 'src/utils/stream.js'
 import { EMPTY_USAGE } from 'src/services/api/logging.js'
 import {
@@ -1037,9 +1034,6 @@ export async function runHeadless(
     )
   }
 
-  // Install errors handlers to gracefully handle broken pipes (e.g., when parent process dies)
-  registerProcessOutputErrorHandlers()
-
   headlessProfilerCheckpoint('after_loadInitialMessages')
 
   // Ensure model strings are initialized before generating model options.
@@ -1094,7 +1088,8 @@ export async function runHeadless(
           message.subtype === 'task_updated' ||
           message.subtype === 'task_progress' ||
           message.subtype === 'notification' ||
-          message.subtype === 'post_turn_summary')
+          message.subtype === 'post_turn_summary' ||
+          message.subtype === 'task_summary')
       ) &&
       message.type !== 'stream_event' &&
       message.type !== 'keep_alive' &&
