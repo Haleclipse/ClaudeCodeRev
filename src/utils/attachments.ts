@@ -1388,7 +1388,9 @@ async function getAutoModeAttachments(
 ): Promise<Attachment[]> {
   // Only in auto mode itself: in plan mode (classifier active or not) the auto
   // mode instructions are not attached
-  if (toolUseContext.getAppState().toolPermissionContext.mode !== 'auto') {
+  const appState = toolUseContext.getAppState()
+  const permissionContext = appState.toolPermissionContext
+  if (permissionContext.mode !== 'auto') {
     return []
   }
 
