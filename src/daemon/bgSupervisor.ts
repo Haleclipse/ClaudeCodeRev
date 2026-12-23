@@ -5,7 +5,7 @@ import { mkdir, readdir, rm, unlink, writeFile } from 'fs/promises'
 import { connect } from 'net'
 import {
   getJobDir,
-  isJobSettled,
+  isSettledJob,
   readJobState,
   writeJobState,
 } from '../jobs/state.js'
@@ -203,7 +203,7 @@ function watchWorker(
     const detail = worker.record.detail
     readJobState(jobDir)
       .then(current => {
-        if (!current || isJobSettled(current)) return
+        if (!current || isSettledJob(current)) return
         const now = new Date().toISOString()
         return writeJobState(jobDir, {
           ...current,
@@ -242,7 +242,7 @@ function watchWorker(
       const jobDir = getJobDir(worker.record.short)
       readJobState(jobDir)
         .then(current => {
-          if (!current || isJobSettled(current)) return
+          if (!current || isSettledJob(current)) return
           return writeJobState(jobDir, {
             ...current,
             state: 'crashed',

@@ -22,7 +22,7 @@ export const assistantEntrySchema = lazySchema(() =>
 )
 
 /** Add an assistant for `dir`, or update the one that has it. */
-export async function upsertAssistantEntry(
+export async function upsertAssistant(
   dir: string,
   configPath?: string,
   name?: string,
@@ -64,7 +64,7 @@ export async function upsertAssistantEntry(
 }
 
 /** Remove the assistant of `dir`, if daemon.json has one. */
-export async function removeAssistantEntry(
+export async function removeAssistant(
   dir: string,
   configPath?: string,
 ): Promise<void> {

@@ -19,7 +19,7 @@ export type ServiceInstallResult = {
 export type ServiceControlResult = { ok: boolean; error?: string }
 
 /** Whether the daemon can be installed as a background service here. */
-export function isServiceInstallSupported(): boolean {
+export function isServiceSupported(): boolean {
   return true
 }
 

@@ -7,7 +7,7 @@ export const DAEMON_PROTOCOL_VERSION = 1
 /** Oldest `proto` value the schemas below accept. */
 export const MIN_DAEMON_PROTOCOL_VERSION = 1
 
-const SHORT_ID_RE = /^[a-f0-9]{8}$/
+export const SHORT_ID_RE = /^[a-f0-9]{8}$/
 
 /** Terminal escape sequence for detaching an attached client. */
 export const DAEMON_DETACH_SEQUENCE = '\x1B_cc-daemon-detach\x1B\\'

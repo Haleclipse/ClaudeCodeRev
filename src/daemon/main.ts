@@ -17,7 +17,7 @@ import {
   installService,
   isServiceExecutableMissing,
   isServiceInstalled,
-  isServiceInstallSupported,
+  isServiceSupported,
   restartService,
   startService,
   stopService,
@@ -210,7 +210,7 @@ export async function daemonMain(args: string[]): Promise<void> {
     }
     case 'install':
     case 'i': {
-      if (!isServiceInstallSupported()) {
+      if (!isServiceSupported()) {
         writeError(`service install not supported on ${process.platform}`)
         process.exit(1)
       }
@@ -327,7 +327,7 @@ export async function daemonMain(args: string[]): Promise<void> {
 /** Whether a service manager starts the daemon again after it exits. */
 async function serviceRestartsDaemon(): Promise<boolean> {
   if (process.env.CLAUDE_CONFIG_DIR) return false
-  if (!isServiceInstallSupported()) return false
+  if (!isServiceSupported()) return false
   if (getPlatform() === 'linux') return !!process.env.INVOCATION_ID
   return isServiceInstalled()
 }
