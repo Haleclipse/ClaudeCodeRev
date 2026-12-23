@@ -863,12 +863,7 @@ export function BrowseMarketplace({
             !selectedPlugin.entry.hooks &&
             !selectedPlugin.entry.mcpServers && (
               <>
-                {typeof selectedPlugin.entry.source === 'object' &&
-                'source' in selectedPlugin.entry.source &&
-                (selectedPlugin.entry.source.source === 'github' ||
-                  selectedPlugin.entry.source.source === 'url' ||
-                  selectedPlugin.entry.source.source === 'npm' ||
-                  selectedPlugin.entry.source.source === 'pip') ? (
+                {typeof selectedPlugin.entry.source === 'object' ? (
                   <Text dimColor>
                     · Component summary not available for remote plugin
                   </Text>

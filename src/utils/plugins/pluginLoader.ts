@@ -968,9 +968,6 @@ export function generateTemporaryCacheNameForPlugin(
       case 'npm':
         prefix = 'npm'
         break
-      case 'pip':
-        prefix = 'pip'
-        break
       case 'github':
         prefix = 'github'
         break
@@ -1044,8 +1041,6 @@ export async function cachePlugin(
             source.sha,
           )
           break
-        case 'pip':
-          throw new Error('Python package plugins are not yet supported')
         default:
           throw new Error(`Unsupported plugin source type`)
       }
