@@ -9,7 +9,11 @@ import { getExternalEditor } from '../../utils/editor.js'
 import { toIDEDisplayName } from '../../utils/ide.js'
 import { applyPermissionUpdate } from '../../utils/permissions/PermissionUpdate.js'
 import { prepareContextForPlanMode } from '../../utils/permissions/permissionSetup.js'
-import { getPlan, getPlanFilePath } from '../../utils/plans.js'
+import {
+  getPlan,
+  getPlanFilePath,
+  getPlanSlugIfExists,
+} from '../../utils/plans.js'
 import { editFileInEditor } from '../../utils/promptEditor.js'
 import { renderToString } from '../../utils/staticRender.js'
 
@@ -75,7 +79,8 @@ export async function call(
   }
 
   // If not in plan mode, enable it
-  if (currentMode !== 'plan') {
+  const enteringPlanMode = currentMode !== 'plan'
+  if (enteringPlanMode) {
     handlePlanModeTransition(currentMode, 'plan')
     setAppState(prev => ({
       ...prev,
@@ -87,18 +92,25 @@ export async function call(
     const description = args.trim()
     if (description && description !== 'open') {
       onDone('Enabled plan mode', { shouldQuery: true })
-    } else {
-      onDone('Enabled plan mode')
+      return null
     }
-    return null
+    // Nothing to show unless this session already has a plan
+    if (!getPlanSlugIfExists()) {
+      onDone('Enabled plan mode')
+      return null
+    }
   }
 
-  // Already in plan mode - show the current plan
+  // Show the current plan
   const planContent = getPlan()
   const planPath = getPlanFilePath()
 
   if (!planContent) {
-    onDone('Already in plan mode. No plan written yet.')
+    onDone(
+      enteringPlanMode
+        ? 'Enabled plan mode'
+        : 'Already in plan mode. No plan written yet.',
+    )
     return null
   }
 
@@ -107,7 +119,7 @@ export async function call(
   if (argList[0] === 'open') {
     const result = await editFileInEditor(planPath)
     if (result.error) {
-      onDone(`Failed to open plan in editor: ${result.error}`)
+      onDone(result.error)
     } else {
       onDone(`Opened plan in editor: ${planPath}`)
     }
