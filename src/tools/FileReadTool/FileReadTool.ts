@@ -726,10 +726,11 @@ export const FileReadTool = buildTool({
         let content: string
 
         if (data.file.content) {
+          const model = fileReadModels.get(data) ?? getMainLoopModel()
           content =
             memoryFileFreshnessPrefix(data) +
             formatFileLines(data.file) +
-            (shouldIncludeFileReadMitigation()
+            (shouldIncludeFileReadMitigation(model)
               ? CYBER_RISK_MITIGATION_REMINDER
               : '')
         } else {
@@ -763,7 +764,7 @@ export const CYBER_RISK_MITIGATION_REMINDER =
   '\n\n<system-reminder>\nWhenever you read a file, you should consider whether it would be considered malware. You CAN and SHOULD provide analysis of malware, what it is doing. But you MUST refuse to improve or augment the code. You can still analyze existing code, write reports, or answer questions about the code behavior.\n</system-reminder>\n'
 
 // Models that get the cyber risk mitigation reminder, matched against the
-// canonical name of the main-loop model
+// canonical name of the model that performed the read
 const MITIGATION_MODELS = new Set([
   'claude-3-opus',
   'claude-3-sonnet',
@@ -779,9 +780,18 @@ const MITIGATION_MODELS = new Set([
   'claude-haiku-4-5',
 ])
 
-function shouldIncludeFileReadMitigation(): boolean {
-  return MITIGATION_MODELS.has(getCanonicalName(getMainLoopModel()))
+function shouldIncludeFileReadMitigation(model: string): boolean {
+  return MITIGATION_MODELS.has(getCanonicalName(model))
 }
+
+/**
+ * Side-channel from call() to mapToolResultToToolResultBlockParam: the
+ * model that performed the read, keyed by the `data` object identity.
+ * File attachments are re-serialized whenever a request is assembled, so
+ * they keep the decision made at read time; objects without an entry fall
+ * back to the current main-loop model.
+ */
+const fileReadModels = new WeakMap<object, string>()
 
 /**
  * Side-channel from call() to mapToolResultToToolResultBlockParam: mtime
@@ -1093,6 +1103,7 @@ async function callInner(
       totalLines,
     },
   }
+  fileReadModels.set(data, context.options.mainLoopModel)
   if (isAutoMemFile(fullFilePath)) {
     memoryFileMtimes.set(data, mtimeMs)
   }
