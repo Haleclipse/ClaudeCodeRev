@@ -21,10 +21,9 @@ export function ConfirmSelect({
 }: Props): React.ReactNode {
   const confirm = { label: confirmLabel, value: 'confirm' as const }
   const cancel = { label: cancelLabel, value: 'cancel' as const }
-  const options = cancelFirst ? [cancel, confirm] : [confirm, cancel]
   return (
     <Select
-      options={options}
+      options={cancelFirst ? [cancel, confirm] : [confirm, cancel]}
       defaultFocusValue={focus}
       onChange={value => (value === 'confirm' ? onConfirm() : onCancel())}
       onCancel={onCancel}
