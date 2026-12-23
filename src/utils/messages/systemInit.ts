@@ -58,7 +58,8 @@ export function buildSystemInitMessage(inputs: SystemInitInputs): SDKMessage {
   const settings = getSettings_DEPRECATED()
   const outputStyle = settings?.outputStyle ?? DEFAULT_OUTPUT_STYLE_NAME
 
-  const initMessage: SDKMessage = {
+  // analytics_disabled is @internal and missing from the public SDK types
+  const initMessage: SDKMessage & { analytics_disabled?: boolean } = {
     type: 'system',
     subtype: 'init',
     cwd: getCwd(),
@@ -89,7 +90,6 @@ export function buildSystemInitMessage(inputs: SystemInitInputs): SDKMessage {
     ...(inputs.pluginErrors.length > 0 && {
       plugin_errors: inputs.pluginErrors.map(e => ({ ...e })),
     }),
-    // @internal in the SDK schema
     analytics_disabled: isAnalyticsDisabled(),
     uuid: randomUUID(),
   }
