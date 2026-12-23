@@ -108,10 +108,11 @@ export async function execAgentHook(
         structuredOutputTool,
       ]
 
-      const intro =
+      const isStopEvent =
         hookEvent === 'Stop' || hookEvent === 'SubagentStop'
-          ? 'You are verifying a stop condition in Claude Code. Your task is to verify that the agent completed the given plan.'
-          : `You are evaluating a ${hookEvent} hook in Claude Code. Your task is to evaluate the condition described in the user message.`
+      const intro = isStopEvent
+        ? 'You are verifying a stop condition in Claude Code. Your task is to verify that the agent completed the given plan.'
+        : `You are evaluating a ${hookEvent} hook in Claude Code. Your task is to evaluate the condition described in the user message.`
       const systemPrompt = asSystemPrompt([
         `${intro} The conversation transcript is available at: ${transcriptPath}\nYou can read this file to analyze the conversation history if needed.
 
