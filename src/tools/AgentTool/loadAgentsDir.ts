@@ -179,6 +179,9 @@ export type BaseAgentDefinition = {
 export type BuiltInAgentDefinition = BaseAgentDefinition & {
   source: 'built-in'
   baseDir: 'built-in'
+  /** The agent's prompt is meant to be appended to the system prompt rather
+   * than to replace it. */
+  appendSystemPrompt?: boolean
   callback?: () => void
   getSystemPrompt: (params: {
     toolUseContext: Pick<ToolUseContext, 'options'>
