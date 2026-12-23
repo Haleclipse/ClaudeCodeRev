@@ -270,6 +270,27 @@ export function isMcpSessionExpiredError(error: Error): boolean {
 }
 
 /**
+ * Whether a transport error means the connection is gone.
+ */
+function isTerminalConnectionError(error: Error): boolean {
+  if (error.name === 'AbortError') return true
+  const msg = error.message
+  return (
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('EPIPE') ||
+    msg.includes('EHOSTUNREACH') ||
+    msg.includes('ECONNREFUSED') ||
+    msg.includes('Body Timeout Error') ||
+    /\bterminated\b/.test(msg) ||
+    // SDK SSE reconnection intermediate errors — may be wrapped around the
+    // actual network error, so the substrings above won't match
+    msg.includes('SSE stream disconnected') ||
+    msg.includes('Failed to reconnect SSE stream')
+  )
+}
+
+/**
  * Default timeout for MCP tool calls (effectively infinite - ~27.8 hours).
  */
 const DEFAULT_MCP_TOOL_TIMEOUT_MS = 100_000_000
@@ -847,7 +868,7 @@ export const connectToServer = memoize(
 
         // Redact sensitive headers before logging
         const wsHeadersForLogging = mapValues(wsHeaders, (value, key) =>
-          key.toLowerCase() === 'authorization' ? '[REDACTED]' : value,
+          key.toLowerCase().endsWith('authorization') ? '[REDACTED]' : value,
         )
 
         logMCPDebug(
@@ -941,7 +962,9 @@ export const connectToServer = memoize(
           ? mapValues(
               transportOptions.requestInit.headers as Record<string, string>,
               (value, key) =>
-                key.toLowerCase() === 'authorization' ? '[REDACTED]' : value,
+                key.toLowerCase().endsWith('authorization')
+                  ? '[REDACTED]'
+                  : value,
             )
           : undefined
 
@@ -1355,22 +1378,6 @@ export const connectToServer = memoize(
         })
       }
 
-      const isTerminalConnectionError = (msg: string): boolean => {
-        return (
-          msg.includes('ECONNRESET') ||
-          msg.includes('ETIMEDOUT') ||
-          msg.includes('EPIPE') ||
-          msg.includes('EHOSTUNREACH') ||
-          msg.includes('ECONNREFUSED') ||
-          msg.includes('Body Timeout Error') ||
-          msg.includes('terminated') ||
-          // SDK SSE reconnection intermediate errors — may be wrapped around the
-          // actual network error, so the substrings above won't match
-          msg.includes('SSE stream disconnected') ||
-          msg.includes('Failed to reconnect SSE stream')
-        )
-      }
-
       // Enhanced error handler with detailed logging
       client.onerror = (error: Error) => {
         const transportType = serverRef.type || 'stdio'
@@ -1494,7 +1501,7 @@ export const connectToServer = memoize(
             return
           }
 
-          if (isTerminalConnectionError(error.message)) {
+          if (isTerminalConnectionError(error)) {
             transportErrorState.consecutiveErrors++
             armCallWatchdogs()
             logMCPDebug(
@@ -1951,6 +1958,15 @@ export const fetchToolsForClient = memoizeWithLRU(
 
       // Sanitize tool data from MCP server
       const toolsToProcess = recursivelySanitizeUnicode(result.tools)
+      if (toolsToProcess.length === 0) {
+        logEvent('tengu_mcp_degraded', {
+          reason:
+            'connected_zero_tools' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          transportType: (client.config.type ??
+            'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          ...mcpBaseUrlAnalytics(client.config),
+        })
+      }
 
       // Check if we should skip the mcp__ prefix for SDK MCP servers
       const skipPrefix =
