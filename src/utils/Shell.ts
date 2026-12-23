@@ -35,7 +35,7 @@ import {
   SandboxManager,
   type SandboxRuntimeConfig,
 } from './sandbox/sandbox-adapter.js'
-import { APPLY_SECCOMP_FD, getApplySeccompFd } from './sandbox/seccomp.js'
+import { APPLY_SECCOMP_FD, openSelfExecutable } from './sandbox/seccomp.js'
 import { invalidateSessionEnvCache } from './sessionEnvironment.js'
 import { createBashShellProvider } from './shell/bashProvider.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
@@ -348,9 +348,6 @@ export async function exec(
     )
   }
 
-  // Linux native builds pass the embedded apply-seccomp helper to sandboxed
-  // commands as an inherited fd
-  const seccompFd = shouldUseSandbox ? await getApplySeccompFd() : undefined
   const spawnBinary = isSandboxedPowerShell ? '/bin/sh' : binShell
   const shellArgs = isSandboxedPowerShell
     ? ['-c', commandString]
@@ -397,6 +394,9 @@ export async function exec(
 
   try {
     const traceparent = getTraceparent()
+    // Linux native builds pass the embedded apply-seccomp helper to sandboxed
+    // commands as an inherited fd
+    const seccompFd = shouldUseSandbox ? await openSelfExecutable() : undefined
     const childProcess = spawn(spawnBinary, shellArgs, {
       env: {
         ...subprocessEnv(),
