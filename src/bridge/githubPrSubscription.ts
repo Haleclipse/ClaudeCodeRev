@@ -98,12 +98,9 @@ export async function setSlackThreadSubscription(
     )
     return false
   }
-  if (
-    !(
-      (response.status >= 200 && response.status < 300) ||
-      response.status === 409
-    )
-  ) {
+  const ok =
+    (response.status >= 200 && response.status < 300) || response.status === 409
+  if (!ok) {
     const detail = extractErrorDetail(response.data)
     logForDebugging(
       `[bridge] ${action}-thread failed ${response.status}${detail ? `: ${detail}` : ''}`,
