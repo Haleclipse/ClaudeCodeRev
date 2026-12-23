@@ -442,12 +442,8 @@ import { stripAnsi } from '../ink/stripAnsi.js'
 const coordinatorModeModule = feature('COORDINATOR_MODE')
   ? (require('../coordinator/coordinatorMode.js') as typeof import('../coordinator/coordinatorMode.js'))
   : null
-const classifierSummaryModule = null as {
-  runClassifierSummaryForBlocked(
-    details: RequiresActionDetails,
-    sessionState: SessionState,
-  ): void
-} | null
+const classifierSummaryModule =
+  require('../jobs/classifierSummary.js') as typeof import('../jobs/classifierSummary.js')
 const cronSchedulerModule = feature('AGENT_TRIGGERS')
   ? (require('../utils/cronScheduler.js') as typeof import('../utils/cronScheduler.js'))
   : null
