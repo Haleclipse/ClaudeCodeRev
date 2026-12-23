@@ -3122,7 +3122,11 @@ export async function linkSessionToPR(
   prRepository: string,
   fullPath?: string,
 ): Promise<void> {
-  const resolvedPath = fullPath ?? getTranscriptPathForSession(sessionId)
+  // For the current session, prefer the transcript file actually being written
+  const resolvedPath =
+    fullPath ??
+    (sessionId === getSessionId() ? getMaterializedSessionFile() : null) ??
+    getTranscriptPathForSession(sessionId)
   appendEntryToFile(resolvedPath, {
     type: 'pr-link',
     sessionId,
