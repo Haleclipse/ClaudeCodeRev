@@ -7,7 +7,8 @@
 //     a configurable limit (DEFAULT_CRON_JITTER_CONFIG.recurringMaxAgeMs).
 //
 // File format:
-//   { "tasks": [{ id, cron, prompt, createdAt, recurring?, permanent? }] }
+//   { "tasks": [{ id, cron, prompt, createdAt, recurring?, permanent?,
+//                 createdBySessionId?, createdByPid? }] }
 
 import { randomUUID } from 'crypto'
 import { readFileSync } from 'fs'
@@ -17,6 +18,7 @@ import {
   addSessionCronTask,
   getProjectRoot,
   getSessionCronTasks,
+  getSessionId,
   removeSessionCronTasks,
 } from '../bootstrap/state.js'
 import { computeNextCronRun, parseCronExpression } from './cron.js'
@@ -56,9 +58,18 @@ export type CronTask = {
    */
   permanent?: boolean
   /**
+   * Session that created a file-backed task. The scheduler fires such a task
+   * from that session, and another lock owner only takes it over once the
+   * process in createdByPid is gone.
+   */
+  createdBySessionId?: string
+  /** Process id of the creating session. */
+  createdByPid?: number
+  /**
    * Runtime-only flag. false → session-scoped (never written to disk).
    * File-backed tasks leave this undefined; writeCronTasks strips it so
-   * the on-disk shape stays { id, cron, prompt, createdAt, lastFiredAt?, recurring?, permanent? }.
+   * the on-disk shape stays { id, cron, prompt, createdAt, lastFiredAt?, recurring?, permanent?,
+   * createdBySessionId?, createdByPid? }.
    */
   durable?: boolean
   /**
@@ -142,6 +153,12 @@ export async function readCronTasks(dir?: string): Promise<CronTask[]> {
       }),
       ...(t.recurring && { recurring: true }),
       ...(t.permanent && { permanent: true }),
+      ...(typeof t.createdBySessionId === 'string' && {
+        createdBySessionId: t.createdBySessionId,
+      }),
+      ...(typeof t.createdByPid === 'number' && {
+        createdByPid: t.createdByPid,
+      }),
     })
   }
   return out
@@ -221,7 +238,11 @@ export async function addCronTask(
     return id
   }
   const tasks = await readCronTasks()
-  tasks.push(task)
+  tasks.push({
+    ...task,
+    createdBySessionId: getSessionId(),
+    createdByPid: process.pid,
+  })
   await writeCronTasks(tasks)
   return id
 }
