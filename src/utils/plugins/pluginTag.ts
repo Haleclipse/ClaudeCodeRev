@@ -41,8 +41,8 @@ export type PluginTagPlan = {
 }
 
 export type PluginTagPlanResult =
-  | { ok: true; warnings: string[]; plan: PluginTagPlan }
-  | { ok: false; error: string; warnings: string[] }
+  | { ok: true; warnings: string[]; plan: PluginTagPlan; error?: never }
+  | { ok: false; error: string; warnings: string[]; plan?: never }
 
 export type PluginTagOptions = {
   push: boolean
@@ -52,8 +52,8 @@ export type PluginTagOptions = {
 }
 
 export type PluginTagResult =
-  | { ok: true; pushed: boolean }
-  | { ok: false; error: string }
+  | { ok: true; pushed: boolean; error?: never }
+  | { ok: false; error: string; pushed?: never }
 
 type MarketplaceEntryMatch = {
   path: string
@@ -289,8 +289,15 @@ async function resolvePluginForTag(inputPath: string): Promise<
       pluginRoot: string
       manifestPath: string
       manifest: Record<string, unknown>
+      error?: never
     }
-  | { ok: false; error: string }
+  | {
+      ok: false
+      error: string
+      pluginRoot?: never
+      manifestPath?: never
+      manifest?: never
+    }
 > {
   const absolutePath = resolve(inputPath)
   let stats

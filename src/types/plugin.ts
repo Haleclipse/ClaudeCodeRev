@@ -90,6 +90,7 @@ export type PluginComponent =
   | 'skills'
   | 'hooks'
   | 'output-styles'
+  | 'themes'
   | 'monitors'
 
 /**
