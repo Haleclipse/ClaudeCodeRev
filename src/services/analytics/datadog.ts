@@ -79,6 +79,7 @@ const TAG_FIELDS = [
   'clientType',
   'entrypoint',
   'errorType',
+  'sessionKind',
   'http_status_range',
   'http_status',
   'kairosActive',

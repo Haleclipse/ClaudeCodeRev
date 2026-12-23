@@ -23,6 +23,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isOfficialMcpUrl } from '../mcp/officialRegistry.js'
 import { COMPUTER_USE_MCP_SERVER_NAME } from '../../utils/computerUse/common.js'
 import { isClaudeAISubscriber, getSubscriptionType } from '../../utils/auth.js'
+import { envSessionKind } from '../../utils/concurrentSessions.js'
 import { getRepoRemoteHash } from '../../utils/git.js'
 import {
   getWslVersion,
@@ -502,6 +503,7 @@ export type EventMetadata = {
   betas?: string
   envContext: EnvContext
   entrypoint?: string
+  sessionKind?: string
   agentSdkVersion?: string
   isInteractive: string
   clientType: string
@@ -724,6 +726,7 @@ export async function getEventMetadata(
     getRepoRemoteHash(),
   ])
   const processMetrics = buildProcessMetrics()
+  const sessionKind = envSessionKind()
 
   const metadata: EventMetadata = {
     model,
@@ -734,6 +737,7 @@ export async function getEventMetadata(
     ...(process.env.CLAUDE_CODE_ENTRYPOINT && {
       entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
     }),
+    ...(sessionKind && { sessionKind }),
     ...(process.env.CLAUDE_AGENT_SDK_VERSION && {
       agentSdkVersion: process.env.CLAUDE_AGENT_SDK_VERSION,
     }),
@@ -827,6 +831,7 @@ export function to1PEventFormat(
     skillMode,
     coachMode,
     observerMode,
+    sessionKind,
     ...coreFields
   } = metadata
 
@@ -987,6 +992,7 @@ export function to1PEventFormat(
       ...(skillMode && { skill_mode: skillMode }),
       ...(coachMode && { coach_mode: coachMode }),
       ...(observerMode && { observer_mode: observerMode }),
+      ...(sessionKind && { session_kind: sessionKind }),
       ...additionalMetadata,
     },
   }
