@@ -4,6 +4,7 @@ import { type Command, formatDescriptionWithSource } from '../../commands.js'
 import { Box, Text } from '../../ink.js'
 import { truncate } from '../../utils/format.js'
 import { Select } from '../CustomSelect/select.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { useTabHeaderFocus } from '../design-system/Tabs.js'
 
 type Props = {
@@ -48,7 +49,7 @@ export function Commands({
   return (
     <Box flexDirection="column" paddingY={1}>
       {commands.length === 0 && emptyMessage ? (
-        <Text dimColor>{emptyMessage}</Text>
+        <EmptyState>{emptyMessage}</EmptyState>
       ) : (
         <>
           <Text>{title}</Text>

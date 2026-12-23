@@ -3,6 +3,7 @@ import * as React from 'react'
 import { Box, Text, useTheme } from '../ink.js'
 import type { ValidationError } from '../utils/settings/validation.js'
 import { type TreeNode, treeify } from '../utils/treeify.js'
+import { DocsLink } from './design-system/DocsLink.js'
 
 /**
  * Builds a nested tree structure from dot-notation paths
@@ -161,11 +162,7 @@ export function ValidationErrorsList({
                         {pair.suggestion}
                       </Text>
                     )}
-                    {pair.docLink && (
-                      <Text dimColor wrap="wrap">
-                        Learn more: {pair.docLink}
-                      </Text>
-                    )}
+                    {pair.docLink && <DocsLink url={pair.docLink} />}
                   </Box>
                 ))}
               </Box>

@@ -20,6 +20,7 @@ import { getSettingSourceName } from '../../utils/settings/constants.js'
 import { getSettingsForSource } from '../../utils/settings/settings.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import {
   ScrollableList,
   useIsListItemFocused,
@@ -217,13 +218,12 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
     return (
       <Dialog
         title="Skills"
-        subtitle="No skills found"
         onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
         hideInputGuide
       >
-        <Text dimColor>
-          Create skills in .claude/skills/ or ~/.claude/skills/
-        </Text>
+        <EmptyState hint="Create skills in .claude/skills/ or ~/.claude/skills/">
+          No skills found
+        </EmptyState>
       </Dialog>
     )
   }

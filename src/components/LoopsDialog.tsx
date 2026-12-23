@@ -6,6 +6,7 @@ import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
+import { EmptyState } from './design-system/EmptyState.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { ListItem } from './design-system/ListItem.js'
 import TextInput from './TextInput.js'
@@ -223,7 +224,7 @@ export function LoopsDialog({
   const listBody = (
     <Box flexDirection="column" marginTop={1}>
       {loops.length === 0 ? (
-        <Text dimColor>No active loops</Text>
+        <EmptyState>No active loops</EmptyState>
       ) : (
         loops.map((loop, index) => (
           <LoopRow key={loop.id} loop={loop} focused={index === selected} />

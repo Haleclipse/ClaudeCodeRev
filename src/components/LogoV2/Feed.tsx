@@ -2,6 +2,7 @@ import * as React from 'react'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
 import { truncate } from '../../utils/format.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 
 export type FeedLine = {
   text: string
@@ -77,7 +78,7 @@ export function Feed({ config, actualWidth }: FeedProps): React.ReactNode {
           )}
         </>
       ) : lines.length === 0 && emptyMessage ? (
-        <Text dimColor>{truncate(emptyMessage, actualWidth)}</Text>
+        <EmptyState>{truncate(emptyMessage, actualWidth)}</EmptyState>
       ) : (
         <>
           {lines.map((line, index) => {

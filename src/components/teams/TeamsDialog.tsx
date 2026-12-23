@@ -62,6 +62,7 @@ import {
 } from '../../utils/teammateMailbox.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import ThemedText from '../design-system/ThemedText.js'
 
@@ -421,7 +422,7 @@ function TeamDetailView({
         hideInputGuide
       >
         {teammates.length === 0 ? (
-          <Text dimColor>No teammates</Text>
+          <EmptyState>No teammates</EmptyState>
         ) : (
           <Box flexDirection="column">
             {teammates.map((teammate, index) => (

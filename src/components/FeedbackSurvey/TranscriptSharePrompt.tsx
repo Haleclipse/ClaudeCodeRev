@@ -1,6 +1,7 @@
 import React from 'react'
 import { BLACK_CIRCLE } from '../../constants/figures.js'
 import { Box, Button, Text } from '../../ink.js'
+import { DocsLink } from '../design-system/DocsLink.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
 
 export type TranscriptShareResponse = 'yes' | 'no' | 'dont_ask_again'
@@ -62,10 +63,7 @@ export function TranscriptSharePrompt({
       </Box>
 
       <Box marginLeft={2}>
-        <Text dimColor>
-          Learn more:
-          https://code.claude.com/docs/en/data-usage#session-quality-surveys
-        </Text>
+        <DocsLink url="https://code.claude.com/docs/en/data-usage#session-quality-surveys" />
       </Box>
 
       <Box marginLeft={2}>

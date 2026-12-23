@@ -10,6 +10,7 @@ import {
   truncateToWidth,
 } from '../../utils/format.js'
 import type { Theme } from '../../utils/theme.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 
 export type SuggestionItem = {
   id: string
@@ -229,9 +230,7 @@ export function PromptInputFooterSuggestions({
         flexDirection="column"
         justifyContent={overlay ? undefined : 'flex-end'}
       >
-        <Text dimColor wrap="truncate">
-          {emptyMessage}
-        </Text>
+        <EmptyState>{emptyMessage}</EmptyState>
         {Array.from({ length: emptyPaddingRows }, (_, i) => (
           <Text key={`pad-${i}`}> </Text>
         ))}

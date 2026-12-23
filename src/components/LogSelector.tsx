@@ -37,6 +37,7 @@ import { getTheme } from '../utils/theme.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
+import { EmptyState } from './design-system/EmptyState.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { PANE_PADDING_X, Pane } from './design-system/Pane.js'
 import { SearchBox } from './SearchBox.js'
@@ -1223,18 +1224,14 @@ export function LogSelector({
           agenticSearchState.results.length === 0 &&
           filteredLogs.length === 0 && (
             <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
-              <Text dimColor italic>
-                No matching sessions found.
-              </Text>
+              <EmptyState>No matching sessions found.</EmptyState>
             </Box>
           )}
 
         {/* Error message when agentic search failed and deep search also has nothing */}
         {agenticSearchState.status === 'error' && filteredLogs.length === 0 && (
           <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
-            <Text dimColor italic>
-              No matching sessions found.
-            </Text>
+            <EmptyState>No matching sessions found.</EmptyState>
           </Box>
         )}
 
@@ -1246,9 +1243,7 @@ export function LogSelector({
           !isLoading &&
           agenticSearchState.status === 'idle' && (
             <Box paddingLeft={1} marginBottom={1} flexShrink={0}>
-              <Text dimColor italic>
-                No sessions match "{searchQuery}".
-              </Text>
+              <EmptyState>No sessions match "{searchQuery}".</EmptyState>
             </Box>
           )}
 
