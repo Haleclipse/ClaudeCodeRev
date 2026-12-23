@@ -2907,7 +2907,7 @@ export function REPL({
         bashTools.current.add(tool)
       }
     },
-    [],
+    [setAppState],
   )
 
   // Extract read file state from initialMessages on mount
