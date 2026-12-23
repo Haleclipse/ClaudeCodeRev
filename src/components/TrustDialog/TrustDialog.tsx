@@ -15,8 +15,8 @@ import {
 import { getCwd } from '../../utils/cwd.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import { gracefulShutdownSync } from '../../utils/gracefulShutdown.js'
-import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
+import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
 import {
@@ -210,12 +210,10 @@ export function TrustDialog({ onDone, commands }: Props): React.ReactNode {
           </Link>
         </Text>
 
-        <Select
-          options={[
-            { label: 'Yes, I trust this folder', value: 'enable_all' },
-            { label: 'No, exit', value: 'exit' },
-          ]}
-          onChange={value => onChange(value as 'enable_all' | 'exit')}
+        <ConfirmSelect
+          confirmLabel="Yes, I trust this folder"
+          cancelLabel="No, exit"
+          onConfirm={() => onChange('enable_all')}
           onCancel={() => onChange('exit')}
         />
 

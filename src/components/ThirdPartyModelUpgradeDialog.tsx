@@ -1,6 +1,6 @@
 import React from 'react'
 import { Box, Text } from '../ink.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
 type Props = {
@@ -38,14 +38,8 @@ export function ThirdPartyModelUpgradeDialog({
           Update settings to use {toName}?{' '}
           <Text dimColor>Claude Code will restart to apply.</Text>
         </Text>
-        <Select
-          defaultValue="yes"
-          defaultFocusValue="yes"
-          options={[
-            { label: 'Yes', value: 'yes' },
-            { label: 'No', value: 'no' },
-          ]}
-          onChange={value => onDone(value === 'yes')}
+        <ConfirmSelect
+          onConfirm={() => onDone(true)}
           onCancel={() => onDone(false)}
         />
       </Box>

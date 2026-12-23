@@ -6,7 +6,7 @@ import {
 import { gracefulShutdownSync } from 'src/utils/gracefulShutdown.js'
 import { Box, Text } from '../ink.js'
 import { ConsoleOAuthFlow } from './ConsoleOAuthFlow.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 import { TeleportStash } from './TeleportStash.js'
 
@@ -72,18 +72,6 @@ export function TeleportError({
     setIsLoggingIn(true)
   }, [setIsLoggingIn])
 
-  const handleLoginDialogSelect = useCallback(
-    (value: string) => {
-      if (value === 'login') {
-        handleLoginWithClaudeAI()
-      } else {
-        // User selected exit
-        onCancel()
-      }
-    },
-    [handleLoginWithClaudeAI, onCancel],
-  )
-
   const handleStashComplete = useCallback(() => {
     void checkErrors()
   }, [checkErrors])
@@ -121,12 +109,11 @@ export function TeleportError({
               Your Claude Pro/Max subscription will be used by Claude Code.
             </Text>
           </Box>
-          <Select
-            options={[
-              { label: 'Login with Claude account', value: 'login' },
-              { label: 'Exit', value: 'exit' },
-            ]}
-            onChange={handleLoginDialogSelect}
+          <ConfirmSelect
+            confirmLabel="Login with Claude account"
+            cancelLabel="Exit"
+            onConfirm={handleLoginWithClaudeAI}
+            onCancel={onCancel}
           />
         </Dialog>
       )

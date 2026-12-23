@@ -9,7 +9,8 @@ import {
   getSettingsFilePathForSource,
   updateSettingsForSource,
 } from '../../utils/settings/settings.js'
-import { Select } from '../CustomSelect/select.js'
+import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
+import { ErrorText } from '../design-system/ErrorText.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { useWizard } from '../wizard/index.js'
 import { WizardDialogLayout } from '../wizard/WizardDialogLayout.js'
@@ -124,16 +125,11 @@ export function ConfirmStep({
             Verified as {wizardData.verifiedIdentity}
           </Text>
         )}
-        {error && <Text color="error">{error}</Text>}
-        <Select
-          options={[
-            { label: 'Save', value: 'save' },
-            { label: 'Cancel', value: 'cancel' },
-          ]}
-          onChange={value => {
-            if (value === 'save') handleSave()
-            else goBack()
-          }}
+        <ErrorText error={error} />
+        <ConfirmSelect
+          confirmLabel="Save"
+          cancelLabel="Cancel"
+          onConfirm={handleSave}
           onCancel={goBack}
         />
       </Box>

@@ -4,8 +4,9 @@ import { Box, Text } from '../ink.js'
 import { logForDebugging } from '../utils/debug.js'
 import type { GitFileStatus } from '../utils/git.js'
 import { getFileStatus, stashToCleanState } from '../utils/git.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
+import { EmptyState } from './design-system/EmptyState.js'
 import { Spinner } from './Spinner.js'
 
 type TeleportStashProps = {
@@ -69,14 +70,6 @@ export function TeleportStash({
     }
   }
 
-  const handleSelectChange = (value: string) => {
-    if (value === 'stash') {
-      void handleStash()
-    } else {
-      onCancel()
-    }
-  }
-
   if (loading) {
     return (
       <Box flexDirection="column" padding={1}>
@@ -121,7 +114,7 @@ export function TeleportStash({
             ))
           )
         ) : (
-          <Text dimColor>No changes detected</Text>
+          <EmptyState>No changes detected</EmptyState>
         )}
       </Box>
 
@@ -135,12 +128,11 @@ export function TeleportStash({
           <Text> Stashing changes...</Text>
         </Box>
       ) : (
-        <Select
-          options={[
-            { label: 'Stash changes and continue', value: 'stash' },
-            { label: 'Exit', value: 'exit' },
-          ]}
-          onChange={handleSelectChange}
+        <ConfirmSelect
+          confirmLabel="Stash changes and continue"
+          cancelLabel="Exit"
+          onConfirm={() => void handleStash()}
+          onCancel={onCancel}
         />
       )}
     </Dialog>

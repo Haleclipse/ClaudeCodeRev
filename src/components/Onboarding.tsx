@@ -8,7 +8,7 @@ import {
   shouldOfferTerminalSetup,
 } from '../commands/terminalSetup/terminalSetup.js'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
-import { Box, Link, Newline, Text, useTheme } from '../ink.js'
+import { Box, Newline, Text, useTheme } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { isAnthropicAuthEnabled } from '../utils/auth.js'
 import { normalizeApiKeyForConfig } from '../utils/authPortable.js'
@@ -19,8 +19,9 @@ import { PreflightStep } from '../utils/preflightChecks.js'
 import type { ThemeSetting } from '../utils/theme.js'
 import { ApproveApiKey } from './ApproveApiKey.js'
 import { ConsoleOAuthFlow } from './ConsoleOAuthFlow.js'
-import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
+import { DocsLink } from './design-system/DocsLink.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { WelcomeV2 } from './LogoV2/WelcomeV2.js'
 import { PressEnterToContinue } from './PressEnterToContinue.js'
@@ -113,11 +114,7 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
             <Text>
               Due to prompt injection risks, only use it with code you trust
             </Text>
-            <Text dimColor wrap="wrap">
-              For more details see:
-              <Newline />
-              <Link url="https://code.claude.com/docs/en/security" />
-            </Text>
+            <DocsLink url="https://code.claude.com/docs/en/security" />
           </OrderedList.Item>
         </OrderedList>
       </Box>
@@ -195,28 +192,16 @@ export function Onboarding({ onDone }: Props): React.ReactNode {
                 ? 'Option+Enter for newlines and visual bell'
                 : 'Shift+Enter for newlines'}
             </Text>
-            <Select
-              options={[
-                {
-                  label: 'Yes, use recommended settings',
-                  value: 'install',
-                },
-                {
-                  label: 'No, maybe later with /terminal-setup',
-                  value: 'no',
-                },
-              ]}
-              onChange={value => {
-                if (value === 'install') {
-                  // Errors already logged in setupTerminal, just swallow and proceed
-                  void setupTerminal(theme)
-                    .catch(() => {})
-                    .finally(goToNextStep)
-                } else {
-                  goToNextStep()
-                }
-              }}
-              onCancel={() => goToNextStep()}
+            <ConfirmSelect
+              confirmLabel="Yes, use recommended settings"
+              cancelLabel="No, maybe later with /terminal-setup"
+              onConfirm={() =>
+                // Errors already logged in setupTerminal, just swallow and proceed
+                void setupTerminal(theme)
+                  .catch(() => {})
+                  .finally(goToNextStep)
+              }
+              onCancel={goToNextStep}
             />
             <Text dimColor>
               {exitState.pending ? (
