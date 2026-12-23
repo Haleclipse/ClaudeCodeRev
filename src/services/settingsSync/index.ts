@@ -41,6 +41,7 @@ import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getRetryDelay } from '../api/withRetry.js'
+import './pluginKeys.js'
 import {
   type SettingsSyncFetchResult,
   type SettingsSyncUploadResult,
