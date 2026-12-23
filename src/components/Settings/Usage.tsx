@@ -69,7 +69,7 @@ function LimitBar({
   const usedLabelSpace = 12
   if (maxWidth >= maxBarWidth + usedLabelSpace) {
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" flexShrink={0}>
         <Text bold>{title}</Text>
         <Box flexDirection="row" gap={1}>
           <ProgressBar
@@ -85,7 +85,7 @@ function LimitBar({
     )
   } else {
     return (
-      <Box flexDirection="column">
+      <Box flexDirection="column" flexShrink={0}>
         <Text>
           <Text bold>{title}</Text>
           {subtext && (
@@ -138,20 +138,22 @@ export function Usage(): React.ReactNode {
   const isThinClient = getRemoteSessionHandle() !== null
 
   return (
-    <Box flexDirection="column" gap={1} width="100%">
-      <SessionCost isThinClient={isThinClient} />
-      {isSubscriber ? (
-        <PlanLimits maxWidth={maxWidth} />
-      ) : (
-        <Text dimColor>
-          <ConfigurableShortcutHint
-            action="confirm:no"
-            context="Settings"
-            fallback="Esc"
-            description="cancel"
-          />
-        </Text>
-      )}
+    <Box flexDirection="column" width="100%">
+      <Box flexDirection="column" gap={1} flexShrink={0}>
+        <SessionCost isThinClient={isThinClient} />
+        {isSubscriber ? (
+          <PlanLimits maxWidth={maxWidth} />
+        ) : (
+          <Text dimColor>
+            <ConfigurableShortcutHint
+              action="confirm:no"
+              context="Settings"
+              fallback="Esc"
+              description="cancel"
+            />
+          </Text>
+        )}
+      </Box>
     </Box>
   )
 }
@@ -334,7 +336,7 @@ function PlanLimits({ maxWidth }: { maxWidth: number }): React.ReactNode {
   ]
 
   return (
-    <Box flexDirection="column" gap={1} width="100%">
+    <Box flexDirection="column" gap={1}>
       {limits.map(
         ({ title, limit }) =>
           limit && (
