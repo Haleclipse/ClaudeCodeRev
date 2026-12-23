@@ -41,6 +41,7 @@ export function addArgumentsToPrompt(
 export function createStructuredOutputTool(): Tool {
   return {
     ...SyntheticOutputTool,
+    alwaysLoad: true,
     inputSchema: hookResponseSchema(),
     inputJSONSchema: {
       type: 'object',

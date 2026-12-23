@@ -124,7 +124,7 @@ import { all } from './generators.js'
 import { findToolByName, type Tools, type ToolUseContext } from '../Tool.js'
 import { execPromptHook } from './hooks/execPromptHook.js'
 import type { Message } from '../types/message.js'
-import { execAgentHook } from './hooks/execAgentHook.js'
+import { execAgentHook, HOOK_AGENT_ID_PREFIX } from './hooks/execAgentHook.js'
 import { execHttpHook } from './hooks/execHttpHook.js'
 import { execMcpToolHook } from './hooks/execMcpToolHook.js'
 import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from './hooks/hookTimeouts.js'
@@ -2393,6 +2393,21 @@ export async function* executeHooks({
             'ToolUseContext is required for prompt hooks. This is a bug.',
           )
         }
+        // Prompt and agent hooks do not run inside an agent hook's verifier
+        if (toolUseContext.agentId?.startsWith(HOOK_AGENT_ID_PREFIX)) {
+          cleanup()
+          yield {
+            message: createAttachmentMessage({
+              type: 'hook_cancelled',
+              hookName,
+              toolUseID,
+              hookEvent,
+            }),
+            outcome: 'cancelled' as const,
+            hook,
+          }
+          return
+        }
         const promptResult = await execPromptHook(
           hook,
           hookName,
@@ -2425,10 +2440,19 @@ export async function* executeHooks({
             'ToolUseContext is required for agent hooks. This is a bug.',
           )
         }
-        if (!messages) {
-          throw new Error(
-            'Messages are required for agent hooks. This is a bug.',
-          )
+        if (toolUseContext.agentId?.startsWith(HOOK_AGENT_ID_PREFIX)) {
+          cleanup()
+          yield {
+            message: createAttachmentMessage({
+              type: 'hook_cancelled',
+              hookName,
+              toolUseID,
+              hookEvent,
+            }),
+            outcome: 'cancelled' as const,
+            hook,
+          }
+          return
         }
         const agentResult = await execAgentHook(
           hook,
@@ -2438,7 +2462,6 @@ export async function* executeHooks({
           abortSignal,
           toolUseContext,
           toolUseID,
-          messages,
           'agent_type' in hookInput
             ? (hookInput.agent_type as string)
             : undefined,

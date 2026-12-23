@@ -23,6 +23,7 @@ import { TOOL_HOOK_EXECUTION_TIMEOUT_MS } from '../hookTimeouts.js'
  * @param permissionMode Optional permission mode
  * @param signal Optional AbortSignal to cancel hook execution
  * @param timeoutMs Optional timeout in milliseconds for hook execution
+ * @param toolUseContext Optional ToolUseContext for prompt, agent and mcp_tool hooks
  * @returns Async generator that yields progress messages and blocking errors
  */
 export async function* executeTeammateIdleHooks(
@@ -31,6 +32,7 @@ export async function* executeTeammateIdleHooks(
   permissionMode?: string,
   signal?: AbortSignal,
   timeoutMs: number = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+  toolUseContext?: ToolUseContext,
 ): AsyncGenerator<AggregatedHookResult> {
   const hookInput: TeammateIdleHookInput = {
     ...createBaseHookInput(permissionMode),
@@ -44,6 +46,7 @@ export async function* executeTeammateIdleHooks(
     toolUseID: randomUUID(),
     signal,
     timeoutMs,
+    toolUseContext,
   })
 }
 
