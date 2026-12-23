@@ -1,7 +1,3 @@
-import {
-  getThinkingClearLatched,
-  setThinkingClearLatched,
-} from 'src/bootstrap/state.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
@@ -23,7 +19,6 @@ import {
   isUnknownBetaHeaderError,
   logContextHintBusyFallback,
   logContextHintReject,
-  logThinkingClearLatched,
 } from '../api/contextHintShared.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import {
@@ -44,7 +39,6 @@ export type HintEditsResult = {
   clearedIds: Set<string>
   clearedContent: Map<string, string>
   applied: {
-    thinkingCleared: boolean
     mcApplied: boolean
     mcTokensSaved: number
   }
@@ -56,7 +50,6 @@ export type HintRejectResult = {
   messages: APIMessages
   clearedIds: Set<string>
   clearedContent: Map<string, string>
-  thinkingCleared: boolean
 }
 
 // Saves a result being cleared to disk, so the placeholder can point at it
@@ -74,28 +67,6 @@ export async function applyHintEdits(
   querySource: QuerySource,
 ): Promise<HintEditsResult> {
   const preCompactTokenEstimate = roughTokenCountEstimationForMessages(messages)
-  let thinkingCleared = false
-  if (getThinkingClearLatched() !== true) {
-    setThinkingClearLatched(true)
-    thinkingCleared = true
-    let thinkingChars = 0
-    for (const message of messages) {
-      if (
-        message.type !== 'assistant' ||
-        !Array.isArray(message.message.content)
-      ) {
-        continue
-      }
-      for (const block of message.message.content) {
-        if (block.type === 'thinking') {
-          thinkingChars += block.thinking.length
-        } else if (block.type === 'redacted_thinking') {
-          thinkingChars += block.data.length
-        }
-      }
-    }
-    logThinkingClearLatched('context_hint', Math.round(thinkingChars / 4))
-  }
   const microcompactResult = await applyKeepRecentMicrocompact(
     messages,
     querySource,
@@ -108,7 +79,7 @@ export async function applyHintEdits(
   const postCompactTokenEstimate =
     roughTokenCountEstimationForMessages(resultMessages)
   logForDebugging(
-    `[CONTEXT_HINT_REJECT] thinkingCleared=${thinkingCleared} mc=${!!microcompactResult} tokensSaved=${microcompactResult?.tokensSaved ?? 0}`,
+    `[CONTEXT_HINT_REJECT] mc=${!!microcompactResult} tokensSaved=${microcompactResult?.tokensSaved ?? 0}`,
   )
   return {
     messages: resultMessages,
@@ -116,7 +87,6 @@ export async function applyHintEdits(
     clearedContent:
       microcompactResult?.clearedContent ?? EMPTY_CLEARED_CONTENT,
     applied: {
-      thinkingCleared,
       mcApplied: !!microcompactResult,
       mcTokensSaved: microcompactResult?.tokensSaved ?? 0,
     },
@@ -136,7 +106,6 @@ export async function handleHintReject(params: {
     preCompactTokenEstimate: edits.preCompactTokenEstimate,
     postCompactTokenEstimate: edits.postCompactTokenEstimate,
     tokensSaved: edits.preCompactTokenEstimate - edits.postCompactTokenEstimate,
-    thinkingCleared: edits.applied.thinkingCleared,
     mcApplied: edits.applied.mcApplied,
     mcTokensSaved: edits.applied.mcTokensSaved,
   })
@@ -144,13 +113,11 @@ export async function handleHintReject(params: {
     messages: edits.messages,
     clearedIds: edits.clearedIds,
     clearedContent: edits.clearedContent,
-    thinkingCleared: edits.applied.thinkingCleared,
   }
 }
 
 export type ContextHintController = {
   active: boolean
-  logThinkingClearLatched: typeof logThinkingClearLatched
   buildRequestParams(messages: APIMessages): {
     betaHeader: string
     body: { context_hint: { enabled: boolean } } | null
@@ -180,7 +147,6 @@ export function createContextHintController(params: {
   let streamErrorClassified = false
   return {
     active,
-    logThinkingClearLatched,
     buildRequestParams(messages: APIMessages) {
       requestParamsSent = false
       if (!active || disabled) return null
@@ -216,7 +182,6 @@ export function createContextHintController(params: {
           messages,
           clearedIds: EMPTY_CLEARED_IDS,
           clearedContent: EMPTY_CLEARED_CONTENT,
-          thinkingCleared: false,
         }
       }
       if (isContextHintConflictError(error)) {

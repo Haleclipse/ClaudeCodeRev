@@ -50,7 +50,6 @@ export function logContextHintReject(params: {
   preCompactTokenEstimate: number
   postCompactTokenEstimate: number
   tokensSaved: number
-  thinkingCleared: boolean
   mcApplied: boolean
   mcTokensSaved: number
 }): void {
@@ -60,7 +59,6 @@ export function logContextHintReject(params: {
     preCompactTokenEstimate: params.preCompactTokenEstimate,
     postCompactTokenEstimate: params.postCompactTokenEstimate,
     tokensSaved: params.tokensSaved,
-    thinkingCleared: params.thinkingCleared,
     mcApplied: params.mcApplied,
     mcTokensSaved: params.mcTokensSaved,
   })
@@ -74,17 +72,6 @@ export function logContextHintBusyFallback(
     requestId:
       requestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     status,
-  })
-}
-
-export function logThinkingClearLatched(
-  trigger: string,
-  estimatedThinkingTokens: number,
-): void {
-  logEvent('tengu_thinking_clear_latched', {
-    trigger:
-      trigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    estimatedThinkingTokens,
   })
 }
 
