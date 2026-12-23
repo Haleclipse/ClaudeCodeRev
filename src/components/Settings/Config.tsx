@@ -1258,6 +1258,8 @@ export function Config({
           },
         ]
       : []),
+    // Calls the bridge gate and adds no setting
+    ...(isBridgeEnabled(), []),
     ...(shouldShowExternalIncludesToggle
       ? [
           {
