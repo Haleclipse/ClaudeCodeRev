@@ -207,7 +207,7 @@ function logMemoryDirCounts(
  */
 export function buildMemoryLines(
   displayName: string,
-  memoryDir: string,
+  memoryDir: string | null,
   extraGuidelines?: string[],
   skipIndex = false,
 ): string[] {
@@ -245,7 +245,9 @@ export function buildMemoryLines(
   const lines: string[] = [
     `# ${displayName}`,
     '',
-    `You have a persistent, file-based memory system at \`${memoryDir}\`. ${DIR_EXISTS_GUIDANCE}`,
+    memoryDir
+      ? `You have a persistent, file-based memory system at \`${memoryDir}\`. ${DIR_EXISTS_GUIDANCE}`
+      : `You have a persistent, file-based memory system. The directory path is provided in your session context. ${DIR_EXISTS_GUIDANCE}`,
     '',
     "You should build up this memory system over time so that future conversations can have a complete picture of who the user is, how they'd like to collaborate with you, what behaviors to avoid or repeat, and the context behind the work the user gives you.",
     '',
@@ -269,7 +271,7 @@ export function buildMemoryLines(
     '',
   ]
 
-  lines.push(...buildSearchingPastContextSection(memoryDir))
+  if (memoryDir) lines.push(...buildSearchingPastContextSection(memoryDir))
 
   return lines
 }
@@ -548,4 +550,53 @@ export async function loadMemoryPrompt(): Promise<string | null> {
     logEvent('tengu_team_memdir_disabled', {})
   }
   return null
+}
+
+// Whether the auto memory prompt can be split into the part without the memory
+// directory and the part naming it: auto memory on, and neither tiny nor team
+// memory
+function canSplitMemoryPrompt(): boolean {
+  if (!isAutoMemoryEnabled()) return false
+  if (isTinyMemoryEnabled()) return false
+  if (feature('TEAMMEM') && teamMemPaths!.isTeamMemoryEnabled()) return false
+  return true
+}
+
+/**
+ * The auto memory instructions without the directory path, for the static part
+ * of the system prompt under excludeDynamicSections; null when the prompt
+ * cannot be split.
+ */
+export function buildStaticMemoryPrompt(): string | null {
+  if (!canSplitMemoryPrompt()) return null
+  return buildMemoryLines(AUTO_MEM_DISPLAY_NAME, null, undefined, false).join(
+    '\n',
+  )
+}
+
+/**
+ * The memory section for the first user message under excludeDynamicSections:
+ * the directory path, the Cowork guidelines and how to search past context when
+ * the prompt is split, otherwise the whole memory prompt.
+ */
+export async function loadDynamicMemoryPrompt(): Promise<string | null> {
+  if (!canSplitMemoryPrompt()) return loadMemoryPrompt()
+  const autoDir = getAutoMemPath()
+  await ensureMemoryDirExists(autoDir)
+  logMemoryDirCounts(autoDir, {
+    memory_type:
+      'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+  const coworkExtraGuidelines =
+    process.env.CLAUDE_COWORK_MEMORY_EXTRA_GUIDELINES
+  const lines = [
+    `# ${AUTO_MEM_DISPLAY_NAME}`,
+    `Memory directory: \`${autoDir}\``,
+  ]
+  if (coworkExtraGuidelines && coworkExtraGuidelines.trim().length > 0) {
+    lines.push('', coworkExtraGuidelines)
+  }
+  const searchSection = buildSearchingPastContextSection(autoDir)
+  if (searchSection.length > 0) lines.push('', ...searchSection)
+  return lines.join('\n')
 }

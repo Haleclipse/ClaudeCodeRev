@@ -55,7 +55,11 @@ import {
   systemPromptSection,
   resolveSystemPromptSections,
 } from './systemPromptSections.js'
-import { loadMemoryPrompt } from '../memdir/memdir.js'
+import {
+  buildStaticMemoryPrompt,
+  loadDynamicMemoryPrompt,
+  loadMemoryPrompt,
+} from '../memdir/memdir.js'
 import { isUndercover } from '../utils/undercover.js'
 import {
   isBashToolEnabled,
@@ -464,8 +468,9 @@ export async function getSystemPrompt(
     systemPromptSection('session_guidance', () =>
       getSessionSpecificGuidanceSection(enabledTools, skillToolCommands),
     ),
-    // excludeDynamicSections: per-user sections move to the first user
-    // message (getExcludedDynamicSectionsContent).
+    // excludeDynamicSections: the per-machine parts move to the first user
+    // message (getExcludedDynamicSectionsContent); the memory instructions
+    // without the directory and the model-only env info stay here.
     ...(opts?.excludeDynamicSections
       ? []
       : [systemPromptSection('memory', () => loadMemoryPrompt())]),
@@ -473,7 +478,11 @@ export async function getSystemPrompt(
       getAntModelOverrideSection(),
     ),
     ...(opts?.excludeDynamicSections
-      ? []
+      ? [
+          systemPromptSection('env_info_static', () =>
+            computeStaticEnvInfo(model),
+          ),
+        ]
       : [
           systemPromptSection('env_info_simple', () =>
             computeSimpleEnvInfo(model, additionalWorkingDirectories),
@@ -528,6 +537,7 @@ export async function getSystemPrompt(
     getActionsSection(),
     getUsingYourToolsSection(enabledTools),
     getSimpleToneAndStyleSection(),
+    ...(opts?.excludeDynamicSections ? [buildStaticMemoryPrompt()] : []),
     // === BOUNDARY MARKER - DO NOT MOVE OR REMOVE ===
     ...(shouldUseGlobalCacheScope() ? [SYSTEM_PROMPT_DYNAMIC_BOUNDARY] : []),
     // --- Dynamic content (registry-managed) ---
@@ -536,16 +546,15 @@ export async function getSystemPrompt(
 }
 
 /**
- * The per-user sections that getSystemPrompt leaves out under
+ * The per-machine sections that getSystemPrompt leaves out under
  * excludeDynamicSections (env info, memory), keyed by their "# " heading.
  */
 export async function getExcludedDynamicSectionsContent(
-  model: string,
   additionalWorkingDirectories?: string[],
 ): Promise<Record<string, string>> {
   const [envInfo, memory] = await Promise.all([
-    computeSimpleEnvInfo(model, additionalWorkingDirectories),
-    loadMemoryPrompt(),
+    computeDynamicEnvInfo(additionalWorkingDirectories),
+    loadDynamicMemoryPrompt(),
   ])
   const sections: Record<string, string> = {}
   if (envInfo) {
@@ -667,6 +676,57 @@ export async function computeSimpleEnvInfo(
     process.env.USER_TYPE === 'ant' && isUndercover()
       ? null
       : `Fast mode for Claude Code uses Claude Opus 4.6 with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is only available on Opus 4.6.`,
+  ].filter(item => item !== null)
+
+  return [
+    `# Environment`,
+    `You have been invoked in the following environment: `,
+    ...prependBullets(envItems),
+  ].join(`\n`)
+}
+
+// The model half of computeSimpleEnvInfo (nothing about the machine), for the
+// system prompt under excludeDynamicSections
+function computeStaticEnvInfo(modelId: string): string {
+  const marketingName = getMarketingNameForModel(modelId)
+  const cutoff = getKnowledgeCutoff(modelId)
+  const items = [
+    marketingName
+      ? `You are powered by the model named ${marketingName}. The exact model ID is ${modelId}.`
+      : `You are powered by the model ${modelId}.`,
+    cutoff ? `Assistant knowledge cutoff is ${cutoff}.` : null,
+    `The most recent Claude model family is Claude 4.X. Model IDs — Opus 4.7: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.opus}', Sonnet 4.6: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.sonnet}', Haiku 4.5: '${CLAUDE_4_5_OR_4_6_MODEL_IDS.haiku}'. When building AI applications, default to the latest and most capable Claude models.`,
+    `Claude Code is available as a CLI in the terminal, desktop app (Mac/Windows), web app (claude.ai/code), and IDE extensions (VS Code, JetBrains).`,
+    `Fast mode for Claude Code uses Claude Opus 4.6 with faster output (it does not downgrade to a smaller model). It can be toggled with /fast and is only available on Opus 4.6.`,
+  ].filter(item => item !== null)
+
+  return [`# Environment`, ...prependBullets(items)].join(`\n`)
+}
+
+// The machine half of computeSimpleEnvInfo, for the first user message under
+// excludeDynamicSections
+async function computeDynamicEnvInfo(
+  additionalWorkingDirectories?: string[],
+): Promise<string> {
+  const [isGit, unameSR] = await Promise.all([getIsGit(), getUnameSR()])
+  const cwd = getCwd()
+  const isWorktree = getCurrentWorktreeSession() !== null
+
+  const envItems = [
+    `Primary working directory: ${cwd}`,
+    isWorktree
+      ? `This is a git worktree — an isolated copy of the repository. Run all commands from this directory. Do NOT \`cd\` to the original repository root.`
+      : null,
+    [`Is a git repository: ${isGit}`],
+    additionalWorkingDirectories && additionalWorkingDirectories.length > 0
+      ? `Additional working directories:`
+      : null,
+    additionalWorkingDirectories && additionalWorkingDirectories.length > 0
+      ? additionalWorkingDirectories
+      : null,
+    `Platform: ${env.platform}`,
+    getShellInfoLine(),
+    `OS Version: ${unameSR}`,
   ].filter(item => item !== null)
 
   return [

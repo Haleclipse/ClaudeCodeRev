@@ -86,10 +86,7 @@ export async function fetchSystemPromptParts({
         ? Promise.resolve({})
         : getSystemContext(cacheBreakerPhrase),
       excludeDynamicSections && customSystemPrompt === undefined
-        ? getExcludedDynamicSectionsContent(
-            mainLoopModel,
-            additionalWorkingDirectories,
-          )
+        ? getExcludedDynamicSectionsContent(additionalWorkingDirectories)
         : Promise.resolve({}),
     ])
   if (excludeDynamicSections) {

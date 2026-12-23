@@ -278,7 +278,6 @@ function extractSectionName(content: string): string {
 
 async function countSystemTokens(
   effectiveSystemPrompt: readonly string[],
-  model: string,
   /** excludeDynamicSections without a custom system prompt: the dynamic
    * sections and system context are sent as the first user message */
   redirectDynamicSections?: boolean,
@@ -307,7 +306,7 @@ async function countSystemTokens(
 
   let redirectedContextTokens = 0
   if (redirectDynamicSections) {
-    const excludedSections = await getExcludedDynamicSectionsContent(model)
+    const excludedSections = await getExcludedDynamicSectionsContent()
     const redirectedContent = [
       ...Object.values(systemContext),
       ...Object.values(excludedSections),
@@ -1013,7 +1012,6 @@ export async function analyzeContextUsage(
   ] = await Promise.all([
     countSystemTokens(
       effectiveSystemPrompt,
-      runtimeModel,
       excludeDynamicSections &&
         toolUseContext?.options.customSystemPrompt === undefined,
     ),
