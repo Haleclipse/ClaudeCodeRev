@@ -666,12 +666,12 @@ export function getMcpServerConnectionBatchSize(): number {
   return parsed > 0 ? parsed : 3
 }
 
-function getRemoteMcpServerConnectionBatchSize(): number {
+export function getRemoteMcpServerConnectionBatchSize(): number {
   const parsed = parseInt(process.env.MCP_REMOTE_SERVER_CONNECTION_BATCH_SIZE || '', 10)
   return parsed > 0 ? parsed : 20
 }
 
-function isLocalMcpServer(config: ScopedMcpServerConfig): boolean {
+export function isLocalMcpServer(config: ScopedMcpServerConfig): boolean {
   return !config.type || config.type === 'stdio' || config.type === 'sdk'
 }
 
