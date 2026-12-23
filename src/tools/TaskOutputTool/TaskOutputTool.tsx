@@ -1,5 +1,6 @@
 import React from 'react'
 import { z } from 'zod/v4'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js'
 import { FallbackToolUseRejectedMessage } from '../../components/FallbackToolUseRejectedMessage.js'
@@ -449,7 +450,7 @@ function TaskOutputResultDisplay({
   if (!result.task) {
     return (
       <MessageResponse>
-        <Text dimColor>No task output available</Text>
+        <EmptyState>No task output available</EmptyState>
       </MessageResponse>
     )
   }

@@ -1,4 +1,5 @@
 import React from 'react'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { Text } from '../../ink.js'
 import { truncate } from '../../utils/format.js'
@@ -57,7 +58,7 @@ export function renderListResultMessage(output: ListOutput): React.ReactNode {
   if (output.jobs.length === 0) {
     return (
       <MessageResponse>
-        <Text dimColor>No scheduled jobs</Text>
+        <EmptyState>No scheduled jobs</EmptyState>
       </MessageResponse>
     )
   }

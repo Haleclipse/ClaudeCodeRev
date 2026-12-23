@@ -1,7 +1,7 @@
 import * as React from 'react'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { OutputLine } from '../../components/shell/OutputLine.js'
-import { Text } from '../../ink.js'
 import type { ToolProgressData } from '../../Tool.js'
 import type { ProgressMessage } from '../../types/message.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -23,7 +23,7 @@ export function renderToolResultMessage(
   if (!output || output.length === 0) {
     return (
       <MessageResponse height={1}>
-        <Text dimColor>(No resources found)</Text>
+        <EmptyState>(No resources found)</EmptyState>
       </MessageResponse>
     )
   }
