@@ -52,7 +52,7 @@ export type SessionsV2ClientCallbacks = {
 
 type ClientState = 'idle' | 'connecting' | 'connected' | 'closed'
 
-function isControlMessage(message: SessionsMessage): boolean {
+function isControlMessage(message: any): boolean {
   return (
     message.type === 'control_request' ||
     message.type === 'control_response' ||
@@ -241,7 +241,7 @@ export class SessionsV2Client {
         // Control messages are only taken from the worker
         if (isControlMessage(event.payload) && event.source !== 'worker') {
           logForDebugging(
-            `[SessionsV2Client] Dropping ${event.payload.type} from source=${event.source}`,
+            `[SessionsV2Client] Dropping ${(event.payload as { type: string }).type} from source=${event.source}`,
           )
           return
         }
