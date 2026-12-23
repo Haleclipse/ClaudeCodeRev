@@ -13,12 +13,14 @@ import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import {
   getMacOSPlistPaths,
+  isWslEnvironment,
   MDM_SUBPROCESS_TIMEOUT_MS,
   PLUTIL_ARGS_PREFIX,
   PLUTIL_PATH,
   WINDOWS_REGISTRY_KEY_PATH_HKCU,
   WINDOWS_REGISTRY_KEY_PATH_HKLM,
   WINDOWS_REGISTRY_VALUE_NAME,
+  WSL_REG_EXE_PATH,
 } from './constants.js'
 
 export type RawReadResult = {
@@ -50,6 +52,7 @@ function execFilePromise(
  * Fire fresh subprocess reads for MDM settings and return raw stdout.
  * On macOS: spawns plutil for each plist path in parallel, picks first winner.
  * On Windows: spawns reg query for HKLM and HKCU in parallel.
+ * On WSL: the same reg query through the Windows reg.exe.
  * On Linux: returns empty (no MDM equivalent).
  */
 export function fireRawRead(): Promise<RawReadResult> {
@@ -99,6 +102,28 @@ export function fireRawRead(): Promise<RawReadResult> {
           WINDOWS_REGISTRY_VALUE_NAME,
         ]),
         execFilePromise(regExe, [
+          'query',
+          WINDOWS_REGISTRY_KEY_PATH_HKCU,
+          '/v',
+          WINDOWS_REGISTRY_VALUE_NAME,
+        ]),
+      ])
+      return {
+        plistStdouts: null,
+        hklmStdout: hklm.code === 0 ? hklm.stdout : null,
+        hkcuStdout: hkcu.code === 0 ? hkcu.stdout : null,
+      }
+    }
+
+    if (isWslEnvironment()) {
+      const [hklm, hkcu] = await Promise.all([
+        execFilePromise(WSL_REG_EXE_PATH, [
+          'query',
+          WINDOWS_REGISTRY_KEY_PATH_HKLM,
+          '/v',
+          WINDOWS_REGISTRY_VALUE_NAME,
+        ]),
+        execFilePromise(WSL_REG_EXE_PATH, [
           'query',
           WINDOWS_REGISTRY_KEY_PATH_HKCU,
           '/v',

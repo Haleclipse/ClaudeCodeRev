@@ -358,6 +358,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
           'Fraction of the context window (in characters) reserved for the skill listing sent to Claude (default: 0.01 = 1%). ' +
             'When the listing exceeds this, descriptions are shortened to fit. Raise to opt in to higher per-turn context cost.',
         ),
+      wslInheritsWindowsSettings: z
+        .boolean()
+        .optional()
+        .describe(
+          'When set to true in either admin-only Windows source — the HKLM SOFTWARE/Policies/ClaudeCode registry key or C:/Program Files/ClaudeCode/managed-settings.json — WSL reads managed settings from the full Windows policy chain (HKLM, C:/Program Files/ClaudeCode via DrvFs, HKCU) in addition to /etc/claude-code. Windows sources take priority. The flag is also required in HKCU itself for HKCU policy to apply on WSL (double opt-in: admin enables the chain, user confirms HKCU). On native Windows the flag has no effect.',
+        ),
       env: EnvironmentVariablesSchema()
         .optional()
         .describe('Environment variables to set for Claude Code sessions'),

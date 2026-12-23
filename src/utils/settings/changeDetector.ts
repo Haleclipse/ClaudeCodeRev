@@ -19,6 +19,8 @@ import { getManagedSettingsDropInDir } from './managedPath.js'
 import {
   getHkcuSettings,
   getMdmSettings,
+  getWindowsManagedSettingsFingerprint,
+  getWslInheritsWindowsSettings,
   refreshMdmSettings,
   setMdmSettingsCache,
 } from './mdm/settings.js'
@@ -293,6 +295,8 @@ export function createSettingsChangeDetector(
     lastMdmSnapshot = jsonStringify({
       mdm: initial.settings,
       hkcu: initialHkcu.settings,
+      wslInherits: getWslInheritsWindowsSettings(),
+      wslWindowsFile: getWindowsManagedSettingsFingerprint(),
     })
 
     mdmPollTimer = setInterval(() => {
@@ -300,18 +304,24 @@ export function createSettingsChangeDetector(
 
       void (async () => {
         try {
-          const { mdm: current, hkcu: currentHkcu } = await refreshMdmSettings()
+          const {
+            mdm: current,
+            hkcu: currentHkcu,
+            wslInherits,
+          } = await refreshMdmSettings()
           if (disposed) return
 
+          // Update the cache so sync readers pick up new values
+          setMdmSettingsCache(current, currentHkcu, wslInherits)
           const currentSnapshot = jsonStringify({
             mdm: current.settings,
             hkcu: currentHkcu.settings,
+            wslInherits,
+            wslWindowsFile: getWindowsManagedSettingsFingerprint(),
           })
 
           if (currentSnapshot !== lastMdmSnapshot) {
             lastMdmSnapshot = currentSnapshot
-            // Update the cache so sync readers pick up new values
-            setMdmSettingsCache(current, currentHkcu)
             logForDebugging('Detected MDM settings change via poll')
             fanOut('policySettings')
           }

@@ -33,11 +33,13 @@ import {
   type SettingSource,
 } from './constants.js'
 import { markInternalWrite } from './internalWrites.js'
+import { getManagedFilePath } from './managedPath.js'
+import { WSL_MANAGED_SETTINGS_DIR } from './mdm/constants.js'
 import {
-  getManagedFilePath,
-  getManagedSettingsDropInDir,
-} from './managedPath.js'
-import { getHkcuSettings, getMdmSettings } from './mdm/settings.js'
+  getHkcuSettings,
+  getMdmSettings,
+  getWslInheritsWindowsSettings,
+} from './mdm/settings.js'
 import {
   getCachedParsedFile,
   getCachedSettingsForSource,
@@ -75,9 +77,30 @@ function getManagedSettingsFilePath(): string {
  * independent policy fragments (e.g. 10-otel.json, 20-security.json) without
  * coordinating edits to a single admin-owned file.
  *
+ * On WSL with wslInheritsWindowsSettings, the Windows directory is read first
+ * and used alone when it holds any settings; otherwise /etc/claude-code is
+ * used, with both directories' errors.
+ *
  * Exported for testing.
  */
 export function loadManagedFileSettings(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  if (getPlatform() === 'wsl' && getWslInheritsWindowsSettings()) {
+    const windows = loadManagedFileSettingsFromDir(WSL_MANAGED_SETTINGS_DIR)
+    if (windows.settings) return windows
+    const local = loadManagedFileSettingsFromDir(getManagedFilePath())
+    return {
+      settings: local.settings,
+      errors: [...windows.errors, ...local.errors],
+    }
+  }
+  return loadManagedFileSettingsFromDir(getManagedFilePath())
+}
+
+// managed-settings.json merged with managed-settings.d/*.json in one directory
+function loadManagedFileSettingsFromDir(dir: string): {
   settings: SettingsJson | null
   errors: ValidationError[]
 } {
@@ -86,7 +109,7 @@ export function loadManagedFileSettings(): {
   let found = false
 
   const { settings, errors: baseErrors } = parseSettingsFile(
-    getManagedSettingsFilePath(),
+    join(dir, 'managed-settings.json'),
   )
   errors.push(...baseErrors)
   if (settings && Object.keys(settings).length > 0) {
@@ -94,7 +117,7 @@ export function loadManagedFileSettings(): {
     found = true
   }
 
-  const dropInDir = getManagedSettingsDropInDir()
+  const dropInDir = join(dir, 'managed-settings.d')
   try {
     const entries = getFsImplementation()
       .readdirSync(dropInDir)
@@ -123,36 +146,59 @@ export function loadManagedFileSettings(): {
     }
   }
 
-  return { settings: found ? merged : null, errors }
+  // The inherit flag alone does not count as settings
+  const { wslInheritsWindowsSettings: _, ...rest } = merged
+  return {
+    settings: found && Object.keys(rest).length > 0 ? merged : null,
+    errors,
+  }
 }
 
 /**
  * Check which file-based managed settings sources are present.
  * Used by /status to show "(file)", "(drop-ins)", or "(file + drop-ins)".
+ * On WSL with wslInheritsWindowsSettings, the Windows directory is checked
+ * first; the first directory with content wins.
  */
 export function getManagedFileSettingsPresence(): {
   hasBase: boolean
   hasDropIns: boolean
 } {
-  const { settings: base } = parseSettingsFile(getManagedSettingsFilePath())
-  const hasBase = !!base && Object.keys(base).length > 0
-
-  let hasDropIns = false
-  const dropInDir = getManagedSettingsDropInDir()
-  try {
-    hasDropIns = getFsImplementation()
-      .readdirSync(dropInDir)
-      .some(
-        d =>
-          (d.isFile() || d.isSymbolicLink()) &&
-          d.name.endsWith('.json') &&
-          !d.name.startsWith('.'),
-      )
-  } catch {
-    // dir doesn't exist
+  const dirs = [getManagedFilePath()]
+  if (getPlatform() === 'wsl' && getWslInheritsWindowsSettings()) {
+    dirs.unshift(WSL_MANAGED_SETTINGS_DIR)
   }
+  for (const dir of dirs) {
+    const { settings: base } = parseSettingsFile(
+      join(dir, 'managed-settings.json'),
+    )
+    const { wslInheritsWindowsSettings: _, ...baseRest } = base ?? {}
+    const hasBase = Object.keys(baseRest).length > 0
 
-  return { hasBase, hasDropIns }
+    let hasDropIns = false
+    try {
+      const dropInDir = join(dir, 'managed-settings.d')
+      hasDropIns = getFsImplementation()
+        .readdirSync(dropInDir)
+        .some(d => {
+          if (
+            !(d.isFile() || d.isSymbolicLink()) ||
+            !d.name.endsWith('.json') ||
+            d.name.startsWith('.')
+          ) {
+            return false
+          }
+          const { settings } = parseSettingsFile(join(dropInDir, d.name))
+          const { wslInheritsWindowsSettings: _, ...rest } = settings ?? {}
+          return Object.keys(rest).length > 0
+        })
+    } catch {
+      // dir doesn't exist
+    }
+
+    if (hasBase || hasDropIns) return { hasBase, hasDropIns }
+  }
+  return { hasBase: false, hasDropIns: false }
 }
 
 /**

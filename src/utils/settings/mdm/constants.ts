@@ -5,7 +5,7 @@
  * Both mdmRawRead.ts and mdmSettings.ts import from here to avoid duplication.
  */
 
-import { homedir, userInfo } from 'os'
+import { homedir, release, userInfo } from 'os'
 import { join } from 'path'
 
 /** macOS preference domain for Claude Code MDM profiles. */
@@ -36,6 +36,17 @@ export const PLUTIL_ARGS_PREFIX = ['-convert', 'json', '-o', '-', '--'] as const
 
 /** Subprocess timeout in milliseconds. */
 export const MDM_SUBPROCESS_TIMEOUT_MS = 5000
+
+/** reg.exe as seen from WSL, for reading the Windows registry. */
+export const WSL_REG_EXE_PATH = '/mnt/c/Windows/System32/reg.exe'
+
+/** The Windows managed settings directory as seen from WSL. */
+export const WSL_MANAGED_SETTINGS_DIR = '/mnt/c/Program Files/ClaudeCode'
+
+/** Whether this process runs under WSL (a Microsoft Linux kernel). */
+export function isWslEnvironment(): boolean {
+  return process.platform === 'linux' && /microsoft|wsl/i.test(release())
+}
 
 /**
  * Build the list of macOS plist paths in priority order (highest first).

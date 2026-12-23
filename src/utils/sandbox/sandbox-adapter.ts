@@ -35,6 +35,7 @@ import { getPlatform, type Platform } from '../platform.js'
 import { settingsChangeDetector } from '../settings/changeDetector.js'
 import { SETTING_SOURCES, type SettingSource } from '../settings/constants.js'
 import { getManagedSettingsDropInDir } from '../settings/managedPath.js'
+import { WSL_MANAGED_SETTINGS_DIR } from '../settings/mdm/constants.js'
 import {
   getSettings_DEPRECATED,
   getSettingsFilePathForSource,
@@ -238,6 +239,11 @@ export function convertToSandboxRuntimeConfig(
   ).filter((p): p is string => p !== undefined)
   denyWrite.push(...settingsPaths)
   denyWrite.push(getManagedSettingsDropInDir())
+  // On WSL, also the Windows managed settings it may inherit
+  if (getPlatform() === 'wsl') {
+    denyWrite.push(join(WSL_MANAGED_SETTINGS_DIR, 'managed-settings.json'))
+    denyWrite.push(join(WSL_MANAGED_SETTINGS_DIR, 'managed-settings.d'))
+  }
 
   // Also block settings files in the current working directory if it differs from original
   // This handles the case where the user has cd'd to a different directory
