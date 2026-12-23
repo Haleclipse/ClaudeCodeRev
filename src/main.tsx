@@ -1648,6 +1648,14 @@ async function run(): Promise<CommanderCommand> {
     )
     .addOption(
       new Option(
+        '--plan-mode-instructions <instructions>',
+        'Custom workflow body for plan mode. Replaces the default code-implementation phases in the plan-mode system reminder; the read-only enforcement preamble and ExitPlanMode protocol footer are always kept.',
+      )
+        .argParser(String)
+        .hideHelp(),
+    )
+    .addOption(
+      new Option(
         '--exclude-dynamic-system-prompt-sections',
         'Move per-machine sections (cwd, env info, memory paths, git status) from the system prompt into the first user message. Improves cross-user prompt-cache reuse. Only applies with the default system prompt (ignored with --system-prompt).',
       ).default(false),
@@ -2830,6 +2838,12 @@ async function run(): Promise<CommanderCommand> {
         )
       }
 
+      if (options.planModeInstructions && !isNonInteractiveSession) {
+        return cliError(
+          `Error: --plan-mode-instructions can only be used with --print mode.`,
+        )
+      }
+
       const effectivePrompt = prompt || ''
       let inputPrompt = await getInputPrompt(
         effectivePrompt,
@@ -3862,6 +3876,7 @@ async function run(): Promise<CommanderCommand> {
               : undefined,
             systemPrompt,
             appendSystemPrompt,
+            planModeInstructions: options.planModeInstructions,
             appendSubagentSystemPrompt: undefined,
             excludeDynamicSections:
               options.excludeDynamicSystemPromptSections || undefined,
