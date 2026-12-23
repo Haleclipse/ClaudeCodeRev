@@ -1,11 +1,12 @@
 import React from 'react'
-import { Box, color, Link, Text, useTheme } from '../../ink.js'
+import { Box, color, Text, useTheme } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { CommandResultDisplay } from '../../types/command.js'
 import type { SandboxDependencyCheck } from '../../utils/sandbox/sandbox-adapter.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
 import { Select } from '../CustomSelect/select.js'
+import { DocsLink } from '../design-system/DocsLink.js'
 import { Pane } from '../design-system/Pane.js'
 import { Tab, Tabs, useTabHeaderFocus } from '../design-system/Tabs.js'
 import { SandboxConfigTab } from './SandboxConfigTab.js'
@@ -199,12 +200,7 @@ function SandboxModeTab({
           run outside of the sandbox fallback to regular permissions. Explicit
           ask/deny rules are always respected.
         </Text>
-        <Text dimColor>
-          Learn more:{' '}
-          <Link url="https://code.claude.com/docs/en/sandboxing">
-            code.claude.com/docs/en/sandboxing
-          </Link>
-        </Text>
+        <DocsLink url="https://code.claude.com/docs/en/sandboxing" />
       </Box>
     </Box>
   )

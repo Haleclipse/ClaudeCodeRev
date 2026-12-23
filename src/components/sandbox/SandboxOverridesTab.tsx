@@ -1,8 +1,9 @@
 import React from 'react'
-import { Box, color, Link, Text, useTheme } from '../../ink.js'
+import { Box, color, Text, useTheme } from '../../ink.js'
 import type { CommandResultDisplay } from '../../types/command.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { Select } from '../CustomSelect/select.js'
+import { DocsLink } from '../design-system/DocsLink.js'
 import { useTabHeaderFocus } from '../design-system/Tabs.js'
 
 type Props = {
@@ -127,12 +128,7 @@ function OverridesSelect({
           All bash commands invoked by the model must run in the sandbox unless
           they are explicitly listed in excludedCommands.
         </Text>
-        <Text dimColor>
-          Learn more:{' '}
-          <Link url="https://code.claude.com/docs/en/sandboxing#configure-sandboxing">
-            code.claude.com/docs/en/sandboxing#configure-sandboxing
-          </Link>
-        </Text>
+        <DocsLink url="https://code.claude.com/docs/en/sandboxing#configure-sandboxing" />
       </Box>
     </Box>
   )

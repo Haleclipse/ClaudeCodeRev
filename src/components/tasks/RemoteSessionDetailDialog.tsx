@@ -25,6 +25,7 @@ import { plural } from '../../utils/stringUtils.js'
 import { teleportResumeCodeSession } from '../../utils/teleport.js'
 import { Select } from '../CustomSelect/select.js'
 import { Byline } from '../design-system/Byline.js'
+import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
@@ -164,25 +165,18 @@ function UltraplanSessionDetail({
           <Text dimColor>
             This will terminate the Claude Code on the web session.
           </Text>
-          <Select
-            options={[
-              {
-                label:
-                  phase === 'plan_ready'
-                    ? 'Terminate session and discard plan'
-                    : 'Terminate session',
-                value: 'stop' as const,
-              },
-              { label: 'Back', value: 'back' as const },
-            ]}
-            onChange={v => {
-              if (v === 'stop') {
-                onKill?.()
-                goBackOrClose()
-              } else {
-                setConfirmingStop(false)
-              }
+          <ConfirmSelect
+            confirmLabel={
+              phase === 'plan_ready'
+                ? 'Terminate session and discard plan'
+                : 'Terminate session'
+            }
+            cancelLabel="Back"
+            onConfirm={() => {
+              onKill?.()
+              goBackOrClose()
             }}
+            onCancel={() => setConfirmingStop(false)}
           />
         </Box>
       </Dialog>

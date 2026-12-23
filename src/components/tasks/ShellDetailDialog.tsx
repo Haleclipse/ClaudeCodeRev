@@ -21,6 +21,7 @@ import { tailFile } from '../../utils/fsOperations.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Table } from '../design-system/Table.js'
 
@@ -205,7 +206,7 @@ function ShellOutputContent({
   const { content, bytesTotal } = use(outputPromise)
 
   if (!content) {
-    return <Text dimColor>No output available</Text>
+    return <EmptyState>No output available</EmptyState>
   }
 
   // Find last 10 line boundaries via lastIndexOf

@@ -53,6 +53,7 @@ import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import { count } from '../../utils/array.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { AsyncAgentDetailDialog } from './AsyncAgentDetailDialog.js'
 import { BackgroundTask as BackgroundTaskComponent } from './BackgroundTask.js'
@@ -712,7 +713,7 @@ export function BackgroundTasksDialog({
         inputGuide={renderInputGuide}
       >
         {allSelectableItems.length === 0 ? (
-          <Text dimColor>No tasks currently running</Text>
+          <EmptyState>No tasks currently running</EmptyState>
         ) : (
           <Box flexDirection="column">
             {teammateTasks.length > 0 && (
