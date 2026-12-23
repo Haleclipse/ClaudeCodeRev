@@ -604,6 +604,8 @@ export async function* runAgent({
     agentId,
     agentDefinition.agentType,
     agentAbortController.signal,
+    undefined,
+    toolUseContext.getAppState,
   )) {
     if (
       hookResult.additionalContexts &&
