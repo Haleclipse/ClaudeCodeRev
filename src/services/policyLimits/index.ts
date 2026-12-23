@@ -586,7 +586,7 @@ function getRestrictionsFromCache():
 }
 
 // Starts the initial load if none has started and the user is eligible
-export function loadPolicyLimitsIfNeeded(): void {
+export function maybeLoadPolicyLimitsAfterGrowthBookInit(): void {
   if (loadingCompletePromise !== null || !isPolicyLimitsEligible()) return
   void loadPolicyLimits()
 }

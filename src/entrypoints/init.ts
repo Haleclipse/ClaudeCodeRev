@@ -15,7 +15,7 @@ import { populateOAuthAccountInfoIfNeeded } from '../services/oauth/client.js'
 import {
   initializePolicyLimitsLoadingPromise,
   isPolicyLimitsEligible,
-  loadPolicyLimitsIfNeeded,
+  maybeLoadPolicyLimitsAfterGrowthBookInit,
 } from '../services/policyLimits/index.js'
 import {
   initializeRemoteManagedSettingsLoadingPromise,
@@ -112,7 +112,7 @@ export const init = memoize(async (): Promise<void> => {
       gb.onGrowthBookRefresh(() => {
         void fp.reinitialize1PEventLoggingIfConfigChanged()
         // The eligibility gate may have turned on with this refresh
-        loadPolicyLimitsIfNeeded()
+        maybeLoadPolicyLimitsAfterGrowthBookInit()
       })
     })
     profileCheckpoint('init_after_1p_event_logging')
