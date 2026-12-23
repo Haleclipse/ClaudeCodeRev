@@ -400,7 +400,10 @@ export function Doctor({ onDone }: Props): React.ReactNode {
               {diagnostic.hasUpdatePermissions ? 'Yes' : 'No (requires sudo)'}
             </Tree.Node>
           )}
-          <Tree.Node>Auto-update channel: {autoUpdatesChannel}</Tree.Node>
+          <Tree.Node>
+            Auto-update channel:{' '}
+            {autoUpdatesChannel === 'rc' ? 'slow' : autoUpdatesChannel}
+          </Tree.Node>
           <Suspense
             fallback={<Tree.Node dimColor>Checking for updates…</Tree.Node>}
           >
