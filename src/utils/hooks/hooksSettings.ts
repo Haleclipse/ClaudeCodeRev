@@ -45,6 +45,8 @@ export function getHookDisplayText(
       return hook.prompt
     case 'http':
       return hook.url
+    case 'mcp_tool':
+      return `${hook.server}/${hook.tool}`
     case 'callback':
       return 'callback'
     case 'function':

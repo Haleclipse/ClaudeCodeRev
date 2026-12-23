@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import React, { useContext, useEffect, useEffectEvent, useState } from 'react'
+import { setMcpClientsAccessor } from '../bootstrap/state.js'
 import { MailboxProvider } from '../context/mailbox.js'
 import { useSettingsChange } from '../hooks/useSettingsChange.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -52,6 +53,13 @@ export function AppStateProvider({
       onChangeAppState,
     ),
   )
+
+  // mcp_tool hooks running without a tool use context read the connected
+  // MCP clients through this accessor
+  useEffect(() => {
+    setMcpClientsAccessor(() => store.getState().mcp.clients)
+    return () => setMcpClientsAccessor(undefined)
+  }, [store])
 
   // Check on mount if bypass mode should be disabled
   // This handles the race condition where remote settings load BEFORE this component mounts,
