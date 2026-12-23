@@ -570,6 +570,18 @@ export function getAssistantMessageFromError(
       if (typeof message === 'string') innerMessage = message
     } catch {}
     const detail = innerMessage || stripped
+    // With an overage-disabled reason, the server's message stands on its own
+    if (
+      shouldProcess &&
+      error.headers?.get?.(
+        'anthropic-ratelimit-unified-overage-disabled-reason',
+      )
+    ) {
+      return createAssistantAPIErrorMessage({
+        content: detail,
+        error: 'rate_limit',
+      })
+    }
     const label = shouldProcess
       ? 'Server is temporarily limiting requests (not your usage limit)'
       : 'Request rejected (429)'
