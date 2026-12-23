@@ -474,7 +474,7 @@ export function useReplBridge(
           tags: outboundOnly ? ['ccr-mirror'] : undefined,
           getToolPermissionContext: () =>
             store.getState().toolPermissionContext,
-          onInboundMessage: handleInboundMessage,
+          onInboundMessage: msg => handleInboundMessage(msg, undefined),
           onPermissionResponse: handlePermissionResponse,
           onInterrupt() {
             // A remote interrupt also cancels any pending /loop wakeup.
@@ -775,7 +775,11 @@ export function useReplBridge(
 // disk write before we enqueue with the @path prefix. Caller doesn't
 // await — messages with attachments just land in the queue slightly
 // later, which is fine (web messages aren't rapid-fire).
-async function handleInboundMessage(msg: SDKMessage): Promise<void> {
+async function handleInboundMessage(
+  msg: SDKMessage,
+  // Not read
+  _peerFrom: string | undefined,
+): Promise<void> {
   try {
     const fields = extractInboundMessageFields(msg)
     if (!fields) return
