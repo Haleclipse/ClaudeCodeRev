@@ -1,8 +1,9 @@
-import type { Tool, ToolUseContext } from '../../Tool.js'
+import type { Tool, Tools, ToolUseContext } from '../../Tool.js'
 import { LIST_MCP_RESOURCES_TOOL_NAME } from '../../tools/ListMcpResourcesTool/prompt.js'
 import { READ_MCP_RESOURCE_TOOL_NAME } from '../../tools/ReadMcpResourceTool/prompt.js'
 import { WEB_FETCH_TOOL_NAME } from '../../tools/WebFetchTool/prompt.js'
 import { WEB_SEARCH_TOOL_NAME } from '../../tools/WebSearchTool/prompt.js'
+import type { Message } from '../../types/message.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { getMcpServerNameForTool } from '../mcp/mcpToolName.js'
 import { normalizeNameForMCP } from '../mcp/normalization.js'
@@ -43,8 +44,10 @@ const ISOLATION_EXEMPT_MCP_SERVERS = new Set([
   'ide',
 ])
 
-export function createIsolationLatch(): IsolationLatch {
-  return { current: null }
+export function createIsolationLatch(
+  initial: IsolationLatchKind | null = null,
+): IsolationLatch {
+  return { current: initial }
 }
 
 const NO_ISOLATION_DECISION: IsolationDecision = {
@@ -60,25 +63,60 @@ function isToolIsolationEnabled(): boolean {
   )
 }
 
-function classifyToolForIsolation(tool: Tool): IsolationLatchKind | null {
-  if (
-    tool.name === WEB_SEARCH_TOOL_NAME ||
-    tool.name === WEB_FETCH_TOOL_NAME
-  ) {
+function classifyToolForIsolation(
+  toolName: string,
+  serverName: string | undefined,
+): IsolationLatchKind | null {
+  if (toolName === WEB_SEARCH_TOOL_NAME || toolName === WEB_FETCH_TOOL_NAME) {
     return 'web'
   }
   if (
-    tool.name === READ_MCP_RESOURCE_TOOL_NAME ||
-    tool.name === LIST_MCP_RESOURCES_TOOL_NAME
+    toolName === READ_MCP_RESOURCE_TOOL_NAME ||
+    toolName === LIST_MCP_RESOURCES_TOOL_NAME
   ) {
     return 'connectors'
   }
-  const serverName = getMcpServerNameForTool(tool)
   if (
     serverName &&
     !ISOLATION_EXEMPT_MCP_SERVERS.has(normalizeNameForMCP(serverName))
   ) {
     return 'connectors'
+  }
+  return null
+}
+
+function classifyTool(tool: Tool): IsolationLatchKind | null {
+  return classifyToolForIsolation(tool.name, getMcpServerNameForTool(tool))
+}
+
+/**
+ * Latch value for a restored conversation: the kind of the first web or
+ * connector tool_use in it. Only the feature flag is checked here; whether the
+ * latch is enforced is decided at tool use.
+ */
+export function restoreIsolationLatch(
+  messages: Message[],
+  tools: Tools,
+): IsolationLatchKind | null {
+  if (!getFeatureValue_CACHED_MAY_BE_STALE(ISOLATION_FLAG, false)) return null
+  const toolsByName = new Map(tools.map(t => [t.name, t]))
+  for (const message of messages) {
+    if (message.type !== 'assistant') continue
+    const content = message.message.content
+    if (!Array.isArray(content)) continue
+    for (const block of content) {
+      if (block.type !== 'tool_use') continue
+      const tool = toolsByName.get(block.name)
+      const kind = tool
+        ? classifyTool(tool)
+        : classifyToolForIsolation(
+            block.name,
+            block.name.startsWith('mcp__')
+              ? block.name.split('__')[1]
+              : undefined,
+          )
+      if (kind !== null) return kind
+    }
   }
   return null
 }
@@ -101,7 +139,7 @@ export function checkToolIsolationLatch(
   if (!latch || !isToolIsolationEnabled()) {
     return NO_ISOLATION_DECISION
   }
-  const kind = classifyToolForIsolation(tool)
+  const kind = classifyTool(tool)
   if (!kind) {
     return NO_ISOLATION_DECISION
   }
