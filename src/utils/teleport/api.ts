@@ -405,7 +405,7 @@ export type RemoteMessageContent =
   | Array<{ type: string; [key: string]: unknown }>
 
 /** Outcome of sending an event: a failure carries a readable reason */
-export type SendEventResult = { ok: true } | { ok: false; reason: string }
+export type SendEventResult = { ok: boolean; reason?: string }
 
 /**
  * Sends a user message event to an existing remote session via the Sessions API
