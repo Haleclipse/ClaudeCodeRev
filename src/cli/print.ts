@@ -6625,3 +6625,5 @@ function getSessionCrashMetadata(error: unknown): {
       causeName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   }
 }
+
+export { runHeadlessStreaming as _runHeadlessStreamingForTesting }
