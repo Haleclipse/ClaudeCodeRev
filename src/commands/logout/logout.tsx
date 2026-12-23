@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { setOauthTokenFromFd } from '../../bootstrap/state.js'
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js'
 import { getUserContext } from '../../context.js'
 import { Text } from '../../ink.js'
@@ -12,6 +13,7 @@ import { clearPolicyLimitsCache } from '../../services/policyLimits/index.js'
 import { clearRemoteManagedSettingsCache } from '../../services/remoteManagedSettings/index.js'
 import { getClaudeAIOAuthTokens, removeApiKey } from '../../utils/auth.js'
 import { clearBetasCaches } from '../../utils/betas.js'
+import { isBgSession } from '../../utils/concurrentSessions.js'
 import { saveGlobalConfig } from '../../utils/config.js'
 import { gracefulShutdownSync } from '../../utils/gracefulShutdown.js'
 import { getSecureStorage } from '../../utils/secureStorage/index.js'
@@ -21,12 +23,26 @@ import { resetUserCache } from '../../utils/user.js'
 
 export async function performLogout({
   clearOnboarding = false,
+  preserveInProcessTokens = false,
 }): Promise<void> {
   // Flush telemetry BEFORE clearing credentials to prevent org data leakage
   const { flushTelemetry } = await import(
     '../../utils/telemetry/instrumentation.js'
   )
   await flushTelemetry()
+
+  // Background sessions share stored credentials with other sessions: only
+  // this process's caches are cleared
+  if (isBgSession()) {
+    await clearAuthRelatedCaches()
+    return
+  }
+
+  // Tokens injected into this process at launch
+  if (!preserveInProcessTokens) {
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN
+    setOauthTokenFromFd(null)
+  }
 
   await removeApiKey()
 
@@ -78,8 +94,19 @@ export async function clearAuthRelatedCaches(): Promise<void> {
 }
 
 export async function call(): Promise<React.ReactNode> {
-  logAuthEvent({ action: 'logout', success: true, authMethod: 'oauth' })
+  const isBackgroundSession = isBgSession()
+  if (!isBackgroundSession) {
+    logAuthEvent({ action: 'logout', success: true, authMethod: 'oauth' })
+  }
   await performLogout({ clearOnboarding: true })
+  if (isBackgroundSession) {
+    return (
+      <Text>
+        This background session shares credentials with other sessions; /logout
+        here has no effect. Run /logout from your main terminal to sign out.
+      </Text>
+    )
+  }
 
   const message = (
     <Text>Successfully logged out from your Anthropic account.</Text>

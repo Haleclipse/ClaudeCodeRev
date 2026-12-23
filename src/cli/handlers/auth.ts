@@ -59,7 +59,10 @@ import { logAuthEvent } from '../../utils/telemetry/events.js'
  */
 export async function installOAuthTokens(tokens: OAuthTokens): Promise<void> {
   // Clear old state before saving new credentials
-  await performLogout({ clearOnboarding: false })
+  await performLogout({
+    clearOnboarding: false,
+    preserveInProcessTokens: true,
+  })
 
   // Reuse pre-fetched profile if available, otherwise fetch fresh
   const profile =
@@ -90,13 +93,18 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<void> {
 
   const storageResult = saveOAuthTokensIfNeeded(tokens)
   clearOAuthTokenCache()
-  // A token injected at launch is read ahead of stored credentials, so
-  // overwrite it for the new login to take effect in this process
+  // A token injected at launch is read ahead of stored credentials, so drop it
+  // for the new login to take effect in this process; if saving failed,
+  // overwrite it with the new token instead
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
-    process.env.CLAUDE_CODE_OAUTH_TOKEN = tokens.accessToken
+    if (storageResult.success) {
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN
+    } else {
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = tokens.accessToken
+    }
   }
   if (getOauthTokenFromFd()) {
-    setOauthTokenFromFd(tokens.accessToken)
+    setOauthTokenFromFd(storageResult.success ? null : tokens.accessToken)
   }
 
   if (storageResult.warning) {
@@ -349,8 +357,9 @@ export async function authStatus(
 export async function authLogout(root: Root): Promise<void> {
   try {
     await performLogout({ clearOnboarding: false })
-  } catch {
-    process.stderr.write('Failed to log out.\n')
+  } catch (error) {
+    logError(error)
+    process.stderr.write(`Logout failed: ${errorMessage(error)}\n`)
     process.exit(1)
   }
   root.render(
