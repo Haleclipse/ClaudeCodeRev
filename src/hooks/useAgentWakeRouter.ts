@@ -61,16 +61,13 @@ export function useAgentWakeRouter(
 }
 
 // Frees the agent's in-flight slot; the resume itself keeps running
-function releaseStuckDispatch({
-  agentId,
-  inFlight,
-}: {
+function releaseStuckDispatch(dispatched: {
   agentId: AgentId
   inFlight: Set<AgentId>
 }): void {
   logForDebugging(
-    `[wakeRouter] dispatch for ${agentId} exceeded ${DISPATCH_TIMEOUT_MS}ms; releasing inFlight reservation`,
+    `[wakeRouter] dispatch for ${dispatched.agentId} exceeded ${DISPATCH_TIMEOUT_MS}ms; releasing inFlight reservation`,
     { level: 'warn' },
   )
-  inFlight.delete(agentId)
+  dispatched.inFlight.delete(dispatched.agentId)
 }
