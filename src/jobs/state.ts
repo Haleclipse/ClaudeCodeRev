@@ -185,7 +185,7 @@ export async function readJobState(dir: string) {
 // Serializes changes to pins.json
 let pendingWrite = Promise.resolve()
 
-/** A job whose directory has no live process is given this long to appear. */
+/** How long a new job may be missing from the live ids before it counts as failed. */
 const ORPHAN_GRACE_MS = 5000
 
 export function getPinsPath(): string {

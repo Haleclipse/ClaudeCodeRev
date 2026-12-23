@@ -150,7 +150,7 @@ function convertToolProgressMessage(
   }
 }
 
-// system/post_turn_summary is not part of the published SDK types
+// system/post_turn_summary is not a member of SDKMessage
 type PostTurnSummaryMessage = Pick<SDKSystemMessage, 'uuid'> & {
   status_category: string
   status_detail: string
