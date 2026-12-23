@@ -94,6 +94,7 @@ export async function* executeSetupHooks(
  * @param agentType The type/name of the subagent being started
  * @param signal Optional AbortSignal to cancel hook execution
  * @param timeoutMs Optional timeout in milliseconds for hook execution
+ * @param getAppState Optional AppState getter, so session hooks can match
  * @returns Async generator that yields progress messages and hook results
  */
 export async function* executeSubagentStartHooks(
@@ -101,6 +102,7 @@ export async function* executeSubagentStartHooks(
   agentType: string,
   signal?: AbortSignal,
   timeoutMs: number = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+  getAppState?: () => AppState,
 ): AsyncGenerator<AggregatedHookResult> {
   const hookInput: SubagentStartHookInput = {
     ...createBaseHookInput(undefined),
@@ -115,6 +117,7 @@ export async function* executeSubagentStartHooks(
     matchQuery: agentType,
     signal,
     timeoutMs,
+    getAppState,
   })
 }
 

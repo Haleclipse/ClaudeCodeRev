@@ -1502,7 +1502,8 @@ async function prepareIfConditionMatcher(
     hookInput.hook_event_name !== 'PreToolUse' &&
     hookInput.hook_event_name !== 'PostToolUse' &&
     hookInput.hook_event_name !== 'PostToolUseFailure' &&
-    hookInput.hook_event_name !== 'PermissionRequest'
+    hookInput.hook_event_name !== 'PermissionRequest' &&
+    hookInput.hook_event_name !== 'PermissionDenied'
   ) {
     return undefined
   }
@@ -2105,6 +2106,7 @@ export function getUserPromptSubmitHookBlockingMessage(
  * @param signal Optional AbortSignal to cancel hook execution
  * @param timeoutMs Optional timeout in milliseconds for hook execution
  * @param toolUseContext Optional ToolUseContext for prompt-based hooks (required if using prompt hooks)
+ * @param getAppState Optional AppState getter used when there is no toolUseContext
  * @param messages Optional conversation history for prompt/function hooks
  * @returns Async generator that yields progress messages and hook results
  */
@@ -2116,6 +2118,7 @@ export async function* executeHooks({
   signal,
   timeoutMs = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
   toolUseContext,
+  getAppState,
   messages,
   forceSyncExecution,
   requestPrompt,
@@ -2128,6 +2131,7 @@ export async function* executeHooks({
   signal?: AbortSignal
   timeoutMs?: number
   toolUseContext?: ToolUseContext
+  getAppState?: () => AppState
   messages?: Message[]
   forceSyncExecution?: boolean
   requestPrompt?: (
@@ -2159,7 +2163,9 @@ export async function* executeHooks({
     return
   }
 
-  const appState = toolUseContext ? toolUseContext.getAppState() : undefined
+  const appState = toolUseContext
+    ? toolUseContext.getAppState()
+    : getAppState?.()
   // Use the agent's session ID if available, otherwise fall back to main session
   const sessionId = toolUseContext?.agentId ?? getSessionId()
   const matchingHooks = await getMatchingHooks(
