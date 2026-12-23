@@ -1,13 +1,10 @@
 import { chmodSync } from 'fs'
 import { join } from 'path'
+import { atomicWriteFileSync } from '../atomicWrite.js'
 import { getClaudeConfigHomeDir } from '../envUtils.js'
 import { getErrnoCode } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
-import {
-  jsonParse,
-  jsonStringify,
-  writeFileSync_DEPRECATED,
-} from '../slowOperations.js'
+import { jsonParse, jsonStringify } from '../slowOperations.js'
 import type { SecureStorage, SecureStorageData } from './types.js'
 
 function getStoragePath(): { storageDir: string; storagePath: string } {
@@ -54,10 +51,7 @@ export const plainTextStorage = {
         }
       }
 
-      writeFileSync_DEPRECATED(storagePath, jsonStringify(data), {
-        encoding: 'utf8',
-        flush: false,
-      })
+      atomicWriteFileSync(storagePath, jsonStringify(data), 0o600)
       chmodSync(storagePath, 0o600)
       return {
         success: true,
