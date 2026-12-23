@@ -179,8 +179,8 @@ export function WarmResumeHint(): React.ReactNode {
     (withForkHint
       ? stringWidth(' · claude --resume --fork-session to branch')
       : 0)
-  const showForkHint =
-    (variant === '1' || variant === '2') && titleRoom(true) >= 50
+  const offersFork = variant === '1' || variant === '2'
+  const showForkHint = offersFork && titleRoom(true) >= 50
   const titleWidth = Math.min(titleRoom(showForkHint), 50)
   const title =
     titleWidth >= 12 ? truncate(getSessionTitle(last), titleWidth) : null
