@@ -40,7 +40,6 @@ import {
   realpath,
   rename,
   rm,
-  rmdir,
   stat,
   symlink,
 } from 'fs/promises'
@@ -193,6 +192,24 @@ export function getVersionedCachePath(
   version: string,
 ): string {
   return getVersionedCachePathIn(getPluginsDirectory(), pluginId, version)
+}
+
+// Entries that don't count as cached plugin content
+const NON_CONTENT_CACHE_ENTRIES = new Set(['node_modules', '.orphaned_at'])
+
+/**
+ * Whether a cache directory holds anything besides NON_CONTENT_CACHE_ENTRIES.
+ * An inaccessible directory counts as not populated.
+ */
+async function isPluginCacheDirPopulated(dirPath: string): Promise<boolean> {
+  let entries: string[]
+  try {
+    entries = await readdir(dirPath)
+  } catch (error) {
+    if (isFsInaccessible(error)) return false
+    throw error
+  }
+  return entries.some(entry => !NON_CONTENT_CACHE_ENTRIES.has(entry))
 }
 
 /**
@@ -432,18 +449,18 @@ export async function copyPluginToVersionedCache(
       return zipPath
     }
   } else if (await pathExists(cachePath)) {
-    const entries = await readdir(cachePath)
-    if (entries.length > 0) {
+    if (await isPluginCacheDirPopulated(cachePath)) {
       logForDebugging(
         `Plugin ${pluginId} version ${version} already cached at ${cachePath}`,
       )
       return cachePath
     }
-    // Directory exists but is empty, remove it so we can recreate with content
+    // Nothing but installed dependencies or the orphan marker: remove the
+    // directory so it is recreated with content
     logForDebugging(
-      `Removing empty cache directory for ${pluginId} at ${cachePath}`,
+      `Removing incomplete cache directory for ${pluginId} at ${cachePath}`,
     )
-    await rmdir(cachePath)
+    await rm(cachePath, { recursive: true, force: true })
   }
 
   // Seed cache hit — return seed path in place (read-only, no copy).
@@ -2331,7 +2348,13 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
       marketplaceSource && isLocalMarketplaceSource(marketplaceSource)
     // Prefer the installed cache copy so ${CLAUDE_PLUGIN_ROOT} points at it,
     // not at the marketplace source dir.
-    if (!isLocalMarketplace && installPath && (await pathExists(installPath))) {
+    if (
+      !isLocalMarketplace &&
+      installPath &&
+      (installPath.endsWith('.zip')
+        ? await pathExists(installPath)
+        : await isPluginCacheDirPopulated(installPath))
+    ) {
       pluginPath = installPath
     } else {
       // Local relative path — read from the marketplace source dir directly.
@@ -2379,7 +2402,12 @@ async function loadPluginFromMarketplaceEntryCacheOnly(
     }
   } else {
     // External source (npm/github/url/git-subdir) — use recorded installPath.
-    if (!installPath || !(await pathExists(installPath))) {
+    if (
+      !installPath ||
+      !(installPath.endsWith('.zip')
+        ? await pathExists(installPath)
+        : await isPluginCacheDirPopulated(installPath))
+    ) {
       errorsOut.push({
         type: 'plugin-cache-miss',
         source: pluginId,
@@ -2556,7 +2584,7 @@ async function loadPluginFromMarketplaceEntry(
           `Using versioned cached plugin ZIP ${entry.name} from ${zipPath}`,
         )
         pluginPath = zipPath
-      } else if (await pathExists(versionedPath)) {
+      } else if (await isPluginCacheDirPopulated(versionedPath)) {
         logForDebugging(
           `Using versioned cached plugin ${entry.name} from ${versionedPath}`,
         )
