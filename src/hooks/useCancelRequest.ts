@@ -53,6 +53,8 @@ type CancelRequestHandlerProps = {
   isMessageSelectorVisible: boolean
   screen: Screen
   abortSignal?: AbortSignal
+  /** A turn that abortSignal does not track is running (remote session). */
+  isExternalLoading?: boolean
   popCommandFromQueue?: () => void
   isLocalJSXCommand?: boolean
   /**
@@ -76,6 +78,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     isMessageSelectorVisible,
     screen,
     abortSignal,
+    isExternalLoading = false,
     popCommandFromQueue,
     isLocalJSXCommand,
     isInputOverlayActive,
@@ -100,7 +103,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
 
     // Priority 1: If there's an active task running, cancel it first
     // This takes precedence over queue management so users can always interrupt Claude
-    if (abortSignal !== undefined && !abortSignal.aborted) {
+    if (
+      (abortSignal !== undefined && !abortSignal.aborted) ||
+      isExternalLoading
+    ) {
       logEvent('tengu_cancel', cancelProps)
       setToolUseConfirmQueue(() => [])
       // Aborting the turn also cancels any pending /loop wakeup.
@@ -125,6 +131,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     onCancel()
   }, [
     abortSignal,
+    isExternalLoading,
     popCommandFromQueue,
     setToolUseConfirmQueue,
     onCancel,
@@ -135,7 +142,8 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   // Overlays (ModelPicker, ThinkingToggle, etc.) register themselves via useRegisterOverlay
   // Local JSX commands (like /model, /btw) handle their own input
   const isOverlayActive = useIsOverlayActive()
-  const canCancelRunningTask = abortSignal !== undefined && !abortSignal.aborted
+  const canCancelRunningTask =
+    (abortSignal !== undefined && !abortSignal.aborted) || isExternalLoading
   const hasQueuedCommands = queuedCommandsLength > 0
   // When in bash/background mode with empty input, escape should exit the mode
   // rather than cancel the request. Let PromptInput handle mode exit.

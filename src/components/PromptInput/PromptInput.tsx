@@ -33,6 +33,7 @@ import {
   isQueuedCommandEditable,
   popAllEditable,
 } from 'src/utils/messageQueueManager.js'
+import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { FastModePicker } from '../../commands/fast/fast.js'
 import { isUltrareviewEnabled } from '../../commands/review/ultrareviewEnabled.js'
 import { getNativeCSIuTerminalDisplayName } from '../../commands/terminalSetup/terminalSetup.js'
@@ -76,6 +77,7 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
+import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import {
   abortPromptSuggestion,
@@ -2116,29 +2118,48 @@ function PromptInput({
     setPastedContents,
   ])
 
+  // Remote sessions don't support switching model or effort yet; say so
+  // instead of opening the picker. Returns true when the caller should stop.
+  const blockRemoteInferenceConfig = useCallback(() => {
+    if (!getIsRemoteMode()) return false
+    addNotification({
+      key: 'remote-inference-config-unavailable',
+      text: 'Model and effort switching in remote sessions is coming soon — set at session creation for now',
+      priority: 'medium',
+    })
+    return true
+  }, [addNotification])
+
   // Handler for chat:modelPicker - toggle model picker
   const handleModelPicker = useCallback(() => {
+    if (blockRemoteInferenceConfig()) return
     setShowModelPicker(prev => !prev)
     if (helpOpen) {
       setHelpOpen(false)
     }
-  }, [helpOpen])
+  }, [helpOpen, blockRemoteInferenceConfig])
 
   // Handler for chat:fastMode - toggle fast mode picker
   const handleFastModePicker = useCallback(() => {
+    if (blockRemoteInferenceConfig()) return
     setShowFastModePicker(prev => !prev)
     if (helpOpen) {
       setHelpOpen(false)
     }
-  }, [helpOpen])
+  }, [helpOpen, blockRemoteInferenceConfig])
 
   // Handler for chat:thinkingToggle - toggle thinking mode
   const handleThinkingToggle = useCallback(() => {
+    if (
+      getRemoteSessionHandle()?.kind !== 'ccr' &&
+      blockRemoteInferenceConfig()
+    )
+      return
     setShowThinkingToggle(prev => !prev)
     if (helpOpen) {
       setHelpOpen(false)
     }
-  }, [helpOpen])
+  }, [helpOpen, blockRemoteInferenceConfig])
 
   // Handler for chat:cycleMode - cycle through permission modes
   const handleCycleMode = useCallback(() => {
@@ -2963,6 +2984,14 @@ function PromptInput({
         thinkingEnabled: enabled,
       }))
       setShowThinkingToggle(false)
+      getRemoteSessionHandle()
+        ?.sendControlRequest({
+          subtype: 'set_max_thinking_tokens',
+          max_thinking_tokens: enabled ? null : 0,
+        })
+        .catch(error =>
+          logForDebugging(`[remote] set_max_thinking_tokens failed: ${error}`),
+        )
       logEvent('tengu_thinking_toggled_hotkey', { enabled })
       addNotification({
         key: 'thinking-toggled-hotkey',

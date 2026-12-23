@@ -1841,7 +1841,13 @@ export function REPL({
   } = useUnseenDivider(messages.length)
   if (feature('AWAY_SUMMARY')) {
     // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
-    useAwaySummary(messages, setMessages, isLoading, lastUserScrollTsRef)
+    useAwaySummary(
+      messages,
+      setMessages,
+      isLoading,
+      lastUserScrollTsRef,
+      !isRemoteSession,
+    )
   }
   const [cursor, setCursor] = useState<MessageActionsState | null>(null)
   // Ref mirror so repinScroll can skip the setState when there's no cursor
@@ -3159,6 +3165,7 @@ export function REPL({
     isMessageSelectorVisible: isMessageSelectorVisible || !!showBashesDialog,
     screen,
     abortSignal: abortController?.signal,
+    isExternalLoading,
     popCommandFromQueue: handleQueuedCommandOnCancel,
     isLocalJSXCommand: toolJSX?.isLocalJSXCommand,
     isInputOverlayActive,
@@ -3167,6 +3174,7 @@ export function REPL({
   }
 
   useEffect(() => {
+    if (isRemoteSession) return
     const totalCost = getTotalCost()
     if (totalCost >= 5 /* $5 */ && !showCostDialog && !haveShownCostDialog) {
       logEvent('tengu_cost_threshold_reached', {})
@@ -3357,7 +3365,7 @@ export function REPL({
     })
   }, [addNotification])
 
-  if (SandboxManager.isSandboxingEnabled()) {
+  if (!isRemoteSession && SandboxManager.isSandboxingEnabled()) {
     // If sandboxing is enabled (setting.sandbox is defined, initialise the manager)
     SandboxManager.initialize(sandboxAskCallback).catch(err => {
       // Initialization/validation failed - display error and exit
@@ -4855,20 +4863,21 @@ export function REPL({
       // process — they have no remote equivalent. Let those fall through to
       // handlePromptSubmit so they execute locally. Prompt commands and
       // plain text go to the remote.
+      const remoteSlashCommand =
+        activeRemote.isRemoteMode && isSlashCommand
+          ? commands.find(c => {
+              const name = input.trim().slice(1).split(/\s/)[0]
+              return (
+                isCommandEnabled(c) &&
+                (c.name === name ||
+                  c.aliases?.includes(name!) ||
+                  getCommandName(c) === name)
+              )
+            })
+          : undefined
       if (
         activeRemote.isRemoteMode &&
-        !(
-          isSlashCommand &&
-          commands.find(c => {
-            const name = input.trim().slice(1).split(/\s/)[0]
-            return (
-              isCommandEnabled(c) &&
-              (c.name === name ||
-                c.aliases?.includes(name!) ||
-                getCommandName(c) === name)
-            )
-          })?.type === 'local-jsx'
-        )
+        remoteSlashCommand?.type !== 'local-jsx'
       ) {
         // Build content blocks when there are pasted attachments (images)
         const pastedValues = Object.values(pastedContents)
@@ -4876,17 +4885,17 @@ export function REPL({
         const imagePasteIds =
           imageContents.length > 0 ? imageContents.map(c => c.id) : undefined
 
-        let messageContent: string | ContentBlockParam[] = input.trim()
-        let remoteContent: RemoteMessageContent = input.trim()
+        const text = prependModeCharacterToInput(input.trim(), inputMode)
+        let messageContent: string | ContentBlockParam[] = text
+        let remoteContent: RemoteMessageContent = text
         if (pastedValues.length > 0) {
           const contentBlocks: ContentBlockParam[] = []
           const remoteBlocks: Array<{ type: string; [key: string]: unknown }> =
             []
 
-          const trimmedInput = input.trim()
-          if (trimmedInput) {
-            contentBlocks.push({ type: 'text', text: trimmedInput })
-            remoteBlocks.push({ type: 'text', text: trimmedInput })
+          if (text) {
+            contentBlocks.push({ type: 'text', text })
+            remoteBlocks.push({ type: 'text', text })
           }
 
           for (const pasted of pastedValues) {
@@ -4923,9 +4932,14 @@ export function REPL({
         apiMetricsGenerationRef.current++
 
         // Send to remote session
-        await activeRemote.sendMessage(remoteContent, {
-          uuid: userMessage.uuid,
-        })
+        if (
+          (await activeRemote.sendMessage(remoteContent, {
+            uuid: userMessage.uuid,
+          })) &&
+          remoteSlashCommand?.name === 'clear'
+        ) {
+          setMessages(() => [])
+        }
         return
       }
 
@@ -5176,8 +5190,16 @@ export function REPL({
   }, [])
 
   const handleShowMessageSelector = useCallback(() => {
+    if (isRemoteSession) {
+      addNotification({
+        key: 'remote-rewind-unavailable',
+        text: 'Rewind is not yet available in remote sessions',
+        priority: 'medium',
+      })
+      return
+    }
     setIsMessageSelectorVisible(prev => !prev)
-  }, [])
+  }, [isRemoteSession, addNotification])
 
   // Rewind conversation state to just before `message`: slice messages,
   // reset conversation ID, microcompact state, tool result dedup state,
@@ -5319,6 +5341,7 @@ export function REPL({
         })
       }),
     edit: async msg => {
+      if (isRemoteSession) return
       // Same skip-confirm check as /rewind: lossless → direct, else confirm dialog.
       const rawIdx = findRawIndex(msg.uuid)
       const raw = rawIdx >= 0 ? messages[rawIdx] : undefined
@@ -5682,7 +5705,7 @@ export function REPL({
       }
 
   useInboxPoller({
-    enabled: isAgentSwarmsEnabled(),
+    enabled: isAgentSwarmsEnabled() && !isRemoteSession,
     isLoading,
     focusedInputDialog,
     onSubmitMessage: handleIncomingPrompt,
@@ -6181,7 +6204,7 @@ export function REPL({
               <>
                 {transcriptMessagesElement}
                 {transcriptToolJSX}
-                <SandboxViolationExpandedView />
+                {!isRemoteSession && <SandboxViolationExpandedView />}
               </>
             }
             bottom={
@@ -6245,7 +6268,7 @@ export function REPL({
           <>
             {transcriptMessagesElement}
             {transcriptToolJSX}
-            <SandboxViolationExpandedView />
+            {!isRemoteSession && <SandboxViolationExpandedView />}
             <TranscriptModeFooter
               showAllInTranscript={showAllInTranscript}
               virtualScroll={false}
@@ -6533,6 +6556,7 @@ export function REPL({
                   )}
                 {!showSpinner &&
                   !toolJSX?.isLocalJSXCommand &&
+                  !focusedInputDialog &&
                   showExpandedTodos &&
                   tasksV2 &&
                   tasksV2.length > 0 && (
@@ -7074,150 +7098,151 @@ export function REPL({
                   // inputValue lives in the input value store; typed text survives the round-trip.
                   <MessageActionsBar cursor={cursor} />
                 )}
-                {focusedInputDialog === 'message-selector' && (
-                  <MessageSelector
-                    messages={messages}
-                    preselectedMessage={messageSelectorPreselect}
-                    onPreRestore={onCancel}
-                    onRestoreCode={async (message: UserMessage) => {
-                      await fileHistoryRewind(
-                        () => store.getState().fileHistory,
-                        message.uuid,
-                      )
-                    }}
-                    onSummarize={async (
-                      message: UserMessage,
-                      feedback?: string,
-                      direction: PartialCompactDirection = 'from',
-                    ) => {
-                      // Project snipped messages so the compact model
-                      // doesn't summarize content that was intentionally removed.
-                      const compactMessages =
-                        getMessagesAfterCompactBoundary(messages)
+                {focusedInputDialog === 'message-selector' &&
+                  !isRemoteSession && (
+                    <MessageSelector
+                      messages={messages}
+                      preselectedMessage={messageSelectorPreselect}
+                      onPreRestore={onCancel}
+                      onRestoreCode={async (message: UserMessage) => {
+                        await fileHistoryRewind(
+                          () => store.getState().fileHistory,
+                          message.uuid,
+                        )
+                      }}
+                      onSummarize={async (
+                        message: UserMessage,
+                        feedback?: string,
+                        direction: PartialCompactDirection = 'from',
+                      ) => {
+                        // Project snipped messages so the compact model
+                        // doesn't summarize content that was intentionally removed.
+                        const compactMessages =
+                          getMessagesAfterCompactBoundary(messages)
 
-                      const messageIndex = compactMessages.indexOf(message)
-                      if (messageIndex === -1) {
-                        // Selected a snipped or pre-compact message that the
-                        // selector still shows (REPL keeps full history for
-                        // scrollback). Surface why nothing happened instead
-                        // of silently no-oping.
-                        setMessages(prev => [
-                          ...prev,
-                          createSystemMessage(
-                            'That message is no longer in the active context. Choose a more recent message.',
-                            'warning',
-                          ),
-                        ])
-                        return
-                      }
-
-                      const newAbortController = createAbortController()
-                      const context = getToolUseContext(
-                        compactMessages,
-                        [],
-                        newAbortController,
-                        mainLoopModel,
-                      )
-
-                      const appState = context.getAppState()
-                      const defaultSysPrompt = await getSystemPrompt(
-                        context.options.tools,
-                        context.options.mainLoopModel,
-                        Array.from(
-                          appState.toolPermissionContext.additionalWorkingDirectories.keys(),
-                        ),
-                      )
-                      const systemPrompt = buildEffectiveSystemPrompt({
-                        mainThreadAgentDefinition: undefined,
-                        toolUseContext: context,
-                        customSystemPrompt: context.options.customSystemPrompt,
-                        defaultSystemPrompt: defaultSysPrompt,
-                        appendSystemPrompt: context.options.appendSystemPrompt,
-                      })
-                      const [userContext, systemContext] = await Promise.all([
-                        getUserContext(),
-                        getSystemContext(appState.cacheBreakerPhrase),
-                      ])
-
-                      const result = await partialCompactConversation(
-                        compactMessages,
-                        messageIndex,
-                        context,
-                        {
-                          systemPrompt,
-                          userContext,
-                          systemContext,
-                          toolUseContext: context,
-                          forkContextMessages: compactMessages,
-                        },
-                        feedback,
-                        direction,
-                      )
-
-                      const kept = result.messagesToKeep!
-                      const ordered =
-                        direction === 'up_to'
-                          ? [...result.summaryMessages, ...kept]
-                          : [...kept, ...result.summaryMessages]
-                      const postCompact = [
-                        result.boundaryMarker,
-                        ...ordered,
-                        ...result.attachments,
-                        ...result.hookResults,
-                      ]
-                      // Fullscreen 'from' keeps scrollback; 'up_to' must not
-                      // (old[0] unchanged + grown array means incremental
-                      // useLogMessages path, so boundary never persisted).
-                      // Find by uuid since old is raw REPL history and snipped
-                      // entries can shift the projected messageIndex.
-                      if (isFullscreenEnvEnabled() && direction === 'from') {
-                        setMessages(old => {
-                          const rawIdx = old.findIndex(
-                            m => m.uuid === message.uuid,
-                          )
-                          return [
-                            ...old.slice(0, rawIdx === -1 ? 0 : rawIdx),
-                            ...postCompact,
-                          ]
-                        })
-                      } else {
-                        setMessages(postCompact)
-                      }
-                      setConversationId(randomUUID())
-                      runPostCompactCleanup(
-                        context.options.querySource,
-                        context.setAppState,
-                        resultDedupStateRef.current,
-                      )
-
-                      if (direction === 'from') {
-                        const r = textForResubmit(message)
-                        if (r) {
-                          setInputValue(r.text)
-                          setInputMode(r.mode)
+                        const messageIndex = compactMessages.indexOf(message)
+                        if (messageIndex === -1) {
+                          // Selected a snipped or pre-compact message that the
+                          // selector still shows (REPL keeps full history for
+                          // scrollback). Surface why nothing happened instead
+                          // of silently no-oping.
+                          setMessages(prev => [
+                            ...prev,
+                            createSystemMessage(
+                              'That message is no longer in the active context. Choose a more recent message.',
+                              'warning',
+                            ),
+                          ])
+                          return
                         }
-                      }
 
-                      // Show notification with ctrl+o hint
-                      const historyShortcut = getShortcutDisplay(
-                        'app:toggleTranscript',
-                        'Global',
-                        'ctrl+o',
-                      )
-                      addNotification({
-                        key: 'summarize-ctrl-o-hint',
-                        text: `Conversation summarized (${historyShortcut} for history)`,
-                        priority: 'medium',
-                        timeoutMs: 8000,
-                      })
-                    }}
-                    onRestoreMessage={handleRestoreMessage}
-                    onClose={() => {
-                      setIsMessageSelectorVisible(false)
-                      setMessageSelectorPreselect(undefined)
-                    }}
-                  />
-                )}
+                        const newAbortController = createAbortController()
+                        const context = getToolUseContext(
+                          compactMessages,
+                          [],
+                          newAbortController,
+                          mainLoopModel,
+                        )
+
+                        const appState = context.getAppState()
+                        const defaultSysPrompt = await getSystemPrompt(
+                          context.options.tools,
+                          context.options.mainLoopModel,
+                          Array.from(
+                            appState.toolPermissionContext.additionalWorkingDirectories.keys(),
+                          ),
+                        )
+                        const systemPrompt = buildEffectiveSystemPrompt({
+                          mainThreadAgentDefinition: undefined,
+                          toolUseContext: context,
+                          customSystemPrompt: context.options.customSystemPrompt,
+                          defaultSystemPrompt: defaultSysPrompt,
+                          appendSystemPrompt: context.options.appendSystemPrompt,
+                        })
+                        const [userContext, systemContext] = await Promise.all([
+                          getUserContext(),
+                          getSystemContext(appState.cacheBreakerPhrase),
+                        ])
+
+                        const result = await partialCompactConversation(
+                          compactMessages,
+                          messageIndex,
+                          context,
+                          {
+                            systemPrompt,
+                            userContext,
+                            systemContext,
+                            toolUseContext: context,
+                            forkContextMessages: compactMessages,
+                          },
+                          feedback,
+                          direction,
+                        )
+
+                        const kept = result.messagesToKeep!
+                        const ordered =
+                          direction === 'up_to'
+                            ? [...result.summaryMessages, ...kept]
+                            : [...kept, ...result.summaryMessages]
+                        const postCompact = [
+                          result.boundaryMarker,
+                          ...ordered,
+                          ...result.attachments,
+                          ...result.hookResults,
+                        ]
+                        // Fullscreen 'from' keeps scrollback; 'up_to' must not
+                        // (old[0] unchanged + grown array means incremental
+                        // useLogMessages path, so boundary never persisted).
+                        // Find by uuid since old is raw REPL history and snipped
+                        // entries can shift the projected messageIndex.
+                        if (isFullscreenEnvEnabled() && direction === 'from') {
+                          setMessages(old => {
+                            const rawIdx = old.findIndex(
+                              m => m.uuid === message.uuid,
+                            )
+                            return [
+                              ...old.slice(0, rawIdx === -1 ? 0 : rawIdx),
+                              ...postCompact,
+                            ]
+                          })
+                        } else {
+                          setMessages(postCompact)
+                        }
+                        setConversationId(randomUUID())
+                        runPostCompactCleanup(
+                          context.options.querySource,
+                          context.setAppState,
+                          resultDedupStateRef.current,
+                        )
+
+                        if (direction === 'from') {
+                          const r = textForResubmit(message)
+                          if (r) {
+                            setInputValue(r.text)
+                            setInputMode(r.mode)
+                          }
+                        }
+
+                        // Show notification with ctrl+o hint
+                        const historyShortcut = getShortcutDisplay(
+                          'app:toggleTranscript',
+                          'Global',
+                          'ctrl+o',
+                        )
+                        addNotification({
+                          key: 'summarize-ctrl-o-hint',
+                          text: `Conversation summarized (${historyShortcut} for history)`,
+                          priority: 'medium',
+                          timeoutMs: 8000,
+                        })
+                      }}
+                      onRestoreMessage={handleRestoreMessage}
+                      onClose={() => {
+                        setIsMessageSelectorVisible(false)
+                        setMessageSelectorPreselect(undefined)
+                      }}
+                    />
+                  )}
                 {"external" === 'ant' && <DevBar />}
               </Box>
             </Box>
