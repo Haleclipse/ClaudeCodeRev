@@ -1766,7 +1766,7 @@ const forkContextPrefixCache = new Map<UUID, Message[]>()
  * The parent messages a fork-context-ref stands for, read from the parent
  * transcript. Empty when the referenced message is not found.
  */
-export async function loadForkContextPrefix(
+async function loadForkContextPrefix(
   ref: ForkContextRefEntry,
 ): Promise<Message[]> {
   const cached = forkContextPrefixCache.get(ref.parentLastUuid)
