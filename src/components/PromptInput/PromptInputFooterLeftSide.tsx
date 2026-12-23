@@ -49,7 +49,7 @@ import { useHasSelection, useSelection } from '../../ink/hooks/use-selection.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { getPlatform } from '../../utils/platform.js'
 import { PrBadge } from '../PrBadge.js'
-import { isAntBuild } from '../../utils/antBuild.js'
+import { isAntBuild } from '../../types/antBuild.js'
 
 const MAX_VOICE_HINT_SHOWS = 3
 

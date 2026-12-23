@@ -24,7 +24,7 @@ import {
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { TaskStatus } from '../Task.js'
-import { isAntBuild } from '../utils/antBuild.js'
+import { isAntBuild } from '../types/antBuild.js'
 import { formatDuration, formatNumber } from '../utils/format.js'
 import { SUBAGENT_STATUS_LINE_COLUMN_RESERVE } from '../utils/subagentStatusLine.js'
 import { Byline } from './design-system/Byline.js'

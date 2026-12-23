@@ -22,7 +22,7 @@ import {
   AGENT_COLORS,
   type AgentColorName,
 } from '../../tools/AgentTool/agentColorManager.js'
-import { isAntBuild } from '../../utils/antBuild.js'
+import { isAntBuild } from '../../types/antBuild.js'
 import type { Theme } from '../../utils/theme.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { shouldHideTasksFooter } from './taskStatusUtils.js'
