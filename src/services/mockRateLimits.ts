@@ -467,7 +467,7 @@ export function setMockRateLimitScenario(scenario: MockScenario): void {
       mockHeaders['anthropic-ratelimit-unified-status'] = 'rejected'
       mockHeaders['anthropic-ratelimit-unified-overage-status'] = 'rejected'
       mockHeaders['anthropic-ratelimit-unified-overage-disabled-reason'] =
-        'org_service_zero_credit_limit'
+        'org_service_level_disabled'
       const endOfMonthZero = new Date()
       endOfMonthZero.setMonth(endOfMonthZero.getMonth() + 1, 1)
       endOfMonthZero.setHours(0, 0, 0, 0)
