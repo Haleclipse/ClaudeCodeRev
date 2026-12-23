@@ -1,5 +1,32 @@
 import { isEnvTruthy } from './envUtils.js'
 
+const KNOWN_ENTRYPOINTS = new Set([
+  'cli',
+  'mcp',
+  'sdk-cli',
+  'sdk-ts',
+  'sdk-py',
+  'bench',
+  'claude-vscode',
+  'claude-code-github-action',
+  'local-agent',
+  'claude-desktop',
+  'remote',
+  'remote_desktop',
+  'remote_mobile',
+  'claude_in_slack',
+  'claude-desktop-3p',
+  'ssh-remote',
+])
+
+/** CLAUDE_CODE_ENTRYPOINT, when it is one of the known entrypoints */
+export function getKnownEntrypoint(): string | undefined {
+  const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT
+  return entrypoint && KNOWN_ENTRYPOINTS.has(entrypoint)
+    ? entrypoint
+    : undefined
+}
+
 export function initializeEntrypoint(isNonInteractive: boolean): void {
   // Skip if already set (e.g., by SDK or other entrypoints)
   if (process.env.CLAUDE_CODE_ENTRYPOINT) {

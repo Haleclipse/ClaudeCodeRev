@@ -11,9 +11,11 @@ import {
   saveGlobalConfig,
 } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { getKnownEntrypoint } from '../../utils/entrypoint.js'
 import { toError } from '../../utils/errors.js'
 import { getAuthHeaders } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
+import { getInitialSettings } from '../../utils/settings/settings.js'
 import { createSignal } from '../../utils/signal.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import {
@@ -44,6 +46,8 @@ export type GrowthBookUserAttributes = {
   email?: string
   appVersion?: string
   github?: GitHubActionsMetadata
+  releaseChannel?: string
+  entrypoint?: string
 }
 
 /**
@@ -456,7 +460,7 @@ export function getApiBaseUrlHost(): string | undefined {
 /**
  * Get user attributes for GrowthBook from CoreUserData
  */
-function getUserAttributes(): GrowthBookUserAttributes {
+export function getUserAttributes(): GrowthBookUserAttributes {
   const user = getUserForGrowthBook()
 
   // For ants, always try to include email from OAuth config even if ANTHROPIC_API_KEY is set.
@@ -466,7 +470,10 @@ function getUserAttributes(): GrowthBookUserAttributes {
     email = getGlobalConfig().oauthAccount?.emailAddress
   }
 
+  const autoUpdatesChannel = getInitialSettings()?.autoUpdatesChannel
+  const releaseChannel: string | undefined = undefined
   const apiBaseUrlHost = getApiBaseUrlHost()
+  const entrypoint = getKnownEntrypoint()
 
   const attributes = {
     id: user.deviceId,
@@ -485,6 +492,8 @@ function getUserAttributes(): GrowthBookUserAttributes {
     ...(user.githubActionsMetadata && {
       githubActionsMetadata: user.githubActionsMetadata,
     }),
+    ...(releaseChannel && { releaseChannel }),
+    ...(entrypoint && { entrypoint }),
   }
   return attributes
 }
