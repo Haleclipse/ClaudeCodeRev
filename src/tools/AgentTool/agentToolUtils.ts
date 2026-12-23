@@ -81,6 +81,8 @@ export type ResolvedAgentTools = {
   hasWildcard: boolean
   validTools: string[]
   invalidTools: string[]
+  /** Listed tools that exist but are not available to this agent. */
+  unavailableTools: string[]
   resolvedTools: Tools
   allowedAgentTypes?: string[]
 }
@@ -182,13 +184,15 @@ export function resolveAgentTools(
         permissionMode,
       })
 
-  // Create a set of disallowed tool names for quick lookup
-  const disallowedToolSet = new Set(
-    disallowedTools?.map(toolSpec => {
-      const { toolName } = permissionRuleValueFromString(toolSpec)
-      return toolName
-    }) ?? [],
-  )
+  // Create a set of disallowed tool names for quick lookup, and one of the
+  // names disallowed outright (no rule content)
+  const disallowedToolSet = new Set<string>()
+  const blanketDisallowedToolSet = new Set<string>()
+  for (const toolSpec of disallowedTools ?? []) {
+    const { toolName, ruleContent } = permissionRuleValueFromString(toolSpec)
+    disallowedToolSet.add(toolName)
+    if (!ruleContent) blanketDisallowedToolSet.add(toolName)
+  }
 
   // Filter available tools based on disallowed list
   const allowedAvailableTools = filteredAvailableTools.filter(
@@ -204,6 +208,7 @@ export function resolveAgentTools(
       hasWildcard: true,
       validTools: [],
       invalidTools: [],
+      unavailableTools: [],
       resolvedTools: allowedAvailableTools,
     }
   }
@@ -212,6 +217,7 @@ export function resolveAgentTools(
   for (const tool of allowedAvailableTools) {
     availableToolMap.set(tool.name, tool)
   }
+  const allToolNames = new Set(availableTools.map(tool => tool.name))
 
   // REPL mode hides the primitive tools behind REPL. An agent that lists
   // e.g. Read/Bash gets REPL instead (unless REPL itself is disallowed).
@@ -221,6 +227,7 @@ export function resolveAgentTools(
       : undefined
   const validTools: string[] = []
   const invalidTools: string[] = []
+  const unavailableTools: string[] = []
   const resolved: Tool[] = []
   const resolvedToolsSet = new Set<Tool>()
   let allowedAgentTypes: string[] | undefined
@@ -258,6 +265,10 @@ export function resolveAgentTools(
         resolved.push(replTool)
         resolvedToolsSet.add(replTool)
       }
+    } else if (blanketDisallowedToolSet.has(toolName)) {
+      // Removed by disallowedTools: listed in neither group
+    } else if (allToolNames.has(toolName)) {
+      unavailableTools.push(toolSpec)
     } else {
       invalidTools.push(toolSpec)
     }
@@ -267,6 +278,7 @@ export function resolveAgentTools(
     hasWildcard: false,
     validTools,
     invalidTools,
+    unavailableTools,
     resolvedTools: resolved,
     allowedAgentTypes,
   }

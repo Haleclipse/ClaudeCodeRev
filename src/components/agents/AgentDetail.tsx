@@ -62,7 +62,7 @@ export function AgentDetail({ agent, tools, onBack }: Props): React.ReactNode {
         <Text>
           <Text bold>Tools</Text>:{' '}
         </Text>
-        <AgentToolsList resolvedTools={resolvedTools} agent={agent} />
+        <AgentToolsList resolvedTools={resolvedTools} />
       </Box>
 
       <Text>
@@ -125,30 +125,36 @@ export function AgentDetail({ agent, tools, onBack }: Props): React.ReactNode {
 
 function AgentToolsList({
   resolvedTools,
-  agent,
 }: {
   resolvedTools: ReturnType<typeof resolveAgentTools>
-  agent: AgentDefinition
 }): React.ReactNode {
   if (resolvedTools.hasWildcard) {
     return <Text>All tools</Text>
   }
 
-  if (!agent.tools || agent.tools.length === 0) {
+  const { validTools, unavailableTools, invalidTools } = resolvedTools
+  if (
+    validTools.length === 0 &&
+    unavailableTools.length === 0 &&
+    invalidTools.length === 0
+  ) {
     return <Text>None</Text>
   }
 
   return (
-    <>
-      {resolvedTools.validTools.length > 0 && (
-        <Text>{resolvedTools.validTools.join(', ')}</Text>
-      )}
-      {resolvedTools.invalidTools.length > 0 && (
+    <Box flexDirection="column">
+      {validTools.length > 0 && <Text>{validTools.join(', ')}</Text>}
+      {unavailableTools.length > 0 && (
         <Text color="warning">
-          {figures.warning} Unrecognized:{' '}
-          {resolvedTools.invalidTools.join(', ')}
+          {figures.warning} Not available to subagents:{' '}
+          {unavailableTools.join(', ')}
         </Text>
       )}
-    </>
+      {invalidTools.length > 0 && (
+        <Text color="warning">
+          {figures.warning} Unrecognized: {invalidTools.join(', ')}
+        </Text>
+      )}
+    </Box>
   )
 }
