@@ -15,12 +15,11 @@ type Props = {
 
 export function PrBadge({
   number,
-  url,
+  url: rawUrl,
   reviewState,
   bold,
 }: Props): React.ReactNode {
-  const urlTemplate = useSettings()?.prUrlTemplate
-  const templatedUrl = applyPrUrlTemplate(url, urlTemplate)
+  const url = applyPrUrlTemplate(rawUrl, useSettings()?.prUrlTemplate)
   const statusColor = getPrStatusColor(reviewState)
   const label = (
     <Text color={statusColor} dimColor={!statusColor && !bold} bold={bold}>
@@ -30,7 +29,7 @@ export function PrBadge({
   return (
     <Text>
       <Text dimColor={!bold}>PR</Text>{' '}
-      <Link url={templatedUrl} fallback={label}>
+      <Link url={url} fallback={label}>
         <Text
           color={statusColor}
           dimColor={!statusColor && !bold}
