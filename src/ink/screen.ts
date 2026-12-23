@@ -884,7 +884,20 @@ export function setCellStyleId(
   // Expand damage so diffEach scans this cell
   const d = screen.damage
   if (d) {
-    screen.damage = unionRect(d, { x, y, width: 1, height: 1 })
+    const right = d.x + d.width
+    const bottom = d.y + d.height
+    if (x < d.x) {
+      d.width += d.x - x
+      d.x = x
+    } else if (x >= right) {
+      d.width = x - d.x + 1
+    }
+    if (y < d.y) {
+      d.height += d.y - y
+      d.y = y
+    } else if (y >= bottom) {
+      d.height = y - d.y + 1
+    }
   } else {
     screen.damage = { x, y, width: 1, height: 1 }
   }
