@@ -157,7 +157,12 @@ export function ThemePicker({
       value: toCustomThemeSetting(t.slug),
     })),
     ...(onCustomTheme
-      ? [{ label: 'New custom theme…', value: NEW_CUSTOM_THEME }]
+      ? [
+          {
+            label: 'New custom theme…',
+            value: NEW_CUSTOM_THEME as typeof NEW_CUSTOM_THEME,
+          },
+        ]
       : []),
   ]
 
