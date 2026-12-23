@@ -137,8 +137,7 @@ async function readSessionRecords(): Promise<SessionRecord[]> {
   } catch {
     return []
   }
-  return (
-    await Promise.all(
+  const records = await Promise.all(
       files
         .filter(file => /^\d+\.json$/.test(file))
         .map(async (file): Promise<SessionRecord | null> => {
@@ -195,8 +194,8 @@ async function readSessionRecords(): Promise<SessionRecord[]> {
             return null
           }
         }),
-    )
-  ).filter(record => record !== null)
+  )
+  return records.filter(record => record !== null)
 }
 
 /**
