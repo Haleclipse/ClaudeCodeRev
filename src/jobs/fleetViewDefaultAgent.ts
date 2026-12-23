@@ -1,5 +1,5 @@
-import type { AgentDefinition } from '../loadAgentsDir.js'
-import { CLAUDE_AGENT } from './claudeAgent.js'
+import { CLAUDE_AGENT } from '../tools/AgentTool/built-in/claudeAgent.js'
+import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 
 // The `{name, description, initialPrompt}` entry for an agent definition
 function toFleetViewAgentEntry(agent: AgentDefinition) {
