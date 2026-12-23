@@ -26,6 +26,7 @@ import {
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import { fetchMissingResourceTemplates } from '../services/mcp/client.js'
+import { getTemplateReplacement } from '../services/mcp/uriTemplate.js'
 import {
   useAppState,
   useAppStateStore,
@@ -78,13 +79,6 @@ import {
   generateResourceTemplateSuggestions,
   generateUnifiedSuggestions,
 } from './unifiedSuggestions.js'
-
-// Metadata on MCP resource template suggestions
-// (see generateResourceTemplateSuggestions)
-type TemplateSuggestionMetadata = {
-  partial?: boolean
-  replacement?: string
-}
 
 // Unicode-aware character class for file path tokens:
 // \p{L} = letters (CJK, Latin, Cyrillic, etc.)
@@ -553,7 +547,7 @@ export function useTypeahead({
         return { ...prev, mcp: { ...prev.mcp, resourceTemplates } }
       })
       // Let the pending @-mention search run again with the new templates
-      if (changed && latestSearchIsAtSymbolRef.current) {
+      if (changed && latestSearchTriggerRef.current === 'at') {
         latestSearchTokenRef.current = null
       }
     })
@@ -602,9 +596,9 @@ export function useTypeahead({
 
   // Track the latest search token to discard stale results from slow async operations
   const latestSearchTokenRef = useRef<string | null>(null)
-  // Whether the latest search was an @-mention (re-used when the file index
-  // finishes building and the search is re-fired)
-  const latestSearchIsAtSymbolRef = useRef(false)
+  // What the latest search was for: an @-mention or a plain file token
+  // (re-used when the file index finishes building and the search is re-fired)
+  const latestSearchTriggerRef = useRef<'file' | 'at'>('file')
   // Track previous input to detect actual text changes vs. callback recreations
   const prevInputRef = useRef('')
   // Track the latest path token to discard stale results from path completion
@@ -635,7 +629,7 @@ export function useTypeahead({
   const fetchFileSuggestions = useCallback(
     async (searchToken: string, isAtSymbol = false): Promise<void> => {
       latestSearchTokenRef.current = searchToken
-      latestSearchIsAtSymbolRef.current = isAtSymbol
+      latestSearchTriggerRef.current = isAtSymbol ? 'at' : 'file'
       // MCP resource template completion (`server:...`) takes precedence for
       // @-mentions; null means the token isn't a template reference.
       let combinedItems: SuggestionItem[] | null = null
@@ -648,6 +642,7 @@ export function useTypeahead({
           searchToken,
           resourceTemplates,
           store.getState().mcp.clients,
+          '@',
         )
         if (latestSearchTokenRef.current !== searchToken) return
       }
@@ -714,17 +709,17 @@ export function useTypeahead({
   // background build outlives the test — its setImmediate chain leaks into
   // subsequent tests in the shard. The subscriber still registers so
   // fileSuggestions tests that trigger a refresh directly work correctly.
+  // Also skipped in remote mode.
   useEffect(() => {
     if ("production" !== 'test' && !getIsRemoteMode()) {
       startBackgroundCacheRefresh(defaultFileSuggestionState)
     }
     return defaultFileSuggestionState.indexBuildComplete.subscribe(() => {
       const token = latestSearchTokenRef.current
-      if (token !== null) {
-        const isAtSymbol = latestSearchIsAtSymbolRef.current
-        latestSearchTokenRef.current = null
-        void fetchFileSuggestions(token, isAtSymbol)
-      }
+      if (token === null) return
+      const trigger = latestSearchTriggerRef.current
+      latestSearchTokenRef.current = null
+      void fetchFileSuggestions(token, trigger === 'at')
     })
   }, [fetchFileSuggestions])
 
@@ -1298,7 +1293,7 @@ export function useTypeahead({
 
       if (suggestionType === 'command' && index < suggestions.length) {
         if (suggestion) {
-          applyCommandSuggestion(
+          const result = applyCommandSuggestion(
             suggestion,
             false, // don't execute on tab
             commands,
@@ -1306,7 +1301,11 @@ export function useTypeahead({
             setCursorOffset,
             onSubmit,
           )
-          clearSuggestions()
+          if (result?.reSuggest) {
+            void updateSuggestions(result.newInput, result.newInput.length)
+          } else {
+            clearSuggestions()
+          }
         }
       } else if (suggestionType === 'custom-title' && suggestions.length > 0) {
         // Apply custom title to /resume command with sessionId
@@ -1454,11 +1453,10 @@ export function useTypeahead({
         }
 
         // Check if all suggestions share a common prefix longer than the current input
-        // (skipped for template value suggestions, which replace the whole token)
-        const hasReplacement = suggestions.some(
-          s => (s.metadata as TemplateSuggestionMetadata)?.replacement,
+        // (skipped for template suggestions, which replace the whole token)
+        const commonPrefix = suggestions.some(
+          s => getTemplateReplacement(s.metadata) !== null,
         )
-        const commonPrefix = hasReplacement
           ? ''
           : findLongestCommonPrefix(suggestions)
 
@@ -1507,21 +1505,20 @@ export function useTypeahead({
           // Otherwise, apply the selected suggestion
           const suggestion = suggestions[index]
           if (suggestion) {
-            const metadata = suggestion.metadata as
-              | TemplateSuggestionMetadata
-              | undefined
-            const displayText = metadata?.replacement ?? suggestion.displayText
-            const needsQuotes = displayText.includes(' ')
-            const replacementValue = formatReplacementValue({
-              displayText,
-              mode,
-              hasAtPrefix,
-              needsQuotes,
-              isQuoted: completionToken.isQuoted,
-              isComplete: !metadata?.partial, // partial template suggestions keep the token open
-            })
+            const template = getTemplateReplacement(suggestion.metadata)
+            const replacementValue = template
+              ? // partial template suggestions keep the token open
+                `${template.replacement}${template.partial ? '' : ' '}`
+              : formatReplacementValue({
+                  displayText: suggestion.displayText,
+                  mode,
+                  hasAtPrefix,
+                  needsQuotes: suggestion.displayText.includes(' '),
+                  isQuoted: completionToken.isQuoted,
+                  isComplete: true,
+                })
 
-            applyFileSuggestion(
+            const newInput = applyFileSuggestion(
               replacementValue,
               input,
               completionToken.token,
@@ -1529,7 +1526,14 @@ export function useTypeahead({
               onInputChange,
               setCursorOffset,
             )
-            clearSuggestions()
+            if (template?.partial) {
+              void updateSuggestions(
+                newInput,
+                completionToken.startPos + replacementValue.length,
+              )
+            } else {
+              clearSuggestions()
+            }
           }
         }
       }
@@ -1572,12 +1576,10 @@ export function useTypeahead({
         if (completionInfo) {
           // If token starts with @, search without the @ prefix
           const isAtSymbol = completionInfo.token.startsWith('@')
-          const searchToken = isAtSymbol
-            ? completionInfo.token.substring(1)
-            : completionInfo.token
+          const searchToken = extractSearchToken(completionInfo)
 
           latestSearchTokenRef.current = searchToken
-          latestSearchIsAtSymbolRef.current = isAtSymbol
+          latestSearchTriggerRef.current = isAtSymbol ? 'at' : 'file'
           const resourceTemplates = isAtSymbol
             ? store.getState().mcp.resourceTemplates
             : mcpResourceTemplates
@@ -1588,6 +1590,7 @@ export function useTypeahead({
               searchToken,
               resourceTemplates,
               store.getState().mcp.clients,
+              '@',
             )
             if (latestSearchTokenRef.current !== searchToken) return
           }
@@ -1659,7 +1662,7 @@ export function useTypeahead({
       selectedSuggestion < suggestions.length
     ) {
       if (suggestion) {
-        applyCommandSuggestion(
+        const result = applyCommandSuggestion(
           suggestion,
           true, // execute on return
           commands,
@@ -1668,7 +1671,11 @@ export function useTypeahead({
           onSubmit,
         )
         debouncedFetchFileSuggestions.cancel()
-        clearSuggestions()
+        if (result?.reSuggest) {
+          void updateSuggestions(result.newInput, result.newInput.length)
+        } else {
+          clearSuggestions()
+        }
       }
     } else if (
       suggestionType === 'custom-title' &&
@@ -1742,22 +1749,21 @@ export function useTypeahead({
       const completionInfo = extractCompletionToken(input, cursorOffset, true)
       if (completionInfo) {
         if (suggestion) {
-          const metadata = suggestion.metadata as
-            | TemplateSuggestionMetadata
-            | undefined
-          const displayText = metadata?.replacement ?? suggestion.displayText
+          const template = getTemplateReplacement(suggestion.metadata)
           const hasAtPrefix = completionInfo.token.startsWith('@')
-          const needsQuotes = displayText.includes(' ')
-          const replacementValue = formatReplacementValue({
-            displayText,
-            mode,
-            hasAtPrefix,
-            needsQuotes,
-            isQuoted: completionInfo.isQuoted,
-            isComplete: !metadata?.partial, // partial template suggestions keep the token open
-          })
+          const replacementValue = template
+            ? // partial template suggestions keep the token open
+              `${template.replacement}${template.partial ? '' : ' '}`
+            : formatReplacementValue({
+                displayText: suggestion.displayText,
+                mode,
+                hasAtPrefix,
+                needsQuotes: suggestion.displayText.includes(' '),
+                isQuoted: completionInfo.isQuoted,
+                isComplete: true,
+              })
 
-          applyFileSuggestion(
+          const newInput = applyFileSuggestion(
             replacementValue,
             input,
             completionInfo.token,
@@ -1766,7 +1772,14 @@ export function useTypeahead({
             setCursorOffset,
           )
           debouncedFetchFileSuggestions.cancel()
-          clearSuggestions()
+          if (template?.partial) {
+            void updateSuggestions(
+              newInput,
+              completionInfo.startPos + replacementValue.length,
+            )
+          } else {
+            clearSuggestions()
+          }
         }
       }
     } else if (
@@ -1828,6 +1841,7 @@ export function useTypeahead({
     clearSuggestions,
     debouncedFetchFileSuggestions,
     debouncedFetchSlackChannels,
+    updateSuggestions,
   ])
 
   // Handler for autocomplete:accept - accepts current suggestion via Tab or Right Arrow

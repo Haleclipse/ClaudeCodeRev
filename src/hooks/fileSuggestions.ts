@@ -847,7 +847,7 @@ async function fetchRemoteFileSuggestions(
 }
 
 /**
- * Apply a file suggestion to the input
+ * Apply a file suggestion to the input, returning the new input
  */
 export function applyFileSuggestion(
   suggestion: string | SuggestionItem,
@@ -856,7 +856,7 @@ export function applyFileSuggestion(
   startPos: number,
   onInputChange: (value: string) => void,
   setCursorOffset: (offset: number) => void,
-): void {
+): string {
   // Extract suggestion text from string or SuggestionItem
   const suggestionText =
     typeof suggestion === 'string' ? suggestion : suggestion.displayText
@@ -871,4 +871,5 @@ export function applyFileSuggestion(
   // Move cursor to end of the file path
   const newCursorPos = startPos + suggestionText.length
   setCursorOffset(newCursorPos)
+  return newInput
 }
