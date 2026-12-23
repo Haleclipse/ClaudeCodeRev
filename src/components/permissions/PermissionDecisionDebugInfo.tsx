@@ -16,6 +16,7 @@ import { permissionRuleValueToString } from '../../utils/permissions/permissionR
 import { detectUnreachableRules } from '../../utils/permissions/shadowedRuleDetection.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { getSettingSourceDisplayNameLowercase } from '../../utils/settings/constants.js'
+import { BulletItem } from '../design-system/BulletItem.js'
 
 type PermissionDecisionInfoItemProps = {
   title?: string
@@ -218,9 +219,9 @@ function SuggestionDisplay({
           </Box>
           <Box flexDirection="column">
             {rules.map((rule, index) => (
-              <Text key={index}>
-                {figures.bullet} {permissionRuleValueToString(rule)}
-              </Text>
+              <BulletItem key={index}>
+                {permissionRuleValueToString(rule)}
+              </BulletItem>
             ))}
           </Box>
         </Box>
@@ -234,9 +235,7 @@ function SuggestionDisplay({
           </Box>
           <Box flexDirection="column">
             {directories.map((dir, index) => (
-              <Text key={index}>
-                {figures.bullet} {dir}
-              </Text>
+              <BulletItem key={index}>{dir}</BulletItem>
             ))}
           </Box>
         </Box>

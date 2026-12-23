@@ -1,5 +1,6 @@
 import figures from 'figures'
 import React from 'react'
+import { BulletItem } from '../../components/design-system/BulletItem.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { RoundedBox } from '../../components/design-system/RoundedBox.js'
 import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
@@ -35,9 +36,9 @@ export function WarningsStep({ warnings, onContinue }: WarningsStepProps) {
             {warning.instructions.length > 0 && (
               <Box flexDirection="column" marginLeft={2} marginTop={1}>
                 {warning.instructions.map((instruction, i) => (
-                  <Text key={i} dimColor>
-                    • {instruction}
-                  </Text>
+                  <BulletItem key={i}>
+                    <Text dimColor>{instruction}</Text>
+                  </BulletItem>
                 ))}
               </Box>
             )}

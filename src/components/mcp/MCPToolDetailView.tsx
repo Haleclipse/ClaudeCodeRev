@@ -7,6 +7,7 @@ import {
 import type { Tool } from '../../Tool.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Annotation } from '../design-system/Annotation.js'
+import { BulletItem } from '../design-system/BulletItem.js'
 import { Dialog } from '../design-system/Dialog.js'
 import type { ServerInfo } from './types.js'
 
@@ -113,8 +114,8 @@ export function MCPToolDetailView({
                       | undefined
                     const isRequired = required?.includes(key)
                     return (
-                      <Text key={key}>
-                        • {key}
+                      <BulletItem key={key}>
+                        {key}
                         <Annotation when={isRequired ?? false}>required</Annotation>
                         :{' '}
                         <Text dimColor>
@@ -127,7 +128,7 @@ export function MCPToolDetailView({
                           'description' in value && (
                             <Text dimColor> - {String(value.description)}</Text>
                           )}
-                      </Text>
+                      </BulletItem>
                     )
                   },
                 )}

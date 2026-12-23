@@ -5,6 +5,7 @@ import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, Text } from '../../ink.js'
 import { truncateStartToWidth } from '../../utils/format.js'
 import { plural } from '../../utils/stringUtils.js'
+import { DiffStat } from '../design-system/DiffStat.js'
 import { EmptyState } from '../design-system/EmptyState.js'
 
 const MAX_VISIBLE_FILES = 5
@@ -137,17 +138,11 @@ function FileStats({
   // Normal or truncated file - show line counts
   return (
     <Text>
-      {file.linesAdded > 0 && (
-        <Text color="diffAddedWord" bold={isSelected}>
-          +{file.linesAdded}
-        </Text>
-      )}
-      {file.linesAdded > 0 && file.linesRemoved > 0 && ' '}
-      {file.linesRemoved > 0 && (
-        <Text color="diffRemovedWord" bold={isSelected}>
-          -{file.linesRemoved}
-        </Text>
-      )}
+      <DiffStat
+        added={file.linesAdded}
+        removed={file.linesRemoved}
+        bold={isSelected}
+      />
       {file.isTruncated && <Text dimColor={!isSelected}> (truncated)</Text>}
     </Text>
   )

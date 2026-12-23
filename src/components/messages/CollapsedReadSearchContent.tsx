@@ -18,6 +18,7 @@ import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import type { buildMessageLookups } from '../../utils/messages.js'
 import type { ThemeName } from '../../utils/theme.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
+import { DiffStat } from '../design-system/DiffStat.js'
 import { useSelectedMessageBg } from '../messageActions.js'
 import { PrBadge } from '../PrBadge.js'
 import { ToolUseLoader } from '../ToolUseLoader.js'
@@ -335,7 +336,7 @@ export function CollapsedReadSearchContent({
   }
 
   // Build non-memory parts first (search, read, repl, mcp, bash) — these render
-  // before memory so the line reads "Ran 3 bash commands, recalled 1 memory".
+  // before memory so the line reads "Ran 3 shell commands, recalled 1 memory".
   const nonMemParts: React.ReactNode[] = []
 
   if (editFileCount > 0) {
@@ -343,19 +344,8 @@ export function CollapsedReadSearchContent({
     nonMemParts.push(
       <Text key="edit">
         {verb} <Text bold>{editFileCount}</Text>{' '}
-        {editFileCount === 1 ? 'file' : 'files'}
-        {linesAdded > 0 && (
-          <>
-            {' '}
-            <Text color="diffAddedWord">+{linesAdded}</Text>
-          </>
-        )}
-        {linesRemoved > 0 && (
-          <>
-            {' '}
-            <Text color="diffRemovedWord">-{linesRemoved}</Text>
-          </>
-        )}
+        {editFileCount === 1 ? 'file' : 'files'}{' '}
+        <DiffStat added={linesAdded} removed={linesRemoved} />
       </Text>,
     )
   }
@@ -367,7 +357,8 @@ export function CollapsedReadSearchContent({
     if (!isFirst) nonMemParts.push(<Text key={`comma-${key}`}>, </Text>)
     nonMemParts.push(
       <Text key={key}>
-        {isFirst ? verb[0]!.toUpperCase() + verb.slice(1) : verb} {body}
+        {isFirst ? verb[0]!.toUpperCase() + verb.slice(1) : verb}
+        {body != null && <> {body}</>}
       </Text>,
     )
   }
@@ -556,7 +547,7 @@ export function CollapsedReadSearchContent({
     }
     nonMemParts.push(
       <Text key="bash">
-        {verb} <Text bold>{bashCount}</Text> bash{' '}
+        {verb} <Text bold>{bashCount}</Text> shell{' '}
         {bashCount === 1 ? 'command' : 'commands'}
       </Text>,
     )

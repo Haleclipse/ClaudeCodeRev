@@ -7,6 +7,7 @@ import type {
   LocalJSXCommandContext,
 } from '../../commands.js'
 import { Select } from '../../components/CustomSelect/index.js'
+import { BulletItem } from '../../components/design-system/BulletItem.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { MoreLines } from '../../components/design-system/MoreLines.js'
@@ -162,18 +163,16 @@ function IDEScreen({
               Found {unavailableIDEs.length} other running IDE(s). However,
               their workspace/project directories do not match the current cwd.
             </Text>
-            <Box marginTop={1} flexDirection="column">
+            <Box marginTop={1} paddingLeft={3} flexDirection="column">
               {unavailableIDEs.slice(0, 4).map((ide, index) => (
-                <Box key={index} paddingLeft={3}>
+                <BulletItem key={index}>
                   <Text dimColor>
-                    • {ide.name}: {formatWorkspaceFolders(ide.workspaceFolders)}
+                    {ide.name}: {formatWorkspaceFolders(ide.workspaceFolders)}
                   </Text>
-                </Box>
+                </BulletItem>
               ))}
               {unavailableIDEs.length > 4 && (
-                <Box paddingLeft={3}>
-                  <MoreLines count={unavailableIDEs.length - 4} unit="IDE" />
-                </Box>
+                <MoreLines count={unavailableIDEs.length - 4} unit="IDE" />
               )}
             </Box>
           </Box>

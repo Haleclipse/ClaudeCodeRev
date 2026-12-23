@@ -5,6 +5,7 @@ import * as path from 'path'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
+import { BulletItem } from '../../components/design-system/BulletItem.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
@@ -458,60 +459,70 @@ function PluginComponentsDisplay({
     <Box flexDirection="column" marginBottom={1}>
       <Text bold>Installed components:</Text>
       {components.commands ? (
-        <Text dimColor>
-          • Commands:{' '}
-          {typeof components.commands === 'string'
-            ? components.commands
-            : Array.isArray(components.commands)
-              ? components.commands.join(', ')
-              : Object.keys(components.commands).join(', ')}
-        </Text>
+        <BulletItem>
+          <Text dimColor>
+            Commands:{' '}
+            {typeof components.commands === 'string'
+              ? components.commands
+              : Array.isArray(components.commands)
+                ? components.commands.join(', ')
+                : Object.keys(components.commands).join(', ')}
+          </Text>
+        </BulletItem>
       ) : null}
       {components.agents ? (
-        <Text dimColor>
-          • Agents:{' '}
-          {typeof components.agents === 'string'
-            ? components.agents
-            : Array.isArray(components.agents)
-              ? components.agents.join(', ')
-              : Object.keys(components.agents).join(', ')}
-        </Text>
+        <BulletItem>
+          <Text dimColor>
+            Agents:{' '}
+            {typeof components.agents === 'string'
+              ? components.agents
+              : Array.isArray(components.agents)
+                ? components.agents.join(', ')
+                : Object.keys(components.agents).join(', ')}
+          </Text>
+        </BulletItem>
       ) : null}
       {components.skills ? (
-        <Text dimColor>
-          • Skills:{' '}
-          {typeof components.skills === 'string'
-            ? components.skills
-            : Array.isArray(components.skills)
-              ? components.skills.join(', ')
-              : Object.keys(components.skills).join(', ')}
-        </Text>
+        <BulletItem>
+          <Text dimColor>
+            Skills:{' '}
+            {typeof components.skills === 'string'
+              ? components.skills
+              : Array.isArray(components.skills)
+                ? components.skills.join(', ')
+                : Object.keys(components.skills).join(', ')}
+          </Text>
+        </BulletItem>
       ) : null}
       {components.hooks ? (
-        <Text dimColor>
-          • Hooks:{' '}
-          {typeof components.hooks === 'string'
-            ? components.hooks
-            : Array.isArray(components.hooks)
-              ? components.hooks.map(String).join(', ')
-              : typeof components.hooks === 'object' &&
-                  components.hooks !== null
-                ? Object.keys(components.hooks).join(', ')
-                : String(components.hooks)}
-        </Text>
+        <BulletItem>
+          <Text dimColor>
+            Hooks:{' '}
+            {typeof components.hooks === 'string'
+              ? components.hooks
+              : Array.isArray(components.hooks)
+                ? components.hooks.map(String).join(', ')
+                : typeof components.hooks === 'object' &&
+                    components.hooks !== null
+                  ? Object.keys(components.hooks).join(', ')
+                  : String(components.hooks)}
+          </Text>
+        </BulletItem>
       ) : null}
       {components.mcpServers ? (
-        <Text dimColor>
-          • MCP Servers:{' '}
-          {typeof components.mcpServers === 'string'
-            ? components.mcpServers
-            : Array.isArray(components.mcpServers)
-              ? components.mcpServers.map(String).join(', ')
-              : typeof components.mcpServers === 'object' &&
-                  components.mcpServers !== null
-                ? Object.keys(components.mcpServers).join(', ')
-                : String(components.mcpServers)}
-        </Text>
+        <BulletItem>
+          <Text dimColor>
+            MCP Servers:{' '}
+            {typeof components.mcpServers === 'string'
+              ? components.mcpServers
+              : Array.isArray(components.mcpServers)
+                ? components.mcpServers.map(String).join(', ')
+                : typeof components.mcpServers === 'object' &&
+                    components.mcpServers !== null
+                  ? Object.keys(components.mcpServers).join(', ')
+                  : String(components.mcpServers)}
+          </Text>
+        </BulletItem>
       ) : null}
     </Box>
   )

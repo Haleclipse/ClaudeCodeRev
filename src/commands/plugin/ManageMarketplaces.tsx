@@ -6,6 +6,7 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
+import { BulletItem } from '../../components/design-system/BulletItem.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
@@ -293,10 +294,10 @@ export function ManageMarketplaces({
       // installed_plugins.json via updateInstallationPathOnDisk.
       let updatedPluginCount = 0
       if (refreshedMarketplaces.size > 0) {
-        const updatedPluginIds = await updatePluginsForMarketplaces(
+        const { updated } = await updatePluginsForMarketplaces(
           refreshedMarketplaces,
         )
-        updatedPluginCount = updatedPluginIds.length
+        updatedPluginCount = updated.length
       }
 
       // Clear caches after changes
@@ -712,9 +713,9 @@ export function ManageMarketplaces({
           {selectedMarketplace.installedPlugins.length > 0 && (
             <Box flexDirection="column" marginTop={1} marginLeft={2}>
               {selectedMarketplace.installedPlugins.map(plugin => (
-                <Text key={plugin.name} dimColor>
-                  • {plugin.name}
-                </Text>
+                <BulletItem key={plugin.name}>
+                  <Text dimColor>{plugin.name}</Text>
+                </BulletItem>
               ))}
             </Box>
           )}
@@ -757,13 +758,11 @@ export function ManageMarketplaces({
             </Text>
             <Box flexDirection="column" marginLeft={1}>
               {selectedMarketplace.installedPlugins.map(plugin => (
-                <Box key={plugin.name} flexDirection="row" gap={1}>
-                  <Text>{figures.bullet}</Text>
-                  <Box flexDirection="column">
-                    <Text>{plugin.name}</Text>
-                    <Text dimColor>{plugin.manifest.description}</Text>
-                  </Box>
-                </Box>
+                <BulletItem key={plugin.name}>
+                  {plugin.name}
+                  {'\n'}
+                  <Text dimColor>{plugin.manifest.description}</Text>
+                </BulletItem>
               ))}
             </Box>
           </Box>
@@ -945,14 +944,14 @@ export function ManageMarketplaces({
             </Text>
           </Text>
           {updateCount > 0 && (
-            <Text>
-              • Update {updateCount} {plural(updateCount, 'marketplace')}
-            </Text>
+            <BulletItem>
+              Update {updateCount} {plural(updateCount, 'marketplace')}
+            </BulletItem>
           )}
           {removeCount > 0 && (
-            <Text color="warning">
-              • Remove {removeCount} {plural(removeCount, 'marketplace')}
-            </Text>
+            <BulletItem color="warning">
+              Remove {removeCount} {plural(removeCount, 'marketplace')}
+            </BulletItem>
           )}
         </Box>
       )}

@@ -10,7 +10,9 @@ import {
   isJetBrainsIde,
   toIDEDisplayName,
 } from '../utils/ide.js'
+import { BulletItem } from './design-system/BulletItem.js'
 import { Dialog } from './design-system/Dialog.js'
+import { DiffStat } from './design-system/DiffStat.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 interface Props {
@@ -61,22 +63,21 @@ export function IdeOnboardingDialog({
         hideInputGuide
       >
         <Box flexDirection="column" gap={1}>
-          <Text>
-            • Claude has context of <Text color="suggestion">⧉ open files</Text>{' '}
+          <BulletItem>
+            Claude has context of <Text color="suggestion">⧉ open files</Text>{' '}
             and <Text color="suggestion">⧉ selected lines</Text>
-          </Text>
-          <Text>
-            • Review Claude Code&apos;s changes{' '}
-            <Text color="diffAddedWord">+11</Text>{' '}
-            <Text color="diffRemovedWord">-22</Text> in the comfort of your IDE
-          </Text>
-          <Text>
-            • Cmd+Esc<Text dimColor> for Quick Launch</Text>
-          </Text>
-          <Text>
-            • {mentionShortcut}
+          </BulletItem>
+          <BulletItem>
+            Review Claude Code&apos;s changes{' '}
+            <DiffStat added={11} removed={22} /> in the comfort of your IDE
+          </BulletItem>
+          <BulletItem>
+            Cmd+Esc<Text dimColor> for Quick Launch</Text>
+          </BulletItem>
+          <BulletItem>
+            {mentionShortcut}
             <Text dimColor> to reference files or lines in your input</Text>
-          </Text>
+          </BulletItem>
         </Box>
       </Dialog>
       <Box paddingX={1}>

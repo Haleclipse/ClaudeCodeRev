@@ -32,6 +32,7 @@ import {
 } from '../utils/stats.js'
 import { resolveThemeSetting } from '../utils/systemTheme.js'
 import { getTheme, themeColorToAnsi } from '../utils/theme.js'
+import { BulletItem } from './design-system/BulletItem.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { Tab, Tabs, useTabHeaderFocus } from './design-system/Tabs.js'
 import { Spinner } from './Spinner.js'
@@ -787,10 +788,10 @@ function ModelEntry({
 
   return (
     <Box flexDirection="column">
-      <Text>
-        {figures.bullet} <Text bold>{renderModelName(model)}</Text>{' '}
+      <BulletItem>
+        <Text bold>{renderModelName(model)}</Text>{' '}
         <Text color="subtle">({percentage}%)</Text>
-      </Text>
+      </BulletItem>
       <Text color="subtle">
         {'  '}In: {formatNumber(usage.inputTokens)} · Out:{' '}
         {formatNumber(usage.outputTokens)}

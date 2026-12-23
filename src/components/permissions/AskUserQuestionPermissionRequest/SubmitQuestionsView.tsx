@@ -3,6 +3,7 @@ import React from 'react'
 import { Box, Text } from '../../../ink.js'
 import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import type { PermissionDecision } from '../../../utils/permissions/PermissionResult.js'
+import { BulletItem } from '../../design-system/BulletItem.js'
 import { ConfirmSelect } from '../../design-system/ConfirmSelect.js'
 import { Divider } from '../../design-system/Divider.js'
 import { StatusRow } from '../../design-system/StatusRow.js'
@@ -63,9 +64,7 @@ export function SubmitQuestionsView({
                       flexDirection="column"
                       marginLeft={1}
                     >
-                      <Text>
-                        {figures.bullet} {q?.question || 'Question'}
-                      </Text>
+                      <BulletItem>{q?.question || 'Question'}</BulletItem>
                       <Box marginLeft={2}>
                         <Text color="success">
                           {figures.arrowRight} {answer}

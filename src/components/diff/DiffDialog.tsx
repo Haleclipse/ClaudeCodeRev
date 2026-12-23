@@ -11,6 +11,7 @@ import type { Message } from '../../types/message.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { DiffStat } from '../design-system/DiffStat.js'
 import { Tab, Tabs } from '../design-system/Tabs.js'
 import { DiffDetailView } from './DiffDetailView.js'
 import { DiffFileList } from './DiffFileList.js'
@@ -159,13 +160,11 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
   const subtitle = diffData.stats ? (
     <Text dimColor>
       {diffData.stats.filesCount} {plural(diffData.stats.filesCount, 'file')}{' '}
-      changed
-      {diffData.stats.linesAdded > 0 && (
-        <Text color="diffAddedWord"> +{diffData.stats.linesAdded}</Text>
-      )}
-      {diffData.stats.linesRemoved > 0 && (
-        <Text color="diffRemovedWord"> -{diffData.stats.linesRemoved}</Text>
-      )}
+      changed{' '}
+      <DiffStat
+        added={diffData.stats.linesAdded}
+        removed={diffData.stats.linesRemoved}
+      />
     </Text>
   ) : null
 
@@ -251,10 +250,8 @@ export function DiffDialog({ messages, onDone }: Props): React.ReactNode {
       title={title}
       onCancel={handleCancel}
       color="background"
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : viewMode === 'list' ? (
+      inputGuide={
+        viewMode === 'list' ? (
           <Byline>
             {sources.length > 1 && <Text>←/→ source</Text>}
             <Text>↑/↓ select</Text>

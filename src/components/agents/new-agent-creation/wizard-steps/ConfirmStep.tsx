@@ -9,6 +9,7 @@ import type { AgentDefinition } from '../../../../tools/AgentTool/loadAgentsDir.
 import { truncateToWidth } from '../../../../utils/format.js'
 import { getAgentModelDisplay } from '../../../../utils/model/agent.js'
 import { ConfigurableShortcutHint } from '../../../ConfigurableShortcutHint.js'
+import { BulletItem } from '../../../design-system/BulletItem.js'
 import { Byline } from '../../../design-system/Byline.js'
 import { ErrorText } from '../../../design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../../design-system/KeyboardShortcutHint.js'
@@ -136,24 +137,26 @@ export function ConfirmStep({
         {validation.warnings.length > 0 && (
           <Box marginTop={1} flexDirection="column">
             <Text color="warning">Warnings:</Text>
-            {validation.warnings.map((warning, i) => (
-              <Text key={i} dimColor>
-                {' '}
-                • {warning}
-              </Text>
-            ))}
+            <Box flexDirection="column" marginLeft={1}>
+              {validation.warnings.map((warning, i) => (
+                <BulletItem key={i}>
+                  <Text dimColor>{warning}</Text>
+                </BulletItem>
+              ))}
+            </Box>
           </Box>
         )}
 
         {validation.errors.length > 0 && (
           <Box marginTop={1} flexDirection="column">
             <Text color="error">Errors:</Text>
-            {validation.errors.map((err, i) => (
-              <Text key={i} color="error">
-                {' '}
-                • {err}
-              </Text>
-            ))}
+            <Box flexDirection="column" marginLeft={1}>
+              {validation.errors.map((err, i) => (
+                <BulletItem key={i} color="error">
+                  {err}
+                </BulletItem>
+              ))}
+            </Box>
           </Box>
         )}
 

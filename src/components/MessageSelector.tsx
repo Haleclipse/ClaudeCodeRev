@@ -62,6 +62,7 @@ import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import type { Theme } from '../utils/theme.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
+import { DiffStat } from './design-system/DiffStat.js'
 import { EmptyState } from './design-system/EmptyState.js'
 import { ErrorText } from './design-system/ErrorText.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
@@ -461,17 +462,13 @@ export function MessageSelector({
       onCancel={handleEscape}
       isCancelActive={!messageToRestore}
       hideInputGuide={!!messageToRestore}
-      inputGuide={exitState =>
-        exitState.pending ? (
-          <Text>Press {exitState.keyName} again to exit</Text>
-        ) : (
-          <Byline>
-            {!error && hasMessagesToSelect && (
-              <KeyboardShortcutHint chord="enter" action="continue" />
-            )}
-            <KeyboardShortcutHint chord="escape" action="exit" />
-          </Byline>
-        )
+      inputGuide={
+        <Byline>
+          {!error && hasMessagesToSelect && (
+            <KeyboardShortcutHint chord="enter" action="continue" />
+          )}
+          <KeyboardShortcutHint chord="escape" action="exit" />
+        </Byline>
       }
     >
       <ErrorText error={error} />
@@ -608,7 +605,10 @@ export function MessageSelector({
                                     metadata.filesChanged![0]
                                       ? `${path.basename(metadata.filesChanged![0])} `
                                       : `${numFilesChanged} files changed `}
-                                    <DiffStatsText diffStats={metadata} />
+                                    <DiffStat
+                                      added={metadata.insertions}
+                                      removed={metadata.deletions}
+                                    />
                                   </>
                                 ) : (
                                   <>No code changes</>
@@ -719,24 +719,12 @@ function RestoreCodeConfirmation({
     <>
       <Text dimColor>
         The code will be restored{' '}
-        <DiffStatsText diffStats={diffStatsForRestore} /> in {fileLabel}.
+        <DiffStat
+          added={diffStatsForRestore.insertions}
+          removed={diffStatsForRestore.deletions}
+        />{' '}
+        in {fileLabel}.
       </Text>
-    </>
-  )
-}
-
-function DiffStatsText({
-  diffStats,
-}: {
-  diffStats: DiffStats | undefined
-}): React.ReactNode {
-  if (!diffStats || !diffStats.filesChanged) {
-    return undefined
-  }
-  return (
-    <>
-      <Text color="diffAddedWord">+{diffStats.insertions} </Text>
-      <Text color="diffRemovedWord">-{diffStats.deletions}</Text>
     </>
   )
 }

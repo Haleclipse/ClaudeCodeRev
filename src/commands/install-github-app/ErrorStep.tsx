@@ -1,4 +1,5 @@
 import React from 'react'
+import { BulletItem } from '../../components/design-system/BulletItem.js'
 import { Heading } from '../../components/design-system/Heading.js'
 import { RoundedBox } from '../../components/design-system/RoundedBox.js'
 import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
@@ -30,12 +31,11 @@ export function ErrorStep({
         {errorInstructions.length > 0 && (
           <Box flexDirection="column" marginTop={1}>
             <Text dimColor>How to fix:</Text>
-            {errorInstructions.map((instruction, index) => (
-              <Box key={index} marginLeft={2}>
-                <Text dimColor>• </Text>
-                <Text>{instruction}</Text>
-              </Box>
-            ))}
+            <Box flexDirection="column" marginLeft={2}>
+              {errorInstructions.map((instruction, index) => (
+                <BulletItem key={index}>{instruction}</BulletItem>
+              ))}
+            </Box>
           </Box>
         )}
         <Box marginTop={1}>

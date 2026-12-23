@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import React, { useEffect, useState } from 'react'
 import type { CommandResultDisplay } from 'src/commands.js'
 import { logEvent } from 'src/services/analytics/index.js'
+import { BulletItem } from '../components/design-system/BulletItem.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { Box, render, Text } from '../ink.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -57,11 +58,13 @@ function SetupNotes({ messages }: { messages: string[] }): React.ReactNode {
           Setup notes:
         </Text>
       </Box>
-      {messages.map((message, index) => (
-        <Box key={index} marginLeft={2}>
-          <Text dimColor>• {message}</Text>
-        </Box>
-      ))}
+      <Box flexDirection="column" marginLeft={2}>
+        {messages.map((message, index) => (
+          <BulletItem key={index}>
+            <Text dimColor>{message}</Text>
+          </BulletItem>
+        ))}
+      </Box>
     </Box>
   )
 }
