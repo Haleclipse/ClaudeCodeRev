@@ -119,7 +119,7 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
 function getDeprecatedModelInfo(modelId: string): DeprecationInfo {
   const canonicalName = getCanonicalName(modelId.replace(/\[1m\]$/i, ''))
   const provider = getAPIProvider()
-  // A remapped legacy Opus is worth flagging even without a retirement date
+  // A remapped legacy Opus is flagged even without a retirement date
   const isRemapped =
     isFirstPartyLikeProvider() &&
     isLegacyOpusFirstParty(canonicalName) &&

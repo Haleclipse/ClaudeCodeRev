@@ -2,9 +2,10 @@
  * Plugin and marketplace policy checks backed by managed settings
  * (policySettings).
  *
- * Kept as a leaf module (only imports leaf modules) to avoid circular
- * dependencies — marketplaceHelpers.ts imports marketplaceManager.ts which
- * transitively reaches most of the plugin subsystem.
+ * Kept as a leaf module (only imports settings, log and lodash isEqual) to
+ * avoid circular dependencies — marketplaceHelpers.ts imports
+ * marketplaceManager.ts which transitively reaches most of the plugin
+ * subsystem.
  */
 
 import isEqual from 'lodash-es/isEqual.js'
