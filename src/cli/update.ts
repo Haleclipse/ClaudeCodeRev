@@ -58,7 +58,9 @@ export async function update() {
     : detectHomebrew()
       ? 'stable'
       : configuredChannel
-  writeToStdout(`Checking for updates to ${channel} version...\n`)
+  // The "rc" channel is shown as "slow"
+  const channelName = channel === 'rc' ? 'slow' : channel
+  writeToStdout(`Checking for updates to ${channelName} version...\n`)
 
   logForDebugging('update: Starting update check')
 
@@ -270,7 +272,7 @@ export async function update() {
       if (latest && shouldSkipVersion(latest)) {
         writeToStdout(
           chalk.yellow(
-            `The ${channel} channel is at ${latest}, which is below your minimumVersion setting (${minimumVersion}). Staying on ${MACRO.VERSION}.`,
+            `The ${channelName} channel is at ${latest}, which is below your minimumVersion setting (${minimumVersion}). Staying on ${MACRO.VERSION}.`,
           ) + '\n',
         )
         await gracefulShutdown(0)
@@ -377,7 +379,7 @@ export async function update() {
     const minimumVersion = getInitialSettings()?.minimumVersion
     writeToStdout(
       chalk.yellow(
-        `The ${channel} channel is at ${latestVersion}, which is below your minimumVersion setting (${minimumVersion}). Staying on ${MACRO.VERSION}.`,
+        `The ${channelName} channel is at ${latestVersion}, which is below your minimumVersion setting (${minimumVersion}). Staying on ${MACRO.VERSION}.`,
       ) + '\n',
     )
     await gracefulShutdown(0)
