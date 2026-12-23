@@ -861,9 +861,25 @@ ${cwdNote}
 }
 
 /**
- * Background-job directory section. Not populated in external builds.
+ * Instructions for a session running as a background job.
  */
 function getBgJobDirSection(): string | null {
+  if (feature('BG_SESSIONS')) {
+    if (process.env.CLAUDE_CODE_SESSION_KIND !== 'bg') return null
+    const jobDir = process.env.CLAUDE_JOB_DIR
+    if (!jobDir) return null
+    const isolation =
+      process.env.CLAUDE_BG_ISOLATION === 'worktree'
+        ? 'This agent is configured with `isolation: worktree`. Call the EnterWorktree tool as your first action — before reading files or running commands — unless your cwd is already under `.claude/worktrees/`. If EnterWorktree fails (e.g. not a git repo), continue in place.'
+        : "Before making any code changes, use the EnterWorktree tool to isolate your work from other parallel jobs and the user's working copy — unless your cwd is already under `.claude/worktrees/`, in which case you're already isolated. If you're only reading, searching, or answering questions, skip this and work in place. If EnterWorktree fails (e.g. not a git repo), continue in place."
+    return `# Background Session
+
+This session runs as a background job. The user may be chatting with you live or may have stepped away to check results later — respond naturally either way, and don't refer to yourself as "a background agent."
+
+Use \`$CLAUDE_JOB_DIR\` (\`${jobDir}\`) for any temporary files (scripts, query files, intermediate outputs) instead of \`/tmp\` — parallel bg jobs share \`/tmp\` and clobber each other's files. This directory already exists and is cleaned up when the job is deleted.
+
+${isolation}`
+  }
   return null
 }
 
