@@ -2631,7 +2631,7 @@ export function ManagePlugins({
 
     // Transform MCPServerConnection to appropriate ServerInfo type
     const scope = client.config.scope
-    const configType = client.config.type
+    const configType = client.config.type ?? 'stdio'
 
     if (configType === 'stdio') {
       const server: StdioServerInfo = {
@@ -2710,16 +2710,29 @@ export function ManagePlugins({
       )
     }
 
-    // Fallback - shouldn't happen but handle gracefully
-    setViewState('plugin-list')
-    return null
+    // Transports without a details view
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Text color="warning">
+          No details view for {client.name} (transport: {configType}).
+        </Text>
+        <Byline>
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="back"
+          />
+        </Byline>
+      </Box>
+    )
   }
 
   // MCP tools view
   if (typeof viewState === 'object' && viewState.type === 'mcp-tools') {
     const client = viewState.client
     const scope = client.config.scope
-    const configType = client.config.type
+    const configType = client.config.type ?? 'stdio'
 
     // Build ServerInfo for MCPToolListView
     let server:
@@ -2779,7 +2792,7 @@ export function ManagePlugins({
   if (typeof viewState === 'object' && viewState.type === 'mcp-tool-detail') {
     const { client, tool } = viewState
     const scope = client.config.scope
-    const configType = client.config.type
+    const configType = client.config.type ?? 'stdio'
 
     // Build ServerInfo for MCPToolDetailView
     let server:
