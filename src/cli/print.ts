@@ -307,6 +307,7 @@ import {
 } from 'src/utils/messages/mappers.js'
 import {
   createModelSwitchBreadcrumbs,
+  createUserMessage,
   getContentText,
   isCommandBreadcrumbText,
 } from 'src/utils/messages.js'
@@ -4528,6 +4529,32 @@ function runHeadlessStreaming(
                   taskRegistry: createTaskRegistry(getAppState, setAppState),
                 } as ToolUseContext,
               })
+              // Record the command and its output, and replay them to the
+              // client
+              if (result.status === 'launched') {
+                const breadcrumbs = [
+                  createUserMessage({
+                    content: `<command-name>/ultrareview${args ? ' ' + args : ''}</command-name>`,
+                    isMeta: true,
+                  }),
+                  createUserMessage({
+                    content: `<${LOCAL_COMMAND_STDOUT_TAG}>${result.message}</${LOCAL_COMMAND_STDOUT_TAG}>`,
+                    isMeta: true,
+                  }),
+                ]
+                mutableMessages.push(...breadcrumbs)
+                for (const crumb of breadcrumbs) {
+                  output.enqueue({
+                    type: 'user',
+                    message: crumb.message,
+                    session_id: getSessionId(),
+                    parent_tool_use_id: null,
+                    uuid: crumb.uuid,
+                    timestamp: crumb.timestamp,
+                    isReplay: true,
+                  } satisfies SDKUserMessageReplay)
+                }
+              }
               sendControlResponseSuccess(message, result)
             } catch (e) {
               sendControlResponseError(message, errorMessage(e))
