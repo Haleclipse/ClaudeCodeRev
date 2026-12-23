@@ -2,6 +2,10 @@
 
 import React from 'react'
 import {
+  getOauthTokenFromFd,
+  setOauthTokenFromFd,
+} from '../../bootstrap/state.js'
+import {
   clearAuthRelatedCaches,
   performLogout,
 } from '../../commands/logout/logout.js'
@@ -86,6 +90,14 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<void> {
 
   const storageResult = saveOAuthTokensIfNeeded(tokens)
   clearOAuthTokenCache()
+  // A token injected at launch is read ahead of stored credentials, so
+  // overwrite it for the new login to take effect in this process
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = tokens.accessToken
+  }
+  if (getOauthTokenFromFd()) {
+    setOauthTokenFromFd(tokens.accessToken)
+  }
 
   if (storageResult.warning) {
     logEvent('tengu_oauth_storage_warning', {
