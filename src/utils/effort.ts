@@ -1,7 +1,6 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
-import { isUltrathinkEnabled } from './thinking.js'
 import { getInitialSettings } from './settings/settings.js'
-import { isProSubscriber, isMaxSubscriber } from './auth.js'
+import { isProSubscriber } from './auth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import { getCanonicalName } from './model/model.js'
@@ -50,7 +49,6 @@ export function modelSupportsEffort(model: string): boolean {
   if (
     m === 'claude-opus-4-7' ||
     m === 'claude-opus-4-6' ||
-    m === 'claude-opus-4-5' ||
     m === 'claude-sonnet-4-6'
   ) {
     return true
@@ -388,19 +386,6 @@ export function getDefaultEffortForModel(
   // Default effort on Opus 4.7 to xhigh.
   if (canonical === 'claude-opus-4-7') {
     return 'xhigh'
-  }
-
-  // Default effort on Opus 4.6 to medium for Pro and Max.
-  if (canonical === 'claude-opus-4-6') {
-    if (isProSubscriber() || isMaxSubscriber()) {
-      return 'medium'
-    }
-  }
-
-  // When ultrathink feature is on, default effort to medium for Pro/Max
-  // (ultrathink bumps to high)
-  if (isUltrathinkEnabled() && (isProSubscriber() || isMaxSubscriber())) {
-    return 'medium'
   }
 
   return 'high'
