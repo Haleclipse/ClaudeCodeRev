@@ -184,13 +184,15 @@ function tokenize(
         } else if (code === ESC_TYPE.DCS) {
           result.state = 'dcs'
           i++
-        } else if (code === ESC_TYPE.APC) {
+        } else if (!x10Mouse && code === ESC_TYPE.APC) {
+          // Keyboard input never carries APC / PM / SOS strings: ESC _ / ^ /
+          // X / k there are Alt-key chords and end as two-byte sequences
           result.state = 'apc'
           i++
-        } else if (code === ESC_TYPE.PM) {
+        } else if (!x10Mouse && code === ESC_TYPE.PM) {
           result.state = 'pm'
           i++
-        } else if (code === ESC_TYPE.SOS || code === 0x6b) {
+        } else if (!x10Mouse && (code === ESC_TYPE.SOS || code === 0x6b)) {
           // SOS, and ESC k (tmux / screen window name)
           result.state = 'sos'
           i++
