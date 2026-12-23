@@ -20,6 +20,7 @@ import {
 import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import type { Command, PromptCommand } from '../types/command.js'
 import {
+  escapeInlineShellSyntax,
   parseArgumentNames,
   substituteArguments,
 } from '../utils/argumentSubstitution.js'
@@ -385,6 +386,7 @@ export function createSkillCommand({
         args,
         true,
         argumentNames,
+        escapeInlineShellSyntax,
       )
 
       // Replace ${CLAUDE_SKILL_DIR} with the skill's own directory so bash

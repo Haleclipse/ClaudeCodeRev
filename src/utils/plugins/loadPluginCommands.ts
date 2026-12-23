@@ -5,6 +5,7 @@ import { internSkillContent } from '../skills/contentIntern.js'
 import type { Command } from '../../types/command.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
 import {
+  escapeInlineShellSyntax,
   parseArgumentNames,
   substituteArguments,
 } from '../argumentSubstitution.js'
@@ -370,6 +371,7 @@ function createPluginCommand(
           args,
           true,
           argumentNames,
+          escapeInlineShellSyntax,
         )
 
         // Replace ${CLAUDE_PLUGIN_ROOT} and ${CLAUDE_PLUGIN_DATA} with their paths

@@ -81,6 +81,7 @@ export function generateProgressiveArgumentHint(
  * @param args - The raw arguments string (may be undefined/null)
  * @param appendIfNoPlaceholder - If true and no placeholders are found, appends "ARGUMENTS: {args}" to content
  * @param argumentNames - Optional array of named arguments (e.g., ["foo", "bar"]) that map to indexed positions
+ * @param transformValue - Optional transform applied to every substituted value
  * @returns The content with placeholders substituted
  */
 export function substituteArguments(
@@ -88,6 +89,7 @@ export function substituteArguments(
   args: string | undefined,
   appendIfNoPlaceholder = true,
   argumentNames: string[] = [],
+  transformValue?: (value: string) => string,
 ): string {
   // undefined/null means no args provided - return content unchanged
   // empty string is a valid input that should replace placeholders with empty
@@ -95,6 +97,12 @@ export function substituteArguments(
     return content
   }
 
+  // Replacements are passed as functions so `$&`, `$1` etc. in a value are
+  // inserted literally
+  const toReplacement = (value: string | undefined): string => {
+    const text = value ?? ''
+    return transformValue ? transformValue(text) : text
+  }
   const parsedArgs = parseArguments(args)
   const originalContent = content
 
@@ -108,30 +116,41 @@ export function substituteArguments(
     // Also ensure we match word boundaries to avoid partial matches
     content = content.replace(
       new RegExp(`\\$${name}(?![\\[\\w])`, 'g'),
-      parsedArgs[i] ?? '',
+      () => toReplacement(parsedArgs[i]),
     )
   }
 
   // Replace indexed arguments ($ARGUMENTS[0], $ARGUMENTS[1], etc.)
   content = content.replace(/\$ARGUMENTS\[(\d+)\]/g, (_, indexStr: string) => {
     const index = parseInt(indexStr, 10)
-    return parsedArgs[index] ?? ''
+    return toReplacement(parsedArgs[index])
   })
 
   // Replace shorthand indexed arguments ($0, $1, etc.)
   content = content.replace(/\$(\d+)(?!\w)/g, (_, indexStr: string) => {
     const index = parseInt(indexStr, 10)
-    return parsedArgs[index] ?? ''
+    return toReplacement(parsedArgs[index])
   })
 
   // Replace $ARGUMENTS with the full arguments string
-  content = content.replaceAll('$ARGUMENTS', args)
+  content = content.replaceAll('$ARGUMENTS', () => toReplacement(args))
 
   // If no placeholders were found and appendIfNoPlaceholder is true, append
   // But only if args is non-empty (empty string means command invoked with no args)
   if (content === originalContent && appendIfNoPlaceholder && args) {
-    content = content + `\n\nARGUMENTS: ${args}`
+    content = content + `\n\nARGUMENTS: ${toReplacement(args)}`
   }
 
   return content
+}
+
+/**
+ * Value transform for command content: breaks up sequences in a substituted
+ * value that would form inline shell syntax (!`cmd` or a ```! block).
+ */
+export function escapeInlineShellSyntax(value: string): string {
+  return value
+    .replace(/`!/g, '` !')
+    .replace(/!`/g, '! `')
+    .replace(/(^|\s)!/gm, '$1\\!')
 }
