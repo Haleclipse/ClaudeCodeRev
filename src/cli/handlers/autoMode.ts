@@ -12,9 +12,11 @@ import {
   parseUserSpecifiedModel,
 } from '../../utils/model/model.js'
 import {
+  AUTO_MODE_DEFAULTS_TOKEN,
   type AutoModeRules,
   buildDefaultExternalSystemPrompt,
   getDefaultExternalAutoModeRules,
+  getEffectiveExternalAutoModeRules,
 } from '../../utils/permissions/yoloClassifier.js'
 import { getAutoModeConfig } from '../../utils/settings/settings.js'
 import { sideQuery } from '../../utils/sideQuery.js'
@@ -39,23 +41,15 @@ export async function autoModeDefaultsHandler(root: Root): Promise<void> {
 
 /**
  * Dump the effective auto mode config: user settings where provided, external
- * defaults otherwise. Per-section REPLACE semantics — matches how
- * buildYoloSystemPrompt resolves the external template (a non-empty user
- * section replaces that section's defaults entirely; an empty/absent section
- * falls through to defaults).
+ * defaults otherwise. Per section, a non-empty user list replaces that
+ * section's defaults unless it includes "$defaults", which expands to them;
+ * matches how buildYoloSystemPrompt resolves the external template.
  */
 export async function autoModeConfigHandler(root: Root): Promise<void> {
-  const config = getAutoModeConfig()
-  const defaults = getDefaultExternalAutoModeRules()
-  await writeRules(root, {
-    allow: config?.allow?.length ? config.allow : defaults.allow,
-    soft_deny: config?.soft_deny?.length
-      ? config.soft_deny
-      : defaults.soft_deny,
-    environment: config?.environment?.length
-      ? config.environment
-      : defaults.environment,
-  })
+  await writeRules(
+    root,
+    getEffectiveExternalAutoModeRules(getAutoModeConfig()),
+  )
 }
 
 const CRITIQUE_SYSTEM_PROMPT =
@@ -90,9 +84,9 @@ export async function autoModeCritiqueHandler(
 ): Promise<void> {
   const config = getAutoModeConfig()
   const hasCustomRules =
-    (config?.allow?.length ?? 0) > 0 ||
-    (config?.soft_deny?.length ?? 0) > 0 ||
-    (config?.environment?.length ?? 0) > 0
+    hasNonDefaultRules(config?.allow) ||
+    hasNonDefaultRules(config?.soft_deny) ||
+    hasNonDefaultRules(config?.environment)
 
   if (!hasCustomRules) {
     root.render(
@@ -152,7 +146,7 @@ export async function autoModeCritiqueHandler(
             '<classifier_system_prompt>\n' +
             classifierPrompt +
             '\n</classifier_system_prompt>\n\n' +
-            "Here are the user's custom rules that REPLACE the corresponding default sections:\n\n" +
+            "Here are the user's custom rules (each section header notes whether they replace or extend the defaults):\n\n" +
             userRulesSummary +
             '\nPlease critique these custom rules.',
         },
@@ -178,22 +172,35 @@ export async function autoModeCritiqueHandler(
   await root.waitUntilExit()
 }
 
+/** Whether a list has entries other than "$defaults". */
+function hasNonDefaultRules(rules: string[] | undefined): boolean {
+  return (rules ?? []).some(rule => rule !== AUTO_MODE_DEFAULTS_TOKEN)
+}
+
 function formatRulesForCritique(
   section: string,
   userRules: string[],
   defaultRules: string[],
 ): string {
-  if (userRules.length === 0) return ''
-  const customLines = userRules.map(r => '- ' + r).join('\n')
+  const customRules = userRules.filter(
+    rule => rule !== AUTO_MODE_DEFAULTS_TOKEN,
+  )
+  if (customRules.length === 0) return ''
+  const keepsDefaults = userRules.length !== customRules.length
+  const customLines = customRules.map(r => '- ' + r).join('\n')
   const defaultLines = defaultRules.map(r => '- ' + r).join('\n')
   return (
     '## ' +
     section +
-    ' (custom rules replacing defaults)\n' +
+    (keepsDefaults
+      ? ' (custom rules added alongside the defaults)\n'
+      : ' (custom rules replacing defaults)\n') +
     'Custom:\n' +
     customLines +
     '\n\n' +
-    'Defaults being replaced:\n' +
+    (keepsDefaults
+      ? 'Defaults also in effect:\n'
+      : 'Defaults being replaced:\n') +
     defaultLines +
     '\n\n'
   )

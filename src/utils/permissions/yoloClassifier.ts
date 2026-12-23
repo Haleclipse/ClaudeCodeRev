@@ -86,6 +86,9 @@ const ANTHROPIC_PERMISSIONS_TEMPLATE: string =
     : ''
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 
+/** In a settings.autoMode list, stands for the built-in rules of that section. */
+export const AUTO_MODE_DEFAULTS_TOKEN = '$defaults'
+
 function isUsingExternalPermissions(): boolean {
   if (process.env.USER_TYPE !== 'ant') return true
   const config = getFeatureValue_CACHED_MAY_BE_STALE(
@@ -93,6 +96,32 @@ function isUsingExternalPermissions(): boolean {
     {} as AutoModeConfig,
   )
   return config?.forceExternalPermissions === true
+}
+
+/**
+ * Merge a user list of one section with its defaults: an empty or absent list
+ * keeps the defaults; otherwise the list replaces them, with the defaults
+ * expanded at the first "$defaults" entry (later ones are ignored).
+ */
+function mergeWithDefaults(
+  userRules: string[] | undefined,
+  defaults: string[],
+  format: (rule: string) => string,
+): string[] {
+  if (!userRules?.length) return [...defaults]
+  let expanded = false
+  const merged: string[] = []
+  for (const rule of userRules) {
+    if (rule === AUTO_MODE_DEFAULTS_TOKEN) {
+      if (!expanded) {
+        merged.push(...defaults)
+        expanded = true
+      }
+      continue
+    }
+    merged.push(format(rule))
+  }
+  return merged
 }
 
 /**
@@ -109,8 +138,8 @@ export type AutoModeRules = {
 /**
  * Parses the external permissions template into the settings.autoMode schema
  * shape. The external template wraps each section's defaults in
- * <user_*_to_replace> tags (user settings REPLACE these defaults), so the
- * captured tag contents ARE the defaults. Bullet items are single-line in the
+ * <user_*_to_replace> tags (user settings replace these defaults unless they
+ * include "$defaults"), so the captured tag contents ARE the defaults. Bullet items are single-line in the
  * template; each line starting with `- ` becomes one array entry.
  * Used by `claude auto-mode defaults`. Always returns external defaults,
  * never the Anthropic-internal template.
@@ -120,6 +149,23 @@ export function getDefaultExternalAutoModeRules(): AutoModeRules {
     allow: extractTaggedBullets('user_allow_rules_to_replace'),
     soft_deny: extractTaggedBullets('user_deny_rules_to_replace'),
     environment: extractTaggedBullets('user_environment_to_replace'),
+  }
+}
+
+/** The external rules in effect for a settings.autoMode config. */
+export function getEffectiveExternalAutoModeRules(
+  config: Partial<AutoModeRules> | undefined,
+): AutoModeRules {
+  const defaults = getDefaultExternalAutoModeRules()
+  const asIs = (rule: string) => rule
+  return {
+    allow: mergeWithDefaults(config?.allow, defaults.allow, asIs),
+    soft_deny: mergeWithDefaults(config?.soft_deny, defaults.soft_deny, asIs),
+    environment: mergeWithDefaults(
+      config?.environment,
+      defaults.environment,
+      asIs,
+    ),
   }
 }
 
@@ -542,33 +588,41 @@ export async function buildYoloSystemPrompt(
 
   // All three sections use the same <foo_to_replace>...</foo_to_replace>
   // delimiter pattern. The external template wraps its defaults inside the
-  // tags, so user-provided values REPLACE the defaults entirely. The
-  // anthropic template keeps its defaults outside the tags and uses an empty
-  // tag pair at the end of each section, so user-provided values are
-  // strictly ADDITIVE.
-  const userAllow = allowDescriptions.length
-    ? allowDescriptions.map(d => `- ${d}`).join('\n')
-    : undefined
-  const userDeny = denyDescriptions.length
-    ? denyDescriptions.map(d => `- ${d}`).join('\n')
-    : undefined
-  const userEnvironment = autoMode?.environment?.length
-    ? autoMode.environment.map(e => `- ${e}`).join('\n')
-    : undefined
-
+  // tags, so user-provided values replace the defaults unless they include
+  // "$defaults". The anthropic template keeps its defaults outside the tags and
+  // uses an empty tag pair at the end of each section, so user-provided values
+  // are strictly ADDITIVE.
   return systemPrompt
     .replace(
       /<user_allow_rules_to_replace>([\s\S]*?)<\/user_allow_rules_to_replace>/,
-      (_m, defaults: string) => userAllow ?? defaults,
+      (_m, defaults: string) =>
+        joinRulesWithDefaults(allowDescriptions, defaults),
     )
     .replace(
       /<user_deny_rules_to_replace>([\s\S]*?)<\/user_deny_rules_to_replace>/,
-      (_m, defaults: string) => userDeny ?? defaults,
+      (_m, defaults: string) =>
+        joinRulesWithDefaults(denyDescriptions, defaults),
     )
     .replace(
       /<user_environment_to_replace>([\s\S]*?)<\/user_environment_to_replace>/,
-      (_m, defaults: string) => userEnvironment ?? defaults,
+      (_m, defaults: string) =>
+        joinRulesWithDefaults(autoMode?.environment ?? [], defaults),
     )
+}
+
+/**
+ * One section of the classifier prompt: the user rules as bullet lines, with
+ * the template's default block inserted where "$defaults" appears.
+ */
+function joinRulesWithDefaults(
+  userRules: string[],
+  defaultsBlock: string,
+): string {
+  return mergeWithDefaults(
+    userRules,
+    defaultsBlock.length > 0 ? [defaultsBlock] : [],
+    rule => `- ${rule}`,
+  ).join('\n')
 }
 // ============================================================================
 // 2-Stage XML Classifier

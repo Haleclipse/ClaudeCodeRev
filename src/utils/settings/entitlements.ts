@@ -67,11 +67,15 @@ const SETTINGS_FEATURES = {
           allow: z
             .array(z.string())
             .optional()
-            .describe('Rules for the auto mode classifier allow section'),
+            .describe(
+              'Rules for the auto mode classifier allow section. Include the literal string "$defaults" to inherit the built-in rules at that position.',
+            ),
           soft_deny: z
             .array(z.string())
             .optional()
-            .describe('Rules for the auto mode classifier deny section'),
+            .describe(
+              'Rules for the auto mode classifier deny section. Include the literal string "$defaults" to inherit the built-in rules at that position.',
+            ),
           ...(process.env.USER_TYPE === 'ant' && {
             // Back-compat alias for ant users; external users use soft_deny
             deny: z.array(z.string()).optional(),
@@ -79,7 +83,9 @@ const SETTINGS_FEATURES = {
           environment: z
             .array(z.string())
             .optional()
-            .describe('Entries for the auto mode classifier environment section'),
+            .describe(
+              'Entries for the auto mode classifier environment section. Include the literal string "$defaults" to inherit the built-in entries at that position.',
+            ),
         })
         .optional()
         .describe('Auto mode classifier prompt customization'),
