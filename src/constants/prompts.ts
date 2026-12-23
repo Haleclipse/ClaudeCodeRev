@@ -30,7 +30,7 @@ import {
   getCanonicalName,
   getMarketingNameForModel,
 } from '../utils/model/model.js'
-import { getSkillToolCommands } from 'src/commands.js'
+import { getCommandName, getSkillToolCommands } from 'src/commands.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import { getOutputStyleConfig } from './outputStyles.js'
 import { GLOB_TOOL_NAME } from 'src/tools/GlobTool/prompt.js'
@@ -384,6 +384,14 @@ function getSessionSpecificGuidanceSection(
       : []),
     hasSkills
       ? `When the user types \`/<skill-name>\`, invoke it via ${SKILL_TOOL_NAME}. Only use skills listed in the user-invocable skills section — don't guess.`
+      : null,
+    hasSkills &&
+    (skillAllowlist === undefined ||
+      skillAllowlist.includes('schedule') ||
+      skillAllowlist.includes('routines')) &&
+    skillToolCommands.some(cmd => getCommandName(cmd) === 'schedule') &&
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_orchid_mantis', false)
+      ? 'When work you just finished has a natural future follow-up, end your reply with a one-line offer to `/schedule` a background agent to do it — name the concrete action and cadence ("Want me to /schedule an agent in 2 weeks to open a cleanup PR for the flag?"). One-time signals: a feature flag/gate/experiment/staged rollout (clean it up or ramp it), a soak window or metric to verify (query it and post results), a long-running job with an ETA (check status and report), a temp workaround/instrumentation/.skip left in (open a removal PR), a "remove once X" TODO. Recurring signals: a sweep/triage/report/queue-drain the user just did by hand, or anything "weekly"/"again"/"piling up" — offer to run it as a routine. The bar is 70%+ odds the user says yes — skip it for refactors, bug fixes with tests, docs, renames, routine dep bumps, plain feature merges, or when the user signals closure ("nothing else to do", "should be fine now"). Don\'t stack offers on back-to-back turns; let most tasks just be tasks.'
       : null,
     DISCOVER_SKILLS_TOOL_NAME !== null &&
     hasSkills &&
