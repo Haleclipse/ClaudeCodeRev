@@ -600,11 +600,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         createDenialTrackingState()
 
       // PowerShell requires explicit user permission in auto mode unless
-      // POWERSHELL_AUTO_MODE (ant-only build flag) is on. When disabled, this
-      // guard keeps PS out of the classifier and skips the acceptEdits
-      // fast-path below. When enabled, PS flows through to the classifier like
-      // Bash — the classifier prompt gets POWERSHELL_DENY_GUIDANCE appended so
-      // it recognizes `iex (iwr ...)` as download-and-execute, etc.
+      // POWERSHELL_AUTO_MODE is on. When disabled, this guard keeps PS out of
+      // the classifier and skips the acceptEdits fast-path below. When enabled,
+      // PS flows through to the classifier like Bash — the classifier prompt's
+      // rules name the PS forms (`iex (iwr ...)` as download-and-execute,
+      // etc.).
       // Note: this runs inside the behavior === 'ask' branch, so allow rules
       // that fire earlier (step 2b toolAlwaysAllowedRule, PS prefix allow)
       // return before reaching here. Allow-rule protection is handled by
