@@ -66,12 +66,6 @@ import type {
   SessionState,
 } from 'src/utils/sessionState.js'
 import { externalMetadataToAppState } from 'src/state/onChangeAppState.js'
-import {
-  generateBlockedSummary,
-  generatePostTurnSummary,
-  restorePostTurnSummary,
-  setPostTurnCacheSafeParamsProvider,
-} from 'src/services/postTurnSummary.js'
 import { getInMemoryErrors, logError, logMCPDebug } from 'src/utils/log.js'
 import {
   writeToStdout,
@@ -436,6 +430,12 @@ import { isExtractModeActive } from '../memdir/paths.js'
 const coordinatorModeModule = feature('COORDINATOR_MODE')
   ? (require('../coordinator/coordinatorMode.js') as typeof import('../coordinator/coordinatorMode.js'))
   : null
+const classifierSummaryModule = null as {
+  runClassifierSummaryForBlocked(
+    details: RequiresActionDetails,
+    sessionState: SessionState,
+  ): void
+} | null
 const cronSchedulerModule = feature('AGENT_TRIGGERS')
   ? (require('../utils/cronScheduler.js') as typeof import('../utils/cronScheduler.js'))
   : null
@@ -1011,7 +1011,10 @@ export async function runHeadless(
       }))
     }
     structuredIO.sessionState.notifyStateChanged('requires_action', details)
-    generateBlockedSummary(details, structuredIO.sessionState)
+    classifierSummaryModule?.runClassifierSummaryForBlocked(
+      details,
+      structuredIO.sessionState,
+    )
   }
 
   const canUseTool = getCanUseToolFn(
@@ -2073,32 +2076,6 @@ function runHeadlessStreaming(
   let currentCommands = commands
   let currentAgents = agents
 
-  // The requires_action summary needs cache-safe params for a turn that
-  // hasn't finished (and so hasn't saved any).
-  setPostTurnCacheSafeParamsProvider(async () => {
-    return {
-      ...(await buildSideQuestionFallbackParams({
-        tools: buildAllTools(getAppState()),
-        commands: currentCommands,
-        mcpClients: [
-          ...getAppState().mcp.clients,
-          ...sdkClients,
-          ...dynamicMcpState.clients,
-        ],
-        messages: mutableMessages,
-        readFileState,
-        getAppState,
-        setAppState,
-        customSystemPrompt: resolveCustomSystemPrompt(),
-        appendSystemPrompt: options.appendSystemPrompt,
-        excludeDynamicSections: options.excludeDynamicSections,
-        thinkingConfig,
-        agents: currentAgents,
-      })),
-      forkContextMessages: [...mutableMessages],
-    }
-  })
-
   // Clear all plugin-related caches, reload commands/agents/hooks.
   // Called after CLAUDE_CODE_SYNC_PLUGIN_INSTALL completes (before first query)
   // and after non-sync background install finishes.
@@ -2935,11 +2912,6 @@ function runHeadlessStreaming(
         for (const event of drainSdkEvents()) {
           output.enqueue(event)
         }
-        generatePostTurnSummary(
-          mutableMessages,
-          message => structuredIO.write(message),
-          structuredIO.sessionState,
-        )
       }
       running = false
       // Start idle timer when we finish processing and are waiting for input
@@ -5916,7 +5888,6 @@ export async function loadInitialMessages(
           if (typeof metadata.model === 'string') {
             setMainLoopModelOverride(metadata.model)
           }
-          restorePostTurnSummary(metadata.post_turn_summary)
         }
       } else if (
         parsedSessionId.isUrl &&

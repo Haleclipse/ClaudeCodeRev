@@ -75,7 +75,7 @@ export type CacheSafeParams = {
 const DEFAULT_FORK_MAX_TURNS = 50
 
 // Slot written by handleStopHooks after each turn so post-turn forks
-// (promptSuggestion, postTurnSummary, /btw) can share the main loop's
+// (promptSuggestion, /btw) can share the main loop's
 // prompt cache without each caller threading params through.
 let lastCacheSafeParams: CacheSafeParams | null = null
 
