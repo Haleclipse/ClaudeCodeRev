@@ -17,7 +17,10 @@ import {
 } from '../modelCost.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 import { checkOpus1mAccess, checkSonnet1mAccess } from './check1mAccess.js'
-import { isFirstPartyLikeProvider } from './providers.js'
+import {
+  isFirstPartyAnthropicBaseUrl,
+  isFirstPartyLikeProvider,
+} from './providers.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import {
   getCanonicalName,
@@ -76,11 +79,16 @@ export function getDefaultOptionForUser(fastMode = false): ModelOption {
   }
 }
 
+// Whether the ANTHROPIC_DEFAULT_*_MODEL entries apply: a third-party provider,
+// or a custom ANTHROPIC_BASE_URL (gateway)
+function usesCustomModelEntries(): boolean {
+  return !isFirstPartyLikeProvider() || !isFirstPartyAnthropicBaseUrl()
+}
+
 function getCustomSonnetOption(): ModelOption | undefined {
-  const is3P = !isFirstPartyLikeProvider()
   const customSonnetModel = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL
-  // When a 3P user has a custom sonnet model string, show it directly
-  if (is3P && customSonnetModel) {
+  // When a 3P or gateway user has a custom sonnet model string, show it directly
+  if (usesCustomModelEntries() && customSonnetModel) {
     const is1m = has1mContext(customSonnetModel)
     return {
       value: 'sonnet',
@@ -108,10 +116,9 @@ function getSonnet46Option(): ModelOption {
 }
 
 function getCustomOpusOption(): ModelOption | undefined {
-  const is3P = !isFirstPartyLikeProvider()
   const customOpusModel = process.env.ANTHROPIC_DEFAULT_OPUS_MODEL
-  // When a 3P user has a custom opus model string, show it directly
-  if (is3P && customOpusModel) {
+  // When a 3P or gateway user has a custom opus model string, show it directly
+  if (usesCustomModelEntries() && customOpusModel) {
     const is1m = has1mContext(customOpusModel)
     return {
       value: 'opus',
@@ -195,10 +202,9 @@ function getOpus47_1MOption(): ModelOption {
 }
 
 function getCustomHaikuOption(): ModelOption | undefined {
-  const is3P = !isFirstPartyLikeProvider()
   const customHaikuModel = process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL
-  // When a 3P user has a custom haiku model string, show it directly
-  if (is3P && customHaikuModel) {
+  // When a 3P or gateway user has a custom haiku model string, show it directly
+  if (usesCustomModelEntries() && customHaikuModel) {
     return {
       value: 'haiku',
       label: process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME ?? customHaikuModel,
@@ -369,13 +375,20 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return standardOptions
   }
 
-  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.7 + Opus 1M + Haiku
+  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.7 + Opus 1M + Haiku,
+  // with custom entries (gateway) replacing the built-in ones
   if (isFirstPartyLikeProvider()) {
     const payg1POptions = [getDefaultOptionForUser(fastMode)]
-    if (checkSonnet1mAccess()) {
+    const customSonnet = getCustomSonnetOption()
+    if (customSonnet !== undefined) {
+      payg1POptions.push(customSonnet)
+    } else if (checkSonnet1mAccess()) {
       payg1POptions.push(getSonnet46_1MOption())
     }
-    if (isOpus1mMergeEnabled()) {
+    const customOpus = getCustomOpusOption()
+    if (customOpus !== undefined) {
+      payg1POptions.push(customOpus)
+    } else if (isOpus1mMergeEnabled()) {
       payg1POptions.push(getMergedOpus1MOption(true))
     } else {
       payg1POptions.push(getOpus47Option())
@@ -383,7 +396,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
         payg1POptions.push(getOpus47_1MOption())
       }
     }
-    payg1POptions.push(getHaiku45Option())
+    payg1POptions.push(getCustomHaikuOption() ?? getHaiku45Option())
     return payg1POptions
   }
 
