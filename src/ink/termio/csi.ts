@@ -46,7 +46,7 @@ export function csi(...args: (string | number)[]): string {
   if (args.length === 0) return CSI_PREFIX
   if (args.length === 1) return `${CSI_PREFIX}${args[0]}`
   const params = args.slice(0, -1)
-  const final = args[args.length - 1]
+  const final = args.at(-1)
   return `${CSI_PREFIX}${params.join(SEP)}${final}`
 }
 

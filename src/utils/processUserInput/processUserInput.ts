@@ -448,9 +448,9 @@ async function processUserInputBase(
   let slashCommandContext = context
   let slashCommandInput = inputString
   if (bridgeOrigin && inputString !== null && inputString.startsWith('/')) {
-    const parsed = parseSlashCommand(inputString)
-    const cmd = parsed
-      ? findCommand(parsed.commandName, context.options.commands)
+    const commandName = parseSlashCommand(inputString)?.commandName
+    const cmd = commandName
+      ? findCommand(commandName, context.options.commands)
       : undefined
     if (cmd) {
       if (isBridgeSafeCommand(cmd)) {

@@ -156,7 +156,8 @@ export function accumulateStreamEvents(
   const out: EventPayload[] = []
   // chunks[] → snapshot already in `out` this flush. Keyed by the chunks
   // array reference (stable per {messageId, index}) so subsequent deltas
-  // rewrite the same entry instead of emitting one event per delta.
+  // only append chunks instead of emitting one event per delta. Snapshot
+  // text is joined once, after the loop.
   const touched = new Map<string[], CoalescedStreamEvent>()
   for (const msg of buffer) {
     switch (msg.event.type) {
@@ -186,11 +187,7 @@ export function accumulateStreamEvents(
         }
         const chunks = (blocks[msg.event.index] ??= [])
         chunks.push(msg.event.delta.text)
-        const existing = touched.get(chunks)
-        if (existing) {
-          existing.event.delta.text = chunks.join('')
-          break
-        }
+        if (touched.has(chunks)) break
         const snapshot: CoalescedStreamEvent = {
           type: 'stream_event',
           uuid: msg.uuid,
@@ -199,7 +196,7 @@ export function accumulateStreamEvents(
           event: {
             type: 'content_block_delta',
             index: msg.event.index,
-            delta: { type: 'text_delta', text: chunks.join('') },
+            delta: { type: 'text_delta', text: '' },
           },
         }
         touched.set(chunks, snapshot)
@@ -209,6 +206,9 @@ export function accumulateStreamEvents(
       default:
         out.push(msg)
     }
+  }
+  for (const [chunks, snapshot] of touched) {
+    snapshot.event.delta.text = chunks.join('')
   }
   return out
 }

@@ -11,6 +11,7 @@ import { reorderBidi } from './bidi.js'
 import { type Rectangle, unionRect } from './layout/geometry.js'
 import {
   blitRegion,
+  type Cell,
   CellWidth,
   extractHyperlinkFromStyles,
   filterOutHyperlinkStyles,
@@ -371,6 +372,11 @@ export default class Output {
           // already painted over by the content this blit restores (e.g. a
           // dialog's header row while its list scrolls), and skipping those
           // rows left them blank.
+          if (absoluteClears.length === 0) {
+            blitRegion(screen, src, startX, startY, maxX, maxY)
+            blitCells += (maxY - startY) * (maxX - startX)
+            continue
+          }
           const laterClears = absoluteClears.filter(c => c.opIndex > i)
           if (laterClears.length === 0) {
             blitRegion(screen, src, startX, startY, maxX, maxY)
@@ -664,6 +670,14 @@ function writeLineToScreen(
   }
 
   let offsetX = x
+  // Reused for every setCellAt call on this line: setCellAt copies the fields
+  // into the screen and keeps no reference to the object.
+  const cell: Cell = {
+    char: ' ',
+    styleId: stylePool.none,
+    width: CellWidth.Narrow,
+    hyperlink: undefined,
+  }
 
   for (let charIdx = 0; charIdx < characters.length; charIdx++) {
     const character = characters[charIdx]!
@@ -677,13 +691,12 @@ function writeLineToScreen(
       if (codePoint === 0x09) {
         const tabWidth = 8
         const spacesToNextStop = tabWidth - (offsetX % tabWidth)
+        cell.char = ' '
+        cell.styleId = stylePool.none
+        cell.width = CellWidth.Narrow
+        cell.hyperlink = undefined
         for (let i = 0; i < spacesToNextStop && offsetX < screenWidth; i++) {
-          setCellAt(screen, offsetX, y, {
-            char: ' ',
-            styleId: stylePool.none,
-            width: CellWidth.Narrow,
-            hyperlink: undefined,
-          })
+          setCellAt(screen, offsetX, y, cell)
           offsetX++
         }
       }
@@ -784,12 +797,11 @@ function writeLineToScreen(
     // the next line, desyncing our cursor model. Place a SpacerHead
     // to mark the blank column, matching terminal behavior.
     if (isWideCharacter && offsetX + charWidth > screenWidth) {
-      setCellAt(screen, offsetX, y, {
-        char: ' ',
-        styleId: stylePool.none,
-        width: CellWidth.SpacerHead,
-        hyperlink: undefined,
-      })
+      cell.char = ' '
+      cell.styleId = stylePool.none
+      cell.width = CellWidth.SpacerHead
+      cell.hyperlink = undefined
+      setCellAt(screen, offsetX, y, cell)
       offsetX++
       continue
     }
@@ -797,21 +809,17 @@ function writeLineToScreen(
     // styleId + hyperlink were precomputed during clustering (once per
     // style run, cached via charCache). Hot loop is now just property
     // reads — no intern, no extract, no filter per frame.
-    setCellAt(screen, offsetX, y, {
-      char: character.value,
-      styleId: character.styleId,
-      width: isWideCharacter ? CellWidth.Wide : CellWidth.Narrow,
-      hyperlink: character.hyperlink,
-    })
+    cell.char = character.value
+    cell.styleId = character.styleId
+    cell.width = isWideCharacter ? CellWidth.Wide : CellWidth.Narrow
+    cell.hyperlink = character.hyperlink
+    setCellAt(screen, offsetX, y, cell)
     // A wide cell's first spacer comes with setCellAt; graphemes wider than
     // two columns need the remaining columns marked as spacers too.
     for (let column = 2; column < charWidth; column++) {
-      setCellAt(screen, offsetX + column, y, {
-        char: '',
-        styleId: character.styleId,
-        width: CellWidth.SpacerTail,
-        hyperlink: character.hyperlink,
-      })
+      cell.char = ''
+      cell.width = CellWidth.SpacerTail
+      setCellAt(screen, offsetX + column, y, cell)
     }
     offsetX += isWideCharacter ? charWidth : 1
   }
