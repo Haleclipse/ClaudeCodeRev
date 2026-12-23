@@ -56,7 +56,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   BG_SESSIONS: false, // official 2.1.88: gated modules absent from its sourcemap
   TEMPLATES: false, // official 2.1.88: gated modules absent from its sourcemap
   BUILTIN_EXPLORE_PLAN_AGENTS: true,
-  FORK_SUBAGENT: false, // official 2.1.88: gated modules absent from its sourcemap
+  FORK_SUBAGENT: true, // official 2.1.117: on (its 8 dedicated tokens — ⑂, isForkSubagentEnabled, <fork-boilerplate> … — all appear in the bundle; /fork and the fork-subagent paths are visible); 2.1.88–2.1.116 off: gated modules absent from its sourcemap
   SLOW_OPERATION_LOGGING: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   COMPACTION_REMINDERS: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   EXTRACT_MEMORIES: true,
