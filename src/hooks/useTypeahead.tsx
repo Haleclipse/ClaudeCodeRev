@@ -606,6 +606,9 @@ export function useTypeahead({
   const prevInputRef = useRef('')
   // Track the latest path token to discard stale results from path completion
   const latestPathTokenRef = useRef('')
+  // Which completion filled the directory suggestions: a command's path
+  // argument or an @-mention path
+  const directorySourceRef = useRef<'at-path' | 'command-arg'>('at-path')
   // Track the latest bash input to discard stale results from history completion
   const latestBashInputRef = useRef('')
   // Track the latest slack channel token to discard stale results from MCP
@@ -992,6 +995,7 @@ export function useTypeahead({
               ),
               commandArgumentHint: undefined,
             }))
+            directorySourceRef.current = 'command-arg'
             setSuggestionType('directory')
             return
           }
@@ -1209,6 +1213,7 @@ export function useTypeahead({
                 ),
                 commandArgumentHint: undefined,
               }))
+              directorySourceRef.current = 'at-path'
               setSuggestionType('directory')
               return
             }
@@ -1368,11 +1373,9 @@ export function useTypeahead({
       } else if (suggestionType === 'directory' && suggestions.length > 0) {
         const suggestion = suggestions[index]
         if (suggestion) {
-          // Check if this is a command context (e.g., /add-dir) or general path completion
-          const isInCommandContext = isCommandInput(input)
-
+          // Check if this is a command argument (e.g., /add-dir) or general path completion
           let newInput: string
-          if (isInCommandContext) {
+          if (directorySourceRef.current === 'command-arg') {
             // Command context: replace just the argument portion
             const spaceIndex = input.indexOf(' ')
             const commandPart = input.slice(0, spaceIndex + 1) // Include the space
@@ -1844,10 +1847,10 @@ export function useTypeahead({
       selectedSuggestion < suggestions.length
     ) {
       if (suggestion) {
-        // In command context (e.g., /add-dir), Enter submits the command
+        // For a command argument (e.g., /add-dir), Enter submits the command
         // rather than applying the directory suggestion. Just clear
         // suggestions and let the submit handler process the current input.
-        if (isCommandInput(input)) {
+        if (directorySourceRef.current === 'command-arg') {
           debouncedFetchFileSuggestions.cancel()
           debouncedFetchSlashTemplateSuggestions.cancel()
           clearSuggestions()
