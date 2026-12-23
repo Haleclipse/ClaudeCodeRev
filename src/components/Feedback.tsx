@@ -40,6 +40,7 @@ import { asSystemPrompt } from '../utils/systemPromptType.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
+import { ErrorText } from './design-system/ErrorText.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import { StatusIcon } from './design-system/StatusIcon.js'
 import TextInput from './TextInput.js'
@@ -504,7 +505,7 @@ export function Feedback({
             />
             {error && (
               <Box flexDirection="column" gap={1}>
-                <Text color="error">{error}</Text>
+                <ErrorText error={error} />
                 <Text dimColor>
                   Edit and press Enter to retry, or Esc to cancel
                 </Text>
@@ -570,7 +571,7 @@ export function Feedback({
           (skipGitHub ? (
             <Box flexDirection="column">
               {error ? (
-                <Text color="error">{error}</Text>
+                <ErrorText error={error} />
               ) : (
                 <Text color="success">
                   <StatusIcon status="success" withSpace />
@@ -599,7 +600,7 @@ export function Feedback({
           ) : (
             <Box flexDirection="column">
               {error ? (
-                <Text color="error">{error}</Text>
+                <ErrorText error={error} />
               ) : (
                 <Text color="success">Thank you for your report!</Text>
               )}

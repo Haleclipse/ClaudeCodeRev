@@ -7,6 +7,7 @@ import {
 } from '../utils/githubRepoPathMapping.js'
 import { Select } from './CustomSelect/index.js'
 import { Dialog } from './design-system/Dialog.js'
+import { ErrorText } from './design-system/ErrorText.js'
 import { Spinner } from './Spinner.js'
 
 type Props = {
@@ -73,7 +74,7 @@ export function TeleportRepoMismatchDialog({
       {availablePaths.length > 0 ? (
         <>
           <Box flexDirection="column" gap={1}>
-            {errorMessage && <Text color="error">{errorMessage}</Text>}
+            <ErrorText error={errorMessage} />
             <Text>
               Open Claude Code in <Text bold>{targetRepo}</Text>:
             </Text>
@@ -93,7 +94,7 @@ export function TeleportRepoMismatchDialog({
         </>
       ) : (
         <Box flexDirection="column" gap={1}>
-          {errorMessage && <Text color="error">{errorMessage}</Text>}
+          <ErrorText error={errorMessage} />
           <Text dimColor>
             Run claude --teleport from a checkout of {targetRepo}
           </Text>

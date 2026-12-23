@@ -22,6 +22,7 @@ import { saveGlobalConfig } from '../utils/config.js'
 import { getBranch } from '../utils/git.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
+import { ErrorText } from './design-system/ErrorText.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 type Props = {
@@ -147,7 +148,7 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
             </Text>
             <Text dimColor>{contextSuffix}</Text>
           </Text>
-          {error && <Text color="error">{error}</Text>}
+          <ErrorText error={error} />
           {verbose && environmentId && (
             <Text dimColor>Environment: {environmentId}</Text>
           )}

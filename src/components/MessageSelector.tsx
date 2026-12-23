@@ -62,6 +62,8 @@ import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import type { Theme } from '../utils/theme.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
+import { EmptyState } from './design-system/EmptyState.js'
+import { ErrorText } from './design-system/ErrorText.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 
 type RestoreOption =
@@ -472,16 +474,8 @@ export function MessageSelector({
         )
       }
     >
-      {error && (
-        <>
-          <Text color="error">Error: {error}</Text>
-        </>
-      )}
-      {!hasMessagesToSelect && (
-        <>
-          <Text>Nothing to rewind to yet.</Text>
-        </>
-      )}
+      <ErrorText error={error} />
+      {!hasMessagesToSelect && <EmptyState>Nothing to rewind to yet.</EmptyState>}
       {!error && messageToRestore && hasMessagesToSelect && (
         <>
           <Text>

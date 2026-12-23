@@ -5,6 +5,7 @@ import { plural } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/select.js'
 import { Byline } from '../design-system/Byline.js'
+import { ErrorText } from '../design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { LoadingState } from '../design-system/LoadingState.js'
 import TextInput from '../TextInput.js'
@@ -166,7 +167,7 @@ function ProjectChooser({
         </Box>
         {error && (
           <Box marginTop={1}>
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
           </Box>
         )}
       </Box>
