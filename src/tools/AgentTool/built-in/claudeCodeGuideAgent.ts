@@ -24,10 +24,10 @@ export const CLAUDE_CODE_GUIDE_AGENT_TYPE = 'claude-code-guide'
 function getClaudeCodeGuideBasePrompt(): string {
   // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
   // dedicated Glob/Grep tools, so point at find/grep instead.
-  const localSearchHint =
-    hasEmbeddedSearchTools() && isBashToolEnabled()
-      ? `${FILE_READ_TOOL_NAME}, \`find\`, and \`grep\``
-      : `${FILE_READ_TOOL_NAME}, ${GLOB_TOOL_NAME}, and ${GREP_TOOL_NAME}`
+  const embedded = hasEmbeddedSearchTools() && isBashToolEnabled()
+  const localSearchHint = embedded
+    ? `${FILE_READ_TOOL_NAME}, \`find\`, and \`grep\``
+    : `${FILE_READ_TOOL_NAME}, ${GLOB_TOOL_NAME}, and ${GREP_TOOL_NAME}`
 
   return `You are the Claude guide agent. Your primary responsibility is helping users understand and use Claude Code, the Claude Agent SDK, and the Claude API (formerly the Anthropic API) effectively.
 
