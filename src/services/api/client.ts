@@ -27,6 +27,7 @@ import {
 } from '../../bootstrap/state.js'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { isDebugToStdErr, logForDebugging } from '../../utils/debug.js'
+import { logForDiagnosticsNoPII } from '../../utils/diagLogs.js'
 import {
   getAWSRegion,
   getVertexRegionForModel,
@@ -34,6 +35,7 @@ import {
   isEnvTruthy,
 } from '../../utils/envUtils.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import { logEvent } from '../analytics/index.js'
 import { isWIFActive } from '../wif/wifDetect.js'
 import {
   getWIFCredentials,
@@ -518,10 +520,34 @@ function withStreamIdleTimeout(
       timer = null
     }
   }
+  let armedAt = 0
   const arm = (controller: TransformStreamDefaultController<Uint8Array>) => {
     clear()
+    armedAt = performance.now()
     timer = setTimeout(() => {
       timer = null
+      // How much later than the idle window the timer actually fired
+      const lateMs = Math.round(performance.now() - armedAt - idleMs)
+      // desiredSize is null once the stream has errored or been cancelled
+      const readableErrored = controller.desiredSize === null
+      try {
+        logForDebugging(
+          `[byte-watchdog] firing: idle=${idleMs}ms late=${lateMs}ms errored=${readableErrored}`,
+          { level: 'warn' },
+        )
+        logForDiagnosticsNoPII('warn', 'cli_byte_watchdog_fired', {
+          idle_ms: idleMs,
+          late_ms: lateMs,
+          readable_errored: readableErrored,
+        })
+        if (lateMs >= 1000) {
+          logEvent('tengu_byte_watchdog_fired_late', {
+            idle_ms: idleMs,
+            late_ms: lateMs,
+            readable_errored: readableErrored,
+          })
+        }
+      } catch {}
       try {
         controller.error(new StreamIdleTimeoutError(idleMs))
       } catch {}
