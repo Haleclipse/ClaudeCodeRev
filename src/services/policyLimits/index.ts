@@ -40,6 +40,7 @@ import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { getClaudeCodeUserAgent } from '../../utils/userAgent.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { getRetryDelay } from '../api/withRetry.js'
 import {
   type PolicyLimitsFetchResult,
@@ -215,6 +216,14 @@ export function isPolicyLimitsEligible(): boolean {
   // Must have Claude.ai inference scope
   if (!tokens.scopes?.includes(CLAUDE_AI_INFERENCE_SCOPE)) {
     return false
+  }
+
+  // With tengu_slate_kestrel on, an unknown subscription type is eligible too
+  if (
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_kestrel', false) &&
+    tokens.subscriptionType === null
+  ) {
+    return true
   }
 
   // Only Team and Enterprise OAuth users are eligible — these orgs have
@@ -574,6 +583,12 @@ function getRestrictionsFromCache():
   }
 
   return null
+}
+
+// Starts the initial load if none has started and the user is eligible
+export function loadPolicyLimitsIfNeeded(): void {
+  if (loadingCompletePromise !== null || !isPolicyLimitsEligible()) return
+  void loadPolicyLimits()
 }
 
 /**
