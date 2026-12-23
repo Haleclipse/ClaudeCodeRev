@@ -403,7 +403,7 @@ function PromptInput({
   const isInputOverlayActive =
     isSearchingHistory ||
     helpOpen ||
-    (isVimModeEnabled() && vimMode === 'INSERT')
+    (isVimModeEnabled() && vimMode !== 'NORMAL')
   useEffect(() => {
     onInputOverlayActiveChange(isInputOverlayActive)
     return () => onInputOverlayActiveChange(false)
