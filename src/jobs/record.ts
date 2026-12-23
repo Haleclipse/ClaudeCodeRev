@@ -10,3 +10,6 @@ import '../services/teamMemorySync/secretScanner.js'
 import '../utils/truncate.js'
 import '../utils/worktree.js'
 import './state.js'
+
+/** Written into a job directory on attach; the session then generates a recap. */
+export const RECAP_TRIGGER_FILE = 'recap.trigger'

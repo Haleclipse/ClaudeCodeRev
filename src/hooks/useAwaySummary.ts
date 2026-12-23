@@ -1,20 +1,20 @@
 import { feature } from 'bun:bundle'
+import { unlink } from 'fs/promises'
+import { join } from 'path'
 import { type RefObject, useEffect, useRef } from 'react'
 import { getInputValue } from '../components/PromptInput/promptInputValueStore.js'
 import {
   getTerminalFocusState,
   subscribeTerminalFocus,
 } from '../ink/terminal-focus-state.js'
-// Side-effect import; no visible usage in this build.
-import '../jobs/record.js'
+import { RECAP_TRIGGER_FILE } from '../jobs/record.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { logEvent } from '../services/analytics/index.js'
 import { should1hCacheTTL } from '../services/api/claude.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { Message } from '../types/message.js'
-// Side-effect import; no visible usage in this build.
-import '../utils/concurrentSessions.js'
+import { isBgSession } from '../utils/concurrentSessions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { createAwaySummaryMessage } from '../utils/messages.js'
@@ -23,6 +23,8 @@ import { createAwaySummaryMessage } from '../utils/messages.js'
 const DEFAULT_BLUR_DELAY_MS = 3 * 60_000
 // A focus return after at least this long blurred counts as a return to the session.
 const RETURN_TO_SESSION_MIN_BLUR_MS = 5 * 60_000
+// How often a background session looks for the recap trigger file.
+const RECAP_TRIGGER_POLL_MS = 500
 // Real user turns required before the first summary, and between summaries.
 const MIN_REAL_USER_TURNS = 3
 const MIN_REAL_USER_TURNS_SINCE_SUMMARY = 2
@@ -62,6 +64,24 @@ function hasEnoughUserTurnsForSummary(messages: readonly Message[]): boolean {
     if (isRealUserTurn(messages[i]!)) userTurnsSinceSummary++
   }
   return userTurnsSinceSummary >= MIN_REAL_USER_TURNS_SINCE_SUMMARY
+}
+
+// Attaching to a background session writes the trigger file into its job
+// directory; removing it succeeds once, and then a summary is generated.
+async function consumeRecapTrigger(
+  triggerPath: string,
+  isLoadingRef: RefObject<boolean>,
+  generateRef: RefObject<
+    ((opts?: { force?: boolean }) => Promise<void>) | null
+  >,
+): Promise<void> {
+  if (isLoadingRef.current) return
+  try {
+    await unlink(triggerPath)
+  } catch {
+    return
+  }
+  void generateRef.current?.({ force: true })
 }
 
 /**
@@ -269,5 +289,22 @@ export function useAwaySummary(
     }
   }, [messages, enabled])
 
-  useEffect(() => {}, [enabled])
+  // Background sessions: recap when someone attaches
+  useEffect(() => {
+    if (feature('AWAY_SUMMARY')) {
+      if (!enabled) return
+      if (!isBgSession()) return
+      const jobDir = process.env.CLAUDE_JOB_DIR
+      if (!jobDir) return
+      const triggerPath = join(jobDir, RECAP_TRIGGER_FILE)
+      const timer = setInterval(
+        consumeRecapTrigger,
+        RECAP_TRIGGER_POLL_MS,
+        triggerPath,
+        isLoadingRef,
+        generateRef,
+      )
+      return () => clearInterval(timer)
+    }
+  }, [enabled])
 }
