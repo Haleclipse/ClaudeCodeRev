@@ -105,6 +105,7 @@ const LOCK_OPTIONS = {
     minTimeout: 5,
     maxTimeout: 100,
   },
+  onCompromised: (error: Error) => logError(error),
 }
 
 function getHighWaterMarkPath(taskListId: string): string {
