@@ -17,7 +17,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { useAppState } from '../../state/AppState.js'
+import { useAppState } from '../../state/appStoreContext.js'
 import type {
   LocalJSXCommandCall,
   LocalJSXCommandOnDone,
