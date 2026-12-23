@@ -8,10 +8,6 @@ import type { PluginError } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { onPluginsAutoUpdated } from '../../utils/plugins/pluginAutoupdate.js'
 
-function isNotBlockedByPinnerError(error: PluginError): boolean {
-  return error.type !== 'autoupdate-blocked-by-pinner'
-}
-
 /**
  * Hook that displays a notification when plugins have been auto-updated.
  * The notification tells the user to run /reload-plugins to apply the updates.
@@ -82,4 +78,8 @@ export function usePluginAutoupdateNotification(): void {
       `Showing plugin autoupdate notification for: ${pluginNames.join(', ')}`,
     )
   }, [updatedPlugins, addNotification])
+}
+
+function isNotBlockedByPinnerError(error: PluginError): boolean {
+  return error.type !== 'autoupdate-blocked-by-pinner'
 }
