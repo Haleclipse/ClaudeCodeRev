@@ -67,7 +67,7 @@ import { getOrCreateUserID } from '../../utils/config.js'
 import {
   CAPPED_DEFAULT_MAX_TOKENS,
   getModelMaxOutputTokens,
-  getSonnet1mExpTreatmentEnabled,
+  getSonnetContextWindowOverride,
   has1mContext,
   hasNative1MContext,
 } from '../../utils/context.js'
@@ -1337,7 +1337,7 @@ async function* queryModel(
     has1mContext(options.model) ||
     hasNative1MContext(options.model) ||
     betas.includes(CONTEXT_1M_BETA_HEADER) ||
-    getSonnet1mExpTreatmentEnabled(options.model)
+    getSonnetContextWindowOverride(options.model) !== null
   messagesForAPI = stripExcessMediaItems(
     messagesForAPI,
     uses1mContext ? API_MAX_MEDIA_PER_REQUEST_1M : API_MAX_MEDIA_PER_REQUEST,
@@ -1576,10 +1576,10 @@ async function* queryModel(
   const paramsFromContext = (retryContext: RetryContext) => {
     const betasParams = [...betas]
 
-    // Append 1M beta dynamically for the Sonnet 1M experiment.
+    // Append 1M beta dynamically when a Sonnet context window is served.
     if (
       !betasParams.includes(CONTEXT_1M_BETA_HEADER) &&
-      getSonnet1mExpTreatmentEnabled(retryContext.model)
+      getSonnetContextWindowOverride(retryContext.model) !== null
     ) {
       betasParams.push(CONTEXT_1M_BETA_HEADER)
     }

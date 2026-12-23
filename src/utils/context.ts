@@ -107,8 +107,9 @@ export function getContextWindowForModel(
   if (hasNative1MContext(model)) {
     return 1_000_000
   }
-  if (getSonnet1mExpTreatmentEnabled(model)) {
-    return 1_000_000
+  const sonnetWindow = getSonnetContextWindowOverride(model)
+  if (sonnetWindow !== null) {
+    return sonnetWindow
   }
   if (process.env.USER_TYPE === 'ant') {
     const antModel = resolveAntModel(model)
@@ -119,18 +120,27 @@ export function getContextWindowForModel(
   return MODEL_CONTEXT_WINDOW_DEFAULT
 }
 
-export function getSonnet1mExpTreatmentEnabled(model: string): boolean {
+// Context window size served in clientDataCache.kelp_forest_sonnet, or null
+export function getSonnetContextWindowOverride(model: string): number | null {
   if (is1mContextDisabled()) {
-    return false
+    return null
   }
   // Only applies to sonnet 4.6 without an explicit [1m] suffix
   if (has1mContext(model)) {
-    return false
+    return null
   }
   if (getCanonicalName(model) !== 'claude-sonnet-4-6') {
-    return false
+    return null
   }
-  return getGlobalConfig().clientDataCache?.['coral_reef_sonnet'] === 'true'
+  const value = getGlobalConfig().clientDataCache?.['kelp_forest_sonnet']
+  if (typeof value !== 'string') {
+    return null
+  }
+  const tokens = parseInt(value, 10)
+  if (!Number.isFinite(tokens) || tokens <= 0) {
+    return null
+  }
+  return tokens
 }
 
 /**
