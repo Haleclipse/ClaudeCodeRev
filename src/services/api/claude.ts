@@ -240,6 +240,7 @@ import {
   CUSTOM_OFF_SWITCH_MESSAGE,
   getAssistantMessageFromErrorWithStatus,
   getErrorMessageIfRefusal,
+  isAdvisorToolResultRejected,
   isAfkModeBetaRejected,
   type RefusalStopDetails,
 } from './errors.js'
@@ -700,7 +701,10 @@ export type Options = {
   maxOutputTokensOverride?: number
   fallbackModel?: string
   onStreamingFallback?: () => void
-  onHintCleared?: (clearedIds: Set<string>) => void
+  onHintCleared?: (
+    clearedIds: Set<string>,
+    clearedContent: Map<string, string>,
+  ) => void
   querySource: QuerySource
   agents: AgentDefinition[]
   allowedAgentTypes?: string[]
@@ -1739,7 +1743,7 @@ async function* queryModel(
     // temperature: 1 when thinking is enabled, which is already the default.
     // Also omit it for models that don't accept the parameter.
     const temperature =
-      !hasThinking && modelSupportsTemperature(options.model)
+      !hasThinking && modelSupportsTemperature(resolvedModel)
         ? (options.temperatureOverride ?? 1)
         : undefined
 
@@ -1923,7 +1927,7 @@ async function* queryModel(
         ...(isFastModeEnabled() ? { fastMode: isFastMode } : false),
         signal,
         querySource: options.querySource,
-        onError: error => {
+        onError: async error => {
           if (afkHeaderLatched && isAfkModeBetaRejected(error)) {
             afkHeaderLatched = false
             setAfkModeHeaderLatched(false)
@@ -1935,8 +1939,17 @@ async function* queryModel(
             )
             return 'retry:afk-beta'
           }
+          if (isAdvisorToolResultRejected(error)) {
+            messagesForAPI = stripAdvisorBlocks(messagesForAPI)
+            consumedCacheEdits = null
+            logEvent('tengu_advisor_strip_retry', {
+              query_source: (options.querySource ??
+                '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            })
+            return 'retry:advisor-strip'
+          }
           {
-            const hintRetry = contextHint?.onRequestError(
+            const hintRetry = await contextHint?.onRequestError(
               error,
               messagesForAPI,
             )
@@ -1946,7 +1959,10 @@ async function* queryModel(
                 thinkingClearLatched || hintRetry.thinkingCleared
               consumedCacheEdits = null
               if (hintRetry.clearedIds.size > 0) {
-                options.onHintCleared?.(hintRetry.clearedIds)
+                options.onHintCleared?.(
+                  hintRetry.clearedIds,
+                  hintRetry.clearedContent,
+                )
               }
               return 'retry:context-hint'
             }
@@ -2732,7 +2748,7 @@ async function* queryModel(
       )
       didFallBackToNonStreaming = true
       {
-        const hintFallback = contextHint?.onStreamFallback(
+        const hintFallback = await contextHint?.onStreamFallback(
           messagesForAPI,
           streamRequestId ?? undefined,
         )
@@ -2742,7 +2758,10 @@ async function* queryModel(
             thinkingClearLatched || hintFallback.thinkingCleared
           consumedCacheEdits = null
           if (hintFallback.clearedIds.size > 0) {
-            options.onHintCleared?.(hintFallback.clearedIds)
+            options.onHintCleared?.(
+              hintFallback.clearedIds,
+              hintFallback.clearedContent,
+            )
           }
         }
       }

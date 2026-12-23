@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useEffect, useRef } from 'react'
 import { Select } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { DocsLink } from '../../components/design-system/DocsLink.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -94,7 +95,7 @@ function AdvisorDialog({
 
   return (
     <Dialog
-      title="Advisor Tool"
+      title="Advisor Tool (Experimental)"
       onCancel={() => onDone(undefined, { display: 'skip' })}
     >
       <Box flexDirection="column" gap={1}>
@@ -103,10 +104,6 @@ function AdvisorDialog({
           ambiguous failure, a problem it's circling without progress — it
           escalates to the advisor model for guidance, then resumes. The
           advisor runs server-side and uses additional tokens.
-        </Text>
-        <Text>
-          For certain workloads, pairing Sonnet as the main model with Opus as
-          the advisor gives you near-Opus performance with reduced token usage.
         </Text>
         {!modelSupportsAdvisor(mainLoopModel) && (
           <Text color="warning">
@@ -123,9 +120,14 @@ function AdvisorDialog({
           }
           onCancel={() => onDone(undefined, { display: 'skip' })}
         />
-        {ADVISOR_LEARN_MORE_URL !== '' && (
-          <Text>Learn more: {ADVISOR_LEARN_MORE_URL}</Text>
-        )}
+        <Text>
+          <Text color="suggestion">Recommended setup: </Text>
+          <Text>
+            Sonnet as the main model with Opus as the advisor. For certain
+            workloads this gives near-Opus performance with reduced token usage.
+          </Text>
+        </Text>
+        <DocsLink url={ADVISOR_LEARN_MORE_URL} />
       </Box>
     </Dialog>
   )
@@ -169,7 +171,7 @@ function ApplyAdvisorChoice({
   return null
 }
 
-const ADVISOR_LEARN_MORE_URL = ''
+const ADVISOR_LEARN_MORE_URL = 'https://claude.com/blog/the-advisor-strategy'
 
 export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
   const arg = args.trim().toLowerCase()

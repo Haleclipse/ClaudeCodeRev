@@ -175,7 +175,7 @@ interface RetryOptions {
    * Called on each error. Returning a tag string (e.g. 'retry:afk-beta')
    * retries once per distinct tag without counting the attempt.
    */
-  onError?: (error: unknown) => string | void
+  onError?: (error: unknown) => string | void | Promise<string | void>
 }
 
 export class CannotRetryError extends Error {
@@ -320,7 +320,7 @@ export async function* withRetry<T>(
         { level: 'error' },
       )
 
-      const onErrorTag = options.onError?.(error)
+      const onErrorTag = await options.onError?.(error)
       if (onErrorTag && !onErrorRetriedTags.has(onErrorTag)) {
         onErrorRetriedTags.add(onErrorTag)
         attempt--

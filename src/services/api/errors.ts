@@ -444,6 +444,15 @@ export function isAfkModeBetaRejected(error: unknown): boolean {
   )
 }
 
+/** Server could not process an advisor tool result already in the history. */
+export function isAdvisorToolResultRejected(error: unknown): boolean {
+  return (
+    error instanceof APIError &&
+    error.status === 400 &&
+    error.message.includes('Advisor tool result content could not be processed')
+  )
+}
+
 export function getAssistantMessageFromErrorWithStatus(
   error: unknown,
   model: string,
