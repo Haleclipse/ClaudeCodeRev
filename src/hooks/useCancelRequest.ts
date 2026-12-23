@@ -22,6 +22,7 @@ import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { getShortcutDisplay } from '../keybindings/shortcutFormat.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import type { Screen } from '../screens/REPL.js'
+import type { ConnectionSummary } from '../services/api/connectionStatus.js'
 import { exitTeammateView } from '../state/teammateViewHelpers.js'
 import {
   killAllRunningAgentTasks,
@@ -64,6 +65,8 @@ type CancelRequestHandlerProps = {
   isInputOverlayActive?: boolean
   inputMode?: PromptInputMode
   isInputEmpty?: boolean
+  /** API connection timings of the current query, added to tengu_cancel. */
+  getConnectionSummary?: () => ConnectionSummary | undefined
 }
 
 /**
@@ -84,6 +87,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     isInputOverlayActive,
     inputMode,
     isInputEmpty,
+    getConnectionSummary,
   } = props
   const store = useAppStateStore()
   const setAppState = useSetAppState()
@@ -99,6 +103,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
         'escape' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       streamMode: spinnerStore.getState()
         .mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...(getConnectionSummary?.() ?? {}),
     }
 
     // Priority 1: If there's an active task running, cancel it first
@@ -135,6 +140,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     popCommandFromQueue,
     setToolUseConfirmQueue,
     onCancel,
+    getConnectionSummary,
   ])
 
   // Determine if this handler should be active
@@ -260,6 +266,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       logEvent('tengu_cancel', {
         source:
           'kill_agents' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...(getConnectionSummary?.() ?? {}),
       })
       clearCommandQueue()
       killAllAgentsAndNotify()
@@ -278,7 +285,13 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
       priority: 'immediate',
       timeoutMs: KILL_AGENTS_CONFIRM_WINDOW_MS,
     })
-  }, [store, addNotification, removeNotification, killAllAgentsAndNotify])
+  }, [
+    store,
+    addNotification,
+    removeNotification,
+    killAllAgentsAndNotify,
+    getConnectionSummary,
+  ])
 
   // Must stay always-active: ctrl+x is consumed as a chord prefix regardless
   // of isActive (because ctrl+x ctrl+e is always live), so an inactive handler
