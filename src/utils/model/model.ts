@@ -15,6 +15,7 @@ import {
 } from '../auth.js'
 import {
   has1mContext,
+  hasNative1MContext,
   is1mContextDisabled,
   modelSupports1M,
 } from '../context.js'
@@ -520,17 +521,26 @@ export function parseUserSpecifiedModel(
  * with `model: haiku` on a 1M session still downgrades — haiku has no 1M variant,
  * so the autocompact that follows is correct. Skills that already specify [1m]
  * are left untouched.
+ *
+ * A model with a native 1M window (Opus 4.7) also makes this a 1M session, and
+ * such a target needs no suffix.
  */
 export function resolveSkillModelOverride(
   skillModel: string,
   currentModel: string,
 ): string {
-  if (has1mContext(skillModel) || !has1mContext(currentModel)) {
+  const is1mSession =
+    has1mContext(currentModel) || hasNative1MContext(currentModel)
+  if (has1mContext(skillModel) || !is1mSession) {
     return skillModel
   }
   // modelSupports1M matches on canonical IDs ('claude-opus-4-6', 'claude-sonnet-4-0');
   // a bare 'opus' alias falls through getCanonicalName unmatched. Resolve first.
-  if (modelSupports1M(parseUserSpecifiedModel(skillModel))) {
+  const resolved = parseUserSpecifiedModel(skillModel)
+  if (hasNative1MContext(resolved)) {
+    return resolved
+  }
+  if (modelSupports1M(resolved)) {
     return skillModel + '[1m]'
   }
   return skillModel

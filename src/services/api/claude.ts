@@ -69,6 +69,7 @@ import {
   getModelMaxOutputTokens,
   getSonnet1mExpTreatmentEnabled,
   has1mContext,
+  hasNative1MContext,
 } from '../../utils/context.js'
 import {
   convertEffortValueToLevel,
@@ -1334,6 +1335,7 @@ async function* queryModel(
   // stay within the limit.
   const uses1mContext =
     has1mContext(options.model) ||
+    hasNative1MContext(options.model) ||
     betas.includes(CONTEXT_1M_BETA_HEADER) ||
     getSonnet1mExpTreatmentEnabled(options.model)
   messagesForAPI = stripExcessMediaItems(

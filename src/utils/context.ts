@@ -42,6 +42,14 @@ export function has1mContext(model: string): boolean {
   return /\[1m\]/i.test(model)
 }
 
+// Opus 4.7 has a native 1M context window: no [1m] suffix or beta needed
+export function hasNative1MContext(model: string): boolean {
+  if (is1mContextDisabled()) {
+    return false
+  }
+  return getCanonicalName(model) === 'claude-opus-4-7'
+}
+
 // @[MODEL LAUNCH]: Update these lists if the new model supports 1M context
 export function modelSupports1M(model: string): boolean {
   if (is1mContextDisabled()) {
@@ -94,6 +102,9 @@ export function getContextWindowForModel(
   }
 
   if (betas?.includes(CONTEXT_1M_BETA_HEADER) && modelSupports1M(model)) {
+    return 1_000_000
+  }
+  if (hasNative1MContext(model)) {
     return 1_000_000
   }
   if (getSonnet1mExpTreatmentEnabled(model)) {

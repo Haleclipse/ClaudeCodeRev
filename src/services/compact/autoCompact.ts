@@ -15,6 +15,7 @@ import { errorMessage, hasExactErrorMessage } from '../../utils/errors.js'
 import { formatTokens } from '../../utils/format.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
+import { getCanonicalName } from '../../utils/model/model.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
@@ -33,18 +34,24 @@ import { isReactiveCompactEnabled } from './reactiveCompact.js'
 // Based on p99.99 of compact summary output being 17,387 tokens.
 const MAX_OUTPUT_TOKENS_FOR_SUMMARY = 20_000
 
-// Allowed range for a configured auto-compact window (/autocompact,
-// settings.autoCompactWindow, CLAUDE_CODE_AUTO_COMPACT_WINDOW)
+// Allowed range for a configured auto-compact window
+// (settings.autoCompactWindow, CLAUDE_CODE_AUTO_COMPACT_WINDOW)
 export const AUTOCOMPACT_WINDOW_MIN = 100_000
 export const AUTOCOMPACT_WINDOW_MAX = 1_000_000
 
 /**
  * Parses a user-supplied auto-compact window: "500k", "1m", "200000", or a
- * bare 100–1000 meaning thousands of tokens. Returns undefined when the value
- * is not a number or falls outside AUTOCOMPACT_WINDOW_MIN..MAX.
+ * bare 100–1000 meaning thousands of tokens. "auto" is returned as is.
+ * Returns undefined when the value is not a number or falls outside
+ * AUTOCOMPACT_WINDOW_MIN..MAX.
  */
-export function parseAutoCompactWindow(input: string): number | undefined {
+export function parseAutoCompactWindow(
+  input: string,
+): number | 'auto' | undefined {
   const normalized = input.trim().toLowerCase()
+  if (normalized === 'auto') {
+    return 'auto'
+  }
   let tokens: number
   if (normalized.endsWith('m')) {
     tokens = parseFloat(normalized) * 1_000_000
@@ -64,19 +71,29 @@ export function parseAutoCompactWindow(input: string): number | undefined {
   return Math.round(tokens)
 }
 
-export type AutoCompactWindowSource =
-  | 'env'
-  | 'settings'
-  | 'experiment'
-  | 'model'
+// Window served by tengu_amber_redwood2, for Opus 4.7 while auto-compact is
+// enabled
+function getServedAutoCompactWindow(model: string): number | undefined {
+  if (!isAutoCompactEnabled()) return
+  if (getCanonicalName(model) !== 'claude-opus-4-7') return
+  const value = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_amber_redwood2',
+    '',
+  )
+  if (!value) return
+  const tokens = parseAutoCompactWindow(value)
+  return typeof tokens === 'number' ? tokens : undefined
+}
+
+export type AutoCompactWindowSource = 'env' | 'settings' | 'auto'
 
 /**
  * Resolves the window auto-compact works against.
  * Precedence: CLAUDE_CODE_AUTO_COMPACT_WINDOW > settings (autoCompactWindow,
- * via AppState) > experiment (tengu_amber_redwood, only while auto-compact is
- * enabled) > the model's context window. A configured value is always
- * capped at the model's context window; `configured` keeps the uncapped value
- * so callers can tell the user it was clamped.
+ * via AppState) > the served window (getServedAutoCompactWindow) > the model's
+ * context window; the last two both report source "auto". A configured value
+ * is always capped at the model's context window; `configured` keeps the
+ * uncapped value so callers can tell the user it was clamped.
  */
 export function resolveAutoCompactWindow(
   model: string,
@@ -106,20 +123,12 @@ export function resolveAutoCompactWindow(
       source: 'settings',
     }
   }
-  const experimentWindow = isAutoCompactEnabled()
-    ? getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_redwood', '')
-    : ''
-  if (experimentWindow) {
-    const configured = parseAutoCompactWindow(experimentWindow)
-    if (configured !== undefined) {
-      return {
-        window: Math.min(modelWindow, configured),
-        configured,
-        source: 'experiment',
-      }
-    }
+  const configured = getServedAutoCompactWindow(model) ?? modelWindow
+  return {
+    window: Math.min(modelWindow, configured),
+    configured,
+    source: 'auto',
   }
-  return { window: modelWindow, configured: modelWindow, source: 'model' }
 }
 
 // True when the auto-compact window comes from CLAUDE_CODE_AUTO_COMPACT_WINDOW
@@ -459,7 +468,7 @@ export async function autoCompactIfNeeded(
       stripNonEssential,
     )
 
-    notifyExperimentAutoCompactWindow(toolUseContext, model, autoCompactWindow)
+    notifyServedAutoCompactWindow(toolUseContext, model, autoCompactWindow)
 
     // Reset lastSummarizedMessageId since legacy compaction replaces all messages
     // and the old message UUID will no longer exist in the new messages array
@@ -500,19 +509,21 @@ export async function autoCompactIfNeeded(
   }
 }
 
-function notifyExperimentAutoCompactWindow(
+function notifyServedAutoCompactWindow(
   toolUseContext: ToolUseContext,
   model: string,
   autoCompactWindow: number | undefined,
 ): void {
+  if (getServedAutoCompactWindow(model) === undefined) return
   const { source, configured } = resolveAutoCompactWindow(
     model,
     autoCompactWindow,
   )
-  if (source !== 'experiment') return
+  const modelWindow = getContextWindowForModel(model, getSdkBetas())
+  if (source !== 'auto' || configured >= modelWindow) return
   toolUseContext.addNotification?.({
-    key: 'autocompact-experiment-hint',
-    text: `compacted at ${formatTokens(configured)} · override with CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000`,
+    key: 'autocompact-auto-hint',
+    text: `compacted at the auto window (${formatTokens(configured)}) · set autoCompactWindow in settings.json to configure`,
     priority: 'medium',
   })
 }
