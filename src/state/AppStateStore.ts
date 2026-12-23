@@ -48,7 +48,7 @@ import type { WebBrowserState } from './webBrowserState.js'
 
 export type CompletionBoundary =
   | { type: 'complete'; completedAt: number; outputTokens: number }
-  | { type: 'bash'; command: string; completedAt: number }
+  | { type: 'bash'; command: string; toolName: string; completedAt: number }
   | { type: 'edit'; toolName: string; filePath: string; completedAt: number }
   | {
       type: 'denied_tool'
