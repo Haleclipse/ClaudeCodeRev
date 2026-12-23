@@ -172,6 +172,17 @@ async function getVersionPaths(version: string) {
   const executableParentDir = dirname(dirs.executable)
   await mkdir(executableParentDir, { recursive: true })
 
+  // Reject version strings that are unsafe as a path component
+  if (
+    !/^[a-zA-Z0-9._+-]+$/.test(version) ||
+    version.includes('..') ||
+    version === '.'
+  ) {
+    throw new Error(
+      `Invalid version string "${version}": contains path-unsafe characters`,
+    )
+  }
+
   const installPath = join(dirs.versions, version)
 
   // Create an empty file if it doesn't exist. Exclusive create instead of
