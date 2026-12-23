@@ -1005,7 +1005,8 @@ export async function initializeToolPermissionContext({
     const toolsToDisallow = allToolNames.filter(tool => !baseToolsSet.has(tool))
     // A custom (non-preset) tool list also disables PowerShell, Glob and Grep
     // unless it names them
-    if (parseToolPreset(baseToolsCli.join(' ').trim()) === null) {
+    const toolPreset = parseToolPreset(baseToolsCli.join(' ').trim())
+    if (toolPreset === null) {
       for (const toolName of [
         POWERSHELL_TOOL_NAME,
         GLOB_TOOL_NAME,
