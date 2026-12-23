@@ -93,6 +93,8 @@ export async function resumeAgentBackground({
     const now = new Date()
     await fsp.utimes(resumedWorktreePath, now, now)
   }
+  // The cwd recorded for the agent, else its worktree when that still exists
+  const resumedCwd = meta?.cwd ?? resumedWorktreePath
 
   // Skip filterDeniedAgents re-gating — original spawn already passed permission checks
   let selectedAgent: AgentDefinition
@@ -183,7 +185,7 @@ export async function resumeAgentBackground({
     model: undefined,
     // Fork resume: pass parent's system prompt (cache-identical prefix).
     // Non-fork: undefined → runAgent recomputes inside the cwd scope so
-    // getCwd() sees resumedWorktreePath.
+    // getCwd() sees resumedCwd.
     override: isResumedFork
       ? { systemPrompt: forkParentSystemPrompt }
       : undefined,
@@ -191,14 +193,16 @@ export async function resumeAgentBackground({
     // Transcript already contains the parent context slice from the
     // original fork. Re-supplying it would cause duplicate tool_use IDs.
     forkContextMessages: undefined,
+    resumePersistedCount: resumedMessages.length,
     ...(isResumedFork && { useExactTools: true }),
     // Re-persist so metadata survives runAgent's writeAgentMetadata overwrite
     worktreePath: resumedWorktreePath,
+    cwd: meta?.cwd,
     description: meta?.description,
+    name: meta?.name,
     contentReplacementState: resumedReplacementState,
   }
 
-  // Skip name-registry write — original entry persists from the initial spawn
   const agentBackgroundTask = registerAsyncAgent({
     agentId,
     description: uiDescription,
@@ -206,8 +210,17 @@ export async function resumeAgentBackground({
     selectedAgent,
     taskRegistry,
     toolUseId: toolUseContext.toolUseId,
-    cwd: resumedWorktreePath,
+    cwd: resumedCwd,
   })
+
+  // The name mapping goes away with an evicted task; register it again so the
+  // resumed agent stays addressable by name
+  if (
+    meta?.name &&
+    toolUseContext.getAppState().agentNameRegistry.get(meta.name) === undefined
+  ) {
+    toolUseContext.agentLifecycle.registerName(meta.name, asAgentId(agentId))
+  }
 
   const metadata = {
     prompt,
@@ -230,7 +243,7 @@ export async function resumeAgentBackground({
   }
 
   void runWithAgentContext(asyncAgentContext, () =>
-    runWithCwdScope(resumedWorktreePath, () =>
+    runWithCwdScope(resumedCwd, () =>
       runAsyncAgentLifecycle({
         taskId: agentBackgroundTask.agentId,
         abortController: agentBackgroundTask.abortController!,
@@ -241,6 +254,7 @@ export async function resumeAgentBackground({
               ...runAgentParams.override,
               agentId: asAgentId(agentBackgroundTask.agentId),
               abortController: agentBackgroundTask.abortController!,
+              replHydration: { kind: 'resume' },
             },
             onCacheSafeParams,
             onQueryProgress,

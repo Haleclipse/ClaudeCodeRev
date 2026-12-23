@@ -120,6 +120,7 @@ export async function spawnFork(
             useExactTools: true,
             onCacheSafeParams,
             description,
+            name,
           }),
         metadata,
         description,
