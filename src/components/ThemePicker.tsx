@@ -18,6 +18,7 @@ import { updateSettingsForSource } from '../utils/settings/settings.js'
 import type { ThemeSetting } from '../utils/theme.js'
 import { Select } from './CustomSelect/index.js'
 import { Byline } from './design-system/Byline.js'
+import { DashedBox } from './design-system/DashedBox.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
 import {
   getColorModuleUnavailableReason,
@@ -153,15 +154,7 @@ export function ThemePicker({
         />
       </Box>
       <Box flexDirection="column" width="100%">
-        <Box
-          flexDirection="column"
-          borderTop
-          borderBottom
-          borderLeft={false}
-          borderRight={false}
-          borderStyle="dashed"
-          borderColor="subtle"
-        >
+        <DashedBox paddingX={0}>
           <StructuredDiff
             patch={{
               oldStart: 1,
@@ -180,7 +173,7 @@ export function ThemePicker({
             firstLine={null}
             width={columns}
           />
-        </Box>
+        </DashedBox>
         <Text dimColor>
           {' '}
           {colorModuleUnavailableReason === 'env'

@@ -2,7 +2,7 @@ import type { StructuredPatchHunk } from 'diff'
 import * as React from 'react'
 import { Suspense, use, useState } from 'react'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
-import { Box, Text } from '../ink.js'
+import { Text } from '../ink.js'
 import type { FileEdit } from '../tools/FileEditTool/types.js'
 import {
   findActualString,
@@ -21,6 +21,7 @@ import {
   scanForContext,
 } from '../utils/readEditContext.js'
 import { firstLineOf } from '../utils/stringUtils.js'
+import { DashedBox } from './design-system/DashedBox.js'
 import { StructuredDiffList } from './StructuredDiffList.js'
 
 type Props = {
@@ -42,7 +43,13 @@ export function FileEditToolDiff(props: Props): React.ReactNode {
     loadDiffData(props.file_path, props.edits),
   )
   return (
-    <Suspense fallback={<DiffFrame placeholder />}>
+    <Suspense
+      fallback={
+        <DashedBox paddingX={0}>
+          <Text dimColor>…</Text>
+        </DashedBox>
+      }
+    >
       <DiffBody promise={dataPromise} file_path={props.file_path} />
     </Suspense>
   )
@@ -58,7 +65,7 @@ function DiffBody({
   const { patch, firstLine, fileContent } = use(promise)
   const { columns } = useTerminalSize()
   return (
-    <DiffFrame>
+    <DashedBox paddingX={0}>
       <StructuredDiffList
         hunks={patch}
         dim={false}
@@ -67,29 +74,7 @@ function DiffBody({
         firstLine={firstLine}
         fileContent={fileContent}
       />
-    </DiffFrame>
-  )
-}
-
-function DiffFrame({
-  children,
-  placeholder,
-}: {
-  children?: React.ReactNode
-  placeholder?: boolean
-}): React.ReactNode {
-  return (
-    <Box flexDirection="column">
-      <Box
-        borderColor="subtle"
-        borderStyle="dashed"
-        flexDirection="column"
-        borderLeft={false}
-        borderRight={false}
-      >
-        {placeholder ? <Text dimColor>…</Text> : children}
-      </Box>
-    </Box>
+    </DashedBox>
   )
 }
 
