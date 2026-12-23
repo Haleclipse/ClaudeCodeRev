@@ -375,7 +375,7 @@ import {
   headlessProfilerCheckpoint,
   logHeadlessProfilerTurn,
 } from 'src/utils/headlessProfiler.js'
-import { recordRemoteStartupPhase } from '../utils/remoteStartupTiming.js'
+import { recordRemoteStartupPhase } from '../utils/startup/remoteStartupTiming.js'
 import {
   startQueryProfile,
   logQueryProfileReport,

@@ -7,7 +7,7 @@
 //    sequentially via sync spawn inside applySafeConfigEnvironmentVariables()
 //    (~65ms on every macOS startup)
 import { profileCheckpoint, profileReport } from './utils/startupProfiler.js'
-import { recordRemoteStartupPhase } from './utils/remoteStartupTiming.js'
+import { recordRemoteStartupPhase } from './utils/startup/remoteStartupTiming.js'
 
 // SECURITY: Prevent Windows from executing commands from current directory
 // This must be set before ANY command execution to prevent PATH hijacking attacks

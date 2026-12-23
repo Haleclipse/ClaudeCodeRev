@@ -2,7 +2,7 @@
  * How long the startup phases of a remote (CLAUDE_CODE_REMOTE) session took.
  * The timings are reported once, on the first system/init message.
  */
-import { isEnvTruthy } from './envUtils.js'
+import { isEnvTruthy } from '../envUtils.js'
 
 type StartupPhase =
   | 'first_message_read_ms'
