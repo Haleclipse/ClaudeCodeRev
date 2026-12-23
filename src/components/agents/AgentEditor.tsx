@@ -18,6 +18,7 @@ import {
   isPluginAgent,
 } from '../../tools/AgentTool/loadAgentsDir.js'
 import { editFileInEditor } from '../../utils/promptEditor.js'
+import { ErrorText } from '../design-system/ErrorText.js'
 import {
   getActualAgentFilePath,
   updateAgentFileFields,
@@ -194,7 +195,7 @@ export function AgentEditor({
 
       {error && (
         <Box marginTop={1}>
-          <Text color="error">{error}</Text>
+          <ErrorText error={error} />
         </Box>
       )}
     </Box>

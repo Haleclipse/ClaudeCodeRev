@@ -7,6 +7,7 @@ import { createAbortController } from '../../../../utils/abortController.js'
 import { editPromptInEditor } from '../../../../utils/promptEditor.js'
 import { ConfigurableShortcutHint } from '../../../ConfigurableShortcutHint.js'
 import { Byline } from '../../../design-system/Byline.js'
+import { ErrorText } from '../../../design-system/ErrorText.js'
 import { Spinner } from '../../../Spinner.js'
 import TextInput from '../../../TextInput.js'
 import { useWizard } from '../../../wizard/index.js'
@@ -181,7 +182,7 @@ export function GenerateStep(): ReactNode {
       <Box flexDirection="column">
         {error && (
           <Box marginBottom={1}>
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
           </Box>
         )}
         <TextInput

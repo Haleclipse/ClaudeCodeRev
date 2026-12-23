@@ -28,6 +28,7 @@ import {
 import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { Select } from '../CustomSelect/select.js'
+import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
 import { Dialog } from '../design-system/Dialog.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../design-system/Pane.js'
@@ -428,21 +429,13 @@ export function AgentsMenu({
     }
 
     case 'delete-confirm': {
-      const deleteOptions = [
-        { label: 'Yes, delete', value: 'yes' },
-        { label: 'No, cancel', value: 'no' },
-      ]
+      const cancelDelete = () => {
+        if ('previousMode' in modeState) setModeState(modeState.previousMode)
+      }
 
       return (
         <>
-          <Dialog
-            title="Delete agent"
-            onCancel={() => {
-              if ('previousMode' in modeState)
-                setModeState(modeState.previousMode)
-            }}
-            color="error"
-          >
+          <Dialog title="Delete agent" onCancel={cancelDelete} color="error">
             <Text>
               Are you sure you want to delete the agent{' '}
               <Text bold>{modeState.agent.agentType}</Text>?
@@ -451,22 +444,11 @@ export function AgentsMenu({
               <Text dimColor>Source: {modeState.agent.source}</Text>
             </Box>
             <Box marginTop={1}>
-              <Select
-                options={deleteOptions}
-                onChange={(value: string) => {
-                  if (value === 'yes') {
-                    void handleAgentDeleted(modeState.agent)
-                  } else {
-                    if ('previousMode' in modeState) {
-                      setModeState(modeState.previousMode)
-                    }
-                  }
-                }}
-                onCancel={() => {
-                  if ('previousMode' in modeState) {
-                    setModeState(modeState.previousMode)
-                  }
-                }}
+              <ConfirmSelect
+                confirmLabel="Yes, delete"
+                cancelLabel="No, cancel"
+                onConfirm={() => void handleAgentDeleted(modeState.agent)}
+                onCancel={cancelDelete}
               />
             </Box>
           </Dialog>

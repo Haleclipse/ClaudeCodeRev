@@ -10,6 +10,7 @@ import { truncateToWidth } from '../../../../utils/format.js'
 import { getAgentModelDisplay } from '../../../../utils/model/agent.js'
 import { ConfigurableShortcutHint } from '../../../ConfigurableShortcutHint.js'
 import { Byline } from '../../../design-system/Byline.js'
+import { ErrorText } from '../../../design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../../design-system/KeyboardShortcutHint.js'
 import { useWizard } from '../../../wizard/index.js'
 import { WizardDialogLayout } from '../../../wizard/WizardDialogLayout.js'
@@ -158,7 +159,7 @@ export function ConfirmStep({
 
         {error && (
           <Box marginTop={1}>
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
           </Box>
         )}
 
