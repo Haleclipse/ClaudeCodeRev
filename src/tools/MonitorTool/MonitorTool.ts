@@ -7,6 +7,7 @@ import {
 } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { killTask } from '../../tasks/LocalShellTask/killShellTasks.js'
 import { spawnShellTask } from '../../tasks/LocalShellTask/LocalShellTask.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getCurrentAgentId } from '../../utils/agentOwnership.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { exec } from '../../utils/Shell.js'
@@ -34,6 +35,7 @@ import {
 } from './UI.js'
 
 const MAX_TIMEOUT_MS = 3_600_000
+const CCR_MAX_TIMEOUT_MS = 1_800_000
 const DEFAULT_TIMEOUT_MS = 300_000
 
 const COMMAND_DESCRIPTION =
@@ -76,6 +78,23 @@ function isTimeoutWithinLimit(input: {
   return input.persistent || input.timeout_ms <= MAX_TIMEOUT_MS
 }
 
+// Under CLAUDE_CODE_REMOTE monitors are never persistent and their timeout is
+// capped at CCR_MAX_TIMEOUT_MS
+export function applyCcrTimeoutCap(input: {
+  persistent: boolean
+  timeout_ms: number
+}): { persistent: boolean; timeout_ms: number } {
+  if (!isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
+    return { timeout_ms: input.timeout_ms, persistent: input.persistent }
+  }
+  return {
+    timeout_ms: input.persistent
+      ? CCR_MAX_TIMEOUT_MS
+      : Math.min(input.timeout_ms, CCR_MAX_TIMEOUT_MS),
+    persistent: false,
+  }
+}
+
 const inputSchema = lazySchema(() =>
   z
     .strictObject({
@@ -107,7 +126,8 @@ async function runMonitor(
   input: Input,
   context: ToolUseContext,
 ): Promise<{ data: Output }> {
-  const { description, timeout_ms: timeoutMs, persistent } = input
+  const { description } = input
+  const { timeout_ms: timeoutMs, persistent } = applyCcrTimeoutCap(input)
   const { abortController, toolUseId, taskRegistry } = context
   const agentId = getCurrentAgentId(context)
   const taskRef: { id?: string } = {}
