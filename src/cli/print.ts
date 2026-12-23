@@ -1793,7 +1793,7 @@ function runHeadlessStreaming(
       appState.toolPermissionContext,
       appState.mcp.tools,
     )
-    let allTools = uniqBy(
+    let allTools: Tools = uniqBy(
       mergeAndFilterTools(
         [...tools, ...sdkTools, ...dynamicMcpState.tools],
         assembledTools,
