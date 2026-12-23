@@ -14,8 +14,8 @@ export type GitOutcome = {
 
 /**
  * Build the git sources / outcomes for a session from the remote URL. The
- * outcome branch is the actual branch (or the default branch when none is
- * given); empty when no branch can be determined.
+ * source revision is the actual branch (or the default branch when none is
+ * given). The outcome lists it only when it differs from the default branch.
  */
 export async function buildGitSessionContext(
   gitRepoUrl: string | null,
@@ -27,11 +27,13 @@ export async function buildGitSessionContext(
     '../utils/detectRepository.js'
   )
   const { getDefaultBranch } = await import('../utils/git.js')
+  const baseBranch = defaultBranch || (await getDefaultBranch()) || ''
+  const revision = branch || baseBranch || undefined
+  const outcomeBranches = revision && revision !== baseBranch ? [revision] : []
   const build = (
     host: string,
     owner: string,
     name: string,
-    revision: string | undefined,
   ): { sources: GitSource[]; outcomes: GitOutcome[] } => ({
     sources: [
       {
@@ -46,27 +48,19 @@ export async function buildGitSessionContext(
         git_info: {
           type: 'github',
           repo: `${owner}/${name}`,
-          branches: revision ? [revision] : [],
+          branches: outcomeBranches,
         },
       },
     ],
   })
 
   const parsed = parseGitRemote(gitRepoUrl)
-  if (parsed) {
-    const revision =
-      branch || defaultBranch || (await getDefaultBranch()) || undefined
-    return build(parsed.host, parsed.owner, parsed.name, revision)
-  }
+  if (parsed) return build(parsed.host, parsed.owner, parsed.name)
   // Fallback: try parseGitHubRepository for owner/repo format
   const ownerRepo = parseGitHubRepository(gitRepoUrl)
   if (ownerRepo) {
     const [owner, name] = ownerRepo.split('/')
-    if (owner && name) {
-      const revision =
-        branch || defaultBranch || (await getDefaultBranch()) || undefined
-      return build('github.com', owner, name, revision)
-    }
+    if (owner && name) return build('github.com', owner, name)
   }
   return { sources: [], outcomes: [] }
 }

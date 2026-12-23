@@ -875,12 +875,14 @@ export type PollRemoteSessionResponse = {
   lastEventId: string | null
   branch?: string
   sessionStatus?: 'idle' | 'running' | 'requires_action' | 'archived'
+  /** Why the branch and status fetch failed, when it did. */
+  metadataFetchError?: string
 }
 
 /**
  * Polls remote session events. Pass the previous response's `lastEventId`
  * as `afterId` to fetch only the delta. Set `skipMetadata` to avoid the
- * per-call GET /v1/sessions/{id} when branch/status aren't needed.
+ * per-call GET /v1/code/sessions/{id} when branch/status aren't needed.
  */
 export async function pollRemoteSessionEvents(
   sessionId: string,
@@ -895,23 +897,12 @@ export async function pollRemoteSessionEvents(
     throw new Error('No access token for polling')
   }
 
-  const orgUUID = await getOrganizationUUID()
-  if (!orgUUID) {
-    throw new Error('No org UUID for polling')
-  }
-
-  const headers: Record<string, string> = {
-    ...getOAuthHeaders(accessToken),
-    'anthropic-beta': 'ccr-byoc-2025-07-29',
-    'x-organization-uuid': orgUUID,
-  }
-  const eventsUrl = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}/events`
+  const headers = getOAuthHeaders(accessToken)
+  const eventsUrl = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/events`
 
   type EventsResponse = {
-    data: unknown[]
-    has_more: boolean
-    first_id: string | null
-    last_id: string | null
+    data: Array<{ payload?: unknown; sequence_num?: number }>
+    next_cursor?: string | null
   }
 
   // Cap is a safety valve against stuck cursors; steady-state is 0–1 pages.
@@ -921,7 +912,7 @@ export async function pollRemoteSessionEvents(
   for (let page = 0; page < MAX_EVENT_PAGES; page++) {
     const eventsResponse = await axiosGetWithRetry<EventsResponse>(eventsUrl, {
       headers,
-      params: cursor ? { after_id: cursor } : undefined,
+      params: { sort_order: 'asc', ...(cursor && { cursor }) },
       timeout: 30000,
     })
 
@@ -936,7 +927,10 @@ export async function pollRemoteSessionEvents(
       throw new Error('Invalid events response')
     }
 
-    for (const event of eventsData.data) {
+    for (const entry of eventsData.data) {
+      const sequenceNum = entry?.sequence_num
+      if (sequenceNum !== undefined) cursor = String(sequenceNum)
+      const event = entry?.payload
       if (event && typeof event === 'object' && 'type' in event) {
         if (
           event.type === 'env_manager_log' ||
@@ -950,9 +944,7 @@ export async function pollRemoteSessionEvents(
       }
     }
 
-    if (!eventsData.last_id) break
-    cursor = eventsData.last_id
-    if (!eventsData.has_more) break
+    if (!eventsData.next_cursor) break
   }
 
   if (opts?.skipMetadata) {
@@ -962,19 +954,75 @@ export async function pollRemoteSessionEvents(
   // Fetch session metadata (branch, status)
   let branch: string | undefined
   let sessionStatus: PollRemoteSessionResponse['sessionStatus']
+  let metadataFetchError: string | undefined
   try {
     const sessionData = await fetchSession(sessionId)
     branch = getBranchFromSession(sessionData)
     sessionStatus =
       sessionData.session_status as PollRemoteSessionResponse['sessionStatus']
   } catch (e) {
+    metadataFetchError = errorMessage(e)
     logForDebugging(
       `teleport: failed to fetch session ${sessionId} metadata: ${e}`,
-      { level: 'debug' },
+      { level: 'warn' },
     )
   }
 
-  return { newEvents: sdkMessages, lastEventId: cursor, branch, sessionStatus }
+  return {
+    newEvents: sdkMessages,
+    lastEventId: cursor,
+    branch,
+    sessionStatus,
+    metadataFetchError,
+  }
+}
+
+/**
+ * Initial events of a new session: the permission mode as a control request,
+ * then the first user message.
+ *
+ * CreateCCRSessionPayload has no permission_mode field — a top-level
+ * body entry is silently dropped by the proto parser server-side.
+ * Instead prepend a set_permission_mode control_request event. Initial
+ * events are written to threadstore before the container connects, so
+ * the CLI applies the mode before the first user turn — no readiness race.
+ */
+function buildInitialSessionEvents(options: {
+  initialMessage: string | null
+  permissionMode?: PermissionMode
+  ultraplan?: boolean
+}): Array<{ type: 'event'; data: Record<string, unknown> }> {
+  const events: Array<{ type: 'event'; data: Record<string, unknown> }> = []
+  if (options.permissionMode) {
+    events.push({
+      type: 'event',
+      data: {
+        type: 'control_request',
+        request_id: `set-mode-${randomUUID()}`,
+        request: {
+          subtype: 'set_permission_mode',
+          mode: options.permissionMode,
+          ultraplan: options.ultraplan,
+        },
+      },
+    })
+  }
+  if (options.initialMessage) {
+    events.push({
+      type: 'event',
+      data: {
+        uuid: randomUUID(),
+        session_id: '',
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: options.initialMessage,
+        },
+      },
+    })
+  }
+  return events
 }
 
 /**
@@ -1067,6 +1115,11 @@ export async function teleportToRemote(options: {
   githubPr?: { owner: string; repo: string; number: number }
   /** Sent as `tags` on the create-session request. */
   tags?: string[]
+  /**
+   * Git URL used as the git_repository source, at `branchName`. The local
+   * repository is not detected.
+   */
+  sourceUrl?: string
 }): Promise<TeleportToRemoteResponse | null> {
   const { initialMessage, signal } = options
   try {
@@ -1136,6 +1189,12 @@ export async function teleportToRemote(options: {
           reason:
             'explicit_env_bundle' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
+      } else if (options.sourceUrl) {
+        gitSource = {
+          type: 'git_repository',
+          url: options.sourceUrl,
+          revision: options.branchName,
+        }
       } else {
         const repoInfo = await detectCurrentRepositoryWithHost()
         if (repoInfo) {
@@ -1149,12 +1208,17 @@ export async function teleportToRemote(options: {
 
       const requestBody = {
         title: options.title || options.description || 'Remote task',
-        events: [],
+        events: buildInitialSessionEvents({
+          initialMessage,
+          permissionMode: options.permissionMode,
+          ultraplan: options.ultraplan,
+        }),
         session_context: {
           sources: gitSource ? [gitSource] : [],
           ...(seedBundleFileId && { seed_bundle_file_id: seedBundleFileId }),
           outcomes: [],
           environment_variables: envVars,
+          ...(options.model && { model: options.model }),
         },
         environment_id: options.environmentId,
         ...(options.tags && { tags: options.tags }),
@@ -1296,7 +1360,15 @@ export async function teleportToRemote(options: {
     // or when you know your GitHub auth is busted. Read here (not in the
     // caller) so it works for remote-agent too, not just --remote.
 
-    const repoInfo = await detectCurrentRepositoryWithHost()
+    if (options.sourceUrl) {
+      gitSource = {
+        type: 'git_repository',
+        url: options.sourceUrl,
+        revision: options.branchName,
+      }
+    }
+
+    const repoInfo = gitSource ? null : await detectCurrentRepositoryWithHost()
 
     // Generate title and branch name for the session. Skip the Haiku call
     // when both title and outcome branch are explicitly provided.
@@ -1327,7 +1399,10 @@ export async function teleportToRemote(options: {
       | 'github_preflight_failed'
       | 'no_github_remote'
       | 'forced_bundle'
-      | 'no_git_at_all' = 'no_git_at_all'
+      | 'explicit_source_url'
+      | 'no_git_at_all' = options.sourceUrl
+      ? 'explicit_source_url'
+      : 'no_git_at_all'
 
     // gitRoot gates both bundle creation and the gate check itself — no
     // point awaiting GrowthBook when there's nothing to bundle.
@@ -1489,43 +1564,16 @@ export async function teleportToRemote(options: {
       model: options.model ?? getMainLoopModel(),
       ...(options.reuseOutcomeBranch && { reuse_outcome_branches: true }),
       ...(options.githubPr && { github_pr: options.githubPr }),
+      ...(options.environmentVariables && {
+        environment_variables: options.environmentVariables,
+      }),
     }
 
-    // CreateCCRSessionPayload has no permission_mode field — a top-level
-    // body entry is silently dropped by the proto parser server-side.
-    // Instead prepend a set_permission_mode control_request event. Initial
-    // events are written to threadstore before the container connects, so
-    // the CLI applies the mode before the first user turn — no readiness race.
-    const events: Array<{ type: 'event'; data: Record<string, unknown> }> = []
-    if (options.permissionMode) {
-      events.push({
-        type: 'event',
-        data: {
-          type: 'control_request',
-          request_id: `set-mode-${randomUUID()}`,
-          request: {
-            subtype: 'set_permission_mode',
-            mode: options.permissionMode,
-            ultraplan: options.ultraplan,
-          },
-        },
-      })
-    }
-    if (initialMessage) {
-      events.push({
-        type: 'event',
-        data: {
-          uuid: randomUUID(),
-          session_id: '',
-          type: 'user',
-          parent_tool_use_id: null,
-          message: {
-            role: 'user',
-            content: initialMessage,
-          },
-        },
-      })
-    }
+    const events = buildInitialSessionEvents({
+      initialMessage,
+      permissionMode: options.permissionMode,
+      ultraplan: options.ultraplan,
+    })
 
     const requestBody = {
       title: options.ultraplan ? `ultraplan: ${sessionTitle}` : sessionTitle,
@@ -1586,7 +1634,7 @@ export async function teleportToRemote(options: {
 }
 
 /**
- * Best-effort session archive. POST /v1/sessions/{id}/archive has no
+ * Best-effort session archive. POST /v1/code/sessions/{id}/archive has no
  * running-status check (unlike DELETE which 409s on RUNNING), so it works
  * mid-implementation. Archived sessions reject new events (send_events.go),
  * so the remote stops on its next write. 409 (already archived) treated as
@@ -1599,19 +1647,16 @@ export async function archiveRemoteSession(
 ): Promise<void> {
   const accessToken = getClaudeAIOAuthTokens()?.accessToken
   if (!accessToken) return
-  const orgUUID = await getOrganizationUUID()
-  if (!orgUUID) return
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'anthropic-beta': 'ccr-byoc-2025-07-29',
-    'x-organization-uuid': orgUUID,
-  }
-  const url = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}/archive`
+  const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/archive`
   try {
     const resp = await axios.post(
       url,
       {},
-      { headers, timeout: timeoutMs, validateStatus: s => s < 500 },
+      {
+        headers: getOAuthHeaders(accessToken),
+        timeout: timeoutMs,
+        validateStatus: s => s < 500,
+      },
     )
     if (resp.status === 200 || resp.status === 409) {
       logForDebugging(`[archiveRemoteSession] archived ${sessionId}`)

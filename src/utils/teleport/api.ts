@@ -142,6 +142,23 @@ export type ListSessionsResponse = {
   last_id: string | null
 }
 
+/** A session as the /v1/code/sessions endpoints return it. */
+type CodeSessionRecord = {
+  id: string
+  title?: string | null
+  status?: string
+  worker_status?: SessionStatus
+  environment_id: string
+  created_at: string
+  updated_at?: string
+  last_event_at: string
+  config?: {
+    sources?: SessionContextSource[]
+    outcomes?: Outcome[] | null
+    model?: string | null
+  }
+}
+
 export const CodeSessionSchema = lazySchema(() =>
   z.object({
     id: z.string(),
@@ -174,6 +191,36 @@ export const CodeSessionSchema = lazySchema(() =>
 // Export the inferred type from the Zod schema
 export type CodeSession = z.infer<ReturnType<typeof CodeSessionSchema>>
 
+/** Converts a /v1/code/sessions record to the SessionResource shape. */
+export function ccrSessionToResource(
+  session: CodeSessionRecord,
+): SessionResource {
+  const status =
+    session.status === 'archived'
+      ? 'archived'
+      : (session.worker_status ?? 'idle')
+  return {
+    type: 'session',
+    id: session.id,
+    title: session.title || null,
+    session_status: status,
+    environment_id: session.environment_id,
+    created_at: session.created_at,
+    updated_at:
+      'updated_at' in session
+        ? (session.updated_at as string)
+        : session.last_event_at,
+    session_context: {
+      sources: session.config?.sources ?? [],
+      outcomes: session.config?.outcomes ?? null,
+      model: session.config?.model ?? null,
+      cwd: '',
+      custom_system_prompt: null,
+      append_system_prompt: null,
+    },
+  }
+}
+
 /**
  * Validates and prepares for API requests
  * @returns Object containing access token and organization UUID
@@ -198,35 +245,30 @@ export async function prepareApiRequest(): Promise<{
 }
 
 /**
- * Fetches code sessions from the new Sessions API (/v1/sessions)
+ * Fetches code sessions from the Sessions API (/v1/code/sessions)
  * @returns Array of code sessions
  */
 export async function fetchCodeSessionsFromSessionsAPI(): Promise<
   CodeSession[]
 > {
-  const { accessToken, orgUUID } = await prepareApiRequest()
+  const { accessToken } = await prepareApiRequest()
 
-  const url = `${getOauthConfig().BASE_API_URL}/v1/sessions`
+  const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions`
 
   try {
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'anthropic-beta': 'ccr-byoc-2025-07-29',
-      'x-organization-uuid': orgUUID,
-    }
-
-    const response = await axiosGetWithRetry<ListSessionsResponse>(url, {
-      headers,
-    })
+    const response = await axiosGetWithRetry<{ data: CodeSessionRecord[] }>(
+      url,
+      { headers: getOAuthHeaders(accessToken) },
+    )
 
     if (response.status !== 200) {
       throw new Error(`Failed to fetch code sessions: ${response.statusText}`)
     }
 
-    // Transform SessionResource[] to CodeSession[] format
+    // Transform the records to CodeSession[] format
     const sessions: CodeSession[] = response.data.data.map(session => {
       // Extract repository info from git sources
-      const gitSource = session.session_context.sources.find(
+      const gitSource = session.config?.sources?.find(
         (source): source is GitSource => source.type === 'git_repository',
       )
 
@@ -251,12 +293,14 @@ export async function fetchCodeSessionsFromSessionsAPI(): Promise<
       return {
         id: session.id,
         title: session.title || 'Untitled',
-        description: '', // SessionResource doesn't have description field
-        status: session.session_status as CodeSession['status'], // Map session_status to status
+        description: '', // The record doesn't have a description field
+        status: (session.status === 'archived'
+          ? 'archived'
+          : (session.worker_status ?? 'idle')) as CodeSession['status'],
         repo,
-        turns: [], // SessionResource doesn't have turns field
+        turns: [], // The record doesn't have a turns field
         created_at: session.created_at,
-        updated_at: session.updated_at,
+        updated_at: session.last_event_at,
       }
     })
 
@@ -289,17 +333,14 @@ export function getOAuthHeaders(accessToken: string): Record<string, string> {
 export async function fetchSession(
   sessionId: string,
 ): Promise<SessionResource> {
-  const { accessToken, orgUUID } = await prepareApiRequest()
+  const { accessToken } = await prepareApiRequest()
 
-  const url = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}`
-  const headers = {
-    ...getOAuthHeaders(accessToken),
-    'anthropic-beta': 'ccr-byoc-2025-07-29',
-    'x-organization-uuid': orgUUID,
-  }
-
-  const response = await axios.get<SessionResource>(url, {
-    headers,
+  const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}`
+  const response = await axios.get<{
+    response_shape?: CodeSessionRecord
+    session?: CodeSessionRecord
+  }>(url, {
+    headers: getOAuthHeaders(accessToken),
     timeout: 15000,
     validateStatus: status => status < 500,
   })
@@ -323,7 +364,11 @@ export async function fetchSession(
     )
   }
 
-  return response.data
+  const session = response.data.response_shape ?? response.data.session
+  if (!session?.id) {
+    throw new Error(`Session not found: ${sessionId}`)
+  }
+  return ccrSessionToResource(session)
 }
 
 /**
@@ -364,14 +409,10 @@ export async function sendEventToRemoteSession(
   opts?: { uuid?: string },
 ): Promise<boolean> {
   try {
-    const { accessToken, orgUUID } = await prepareApiRequest()
+    const { accessToken } = await prepareApiRequest()
 
-    const url = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}/events`
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'anthropic-beta': 'ccr-byoc-2025-07-29',
-      'x-organization-uuid': orgUUID,
-    }
+    const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/events`
+    const headers = getOAuthHeaders(accessToken)
 
     const userEvent = {
       uuid: opts?.uuid ?? randomUUID(),
@@ -385,7 +426,7 @@ export async function sendEventToRemoteSession(
     }
 
     const requestBody = {
-      events: [userEvent],
+      events: [{ payload: userEvent }],
     }
 
     logForDebugging(
@@ -427,23 +468,18 @@ export async function updateSessionTitle(
   title: string,
 ): Promise<boolean> {
   try {
-    const { accessToken, orgUUID } = await prepareApiRequest()
+    const { accessToken } = await prepareApiRequest()
 
-    const url = `${getOauthConfig().BASE_API_URL}/v1/sessions/${sessionId}`
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'anthropic-beta': 'ccr-byoc-2025-07-29',
-      'x-organization-uuid': orgUUID,
-    }
+    const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}`
 
     logForDebugging(
       `[updateSessionTitle] Updating title for session ${sessionId}: "${title}"`,
     )
-    const response = await axios.patch(
+    const response = await axios.put(
       url,
       { title },
       {
-        headers,
+        headers: getOAuthHeaders(accessToken),
         validateStatus: status => status < 500,
       },
     )
@@ -462,5 +498,40 @@ export async function updateSessionTitle(
   } catch (error) {
     logForDebugging(`[updateSessionTitle] Error: ${errorMessage(error)}`)
     return false
+  }
+}
+
+/**
+ * Reports this client's presence in a session (POST
+ * /v1/code/sessions/{id}/client/presence); `clear` withdraws it.
+ * @returns refresh_after_seconds from the response, or null
+ */
+export async function reportClientPresence(
+  sessionId: string,
+  clientId: string,
+  clear = false,
+): Promise<number | null> {
+  try {
+    const { accessToken } = await prepareApiRequest()
+    const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/client/presence`
+    const response = await axios.post(
+      url,
+      { client_id: clientId, clear },
+      {
+        headers: getOAuthHeaders(accessToken),
+        timeout: 10_000,
+        validateStatus: status => status < 500,
+      },
+    )
+    if (response.status !== 200) {
+      logForDebugging(
+        `[reportClientPresence] Failed with status ${response.status}: ${jsonStringify(response.data)}`,
+      )
+      return null
+    }
+    return response.data.refresh_after_seconds ?? null
+  } catch (error) {
+    logForDebugging(`[reportClientPresence] Error: ${errorMessage(error)}`)
+    return null
   }
 }
