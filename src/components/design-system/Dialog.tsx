@@ -19,8 +19,11 @@ type DialogProps = {
   color?: keyof Theme
   hideInputGuide?: boolean
   hideBorder?: boolean
-  /** Custom input guide content. Receives exitState for Ctrl+C/D pending display. */
-  inputGuide?: (exitState: ExitState) => React.ReactNode
+  /**
+   * Custom input guide content. A function receives exitState for Ctrl+C/D
+   * pending display; a node is shown while no exit is pending.
+   */
+  inputGuide?: React.ReactNode | ((exitState: ExitState) => React.ReactNode)
   /**
    * Controls whether Dialog's built-in confirm:no (Esc/n) and app:exit/interrupt
    * (Ctrl-C/D) keybindings are active. Set to `false` while an embedded text
@@ -57,19 +60,24 @@ export function Dialog({
     isActive: isCancelActive,
   })
 
-  const defaultInputGuide = exitState.pending ? (
-    <Text>Press {exitState.keyName} again to exit</Text>
-  ) : (
-    <Byline>
-      <KeyboardShortcutHint chord="enter" action="confirm" />
-      <ConfigurableShortcutHint
-        action="confirm:no"
-        context="Confirmation"
-        fallback="Esc"
-        description="cancel"
-      />
-    </Byline>
-  )
+  const guide =
+    typeof inputGuide === 'function' ? (
+      inputGuide(exitState)
+    ) : exitState.pending ? (
+      <Text>Press {exitState.keyName} again to exit</Text>
+    ) : (
+      (inputGuide ?? (
+        <Byline>
+          <KeyboardShortcutHint chord="enter" action="confirm" />
+          <ConfigurableShortcutHint
+            action="confirm:no"
+            context="Confirmation"
+            fallback="Esc"
+            description="cancel"
+          />
+        </Byline>
+      ))
+    )
 
   const content = (
     <>
@@ -85,7 +93,7 @@ export function Dialog({
       {!hideInputGuide && (
         <Box marginTop={1}>
           <Text dimColor italic>
-            {inputGuide ? inputGuide(exitState) : defaultInputGuide}
+            {guide}
           </Text>
         </Box>
       )}

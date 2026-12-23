@@ -12,6 +12,7 @@ import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { ErrorText } from '../design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Table } from '../design-system/Table.js'
 import { Spinner } from '../Spinner.js'
@@ -238,7 +239,7 @@ export function MCPAgentServerMenu({
 
       {error && (
         <Box>
-          <Text color="error">Error: {error}</Text>
+          <ErrorText error={error} />
         </Box>
       )}
 

@@ -5,6 +5,7 @@ import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { Box, Text } from '../../ink.js'
 import { truncateStartToWidth } from '../../utils/format.js'
 import { plural } from '../../utils/stringUtils.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 
 const MAX_VISIBLE_FILES = 5
 
@@ -36,7 +37,7 @@ export function DiffFileList({ files, selectedIndex }: Props): React.ReactNode {
   }, [files.length, selectedIndex])
 
   if (files.length === 0) {
-    return <Text dimColor>No changed files</Text>
+    return <EmptyState>No changed files</EmptyState>
   }
 
   const visibleFiles = files.slice(startIndex, endIndex)

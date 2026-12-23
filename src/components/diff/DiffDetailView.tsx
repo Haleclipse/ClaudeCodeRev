@@ -8,6 +8,7 @@ import { readFileSafe } from '../../utils/file.js'
 import { firstLineOf } from '../../utils/stringUtils.js'
 import { Annotation } from '../design-system/Annotation.js'
 import { Divider } from '../design-system/Divider.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { StructuredDiff } from '../StructuredDiff.js'
 
 type Props = {
@@ -116,7 +117,7 @@ export function DiffDetailView({
       <Divider padding={4} />
       <Box flexDirection="column">
         {hunks.length === 0 ? (
-          <Text dimColor>No diff content</Text>
+          <EmptyState>No diff content</EmptyState>
         ) : (
           hunks.map((hunk, index) => (
             <StructuredDiff

@@ -9,6 +9,7 @@ import {
 import TextInput from '../TextInput.js'
 import { Byline } from './Byline.js'
 import { Dialog } from './Dialog.js'
+import { ErrorText } from './ErrorText.js'
 import { KeyboardShortcutHint } from './KeyboardShortcutHint.js'
 
 type Hint = (
@@ -186,7 +187,7 @@ export function MultiFieldForm({
         </Box>
         <Box marginTop={1} minHeight={1}>
           {error ? (
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
           ) : hint ? (
             <Text dimColor>{hint}</Text>
           ) : (

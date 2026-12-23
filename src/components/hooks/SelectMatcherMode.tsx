@@ -6,7 +6,7 @@
  */
 import * as React from 'react'
 import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js'
-import { Box, Text } from '../../ink.js'
+import { Box } from '../../ink.js'
 import { uniq } from '../../utils/array.js'
 import {
   type HookSource,
@@ -16,6 +16,7 @@ import {
 import { plural } from '../../utils/stringUtils.js'
 import { Select } from '../CustomSelect/select.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 
 type MatcherWithSource = {
@@ -67,12 +68,9 @@ export function SelectMatcherMode({
           <KeyboardShortcutHint chord="escape" action="go back" />
         )}
       >
-        <Box flexDirection="column" gap={1}>
-          <Text dimColor>No hooks configured for this event.</Text>
-          <Text dimColor>
-            To add hooks, edit settings.json directly or ask Claude.
-          </Text>
-        </Box>
+        <EmptyState hint="To add hooks, edit settings.json directly or ask Claude.">
+          No hooks configured for this event.
+        </EmptyState>
       </Dialog>
     )
   }

@@ -12,6 +12,7 @@ import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
 import { Dialog } from '../design-system/Dialog.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import type { ServerInfo } from './types.js'
 
@@ -89,7 +90,7 @@ export function MCPToolListView({
       }
     >
       {serverTools.length === 0 ? (
-        <Text dimColor>No tools available</Text>
+        <EmptyState>No tools available</EmptyState>
       ) : (
         <Select
           options={toolOptions}
