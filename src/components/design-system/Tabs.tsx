@@ -231,10 +231,18 @@ export function Tabs({
         flexShrink={modalScrollRef ? 0 : undefined}
       >
         {!hidden && (
+          // Ref, focus, key and alignment props are passed unset
           <Box
+            ref={undefined}
+            tabIndex={undefined}
+            autoFocus={undefined}
+            onFocus={undefined}
+            onBlur={undefined}
+            onKeyDown={undefined}
             flexDirection="row"
             gap={1}
             flexShrink={modalScrollRef ? 0 : undefined}
+            alignSelf={undefined}
           >
             {title !== undefined && (
               <Text bold color={color}>
