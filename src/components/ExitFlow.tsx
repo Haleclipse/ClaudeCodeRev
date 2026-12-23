@@ -17,6 +17,8 @@ type Props = {
   showWorktree: boolean
   /** Background work that stops on exit; confirmed first when non-empty. */
   backgroundItems: BackgroundWorkItem[]
+  /** Lets the background work confirmation detach instead of exiting. */
+  onDetach?: () => void
 }
 
 export function ExitFlow({
@@ -24,6 +26,7 @@ export function ExitFlow({
   backgroundItems,
   onDone,
   onCancel,
+  onDetach,
 }: Props): React.ReactNode {
   async function onExit(resultMessage?: string) {
     onDone(resultMessage ?? getRandomGoodbyeMessage())
@@ -40,6 +43,7 @@ export function ExitFlow({
       <BackgroundWorkExitDialog
         items={backgroundItems}
         onExit={() => void onExit()}
+        onDetach={onDetach}
         onCancel={onCancel ?? (() => {})}
       />
     )

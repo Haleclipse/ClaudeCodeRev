@@ -13,6 +13,10 @@ import copy from './commands/copy/index.js'
 import desktop from './commands/desktop/index.js'
 import commitPushPr from './commands/commit-push-pr.js'
 import compact from './commands/compact/index.js'
+import {
+  autocompact,
+  autocompactNonInteractive,
+} from './commands/autocompact/index.js'
 import config from './commands/config/index.js'
 import { context, contextNonInteractive } from './commands/context/index.js'
 import diff from './commands/diff/index.js'
@@ -59,6 +63,7 @@ import ultraplan from './commands/ultraplan.js'
 import { usage, usageNonInteractive } from './commands/usage/index.js'
 import theme from './commands/theme/index.js'
 import tui from './commands/tui/index.js'
+import { isAgentsFleetEnabled, isDaemonCliEnabled } from './cli/fleetGate.js'
 import { feature } from 'bun:bundle'
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -109,9 +114,16 @@ const peersCmd = feature('UDS_INBOX')
       require('./commands/peers/index.js') as typeof import('./commands/peers/index.js')
     ).default
   : null
-const assistantCommand = feature('KAIROS')
-  ? require('./commands/assistant/index.js').default
+const backgroundCmd = feature('BG_SESSIONS')
+  ? (
+      require('./commands/background/index.js') as typeof import('./commands/background/index.js')
+    ).default
   : null
+const stopCmdModule = feature('BG_SESSIONS')
+  ? (require('./commands/stop/index.js') as typeof import('./commands/stop/index.js'))
+  : null
+const stopCmd = stopCmdModule?.default ?? null
+const stopCmdNonInteractive = stopCmdModule?.stopNonInteractive ?? null
 const forkCmd = feature('FORK_SUBAGENT')
   ? (
       require('./commands/fork/index.js') as typeof import('./commands/fork/index.js')
@@ -138,7 +150,7 @@ import rewind from './commands/rewind/index.js'
 import heapDump from './commands/heapdump/index.js'
 import mockLimits from './commands/mock-limits/index.js'
 import bridgeKick from './commands/bridge-kick.js'
-import version from './commands/version.js'
+import version, { versionNonInteractive } from './commands/version.js'
 import summary from './commands/summary/index.js'
 import {
   resetLimits,
@@ -227,6 +239,7 @@ export { getCommandName, isCommandEnabled } from './types/command.js'
 
 // Commands that get eliminated from the external build
 export const INTERNAL_ONLY_COMMANDS = [
+  autocompactNonInteractive,
   backfillSessions,
   breakCache,
   bughunter,
@@ -240,6 +253,7 @@ export const INTERNAL_ONLY_COMMANDS = [
   bridgeKick,
   ...(gatedInternalCommand ? [gatedInternalCommand] : []),
   version,
+  versionNonInteractive,
   ...(subscribePr ? [subscribePr] : []),
   resetLimits,
   resetLimitsNonInteractive,
@@ -263,6 +277,7 @@ const COMMANDS = memoize((): Command[] => [
   addDir,
   advisor,
   agents,
+  autocompact,
   ...(forkCmd ? [forkCmd] : []),
   branch,
   btw,
@@ -276,7 +291,8 @@ const COMMANDS = memoize((): Command[] => [
   context,
   contextNonInteractive,
   diff,
-  ...(assistantCommand ? [assistantCommand] : []),
+  ...(backgroundCmd && isAgentsFleetEnabled() ? [backgroundCmd] : []),
+  ...(stopCmd && isAgentsFleetEnabled() ? [stopCmd] : []),
   doctor,
   effort,
   exit,
@@ -328,7 +344,9 @@ const COMMANDS = memoize((): Command[] => [
   ...(webCmd ? [webCmd] : []),
   ...(briefCommand ? [briefCommand] : []),
   ...(bridge ? [bridge] : []),
-  ...(remoteControlServerCommand ? [remoteControlServerCommand] : []),
+  ...(remoteControlServerCommand && isDaemonCliEnabled()
+    ? [remoteControlServerCommand]
+    : []),
   ...(voiceCommand ? [voiceCommand] : []),
   ...(recapCommand ? [recapCommand] : []),
   permissions,
@@ -681,10 +699,11 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   plan,
   effort,
   fast,
+  model,
+  version,
   clear, // Clear screen
   compact,
   summary,
-  version,
   stickers,
   breakCache,
   env,
@@ -708,11 +727,14 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
  */
 export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   compact, // Shrink context — useful mid-session from a phone
+  autocompactNonInteractive,
   clear, // Wipe transcript
   usageNonInteractive, // Show session cost
   contextNonInteractive,
   summary, // Summarize conversation
   exitNonInteractive,
+  ...(stopCmdNonInteractive ? [stopCmdNonInteractive] : []),
+  versionNonInteractive,
   extraUsageNonInteractive,
   renameNonInteractive,
   colorNonInteractive,

@@ -1,8 +1,9 @@
 import { feature } from 'bun:bundle'
-import { spawnSync } from 'child_process'
 import sample from 'lodash-es/sample.js'
 import * as React from 'react'
+import { BackgroundSessionExitDialog } from '../../components/BackgroundSessionExitDialog.js'
 import { ExitFlow } from '../../components/ExitFlow.js'
+import { detachFromBgSession } from '../../daemon/detach.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import { collectBackgroundWorkItems } from '../../utils/backgroundWorkItems.js'
@@ -18,13 +19,18 @@ function getRandomGoodbyeMessage(): string {
 export async function call(
   onDone: LocalJSXCommandOnDone,
 ): Promise<React.ReactNode> {
-  // Inside a `claude --bg` tmux session: detach instead of kill. The REPL
-  // keeps running; `claude attach` can reconnect. Covers /exit, /quit,
-  // ctrl+c, ctrl+d — all funnel through here via REPL's handleExit.
+  // In a background session, ask whether to detach (the session keeps
+  // running) or stop it.
   if (feature('BG_SESSIONS') && isBgSession()) {
-    onDone()
-    spawnSync('tmux', ['detach-client'], { stdio: 'ignore' })
-    return null
+    return (
+      <BackgroundSessionExitDialog
+        onDetach={() => {
+          onDone()
+          detachFromBgSession()
+        }}
+        onCancel={() => onDone()}
+      />
+    )
   }
 
   const showWorktree = getCurrentWorktreeSession() !== null

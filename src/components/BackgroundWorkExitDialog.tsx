@@ -5,7 +5,7 @@ import { Box, Text } from '../ink.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { BackgroundWorkItem } from '../utils/backgroundWorkItems.js'
 import { isFullscreenActive } from '../utils/fullscreen.js'
-import { ConfirmSelect } from './design-system/ConfirmSelect.js'
+import { Select } from './CustomSelect/select.js'
 import { Dialog } from './design-system/Dialog.js'
 import { MoreLines } from './design-system/MoreLines.js'
 
@@ -13,31 +13,43 @@ type Props = {
   items: BackgroundWorkItem[]
   onExit: () => void
   onCancel: () => void
+  /** Offered as "Detach (keep running)" in a background session. */
+  onDetach?: () => void
 }
 
 /**
  * Exit confirmation shown when background work (e.g. session cron tasks)
- * would stop on exit. "Exit anyway" calls onExit; "Stay" and Esc call onCancel.
+ * would stop on exit. "Detach (keep running)" calls onDetach, "Exit anyway"
+ * calls onExit; "Stay" and Esc call onCancel.
  */
 export function BackgroundWorkExitDialog({
   items,
   onExit,
   onCancel,
+  onDetach,
 }: Props): React.ReactNode {
-  function logChoice(choseExit: boolean): void {
+  function logChoice(choice: string): void {
     logEvent('tengu_exit_background_work_prompt', {
       item_count: items.length,
-      chose_exit: choseExit,
+      chose_exit: choice === 'exit',
+      chose_detach: choice === 'detach',
     })
   }
 
-  function handleExit(): void {
-    logChoice(true)
-    onExit()
+  function handleChoice(choice: string): void {
+    logChoice(choice)
+    switch (choice) {
+      case 'exit':
+        return onExit()
+      case 'detach':
+        return onDetach?.()
+      case 'stay':
+        return onCancel()
+    }
   }
 
   function handleCancel(): void {
-    logChoice(false)
+    logChoice('stay')
     onCancel()
   }
 
@@ -64,11 +76,15 @@ export function BackgroundWorkExitDialog({
         ))}
         <MoreLines count={items.length - maxVisibleItems} unit="item" />
       </Box>
-      <ConfirmSelect
-        confirmLabel="Exit anyway"
-        cancelLabel="Stay"
-        onConfirm={handleExit}
-        onCancel={handleCancel}
+      <Select
+        options={[
+          ...(onDetach
+            ? [{ label: 'Detach (keep running)', value: 'detach' }]
+            : []),
+          { label: 'Exit anyway', value: 'exit' },
+          { label: 'Stay', value: 'stay' },
+        ]}
+        onChange={handleChoice}
       />
     </Dialog>
   )
