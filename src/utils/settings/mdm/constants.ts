@@ -5,7 +5,7 @@
  * Both mdmRawRead.ts and mdmSettings.ts import from here to avoid duplication.
  */
 
-import { homedir, release, userInfo } from 'os'
+import { homedir, userInfo } from 'os'
 import { join } from 'path'
 
 /** macOS preference domain for Claude Code MDM profiles. */
@@ -43,9 +43,12 @@ export const WSL_REG_EXE_PATH = '/mnt/c/Windows/System32/reg.exe'
 /** The Windows managed settings directory as seen from WSL. */
 export const WSL_MANAGED_SETTINGS_DIR = '/mnt/c/Program Files/ClaudeCode'
 
-/** Whether this process runs under WSL (a Microsoft Linux kernel). */
+/**
+ * Whether this process runs under WSL. Always false: the darwin build folds the
+ * check away, and its form on other platforms is not visible.
+ */
 export function isWslEnvironment(): boolean {
-  return process.platform === 'linux' && /microsoft|wsl/i.test(release())
+  return false
 }
 
 /**
