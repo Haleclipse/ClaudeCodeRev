@@ -245,6 +245,7 @@ import {
   getErrorMessageIfRefusal,
   isAdvisorToolResultRejected,
   isAfkModeBetaRejected,
+  isValidAPIMessage,
   type RefusalStopDetails,
 } from './errors.js'
 import {
@@ -903,6 +904,11 @@ export async function* executeNonStreamingRequest(
             },
           )
           .withResponse()
+        if (!isValidAPIMessage(response.data)) {
+          throw new Error(
+            `API returned an empty or malformed response (HTTP ${response.response.status}) — check for a proxy or gateway intercepting the request`,
+          )
+        }
         return { message: response.data, requestId: response.request_id }
       } catch (err) {
         // User aborts are not errors — re-throw immediately without logging
