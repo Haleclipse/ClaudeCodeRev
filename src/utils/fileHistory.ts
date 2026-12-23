@@ -13,6 +13,7 @@ import {
 import { dirname, isAbsolute, join, relative } from 'path'
 import {
   getIsNonInteractiveSession,
+  getIsRemoteMode,
   getOriginalCwd,
   getSessionId,
 } from 'src/bootstrap/state.js'
@@ -217,6 +218,7 @@ export function applyFileHistoryOpToState(
 }
 
 export function fileHistoryEnabled(): boolean {
+  if (getIsRemoteMode()) return false
   if (getIsNonInteractiveSession()) {
     return fileHistoryEnabledSdk()
   }

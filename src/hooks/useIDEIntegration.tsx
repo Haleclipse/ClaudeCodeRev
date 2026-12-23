@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { getIsRemoteMode } from '../bootstrap/state.js'
 import type { ScopedMcpServerConfig } from '../services/mcp/types.js'
 import { createAbortController } from '../utils/abortController.js'
 import { getGlobalConfig } from '../utils/config.js'
@@ -32,6 +33,8 @@ export function useIDEIntegration({
   setIDEInstallationState,
 }: UseIDEIntegrationProps): void {
   useEffect(() => {
+    if (getIsRemoteMode()) return
+
     function addIde(ide: DetectedIDEInfo | null) {
       if (!ide) {
         return

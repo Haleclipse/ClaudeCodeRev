@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getIsRemoteMode } from 'src/bootstrap/state.js'
 import { useNotifications } from 'src/context/notifications.js'
 import { Text } from 'src/ink.js'
 import { logEvent } from 'src/services/analytics/index.js'
@@ -310,6 +311,7 @@ async function generateBashSuggestions(
   cursorOffset: number,
   sessionEnvVars?: Map<string, string>,
 ): Promise<SuggestionItem[]> {
+  if (getIsRemoteMode()) return []
   try {
     if (currentShellCompletionAbortController) {
       currentShellCompletionAbortController.abort()
@@ -713,7 +715,7 @@ export function useTypeahead({
   // subsequent tests in the shard. The subscriber still registers so
   // fileSuggestions tests that trigger a refresh directly work correctly.
   useEffect(() => {
-    if ("production" !== 'test') {
+    if ("production" !== 'test' && !getIsRemoteMode()) {
       startBackgroundCacheRefresh(defaultFileSuggestionState)
     }
     return defaultFileSuggestionState.indexBuildComplete.subscribe(() => {

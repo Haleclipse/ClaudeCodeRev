@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { getIsRemoteMode } from './bootstrap/state.js'
 import { formatTotalCost, saveCurrentSessionCosts } from './cost-tracker.js'
 import { hasConsoleBillingAccess } from './utils/billing.js'
 import {
@@ -12,6 +13,7 @@ export function useCostSummary(
   getFpsMetrics?: () => FpsMetrics | undefined,
 ): void {
   useEffect(() => {
+    if (getIsRemoteMode()) return
     // Stays false unless this session reaches saveCurrentSessionCosts during
     // graceful shutdown (which writes it back to true).
     if (getCurrentProjectConfig().lastGracefulShutdown !== false) {

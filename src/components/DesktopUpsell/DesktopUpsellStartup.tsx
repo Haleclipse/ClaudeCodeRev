@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useEffect, useState } from 'react'
+import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { Box, Text } from '../../ink.js'
 import { getDynamicConfig_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
@@ -33,6 +34,7 @@ function isSupportedPlatform(): boolean {
 }
 
 export function shouldShowDesktopUpsellStartup(): boolean {
+  if (getIsRemoteMode()) return false
   if (!isSupportedPlatform()) return false
   if (!getDesktopUpsellConfig().enable_startup_dialog) return false
   const config = getGlobalConfig()

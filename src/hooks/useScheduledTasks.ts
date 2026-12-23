@@ -1,7 +1,7 @@
 import { feature } from 'bun:bundle'
 import { useEffect, useRef } from 'react'
 import { useTaskRegistry } from 'src/state/useTaskRegistry.js'
-import { getProjectRoot } from '../bootstrap/state.js'
+import { getIsRemoteMode, getProjectRoot } from '../bootstrap/state.js'
 import { useAppStateStore, useSetAppState } from '../state/appStoreContext.js'
 import { isTerminalTaskStatus } from '../Task.js'
 import {
@@ -75,7 +75,7 @@ export function useScheduledTasks({
     // effect won't re-run on value flip (none of its deps track it),
     // so this guard alone is launch-grain. The mid-session killswitch is
     // the isKilled option below — check() polls it every tick.
-    if (!isKairosCronEnabled()) return
+    if (!isKairosCronEnabled() || getIsRemoteMode()) return
 
     // System-generated — hidden from queue preview and transcript UI.
     // In brief mode, executeForkedSlashCommand runs as a background

@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useCallback, useState } from 'react'
+import { getIsRemoteMode } from '../bootstrap/state.js'
 import { useDoublePress } from '../hooks/useDoublePress.js'
 import { Box, Text } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
@@ -79,7 +80,9 @@ export function SessionBackgroundHint({
   const sessionBgEnabled = isEnvTruthy("false")
   useKeybinding('task:background', handleBackground, {
     context: 'Task',
-    isActive: hasForeground || (sessionBgEnabled && isLoading),
+    isActive:
+      !getIsRemoteMode() &&
+      (hasForeground || (sessionBgEnabled && isLoading)),
   })
 
   // Get the configured shortcut for task:background

@@ -1,3 +1,4 @@
+import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { hasBridgeEntitlement } from '../../bridge/bridgeEnabled.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 
@@ -16,6 +17,8 @@ export function isUltraplanEnabled(): boolean {
     getFeatureValue_CACHED_MAY_BE_STALE<UltraplanConfig | null>(
       'tengu_ultraplan_config',
       null,
-    )?.enabled === true && hasBridgeEntitlement()
+    )?.enabled === true &&
+    hasBridgeEntitlement() &&
+    !getIsRemoteMode()
   )
 }

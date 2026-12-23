@@ -15,7 +15,7 @@
 import { unwatchFile, watchFile } from 'fs'
 import { readdir, readFile, stat } from 'fs/promises'
 import { join, resolve } from 'path'
-import { waitForScrollIdle } from '../../bootstrap/state.js'
+import { getIsRemoteMode, waitForScrollIdle } from '../../bootstrap/state.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { getCwd } from '../cwd.js'
 import { findGitRoot } from '../git.js'
@@ -359,6 +359,11 @@ class GitFileWatcher {
   private cleanupRegistered = false
 
   private async start(): Promise<void> {
+    if (getIsRemoteMode()) {
+      this.gitDir = null
+      this.initialized = true
+      return
+    }
     this.gitDir = await resolveGitDir()
     this.initialized = true
     if (!this.cleanupRegistered) {

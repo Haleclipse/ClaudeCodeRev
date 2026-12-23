@@ -12,6 +12,7 @@ import { setCwd } from 'src/utils/Shell.js'
 import { initSinks } from 'src/utils/sinks.js'
 import {
   getIsNonInteractiveSession,
+  getIsRemoteMode,
   getProjectRoot,
   getSessionId,
   setOriginalCwd,
@@ -181,7 +182,9 @@ export async function setup(
   })
 
   // Initialize FileChanged hook watcher — sync, reads hook config snapshot
-  initializeFileChangedWatcher(cwd)
+  if (!getIsRemoteMode()) {
+    initializeFileChangedWatcher(cwd)
+  }
 
   // Handle worktree creation if requested
   // IMPORTANT: this must be called befiore getCommands(), otherwise /eject won't be available.
@@ -374,7 +377,7 @@ export async function setup(
     void import('./utils/sessionFileAccessHooks.js').then(m =>
       m.registerSessionFileAccessHooks(),
     ) // Register session file access analytics hooks
-    if (feature('TEAMMEM')) {
+    if (feature('TEAMMEM') && !getIsRemoteMode()) {
       void import('./services/teamMemorySync/watcher.js').then(m =>
         m.startTeamMemoryWatcher(),
       ) // Start team memory sync watcher

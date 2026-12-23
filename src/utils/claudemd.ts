@@ -42,6 +42,7 @@ import picomatch from 'picomatch'
 import { logEvent } from 'src/services/analytics/index.js'
 import {
   getAdditionalDirectoriesForClaudeMd,
+  getIsRemoteMode,
   getOriginalCwd,
 } from '../bootstrap/state.js'
 import { truncateEntrypointContent } from '../memdir/memdir.js'
@@ -783,6 +784,8 @@ export async function processMdRules({
 
 export const getMemoryFiles = memoize(
   async (forceIncludeExternal: boolean = false): Promise<MemoryFileInfo[]> => {
+    if (getIsRemoteMode()) return []
+
     const startTime = Date.now()
     logForDiagnosticsNoPII('info', 'memory_files_started')
 

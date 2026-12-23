@@ -7,7 +7,10 @@ import {
 } from 'src/context/notifications.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { useAppState } from 'src/state/appStoreContext.js'
-import { getLastApiCompletionTimestamp } from '../../bootstrap/state.js'
+import {
+  getIsRemoteMode,
+  getLastApiCompletionTimestamp,
+} from '../../bootstrap/state.js'
 import { useVoiceState } from '../../context/voice.js'
 import type { VerificationStatus } from '../../hooks/useApiKeyVerification.js'
 import { useIdeConnectionStatus } from '../../hooks/useIdeConnectionStatus.js'
@@ -261,6 +264,7 @@ function NotificationContent({
   const [cacheExpiryHint, setCacheExpiryHint] = useState<string | null>(null)
   useEffect(() => {
     if (
+      getIsRemoteMode() ||
       getSubscriptionType() !== 'pro' ||
       !getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_swift', false)
     ) {
@@ -284,7 +288,7 @@ function NotificationContent({
   // effect is a no-op for them (no interval allocated).
   const [apiKeyHelperSlow, setApiKeyHelperSlow] = useState<string | null>(null)
   useEffect(() => {
-    if (!getConfiguredApiKeyHelper()) return
+    if (getIsRemoteMode() || !getConfiguredApiKeyHelper()) return
     const interval = setInterval(
       (setSlow: React.Dispatch<React.SetStateAction<string | null>>) => {
         const ms = getApiKeyHelperElapsedMs()
@@ -389,7 +393,7 @@ function NotificationContent({
           )
         : null}
       <MemoryUsageIndicator />
-      <SandboxPromptFooterHint />
+      {!getIsRemoteMode() && <SandboxPromptFooterHint />}
       {notifications.current &&
         ('jsx' in notifications.current ? (
           <Text wrap="truncate" key={notifications.current.key}>

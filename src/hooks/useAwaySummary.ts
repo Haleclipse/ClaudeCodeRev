@@ -82,6 +82,7 @@ export function useAwaySummary(
   setMessages: SetMessages,
   isLoading: boolean,
   lastScrollAtRef: RefObject<number>,
+  isSupported = true,
 ): void {
   const abortRef = useRef<AbortController | null>(null)
   const recapCountRef = useRef(0)
@@ -108,7 +109,8 @@ export function useAwaySummary(
   }
   isLoadingRef.current = isLoading
 
-  const enabled = useAppState(s => s.awaySummaryEnabled)
+  const awaySummaryEnabled = useAppState(s => s.awaySummaryEnabled)
+  const enabled = isSupported && awaySummaryEnabled
   const configuredDelayMs = getFeatureValue_CACHED_MAY_BE_STALE<{
     delayMs?: number
   }>('tengu_sedge_lantern_config', { delayMs: DEFAULT_BLUR_DELAY_MS })?.delayMs

@@ -4,6 +4,7 @@ import mapValues from 'lodash-es/mapValues.js'
 import memoize from 'lodash-es/memoize.js'
 import { dirname, join, parse } from 'path'
 import { getPlatform } from 'src/utils/platform.js'
+import { getIsRemoteMode } from '../../bootstrap/state.js'
 import type { PluginError } from '../../types/plugin.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
 import { uniq } from '../../utils/array.js'
@@ -896,6 +897,8 @@ export function getProjectMcpConfigsFromCwd(): {
   servers: Record<string, ScopedMcpServerConfig>
   errors: ValidationError[]
 } {
+  if (getIsRemoteMode()) return { servers: {}, errors: [] }
+
   // Check if project source is enabled
   if (!isSettingSourceEnabled('projectSettings')) {
     return { servers: {}, errors: [] }
@@ -943,6 +946,8 @@ export function getMcpConfigsByScope(
   servers: Record<string, ScopedMcpServerConfig>
   errors: ValidationError[]
 } {
+  if (getIsRemoteMode()) return { servers: {}, errors: [] }
+
   // Check if this source is enabled
   const sourceMap: Record<
     string,

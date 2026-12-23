@@ -1,5 +1,6 @@
 import { LRUCache } from 'lru-cache'
 import { basename, dirname, join, sep } from 'path'
+import { getIsRemoteMode } from 'src/bootstrap/state.js'
 import type { SuggestionItem } from 'src/components/PromptInput/PromptInputFooterSuggestions.js'
 import { getCwd } from 'src/utils/cwd.js'
 import { getFsImplementation } from 'src/utils/fsOperations.js'
@@ -122,6 +123,7 @@ export async function getDirectoryCompletions(
   partialPath: string,
   options: CompletionOptions = {},
 ): Promise<SuggestionItem[]> {
+  if (getIsRemoteMode()) return []
   const { basePath = getCwd(), maxResults = 10 } = options
 
   const { directory, prefix } = parsePartialPath(partialPath, basePath)
@@ -209,6 +211,7 @@ export async function getPathCompletions(
   partialPath: string,
   options: PathCompletionOptions = {},
 ): Promise<SuggestionItem[]> {
+  if (getIsRemoteMode()) return []
   const {
     basePath = getCwd(),
     maxResults = 10,
