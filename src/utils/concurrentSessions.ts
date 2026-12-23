@@ -238,11 +238,16 @@ export async function updateSessionBridgeId(
 /**
  * Push live activity state for `claude ps`. Fire-and-forget from REPL's
  * status-change effect — a dropped write just means ps falls back to
- * transcript-tail derivation for one refresh.
+ * transcript-tail derivation for one refresh. The job classifier also writes
+ * its `state` / `detail` / `tempo` / `needs` here while FleetView is watching.
  */
 export async function updateSessionActivity(patch: {
   status?: SessionStatus
   waitingFor?: string
+  state?: string
+  detail?: string
+  tempo?: string
+  needs?: string
 }): Promise<void> {
   if (!feature('BG_SESSIONS')) return
   await updatePidFile({ ...patch, updatedAt: Date.now() })

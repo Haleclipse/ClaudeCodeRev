@@ -40,6 +40,7 @@ import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getErrorFingerprintFields } from './errorFingerprint.js'
+import { registerProcessOutputErrorHandlers } from './process.js'
 import { getCurrentSessionTitle, sessionIdExists } from './sessionStorage.js'
 import { sleep } from './sleep.js'
 import { profileReport } from './startupProfiler.js'
@@ -293,6 +294,15 @@ export const setupGracefulShutdown = memoize(() => {
       startOrphanCheck()
     }
   }
+
+  // A closed terminal or pipe ends an interactive session
+  registerProcessOutputErrorHandlers(code => {
+    if (!getIsInteractive()) return
+    logForDiagnosticsNoPII('info', 'shutdown_signal', {
+      signal: `stdout_${code}`,
+    })
+    void gracefulShutdown(0)
+  })
 
   // Log uncaught exceptions for container observability and analytics
   // Error names (e.g., "TypeError") are not sensitive - safe to log
