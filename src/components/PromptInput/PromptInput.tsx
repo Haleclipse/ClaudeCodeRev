@@ -110,7 +110,6 @@ import {
   type AgentColorName,
 } from '../../tools/AgentTool/agentColorManager.js'
 import type { AgentDefinition } from '../../tools/AgentTool/loadAgentsDir.js'
-import { isAntBuild } from '../../types/antBuild.js'
 import type { Message } from '../../types/message.js'
 import type { PermissionMode } from '../../types/permissions.js'
 import type {
@@ -118,6 +117,7 @@ import type {
   PromptInputMode,
   VimMode,
 } from '../../types/textInputTypes.js'
+import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { count } from '../../utils/array.js'
 import { Cursor } from '../../utils/Cursor.js'
@@ -601,7 +601,7 @@ function PromptInput({
       Object.values(tasks).some(
         t =>
           isBackgroundTask(t) &&
-          !(isAntBuild() && isPanelAgentTask(t)),
+          !(isAgentPanelEnabled() && isPanelAgentTask(t)),
       ),
     [tasks],
   )
@@ -724,7 +724,7 @@ function PromptInput({
   // something is running.
   const tasksFooterVisible =
     (runningTaskCount > 0 ||
-      (isAntBuild() && coordinatorTaskCount > 0)) &&
+      (isAgentPanelEnabled() && coordinatorTaskCount > 0)) &&
     !shouldHideTasksFooter(tasks, showSpinnerTree)
   const teamsFooterVisible = cachedTeams.length > 0
 
@@ -2591,7 +2591,7 @@ function PromptInput({
     // ↑ scrolls within the coordinator task list before leaving the pill
     if (
       tasksSelected &&
-      isAntBuild() &&
+      isAgentPanelEnabled() &&
       coordinatorTaskCount > 0 &&
       coordinatorTaskIndex > minCoordinatorIndex
     ) {
@@ -2605,7 +2605,7 @@ function PromptInput({
     // ↓ scrolls within the coordinator task list, never leaves the pill
     if (
       tasksSelected &&
-      isAntBuild() &&
+      isAgentPanelEnabled() &&
       coordinatorTaskCount > 0
     ) {
       if (coordinatorTaskIndex < coordinatorTaskCount - 1) {
