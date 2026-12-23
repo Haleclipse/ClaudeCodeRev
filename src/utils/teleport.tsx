@@ -52,11 +52,16 @@ import { truncateToWidth } from './format.js'
 import { findGitRoot, getDefaultBranch, getIsClean, gitExe } from './git.js'
 import { safeParseJSON } from './json.js'
 import { logError } from './log.js'
-import { createSystemMessage, createUserMessage } from './messages.js'
+import {
+  createSystemMessage,
+  createUserMessage,
+  extractTextContent,
+} from './messages.js'
 import { getMainLoopModel } from './model/model.js'
 import { isTranscriptMessage } from './sessionStorage.js'
 import { getSettings_DEPRECATED } from './settings/settings.js'
 import { jsonStringify } from './slowOperations.js'
+import { sleep } from './sleep.js'
 import { asSystemPrompt } from './systemPromptType.js'
 import {
   axiosGetWithRetry,
@@ -974,6 +979,96 @@ export async function pollRemoteSessionEvents(
     branch,
     sessionStatus,
     metadataFetchError,
+  }
+}
+
+/**
+ * Polls a remote session until it finishes: archived, or idle with no new
+ * events for five polls in a row. Returns the last assistant text and the
+ * fields of the result event.
+ */
+export async function awaitRemoteSessionResult(
+  sessionId: string,
+  signal?: AbortSignal,
+) {
+  const timeoutMs = 30 * 60 * 1000
+  const pollIntervalMs = 1000
+  const idlePollsToFinish = 5
+  const maxFetchFailures = 10
+  let lastEventId: string | null = null
+  let lastAssistant: SDKMessage | undefined
+  let resultMessage: SDKMessage | undefined
+  let toolCalls = 0
+  let idlePolls = 0
+  let fetchFailures = 0
+  let finished = false
+  const startTime = Date.now()
+
+  while (Date.now() - startTime < timeoutMs) {
+    if (signal?.aborted) throw new Error('Workflow aborted')
+    const response = await pollRemoteSessionEvents(sessionId, lastEventId)
+    lastEventId = response.lastEventId
+    for (const event of response.newEvents) {
+      if (event.type === 'assistant') {
+        lastAssistant = event
+        for (const block of event.message.content) {
+          if (block.type === 'tool_use') toolCalls++
+        }
+      } else if (event.type === 'result') {
+        resultMessage = event
+      }
+    }
+    if (response.sessionStatus === 'archived') {
+      finished = true
+      break
+    }
+    if (response.sessionStatus === 'requires_action') {
+      throw new Error(
+        `Remote session ${sessionId} entered 'requires_action' (likely a permission prompt) with no client to answer it. Ensure the remote agent's allowed_tools cover what it needs, or set a permissive mode.`,
+      )
+    }
+    if (response.sessionStatus === undefined) {
+      fetchFailures++
+      if (fetchFailures >= maxFetchFailures) {
+        throw new Error(
+          `Remote session ${sessionId}: fetchSession failed 10 times in a row (last error: ${response.metadataFetchError ?? 'unknown'}). Bailing instead of polling to the 30-min timeout.`,
+        )
+      }
+    } else {
+      fetchFailures = 0
+    }
+    if (response.sessionStatus === 'idle' && response.newEvents.length === 0) {
+      idlePolls++
+      if (idlePolls >= idlePollsToFinish) {
+        finished = true
+        break
+      }
+    } else {
+      idlePolls = 0
+    }
+    await sleep(pollIntervalMs, signal)
+  }
+
+  if (!finished) {
+    throw new Error(`Remote session ${sessionId} timed out after 30 min`)
+  }
+
+  const text =
+    lastAssistant && lastAssistant.type === 'assistant'
+      ? extractTextContent(lastAssistant.message.content, '\n')
+      : ''
+  const result =
+    resultMessage && resultMessage.type === 'result' ? resultMessage : undefined
+  return {
+    text,
+    structuredOutput:
+      result?.subtype === 'success' ? result.structured_output : undefined,
+    resultSubtype: result?.subtype,
+    usage: result?.usage,
+    totalCostUsd: result?.total_cost_usd,
+    modelUsage: result?.modelUsage,
+    numTurns: result?.num_turns,
+    toolCalls,
   }
 }
 
