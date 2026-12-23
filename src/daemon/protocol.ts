@@ -154,6 +154,7 @@ export const controlRequestSchema = lazySchema(() => {
       short,
       cols: z.number().int().min(1),
       rows: z.number().int().min(1),
+      attachId: z.string().optional(),
     }),
     z.object({
       proto,
@@ -161,6 +162,7 @@ export const controlRequestSchema = lazySchema(() => {
       short,
       cols: z.number().int().min(1),
       rows: z.number().int().min(1),
+      attachId: z.string().optional(),
     }),
     z.object({
       proto,
