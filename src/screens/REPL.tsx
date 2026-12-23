@@ -2150,6 +2150,7 @@ export function REPL({
     setStreamMode: setSpinnerMode,
     setInProgressToolUseIDs,
     recordApiMetricsEvent: onApiMetrics,
+    permissionMode: toolPermissionContext.mode,
   })
 
   // Direct connect hook - manages WebSocket to a claude server for `claude connect` mode
@@ -2159,6 +2160,7 @@ export function REPL({
     setIsLoading: setIsExternalLoading,
     setToolUseConfirmQueue,
     tools: combinedInitialTools,
+    permissionMode: toolPermissionContext.mode,
   })
 
   // SSH session hook - manages ssh child process for `claude ssh` mode.
@@ -2174,25 +2176,41 @@ export function REPL({
   })
 
   // Use whichever remote mode is active
-  const activeRemote = sshRemote.isRemoteMode
-    ? toRemoteSessionHandle('ssh', sshRemote, false)
-    : directConnect.isRemoteMode
-      ? toRemoteSessionHandle('direct', directConnect, false)
-      : remoteSession.isRemoteMode
-        ? toRemoteSessionHandle(
-            'ccr',
-            remoteSession,
-            remoteSessionConfig?.viewerOnly ?? false,
-            remoteSessionConfig?.sessionId,
-          )
-        : NO_REMOTE_SESSION
-  // Publish the attached session so code outside the REPL can reach it
+  const activeRemote = useMemo(
+    () =>
+      sshRemote.isRemoteMode
+        ? toRemoteSessionHandle('ssh', sshRemote, false)
+        : directConnect.isRemoteMode
+          ? toRemoteSessionHandle('direct', directConnect, false)
+          : remoteSession.isRemoteMode
+            ? toRemoteSessionHandle(
+                'ccr',
+                remoteSession,
+                remoteSessionConfig?.viewerOnly ?? false,
+                remoteSessionConfig?.sessionId,
+              )
+            : NO_REMOTE_SESSION,
+    [
+      sshRemote,
+      directConnect,
+      remoteSession,
+      remoteSessionConfig?.viewerOnly,
+      remoteSessionConfig?.sessionId,
+    ],
+  )
+  // Publish the attached session so code outside the REPL can reach it, and
+  // where its transcript comes from
   useEffect(() => {
     const handle = activeRemote.isRemoteMode ? activeRemote : null
-    if (getCaps().remote !== handle) {
-      setCaps({ ...getCaps(), remote: handle })
+    const transcriptSource =
+      activeRemote.isRemoteMode && activeRemote.kind === 'ccr'
+        ? 'ccr-api'
+        : 'local-jsonl'
+    const caps = getCaps()
+    if (caps.remote !== handle || caps.transcriptSource !== transcriptSource) {
+      setCaps({ ...caps, remote: handle, transcriptSource })
     }
-  })
+  }, [activeRemote])
 
   const [pastedContents, setPastedContents] = useState<
     Record<number, PastedContent>

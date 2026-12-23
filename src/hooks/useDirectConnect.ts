@@ -6,6 +6,7 @@ import {
 } from '../server/directConnectManager.js'
 import type { Tool } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
+import type { PermissionMode } from '../types/permissions.js'
 import { gracefulShutdown } from '../utils/gracefulShutdown.js'
 import {
   type RemoteSessionAdapter,
@@ -19,6 +20,7 @@ type UseDirectConnectProps = {
   setIsLoading: (loading: boolean) => void
   setToolUseConfirmQueue: React.Dispatch<React.SetStateAction<ToolUseConfirm[]>>
   tools: Tool[]
+  permissionMode: PermissionMode
 }
 
 export function useDirectConnect({
@@ -27,6 +29,7 @@ export function useDirectConnect({
   setIsLoading,
   setToolUseConfirmQueue,
   tools,
+  permissionMode,
 }: UseDirectConnectProps): RemoteSessionHookResult {
   const adapter = useMemo((): RemoteSessionAdapter | undefined => {
     if (!config) return
@@ -53,5 +56,6 @@ export function useDirectConnect({
     setIsLoading,
     setToolUseConfirmQueue,
     tools,
+    permissionMode,
   })
 }

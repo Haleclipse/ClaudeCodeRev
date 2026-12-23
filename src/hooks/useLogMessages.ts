@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
 import { useEffect, useRef } from 'react'
+import { getCaps } from '../bootstrap/state.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { Message } from '../types/message.js'
 import { isAgentSwarmsEnabled } from '../utils/agentSwarmsEnabled.js'
@@ -56,6 +57,8 @@ export function useLogMessages(
   }, [])
 
   useEffect(() => {
+    // The transcript of an attached cloud session is not written locally
+    if (getCaps().transcriptSource === 'ccr-api') return
     if (ignore) {
       scannedLengthRef.current = messages.length
       return

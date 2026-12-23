@@ -5,6 +5,10 @@ import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text, useAnimationFrame } from '../../ink.js'
 import {
+  getRemoteSessionHandle,
+  isWritableRemoteSession,
+} from '../../remote/remoteSessionHandle.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
@@ -20,6 +24,7 @@ import {
   isEffortLevel,
   toPersistableEffort,
 } from '../../utils/effort.js'
+import { logError } from '../../utils/log.js'
 import { updateSettingsForSource } from '../../utils/settings/settings.js'
 import type { Theme } from '../../utils/theme.js'
 import { getRainbowColor } from '../../utils/thinking.js'
@@ -32,8 +37,32 @@ type EffortCommandResult = {
   effortUpdate?: { value: EffortValue | undefined }
 }
 
+// Sends the level to the attached cloud session. Returns a note to append to
+// the reply when the remote transport can't change it, otherwise null.
+function sendEffortToRemote(
+  effortValue: EffortValue | undefined,
+): string | null {
+  if (!getRemoteSessionHandle()) return null
+  if (!isWritableRemoteSession()) {
+    return ' (applied locally — this remote transport can’t change server effort)'
+  }
+  void getRemoteSessionHandle()
+    ?.sendControlRequest({
+      subtype: 'apply_flag_settings',
+      settings: { effortLevel: effortValue ?? null },
+    })
+    .catch(logError)
+  return null
+}
+
 function setEffortValue(effortValue: EffortValue): EffortCommandResult {
   const persistable = toPersistableEffort(effortValue)
+  if (isWritableRemoteSession() && persistable === undefined) {
+    return {
+      message: `${effortValue} is session-scoped and won't reach the remote process. Use low, medium, high, or xhigh for remote sessions.`,
+    }
+  }
+  const remoteNote = sendEffortToRemote(persistable)
   if (persistable !== undefined) {
     const result = updateSettingsForSource('userSettings', {
       effortLevel: persistable,
@@ -56,8 +85,11 @@ function setEffortValue(effortValue: EffortValue): EffortCommandResult {
 
   // Env var wins at resolveAppliedEffort time. Only flag it when it actually
   // conflicts — if env matches what the user just asked for, the outcome is
-  // the same, so "Set effort to X" is true and the note is noise.
-  const envOverride = getEffortEnvOverride()
+  // the same, so "Set effort to X" is true and the note is noise. With an
+  // attached remote session the local env var is not considered.
+  const envOverride = getRemoteSessionHandle()
+    ? undefined
+    : getEffortEnvOverride()
   if (envOverride !== undefined && envOverride !== effortValue) {
     const envRaw = process.env.CLAUDE_CODE_EFFORT_LEVEL
     if (persistable === undefined) {
@@ -75,7 +107,7 @@ function setEffortValue(effortValue: EffortValue): EffortCommandResult {
   const description = getEffortValueDescription(effortValue)
   const suffix = persistable !== undefined ? '' : ' (this session only)'
   return {
-    message: `Set effort level to ${effortValue}${suffix}: ${description}`,
+    message: `Set effort level to ${effortValue}${suffix}: ${description}${remoteNote ?? ''}`,
     effortUpdate: { value: effortValue },
   }
 }
@@ -84,7 +116,9 @@ export function showCurrentEffort(
   appStateEffort: EffortValue | undefined,
   model: string,
 ): EffortCommandResult {
-  const envOverride = getEffortEnvOverride()
+  const envOverride = getRemoteSessionHandle()
+    ? undefined
+    : getEffortEnvOverride()
   const effectiveValue =
     envOverride === null ? undefined : (envOverride ?? appStateEffort)
   if (effectiveValue === undefined) {
@@ -98,6 +132,7 @@ export function showCurrentEffort(
 }
 
 function unsetEffortLevel(): EffortCommandResult {
+  const remoteNote = sendEffortToRemote(undefined)
   const result = updateSettingsForSource('userSettings', {
     effortLevel: undefined,
   })
@@ -117,7 +152,9 @@ function unsetEffortLevel(): EffortCommandResult {
   )
   // env=auto/unset (null) matches what /effort auto asks for, so only warn
   // when env is pinning a specific level that will keep overriding.
-  const envOverride = getEffortEnvOverride()
+  const envOverride = getRemoteSessionHandle()
+    ? undefined
+    : getEffortEnvOverride()
   if (envOverride !== undefined && envOverride !== null) {
     const envRaw = process.env.CLAUDE_CODE_EFFORT_LEVEL
     return {
@@ -126,7 +163,7 @@ function unsetEffortLevel(): EffortCommandResult {
     }
   }
   return {
-    message: 'Effort level set to max',
+    message: `Effort level set to max${remoteNote ?? ''}`,
     effortUpdate: { value: undefined },
   }
 }

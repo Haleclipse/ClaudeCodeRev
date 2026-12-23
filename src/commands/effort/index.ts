@@ -9,6 +9,8 @@ const effort = {
   get immediate() {
     return shouldInferenceConfigCommandBeImmediate()
   },
+  requires: { ink: true },
+  thinClientDispatch: 'control-request',
   load: () => import('./effort.js'),
 } satisfies Command
 

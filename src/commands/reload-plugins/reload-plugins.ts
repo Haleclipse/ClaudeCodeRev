@@ -1,5 +1,8 @@
 import { feature } from 'bun:bundle'
+import type { z } from 'zod/v4'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
+import type { SDKControlReloadPluginsResponseSchema } from '../../entrypoints/sdk/controlSchemas.js'
+import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import { redownloadUserSettings } from '../../services/settingsSync/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
@@ -9,7 +12,29 @@ import { refreshActivePlugins } from '../../utils/plugins/refresh.js'
 import { settingsChangeDetector } from '../../utils/settings/changeDetector.js'
 import { plural } from '../../utils/stringUtils.js'
 
+type ReloadPluginsResponse = z.infer<
+  ReturnType<typeof SDKControlReloadPluginsResponseSchema>
+>
+
 export const call: LocalCommandCall = async (_args, context) => {
+  // Attached cloud session: reload the plugins of the remote process
+  const remote = getRemoteSessionHandle()
+  if (remote?.kind === 'ccr') {
+    const response = (await remote.sendControlRequest({
+      subtype: 'reload_plugins',
+    })) as ReloadPluginsResponse
+    let remoteMsg = `Reloaded on remote: ${[
+      n(response.plugins.length, 'plugin'),
+      n(response.commands.length, 'skill'),
+      n(response.agents.length, 'agent'),
+      n(response.mcpServers.length, 'plugin MCP server'),
+    ].join(' · ')}`
+    if (response.error_count > 0) {
+      remoteMsg += `\n${n(response.error_count, 'error')} during load. Run /doctor on the remote for details.`
+    }
+    return { type: 'text', value: remoteMsg }
+  }
+
   // CCR: re-pull user settings before the cache sweep so enabledPlugins /
   // extraKnownMarketplaces pushed from the user's local CLI (settingsSync)
   // take effect. Non-CCR headless (e.g. vscode SDK subprocess) shares disk

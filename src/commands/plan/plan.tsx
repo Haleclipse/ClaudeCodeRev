@@ -3,6 +3,7 @@ import { handlePlanModeTransition } from '../../bootstrap/state.js'
 import { Heading } from '../../components/design-system/Heading.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { Box, Text } from '../../ink.js'
+import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { getExternalEditor } from '../../utils/editor.js'
 import { toIDEDisplayName } from '../../utils/ide.js'
@@ -48,6 +49,30 @@ export async function call(
   const { getAppState, setAppState } = context
   const appState = getAppState()
   const currentMode = appState.toolPermissionContext.mode
+  const remote = getRemoteSessionHandle()
+
+  // Attached cloud session: switch the mode here and there. The arguments are
+  // not used.
+  if (remote?.kind === 'ccr') {
+    if (currentMode !== 'plan') {
+      handlePlanModeTransition(currentMode, 'plan')
+      setAppState(prev => ({
+        ...prev,
+        toolPermissionContext: applyPermissionUpdate(
+          prepareContextForPlanMode(prev.toolPermissionContext),
+          { type: 'setMode', mode: 'plan', destination: 'session' },
+        ),
+      }))
+      void remote.sendControlRequest({
+        subtype: 'set_permission_mode',
+        mode: 'plan',
+      })
+      onDone('Enabled plan mode')
+    } else {
+      onDone('Already in plan mode.')
+    }
+    return null
+  }
 
   // If not in plan mode, enable it
   if (currentMode !== 'plan') {

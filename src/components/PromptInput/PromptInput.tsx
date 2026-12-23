@@ -77,7 +77,10 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
-import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
+import {
+  getRemoteSessionHandle,
+  isWritableRemoteSession,
+} from '../../remote/remoteSessionHandle.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import {
   abortPromptSuggestion,
@@ -2141,20 +2144,15 @@ function PromptInput({
 
   // Handler for chat:fastMode - toggle fast mode picker
   const handleFastModePicker = useCallback(() => {
-    if (blockRemoteInferenceConfig()) return
     setShowFastModePicker(prev => !prev)
     if (helpOpen) {
       setHelpOpen(false)
     }
-  }, [helpOpen, blockRemoteInferenceConfig])
+  }, [helpOpen])
 
   // Handler for chat:thinkingToggle - toggle thinking mode
   const handleThinkingToggle = useCallback(() => {
-    if (
-      getRemoteSessionHandle()?.kind !== 'ccr' &&
-      blockRemoteInferenceConfig()
-    )
-      return
+    if (!isWritableRemoteSession() && blockRemoteInferenceConfig()) return
     setShowThinkingToggle(prev => !prev)
     if (helpOpen) {
       setHelpOpen(false)
@@ -2163,6 +2161,12 @@ function PromptInput({
 
   // Handler for chat:cycleMode - cycle through permission modes
   const handleCycleMode = useCallback(() => {
+    if (expandPasteHintTimeoutRef.current) {
+      clearTimeout(expandPasteHintTimeoutRef.current)
+      expandPasteHintTimeoutRef.current = null
+    }
+    setShowExpandPasteHint(false)
+
     // When viewing a teammate, cycle their mode instead of the leader's
     if (isAgentSwarmsEnabled() && viewedTeammate && viewingAgentTaskId) {
       const teammateContext: ToolPermissionContext = {

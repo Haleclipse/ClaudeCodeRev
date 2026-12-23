@@ -1,5 +1,9 @@
 import { getFastIconString } from '../../components/FastIcon.js'
 import {
+  getRemoteSessionHandle,
+  isWritableRemoteSession,
+} from '../../remote/remoteSessionHandle.js'
+import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
@@ -11,6 +15,7 @@ import {
   getFastModeUnavailableReason,
   isFastModeSupportedByModel,
 } from '../../utils/fastMode.js'
+import { logError } from '../../utils/log.js'
 import { formatModelPricing, getOpus46CostTier } from '../../utils/modelCost.js'
 import { updateSettingsForSource } from '../../utils/settings/settings.js'
 
@@ -22,22 +27,31 @@ export function applyFastMode(
   updateSettingsForSource('userSettings', {
     fastMode: enable ? true : undefined,
   })
-  if (enable) {
-    setAppState(prev => {
-      // Only switch model if current model doesn't support fast mode
-      const needsModelSwitch = !isFastModeSupportedByModel(prev.mainLoopModel)
-      return {
-        ...prev,
-        ...(needsModelSwitch && {
-          mainLoopModel: getFastModeModel(),
-          mainLoopModelForSession: null,
-        }),
-        fastMode: true,
-      }
-    })
-  } else {
-    setAppState(prev => ({ ...prev, fastMode: false }))
+  if (isWritableRemoteSession()) {
+    void getRemoteSessionHandle()
+      ?.sendControlRequest({
+        subtype: 'apply_flag_settings',
+        settings: {
+          fastMode: enable ? true : null,
+          ...(enable && { model: getFastModeModel() }),
+        },
+      })
+      .catch(logError)
   }
+  setAppState(prev => {
+    // Only switch model if current model doesn't support fast mode
+    const needsModelSwitch =
+      enable && !isFastModeSupportedByModel(prev.mainLoopModel)
+    if (!enable) return { ...prev, fastMode: false }
+    return {
+      ...prev,
+      ...(needsModelSwitch && {
+        mainLoopModel: getFastModeModel(),
+        mainLoopModelForSession: null,
+      }),
+      fastMode: true,
+    }
+  })
 }
 
 export async function handleFastModeShortcut(

@@ -37,6 +37,12 @@ export function getRemoteSessionHandle(): ActiveRemoteSessionHandle | null {
   return getCaps().remote
 }
 
+/** Whether the REPL is attached to a cloud session that it can control. */
+export function isWritableRemoteSession(): boolean {
+  const handle = getRemoteSessionHandle()
+  return handle?.kind === 'ccr' && !handle.viewerOnly
+}
+
 function unwiredControlRequest(kind: TransportKind): Promise<never> {
   return Promise.reject(
     Error(`sendControlRequest not yet wired for ${kind} transport`),

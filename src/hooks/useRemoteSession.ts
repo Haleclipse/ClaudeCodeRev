@@ -22,7 +22,10 @@ import type { AppState } from '../state/AppStateStore.js'
 import type { InProgressToolUseIDsAction, Tool } from '../Tool.js'
 import { findToolByName } from '../Tool.js'
 import type { Message as MessageType } from '../types/message.js'
-import type { PermissionAskDecision } from '../types/permissions.js'
+import type {
+  PermissionAskDecision,
+  PermissionMode,
+} from '../types/permissions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { truncateToWidth } from '../utils/format.js'
 import {
@@ -56,6 +59,7 @@ type UseRemoteSessionProps = {
   setStreamMode: React.Dispatch<React.SetStateAction<SpinnerMode>>
   setInProgressToolUseIDs: (action: InProgressToolUseIDsAction) => void
   recordApiMetricsEvent?: (metrics: ApiMetricsEvent) => void
+  permissionMode: PermissionMode
 }
 
 type UseRemoteSessionResult = {
@@ -89,6 +93,7 @@ export function useRemoteSession({
   setStreamMode,
   setInProgressToolUseIDs,
   recordApiMetricsEvent,
+  permissionMode,
 }: UseRemoteSessionProps): UseRemoteSessionResult {
   const isRemoteMode = !!config
 
@@ -152,6 +157,19 @@ export function useRemoteSession({
     toolsRef.current = tools
   }, [tools])
 
+  // Send later permission mode changes to the remote session
+  const permissionModeRef = useRef(permissionMode)
+  useEffect(() => {
+    if (!config || config.viewerOnly) return
+    if (permissionModeRef.current === permissionMode) return
+    permissionModeRef.current = permissionMode
+    if (permissionMode === 'bubble') return
+    void managerRef.current?.sendControlRequest({
+      subtype: 'set_permission_mode',
+      mode: permissionMode,
+    })
+  }, [permissionMode, config])
+
   // Initialize and connect to remote session
   useEffect(() => {
     // The config went away after a session was initialized: reset connection
@@ -197,7 +215,9 @@ export function useRemoteSession({
           responseTimeoutRef.current = null
         }
 
-        // Echo filter: drop user messages we already added locally before POST.
+        // Echo filter: a user message we already added locally before POST is
+        // not added again; the local one moves to the end of the list, where the
+        // remote has it.
         // The server and/or worker round-trip our own send back on the stream
         // with the same uuid we passed to sendEventToRemoteSession. DO NOT delete on
         // match — the same uuid can echo more than once (server broadcast +
@@ -207,8 +227,15 @@ export function useRemoteSession({
           sdkMessage.uuid &&
           sentUUIDsRef.current.has(sdkMessage.uuid)
         ) {
+          const uuid = sdkMessage.uuid
+          setMessages(prev => {
+            const index = prev.findLastIndex(m => m.uuid === uuid)
+            if (index === -1 || index === prev.length - 1) return prev
+            const echoed = prev[index]!
+            return prev.slice(0, index).concat(prev.slice(index + 1), echoed)
+          })
           logForDebugging(
-            `[useRemoteSession] Dropping echoed user message ${sdkMessage.uuid}`,
+            `[useRemoteSession] Reconciled echoed user message ${uuid} to canonical position`,
           )
           return
         }
