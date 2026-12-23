@@ -174,6 +174,12 @@ export function useVirtualScroll(
   })
   const itemRefs = useRef(new Map<string, DOMElement>())
   const refCache = useRef(new Map<string, (el: DOMElement | null) => void>())
+  // Length and end keys seen by the last cache GC, to detect pure appends.
+  const prunedKeysRef = useRef<{ len: number; first?: string; last?: string }>({
+    len: 0,
+    first: undefined,
+    last: undefined,
+  })
   // Inline ref-compare: must run before offsets is computed below. The
   // skip-flag guards useLayoutEffect from re-populating heightCache with
   // PRE-resize Yoga heights (useLayoutEffect reads Yoga from the frame
@@ -271,10 +277,21 @@ export function useVirtualScroll(
   const isSticky = scrollRef.current?.isSticky() ?? true
 
   // GC stale cache entries (compaction, /clear, screenToggleId bump). Only
-  // runs when itemKeys identity changes — scrolling doesn't touch keys.
+  // runs when itemKeys identity changes — scrolling doesn't touch keys — and
+  // is skipped when keys were only appended.
   // itemRefs self-cleans via ref(null) on unmount.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- refs are stable
   useMemo(() => {
+    const pruned = prunedKeysRef.current
+    const first = itemKeys[0]
+    const appendOnly =
+      itemKeys.length >= pruned.len &&
+      first === pruned.first &&
+      itemKeys[pruned.len - 1] === pruned.last
+    pruned.len = itemKeys.length
+    pruned.first = first
+    pruned.last = itemKeys.at(-1)
+    if (appendOnly) return
     const live = new Set(itemKeys)
     let dirty = false
     for (const k of heightCache.current.keys()) {

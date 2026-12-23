@@ -279,8 +279,14 @@ export function VirtualMessageList({
   scanElement,
   setPositions,
 }: Props): React.ReactNode {
+  const keyCacheRef = useRef<SiblingKeyCache>({
+    keys: [],
+    uuids: [],
+    seen: new Map(),
+    itemKey,
+  })
   const keys = useMemo(
-    () => dedupeSiblingKeys(messages.map(itemKey)),
+    () => computeSiblingKeys(messages, itemKey, keyCacheRef.current),
     [messages, itemKey],
   )
   const {
@@ -1049,30 +1055,58 @@ function StickyTracker({
   return null
 }
 
+type SiblingKeyCache = {
+  keys: string[]
+  uuids: string[]
+  seen: Map<string, number>
+  itemKey: (msg: RenderableMessage) => string
+}
+
 // Duplicate keys are renamed `${key}#n` so every item stays a distinct
-// sibling; the first few duplicates are reported via logError.
-function dedupeSiblingKeys(keys: string[]): string[] {
-  const out = keys.slice()
-  const counts = new Map<string, number>()
-  let hasDuplicates = false
-  for (let i = 0; i < out.length; i++) {
-    const key = out[i]!
-    const seen = counts.get(key)
-    if (seen === undefined) {
-      counts.set(key, 1)
-    } else {
-      hasDuplicates = true
-      counts.set(key, seen + 1)
-      out[i] = `${key}#${seen}`
-    }
+// sibling; the first few duplicates met in a pass are reported via logError.
+// While itemKey is unchanged and the cached uuids are still a prefix of
+// messages, only the appended tail is keyed; otherwise all keys are rebuilt.
+function computeSiblingKeys(
+  messages: RenderableMessage[],
+  itemKey: (msg: RenderableMessage) => string,
+  cache: SiblingKeyCache,
+): string[] {
+  let i = 0
+  if (cache.itemKey === itemKey && messages.length >= cache.keys.length) {
+    const cachedCount = cache.keys.length
+    while (i < cachedCount && messages[i]!.uuid === cache.uuids[i]) i++
   }
-  if (hasDuplicates) {
-    const dupes = [...counts].filter(([, n]) => n > 1).slice(0, 3)
+  if (i < cache.keys.length) {
+    cache.keys = []
+    cache.uuids = []
+    cache.seen = new Map()
+    i = 0
+  }
+  cache.itemKey = itemKey
+  let duplicates: Set<string> | null = null
+  for (; i < messages.length; i++) {
+    const msg = messages[i]!
+    const key = itemKey(msg)
+    const seen = cache.seen.get(key)
+    if (seen === undefined) {
+      cache.seen.set(key, 1)
+      cache.keys.push(key)
+    } else {
+      cache.seen.set(key, seen + 1)
+      cache.keys.push(`${key}#${seen}`)
+      ;(duplicates ??= new Set()).add(key)
+    }
+    cache.uuids.push(msg.uuid)
+  }
+  if (duplicates) {
+    const dupes = [...duplicates]
+      .slice(0, 3)
+      .map(k => `${k} ×${cache.seen.get(k)}`)
     logError(
       new Error(
-        `VirtualMessageList: duplicate sibling keys (leaks DOM nodes via mapRemainingChildren overwrite): ${dupes.map(([k, n]) => `${k} ×${n}`).join(', ')}`,
+        `VirtualMessageList: duplicate sibling keys (leaks DOM nodes via mapRemainingChildren overwrite): ${dupes.join(', ')}`,
       ),
     )
   }
-  return out
+  return cache.keys
 }
