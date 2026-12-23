@@ -3633,10 +3633,14 @@ NOTE: At any point in time through this workflow you should feel free to ask the
 function getReadOnlyToolNames(): string {
   // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
   // dedicated Glob/Grep tools from the registry, so point at find/grep via
-  // Bash instead.
+  // Bash, naming Glob/Grep alongside.
   const embedded = hasEmbeddedSearchTools() && isBashToolEnabled()
   const tools = embedded
-    ? [FILE_READ_TOOL_NAME, '`find`', '`grep`']
+    ? [
+        FILE_READ_TOOL_NAME,
+        `\`find\`/${GLOB_TOOL_NAME}`,
+        `\`grep\`/${GREP_TOOL_NAME}`,
+      ]
     : [FILE_READ_TOOL_NAME, GLOB_TOOL_NAME, GREP_TOOL_NAME]
   const { allowedTools } = getCurrentProjectConfig()
   // allowedTools is a tool-name allowlist. find/grep are shell commands, not

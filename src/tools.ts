@@ -138,6 +138,7 @@ const WorkflowTool = feature('WORKFLOW_SCRIPTS')
 import type { ToolPermissionContext } from './Tool.js'
 import { getDenyRuleForTool } from './utils/permissions/permissions.js'
 import { hasEmbeddedSearchTools } from './utils/embeddedTools.js'
+import { BASH_TOOL_NAME } from './tools/BashTool/toolName.js'
 import { isEnvTruthy } from './utils/envUtils.js'
 import { isPowerShellToolEnabled } from './utils/shell/shellToolUtils.js'
 import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js'
@@ -318,6 +319,10 @@ export const getTools = (
 
   // Filter out tools that are denied by the deny rules
   let allowedTools = filterToolsByDenyRules(tools, permissionContext)
+  const hasBash =
+    allowedTools.some(tool => toolMatchesName(tool, BASH_TOOL_NAME)) &&
+    BashTool.isEnabled()
+  let replFiltered = false
 
   // When REPL mode is enabled, hide primitive tools from direct use.
   // They're still accessible inside REPL via the VM context.
@@ -329,11 +334,22 @@ export const getTools = (
       allowedTools = allowedTools.filter(
         tool => !REPL_ONLY_TOOLS.has(tool.name),
       )
+      replFiltered = true
     }
   }
 
   const isEnabled = allowedTools.map(_ => _.isEnabled())
-  return allowedTools.filter((_, i) => isEnabled[i])
+  let enabledTools = allowedTools.filter((_, i) => isEnabled[i])
+  // Builds with embedded search leave Glob/Grep to Bash; without a usable Bash,
+  // add them back
+  if (hasEmbeddedSearchTools() && !hasBash && !replFiltered) {
+    const searchTools = filterToolsByDenyRules(
+      [GlobTool, GrepTool].filter(tool => !enabledTools.includes(tool)),
+      permissionContext,
+    )
+    enabledTools = [...enabledTools, ...searchTools]
+  }
+  return enabledTools
 }
 
 /**

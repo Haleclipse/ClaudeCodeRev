@@ -58,6 +58,8 @@ import {
 import { AGENT_TOOL_NAME } from '../../tools/AgentTool/constants.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
+import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
+import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
 import { getToolsForDefaultPreset, parseToolPreset } from '../../tools.js'
 import {
@@ -987,14 +989,21 @@ export async function initializeToolPermissionContext({
     const baseToolsSet = new Set(baseToolsResult.map(normalizeLegacyToolName))
     const allToolNames = getToolsForDefaultPreset()
     const toolsToDisallow = allToolNames.filter(tool => !baseToolsSet.has(tool))
-    // A custom (non-preset) tool list without PowerShell also disables it
-    const isCustomToolList = parseToolPreset(baseToolsCli.join(' ').trim()) === null
-    if (
-      isCustomToolList &&
-      !baseToolsSet.has(POWERSHELL_TOOL_NAME) &&
-      !toolsToDisallow.includes(POWERSHELL_TOOL_NAME)
-    ) {
-      toolsToDisallow.push(POWERSHELL_TOOL_NAME)
+    // A custom (non-preset) tool list also disables PowerShell, Glob and Grep
+    // unless it names them
+    if (parseToolPreset(baseToolsCli.join(' ').trim()) === null) {
+      for (const toolName of [
+        POWERSHELL_TOOL_NAME,
+        GLOB_TOOL_NAME,
+        GREP_TOOL_NAME,
+      ]) {
+        if (
+          !baseToolsSet.has(toolName) &&
+          !toolsToDisallow.includes(toolName)
+        ) {
+          toolsToDisallow.push(toolName)
+        }
+      }
     }
     parsedDisallowedToolsCli = [...parsedDisallowedToolsCli, ...toolsToDisallow]
   }
