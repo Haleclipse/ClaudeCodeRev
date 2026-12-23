@@ -4588,8 +4588,9 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
       ])
     }
     case 'memory_update': {
+      const sourceLabel = MEMORY_UPDATE_SOURCE_LABELS[attachment.source]
       const parts = [
-        `${MEMORY_UPDATE_SOURCE_LABELS[attachment.source]} updated your memory directory: ${attachment.summary}`,
+        `${sourceLabel} updated your memory directory: ${attachment.summary}`,
       ]
       if (attachment.paths.length > 0) {
         parts.push(`Files changed: ${attachment.paths.join(', ')}`)
