@@ -1,6 +1,7 @@
 import memoize from 'lodash-es/memoize.js'
 import { basename } from 'path'
 import type { OutputStyleConfig } from '../constants/outputStyles.js'
+import { shadowValidateFrontmatter } from '../schemas/frontmatter.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
   coerceDescriptionToString,
@@ -37,6 +38,7 @@ export const getOutputStyleDirStyles = memoize(
       const styles = markdownFiles
         .map(({ filePath, frontmatter, content, source }) => {
           try {
+            shadowValidateFrontmatter('output-style', frontmatter)
             const fileName = basename(filePath)
             const styleName = fileName.replace(/\.md$/, '')
 

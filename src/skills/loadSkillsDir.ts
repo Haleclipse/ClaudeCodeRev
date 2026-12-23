@@ -13,6 +13,7 @@ import {
   getAdditionalDirectoriesForClaudeMd,
   getSessionId,
 } from '../bootstrap/state.js'
+import { shadowValidateFrontmatter } from '../schemas/frontmatter.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -506,6 +507,7 @@ async function loadSkillsFromSkillsDir(
         )
 
         const skillName = entry.name
+        shadowValidateFrontmatter('skill', frontmatter)
         const parsed = parseSkillFrontmatterFields(
           frontmatter,
           markdownContent,
@@ -646,6 +648,7 @@ async function loadSkillsFromCommandsDir(
           source,
         })
 
+        shadowValidateFrontmatter('skill', frontmatter)
         const parsed = parseSkillFrontmatterFields(
           frontmatter,
           content,
