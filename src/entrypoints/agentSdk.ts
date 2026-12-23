@@ -257,13 +257,13 @@ function buildQuery(
   deferSpawn?: boolean,
 ) {
   const {
-      systemPrompt,
-      settings,
-      managedSettings,
-      settingSources,
-      sandbox,
-      ...rest
-    } = options ?? {}
+    systemPrompt,
+    settings,
+    managedSettings,
+    settingSources,
+    sandbox,
+    ...rest
+  } = options ?? {}
   let customSystemPrompt: string | string[] | undefined
   let appendSystemPrompt: string | undefined
   let excludeDynamicSections: boolean | undefined
