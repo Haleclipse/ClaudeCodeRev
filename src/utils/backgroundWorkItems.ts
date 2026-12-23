@@ -20,7 +20,7 @@ export type BackgroundWorkItem = {
 
 const PROMPT_PREVIEW_LENGTH = 50
 
-const TASK_TYPE_LABELS: Record<BackgroundTaskState['type'], string> = {
+const TASK_TYPE_LABELS: Record<string, string> = {
   local_agent: 'subagent',
   local_workflow: 'workflow',
   local_bash: 'shell',
