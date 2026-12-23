@@ -1633,6 +1633,8 @@ function PromptInput({
     // Handle ESC key press
     if (e.name === 'escape') {
       if (handleEscapeDismiss()) return
+      // In vim insert or visual mode Esc only changes the vim mode
+      if (isVimModeEnabled() && vimMode !== 'NORMAL') return
 
       // If there's an editable queued command, move it to the input for editing when ESC is pressed
       const hasEditableCommand = queuedCommands.some(isQueuedCommandEditable)
@@ -1846,7 +1848,7 @@ function PromptInput({
   function onTextPaste(rawText: string) {
     pendingSpaceAfterPillRef.current = false
     // Clean up pasted text - strip ANSI escape codes and normalize line endings and tabs
-    let text = stripAnsi(rawText).replaceAll('\r', '\n').replaceAll('\t', '    ')
+    let text = stripAnsi(rawText).replace(/\r\n|\r/g, '\n').replaceAll('\t', '    ')
 
     // Match typed/auto-suggest: `!cmd` pasted into empty input enters bash mode.
     if (input.length === 0) {
@@ -2128,7 +2130,7 @@ function PromptInput({
     if (!getIsRemoteMode()) return false
     addNotification({
       key: 'remote-inference-config-unavailable',
-      text: 'Model and effort switching in remote sessions is coming soon — set at session creation for now',
+      text: 'Fast mode switching in remote sessions is coming soon — set at session creation for now',
       priority: 'medium',
     })
     return true
@@ -2136,12 +2138,19 @@ function PromptInput({
 
   // Handler for chat:modelPicker - toggle model picker
   const handleModelPicker = useCallback(() => {
-    if (blockRemoteInferenceConfig()) return
+    if (getIsRemoteMode()) {
+      addNotification({
+        key: 'remote-model-picker-unavailable',
+        text: 'Model picker shows local options in remote sessions — use /model <name> instead',
+        priority: 'medium',
+      })
+      return
+    }
     setShowModelPicker(prev => !prev)
     if (helpOpen) {
       setHelpOpen(false)
     }
-  }, [helpOpen, blockRemoteInferenceConfig])
+  }, [helpOpen, addNotification])
 
   // Handler for chat:fastMode - toggle fast mode picker
   const handleFastModePicker = useCallback(() => {
@@ -2288,6 +2297,29 @@ function PromptInput({
       }
     }
 
+    // A writable remote session switches too; if it refuses, roll back
+    const remote = getRemoteSessionHandle()
+    if (remote && isWritableRemoteSession() && nextMode !== 'bubble') {
+      const previousContext = toolPermissionContext
+      remote
+        .sendControlRequest({ subtype: 'set_permission_mode', mode: nextMode })
+        .catch(error => {
+          logForDebugging(
+            `[remote] set_permission_mode rejected: ${errorMessage(error)}`,
+          )
+          setAppState(prev => {
+            if (prev.toolPermissionContext.mode !== nextMode) return prev
+            return { ...prev, toolPermissionContext: previousContext }
+          })
+          addNotification({
+            key: 'remote-permission-mode-rejected',
+            text: `Remote session couldn't switch to ${nextMode} mode`,
+            color: 'warning',
+            priority: 'immediate',
+          })
+        })
+    }
+
     // Now that we know this is NOT the first-time auto mode path,
     // call cyclePermissionMode to apply side effects (e.g. strip
     // dangerous permissions, activate classifier)
@@ -2341,6 +2373,7 @@ function PromptInput({
     setToolPermissionContext,
     helpOpen,
     showAutoModeOptIn,
+    addNotification,
   ])
 
   // Handler for auto mode opt-in dialog acceptance
@@ -2348,6 +2381,20 @@ function PromptInput({
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       setShowAutoModeOptIn(false)
       setPreviousModeBeforeAuto(null)
+
+      const remote = getRemoteSessionHandle()
+      if (remote && isWritableRemoteSession()) {
+        remote
+          .sendControlRequest({
+            subtype: 'set_permission_mode',
+            mode: 'auto',
+          })
+          .catch(error =>
+            logForDebugging(
+              `[remote] set_permission_mode auto (accept) rejected: ${errorMessage(error)}`,
+            ),
+          )
+      }
 
       // Now that the user accepted, apply the full transition: activate the
       // auto mode backend (classifier, beta headers) and strip dangerous
@@ -2448,7 +2495,7 @@ function PromptInput({
   }, [addNotification, onImagePaste, mainLoopModel])
 
   // Register chat:submit handler directly in the handler registry (not via
-  // useKeybindings) so that only the KeybindingDispatcher can invoke it for chord
+  // useKeybindings) so that only the ChordInterceptor can invoke it for chord
   // completions (e.g., "ctrl+e s"). The default Enter binding for submit is
   // handled by TextInput directly (via onSubmit prop) and useTypeahead (for
   // autocomplete acceptance). Using useKeybindings would cause
