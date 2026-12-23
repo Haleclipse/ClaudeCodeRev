@@ -36,7 +36,9 @@ function AutofixPrDialog({
   args: string
 }): React.ReactNode {
   const [phase, setPhase] = useState<AutofixPrProgress['step']>('checking')
-  const [pr, setPr] = useState<AutofixPrProgress['prInfo'] | null>(null)
+  const [foundPr, setFoundPr] = useState<
+    AutofixPrProgress['prInfo'] | null
+  >(null)
   const [error, setError] = useState<string | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
 
@@ -47,7 +49,7 @@ function AutofixPrDialog({
       signal: controller.signal,
       onProgress: progress => {
         setPhase(progress.step)
-        if (progress.prInfo) setPr(progress.prInfo)
+        if (progress.prInfo) setFoundPr(progress.prInfo)
       },
     }).then(result => {
       if (controller.signal.aborted) return
@@ -108,9 +110,9 @@ function AutofixPrDialog({
         ) : (
           <>
             <LoadingState message={PHASE_MESSAGES[phase]} />
-            {pr && (
+            {foundPr && (
               <Text dimColor>
-                PR: <Link url={pr.url}>{pr.ref}</Link>
+                PR: <Link url={foundPr.url}>{foundPr.ref}</Link>
               </Text>
             )}
             <Text dimColor>
