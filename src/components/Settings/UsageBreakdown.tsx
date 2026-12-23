@@ -14,6 +14,7 @@ import {
 import { logError } from '../../utils/log.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
+import { MoreLines } from '../design-system/MoreLines.js'
 
 const BEHAVIOR_COPY: Record<
   BehaviorKey,
@@ -139,9 +140,7 @@ function BreakdownContent({
               {file}
             </Text>
           ))}
-          {result.oversizedFiles.length > 3 && (
-            <Text dimColor>…and {result.oversizedFiles.length - 3} more</Text>
-          )}
+          <MoreLines count={result.oversizedFiles.length - 3} unit="file" />
         </Box>
       </Box>
     )

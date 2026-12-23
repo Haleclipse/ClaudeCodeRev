@@ -4,8 +4,8 @@ import { stripUnderlineAnsi } from 'src/components/shell/OutputLine.js'
 import { extractTag } from 'src/utils/messages.js'
 import { removeSandboxViolationTags } from 'src/utils/sandbox/sandbox-ui-utils.js'
 import { Box, Text } from '../ink.js'
-import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import { countCharInString } from '../utils/stringUtils.js'
+import { MoreLines } from './design-system/MoreLines.js'
 import { MessageResponse } from './MessageResponse.js'
 
 const MAX_RENDERED_LINES = 10
@@ -19,11 +19,6 @@ export function FallbackToolUseErrorMessage({
   result,
   verbose,
 }: Props): React.ReactNode {
-  const transcriptShortcut = useShortcutDisplay(
-    'app:toggleTranscript',
-    'Global',
-    'ctrl+o',
-  )
   let error: string
 
   if (typeof result !== 'string') {
@@ -59,20 +54,7 @@ export function FallbackToolUseErrorMessage({
               : error.split('\n').slice(0, MAX_RENDERED_LINES).join('\n'),
           )}
         </Text>
-        {!verbose && plusLines > 0 && (
-          // The careful <Text> layout is a workaround for the dim-bold
-          // rendering bug
-          <Box>
-            <Text dimColor>
-              … +{plusLines} {plusLines === 1 ? 'line' : 'lines'} (
-            </Text>
-            <Text dimColor bold>
-              {transcriptShortcut}
-            </Text>
-            <Text> </Text>
-            <Text dimColor>to see all)</Text>
-          </Box>
-        )}
+        {!verbose && <MoreLines count={plusLines} expandable />}
       </Box>
     </MessageResponse>
   )

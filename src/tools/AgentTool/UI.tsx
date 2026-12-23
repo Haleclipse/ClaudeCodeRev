@@ -10,6 +10,7 @@ import {
 } from 'src/components/CtrlOToExpand.js'
 import { Byline } from 'src/components/design-system/Byline.js'
 import { KeyboardShortcutHint } from 'src/components/design-system/KeyboardShortcutHint.js'
+import { MoreLines } from 'src/components/design-system/MoreLines.js'
 import type { z } from 'zod/v4'
 import { AgentProgressLine } from '../../components/AgentProgressLine.js'
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js'
@@ -709,12 +710,7 @@ export function renderToolUseProgressMessage(
             )
           })}
         </SubAgentProvider>
-        {hiddenToolUseCount > 0 && (
-          <Text dimColor>
-            +{hiddenToolUseCount} more tool{' '}
-            {hiddenToolUseCount === 1 ? 'use' : 'uses'} <CtrlOToExpand />
-          </Text>
-        )}
+        <MoreLines count={hiddenToolUseCount} unit="tool use" expandable />
       </Box>
     </MessageResponse>
   )

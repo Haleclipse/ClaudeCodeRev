@@ -1,5 +1,6 @@
 import chalk from 'chalk'
 import { ctrlOToExpand } from '../components/CtrlOToExpand.js'
+import { formatMoreLines } from '../components/design-system/MoreLines.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import sliceAnsi from './sliceAnsi.js'
 
@@ -104,7 +105,8 @@ export function renderTruncatedContent(
     aboveTheFold,
     estimatedRemaining > 0
       ? chalk.dim(
-          `… +${estimatedRemaining} lines${suppressExpandHint ? '' : ` ${ctrlOToExpand()}`}`,
+          formatMoreLines(estimatedRemaining) +
+            (suppressExpandHint ? '' : ` ${ctrlOToExpand()}`),
         )
       : '',
   ]

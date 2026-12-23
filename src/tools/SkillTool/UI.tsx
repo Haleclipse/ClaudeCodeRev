@@ -6,6 +6,7 @@ import { FallbackToolUseRejectedMessage } from 'src/components/FallbackToolUseRe
 import type { z } from 'zod/v4'
 import type { Command } from '../../commands.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { MoreLines } from '../../components/design-system/MoreLines.js'
 import { Message as MessageComponent } from '../../components/Message.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { Box, Text } from '../../ink.js'
@@ -124,11 +125,7 @@ export function renderToolUseProgressMessage(
             </Box>
           ))}
         </SubAgentProvider>
-        {hiddenCount > 0 && (
-          <Text dimColor>
-            +{hiddenCount} more tool {plural(hiddenCount, 'use')}
-          </Text>
-        )}
+        <MoreLines count={hiddenCount} unit="tool use" />
       </Box>
     </MessageResponse>
   )

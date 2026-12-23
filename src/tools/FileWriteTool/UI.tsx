@@ -5,7 +5,7 @@ import * as React from 'react'
 import { Suspense, use, useState } from 'react'
 import { MessageResponse } from 'src/components/MessageResponse.js'
 import { extractTag } from 'src/utils/messages.js'
-import { CtrlOToExpand } from '../../components/CtrlOToExpand.js'
+import { MoreLines } from '../../components/design-system/MoreLines.js'
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js'
 import { FileEditToolUpdatedMessage } from '../../components/FileEditToolUpdatedMessage.js'
 import { FileEditToolUseRejectedMessage } from '../../components/FileEditToolUseRejectedMessage.js'
@@ -90,12 +90,7 @@ function FileWriteToolCreatedMessage({
         >
           <HighlightedCode code={code} filePath={filePath} width={previewWidth} />
         </Box>
-        {!verbose && plusLines > 0 && (
-          <Text dimColor>
-            … +{plusLines} {plusLines === 1 ? 'line' : 'lines'}{' '}
-            {numLines > 0 && <CtrlOToExpand />}
-          </Text>
-        )}
+        {!verbose && <MoreLines count={plusLines} expandable />}
       </Box>
     </MessageResponse>
   )

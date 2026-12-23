@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
 import { getCwd } from 'src/utils/cwd.js'
 import { Box, Text } from '../ink.js'
+import { MoreLines } from './design-system/MoreLines.js'
 import { HighlightedCode } from './HighlightedCode.js'
 import { MessageResponse } from './MessageResponse.js'
 import { StructuredDiffList } from './StructuredDiffList.js'
@@ -67,9 +68,7 @@ export function FileEditToolUseRejectedMessage({
             width={columns - 12}
             dim
           />
-          {!verbose && plusLines > 0 && (
-            <Text dimColor>… +{plusLines} lines</Text>
-          )}
+          {!verbose && <MoreLines count={plusLines} />}
         </Box>
       </MessageResponse>
     )
