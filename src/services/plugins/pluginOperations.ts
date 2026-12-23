@@ -43,7 +43,10 @@ import {
   loadKnownMarketplacesConfig,
   refreshMarketplace,
 } from '../../utils/plugins/marketplaceManager.js'
-import { installMissingDependenciesForPlugin } from '../../utils/plugins/missingDependencies.js'
+import {
+  getDependencyErrorsForPlugin,
+  installMissingDependenciesForPlugin,
+} from '../../utils/plugins/missingDependencies.js'
 import { deletePluginDataDir } from '../../utils/plugins/pluginDirectories.js'
 import {
   parsePluginIdentifier,
@@ -386,15 +389,25 @@ export async function installPluginOp(
   const entry = foundPlugin
   const pluginId = `${entry.name}@${foundMarketplace}`
 
-  // Already installed at this scope: only fill in missing dependencies.
+  // Already installed at this scope: only fill in missing dependencies. A
+  // dependency installed at a version outside its constraint, or disabled,
+  // goes through a full install resolution instead.
   if (await isPluginInstalledOnDisk(pluginId, scope)) {
-    const backfill = await installMissingDependenciesForPlugin(pluginId)
-    return {
-      success: true,
-      message: `Plugin "${pluginId}" is already installed (scope: ${scope})${backfill?.suffix ?? ''}`,
-      pluginId,
-      pluginName: entry.name,
-      scope,
+    if (
+      !(await getDependencyErrorsForPlugin(pluginId)).some(
+        error =>
+          error.type !== 'dependency-unsatisfied' ||
+          error.reason !== 'not-found',
+      )
+    ) {
+      const backfill = await installMissingDependenciesForPlugin(pluginId)
+      return {
+        success: true,
+        message: `Plugin "${pluginId}" is already installed (scope: ${scope})${backfill?.suffix ?? ''}`,
+        pluginId,
+        pluginName: entry.name,
+        scope,
+      }
     }
   }
 

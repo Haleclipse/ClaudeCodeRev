@@ -149,7 +149,7 @@ export async function resolveMissingDependencies(
 }
 
 /** The dependency errors that loading reports for one plugin. */
-async function getDependencyErrorsForPlugin(pluginId: string) {
+export async function getDependencyErrorsForPlugin(pluginId: string) {
   const { errors } = await loadAllPluginsCacheOnly()
   return (
     errors.filter(isPluginDependencyError) as Extract<
