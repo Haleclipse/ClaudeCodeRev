@@ -4,7 +4,8 @@
  * This file defines the complete state machine for vim input handling.
  * The types ARE the documentation - reading them tells you how the system works.
  *
- * State Diagram:
+ * State Diagram (VISUAL mode runs its own smaller command machine,
+ * VisualCommandState):
  * ```
  *                              VimState
  *   ┌──────────────────────────────┬──────────────────────────────────────┐
@@ -36,6 +37,11 @@ export type FindType = 'f' | 'F' | 't' | 'T'
 
 export type TextObjScope = 'inner' | 'around'
 
+/** Characterwise (v) or linewise (V) visual selection. */
+export type VisualKind = 'char' | 'line'
+
+export type CaseOp = 'toggle' | 'lower' | 'upper'
+
 // ============================================================================
 // State Machine Types
 // ============================================================================
@@ -45,10 +51,26 @@ export type TextObjScope = 'inner' | 'around'
  *
  * INSERT mode: Track text being typed (for dot-repeat)
  * NORMAL mode: Track command being parsed (state machine)
+ * VISUAL mode: Track the selection anchor and the command being parsed
  */
 export type VimState =
   | { mode: 'INSERT'; insertedText: string }
   | { mode: 'NORMAL'; command: CommandState }
+  | {
+      mode: 'VISUAL'
+      kind: VisualKind
+      anchor: number
+      command: VisualCommandState
+    }
+
+/** Command state machine for VISUAL mode. */
+export type VisualCommandState =
+  | { type: 'idle' }
+  | { type: 'count'; digits: string }
+  | { type: 'find'; find: FindType; count: number }
+  | { type: 'g'; count: number }
+  | { type: 'replace' }
+  | { type: 'textObject'; scope: TextObjScope; count: number }
 
 /**
  * Command state machine for NORMAL mode.
@@ -117,6 +139,14 @@ export type RecordedChange =
   | { type: 'indent'; dir: '>' | '<'; count: number }
   | { type: 'openLine'; direction: 'above' | 'below' }
   | { type: 'join'; count: number }
+  // Visual mode changes record the size of the selection (lines when linewise,
+  // else graphemes) so dot-repeat applies them to the same span at the cursor.
+  | { type: 'visualOp'; op: Operator; span: number; linewise: boolean }
+  | { type: 'visualReplace'; char: string; span: number; linewise: boolean }
+  | { type: 'visualCase'; caseOp: CaseOp; span: number; linewise: boolean }
+  | { type: 'visualPaste'; content: string; span: number; linewise: boolean }
+  | { type: 'visualIndent'; dir: '>' | '<'; count: number; lines: number }
+  | { type: 'visualChange'; span: number; linewise: boolean; text: string }
 
 // ============================================================================
 // Key Groups - Named constants, no magic strings

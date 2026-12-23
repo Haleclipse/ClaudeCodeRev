@@ -123,7 +123,7 @@ export function PromptInputFooterLeftSide({
     )
   }
 
-  const showVim = isVimModeEnabled() && vimMode === 'INSERT' && !isSearching
+  const showVim = isVimModeEnabled() && vimMode !== 'NORMAL' && !isSearching
 
   return (
     <Box justifyContent="flex-start" gap={1}>
@@ -135,8 +135,8 @@ export function PromptInputFooterLeftSide({
         />
       )}
       {showVim ? (
-        <Text dimColor key="vim-insert">
-          -- INSERT --
+        <Text dimColor key="vim-indicator">
+          -- {vimMode} --
         </Text>
       ) : null}
       <ModeIndicator

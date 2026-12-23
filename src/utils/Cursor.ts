@@ -105,15 +105,63 @@ export class Cursor {
     invert: (text: string) => string,
     ghostText?: { text: string; dim: (text: string) => string },
     maxVisibleLines?: number,
+    selectionAnchor?: number,
+    selectionLinewise?: boolean,
   ) {
-    const { line, column } = this.getPosition()
-    const allLines = this.measuredText.getWrappedText()
-
+    const wrappedLines = this.measuredText.getWrappedLines()
     const startLine = this.getViewportStartLine(maxVisibleLines)
     const endLine =
       maxVisibleLines !== undefined && maxVisibleLines > 0
-        ? Math.min(allLines.length, startLine + maxVisibleLines)
-        : allLines.length
+        ? Math.min(wrappedLines.length, startLine + maxVisibleLines)
+        : wrappedLines.length
+
+    // With a selection, invert the selected range instead of drawing a cursor
+    if (selectionAnchor !== undefined) {
+      const from = Math.min(selectionAnchor, this.offset)
+      const to = Math.max(selectionAnchor, this.offset)
+      const selectionStart = selectionLinewise
+        ? this.findLogicalLineStart(from)
+        : from
+      const selectionEnd = selectionLinewise
+        ? this.findLogicalLineEnd(to)
+        : this.measuredText.nextOffset(to)
+
+      return wrappedLines
+        .slice(startLine, endLine)
+        .map(wrappedLine => {
+          const text = wrappedLine.isPrecededByNewline
+            ? wrappedLine.text
+            : wrappedLine.text.trimStart()
+          const trimmedCount = wrappedLine.text.length - text.length
+          const lineStart = wrappedLine.startOffset + trimmedCount
+          const lineEnd = lineStart + text.length
+          if (selectionEnd <= lineStart || selectionStart >= lineEnd) {
+            // A selected empty line shows one inverted space
+            if (
+              lineStart === lineEnd &&
+              selectionStart <= lineStart &&
+              (selectionLinewise
+                ? selectionEnd >= lineEnd
+                : selectionEnd > lineEnd)
+            ) {
+              return invert(' ')
+            }
+            return text.trimEnd()
+          }
+          if (lineStart === lineEnd) return invert(' ')
+          const highlightStart = Math.max(0, selectionStart - lineStart)
+          const highlightEnd = Math.min(text.length, selectionEnd - lineStart)
+          return (
+            text.slice(0, highlightStart) +
+            invert(text.slice(highlightStart, highlightEnd)) +
+            text.slice(highlightEnd).trimEnd()
+          )
+        })
+        .join('\n')
+    }
+
+    const { line, column } = this.getPosition()
+    const allLines = this.measuredText.getWrappedText()
 
     return allLines
       .slice(startLine, endLine)

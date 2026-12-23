@@ -94,6 +94,10 @@ export type UseTextInputProps = {
   inlineGhostText?: InlineGhostText
   dim?: (text: string) => string
   killRing?: KillRingStore
+  /** Other end of the VISUAL mode selection; highlights the range to it. */
+  selectionAnchor?: number | null
+  /** Extend the selection highlight to whole logical lines. */
+  selectionLinewise?: boolean
 }
 
 export function useTextInput({
@@ -123,6 +127,8 @@ export function useTextInput({
   inlineGhostText,
   dim,
   killRing: killRingProp,
+  selectionAnchor,
+  selectionLinewise = false,
 }: UseTextInputProps): TextInputState {
   const contextKillRing = useKillRing()
   const killRing = killRingProp ?? contextKillRing
@@ -508,6 +514,8 @@ export function useTextInput({
       invert,
       ghostTextForRender,
       maxVisibleLines,
+      selectionAnchor ?? undefined,
+      selectionLinewise,
     ),
     offset,
     setOffset,

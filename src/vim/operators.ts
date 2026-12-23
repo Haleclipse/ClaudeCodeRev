@@ -5,7 +5,12 @@
  */
 
 import { Cursor } from '../utils/Cursor.js'
-import { firstGrapheme, lastGrapheme } from '../utils/intl.js'
+import {
+  countGraphemes,
+  firstGrapheme,
+  getGraphemeSegmenter,
+  lastGrapheme,
+} from '../utils/intl.js'
 import { countCharInString } from '../utils/stringUtils.js'
 import {
   isInclusiveMotion,
@@ -14,6 +19,7 @@ import {
 } from './motions.js'
 import { findTextObject } from './textObjects.js'
 import type {
+  CaseOp,
   FindType,
   Operator,
   RecordedChange,
@@ -354,33 +360,7 @@ export function executeIndent(
   const lines = text.split('\n')
   const { line: currentLine } = ctx.cursor.getPosition()
   const linesToAffect = Math.min(count, lines.length - currentLine)
-  const indent = '  ' // Two spaces
-
-  for (let i = 0; i < linesToAffect; i++) {
-    const lineIdx = currentLine + i
-    const line = lines[lineIdx] ?? ''
-
-    if (dir === '>') {
-      lines[lineIdx] = indent + line
-    } else if (line.startsWith(indent)) {
-      lines[lineIdx] = line.slice(indent.length)
-    } else if (line.startsWith('\t')) {
-      lines[lineIdx] = line.slice(1)
-    } else {
-      // Remove as much leading whitespace as possible up to indent length
-      let removed = 0
-      let idx = 0
-      while (
-        idx < line.length &&
-        removed < indent.length &&
-        /\s/.test(line[idx]!)
-      ) {
-        removed++
-        idx++
-      }
-      lines[lineIdx] = line.slice(idx)
-    }
-  }
+  indentLines(lines, currentLine, currentLine + linesToAffect - 1, dir)
 
   const newText = lines.join('\n')
   const currentLineText = lines[currentLine] ?? ''
@@ -519,6 +499,424 @@ function applyOperator(
     ctx.setText(newText)
     ctx.enterInsert(from)
   }
+}
+
+/** Offset of the start of the logical line containing `offset`. */
+function getLogicalLineStart(text: string, offset: number): number {
+  if (offset === 0) return 0
+  const newline = text.lastIndexOf('\n', offset - 1)
+  return newline === -1 ? 0 : newline + 1
+}
+
+/** Size of a selection for dot-repeat: lines when linewise, else graphemes. */
+function getSelectionSpan(content: string, linewise: boolean): number {
+  if (linewise) {
+    const newlines = countCharInString(content, '\n')
+    return content.endsWith('\n') ? newlines : newlines + 1
+  }
+  return countGraphemes(content)
+}
+
+/** The range a recorded visual change covers when replayed at the cursor. */
+function getReplayRange(
+  ctx: OperatorContext,
+  span: number,
+  linewise: boolean,
+): { from: number; to: number } {
+  const text = ctx.text
+  if (linewise) {
+    const from = getLogicalLineStart(text, ctx.cursor.offset)
+    let to = from
+    for (let i = 0; i < span; i++) {
+      const newline = text.indexOf('\n', to)
+      if (newline === -1) {
+        to = text.length
+        break
+      }
+      to = newline + 1
+    }
+    return { from, to }
+  }
+  const from = ctx.cursor.offset
+  let to = from
+  for (let i = 0; i < span && to < text.length; i++) {
+    to = ctx.cursor.measuredText.nextOffset(to)
+  }
+  return { from, to }
+}
+
+/**
+ * The visual selection between `anchor` and the cursor: characterwise it
+ * includes the grapheme under the later end, linewise it covers whole lines.
+ */
+function getVisualRange(
+  anchor: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): { from: number; to: number } {
+  const start = Math.min(anchor, ctx.cursor.offset)
+  const end = Math.max(anchor, ctx.cursor.offset)
+  if (!linewise) {
+    return { from: start, to: ctx.cursor.measuredText.nextOffset(end) }
+  }
+  const text = ctx.text
+  const from = getLogicalLineStart(text, start)
+  const newline = text.indexOf('\n', end)
+  const to = newline === -1 ? text.length : newline + 1
+  return { from, to }
+}
+
+/** Indent (>) or dedent (<) lines[from..to] by two spaces, in place. */
+function indentLines(
+  lines: string[],
+  from: number,
+  to: number,
+  dir: '>' | '<',
+): void {
+  for (let i = from; i <= to; i++) {
+    const line = lines[i] ?? ''
+    if (dir === '>') {
+      lines[i] = '  ' + line
+    } else if (line.startsWith('  ')) {
+      lines[i] = line.slice(2)
+    } else if (line.startsWith('\t')) {
+      lines[i] = line.slice(1)
+    } else {
+      // Remove as much leading whitespace as possible up to two characters
+      let idx = 0
+      while (idx < line.length && idx < 2 && /\s/.test(line[idx]!)) {
+        idx++
+      }
+      lines[i] = line.slice(idx)
+    }
+  }
+}
+
+/**
+ * J in VISUAL mode: join the selected lines (a single selected line is joined
+ * with the next one).
+ */
+export function executeVisualJoin(anchor: number, ctx: OperatorContext): void {
+  const from = Math.min(anchor, ctx.cursor.offset)
+  const to = Math.max(anchor, ctx.cursor.offset)
+  const text = ctx.text
+  const startLine = countCharInString(text.slice(0, from), '\n')
+  const selectedLines = countCharInString(text.slice(from, to), '\n') + 1
+  const lines = text.split('\n')
+  const linesToJoin = Math.max(
+    1,
+    Math.min(selectedLines - 1, lines.length - startLine - 1),
+  )
+
+  if (startLine >= lines.length - 1) return
+
+  let joinedLine = lines[startLine]!
+  const cursorPos = joinedLine.length
+
+  for (let i = 1; i <= linesToJoin; i++) {
+    const nextLine = (lines[startLine + i] ?? '').trimStart()
+    if (nextLine.length > 0) {
+      if (!joinedLine.endsWith(' ') && joinedLine.length > 0) {
+        joinedLine += ' '
+      }
+      joinedLine += nextLine
+    }
+  }
+
+  const newLines = [
+    ...lines.slice(0, startLine),
+    joinedLine,
+    ...lines.slice(startLine + linesToJoin + 1),
+  ]
+
+  ctx.setText(newLines.join('\n'))
+  ctx.setOffset(getLineStartOffset(newLines, startLine) + cursorPos)
+  ctx.recordChange({ type: 'join', count: linesToJoin })
+}
+
+/** > and < in VISUAL mode: indent the selected lines `count` times. */
+export function executeVisualIndent(
+  dir: '>' | '<',
+  count: number,
+  anchor: number,
+  ctx: OperatorContext,
+): void {
+  const from = Math.min(anchor, ctx.cursor.offset)
+  const to = Math.max(anchor, ctx.cursor.offset)
+  const text = ctx.text
+  const startLine = countCharInString(text.slice(0, from), '\n')
+  const endLine = startLine + countCharInString(text.slice(from, to), '\n')
+  const lines = text.split('\n')
+  for (let i = 0; i < count; i++) {
+    indentLines(lines, startLine, endLine, dir)
+  }
+
+  const newText = lines.join('\n')
+  const firstNonBlank = ((lines[startLine] ?? '').match(/^\s*/)?.[0] ?? '')
+    .length
+
+  ctx.setText(newText)
+  ctx.setOffset(getLineStartOffset(lines, startLine) + firstNonBlank)
+  ctx.recordChange({
+    type: 'visualIndent',
+    dir,
+    count,
+    lines: endLine - startLine + 1,
+  })
+}
+
+/** Dot-repeat of a visual indent, starting at the cursor line. */
+export function replayVisualIndent(
+  dir: '>' | '<',
+  count: number,
+  lineCount: number,
+  ctx: OperatorContext,
+): void {
+  const text = ctx.text
+  const lines = text.split('\n')
+  const currentLine = countCharInString(text.slice(0, ctx.cursor.offset), '\n')
+  const endLine = Math.min(currentLine + lineCount - 1, lines.length - 1)
+  for (let i = 0; i < count; i++) {
+    indentLines(lines, currentLine, endLine, dir)
+  }
+
+  const newText = lines.join('\n')
+  const firstNonBlank = ((lines[currentLine] ?? '').match(/^\s*/)?.[0] ?? '')
+    .length
+
+  ctx.setText(newText)
+  ctx.setOffset(getLineStartOffset(lines, currentLine) + firstNonBlank)
+}
+
+/**
+ * Apply d/c/y to a visual range. Linewise change leaves one empty line to
+ * type into; linewise delete takes the preceding newline at end of text.
+ */
+function applyVisualOperator(
+  op: Operator,
+  from: number,
+  to: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): void {
+  if (linewise && op === 'change') {
+    let content = ctx.text.slice(from, to)
+    if (!content.endsWith('\n')) content += '\n'
+    ctx.setRegister(content, true)
+    const before = ctx.text.slice(0, from)
+    const after = ctx.text.slice(to)
+    const hasAfter = after !== ''
+    ctx.setText(before + (hasAfter ? '\n' : '') + after)
+    ctx.enterInsert(from)
+    return
+  }
+  if (linewise && op === 'delete') {
+    let content = ctx.text.slice(from, to)
+    if (!content.endsWith('\n')) content += '\n'
+    ctx.setRegister(content, true)
+    let deleteStart = from
+    if (to === ctx.text.length && from > 0 && ctx.text[from - 1] === '\n') {
+      deleteStart -= 1
+    }
+    const newText = ctx.text.slice(0, deleteStart) + ctx.text.slice(to)
+    ctx.setText(newText)
+    const maxOff = Math.max(
+      0,
+      newText.length - (lastGrapheme(newText).length || 1),
+    )
+    ctx.setOffset(Math.min(deleteStart, maxOff))
+    return
+  }
+  applyOperator(op, from, to, ctx, linewise)
+}
+
+export function executeVisualOperator(
+  op: Operator,
+  anchor: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): void {
+  const { from, to } = getVisualRange(anchor, ctx, linewise)
+  const span = getSelectionSpan(ctx.text.slice(from, to), linewise)
+  applyVisualOperator(op, from, to, ctx, linewise)
+  if (op !== 'yank') {
+    ctx.recordChange({ type: 'visualOp', op, span, linewise })
+  }
+}
+
+export function replayVisualOperator(
+  op: Operator,
+  span: number,
+  linewise: boolean,
+  ctx: OperatorContext,
+): void {
+  const { from, to } = getReplayRange(ctx, span, linewise)
+  if (from === to) return
+  applyVisualOperator(op, from, to, ctx, linewise)
+}
+
+/** Dot-repeat of a visual change: remove the span and put the typed text. */
+export function replayVisualChange(
+  span: number,
+  linewise: boolean,
+  insertedText: string,
+  ctx: OperatorContext,
+): void {
+  const { from, to } = getReplayRange(ctx, span, linewise)
+  if (from === to && !linewise) return
+  let content = ctx.text.slice(from, to)
+  if (linewise && !content.endsWith('\n')) content += '\n'
+  ctx.setRegister(content, linewise)
+  const after = ctx.text.slice(to)
+  const rest = linewise && after !== '' ? '\n' + after : after
+  const newText = ctx.text.slice(0, from) + insertedText + rest
+  ctx.setText(newText)
+  const lastGr = lastGrapheme(insertedText)
+  ctx.setOffset(
+    Math.max(from, from + insertedText.length - (lastGr.length || 1)),
+  )
+}
+
+/** Replace every non-newline grapheme in the range with `char`. */
+function replaceRange(
+  char: string,
+  from: number,
+  to: number,
+  ctx: OperatorContext,
+): void {
+  const selected = ctx.text.slice(from, to)
+  let replaced = ''
+  for (const { segment } of getGraphemeSegmenter().segment(selected)) {
+    replaced += segment === '\n' ? '\n' : char
+  }
+  const newText = ctx.text.slice(0, from) + replaced + ctx.text.slice(to)
+  ctx.setText(newText)
+  ctx.setOffset(from)
+}
+
+export function executeVisualReplace(
+  char: string,
+  anchor: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): void {
+  const { from, to } = getVisualRange(anchor, ctx, linewise)
+  const span = getSelectionSpan(ctx.text.slice(from, to), linewise)
+  replaceRange(char, from, to, ctx)
+  ctx.recordChange({ type: 'visualReplace', char, span, linewise })
+}
+
+export function replayVisualReplace(
+  char: string,
+  span: number,
+  linewise: boolean,
+  ctx: OperatorContext,
+): void {
+  const { from, to } = getReplayRange(ctx, span, linewise)
+  if (from === to) return
+  replaceRange(char, from, to, ctx)
+}
+
+function changeCaseRange(
+  caseOp: CaseOp,
+  from: number,
+  to: number,
+  ctx: OperatorContext,
+): void {
+  const selected = ctx.text.slice(from, to)
+  let converted = ''
+  for (const { segment } of getGraphemeSegmenter().segment(selected)) {
+    if (caseOp === 'upper') {
+      converted += segment.toUpperCase()
+    } else if (caseOp === 'lower') {
+      converted += segment.toLowerCase()
+    } else {
+      converted +=
+        segment === segment.toUpperCase()
+          ? segment.toLowerCase()
+          : segment.toUpperCase()
+    }
+  }
+  const newText = ctx.text.slice(0, from) + converted + ctx.text.slice(to)
+  ctx.setText(newText)
+  ctx.setOffset(from)
+}
+
+export function executeVisualCase(
+  caseOp: CaseOp,
+  anchor: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): void {
+  const { from, to } = getVisualRange(anchor, ctx, linewise)
+  const span = getSelectionSpan(ctx.text.slice(from, to), linewise)
+  changeCaseRange(caseOp, from, to, ctx)
+  ctx.recordChange({ type: 'visualCase', caseOp, span, linewise })
+}
+
+export function replayVisualCase(
+  caseOp: CaseOp,
+  span: number,
+  linewise: boolean,
+  ctx: OperatorContext,
+): void {
+  const { from, to } = getReplayRange(ctx, span, linewise)
+  if (from === to) return
+  changeCaseRange(caseOp, from, to, ctx)
+}
+
+/** p and P in VISUAL mode: replace the selection with the register. */
+export function executeVisualPaste(
+  anchor: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): void {
+  const register = ctx.getRegister()
+  if (!register) return
+  const { from, to } = getVisualRange(anchor, ctx, linewise)
+  const span = getSelectionSpan(ctx.text.slice(from, to), linewise)
+  const content = pasteOverRange(register, from, to, ctx, linewise)
+  ctx.recordChange({ type: 'visualPaste', content, span, linewise })
+}
+
+export function replayVisualPaste(
+  content: string,
+  span: number,
+  linewise: boolean,
+  ctx: OperatorContext,
+): void {
+  const { from, to } = getReplayRange(ctx, span, linewise)
+  if (from === to && !linewise) return
+  pasteOverRange(content, from, to, ctx, linewise)
+}
+
+/**
+ * Replace a range with register content, putting the replaced text in the
+ * register. A trailing newline is kept only if the range had one. Returns the
+ * text that was pasted.
+ */
+function pasteOverRange(
+  register: string,
+  from: number,
+  to: number,
+  ctx: OperatorContext,
+  linewise: boolean,
+): string {
+  const rangeEndsWithNewline = ctx.text.slice(from, to).endsWith('\n')
+  let content = register.endsWith('\n') ? register.slice(0, -1) : register
+  if (rangeEndsWithNewline && !content.endsWith('\n')) content += '\n'
+  let replaced = ctx.text.slice(from, to)
+  if (linewise && !replaced.endsWith('\n')) replaced += '\n'
+  ctx.setRegister(replaced, linewise)
+  const newText = ctx.text.slice(0, from) + content + ctx.text.slice(to)
+  ctx.setText(newText)
+  if (linewise || content.endsWith('\n')) {
+    ctx.setOffset(from)
+  } else {
+    const lastGr = lastGrapheme(content)
+    ctx.setOffset(Math.max(from, from + content.length - (lastGr.length || 1)))
+  }
+  return content
 }
 
 export function executeOperatorG(

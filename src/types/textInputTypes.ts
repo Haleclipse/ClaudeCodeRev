@@ -236,7 +236,7 @@ export type VimTextInputProps = BaseTextInputProps & {
 /**
  * Vim editor modes
  */
-export type VimMode = 'INSERT' | 'NORMAL'
+export type VimMode = 'INSERT' | 'NORMAL' | 'VISUAL' | 'VISUAL LINE'
 
 /**
  * Common properties for input hook results

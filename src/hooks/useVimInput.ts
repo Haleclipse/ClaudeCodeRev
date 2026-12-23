@@ -12,21 +12,38 @@ import {
   executeOperatorTextObj,
   executeReplace,
   executeToggleCase,
+  executeVisualCase,
+  executeVisualIndent,
+  executeVisualJoin,
+  executeVisualOperator,
+  executeVisualPaste,
+  executeVisualReplace,
   executeX,
   type OperatorContext,
+  replayVisualCase,
+  replayVisualChange,
+  replayVisualIndent,
+  replayVisualOperator,
+  replayVisualPaste,
+  replayVisualReplace,
 } from '../vim/operators.js'
-import { type TransitionContext, transition } from '../vim/transitions.js'
+import {
+  type TransitionContext,
+  transition,
+  visualTransition,
+} from '../vim/transitions.js'
 import {
   createInitialPersistentState,
   createInitialVimState,
   type PersistentState,
   type RecordedChange,
   type VimState,
+  type VisualKind,
 } from '../vim/types.js'
 import { type UseTextInputProps, useTextInput } from './useTextInput.js'
 
-// Key names that carry no text; ignored in NORMAL mode instead of being fed to
-// the vim state machine as characters.
+// Key names that carry no text; ignored in NORMAL and VISUAL mode instead of
+// being fed to the vim state machine as characters.
 const IGNORED_VIM_KEYS = new Set([
   'backspace',
   'delete',
@@ -64,10 +81,13 @@ type UseVimInputProps = Omit<UseTextInputProps, 'inputFilter'> & {
 export function useVimInput(props: UseVimInputProps): VimInputState {
   const vimStateRef = useRef<VimState>(createInitialVimState())
   const [mode, setMode] = useState<VimMode>('INSERT')
+  const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null)
 
   const persistentRef = useRef<PersistentState>(
     createInitialPersistentState(),
   )
+  // Latest cursor offset, the anchor when setMode enters VISUAL mode
+  const offsetRef = useRef(0)
 
   const { onModeChange, inputFilter } = props
   // inputFilter runs inside textInput.handleKeyDown; the wrapper also records
@@ -78,6 +98,8 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
   // round-trip.
   const textInput = useTextInput({
     ...props,
+    selectionAnchor,
+    selectionLinewise: mode === 'VISUAL LINE',
     inputFilter: (input, key) => {
       const filtered = inputFilter ? inputFilter(input, key) : input
       const state = vimStateRef.current
@@ -95,6 +117,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       return filtered
     },
   })
+  offsetRef.current = textInput.offset
 
   const switchToInsertMode = useCallback(
     (offset?: number): void => {
@@ -103,6 +126,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       }
       vimStateRef.current = { mode: 'INSERT', insertedText: '' }
       setMode('INSERT')
+      setSelectionAnchor(null)
       onModeChange?.('INSERT')
     },
     [textInput, onModeChange],
@@ -110,24 +134,51 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
 
   const switchToNormalMode = useCallback((): void => {
     const current = vimStateRef.current
-    if (current.mode === 'INSERT' && current.insertedText) {
-      persistentRef.current.lastChange = {
-        type: 'insert',
-        text: current.insertedText,
+    if (current.mode === 'INSERT') {
+      const lastChange = persistentRef.current.lastChange
+      if (lastChange?.type === 'visualOp' && lastChange.op === 'change') {
+        persistentRef.current.lastChange = {
+          type: 'visualChange',
+          span: lastChange.span,
+          linewise: lastChange.linewise,
+          text: current.insertedText ?? '',
+        }
+      } else if (current.insertedText) {
+        persistentRef.current.lastChange = {
+          type: 'insert',
+          text: current.insertedText,
+        }
       }
-    }
 
-    // Vim behavior: move cursor left by 1 when exiting insert mode
-    // (unless at beginning of line or at offset 0)
-    const offset = textInput.offset
-    if (offset > 0 && props.value[offset - 1] !== '\n') {
-      textInput.setOffset(offset - 1)
+      // Vim behavior: move cursor left by 1 when exiting insert mode
+      // (unless at beginning of line or at offset 0)
+      const offset = textInput.offset
+      if (offset > 0 && props.value[offset - 1] !== '\n') {
+        textInput.setOffset(offset - 1)
+      }
     }
 
     vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
     setMode('NORMAL')
+    setSelectionAnchor(null)
     onModeChange?.('NORMAL')
   }, [onModeChange, textInput, props.value])
+
+  const enterVisualMode = useCallback(
+    (anchor: number, kind: VisualKind): void => {
+      vimStateRef.current = {
+        mode: 'VISUAL',
+        kind,
+        anchor,
+        command: { type: 'idle' },
+      }
+      const visualMode = kind === 'line' ? 'VISUAL LINE' : 'VISUAL'
+      setMode(visualMode)
+      setSelectionAnchor(anchor)
+      onModeChange?.(visualMode)
+    },
+    [onModeChange],
+  )
 
   function createOperatorContext(
     cursor: Cursor,
@@ -217,6 +268,30 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
           ctx,
         )
         break
+
+      case 'visualOp':
+        replayVisualOperator(change.op, change.span, change.linewise, ctx)
+        break
+
+      case 'visualReplace':
+        replayVisualReplace(change.char, change.span, change.linewise, ctx)
+        break
+
+      case 'visualCase':
+        replayVisualCase(change.caseOp, change.span, change.linewise, ctx)
+        break
+
+      case 'visualPaste':
+        replayVisualPaste(change.content, change.span, change.linewise, ctx)
+        break
+
+      case 'visualIndent':
+        replayVisualIndent(change.dir, change.count, change.lines, ctx)
+        break
+
+      case 'visualChange':
+        replayVisualChange(change.span, change.linewise, change.text, ctx)
+        break
     }
   }
 
@@ -270,6 +345,16 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
         }
         return
       }
+      const state = vimStateRef.current
+      if (state.mode !== 'NORMAL') return
+      const char = chars[i]!
+      if (
+        (char === 'v' || char === 'V') &&
+        (state.command.type === 'idle' || state.command.type === 'count')
+      ) {
+        enterVisualMode(offset, char === 'V' ? 'line' : 'char')
+        return
+      }
       const cursor = Cursor.fromText(text, props.columns, offset)
       const ctx: TransitionContext = {
         ...createOperatorContext(cursor, false),
@@ -288,7 +373,7 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
         },
         onDotRepeat,
       }
-      const result = transition(vimStateRef.current.command, chars[i]!, ctx)
+      const result = transition(state.command, char, ctx)
       if (result.execute) {
         result.execute()
       }
@@ -310,6 +395,12 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     const runInputFilter = () => inputFilter?.(e.key, e)
 
     if (e.ctrl || e.meta) {
+      if (state.mode === 'VISUAL') {
+        runInputFilter()
+        switchToNormalMode()
+        e.preventDefault()
+        return
+      }
       textInput.handleKeyDown(e)
       return
     }
@@ -332,8 +423,20 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       return
     }
 
-    // Pass Enter to base handler regardless of mode (allows submission from NORMAL)
-    if (e.name === 'return') {
+    // Escape in VISUAL mode cancels a pending command, else leaves VISUAL mode
+    if (e.name === 'escape' && state.mode === 'VISUAL') {
+      runInputFilter()
+      if (state.command.type !== 'idle') {
+        vimStateRef.current = { ...state, command: { type: 'idle' } }
+      } else {
+        switchToNormalMode()
+      }
+      if (!props.disableEscapeDoublePress) e.preventDefault()
+      return
+    }
+
+    // Pass Enter to base handler outside VISUAL mode (allows submission from NORMAL)
+    if (e.name === 'return' && state.mode !== 'VISUAL') {
       textInput.handleKeyDown(e)
       return
     }
@@ -352,6 +455,104 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
         }
       }
       textInput.handleKeyDown(e)
+      return
+    }
+
+    if (state.mode === 'VISUAL') {
+      const ctx: TransitionContext = {
+        ...createOperatorContext(cursor, false),
+        onUndo: props.onUndo,
+        onDotRepeat: replayLastChange,
+      }
+      const expectsMotion =
+        state.command.type === 'idle' || state.command.type === 'count'
+
+      let vimInput = e.key
+      if (e.name === 'left') vimInput = expectsMotion ? 'h' : ''
+      else if (e.name === 'right') vimInput = expectsMotion ? 'l' : ''
+      else if (e.name === 'up') vimInput = expectsMotion ? 'k' : ''
+      else if (e.name === 'down') vimInput = expectsMotion ? 'j' : ''
+      else if (e.name === 'return') vimInput = expectsMotion ? 'j' : '\n'
+      else if (e.name === 'backspace') vimInput = expectsMotion ? 'h' : ''
+      else if (e.name === 'delete')
+        vimInput = expectsMotion && state.command.type !== 'count' ? 'x' : ''
+      else if (e.key === '' || IGNORED_VIM_KEYS.has(e.name)) {
+        e.preventDefault()
+        return
+      } else if ([...e.key].length > 1) {
+        e.preventDefault()
+        return
+      }
+
+      runInputFilter()
+
+      const result = visualTransition(state.command, vimInput, ctx)
+      const linewise = state.kind === 'line'
+      if ('next' in result) {
+        result.move?.()
+        vimStateRef.current = {
+          mode: 'VISUAL',
+          kind: state.kind,
+          anchor: state.anchor,
+          command: result.next,
+        }
+      } else if (result.exit === 'operator') {
+        executeVisualOperator(
+          result.op,
+          state.anchor,
+          ctx,
+          linewise || result.forceLinewise === true,
+        )
+        // A change has already switched to INSERT
+        if (vimStateRef.current.mode === 'VISUAL') switchToNormalMode()
+      } else if (result.exit === 'replace') {
+        executeVisualReplace(result.char, state.anchor, ctx, linewise)
+        switchToNormalMode()
+      } else if (result.exit === 'case') {
+        executeVisualCase(result.op, state.anchor, ctx, linewise)
+        switchToNormalMode()
+      } else if (result.exit === 'paste') {
+        if (ctx.getRegister()) {
+          executeVisualPaste(state.anchor, ctx, linewise)
+          switchToNormalMode()
+        } else {
+          vimStateRef.current = { ...state, command: { type: 'idle' } }
+        }
+      } else if (result.exit === 'join') {
+        executeVisualJoin(state.anchor, ctx)
+        switchToNormalMode()
+      } else if (result.exit === 'indent') {
+        executeVisualIndent(result.dir, result.count, state.anchor, ctx)
+        switchToNormalMode()
+      } else if (result.exit === 'swap') {
+        const offset = cursor.offset
+        textInput.setOffset(state.anchor)
+        vimStateRef.current = {
+          mode: 'VISUAL',
+          kind: state.kind,
+          anchor: offset,
+          command: { type: 'idle' },
+        }
+        setSelectionAnchor(offset)
+      } else if (result.exit === 'selectRange') {
+        const offset =
+          result.end > result.start
+            ? cursor.measuredText.prevOffset(result.end)
+            : result.start
+        textInput.setOffset(offset)
+        vimStateRef.current = {
+          mode: 'VISUAL',
+          kind: state.kind,
+          anchor: result.start,
+          command: { type: 'idle' },
+        }
+        setSelectionAnchor(result.start)
+      } else {
+        const kind = result.key === 'V' ? 'line' : 'char'
+        if (kind === state.kind) switchToNormalMode()
+        else enterVisualMode(state.anchor, kind)
+      }
+      e.preventDefault()
       return
     }
 
@@ -429,6 +630,14 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
       return
     }
 
+    if (
+      (vimInput === 'v' || vimInput === 'V') &&
+      (state.command.type === 'idle' || state.command.type === 'count')
+    ) {
+      enterVisualMode(cursor.offset, vimInput === 'V' ? 'line' : 'char')
+      return
+    }
+
     const result = transition(state.command, vimInput, ctx)
 
     if (result.execute) {
@@ -458,8 +667,20 @@ export function useVimInput(props: UseVimInputProps): VimInputState {
     (newMode: VimMode) => {
       if (newMode === 'INSERT') {
         vimStateRef.current = { mode: 'INSERT', insertedText: '' }
-      } else {
+        setSelectionAnchor(null)
+      } else if (newMode === 'NORMAL') {
         vimStateRef.current = { mode: 'NORMAL', command: { type: 'idle' } }
+        setSelectionAnchor(null)
+      } else {
+        const kind = newMode === 'VISUAL LINE' ? 'line' : 'char'
+        const anchor = offsetRef.current
+        vimStateRef.current = {
+          mode: 'VISUAL',
+          kind,
+          anchor,
+          command: { type: 'idle' },
+        }
+        setSelectionAnchor(anchor)
       }
       setMode(newMode)
       onModeChange?.(newMode)
