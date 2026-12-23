@@ -10,17 +10,6 @@ import {
   transitionPermissionMode,
 } from './permissionSetup.js'
 
-/**
- * The user chose "don't ask again" on the auto mode opt-in prompt and has not
- * opted in by any other means since.
- */
-export function isAutoModeOptInDismissed(): boolean {
-  return (
-    Boolean(getGlobalConfig().autoModeOptInDismissed) &&
-    !hasAutoModeOptInAnySource()
-  )
-}
-
 // Checks both the cached isAutoModeAvailable (set at startup by
 // verifyAutoModeGateAccess) and the live isAutoModeGateEnabled() — these can
 // diverge if the circuit breaker or settings change mid-session. The
@@ -40,6 +29,17 @@ function canCycleToAuto(ctx: ToolPermissionContext): boolean {
     return can
   }
   return false
+}
+
+/**
+ * The user chose "don't ask again" on the auto mode opt-in prompt and has not
+ * opted in by any other means since.
+ */
+export function isAutoModeOptInDismissed(): boolean {
+  return (
+    Boolean(getGlobalConfig().autoModeOptInDismissed) &&
+    !hasAutoModeOptInAnySource()
+  )
 }
 
 /**
