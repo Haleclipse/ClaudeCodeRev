@@ -181,6 +181,7 @@ export async function authLogin({
       const tokens = await refreshOAuthToken(envRefreshToken, {
         scopes,
         expiresIn: LONG_LIVED_OAUTH_TOKEN_TTL_SECONDS,
+        clientId: process.env.CLAUDE_CODE_OAUTH_CLIENT_ID || undefined,
       })
       await installOAuthTokens(tokens)
 

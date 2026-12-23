@@ -1,11 +1,14 @@
-import { getMacOsKeychainStorageServiceName } from 'src/utils/secureStorage/macOsKeychainHelpers.js'
+import {
+  getMacOsKeychainStorageServiceName,
+  getUsername,
+} from 'src/utils/secureStorage/macOsKeychainHelpers.js'
 import { execaShell } from './safeExeca.js'
 
 export async function maybeRemoveApiKeyFromMacOSKeychainThrows(): Promise<void> {
   if (process.platform === 'darwin') {
     const storageServiceName = getMacOsKeychainStorageServiceName()
     const result = await execaShell(
-      `security delete-generic-password -a $USER -s "${storageServiceName}"`,
+      `security delete-generic-password -a ${getUsername()} -s "${storageServiceName}"`,
       { reject: false },
     )
     if (result.exitCode !== 0) {

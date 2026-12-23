@@ -14,6 +14,7 @@ import {
   getIsNonInteractiveSession,
   getSdkOAuthTokenRefreshCallback,
   preferThirdPartyAuthentication,
+  setOauthTokenFromFd,
 } from '../bootstrap/state.js'
 import {
   getMockRateLimitTier,
@@ -1138,7 +1139,7 @@ export const getApiKeyFromConfigOrMacOSKeychain = memoize(
         const storageServiceName = getMacOsKeychainStorageServiceName()
         try {
           const result = execSyncWithDefaults_DEPRECATED(
-            `security find-generic-password -a $USER -w -s "${storageServiceName}"`,
+            `security find-generic-password -a "${getUsername()}" -w -s "${storageServiceName}"`,
           )
           if (result) {
             return { key: result, source: '/login managed key' }
@@ -1284,6 +1285,9 @@ export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
     secureStorage.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 
   try {
+    // The entry is rewritten as a whole: read it fresh so tokens written
+    // concurrently are not overwritten with cached ones
+    clearKeychainCache()
     const storageData = secureStorage.read() || {}
     const existingOauth = storageData.claudeAiOauth
 
@@ -1299,6 +1303,7 @@ export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
         tokens.subscriptionType ?? existingOauth?.subscriptionType ?? null,
       rateLimitTier:
         tokens.rateLimitTier ?? existingOauth?.rateLimitTier ?? null,
+      clientId: tokens.clientId,
     }
 
     const updateStatus = secureStorage.update(storageData)
@@ -1480,6 +1485,33 @@ async function handleOAuth401ErrorImpl(
         )
       }
     }
+    // With an env var or file descriptor token, stored credentials may hold a
+    // different one: switch this process over to it
+    if (
+      process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+      getOAuthTokenFromFileDescriptor()
+    ) {
+      try {
+        const storedTokens = (await getSecureStorage().readAsync())
+          ?.claudeAiOauth
+        if (
+          storedTokens?.accessToken &&
+          storedTokens.accessToken !== failedAccessToken
+        ) {
+          if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = storedTokens.accessToken
+          }
+          if (getOAuthTokenFromFileDescriptor()) {
+            setOauthTokenFromFd(storedTokens.accessToken)
+          }
+          clearOAuthTokenCache()
+          logEvent('tengu_oauth_401_recovered_from_disk', {})
+          return true
+        }
+      } catch (error) {
+        logError(error)
+      }
+    }
     return false
   }
 
@@ -1490,7 +1522,7 @@ async function handleOAuth401ErrorImpl(
   }
 
   // Same token that failed - force refresh, bypassing local expiration check
-  return checkAndRefreshOAuthTokenIfNeeded(0, true)
+  return checkAndRefreshOAuthTokenIfNeeded(0, true, failedAccessToken)
 }
 
 /**
@@ -1529,6 +1561,7 @@ let pendingRefreshCheck: Promise<boolean> | null = null
 export function checkAndRefreshOAuthTokenIfNeeded(
   retryCount = 0,
   force = false,
+  staleAccessToken?: string,
 ): Promise<boolean> {
   // Deduplicate concurrent non-retry, non-force calls
   if (retryCount === 0 && !force) {
@@ -1543,12 +1576,17 @@ export function checkAndRefreshOAuthTokenIfNeeded(
     return pendingRefreshCheck
   }
 
-  return checkAndRefreshOAuthTokenIfNeededImpl(retryCount, force)
+  return checkAndRefreshOAuthTokenIfNeededImpl(
+    retryCount,
+    force,
+    staleAccessToken,
+  )
 }
 
 async function checkAndRefreshOAuthTokenIfNeededImpl(
   retryCount: number,
   force: boolean,
+  staleAccessToken?: string,
 ): Promise<boolean> {
   const MAX_RETRIES = 5
 
@@ -1571,26 +1609,35 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     return false
   }
 
-  // Re-read tokens async to check if they're still expired
-  // Another process might have refreshed them
+  // The token being replaced: a stored token that differs from it means
+  // someone else already refreshed
+  const baseAccessToken = staleAccessToken ?? tokens.accessToken
+
+  // Re-read tokens async: another process might have refreshed them
   getClaudeAIOAuthTokens.cache?.clear?.()
   clearKeychainCache()
   const freshTokens = await getClaudeAIOAuthTokensAsync()
-  if (
-    !freshTokens?.refreshToken ||
-    !isOAuthTokenExpired(freshTokens.expiresAt)
-  ) {
+  if (!freshTokens?.refreshToken) {
+    return false
+  }
+  if (freshTokens.accessToken !== baseAccessToken) {
+    logEvent('tengu_oauth_token_refresh_race_resolved', {})
+    return true
+  }
+  if (!force && !isOAuthTokenExpired(freshTokens.expiresAt)) {
     return false
   }
 
-  // Tokens are still expired, try to acquire lock and refresh
+  // Still the same token, try to acquire lock and refresh
   const claudeDir = getClaudeConfigHomeDir()
   await mkdir(claudeDir, { recursive: true })
 
   let release
   try {
     logEvent('tengu_oauth_token_refresh_lock_acquiring', {})
-    release = await lockfile.lock(claudeDir)
+    release = await lockfile.lock(claudeDir, {
+      onCompromised: error => logError(error),
+    })
     logEvent('tengu_oauth_token_refresh_lock_acquired', {})
   } catch (err) {
     if ((err as { code?: string }).code === 'ELOCKED') {
@@ -1601,7 +1648,11 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
         })
         // Wait a bit before retrying
         await sleep(1000 + Math.random() * 1000)
-        return checkAndRefreshOAuthTokenIfNeededImpl(retryCount + 1, force)
+        return checkAndRefreshOAuthTokenIfNeededImpl(
+          retryCount + 1,
+          force,
+          baseAccessToken,
+        )
       }
       logEvent('tengu_oauth_token_refresh_lock_retry_limit_reached', {
         maxRetries: MAX_RETRIES,
@@ -1621,11 +1672,14 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     getClaudeAIOAuthTokens.cache?.clear?.()
     clearKeychainCache()
     const lockedTokens = await getClaudeAIOAuthTokensAsync()
-    if (
-      !lockedTokens?.refreshToken ||
-      !isOAuthTokenExpired(lockedTokens.expiresAt)
-    ) {
+    if (!lockedTokens?.refreshToken) {
+      return false
+    }
+    if (lockedTokens.accessToken !== baseAccessToken) {
       logEvent('tengu_oauth_token_refresh_race_resolved', {})
+      return true
+    }
+    if (!force && !isOAuthTokenExpired(lockedTokens.expiresAt)) {
       return false
     }
 
@@ -1633,10 +1687,13 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     const refreshedTokens = await refreshOAuthToken(lockedTokens.refreshToken, {
       // For Claude.ai subscribers, omit scopes so the default
       // CLAUDE_AI_OAUTH_SCOPES applies — this allows scope expansion
-      // (e.g. adding user:file_upload) on refresh without re-login.
-      scopes: shouldUseClaudeAIAuth(lockedTokens.scopes)
-        ? undefined
-        : lockedTokens.scopes,
+      // (e.g. adding user:file_upload) on refresh without re-login. Tokens
+      // issued to a custom client ID keep their scopes.
+      scopes:
+        shouldUseClaudeAIAuth(lockedTokens.scopes) && !lockedTokens.clientId
+          ? undefined
+          : lockedTokens.scopes,
+      clientId: lockedTokens.clientId,
     })
     saveOAuthTokensIfNeeded(refreshedTokens)
 
@@ -1650,7 +1707,7 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     getClaudeAIOAuthTokens.cache?.clear?.()
     clearKeychainCache()
     const currentTokens = await getClaudeAIOAuthTokensAsync()
-    if (currentTokens && !isOAuthTokenExpired(currentTokens.expiresAt)) {
+    if (currentTokens && currentTokens.accessToken !== baseAccessToken) {
       logEvent('tengu_oauth_token_refresh_race_recovered', {})
       return true
     }
@@ -1658,8 +1715,13 @@ async function checkAndRefreshOAuthTokenIfNeededImpl(
     return false
   } finally {
     logEvent('tengu_oauth_token_refresh_lock_releasing', {})
-    await release()
-    logEvent('tengu_oauth_token_refresh_lock_released', {})
+    try {
+      await release()
+      logEvent('tengu_oauth_token_refresh_lock_released', {})
+    } catch (error) {
+      logError(error)
+      logEvent('tengu_oauth_token_refresh_lock_release_error', {})
+    }
   }
 }
 

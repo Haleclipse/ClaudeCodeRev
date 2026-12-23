@@ -9,7 +9,7 @@ export type OAuthTokens = {
   accessToken: string; refreshToken?: string; expiresAt?: number; tokenType?: string
   scopes?: string[]; subscriptionType?: SubscriptionType; billingType?: BillingType
   rateLimitTier?: RateLimitTier; accountUuid?: string; organizationId?: string
-  organizationName?: string; email?: string
+  organizationName?: string; email?: string; clientId?: string
 }
 
 export type OAuthProfileResponse = {

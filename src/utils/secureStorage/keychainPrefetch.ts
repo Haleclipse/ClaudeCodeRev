@@ -27,6 +27,7 @@ import {
   CREDENTIALS_SERVICE_SUFFIX,
   getMacOsKeychainStorageServiceName,
   getUsername,
+  keychainCacheState,
   primeKeychainCacheFromPrefetch,
 } from './macOsKeychainHelpers.js'
 
@@ -69,6 +70,10 @@ function spawnSecurity(serviceName: string): Promise<SpawnResult> {
 export function startKeychainPrefetch(): void {
   if (process.platform !== 'darwin' || prefetchPromise || isBareMode()) return
 
+  // A refresh or write before the result arrives bumps the cache generation,
+  // and the stale result is then discarded
+  const generation = keychainCacheState.generation
+
   // Fire both subprocesses immediately (non-blocking). They run in parallel
   // with each other AND with main.tsx imports. The await in Promise.all
   // happens later via ensureKeychainPrefetchCompleted().
@@ -82,7 +87,9 @@ export function startKeychainPrefetch(): void {
       // Timed-out prefetch: don't prime. Sync read/spawn will retry with its
       // own (longer) timeout. Priming null here would shadow a key that the
       // sync path might successfully fetch.
-      if (!oauth.timedOut) primeKeychainCacheFromPrefetch(oauth.stdout)
+      if (!oauth.timedOut) {
+        primeKeychainCacheFromPrefetch(oauth.stdout, generation)
+      }
       if (!legacy.timedOut) legacyApiKeyPrefetch = { stdout: legacy.stdout }
     },
   )
