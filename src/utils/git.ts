@@ -306,12 +306,17 @@ export const getDefaultBranch = async (cwd?: string): Promise<string> => {
       ? [originHead, 'main', 'master']
       : ['main', 'master']
   for (const name of candidates) {
-    const { code: verifyCode } = await execFileNoThrowWithCwd(
-      gitExe(),
-      ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${name}`],
-      { cwd, preserveOutputOnError: false },
-    )
-    if (verifyCode === 0) return name
+    if (
+      (
+        await execFileNoThrowWithCwd(
+          gitExe(),
+          ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${name}`],
+          { cwd, preserveOutputOnError: false },
+        )
+      ).code === 0
+    ) {
+      return name
+    }
   }
   return 'main'
 }
