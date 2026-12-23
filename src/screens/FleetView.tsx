@@ -419,14 +419,11 @@ export function stateBucket(
   status?: SessionStatus,
 ): StateBucket {
   if (status === 'busy') return 'working'
-  if (
-    job.state.children?.some(child => {
-      const details = prStatuses?.get(child.href)
-      return details?.state === 'OPEN' && getPrStatusTone(details) !== 'success'
-    })
-  ) {
-    return 'review'
-  }
+  const awaitsReview = job.state.children?.some(child => {
+    const details = prStatuses?.get(child.href)
+    return details?.state === 'OPEN' && getPrStatusTone(details) !== 'success'
+  })
+  if (awaitsReview) return 'review'
   if (
     job.state.tempo === 'blocked' ||
     job.activity === 'failure' ||
@@ -1046,11 +1043,8 @@ async function readLogTail(job: Job, limit = 12): Promise<string> {
         .split('\n')
         .map(summarizeEvent)
         .filter(event => event !== null)
-    return events
-      .filter((event, i) => event !== events[i - 1])
-      .slice(-limit)
-      .join('\n')
-      .trim()
+    const changes = events.filter((event, i) => event !== events[i - 1])
+    return changes.slice(-limit).join('\n').trim()
   } catch {
     return ''
   }
@@ -2022,19 +2016,18 @@ export function FleetView({
       })
       const loopJobs = next.filter(job => isLoopJob(job.state))
       if (loopJobs.length > 0) {
-        const changed = (
-          await Promise.all(
-            loopJobs.map(async job => {
-              const path = transcriptPath(job.state)
-              try {
-                const stats = await stat(path)
-                return [job.state.sessionId, stats.mtimeMs, path] as const
-              } catch {
-                return null
-              }
-            }),
-          )
+        const found = await Promise.all(
+          loopJobs.map(async job => {
+            const path = transcriptPath(job.state)
+            try {
+              const stats = await stat(path)
+              return [job.state.sessionId, stats.mtimeMs, path] as const
+            } catch {
+              return null
+            }
+          }),
         )
+        const changed = found
           .filter(entry => entry !== null)
           .filter(([sessionId, mtimeMs]) => {
             const known = loopKicksRef.current.get(sessionId)
@@ -2323,10 +2316,11 @@ export function FleetView({
           pr: undefined,
           text: '',
         }
-      : parseQuery(query),
-    filteredJobs = (
-      SHOW_PEER_SESSIONS ? [...(jobs ?? []), ...peerJobs] : (jobs ?? [])
-    ).filter(job => {
+      : parseQuery(query)
+  const candidateJobs = SHOW_PEER_SESSIONS
+    ? [...(jobs ?? []), ...peerJobs]
+    : (jobs ?? [])
+  const filteredJobs = candidateJobs.filter(job => {
       if (
         templateFilter &&
         !job.state.template.toLowerCase().startsWith(templateFilter)
@@ -2564,8 +2558,8 @@ export function FleetView({
   }, [shouldClosePeek])
   useLayoutEffect(() => {
     if (!focusedRowRef.current) return
-    const offset =
-      rowsRef.current[focusIndex]?.kind === 'header' && focusIndex > 0 ? -1 : 0
+    const row = rowsRef.current[focusIndex]
+    const offset = row?.kind === 'header' && focusIndex > 0 ? -1 : 0
     scrollRef.current?.scrollToElement(focusedRowRef.current, offset)
   }, [focusIndex])
   // Focus the preselected job once it is listed (given two job lists)

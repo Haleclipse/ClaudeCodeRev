@@ -229,7 +229,8 @@ export async function attachToJob(short: string): Promise<AttachResult> {
     process.stdout.write(`${enterAltScreenSequence()}
   \x1B[2mReconnecting…\x1B[0m
 `)
-    if ((await ensureDaemon()).ok) {
+    const restarted = await ensureDaemon()
+    if (restarted.ok) {
       drainStdin()
       result = await attachToSession(short)
       for (

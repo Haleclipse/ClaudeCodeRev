@@ -521,9 +521,8 @@ export async function fetchPrStatusesBatch(urls: string[]): Promise<{
     for (let start = 0; start < prs.length; start += PR_BATCH_SIZE) {
       const batch = prs.slice(start, start + PR_BATCH_SIZE)
       const aliases = new Map<string, string>()
-      const repositories = [
-        ...groupBy(batch, pr => `${pr.owner}/${pr.repo}`),
-      ].map(([slug, repoPrs], r) => {
+      const byRepo = groupBy(batch, pr => `${pr.owner}/${pr.repo}`)
+      const repositories = [...byRepo].map(([slug, repoPrs], r) => {
         const [owner, name] = slug.split('/')
         const fields = repoPrs
           .map((pr, p) => {
