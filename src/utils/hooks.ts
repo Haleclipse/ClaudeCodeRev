@@ -512,6 +512,10 @@ function parseHookOutput(stdout: string): {
             hookEventName: '"PostToolUse"',
             additionalContext: 'string (optional)',
           },
+          'for PostToolBatch': {
+            hookEventName: '"PostToolBatch"',
+            additionalContext: 'string (optional)',
+          },
         },
       },
       null,
@@ -734,6 +738,9 @@ function processHookJSONOutput({
         }
         break
       case 'PostToolUseFailure':
+        result.additionalContext = json.hookSpecificOutput.additionalContext
+        break
+      case 'PostToolBatch':
         result.additionalContext = json.hookSpecificOutput.additionalContext
         break
       case 'PermissionDenied':

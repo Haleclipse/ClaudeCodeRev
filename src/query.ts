@@ -88,6 +88,7 @@ const classifierJobState = jobClassifier
   ? jobClassifier.createClassifierJobState()
   : null
 import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
+import { getSessionId } from './bootstrap/state.js'
 import {
   remove as removeFromQueue,
   getCommandsByMaxPriority,
@@ -111,7 +112,11 @@ import {
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './services/analytics/growthbook.js'
 import { getQuerySourceCategory } from './services/analytics/querySourceCategory.js'
 import { executePostSamplingHooks } from './utils/hooks/postSamplingHooks.js'
-import { executeStopFailureHooks } from './utils/hooks.js'
+import {
+  executePostToolBatchHooks,
+  executeStopFailureHooks,
+  hasHookForEvent,
+} from './utils/hooks.js'
 import type { QuerySource } from './constants/querySource.js'
 import { createDumpPromptsFetch } from './services/api/dumpPrompts.js'
 import { resetToolResultDedupState } from './services/tools/dedupToolResults.js'
@@ -1726,6 +1731,100 @@ async function* queryLoop(
       queryChainId: queryChainIdForAnalytics,
       queryDepth: queryTracking.depth,
     })
+
+    // PostToolBatch hooks run once, after the whole batch of tool calls
+    if (
+      hasHookForEvent(
+        'PostToolBatch',
+        updatedToolUseContext.getAppState(),
+        updatedToolUseContext.agentId ?? getSessionId(),
+      )
+    ) {
+      const batchToolUseID = `hook-${deps.uuid()}`
+      const resultContents = new Map<string, unknown>()
+      for (const message of toolResults) {
+        if (message.type === 'user' && Array.isArray(message.message.content)) {
+          for (const block of message.message.content) {
+            if (block.type === 'tool_result') {
+              resultContents.set(block.tool_use_id, block.content)
+            }
+          }
+        }
+      }
+
+      let stoppedByHook = false
+      let hookStopReason: string | undefined
+      for await (const result of executePostToolBatchHooks(
+        toolUseBlocks.map(block => ({
+          tool_name: block.name,
+          tool_input: block.input,
+          tool_use_id: block.id,
+          tool_response: resultContents.get(block.id),
+        })),
+        batchToolUseID,
+        updatedToolUseContext,
+        updatedToolUseContext.getAppState().toolPermissionContext.mode,
+        updatedToolUseContext.abortController.signal,
+      )) {
+        // A blocking error surfaces through hook_stopped_continuation below
+        if (
+          result.message &&
+          !(
+            result.message.type === 'attachment' &&
+            result.message.attachment.type === 'hook_blocking_error'
+          )
+        ) {
+          yield result.message
+        }
+        if (result.additionalContexts && result.additionalContexts.length > 0) {
+          const contextMessage = createAttachmentMessage({
+            type: 'hook_additional_context',
+            content: result.additionalContexts,
+            hookName: 'PostToolBatch',
+            toolUseID: batchToolUseID,
+            hookEvent: 'PostToolBatch',
+          })
+          yield contextMessage
+          toolResults.push(contextMessage)
+        }
+        if (result.blockingError) {
+          stoppedByHook = true
+          hookStopReason ??= result.blockingError.blockingError
+        }
+        if (result.preventContinuation) {
+          stoppedByHook = true
+          hookStopReason ??= result.stopReason
+        }
+      }
+
+      if (updatedToolUseContext.abortController.signal.aborted) {
+        if (!updatedToolUseContext.agentId) {
+          await cleanupComputerUseAfterTurn(updatedToolUseContext).catch(
+            () => {},
+          )
+        }
+        if (
+          updatedToolUseContext.abortController.signal.reason !== 'interrupt'
+        ) {
+          yield createUserInterruptionMessage({
+            toolUse: false,
+          })
+        }
+        return { reason: 'aborted_tools' }
+      }
+
+      if (stoppedByHook) {
+        yield createAttachmentMessage({
+          type: 'hook_stopped_continuation',
+          message:
+            hookStopReason || 'Execution stopped by PostToolBatch hook',
+          hookName: 'PostToolBatch',
+          toolUseID: batchToolUseID,
+          hookEvent: 'PostToolBatch',
+        })
+        return { reason: 'hook_stopped' }
+      }
+    }
 
     // Get queued commands snapshot before processing attachments.
     // These will be sent as attachments so Claude can respond to them in the current turn.

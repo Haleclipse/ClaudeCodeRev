@@ -386,6 +386,7 @@ export const HOOK_EVENTS = [
   'PreToolUse',
   'PostToolUse',
   'PostToolUseFailure',
+  'PostToolBatch',
   'Notification',
   'UserPromptSubmit',
   'UserPromptExpansion',
@@ -487,6 +488,28 @@ export const PostToolUseFailureHookInputSchema = lazySchema(() =>
       is_interrupt: z.boolean().optional(),
     }),
   ),
+)
+
+export const PostToolBatchToolCallSchema = lazySchema(() =>
+  z.object({
+    tool_name: z.string(),
+    tool_input: z.unknown(),
+    tool_use_id: z.string(),
+    tool_response: z.unknown().optional(),
+  }),
+)
+
+export const PostToolBatchHookInputSchema = lazySchema(() =>
+  BaseHookInputSchema()
+    .and(
+      z.object({
+        hook_event_name: z.literal('PostToolBatch'),
+        tool_calls: z.array(PostToolBatchToolCallSchema()),
+      }),
+    )
+    .describe(
+      'Hook input for the PostToolBatch event. Fired once after every tool call in a batch has resolved, before the next model request. PostToolUse fires per-tool and may run concurrently for parallel tool calls; PostToolBatch fires exactly once with the full batch.',
+    ),
 )
 
 export const PermissionDeniedHookInputSchema = lazySchema(() =>
@@ -814,6 +837,7 @@ export const HookInputSchema = lazySchema(() =>
     PreToolUseHookInputSchema(),
     PostToolUseHookInputSchema(),
     PostToolUseFailureHookInputSchema(),
+    PostToolBatchHookInputSchema(),
     PermissionDeniedHookInputSchema(),
     NotificationHookInputSchema(),
     UserPromptSubmitHookInputSchema(),
@@ -905,6 +929,13 @@ export const PostToolUseHookSpecificOutputSchema = lazySchema(() =>
   }),
 )
 
+export const PostToolBatchHookSpecificOutputSchema = lazySchema(() =>
+  z.object({
+    hookEventName: z.literal('PostToolBatch'),
+    additionalContext: z.string().optional(),
+  }),
+)
+
 export const PostToolUseFailureHookSpecificOutputSchema = lazySchema(() =>
   z.object({
     hookEventName: z.literal('PostToolUseFailure'),
@@ -976,6 +1007,7 @@ export const SyncHookJSONOutputSchema = lazySchema(() =>
         SubagentStartHookSpecificOutputSchema(),
         PostToolUseHookSpecificOutputSchema(),
         PostToolUseFailureHookSpecificOutputSchema(),
+        PostToolBatchHookSpecificOutputSchema(),
         PermissionDeniedHookSpecificOutputSchema(),
         NotificationHookSpecificOutputSchema(),
         PermissionRequestHookSpecificOutputSchema(),
@@ -1680,9 +1712,8 @@ export const SDKPostTurnSummaryMessageSchema = lazySchema(() =>
       type: z.literal('system'),
       subtype: z.literal('post_turn_summary'),
       summarizes_uuid: z.string(),
-      status_category: z.enum(['blocked', 'completed', 'review_ready']),
+      status_category: z.string(),
       status_detail: z.string(),
-      title: z.string(),
       needs_action: z.string(),
       uuid: UUIDPlaceholder(),
       session_id: z.string(),
@@ -1751,7 +1782,7 @@ export const SDKLocalCommandOutputMessageSchema = lazySchema(() =>
       session_id: z.string(),
     })
     .describe(
-      'Output from a local slash command (e.g. /voice, /cost). Displayed as assistant-style text in the transcript.',
+      'Output from a local slash command (e.g. /voice, /usage). Displayed as assistant-style text in the transcript.',
     ),
 )
 

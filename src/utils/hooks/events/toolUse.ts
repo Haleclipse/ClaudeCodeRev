@@ -1,11 +1,12 @@
 /**
- * PreToolUse / PostToolUse / PostToolUseFailure / PermissionDenied /
- * PermissionRequest hooks.
+ * PreToolUse / PostToolUse / PostToolUseFailure / PostToolBatch /
+ * PermissionDenied / PermissionRequest hooks.
  */
 import type {
   PermissionDeniedHookInput,
   PermissionRequestHookInput,
   PermissionUpdate,
+  PostToolBatchHookInput,
   PostToolUseFailureHookInput,
   PostToolUseHookInput,
   PreToolUseHookInput,
@@ -162,6 +163,39 @@ export async function* executePostToolUseFailureHooks<ToolInput>(
     hookInput,
     toolUseID,
     matchQuery: toolName,
+    signal,
+    timeoutMs,
+    toolUseContext,
+  })
+}
+
+/**
+ * Execute PostToolBatch hooks once, after every tool call of a batch has
+ * resolved.
+ */
+export async function* executePostToolBatchHooks(
+  toolCalls: PostToolBatchHookInput['tool_calls'],
+  toolUseID: string,
+  toolUseContext: ToolUseContext,
+  permissionMode?: string,
+  signal?: AbortSignal,
+  timeoutMs: number = TOOL_HOOK_EXECUTION_TIMEOUT_MS,
+): AsyncGenerator<AggregatedHookResult> {
+  const appState = toolUseContext.getAppState()
+  const sessionId = toolUseContext.agentId ?? getSessionId()
+  if (!hasHookForEvent('PostToolBatch', appState, sessionId)) {
+    return
+  }
+
+  const hookInput: PostToolBatchHookInput = {
+    ...createBaseHookInput(permissionMode, undefined, toolUseContext),
+    hook_event_name: 'PostToolBatch',
+    tool_calls: toolCalls,
+  }
+
+  yield* executeHooks({
+    hookInput,
+    toolUseID,
     signal,
     timeoutMs,
     toolUseContext,

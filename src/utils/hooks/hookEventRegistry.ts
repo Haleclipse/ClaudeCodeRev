@@ -33,6 +33,7 @@ import {
 import {
   executePermissionDeniedHooks,
   executePermissionRequestHooks,
+  executePostToolBatchHooks,
   executePostToolHooks,
   executePostToolUseFailureHooks,
   executePreToolHooks,
@@ -55,6 +56,7 @@ export const HOOK_EVENT_REGISTRY: Record<
   PreToolUse: executePreToolHooks,
   PostToolUse: executePostToolHooks,
   PostToolUseFailure: executePostToolUseFailureHooks,
+  PostToolBatch: executePostToolBatchHooks,
   PermissionDenied: executePermissionDeniedHooks,
   PermissionRequest: executePermissionRequestHooks,
   Notification: executeNotificationHooks,
@@ -94,6 +96,7 @@ export {
   executePermissionDeniedHooks,
   executePermissionRequestHooks,
   executePostCompactHooks,
+  executePostToolBatchHooks,
   executePostToolHooks,
   executePostToolUseFailureHooks,
   executePreCompactHooks,

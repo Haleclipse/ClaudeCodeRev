@@ -53,6 +53,11 @@ export const getHookEventMetadata = memoize(
           values: toolNames,
         },
       },
+      PostToolBatch: {
+        summary: 'After a batch of tool calls resolves',
+        description:
+          'Fires once after every tool call in a batch has resolved, before the next model request. Input includes tool_calls (array of {tool_name, tool_input, tool_use_id, tool_response}).\nReturn additionalContext via hookSpecificOutput to inject context once for the whole batch.\nExit code 2 - stop the agentic loop (stderr shown to user only)\nOther exit codes - show stderr to user only',
+      },
       PermissionDenied: {
         summary: 'After auto mode classifier denies a tool call',
         description:
@@ -284,6 +289,7 @@ export function groupHooksByEventAndMatcher(
     PreToolUse: {},
     PostToolUse: {},
     PostToolUseFailure: {},
+    PostToolBatch: {},
     PermissionDenied: {},
     Notification: {},
     UserPromptSubmit: {},
