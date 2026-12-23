@@ -56,7 +56,7 @@ export async function installService({
 }): Promise<ServiceInstallResult> {
   const executablePath = getServiceExecutablePath()
   const envPath = process.env.PATH || '/usr/local/bin:/usr/bin:/bin'
-  if (process.platform === 'darwin') {
+  {
     const plistPath = getServicePlistPath()
     try {
       await mkdir(join(homedir(), 'Library', 'LaunchAgents'), {
@@ -126,7 +126,7 @@ export async function installService({
 
 /** Unload the LaunchAgent and delete its plist. */
 export async function uninstallService(): Promise<ServiceControlResult> {
-  if (process.platform === 'darwin') {
+  {
     const plistPath = getServicePlistPath()
     await execFileNoThrow('launchctl', ['unload', '-w', plistPath], {
       useCwd: false,
@@ -156,7 +156,7 @@ export async function restartService(): Promise<ServiceControlResult> {
 async function controlService(
   action: 'start' | 'stop' | 'restart',
 ): Promise<ServiceControlResult> {
-  if (process.platform === 'darwin') {
+  {
     const target = `${getLaunchctlDomain()}/${SERVICE_LABEL}`
     let args: string[]
     switch (action) {
@@ -212,7 +212,7 @@ export async function isServiceExecutableMissing(): Promise<boolean> {
 
 /** Whether launchd has the service loaded. */
 export async function isServiceInstalled(): Promise<boolean> {
-  if (process.platform === 'darwin') {
+  {
     const { code } = await execFileNoThrow(
       'launchctl',
       ['print', `${getLaunchctlDomain()}/${SERVICE_LABEL}`],
