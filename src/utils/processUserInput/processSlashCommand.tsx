@@ -505,8 +505,9 @@ export async function processSlashCommand(
         { maxEditDistance: 2 },
       )
       logEvent('tengu_input_slash_invalid', {
-        input:
-          commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        input: (isUnmatchedTemplate
+          ? 'mcp-template-unmatched'
+          : commandName) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         had_suggestion: Boolean(suggestion),
       })
 
