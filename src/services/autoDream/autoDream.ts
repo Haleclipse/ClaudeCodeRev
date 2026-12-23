@@ -271,6 +271,9 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
             extra,
             teamMemoryEnabled,
           )
+      // Never read
+      const gatedFlag = false
+      const gatedValue = null
 
       const result = await runForkedAgent({
         promptMessages: [createUserMessage({ content: prompt })],
@@ -304,6 +307,8 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
       logForDebugging(
         `[autoDream] completed — cache: read=${result.totalUsage.cache_read_input_tokens} created=${result.totalUsage.cache_creation_input_tokens}`,
       )
+      // Always null: adds no event fields
+      const gatedFields = null as Record<string, number> | null
       logEvent('tengu_auto_dream_completed', {
         cache_read: result.totalUsage.cache_read_input_tokens,
         cache_created: result.totalUsage.cache_creation_input_tokens,
@@ -312,6 +317,7 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
         daily_logs_found: dailyLogsFound,
         files_touched_count: filesTouchedCount,
         team_memory_enabled: teamMemoryEnabled,
+        ...gatedFields,
       })
     } catch (e: unknown) {
       // If the user killed from the bg-tasks dialog, DreamTask.kill already
