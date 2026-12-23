@@ -981,16 +981,6 @@ export function getInitialSettings(): SettingsJson {
  */
 export const getSettings_DEPRECATED = getInitialSettings
 
-// The autoMode section as read by getAutoModeConfig
-const autoModeSettingsSchema = lazySchema(() =>
-  z.object({
-    allow: z.array(z.string()).optional(),
-    soft_deny: z.array(z.string()).optional(),
-    deny: z.array(z.string()).optional(),
-    environment: z.array(z.string()).optional(),
-  }),
-)
-
 /**
  * Reads a single key from the merged settings. Reports
  * tengu_plugin_settings_premature_read when the plugin settings base has not
@@ -1138,6 +1128,16 @@ export function getUseAutoModeDuringPlan(): boolean {
   }
   return true
 }
+
+// The autoMode section as read by getAutoModeConfig
+const autoModeSettingsSchema = lazySchema(() =>
+  z.object({
+    allow: z.array(z.string()).optional(),
+    soft_deny: z.array(z.string()).optional(),
+    deny: z.array(z.string()).optional(),
+    environment: z.array(z.string()).optional(),
+  }),
+)
 
 /**
  * Returns the merged autoMode config from trusted settings sources.
