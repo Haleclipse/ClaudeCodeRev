@@ -1,5 +1,6 @@
 import figures from 'figures'
 import React, { useCallback, useState } from 'react'
+import { getMainThreadAgentType } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { Box, color, Link, Text, useTheme } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
@@ -34,7 +35,13 @@ type SelectableItem =
 
 // Define scope order for display (constant, outside component)
 // 'dynamic' (built-in) is rendered separately at the end
-const SCOPE_ORDER: ConfigScope[] = ['project', 'local', 'user', 'enterprise']
+const SCOPE_ORDER: ConfigScope[] = [
+  'project',
+  'local',
+  'user',
+  'enterprise',
+  'agent',
+]
 
 // Get scope heading parts (label is bold, path is grey)
 function getScopeHeading(scope: ConfigScope): { label: string; path?: string } {
@@ -47,6 +54,13 @@ function getScopeHeading(scope: ConfigScope): { label: string; path?: string } {
       return { label: 'Local MCPs', path: describeMcpConfigFilePath(scope) }
     case 'enterprise':
       return { label: 'Enterprise MCPs' }
+    case 'agent': {
+      const agentType = getMainThreadAgentType()
+      return {
+        label: 'Active agent MCPs',
+        path: agentType ? `@${agentType} frontmatter` : 'agent frontmatter',
+      }
+    }
     case 'dynamic':
       return { label: 'Built-in MCPs', path: 'always available' }
     default:
@@ -81,6 +95,16 @@ export function MCPListPanel({
   onComplete,
 }: Props): React.ReactNode {
   const [selectedIndex, setSelectedIndex] = useState(0)
+
+  // Servers the main-thread agent contributed are listed under their own
+  // scope, so keep them out of the agent-only section.
+  const agentOnlyServers = React.useMemo(() => {
+    const listed = new Set(
+      servers.filter(s => s.scope === 'agent').map(s => s.name),
+    )
+    if (listed.size === 0) return agentServers
+    return agentServers.filter(s => !listed.has(s.name))
+  }, [servers, agentServers])
 
   // Non-claudeai servers grouped by scope
   const serversByScope = React.useMemo(() => {
@@ -122,7 +146,7 @@ export function MCPListPanel({
     for (const server of claudeAiServers) {
       items.push({ type: 'server', server })
     }
-    for (const agentServer of agentServers) {
+    for (const agentServer of agentOnlyServers) {
       items.push({ type: 'agent-server', agentServer })
     }
     // Dynamic (built-in) servers come last
@@ -130,7 +154,7 @@ export function MCPListPanel({
       items.push({ type: 'server', server })
     }
     return items
-  }, [serversByScope, claudeAiServers, agentServers, dynamicServers])
+  }, [serversByScope, claudeAiServers, agentOnlyServers, dynamicServers])
 
   const handleCancel = useCallback((): void => {
     onComplete('MCP dialog dismissed', {
@@ -181,11 +205,11 @@ export function MCPListPanel({
   const debugMode = isDebugMode()
   const hasFailedClients = servers.some(s => s.client.type === 'failed')
 
-  if (servers.length === 0 && agentServers.length === 0) {
+  if (servers.length === 0 && agentOnlyServers.length === 0) {
     return null
   }
 
-  const totalServers = servers.length + agentServers.length
+  const totalServers = servers.length + agentOnlyServers.length
 
   return (
     <Box flexDirection="column">
@@ -245,19 +269,19 @@ export function MCPListPanel({
           )}
 
           {/* Agent servers section - grouped by source agent */}
-          {agentServers.length > 0 && (
+          {agentOnlyServers.length > 0 && (
             <Box flexDirection="column" marginBottom={1}>
               <Box paddingLeft={2}>
                 <Text bold>Agent MCPs</Text>
               </Box>
               {/* Group servers by source agent */}
-              {uniq(agentServers.flatMap(s => s.sourceAgents)).map(
+              {uniq(agentOnlyServers.flatMap(s => s.sourceAgents)).map(
                 agentName => (
                   <Box key={agentName} flexDirection="column" marginTop={1}>
                     <Box paddingLeft={2}>
                       <Text dimColor>@{agentName}</Text>
                     </Box>
-                    {agentServers
+                    {agentOnlyServers
                       .filter(s => s.sourceAgents.includes(agentName))
                       .map(agentServer => {
                         const index = getAgentServerIndex(agentServer)

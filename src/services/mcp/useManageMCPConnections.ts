@@ -1040,6 +1040,7 @@ export function useManageMCPConnections(
         project: 0,
         user: 0,
         plugin: 0,
+        agent: 0,
         claudeai: 0,
       }
       // Ant-only: collect stdio command basenames to correlate with RSS/FPS
@@ -1052,6 +1053,7 @@ export function useManageMCPConnections(
         else if (serverConfig.scope === 'project') counts.project++
         else if (serverConfig.scope === 'local') counts.user++
         else if (serverConfig.scope === 'dynamic') counts.plugin++
+        else if (serverConfig.scope === 'agent') counts.agent++
         else if (serverConfig.scope === 'claudeai') counts.claudeai++
 
         if (

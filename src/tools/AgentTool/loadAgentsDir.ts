@@ -11,6 +11,7 @@ import {
 import {
   type McpServerConfig,
   McpServerConfigSchema,
+  type ScopedMcpServerConfig,
 } from '../../services/mcp/types.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { logForDebugging } from '../../utils/debug.js'
@@ -36,6 +37,10 @@ import {
   clearPluginAgentCache,
   loadPluginAgents,
 } from '../../utils/plugins/loadPluginAgents.js'
+import {
+  isRestrictedToPluginOnly,
+  isSourceAdminTrusted,
+} from '../../utils/settings/pluginOnlyPolicy.js'
 import { HooksSchema, type HooksSettings } from '../../utils/settings/types.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
@@ -66,6 +71,41 @@ const AgentMcpServerSpecSchema = lazySchema(() =>
     z.record(z.string(), McpServerConfigSchema()), // Inline as { name: config }
   ]),
 )
+
+/**
+ * Turn the inline MCP server specs of an agent definition into configs scoped
+ * to that agent. Name references point at servers that are configured
+ * elsewhere, so they are skipped.
+ */
+export function agentMcpSpecsToScopedConfigs(
+  agentDefinition: AgentDefinition,
+): Record<string, ScopedMcpServerConfig> {
+  if (!agentDefinition.mcpServers?.length) return {}
+  if (
+    isRestrictedToPluginOnly('mcp') &&
+    !isSourceAdminTrusted(agentDefinition.source)
+  ) {
+    logForDebugging(
+      `[Agent: ${agentDefinition.agentType}] Skipping frontmatter MCP servers: strictPluginOnlyCustomization locks MCP to plugin-only (agent source: ${agentDefinition.source})`,
+    )
+    return {}
+  }
+  const configs: Record<string, ScopedMcpServerConfig> = {}
+  for (const spec of agentDefinition.mcpServers) {
+    if (typeof spec === 'string') continue
+    const entries = Object.entries(spec)
+    if (entries.length !== 1) {
+      logForDebugging(
+        `[Agent: ${agentDefinition.agentType}] Invalid MCP server spec: expected exactly one key`,
+        { level: 'warn' },
+      )
+      continue
+    }
+    const [name, config] = entries[0]!
+    configs[name] = { ...config, scope: 'agent' }
+  }
+  return configs
+}
 
 // Zod schemas for JSON agent validation
 // Note: HooksSchema is lazy so the circular chain AppState -> loadAgentsDir -> settings/types
