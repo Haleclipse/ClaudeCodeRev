@@ -439,6 +439,8 @@ import {
   updateSessionActivity,
 } from '../utils/concurrentSessions.js'
 // Imported for its module initialization only.
+import '../tools/AgentTool/built-in/fleetViewDefaultAgent.js'
+// Imported for its module initialization only.
 import '../routines/loadRoutines.js'
 import {
   isInProcessTeammateTask,
