@@ -163,6 +163,35 @@ export function isFullscreenEnvEnabled(
 }
 
 /**
+ * Which step of isFullscreenEnvEnabled() decides the renderer (same order,
+ * without caching the gate value). Reported in telemetry.
+ */
+export function getFullscreenEntryPath(
+  state: FullscreenState = defaultState,
+):
+  | 'env_off'
+  | 'env_on'
+  | 'tmux_cc_auto_off'
+  | 'settings_on'
+  | 'settings_off'
+  | 'gb_on'
+  | 'gb_off' {
+  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_off'
+  if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return 'env_on'
+  if (isTmuxControlMode(state)) return 'tmux_cc_auto_off'
+  switch (getInitialSettings().tui) {
+    case 'fullscreen':
+      return 'settings_on'
+    case 'default':
+      return 'settings_off'
+  }
+  return (state.gbGateCached ??
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_pewter_brook', false))
+    ? 'gb_on'
+    : 'gb_off'
+}
+
+/**
  * Explicit CLAUDE_CODE_NO_FLICKER setting ('on' / 'off'), or undefined when
  * unset. Reported in tengu_init.
  */
