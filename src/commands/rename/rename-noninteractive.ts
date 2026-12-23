@@ -8,5 +8,6 @@ export async function call(
   args: string,
   context: LocalJSXCommandContext,
 ): Promise<LocalCommandResult> {
-  return { type: 'text', value: await performRename(args, context) }
+  const { message } = await performRename(args, context)
+  return { type: 'text', value: message }
 }

@@ -1,14 +1,62 @@
+import type { UUID } from 'crypto'
+import { type FSWatcher, watch } from 'fs'
 import { useEffect } from 'react'
+import { getIsRemoteMode, getSessionId } from '../bootstrap/state.js'
+import { getJobDir, readJobState } from '../jobs/state.js'
+import { updateSessionName } from '../utils/concurrentSessions.js'
+import { logForDebugging } from '../utils/debug.js'
+import {
+  getCurrentSessionAgentName,
+  saveAgentName,
+  saveCustomTitle,
+} from '../utils/sessionStorage.js'
 import { setUnusedSlot } from '../utils/unusedSlot.js'
 
-// Gate skeleton: the effect bodies do nothing in this build.
-export function useBgSessionStateFile(): void {
+/**
+ * Takes over a new name written to this session's background job
+ * (jobs/<id>/state.json) as the agent name and session title.
+ */
+export function useBgSessionStateFile(
+  onRename?: (name: string) => void,
+): void {
   useEffect(() => {
-    return
-  }, [])
+    if (getIsRemoteMode()) return
+    const sessionId = getSessionId() as UUID
+    const jobDir = getJobDir(sessionId.slice(0, 8))
+    let watcher: FSWatcher | undefined
+    const syncName = async () => {
+      const state = await readJobState(jobDir)
+      if (!state || state.sessionId !== sessionId || !state.name) return
+      if (state.name === getCurrentSessionAgentName()) return
+      void saveAgentName(sessionId, state.name)
+      void saveCustomTitle(sessionId, state.name)
+      onRename?.(state.name)
+    }
+    try {
+      watcher = watch(jobDir, (_event, filename) => {
+        if (filename && filename !== 'state.json') return
+        void syncName()
+      })
+      watcher.unref()
+    } catch (error) {
+      logForDebugging(`[jobStateNameSync] watch skipped: ${error}`)
+      return
+    }
+    void syncName()
+    return () => watcher?.close()
+  }, [onRename])
+
+  // The registered callback has no visible reader in this build
   useEffect(() => {
-    return
-    // Unreachable in this build; the reference keeps the slot module bundled.
-    setUnusedSlot(null)
-  }, [])
+    if (getIsRemoteMode()) return
+    setUnusedSlot((name: string) => {
+      if (!name || name === getCurrentSessionAgentName()) return
+      const sessionId = getSessionId() as UUID
+      void saveAgentName(sessionId, name)
+      void saveCustomTitle(sessionId, name)
+      void updateSessionName(name)
+      onRename?.(name)
+    })
+    return () => setUnusedSlot(null)
+  }, [onRename])
 }

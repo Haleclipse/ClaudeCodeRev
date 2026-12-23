@@ -4,15 +4,18 @@ import {
   getBridgeBaseUrlOverride,
   getBridgeTokenOverride,
 } from '../../bridge/bridgeConfig.js'
-// Side-effect import; no visible usage in this build.
-import '../../jobs/state.js'
+import { renameJobForSession } from '../../jobs/state.js'
 import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type {
   LocalJSXCommandContext,
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
-import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
+import { updateSessionName } from '../../utils/concurrentSessions.js'
+import {
+  getMessagesAfterCompactBoundary,
+  wrapInSystemReminder,
+} from '../../utils/messages.js'
 import {
   getTranscriptPath,
   saveAgentName,
@@ -21,13 +24,23 @@ import {
 import { isTeammate } from '../../utils/teammate.js'
 import { generateSessionName } from './generateSessionName.js'
 
+/** Tells the model the name the user gave this session. */
+export function renameSystemReminder(name: string): string {
+  return wrapInSystemReminder(
+    `The user named this session "${name}". This may indicate the session's focus or intent.`,
+  )
+}
+
 export async function performRename(
   args: string,
   context: ToolUseContext & LocalJSXCommandContext,
-): Promise<string> {
+): Promise<{ message: string; newName?: string }> {
   // Prevent teammates from renaming - their names are set by team leader
   if (isTeammate()) {
-    return 'Cannot rename: This session is a swarm teammate. Teammate names are set by the team leader.'
+    return {
+      message:
+        'Cannot rename: This session is a swarm teammate. Teammate names are set by the team leader.',
+    }
   }
 
   let newName: string
@@ -37,7 +50,10 @@ export async function performRename(
       context.abortController.signal,
     )
     if (!generated) {
-      return 'Could not generate a name: no conversation context yet. Usage: /rename <name>'
+      return {
+        message:
+          'Could not generate a name: no conversation context yet. Usage: /rename <name>',
+      }
     }
     newName = generated
   } else {
@@ -85,7 +101,11 @@ export async function performRename(
     )
   }
 
-  return `Session renamed to: ${newName}`
+  // Keep the background job and session registry names in step
+  await renameJobForSession(sessionId, newName)
+  await updateSessionName(newName)
+
+  return { message: `Session renamed to: ${newName}`, newName }
 }
 
 export async function call(
@@ -93,7 +113,10 @@ export async function call(
   context: ToolUseContext & LocalJSXCommandContext,
   args: string,
 ): Promise<null> {
-  const message = await performRename(args, context)
-  onDone(message, { display: 'system' })
+  const { message, newName } = await performRename(args, context)
+  onDone(message, {
+    display: 'system',
+    metaMessages: newName ? [renameSystemReminder(newName)] : undefined,
+  })
   return null
 }
