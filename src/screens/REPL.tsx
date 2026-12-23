@@ -2708,7 +2708,7 @@ export function REPL({
         if (entrypoint !== 'fork') {
           isolationLatchRef.current.current = restoreIsolationLatch(
             messages,
-            localTools,
+            combinedInitialTools,
           )
         }
 
@@ -2924,7 +2924,7 @@ export function REPL({
       maybeOfferResumeSummary(initialMessages)
       isolationLatchRef.current.current = restoreIsolationLatch(
         initialMessages,
-        localTools,
+        combinedInitialTools,
       )
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
