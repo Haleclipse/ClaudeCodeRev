@@ -192,7 +192,7 @@ import {
 } from './bootstrap/state.js'
 import { runLifecycleHooks } from './utils/startup/lifecycleHooks.js'
 import {
-  filterCommandsForRemoteMode,
+  filterCommandsForThinClient,
   filterNonInteractiveCommands,
   getCommands,
 } from './commands.js'
@@ -4439,7 +4439,7 @@ async function run(): Promise<CommanderCommand> {
           replBridgeEnabled: false,
         }
 
-        const remoteCommands = filterCommandsForRemoteMode(commands)
+        const remoteCommands = filterCommandsForThinClient(commands)
         await launchRepl(
           root,
           { getFpsMetrics, stats, initialState: assistantInitialState },
@@ -4708,7 +4708,7 @@ async function run(): Promise<CommanderCommand> {
 
           // Pre-filter commands to only include remote-safe ones.
           // CCR's init response may further refine the list (via handleRemoteInit in REPL).
-          const remoteCommands = filterCommandsForRemoteMode(commands)
+          const remoteCommands = filterCommandsForThinClient(commands)
           await launchRepl(
             root,
             { getFpsMetrics, stats, initialState: remoteInitialState },
