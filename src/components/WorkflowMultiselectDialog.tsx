@@ -1,6 +1,5 @@
 import React, { useCallback, useState } from 'react'
 import type { Workflow } from '../commands/install-github-app/types.js'
-import type { ExitState } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Link, Text } from '../ink.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { SelectMulti } from './CustomSelect/SelectMulti.js'
@@ -29,28 +28,23 @@ const WORKFLOWS: WorkflowOption[] = [
   },
 ]
 
-function renderInputGuide(exitState: ExitState): React.ReactNode {
-  if (exitState.pending) {
-    return <Text>Press {exitState.keyName} again to exit</Text>
-  }
-  return (
-    <Byline>
-      <KeyboardShortcutHint
-        chord={['up', 'down']}
-        format={{ arrowSep: '' }}
-        action="navigate"
-      />
-      <KeyboardShortcutHint chord="space" action="toggle" />
-      <KeyboardShortcutHint chord="enter" action="confirm" />
-      <ConfigurableShortcutHint
-        action="confirm:no"
-        context="Confirmation"
-        fallback="Esc"
-        description="cancel"
-      />
-    </Byline>
-  )
-}
+const inputGuide = (
+  <Byline>
+    <KeyboardShortcutHint
+      chord={['up', 'down']}
+      format={{ arrowSep: '' }}
+      action="navigate"
+    />
+    <KeyboardShortcutHint chord="space" action="toggle" />
+    <KeyboardShortcutHint chord="enter" action="confirm" />
+    <ConfigurableShortcutHint
+      action="confirm:no"
+      context="Confirmation"
+      fallback="Esc"
+      description="cancel"
+    />
+  </Byline>
+)
 
 export function WorkflowMultiselectDialog({
   onSubmit,
@@ -84,7 +78,7 @@ export function WorkflowMultiselectDialog({
       title="Select GitHub workflows to install"
       subtitle="We'll create a workflow file in your repository for each one you select."
       onCancel={handleCancel}
-      inputGuide={renderInputGuide}
+      inputGuide={inputGuide}
     >
       <Box>
         <Text dimColor>
