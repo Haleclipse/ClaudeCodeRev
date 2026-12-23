@@ -101,7 +101,8 @@ export async function getUnseenTeamArtifacts(): Promise<TeamArtifact[]> {
 }
 
 export async function markTeamArtifactsSeen(): Promise<void> {
-  const paths = (await getRecentTeamArtifacts()).map(artifact => artifact.path)
+  const artifacts = await getRecentTeamArtifacts()
+  const paths = artifacts.map(artifact => artifact.path)
   const current = new Set(paths)
   saveCurrentProjectConfig(config => {
     const previous = config.seenTeamArtifactPaths ?? []
@@ -136,8 +137,9 @@ export function getTeamTipAnalytics(
   name: string,
 ): { via_team_tip?: boolean } {
   if (source !== 'projectSettings') return {}
+  const seenPaths = getCurrentProjectConfig().seenTeamArtifactPaths ?? []
   return {
-    via_team_tip: (getCurrentProjectConfig().seenTeamArtifactPaths ?? []).some(
+    via_team_tip: seenPaths.some(
       path => parseTeamArtifactPath(path)?.name === name,
     ),
   }
