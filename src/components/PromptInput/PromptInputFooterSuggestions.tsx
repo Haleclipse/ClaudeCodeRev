@@ -8,6 +8,7 @@ import {
   truncatePathMiddle,
   truncateStartToWidth,
   truncateToWidth,
+  truncateToWidthNoEllipsis,
 } from '../../utils/format.js'
 import type { Theme } from '../../utils/theme.js'
 import { EmptyState } from '../design-system/EmptyState.js'
@@ -21,6 +22,8 @@ export type SuggestionItem = {
   color?: keyof Theme
   /** The alias the typed text matched, for command suggestions. */
   matchedAlias?: string
+  /** The typed text, whose characters are highlighted in the row. */
+  query?: string
 }
 
 export type SuggestionType =
@@ -48,6 +51,76 @@ function getIcon(itemId: string): string {
 }
 
 /**
+ * The [start, end) ranges of `text` that match `query` (lowercase): the first
+ * substring match, else the characters of `query` found in order. Empty when
+ * a character is missing.
+ */
+function findMatchRanges(text: string, query: string): [number, number][] {
+  const lowerText = text.toLowerCase()
+  if (lowerText.length !== text.length) return []
+
+  const index = lowerText.indexOf(query)
+  if (index !== -1) return [[index, index + query.length]]
+
+  const ranges: [number, number][] = []
+  let from = 0
+  for (const char of query) {
+    const at = lowerText.indexOf(char, from)
+    if (at === -1) return []
+    const last = ranges.at(-1)
+    if (last && last[1] === at) last[1] = at + 1
+    else ranges.push([at, at + 1])
+    from = at + 1
+  }
+  return ranges
+}
+
+/** `text` with the characters matching `query` in the suggestion color. */
+function HighlightedText({
+  text,
+  query,
+  color,
+  dimColor,
+}: {
+  text: string
+  query: string | undefined
+  color: keyof Theme | undefined
+  dimColor: boolean
+}): ReactNode {
+  const ranges = query ? findMatchRanges(text, query) : []
+  if (ranges.length === 0) {
+    return (
+      <Text color={color} dimColor={dimColor}>
+        {text}
+      </Text>
+    )
+  }
+
+  const parts: ReactNode[] = []
+  const addPart = (start: number, end: number, isMatch: boolean) => {
+    if (start >= end) return
+    parts.push(
+      <Text
+        key={start}
+        color={isMatch ? 'suggestion' : color}
+        bold={isMatch}
+        dimColor={!isMatch && dimColor}
+      >
+        {text.slice(start, end)}
+      </Text>,
+    )
+  }
+  let position = 0
+  for (const [start, end] of ranges) {
+    addPart(position, start, false)
+    addPart(start, end, true)
+    position = end
+  }
+  addPart(position, text.length, false)
+  return <>{parts}</>
+}
+
+/**
  * Check if an item is a unified suggestion type (file, mcp-resource,
  * mcp-template, or agent)
  */
@@ -64,10 +137,13 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
   item,
   maxColumnWidth,
   isSelected,
+  allowWrap = true,
 }: {
   item: SuggestionItem
   maxColumnWidth?: number
   isSelected: boolean
+  /** Whether a long command description may continue on a second row. */
+  allowWrap?: boolean
 }): ReactNode {
   const columns = useTerminalSize().columns
   const isUnified = isUnifiedSuggestion(item.id)
@@ -157,9 +233,9 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
   if (stringWidth(displayText) > displayTextWidth - 2) {
     displayText = truncateToWidth(displayText, displayTextWidth - 2)
   }
-  const paddedDisplayText =
-    displayText +
-    ' '.repeat(Math.max(0, displayTextWidth - stringWidth(displayText)))
+  const namePadding = ' '.repeat(
+    Math.max(0, displayTextWidth - stringWidth(displayText)),
+  )
 
   const tagText = item.tag ? `[${item.tag}] ` : ''
   const tagWidth = stringWidth(tagText)
@@ -170,24 +246,56 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
   // Skill descriptions can contain newlines (e.g. /claude-api's "TRIGGER
   // when:" block). A multi-line row grows the overlay past minHeight; when
   // the filter narrows past that skill, the overlay shrinks and leaves
-  // ghost rows. Flatten to one line before truncating.
-  const truncatedDescription = item.description
-    ? truncateToWidth(item.description.replace(/\s+/g, ' '), descriptionWidth)
+  // ghost rows. Flatten to one line before splitting or truncating.
+  const description = item.description
+    ? item.description.replace(/\s+/g, ' ').trim()
     : ''
+  const [firstLine, secondLine] = allowWrap
+    ? splitDescription(description, descriptionWidth)
+    : [truncateToWidth(description, descriptionWidth), '']
+  const descriptionColor = isSelected ? 'suggestion' : undefined
 
-  return (
+  const firstRow = (
     <Text wrap="truncate">
+      <HighlightedText
+        text={displayText}
+        query={item.query}
+        color={textColor}
+        dimColor={shouldDim}
+      />
       <Text color={textColor} dimColor={shouldDim}>
-        {paddedDisplayText}
+        {namePadding}
       </Text>
       {tagText ? <Text dimColor>{tagText}</Text> : null}
-      <Text
-        color={isSelected ? 'suggestion' : undefined}
+      <HighlightedText
+        text={firstLine}
+        query={item.query}
+        color={descriptionColor}
         dimColor={!isSelected}
-      >
-        {truncatedDescription}
-      </Text>
+      />
     </Text>
+  )
+  if (!secondLine) return firstRow
+
+  // The second row is indented to where the description starts
+  const indent = displayTextWidth + tagWidth
+  const descriptionRest = truncateToWidth(
+    secondLine,
+    Math.max(0, columns - indent - 4),
+  )
+  return (
+    <Box flexDirection="column">
+      {firstRow}
+      <Text wrap="truncate">
+        {' '.repeat(indent)}
+        <HighlightedText
+          text={descriptionRest}
+          query={item.query}
+          color={descriptionColor}
+          dimColor={!isSelected}
+        />
+      </Text>
+    </Box>
   )
 })
 
@@ -215,18 +323,18 @@ export function PromptInputFooterSuggestions({
   overlay,
   noPad,
 }: Props): ReactNode {
-  const { rows } = useTerminalSize()
-  // Maximum number of suggestions to show at once (leaving space for prompt).
+  const { rows, columns } = useTerminalSize()
+  // Maximum number of rows to show at once (leaving space for prompt).
   // Overlay mode (fullscreen) uses a fixed 5 — the floating box sits over
   // the ScrollBox, so terminal height isn't the constraint.
-  const maxVisibleItems = overlay
+  const rowBudget = overlay
     ? OVERLAY_MAX_ITEMS
     : Math.min(6, Math.max(1, rows - 3))
 
   // No suggestions to display
   if (suggestions.length === 0) {
     if (!emptyMessage) return null
-    const emptyPaddingRows = noPad ? 0 : Math.max(0, maxVisibleItems - 1)
+    const emptyPaddingRows = noPad ? 0 : Math.max(0, rowBudget - 1)
     return (
       <Box
         flexDirection="column"
@@ -245,21 +353,54 @@ export function PromptInputFooterSuggestions({
     maxColumnWidthProp ??
     Math.max(...suggestions.map(item => stringWidth(item.displayText))) + 5
 
-  // Calculate visible items range based on selected index
-  const startIndex = Math.max(
-    0,
-    Math.min(
-      selectedSuggestion - Math.floor(maxVisibleItems / 2),
-      suggestions.length - maxVisibleItems,
-    ),
+  // Window the list by rows: a command suggestion with a long description
+  // takes two
+  const allowWrap = rowBudget >= 2
+  const rowCounts = suggestions.map(item =>
+    allowWrap ? getSuggestionRowCount(item, columns, maxColumnWidth) : 1,
   )
-  const endIndex = Math.min(startIndex + maxVisibleItems, suggestions.length)
+  const selectedIndex = Math.max(
+    0,
+    Math.min(selectedSuggestion, suggestions.length - 1),
+  )
+  let startIndex = selectedIndex
+  let endIndex = selectedIndex + 1
+  let usedRows = rowCounts[selectedIndex] ?? 1
+  let rowsAbove = 0
+  const halfRows = Math.floor(rowBudget / 2)
+  // Fill up to half the window above the selection, then below it, then
+  // whatever is left above
+  while (
+    startIndex > 0 &&
+    usedRows < rowBudget &&
+    rowsAbove + (rowCounts[startIndex - 1] ?? 1) <= halfRows
+  ) {
+    startIndex--
+    rowsAbove = rowsAbove + (rowCounts[startIndex] ?? 1)
+  }
+  usedRows = usedRows + rowsAbove
+  while (
+    endIndex < suggestions.length &&
+    usedRows + (rowCounts[endIndex] ?? 1) <= rowBudget
+  ) {
+    usedRows = usedRows + (rowCounts[endIndex] ?? 1)
+    endIndex++
+  }
+  while (
+    startIndex > 0 &&
+    usedRows + (rowCounts[startIndex - 1] ?? 1) <= rowBudget
+  ) {
+    startIndex--
+    usedRows = usedRows + (rowCounts[startIndex] ?? 1)
+  }
+
   const visibleItems = suggestions.slice(startIndex, endIndex)
-  // Pad with blank rows so the suggestion area always spans maxVisibleItems
-  // rows, whatever the number of matches (unless noPad)
-  const paddingRows = noPad
-    ? 0
-    : Math.max(0, maxVisibleItems - visibleItems.length)
+  const showsAll = startIndex === 0 && endIndex === suggestions.length
+  // Pad with blank rows so the suggestion area always spans rowBudget
+  // rows, whatever the number of matches (unless noPad and all of them are
+  // shown)
+  const paddingRows =
+    noPad && showsAll ? 0 : Math.max(0, rowBudget - usedRows)
 
   // In non-overlay (inline) mode, justifyContent keeps suggestions
   // anchored to the bottom (near the prompt). In overlay mode we omit
@@ -267,7 +408,7 @@ export function PromptInputFooterSuggestions({
   // bottom='100%', so its y is clamped to 0 by the renderer when it
   // would go negative. Adding minHeight + flex-end would create empty
   // padding rows that shift the visible items down into the prompt area
-  // when the list has fewer items than maxVisibleItems.
+  // when the list takes fewer rows than rowBudget.
   return (
     <Box
       flexDirection="column"
@@ -279,6 +420,7 @@ export function PromptInputFooterSuggestions({
           item={item}
           maxColumnWidth={maxColumnWidth}
           isSelected={item.id === suggestions[selectedSuggestion]?.id}
+          allowWrap={allowWrap}
         />
       ))}
       {Array.from({ length: paddingRows }, (_, i) => (
@@ -286,6 +428,37 @@ export function PromptInputFooterSuggestions({
       ))}
     </Box>
   )
+}
+
+/** Rows the item takes when command descriptions may wrap. */
+function getSuggestionRowCount(
+  item: SuggestionItem,
+  columns: number,
+  maxColumnWidth: number,
+): number {
+  if (isUnifiedSuggestion(item.id) || !item.description) return 1
+  const nameWidth = Math.min(maxColumnWidth, Math.floor(columns * 0.4))
+  const tagWidth = item.tag ? stringWidth(`[${item.tag}] `) : 0
+  const descriptionWidth = Math.max(0, columns - nameWidth - tagWidth - 4)
+  if (descriptionWidth <= 0) return 1
+  const description = item.description.replace(/\s+/g, ' ').trim()
+  return stringWidth(description) > descriptionWidth ? 2 : 1
+}
+
+/**
+ * Splits `text` into what fits in `width` and the rest, breaking at a space
+ * when there is one.
+ */
+function splitDescription(text: string, width: number): [string, string] {
+  if (width <= 0 || stringWidth(text) <= width) return [text, '']
+  const head = truncateToWidthNoEllipsis(text, width)
+  const rest = text.slice(head.length)
+  if (rest.startsWith(' ')) return [head, rest.trimStart()]
+  const lastSpace = head.lastIndexOf(' ')
+  if (lastSpace > 0) {
+    return [head.slice(0, lastSpace), text.slice(lastSpace + 1)]
+  }
+  return [head, rest]
 }
 
 export default memo(PromptInputFooterSuggestions)
