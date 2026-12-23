@@ -412,8 +412,13 @@ export type AppState = DeepImmutable<{
   }
   speculation: SpeculationState
   speculationSessionTimeSavedMs: number
-  // Latest post-turn summary
-  postTurnSummary?: { status_detail: string }
+  // Summary of the last completed turn, from the job classifier; null once a
+  // new turn starts
+  postTurnSummary?: {
+    status_category: 'blocked' | 'review_ready'
+    status_detail: string
+    needs_action: string
+  } | null
   // Auth version - incremented on login/logout to trigger re-fetching of auth-dependent data
   authVersion: number
   // Initial message to process (from CLI args or plan mode exit)
@@ -456,7 +461,7 @@ export type AppState = DeepImmutable<{
   advisorModel?: string
   // Effort value
   effortValue?: EffortValue
-  // Auto-compact window (tokens) from settings. Undefined =
+  // Auto-compact window (tokens) from settings / /autocompact. Undefined =
   // model context window. CLAUDE_CODE_AUTO_COMPACT_WINDOW still wins.
   autoCompactWindow?: number
   // Set synchronously in launchUltraplan before the detached flow starts.
