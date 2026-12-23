@@ -9,6 +9,7 @@ import sumBy from 'lodash-es/sumBy.js'
 import { cwd } from 'process'
 import type { HookEvent, ModelUsage } from 'src/entrypoints/agentSdkTypes.js'
 import type { ActiveRemoteSessionHandle } from 'src/remote/remoteSessionHandle.js'
+import type { MCPServerConnection } from 'src/services/mcp/types.js'
 import type { AgentColorName } from 'src/tools/AgentTool/agentColorManager.js'
 import type { HookCallbackMatcher } from 'src/types/hooks.js'
 // Indirection for browser-sdk build (package.json "browser" field swaps
@@ -1515,6 +1516,20 @@ export function setInitJsonSchema(schema: Record<string, unknown>): void {
 
 export function getInitJsonSchema(): Record<string, unknown> | null {
   return STATE.initJsonSchema
+}
+
+// Connected MCP clients of the running session, for callers without an MCP
+// context (mcp_tool hooks)
+let mcpClientsAccessor: (() => MCPServerConnection[]) | undefined
+
+export function setMcpClientsAccessor(
+  accessor: (() => MCPServerConnection[]) | undefined,
+): void {
+  mcpClientsAccessor = accessor
+}
+
+export function getMcpClientsFromAccessor(): MCPServerConnection[] | undefined {
+  return mcpClientsAccessor?.()
 }
 
 export function registerHookCallbacks(
