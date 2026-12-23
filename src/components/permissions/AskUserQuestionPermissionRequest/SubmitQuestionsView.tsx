@@ -3,7 +3,7 @@ import React from 'react'
 import { Box, Text } from '../../../ink.js'
 import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import type { PermissionDecision } from '../../../utils/permissions/PermissionResult.js'
-import { Select } from '../../CustomSelect/index.js'
+import { ConfirmSelect } from '../../design-system/ConfirmSelect.js'
 import { Divider } from '../../design-system/Divider.js'
 import { StatusRow } from '../../design-system/StatusRow.js'
 import { PermissionRequestTitle } from '../PermissionRequestTitle.js'
@@ -83,16 +83,10 @@ export function SubmitQuestionsView({
           />
           <Text color="inactive">Ready to submit your answers?</Text>
           <Box marginTop={1}>
-            <Select
-              options={[
-                {
-                  type: 'text' as const,
-                  label: 'Submit answers',
-                  value: 'submit',
-                },
-                { type: 'text' as const, label: 'Cancel', value: 'cancel' },
-              ]}
-              onChange={value => onFinalResponse(value as 'submit' | 'cancel')}
+            <ConfirmSelect
+              confirmLabel="Submit answers"
+              cancelLabel="Cancel"
+              onConfirm={() => onFinalResponse('submit')}
               onCancel={() => onFinalResponse('cancel')}
             />
           </Box>

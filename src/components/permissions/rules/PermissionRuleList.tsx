@@ -34,8 +34,10 @@ import {
 } from '../../../utils/permissions/permissions.js'
 import type { UnreachableRule } from '../../../utils/permissions/shadowedRuleDetection.js'
 import { jsonStringify } from '../../../utils/slowOperations.js'
+import { ConfirmSelect } from '../../design-system/ConfirmSelect.js'
 import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
 import { Pane } from '../../design-system/Pane.js'
+import { RoundedBox } from '../../design-system/RoundedBox.js'
 import {
   Tab,
   Tabs,
@@ -115,24 +117,14 @@ function RuleDetails({
   if (rule.source === 'policySettings') {
     return (
       <>
-        <Box
-          flexDirection="column"
-          gap={1}
-          borderStyle="round"
-          paddingLeft={1}
-          paddingRight={1}
-          borderColor="permission"
-        >
-          <Text bold color="permission">
-            Rule details
-          </Text>
+        <RoundedBox color="permission" title="Rule details">
           {ruleDescription}
           <Text italic>
             This rule is configured by managed settings and cannot be modified.
             {'\n'}
             Contact your system administrator for more information.
           </Text>
-        </Box>
+        </RoundedBox>
         {footer}
       </>
     )
@@ -153,14 +145,7 @@ function RuleDetails({
         </Text>
         {ruleDescription}
         <Text>Are you sure you want to delete this permission rule?</Text>
-        <Select
-          onChange={_ => (_ === 'yes' ? onDelete() : onCancel())}
-          onCancel={onCancel}
-          options={[
-            { label: 'Yes', value: 'yes' },
-            { label: 'No', value: 'no' },
-          ]}
-        />
+        <ConfirmSelect onConfirm={onDelete} onCancel={onCancel} />
       </Box>
       {footer}
     </>

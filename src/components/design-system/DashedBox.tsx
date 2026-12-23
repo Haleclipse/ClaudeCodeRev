@@ -22,6 +22,7 @@ export function DashedBox({
       borderLeft={false}
       borderRight={false}
       flexDirection="column"
+      // Necessary for Windows Terminal to render properly
       overflow="hidden"
       paddingX={paddingX}
       marginTop={marginTop}

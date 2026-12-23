@@ -86,6 +86,7 @@ import {
 } from '../../../utils/sessionStorage.js'
 import { isUltraplanEnabled } from '../../../utils/ultraplan/config.js'
 import { type OptionWithDescription, Select } from '../../CustomSelect/index.js'
+import { DashedBox } from '../../design-system/DashedBox.js'
 import { StatusIcon } from '../../design-system/StatusIcon.js'
 import { Markdown } from '../../Markdown.js'
 import { PermissionDialog } from '../PermissionDialog.js'
@@ -884,19 +885,9 @@ export function ExitPlanModePermissionRequest({
           <Box paddingX={1} flexDirection="column">
             <Text>Here is Claude&apos;s plan:</Text>
           </Box>
-          <Box
-            borderColor="subtle"
-            borderStyle="dashed"
-            flexDirection="column"
-            borderLeft={false}
-            borderRight={false}
-            paddingX={1}
-            marginBottom={1}
-            // Necessary for Windows Terminal to render properly
-            overflow="hidden"
-          >
+          <DashedBox marginBottom={1}>
             <Markdown>{currentPlan}</Markdown>
-          </Box>
+          </DashedBox>
           <Box flexDirection="column" paddingX={1}>
             <PermissionRuleExplanation
               permissionResult={toolUseConfirm.permissionResult}

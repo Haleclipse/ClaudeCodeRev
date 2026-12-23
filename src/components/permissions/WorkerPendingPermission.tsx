@@ -5,6 +5,7 @@ import {
   getTeammateColor,
   getTeamName,
 } from '../../utils/teammate.js'
+import { RoundedBox } from '../design-system/RoundedBox.js'
 import { Spinner } from '../Spinner.js'
 import { WorkerBadge } from './WorkerBadge.js'
 
@@ -26,45 +27,42 @@ export function WorkerPendingPermission({
   const agentColor = getTeammateColor()
 
   return (
-    <Box
-      flexDirection="column"
-      borderStyle="round"
-      borderColor="warning"
-      paddingX={1}
+    <RoundedBox
+      color="warning"
+      title={
+        <>
+          <Spinner />
+          <Text> Waiting for team lead approval</Text>
+        </>
+      }
     >
-      <Box marginBottom={1}>
-        <Spinner />
-        <Text color="warning" bold>
-          {' '}
-          Waiting for team lead approval
-        </Text>
-      </Box>
+      <Box flexDirection="column">
+        {agentName && agentColor && (
+          <Box marginBottom={1}>
+            <WorkerBadge name={agentName} color={agentColor} />
+          </Box>
+        )}
 
-      {agentName && agentColor && (
-        <Box marginBottom={1}>
-          <WorkerBadge name={agentName} color={agentColor} />
+        <Box>
+          <Text dimColor>Tool: </Text>
+          <Text>{toolName}</Text>
         </Box>
-      )}
 
-      <Box>
-        <Text dimColor>Tool: </Text>
-        <Text>{toolName}</Text>
-      </Box>
-
-      <Box>
-        <Text dimColor>Action: </Text>
-        <Text>{description}</Text>
-      </Box>
-
-      {teamName && (
-        <Box marginTop={1}>
-          <Text dimColor>
-            Permission request sent to team {'"'}
-            {teamName}
-            {'"'} leader
-          </Text>
+        <Box>
+          <Text dimColor>Action: </Text>
+          <Text>{description}</Text>
         </Box>
-      )}
-    </Box>
+
+        {teamName && (
+          <Box marginTop={1}>
+            <Text dimColor>
+              Permission request sent to team {'"'}
+              {teamName}
+              {'"'} leader
+            </Text>
+          </Box>
+        )}
+      </Box>
+    </RoundedBox>
   )
 }

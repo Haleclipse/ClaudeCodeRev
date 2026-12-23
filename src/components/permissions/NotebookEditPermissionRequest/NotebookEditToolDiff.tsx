@@ -13,6 +13,7 @@ import { getFsImplementation } from '../../../utils/fsOperations.js'
 import { safeParseJSON } from '../../../utils/json.js'
 import { parseCellId } from '../../../utils/notebook.js'
 import { firstLineOf } from '../../../utils/stringUtils.js'
+import { RoundedBox } from '../../design-system/RoundedBox.js'
 import { HighlightedCode } from '../../HighlightedCode.js'
 import { StructuredDiff } from '../../StructuredDiff.js'
 
@@ -121,7 +122,7 @@ function NotebookEditToolDiffInner({
 
   return (
     <Box flexDirection="column">
-      <Box borderStyle="round" flexDirection="column" paddingX={1}>
+      <RoundedBox>
         <Box paddingBottom={1} flexDirection="column">
           <Text bold>
             {verbose ? notebook_path : relative(getCwd(), notebook_path)}
@@ -167,7 +168,7 @@ function NotebookEditToolDiffInner({
             filePath={cell_type === 'markdown' ? 'file.md' : notebook_path}
           />
         )}
-      </Box>
+      </RoundedBox>
     </Box>
   )
 }

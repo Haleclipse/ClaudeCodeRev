@@ -1,9 +1,9 @@
 import * as React from 'react'
 import { useCallback } from 'react'
-import { Select } from '../../../components/CustomSelect/select.js'
 import { Box, Text } from '../../../ink.js'
 import type { ToolPermissionContext } from '../../../Tool.js'
 import { applyPermissionUpdate } from '../../../utils/permissions/PermissionUpdate.js'
+import { ConfirmSelect } from '../../design-system/ConfirmSelect.js'
 import { Dialog } from '../../design-system/Dialog.js'
 
 type Props = {
@@ -32,17 +32,6 @@ export function RemoveWorkspaceDirectory({
     onRemove()
   }, [directoryPath, permissionContext, setPermissionContext, onRemove])
 
-  const handleSelect = useCallback(
-    (value: string) => {
-      if (value === 'yes') {
-        handleRemove()
-      } else {
-        onCancel()
-      }
-    },
-    [handleRemove, onCancel],
-  )
-
   return (
     <Dialog
       title="Remove directory from workspace?"
@@ -55,14 +44,7 @@ export function RemoveWorkspaceDirectory({
       <Text>
         Claude Code will no longer have access to files in this directory.
       </Text>
-      <Select
-        onChange={handleSelect}
-        onCancel={onCancel}
-        options={[
-          { label: 'Yes', value: 'yes' },
-          { label: 'No', value: 'no' },
-        ]}
-      />
+      <ConfirmSelect onConfirm={handleRemove} onCancel={onCancel} />
     </Dialog>
   )
 }

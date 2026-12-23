@@ -16,6 +16,7 @@ import { ConfigurableShortcutHint } from '../../ConfigurableShortcutHint.js'
 import { Select } from '../../CustomSelect/select.js'
 import { Byline } from '../../design-system/Byline.js'
 import { Dialog } from '../../design-system/Dialog.js'
+import { ErrorText } from '../../design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../design-system/KeyboardShortcutHint.js'
 import {
   PromptInputFooterSuggestions,
@@ -105,7 +106,7 @@ function DirectoryInput({
           />
         </Box>
       )}
-      {error && <Text color="error">{error}</Text>}
+      <ErrorText error={error} />
     </Box>
   )
 }
