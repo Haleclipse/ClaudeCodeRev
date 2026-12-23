@@ -37,6 +37,8 @@ import { getPlanSlugIfExists, getPlansDirectory } from '../plans.js'
 import { getPlatform } from '../platform.js'
 import { getProjectDir } from '../sessionStorage.js'
 import { SETTING_SOURCES } from '../settings/constants.js'
+import { WSL_MANAGED_SETTINGS_DIR } from '../settings/mdm/constants.js'
+import { getWslInheritsWindowsSettings } from '../settings/mdm/settings.js'
 import {
   getSettingsFilePathForSource,
   getSettingsRootPathForSource,
@@ -200,9 +202,14 @@ export function toPosixPath(path: string): string {
 }
 
 function getSettingsPaths(): string[] {
-  return SETTING_SOURCES.map(source =>
+  const paths = SETTING_SOURCES.map(source =>
     getSettingsFilePathForSource(source),
   ).filter(path => path !== undefined)
+  // On WSL the Windows side managed settings file can be in effect too
+  if (getPlatform() === 'wsl' && getWslInheritsWindowsSettings()) {
+    paths.push(join(WSL_MANAGED_SETTINGS_DIR, 'managed-settings.json'))
+  }
+  return paths
 }
 
 export function isClaudeSettingsPath(filePath: string): boolean {
