@@ -96,6 +96,7 @@ function createToolWrapper(
       },
     })
     let finalInput = input
+    let toolStartTime: number | undefined
     try {
       const parsed = tool.inputSchema.safeParse(input)
       if (!parsed.success) {
@@ -195,6 +196,7 @@ function createToolWrapper(
         const { _simulatedSedEdit, ...rest } = finalInput
         finalInput = rest
       }
+      toolStartTime = Date.now()
       const callResult = await tool.call(
         finalInput,
         {
@@ -210,6 +212,7 @@ function createToolWrapper(
         canUseTool,
         parentMessage,
       )
+      const durationMs = Date.now() - toolStartTime
       let ranPostToolUseHooks = false
       for await (const _ of runPostToolUseHooks(
         toolUseContext,
@@ -221,6 +224,7 @@ function createToolWrapper(
         parentMessage.requestId,
         undefined,
         undefined,
+        durationMs,
       )) {
         ranPostToolUseHooks = true
       }
@@ -281,6 +285,7 @@ function createToolWrapper(
         parentMessage.requestId,
         undefined,
         undefined,
+        toolStartTime !== undefined ? Date.now() - toolStartTime : undefined,
       )) {
       }
       onProgress?.({

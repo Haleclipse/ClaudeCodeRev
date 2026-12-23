@@ -473,6 +473,12 @@ export const PostToolUseHookInputSchema = lazySchema(() =>
       tool_input: z.unknown(),
       tool_response: z.unknown(),
       tool_use_id: z.string(),
+      duration_ms: z
+        .number()
+        .optional()
+        .describe(
+          'Tool execution time in milliseconds. Excludes permission-prompt and hook time.',
+        ),
     }),
   ),
 )
@@ -486,6 +492,12 @@ export const PostToolUseFailureHookInputSchema = lazySchema(() =>
       tool_use_id: z.string(),
       error: z.string(),
       is_interrupt: z.boolean().optional(),
+      duration_ms: z
+        .number()
+        .optional()
+        .describe(
+          'Tool execution time in milliseconds. Excludes permission-prompt and hook time.',
+        ),
     }),
   ),
 )
@@ -1108,6 +1120,12 @@ export const SlashCommandSchema = lazySchema(() =>
       argumentHint: z
         .string()
         .describe('Hint for skill arguments (e.g., "<file>")'),
+      aliases: z
+        .array(z.string())
+        .optional()
+        .describe(
+          'Alternate names that resolve to this command (e.g., /cost and /stats both resolve to /usage)',
+        ),
     })
     .describe(
       'Information about an available skill (invoked via /command syntax).',
@@ -1462,8 +1480,8 @@ export const SDKRateLimitInfoSchema = lazySchema(() =>
           'group_zero_credit_limit',
           'member_zero_credit_limit',
           'org_service_level_disabled',
-          'org_service_zero_credit_limit',
           'no_limits_configured',
+          'fetch_error',
           'unknown',
         ])
         .optional(),
@@ -1639,6 +1657,12 @@ export const SDKSystemMessageSchema = lazySchema(() =>
         '@internal Plugin load-time errors (e.g., unsatisfied dependency version). Affected plugins are demoted and absent from `plugins[]`. The key is omitted when there are no errors; CI can fail on `(plugin_errors?.length ?? 0) > 0`.',
       ),
     fast_mode_state: FastModeStateSchema().optional(),
+    analytics_disabled: z
+      .boolean()
+      .optional()
+      .describe(
+        '@internal True when the CLI has analytics/telemetry disabled (privacy level, DO_NOT_TRACK, or 3P provider). IDE clients use this to hide per-message thumbs feedback UI since the rating event would be a no-op.',
+      ),
     memory_paths: z
       .object({
         auto: z.string().optional(),
@@ -1723,6 +1747,20 @@ export const SDKPostTurnSummaryMessageSchema = lazySchema(() =>
     ),
 )
 
+export const SDKTaskSummaryMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('system'),
+      subtype: z.literal('task_summary'),
+      detail: z.string().nullable(),
+      uuid: UUIDPlaceholder(),
+      session_id: z.string(),
+    })
+    .describe(
+      '@internal Mid-turn progress line from the debounced classifier. Mirrors external_metadata.task_summary so non-CCR consumers (desktop LocalSessionManager) see the same live phrase. detail is null on the idle clear.',
+    ),
+)
+
 export const SDKTranscriptMirrorMessageSchema = lazySchema(() =>
   z
     .object({
@@ -1750,7 +1788,7 @@ export const SDKMirrorErrorMessageSchema = lazySchema(() =>
       session_id: z.string(),
     })
     .describe(
-      'Emitted when SessionStore.append() rejects or times out for a transcript-mirror batch. The batch is dropped (at-most-once delivery); this surfaces the failure so consumers are not silent on data loss.',
+      'Emitted when SessionStore.append() rejects or times out for a transcript-mirror batch after bounded retry (3 attempts with short backoff; timeouts are not retried). The batch is then dropped; this surfaces the failure so consumers are not silent on data loss.',
     ),
 )
 
