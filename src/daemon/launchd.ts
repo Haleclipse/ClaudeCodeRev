@@ -47,13 +47,11 @@ function getLaunchctlDomain(): string {
  * Write the LaunchAgent that runs `daemon` with the given config and log, then
  * load it. The plist is written even when loading fails.
  */
-export async function installService({
-  jsonPath,
-  logPath,
-}: {
+export async function installService(options: {
   jsonPath: string
   logPath: string
 }): Promise<ServiceInstallResult> {
+  const { jsonPath, logPath } = options
   const executablePath = getServiceExecutablePath()
   const envPath = process.env.PATH || '/usr/local/bin:/usr/bin:/bin'
   {
