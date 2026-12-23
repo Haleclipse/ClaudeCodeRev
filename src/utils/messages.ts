@@ -165,6 +165,7 @@ import {
   getPlanModeV2ExploreAgentCount,
   isPlanModeInterviewPhaseEnabled,
 } from './planModeV2.js'
+import { isBashToolEnabled } from './shell/shellToolUtils.js'
 import { escapeRegExp } from './stringUtils.js'
 import { isTodoV2Enabled } from './tasks.js'
 
@@ -3632,14 +3633,15 @@ function getReadOnlyToolNames(): string {
   // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
   // dedicated Glob/Grep tools from the registry, so point at find/grep via
   // Bash instead.
-  const tools = hasEmbeddedSearchTools()
+  const embedded = hasEmbeddedSearchTools() && isBashToolEnabled()
+  const tools = embedded
     ? [FILE_READ_TOOL_NAME, '`find`', '`grep`']
     : [FILE_READ_TOOL_NAME, GLOB_TOOL_NAME, GREP_TOOL_NAME]
   const { allowedTools } = getCurrentProjectConfig()
   // allowedTools is a tool-name allowlist. find/grep are shell commands, not
   // tool names, so the filter is only meaningful for the non-embedded branch.
   const filtered =
-    allowedTools && allowedTools.length > 0 && !hasEmbeddedSearchTools()
+    allowedTools && allowedTools.length > 0 && !embedded
       ? tools.filter(t => allowedTools.includes(t))
       : tools
   return filtered.join(', ')
