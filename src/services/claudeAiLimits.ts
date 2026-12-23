@@ -115,8 +115,8 @@ export type OverageDisabledReason =
   | 'group_zero_credit_limit' // Resolved group limit has a zero credit limit
   | 'member_zero_credit_limit' // Account has a zero credit limit
   | 'org_service_level_disabled' // Org service specifically has overage disabled
-  | 'org_service_zero_credit_limit' // Org service has a zero credit limit
   | 'no_limits_configured' // No overage limits configured for account
+  | 'fetch_error'
   | 'unknown' // Unknown reason, should not happen
 
 export type ClaudeAILimits = {
