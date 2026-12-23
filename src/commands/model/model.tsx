@@ -3,10 +3,11 @@ import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { getTotalOutputTokens } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
-import { Select } from '../../components/CustomSelect/select.js'
+import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { ModelPicker } from '../../components/ModelPicker.js'
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js'
+import { useNotifications } from '../../context/notifications.js'
 import { Box, Text } from '../../ink.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -26,6 +27,7 @@ import {
   isFastModeEnabled,
   isFastModeSupportedByModel,
 } from '../../utils/fastMode.js'
+import { getModelDeprecationWarning } from '../../utils/model/deprecation.js'
 import {
   getDefaultMainLoopModelSetting,
   isOpus1mMergeEnabled,
@@ -49,6 +51,7 @@ function ModelPickerWrapper({
   const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
   const isFastMode = useAppState(s => s.fastMode)
   const setAppState = useSetAppState()
+  const { addNotification } = useNotifications()
   const [pendingSwitch, setPendingSwitch] = useState<{
     model: string | null
     effort: EffortLevel | undefined
@@ -97,6 +100,17 @@ function ModelPickerWrapper({
       mainLoopModel: model,
       mainLoopModelForSession: null,
     }))
+
+    const deprecationWarning = getModelDeprecationWarning(model)
+    if (deprecationWarning) {
+      addNotification({
+        key: 'model-deprecation-warning',
+        text: deprecationWarning,
+        color: 'warning',
+        priority: 'immediate',
+        invalidates: ['model-deprecation-warning'],
+      })
+    }
 
     let message = `Set model to ${chalk.bold(renderModelLabel(model))}`
     if (effort !== undefined) {
@@ -183,13 +197,27 @@ function SetModelAndClose({
 }): React.ReactNode {
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  const { addNotification } = useNotifications()
 
   useEffect(() => {
     void setModelFromArg(args, () => store.getState(), setAppState).then(
-      result =>
-        onDone(result.message, result.ok ? undefined : { display: 'system' }),
+      result => {
+        if (result.ok) {
+          const deprecationWarning = getModelDeprecationWarning(args)
+          if (deprecationWarning) {
+            addNotification({
+              key: 'model-deprecation-warning',
+              text: deprecationWarning,
+              color: 'warning',
+              priority: 'immediate',
+              invalidates: ['model-deprecation-warning'],
+            })
+          }
+        }
+        onDone(result.message, result.ok ? undefined : { display: 'system' })
+      },
     )
-  }, [args, onDone, setAppState, store])
+  }, [args, onDone, setAppState, store, addNotification])
 
   return null
 }
@@ -217,15 +245,10 @@ export function CacheMissWarningDialog({
           <Text bold>{renderModelLabel(toModel)}</Text> means the full history
           gets re-read on your next message.
         </Text>
-        <Select
-          options={[
-            {
-              label: `Yes, switch to ${renderModelLabel(toModel)}`,
-              value: 'yes',
-            },
-            { label: 'No, go back', value: 'no' },
-          ]}
-          onChange={value => (value === 'yes' ? onConfirm() : onCancel())}
+        <ConfirmSelect
+          confirmLabel={`Yes, switch to ${renderModelLabel(toModel)}`}
+          cancelLabel="No, go back"
+          onConfirm={onConfirm}
           onCancel={onCancel}
         />
       </Box>

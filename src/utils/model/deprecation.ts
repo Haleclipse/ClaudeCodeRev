@@ -4,12 +4,22 @@
  * Contains information about deprecated models and their retirement dates.
  */
 
-import { type APIProvider, getAPIProvider } from './providers.js'
+import {
+  getCanonicalName,
+  isLegacyModelRemapEnabled,
+  isLegacyOpusFirstParty,
+} from './model.js'
+import {
+  type APIProvider,
+  getAPIProvider,
+  isFirstPartyLikeProvider,
+} from './providers.js'
 
 type DeprecatedModelInfo = {
   isDeprecated: true
   modelName: string
-  retirementDate: string
+  retirementDate: string | null
+  remappedTo: string | null
 }
 
 type NotDeprecatedInfo = {
@@ -23,14 +33,51 @@ type DeprecationEntry = {
   modelName: string
   /** Retirement dates by provider (null = not deprecated for that provider) */
   retirementDates: Record<APIProvider, string | null>
+  /** What the request is served by instead when the legacy remap applies */
+  remappedTo?: string
 }
 
 /**
  * Deprecated models and their retirement dates by provider.
- * Keys are substrings to match in model IDs (case-insensitive).
+ * Keys are canonical model names (see getCanonicalName).
  * To add a new deprecated model, add an entry to this object.
  */
 const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
+  'claude-opus-4-1': {
+    modelName: 'Claude Opus 4.1',
+    retirementDates: {
+      firstParty: null,
+      bedrock: null,
+      vertex: null,
+      foundry: null,
+      anthropicAws: null,
+      mantle: null,
+    },
+    remappedTo: 'the latest Opus',
+  },
+  'claude-opus-4-0': {
+    modelName: 'Claude Opus 4',
+    retirementDates: {
+      firstParty: 'June 15, 2026',
+      bedrock: 'May 31, 2026',
+      vertex: 'September 14, 2026',
+      foundry: null,
+      anthropicAws: null,
+      mantle: null,
+    },
+    remappedTo: 'the latest Opus',
+  },
+  'claude-sonnet-4-0': {
+    modelName: 'Claude Sonnet 4',
+    retirementDates: {
+      firstParty: 'June 15, 2026',
+      bedrock: 'October 14, 2026',
+      vertex: 'September 14, 2026',
+      foundry: null,
+      anthropicAws: null,
+      mantle: null,
+    },
+  },
   'claude-3-opus': {
     modelName: 'Claude 3 Opus',
     retirementDates: {
@@ -70,18 +117,23 @@ const DEPRECATED_MODELS: Record<string, DeprecationEntry> = {
  * Check if a model is deprecated and get its deprecation info
  */
 function getDeprecatedModelInfo(modelId: string): DeprecationInfo {
-  const lowercaseModelId = modelId.toLowerCase()
+  const canonicalName = getCanonicalName(modelId.replace(/\[1m\]$/i, ''))
   const provider = getAPIProvider()
+  // A remapped legacy Opus is worth flagging even without a retirement date
+  const isRemapped =
+    isFirstPartyLikeProvider() &&
+    isLegacyOpusFirstParty(canonicalName) &&
+    isLegacyModelRemapEnabled()
 
   for (const [key, value] of Object.entries(DEPRECATED_MODELS)) {
     const retirementDate = value.retirementDates[provider]
-    if (!lowercaseModelId.includes(key) || !retirementDate) {
-      continue
-    }
-    return {
-      isDeprecated: true,
-      modelName: value.modelName,
-      retirementDate,
+    if (canonicalName === key && (retirementDate || isRemapped)) {
+      return {
+        isDeprecated: true,
+        modelName: value.modelName,
+        retirementDate,
+        remappedTo: isRemapped ? (value.remappedTo ?? null) : null,
+      }
     }
   }
 
@@ -103,9 +155,17 @@ export function getModelDeprecationWarning(
     return null
   }
 
-  const retirement = new Date(info.retirementDate)
-  const isRetired =
-    !Number.isNaN(retirement.getTime()) && retirement < new Date()
-  const verb = isRetired ? 'was retired on' : 'will be retired on'
-  return `⚠ ${info.modelName} ${verb} ${info.retirementDate}. Consider switching to a newer model.`
+  if (info.remappedTo) {
+    return `⚠ ${info.modelName} has been updated to ${info.remappedTo}.`
+  }
+
+  if (info.retirementDate) {
+    const retirement = new Date(info.retirementDate)
+    const isRetired =
+      !Number.isNaN(retirement.getTime()) && retirement < new Date()
+    const verb = isRetired ? 'was retired on' : 'will be retired on'
+    return `⚠ ${info.modelName} ${verb} ${info.retirementDate}. Consider switching to a newer model.`
+  }
+
+  return null
 }

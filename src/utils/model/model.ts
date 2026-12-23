@@ -553,7 +553,7 @@ const LEGACY_OPUS_FIRSTPARTY = [
   'claude-opus-4-1',
 ]
 
-function isLegacyOpusFirstParty(model: string): boolean {
+export function isLegacyOpusFirstParty(model: string): boolean {
   return LEGACY_OPUS_FIRSTPARTY.includes(model)
 }
 
