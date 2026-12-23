@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react'
 import {
+  doesEnterpriseMcpConfigExist,
   findMcpServerScopeConflicts,
   getMcpConfigsByScope,
 } from 'src/services/mcp/config.js'
@@ -9,8 +10,10 @@ import type {
 } from 'src/services/mcp/types.js'
 import {
   describeMcpConfigFilePath,
+  getProjectMcpServerStatus,
   getScopeLabel,
 } from 'src/services/mcp/utils.js'
+import { isRestrictedToPluginOnly } from 'src/utils/settings/pluginOnlyPolicy.js'
 import type { ValidationError } from 'src/utils/settings/validation.js'
 import { Box, Link, Text } from '../../ink.js'
 import { Tree } from '../design-system/Tree.js'
@@ -109,7 +112,15 @@ export function McpParsingWarnings(): React.ReactNode {
         .filter(s => s.scope !== 'enterprise')
         .map(s => ({ scope: s.scope, servers: s.config.servers })),
     )
-    return { scopes, conflicts }
+    return {
+      scopes: hideOverriddenScopeWarnings(scopes, {
+        enterpriseActive: doesEnterpriseMcpConfigExist(),
+        mcpLocked: isRestrictedToPluginOnly('mcp'),
+        isProjectServerApproved: name =>
+          getProjectMcpServerStatus(name) === 'approved',
+      }),
+      conflicts,
+    }
   }, [])
 
   const hasParsingErrors = scopes.some(
@@ -181,4 +192,54 @@ function filterErrors(
   severity: 'fatal' | 'warning',
 ): ValidationError[] {
   return errors.filter(e => e.mcpErrorMetadata?.severity === severity)
+}
+
+/**
+ * Drops the parsing warnings that don't affect the effective configuration.
+ * With an enterprise config or MCP locked to plugins, a non-enterprise scope
+ * loses all its warnings; otherwise a warning about a server goes when a
+ * higher-precedence scope (later in `scopes`) also defines it — a project
+ * entry counts only once approved. Fatal errors are kept.
+ */
+function hideOverriddenScopeWarnings<
+  T extends {
+    scope: ConfigScope
+    config: {
+      servers: Record<string, ScopedMcpServerConfig>
+      errors: ValidationError[]
+    }
+  },
+>(
+  scopes: T[],
+  options: {
+    enterpriseActive: boolean
+    mcpLocked: boolean
+    isProjectServerApproved: (name: string) => boolean
+  },
+) {
+  const definesServer = (entry: T, name: string) => {
+    if (!(name in entry.config.servers)) return false
+    if (entry.scope === 'project') return options.isProjectServerApproved(name)
+    return true
+  }
+  return scopes.map((entry, index) => {
+    const hideAll =
+      entry.scope !== 'enterprise' &&
+      (options.enterpriseActive || options.mcpLocked)
+    const higherScopes = scopes.slice(index + 1)
+    const isOverridden = (name: string) =>
+      higherScopes.some(other => definesServer(other, name))
+    return {
+      ...entry,
+      config: {
+        ...entry.config,
+        errors: entry.config.errors.filter(error => {
+          if (error.mcpErrorMetadata?.severity !== 'warning') return true
+          if (hideAll) return false
+          const serverName = error.mcpErrorMetadata.serverName
+          return !serverName || !isOverridden(serverName)
+        }),
+      },
+    }
+  })
 }
