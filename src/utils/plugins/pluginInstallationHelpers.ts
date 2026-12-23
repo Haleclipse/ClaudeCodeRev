@@ -149,6 +149,7 @@ export function validatePathWithinBase(
  * @param projectPath - Project path (required for project/local scopes)
  * @param localSourcePath - For local plugins, the resolved absolute path to the source directory
  * @param resolved - Git tag a version constraint resolved to (ref / sha are pinned into github, url and git-subdir sources)
+ * @param auto - Record the install as pulled in as a dependency
  * @returns The installation path, plus the dependency constraints and dependencies read from the cached plugin's manifest
  */
 export async function cacheAndRegisterPlugin(
@@ -158,6 +159,7 @@ export async function cacheAndRegisterPlugin(
   projectPath?: string,
   localSourcePath?: string,
   resolved?: ResolvedVersionTag,
+  auto?: boolean,
 ): Promise<{
   path: string
   depConstraints?: Map<string, PluginDependencyConstraint>
@@ -283,6 +285,7 @@ export async function cacheAndRegisterPlugin(
       installPath: finalPath,
       gitCommitSha,
       ...(resolved && { resolvedVersion: resolved.version }),
+      ...(auto && { auto: true }),
     },
     scope,
     projectPath,
@@ -565,12 +568,15 @@ export async function installResolvedPlugin({
   scope,
   marketplaceInstallLocation,
   trigger,
+  auto,
 }: {
   pluginId: string
   entry: PluginMarketplaceEntry
   scope: 'user' | 'project' | 'local'
   marketplaceInstallLocation?: string
   trigger?: 'cli' | 'ui' | 'dependency-resolution'
+  // Record the root plugin as a dependency install too
+  auto?: boolean
 }): Promise<InstallCoreResult> {
   const settingSource = scopeToSettingSource(scope)
 
@@ -874,6 +880,7 @@ export async function installResolvedPlugin({
         projectPath,
         localSourcePathFor(info),
         resolvedTag,
+        auto === true || id !== pluginId,
       )
       cachedIds.add(id)
       for (const [dep, constraint] of cached.depConstraints ?? []) {

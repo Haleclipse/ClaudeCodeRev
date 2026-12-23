@@ -119,12 +119,15 @@ export async function resolveMissingDependencies(
         stillUnresolved.push(dependency)
         continue
       }
+      const installScope = pickInstallScope(sources, enabledByScope)
       const result = await installResolvedPlugin({
         pluginId: dependency,
         entry: plugin.entry,
-        scope: pickInstallScope(sources, enabledByScope),
+        scope: installScope ?? 'user',
         marketplaceInstallLocation: plugin.marketplaceInstallLocation,
         trigger: 'dependency-resolution',
+        // Marked auto only when the scope comes from a dependent
+        auto: installScope !== undefined,
       })
       if (result.ok) {
         for (const id of result.closure) {
@@ -180,15 +183,15 @@ export async function installMissingDependenciesForPlugin(
   }
 }
 
-/** First scope in which any of the dependents is enabled, else user. */
+/** First scope in which any of the dependents is enabled, if any. */
 function pickInstallScope(
   sources: Set<string>,
   enabledByScope: ReadonlyArray<readonly [InstallScope, Set<string>]>,
-): InstallScope {
+): InstallScope | undefined {
   for (const [scope, enabled] of enabledByScope) {
     for (const source of sources) {
       if (enabled.has(source)) return scope
     }
   }
-  return 'user'
+  return undefined
 }

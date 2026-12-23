@@ -35,6 +35,7 @@ import {
 import {
   loadInstalledPluginsFromDisk,
   loadInstalledPluginsV2,
+  markPluginManuallyInstalled,
   removePluginInstallation,
   updateInstallationPathOnDisk,
 } from '../../utils/plugins/installedPluginsManager.js'
@@ -405,10 +406,16 @@ export async function installPluginOp(
         error.type !== 'dependency-unsatisfied' || error.reason !== 'not-found',
     )
     if (!needsResolution) {
+      // Installing a plugin that came in as a dependency makes it manual
+      const markedManual = markPluginManuallyInstalled(
+        pluginId,
+        scope,
+        getProjectPathForScope(scope),
+      )
       const backfill = await installMissingDependenciesForPlugin(pluginId)
       return {
         success: true,
-        message: `Plugin "${pluginId}" is already installed (scope: ${scope})${backfill?.suffix ?? ''}`,
+        message: `Plugin "${pluginId}" is already installed (scope: ${scope})${markedManual ? ' — marked as manually installed' : ''}${backfill?.suffix ?? ''}`,
         pluginId,
         pluginName: entry.name,
         scope,

@@ -887,6 +887,18 @@ export function addInstalledPlugin(
   projectPath?: string,
 ): void {
   const v2Data = loadInstalledPluginsFromDisk()
+  // Get or create array for this plugin (preserves other scope installations)
+  const installations = v2Data.plugins[pluginId] || []
+
+  // Find existing entry for this scope+projectPath
+  const existingIndex = installations.findIndex(
+    entry => entry.scope === scope && entry.projectPath === projectPath,
+  )
+  // A manual record at this scope is not downgraded to auto
+  const hasManualInstall =
+    existingIndex >= 0 && installations[existingIndex]?.auto !== true
+  const auto = metadata.auto === true && !hasManualInstall
+
   const v2Entry: PluginInstallationEntry = {
     scope,
     installPath: metadata.installPath,
@@ -898,15 +910,8 @@ export function addInstalledPlugin(
       resolvedVersion: metadata.resolvedVersion,
     }),
     ...(projectPath && { projectPath }),
+    ...(auto && { auto: true }),
   }
-
-  // Get or create array for this plugin (preserves other scope installations)
-  const installations = v2Data.plugins[pluginId] || []
-
-  // Find existing entry for this scope+projectPath
-  const existingIndex = installations.findIndex(
-    entry => entry.scope === scope && entry.projectPath === projectPath,
-  )
 
   const isUpdate = existingIndex >= 0
   if (isUpdate) {
@@ -922,6 +927,27 @@ export function addInstalledPlugin(
   logForDebugging(
     `${isUpdate ? 'Updated' : 'Added'} installed plugin: ${pluginId} (scope: ${scope})`,
   )
+}
+
+/**
+ * Clear the `auto` mark from a plugin's record at this scope, so it counts as
+ * manually installed. Returns true when there was a mark to clear.
+ */
+export function markPluginManuallyInstalled(
+  pluginId: string,
+  scope: PersistableScope,
+  projectPath: string | undefined,
+): boolean {
+  const data = loadInstalledPluginsFromDisk()
+  const installations = data.plugins[pluginId]
+  const entry = installations?.find(
+    e => e.scope === scope && e.projectPath === projectPath,
+  )
+  if (entry?.auto !== true) return false
+  delete entry.auto
+  saveInstalledPluginsV2(data)
+  inMemoryInstalledPlugins = null
+  return true
 }
 
 /**
