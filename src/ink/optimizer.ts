@@ -10,7 +10,7 @@ import type { Diff } from './frame.js'
  * - Remove no-op cursorMove (0,0) patches
  * - Concat adjacent style patches (transition diffs — can't drop either)
  * - Dedupe consecutive hyperlinks with same URI
- * - Cancel cursor hide/show pairs
+ * - Collapse consecutive cursor hide/show patches (the later one wins)
  * - Remove clear patches with count 0
  */
 export function optimize(diff: Diff): Diff {
@@ -74,13 +74,12 @@ export function optimize(diff: Diff): Diff {
         continue
       }
 
-      // Cancel cursor hide/show pairs
+      // Collapse consecutive cursor hide/show (only the last one matters)
       if (
-        (type === 'cursorShow' && lastType === 'cursorHide') ||
-        (type === 'cursorHide' && lastType === 'cursorShow')
+        (type === 'cursorShow' || type === 'cursorHide') &&
+        (lastType === 'cursorShow' || lastType === 'cursorHide')
       ) {
-        result.pop()
-        len--
+        result[lastIdx] = patch
         continue
       }
     }

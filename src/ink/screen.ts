@@ -12,6 +12,33 @@ import {
 import { BEL, ESC, SEP } from './termio/ansi.js'
 import * as warn from './warn.js'
 
+const BOLD_OPEN = '\x1b[1m'
+const DIM_OPEN = '\x1b[2m'
+
+// Bold and dim share the off code SGR 22, and diffAnsiCodes decides what to
+// close by off code, so one of the pair can survive a transition that should
+// drop it. When that happens and the target still has bold or dim, emit SGR 22
+// and re-send the ones that stay; the diff adds the newly opened ones.
+function intensityResetPrefix(from: AnsiCode[], to: AnsiCode[]): string {
+  let fromBits = 0
+  let toBits = 0
+  for (const style of from) {
+    if (style.code === BOLD_OPEN) fromBits |= 1
+    else if (style.code === DIM_OPEN) fromBits |= 2
+  }
+  for (const style of to) {
+    if (style.code === BOLD_OPEN) toBits |= 1
+    else if (style.code === DIM_OPEN) toBits |= 2
+  }
+  if (fromBits & ~toBits && toBits) {
+    const kept = fromBits & toBits
+    return (
+      '\x1b[22m' + (kept & 1 ? BOLD_OPEN : '') + (kept & 2 ? DIM_OPEN : '')
+    )
+  }
+  return ''
+}
+
 // --- Shared Pools (interning for memory efficiency) ---
 
 // Character string pool shared across all screens.
@@ -155,7 +182,11 @@ export class StylePool {
     const key = fromId * 0x100000 + toId
     let str = this.transitionCache.get(key)
     if (str === undefined) {
-      str = ansiCodesToString(diffAnsiCodes(this.get(fromId), this.get(toId)))
+      const from = this.get(fromId)
+      const to = this.get(toId)
+      str =
+        intensityResetPrefix(from, to) +
+        ansiCodesToString(diffAnsiCodes(from, to))
       this.transitionCache.set(key, str)
     }
     return str

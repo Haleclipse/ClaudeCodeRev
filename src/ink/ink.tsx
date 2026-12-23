@@ -433,6 +433,8 @@ export default class Ink {
       this.hyperlinkPool,
     )
     this.log.reset()
+    // The blank frames must not be blitted from; the next frame full-renders.
+    this.prevFrameContaminated = true
     // Physical cursor position is unknown after the shell took over during
     // suspend. Clear displayCursor so the next frame's cursor preamble
     // doesn't emit a relative move from a stale park position.
