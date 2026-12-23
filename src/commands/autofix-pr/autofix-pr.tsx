@@ -103,6 +103,8 @@ function AutofixPr({
       }
       let prNumberArg: number | undefined
       const claudeMdInstructions: string[] = []
+      // Never assigned or read
+      let unusedLocal: string | undefined
       let prompt = ''
       let stopRequested: boolean
       try {
