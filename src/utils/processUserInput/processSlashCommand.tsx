@@ -446,6 +446,8 @@ export async function processSlashCommand(
 
   const { commandName, args: parsedArgs } = parsed
   const { isMcp } = parsed
+  // Always false here
+  const isUnmatchedTemplate = false
 
   const isBuiltIn = builtInCommandNames().has(commandName)
   const sanitizedCommandName = isMcp
@@ -466,7 +468,10 @@ export async function processSlashCommand(
     } catch {
       // Not a file path — treat as command name
     }
-    if (looksLikeCommand(commandName) && !isFilePath) {
+    if (
+      (looksLikeCommand(commandName) || isUnmatchedTemplate) &&
+      !isFilePath
+    ) {
       if (
         context.options.isNonInteractiveSession &&
         builtInCommandNames().has(commandName)
