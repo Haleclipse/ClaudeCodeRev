@@ -616,6 +616,7 @@ export function useVirtualScroll(
   // scrollTop by the same amount. Otherwise record the current top item.
   const viewportAnchorRef = useRef<{
     key: string
+    idx: number
     offset: number
     scrollTop: number
   } | null>(null)
@@ -626,7 +627,11 @@ export function useVirtualScroll(
     }
     const anchor = viewportAnchorRef.current
     if (anchor && anchor.scrollTop === scrollTop && pendingDelta === 0) {
-      const anchorIndex = itemKeys.indexOf(anchor.key)
+      // Check the recorded index first
+      const anchorIndex =
+        itemKeys[anchor.idx] === anchor.key
+          ? anchor.idx
+          : itemKeys.lastIndexOf(anchor.key)
       if (anchorIndex >= 0) {
         const offset = offsets[anchorIndex]!
         const shift = offset - anchor.offset
@@ -634,6 +639,7 @@ export function useVirtualScroll(
           scrollRef.current?.scrollTo(scrollTop + shift)
           viewportAnchorRef.current = {
             key: anchor.key,
+            idx: anchorIndex,
             offset,
             scrollTop: scrollTop + shift,
           }
@@ -646,7 +652,7 @@ export function useVirtualScroll(
     while (index + 1 < effEnd && offsets[index + 1]! <= target) index++
     const key = itemKeys[index]
     viewportAnchorRef.current = key
-      ? { key, offset: offsets[index]!, scrollTop }
+      ? { key, idx: index, offset: offsets[index]!, scrollTop }
       : null
   })
 
