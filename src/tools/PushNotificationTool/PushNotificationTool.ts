@@ -125,8 +125,8 @@ export const PushNotificationTool = buildTool({
   renderToolResultMessage,
   async call({ message }, context) {
     const sentAt = new Date().toISOString()
-    // Remote sessions push through the session itself, whatever the local
-    // bridge and /config say
+    // A remote session always has a push transport, and the /config toggle is
+    // not consulted for it
     const isRemote =
       isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || getIsRemoteMode()
     const hasTransport = isRemote || isReplBridgeActive()
