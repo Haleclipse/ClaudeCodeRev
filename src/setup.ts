@@ -114,6 +114,12 @@ export async function setup(
     }
   }
 
+  // Daemon-backed background sessions listen for the supervisor
+  if (process.env.CLAUDE_BG_BACKEND === 'daemon') {
+    const { startRendezvousServer } = await import('./jobs/rendezvous.js')
+    void startRendezvousServer()
+  }
+
   // Teammate snapshot — SIMPLE-only gate (no escape hatch, swarm not used in bare)
   if (!isBareMode() && isAgentSwarmsEnabled()) {
     const { captureTeammateModeSnapshot } = await import(

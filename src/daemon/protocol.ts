@@ -11,6 +11,31 @@ const SHORT_ID_RE = /^[a-f0-9]{8}$/
 
 /** Terminal escape sequence for detaching an attached client. */
 export const DAEMON_DETACH_SEQUENCE = '\x1B_cc-daemon-detach\x1B\\'
+/** String terminator (ST) closing the detach message. */
+export const DAEMON_DETACH_MSG_TERMINATOR = '\x1B\\'
+/** Header of the message that may precede the detach sequence. */
+export const DAEMON_DETACH_MSG_PREFIX = '\x1B_cc-detach-msg;'
+
+/** The detach sequence, preceded by `message` when one is given. */
+export function buildDetachSequence(message?: string): string {
+  if (!message) return DAEMON_DETACH_SEQUENCE
+  return (
+    DAEMON_DETACH_MSG_PREFIX +
+    message +
+    DAEMON_DETACH_MSG_TERMINATOR +
+    DAEMON_DETACH_SEQUENCE
+  )
+}
+
+/** The message carried before the detach sequence in `data`, if any. */
+export function extractDetachMessage(data: Buffer): string | undefined {
+  const headerStart = data.indexOf(DAEMON_DETACH_MSG_PREFIX)
+  if (headerStart < 0) return
+  const messageStart = headerStart + DAEMON_DETACH_MSG_PREFIX.length
+  const messageEnd = data.indexOf(DAEMON_DETACH_MSG_TERMINATOR, messageStart)
+  if (messageEnd < 0) return
+  return data.subarray(messageStart, messageEnd).toString('utf8')
+}
 
 /** A session dispatched to the daemon. */
 export const dispatchSchema = lazySchema(() =>
@@ -111,6 +136,10 @@ export const controlRequestSchema = lazySchema(() => {
     }),
     z.object({
       proto,
+      op: z.literal('lease'),
+    }),
+    z.object({
+      proto,
       op: z.literal('await-ack'),
       short,
       nonce: short.optional(),
@@ -184,6 +213,11 @@ export const controlRequestSchema = lazySchema(() => {
     }),
   ])
 })
+
+export type Dispatch = z.infer<ReturnType<typeof dispatchSchema>>
+export type WorkerRecord = z.infer<ReturnType<typeof workerRecordSchema>>
+export type Roster = z.infer<ReturnType<typeof rosterSchema>>
+export type ControlRequest = z.infer<ReturnType<typeof controlRequestSchema>>
 
 /** A worker session that has ended. */
 export const settledRecordSchema = lazySchema(() =>
