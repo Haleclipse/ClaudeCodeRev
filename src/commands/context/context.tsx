@@ -2,10 +2,15 @@ import { feature } from 'bun:bundle'
 import * as React from 'react'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import { ContextVisualization } from '../../components/ContextVisualization.js'
+import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import { microcompactMessages } from '../../services/compact/microCompact.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
-import { analyzeContextUsage } from '../../utils/analyzeContext.js'
+import {
+  analyzeContextUsage,
+  type ContextData,
+} from '../../utils/analyzeContext.js'
+import { errorMessage } from '../../utils/errors.js'
 import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
 import { renderToAnsiString } from '../../utils/staticRender.js'
 
@@ -31,6 +36,23 @@ export async function call(
   onDone: LocalJSXCommandOnDone,
   context: LocalJSXCommandContext,
 ): Promise<React.ReactNode> {
+  // An attached remote session reports the usage of its own conversation.
+  const remote = getRemoteSessionHandle()
+  if (remote) {
+    try {
+      const data = (await remote.sendControlRequest({
+        subtype: 'get_context_usage',
+      })) as ContextData
+      const output = await renderToAnsiString(
+        <ContextVisualization data={data} isRemote />,
+      )
+      onDone(output)
+    } catch (error) {
+      onDone(`Couldn't fetch context from remote: ${errorMessage(error)}`)
+    }
+    return null
+  }
+
   const {
     messages,
     getAppState,

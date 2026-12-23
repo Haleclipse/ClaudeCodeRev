@@ -114,9 +114,14 @@ function groupBySource<
 
 interface Props {
   data: ContextData
+  /** The data came from an attached remote session. */
+  isRemote?: boolean
 }
 
-export function ContextVisualization({ data }: Props): React.ReactNode {
+export function ContextVisualization({
+  data,
+  isRemote = false,
+}: Props): React.ReactNode {
   const {
     categories,
     totalTokens,
@@ -196,7 +201,7 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
             {formatTokens(totalTokens)}/{formatTokens(rawMaxTokens)} tokens (
             {percentage}%)
           </Text>
-          <CollapseStatus />
+          {!isRemote && <CollapseStatus />}
           <Text> </Text>
           <Text dimColor italic>
             Estimated usage by category
@@ -256,11 +261,11 @@ export function ContextVisualization({ data }: Props): React.ReactNode {
       </Box>
 
       <Box flexDirection="column" marginLeft={-1}>
-        {autocompactSource !== 'model' && (
+        {autocompactSource !== 'auto' && (
           <Box marginTop={1}>
             <Text bold>Auto-compact window: </Text>
             <Text dimColor>
-              {formatTokens(rawMaxTokens)} tokens · /autocompact
+              {formatTokens(rawMaxTokens)} tokens
             </Text>
           </Box>
         )}
