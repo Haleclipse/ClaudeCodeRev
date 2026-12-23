@@ -99,6 +99,7 @@ export const SDKControlInitializeRequestSchema = lazySchema(() =>
         ),
       promptSuggestions: z.boolean().optional(),
       agentProgressSummaries: z.boolean().optional(),
+      forwardSubagentText: z.boolean().optional(),
     })
     .describe(
       'Initializes the SDK session with hooks, MCP servers, and agent configuration.',
@@ -287,6 +288,23 @@ export const SDKControlGetSessionCostResponseSchema = lazySchema(() =>
       text: z.string(),
     })
     .describe('Formatted session cost text, ANSI-stripped.'),
+)
+
+export const SDKControlGetBinaryVersionRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('get_binary_version'),
+    })
+    .describe(
+      "Requests the responder's CLI binary version. Used by /version in --remote mode so the thin client can show both its own and the remote container's version.",
+    ),
+)
+
+export const SDKControlGetBinaryVersionResponseSchema = lazySchema(() =>
+  z.object({
+    version: z.string(),
+    buildTime: z.string().optional(),
+  }),
 )
 
 const ContextCategorySchema = lazySchema(() =>
@@ -839,6 +857,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlMcpStatusRequestSchema(),
     SDKControlGetContextUsageRequestSchema(),
     SDKControlGetSessionCostRequestSchema(),
+    SDKControlGetBinaryVersionRequestSchema(),
     SDKControlMcpCallRequestSchema(),
     SDKControlFileSuggestionsRequestSchema(),
     SDKHookCallbackRequestSchema(),

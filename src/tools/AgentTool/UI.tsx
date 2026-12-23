@@ -68,6 +68,19 @@ function hasProgressMessage(data: Progress): data is AgentToolProgress {
 }
 
 /**
+ * Whether a progress message carries a tool_use or tool_result block, as
+ * opposed to the text and thinking blocks forwarded when the SDK host asks
+ * for subagent text.
+ */
+function isToolProgressMessage(
+  progressMessage: ProgressMessage<Progress>,
+): boolean {
+  const content = (progressMessage.data as AgentToolProgress).message.message
+    .content[0]
+  return content?.type === 'tool_use' || content?.type === 'tool_result'
+}
+
+/**
  * Check if a progress message is a search/read/REPL operation (tool use or result).
  * Returns { isSearch, isRead, isREPL } if it's a collapsible operation, null otherwise.
  *
@@ -1044,6 +1057,10 @@ export function extractLastToolInfo(
   for (let i = progressMessages.length - 1; i >= 0; i--) {
     const msg = progressMessages[i]!
     if (!hasProgressMessage(msg.data)) {
+      continue
+    }
+    // Forwarded text blocks must not end the trailing search/read run
+    if (!isToolProgressMessage(msg)) {
       continue
     }
     const info = getSearchOrReadInfo(msg, tools, toolUseByID)

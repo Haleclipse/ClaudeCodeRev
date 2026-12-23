@@ -8,6 +8,7 @@ import type {
   SDKMessage,
 } from 'src/entrypoints/agentSdkTypes.js'
 import { getAutoMemPath, isAutoMemoryEnabled } from 'src/memdir/paths.js'
+import { isAnalyticsDisabled } from 'src/services/analytics/config.js'
 import {
   AGENT_TOOL_NAME,
   LEGACY_AGENT_TOOL_NAME,
@@ -88,6 +89,8 @@ export function buildSystemInitMessage(inputs: SystemInitInputs): SDKMessage {
     ...(inputs.pluginErrors.length > 0 && {
       plugin_errors: inputs.pluginErrors.map(e => ({ ...e })),
     }),
+    // @internal in the SDK schema
+    analytics_disabled: isAnalyticsDisabled(),
     uuid: randomUUID(),
   }
   // Hidden from public SDK types — ant-only UDS messaging socket path

@@ -222,6 +222,8 @@ export type ToolUseContext = {
     messageClientPlatform?: string
     /** Optional callback to get the latest tools (e.g., after MCP servers connect mid-query) */
     refreshTools?: () => Tools
+    /** Set from the SDK `initialize` request: synchronous subagents also report their text and thinking blocks as progress */
+    forwardSubagentText?: boolean
   }
   abortController: AbortController
   readFileState: FileStateCache
