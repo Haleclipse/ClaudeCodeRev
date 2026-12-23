@@ -805,7 +805,9 @@ export async function processSlashCommand(
   return {
     messages:
       messageShouldQuery ||
-      newMessages.every(isSystemLocalCommandMessage) ||
+      newMessages.every(
+        m => isSystemLocalCommandMessage(m) || (m.type === 'user' && m.isMeta),
+      ) ||
       isCompactResult
         ? newMessages
         : [createSyntheticUserCaveatMessage(), ...newMessages],
