@@ -70,8 +70,8 @@ let pendingNotification: PluginAutoUpdateResult | null = null
  * Register a callback to be notified when plugins are auto-updated.
  * This is used by the REPL to show restart notifications.
  *
- * If plugins were already updated before the callback was registered,
- * the callback will be invoked immediately with the pending updates.
+ * If an autoupdate run updated or held back plugins before the callback was
+ * registered, the callback is invoked immediately with that result.
  */
 export function onPluginsAutoUpdated(
   callback: PluginAutoUpdateCallback,
