@@ -2586,7 +2586,7 @@ export function mergeAssistantMessages(
   }
 }
 
-function isToolResultMessage(msg: Message): boolean {
+export function isToolResultMessage(msg: Message): boolean {
   if (msg.type !== 'user') {
     return false
   }
