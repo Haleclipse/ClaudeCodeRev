@@ -1,7 +1,3 @@
-import type {
-  ContentBlockParam,
-  TextBlockParam,
-} from '@anthropic-ai/sdk/resources/index.mjs'
 import { randomUUID, type UUID } from 'crypto'
 import figures from 'figures'
 import * as React from 'react'
@@ -31,16 +27,13 @@ import { stripDisplayTags } from '../utils/displayTags.js'
 import {
   createUserMessage,
   extractTag,
+  getUserMessageText,
   isEmptyMessageText,
   isSyntheticMessage,
   isToolUseResultMessage,
 } from '../utils/messages.js'
 import { type OptionWithDescription, Select } from './CustomSelect/select.js'
 import { Spinner } from './Spinner.js'
-
-function isTextBlock(block: ContentBlockParam): block is TextBlockParam {
-  return block.type === 'text'
-}
 
 import * as path from 'path'
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
@@ -753,14 +746,8 @@ function UserMessageOption({
     )
   }
 
-  const content = userMessage.message.content
-  const lastBlock = typeof content === 'string' ? null : content.at(-1)
   const rawMessageText =
-    typeof content === 'string'
-      ? content.trim()
-      : lastBlock && isTextBlock(lastBlock) && lastBlock.text
-        ? lastBlock.text.trim()
-        : '(no prompt)'
+    getUserMessageText(userMessage)?.trim() || '(no prompt)'
 
   // Strip display-unfriendly tags (like <ide_opened_file>) before showing in the list
   const messageText = stripDisplayTags(rawMessageText)
@@ -916,14 +903,7 @@ export function selectableUserMessagesFilter(
     return false
   }
 
-  const content = message.message.content
-  const lastBlock = typeof content === 'string' ? null : content.at(-1)
-  const messageText =
-    typeof content === 'string'
-      ? content.trim()
-      : lastBlock && isTextBlock(lastBlock) && lastBlock.text
-        ? lastBlock.text.trim()
-        : ''
+  const messageText = getUserMessageText(message)?.trim() ?? ''
 
   // Filter out non-user-authored messages (command outputs, task notifications, ticks).
   if (
