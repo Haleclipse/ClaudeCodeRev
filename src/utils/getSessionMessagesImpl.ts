@@ -308,9 +308,10 @@ export function getSessionMessagesFromEntries(
 function entriesToSessionMessages(entries: any[], options?: MessageOptions) {
   const chain = buildConversationChain(entries)
   const includeSystemMessages = options?.includeSystemMessages ?? false
-  const messages = chain
-    .filter(entry => isVisibleMessage(entry, includeSystemMessages))
-    .map(toSessionMessage)
+  const visible = chain.filter(entry =>
+    isVisibleMessage(entry, includeSystemMessages),
+  )
+  const messages = visible.map(toSessionMessage)
   return paginateMessages(messages, options)
 }
 

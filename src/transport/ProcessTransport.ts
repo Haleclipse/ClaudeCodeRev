@@ -46,7 +46,8 @@ function trackProcess(child: SpawnedProcess): void {
 
 /** Anything that is not a script is run directly instead of via bun / node */
 function isNativeBinary(executablePath: string): boolean {
-  return !['.js', '.mjs', '.tsx', '.ts', '.jsx'].some(extension =>
+  const scriptExtensions = ['.js', '.mjs', '.tsx', '.ts', '.jsx']
+  return !scriptExtensions.some(extension =>
     executablePath.endsWith(extension),
   )
 }
@@ -69,7 +70,6 @@ export type ProcessTransportOptions = Omit<
 }
 
 export class ProcessTransport implements Transport {
-  private options: ProcessTransportOptions
   private process?: SpawnedProcess
   private processStdin?: Writable
   private processStdout?: Readable
@@ -87,8 +87,7 @@ export class ProcessTransport implements Transport {
   private spawnReject?: (error: Error) => void
   private spawnPromise?: Promise<void>
 
-  constructor(options: ProcessTransportOptions) {
-    this.options = options
+  constructor(private options: ProcessTransportOptions) {
     this.abortController = options.abortController || createAbortController()
     if (options.deferSpawn) {
       this.spawnPromise = new Promise((resolve, reject) => {
@@ -165,7 +164,7 @@ export class ProcessTransport implements Transport {
         if (this.options.stderr) this.options.stderr(text)
       })
     }
-    return {
+    const spawned: SpawnedProcess = {
       stdin: child.stdin!,
       stdout: child.stdout!,
       get killed() {
@@ -179,6 +178,7 @@ export class ProcessTransport implements Transport {
       once: child.once.bind(child),
       off: child.off.bind(child),
     }
+    return spawned
   }
 
   private initialize(): void {

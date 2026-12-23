@@ -45,15 +45,6 @@ type PendingControlResponse = {
 }
 
 export class Query implements AsyncIterator<any, void> {
-  private transport: any
-  private isSingleUserTurn: boolean
-  private canUseTool?: CanUseTool
-  private hooks?: Partial<Record<HookEvent, HookCallbackMatcher[]>>
-  private abortController: AbortController
-  private jsonSchema?: Record<string, unknown>
-  private initConfig?: QueryInitConfig
-  private onElicitation?: OnElicitation
-  private getOAuthToken?: GetOAuthToken
   private pendingControlResponses = new Map<string, PendingControlResponse>()
   private cleanupPerformed = false
   private sdkMessages: AsyncGenerator<any, void>
@@ -115,26 +106,17 @@ export class Query implements AsyncIterator<any, void> {
   }
 
   constructor(
-    transport: Transport,
-    isSingleUserTurn: boolean,
-    canUseTool?: CanUseTool,
-    hooks?: Partial<Record<HookEvent, HookCallbackMatcher[]>>,
-    abortController?: AbortController,
+    private transport: Transport,
+    private isSingleUserTurn: boolean,
+    private canUseTool?: CanUseTool,
+    private hooks?: Partial<Record<HookEvent, HookCallbackMatcher[]>>,
+    private abortController?: AbortController,
     sdkMcpServers: Map<string, any> = new Map(),
-    jsonSchema?: Record<string, unknown>,
-    initConfig?: QueryInitConfig,
-    onElicitation?: OnElicitation,
-    getOAuthToken?: GetOAuthToken,
+    private jsonSchema?: Record<string, unknown>,
+    private initConfig?: QueryInitConfig,
+    private onElicitation?: OnElicitation,
+    private getOAuthToken?: GetOAuthToken,
   ) {
-    this.transport = transport
-    this.isSingleUserTurn = isSingleUserTurn
-    this.canUseTool = canUseTool
-    this.hooks = hooks
-    this.abortController = abortController
-    this.jsonSchema = jsonSchema
-    this.initConfig = initConfig
-    this.onElicitation = onElicitation
-    this.getOAuthToken = getOAuthToken
     for (const [name, server] of sdkMcpServers) {
       this.connectSdkMcpServer(name, server)
     }
@@ -516,7 +498,8 @@ export class Query implements AsyncIterator<any, void> {
       agentProgressSummaries: this.initConfig?.agentProgressSummaries,
       forwardSubagentText: this.initConfig?.forwardSubagentText,
     }
-    return (await this.request(request)).response
+    const response = await this.request(request)
+    return response.response
   }
 
   async interrupt(): Promise<void> {
@@ -598,9 +581,11 @@ export class Query implements AsyncIterator<any, void> {
   async askSideQuestion(
     question: string,
   ): Promise<{ response: string; synthetic: boolean } | null> {
-    const result = (
-      await this.request({ subtype: 'side_question', question })
-    ).response
+    const controlResponse = await this.request({
+      subtype: 'side_question',
+      question,
+    })
+    const result = controlResponse.response
     return result.response === null
       ? null
       : { response: result.response, synthetic: result.synthetic ?? false }
@@ -802,12 +787,11 @@ export class Query implements AsyncIterator<any, void> {
     for (const name of Object.keys(sdkServers)) {
       sdkServerConfigs[name] = { type: 'sdk', name }
     }
-    return (
-      await this.request({
-        subtype: 'mcp_set_servers',
-        servers: { ...processServers, ...sdkServerConfigs },
-      })
-    ).response
+    const response = await this.request({
+      subtype: 'mcp_set_servers',
+      servers: { ...processServers, ...sdkServerConfigs },
+    })
+    return response.response
   }
 
   async accountInfo(): Promise<any> {

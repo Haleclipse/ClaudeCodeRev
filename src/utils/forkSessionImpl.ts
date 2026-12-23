@@ -178,7 +178,7 @@ function forkSessionBuffer(
   options: ForkOptions,
 ) {
   const parsed = parseSessionBuffer(buffer, sessionId)
-  return buildFork(parsed, sessionId, options, () => {
+  const forked = buildFork(parsed, sessionId, options, () => {
     const length = buffer.length
     const head = buffer.toString(
       'utf-8',
@@ -197,6 +197,7 @@ function forkSessionBuffer(
       extractFirstPromptFromHead(head)
     )
   })
+  return forked
 }
 
 /** forkSession over entries loaded from a SessionStore */

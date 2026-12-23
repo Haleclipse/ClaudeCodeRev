@@ -122,7 +122,6 @@ async function deleteRemoteSession(
 }
 
 export class DirectConnectTransport implements Transport {
-  private options: DirectConnectOptions
   private ws?: WebSocket
   private sessionId?: string
   private workDir?: string
@@ -137,8 +136,7 @@ export class DirectConnectTransport implements Transport {
   private abortHandler?: () => void
   private partialChunks: string[] = []
 
-  constructor(options: DirectConnectOptions) {
-    this.options = options
+  constructor(private options: DirectConnectOptions) {
     this.abortController = options.abortController ?? new AbortController()
     this.readyPromise = new Promise((resolve, reject) => {
       this.readyResolve = resolve

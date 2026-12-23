@@ -635,15 +635,14 @@ export function query({
     const sessionStore = options.sessionStore
     const loadTimeoutMs = options.loadTimeoutMs ?? 60000
     let resumeSessionId = options.resume
-    void (async () => {
+    const materialized = (async () => {
       if (!resumeSessionId) {
-        resumeSessionId = (
-          await withTimeout(
-            sessionStore.listSessions!(getProjectKey(cwd)),
-            loadTimeoutMs,
-            `SessionStore.listSessions() timed out after ${loadTimeoutMs}ms`,
-          )
+        const sessions = await withTimeout(
+          sessionStore.listSessions!(getProjectKey(cwd)),
+          loadTimeoutMs,
+          `SessionStore.listSessions() timed out after ${loadTimeoutMs}ms`,
         )
+        resumeSessionId = sessions
           .slice()
           .sort((a, b) => b.mtime - a.mtime)[0]?.sessionId
       }
@@ -656,6 +655,7 @@ export function query({
         options.loadTimeoutMs,
       )
     })()
+    void materialized
       .then(configDir => {
         if (configDir) {
           transport.updateResume(resumeSessionId!)
@@ -706,13 +706,12 @@ export async function startup({
         )
       }
       const loadTimeoutMs = options.loadTimeoutMs ?? 60000
-      resumeSessionId = (
-        await withTimeout(
-          options.sessionStore.listSessions(getProjectKey(cwd)),
-          loadTimeoutMs,
-          `SessionStore.listSessions() timed out after ${loadTimeoutMs}ms`,
-        )
+      const sessions = await withTimeout(
+        options.sessionStore.listSessions(getProjectKey(cwd)),
+        loadTimeoutMs,
+        `SessionStore.listSessions() timed out after ${loadTimeoutMs}ms`,
       )
+      resumeSessionId = sessions
         .slice()
         .sort((a, b) => b.mtime - a.mtime)[0]?.sessionId
     }
@@ -1122,9 +1121,8 @@ async function listSessionsFromStore(store: SessionStore, options: any) {
       'sessionStore.listSessions is not implemented -- cannot list sessions. Provide a store with a listSessions() method.',
     )
   }
-  const sessions = (await store.listSessions(projectKey))
-    .slice()
-    .sort((a, b) => b.mtime - a.mtime)
+  const listed = await store.listSessions(projectKey)
+  const sessions = listed.slice().sort((a, b) => b.mtime - a.mtime)
   const page = paginateSessions(sessions, limit, offset)
   return loadSessionInfos(store, page, options.dir, dir)
 }
@@ -1135,20 +1133,19 @@ async function loadSessionInfos(
   dir: string | undefined,
   projectPath: string,
 ): Promise<any[]> {
-  return (
-    await Promise.allSettled(
-      sessions.map(async session => {
-        const content = await loadSessionJsonl(store, session.sessionId, dir)
-        if (!content) return null
-        const info = parseSessionInfoFromLite(
-          session.sessionId,
-          liteFromJsonl(content, session.mtime),
-          projectPath,
-        )
-        return info ? { ...info, lastModified: session.mtime } : null
-      }),
-    )
-  ).flatMap((result, i) => {
+  const results = await Promise.allSettled(
+    sessions.map(async session => {
+      const content = await loadSessionJsonl(store, session.sessionId, dir)
+      if (!content) return null
+      const info = parseSessionInfoFromLite(
+        session.sessionId,
+        liteFromJsonl(content, session.mtime),
+        projectPath,
+      )
+      return info ? { ...info, lastModified: session.mtime } : null
+    }),
+  )
+  return results.flatMap((result, i) => {
     const session = sessions[i]!
     if (result.status === 'fulfilled') {
       return result.value ? [result.value] : []

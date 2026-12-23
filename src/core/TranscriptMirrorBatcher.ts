@@ -19,32 +19,19 @@ type MirrorBatch = {
 }
 
 export class TranscriptMirrorBatcher {
-  private send: (filePath: string, entries: any[]) => Promise<void>
-  private sendTimeoutMs: number
-  private onError?: (filePath: string, error: Error) => void
-  private maxPendingEntries: number
-  private maxPendingBytes: number
-  private backoffMs: number[]
   private pending: MirrorBatch[] = []
   private pendingEntries = 0
   private pendingBytes = 0
   private flushPromise: Promise<void> | null = null
 
   constructor(
-    send: (filePath: string, entries: any[]) => Promise<void>,
-    sendTimeoutMs = 60000,
-    onError?: (filePath: string, error: Error) => void,
-    maxPendingEntries = MAX_PENDING_ENTRIES,
-    maxPendingBytes = MAX_PENDING_BYTES,
-    backoffMs = APPEND_BACKOFF_MS,
-  ) {
-    this.send = send
-    this.sendTimeoutMs = sendTimeoutMs
-    this.onError = onError
-    this.maxPendingEntries = maxPendingEntries
-    this.maxPendingBytes = maxPendingBytes
-    this.backoffMs = backoffMs
-  }
+    private send: (filePath: string, entries: any[]) => Promise<void>,
+    private sendTimeoutMs = 60000,
+    private onError?: (filePath: string, error: Error) => void,
+    private maxPendingEntries = MAX_PENDING_ENTRIES,
+    private maxPendingBytes = MAX_PENDING_BYTES,
+    private backoffMs = APPEND_BACKOFF_MS,
+  ) {}
 
   /** Queue entries; drains early once the entry or byte limit is exceeded */
   enqueue(filePath: string, entries: any[]): void {

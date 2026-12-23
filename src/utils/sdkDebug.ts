@@ -35,7 +35,8 @@ export function getSdkDebugLogPath(): string | null {
 
 export function logForSdkDebugging(message: string): void {
   if (debugLogPath === null) return
-  const line = `${new Date().toISOString()} ${message}\n`
+  const timestamp = new Date().toISOString()
+  const line = `${timestamp} ${message}\n`
   void initSdkDebugLog().then(() => {
     if (debugLogPath) void appendFile(debugLogPath, line).catch(() => {})
   })

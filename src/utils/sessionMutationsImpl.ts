@@ -104,7 +104,8 @@ async function getSessionDirCandidates(options: {
   }
   const projectsDir = getProjectsDir()
   try {
-    return (await readdir(projectsDir, { withFileTypes: true }))
+    const entries = await readdir(projectsDir, { withFileTypes: true })
+    return entries
       .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
       .map(entry => join(projectsDir, entry.name))
   } catch {

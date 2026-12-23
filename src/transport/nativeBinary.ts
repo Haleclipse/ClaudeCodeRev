@@ -10,14 +10,16 @@ export function resolveNativeBinary(
 ): string | null {
   const binaryName = process.env.SDK_NATIVE_BIN ?? 'claude'
   const extension = platform === 'win32' ? '.exe' : ''
-  const candidates = (
+  const packageNames =
     platform === 'linux'
       ? [
           `@anthropic-ai/claude-agent-sdk-linux-${arch}-musl`,
           `@anthropic-ai/claude-agent-sdk-linux-${arch}`,
         ]
       : [`@anthropic-ai/claude-agent-sdk-${platform}-${arch}`]
-  ).map(packageName => `${packageName}/${binaryName}${extension}`)
+  const candidates = packageNames.map(
+    packageName => `${packageName}/${binaryName}${extension}`,
+  )
   for (const candidate of candidates) {
     try {
       return resolve(candidate)

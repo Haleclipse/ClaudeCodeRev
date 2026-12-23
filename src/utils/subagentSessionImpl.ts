@@ -108,7 +108,8 @@ export async function listSubagentsImpl(
   if (!validateUuid(sessionId)) return []
   const subagentsDir = await resolveSubagentsDir(sessionId, options?.dir)
   if (!subagentsDir) return []
-  return (await collectSubagentFiles(subagentsDir)).map(file => file.agentId)
+  const files = await collectSubagentFiles(subagentsDir)
+  return files.map(file => file.agentId)
 }
 
 export async function getSubagentMessagesImpl(
@@ -120,9 +121,8 @@ export async function getSubagentMessagesImpl(
   if (!agentId) return []
   const subagentsDir = await resolveSubagentsDir(sessionId, options?.dir)
   if (!subagentsDir) return []
-  const file = (await collectSubagentFiles(subagentsDir)).find(
-    candidate => candidate.agentId === agentId,
-  )
+  const files = await collectSubagentFiles(subagentsDir)
+  const file = files.find(candidate => candidate.agentId === agentId)
   if (!file) return []
   let buffer: Buffer
   try {
@@ -139,7 +139,8 @@ export function subagentBufferToMessages(
 ) {
   if (buffer.length === 0) return []
   const entries = parseSubagentBuffer(buffer)
-  const messages = buildSubagentChain(entries)
+  const chain = buildSubagentChain(entries)
+  const messages = chain
     .filter(entry => entry.type === 'user' || entry.type === 'assistant')
     .map(toSessionMessage)
   return paginateMessages(messages, options)
