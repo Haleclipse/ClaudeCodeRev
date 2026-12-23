@@ -3,6 +3,7 @@ import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { Pane } from '../../components/design-system/Pane.js'
 import { Tab, Tabs } from '../../components/design-system/Tabs.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
@@ -26,6 +27,7 @@ import {
   getSettingsForSource,
   updateSettingsForSource,
 } from '../../utils/settings/settings.js'
+import { textBefore } from '../../utils/stringUtils.js'
 import { AddMarketplace } from './AddMarketplace.js'
 import { BrowseMarketplace } from './BrowseMarketplace.js'
 import { DiscoverPlugins } from './DiscoverPlugins.js'
@@ -207,7 +209,7 @@ function getPluginNameFromError(error: PluginError): string | undefined {
   if ('pluginId' in error && error.pluginId) return error.pluginId
   if ('plugin' in error && error.plugin) return error.plugin
   // Fallback: source often contains "pluginName@marketplace"
-  if (error.source.includes('@')) return error.source.split('@')[0]
+  if (error.source.includes('@')) return textBefore(error.source, '@')
   return undefined
 }
 
@@ -562,7 +564,7 @@ function ErrorsTabContent({
     return (
       <Box flexDirection="column">
         <Box marginLeft={1}>
-          <Text dimColor>No plugin errors</Text>
+          <EmptyState>No plugin errors</EmptyState>
         </Box>
         <Box marginTop={1}>
           <Text dimColor italic>

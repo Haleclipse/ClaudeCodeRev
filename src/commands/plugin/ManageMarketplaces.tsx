@@ -7,6 +7,7 @@ import {
 } from 'src/services/analytics/index.js'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { ListItem } from '../../components/design-system/ListItem.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -786,7 +787,7 @@ export function ManageMarketplaces({
         {/* Error message */}
         {!isUpdating && processError && (
           <Box marginTop={1}>
-            <Text color="error">{processError}</Text>
+            <ErrorText error={processError} />
           </Box>
         )}
 
@@ -966,7 +967,7 @@ export function ManageMarketplaces({
       {/* Error display */}
       {processError && (
         <Box marginTop={1}>
-          <Text color="error">{processError}</Text>
+          <ErrorText error={processError} />
         </Box>
       )}
 

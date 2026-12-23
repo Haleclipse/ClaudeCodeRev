@@ -6,6 +6,8 @@ import * as React from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { MCPRemoteServerMenu } from '../../components/mcp/MCPRemoteServerMenu.js'
 import { MCPStdioServerMenu } from '../../components/mcp/MCPStdioServerMenu.js'
@@ -2071,7 +2073,7 @@ export function ManagePlugins({
         <Box marginBottom={1}>
           <Text bold>Manage plugins</Text>
         </Box>
-        <Text>No plugins or MCP servers installed.</Text>
+        <EmptyState>No plugins or MCP servers installed.</EmptyState>
         <Box marginTop={1}>
           <Text dimColor>
             <ConfigurableShortcutHint
@@ -2298,7 +2300,7 @@ export function ManagePlugins({
         </Box>
         {processError && (
           <Box marginTop={1}>
-            <Text color="error">{processError}</Text>
+            <ErrorText error={processError} />
           </Box>
         )}
         <Box marginTop={1}>
@@ -2352,7 +2354,7 @@ export function ManagePlugins({
         </Box>
         {processError && (
           <Box marginTop={1}>
-            <Text color="error">{processError}</Text>
+            <ErrorText error={processError} />
           </Box>
         )}
         <Box marginTop={1}>
@@ -2502,7 +2504,7 @@ export function ManagePlugins({
         {/* Error message */}
         {processError && (
           <Box marginTop={1}>
-            <Text color="error">{processError}</Text>
+            <ErrorText error={processError} />
           </Box>
         )}
 
@@ -2569,7 +2571,7 @@ export function ManagePlugins({
         )}
 
         {isProcessing && <Text>Processing…</Text>}
-        {processError && <Text color="error">{processError}</Text>}
+        <ErrorText error={processError} />
 
         <Box marginTop={1}>
           <Text dimColor italic>
@@ -2845,7 +2847,7 @@ export function ManagePlugins({
       {/* No search results */}
       {rows.length === 0 && searchQuery && (
         <Box marginBottom={1}>
-          <Text dimColor>No items match &quot;{searchQuery}&quot;</Text>
+          <EmptyState>No items match &quot;{searchQuery}&quot;</EmptyState>
         </Box>
       )}
 

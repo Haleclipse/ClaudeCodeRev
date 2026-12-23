@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useEffect, useState } from 'react'
-import { Select } from '../../components/CustomSelect/index.js'
+import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { LoadingState } from '../../components/design-system/LoadingState.js'
 import { Box, Text } from '../../ink.js'
@@ -186,18 +186,10 @@ function Web({ onDone }: { onDone: LocalJSXCommandOnDone }) {
           Your local credentials are used to authenticate with GitHub
         </Text>
       </Box>
-      <Select
-        options={[
-          { label: 'Continue', value: 'send' },
-          { label: 'Cancel', value: 'cancel' },
-        ]}
-        onChange={value => {
-          if (value === 'send') {
-            void handleConfirm(token)
-          } else {
-            handleCancel()
-          }
-        }}
+      <ConfirmSelect
+        confirmLabel="Continue"
+        cancelLabel="Cancel"
+        onConfirm={() => void handleConfirm(token)}
         onCancel={handleCancel}
       />
     </Dialog>
