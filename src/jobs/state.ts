@@ -350,7 +350,7 @@ export function toFailedJob(record: JobState): JobState {
 
 /** The record of a newly dispatched job. */
 export function createJobRecord(opts: {
-  template: { name: string; initialPrompt?: string }
+  template: { name: string; description?: string; initialPrompt?: string }
   routine?: string
   intent: string
   name?: string
