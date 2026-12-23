@@ -1,6 +1,6 @@
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources'
 import { randomUUID } from 'crypto'
-import { setPromptId } from 'src/bootstrap/state.js'
+import { incrementPromptIndex, setPromptId } from 'src/bootstrap/state.js'
 import type {
   AttachmentMessage,
   SystemMessage,
@@ -11,6 +11,7 @@ import type { PermissionMode } from '../../types/permissions.js'
 import { createUserMessage } from '../messages.js'
 import { logOTelEvent, redactIfDisabled } from '../telemetry/events.js'
 import {
+  isWakeupPrompt,
   matchesKeepGoingKeyword,
   matchesNegativeKeyword,
 } from '../userPromptKeywords.js'
@@ -56,9 +57,14 @@ export function processTextPrompt(
 
   const isNegative = matchesNegativeKeyword(userPromptText)
   const isKeepGoing = matchesKeepGoingKeyword(userPromptText)
+  const isWakeup = isWakeupPrompt(userPromptText)
+  // 1-based index of user prompts in the session; meta input takes none
+  const promptIndex = isMeta ? undefined : incrementPromptIndex()
   logEvent('tengu_input_prompt', {
     is_negative: isNegative,
     is_keep_going: isKeepGoing,
+    is_wakeup: isWakeup,
+    prompt_index: promptIndex,
   })
 
   // If we have pasted images, create a message with image content

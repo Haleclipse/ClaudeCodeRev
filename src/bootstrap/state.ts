@@ -268,6 +268,8 @@ type State = {
   thinkingClearLatched: boolean | null
   // Current prompt ID (UUID) correlating a user prompt with subsequent OTel events
   promptId: string | null
+  // Number of non-meta user prompts so far in this session
+  promptIndex: number
   // Last API requestId for the main conversation chain (not subagents).
   // Updated after each successful API response for main-session queries.
   // Read at shutdown to send cache eviction hints to inference.
@@ -450,6 +452,7 @@ function getInitialState(): State {
     thinkingClearLatched: null,
     // Current prompt ID
     promptId: null,
+    promptIndex: 0,
     lastMainRequestId: undefined,
     lastApiCompletionTimestamp: null,
     pendingPostCompaction: false,
@@ -479,6 +482,7 @@ export function regenerateSessionId(
   // null so getTranscriptPath() derives from originalCwd.
   STATE.sessionId = randomUUID() as SessionId
   STATE.sessionProjectDir = null
+  STATE.promptIndex = 0
   return STATE.sessionId
 }
 
@@ -1898,6 +1902,11 @@ export function getPromptId(): string | null {
 
 export function setPromptId(id: string | null): void {
   STATE.promptId = id
+}
+
+export function incrementPromptIndex(): number {
+  STATE.promptIndex++
+  return STATE.promptIndex
 }
 
 export function isReplBridgeActive(): boolean {
