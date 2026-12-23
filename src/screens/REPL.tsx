@@ -564,6 +564,7 @@ import { useModelMigrationNotifications } from 'src/hooks/notifs/useModelMigrati
 import { useCanSwitchToExistingSubscription } from 'src/hooks/notifs/useCanSwitchToExistingSubscription.js'
 import { useTeammateLifecycleNotification } from 'src/hooks/notifs/useTeammateShutdownNotification.js'
 import { useFastModeNotification } from 'src/hooks/notifs/useFastModeNotification.js'
+import { useAdvisorNotification } from 'src/hooks/notifs/useAdvisorNotification.js'
 import {
   AutoRunIssueNotification,
   shouldAutoRunIssue,
@@ -1199,6 +1200,7 @@ export function REPL({
   useSettingsErrors()
   useRateLimitWarningNotification(mainLoopModel)
   useFastModeNotification()
+  useAdvisorNotification()
   useDeprecationWarningNotification(mainLoopModel)
   useNpmDeprecationNotification()
   useSkillListingNotification()
