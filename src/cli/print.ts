@@ -428,6 +428,8 @@ import {
 import { sleep } from '../utils/sleep.js'
 import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { isExtractModeActive } from '../memdir/paths.js'
+import { formatTotalCost } from '../cost-tracker.js'
+import { stripAnsi } from '../ink/stripAnsi.js'
 
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -3474,6 +3476,10 @@ function runHeadlessStreaming(
           } catch (error) {
             sendControlResponseError(message, errorMessage(error))
           }
+        } else if (message.request.subtype === 'get_session_cost') {
+          sendControlResponseSuccess(message, {
+            text: stripAnsi(formatTotalCost()),
+          })
         } else if (message.request.subtype === 'mcp_message') {
           // Handle MCP notifications from SDK servers
           const mcpRequest = message.request
