@@ -30,25 +30,20 @@
 
 import { feature } from 'bun:bundle'
 import axios from 'axios'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
-  createV2ReplTransport,
-  type InternalEventReaders,
-  type InternalEventWriter,
-  type ReplBridgeTransport,
-} from './replBridgeTransport.js'
-import { buildCCRv2SdkUrl } from './workSecret.js'
-import { toCompatSessionId } from './sessionIdCompat.js'
-import { FlushGate } from './flushGate.js'
-import { createTokenRefreshScheduler } from './jwtUtils.js'
-import {
-  clearTrustedDeviceTokenCache,
-  getTrustedDeviceToken,
-  isTrustedDeviceGateEnabled,
-} from './trustedDevice.js'
-import {
-  getReplBridgeConfig,
-  type EnvLessBridgeConfig,
-} from './replBridgeConfig.js'
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
+import { getCooAnalyticsFields } from '../services/analytics/metadataCoo.js'
+import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
+import { registerCleanup } from '../utils/cleanupRegistry.js'
+import { logForDebugging } from '../utils/debug.js'
+import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
+import { isInProtectedNamespace } from '../utils/envUtils.js'
+import { errorMessage } from '../utils/errors.js'
+import { sleep } from '../utils/sleep.js'
 import {
   handleIngressMessage,
   handleServerControlRequest,
@@ -58,24 +53,29 @@ import {
   BoundedUUIDSet,
 } from './bridgeMessaging.js'
 import { logBridgeSkip } from './debugUtils.js'
+import { FlushGate } from './flushGate.js'
+import { createTokenRefreshScheduler } from './jwtUtils.js'
+import {
+  getReplBridgeConfig,
+  type EnvLessBridgeConfig,
+} from './replBridgeConfig.js'
+import {
+  createV2ReplTransport,
+  type InternalEventReaders,
+  type InternalEventWriter,
+  type ReplBridgeTransport,
+} from './replBridgeTransport.js'
 import {
   setPrSubscription,
   setSlackThreadSubscription,
 } from './githubPrSubscription.js'
-import { logForDebugging } from '../utils/debug.js'
-import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
-import { isInProtectedNamespace } from '../utils/envUtils.js'
-import { errorMessage } from '../utils/errors.js'
-import { sleep } from '../utils/sleep.js'
-import { registerCleanup } from '../utils/cleanupRegistry.js'
+import { toCompatSessionId } from './sessionIdCompat.js'
 import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../services/analytics/index.js'
-import { getCooAnalyticsFields } from '../services/analytics/metadataCoo.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
-import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
+  clearTrustedDeviceTokenCache,
+  getTrustedDeviceToken,
+  isTrustedDeviceGateEnabled,
+} from './trustedDevice.js'
+import { buildCCRv2SdkUrl } from './workSecret.js'
 import type {
   RequiresActionDetails,
   SessionStateValue,
@@ -1270,6 +1270,7 @@ export {
   createCodeSession,
   type RemoteCredentials,
 } from './codeSessionApi.js'
+import { getBridgeBaseUrlOverride } from './bridgeConfig.js'
 import {
   createCodeSession,
   fetchRemoteCredentials as fetchRemoteCredentialsRaw,
@@ -1277,7 +1278,6 @@ import {
   type RemoteCredentials,
   type TerminalCredentialsFailure,
 } from './codeSessionApi.js'
-import { getBridgeBaseUrlOverride } from './bridgeConfig.js'
 
 // CLI-side wrapper that applies the CLAUDE_BRIDGE_BASE_URL dev override and
 // injects the trusted-device token (both are env/GrowthBook reads that the
