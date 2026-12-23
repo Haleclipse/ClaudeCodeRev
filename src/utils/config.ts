@@ -239,6 +239,7 @@ export type GlobalConfig = {
   hasSeenUltraplanTerms?: boolean // whether the one-time CCR terms notice has been shown in the ultraplan launch dialog
   hasSeenUltrareviewTerms?: boolean // whether the one-time CCR terms notice has been shown in the ultrareview launch dialog
   hasResetAutoModeOptInForDefaultOffer?: boolean // ant-only: one-shot migration guard, re-prompts churned auto-mode users
+  autoModeOptInDismissed?: boolean // "No, don't ask again" in the auto mode opt-in dialog
   oauthAccount?: AccountInfo
   iterm2KeyBindingInstalled?: boolean // Legacy - keeping for backward compatibility
   editorMode?: EditorMode
