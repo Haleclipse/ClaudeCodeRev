@@ -5,7 +5,7 @@ const proTrialExpired = {
   name: 'pro-trial-expired',
   description: 'Options shown when the Pro plan Claude Code trial has ended',
   isEnabled: () => {
-    return false
+    return true
   },
   isHidden: true,
   load: () => import('./pro-trial-expired.js'),

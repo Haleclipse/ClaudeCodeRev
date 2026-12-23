@@ -171,7 +171,6 @@ export async function showSetupScreens(
   const config = getGlobalConfig()
   let onboardingShown = false
   if (
-    !config.theme ||
     !config.hasCompletedOnboarding || // always show onboarding at least once
     // Forcing a team-onboarding discovery arm also runs onboarding again
     (feature('TEAM_ONBOARDING') &&
@@ -282,6 +281,19 @@ export async function showSetupScreens(
       logEvent('tengu_grove_policy_exited', {})
       gracefulShutdownSync(0)
       return false
+    }
+  }
+
+  {
+    const { getProTrialState } = await import('./services/proTrial.js')
+    if (getProTrialState().status === 'not_started') {
+      const { ProTrialStartScreen } = await import(
+        './components/ProTrialStartScreen.js'
+      )
+      logEvent('tengu_pro_trial_start_screen_shown', {})
+      await showSetupDialog(root, done => (
+        <ProTrialStartScreen onDone={done} />
+      ))
     }
   }
 
