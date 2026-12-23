@@ -1,3 +1,4 @@
+import { logForDebugging } from '../utils/debug.js'
 import indentString from 'indent-string'
 import { applyTextStyles } from './colorize.js'
 import type { DOMElement } from './dom.js'
@@ -801,6 +802,11 @@ function renderNodeToOutput(
             node.stickyScroll === false &&
             scrollTopBeforeFollow >= prevMaxScroll
           ) {
+            if (maxScroll - scrollTopBeforeFollow > 3) {
+              logForDebugging(
+                `render-node-to-output: positional follow re-enabled sticky (scrollTop=${scrollTopBeforeFollow} prevMax=${prevMaxScroll} → newMax=${maxScroll}, prevH=${prevScrollHeight} → ${scrollHeight})`,
+              )
+            }
             node.stickyScroll = true
           }
         }
