@@ -305,7 +305,8 @@ async function linkSessionToPRInfo(
 // start of the line or after `;`, `&`, `|`, `then` or `do`
 const GH_COMMAND_RE =
   /(?:^|[;&|]|\b(?:then|do)\b)\s*gh\s+(?!auth\b|help\b|version\b|alias\b|completion\b|config\b)/
-const RATE_LIMIT_RE = /\brate limit\b/i
+const RATE_LIMIT_RE =
+  /API rate limit (?:already )?exceeded|exceeded a secondary rate limit|\bRATE_LIMITED\b/i
 const GH_RATE_LIMIT_HINT_INTERVAL_MS = 60000
 let nextGhRateLimitHintAt = 0
 
