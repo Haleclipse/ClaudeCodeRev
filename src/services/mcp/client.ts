@@ -1304,14 +1304,12 @@ export const connectToServer = memoize(
           serverVersion:
             serverVersion as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
-        try {
-          void maybeNotifyIDEConnected(client)
-        } catch (error) {
+        void maybeNotifyIDEConnected(client).catch(error => {
           logMCPError(
             name,
             `Failed to send ide_connected notification: ${error}`,
           )
-        }
+        })
       }
 
       // Enhanced connection drop detection and logging for all transport types

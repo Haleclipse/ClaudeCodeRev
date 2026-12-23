@@ -92,11 +92,6 @@ export function setupVscodeSdkMcp(sdkClients: MCPServerConnection[]): void {
         'tengu_quiet_fern',
         false,
       ),
-      // In-band OAuth via claude_authenticate (vs. extension-native PKCE).
-      tengu_vscode_cc_auth: getFeatureValue_CACHED_MAY_BE_STALE(
-        'tengu_vscode_cc_auth',
-        false,
-      ),
       tengu_slate_ribbon: getFeatureValue_CACHED_MAY_BE_STALE(
         'tengu_slate_ribbon',
         false,
@@ -105,9 +100,15 @@ export function setupVscodeSdkMcp(sdkClients: MCPServerConnection[]): void {
     // Tri-state: 'enabled' | 'disabled' | 'opt-in' (unknown → 'opt-in', the
     // same default as permissionSetup).
     gates.tengu_auto_mode_state = readAutoModeEnabledState()
-    void client.client.notification({
-      method: 'experiment_gates',
-      params: { gates },
-    })
+    void client.client
+      .notification({
+        method: 'experiment_gates',
+        params: { gates },
+      })
+      .catch((error: Error) => {
+        logForDebugging(
+          `[VSCode] Failed to send experiment_gates notification: ${error.message}`,
+        )
+      })
   }
 }
