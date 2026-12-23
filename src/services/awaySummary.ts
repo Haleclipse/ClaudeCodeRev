@@ -27,20 +27,28 @@ export function isAwaySummaryEnabled(): boolean {
   return getInitialSettings()?.awaySummaryEnabled !== false
 }
 
+export type AwaySummaryResult =
+  | { kind: 'ok'; text: string }
+  | { kind: 'api-error'; text: string }
+  | { kind: 'no-turn' }
+  | { kind: 'aborted' }
+  | { kind: 'failed' }
+
 /**
  * Generates a short session recap for the "while you were away" card.
  * Runs as a single-turn forked agent on the last saved CacheSafeParams, so it
  * shares the main conversation's prompt cache; tools are always denied.
- * Returns null when no CacheSafeParams were saved, on abort, empty output, or
- * error.
+ * Returns 'no-turn' when no CacheSafeParams were saved, 'api-error' with the
+ * error text when the reply holds an API error message, and 'failed' on empty
+ * output or error.
  */
 export async function generateAwaySummary(
   signal: AbortSignal,
-): Promise<string | null> {
+): Promise<AwaySummaryResult> {
   const cacheSafeParams = getLastCacheSafeParams()
   if (!cacheSafeParams) {
     logForDebugging('[awaySummary] no CacheSafeParams saved, skipping')
-    return null
+    return { kind: 'no-turn' }
   }
 
   const abortController = new AbortController()
@@ -65,25 +73,40 @@ export async function generateAwaySummary(
       skipTranscript: true,
     })
     if (signal.aborted) {
-      return null
+      return { kind: 'aborted' }
     }
-    return extractAwaySummaryText(messages) || null
+    const apiError = messages.find(
+      message => message.type === 'assistant' && message.isApiErrorMessage,
+    )
+    if (apiError) {
+      return {
+        kind: 'api-error',
+        text: extractAwaySummaryText([apiError], true),
+      }
+    }
+    const text = extractAwaySummaryText(messages, false)
+    return text ? { kind: 'ok', text } : { kind: 'failed' }
   } catch (err) {
     if (signal.aborted) {
-      return null
+      return { kind: 'aborted' }
     }
     logForDebugging(`[awaySummary] generation failed: ${err}`)
-    return null
+    return { kind: 'failed' }
   }
 }
 
 /**
- * Text blocks of the non-error assistant messages, joined and trimmed.
+ * Text blocks of the assistant messages, joined and trimmed. API error
+ * messages are included only when includeApiError is set.
  */
-function extractAwaySummaryText(messages: Message[]): string {
+function extractAwaySummaryText(
+  messages: Message[],
+  includeApiError: boolean,
+): string {
   return messages
     .flatMap(message =>
-      message.type === 'assistant' && !message.isApiErrorMessage
+      message.type === 'assistant' &&
+      (includeApiError || !message.isApiErrorMessage)
         ? message.message.content
         : [],
     )

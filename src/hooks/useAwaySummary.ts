@@ -153,8 +153,9 @@ export function useAwaySummary(
         abortInFlight()
         const controller = new AbortController()
         abortRef.current = controller
-        const text = await generateAwaySummary(controller.signal)
-        if (controller.signal.aborted || text === null) return
+        const result = await generateAwaySummary(controller.signal)
+        if (controller.signal.aborted || result.kind !== 'ok') return
+        const text = result.text
         const content =
           recapCountRef.current < 3
             ? `${text} (disable recaps in /config)`
