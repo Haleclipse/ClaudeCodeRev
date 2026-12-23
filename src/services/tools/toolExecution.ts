@@ -1211,6 +1211,7 @@ async function checkPermissionsAndCallTool(
       decision,
       source,
       tool_name: sanitizeToolNameForAnalytics(tool.name),
+      tool_use_id: toolUseID,
     })
 
     // Increment code-edit tool decision counter for headless mode
@@ -1717,12 +1718,14 @@ async function checkPermissionsAndCallTool(
 
     void logOTelEvent('tool_result', {
       tool_name: sanitizeToolNameForAnalytics(tool.name),
+      tool_use_id: toolUseID,
       success: 'true',
       duration_ms: String(durationMs),
       ...(Object.keys(toolParameters).length > 0 && {
         tool_parameters: jsonStringify(toolParameters),
       }),
       ...(telemetryToolInput && { tool_input: telemetryToolInput }),
+      tool_input_size_bytes: String(toolInputSizeBytes),
       tool_result_size_bytes: String(toolResultSizeBytes),
       ...(decisionInfo && {
         decision_source: decisionInfo.source,
@@ -2018,7 +2021,7 @@ async function checkPermissionsAndCallTool(
 
       void logOTelEvent('tool_result', {
         tool_name: sanitizeToolNameForAnalytics(tool.name),
-        use_id: toolUseID,
+        tool_use_id: toolUseID,
         success: 'false',
         duration_ms: String(durationMs),
         error_type: errorType,
@@ -2027,6 +2030,7 @@ async function checkPermissionsAndCallTool(
           tool_parameters: jsonStringify(toolParameters),
         }),
         ...(telemetryToolInput && { tool_input: telemetryToolInput }),
+        tool_input_size_bytes: String(toolInputSizeBytes),
         ...(decisionInfo && {
           decision_source: decisionInfo.source,
           decision_type: decisionInfo.decision,
