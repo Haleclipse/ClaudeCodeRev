@@ -84,6 +84,7 @@ import { teleportToRemote } from '../../utils/teleport.js'
 import { getAssistantMessageContentLength } from '../../utils/tokens.js'
 import { createAgentId } from '../../utils/uuid.js'
 import {
+  agentWorktreeSlug,
   createAgentWorktree,
   hasWorktreeChanges,
   removeAgentWorktree,
@@ -853,8 +854,7 @@ export const AgentTool = buildTool({
     } | null = null
 
     if (effectiveIsolation === 'worktree') {
-      const slug = `agent-${earlyAgentId.slice(0, 8)}`
-      worktreeInfo = await createAgentWorktree(slug)
+      worktreeInfo = await createAgentWorktree(agentWorktreeSlug(earlyAgentId))
     }
 
     // Fork + worktree: inject a notice telling the child to translate paths
@@ -1513,30 +1513,32 @@ export const AgentTool = buildTool({
               }
 
               const normalizedNew = normalizeMessages([message])
+              // Tool blocks only, unless the SDK asked for subagent text too
+              const forwardSubagentText =
+                toolUseContext.options.forwardSubagentText
               for (const m of normalizedNew) {
-                for (const content of m.message.content) {
-                  if (
-                    content.type !== 'tool_use' &&
-                    content.type !== 'tool_result'
-                  ) {
-                    continue
-                  }
-
-                  // Forward progress updates
-                  if (onProgress) {
-                    onProgress({
-                      toolUseID: `agent_${assistantMessage.message.id}`,
-                      data: {
-                        message: m,
-                        type: 'agent_progress',
-                        // prompt only needed on first progress message (UI.tsx:624
-                        // reads progressMessages[0]). Omit here to avoid duplication.
-                        prompt: '',
-                        agentId: syncAgentId,
-                      },
-                    })
-                  }
+                if (!onProgress) continue
+                const content = m.message.content[0]
+                if (
+                  !forwardSubagentText &&
+                  content.type !== 'tool_use' &&
+                  content.type !== 'tool_result'
+                ) {
+                  continue
                 }
+
+                // Forward progress updates
+                onProgress({
+                  toolUseID: `agent_${assistantMessage.message.id}`,
+                  data: {
+                    message: m,
+                    type: 'agent_progress',
+                    // prompt only needed on first progress message (UI.tsx:624
+                    // reads progressMessages[0]). Omit here to avoid duplication.
+                    prompt: '',
+                    agentId: syncAgentId,
+                  },
+                })
               }
             }
           } catch (error) {
