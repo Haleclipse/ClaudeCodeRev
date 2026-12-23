@@ -300,25 +300,6 @@ function isSessionWorkflowScriptPath(absolutePath: string): boolean {
 }
 
 /**
- * Returns the frame directory for the current session.
- * Path format: {projectDir}/{sessionId}/frame/
- */
-function getSessionFrameDir(): string {
-  return join(getProjectDir(getCwd()), getSessionId(), 'frame') + sep
-}
-
-// Check if file is a frame source file (frame.html or frame.md) of the current session
-function isSessionFrameSourcePath(absolutePath: string): boolean {
-  const frameDir = getSessionFrameDir()
-  // SECURITY: Normalize to prevent path traversal bypasses via .. segments
-  const normalizedPath = normalize(absolutePath)
-  return (
-    normalizedPath === join(frameDir, 'frame.html') ||
-    normalizedPath === join(frameDir, 'frame.md')
-  )
-}
-
-/**
  * Check if file is within the current project's directory.
  * Path format: ~/.claude/projects/{sanitized-cwd}/...
  */
@@ -1697,18 +1678,6 @@ export function checkEditableInternalPath(
         type: 'other',
         reason:
           'Workflow script files for current session are allowed for writing',
-      },
-    }
-  }
-
-  // Frame source files (frame.html / frame.md) for current session
-  if (isSessionFrameSourcePath(normalizedPath)) {
-    return {
-      behavior: 'allow',
-      updatedInput: input,
-      decisionReason: {
-        type: 'other',
-        reason: 'Frame source files for current session are allowed for writing',
       },
     }
   }

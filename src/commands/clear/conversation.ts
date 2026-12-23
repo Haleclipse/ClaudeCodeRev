@@ -190,6 +190,7 @@ export async function clearConversation({
         tasks: nextTasks,
         attribution: createEmptyAttributionState(),
         cacheBreakerPhrase: undefined,
+        frameUrls: {},
         // Clear standalone agent context (name/color set by /rename, /color)
         // so the new session doesn't display the old session's identity badge
         standaloneAgentContext: undefined,

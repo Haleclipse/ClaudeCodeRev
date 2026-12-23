@@ -4035,6 +4035,7 @@ async function run(): Promise<CommanderCommand> {
           queue: initialNotifications,
         },
         autoUpdaterResult: null,
+        frameUrls: {},
         elicitation: {
           queue: [],
         },
