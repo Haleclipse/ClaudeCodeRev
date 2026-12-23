@@ -144,7 +144,12 @@ const command = {
       getDefaultBranch(),
       getEnhancedPRAttribution(context.getAppState),
     ])
-    let promptContent = getPromptContent(defaultBranch, false, prAttribution)
+    let unreadFlag = false
+    let promptContent = getPromptContent(
+      defaultBranch,
+      unreadFlag,
+      prAttribution,
+    )
 
     // Append user instructions if args provided
     const trimmedArgs = args?.trim()
