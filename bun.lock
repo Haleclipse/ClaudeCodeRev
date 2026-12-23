@@ -58,7 +58,7 @@
         "code-excerpt": "4.0.0",
         "color-diff-napi": "file:packages/color-diff-napi",
         "commander": "12.1.0",
-        "diff": "8.0.3",
+        "diff": "8.0.4",
         "emoji-regex": "8.0.0",
         "env-paths": "3.0.0",
         "execa": "8.0.1",
@@ -72,7 +72,7 @@
         "ignore": "7.0.5",
         "indent-string": "5.0.0",
         "jsonc-parser": "3.2.1",
-        "lodash-es": "4.17.23",
+        "lodash-es": "4.18.1",
         "lru-cache": "11.0.1",
         "marked": "15.0.6",
         "modifiers-napi": "file:packages/modifiers-napi",
@@ -324,7 +324,7 @@
     "define-lazy-prop": "3.0.0",
     "delayed-stream": "1.0.0",
     "detect-libc": "2.1.2",
-    "diff": "8.0.3",
+    "diff": "8.0.4",
     "dijkstrajs": "1.0.3",
     "dom-mutator": "0.6.0",
     "dunder-proto": "1.0.1",
@@ -382,7 +382,7 @@
     "jsonwebtoken": "9.0.3",
     "jwa": "2.0.1",
     "jws": "4.0.1",
-    "lodash-es": "4.17.23",
+    "lodash-es": "4.18.1",
     "lodash.camelcase": "4.3.0",
     "lodash.debounce": "4.0.8",
     "lodash.includes": "4.3.0",
@@ -958,7 +958,7 @@
 
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
-    "diff": ["diff@8.0.3", "", {}, "sha512-qejHi7bcSD4hQAZE0tNAawRK1ZtafHDmMTMkrrIGgSLl7hTnQHmKCeB45xAcbfTqK2zowkM3j3bHt/4b/ARbYQ=="],
+    "diff": ["diff@8.0.4", "", {}, "sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw=="],
 
     "dijkstrajs": ["dijkstrajs@1.0.3", "", {}, "sha512-qiSlmBq9+BCdCA/L46dw8Uy93mloxsPSbwnm5yrKn2vMPiy8KyAskTF6zuV/j5BMsmOGZDPs7KjU+mjb670kfA=="],
 
@@ -1136,7 +1136,7 @@
 
     "locate-path": ["locate-path@5.0.0", "", { "dependencies": { "p-locate": "^4.1.0" } }, "sha512-t7hw9pI+WvuwNJXwk5zVHpyhIqzg2qTlklJOf0mVxGSbe3Fp2VieZcduNYjaLDoy6p9uGpQEGWG87WpMKlNq8g=="],
 
-    "lodash-es": ["lodash-es@4.17.23", "", {}, "sha512-kVI48u3PZr38HdYz98UmfPnXl2DXrpdctLrFLCd3kOx1xUkOmpFPx7gCWWM5MPkL/fD8zb+Ph0QzjGFs4+hHWg=="],
+    "lodash-es": ["lodash-es@4.18.1", "", {}, "sha512-J8xewKD/Gk22OZbhpOVSwcs60zhd95ESDwezOFuA3/099925PdHJ7OFHNTGtajL3AlZkykD32HykiMo+BIBI8A=="],
 
     "lodash.camelcase": ["lodash.camelcase@4.3.0", "", {}, "sha512-TwuEnCnxbc3rAvhf/LbG7tJUDzhqXyFnv3dtzLOPgCG/hODL7WFnsbwktkD7yUV0RrreP/l1PALq/YSg6VvjlA=="],
 
