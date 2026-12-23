@@ -6,6 +6,7 @@ import {
   ENTRYPOINT_NAME,
   MAX_ENTRYPOINT_LINES,
 } from '../../memdir/memdirConstants.js'
+import { buildClaudeMdGatedSection } from './consolidationClaudeMdSection.js'
 import { buildGatedConsolidationSection } from './consolidationGatedSection.js'
 
 export function buildConsolidationPrompt(
@@ -61,6 +62,8 @@ Update \`${ENTRYPOINT_NAME}\` so it stays under ${MAX_ENTRYPOINT_LINES} lines AN
 - Add pointers to newly important memories
 - Resolve contradictions — if two files disagree, fix the wrong one
 
+${RECONCILE_CLAUDE_MD_SECTION}
+${buildClaudeMdGatedSection()}
 ---
 
 Return a brief summary of what you consolidated, updated, or pruned. If nothing changed (memories are already tight), say so.${extra ? `\n\n## Additional context\n\n${extra}` : ''}`
@@ -78,3 +81,13 @@ The \`team/\` subdirectory holds memories shared across everyone working in this
   - When unsure, leave it. A stale team memory costs little; deleting a teammate's load-bearing note costs a lot.
 
 Do not promote personal memories into \`team/\` during a dream — that's a deliberate choice the user makes via \`/remember\`, not something to do reflexively.`
+
+const RECONCILE_CLAUDE_MD_SECTION = `### Reconcile memories against CLAUDE.md
+
+Project CLAUDE.md instructions are loaded in your system prompt. For each \`feedback\` or \`project\` memory, check whether it contradicts a CLAUDE.md instruction on the same topic:
+
+- **Memory is stale** — CLAUDE.md and the memory describe different procedures for the same task: CLAUDE.md is the maintained, checked-in source. Delete the memory, or rewrite it to agree if it carries context worth keeping (the *why* is still useful but the *how* is wrong).
+- **CLAUDE.md may be stale** — the memory is clearly dated after CLAUDE.md and explicitly corrects it: do NOT edit CLAUDE.md during a dream. Annotate the memory with "contradicts CLAUDE.md — verify which is current" and list it in your summary so the user can update CLAUDE.md.
+- **Not a conflict** — the memory adds detail CLAUDE.md doesn't cover, or narrows a CLAUDE.md rule with a stated reason. Leave it.
+
+A \`feedback\` memory's "Why: the user corrected me" framing is not evidence it's newer than CLAUDE.md — CLAUDE.md may have been updated since.`
