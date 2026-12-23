@@ -1,4 +1,4 @@
-import { open, readFile, stat } from 'fs/promises'
+import { open } from 'fs/promises'
 import type { ToolPermissionContext } from '../Tool.js'
 import { getPathsForPermissionCheck } from './fsOperations.js'
 import { expandPath } from './path.js'
@@ -28,19 +28,17 @@ export async function readFileForRemote(
     maxBytes && maxBytes > 0 ? maxBytes : DEFAULT_MAX_BYTES,
     MAX_BYTES_LIMIT,
   )
-  const { size } = await stat(absPath)
-  if (size <= limit) {
-    return { contents: await readFile(absPath, 'utf-8'), absPath }
-  }
-
+  // Read one byte past the limit to tell whether the file was cut off; the
+  // size is not checked first, since the file may still be growing
   const handle = await open(absPath, 'r')
   try {
-    const buffer = Buffer.alloc(limit)
-    const { bytesRead } = await handle.read(buffer, 0, limit, 0)
+    const buffer = Buffer.alloc(limit + 1)
+    const { bytesRead } = await handle.read(buffer, 0, limit + 1, 0)
+    const truncated = bytesRead > limit
     return {
-      contents: buffer.subarray(0, bytesRead).toString('utf-8'),
+      contents: buffer.subarray(0, Math.min(bytesRead, limit)).toString('utf-8'),
       absPath,
-      truncated: true,
+      ...(truncated && { truncated }),
     }
   } finally {
     await handle.close()
