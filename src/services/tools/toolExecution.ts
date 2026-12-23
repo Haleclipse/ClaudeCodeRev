@@ -1473,6 +1473,12 @@ async function checkPermissionsAndCallTool(
       processedInput.command,
     )
   }
+  logForDebugging(
+    `[Stall] tool_dispatch_start tool=${tool.name} toolUseId=${toolUseID} permissionDecisionMs=${permissionDurationMs}`,
+    { level: 'info' },
+  )
+  // Set once tool.call() returned: a later error is in post-processing
+  let toolCallSucceeded = false
   try {
     const result = await tool.call(
       callInput,
@@ -1492,6 +1498,11 @@ async function checkPermissionsAndCallTool(
     )
     const durationMs = Date.now() - startTime
     addToToolDuration(durationMs)
+    logForDebugging(
+      `[Stall] tool_dispatch_end tool=${tool.name} toolUseId=${toolUseID} outcome=ok durationMs=${durationMs}`,
+      { level: 'info' },
+    )
+    toolCallSucceeded = true
 
     // Log tool content/output as span event if enabled
     if (result.data && typeof result.data === 'object') {
@@ -1932,6 +1943,17 @@ async function checkPermissionsAndCallTool(
   } catch (error) {
     const durationMs = Date.now() - startTime
     addToToolDuration(durationMs)
+    if (!toolCallSucceeded) {
+      logForDebugging(
+        `[Stall] tool_dispatch_end tool=${tool.name} toolUseId=${toolUseID} outcome=${error instanceof AbortError ? 'aborted' : 'error'} durationMs=${durationMs}`,
+        { level: error instanceof AbortError ? 'info' : 'warn' },
+      )
+    } else {
+      logForDebugging(
+        `[Stall] tool_dispatch_post_error tool=${tool.name} toolUseId=${toolUseID} durationMs=${durationMs}`,
+        { level: 'warn' },
+      )
+    }
     const errorMsg = errorMessage(error)
     const errorType = classifyToolError(error)
 

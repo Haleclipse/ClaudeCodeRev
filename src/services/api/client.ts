@@ -507,23 +507,64 @@ export class StreamIdleTimeoutError extends Error {
 
 /**
  * Errors the stream with StreamIdleTimeoutError when no bytes arrive for
- * idleMs (the timer re-arms on every chunk).
+ * idleMs (the timer re-arms on every chunk). While bytes are missing it logs a
+ * [Stall] line at each threshold.
  */
 function withStreamIdleTimeout(
   body: ReadableStream<Uint8Array>,
   idleMs: number,
 ): ReadableStream<Uint8Array> {
   let timer: ReturnType<typeof setTimeout> | null = null
+  let stallTimer: ReturnType<typeof setTimeout> | null = null
+  let stallStage = 0
+  let bytesTotal = 0
+  const stallThresholdsMs = [15000, 30000, 60000, 120000]
+  const clearStallTimer = () => {
+    if (stallTimer !== null) {
+      clearTimeout(stallTimer)
+      stallTimer = null
+    }
+  }
   const clear = () => {
     if (timer !== null) {
       clearTimeout(timer)
       timer = null
     }
   }
-  let armedAt = 0
-  const arm = (controller: TransformStreamDefaultController<Uint8Array>) => {
+  const clearAll = () => {
     clear()
+    clearStallTimer()
+  }
+  let armedAt = 0
+  const armStallTimer = (
+    controller: TransformStreamDefaultController<Uint8Array>,
+  ) => {
+    clearStallTimer()
+    if (stallStage >= stallThresholdsMs.length) return
+    const thresholdMs = stallThresholdsMs[stallStage]!
+    const elapsedMs = performance.now() - armedAt
+    stallTimer = setTimeout(
+      () => {
+        stallTimer = null
+        if (controller.desiredSize === null) return
+        try {
+          logForDebugging(
+            `[Stall] stream_idle_partial lastChunkAgeMs=${Math.round(performance.now() - armedAt)} bytesTotal=${bytesTotal} idleDeadlineMs=${idleMs}`,
+            { level: 'warn' },
+          )
+        } catch {}
+        stallStage++
+        armStallTimer(controller)
+      },
+      Math.max(0, thresholdMs - elapsedMs),
+    )
+    stallTimer.unref?.()
+  }
+  const arm = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    clearAll()
     armedAt = performance.now()
+    stallStage = 0
+    armStallTimer(controller)
     timer = setTimeout(() => {
       timer = null
       // How much later than the idle window the timer actually fired
@@ -558,10 +599,11 @@ function withStreamIdleTimeout(
     new TransformStream<Uint8Array, Uint8Array>({
       start: arm,
       transform(chunk, controller) {
+        bytesTotal += chunk.byteLength
         arm(controller)
         controller.enqueue(chunk)
       },
-      flush: clear,
+      flush: clearAll,
     }),
   )
 }

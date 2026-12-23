@@ -682,6 +682,40 @@ export async function runAsyncAgentLifecycle({
   let lastMessageType = 'none'
   // Set by whichever of the stall watchdog and the stream finishes the task
   let settled = false
+  // What the [Stall] agent_completion line reports
+  const startedAt = Date.now()
+  let turnCount = 0
+  let lastAssistantId: string | undefined
+  let lastToolUseId: string | undefined
+  let lastToolResultId: string | undefined
+  let lastAssistantMessage: MessageType | undefined
+  let lastProgressAt = Date.now()
+  const logCompletion = (
+    exitPath: 'completed' | 'cancelled' | 'error' | 'watchdog_stall',
+    details?: { errorKind?: string },
+  ) => {
+    const now = Date.now()
+    const finalStopReason =
+      lastAssistantMessage?.type === 'assistant'
+        ? (lastAssistantMessage.message.stop_reason ?? 'null')
+        : 'none'
+    const fields = [
+      `agentId=${taskId}`,
+      `agentType=${metadata.agentType ?? 'unknown'}`,
+      `exitPath=${exitPath}`,
+      `durationMs=${now - startedAt}`,
+      `turns=${turnCount}`,
+      `finalStopReason=${finalStopReason}`,
+      `lastChunkAgeMs=${now - lastProgressAt}`,
+      `lastToolUseId=${lastToolUseId ?? 'none'}`,
+      `lastToolResultSeen=${lastToolResultId ?? 'none'}`,
+    ]
+    if (details?.errorKind) fields.push(`errorKind=${details.errorKind}`)
+    logForDebugging(`[Stall] agent_completion ${fields.join(' ')}`, {
+      level:
+        exitPath === 'watchdog_stall' || exitPath === 'error' ? 'warn' : 'info',
+    })
+  }
   const clearStallTimer = () => {
     if (stallTimer !== null) {
       clearTimeout(stallTimer)
@@ -710,6 +744,7 @@ export async function runAsyncAgentLifecycle({
       })
       abortController.abort()
       stopSummarization?.()
+      logCompletion('watchdog_stall')
       const msg = `Agent stalled: no progress for ${stallTimeoutMs / 1000}s (stream watchdog did not recover)`
       failAsyncAgent(taskId, msg, taskRegistry)
       enqueueAgentNotification({
@@ -730,6 +765,7 @@ export async function runAsyncAgentLifecycle({
   const heartbeatIntervalMs = Math.min(stallTimeoutMs * 0.1, 1000)
   const onQueryProgress = () => {
     const now = Date.now()
+    lastProgressAt = now
     if (now - lastHeartbeatAt < heartbeatIntervalMs) return
     lastHeartbeatAt = now
     lastMessageType = 'query_progress'
@@ -760,6 +796,31 @@ export async function runAsyncAgentLifecycle({
         message.type === 'system' && 'subtype' in message
           ? `system:${message.subtype}`
           : message.type
+      if (message.type === 'assistant') {
+        if (message.message.id !== lastAssistantId) {
+          turnCount += 1
+          lastAssistantId = message.message.id
+        }
+        lastAssistantMessage = message
+        const toolUse = message.message.content.findLast(
+          block => block.type === 'tool_use',
+        )
+        if (toolUse?.type === 'tool_use') lastToolUseId = toolUse.id
+      } else if (message.type === 'user') {
+        const content = message.message.content
+        if (Array.isArray(content)) {
+          const toolResult = content.findLast(
+            block => typeof block === 'object' && block?.type === 'tool_result',
+          )
+          if (
+            toolResult &&
+            typeof toolResult === 'object' &&
+            toolResult.type === 'tool_result'
+          ) {
+            lastToolResultId = toolResult.tool_use_id
+          }
+        }
+      }
       resetStallTimer()
       // API error notices count as activity but are not kept as messages
       if (message.type === 'system' && message.subtype === 'api_error') continue
@@ -800,6 +861,7 @@ export async function runAsyncAgentLifecycle({
     if (settled) return
     settled = true
     stopSummarization?.()
+    logCompletion('completed')
 
     const agentResult = finalizeAgentTool(agentMessages, taskId, metadata)
 
@@ -852,6 +914,7 @@ export async function runAsyncAgentLifecycle({
       // but only this catch handler has agentMessages, so the notification
       // must fire unconditionally. Transition status BEFORE worktree cleanup
       // so TaskOutput unblocks even if git hangs (gh-20236).
+      logCompletion('cancelled')
       killAsyncAgent(taskId, taskRegistry)
       logEvent('tengu_agent_tool_terminated', {
         agent_type:
@@ -879,6 +942,10 @@ export async function runAsyncAgentLifecycle({
       return
     }
     const msg = errorMessage(error)
+    logCompletion('error', {
+      errorKind:
+        error instanceof Error ? `${error.name}:${msg.slice(0, 80)}` : 'unknown',
+    })
     failAsyncAgent(taskId, msg, taskRegistry)
     const worktreeResult = await getWorktreeResult()
     enqueueAgentNotification({
