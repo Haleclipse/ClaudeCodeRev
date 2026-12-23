@@ -53,6 +53,8 @@ export const sessionStateRecordSchema = lazySchema(() =>
     })),
 )
 
+const STATE_FILE_NAME = 'state.json'
+
 /** `~/.claude/jobs`, one directory per job. */
 export function getJobsDir(): string {
   return join(getClaudeConfigHomeDir(), 'jobs')
@@ -70,7 +72,7 @@ export function getJobDir(id: string): string {
 export async function readJobState(dir: string) {
   try {
     const [raw, order] = await Promise.all([
-      readFile(join(dir, 'state.json'), 'utf-8'),
+      readFile(join(dir, STATE_FILE_NAME), 'utf-8'),
       readFile(join(dir, 'order'), 'utf-8').catch(() => null),
     ])
     const parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
