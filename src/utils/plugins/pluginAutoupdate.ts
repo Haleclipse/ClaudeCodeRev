@@ -14,6 +14,7 @@
  */
 
 import { updatePluginOp } from '../../services/plugins/pluginOperations.js'
+import type { PluginError } from '../../types/plugin.js'
 import { shouldSkipPluginAutoupdate } from '../config.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
@@ -39,17 +40,31 @@ import { isMarketplaceAutoUpdate, type PluginScope } from './schemas.js'
 // Upper bound of the random delay before the background autoupdate starts
 const AUTOUPDATE_JITTER_MS = 600_000
 
+/** An autoupdate held back by another plugin's version constraint */
+type BlockedByPinnerError = Extract<
+  PluginError,
+  { type: 'autoupdate-blocked-by-pinner' }
+>
+
+type PluginAutoUpdateResult = {
+  updated: string[]
+  blocked: BlockedByPinnerError[]
+}
+
 /**
  * Callback type for notifying when plugins have been updated
  */
-export type PluginAutoUpdateCallback = (updatedPlugins: string[]) => void
+export type PluginAutoUpdateCallback = (
+  updatedPlugins: string[],
+  blockedPlugins: BlockedByPinnerError[],
+) => void
 
 // Store callback for plugin update notifications
 let pluginUpdateCallback: PluginAutoUpdateCallback | null = null
 
 // Store pending updates that occurred before callback was registered
 // This handles the race condition where updates complete before REPL mounts
-let pendingNotification: string[] | null = null
+let pendingNotification: PluginAutoUpdateResult | null = null
 
 /**
  * Register a callback to be notified when plugins are auto-updated.
@@ -64,8 +79,8 @@ export function onPluginsAutoUpdated(
   pluginUpdateCallback = callback
 
   // If there are pending updates that happened before registration, deliver them now
-  if (pendingNotification !== null && pendingNotification.length > 0) {
-    callback(pendingNotification)
+  if (pendingNotification !== null) {
+    callback(pendingNotification.updated, pendingNotification.blocked)
     pendingNotification = null
   }
 
@@ -114,13 +129,19 @@ async function getAutoUpdateEnabledMarketplaces(): Promise<Set<string>> {
 
 /**
  * Update a single plugin's installations.
- * Returns the plugin ID if any installation was updated, null otherwise.
+ * `updated` is the plugin ID if any installation was updated, `blocked`
+ * describes an update held by dependents' version constraints.
  */
 async function updatePlugin(
   pluginId: string,
   installations: Array<{ scope: PluginScope; projectPath?: string }>,
-): Promise<string | null> {
+  disabledPluginIds: Set<string>,
+): Promise<{
+  updated: string | null
+  blocked: BlockedByPinnerError | null
+}> {
   let wasUpdated = false
+  let blocked: BlockedByPinnerError | null = null
 
   for (const { scope } of installations) {
     try {
@@ -134,6 +155,22 @@ async function updatePlugin(
       } else if (result.skipped) {
         // A dependent's version constraint rejects the new version
         logForDebugging(`Plugin autoupdate: ${pluginId} ${result.message}`)
+        if (result.blockedBy && result.blockedBy.length > 0) {
+          const blockedBy = result.blockedBy.map(
+            id => parsePluginIdentifier(id).name,
+          )
+          const disabledPinners = result.blockedBy
+            .filter(id => disabledPluginIds.has(id))
+            .map(id => parsePluginIdentifier(id).name)
+          blocked = {
+            type: 'autoupdate-blocked-by-pinner',
+            source: pluginId,
+            plugin: parsePluginIdentifier(pluginId).name,
+            heldAt: result.oldVersion,
+            blockedBy,
+            disabledPinners,
+          }
+        }
       } else if (!result.alreadyUpToDate) {
         logForDebugging(
           `Plugin autoupdate: failed to update ${pluginId}: ${result.message}`,
@@ -148,7 +185,7 @@ async function updatePlugin(
     }
   }
 
-  return wasUpdated ? pluginId : null
+  return { updated: wasUpdated ? pluginId : null, blocked }
 }
 
 /**
@@ -170,17 +207,21 @@ async function updatePlugin(
  *   and the orphan GC stamped the NEW dir with .orphaned_at on next startup.
  *
  * @param marketplaceNames - lowercase marketplace names to update plugins from
- * @returns plugin IDs that were actually updated (not already up-to-date)
+ * @returns plugin IDs that were actually updated (not already up-to-date), and
+ *   the updates held by version constraints
  */
 export async function updatePluginsForMarketplaces(
   marketplaceNames: Set<string>,
-): Promise<string[]> {
+): Promise<PluginAutoUpdateResult> {
   const installedPlugins = loadInstalledPluginsFromDisk()
   const pluginIds = Object.keys(installedPlugins.plugins)
 
   if (pluginIds.length === 0) {
-    return []
+    return { updated: [], blocked: [] }
   }
+
+  const { disabled } = await loadAllPluginsCacheOnly()
+  const disabledPluginIds = new Set(disabled.map(plugin => plugin.source))
 
   const results = await Promise.allSettled(
     pluginIds.map(async pluginId => {
@@ -201,25 +242,27 @@ export async function updatePluginsForMarketplaces(
         return null
       }
 
-      return updatePlugin(pluginId, relevantInstallations)
+      return updatePlugin(pluginId, relevantInstallations, disabledPluginIds)
     }),
   )
 
-  return results
-    .filter(
-      (r): r is PromiseFulfilledResult<string> =>
-        r.status === 'fulfilled' && r.value !== null,
-    )
-    .map(r => r.value)
+  const updated: string[] = []
+  const blocked: BlockedByPinnerError[] = []
+  for (const result of results) {
+    if (result.status !== 'fulfilled' || result.value === null) continue
+    if (result.value.updated !== null) updated.push(result.value.updated)
+    if (result.value.blocked !== null) blocked.push(result.value.blocked)
+  }
+  return { updated, blocked }
 }
 
 /**
  * Update plugins from marketplaces that have autoUpdate enabled.
- * Returns the list of plugin IDs that were updated.
+ * Returns the updated plugin IDs and the blocked updates.
  */
 async function updatePlugins(
   autoUpdateEnabledMarketplaces: Set<string>,
-): Promise<string[]> {
+): Promise<PluginAutoUpdateResult> {
   return updatePluginsForMarketplaces(autoUpdateEnabledMarketplaces)
 }
 
@@ -284,7 +327,8 @@ export function autoUpdateMarketplacesAndPluginsInBackground(): Promise<void> {
       }
 
       logForDebugging('Plugin autoupdate: checking installed plugins')
-      const updatedPlugins = await updatePlugins(autoUpdateEnabledMarketplaces)
+      const { updated: updatedPlugins, blocked: blockedPlugins } =
+        await updatePlugins(autoUpdateEnabledMarketplaces)
 
       // Install dependencies that the (possibly updated) plugins now lack
       if (updatedPlugins.length > 0) {
@@ -308,13 +352,16 @@ export function autoUpdateMarketplacesAndPluginsInBackground(): Promise<void> {
         updatedPlugins.push(...resolved.installed)
       }
 
-      if (updatedPlugins.length > 0) {
+      if (updatedPlugins.length > 0 || blockedPlugins.length > 0) {
         if (pluginUpdateCallback) {
           // Callback is already registered, invoke it immediately
-          pluginUpdateCallback(updatedPlugins)
+          pluginUpdateCallback(updatedPlugins, blockedPlugins)
         } else {
           // Callback not yet registered (REPL not mounted), store for later delivery
-          pendingNotification = updatedPlugins
+          pendingNotification = {
+            updated: updatedPlugins,
+            blocked: blockedPlugins,
+          }
         }
       }
     } catch (error) {

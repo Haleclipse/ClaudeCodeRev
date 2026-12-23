@@ -3,29 +3,47 @@ import { useEffect, useState } from 'react'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { useNotifications } from '../../context/notifications.js'
 import { Text } from '../../ink.js'
+import { useSetAppState } from '../../state/appStoreContext.js'
+import type { PluginError } from '../../types/plugin.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { onPluginsAutoUpdated } from '../../utils/plugins/pluginAutoupdate.js'
+
+function isNotBlockedByPinnerError(error: PluginError): boolean {
+  return error.type !== 'autoupdate-blocked-by-pinner'
+}
 
 /**
  * Hook that displays a notification when plugins have been auto-updated.
  * The notification tells the user to run /reload-plugins to apply the updates.
+ * Updates held by version constraints are recorded as plugin errors.
  */
 export function usePluginAutoupdateNotification(): void {
   const { addNotification } = useNotifications()
+  const setAppState = useSetAppState()
   const [updatedPlugins, setUpdatedPlugins] = useState<string[]>([])
 
   // Register for autoupdate notifications
   useEffect(() => {
     if (getIsRemoteMode()) return
-    const unsubscribe = onPluginsAutoUpdated(plugins => {
+    const unsubscribe = onPluginsAutoUpdated((plugins, blocked) => {
       logForDebugging(
-        `Plugin autoupdate notification: ${plugins.length} plugin(s) updated`,
+        `Plugin autoupdate notification: ${plugins.length} plugin(s) updated, ${blocked.length} blocked by pinner`,
       )
       setUpdatedPlugins(plugins)
+      // Replace the previous round's blocked-update errors
+      setAppState(prev => {
+        const errors = prev.plugins.errors.filter(isNotBlockedByPinnerError)
+        if (errors.length === prev.plugins.errors.length && blocked.length === 0)
+          return prev
+        return {
+          ...prev,
+          plugins: { ...prev.plugins, errors: [...errors, ...blocked] },
+        }
+      })
     })
 
     return unsubscribe
-  }, [])
+  }, [setAppState])
 
   // Show notification when plugins are updated
   useEffect(() => {
