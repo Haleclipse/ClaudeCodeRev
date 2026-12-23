@@ -19,7 +19,8 @@ export function PrBadge({
   reviewState,
   bold,
 }: Props): React.ReactNode {
-  const linkUrl = applyPrUrlTemplate(url, useSettings()?.prUrlTemplate)
+  const urlTemplate = useSettings()?.prUrlTemplate
+  const linkUrl = applyPrUrlTemplate(url, urlTemplate)
   const statusColor = getPrStatusColor(reviewState)
   const label = (
     <Text color={statusColor} dimColor={!statusColor && !bold} bold={bold}>
