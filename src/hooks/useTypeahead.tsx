@@ -1917,7 +1917,7 @@ export function useTypeahead({
   // Handle keyboard input for behaviors not covered by keybindings
   const handleKeyDown = (e: KeyboardEvent): void => {
     // Handle right arrow to accept prompt suggestion ghost text
-    if (e.key === 'right' && !isViewingTeammate) {
+    if (e.name === 'right' && !isViewingTeammate) {
       const suggestionText = promptSuggestion.text
       const suggestionShownAt = promptSuggestion.shownAt
       if (suggestionText && suggestionShownAt > 0 && input === '') {
@@ -1931,7 +1931,7 @@ export function useTypeahead({
 
     // Handle Tab key fallback behaviors when no autocomplete suggestions
     // Don't handle tab if shift is pressed (used for mode cycle)
-    if (e.key === 'tab' && !e.shift) {
+    if (e.name === 'tab' && !e.shift) {
       // Skip if autocomplete is handling this (suggestions or ghost text exist)
       if (suggestions.length > 0 || effectiveGhostText) {
         return
@@ -1988,7 +1988,7 @@ export function useTypeahead({
     // Handle selection and execution via return/enter
     // Shift+Enter and Meta+Enter insert newlines (handled by useTextInput),
     // so don't accept the suggestion for those.
-    if (e.key === 'return' && !e.shift && !e.meta) {
+    if (e.name === 'return' && !e.shift && !e.meta) {
       e.preventDefault()
       handleEnter()
     }

@@ -1094,7 +1094,7 @@ function PromptInput({
     if (thinkTriggers.length && isUltrathinkEnabled()) {
       addNotification({
         key: 'ultrathink-active',
-        text: 'Effort set to high for this turn',
+        text: 'Deeper reasoning requested for this turn',
         priority: 'immediate',
         timeoutMs: 5000,
       })
@@ -1625,7 +1625,7 @@ function PromptInput({
     // - when input is empty, pop from command queue
 
     // Handle ESC key press
-    if (e.key === 'escape') {
+    if (e.name === 'escape') {
       if (handleEscapeDismiss()) return
 
       // If there's an editable queued command, move it to the input for editing when ESC is pressed
@@ -1640,7 +1640,7 @@ function PromptInput({
       }
     }
 
-    if (e.key === 'return' && helpOpen) {
+    if (e.name === 'return' && helpOpen) {
       setHelpOpen(false)
     }
   }
@@ -1649,9 +1649,9 @@ function PromptInput({
     // Exit special modes when backspace/escape/delete/ctrl+u is pressed at cursor position 0
     if (
       cursorOffset === 0 &&
-      (e.key === 'escape' ||
-        e.key === 'backspace' ||
-        e.key === 'delete' ||
+      (e.name === 'escape' ||
+        e.name === 'backspace' ||
+        e.name === 'delete' ||
         (e.ctrl && e.key === 'u'))
     ) {
       onModeChange('prompt')
@@ -1659,7 +1659,7 @@ function PromptInput({
     }
 
     // Exit help mode when backspace is pressed and input is empty
-    if (helpOpen && input === '' && (e.key === 'backspace' || e.key === 'delete')) {
+    if (helpOpen && input === '' && (e.name === 'backspace' || e.name === 'delete')) {
       setHelpOpen(false)
     }
   }
