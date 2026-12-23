@@ -4,7 +4,10 @@ import { randomUUID } from 'crypto'
 import { mkdir, readdir, rm, stat } from 'fs/promises'
 import { join } from 'path'
 import { spawnBgSession } from '../cli/bg.js'
-import { logEvent } from '../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { CLAUDE_AGENT } from '../tools/AgentTool/built-in/claudeAgent.js'
 import {
   type AgentDefinition,
@@ -88,9 +91,7 @@ export async function listSubRepos(
   return Object.fromEntries(repos)
 }
 
-export type DispatchResult =
-  | { ok: true; jobId: string }
-  | { ok: false; error: string }
+export type DispatchResult = { ok: boolean; jobId?: string; error?: string }
 
 /**
  * Create a job record and start its session. With a routine and no prompt the
@@ -113,7 +114,9 @@ export async function dispatchFleetViewJob(
     await writeJobState(
       jobDir,
       createJobRecord({
-        template: routine ? { name: routine, description: '' } : agent,
+        template: (routine
+          ? { name: routine, description: '' }
+          : agent) as FleetViewAgent,
         routine,
         intent: prompt,
         ...(routine &&
@@ -281,9 +284,12 @@ export async function discardSpareSession(): Promise<void> {
   if (spare) await deleteJob(spare.jobId)
 }
 
-export type RespawnResult =
-  | { ok: true; state: JobState }
-  | { ok: false; alive: boolean; state?: JobState; error: string }
+export type RespawnResult = {
+  ok: boolean
+  alive?: boolean
+  state?: JobState
+  error?: string
+}
 
 /**
  * Restart a job's session, resuming its transcript when it has a
@@ -356,8 +362,8 @@ export async function respawnJob(
     return { ok: false, error: spawned.error, alive: false }
   }
   logEvent('tengu_bg_agent_action', {
-    action: 'respawn',
-    agent: state.template,
+    action: 'respawn' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    agent: state.template as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   const respawned = {
     ...(opts?.initialPrompt

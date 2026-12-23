@@ -112,7 +112,8 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import { type AppState, AppStateProvider } from '../state/AppState.js'
+import { AppStateProvider } from '../state/AppState.js'
+import type { AppState } from '../state/AppStateStore.js'
 import type { Theme } from '../utils/theme.js'
 import { count, uniq } from '../utils/array.js'
 import { openBrowser, openPath } from '../utils/browser.js'
@@ -946,23 +947,20 @@ function plainSummary(text: string): string {
 
 /** Dim text with `**`, `++` and backtick spans in bold. */
 function InlineMarkdown({ value }: { value: string }): React.ReactNode {
+  const parts = value.split(/(\*\*.+?\*\*|\+\+.+?\+\+|`[^`]+`)/g)
   return (
     <Text dimColor>
-      {value
-        .split(/(\*\*.+?\*\*|\+\+.+?\+\+|`[^`]+`)/g)
-        .map(renderMarkdownSpan)}
+      {parts.map((part, index) => {
+        const match = part.match(/^(?:\*\*|\+\+|`)(.+?)(?:\*\*|\+\+|`)$/)
+        return match ? (
+          <Text key={index} bold>
+            {match[1]}
+          </Text>
+        ) : (
+          part
+        )
+      })}
     </Text>
-  )
-}
-
-function renderMarkdownSpan(part: string, index: number): React.ReactNode {
-  const match = part.match(/^(?:\*\*|\+\+|`)(.+?)(?:\*\*|\+\+|`)$/)
-  return match ? (
-    <Text key={index} bold>
-      {match[1]}
-    </Text>
-  ) : (
-    part
   )
 }
 
@@ -1281,8 +1279,8 @@ function PeekPanel({
   const isBashMode = mode === 'bash'
   const {
     query,
-    queryRef: inputRef,
-    setQuery: setInput,
+    queryRef,
+    setQuery,
     cursorOffset,
     setCursorOffset,
     handleKeyDown,
@@ -1335,8 +1333,6 @@ function PeekPanel({
     onCancel: onBack,
     onSpaceOnEmpty: isBashMode ? undefined : onBack,
   })
-  const queryRef = inputRef
-  const setQuery = setInput
   useEffect(() => {
     const draft = prependModeCharacterToInput(query, mode)
     if (draft) replyDrafts.set(job.id, draft)
@@ -1345,7 +1341,7 @@ function PeekPanel({
 
   const shownRows = childRows.slice(0, PEEK_CHILD_LIMIT)
   const moreCount = childRows.length - shownRows.length
-  const hrefs = shownRows.map(rowHref)
+  const hrefs = shownRows.map(child => child.row.href)
   // An output value that is a child link (maybe with a few characters around)
   const repeatsLink = (value: string) =>
     hrefs.some(href => {
@@ -1361,7 +1357,10 @@ function PeekPanel({
     : Object.entries(job.state.output ?? {}).filter(
         ([, value]) => !repeatsLink(value),
       )
-  const keyWidth = Math.max(0, ...outputs.map(entryKeyWidth))
+  const keyWidth = Math.max(
+    0,
+    ...outputs.map(([key]) => stringWidth(key)),
+  )
   const hasDetails =
     childRows.length > 0 || outputs.length > 0 || !!job.state.needs
   const { color: ageColor } = glyphColor(job.state, job.activity, status)
@@ -1410,7 +1409,41 @@ function PeekPanel({
         )}
         {shownRows.length > 0 && (
           <Box flexDirection="column">
-            {shownRows.map(renderChildRow)}
+            {shownRows.map(child => (
+              <Box key={child.row.href}>
+                <Box width={2} flexShrink={0}>
+                  {child.color && (
+                    <Text color={child.color}>{BLACK_CIRCLE}</Text>
+                  )}
+                </Box>
+                <Box flexGrow={1} width={0}>
+                  <Text wrap="truncate">
+                    <Link url={child.row.href}>{child.label}</Link>
+                  </Text>
+                </Box>
+                {child.diffStat &&
+                  child.diffStat.additions + child.diffStat.deletions > 0 && (
+                    <Box flexShrink={0} paddingLeft={1}>
+                      <Link url={`${child.row.href}/files`}>
+                        <DiffStat
+                          added={child.diffStat.additions}
+                          removed={child.diffStat.deletions}
+                        />
+                      </Link>
+                    </Box>
+                  )}
+                <Box flexShrink={0} paddingLeft={1}>
+                  {child.status.map((segment, index) => (
+                    <React.Fragment key={index}>
+                      {index > 0 && <Text> </Text>}
+                      <Text color={segment.color} dimColor={!segment.color}>
+                        {segment.text}
+                      </Text>
+                    </React.Fragment>
+                  ))}
+                </Box>
+              </Box>
+            ))}
             {moreCount > 0 && (
               <Box paddingLeft={2}>
                 <Text dimColor>… {moreCount} more</Text>
@@ -1516,57 +1549,6 @@ function PeekPanel({
   )
 }
 
-function renderChildRow(child: ChildRow): React.ReactNode {
-  return (
-    <Box key={child.row.href}>
-      <Box width={2} flexShrink={0}>
-        {child.color && <Text color={child.color}>{BLACK_CIRCLE}</Text>}
-      </Box>
-      <Box flexGrow={1} width={0}>
-        <Text wrap="truncate">
-          <Link url={child.row.href}>{child.label}</Link>
-        </Text>
-      </Box>
-      {child.diffStat &&
-        child.diffStat.additions + child.diffStat.deletions > 0 && (
-          <Box flexShrink={0} paddingLeft={1}>
-            <Link url={`${child.row.href}/files`}>
-              <DiffStat
-                added={child.diffStat.additions}
-                removed={child.diffStat.deletions}
-              />
-            </Link>
-          </Box>
-        )}
-      <Box flexShrink={0} paddingLeft={1}>
-        {child.status.map(renderStatusSegment)}
-      </Box>
-    </Box>
-  )
-}
-
-function renderStatusSegment(
-  segment: StatusSegment,
-  index: number,
-): React.ReactNode {
-  return (
-    <React.Fragment key={index}>
-      {index > 0 && <Text> </Text>}
-      <Text color={segment.color} dimColor={!segment.color}>
-        {segment.text}
-      </Text>
-    </React.Fragment>
-  )
-}
-
-function entryKeyWidth([key]: [string, string]): number {
-  return stringWidth(key)
-}
-
-function rowHref(child: ChildRow): string {
-  return child.row.href
-}
-
 /** The rename input with a block cursor, cut from the left if too wide. */
 function renderRename(
   draft: string,
@@ -1645,7 +1627,7 @@ function JobRow({
           (band === 'active' && plainSummary(lastLine ?? ''))
   const label = jobLabel(job.state, isOrigin)
   const reveal = useNameReveal(label, !!job.state.name)
-  const coloredChildren = childRows.filter(hasColor)
+  const coloredChildren = childRows.filter(child => child.color !== undefined)
   const childColor = rollupChildColor(childRows)
   const firstChild = coloredChildren[0]
 
@@ -1705,10 +1687,6 @@ function JobRow({
       </Box>
     </Box>
   )
-}
-
-function hasColor(child: ChildRow): boolean {
-  return child.color !== undefined
 }
 
 const SUGGESTION_KIND_LABELS: Record<Suggestion['kind'], string> = {
@@ -1777,7 +1755,8 @@ export function FleetView({
     }
   }, [cwd])
   const [skillsByDir, setSkillsByDir] = useState(() => new Map(skillCache)),
-    [routinesByDir] = useState(() => new Map(routineCache)),
+    // No code loads routines yet, so the setter is unused
+    [routinesByDir, setRoutinesByDir] = useState(() => new Map(routineCache)),
     [focusIndex, setFocusIndex] = useState(0),
     [hoverIndex, setHoverIndex] = useState<number | null>(null),
     [isPeeking, setIsPeeking] = useState(false),
@@ -3015,9 +2994,9 @@ export function FleetView({
             optimistic: Job = {
               id: short,
               state: createJobRecord({
-                template: dispatch.routine
+                template: (dispatch.routine
                   ? { name: dispatch.routine, description: '' }
-                  : dispatch.template,
+                  : dispatch.template) as FleetViewAgent,
                 intent,
                 sessionId,
                 cwd: dispatchCwd,
@@ -3617,27 +3596,16 @@ function ShortcutsPanel({
   }
   return (
     <Box flexShrink={0} paddingX={2} flexDirection="row" gap={4}>
-      {columns.map(renderShortcutColumn)}
+      {columns.map((column, i) => (
+        <Box key={i} flexDirection="column">
+          {column.map(line => (
+            <Text key={line} dimColor>
+              {line}
+            </Text>
+          ))}
+        </Box>
+      ))}
     </Box>
-  )
-}
-
-function renderShortcutColumn(
-  column: string[],
-  index: number,
-): React.ReactNode {
-  return (
-    <Box key={index} flexDirection="column">
-      {column.map(renderShortcutLine)}
-    </Box>
-  )
-}
-
-function renderShortcutLine(line: string): React.ReactNode {
-  return (
-    <Text key={line} dimColor>
-      {line}
-    </Text>
   )
 }
 

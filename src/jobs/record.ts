@@ -8,7 +8,10 @@ import { DAEMON_PROTOCOL_VERSION } from '../daemon/protocol.js'
 import { readRoster } from '../daemon/roster.js'
 import { drainStdin } from '../ink/ink.js'
 import { enterAltScreenSequence } from '../ink/terminal.js'
-import { logEvent } from '../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { isSameProcessStart } from '../utils/genericProcessUtils.js'
@@ -173,8 +176,9 @@ export async function replyToJob(
     ])
   if (response.ok) {
     logEvent('tengu_bg_agent_action', {
-      action: 'reply',
-      agent: state?.template ?? 'unknown',
+      action: 'reply' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      agent: (state?.template ??
+        'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       wasTerminal: state ? isTerminalJobState(state.state) : false,
       daemon: true,
     })
