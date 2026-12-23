@@ -80,6 +80,11 @@ export function getCachedRepository(): string | null {
   return `${parsed.owner}/${parsed.name}`
 }
 
+/** Host of the current cwd's cached remote, or null if not resolved yet. */
+export function getCachedRepositoryHost(): string | null {
+  return repositoryWithHostCache.get(getCwd())?.host ?? null
+}
+
 /**
  * Parses a git remote URL into host, owner, and name components.
  * Accepts any host (github.com, GHE instances, etc.).
