@@ -597,7 +597,7 @@ export function makeSyntheticAssistantSDKMessage(
     parent_tool_use_id: null,
     session_id: sessionId,
     uuid: randomUUID(),
-  } as SDKMessage
+  } as unknown as SDKMessage
 }
 
 // ─── BoundedUUIDSet (echo-dedup ring buffer) ─────────────────────────────────
