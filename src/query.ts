@@ -82,6 +82,7 @@ const skillPrefetch = feature('EXPERIMENTAL_SKILL_SEARCH')
   : null
 const jobClassifier =
   require('./jobs/classifier.js') as typeof import('./jobs/classifier.js')
+// Not read in this file
 const classifierSummaryModule =
   require('./jobs/classifierSummary.js') as typeof import('./jobs/classifierSummary.js')
 /* eslint-enable @typescript-eslint/no-require-imports */

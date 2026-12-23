@@ -63,10 +63,10 @@ const briefPromptModule =
 import { getMainThreadAgentType, getSessionId } from '../bootstrap/state.js'
 import { getReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import type { QuerySource } from '../constants/querySource.js'
+import type { ClassifierJobState } from '../jobs/classifier.js'
 import { getQuerySourceCategory } from '../services/analytics/querySourceCategory.js'
 import { executeAutoDream } from '../services/autoDream/autoDream.js'
 import { executePromptSuggestion } from '../services/PromptSuggestion/promptSuggestion.js'
-import type { ClassifierJobState } from '../jobs/classifier.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
 import { isBareMode, isEnvDefinedFalsy } from '../utils/envUtils.js'
 import {
