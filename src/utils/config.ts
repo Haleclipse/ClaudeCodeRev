@@ -176,6 +176,9 @@ export type AccountInfo = {
   billingType?: BillingType | null
   accountCreatedAt?: string
   subscriptionCreatedAt?: string
+  ccOnboardingFlags?: Record<string, unknown>
+  claudeCodeTrialEndsAt?: string | null
+  claudeCodeTrialDurationDays?: number | null
 }
 
 // TODO: 'emacs' is kept for backward compatibility - remove after a few releases
