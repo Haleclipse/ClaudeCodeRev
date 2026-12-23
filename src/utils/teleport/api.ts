@@ -4,7 +4,10 @@ import { getOauthConfig } from 'src/constants/oauth.js'
 import { getOrganizationUUID } from 'src/services/oauth/client.js'
 import { getClientPlatform } from 'src/utils/http.js'
 import z from 'zod/v4'
-import { getClaudeAIOAuthTokens } from '../auth.js'
+import {
+  checkAndRefreshOAuthTokenIfNeeded,
+  getClaudeAIOAuthTokens,
+} from '../auth.js'
 import { logForDebugging } from '../debug.js'
 import { parseGitHubRepository } from '../detectRepository.js'
 import { errorMessage, toError } from '../errors.js'
@@ -230,6 +233,7 @@ export async function prepareApiRequest(): Promise<{
   accessToken: string
   orgUUID: string
 }> {
+  await checkAndRefreshOAuthTokenIfNeeded()
   const accessToken = getClaudeAIOAuthTokens()?.accessToken
   if (accessToken === undefined) {
     throw new Error(
@@ -330,12 +334,15 @@ export function getOAuthHeaders(accessToken: string): Record<string, string> {
 /**
  * Fetches a single session by ID from the Sessions API
  * @param sessionId The session ID to fetch
+ * @param auth Credentials from prepareApiRequest, when the caller already has
+ *   them
  * @returns The session resource
  */
 export async function fetchSession(
   sessionId: string,
+  auth?: Awaited<ReturnType<typeof prepareApiRequest>>,
 ): Promise<SessionResource> {
-  const { accessToken } = await prepareApiRequest()
+  const { accessToken } = auth ?? (await prepareApiRequest())
 
   const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}`
   const response = await axios.get<{
@@ -397,19 +404,22 @@ export type RemoteMessageContent =
   | string
   | Array<{ type: string; [key: string]: unknown }>
 
+/** Outcome of sending an event: a failure carries a readable reason */
+export type SendEventResult = { ok: true } | { ok: false; reason: string }
+
 /**
  * Sends a user message event to an existing remote session via the Sessions API
  * @param sessionId The session ID to send the event to
  * @param messageContent The user message content (string or content blocks)
  * @param opts.uuid Optional UUID for the event — callers that added a local
  *   UserMessage first should pass its UUID so echo filtering can dedup
- * @returns Promise<boolean> True if successful, false otherwise
+ * @returns Whether the event was accepted, and why not otherwise
  */
 export async function sendEventToRemoteSession(
   sessionId: string,
   messageContent: RemoteMessageContent,
   opts?: { uuid?: string },
-): Promise<boolean> {
+): Promise<SendEventResult> {
   try {
     const { accessToken } = await prepareApiRequest()
 
@@ -448,16 +458,24 @@ export async function sendEventToRemoteSession(
       logForDebugging(
         `[sendEventToRemoteSession] Successfully sent event to session ${sessionId}`,
       )
-      return true
+      return { ok: true }
     }
 
     logForDebugging(
       `[sendEventToRemoteSession] Failed with status ${response.status}: ${jsonStringify(response.data)}`,
     )
-    return false
+    const apiMessage = (response.data as { error?: { message?: unknown } })
+      ?.error?.message
+    return {
+      ok: false,
+      reason:
+        typeof apiMessage === 'string'
+          ? `${apiMessage} (HTTP ${response.status})`
+          : `HTTP ${response.status}`,
+    }
   } catch (error) {
     logForDebugging(`[sendEventToRemoteSession] Error: ${errorMessage(error)}`)
-    return false
+    return { ok: false, reason: errorMessage(error) }
   }
 }
 
@@ -502,6 +520,37 @@ export async function updateSessionTitle(
   } catch (error) {
     logForDebugging(`[updateSessionTitle] Error: ${errorMessage(error)}`)
     return false
+  }
+}
+
+/**
+ * Marks a session as read (POST /v1/code/sessions/{id}/mark_read), up to the
+ * given event when one is passed. Failures are only logged.
+ */
+export async function markSessionRead(
+  sessionId: string,
+  eventId?: string,
+): Promise<void> {
+  try {
+    const { accessToken } = await prepareApiRequest()
+    const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/mark_read`
+    const response = await axios.post(
+      url,
+      eventId ? { event_id: eventId } : {},
+      {
+        headers: getOAuthHeaders(accessToken),
+        timeout: 10000,
+        validateStatus: status => status < 500,
+      },
+    )
+
+    if (response.status !== 200) {
+      logForDebugging(
+        `[markSessionRead] Failed with status ${response.status}: ${jsonStringify(response.data)}`,
+      )
+    }
+  } catch (error) {
+    logForDebugging(`[markSessionRead] Error: ${errorMessage(error)}`)
   }
 }
 
