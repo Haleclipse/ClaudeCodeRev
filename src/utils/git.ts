@@ -3,6 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'fs'
 import { open, readFile, realpath, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, resolve, sep } from 'path'
+import { getIsRemoteMode } from '../bootstrap/state.js'
 import { hasBinaryExtension, isBinaryContent } from '../constants/files.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
@@ -115,6 +116,7 @@ function createFindGitRoot(): {
  * when that dir sits under `.../worktrees/` — or null otherwise.
  */
 export async function getGitWorktreeName(cwd: string): Promise<string | null> {
+  if (getIsRemoteMode()) return null
   const gitDir = await resolveGitDir(cwd)
   if (
     !gitDir ||
