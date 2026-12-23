@@ -26,7 +26,21 @@ export const RATE_LIMIT_ERROR_PREFIXES = [
   "You're now using extra usage",
   "You're close to",
   "You're out of extra usage",
+  'Your org is out of usage · add funds to continue',
+  'Your org is out of usage · contact your admin',
+  "You're now using your usage allocation",
+  'Now using your usage allocation',
+  'Now using extra usage',
+  "Your seat type doesn't include extra usage",
+  "Your seat type doesn't include usage",
+  'This service is disabled for your org',
+  'Your usage allocation has been disabled by your admin',
+  "Your group's usage limit is set to $0",
 ] as const
+
+function isUsageBasedBilling(): boolean {
+  return getOauthAccountInfo()?.billingType === 'usage_based'
+}
 
 /**
  * Check if a message is a rate limit error
@@ -54,7 +68,7 @@ export function getRateLimitMessage(
     // Show warning if approaching overage spending limit
     if (limits.overageStatus === 'allowed_warning') {
       return {
-        message: "You're close to your extra usage spending limit",
+        message: `You're close to your ${isUsageBasedBilling() ? 'usage limit' : 'extra usage spending limit'}`,
         severity: 'warning',
       }
     }
@@ -143,6 +157,11 @@ export function getRateLimitWarning(
 }
 
 function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
+  const usageBased = isUsageBasedBilling()
+  const hasBillingAccess = hasClaudeAiBillingAccess()
+  const contactAdminMessage = hasBillingAccess
+    ? ''
+    : ' · contact your admin to increase it'
   const resetsAt = limits.resetsAt
   const resetTime = resetsAt ? formatResetTime(resetsAt, true) : undefined
   const overageResetTime = limits.overageResetsAt
@@ -168,7 +187,49 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
     }
 
     if (limits.overageDisabledReason === 'out_of_credits') {
+      if (usageBased) {
+        return hasBillingAccess
+          ? 'Your org is out of usage · add funds to continue'
+          : 'Your org is out of usage · contact your admin'
+      }
       return `You're out of extra usage${overageResetMessage}`
+    }
+
+    if (limits.overageDisabledReason === 'org_level_disabled_until') {
+      const monthlyResetMessage = overageResetTime
+        ? ` · resets ${overageResetTime}`
+        : ''
+      return formatLimitReachedText(
+        "org's monthly usage limit",
+        monthlyResetMessage,
+        model,
+      )
+    }
+
+    if (
+      limits.overageDisabledReason === 'seat_tier_level_disabled' ||
+      limits.overageDisabledReason === 'seat_tier_zero_credit_limit'
+    ) {
+      return `Your seat type doesn't include ${usageBased ? 'usage' : 'extra usage'}`
+    }
+
+    if (limits.overageDisabledReason === 'org_service_level_disabled') {
+      return 'This service is disabled for your org'
+    }
+
+    if (
+      limits.overageDisabledReason === 'member_level_disabled' ||
+      limits.overageDisabledReason === 'member_zero_credit_limit'
+    ) {
+      return 'Your usage allocation has been disabled by your admin'
+    }
+
+    if (limits.overageDisabledReason === 'group_zero_credit_limit') {
+      return "Your group's usage limit is set to $0"
+    }
+
+    if (usageBased) {
+      return formatLimitReachedText('usage limit', contactAdminMessage, model)
     }
 
     return formatLimitReachedText('limit', overageResetMessage, model)
@@ -195,6 +256,10 @@ function getLimitReachedText(limits: ClaudeAILimits, model: string): string {
     return formatLimitReachedText('session limit', resetMessage, model)
   }
 
+  if (usageBased) {
+    return formatLimitReachedText('usage limit', contactAdminMessage, model)
+  }
+
   return formatLimitReachedText('usage limit', resetMessage, model)
 }
 
@@ -214,7 +279,7 @@ function getEarlyWarningText(limits: ClaudeAILimits): string | null {
       limitName = 'Sonnet limit'
       break
     case 'overage':
-      limitName = 'extra usage'
+      limitName = isUsageBasedBilling() ? 'usage' : 'extra usage'
       break
     case undefined:
       return null
@@ -224,9 +289,13 @@ function getEarlyWarningText(limits: ClaudeAILimits): string | null {
   const used = limits.utilization
     ? Math.floor(limits.utilization * 100)
     : undefined
-  const resetTime = limits.resetsAt
-    ? formatResetTime(limits.resetsAt, true)
-    : undefined
+  // Usage-based accounts see no reset time for overage
+  const hideResetTime =
+    limits.rateLimitType === 'overage' && isUsageBasedBilling()
+  const resetTime =
+    limits.resetsAt && !hideResetTime
+      ? formatResetTime(limits.resetsAt, true)
+      : undefined
 
   // Get upsell command based on subscription type and limit type
   const upsell = getWarningUpsellText(limits.rateLimitType)
@@ -351,14 +420,15 @@ export function getUsingOverageText(limits: ClaudeAILimits): string {
     limitName = isProOrEnterprise ? 'weekly limit' : 'Sonnet limit'
   }
 
+  const usageBased = isUsageBasedBilling()
+  const usageName = usageBased ? 'your usage allocation' : 'extra usage'
   if (!limitName) {
-    return 'Now using extra usage'
+    return `Now using ${usageName}`
   }
 
-  const resetMessage = resetTime
-    ? ` · Your ${limitName} resets ${resetTime}`
-    : ''
-  return `You're now using extra usage${resetMessage}`
+  const resetMessage =
+    resetTime && !usageBased ? ` · Your ${limitName} resets ${resetTime}` : ''
+  return `You're now using ${usageName}${resetMessage}`
 }
 
 function formatLimitReachedText(
