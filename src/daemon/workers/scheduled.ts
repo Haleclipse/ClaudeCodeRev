@@ -89,7 +89,7 @@ async function writeScheduledStatus(
 }
 
 /** The status file of a running scheduled worker, or null. */
-export async function readScheduledStatus(): Promise<{
+export async function readScheduledWorkerStatus(): Promise<{
   workerPid: number
   writtenAt: number
   tasks: Record<string, ScheduledTaskStatus>

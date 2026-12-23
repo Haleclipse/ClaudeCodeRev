@@ -36,7 +36,7 @@ export type RemoteControlEntry = z.infer<
 >
 
 /** Add a remote control server for a directory, or update the one that has it. */
-export async function upsertRemoteControl(
+export async function upsertRemoteControlEntry(
   entry: Partial<RemoteControlEntry> & { dir: string },
   configPath?: string,
 ): Promise<'added' | 'updated'> {
@@ -77,7 +77,7 @@ export async function upsertRemoteControl(
 }
 
 /** Remove the remote control server of `dir`, if daemon.json has one. */
-export async function removeRemoteControl(
+export async function removeRemoteControlEntry(
   dir: string,
   configPath?: string,
 ): Promise<void> {
