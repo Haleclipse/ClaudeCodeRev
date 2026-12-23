@@ -46,6 +46,11 @@ export function isPathSafe(filePath: string): boolean {
     return false
   }
 
+  // Reject segments made of `..`, a space, then only spaces and dots
+  for (const segment of filePath.split(/[/\\]/)) {
+    if (/^\.\. [ .]*$/.test(segment)) return false
+  }
+
   // Normalize the path to resolve any '.' segments
   const normalized = normalize(filePath)
 

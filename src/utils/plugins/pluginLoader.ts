@@ -167,7 +167,10 @@ export function getVersionedCachePathIn(
     '-',
   )
   // Sanitize version to prevent path traversal attacks
-  const sanitizedVersion = version.replace(/[^a-zA-Z0-9\-_.]/g, '-')
+  let sanitizedVersion = version.replace(/[^a-zA-Z0-9\-_.]/g, '-')
+  if (sanitizedVersion === '.' || sanitizedVersion === '..') {
+    sanitizedVersion = '-'
+  }
   return join(
     baseDir,
     'cache',
@@ -304,9 +307,16 @@ export async function resolvePluginPath(
 
 /**
  * Recursively copy a directory.
+ * Symlinks that resolve inside sourceRoot are recreated as relative links
+ * under destRoot; broken symlinks and ones that leave the tree are skipped.
  * Exported for testing purposes.
  */
-export async function copyDir(src: string, dest: string): Promise<void> {
+export async function copyDir(
+  src: string,
+  dest: string,
+  sourceRoot: string = src,
+  destRoot: string = dest,
+): Promise<void> {
   await getFsImplementation().mkdir(dest)
 
   // When dest is inside src, skip the top-level entry that leads to dest so
@@ -324,7 +334,7 @@ export async function copyDir(src: string, dest: string): Promise<void> {
     const destPath = join(dest, entry.name)
 
     if (entry.isDirectory()) {
-      await copyDir(srcPath, destPath)
+      await copyDir(srcPath, destPath, sourceRoot, destRoot)
     } else if (entry.isFile()) {
       await copyFile(srcPath, destPath)
     } else if (entry.isSymbolicLink()) {
@@ -349,17 +359,18 @@ export async function copyDir(src: string, dest: string): Promise<void> {
       try {
         resolvedTarget = await realpath(srcPath)
       } catch {
-        // Broken symlink - copy the raw link target as-is
-        await symlink(linkTarget, destPath)
+        logForDebugging(
+          `copyDir: skipping broken symlink ${srcPath} -> ${linkTarget}`,
+        )
         continue
       }
 
-      // Resolve the source directory to handle symlinked source dirs
+      // Resolve the source root to handle symlinked source dirs
       let resolvedSrc: string
       try {
-        resolvedSrc = await realpath(src)
+        resolvedSrc = await realpath(sourceRoot)
       } catch {
-        resolvedSrc = src
+        resolvedSrc = sourceRoot
       }
 
       // Check if target is within the source tree (using proper path prefix matching)
@@ -373,12 +384,13 @@ export async function copyDir(src: string, dest: string): Promise<void> {
         // Target is within source tree - create relative symlink that preserves
         // the same structure in the destination
         const targetRelativeToSrc = relative(resolvedSrc, resolvedTarget)
-        const destTargetPath = join(dest, targetRelativeToSrc)
+        const destTargetPath = join(destRoot, targetRelativeToSrc)
         const relativeLinkPath = relative(dirname(destPath), destTargetPath)
         await symlink(relativeLinkPath, destPath)
       } else {
-        // Target is outside source tree - use absolute resolved path
-        await symlink(resolvedTarget, destPath)
+        logForDebugging(
+          `copyDir: skipping symlink escaping source tree: ${srcPath} -> ${resolvedTarget}`,
+        )
       }
     }
   }
