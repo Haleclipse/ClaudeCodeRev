@@ -7,6 +7,7 @@ import {
   TOOL_USE_ID_TAG,
 } from '../../constants/xml.js'
 import { type AgentId, asAgentId } from '../../types/ids.js'
+import { getAgentDisplayName } from '../../utils/agentOwnership.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { escapeXml } from '../../utils/xml.js'
 import {
@@ -44,16 +45,17 @@ export function enqueueMonitorEvent(
 }
 
 /**
- * Tell the agent that owns a task that the main session stopped it.
+ * Tell the agent that owns a task who stopped it.
  */
 export function notifyOwnerAgentTaskStopped(task: {
   taskId: string
   toolUseId: string | undefined
   description: string
   ownerAgentId: string
+  stopperAgentId?: string
 }): void {
-  const { taskId, toolUseId, description, ownerAgentId } = task
-  const summary = `Task "${description}" was stopped by main session`
+  const { taskId, toolUseId, description, ownerAgentId, stopperAgentId } = task
+  const summary = `Task "${description}" was stopped by ${getAgentDisplayName(stopperAgentId)}`
   const toolUseIdLine = toolUseId
     ? `\n<${TOOL_USE_ID_TAG}>${escapeXml(toolUseId)}</${TOOL_USE_ID_TAG}>`
     : ''

@@ -22,3 +22,8 @@ export function canAgentAccessTask(
   if (callerAgentId === undefined) return true
   return callerAgentId === ownerAgentId
 }
+
+/** Name of the agent in messages; undefined is the main session. */
+export function getAgentDisplayName(agentId: string | undefined): string {
+  return agentId ?? 'main session'
+}

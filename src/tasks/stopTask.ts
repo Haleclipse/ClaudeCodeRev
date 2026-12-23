@@ -5,7 +5,10 @@ import type { SetAppState } from '../Task.js'
 import { getTaskByType } from '../tasks.js'
 import { notifyOwnerAgentTaskStopped } from '../tools/MonitorTool/monitorEvents.js'
 import type { AgentId } from '../types/ids.js'
-import { canAgentAccessTask } from '../utils/agentOwnership.js'
+import {
+  canAgentAccessTask,
+  getAgentDisplayName,
+} from '../utils/agentOwnership.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 import type { TaskRegistry } from '../utils/task/framework.js'
 import { isLocalShellTask } from './LocalShellTask/guards.js'
@@ -64,7 +67,7 @@ export async function stopTask(
 
   if (!canAgentAccessTask(callerAgentId, task.agentId)) {
     throw new StopTaskError(
-      `Task ${taskId} is owned by ${task.agentId ?? 'main session'}; agent ${callerAgentId} cannot stop it.`,
+      `Task ${taskId} is owned by ${getAgentDisplayName(task.agentId)}; agent ${callerAgentId} cannot stop it.`,
       'not_owner',
     )
   }
