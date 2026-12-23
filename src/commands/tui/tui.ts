@@ -1,4 +1,8 @@
-import { logEvent } from '../../services/analytics/index.js'
+import { getScrollWheelConfig } from '../../ink/scrollWheelConfig.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { relaunchSession } from '../../utils/relaunch.js'
@@ -11,10 +15,13 @@ const TUI_MODES = ['default', 'fullscreen']
 
 export const call: LocalCommandCall = async args => {
   const arg = args.trim().toLowerCase()
+  const currentRenderer =
+    getInitialSettings().tui ??
+    (isFullscreenEnvEnabled() ? 'fullscreen' : 'default')
   if (arg === '') {
     return {
       type: 'text',
-      value: `Current renderer: ${getInitialSettings().tui ?? (isFullscreenEnvEnabled() ? 'fullscreen' : 'default')}. Usage: /tui <${TUI_MODES.join('|')}>`,
+      value: `Current renderer: ${currentRenderer}. Usage: /tui <${TUI_MODES.join('|')}>`,
     }
   }
   if (!TUI_MODES.includes(arg)) {
@@ -32,7 +39,20 @@ export const call: LocalCommandCall = async args => {
   if (error) {
     return { type: 'text', value: `Failed to save setting: ${error.message}` }
   }
-  logEvent('tengu_tui_command', { fullscreen })
+  const scrollConfig = getScrollWheelConfig()
+  logEvent('tengu_tui_command', {
+    fullscreen,
+    from: currentRenderer as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    to: mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    session_age_ms: Math.round(process.uptime() * 1000),
+    // Back to default right after switching to fullscreen
+    bounce:
+      process.env.CLAUDE_CODE_TUI_JUST_SWITCHED === 'fullscreen' &&
+      mode === 'default',
+    scroll_decay_curve: scrollConfig.useDecayCurve,
+    scroll_base: scrollConfig.base,
+    scroll_xtermjs: scrollConfig.xtermJs,
+  })
   return relaunchSession({
     freshIfNoTranscript: true,
     env: { CLAUDE_CODE_TUI_JUST_SWITCHED: mode },
