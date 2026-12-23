@@ -15,7 +15,10 @@ import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { errorMessage, isFsInaccessible } from './errors.js'
-import { isProcessRunning } from './genericProcessUtils.js'
+import {
+  getProcessStartTime,
+  isProcessRunning,
+} from './genericProcessUtils.js'
 import { lazySchema } from './lazySchema.js'
 import { getPlatform } from './platform.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
@@ -107,6 +110,7 @@ export async function registerSession(): Promise<boolean> {
         sessionId: getSessionId(),
         cwd: getOriginalCwd(),
         startedAt: Date.now(),
+        procStart: await getProcessStartTime(process.pid),
         version: MACRO.VERSION,
         peerProtocol: PEER_PROTOCOL_VERSION,
         kind,
