@@ -233,6 +233,7 @@ import {
 } from './tools/AgentTool/loadAgentsDir.js'
 import type { LogOption } from './types/logs.js'
 import type { Message as MessageType } from './types/message.js'
+import { mergeAgentMcpServers } from './utils/agentMcpServers.js'
 import { assertMinVersion } from './utils/autoUpdater.js'
 import {
   CLAUDE_IN_CHROME_SKILL_HINT,
@@ -314,6 +315,7 @@ import {
 } from './utils/sessionStorage.js'
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js'
 import {
+  getEffectiveSettingSource,
   getInitialSettings,
   getManagedSettingsKeysForLogging,
   getSettingsAfterPluginLoad,
@@ -393,6 +395,7 @@ import {
   type ChannelEntry,
   getInitialMainLoopModel,
   getIsNonInteractiveSession,
+  getIsRemoteMode,
   getSdkBetas,
   getSessionId,
   getUserMsgOptIn,
@@ -758,7 +761,7 @@ export function startDeferredPrefetches(): void {
 
   // File change detectors deferred from init() to unblock first render
   void settingsChangeDetector.initialize()
-  if (!isBareMode()) {
+  if (!isBareMode() && !getIsRemoteMode()) {
     void skillChangeDetector.initialize()
   }
 
@@ -1993,6 +1996,16 @@ async function run(): Promise<CommanderCommand> {
       // Extract disable slash commands flag
       const disableSlashCommands = options.disableSlashCommands || false
 
+      // --autocompact is an ANT-ONLY flag; external builds fall through to
+      // settings.autoCompactWindow.
+      const autocompactOption = undefined as number | 'auto' | undefined
+      const autoCompactWindow =
+        autocompactOption === undefined
+          ? getInitialSettings().autoCompactWindow
+          : autocompactOption === 'auto'
+            ? undefined
+            : autocompactOption
+
       // Extract worktree option
       // worktree can be true (flag without value) or a string (custom name or PR reference)
       const worktreeOption = isWorktreeModeEnabled()
@@ -2695,7 +2708,7 @@ async function run(): Promise<CommanderCommand> {
       // only explicit --mcp-config works. dynamicMcpConfig is spread onto
       // allMcpConfigs downstream so it survives this skip.
       const mcpConfigPromise = (
-        strictMcpConfig || isBareMode()
+        strictMcpConfig || isBareMode() || getIsRemoteMode()
           ? Promise.resolve({
               servers: {} as Record<string, ScopedMcpServerConfig>,
             })
@@ -2792,6 +2805,13 @@ async function run(): Promise<CommanderCommand> {
         initBundledSkills()
       }
       const isSSHHostSession = !!_pendingSSH?.host
+      if (
+        (remote !== null && !options.continue && !options.resume) ||
+        _pendingAssistantChat?.sessionId ||
+        _pendingAssistantChat?.discover
+      ) {
+        setIsRemoteMode(true)
+      }
       const setupPromise = setup(
         preSetupCwd,
         isSSHHostSession ? 'default' : permissionMode,
@@ -3348,6 +3368,17 @@ async function run(): Promise<CommanderCommand> {
       logForDebugging(
         `[STARTUP] MCP configs resolved in ${mcpConfigResolvedMs}ms (awaited at +${Date.now() - mcpConfigStart}ms)`,
       )
+      dynamicMcpConfig = mergeAgentMcpServers(
+        dynamicMcpConfig,
+        mainThreadAgentDefinition,
+        {
+          strictMcpConfig,
+          onBlocked: blocked =>
+            cliWarn(
+              `Warning: agent frontmatter MCP ${plural(blocked.length, 'server')} blocked by enterprise policy: ${blocked.join(', ')}`,
+            ),
+        },
+      )
       // CLI flag (--mcp-config) should override file-based configs, matching settings precedence
       const allMcpConfigs = { ...existingMcpConfigs, ...dynamicMcpConfig }
 
@@ -3459,12 +3490,18 @@ async function run(): Promise<CommanderCommand> {
           }
         }
       }
-      if (
-        thinkingConfig.type !== 'disabled' &&
-        (options.thinkingDisplay === 'summarized' ||
-          options.thinkingDisplay === 'omitted')
-      ) {
-        thinkingConfig.display = options.thinkingDisplay
+      if (thinkingConfig.type !== 'disabled') {
+        if (
+          options.thinkingDisplay === 'summarized' ||
+          options.thinkingDisplay === 'omitted'
+        ) {
+          thinkingConfig.display = options.thinkingDisplay
+        } else if (
+          !getIsNonInteractiveSession() &&
+          getInitialSettings().showThinkingSummaries === true
+        ) {
+          thinkingConfig.display = 'summarized'
+        }
       }
 
       logForDiagnosticsNoPII('info', 'started', {
@@ -3639,11 +3676,7 @@ async function run(): Promise<CommanderCommand> {
           },
           toolPermissionContext,
           effortValue: resolveEffortFlag(options.effort),
-          // options.autocompact is an ANT-ONLY flag; external builds fall
-          // through to settings.autoCompactWindow.
-          autoCompactWindow:
-            (options as { autocompact?: number }).autocompact ??
-            getInitialSettings().autoCompactWindow,
+          autoCompactWindow,
           ...(isFastModeEnabled() && {
             fastMode: getInitialFastModeSetting(effectiveModel ?? null),
           }),
@@ -3745,6 +3778,7 @@ async function run(): Promise<CommanderCommand> {
           inputPrompt,
           () => headlessStore.getState(),
           headlessStore.setState,
+          headlessStore.subscribe,
           commandsHeadless,
           tools,
           sdkMcpConfigs,
@@ -3797,6 +3831,9 @@ async function run(): Promise<CommanderCommand> {
           .ANTHROPIC_MODEL as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         settings_file: (getInitialSettings() || {})
           .model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        settings_source: getEffectiveSettingSource(
+          'model',
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         subscriptionType:
           getSubscriptionType() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         agent:
@@ -3804,8 +3841,9 @@ async function run(): Promise<CommanderCommand> {
       })
 
       // Get deprecation warning for the initial model (resolvedInitialModel computed earlier for hooks parallelization)
-      const deprecationWarning =
-        getModelDeprecationWarning(resolvedInitialModel)
+      const deprecationWarning = getModelDeprecationWarning(
+        initialMainLoopModel ?? resolvedInitialModel,
+      )
 
       // Build initial notification queue
       const initialNotifications: Array<{
@@ -3983,9 +4021,7 @@ async function run(): Promise<CommanderCommand> {
           ? { message: createUserMessage({ content: String(inputPrompt) }) }
           : null,
         effortValue: resolveEffortFlag(options.effort),
-        autoCompactWindow:
-          (options as { autocompact?: number }).autocompact ??
-          getInitialSettings().autoCompactWindow,
+        autoCompactWindow,
         activeOverlays: new Set<string>(),
         fastMode: getInitialFastModeSetting(resolvedInitialModel),
         ...(isAdvisorEnabled() && advisorModel && { advisorModel }),
@@ -4058,7 +4094,7 @@ async function run(): Promise<CommanderCommand> {
         mainThreadAgentDefinition,
         disableSlashCommands,
         dynamicMcpConfig,
-        strictMcpConfig,
+        strictMcpConfig: getIsRemoteMode() || strictMcpConfig,
         systemPrompt,
         appendSystemPrompt,
         thinkingConfig,
@@ -4137,6 +4173,11 @@ async function run(): Promise<CommanderCommand> {
               ...sessionConfig,
               mainThreadAgentDefinition:
                 loaded.restoredAgentDef ?? mainThreadAgentDefinition,
+              dynamicMcpConfig: mergeAgentMcpServers(
+                dynamicMcpConfig,
+                loaded.restoredAgentDef ?? mainThreadAgentDefinition,
+                { strictMcpConfig },
+              ),
               initialMessages: loaded.messages,
               initialFileHistorySnapshots: loaded.fileHistorySnapshots,
               initialContentReplacements: loaded.contentReplacements,
@@ -4528,6 +4569,32 @@ async function run(): Promise<CommanderCommand> {
               session_id:
                 attachSessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
+            try {
+              if (
+                (await fetchSession(attachSessionId)).session_status ===
+                'archived'
+              ) {
+                logEvent('tengu_remote_attach_session_rejected', {
+                  reason:
+                    'archived' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                })
+                return await exitWithError(
+                  root,
+                  `Error: Remote session ${attachSessionId} is archived and cannot accept new messages.\nView it at ${getRemoteSessionUrl(attachSessionId)}?m=0`,
+                  () => gracefulShutdown(1),
+                )
+              }
+            } catch (error) {
+              logEvent('tengu_remote_attach_session_rejected', {
+                reason:
+                  'fetch_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              })
+              return await exitWithError(
+                root,
+                `Error: ${errorMessage(error)}`,
+                () => gracefulShutdown(1),
+              )
+            }
             remoteSessionId = attachSessionId
           } else {
             logEvent('tengu_remote_create_session', {
@@ -4630,6 +4697,9 @@ async function run(): Promise<CommanderCommand> {
           const remoteInitialState = {
             ...initialState,
             remoteSessionUrl,
+            replBridgeEnabled: false,
+            replBridgeOutboundOnly: false,
+            replBridgeExplicit: false,
           }
 
           // Pre-filter commands to only include remote-safe ones.
@@ -4985,6 +5055,11 @@ async function run(): Promise<CommanderCommand> {
               ...sessionConfig,
               mainThreadAgentDefinition:
                 resumeData.restoredAgentDef ?? mainThreadAgentDefinition,
+              dynamicMcpConfig: mergeAgentMcpServers(
+                dynamicMcpConfig,
+                resumeData.restoredAgentDef ?? mainThreadAgentDefinition,
+                { strictMcpConfig },
+              ),
               initialMessages: resumeData.messages,
               initialFileHistorySnapshots: resumeData.fileHistorySnapshots,
               initialContentReplacements: resumeData.contentReplacements,
