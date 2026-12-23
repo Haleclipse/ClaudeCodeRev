@@ -25,6 +25,7 @@ import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
 import type { Tools } from '../Tool.js'
 import type { Command } from '../types/command.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
 import {
   getCanonicalName,
   getMarketingNameForModel,
@@ -56,6 +57,10 @@ import {
 } from './systemPromptSections.js'
 import { loadMemoryPrompt } from '../memdir/memdir.js'
 import { isUndercover } from '../utils/undercover.js'
+import {
+  isBashToolEnabled,
+  isPowerShellToolEnabled,
+} from '../utils/shell/shellToolUtils.js'
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from '../entrypoints/sdk/coreTypes.js'
 
 // Dead code elimination: conditional imports for feature-gated modules
@@ -291,15 +296,19 @@ function getUsingYourToolsSection(enabledTools: Set<string>): string {
   // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
   // dedicated Glob/Grep tools, so skip guidance pointing at them.
   const embedded = hasEmbeddedSearchTools()
+  // Without a Bash tool the shell guidance names PowerShell, and Glob/Grep are
+  // listed since there is no `find`/`grep` to fall back on
+  const hasBash = enabledTools.has(BASH_TOOL_NAME)
+  const shellToolName = hasBash ? BASH_TOOL_NAME : POWERSHELL_TOOL_NAME
 
   const dedicatedTools = [
     FILE_READ_TOOL_NAME,
     FILE_EDIT_TOOL_NAME,
     FILE_WRITE_TOOL_NAME,
-    ...(embedded ? [] : [GLOB_TOOL_NAME, GREP_TOOL_NAME]),
+    ...(embedded && hasBash ? [] : [GLOB_TOOL_NAME, GREP_TOOL_NAME]),
   ].join(', ')
   const items = [
-    `Prefer dedicated tools over ${BASH_TOOL_NAME} when one fits (${dedicatedTools}) — reserve ${BASH_TOOL_NAME} for shell-only operations.`,
+    `Prefer dedicated tools over ${shellToolName} when one fits (${dedicatedTools}) — reserve ${shellToolName} for shell-only operations.`,
     taskToolName
       ? `Use ${taskToolName} to plan and track work. Mark each task completed as soon as it's done; don't batch.`
       : null,
@@ -354,8 +363,9 @@ function getSessionSpecificGuidanceSection(
       ? skillToolCommands.length > 0
       : skillAllowlist.length > 0) && enabledTools.has(SKILL_TOOL_NAME)
   const hasAgentTool = enabledTools.has(AGENT_TOOL_NAME)
-  const searchTools = hasEmbeddedSearchTools()
-    ? `\`find\` or \`grep\` via the ${BASH_TOOL_NAME} tool`
+  const searchTools =
+    hasEmbeddedSearchTools() && enabledTools.has(BASH_TOOL_NAME)
+      ? `\`find\` or \`grep\` via the ${BASH_TOOL_NAME} tool`
     : `the ${GLOB_TOOL_NAME} or ${GREP_TOOL_NAME}`
 
   const items = [
@@ -692,7 +702,13 @@ function getShellInfoLine(): string {
       ? 'bash'
       : shell
   if (env.platform === 'win32') {
-    return `Shell: ${shellName} (use Unix shell syntax, not Windows — e.g., /dev/null not NUL, forward slashes in paths)`
+    if (!isBashToolEnabled()) {
+      return 'Shell: PowerShell (use PowerShell syntax — e.g., $null not /dev/null, $env:VAR not $VAR, backtick for line continuation)'
+    }
+    const powerShellNote = isPowerShellToolEnabled()
+      ? '. PowerShell is also available via the PowerShell tool.'
+      : ''
+    return `Shell: ${shellName} (use Unix shell syntax, not Windows — e.g., /dev/null not NUL, forward slashes in paths)${powerShellNote}`
   }
   return `Shell: ${shellName}`
 }
