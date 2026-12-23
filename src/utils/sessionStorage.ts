@@ -12,6 +12,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  realpath,
   stat,
   unlink,
   writeFile,
@@ -78,7 +79,7 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
-import { isFsInaccessible } from './errors.js'
+import { isENOENT, isFsInaccessible } from './errors.js'
 import type {
   HookDeferredToolAttachment,
   HookSuccessAttachment,
@@ -548,6 +549,62 @@ export function isCustomTitleEnabled(): boolean {
   return true
 }
 
+/**
+ * Record the current session's project dir in the .session-aliases file of
+ * `addedDir`'s project dir, so that listing sessions there includes it.
+ */
+export async function recordSessionAlias(addedDir: string): Promise<void> {
+  if (isTranscriptPersistenceDisabled()) return
+
+  let resolvedDir = addedDir
+  try {
+    resolvedDir = (await realpath(addedDir)).normalize('NFC')
+  } catch (e) {
+    if (!isENOENT(e)) logError(e)
+  }
+
+  const sessionProjectDir =
+    getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
+  const aliasProjectDir = getProjectDir(resolvedDir)
+  if (aliasProjectDir === sessionProjectDir) return
+
+  const aliasFile = join(aliasProjectDir, SESSION_ALIASES_FILENAME)
+  try {
+    if ((await readFile(aliasFile, 'utf8')).split('\n').includes(sessionProjectDir)) {
+      return
+    }
+  } catch (e) {
+    if (!isENOENT(e)) {
+      logError(e)
+      return
+    }
+    try {
+      await mkdir(dirname(aliasFile), { recursive: true, mode: 0o700 })
+    } catch (mkdirError) {
+      logError(mkdirError)
+      return
+    }
+  }
+
+  try {
+    await fsAppendFile(aliasFile, sessionProjectDir + '\n', { mode: 0o600 })
+  } catch (e) {
+    logError(e)
+  }
+}
+
+/** The project dirs listed in `cwd`'s .session-aliases file. */
+async function readSessionAliases(cwd: string): Promise<string[]> {
+  const aliasFile = join(getProjectDir(cwd), SESSION_ALIASES_FILENAME)
+  try {
+    const content = await readFile(aliasFile, 'utf8')
+    return uniq(content.split('\n').filter(line => line.length > 0))
+  } catch (e) {
+    if (!isENOENT(e)) logError(e)
+    return []
+  }
+}
+
 // Memoized: called 12+ times per turn via hooks.ts createBaseHookInput
 // (PostToolUse path, 5×/turn) + various save* functions. Input is a cwd
 // string; homedir/env/regex are all session-invariant so the result is
@@ -556,6 +613,8 @@ export function isCustomTitleEnabled(): boolean {
 export const getProjectDir = memoize((projectDir: string): string => {
   return join(getProjectsDir(), sanitizePath(projectDir))
 })
+
+const SESSION_ALIASES_FILENAME = '.session-aliases'
 
 let project: Project | null = null
 let cleanupRegistered = false
@@ -2878,11 +2937,25 @@ export async function fetchLogs(limit?: number): Promise<LogOption[]> {
   const originalCwd = getOriginalCwd()
   const projectDir =
     (await resolveExistingProjectDir(originalCwd)) ?? getProjectDir(originalCwd)
-  const logs = await getSessionFilesLite(projectDir, limit, originalCwd)
+  const [logs, aliasDirs] = await Promise.all([
+    getSessionFilesLite(projectDir, limit, originalCwd),
+    readSessionAliases(originalCwd),
+  ])
 
-  await trackSessionBranchingAnalytics(logs)
+  let result = logs
+  if (aliasDirs.length > 0) {
+    const aliasLogs = (
+      await Promise.all(aliasDirs.map(dir => getSessionFilesLite(dir, limit)))
+    )
+      .flat()
+      .map(log => ({ ...log, isAlias: true }))
+    result = deduplicateLogsBySessionId(logs.concat(aliasLogs))
+    if (limit !== undefined) result = result.slice(0, limit)
+  }
 
-  return logs
+  await trackSessionBranchingAnalytics(result)
+
+  return result
 }
 
 /**
@@ -4805,11 +4878,50 @@ async function getStatOnlyLogsForWorktrees(
   limit?: number,
 ): Promise<LogOption[]> {
   const projectsDir = getProjectsDir()
+  const originalCwd = getOriginalCwd()
+
+  // Sessions recorded as aliases of the current directory, or of the innermost
+  // worktree containing it
+  const normalizeSeparators = (path: string) => {
+    return path.replaceAll('\\', '/')
+  }
+  const normalizedCwd = normalizeSeparators(originalCwd)
+  const containingWorktree = worktreePaths
+    .filter(wt => {
+      const normalized = normalizeSeparators(wt)
+      return (
+        normalizedCwd === normalized ||
+        normalizedCwd.startsWith(normalized + '/')
+      )
+    })
+    .sort((a, b) => b.length - a.length)[0]
+  const aliasDirs = uniq(
+    (
+      await Promise.all(
+        (containingWorktree && containingWorktree !== originalCwd
+          ? [originalCwd, containingWorktree]
+          : [originalCwd]
+        ).map(readSessionAliases),
+      )
+    ).flat(),
+  )
+  const aliasLogs =
+    aliasDirs.length > 0
+      ? (
+          await Promise.all(
+            aliasDirs.map(dir => getSessionFilesLite(dir, limit)),
+          )
+        )
+          .flat()
+          .map(log => ({ ...log, isAlias: true }))
+      : []
 
   if (worktreePaths.length <= 1) {
-    const cwd = getOriginalCwd()
-    const projectDir = getProjectDir(cwd)
-    return getSessionFilesLite(projectDir, undefined, cwd)
+    const projectDir = getProjectDir(originalCwd)
+    const logs = await getSessionFilesLite(projectDir, undefined, originalCwd)
+    return aliasLogs.length > 0
+      ? deduplicateLogsBySessionId(logs.concat(aliasLogs))
+      : logs
   }
 
   // On Windows, drive letter case can differ between git worktree list
@@ -4841,7 +4953,10 @@ async function getStatOnlyLogsForWorktrees(
       `Failed to read projects dir ${projectsDir}, falling back to current project: ${e}`,
     )
     const projectDir = getProjectDir(getOriginalCwd())
-    return getSessionFilesLite(projectDir, limit, getOriginalCwd())
+    const logs = await getSessionFilesLite(projectDir, limit, getOriginalCwd())
+    return aliasLogs.length > 0
+      ? deduplicateLogsBySessionId(logs.concat(aliasLogs))
+      : logs
   }
 
   // Match dirs first, then stat them in parallel
@@ -4868,7 +4983,7 @@ async function getStatOnlyLogsForWorktrees(
 
   // Deduplicate by sessionId — the same session can appear in multiple
   // worktree project dirs. Keep the entry with the newest modified time.
-  return deduplicateLogsBySessionId(allLogs.flat())
+  return deduplicateLogsBySessionId(allLogs.flat().concat(aliasLogs))
 }
 
 /**

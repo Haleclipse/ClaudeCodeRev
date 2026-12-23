@@ -30,6 +30,7 @@ export type LogOption = {
   fileSize?: number // File size in bytes (for display)
   isSidechain: boolean
   isLite?: boolean // True for lite logs (messages not loaded)
+  isAlias?: boolean // Listed through a .session-aliases entry
   sessionId?: string // Session ID for lite logs
   teamName?: string // Team name if this is a spawned agent session
   sessionKind?: SessionKind // Set for bg/daemon sessions (hidden from /resume)

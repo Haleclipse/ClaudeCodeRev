@@ -400,6 +400,8 @@ export function LogSelector({
       // keep those of the current worktree
       const worktreeRoot = currentWorktreeRoot ?? currentCwd
       filtered = filtered.filter(log => {
+        // Sessions that added this directory stay listed
+        if (log.isAlias) return true
         const projectPath = log.projectPath
         if (projectPath === undefined) return false
         let owner: string | null = null
