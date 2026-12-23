@@ -99,7 +99,7 @@ function isInCodeFence(text: string, position: number): boolean {
  * is not reflected in the job state.
  */
 export function stateForApiError(
-  error: string | undefined,
+  error: unknown,
   errorText = '',
 ): { state: 'blocked' | 'failed'; needs: string } | null {
   switch (error) {

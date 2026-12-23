@@ -2,6 +2,7 @@
  * Job state classification: after each turn, say what the agent is doing and
  * write it to the job's state.json for FleetView, the supervisor and the CLI.
  */
+import type { UUID } from 'crypto'
 import { appendFile, mkdir, open } from 'fs/promises'
 import { join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
@@ -336,7 +337,7 @@ export function ensurePermissionBridge(state: ClassifierJobState): void {
 export async function markApiFailure(
   state: ClassifierJobState,
   jobId: string,
-  apiError: string | undefined,
+  apiError: unknown,
   errorText: string,
 ): Promise<void> {
   const failure = stateForApiError(apiError, errorText)
@@ -438,9 +439,12 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
   )
   cacheSessionTitle(name)
   updateSessionName(name).catch(() => {})
-  saveAgentName(getSessionId(), name, getTranscriptPath(), 'auto').catch(
-    () => {},
-  )
+  saveAgentName(
+    getSessionId() as UUID,
+    name,
+    getTranscriptPath(),
+    'auto',
+  ).catch(() => {})
 }
 
 /** Classify the turn and write the result, one classification at a time. */
