@@ -1,9 +1,14 @@
+import { feature } from 'bun:bundle'
 import React from 'react'
 import { MCPServerApprovalDialog } from '../components/MCPServerApprovalDialog.js'
 import { MCPServerMultiselectDialog } from '../components/MCPServerMultiselectDialog.js'
 import type { Root } from '../ink.js'
+import { readJobState, writeJobState } from '../jobs/state.js'
 import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
 import { AppStateProvider } from '../state/AppState.js'
+import { isBgSession } from '../utils/concurrentSessions.js'
+import { logError } from '../utils/log.js'
+import { plural } from '../utils/stringUtils.js'
 import { getMcpConfigsByScope } from './mcp/config.js'
 import { getProjectMcpServerStatus } from './mcp/utils.js'
 
@@ -22,6 +27,7 @@ export async function handleMcpjsonServerApprovals(root: Root): Promise<void> {
     return
   }
 
+  await markJobBlockedOnMcpApproval(pendingServers)
   await new Promise<void>(resolve => {
     const done = (): void => void resolve()
     if (pendingServers.length === 1 && pendingServers[0] !== undefined) {
@@ -46,4 +52,35 @@ export async function handleMcpjsonServerApprovals(root: Root): Promise<void> {
       )
     }
   })
+}
+
+/**
+ * Show a background job as blocked while its approval dialog waits for someone
+ * to attach.
+ */
+async function markJobBlockedOnMcpApproval(
+  serverNames: string[],
+): Promise<void> {
+  if (feature('BG_SESSIONS')) {
+    if (!isBgSession()) return
+    const jobDir = process.env.CLAUDE_JOB_DIR
+    if (!jobDir) return
+    const record = await readJobState(jobDir)
+    if (!record) return
+    const count = serverNames.length,
+      servers = plural(count, 'server'),
+      need = plural(count, 'needs', 'need')
+    try {
+      await writeJobState(jobDir, {
+        ...record,
+        state: 'blocked',
+        detail: `${count} new MCP ${servers} ${need} approval`,
+        tempo: 'blocked',
+        needs: `approve ${count} new MCP ${servers} in .mcp.json (${serverNames.join(', ')}) — attach to respond`,
+        updatedAt: new Date().toISOString(),
+      })
+    } catch (error) {
+      logError(error)
+    }
+  }
 }

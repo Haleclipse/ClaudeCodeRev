@@ -48,7 +48,7 @@ export function isForwardableMessage(
     message.type !== 'keep_alive' &&
     message.type !== 'control_cancel_request' &&
     message.type !== 'transcript_mirror' &&
-    !(message.type === 'system' && message.subtype === 'post_turn_summary')
+    !(message.type === 'system' && message.subtype === 'task_summary')
   )
 }
 
@@ -147,6 +147,33 @@ function convertToolProgressMessage(
     uuid: msg.uuid,
     timestamp: new Date().toISOString(),
     toolUseID: msg.tool_use_id,
+  }
+}
+
+// system/post_turn_summary is not part of the published SDK types
+type PostTurnSummaryMessage = Pick<SDKSystemMessage, 'uuid'> & {
+  status_category: string
+  status_detail: string
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  blocked: 'Blocked',
+  completed: 'Completed',
+  review_ready: 'Ready for review',
+  failed: 'Failed',
+}
+
+/**
+ * Convert a post_turn_summary message to a SystemMessage
+ */
+function convertPostTurnSummary(msg: PostTurnSummaryMessage): SystemMessage {
+  return {
+    type: 'system',
+    subtype: 'informational',
+    content: `${STATUS_LABELS[msg.status_category] ?? msg.status_category}: ${msg.status_detail}`,
+    level: msg.status_category === 'blocked' ? 'warning' : 'info',
+    uuid: msg.uuid,
+    timestamp: new Date().toISOString(),
   }
 }
 
@@ -273,6 +300,14 @@ export function convertSDKMessage(
         return {
           type: 'message',
           message: convertCompactBoundaryMessage(msg),
+        }
+      }
+      if ((msg.subtype as string) === 'post_turn_summary') {
+        return {
+          type: 'message',
+          message: convertPostTurnSummary(
+            msg as unknown as PostTurnSummaryMessage,
+          ),
         }
       }
       // hook_response and other subtypes

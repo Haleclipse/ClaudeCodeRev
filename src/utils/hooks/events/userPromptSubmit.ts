@@ -4,6 +4,7 @@
 import { randomUUID } from 'crypto'
 import type { UserPromptSubmitHookInput } from 'src/entrypoints/agentSdkTypes.js'
 import { getSessionId } from '../../../bootstrap/state.js'
+import { renameJobForSession } from '../../../jobs/state.js'
 import type { ToolUseContext } from '../../../Tool.js'
 import type { PromptRequest, PromptResponse } from '../../../types/hooks.js'
 import { logForDebugging } from '../../debug.js'
@@ -45,6 +46,7 @@ export async function applyHookSessionTitle(title: string): Promise<void> {
   logForDebugging(`Hook sessionTitle applied (${[...sanitized].length} chars)`)
   await saveCustomTitle(sessionId, sanitized, undefined, 'hook')
   await saveAgentName(sessionId, sanitized, undefined, 'hook')
+  await renameJobForSession(sessionId, sanitized)
 }
 
 /**

@@ -74,6 +74,7 @@ export class SessionState {
   onPermissionModeChanged?: PermissionModeChangedListener
   private currentState: SessionStateValue = 'idle'
   private hasPendingAction = false
+  private hasTaskSummary = false
 
   getState(): SessionStateValue {
     return this.currentState
@@ -105,8 +106,9 @@ export class SessionState {
     }
 
     // The turn is over: drop the mid-turn progress line as well.
-    if (state === 'idle') {
-      this.onMetadataChanged?.({ task_summary: null })
+    if (state === 'idle' && this.hasTaskSummary) {
+      this.hasTaskSummary = false
+      this.notifyMetadataChanged({ task_summary: null })
     }
 
     // Mirror to the SDK event stream so non-CCR consumers (scmuxd, VS Code)
@@ -129,6 +131,15 @@ export class SessionState {
 
   notifyMetadataChanged(metadata: SessionExternalMetadata): void {
     this.onMetadataChanged?.(metadata)
+    // The mid-turn progress line also goes to SDK consumers
+    if ('task_summary' in metadata) {
+      if (metadata.task_summary != null) this.hasTaskSummary = true
+      enqueueSdkEvent({
+        type: 'system',
+        subtype: 'task_summary',
+        detail: metadata.task_summary ?? null,
+      })
+    }
   }
 
   /**

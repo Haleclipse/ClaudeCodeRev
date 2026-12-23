@@ -101,6 +101,24 @@ type NotificationSdkEvent = {
   timeout_ms?: number
 }
 
+// Summary of a finished turn, from the job classifier
+type PostTurnSummaryEvent = {
+  type: 'system'
+  subtype: 'post_turn_summary'
+  // The assistant message being summarized
+  summarizes_uuid: string
+  status_category: 'blocked' | 'review_ready'
+  status_detail: string
+  needs_action: string
+}
+
+// Mid-turn progress line, mirroring the task_summary session metadata
+type TaskSummaryEvent = {
+  type: 'system'
+  subtype: 'task_summary'
+  detail: string | null
+}
+
 export type SdkEvent =
   | TaskStartedEvent
   | TaskUpdatedEvent
@@ -108,6 +126,8 @@ export type SdkEvent =
   | TaskNotificationSdkEvent
   | SessionStateChangedEvent
   | NotificationSdkEvent
+  | PostTurnSummaryEvent
+  | TaskSummaryEvent
 
 const MAX_QUEUE_SIZE = 1000
 const queue: SdkEvent[] = []
