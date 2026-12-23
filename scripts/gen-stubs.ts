@@ -832,7 +832,7 @@ export type DiscoverySignal = { type: string; query?: string; context?: string }
 // --- components/FeedbackSurvey/utils.ts ---
 known('components/FeedbackSurvey/utils.ts', `
 export type FeedbackSurveyType = 'general' | 'post_compact' | 'memory' | 'skill_improvement'
-export type FeedbackSurveyResponse = { type: FeedbackSurveyType; rating?: number; comment?: string; sessionId?: string }
+export type FeedbackSurveyResponse = 'dismissed' | 'bad' | 'fine' | 'good' | 'not_sure'
 `)
 
 // --- ink/global.d.ts ---
