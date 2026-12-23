@@ -7,49 +7,6 @@ import { isENOENT } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { jsonParse } from '../utils/slowOperations.js'
 
-/** `~/.claude/jobs`, one directory per job. */
-export function getJobsDir(): string {
-  return join(getClaudeConfigHomeDir(), 'jobs')
-}
-
-export function getJobDir(id: string): string {
-  return join(getJobsDir(), id)
-}
-
-/**
- * Read the state record from the job directory `dir`. A numeric `order` file
- * next to `state.json` overrides `sortOrder`. Returns null if `state.json`
- * cannot be read or does not parse.
- */
-export async function readJobState(dir: string) {
-  try {
-    const [raw, order] = await Promise.all([
-      readFile(join(dir, 'state.json'), 'utf-8'),
-      readFile(join(dir, 'order'), 'utf-8').catch(() => null),
-    ])
-    const parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
-    if (!parsed.success) {
-      logForDebugging(
-        `[jobs] skipping ${basename(dir)}: state.json schema validation failed \u2014 ${parsed.error.message}`,
-        { level: 'warn' },
-      )
-      return null
-    }
-    const sortOrder = order !== null ? Number(order) : undefined
-    let record = parsed.data
-    if (Number.isFinite(sortOrder)) record = { ...record, sortOrder }
-    return record
-  } catch (error) {
-    if (!isENOENT(error)) {
-      logForDebugging(
-        `[jobs] skipping ${basename(dir)}: state.json read/parse failed \u2014 ${error instanceof Error ? error.message : String(error)}`,
-        { level: 'warn' },
-      )
-    }
-    return null
-  }
-}
-
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
  * (blocked / idle) when `tempo` is absent.
@@ -95,3 +52,49 @@ export const sessionStateRecordSchema = lazySchema(() =>
       tempo: rest.tempo ?? (needs_you ? 'blocked' : 'idle'),
     })),
 )
+
+/** `~/.claude/jobs`, one directory per job. */
+export function getJobsDir(): string {
+  return join(getClaudeConfigHomeDir(), 'jobs')
+}
+
+export function getJobDir(id: string): string {
+  return join(getJobsDir(), id)
+}
+
+/**
+ * Read the state record from the job directory `dir`. A numeric `order` file
+ * next to `state.json` overrides `sortOrder`. Returns null if `state.json`
+ * cannot be read or does not parse.
+ */
+export async function readJobState(dir: string) {
+  try {
+    const [raw, order] = await Promise.all([
+      readFile(join(dir, 'state.json'), 'utf-8'),
+      readFile(join(dir, 'order'), 'utf-8').catch(() => null),
+    ])
+    const parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
+    if (!parsed.success) {
+      logForDebugging(
+        `[jobs] skipping ${basename(dir)}: state.json schema validation failed \u2014 ${parsed.error.message}`,
+        { level: 'warn' },
+      )
+      return null
+    }
+    const sortOrder = order !== null ? Number(order) : undefined
+    let record = parsed.data
+    if (Number.isFinite(sortOrder)) record = { ...record, sortOrder }
+    return record
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logForDebugging(
+        `[jobs] skipping ${basename(dir)}: state.json read/parse failed \u2014 ${error instanceof Error ? error.message : String(error)}`,
+        { level: 'warn' },
+      )
+    }
+    return null
+  }
+}
+
+// No reader is visible in this build
+let pendingWrite = Promise.resolve()

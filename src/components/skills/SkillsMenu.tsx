@@ -181,6 +181,8 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
     }
     return states
   })
+  // The focused skill is recorded but has no visible reader in this build
+  const [focusedSkill, setFocusedSkill] = useState(skills[0])
 
   const { rows } = useModalOrTerminalSize(useTerminalSize())
   const visibleCount = clamp(rows - 10, 4, skills.length)
@@ -238,6 +240,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
         visibleCount={visibleCount}
         wrap
         overflowHint="count"
+        onFocus={i => setFocusedSkill(skills[i])}
       >
         {skills.map(skill => (
           <ScrollableList.Item key={`${skill.name}-${skill.source}`}>
