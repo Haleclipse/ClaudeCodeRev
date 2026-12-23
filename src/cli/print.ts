@@ -420,7 +420,10 @@ import { stopTask } from '../tasks/stopTask.js'
 import { drainSdkEvents } from '../utils/sdkEventQueue.js'
 import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import { errorMessage, toError } from '../utils/errors.js'
-import { createIsolationLatch } from '../services/tools/toolIsolationLatch.js'
+import {
+  createIsolationLatch,
+  restoreIsolationLatch,
+} from '../services/tools/toolIsolationLatch.js'
 import { sleep } from '../utils/sleep.js'
 import type { TmuxSocket } from '../utils/tmuxSocket.js'
 import { isExtractModeActive } from '../memdir/paths.js'
@@ -1393,8 +1396,11 @@ function runHeadlessStreaming(
   // Passed to ask() as ToolUseContext.tmuxSocket; nothing here assigns it.
   let tmuxSocket: TmuxSocket | undefined = undefined
 
-  // Passed to every ask() as ToolUseContext.isolationLatch: one latch per process.
-  const isolationLatch = createIsolationLatch()
+  // Passed to every ask() as ToolUseContext.isolationLatch: one latch per
+  // process, restored from the initial messages.
+  const isolationLatch = createIsolationLatch(
+    restoreIsolationLatch(initialMessages, tools),
+  )
 
   // Client-supplied readFileState seeds (via seed_read_state control request).
   // The stdin IIFE runs concurrently with ask() — a seed arriving mid-turn
