@@ -8,6 +8,7 @@ import { realpathSync } from 'fs'
 import sumBy from 'lodash-es/sumBy.js'
 import { cwd } from 'process'
 import type { HookEvent, ModelUsage } from 'src/entrypoints/agentSdkTypes.js'
+import type { ActiveRemoteSessionHandle } from 'src/remote/remoteSessionHandle.js'
 import type { AgentColorName } from 'src/tools/AgentTool/agentColorManager.js'
 import type { HookCallbackMatcher } from 'src/types/hooks.js'
 // Indirection for browser-sdk build (package.json "browser" field swaps
@@ -46,6 +47,16 @@ export type AttributedCounter = {
 }
 
 export type TeamMemoryServerStatus = 'not-available' | 'empty' | 'has-content'
+
+export type SessionCaps = {
+  renderTarget: 'ink'
+  // 'remote' under the --remote flag
+  workspace: 'local' | 'remote'
+  canDrive: boolean
+  transcriptSource: 'local-jsonl'
+  // The ssh, direct connect or CCR session the REPL is attached to
+  remote: ActiveRemoteSessionHandle | null
+}
 
 type State = {
   originalCwd: string
@@ -207,8 +218,8 @@ type State = {
   mainThreadAgentHooks: HooksSettings | undefined
   // Skill names the SDK initialize request limits this session to
   sessionSkillAllowlist: string[] | undefined
-  // Remote mode (--remote flag)
-  isRemoteMode: boolean
+  // What this session renders, where its workspace is and what it drives
+  caps: SessionCaps
   replBridgeActive?: boolean
   // Direct connect server URL (for display in header)
   directConnectServerUrl: string | undefined
@@ -266,6 +277,14 @@ type State = {
   // logAPISuccess to tag the first post-compaction API call so we can
   // distinguish compaction-induced cache misses from TTL expiry.
   pendingPostCompaction: boolean
+}
+
+const DEFAULT_SESSION_CAPS: SessionCaps = {
+  renderTarget: 'ink',
+  workspace: 'local',
+  canDrive: true,
+  transcriptSource: 'local-jsonl',
+  remote: null,
 }
 
 // ALSO HERE - THINK THRICE BEFORE MODIFYING
@@ -400,8 +419,8 @@ function getInitialState(): State {
     mainThreadAgentType: undefined,
     mainThreadAgentHooks: undefined,
     sessionSkillAllowlist: undefined,
-    // Remote mode
-    isRemoteMode: false,
+    // Session capabilities
+    caps: DEFAULT_SESSION_CAPS,
     replBridgeActive: false,
     // Direct connect server URL
     directConnectServerUrl: undefined,
@@ -1715,12 +1734,20 @@ export function setSessionSkillAllowlist(skills: string[] | undefined): void {
   STATE.sessionSkillAllowlist = skills
 }
 
+export function getCaps(): SessionCaps {
+  return STATE.caps
+}
+
+export function setCaps(caps: SessionCaps): void {
+  STATE.caps = caps
+}
+
 export function getIsRemoteMode(): boolean {
-  return STATE.isRemoteMode
+  return STATE.caps.workspace === 'remote'
 }
 
 export function setIsRemoteMode(value: boolean): void {
-  STATE.isRemoteMode = value
+  STATE.caps = { ...STATE.caps, workspace: value ? 'remote' : 'local' }
 }
 
 // System prompt section accessors

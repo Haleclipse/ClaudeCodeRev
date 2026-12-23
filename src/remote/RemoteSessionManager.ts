@@ -3,6 +3,7 @@ import type {
   SDKControlCancelRequest,
   SDKControlPermissionRequest,
   SDKControlRequest,
+  SDKControlRequestInner,
   SDKControlResponse,
 } from '../entrypoints/sdk/controlTypes.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -101,6 +102,11 @@ export class RemoteSessionManager {
   private websocket: SessionsWebSocket | null = null
   private pendingPermissionRequests: Map<string, SDKControlPermissionRequest> =
     new Map()
+  // Control requests we sent, awaiting their response
+  private pendingControlRequests: Map<
+    string,
+    { resolve: (response: unknown) => void; reject: (error: Error) => void }
+  > = new Map()
 
   constructor(
     private readonly config: RemoteSessionConfig,
@@ -178,7 +184,18 @@ export class RemoteSessionManager {
 
     // Handle control responses (acknowledgments)
     if (message.type === 'control_response') {
-      logForDebugging('[RemoteSessionManager] Received control response')
+      const { request_id } = message.response
+      const pending = this.pendingControlRequests.get(request_id)
+      if (pending) {
+        this.pendingControlRequests.delete(request_id)
+        if (message.response.subtype === 'success') {
+          pending.resolve(message.response.response)
+        } else {
+          pending.reject(Error(message.response.error))
+        }
+      } else {
+        logForDebugging('[RemoteSessionManager] Received control response')
+      }
       return
     }
 
@@ -302,6 +319,24 @@ export class RemoteSessionManager {
   }
 
   /**
+   * Send a control request and resolve with the payload of its response
+   */
+  sendControlRequest(request: SDKControlRequestInner): Promise<unknown> {
+    const requestId = this.websocket?.sendControlRequest(request)
+    if (requestId == null) {
+      return Promise.reject(
+        Error('[RemoteSessionManager] Cannot send: not connected'),
+      )
+    }
+    return new Promise((resolve, reject) => {
+      this.pendingControlRequests.set(requestId, {
+        resolve: response => resolve(response),
+        reject,
+      })
+    })
+  }
+
+  /**
    * Get the session ID
    */
   getSessionId(): string {
@@ -316,6 +351,10 @@ export class RemoteSessionManager {
     this.websocket?.close()
     this.websocket = null
     this.pendingPermissionRequests.clear()
+    for (const pending of this.pendingControlRequests.values()) {
+      pending.reject(Error('[RemoteSessionManager] Disconnected'))
+    }
+    this.pendingControlRequests.clear()
   }
 
   /**

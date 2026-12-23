@@ -75,6 +75,8 @@ import {
   setCostStateForRestore,
   getSessionCronTasks,
   removeSessionCronTasks,
+  getCaps,
+  setCaps,
 } from '../bootstrap/state.js'
 import { asSessionId, asAgentId } from '../types/ids.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -581,6 +583,10 @@ import { useIssueFlagBanner } from '../hooks/useIssueFlagBanner.js'
 import { DevBar } from '../components/DevBar.js'
 // Session manager removed - using AppState now
 import type { RemoteSessionConfig } from '../remote/RemoteSessionManager.js'
+import {
+  NO_REMOTE_SESSION,
+  toRemoteSessionHandle,
+} from '../remote/remoteSessionHandle.js'
 import { REMOTE_SAFE_COMMANDS } from '../commands.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
 import {
@@ -2149,10 +2155,24 @@ export function REPL({
 
   // Use whichever remote mode is active
   const activeRemote = sshRemote.isRemoteMode
-    ? sshRemote
+    ? toRemoteSessionHandle('ssh', sshRemote, false)
     : directConnect.isRemoteMode
-      ? directConnect
-      : remoteSession
+      ? toRemoteSessionHandle('direct', directConnect, false)
+      : remoteSession.isRemoteMode
+        ? toRemoteSessionHandle(
+            'ccr',
+            remoteSession,
+            remoteSessionConfig?.viewerOnly ?? false,
+            remoteSessionConfig?.sessionId,
+          )
+        : NO_REMOTE_SESSION
+  // Publish the attached session so code outside the REPL can reach it
+  useEffect(() => {
+    const handle = activeRemote.isRemoteMode ? activeRemote : null
+    if (getCaps().remote !== handle) {
+      setCaps({ ...getCaps(), remote: handle })
+    }
+  })
 
   const [pastedContents, setPastedContents] = useState<
     Record<number, PastedContent>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { BoundedUUIDSet } from '../bridge/bridgeMessaging.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
 import type { SpinnerMode } from '../components/Spinner/types.js'
+import type { SDKControlRequestInner } from '../entrypoints/sdk/controlTypes.js'
 import {
   type RemotePermissionResponse,
   type RemoteSessionConfig,
@@ -64,6 +65,7 @@ type UseRemoteSessionResult = {
   ) => Promise<boolean>
   cancelRequest: () => void
   disconnect: () => void
+  sendControlRequest: (request: SDKControlRequestInner) => Promise<unknown>
 }
 
 /**
@@ -589,6 +591,19 @@ export function useRemoteSession({
     setIsLoading(false)
   }, [config, setIsLoading])
 
+  const sendControlRequest = useCallback(
+    (request: SDKControlRequestInner): Promise<unknown> => {
+      const manager = managerRef.current
+      if (!manager) {
+        return Promise.reject(
+          Error('[useRemoteSession] Cannot send control request: no manager'),
+        )
+      }
+      return manager.sendControlRequest(request)
+    },
+    [],
+  )
+
   // Disconnect from the session
   const disconnect = useCallback(() => {
     // Clear any pending timeout
@@ -600,13 +615,25 @@ export function useRemoteSession({
     managerRef.current = null
   }, [])
 
-  // All four fields are already stable (boolean derived from a prop that
-  // doesn't change mid-session, three useCallbacks with stable deps). The
+  // All five fields are already stable (boolean derived from a prop that
+  // doesn't change mid-session, four useCallbacks with stable deps). The
   // result object is consumed by REPL's onSubmit useCallback deps — without
   // memoization the fresh literal invalidates onSubmit on every REPL render,
   // which in turn churns PromptInput's props and downstream memoization.
   return useMemo(
-    () => ({ isRemoteMode, sendMessage, cancelRequest, disconnect }),
-    [isRemoteMode, sendMessage, cancelRequest, disconnect],
+    () => ({
+      isRemoteMode,
+      sendMessage,
+      cancelRequest,
+      disconnect,
+      sendControlRequest,
+    }),
+    [
+      isRemoteMode,
+      sendMessage,
+      cancelRequest,
+      disconnect,
+      sendControlRequest,
+    ],
   )
 }
