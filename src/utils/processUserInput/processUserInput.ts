@@ -448,7 +448,8 @@ async function processUserInputBase(
   let slashCommandContext = context
   let slashCommandInput = inputString
   if (bridgeOrigin && inputString !== null && inputString.startsWith('/')) {
-    const commandName = parseSlashCommand(inputString)?.commandName
+    const parsed = parseSlashCommand(inputString)
+    const commandName = parsed?.commandName
     const cmd = commandName
       ? findCommand(commandName, context.options.commands)
       : undefined
