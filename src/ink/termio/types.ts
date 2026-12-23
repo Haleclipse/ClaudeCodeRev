@@ -159,6 +159,18 @@ export type ScrollAction =
   | { type: 'up'; count: number }
   | { type: 'down'; count: number }
   | { type: 'setRegion'; top: number; bottom: number }
+  | { type: 'index' }
+  | { type: 'reverseIndex' }
+
+// =============================================================================
+// Edit Actions
+// =============================================================================
+
+export type EditAction =
+  | { type: 'insertLines'; count: number }
+  | { type: 'deleteLines'; count: number }
+  | { type: 'insertChars'; count: number }
+  | { type: 'deleteChars'; count: number }
 
 // =============================================================================
 // Mode Actions
@@ -226,6 +238,7 @@ export type Action =
   | { type: 'cursor'; action: CursorAction }
   | { type: 'erase'; action: EraseAction }
   | { type: 'scroll'; action: ScrollAction }
+  | { type: 'edit'; action: EditAction }
   | { type: 'mode'; action: ModeAction }
   | { type: 'link'; action: LinkAction }
   | { type: 'title'; action: TitleAction }

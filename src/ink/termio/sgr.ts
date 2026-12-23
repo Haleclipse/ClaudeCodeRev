@@ -5,7 +5,7 @@
  * Handles both semicolon (;) and colon (:) separated parameters.
  */
 
-import type { NamedColor, TextStyle, UnderlineStyle } from './types.js'
+import type { Color, NamedColor, TextStyle, UnderlineStyle } from './types.js'
 import { defaultStyle } from './types.js'
 
 const NAMED_COLORS: NamedColor[] = [
@@ -263,38 +263,22 @@ export function applySGR(paramStr: string, style: TextStyle): TextStyle {
       continue
     }
 
-    if (code === 38) {
+    if (code === 38 || code === 48 || code === 58) {
       const c = parseExtendedColor(params, i)
       if (c) {
-        s.fg =
+        const color: Color =
           'index' in c
             ? { type: 'indexed', index: c.index }
             : { type: 'rgb', ...c }
-        i += p.colon ? 1 : 'index' in c ? 3 : 5
-        continue
+        if (code === 38) s.fg = color
+        else if (code === 48) s.bg = color
+        else s.underlineColor = color
       }
-    }
-    if (code === 48) {
-      const c = parseExtendedColor(params, i)
-      if (c) {
-        s.bg =
-          'index' in c
-            ? { type: 'indexed', index: c.index }
-            : { type: 'rgb', ...c }
-        i += p.colon ? 1 : 'index' in c ? 3 : 5
-        continue
-      }
-    }
-    if (code === 58) {
-      const c = parseExtendedColor(params, i)
-      if (c) {
-        s.underlineColor =
-          'index' in c
-            ? { type: 'indexed', index: c.index }
-            : { type: 'rgb', ...c }
-        i += p.colon ? 1 : 'index' in c ? 3 : 5
-        continue
-      }
+      // Skip the whole group even when it is incomplete, so its leftover
+      // values are not read as codes of their own
+      const mode = params[i + 1]?.value
+      i += p.colon ? 1 : mode === 5 ? 3 : mode === 2 ? 5 : 1
+      continue
     }
     if (code === 59) {
       s.underlineColor = { type: 'default' }

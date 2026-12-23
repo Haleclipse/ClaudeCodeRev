@@ -63,8 +63,43 @@ function parseCSIParams(paramStr: string): number[] {
   return paramStr.split(/[;:]/).map(s => (s === '' ? 0 : parseInt(s, 10)))
 }
 
-/** Parse a raw CSI sequence (e.g., "\x1b[31m") into an action */
-function parseCSI(rawSequence: string): Action | null {
+/** Map one DEC private mode number (CSI ? n h / l) to an action */
+function decModeAction(mode: number, enabled: boolean): Action | null {
+  switch (mode) {
+    case DEC.CURSOR_VISIBLE:
+      return {
+        type: 'cursor',
+        action: enabled ? { type: 'show' } : { type: 'hide' },
+      }
+    case DEC.ALT_SCREEN_CLEAR:
+    case DEC.ALT_SCREEN:
+      return { type: 'mode', action: { type: 'alternateScreen', enabled } }
+    case DEC.BRACKETED_PASTE:
+      return { type: 'mode', action: { type: 'bracketedPaste', enabled } }
+    case DEC.MOUSE_NORMAL:
+      return {
+        type: 'mode',
+        action: { type: 'mouseTracking', mode: enabled ? 'normal' : 'off' },
+      }
+    case DEC.MOUSE_BUTTON:
+      return {
+        type: 'mode',
+        action: { type: 'mouseTracking', mode: enabled ? 'button' : 'off' },
+      }
+    case DEC.MOUSE_ANY:
+      return {
+        type: 'mode',
+        action: { type: 'mouseTracking', mode: enabled ? 'any' : 'off' },
+      }
+    case DEC.FOCUS_EVENTS:
+      return { type: 'mode', action: { type: 'focusEvents', enabled } }
+    default:
+      return null
+  }
+}
+
+/** Parse a raw CSI sequence (e.g., "\x1b[31m") into one action or several */
+function parseCSI(rawSequence: string): Action | Action[] | null {
   const inner = rawSequence.slice(2)
   if (inner.length === 0) return null
 
@@ -75,25 +110,29 @@ function parseCSI(rawSequence: string): Action | null {
   let paramStr = beforeFinal
   let intermediate = ''
 
-  if (beforeFinal.length > 0 && '?>='.includes(beforeFinal[0]!)) {
+  if (beforeFinal.length > 0 && '?>=<'.includes(beforeFinal[0]!)) {
     privateMode = beforeFinal[0]!
     paramStr = beforeFinal.slice(1)
   }
 
-  const intermediateMatch = paramStr.match(/([^0-9;:]+)$/)
-  if (intermediateMatch) {
-    intermediate = intermediateMatch[1]!
-    paramStr = paramStr.slice(0, -intermediate.length)
+  // Only run the match when the last byte is not a param byte (0-9 : ;)
+  const lastByte = paramStr.charCodeAt(paramStr.length - 1)
+  if (paramStr.length > 0 && !(lastByte >= 0x30 && lastByte <= 0x3b)) {
+    const intermediateMatch = paramStr.match(/([^0-9;:]+)$/)
+    if (intermediateMatch) {
+      intermediate = intermediateMatch[1]!
+      paramStr = paramStr.slice(0, -intermediate.length)
+    }
   }
-
-  const params = parseCSIParams(paramStr)
-  const p0 = params[0] ?? 1
-  const p1 = params[1] ?? 1
 
   // SGR (Select Graphic Rendition)
   if (finalByte === CSI.SGR && privateMode === '') {
     return { type: 'sgr', params: paramStr }
   }
+
+  const params = parseCSIParams(paramStr)
+  const p0 = params[0] ?? 1
+  const p1 = params[1] ?? 1
 
   // Cursor movement
   if (finalByte === CSI.CUU) {
@@ -102,13 +141,13 @@ function parseCSI(rawSequence: string): Action | null {
       action: { type: 'move', direction: 'up', count: p0 },
     }
   }
-  if (finalByte === CSI.CUD) {
+  if (finalByte === CSI.CUD || finalByte === CSI.VPR) {
     return {
       type: 'cursor',
       action: { type: 'move', direction: 'down', count: p0 },
     }
   }
-  if (finalByte === CSI.CUF) {
+  if (finalByte === CSI.CUF || finalByte === CSI.HPR) {
     return {
       type: 'cursor',
       action: { type: 'move', direction: 'forward', count: p0 },
@@ -126,7 +165,7 @@ function parseCSI(rawSequence: string): Action | null {
   if (finalByte === CSI.CPL) {
     return { type: 'cursor', action: { type: 'prevLine', count: p0 } }
   }
-  if (finalByte === CSI.CHA) {
+  if (finalByte === CSI.CHA || finalByte === CSI.HPA) {
     return { type: 'cursor', action: { type: 'column', col: p0 } }
   }
   if (finalByte === CSI.CUP || finalByte === CSI.HVP) {
@@ -149,6 +188,20 @@ function parseCSI(rawSequence: string): Action | null {
     return { type: 'erase', action: { type: 'chars', count: p0 } }
   }
 
+  // Insert / delete
+  if (finalByte === CSI.IL) {
+    return { type: 'edit', action: { type: 'insertLines', count: p0 } }
+  }
+  if (finalByte === CSI.DL) {
+    return { type: 'edit', action: { type: 'deleteLines', count: p0 } }
+  }
+  if (finalByte === CSI.ICH) {
+    return { type: 'edit', action: { type: 'insertChars', count: p0 } }
+  }
+  if (finalByte === CSI.DCH) {
+    return { type: 'edit', action: { type: 'deleteChars', count: p0 } }
+  }
+
   // Scroll
   if (finalByte === CSI.SU) {
     return { type: 'scroll', action: { type: 'up', count: p0 } }
@@ -159,7 +212,7 @@ function parseCSI(rawSequence: string): Action | null {
   if (finalByte === CSI.DECSTBM) {
     return {
       type: 'scroll',
-      action: { type: 'setRegion', top: p0, bottom: p1 },
+      action: { type: 'setRegion', top: p0, bottom: params[1] ?? 0 },
     }
   }
 
@@ -177,43 +230,17 @@ function parseCSI(rawSequence: string): Action | null {
     return { type: 'cursor', action: { type: 'style', ...styleInfo } }
   }
 
-  // Private modes
+  // Private modes: one sequence may carry several mode numbers
   if (privateMode === '?' && (finalByte === CSI.SM || finalByte === CSI.RM)) {
     const enabled = finalByte === CSI.SM
-
-    if (p0 === DEC.CURSOR_VISIBLE) {
-      return {
-        type: 'cursor',
-        action: enabled ? { type: 'show' } : { type: 'hide' },
-      }
+    const actions: Action[] = []
+    for (const mode of params) {
+      const action = decModeAction(mode, enabled)
+      if (action) actions.push(action)
     }
-    if (p0 === DEC.ALT_SCREEN_CLEAR || p0 === DEC.ALT_SCREEN) {
-      return { type: 'mode', action: { type: 'alternateScreen', enabled } }
-    }
-    if (p0 === DEC.BRACKETED_PASTE) {
-      return { type: 'mode', action: { type: 'bracketedPaste', enabled } }
-    }
-    if (p0 === DEC.MOUSE_NORMAL) {
-      return {
-        type: 'mode',
-        action: { type: 'mouseTracking', mode: enabled ? 'normal' : 'off' },
-      }
-    }
-    if (p0 === DEC.MOUSE_BUTTON) {
-      return {
-        type: 'mode',
-        action: { type: 'mouseTracking', mode: enabled ? 'button' : 'off' },
-      }
-    }
-    if (p0 === DEC.MOUSE_ANY) {
-      return {
-        type: 'mode',
-        action: { type: 'mouseTracking', mode: enabled ? 'any' : 'off' },
-      }
-    }
-    if (p0 === DEC.FOCUS_EVENTS) {
-      return { type: 'mode', action: { type: 'focusEvents', enabled } }
-    }
+    return actions.length
+      ? actions
+      : { type: 'unknown', sequence: rawSequence }
   }
 
   return { type: 'unknown', sequence: rawSequence }
@@ -287,32 +314,25 @@ export class Parser {
   }
 
   private processText(text: string): Action[] {
+    // Text actions share the style object: SGR and reset replace it
+    const style = this.style
+    if (text.indexOf('\x07') === -1) {
+      const graphemes = [...segmentGraphemes(text)]
+      return graphemes.length > 0 ? [{ type: 'text', graphemes, style }] : []
+    }
+
     // Handle BEL characters embedded in text
     const actions: Action[] = []
-    let current = ''
-
-    for (const char of text) {
-      if (char.charCodeAt(0) === C0.BEL) {
-        if (current) {
-          const graphemes = [...segmentGraphemes(current)]
-          if (graphemes.length > 0) {
-            actions.push({ type: 'text', graphemes, style: { ...this.style } })
-          }
-          current = ''
+    for (const part of text.split('\x07')) {
+      if (part) {
+        const graphemes = [...segmentGraphemes(part)]
+        if (graphemes.length > 0) {
+          actions.push({ type: 'text', graphemes, style })
         }
-        actions.push({ type: 'bell' })
-      } else {
-        current += char
       }
+      actions.push({ type: 'bell' })
     }
-
-    if (current) {
-      const graphemes = [...segmentGraphemes(current)]
-      if (graphemes.length > 0) {
-        actions.push({ type: 'text', graphemes, style: { ...this.style } })
-      }
-    }
-
+    actions.pop() // no BEL after the last part
     return actions
   }
 
@@ -323,6 +343,7 @@ export class Parser {
       case 'csi': {
         const action = parseCSI(seq)
         if (!action) return []
+        if (Array.isArray(action)) return action
         if (action.type === 'sgr') {
           this.style = applySGR(action.params, this.style)
           return []
@@ -359,6 +380,11 @@ export class Parser {
       case 'esc': {
         const escContent = seq.slice(1)
         const action = parseEsc(escContent)
+        if (action?.type === 'reset') {
+          this.style = defaultStyle()
+          this.inLink = false
+          this.linkUrl = undefined
+        }
         return action ? [action] : []
       }
 

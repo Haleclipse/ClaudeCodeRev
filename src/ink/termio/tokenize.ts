@@ -22,6 +22,8 @@ type State =
   | 'osc'
   | 'dcs'
   | 'apc'
+  | 'pm'
+  | 'sos'
 
 export type Tokenizer = {
   /** Feed input and get resulting tokens */
@@ -185,6 +187,13 @@ function tokenize(
         } else if (code === ESC_TYPE.APC) {
           result.state = 'apc'
           i++
+        } else if (code === ESC_TYPE.PM) {
+          result.state = 'pm'
+          i++
+        } else if (code === ESC_TYPE.SOS || code === 0x6b) {
+          // SOS, and ESC k (tmux / screen window name)
+          result.state = 'sos'
+          i++
         } else if (code === 0x4f) {
           // 'O' - SS3
           result.state = 'ss3'
@@ -314,33 +323,29 @@ function tokenize(
         }
         break
 
+      // String sequences: run to ST, or BEL except for PM and SOS. CAN and SUB
+      // end them too.
       case 'osc':
-        if (code === C0.BEL) {
-          i++
-          emitSequence(data.slice(seqStart, i))
-        } else if (
-          code === C0.ESC &&
-          i + 1 < data.length &&
-          data.charCodeAt(i + 1) === ESC_TYPE.ST
-        ) {
-          i += 2
-          emitSequence(data.slice(seqStart, i))
-        } else {
-          i++
-        }
-        break
-
       case 'dcs':
       case 'apc':
-        if (code === C0.BEL) {
+      case 'pm':
+      case 'sos':
+        if (code === C0.BEL && result.state !== 'pm' && result.state !== 'sos') {
           i++
           emitSequence(data.slice(seqStart, i))
-        } else if (
-          code === C0.ESC &&
-          i + 1 < data.length &&
-          data.charCodeAt(i + 1) === ESC_TYPE.ST
-        ) {
-          i += 2
+        } else if (code === C0.ESC && i + 1 < data.length) {
+          if (data.charCodeAt(i + 1) === ESC_TYPE.ST) {
+            i += 2
+            emitSequence(data.slice(seqStart, i))
+          } else {
+            // Any other ESC ends the string here and is re-read as a new sequence
+            emitSequence(data.slice(seqStart, i))
+            seqStart = i
+            result.state = 'escape'
+            i++
+          }
+        } else if (code === C0.CAN || code === C0.SUB) {
+          i++
           emitSequence(data.slice(seqStart, i))
         } else {
           i++
