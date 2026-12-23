@@ -410,7 +410,10 @@ import {
   resetToolResultDedupState,
   restoreToolResultDedupState,
 } from '../services/tools/dedupToolResults.js'
-import { createIsolationLatch } from '../services/tools/toolIsolationLatch.js'
+import {
+  createIsolationLatch,
+  restoreIsolationLatch,
+} from '../services/tools/toolIsolationLatch.js'
 import { partialCompactConversation } from '../services/compact/compact.js'
 import type { LogOption } from '../types/logs.js'
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js'
@@ -2701,6 +2704,13 @@ export function REPL({
 
         // Restore read file state from the message history
         restoreReadFileState(messages, log.projectPath ?? getOriginalCwd())
+        // Restore the web / connectors isolation latch from the history
+        if (entrypoint !== 'fork') {
+          isolationLatchRef.current.current = restoreIsolationLatch(
+            messages,
+            localTools,
+          )
+        }
 
         // Clear any active loading state (no queryId since we're not in a query)
         resetLoadingState()
@@ -2912,6 +2922,10 @@ export function REPL({
       })
       resurrectSessionCronsFromMessages(initialMessages)
       maybeOfferResumeSummary(initialMessages)
+      isolationLatchRef.current.current = restoreIsolationLatch(
+        initialMessages,
+        localTools,
+      )
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
