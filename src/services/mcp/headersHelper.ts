@@ -1,4 +1,5 @@
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
+import { uniq } from '../../utils/array.js'
 import { checkHasTrustDialogAccepted } from '../../utils/config.js'
 import { logAntError } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
@@ -6,6 +7,7 @@ import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 import { logError, logMCPDebug, logMCPError } from '../../utils/log.js'
 import { jsonParse } from '../../utils/slowOperations.js'
 import { logEvent } from '../analytics/index.js'
+import { expandEnvVarsInString } from './envExpansion.js'
 import type {
   McpHTTPServerConfig,
   McpSSEServerConfig,
@@ -126,7 +128,19 @@ export async function getMcpServerHeaders(
   serverName: string,
   config: McpSSEServerConfig | McpHTTPServerConfig | McpWebSocketServerConfig,
 ): Promise<Record<string, string>> {
-  const staticHeaders = config.headers || {}
+  const staticHeaders: Record<string, string> = {}
+  const missingVars: string[] = []
+  for (const [key, value] of Object.entries(config.headers ?? {})) {
+    const { expanded, missingVars: missing } = expandEnvVarsInString(value)
+    staticHeaders[key] = expanded
+    missingVars.push(...missing)
+  }
+  if (missingVars.length > 0) {
+    logMCPDebug(
+      serverName,
+      `Header values reference unset environment variables: ${uniq(missingVars).join(', ')}`,
+    )
+  }
   const dynamicHeaders =
     (await getMcpHeadersFromHelper(serverName, config)) || {}
 
