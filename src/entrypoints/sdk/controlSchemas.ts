@@ -24,6 +24,7 @@ import {
   PermissionUpdateSchema,
   SDKMessageSchema,
   SDKPostTurnSummaryMessageSchema,
+  SDKTaskSummaryMessageSchema,
   SDKTranscriptMirrorMessageSchema,
   SDKUserMessageSchema,
   SettingsErrorSchema,
@@ -948,6 +949,7 @@ export const StdoutMessageSchema = lazySchema(() =>
   z.union([
     SDKMessageSchema(),
     SDKPostTurnSummaryMessageSchema(),
+    SDKTaskSummaryMessageSchema(),
     SDKTranscriptMirrorMessageSchema(),
     SDKControlResponseSchema(),
     SDKControlRequestSchema(),

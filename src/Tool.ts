@@ -66,6 +66,7 @@ import type { ContentReplacementState } from './utils/toolResultStorage.js'
 import type { RerunAliasTable } from './tools/BashTool/rerunAliases.js'
 import type { ToolResultDedupState } from './services/tools/dedupToolResults.js'
 import type { IsolationLatch } from './services/tools/toolIsolationLatch.js'
+import type { ApiConnectionStatus } from './services/api/connectionStatus.js'
 
 // Re-export progress types for backwards compatibility
 export type {
@@ -220,6 +221,8 @@ export type ToolUseContext = {
     querySource?: QuerySource
     /** `client_platform` of the user message being answered, for analytics */
     messageClientPlatform?: string
+    /** API connection status of the turn being queried */
+    connection?: ApiConnectionStatus
     /** Optional callback to get the latest tools (e.g., after MCP servers connect mid-query) */
     refreshTools?: () => Tools
     /** Set from the SDK `initialize` request: synchronous subagents also report their text and thinking blocks as progress */
