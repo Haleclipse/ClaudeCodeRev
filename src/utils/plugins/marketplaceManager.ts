@@ -1408,7 +1408,7 @@ async function cacheMarketplaceFromUrl(
  * Generate a cache path for a marketplace source
  */
 function getCachePathForSource(source: MarketplaceSource): string {
-  const tempName = (
+  const rawName =
     source.source === 'github'
       ? source.repo.replaceAll('/', '-')
       : source.source === 'npm'
@@ -1418,7 +1418,7 @@ function getCachePathForSource(source: MarketplaceSource): string {
           : source.source === 'directory'
             ? basename(source.path)
             : 'temp_' + Date.now()
-  ).replace(/[^a-zA-Z0-9\-_]/g, '-')
+  const tempName = rawName.replace(/[^a-zA-Z0-9\-_]/g, '-')
   return tempName === '' ? 'temp_' + Date.now() : tempName
 }
 
