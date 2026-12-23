@@ -6545,7 +6545,7 @@ export async function reconcileMcpServers(
 
     try {
       const client = await connectToServer(name, scopedConfig)
-      let tools: Tool[] = []
+      let tools: Tools = []
       let fetched: {
         name: string
         cmds: Command[]
