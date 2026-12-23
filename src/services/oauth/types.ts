@@ -1,7 +1,7 @@
 // @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
 // Type definitions inferred from codebase usage patterns
 
-export type BillingType = 'free' | 'pro' | 'team' | 'enterprise'
+export type BillingType = 'free' | 'pro' | 'team' | 'enterprise' | 'usage_based'
 export type SubscriptionType = 'free' | 'pro' | 'team' | 'enterprise'
 export type RateLimitTier = 'free' | 'pro' | 'enterprise'
 
