@@ -59,6 +59,7 @@ import {
   isClassifierPermissionsEnabled,
   PROMPT_PREFIX,
 } from '../../../utils/permissions/bashClassifier.js'
+import { isAutoModeOptInDismissed } from '../../../utils/permissions/getNextPermissionMode.js'
 import {
   type PermissionMode,
   toExternalPermissionMode,
@@ -245,7 +246,8 @@ export function ExitPlanModePermissionRequest({
         usedPercent: showClearContext
           ? getContextUsedPercent(usage, mode)
           : null,
-        isAutoModeAvailable,
+        isAutoModeAvailable:
+          isAutoModeAvailable && !isAutoModeOptInDismissed(),
         isBypassPermissionsModeAvailable,
         onFeedbackChange: setPlanFeedback,
       }),
