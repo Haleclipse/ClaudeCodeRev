@@ -505,14 +505,19 @@ export const countFilesRoundedRg = memoize(
       // --count: Only print a count of matching lines for each file
       // --no-ignore-parent: Don't respect ignore files in parent directories
       // --hidden: Search hidden files and directories
-      const args = ['--files', '--hidden']
+      let count: number
+      // Never read
+      let gatedResult: unknown = null
+      {
+        const args = ['--files', '--hidden']
 
-      // Add ignore patterns if provided
-      ignorePatterns.forEach(pattern => {
-        args.push('--glob', `!${pattern}`)
-      })
+        // Add ignore patterns if provided
+        ignorePatterns.forEach(pattern => {
+          args.push('--glob', `!${pattern}`)
+        })
 
-      const count = await ripGrepFileCount(args, dirPath, abortSignal)
+        count = await ripGrepFileCount(args, dirPath, abortSignal)
+      }
 
       // Round to nearest power of 10 for privacy
       if (count === 0) return 0

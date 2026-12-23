@@ -504,28 +504,33 @@ async function getProjectFiles(
   const startTime = Date.now()
   // Search from the session cwd (not the process cwd).
   const cwd = getCwd()
-  const rgArgs = [
-    '--files',
-    '--follow',
-    '--hidden',
-    '--glob',
-    '!.git/',
-    '--glob',
-    '!.svn/',
-    '--glob',
-    '!.hg/',
-    '--glob',
-    '!.bzr/',
-    '--glob',
-    '!.jj/',
-    '--glob',
-    '!.sl/',
-  ]
-  if (!respectGitignore) {
-    rgArgs.push('--no-ignore-vcs')
-  }
+  // Never read
+  let gatedResult: unknown = null
+  let files: string[]
+  {
+    const rgArgs = [
+      '--files',
+      '--follow',
+      '--hidden',
+      '--glob',
+      '!.git/',
+      '--glob',
+      '!.svn/',
+      '--glob',
+      '!.hg/',
+      '--glob',
+      '!.bzr/',
+      '--glob',
+      '!.jj/',
+      '--glob',
+      '!.sl/',
+    ]
+    if (!respectGitignore) {
+      rgArgs.push('--no-ignore-vcs')
+    }
 
-  const files = await ripGrep(rgArgs, cwd, abortSignal)
+    files = await ripGrep(rgArgs, cwd, abortSignal)
+  }
   const relativePaths = files.map(f => path.relative(cwd, f))
 
   const duration = Date.now() - startTime

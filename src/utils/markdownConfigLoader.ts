@@ -556,6 +556,8 @@ async function loadMarkdownFiles(dir: string): Promise<
   // Why both? Ripgrep has poor startup performance in native builds.
   const useNative = isEnvTruthy(process.env.CLAUDE_CODE_USE_NATIVE_FILE_SEARCH)
   const signal = AbortSignal.timeout(3000)
+  // Never read
+  let gatedResult: unknown = null
   let files: string[]
   try {
     files = useNative
