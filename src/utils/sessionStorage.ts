@@ -4895,15 +4895,12 @@ async function getStatOnlyLogsForWorktrees(
       )
     })
     .sort((a, b) => b.length - a.length)[0]
+  const aliasSources =
+    containingWorktree && containingWorktree !== originalCwd
+      ? [originalCwd, containingWorktree]
+      : [originalCwd]
   const aliasDirs = uniq(
-    (
-      await Promise.all(
-        (containingWorktree && containingWorktree !== originalCwd
-          ? [originalCwd, containingWorktree]
-          : [originalCwd]
-        ).map(readSessionAliases),
-      )
-    ).flat(),
+    (await Promise.all(aliasSources.map(readSessionAliases))).flat(),
   )
   const aliasLogs =
     aliasDirs.length > 0
@@ -5027,19 +5024,19 @@ export async function getAgentTranscript(agentId: AgentId): Promise<{
     const transcript = buildConversationChain(messages, leafMessage)
 
     // Filter to only include messages with this agentId, as Message[]
-    const agentTranscript = transcript
-      .filter(msg => msg.agentId === agentId)
-      .map(({ isSidechain, parentUuid, ...msg }) => msg)
+    const ownMessages = transcript.filter(msg => msg.agentId === agentId)
+    const agentTranscript = ownMessages.map(
+      ({ isSidechain, parentUuid, ...msg }) => msg,
+    )
 
     // A fork recorded its parent context as a reference; put it back in front
     const forkContextRef = forkContextRefs.get(agentId)
+    const hydratedTranscript =
+      forkContextRef === undefined
+        ? agentTranscript
+        : (await loadForkContextPrefix(forkContextRef)).concat(agentTranscript)
     return {
-      messages:
-        forkContextRef === undefined
-          ? agentTranscript
-          : (await loadForkContextPrefix(forkContextRef)).concat(
-              agentTranscript,
-            ),
+      messages: hydratedTranscript,
       contentReplacements: agentContentReplacements.get(agentId) ?? [],
     }
   } catch {
