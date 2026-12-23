@@ -5,6 +5,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+import { hasRunningAgentTasks } from '../Task.js'
 import { type ToolUseContext, toolMatchesName } from '../Tool.js'
 import type { HookProgress } from '../types/hooks.js'
 import type {
@@ -44,9 +45,10 @@ import { getAgentName, getTeamName, isTeammate } from '../utils/teammate.js'
 const extractMemoriesModule = feature('EXTRACT_MEMORIES')
   ? (require('../services/extractMemories/extractMemories.js') as typeof import('../services/extractMemories/extractMemories.js'))
   : null
-const jobClassifierModule = feature('TEMPLATES')
-  ? (require('../jobs/classifier.js') as typeof import('../jobs/classifier.js'))
-  : null
+const jobClassifierModule =
+  require('../jobs/classifier.js') as typeof import('../jobs/classifier.js')
+const classifierSummaryModule =
+  require('../jobs/classifierSummary.js') as typeof import('../jobs/classifierSummary.js')
 const briefGateModule =
   feature('KAIROS') || feature('KAIROS_BRIEF')
     ? (require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js'))
@@ -58,9 +60,14 @@ const briefPromptModule =
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 
+import { getMainThreadAgentType, getSessionId } from '../bootstrap/state.js'
+import { getReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import type { QuerySource } from '../constants/querySource.js'
+import { getQuerySourceCategory } from '../services/analytics/querySourceCategory.js'
 import { executeAutoDream } from '../services/autoDream/autoDream.js'
 import { executePromptSuggestion } from '../services/PromptSuggestion/promptSuggestion.js'
+import type { ClassifierJobState } from '../jobs/classifier.js'
+import { isBgSession } from '../utils/concurrentSessions.js'
 import { isBareMode, isEnvDefinedFalsy } from '../utils/envUtils.js'
 import {
   createCacheSafeParams,
@@ -81,8 +88,8 @@ export async function* handleStopHooks(
   toolUseContext: ToolUseContext,
   querySource: QuerySource,
   stopHookActive?: boolean,
-  // Job classifier state from queryLoop (TEMPLATES); no visible use here
-  _classifierJobState?: unknown,
+  // Job classifier state from queryLoop
+  classifierJobState?: ClassifierJobState | null,
 ): AsyncGenerator<
   | StreamEvent
   | RequestStartEvent
@@ -107,6 +114,98 @@ export async function* handleStopHooks(
   // depends on prompt suggestions being enabled.
   if (querySource.startsWith('repl_main_thread') || querySource === 'sdk') {
     saveCacheSafeParams(createCacheSafeParams(stopHookContext))
+  }
+
+  // Classify the turn: a background session (or one FleetView is watching)
+  // writes its job state, a remote one publishes a post-turn summary
+  const sinks = classifierSummaryModule
+      ? classifierSummaryModule.sinksFor(
+          classifierSummaryModule.detectSurfaces(),
+        )
+      : null,
+    engine = sinks ? classifierSummaryModule.engineFor(sinks) : null
+  if (
+    classifierJobState &&
+    engine &&
+    getQuerySourceCategory(querySource) === 'main' &&
+    !toolUseContext.agentId
+  ) {
+    classifierJobState.lastEmittedDetail = ''
+    if (sinks!.has('summary'))
+      toolUseContext.setAppState(prev =>
+        prev.postTurnSummary === null
+          ? prev
+          : { ...prev, postTurnSummary: null },
+      )
+    classifierJobState.onClassified = (result, midturn) => {
+      if (midturn || !sinks!.has('summary')) return
+      const summary =
+        classifierSummaryModule.classifiedToPostTurnSummary(result)
+      toolUseContext.setAppState(prev =>
+        prev.postTurnSummary?.status_category === summary.status_category &&
+        prev.postTurnSummary.status_detail === summary.status_detail
+          ? prev
+          : { ...prev, postTurnSummary: summary },
+      )
+      toolUseContext.sessionState?.notifyMetadataChanged({
+        post_turn_summary: summary,
+      })
+      getReplBridgeHandle()?.reportMetadata({ post_turn_summary: summary })
+      enqueueSdkEvent({
+        type: 'system',
+        subtype: 'post_turn_summary',
+        summarizes_uuid: assistantMessages.at(-1)?.uuid ?? '',
+        ...summary,
+      })
+    }
+    const agentType = getMainThreadAgentType(),
+      agent = agentType
+        ? toolUseContext.options.agentDefinitions.activeAgents.find(
+            definition => definition.agentType === agentType,
+          )
+        : undefined,
+      // Every assistant message in context, so the tool counts and the text
+      // cover earlier turns too
+      assistantHistory = stopHookContext.messages.filter(
+        (m): m is AssistantMessage => m.type === 'assistant',
+      ),
+      lastPrompt = stopHookContext.messages.findLast(
+        m =>
+          m.type === 'user' &&
+          !m.isMeta &&
+          typeof m.message.content === 'string',
+      )
+    if (
+      lastPrompt?.type === 'user' &&
+      typeof lastPrompt.message.content === 'string'
+    )
+      jobClassifierModule.captureLatestAsk(
+        classifierJobState,
+        lastPrompt.message.content,
+      )
+    const sessionId = getSessionId(),
+      classification = jobClassifierModule
+        .classifyAndPush(
+          classifierJobState,
+          sessionId.slice(0, 8),
+          agent?.agentType ?? 'bg',
+          '',
+          assistantHistory,
+          hasRunningAgentTasks(toolUseContext.getAppState().tasks),
+          engine,
+        )
+        .catch(error => {
+          logForDebugging(`[classifier] error: ${errorMessage(error)}`, {
+            level: 'error',
+          })
+        })
+    // Let state.json be written before the turn returns
+    if (isBgSession() || querySource === 'sdk')
+      await Promise.race([
+        classification,
+        // eslint-disable-next-line no-restricted-syntax -- sleep() has no .unref(); timer must not block exit
+        new Promise<void>(resolve => setTimeout(resolve, 60_000).unref()),
+      ])
   }
 
   // Template job classification: when running as a dispatched job, classify

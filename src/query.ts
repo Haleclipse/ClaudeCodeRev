@@ -66,6 +66,7 @@ import {
   createMicrocompactBoundaryMessage,
   isVirtualMessage,
   stripSignatureBlocks,
+  getAssistantMessageText,
 } from './utils/messages.js'
 import { generateToolUseSummary } from './services/toolUseSummary/toolUseSummaryGenerator.js'
 import { prependUserContext, appendSystemContext } from './utils/api.js'
@@ -79,9 +80,10 @@ import {
 const skillPrefetch = feature('EXPERIMENTAL_SKILL_SEARCH')
   ? (require('./services/skillSearch/prefetch.js') as typeof import('./services/skillSearch/prefetch.js'))
   : null
-const jobClassifier = feature('TEMPLATES')
-  ? (require('./jobs/classifier.js') as typeof import('./jobs/classifier.js'))
-  : null
+const jobClassifier =
+  require('./jobs/classifier.js') as typeof import('./jobs/classifier.js')
+const classifierSummaryModule =
+  require('./jobs/classifierSummary.js') as typeof import('./jobs/classifierSummary.js')
 /* eslint-enable @typescript-eslint/no-require-imports */
 // Passed to handleStopHooks on every turn
 const classifierJobState = jobClassifier
@@ -89,6 +91,7 @@ const classifierJobState = jobClassifier
   : null
 import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
 import { getSessionId } from './bootstrap/state.js'
+import { isBgSession } from './utils/concurrentSessions.js'
 import {
   remove as removeFromQueue,
   getCommandsByMaxPriority,
@@ -173,14 +176,29 @@ function* yieldMissingToolResultBlocks(
   }
 }
 
-// Gate skeleton: called where a turn ends on a surfaced API error; the body is
-// empty in this build.
+// Records on a background session's job that a turn ended on a surfaced API
+// error
 function onStopFailure(
   toolUseContext: ToolUseContext,
   querySource: QuerySource,
   message: AssistantMessage | undefined,
 ): void {
-  return
+  if (
+    !jobClassifier ||
+    !classifierJobState ||
+    !isBgSession() ||
+    !querySource.startsWith('repl_main_thread') ||
+    toolUseContext.agentId
+  )
+    return
+  jobClassifier
+    .markApiFailure(
+      classifierJobState,
+      getSessionId().slice(0, 8),
+      message!.error,
+      getAssistantMessageText(message!) ?? message!.errorDetails ?? '',
+    )
+    .catch(() => {})
 }
 
 /**
@@ -773,6 +791,7 @@ async function* queryLoop(
                 )
               },
               querySource,
+              connection: toolUseContext.options.connection,
               messageClientPlatform: toolUseContext.options.messageClientPlatform,
               agents: toolUseContext.options.agentDefinitions.activeAgents,
               allowedAgentTypes:
@@ -1170,6 +1189,28 @@ async function* queryLoop(
       }
     }
 
+    // A background session's job shows active once a response is in
+    if (
+      jobClassifier &&
+      isBgSession() &&
+      querySource.startsWith('repl_main_thread') &&
+      !toolUseContext.agentId
+    ) {
+      const prompt = messagesForQuery.findLast(
+        m =>
+          m.type === 'user' &&
+          !m.isMeta &&
+          typeof m.message.content === 'string',
+      )
+      jobClassifier.markTurnActive(
+        classifierJobState!,
+        getSessionId().slice(0, 8),
+        prompt?.type === 'user' && typeof prompt.message.content === 'string'
+          ? prompt.message.content
+          : undefined,
+      )
+    }
+
     if (!needsFollowUp) {
       const lastMessage = assistantMessages.at(-1)
 
@@ -1420,6 +1461,21 @@ async function* queryLoop(
       // real response — hooks evaluating it create a death spiral:
       // error → hook blocking → retry → error → …
       if (lastMessage?.isApiErrorMessage) {
+        if (
+          jobClassifier &&
+          classifierJobState &&
+          isBgSession() &&
+          querySource.startsWith('repl_main_thread') &&
+          !toolUseContext.agentId
+        ) {
+          const errorText = getAssistantMessageText(lastMessage) ?? ''
+          await jobClassifier.markApiFailure(
+            classifierJobState,
+            getSessionId().slice(0, 8),
+            lastMessage.error,
+            errorText,
+          )
+        }
         void executeStopFailureHooks(lastMessage, toolUseContext)
         onStopFailure(toolUseContext, querySource, lastMessage)
         return { reason: 'completed' }
