@@ -36,9 +36,7 @@ export type SessionExternalMetadata = {
   is_ultraplan_mode?: boolean | null
   model?: string | null
   pending_action?: RequiresActionDetails | null
-  // Opaque. Importing PostTurnSummaryOutput here
-  // would leak the import path string into sdk.d.ts via agentSdkBridge's
-  // re-export of SessionState.
+  // Opaque
   post_turn_summary?: unknown
   // Mid-turn progress line from the forked-agent summarizer — fires every
   // ~5 steps / 2min so long-running turns still surface "what's happening

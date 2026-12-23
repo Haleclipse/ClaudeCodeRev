@@ -44,8 +44,7 @@ export const WSL_REG_EXE_PATH = '/mnt/c/Windows/System32/reg.exe'
 export const WSL_MANAGED_SETTINGS_DIR = '/mnt/c/Program Files/ClaudeCode'
 
 /**
- * Whether this process runs under WSL. Always false: the darwin build folds the
- * check away, and its form on other platforms is not visible.
+ * Whether this process runs under WSL. Always false.
  */
 export function isWslEnvironment(): boolean {
   return false

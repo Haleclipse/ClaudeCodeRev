@@ -5,7 +5,7 @@ export type InflightWork = {
   kinds: string[]
 }
 
-// No reader is visible in this build
+// No reader is visible
 let latestInflightWork: InflightWork = { tasks: 0, queued: 0, kinds: [] }
 
 export function reportInflightWork(work: InflightWork): void {

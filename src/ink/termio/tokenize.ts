@@ -200,8 +200,8 @@ function tokenize(
           result.state = 'dcs'
           i++
         } else if (!x10Mouse && code === ESC_TYPE.APC) {
-          // Keyboard input never carries APC / PM / SOS strings: ESC _ / ^ /
-          // X / k there are Alt-key chords and end as two-byte sequences
+          // Not with x10Mouse set: there ESC _ / ^ / X / k end as two-byte
+          // sequences
           result.state = 'apc'
           i++
         } else if (!x10Mouse && code === ESC_TYPE.PM) {

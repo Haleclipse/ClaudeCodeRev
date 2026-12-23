@@ -252,7 +252,7 @@ export type AppState = DeepImmutable<{
   }
   autoUpdaterResult: AutoUpdaterResult | null
   // Reset along with the conversation; no reader or writer of entries is
-  // visible in this build.
+  // visible.
   frameUrls: Record<string, string>
   elicitation: {
     queue: ElicitationRequestEvent[]

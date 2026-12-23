@@ -609,7 +609,8 @@ export function storeOAuthAccountInfo({
     ) {
       return current
     }
-    // Merge, keeping fields written elsewhere (organization role and name)
+    // Merge, keeping fields written elsewhere (organizationRole, workspaceRole,
+    // organizationName)
     return {
       ...current,
       oauthAccount: { ...current.oauthAccount, ...accountInfo },
@@ -617,7 +618,8 @@ export function storeOAuthAccountInfo({
   })
 }
 
-// The token endpoint's error types are short lowercase identifiers
+// Only error types shaped like short lowercase identifiers are reported; others
+// are recorded as unparseable
 const OAUTH_ERROR_TYPE_PATTERN = /^[a-z][a-z_]{0,39}$/
 
 // HTTP status and error type of a failed token request, without the response

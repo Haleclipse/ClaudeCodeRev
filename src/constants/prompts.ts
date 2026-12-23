@@ -296,8 +296,8 @@ function getUsingYourToolsSection(enabledTools: Set<string>): string {
   // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
   // dedicated Glob/Grep tools, so skip guidance pointing at them.
   const embedded = hasEmbeddedSearchTools()
-  // Without a Bash tool the shell guidance names PowerShell, and Glob/Grep are
-  // listed since there is no `find`/`grep` to fall back on
+  // Without a Bash tool the shell guidance names PowerShell, and Glob/Grep
+  // are listed
   const hasBash = enabledTools.has(BASH_TOOL_NAME)
   const shellToolName = hasBash ? BASH_TOOL_NAME : POWERSHELL_TOOL_NAME
 

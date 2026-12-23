@@ -111,7 +111,8 @@ export const init = memoize(async (): Promise<void> => {
       // unchanged refreshes are no-ops.
       gb.onGrowthBookRefresh(() => {
         void fp.reinitialize1PEventLoggingIfConfigChanged()
-        // The eligibility gate may have turned on with this refresh
+        // Eligibility reads tengu_slate_kestrel; the late policy-limits load is
+        // called again after each refresh
         maybeLoadPolicyLimitsAfterGrowthBookInit()
       })
     })

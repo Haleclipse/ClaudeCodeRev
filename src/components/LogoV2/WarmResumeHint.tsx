@@ -36,7 +36,8 @@ import { truncate } from '../../utils/truncate.js'
 import { getTaskIcon } from '../TaskListV2.js'
 
 const FLAG = 'tengu_ember_trail'
-// "0" shows nothing; "1" and "2" add the fork hint; "2" also lists open tasks
+// "0" shows nothing; "1" and "2" add the fork hint; "2" also lists open tasks;
+// "3" shows the base hint only, without the fork hint or the task list
 const VARIANTS = ['0', '1', '2', '3']
 const MAX_TASKS = 3
 // The hint stops after this many startups
@@ -69,7 +70,7 @@ function isEligible(config: GlobalConfig): boolean {
   return isPlainLaunch()
 }
 
-// Preview state, always null in this build
+// Preview state; returns null
 function getPreview(): Hint | null {
   return null
 }
