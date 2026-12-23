@@ -2,7 +2,7 @@ import React, { useCallback } from 'react'
 import type { ChannelEntry } from '../bootstrap/state.js'
 import { Box, Text } from '../ink.js'
 import { gracefulShutdownSync } from '../utils/gracefulShutdown.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
 type Props = {
@@ -54,12 +54,11 @@ export function DevChannelsDialog({
         </Text>
       </Box>
 
-      <Select
-        options={[
-          { label: 'I am using this for local development', value: 'accept' },
-          { label: 'Exit', value: 'exit' },
-        ]}
-        onChange={value => onChange(value as 'accept' | 'exit')}
+      <ConfirmSelect
+        confirmLabel="I am using this for local development"
+        cancelLabel="Exit"
+        onConfirm={() => onChange('accept')}
+        onCancel={() => onChange('exit')}
       />
     </Dialog>
   )

@@ -3,6 +3,7 @@ import { Text } from '../ink.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { isSupportedTerminal } from '../utils/ide.js'
 import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
 type IdeAutoConnectDialogProps = {
@@ -63,30 +64,18 @@ type IdeDisableAutoConnectDialogProps = {
 export function IdeDisableAutoConnectDialog({
   onComplete,
 }: IdeDisableAutoConnectDialogProps): React.ReactNode {
-  const handleSelect = useCallback(
-    (value: string) => {
-      const disableAutoConnect = value === 'yes'
+  const handleConfirm = useCallback(() => {
+    saveGlobalConfig(current => ({
+      ...current,
+      autoConnectIde: false,
+    }))
 
-      if (disableAutoConnect) {
-        saveGlobalConfig(current => ({
-          ...current,
-          autoConnectIde: false,
-        }))
-      }
-
-      onComplete(disableAutoConnect)
-    },
-    [onComplete],
-  )
+    onComplete(true)
+  }, [onComplete])
 
   const handleCancel = useCallback(() => {
     onComplete(false)
   }, [onComplete])
-
-  const options = [
-    { label: 'No', value: 'no' },
-    { label: 'Yes', value: 'yes' },
-  ]
 
   return (
     <Dialog
@@ -95,7 +84,12 @@ export function IdeDisableAutoConnectDialog({
       onCancel={handleCancel}
       color="ide"
     >
-      <Select options={options} onChange={handleSelect} defaultValue={'no'} />
+      <ConfirmSelect
+        cancelFirst
+        focus="cancel"
+        onConfirm={handleConfirm}
+        onCancel={handleCancel}
+      />
     </Dialog>
   )
 }

@@ -3,7 +3,7 @@ import { logEvent } from 'src/services/analytics/index.js'
 import { Box, Link, Newline, Text } from '../ink.js'
 import { gracefulShutdownSync } from '../utils/gracefulShutdown.js'
 import { updateSettingsForSource } from '../utils/settings/settings.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
 type Props = {
@@ -61,12 +61,13 @@ export function BypassPermissionsModeDialog({
         <Link url="https://code.claude.com/docs/en/security" />
       </Box>
 
-      <Select
-        options={[
-          { label: 'No, exit', value: 'decline' },
-          { label: 'Yes, I accept', value: 'accept' },
-        ]}
-        onChange={value => onChange(value as 'accept' | 'decline')}
+      <ConfirmSelect
+        cancelFirst
+        focus="cancel"
+        confirmLabel="Yes, I accept"
+        cancelLabel="No, exit"
+        onConfirm={() => onChange('accept')}
+        onCancel={() => onChange('decline')}
       />
     </Dialog>
   )

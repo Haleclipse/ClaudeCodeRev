@@ -3,7 +3,7 @@ import { logEvent } from 'src/services/analytics/index.js'
 import { Box, Link, Text } from '../ink.js'
 import type { ExternalClaudeMdInclude } from '../utils/claudemd.js'
 import { saveCurrentProjectConfig } from '../utils/config.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
 type Props = {
@@ -81,12 +81,11 @@ export function ClaudeMdExternalIncludesDialog({
         <Link url="https://code.claude.com/docs/en/security" />{' '}
       </Text>
 
-      <Select
-        options={[
-          { label: 'Yes, allow external imports', value: 'yes' },
-          { label: 'No, disable external imports', value: 'no' },
-        ]}
-        onChange={value => handleSelection(value as 'yes' | 'no')}
+      <ConfirmSelect
+        confirmLabel="Yes, allow external imports"
+        cancelLabel="No, disable external imports"
+        onConfirm={() => handleSelection('yes')}
+        onCancel={() => handleSelection('no')}
       />
     </Dialog>
   )

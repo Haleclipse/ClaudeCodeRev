@@ -3,8 +3,8 @@ import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithK
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { SettingsJson } from '../../utils/settings/types.js'
-import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
+import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { PermissionDialog } from '../permissions/PermissionDialog.js'
 import {
@@ -29,14 +29,6 @@ export function ManagedSettingsSecurityDialog({
   const exitState = useExitOnCtrlCDWithKeybindings()
 
   useKeybinding('confirm:no', onReject, { context: 'Confirmation' })
-
-  function onChange(value: 'accept' | 'exit'): void {
-    if (value === 'exit') {
-      onReject()
-      return
-    }
-    onAccept()
-  }
 
   return (
     <PermissionDialog
@@ -68,13 +60,11 @@ export function ManagedSettingsSecurityDialog({
           and expect these settings to be configured.
         </Text>
 
-        <Select
-          options={[
-            { label: 'Yes, I trust these settings', value: 'accept' },
-            { label: 'No, exit Claude Code', value: 'exit' },
-          ]}
-          onChange={value => onChange(value as 'accept' | 'exit')}
-          onCancel={() => onChange('exit')}
+        <ConfirmSelect
+          confirmLabel="Yes, I trust these settings"
+          cancelLabel="No, exit Claude Code"
+          onConfirm={onAccept}
+          onCancel={onReject}
         />
 
         <Text dimColor>

@@ -1,7 +1,7 @@
 import React from 'react'
 import { Text } from '../ink.js'
 import { saveGlobalConfig } from '../utils/config.js'
-import { Select } from './CustomSelect/index.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
 type Props = {
@@ -57,21 +57,14 @@ export function ApproveApiKey({
         <Text>: sk-ant-...{customApiKeyTruncated}</Text>
       </Text>
       <Text>Do you want to use this API key?</Text>
-      <Select
-        defaultValue="no"
-        defaultFocusValue="no"
-        options={[
-          { label: 'Yes', value: 'yes' },
-          {
-            label: (
-              <Text>
-                No (<Text bold>recommended</Text>)
-              </Text>
-            ),
-            value: 'no',
-          },
-        ]}
-        onChange={value => onChange(value as 'yes' | 'no')}
+      <ConfirmSelect
+        focus="cancel"
+        cancelLabel={
+          <Text>
+            No (<Text bold>recommended</Text>)
+          </Text>
+        }
+        onConfirm={() => onChange('yes')}
         onCancel={() => onChange('no')}
       />
     </Dialog>

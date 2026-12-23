@@ -5,8 +5,9 @@ import { Box, Text } from '../ink.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { BackgroundWorkItem } from '../utils/backgroundWorkItems.js'
 import { isFullscreenActive } from '../utils/fullscreen.js'
-import { Select } from './CustomSelect/select.js'
+import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
+import { MoreLines } from './design-system/MoreLines.js'
 
 type Props = {
   items: BackgroundWorkItem[]
@@ -30,13 +31,9 @@ export function BackgroundWorkExitDialog({
     })
   }
 
-  function handleChange(value: 'exit' | 'stay'): void {
-    logChoice(value === 'exit')
-    if (value === 'exit') {
-      onExit()
-    } else {
-      onCancel()
-    }
+  function handleExit(): void {
+    logChoice(true)
+    onExit()
   }
 
   function handleCancel(): void {
@@ -65,16 +62,13 @@ export function BackgroundWorkExitDialog({
             {item.detail ? <Text dimColor> · {item.detail}</Text> : null}
           </Box>
         ))}
-        {items.length > maxVisibleItems && (
-          <Text dimColor>…and {items.length - maxVisibleItems} more</Text>
-        )}
+        <MoreLines count={items.length - maxVisibleItems} unit="item" />
       </Box>
-      <Select
-        options={[
-          { label: 'Exit anyway', value: 'exit' as const },
-          { label: 'Stay', value: 'stay' as const },
-        ]}
-        onChange={handleChange}
+      <ConfirmSelect
+        confirmLabel="Exit anyway"
+        cancelLabel="Stay"
+        onConfirm={handleExit}
+        onCancel={handleCancel}
       />
     </Dialog>
   )
