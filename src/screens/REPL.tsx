@@ -4750,7 +4750,7 @@ export function REPL({
             )
 
             const mod = await matchingCommand.load()
-            const jsx = await mod.call(onDone, context, commandArgs)
+            const jsx = await mod.call(onDone, context, commandArgs, commandName)
 
             // Skip if onDone already fired — prevents stuck isLocalJSXCommand
             // (see processSlashCommand.tsx local-jsx case for full mechanism).
