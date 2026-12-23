@@ -11,8 +11,10 @@ import {
 } from '../keybindings/loadUserBindings.js'
 import type { KeybindingContextName } from '../keybindings/types.js'
 import { AppStateProvider } from '../state/AppState.js'
+import { getDefaultAppState } from '../state/AppStateStore.js'
 import type { Tools } from '../Tool.js'
 import type { Message } from '../types/message.js'
+import { SYNTHETIC_MODEL } from './messages.js'
 import { renderToAnsiString } from './staticRender.js'
 
 /**
@@ -58,6 +60,17 @@ function normalizedUpperBound(m: Message): number {
   return Array.isArray(c) ? c.length : 1
 }
 
+/** The model of the first assistant reply in the conversation, if any. */
+function getConversationModel(messages: Message[]): string | undefined {
+  for (const message of messages) {
+    if (message.type === 'assistant') {
+      const model = message.message.model
+      if (model && model !== SYNTHETIC_MODEL) return model
+    }
+  }
+  return undefined
+}
+
 /**
  * Streams rendered messages in chunks, ANSI codes preserved. Each chunk is a
  * fresh renderToAnsiString — yoga layout tree + Ink's screen buffer are sized
@@ -86,9 +99,13 @@ export async function streamRenderedMessages(
     onProgress?: (rendered: number) => void
   } = {},
 ): Promise<void> {
+  const conversationModel = getConversationModel(messages)
+  const initialState = conversationModel
+    ? { ...getDefaultAppState(), mainLoopModel: conversationModel }
+    : undefined
   const renderChunk = (range: readonly [number, number]) =>
     renderToAnsiString(
-      <AppStateProvider>
+      <AppStateProvider initialState={initialState}>
         <StaticKeybindingProvider>
           <Messages
             messages={messages}
