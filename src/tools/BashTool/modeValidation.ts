@@ -93,14 +93,34 @@ export function checkPermissionMode(
   }
 
   const commands = splitCommand_DEPRECATED(input.command)
+  let allowed = false
 
   // Check each subcommand
   for (const cmd of commands) {
     const result = validateCommandForMode(cmd, toolPermissionContext)
 
-    // If any command triggers mode-specific behavior, return that result
-    if (result.behavior !== 'passthrough') {
+    // Ask/deny from any subcommand wins immediately
+    if (result.behavior === 'ask' || result.behavior === 'deny') {
       return result
+    }
+    // Every subcommand must be handled by the mode to auto-allow
+    if (result.behavior === 'passthrough') {
+      return {
+        behavior: 'passthrough',
+        message: 'No mode-specific validation required',
+      }
+    }
+    allowed = true
+  }
+
+  if (allowed) {
+    return {
+      behavior: 'allow',
+      updatedInput: input,
+      decisionReason: {
+        type: 'mode',
+        mode: toolPermissionContext.mode,
+      },
     }
   }
 

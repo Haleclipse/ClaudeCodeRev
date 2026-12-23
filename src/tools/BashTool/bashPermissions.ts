@@ -516,13 +516,10 @@ export function isSafeEnvVarName(name: string): boolean {
  */
 function stripCommentLines(command: string): string {
   const lines = command.split('\n')
-  const nonCommentLines = lines.filter(line => {
-    const trimmed = line.trim()
-    // Keep lines that are not empty and don't start with #
-    return trimmed !== '' && !trimmed.startsWith('#')
-  })
+  // Keep lines that don't start with #
+  const nonCommentLines = lines.filter(line => !line.trim().startsWith('#'))
 
-  // If all lines were comments/empty, return original
+  // If all lines were comments, return original
   if (nonCommentLines.length === 0) {
     return command
   }
@@ -1930,6 +1927,25 @@ function checkEarlyExitDeny(
 }
 
 /**
+ * Early exit for the AST too-complex path. Deny and ask results pass through;
+ * an allow result is only honored when the matched rule content is the whole
+ * command (trimmed). Any other allow returns null so the caller falls through
+ * to ask.
+ */
+function checkTooComplexEarlyExit(
+  input: z.infer<typeof BashTool.inputSchema>,
+  toolPermissionContext: ToolPermissionContext,
+): PermissionResult | null {
+  const result = checkEarlyExitDeny(input, toolPermissionContext)
+  if (result === null || result.behavior !== 'allow') return result
+  const ruleContent =
+    result.decisionReason?.type === 'rule'
+      ? result.decisionReason.rule.ruleValue.ruleContent
+      : undefined
+  return ruleContent === input.command.trim() ? result : null
+}
+
+/**
  * checkSemantics-path deny enforcement. Calls checkEarlyExitDeny (exact-match
  * + full-command prefix deny), then checks each individual SimpleCommand .text
  * span against prefix deny rules. The per-subcommand check is needed because
@@ -2202,7 +2218,10 @@ export async function bashToolHasPermission(
     // (command substitution, expansion, control flow, parser differential).
     // Respect exact-match deny/ask/allow, then prefix/wildcard deny. Only
     // fall through to ask if no deny matched — don't downgrade deny to ask.
-    const earlyExit = checkEarlyExitDeny(input, appState.toolPermissionContext)
+    const earlyExit = checkTooComplexEarlyExit(
+      input,
+      appState.toolPermissionContext,
+    )
     if (earlyExit !== null) return earlyExit
     const decisionReason: PermissionDecisionReason = {
       type: 'other' as const,

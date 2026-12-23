@@ -279,6 +279,38 @@ export function sedCommandIsAllowedByAllowlist(
     }
   }
 
+  // Also vet the argument BSD sed would run as the script after `-i`
+  const bsdScript = extractBsdSedScript(command)
+  if (bsdScript !== null) {
+    if (containsDangerousOperations(bsdScript)) {
+      return false
+    }
+    const script = bsdScript.trimStart()
+    if (/^[sy][^a-zA-Z0-9]/.test(script)) return false
+    if (/^[\\$:={]/.test(script)) return false
+    if (/^\d+[ \t]*[,!~=aAcCdDegGhHiIlnNpPqQrRsStTwWxyz]/.test(script)) {
+      return false
+    }
+    if (/^[aAcCdDgGhHiIlnNpPqQtTwWxz=]([\s\\;]|$)/.test(script)) return false
+    if (/^[rR]([\s\\;/]|\.{1,2}\/|$)/.test(script)) return false
+    if (
+      /^\/(?:[^/\\]|\\.)*\/[IMim]*[ \t]*([aAcCdDgGhHiIlnNpPqQtTwWxz=]([\s\\;]|$)|[rR]([\s\\;/]|\.{1,2}\/|$)|[sy][^a-zA-Z0-9]|[,!~])/.test(
+        script,
+      )
+    ) {
+      return false
+    }
+    const withoutDotPrefix = script.replace(/^(\.{1,2}\/)+/, '')
+    if (
+      script.includes(';') ||
+      script.includes('[') ||
+      script.includes('\\') ||
+      withoutDotPrefix.includes('..')
+    ) {
+      return false
+    }
+  }
+
   return true
 }
 
@@ -334,6 +366,43 @@ export function hasFileArgs(command: string): boolean {
   }
 
   return false
+}
+
+/**
+ * For `sed -i X ...`, BSD sed takes X as the backup suffix, so the script it
+ * runs is a later argument. Returns that script, or null when X is empty, a
+ * `.ext` suffix or a flag, or when no script follows.
+ */
+function extractBsdSedScript(command: string): string | null {
+  const argv = parseCommandArgv(command)
+  if (argv[0] !== 'sed') return null
+  const args = argv.slice(1)
+  let inPlaceIndex = -1
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '-i' || /^-[Er]+i$/.test(arg)) {
+      inPlaceIndex = i
+      break
+    }
+  }
+  if (inPlaceIndex === -1) return null
+  const suffix = args[inPlaceIndex + 1]
+  if (suffix === undefined) return null
+  if (suffix === '' || suffix.startsWith('.') || suffix.startsWith('-')) {
+    return null
+  }
+  for (let i = inPlaceIndex + 2; i < args.length; i++) {
+    const arg = args[i]!
+    if (arg === '-e' || arg === '--expression') return args[i + 1] ?? null
+    if (arg.startsWith('--expression=')) return arg.slice(13)
+    if (arg === '-i' || /^-[Er]+i$/.test(arg)) {
+      i++
+      continue
+    }
+    if (arg.startsWith('-')) continue
+    return arg
+  }
+  return null
 }
 
 /**

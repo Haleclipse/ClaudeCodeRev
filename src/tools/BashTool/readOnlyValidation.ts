@@ -314,9 +314,6 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
       '-r': 'none',
       '-s': 'none',
       '--special-files': 'none',
-      // Uncompress flag for archives
-      '--uncompress': 'none',
-      '-z': 'none',
     },
   },
   sed: {
@@ -410,6 +407,31 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
     },
   },
   man: {
+    // Outside apropos/whatis mode, a page argument containing `/` is rejected
+    additionalCommandIsDangerousCallback: (
+      _rawCommand: string,
+      args: string[],
+    ) => {
+      const searchFlags = new Set(['-k', '-f', '--apropos', '--whatis'])
+      const sectionFlags = new Set(['-S', '-s'])
+      let isSearch = false
+      let pastFlags = false
+      for (let i = 0; i < args.length; i++) {
+        const token = args[i]!
+        if (!pastFlags && token === '--') {
+          pastFlags = true
+          continue
+        }
+        if (!(pastFlags || !token.startsWith('-'))) {
+          if (searchFlags.has(token)) isSearch = true
+          else if (sectionFlags.has(token)) i++
+          continue
+        }
+        pastFlags = true
+        if (token.includes('/')) return !isSearch
+      }
+      return false
+    },
     safeFlags: {
       // Safe display options
       '-a': 'none', // Display all manual pages
@@ -420,7 +442,6 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
       '-h': 'none', // Help
       '-k': 'none', // Emulate apropos
       '--apropos': 'none', // Same as -k
-      '-l': 'string', // Local file (safe for reading, Linux only)
       '-w': 'none', // Display location instead of content
 
       // Safe formatting options
@@ -778,7 +799,6 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
         '--date',
         '-r',
         '--reference',
-        '--iso-8601',
         '--rfc-3339',
       ])
       let i = 0
@@ -1148,6 +1168,53 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
 
   ...PYRIGHT_READ_ONLY_COMMANDS,
   ...DOCKER_READ_ONLY_COMMANDS,
+
+  // test — conditional evaluation (file checks, comparisons)
+  test: {
+    respectsDoubleDash: false,
+    safeFlags: {
+      '-b': 'string',
+      '-c': 'string',
+      '-d': 'string',
+      '-e': 'string',
+      '-f': 'string',
+      '-g': 'string',
+      '-G': 'string',
+      '-h': 'string',
+      '-k': 'string',
+      '-L': 'string',
+      '-N': 'string',
+      '-O': 'string',
+      '-p': 'string',
+      '-r': 'string',
+      '-s': 'string',
+      '-S': 'string',
+      '-t': 'string',
+      '-u': 'string',
+      '-w': 'string',
+      '-x': 'string',
+      '-z': 'string',
+      '-n': 'string',
+      '-eq': 'string',
+      '-ne': 'string',
+      '-lt': 'string',
+      '-le': 'string',
+      '-gt': 'string',
+      '-ge': 'string',
+      '-nt': 'string',
+      '-ot': 'string',
+      '-ef': 'string',
+    },
+    additionalCommandIsDangerousCallback: (
+      _rawCommand: string,
+      args: string[],
+    ) => {
+      return args.some(
+        a =>
+          a === '-v' || a === '-R' || a === '-a' || a === '-o' || /\[/.test(a),
+      )
+    },
+  },
 }
 
 // gh commands are ant-only since they make network requests, which goes against
@@ -1503,7 +1570,6 @@ const READONLY_COMMANDS = [
   'which',
   'type',
   'expr', // Evaluate expressions (arithmetic, string matching)
-  'test', // Conditional evaluation (file checks, comparisons)
   'getconf', // Get system configuration values
   'seq', // Generate number sequences
   'tsort', // Topological sort
@@ -1935,6 +2001,18 @@ function isCommandReadOnly(command: string): boolean {
 
   for (const regex of READONLY_COMMAND_REGEXES) {
     if (regex.test(testCommand)) {
+      // find actions that delete files, run commands, or write output files.
+      // Checked with quotes and backslashes removed.
+      if (testCommand.startsWith('find')) {
+        const unquoted = testCommand.replace(/['"\\]/g, '')
+        if (
+          /-delete\b|-exec\b|-execdir\b|-ok\b|-okdir\b|-fprint0?\b|-fls\b|-fprintf\b/.test(
+            unquoted,
+          )
+        ) {
+          return false
+        }
+      }
       // Prevent git commands with -c flag to avoid config options that can lead to code execution
       // The -c flag allows setting arbitrary git config values inline, including dangerous ones like
       // core.fsmonitor, diff.external, core.gitProxy, etc. that can execute arbitrary commands
