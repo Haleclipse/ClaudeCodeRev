@@ -30,6 +30,7 @@ import {
   formatNoMatchingTag,
   formatRangeConflict,
   formatReverseDependentsSuffix,
+  intersectVersionRanges,
 } from '../../utils/plugins/dependencyResolver.js'
 import {
   loadInstalledPluginsFromDisk,
@@ -71,7 +72,12 @@ import {
   isSourceAllowedByPolicy,
 } from '../../utils/plugins/pluginPolicy.js'
 import { getPluginEditableScopes } from '../../utils/plugins/pluginStartupCheck.js'
-import { calculatePluginVersion } from '../../utils/plugins/pluginVersioning.js'
+import {
+  calculatePluginVersion,
+  getGitUrlForPluginSource,
+  type ResolvedVersionTag,
+  resolveVersionRange,
+} from '../../utils/plugins/pluginVersioning.js'
 import type {
   PluginMarketplaceEntry,
   PluginScope,
@@ -1021,7 +1027,12 @@ async function performPluginUpdate({
   pluginName: string
   entry: PluginMarketplaceEntry
   marketplaceInstallLocation: string
-  installation: { version?: string; installPath: string }
+  installation: {
+    version?: string
+    installPath: string
+    resolvedVersion?: string
+    gitCommitSha?: string
+  }
   scope: PluginScope
   projectPath: string | undefined
   // Appended to the result message when the marketplace refresh failed
@@ -1029,6 +1040,61 @@ async function performPluginUpdate({
 }): Promise<PluginUpdateResult> {
   const fs = getFsImplementation()
   const oldVersion = installation.version
+
+  // The version ranges dependents place on this plugin decide what to fetch
+  const { enabled, disabled } = await loadAllPlugins()
+  const dependents = findDependentsWithConstraints(pluginId, [
+    ...enabled,
+    ...disabled,
+  ])
+  const constrainedDependents = dependents.filter(
+    d => d.constraint.version !== undefined,
+  )
+  const ranges = dependents
+    .map(d => d.constraint.version)
+    .filter(range => range !== undefined)
+  // Highest release tag within those ranges, when the source has a git URL
+  let highestTag: ResolvedVersionTag | undefined
+  let highestTagNote = ''
+  if (ranges.length > 0) {
+    const merged = intersectVersionRanges(ranges)
+    if (!merged.ok) {
+      return {
+        success: true,
+        skipped: true,
+        message: `Skipped — ${formatRangeConflict('Plugin', pluginId, ranges, merged.reason)}`,
+        pluginId,
+        scope,
+        blockedBy: constrainedDependents.map(d => d.plugin.source),
+        oldVersion,
+      }
+    }
+    const repoUrl = getGitUrlForPluginSource(entry.source)
+    if (repoUrl !== null && merged.range !== '*') {
+      const tag = await resolveVersionRange(repoUrl, entry.name, merged.range)
+      if (tag === null) {
+        logForDebugging(
+          `performPluginUpdate(${pluginId}): no ${entry.name}--v* tag satisfying ${merged.range}; falling back to HEAD + post-fetch guard`,
+        )
+      } else if (
+        tag.version === installation.resolvedVersion &&
+        tag.sha === installation.gitCommitSha
+      ) {
+        return {
+          success: true,
+          message: `${pluginName} is already at the latest version satisfying ${ranges.join(', ')} (${tag.version}, required by ${constrainedDependents.map(d => d.plugin.name).join(', ')}).${refreshWarning ? ` Warning: ${refreshWarning} — version shown may be stale.` : ''}`,
+          pluginId,
+          newVersion: installation.version,
+          oldVersion,
+          alreadyUpToDate: true,
+          scope,
+        }
+      } else {
+        highestTag = tag
+        highestTagNote = ` (highest tag satisfying ${ranges.join(', ')} from ${constrainedDependents.map(d => d.plugin.name).join(', ')})`
+      }
+    }
+  }
 
   let sourcePath: string
   let newVersion: string
@@ -1039,27 +1105,40 @@ async function performPluginUpdate({
 
   // Handle remote vs local plugins
   if (typeof entry.source !== 'string') {
-    // Remote plugin: download to temp directory first
-    const cacheResult = await cachePlugin(entry.source, {
+    // Remote plugin: download to temp directory first, at the tag's commit
+    // when one was resolved
+    const source = entry.source
+    const downloadSource =
+      highestTag &&
+      (source.source === 'github' ||
+        source.source === 'url' ||
+        source.source === 'git-subdir')
+        ? { ...source, ref: highestTag.ref, sha: highestTag.sha }
+        : source
+    const cacheResult = await cachePlugin(downloadSource, {
       manifest: { name: entry.name },
     })
     sourcePath = cacheResult.path
     shouldCleanupSource = true
-    gitCommitSha = cacheResult.gitCommitSha
+    gitCommitSha = highestTag?.sha ?? cacheResult.gitCommitSha
     manifestVersion = cacheResult.manifest?.version
 
     // Calculate version from downloaded plugin. For git-subdir sources,
     // cachePlugin captured the commit SHA before discarding the ephemeral
     // clone (the extracted subdir has no .git, so the installPath-based
     // fallback in calculatePluginVersion can't recover it).
-    newVersion = await calculatePluginVersion(
+    const version = await calculatePluginVersion(
       pluginId,
       entry.source,
       cacheResult.manifest,
       cacheResult.path,
       entry.version,
-      cacheResult.gitCommitSha,
+      highestTag?.sha ?? cacheResult.gitCommitSha,
     )
+    newVersion =
+      highestTag && (cacheResult.manifest?.version || entry.version)
+        ? `${version}-${highestTag.sha.substring(0, 12)}`
+        : version
   } else {
     // Local plugin: use path from marketplace
     // Stat directly — handle ENOENT inline rather than pre-checking existence
@@ -1127,13 +1206,9 @@ async function performPluginUpdate({
 
   // Use try/finally to ensure temp directory cleanup on any error
   try {
-    // Skip the update when a dependent's version constraint rejects the new version
-    const { enabled, disabled } = await loadAllPlugins()
-    const dependents = findDependentsWithConstraints(pluginId, [
-      ...enabled,
-      ...disabled,
-    ])
-    if (dependents.length > 0) {
+    // Without a resolved tag, skip the update when a dependent's version
+    // constraint rejects the fetched version
+    if (highestTag === undefined && ranges.length > 0) {
       const normalizedVersion =
         valid(manifestVersion) ?? coerce(manifestVersion)?.version
       const blockedBy = dependents
@@ -1201,6 +1276,7 @@ async function performPluginUpdate({
       versionedPath,
       newVersion,
       gitCommitSha,
+      highestTag?.version,
     )
 
     if (oldVersionPath && oldVersionPath !== versionedPath) {
@@ -1217,7 +1293,7 @@ async function performPluginUpdate({
     }
 
     const scopeDesc = projectPath ? `${scope} (${projectPath})` : scope
-    const message = `Plugin "${pluginName}" updated from ${oldVersion || 'unknown'} to ${newVersion} for scope ${scopeDesc}. Restart to apply changes.`
+    const message = `Plugin "${pluginName}" updated from ${oldVersion || 'unknown'} to ${newVersion}${highestTagNote} for scope ${scopeDesc}. Restart to apply changes.`
 
     return {
       success: true,

@@ -533,6 +533,9 @@ export function loadInstalledPluginsFromDisk(): InstalledPluginsFileV2 {
  * @param projectPath - Project path (for project/local scopes)
  * @param newPath - New install path (to new version directory)
  * @param newVersion - New version string
+ * @param gitCommitSha - Commit the new version came from
+ * @param resolvedVersion - Release tag version the fetch was pinned to; the
+ *   record's `resolvedVersion` is removed when omitted
  */
 export function updateInstallationPathOnDisk(
   pluginId: string,
@@ -541,6 +544,7 @@ export function updateInstallationPathOnDisk(
   newPath: string,
   newVersion: string,
   gitCommitSha?: string,
+  resolvedVersion?: string,
 ): void {
   const diskData = loadInstalledPluginsFromDisk()
   const installations = diskData.plugins[pluginId]
@@ -559,7 +563,11 @@ export function updateInstallationPathOnDisk(
   if (entry) {
     entry.installPath = newPath
     entry.version = newVersion
-    delete entry.resolvedVersion
+    if (resolvedVersion !== undefined) {
+      entry.resolvedVersion = resolvedVersion
+    } else {
+      delete entry.resolvedVersion
+    }
     entry.lastUpdated = new Date().toISOString()
     if (gitCommitSha !== undefined) {
       entry.gitCommitSha = gitCommitSha
