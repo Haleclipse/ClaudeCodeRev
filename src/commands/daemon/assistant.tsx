@@ -15,8 +15,8 @@ import {
 } from '../../components/design-system/MultiFieldForm.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import {
-  removeAssistant,
-  upsertAssistant,
+  removeAssistantEntry,
+  upsertAssistantEntry,
 } from '../../daemon/workers/assistant.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -89,7 +89,7 @@ export function AssistantDetail({
           { display: 'system' },
         )
       } else if (action === 'uninstall') {
-        await removeAssistant(assistant.dir)
+        await removeAssistantEntry(assistant.dir)
         await refresh()
         onDone(
           `Removed ${assistant.name}. The .claude/ directory in ${assistant.dir} was left in place.`,
@@ -245,7 +245,7 @@ export function NewAssistantWizard({
         assistantName: name,
         model,
       })
-      await upsertAssistant(dir, undefined, name)
+      await upsertAssistantEntry(dir, undefined, name)
       logEvent('tengu_assistant_install', {
         interactive: true,
         permission_mode:

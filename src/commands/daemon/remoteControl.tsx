@@ -14,8 +14,8 @@ import { readDaemonConfig } from '../../daemon/daemonConfig.js'
 import { readLiveDaemonLock } from '../../daemon/daemonLock.js'
 import { getDaemonConfigPath } from '../../daemon/files.js'
 import {
-  removeRemoteControl,
-  upsertRemoteControl,
+  removeRemoteControlEntry,
+  upsertRemoteControlEntry,
 } from '../../daemon/workers/remoteControl.js'
 import { Box, Text } from '../../ink.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
@@ -66,7 +66,7 @@ export function RemoteControlDetail({
     setBusy(true)
     try {
       if (action === 'remove') {
-        await removeRemoteControl(server.dir)
+        await removeRemoteControlEntry(server.dir)
         await refresh()
         onDone(`Removed remote-control server for ${server.dir}.`, {
           display: 'system',
@@ -210,7 +210,7 @@ export function NewRemoteControlForm({
     const name = values.name?.trim() || basename(dir)
     const spawnMode = (values.spawnMode ?? 'same-dir') as 'same-dir' | 'worktree'
     try {
-      await upsertRemoteControl({ dir, name, spawnMode })
+      await upsertRemoteControlEntry({ dir, name, spawnMode })
       onAdded(dir, undefined)
     } catch (error) {
       logError(error)

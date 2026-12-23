@@ -16,7 +16,6 @@ import {
   listScheduledTasks,
   removeScheduledTask,
   SCHEDULED_PERMISSION_MODES,
-  type ScheduledPermissionMode,
   type ScheduledTask,
   upsertScheduledTask,
 } from '../../daemon/workers/scheduled.js'
@@ -25,6 +24,8 @@ import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { cronToHuman, parseScheduleInput } from '../../utils/cron.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
+
+type ScheduledPermissionMode = ScheduledTask['permissionMode']
 
 export type ModelChoice = {
   label: string

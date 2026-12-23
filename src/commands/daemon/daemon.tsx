@@ -19,7 +19,7 @@ import { getDaemonConfigPath, getDaemonLogPath } from '../../daemon/files.js'
 import {
   installService,
   isServiceInstalled,
-  isServiceSupported,
+  isServiceInstallSupported,
   restartService,
   startService,
   stopService,
@@ -27,7 +27,7 @@ import {
 } from '../../daemon/launchd.js'
 import { readDaemonStatus } from '../../daemon/statusFile.js'
 import {
-  readScheduledStatus,
+  readScheduledWorkerStatus,
   type ScheduledTask,
 } from '../../daemon/workers/scheduled.js'
 import { stringWidth } from '../../ink/stringWidth.js'
@@ -79,7 +79,7 @@ type View =
   | { type: 'new'; kind: HubKind; prefill?: ScheduledTask }
 
 async function loadHubSnapshot() {
-  const serviceSupported = isServiceSupported()
+  const serviceSupported = isServiceInstallSupported()
   const [
     scheduled,
     assistants,
@@ -95,7 +95,7 @@ async function loadHubSnapshot() {
     listRemoteControlServers(),
     readLiveDaemonLock().catch(() => null),
     readDaemonStatus().catch(() => null),
-    readScheduledStatus().catch(() => null),
+    readScheduledWorkerStatus().catch(() => null),
     readRoster({ silent: true }),
     serviceSupported ? isServiceInstalled() : Promise.resolve(false),
   ])
@@ -181,7 +181,7 @@ export function DaemonHub({
     if (busy) return
     setBusy(true)
     setMessage(null)
-    let result: { ok: true } | { ok: false; error: string }
+    let result: { ok: boolean; error?: string }
     try {
       switch (action) {
         case 'install': {
@@ -191,7 +191,7 @@ export function DaemonHub({
           })
           result = installed.ok
             ? { ok: true }
-            : { ok: false, error: installed.error! }
+            : { ok: false, error: installed.error }
           break
         }
         case 'uninstall':

@@ -6,20 +6,22 @@ import { jsonStringify } from '../utils/slowOperations.js'
 import { readDaemonConfig } from './daemonConfig.js'
 import { getDaemonConfigPath } from './files.js'
 import { isServiceInstalled } from './launchd.js'
-import { removeAssistant } from './workers/assistant.js'
+import { removeAssistantEntry } from './workers/assistant.js'
 import {
-  removeRemoteControl,
-  upsertRemoteControl,
+  removeRemoteControlEntry,
+  upsertRemoteControlEntry,
 } from './workers/remoteControl.js'
 import {
   listScheduledTasks,
   removeScheduledTask,
   SCHEDULED_PERMISSION_MODES,
-  type ScheduledPermissionMode,
+  type ScheduledTask,
   upsertScheduledTask,
 } from './workers/scheduled.js'
 
 type AssistantConfigEntry = { dir: string; name?: string }
+
+type ScheduledPermissionMode = ScheduledTask['permissionMode']
 
 type KindArgs = {
   action: 'list' | 'add' | 'remove'
@@ -101,7 +103,7 @@ async function requireService(): Promise<void> {
 
 async function loadConfigOrFail(jsonPath: string) {
   const result = await readDaemonConfig(jsonPath)
-  if (!result.ok) fail(result.error)
+  if (!result.ok) fail((result as { error: string }).error)
   return result.config
 }
 
@@ -307,7 +309,7 @@ async function handleAssistant(
     if (!args.removeTarget) fail('missing name or dir for --remove')
     await requireService()
     const dir = await findAssistantDir(args.removeTarget, jsonPath)
-    await removeAssistant(dir, jsonPath)
+    await removeAssistantEntry(dir, jsonPath)
     printLine(`removed ${dir}`)
     return
   }
@@ -375,7 +377,7 @@ async function handleRemoteControl(
     if (!args.removeTarget) fail('missing name or dir for --remove')
     await requireService()
     const dir = await findRemoteControlDir(args.removeTarget, jsonPath)
-    await removeRemoteControl(dir, jsonPath)
+    await removeRemoteControlEntry(dir, jsonPath)
     printLine(`removed ${dir}`)
     return
   }
@@ -397,8 +399,8 @@ async function handleRemoteControl(
   ) {
     fail(`--spawn-mode must be same-dir or worktree, got '${spawnMode}'`)
   }
-  const result = await upsertRemoteControl(
-    { dir, name, spawnMode },
+  const result = await upsertRemoteControlEntry(
+    { dir, name, spawnMode: spawnMode as 'same-dir' | 'worktree' | undefined },
     jsonPath,
   )
   printLine(`${result} remote-control server for ${dir}`)
