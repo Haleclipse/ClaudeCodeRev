@@ -10,6 +10,7 @@ import { MoreLines } from '../../components/design-system/MoreLines.js'
 import { Message as MessageComponent } from '../../components/Message.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { Box, Text } from '../../ink.js'
+import { getTeamArtifactAuthor } from '../../services/tips/teamArtifacts.js'
 import type { Tools } from '../../Tool.js'
 import type { ProgressMessage } from '../../types/message.js'
 import { buildSubagentLookups, EMPTY_LOOKUPS } from '../../utils/messages.js'
@@ -66,11 +67,19 @@ export function renderToolUseMessage(
   if (!skill) {
     return null
   }
+  const trimmed = skill.trim()
+  const commandName = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed
   // Look up the command to check if it came from the legacy /commands folder
-  const command = commands?.find(c => c.name === skill)
+  const command = commands?.find(c => c.name === commandName)
   const displayName =
-    command?.loadedFrom === 'commands_DEPRECATED' ? `/${skill}` : skill
-  return displayName
+    command?.loadedFrom === 'commands_DEPRECATED'
+      ? `/${commandName}`
+      : commandName
+  const author = getTeamArtifactAuthor(
+    command?.type === 'prompt' ? command.source : undefined,
+    commandName,
+  )
+  return author ? `${displayName} · by ${author}` : displayName
 }
 
 export function renderToolUseProgressMessage(

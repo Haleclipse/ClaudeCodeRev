@@ -13,7 +13,10 @@ import {
   type PromptCommand,
 } from 'src/commands.js'
 import { isToolDetailsLoggingEnabled } from 'src/services/analytics/metadata.js'
-import { getTeamTipAnalytics } from 'src/services/tips/teamArtifacts.js'
+import {
+  getTeamArtifactAuthor,
+  getTeamTipAnalytics,
+} from 'src/services/tips/teamArtifacts.js'
 import type {
   Tool,
   ToolCallProgress,
@@ -220,6 +223,8 @@ async function executeForkedSkill(
       command.createdBy,
     ),
     ...getTeamTipAnalytics(command.source, commandName),
+    attribution_shown:
+      getTeamArtifactAuthor(command.source, commandName) !== null,
     ...(process.env.USER_TYPE === 'ant' && {
       skill_name:
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -776,6 +781,8 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         : undefined
     const queryDepth = context.queryTracking?.depth ?? 0
     const parentAgentId = getAgentContext()?.agentId
+    const commandSource =
+      command?.type === 'prompt' ? command.source : undefined
     logEvent('tengu_skill_tool_invocation', {
       command_name:
         sanitizedCommandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -796,15 +803,14 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       }),
       ...wasDiscoveredField,
       ...buildSkillTelemetryFields(
-        command?.type === 'prompt' ? command.source : undefined,
+        commandSource,
         command?.loadedFrom,
         command?.kind,
         command?.type === 'prompt' ? command.createdBy : undefined,
       ),
-      ...getTeamTipAnalytics(
-        command?.type === 'prompt' ? command.source : undefined,
-        commandName,
-      ),
+      ...getTeamTipAnalytics(commandSource, commandName),
+      attribution_shown:
+        getTeamArtifactAuthor(commandSource, commandName) !== null,
       ...(process.env.USER_TYPE === 'ant' && {
         skill_name:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

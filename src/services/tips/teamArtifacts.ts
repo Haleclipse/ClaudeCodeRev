@@ -7,6 +7,7 @@ import { getCwd } from '../../utils/cwd.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 import { findGitRoot, gitExe } from '../../utils/git.js'
 import { getGitEmail } from '../../utils/user.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 
 // A skill or command file that a teammate recently added to the repository
@@ -88,10 +89,35 @@ const getRecentTeamArtifacts = memoize(async (): Promise<TeamArtifact[]> => {
     const parsed = parseTeamArtifactPath(line)
     if (parsed) artifacts.push({ path: line, author, ...parsed })
   }
+  latestTeamArtifacts = artifacts
   return artifacts
 })
 
+// The latest scan, kept for attributing invocations without rescanning
+let latestTeamArtifacts: TeamArtifact[] | undefined
+
 const MAX_SEEN_PATHS = 100
+
+/**
+ * Teammate who recently added the project skill or command `name`, or null.
+ * Only answers for project settings sources while the team tip is enabled, and
+ * only once the scan has run.
+ */
+export function getTeamArtifactAuthor(
+  source: string | undefined,
+  name: string,
+): string | null {
+  if (
+    source !== 'projectSettings' ||
+    !getFeatureValue_CACHED_MAY_BE_STALE('tengu_tussock_oriole', false)
+  ) {
+    return null
+  }
+  return (
+    latestTeamArtifacts?.find(artifact => artifact.name === name)?.author ||
+    null
+  )
+}
 
 export async function getUnseenTeamArtifacts(): Promise<TeamArtifact[]> {
   const artifacts = await getRecentTeamArtifacts()
