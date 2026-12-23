@@ -281,7 +281,9 @@ export async function* runAgent({
   contentReplacementState,
   useExactTools,
   worktreePath,
+  cwd,
   description,
+  name,
   transcriptSubdir,
   onQueryProgress,
   isTeammate = false,
@@ -335,9 +337,15 @@ export async function* runAgent({
   /** Worktree path if the agent was spawned with isolation: "worktree".
    * Persisted to metadata so resume can restore the correct cwd. */
   worktreePath?: string
+  /** Working directory the agent was started with. Persisted to metadata so
+   * resume can restore it. */
+  cwd?: string
   /** Original task description from AgentTool input. Persisted to metadata
    * so a resumed agent's notification can show the original description. */
   description?: string
+  /** Name the agent was started with. Persisted to metadata so resume can
+   * register it again. */
+  name?: string
   /** Optional subdirectory under subagents/ to group this agent's transcript
    * with related ones (e.g. workflows/<runId> for workflow subagents). */
   transcriptSubdir?: string
@@ -841,7 +849,9 @@ export async function* runAgent({
   void writeAgentMetadata(agentId, {
     agentType: agentDefinition.agentType,
     ...(worktreePath && { worktreePath }),
+    ...(cwd && { cwd }),
     ...(description && { description }),
+    ...(name && { name }),
   }).catch(_err => logForDebugging(`Failed to write agent metadata: ${_err}`))
 
   // Track the last recorded message UUID for parent chain continuity

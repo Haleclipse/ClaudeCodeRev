@@ -356,10 +356,14 @@ export type AgentMetadata = {
   agentType: string
   /** Worktree path if the agent was spawned with isolation: "worktree" */
   worktreePath?: string
+  /** Working directory the agent was started with */
+  cwd?: string
   /** Original task description from the AgentTool input. Persisted so a
    * resumed agent's notification can show the original description instead
    * of a placeholder. Optional — older metadata files lack this field. */
   description?: string
+  /** Name the agent was started with */
+  name?: string
 }
 
 /**
@@ -387,7 +391,9 @@ export async function writeAgentMetadata(
       type: 'agent_metadata',
       agentType: metadata.agentType,
       ...(metadata.worktreePath && { worktreePath: metadata.worktreePath }),
+      ...(metadata.cwd && { cwd: metadata.cwd }),
       ...(metadata.description && { description: metadata.description }),
+      ...(metadata.name && { name: metadata.name }),
     },
   ])
 }
