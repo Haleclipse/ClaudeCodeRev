@@ -308,3 +308,60 @@ export function cronToHuman(cron: string, opts?: { utc?: boolean }): string {
 
   return cron
 }
+
+// --- parseScheduleInput -----------------------------------------------------
+
+export type ScheduleParseResult =
+  | { cron: string; human: string; error?: never }
+  | { error: string; cron?: never; human?: never }
+
+/**
+ * Turn a schedule typed as an interval (Nm / Nh / Nd) or as a 5-field cron
+ * expression into a cron string and its description.
+ */
+export function parseScheduleInput(input: string): ScheduleParseResult {
+  const trimmed = input.trim()
+  if (trimmed === '') return { error: 'required' }
+
+  const interval = trimmed.match(/^(\d+)\s*([smhd])$/i)
+  if (interval) {
+    const n = parseInt(interval[1]!, 10)
+    const unit = interval[2]!.toLowerCase()
+    if (n < 1) return { error: 'interval must be at least 1' }
+    let cron: string
+    switch (unit) {
+      case 's':
+        return { error: 'minimum interval is 1 minute' }
+      case 'm':
+        if (n > 59) {
+          return { error: 'minute interval must be 1–59 (use hours instead)' }
+        }
+        cron = n === 1 ? '* * * * *' : `*/${n} * * * *`
+        break
+      case 'h':
+        if (n > 23) {
+          return { error: 'hour interval must be 1–23 (use days instead)' }
+        }
+        cron = n === 1 ? '0 * * * *' : `0 */${n} * * *`
+        break
+      case 'd':
+        if (n === 1) {
+          cron = '0 0 * * *'
+          break
+        }
+        if (n > 28) {
+          return { error: 'day interval must be 1–28 (use a cron expression)' }
+        }
+        cron = `0 0 */${n} * *`
+        break
+      default:
+        return { error: 'unknown interval unit' }
+    }
+    return { cron, human: cronToHuman(cron) }
+  }
+
+  if (parseCronExpression(trimmed) !== null) {
+    return { cron: trimmed, human: cronToHuman(trimmed) }
+  }
+  return { error: 'use an interval (5m, 2h, 1d) or 5-field cron (*/5 * * * *)' }
+}
