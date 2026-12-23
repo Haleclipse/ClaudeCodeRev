@@ -23,7 +23,7 @@ export function renderToolResultMessage(output: Output): React.ReactNode {
     )
   } else if (output.disabledReason === 'user_present') {
     content = <Text>Not sent because you&apos;re active in this terminal.</Text>
-  } else if (output.disabledReason === 'bridge_inactive') {
+  } else if (output.disabledReason === 'no_transport') {
     content = output.localSent ? (
       <Text>Terminal notification sent.</Text>
     ) : (

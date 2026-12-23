@@ -1,5 +1,6 @@
 import { z } from 'zod/v4'
 import {
+  getIsRemoteMode,
   getLastInteractionTime,
   getTerminalFocus,
   isReplBridgeActive,
@@ -7,10 +8,14 @@ import {
   NOTIF_ACTIVE_THRESHOLD_MS,
 } from '../../bootstrap/state.js'
 import { getFeatureValue_CACHED_WITH_REFRESH } from '../../services/analytics/growthbook.js'
-import { logEvent } from '../../services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
-import { getGlobalConfig } from '../../utils/config.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import {
   DESCRIPTION,
   PROMPT,
@@ -38,7 +43,7 @@ const outputSchema = lazySchema(() =>
     pushSent: z.boolean().optional(),
     localSent: z.boolean().optional(),
     disabledReason: z
-      .enum(['config_off', 'user_present', 'bridge_inactive'])
+      .enum(['config_off', 'user_present', 'no_transport'])
       .optional(),
     idleSec: z.number().optional(),
     hasFocus: z.boolean().optional(),
@@ -101,7 +106,7 @@ export const PushNotificationTool = buildTool({
         const thresholdSec = NOTIF_ACTIVE_THRESHOLD_MS / 1000
         content = `Not sent — user active (last keystroke ${output.idleSec !== undefined ? `${output.idleSec}s` : `<${thresholdSec}s`} ago, threshold ${thresholdSec}s). Terminal + mobile suppressed.`
       }
-    } else if (output.disabledReason === 'bridge_inactive') {
+    } else if (output.disabledReason === 'no_transport') {
       content = output.localSent
         ? 'Terminal notification sent. Mobile push not sent (Remote Control inactive).'
         : 'Mobile push not sent (Remote Control inactive).'
@@ -120,9 +125,31 @@ export const PushNotificationTool = buildTool({
   renderToolResultMessage,
   async call({ message }, context) {
     const sentAt = new Date().toISOString()
-    const config = getGlobalConfig()
-    const bridgeActive = isReplBridgeActive()
-    if (bridgeActive && !(config.agentPushNotifEnabled ?? false)) {
+    // Remote sessions push through the session itself, whatever the local
+    // bridge and /config say
+    const isRemote =
+      isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || getIsRemoteMode()
+    const hasTransport = isRemote || isReplBridgeActive()
+    const logSend = (
+      pushSent: boolean,
+      localSent: boolean,
+      disabledReason?: Output['disabledReason'],
+    ) => {
+      logEvent('tengu_push_notification_send', {
+        message_length: message.length,
+        push_sent: pushSent,
+        local_sent: localSent,
+        is_remote: isRemote,
+        disabled_reason:
+          disabledReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    }
+    if (
+      hasTransport &&
+      !isRemote &&
+      !getConfigSetting('agentPushNotifEnabled', false).value
+    ) {
+      logSend(false, false, 'config_off')
       return {
         data: {
           message,
@@ -133,17 +160,10 @@ export const PushNotificationTool = buildTool({
         },
       }
     }
-    const logSend = (pushSent: boolean, localSent: boolean) => {
-      logEvent('tengu_push_notification_send', {
-        message_length: message.length,
-        push_sent: pushSent,
-        local_sent: localSent,
-      })
-    }
     if (isUserActiveForNotifications()) {
       const idleSec = Math.round((Date.now() - getLastInteractionTime()) / 1000)
       const hasFocus = getTerminalFocus()
-      logSend(false, false)
+      logSend(false, false, 'user_present')
       return {
         data: {
           message,
@@ -163,14 +183,14 @@ export const PushNotificationTool = buildTool({
         notificationType: 'push_notification',
       })
     }
-    if (!bridgeActive) {
-      logSend(false, localSent)
+    if (!hasTransport) {
+      logSend(false, localSent, 'no_transport')
       return {
         data: {
           message,
           pushSent: false,
           localSent,
-          disabledReason: 'bridge_inactive' as const,
+          disabledReason: 'no_transport' as const,
           sentAt,
         },
       }
