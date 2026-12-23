@@ -33,6 +33,7 @@ import { useSubagentStatusLine } from '../../hooks/useSubagentStatusLine.js'
 import { useAppState, useAppStateStore } from 'src/state/appStoreContext.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
+import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetGate.js'
 import { LEFT_ARROW } from '../../constants/figures.js'
 import HistorySearchInput from './HistorySearchInput.js'
 import { usePrStatus } from '../../hooks/usePrStatus.js'
@@ -104,7 +105,7 @@ export function PromptInputFooterLeftSide({
   if (exitMessage.show) {
     return (
       <Text dimColor key="exit-message">
-        Press {exitMessage.key} again to exit
+        Press {exitMessage.key} again to {isBgSession() ? 'detach' : 'exit'}
       </Text>
     )
   }
@@ -162,7 +163,7 @@ type ModeIndicatorProps = {
   showHint: boolean
   isInputEmpty: boolean
   isLoading: boolean
-  /** Passed in, but nothing in ModeIndicator reads it */
+  /** A first left arrow press is waiting for the second */
   leftArrowPending: boolean
   tasksSelected: boolean
   teamsSelected: boolean
@@ -502,6 +503,20 @@ function ModeIndicator({
     parts.push(
       <Text dimColor key="shortcuts-hint">
         ? for shortcuts
+      </Text>,
+    )
+  }
+
+  if (
+    !isBgSession() &&
+    !isLoading &&
+    isInputEmpty &&
+    isFgLeftArrowAgentsAvailable() &&
+    getGlobalConfig().leftArrowOpensAgents !== false
+  ) {
+    parts.push(
+      <Text dimColor key="fg-agents">
+        {LEFT_ARROW} {leftArrowPending ? 'again ' : ''}for agents
       </Text>,
     )
   }
