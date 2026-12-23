@@ -16,9 +16,16 @@ import {
   getDefaultMainLoopModelSetting,
   isOpus1mMergeEnabled,
   renderDefaultModelSetting,
+  renderModelSetting,
 } from '../../utils/model/model.js'
 import { isModelAllowed } from '../../utils/model/modelAllowlist.js'
 import { validateModel } from '../../utils/model/validateModel.js'
+import type { SettingSource } from '../../utils/settings/constants.js'
+import {
+  getEffectiveSettingSource,
+  getRelativeSettingsFilePathForSource,
+  getSettingsForSource,
+} from '../../utils/settings/settings.js'
 
 type SetAppState = (f: (prev: AppState) => AppState) => void
 
@@ -83,6 +90,11 @@ function applyModel(
   setAppState: SetAppState,
 ): string {
   const isFastMode = getAppState().fastMode
+  // Read the pin before the state change persists the new choice.
+  const pinSource = getEffectiveSettingSource('model')
+  const pinnedModel = pinSource
+    ? getSettingsForSource(pinSource)?.model
+    : undefined
   setAppState(prev => ({
     ...prev,
     mainLoopModel: model,
@@ -121,7 +133,44 @@ function applyModel(
     message += ` · Fast mode OFF`
   }
 
+  message += getModelPinNote(model, pinSource, pinnedModel)
   return message
+}
+
+/**
+ * Line appended to the confirmation when a settings file pins a model other
+ * than the one just chosen.
+ */
+function getModelPinNote(
+  model: string | null,
+  pinSource: SettingSource | null,
+  pinnedModel: string | undefined,
+): string {
+  if (pinnedModel === undefined || model === pinnedModel) return ''
+  const localPath = getRelativeSettingsFilePathForSource('localSettings')
+  switch (pinSource) {
+    case 'policySettings':
+      return chalk.dim(
+        `\n     Managed settings pin ${chalk.bold(renderModelSetting(pinnedModel))} \u2014 that applies on restart`,
+      )
+    case 'projectSettings':
+    case 'localSettings': {
+      const pinPath =
+        pinSource === 'localSettings'
+          ? localPath
+          : getRelativeSettingsFilePathForSource('projectSettings')
+      if (model !== null) {
+        return chalk.dim(
+          `\n     Also saved to ${localPath} to override the pin in ${pinPath}`,
+        )
+      }
+      return chalk.dim(
+        `\n     ${pinPath} pins ${chalk.bold(renderModelSetting(pinnedModel))} \u2014 that applies on restart`,
+      )
+    }
+    default:
+      return ''
+  }
 }
 
 function isKnownAlias(model: string): boolean {

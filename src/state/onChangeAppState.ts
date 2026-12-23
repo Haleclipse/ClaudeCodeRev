@@ -16,7 +16,10 @@ import type {
   SessionExternalMetadata,
   SessionState,
 } from '../utils/sessionState.js'
-import { updateSettingsForSource } from '../utils/settings/settings.js'
+import {
+  getSettingsForSource,
+  updateSettingsForSource,
+} from '../utils/settings/settings.js'
 import type { AppState } from './AppStateStore.js'
 
 // Inverse of the push below — restore on worker restart.
@@ -91,24 +94,24 @@ export function onChangeAppState(
     sessionState?.notifyPermissionModeChanged(newMode)
   }
 
-  // mainLoopModel: remove it from settings?
-  if (
-    newState.mainLoopModel !== oldState.mainLoopModel &&
-    newState.mainLoopModel === null
-  ) {
-    // Remove from settings
-    updateSettingsForSource('userSettings', { model: undefined })
-    setMainLoopModelOverride(null)
-  }
-
-  // mainLoopModel: add it to settings?
-  if (
-    newState.mainLoopModel !== oldState.mainLoopModel &&
-    newState.mainLoopModel !== null
-  ) {
-    // Save to settings
-    updateSettingsForSource('userSettings', { model: newState.mainLoopModel })
-    setMainLoopModelOverride(newState.mainLoopModel)
+  // mainLoopModel: persist the choice to user settings. A model set in project
+  // or local settings would win on the next start, so a different choice is
+  // also written to local settings; otherwise a local value is removed.
+  if (newState.mainLoopModel !== oldState.mainLoopModel) {
+    const model = newState.mainLoopModel
+    updateSettingsForSource('userSettings', { model: model ?? undefined })
+    const projectModel = getSettingsForSource('projectSettings')?.model
+    const localModel = getSettingsForSource('localSettings')?.model
+    if (
+      model !== null &&
+      (projectModel !== undefined || localModel !== undefined) &&
+      model !== projectModel
+    ) {
+      updateSettingsForSource('localSettings', { model })
+    } else if (localModel !== undefined) {
+      updateSettingsForSource('localSettings', { model: undefined })
+    }
+    setMainLoopModelOverride(model)
   }
 
   // expandedView → persist as showExpandedTodos + showSpinnerTree for backwards compat

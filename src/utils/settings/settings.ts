@@ -922,6 +922,21 @@ export function getSettingsWithSources(): SettingsWithSources {
 }
 
 /**
+ * The highest-priority enabled source whose settings define `key`, or null
+ * when no source does.
+ */
+export function getEffectiveSettingSource<K extends keyof SettingsJson>(
+  key: K,
+): SettingSource | null {
+  const sources = getEnabledSettingSources()
+  for (let i = sources.length - 1; i >= 0; i--) {
+    const source = sources[i]!
+    if (getSettingsForSource(source)?.[key] !== undefined) return source
+  }
+  return null
+}
+
+/**
  * Get merged settings and validation errors from all sources
  * This function now uses session-level caching to avoid repeated file I/O.
  * Settings changes require Claude Code restart, so cache is valid for entire session.

@@ -38,6 +38,7 @@ import {
   incrementProjectOnboardingSeenCount,
 } from '../../projectOnboardingState.js'
 import { CondensedLogo } from './CondensedLogo.js'
+import { ModelPinNotice } from './ModelPinNotice.js'
 import { OffscreenFreeze } from '../OffscreenFreeze.js'
 import { checkForReleaseNotesSync } from '../../utils/releaseNotes.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
@@ -204,6 +205,7 @@ export function LogoV2(): React.ReactNode {
         <CondensedLogo />
         {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
         <PromptCachingDisabledNotice />
+        <ModelPinNotice />
         {isDebugMode() && (
           <Box paddingLeft={2} flexDirection="column">
             <Text color="warning">Debug mode enabled</Text>
@@ -311,6 +313,7 @@ export function LogoV2(): React.ReactNode {
         </OffscreenFreeze>
         {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
         <PromptCachingDisabledNotice />
+        <ModelPinNotice />
         {showSandboxStatus && (
           <Box marginTop={1} flexDirection="column">
             <Text color="warning">
@@ -427,6 +430,7 @@ export function LogoV2(): React.ReactNode {
       </OffscreenFreeze>
       {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
       <PromptCachingDisabledNotice />
+      <ModelPinNotice />
       {isDebugMode() && (
         <Box paddingLeft={2} flexDirection="column">
           <Text color="warning">Debug mode enabled</Text>
