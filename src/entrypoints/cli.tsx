@@ -139,9 +139,11 @@ async function main(): Promise<void> {
     const { enableConfigs } = await import('../utils/config.js')
     enableConfigs()
 
-    const { getBridgeDisabledReason, checkBridgeMinVersion } = await import(
-      '../bridge/bridgeEnabled.js'
-    )
+    const {
+      getBridgeDisabledReason,
+      checkBridgeMinVersion,
+      getBridgeAuthDebugInfo,
+    } = await import('../bridge/bridgeEnabled.js')
     const { BRIDGE_LOGIN_ERROR } = await import('../bridge/types.js')
     const { bridgeMain } = await import('../bridge/bridgeMain.js')
     const { exitWithError } = await import('../utils/process.js')
@@ -152,11 +154,11 @@ async function main(): Promise<void> {
     // (not the stale disk cache), but init still needs auth headers to work.
     const { getClaudeAIOAuthTokens } = await import('../utils/auth.js')
     if (!getClaudeAIOAuthTokens()?.accessToken) {
-      exitWithError(BRIDGE_LOGIN_ERROR)
+      exitWithError(BRIDGE_LOGIN_ERROR + getBridgeAuthDebugInfo())
     }
     const disabledReason = await getBridgeDisabledReason()
     if (disabledReason) {
-      exitWithError(`Error: ${disabledReason}`)
+      exitWithError(`Error: ${disabledReason}` + getBridgeAuthDebugInfo())
     }
     const versionError = checkBridgeMinVersion()
     if (versionError) {
