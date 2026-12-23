@@ -1,4 +1,13 @@
-// @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
-// Only reached behind build-time gates (see STUBS.md); members are inert: null / no-op.
+import type { Command } from '../../commands.js'
 
-export default null as any
+const daemon = {
+  type: 'local-jsx',
+  name: 'daemon',
+  description:
+    'Manage background services: assistants, scheduled tasks, and remote control',
+  immediate: true,
+  requires: { ink: true },
+  load: () => import('../daemon/daemon.js'),
+} satisfies Command
+
+export default daemon
