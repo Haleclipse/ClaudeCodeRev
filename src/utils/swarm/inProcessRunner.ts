@@ -500,6 +500,9 @@ export type InProcessRunnerConfig = {
   /** request_id of the API call that spawned this teammate, for lineage
    *  tracing on tengu_api_* events. */
   invokingRequestId?: string
+  /** Run outside a team: no task claiming, mailbox reads or idle
+   *  notifications, and a shutdown request ends the agent. */
+  standalone?: boolean
 }
 
 /**
@@ -686,6 +689,8 @@ type WaitResult =
  *
  * This keeps the teammate alive in 'idle' state instead of terminating.
  * Does NOT auto-approve shutdown - the model should make that decision.
+ * A standalone teammate only waits for pending user messages: it skips the
+ * mailbox and task list, and a requested shutdown ends the wait.
  */
 async function waitForNextPromptOrShutdown(
   identity: TeammateIdentity,
@@ -694,6 +699,7 @@ async function waitForNextPromptOrShutdown(
   getAppState: () => AppState,
   setAppState: SetAppStateFn,
   taskListId: string,
+  standalone: boolean,
 ): Promise<WaitResult> {
   const POLL_INTERVAL_MS = 500
 
@@ -739,6 +745,15 @@ async function waitForNextPromptOrShutdown(
       }
     }
 
+    if (
+      task &&
+      task.type === 'in_process_teammate' &&
+      task.shutdownRequested &&
+      standalone
+    ) {
+      return { type: 'aborted' }
+    }
+
     // Wait before next poll (skip on first iteration to check immediately)
     if (pollCount > 0) {
       await sleep(POLL_INTERVAL_MS)
@@ -752,6 +767,8 @@ async function waitForNextPromptOrShutdown(
       )
       return { type: 'aborted' }
     }
+
+    if (standalone) continue
 
     // Check for messages in mailbox
     logForDebugging(
@@ -899,6 +916,7 @@ export async function runInProcessTeammate(
     allowedTools,
     allowPermissionPrompts,
     invokingRequestId,
+    standalone = false,
   } = config
   const { setAppState, taskRegistry } = toolUseContext
 
@@ -1011,7 +1029,9 @@ export async function runInProcessTeammate(
   // from the very start. The idle loop handles claiming for subsequent tasks.
   // Use parentSessionId as the task list ID since the leader creates tasks
   // under its session ID, not the team name.
-  await tryClaimNextTask(identity.parentSessionId, identity.agentName)
+  if (!standalone) {
+    await tryClaimNextTask(identity.parentSessionId, identity.agentName)
+  }
 
   try {
     // Add initial prompt to task.messages for display (wrapped with XML)
@@ -1344,7 +1364,7 @@ export async function runInProcessTeammate(
       // This matches process-based teammates where output is not visible to the leader.
 
       // Only send idle notification on transition to idle (not if already idle)
-      if (!wasAlreadyIdle) {
+      if (!wasAlreadyIdle && !standalone) {
         await sendIdleNotification(
           identity.agentName,
           identity.color,
@@ -1372,6 +1392,7 @@ export async function runInProcessTeammate(
         toolUseContext.getAppState,
         setAppState,
         identity.parentSessionId,
+        standalone,
       )
 
       switch (waitResult.type) {
@@ -1527,16 +1548,18 @@ export async function runInProcessTeammate(
     }
 
     // Send idle notification with failure via file-based mailbox
-    await sendIdleNotification(
-      identity.agentName,
-      identity.color,
-      identity.teamName,
-      {
-        idleReason: 'failed',
-        completedStatus: 'failed',
-        failureReason: errorMessage,
-      },
-    )
+    if (!standalone) {
+      await sendIdleNotification(
+        identity.agentName,
+        identity.color,
+        identity.teamName,
+        {
+          idleReason: 'failed',
+          completedStatus: 'failed',
+          failureReason: errorMessage,
+        },
+      )
+    }
 
     unregisterPerfettoAgent(identity.agentId)
     return {

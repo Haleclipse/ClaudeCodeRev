@@ -1,6 +1,8 @@
 import figures from 'figures'
 import React, { useEffect, useRef, useState } from 'react'
+import { getSessionId } from '../../bootstrap/state.js'
 import { setPrSubscription } from '../../bridge/githubPrSubscription.js'
+import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
@@ -14,6 +16,11 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
+import { createTaskStateBase, generateTaskId } from '../../Task.js'
+import {
+  type InProcessTeammateTaskState,
+  isInProcessTeammateTask,
+} from '../../tasks/InProcessTeammateTask/types.js'
 import {
   checkRemoteAgentEligibility,
   formatPreconditionError,
@@ -24,7 +31,9 @@ import type {
   LocalJSXCommandContext,
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
+import { createAbortController } from '../../utils/abortController.js'
 import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
+import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { errorMessage } from '../../utils/errors.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import {
@@ -33,36 +42,40 @@ import {
   hasUnpushedCommits,
 } from '../../utils/git.js'
 import { jsonParse } from '../../utils/slowOperations.js'
+import { startInProcessTeammate } from '../../utils/swarm/inProcessRunner.js'
+import { teammatePermissionMode } from '../../utils/swarm/spawnInProcess.js'
+import { createTeammateContext } from '../../utils/teammateContext.js'
 import { archiveRemoteSession, teleportToRemote } from '../../utils/teleport.js'
 
 export const call: LocalJSXCommandCall = async (onDone, context, args) => {
-  return <AutofixPr onDone={onDone} context={context} prompt={args.trim()} />
+  return <AutofixPr onDone={onDone} context={context} args={args.trim()} />
 }
 
-function defaultAutofixPrompt(
-  owner: string,
-  repo: string,
-  prNumber: number,
-): string {
-  return `You're monitoring PR #${prNumber} in ${owner}/${repo}. When CI failures or review comments arrive as notifications, investigate and push fixes directly to the PR branch. Start by checking the current PR status.`
-}
-
-type Phase = 'checking' | 'spawning' | 'subscribing'
+type Phase = 'checking' | 'spawning' | 'subscribing' | 'spawning-local'
 
 const PHASE_MESSAGES: Record<Phase, string> = {
   checking: 'Detecting open PR for current branch…',
-  spawning: 'Spawning remote Claude Code session…',
+  spawning: 'Spawning remote autofix session…',
   subscribing: 'Turning on autofix…',
+  'spawning-local': 'Spawning background autofix agent…',
+}
+
+// Whether the PR can be monitored by a background agent in this session
+// instead of a remote one.
+function canMonitorLocally(
+  _eligibility: Awaited<ReturnType<typeof checkRemoteAgentEligibility>>,
+): boolean {
+  return false
 }
 
 function AutofixPr({
   onDone,
   context,
-  prompt,
+  args,
 }: {
   onDone: LocalJSXCommandOnDone
   context: LocalJSXCommandContext
-  prompt: string
+  args: string
 }): React.ReactNode {
   const [phase, setPhase] = useState<Phase>('checking')
   const [pr, setPr] = useState<{ ref: string; url: string } | null>(null)
@@ -71,6 +84,9 @@ function AutofixPr({
   // dialog goes away first
   const pendingSessionIdRef = useRef<string | null>(null)
   const cancelledRef = useRef(false)
+  // Monitor agent spawned but not yet subscribed — aborted if the dialog goes
+  // away first
+  const pendingTeammateRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     logEvent('tengu_autofix_pr_started', {})
@@ -85,7 +101,13 @@ function AutofixPr({
         })
         setError(`Autofix PR failed: ${message}`)
       }
+      let prNumberArg: number | undefined
+      const claudeMdInstructions: string[] = []
+      let prompt = ''
+      let stopRequested: boolean
       try {
+        stopRequested = args === 'stop' || args === 'off'
+        prompt = args
         const [branch, defaultBranch, eligibility, unpushed] =
           await Promise.all([
             getBranch(),
@@ -93,7 +115,7 @@ function AutofixPr({
             checkRemoteAgentEligibility(),
             hasUnpushedCommits(),
           ])
-        if (branch === defaultBranch)
+        if (prNumberArg === undefined && branch === defaultBranch)
           return fail(
             `cannot run on the default branch (${defaultBranch}). Check out a feature branch first.`,
             'on_default_branch',
@@ -102,31 +124,33 @@ function AutofixPr({
           const reasons = eligibility.errors
             .map(formatPreconditionError)
             .join('\n')
-          return fail(
-            `cannot launch remote session —\n${reasons}`,
-            'not_eligible',
-          )
+          return fail(`can't start autofix —\n${reasons}`, 'not_eligible')
         }
 
+        const mode = 'auto' as 'auto' | 'remote_control'
+        let monitorLocally: boolean
+        monitorLocally =
+          mode === 'remote_control' && canMonitorLocally(eligibility)
+
+        const ghArgs = ['pr', 'view']
+        ghArgs.push('--json', 'number,state,url,headRefName')
         const {
           stdout,
           code,
           error: ghError,
-        } = await execFileNoThrow(
-          'gh',
-          ['pr', 'view', '--json', 'number,state,url'],
-          {
-            timeout: 10_000,
-            preserveOutputOnError: true,
-            abortSignal: context.abortController.signal,
-          },
-        )
+        } = await execFileNoThrow('gh', ghArgs, {
+          timeout: 10_000,
+          preserveOutputOnError: true,
+          abortSignal: context.abortController.signal,
+        })
         if (code !== 0 || !stdout.trim()) {
           if (ghError?.includes('ENOENT'))
             return fail('gh CLI is required but not found.', 'gh_not_found')
           if (ghError) return fail(`gh pr view failed: ${ghError}`, 'gh_failed')
           return fail(
-            `no open PR found for branch "${branch}". Create a PR first, then retry.`,
+            prNumberArg !== undefined
+              ? `couldn't find PR #${prNumberArg} in this repo.`
+              : `no open PR found for branch "${branch}". Create a PR first, then retry.`,
             'no_open_pr',
           )
         }
@@ -135,11 +159,13 @@ function AutofixPr({
         let owner: string
         let repo: string
         let prUrl: string
+        let headBranch: string
         try {
           const view = jsonParse(stdout) as {
             number: number
             state: string
             url: string
+            headRefName: string
           }
           if (view.state === 'MERGED' || view.state === 'CLOSED')
             return fail(
@@ -153,6 +179,7 @@ function AutofixPr({
           owner = match[1]
           repo = match[2]
           prUrl = view.url
+          headBranch = prNumberArg !== undefined ? view.headRefName : branch
         } catch {
           return fail(
             `no open PR found for branch "${branch}". Create a PR first, then retry.`,
@@ -162,16 +189,98 @@ function AutofixPr({
         if (cancelledRef.current) return
 
         setPr({ ref: `${owner}/${repo}#${prNumber}`, url: prUrl })
-        setPhase('spawning')
+        const repoName = `${owner}/${repo}`
+        const instructionsHint =
+          claudeMdInstructions.length > 0
+            ? ` Run ${claudeMdInstructions.join(' and ')} for custom instructions on how to autofix.`
+            : ''
         const initialMessage =
-          prompt || defaultAutofixPrompt(owner, repo, prNumber)
+          prompt ||
+          (monitorLocally
+            ? `You're monitoring PR #${prNumber} in ${repoName}. Wait for CI failures or review comments to arrive as notifications, then investigate and push fixes directly to the PR branch.${instructionsHint} Do not check the PR now — just acknowledge you're ready and complete this turn.`
+            : `You're monitoring PR #${prNumber} in ${repoName}. When CI failures or review comments arrive as notifications, investigate and push fixes directly to the PR branch.${instructionsHint} Start by checking the current PR status.`)
+        if (monitorLocally) {
+          setPhase('spawning-local')
+          const handle = getReplBridgeHandle()
+          if (!handle)
+            return fail(
+              'Remote Control disconnected before subscribe.',
+              'rc_disconnected',
+            )
+          const prRef = `${repoName}#${prNumber}`
+          const target = handle.getPRWebhookTarget()
+          if (target) {
+            const samePr =
+              target.repo === repoName && target.prNumber === prNumber
+            const task = context.getAppState().tasks[target.agentId]
+            const stillRunning =
+              isInProcessTeammateTask(task) && task.status === 'running'
+            if (!samePr)
+              return fail(
+                `already monitoring ${target.repo}#${target.prNumber}. Run /autofix-pr stop first.`,
+                'rc_already_monitoring_other',
+              )
+            if (stillRunning) {
+              logEvent('tengu_autofix_pr_result', {
+                result:
+                  'success_rc' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              })
+              onDone(
+                `Already monitoring ${prRef} in background · press ↓ to view`,
+                { display: 'system' },
+              )
+              return
+            }
+          }
+          const teammate = startAutofixPrTeammate(
+            initialMessage,
+            prRef,
+            context,
+          )
+          pendingTeammateRef.current = teammate.abortController
+          if (cancelledRef.current) {
+            teammate.abortController.abort()
+            return
+          }
+          const subscribed = await handle.subscribePR(
+            repoName,
+            prNumber,
+            teammate.taskId,
+          )
+          if (cancelledRef.current) {
+            if (subscribed) void handle.unsubscribePR(repoName, prNumber)
+            return
+          }
+          if (!subscribed) {
+            teammate.abortController.abort()
+            pendingTeammateRef.current = null
+            return fail(
+              "couldn't subscribe the Remote Control session to PR events.",
+              'rc_subscribe_failed',
+            )
+          }
+          const unpushedWarning = unpushed
+            ? '\nWARNING: You have unpushed local commits, run git push so the PR reflects them'
+            : ''
+          pendingTeammateRef.current = null
+          logEvent('tengu_autofix_pr_result', {
+            result:
+              'success_rc' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+          onDone(
+            `Monitoring ${prRef} in background · press ↓ to view${unpushedWarning}`,
+            { display: 'system' },
+          )
+          return
+        }
+        setPhase('spawning')
         let createError: string | undefined
         const session = await teleportToRemote({
           initialMessage,
           source: 'autofix_pr',
-          branchName: branch,
-          reuseOutcomeBranch: branch,
-          title: `Autofix PR: ${owner}/${repo}#${prNumber} (${branch})`,
+          branchName: headBranch,
+          reuseOutcomeBranch: headBranch,
+          title: `Autofix PR: ${owner}/${repo}#${prNumber} (${headBranch})`,
           useDefaultEnvironment: true,
           signal: context.abortController.signal,
           githubPr: { owner, repo, number: prNumber },
@@ -228,7 +337,7 @@ function AutofixPr({
             'success' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         })
         onDone(
-          `Spawned remote autofix PR session on ${branch} (PR #${prNumber})${warningText}\n  ${figures.arrowRight} ${sessionUrl}`,
+          `Spawned remote autofix PR session on ${headBranch} (PR #${prNumber})${warningText}\n  ${figures.arrowRight} ${sessionUrl}`,
         )
       } catch (err) {
         fail(errorMessage(err), 'exception')
@@ -239,9 +348,10 @@ function AutofixPr({
       cancelledRef.current = true
       if (pendingSessionIdRef.current)
         void archiveRemoteSession(pendingSessionIdRef.current)
+      pendingTeammateRef.current?.abort()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onDone, context, prompt])
+  }, [onDone, context, args])
 
   function handleCancel() {
     if (error) {
@@ -269,7 +379,7 @@ function AutofixPr({
   return (
     <Dialog
       title="Autofix PR"
-      subtitle="Spawn a remote Claude Code session that monitors and autofixes the current PR"
+      subtitle="Monitor and autofix any issues with the current PR"
       onCancel={handleCancel}
       hideInputGuide
     >
@@ -297,4 +407,62 @@ function AutofixPr({
       </Box>
     </Dialog>
   )
+}
+
+// Background agent in this session that handles PR events delivered to the
+// Remote Control session.
+function startAutofixPrTeammate(
+  prompt: string,
+  prRef: string,
+  context: LocalJSXCommandContext,
+): { taskId: string; abortController: AbortController } {
+  const taskId = generateTaskId('in_process_teammate')
+  const parentSessionId = getSessionId()
+  const abortController = createAbortController()
+  const identity = {
+    agentId: taskId,
+    agentName: 'autofix-pr',
+    teamName: '_autofix',
+    color: undefined,
+    planModeRequired: false,
+    parentSessionId,
+  }
+  const taskState: InProcessTeammateTaskState = {
+    ...createTaskStateBase(
+      taskId,
+      'in_process_teammate',
+      `autofix-pr: monitoring ${prRef}`,
+    ),
+    type: 'in_process_teammate',
+    status: 'running',
+    identity,
+    prompt,
+    abortController,
+    awaitingPlanApproval: false,
+    permissionMode: teammatePermissionMode(
+      context.getAppState().toolPermissionContext.mode,
+      false,
+    ),
+    isIdle: false,
+    shutdownRequested: false,
+    lastReportedToolCount: 0,
+    lastReportedTokenCount: 0,
+    pendingUserMessages: [],
+    messages: [],
+  }
+  taskState.unregisterCleanup = registerCleanup(async () => {
+    abortController.abort()
+  })
+  context.taskRegistry.register(taskState)
+  startInProcessTeammate({
+    identity,
+    taskId,
+    prompt,
+    teammateContext: createTeammateContext({ ...identity, abortController }),
+    toolUseContext: { ...context, messages: [] },
+    abortController,
+    allowPermissionPrompts: true,
+    standalone: true,
+  })
+  return { taskId, abortController }
 }

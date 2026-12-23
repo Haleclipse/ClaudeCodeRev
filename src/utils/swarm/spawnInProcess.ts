@@ -91,7 +91,7 @@ export type InProcessSpawnOutput = {
  * Permission mode for a new teammate: plan when the teammate must plan first;
  * default when the leader is in plan or dontAsk; otherwise the leader's mode.
  */
-function teammatePermissionMode(
+export function teammatePermissionMode(
   leaderMode: PermissionMode,
   planModeRequired: boolean,
 ): PermissionMode {

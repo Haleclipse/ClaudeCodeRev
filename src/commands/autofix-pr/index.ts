@@ -5,14 +5,16 @@ import { isClaudeAISubscriber } from '../../utils/auth.js'
 const autofixPr = {
   type: 'local-jsx',
   name: 'autofix-pr',
-  description:
-    'Spawn a remote Claude Code session that monitors and autofixes the current PR',
+  description: 'Monitor and autofix any issues with the current PR',
+  argumentHint: undefined,
   isEnabled: () =>
     isClaudeAISubscriber() && isPolicyAllowed('allow_remote_sessions'),
   get isHidden() {
     return !isClaudeAISubscriber() || !isPolicyAllowed('allow_remote_sessions')
   },
-  load: () => import('./autofix-pr.js'),
+  async load() {
+    return await import('./autofix-pr.js')
+  },
   userFacingName() {
     return 'autofix-pr'
   },
