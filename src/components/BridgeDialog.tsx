@@ -18,8 +18,8 @@ import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
-import { saveGlobalConfig } from '../utils/config.js'
 import { getBranch } from '../utils/git.js'
+import { setUserSetting } from '../utils/settings/configSettings.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
 import { ErrorText } from './design-system/ErrorText.js'
@@ -94,10 +94,7 @@ export function BridgeDialog({ onDone }: Props): React.ReactNode {
       // — writing false would silently undo a Settings choice or opt a
       // GB-rollout user out permanently.
       if (explicit) {
-        saveGlobalConfig(current => {
-          if (current.remoteControlAtStartup === false) return current
-          return { ...current, remoteControlAtStartup: false }
-        })
+        setUserSetting('remoteControlAtStartup', false)
       }
       setAppState(prev => {
         if (!prev.replBridgeEnabled) return prev

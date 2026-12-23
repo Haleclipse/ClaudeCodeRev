@@ -24,7 +24,7 @@ import {
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
 import figures from 'figures'
-import { WARNING_SIGN } from '../../constants/figures.js'
+import { LEFT_ARROW, WARNING_SIGN } from '../../constants/figures.js'
 import {
   type GlobalConfig,
   saveGlobalConfig,
@@ -38,6 +38,7 @@ import {
   formatAutoUpdaterDisabledReason,
   getRemoteControlAtStartup,
 } from '../../utils/config.js'
+import { setUserSetting } from '../../utils/settings/configSettings.js'
 import chalk from 'chalk'
 import {
   permissionModeTitle,
@@ -112,6 +113,7 @@ import type {
   CommandResultDisplay,
 } from '../../commands.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetGate.js'
 import {
   getPushReachability,
   restorePreferencesOnServer,
@@ -194,6 +196,45 @@ type SubMenu =
   | 'ChannelDowngrade'
   | 'Language'
   | 'EnableAutoUpdates'
+
+/**
+ * The global config with the /config keys that live in settings.json
+ * replaced by their merged settings values, where set.
+ */
+function getMergedGlobalConfig(): GlobalConfig {
+  const config = getGlobalConfig()
+  const settings = getInitialSettings()
+  return {
+    ...config,
+    theme: settings.theme ?? config.theme,
+    editorMode: settings.editorMode ?? config.editorMode,
+    verbose: settings.verbose ?? config.verbose,
+    preferredNotifChannel:
+      settings.preferredNotifChannel ?? config.preferredNotifChannel,
+    autoCompactEnabled:
+      settings.autoCompactEnabled ?? config.autoCompactEnabled,
+    autoScrollEnabled: settings.autoScrollEnabled ?? config.autoScrollEnabled,
+    fileCheckpointingEnabled:
+      settings.fileCheckpointingEnabled ?? config.fileCheckpointingEnabled,
+    showTurnDuration: settings.showTurnDuration ?? config.showTurnDuration,
+    showMessageTimestamps:
+      settings.showMessageTimestamps ?? config.showMessageTimestamps,
+    terminalProgressBarEnabled:
+      settings.terminalProgressBarEnabled ?? config.terminalProgressBarEnabled,
+    todoFeatureEnabled:
+      settings.todoFeatureEnabled ?? config.todoFeatureEnabled,
+    teammateMode: settings.teammateMode ?? config.teammateMode,
+    remoteControlAtStartup:
+      settings.remoteControlAtStartup ?? config.remoteControlAtStartup,
+    autoUploadSessions:
+      settings.autoUploadSessions ?? config.autoUploadSessions,
+    inputNeededNotifEnabled:
+      settings.inputNeededNotifEnabled ?? config.inputNeededNotifEnabled,
+    agentPushNotifEnabled:
+      settings.agentPushNotifEnabled ?? config.agentPushNotifEnabled,
+  }
+}
+
 export function Config({
   onClose,
   context,
@@ -205,8 +246,10 @@ export function Config({
   const insideModal = useIsInsideModal()
   const [, setTheme] = useTheme()
   const themeSetting = useThemeSetting()
-  const [globalConfig, setGlobalConfig] = useState(getGlobalConfig())
-  const initialConfig = useRef(getGlobalConfig())
+  const [globalConfig, setGlobalConfig] = useState(getMergedGlobalConfig)
+  const initialConfig = useRef(globalConfig)
+  // The stored global config as it was at mount, which Escape writes back
+  const initialGlobalConfig = useRef(getGlobalConfig())
   const [settingsData, setSettingsData] = useState(getInitialSettings())
   const initialSettingsData = useRef(getInitialSettings())
   const [currentOutputStyle, setCurrentOutputStyle] = useState<OutputStyle>(
@@ -300,9 +343,9 @@ export function Config({
   // Set on first user-visible change; gates revertChanges() on Escape so
   // opening-then-closing doesn't trigger redundant disk writes.
   const isDirty = useRef(false)
-  // inputNeededNotifEnabled / agentPushNotifEnabled values changed in this
-  // dialog; revertChanges keeps the current global value of any key not
-  // recorded here.
+  // inputNeededNotifEnabled / agentPushNotifEnabled user settings before this
+  // dialog first changed them; revertChanges leaves any key not recorded here
+  // alone.
   const pushNotifChangesRef = useRef<{
     inputNeededNotifEnabled?: boolean
     agentPushNotifEnabled?: boolean
@@ -311,7 +354,9 @@ export function Config({
     Object.keys(pushNotifChangesRef.current).length > 0
   useEffect(
     () =>
-      subscribeToPreferencesHydrated(() => setGlobalConfig(getGlobalConfig())),
+      subscribeToPreferencesHydrated(() =>
+        setGlobalConfig(getMergedGlobalConfig()),
+      ),
     [],
   )
   const [showThinkingWarning, setShowThinkingWarning] = useState(false)
@@ -381,9 +426,9 @@ export function Config({
   }
 
   function onChangeVerbose(value: boolean): void {
-    // Update the global config to persist the setting
-    saveGlobalConfig(current => ({ ...current, verbose: value }))
-    setGlobalConfig({ ...getGlobalConfig(), verbose: value })
+    // Update user settings to persist the setting
+    setUserSetting('verbose', value)
+    setGlobalConfig(current => ({ ...current, verbose: value }))
 
     // Update the app state for immediate UI feedback
     setAppState(prev => ({
@@ -408,8 +453,8 @@ export function Config({
       value: globalConfig.autoCompactEnabled,
       type: 'boolean' as const,
       onChange(autoCompactEnabled: boolean) {
-        saveGlobalConfig(current => ({ ...current, autoCompactEnabled }))
-        setGlobalConfig({ ...getGlobalConfig(), autoCompactEnabled })
+        setUserSetting('autoCompactEnabled', autoCompactEnabled)
+        setGlobalConfig(current => ({ ...current, autoCompactEnabled }))
         logEvent('tengu_auto_compact_setting_changed', {
           enabled: autoCompactEnabled,
         })
@@ -560,10 +605,10 @@ export function Config({
                   speculationEnabled: enabled,
                 }
               })
-              setGlobalConfig({
-                ...getGlobalConfig(),
+              setGlobalConfig(current => ({
+                ...current,
                 speculationEnabled: enabled,
-              })
+              }))
               logEvent('tengu_speculation_setting_changed', {
                 enabled,
               })
@@ -579,14 +624,11 @@ export function Config({
             value: globalConfig.fileCheckpointingEnabled,
             type: 'boolean' as const,
             onChange(enabled: boolean) {
-              saveGlobalConfig(current => ({
+              setUserSetting('fileCheckpointingEnabled', enabled)
+              setGlobalConfig(current => ({
                 ...current,
                 fileCheckpointingEnabled: enabled,
               }))
-              setGlobalConfig({
-                ...getGlobalConfig(),
-                fileCheckpointingEnabled: enabled,
-              })
               logEvent('tengu_file_history_snapshots_setting_changed', {
                 enabled: enabled,
               })
@@ -607,11 +649,11 @@ export function Config({
       value: globalConfig.terminalProgressBarEnabled,
       type: 'boolean' as const,
       onChange(terminalProgressBarEnabled: boolean) {
-        saveGlobalConfig(current => ({
+        setUserSetting('terminalProgressBarEnabled', terminalProgressBarEnabled)
+        setGlobalConfig(current => ({
           ...current,
           terminalProgressBarEnabled,
         }))
-        setGlobalConfig({ ...getGlobalConfig(), terminalProgressBarEnabled })
         logEvent('tengu_terminal_progress_bar_setting_changed', {
           enabled: terminalProgressBarEnabled,
         })
@@ -629,10 +671,10 @@ export function Config({
                 ...current,
                 showStatusInTerminalTab,
               }))
-              setGlobalConfig({
-                ...getGlobalConfig(),
+              setGlobalConfig(current => ({
+                ...current,
                 showStatusInTerminalTab,
-              })
+              }))
               logEvent('tengu_terminal_tab_status_setting_changed', {
                 enabled: showStatusInTerminalTab,
               })
@@ -646,8 +688,8 @@ export function Config({
       value: globalConfig.showTurnDuration,
       type: 'boolean' as const,
       onChange(showTurnDuration: boolean) {
-        saveGlobalConfig(current => ({ ...current, showTurnDuration }))
-        setGlobalConfig({ ...getGlobalConfig(), showTurnDuration })
+        setUserSetting('showTurnDuration', showTurnDuration)
+        setGlobalConfig(current => ({ ...current, showTurnDuration }))
         logEvent('tengu_show_turn_duration_setting_changed', {
           enabled: showTurnDuration,
         })
@@ -661,11 +703,11 @@ export function Config({
             value: globalConfig.showMessageTimestamps,
             type: 'boolean' as const,
             onChange(showMessageTimestamps: boolean) {
-              saveGlobalConfig(current => ({
+              setUserSetting('showMessageTimestamps', showMessageTimestamps)
+              setGlobalConfig(current => ({
                 ...current,
                 showMessageTimestamps,
               }))
-              setGlobalConfig({ ...getGlobalConfig(), showMessageTimestamps })
               setAppState(prev => ({ ...prev, showMessageTimestamps }))
               logEvent('tengu_show_message_timestamps_setting_changed', {
                 enabled: showMessageTimestamps,
@@ -775,7 +817,7 @@ export function Config({
       type: 'boolean' as const,
       onChange(respectGitignore: boolean) {
         saveGlobalConfig(current => ({ ...current, respectGitignore }))
-        setGlobalConfig({ ...getGlobalConfig(), respectGitignore })
+        setGlobalConfig(current => ({ ...current, respectGitignore }))
         logEvent('tengu_respect_gitignore_setting_changed', {
           enabled: respectGitignore,
         })
@@ -788,7 +830,7 @@ export function Config({
       type: 'boolean' as const,
       onChange(copyFullResponse: boolean) {
         saveGlobalConfig(current => ({ ...current, copyFullResponse }))
-        setGlobalConfig({ ...getGlobalConfig(), copyFullResponse })
+        setGlobalConfig(current => ({ ...current, copyFullResponse }))
         logEvent('tengu_config_changed', {
           setting:
             'copyFullResponse' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -809,7 +851,7 @@ export function Config({
             type: 'boolean' as const,
             onChange(copyOnSelect: boolean) {
               saveGlobalConfig(current => ({ ...current, copyOnSelect }))
-              setGlobalConfig({ ...getGlobalConfig(), copyOnSelect })
+              setGlobalConfig(current => ({ ...current, copyOnSelect }))
               logEvent('tengu_config_changed', {
                 setting:
                   'copyOnSelect' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -825,13 +867,37 @@ export function Config({
             value: globalConfig.autoScrollEnabled,
             type: 'boolean' as const,
             onChange(autoScrollEnabled: boolean) {
-              saveGlobalConfig(current => ({ ...current, autoScrollEnabled }))
-              setGlobalConfig({ ...getGlobalConfig(), autoScrollEnabled })
+              setUserSetting('autoScrollEnabled', autoScrollEnabled)
+              setGlobalConfig(current => ({ ...current, autoScrollEnabled }))
               logEvent('tengu_config_changed', {
                 setting:
                   'autoScrollEnabled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 value: String(
                   autoScrollEnabled,
+                ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+              })
+            },
+          },
+        ]
+      : []),
+    ...(isFgLeftArrowAgentsAvailable()
+      ? [
+          {
+            id: 'leftArrowOpensAgents',
+            label: `${LEFT_ARROW} opens agents`,
+            value: globalConfig.leftArrowOpensAgents ?? true,
+            type: 'boolean' as const,
+            onChange(leftArrowOpensAgents: boolean) {
+              saveGlobalConfig(current => ({
+                ...current,
+                leftArrowOpensAgents,
+              }))
+              setGlobalConfig({ ...getGlobalConfig(), leftArrowOpensAgents })
+              logEvent('tengu_config_changed', {
+                setting:
+                  'leftArrowOpensAgents' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                value: String(
+                  leftArrowOpensAgents,
                 ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
               })
             },
@@ -850,7 +916,10 @@ export function Config({
       : {
           id: 'autoUpdatesChannel',
           label: 'Auto-update channel',
-          value: settingsData?.autoUpdatesChannel ?? 'latest',
+          value:
+            settingsData?.autoUpdatesChannel === 'rc'
+              ? 'slow'
+              : (settingsData?.autoUpdatesChannel ?? 'latest'),
           type: 'managedEnum' as const,
           onChange() {
             // Handled via toggleSetting -> 'ChannelDowngrade'
@@ -881,14 +950,11 @@ export function Config({
       ],
       type: 'enum',
       onChange(notifChannel: GlobalConfig['preferredNotifChannel']) {
-        saveGlobalConfig(current => ({
+        setUserSetting('preferredNotifChannel', notifChannel)
+        setGlobalConfig(current => ({
           ...current,
           preferredNotifChannel: notifChannel,
         }))
-        setGlobalConfig({
-          ...getGlobalConfig(),
-          preferredNotifChannel: notifChannel,
-        })
       },
     },
     ...(feature('KAIROS') || feature('KAIROS_PUSH_NOTIFICATION')
@@ -906,16 +972,18 @@ export function Config({
                     onChange(inputNeededNotifEnabled: boolean) {
                       if (!('inputNeededNotifEnabled' in pushNotifChangesRef.current)) {
                         pushNotifChangesRef.current.inputNeededNotifEnabled =
-                          getGlobalConfig().inputNeededNotifEnabled
+                          getSettingsForSource(
+                            'userSettings',
+                          )?.inputNeededNotifEnabled
                       }
-                      saveGlobalConfig(current => ({
+                      setUserSetting(
+                        'inputNeededNotifEnabled',
+                        inputNeededNotifEnabled,
+                      )
+                      setGlobalConfig(current => ({
                         ...current,
                         inputNeededNotifEnabled,
                       }))
-                      setGlobalConfig({
-                        ...getGlobalConfig(),
-                        inputNeededNotifEnabled,
-                      })
                       syncPreferencesToServer()
                       logEvent('tengu_push_notif_pref_changed', {
                         key: 'inputNeededNotifEnabled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -933,16 +1001,13 @@ export function Config({
               onChange(agentPushNotifEnabled: boolean) {
                 if (!('agentPushNotifEnabled' in pushNotifChangesRef.current)) {
                   pushNotifChangesRef.current.agentPushNotifEnabled =
-                    getGlobalConfig().agentPushNotifEnabled
+                    getSettingsForSource('userSettings')?.agentPushNotifEnabled
                 }
-                saveGlobalConfig(current => ({
+                setUserSetting('agentPushNotifEnabled', agentPushNotifEnabled)
+                setGlobalConfig(current => ({
                   ...current,
                   agentPushNotifEnabled,
                 }))
-                setGlobalConfig({
-                  ...getGlobalConfig(),
-                  agentPushNotifEnabled,
-                })
                 syncPreferencesToServer()
                 logEvent('tengu_push_notif_pref_changed', {
                   key: 'agentPushNotifEnabled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1018,14 +1083,11 @@ export function Config({
       options: ['normal', 'vim'],
       type: 'enum',
       onChange(value: string) {
-        saveGlobalConfig(current => ({
+        setUserSetting('editorMode', value as GlobalConfig['editorMode'])
+        setGlobalConfig(current => ({
           ...current,
           editorMode: value as GlobalConfig['editorMode'],
         }))
-        setGlobalConfig({
-          ...getGlobalConfig(),
-          editorMode: value as GlobalConfig['editorMode'],
-        })
 
         logEvent('tengu_editor_mode_changed', {
           mode: value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1041,7 +1103,7 @@ export function Config({
       type: 'boolean' as const,
       onChange(externalEditorContext: boolean) {
         saveGlobalConfig(current => ({ ...current, externalEditorContext }))
-        setGlobalConfig({ ...getGlobalConfig(), externalEditorContext })
+        setGlobalConfig(current => ({ ...current, externalEditorContext }))
         logEvent('tengu_external_editor_context_changed', {
           enabled: externalEditorContext,
         })
@@ -1060,10 +1122,10 @@ export function Config({
             prStatusFooterEnabled: enabled,
           }
         })
-        setGlobalConfig({
-          ...getGlobalConfig(),
+        setGlobalConfig(current => ({
+          ...current,
           prStatusFooterEnabled: enabled,
-        })
+        }))
         logEvent('tengu_pr_status_footer_setting_changed', {
           enabled,
         })
@@ -1089,10 +1151,10 @@ export function Config({
                 ...current,
                 diffTool: diffTool as GlobalConfig['diffTool'],
               }))
-              setGlobalConfig({
-                ...getGlobalConfig(),
+              setGlobalConfig(current => ({
+                ...current,
                 diffTool: diffTool as GlobalConfig['diffTool'],
-              })
+              }))
 
               logEvent('tengu_diff_tool_changed', {
                 tool: diffTool as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1112,7 +1174,7 @@ export function Config({
             type: 'boolean' as const,
             onChange(autoConnectIde: boolean) {
               saveGlobalConfig(current => ({ ...current, autoConnectIde }))
-              setGlobalConfig({ ...getGlobalConfig(), autoConnectIde })
+              setGlobalConfig(current => ({ ...current, autoConnectIde }))
 
               logEvent('tengu_auto_connect_ide_changed', {
                 enabled: autoConnectIde,
@@ -1135,7 +1197,10 @@ export function Config({
                 ...current,
                 autoInstallIdeExtension,
               }))
-              setGlobalConfig({ ...getGlobalConfig(), autoInstallIdeExtension })
+              setGlobalConfig(current => ({
+                ...current,
+                autoInstallIdeExtension,
+              }))
 
               logEvent('tengu_auto_install_ide_extension_changed', {
                 enabled: autoInstallIdeExtension,
@@ -1156,10 +1221,10 @@ export function Config({
           ...current,
           claudeInChromeDefaultEnabled: enabled,
         }))
-        setGlobalConfig({
-          ...getGlobalConfig(),
+        setGlobalConfig(current => ({
+          ...current,
           claudeInChromeDefaultEnabled: enabled,
-        })
+        }))
         logEvent('tengu_claude_in_chrome_setting_changed', {
           enabled,
         })
@@ -1189,14 +1254,11 @@ export function Config({
                 }
                 // Clear CLI override and set new mode (pass mode to avoid race condition)
                 clearCliTeammateModeOverride(mode)
-                saveGlobalConfig(current => ({
+                setUserSetting('teammateMode', mode)
+                setGlobalConfig(current => ({
                   ...current,
                   teammateMode: mode,
                 }))
-                setGlobalConfig({
-                  ...getGlobalConfig(),
-                  teammateMode: mode,
-                })
                 logEvent('tengu_teammate_mode_changed', {
                   mode: mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 })
@@ -1228,7 +1290,8 @@ export function Config({
             type: 'enum' as const,
             onChange(selected: string) {
               if (selected === 'default') {
-                // Unset the config key so it falls back to the platform default
+                // Unset both keys so it falls back to the platform default
+                setUserSetting('remoteControlAtStartup', undefined)
                 saveGlobalConfig(current => {
                   if (current.remoteControlAtStartup === undefined)
                     return current
@@ -1236,20 +1299,17 @@ export function Config({
                   delete next.remoteControlAtStartup
                   return next
                 })
-                setGlobalConfig({
-                  ...getGlobalConfig(),
+                setGlobalConfig(current => ({
+                  ...current,
                   remoteControlAtStartup: undefined,
-                })
+                }))
               } else {
                 const enabled = selected === 'true'
-                saveGlobalConfig(current => {
-                  if (current.remoteControlAtStartup === enabled) return current
-                  return { ...current, remoteControlAtStartup: enabled }
-                })
-                setGlobalConfig({
-                  ...getGlobalConfig(),
+                setUserSetting('remoteControlAtStartup', enabled)
+                setGlobalConfig(current => ({
+                  ...current,
                   remoteControlAtStartup: enabled,
-                })
+                }))
               }
               // Sync to AppState so useReplBridge reacts immediately
               const resolved = getRemoteControlAtStartup()
@@ -1355,7 +1415,7 @@ export function Config({
                 }
                 return updated
               })
-              setGlobalConfig(getGlobalConfig())
+              setGlobalConfig(getMergedGlobalConfig())
             },
           },
         ]
@@ -1536,6 +1596,14 @@ export function Config({
       )
     }
     if (
+      globalConfig.leftArrowOpensAgents !==
+      initialConfig.current.leftArrowOpensAgents
+    ) {
+      formattedChanges.push(
+        `${(globalConfig.leftArrowOpensAgents ?? true) ? 'Enabled' : 'Disabled'} ${LEFT_ARROW} opens agents`,
+      )
+    }
+    if (
       globalConfig.terminalProgressBarEnabled !==
       initialConfig.current.terminalProgressBarEnabled
     ) {
@@ -1581,7 +1649,7 @@ export function Config({
       initialSettingsData.current?.autoUpdatesChannel
     ) {
       formattedChanges.push(
-        `Set auto-update channel to ${chalk.bold(settingsData?.autoUpdatesChannel ?? 'latest')}`,
+        `Set auto-update channel to ${chalk.bold(settingsData?.autoUpdatesChannel === 'rc' ? 'slow' : (settingsData?.autoUpdatesChannel ?? 'latest'))}`,
       )
     }
     if (formattedChanges.length > 0) {
@@ -1607,31 +1675,16 @@ export function Config({
   // applied to disk/AppState immediately on toggle, so "cancel" means
   // actively writing the old values back.
   const revertChanges = useCallback(() => {
-    // Theme: restores ThemeProvider React state. Must run before the global
-    // config overwrite since setTheme internally calls saveGlobalConfig with
-    // a partial update — we want the full snapshot to be the last write.
+    // Theme: restores ThemeProvider React state. Must run before the user
+    // settings restore since setTheme internally writes the theme to user
+    // settings — we want the snapshot to be the last write.
     if (themeSetting !== initialThemeSetting.current) {
       setTheme(initialThemeSetting.current)
     }
     // Global config: full overwrite from snapshot. saveGlobalConfig skips if
     // the returned ref equals current (test mode checks ref; prod writes to
     // disk but content is identical).
-    // inputNeededNotifEnabled / agentPushNotifEnabled keep their current
-    // values unless this dialog changed them (pushNotifChangesRef).
-    saveGlobalConfig(current => {
-      const pushNotifChanges = pushNotifChangesRef.current
-      return {
-        ...initialConfig.current,
-        inputNeededNotifEnabled:
-          'inputNeededNotifEnabled' in pushNotifChanges
-            ? pushNotifChanges.inputNeededNotifEnabled
-            : current.inputNeededNotifEnabled,
-        agentPushNotifEnabled:
-          'agentPushNotifEnabled' in pushNotifChanges
-            ? pushNotifChanges.agentPushNotifEnabled
-            : current.agentPushNotifEnabled,
-      }
-    })
+    saveGlobalConfig(() => initialGlobalConfig.current)
     // Settings files: restore each key Config may have touched. undefined
     // deletes the key (updateSettingsForSource customizer at settings.ts:368).
     const il = initialLocalSettings
@@ -1642,7 +1695,29 @@ export function Config({
       outputStyle: il?.outputStyle,
     })
     const iu = initialUserSettings
+    const pushNotifChanges = pushNotifChangesRef.current
     updateSettingsForSource('userSettings', {
+      theme: iu?.theme,
+      editorMode: iu?.editorMode,
+      verbose: iu?.verbose,
+      preferredNotifChannel: iu?.preferredNotifChannel,
+      autoCompactEnabled: iu?.autoCompactEnabled,
+      autoScrollEnabled: iu?.autoScrollEnabled,
+      fileCheckpointingEnabled: iu?.fileCheckpointingEnabled,
+      showTurnDuration: iu?.showTurnDuration,
+      showMessageTimestamps: iu?.showMessageTimestamps,
+      terminalProgressBarEnabled: iu?.terminalProgressBarEnabled,
+      todoFeatureEnabled: iu?.todoFeatureEnabled,
+      teammateMode: iu?.teammateMode,
+      remoteControlAtStartup: iu?.remoteControlAtStartup,
+      autoUploadSessions: iu?.autoUploadSessions,
+      // The push preferences are restored only when this dialog changed them
+      ...('inputNeededNotifEnabled' in pushNotifChanges && {
+        inputNeededNotifEnabled: pushNotifChanges.inputNeededNotifEnabled,
+      }),
+      ...('agentPushNotifEnabled' in pushNotifChanges && {
+        agentPushNotifEnabled: pushNotifChanges.agentPushNotifEnabled,
+      }),
       alwaysThinkingEnabled: iu?.alwaysThinkingEnabled,
       fastMode: iu?.fastMode,
       promptSuggestionEnabled: iu?.promptSuggestionEnabled,
@@ -2039,10 +2114,10 @@ export function Config({
                   ? current
                   : { ...current, teammateDefaultModel: model },
               )
-              setGlobalConfig({
-                ...getGlobalConfig(),
+              setGlobalConfig(current => ({
+                ...current,
                 teammateDefaultModel: model,
-              })
+              }))
               setChanges(prev => ({
                 ...prev,
                 teammateDefaultModel: teammateModelDisplayString(model),
@@ -2215,7 +2290,7 @@ export function Config({
                   ...current,
                   autoUpdates: true,
                 }))
-                setGlobalConfig({ ...getGlobalConfig(), autoUpdates: true })
+                setGlobalConfig(current => ({ ...current, autoUpdates: true }))
 
                 updateSettingsForSource('userSettings', {
                   autoUpdatesChannel: channel as 'latest' | 'stable',
