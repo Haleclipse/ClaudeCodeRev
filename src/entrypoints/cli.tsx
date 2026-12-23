@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
 import { getVersionSuffix } from '../utils/versionSuffix.js'
 
 // SECURITY: Prevent Windows from executing commands from the current directory
@@ -40,6 +41,29 @@ if (feature('ABLATION_BASELINE') && process.env.CLAUDE_CODE_ABLATION_BASELINE) {
     // eslint-disable-next-line custom-rules/no-top-level-side-effects, custom-rules/no-process-env-top-level
     process.env[k] ??= '1'
   }
+}
+
+/** Whether `claude agents` has nothing but debug flags after it. */
+function isOnlyDebugArgs(args: string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (
+      arg === '--debug' ||
+      arg === '-d' ||
+      arg === '--debug-to-stderr' ||
+      arg === '-d2e' ||
+      arg.startsWith('--debug=') ||
+      arg.startsWith('--debug-file=')
+    ) {
+      continue
+    }
+    if (arg === '--debug-file' && i + 1 < args.length) {
+      i++
+      continue
+    }
+    return false
+  }
+  return true
 }
 
 /**
@@ -123,6 +147,14 @@ async function main(): Promise<void> {
     return
   }
 
+  // Fast-path for `--bg-pty-host` (internal): the process holding a background
+  // session's terminal.
+  if (feature('BG_SESSIONS') && args[0] === '--bg-pty-host') {
+    const { runPtyHost } = await import('../daemon/ptyHost.js')
+    await runPtyHost(args.slice(1))
+    return
+  }
+
   // Fast-path for `claude remote-control` (also accepts legacy `claude remote` / `claude sync` / `claude bridge`):
   // serve local machine as bridge environment.
   // feature() must stay inline for build-time dead code elimination;
@@ -192,14 +224,15 @@ async function main(): Promise<void> {
     return
   }
 
-  // Fast-path for `claude logs|attach|kill|rm` and `--bg`/`--background`.
-  // Session management against the ~/.claude/sessions/ registry. Flag
-  // literals are inlined so bg.js only loads when actually dispatching.
+  // Fast-path for `claude logs|attach|kill|respawn|rm` and
+  // `--bg`/`--background`, gated on the agents fleet. Flag literals are inlined
+  // so bg.js only loads when actually dispatching.
   if (
     feature('BG_SESSIONS') &&
     (args[0] === 'logs' ||
       args[0] === 'attach' ||
       args[0] === 'kill' ||
+      args[0] === 'respawn' ||
       args[0] === 'rm' ||
       args.includes('--bg') ||
       args.includes('--background'))
@@ -207,6 +240,22 @@ async function main(): Promise<void> {
     profileCheckpoint('cli_bg_path')
     const { enableConfigs } = await import('../utils/config.js')
     enableConfigs()
+    const fleetGate = await import('../cli/fleetGate.js')
+    if (!fleetGate.isAgentsFleetEnabled()) {
+      const first = args[0]
+      const rejected =
+        first !== undefined &&
+        ['logs', 'attach', 'kill', 'respawn', 'rm'].includes(first)
+          ? first
+          : (args.find(
+              a =>
+                a === '--bg' ||
+                a === '--background' ||
+                a === '--routine' ||
+                a.startsWith('--routine='),
+            ) ?? '--bg')
+      return fleetGate.fleetGateRejected(rejected)
+    }
     const bg = await import('../cli/bg.js')
     switch (args[0]) {
       case 'logs':
@@ -218,13 +267,96 @@ async function main(): Promise<void> {
       case 'kill':
         await bg.killHandler(args[1])
         break
-      case 'rm':
-        await bg.rmHandler(args[1])
-        break
-      default:
+      case 'respawn':
+      case 'rm': {
+        const [
+          { initializeAnalyticsSink },
+          { initialize1PEventLogging, shutdown1PEventLogging },
+          { shutdownDatadog },
+          { sleep },
+        ] = await Promise.all([
+          import('../services/analytics/sink.js'),
+          import('../services/analytics/firstPartyEventLogger.js'),
+          import('../services/analytics/datadog.js'),
+          import('../utils/sleep.js'),
+        ])
+        initializeAnalyticsSink()
+        initialize1PEventLogging()
+        if (args[0] === 'respawn') await bg.respawnHandler(args[1])
+        else await bg.rmHandler(args[1])
+        await Promise.race([
+          Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
+          sleep(500, undefined, { unref: true }),
+        ]).catch(() => {})
+        return process.exit(process.exitCode ?? 0)
+      }
+      default: {
+        const [
+          { initializeAnalyticsSink },
+          { initialize1PEventLogging, shutdown1PEventLogging },
+          { shutdownDatadog },
+          { logEvent },
+          { sleep },
+        ] = await Promise.all([
+          import('../services/analytics/sink.js'),
+          import('../services/analytics/firstPartyEventLogger.js'),
+          import('../services/analytics/datadog.js'),
+          import('../services/analytics/index.js'),
+          import('../utils/sleep.js'),
+        ])
+        initializeAnalyticsSink()
+        initialize1PEventLogging()
+        logEvent('tengu_background', {
+          via_flag: true,
+          via: 'flag' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
         await bg.handleBgFlag(args)
+        await Promise.race([
+          Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
+          sleep(500, undefined, { unref: true }),
+        ]).catch(() => {})
+        process.exit(0)
+      }
     }
     return
+  }
+
+  // Fast-path for `claude agents`: the agents view instead of the CLI
+  if (
+    feature('BG_SESSIONS') &&
+    args[0] === 'agents' &&
+    isOnlyDebugArgs(args.slice(1)) &&
+    process.stdout.isTTY
+  ) {
+    const { enableConfigs } = await import('../utils/config.js')
+    enableConfigs()
+    const { isAgentsFleetEnabled } = await import('../cli/fleetGate.js')
+    if (isAgentsFleetEnabled()) {
+      const { initializeErrorLogSink } = await import('../utils/errorLogSink.js')
+      const { initializeAnalyticsSink } = await import(
+        '../services/analytics/sink.js'
+      )
+      const { initialize1PEventLogging } = await import(
+        '../services/analytics/firstPartyEventLogger.js'
+      )
+      const { setupGracefulShutdown, gracefulShutdown } = await import(
+        '../utils/gracefulShutdown.js'
+      )
+      const { setIsInteractive } = await import('../bootstrap/state.js')
+      initializeErrorLogSink()
+      initializeAnalyticsSink()
+      initialize1PEventLogging()
+      const { logEvent } = await import('../services/analytics/index.js')
+      logEvent('tengu_fleetview', {})
+      setIsInteractive(true)
+      setupGracefulShutdown()
+      const { mountFleetView } = await import('../screens/FleetView.js')
+      const { createRoot } = await import('../ink.js')
+      const root = await createRoot({ exitOnCtrlC: false })
+      await mountFleetView(root)
+      await gracefulShutdown(0, 'other', { suppressResumeHint: true })
+      return
+    }
   }
 
   // Fast-path for template job commands.
