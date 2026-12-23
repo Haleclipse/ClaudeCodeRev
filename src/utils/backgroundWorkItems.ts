@@ -2,8 +2,13 @@ import {
   getSessionCronTasks,
   type SessionCronTask,
 } from '../bootstrap/state.js'
+import type { AppState } from '../state/AppStateStore.js'
+import { getPillLabel } from '../tasks/pillLabel.js'
+import { type BackgroundTaskState, isBackgroundTask } from '../tasks/types.js'
+import { uniq } from './array.js'
 import { computeNextCronRun, cronToHuman, parseCronExpression } from './cron.js'
 import { formatDuration } from './format.js'
+import { plural } from './stringUtils.js'
 import { truncate } from './truncate.js'
 
 /** One line in the exit-time "Background work is running" dialog. */
@@ -39,4 +44,30 @@ function describeScheduledTask(task: SessionCronTask): string {
   if (!nextRun) return cronToHuman(task.cron)
   const remainingMs = Math.max(0, nextRun.getTime() - Date.now())
   return `Runs once in ${formatDuration(remainingMs, { mostSignificantOnly: true })}`
+}
+
+/**
+ * The background tasks (other than remote agents) and scheduled tasks of the
+ * session: how many, their types, and a one-line summary.
+ */
+export function summarizeBackgroundWork(tasks: AppState['tasks']): {
+  count: number
+  kinds: string[]
+  summary: string
+} {
+  const backgroundTasks = Object.values(tasks).filter(
+    (task): task is BackgroundTaskState =>
+      isBackgroundTask(task) && task.type !== 'remote_agent',
+  )
+  const scheduledTasks = collectBackgroundWorkItems()
+  const count = backgroundTasks.length + scheduledTasks.length
+  const kinds: string[] = uniq(backgroundTasks.map(task => task.type))
+  if (scheduledTasks.length > 0) kinds.push('session_cron')
+  const parts = [
+    getPillLabel(backgroundTasks),
+    scheduledTasks.length
+      ? `${scheduledTasks.length} ${plural(scheduledTasks.length, 'loop')}`
+      : '',
+  ]
+  return { count, kinds, summary: parts.filter(Boolean).join(', ') }
 }

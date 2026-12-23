@@ -105,6 +105,7 @@ import {
   getAllInProcessTeammateTasks,
 } from '../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
 import { hasRunningAgentTasks, hasRunningShellTasks } from '../Task.js'
+import { reportInflightWork } from '../jobs/inflightWork.js'
 import {
   isLocalAgentTask,
   queuePendingMessage,
@@ -471,7 +472,10 @@ import {
 import { useIDEIntegration } from '../hooks/useIDEIntegration.js'
 import exit from '../commands/exit/index.js'
 import { ExitFlow } from '../components/ExitFlow.js'
-import { collectBackgroundWorkItems } from '../utils/backgroundWorkItems.js'
+import {
+  collectBackgroundWorkItems,
+  summarizeBackgroundWork,
+} from '../utils/backgroundWorkItems.js'
 import { getCurrentWorktreeSession } from '../utils/worktree.js'
 import {
   popAllEditable,
@@ -1745,6 +1749,18 @@ export function REPL({
       void updateSessionActivity({ status: sessionActivityStatus, waitingFor })
     }
   }, [sessionActivityStatus, waitingFor])
+
+  // Report the session's background work whenever its size, its kinds or the
+  // command queue changes
+  const backgroundWork = summarizeBackgroundWork(tasks)
+  const queuedCommandCount = getCommandQueueLength()
+  useEffect(() => {
+    reportInflightWork({
+      tasks: backgroundWork.count,
+      queued: queuedCommandCount,
+      kinds: backgroundWork.kinds,
+    })
+  }, [backgroundWork.count, queuedCommandCount, backgroundWork.kinds.join(',')])
 
   // 3P default: off — OSC 21337 is ant-only while the spec stabilizes.
   // Gated so we can roll back if the sidebar indicator conflicts with

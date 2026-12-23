@@ -69,6 +69,7 @@ export const workerRecordSchema = lazySchema(() =>
     rendezvousSock: z.string(),
     ptySock: z.string().optional(),
     messagingSock: z.string().optional(),
+    cliVersion: z.string().optional(),
     startedAt: z.number(),
     attempt: z.number(),
     cwd: z.string(),
@@ -175,6 +176,11 @@ export const controlRequestSchema = lazySchema(() => {
       short,
       requestId: z.string(),
       allow: z.boolean(),
+    }),
+    z.object({
+      proto,
+      op: z.literal('respawn-stale'),
+      short,
     }),
   ])
 })
