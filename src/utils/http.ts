@@ -36,6 +36,33 @@ export function getUserAgent(): string {
   return `claude-cli/${MACRO.VERSION} (${process.env.USER_TYPE}, ${process.env.CLAUDE_CODE_ENTRYPOINT ?? 'cli'}${agentSdkVersion}${clientApp}${workloadSuffix})`
 }
 
+// anthropic-client-platform request header value for the entrypoint
+export function getClientPlatform(): string {
+  switch (process.env.CLAUDE_CODE_ENTRYPOINT) {
+    case 'claude-vscode':
+      return 'claude_code_vscode'
+    case 'remote':
+    case 'remote_desktop':
+    case 'remote_mobile':
+      return 'claude_code_remote'
+    case 'sdk-cli':
+    case 'sdk-ts':
+    case 'sdk-py':
+      return 'claude_code_sdk'
+    case 'mcp':
+      return 'claude_code_mcp'
+    case 'claude-code-github-action':
+      return 'claude_code_github_action'
+    case 'local-agent':
+      return 'claude_code_local_agent'
+    case 'claude_in_slack':
+      return 'claude_in_slack'
+    case 'cli':
+    default:
+      return 'claude_code_cli'
+  }
+}
+
 export function getMCPUserAgent(): string {
   const parts: string[] = []
   if (process.env.CLAUDE_CODE_ENTRYPOINT) {

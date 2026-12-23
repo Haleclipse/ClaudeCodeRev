@@ -7,6 +7,7 @@ import {
   onTerminalFocusChange,
 } from '../bootstrap/state.js'
 import { logForDebugging } from '../utils/debug.js'
+import { getClientPlatform } from '../utils/http.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
 
@@ -79,7 +80,7 @@ function sendPresencePulse(): void {
         headers: {
           ...target.getAuthHeaders(),
           'anthropic-version': '2023-06-01',
-          'anthropic-client-platform': 'claude_code_cli',
+          'anthropic-client-platform': getClientPlatform(),
         },
         timeout: PRESENCE_PULSE_MS,
         validateStatus: () => true,
