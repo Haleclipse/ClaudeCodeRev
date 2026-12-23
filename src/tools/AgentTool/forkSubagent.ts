@@ -7,16 +7,61 @@ import {
   FORK_DIRECTIVE_PREFIX,
 } from '../../constants/xml.js'
 import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import type {
   AssistantMessage,
   Message as MessageType,
 } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { createUserMessage } from '../../utils/messages.js'
 import type { BuiltInAgentDefinition } from './loadAgentsDir.js'
 
+const FORK_SUBAGENT_GATE = 'tengu_copper_fox'
+const FORK_SUBAGENT_ENV_VAR = 'CLAUDE_CODE_FORK_SUBAGENT'
+const FORK_SUBAGENT_SOURCE_EVENT = 'tengu_fork_subagent_enabled'
+
+type ForkSubagentSource = 'env' | 'gb_rollout' | 'disabled'
+
+/** Latched once the fork path is on, so the source event is logged once. */
+let latchedForkSubagentSource: ForkSubagentSource | null = null
+
+function resolveForkSubagentSource(): ForkSubagentSource {
+  if (isCoordinatorMode()) return 'disabled'
+  if (getIsNonInteractiveSession()) return 'disabled'
+  if (isEnvTruthy(process.env[FORK_SUBAGENT_ENV_VAR])) return 'env'
+  if (getFeatureValue_CACHED_MAY_BE_STALE(FORK_SUBAGENT_GATE, false)) {
+    return 'gb_rollout'
+  }
+  return 'disabled'
+}
+
+export function getForkSubagentSource(): ForkSubagentSource {
+  if (latchedForkSubagentSource !== null) return latchedForkSubagentSource
+  const source = resolveForkSubagentSource()
+  if (source !== 'disabled') {
+    latchedForkSubagentSource = source
+    logEvent(FORK_SUBAGENT_SOURCE_EVENT, {
+      source:
+        source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  }
+  return source
+}
+
+export function _resetForkSubagentSourceTelemetryForTesting(): void {
+  latchedForkSubagentSource = null
+}
+
 /**
  * Fork subagent feature gate.
+ *
+ * On when `CLAUDE_CODE_FORK_SUBAGENT` is truthy or the `tengu_copper_fox`
+ * rollout gate is set, in interactive sessions outside coordinator mode.
  *
  * When enabled:
  * - `subagent_type` becomes optional on the Agent tool schema
@@ -31,9 +76,7 @@ import type { BuiltInAgentDefinition } from './loadAgentsDir.js'
  */
 export function isForkSubagentEnabled(): boolean {
   if (feature('FORK_SUBAGENT')) {
-    if (isCoordinatorMode()) return false
-    if (getIsNonInteractiveSession()) return false
-    return true
+    return getForkSubagentSource() !== 'disabled'
   }
   return false
 }

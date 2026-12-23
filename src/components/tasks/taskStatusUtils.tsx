@@ -7,8 +7,8 @@ import type { TaskStatus } from 'src/Task.js'
 import type { InProcessTeammateTaskState } from 'src/tasks/InProcessTeammateTask/types.js'
 import { isPanelAgentTask } from 'src/tasks/LocalAgentTask/LocalAgentTask.js'
 import { isBackgroundTask, type TaskState } from 'src/tasks/types.js'
-import { isAntBuild } from 'src/types/antBuild.js'
 import type { DeepImmutable } from 'src/types/utils.js'
+import { isAgentPanelEnabled } from 'src/utils/agentPanelEnabled.js'
 import { summarizeRecentActivities } from 'src/utils/collapseReadSearch.js'
 
 /**
@@ -107,7 +107,7 @@ export function shouldHideTasksFooter(
   if (!showSpinnerTree) return false
   let hasVisibleTask = false
   for (const t of Object.values(tasks) as TaskState[]) {
-    if (!isBackgroundTask(t) || (isAntBuild() && isPanelAgentTask(t))) {
+    if (!isBackgroundTask(t) || (isAgentPanelEnabled() && isPanelAgentTask(t))) {
       continue
     }
     hasVisibleTask = true

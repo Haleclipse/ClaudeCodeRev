@@ -49,7 +49,7 @@ import { useHasSelection, useSelection } from '../../ink/hooks/use-selection.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { getPlatform } from '../../utils/platform.js'
 import { PrBadge } from '../PrBadge.js'
-import { isAntBuild } from '../../types/antBuild.js'
+import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 
 const MAX_VOICE_HINT_SHOWS = 3
 
@@ -230,7 +230,7 @@ function ModeIndicator({
     () =>
       count(
         Object.values(tasks),
-        t => isBackgroundTask(t) && !(isAntBuild() && isPanelAgentTask(t)),
+        t => isBackgroundTask(t) && !(isAgentPanelEnabled() && isPanelAgentTask(t)),
       ),
     [tasks],
   )
@@ -471,7 +471,7 @@ function ModeIndicator({
 
   // Add "↓ to manage tasks" hint when panel has visible rows
   const hasCoordinatorTasks =
-    isAntBuild() && getDisplayedAgentTasks(tasks, taskDecorations).length > 0
+    isAgentPanelEnabled() && getDisplayedAgentTasks(tasks, taskDecorations).length > 0
 
   // Tasks pill renders as a Box sibling (not a parts entry) so its
   // click-target Box isn't nested inside <Text wrap="truncate"> — the

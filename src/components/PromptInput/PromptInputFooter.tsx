@@ -11,9 +11,9 @@ import { Box, Text } from '../../ink.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import type { ToolPermissionContext } from '../../Tool.js'
-import { isAntBuild } from '../../types/antBuild.js'
 import type { Message } from '../../types/message.js'
 import type { PromptInputMode, VimMode } from '../../types/textInputTypes.js'
+import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { isUndercover } from '../../utils/undercover.js'
@@ -254,7 +254,7 @@ function PromptInputFooter({
           )}
         </Box>
       </Box>
-      {isAntBuild() && <CoordinatorTaskPanel />}
+      {isAgentPanelEnabled() && <CoordinatorTaskPanel />}
     </>
   )
 }

@@ -22,7 +22,7 @@ import {
   AGENT_COLORS,
   type AgentColorName,
 } from '../../tools/AgentTool/agentColorManager.js'
-import { isAntBuild } from '../../types/antBuild.js'
+import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import type { Theme } from '../../utils/theme.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { shouldHideTasksFooter } from './taskStatusUtils.js'
@@ -50,7 +50,7 @@ export function BackgroundTaskStatus({
   const runningTasks = useMemo(
     () =>
       (Object.values(tasks ?? {}) as TaskState[]).filter(
-        t => isBackgroundTask(t) && !(isAntBuild() && isPanelAgentTask(t)),
+        t => isBackgroundTask(t) && !(isAgentPanelEnabled() && isPanelAgentTask(t)),
       ),
     [tasks],
   )

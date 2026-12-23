@@ -24,7 +24,7 @@ import {
   type LocalAgentTaskState,
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { TaskStatus } from '../Task.js'
-import { isAntBuild } from '../types/antBuild.js'
+import { isAgentPanelEnabled } from '../utils/agentPanelEnabled.js'
 import { formatDuration, formatNumber } from '../utils/format.js'
 import { SUBAGENT_STATUS_LINE_COLUMN_RESERVE } from '../utils/subagentStatusLine.js'
 import { Byline } from './design-system/Byline.js'
@@ -255,7 +255,7 @@ export function useCoordinatorTaskCount(): number {
   const tasks = useAppState(s => s.tasks)
   const taskDecorations = useAppState(s => s.taskDecorations)
   return useMemo(() => {
-    if (!isAntBuild()) return 0
+    if (!isAgentPanelEnabled()) return 0
     const count = getDisplayedAgentTasks(tasks, taskDecorations).length
     return count > 0 ? count + 1 : 0
   }, [tasks, taskDecorations])

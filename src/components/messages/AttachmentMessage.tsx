@@ -10,7 +10,7 @@ import { BLACK_CIRCLE } from '../../constants/figures.js'
 import { Ansi, Box, Text } from '../../ink.js'
 import { isTinyMemoryEnabled } from '../../memdir/paths.js'
 import { useAppState } from '../../state/appStoreContext.js'
-import { isAntBuild } from '../../types/antBuild.js'
+import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { toInkColor } from '../../utils/ink.js'
 import { jsonParse } from '../../utils/slowOperations.js'
@@ -505,9 +505,9 @@ function TaskStatusMessage({
 }: {
   attachment: TaskStatusAttachment
 }): React.ReactNode {
-  // For ants, killed task status is shown in the CoordinatorTaskPanel.
+  // With the task panel on, killed task status is shown in the CoordinatorTaskPanel.
   // Don't render it again in the chat.
-  if (isAntBuild() && attachment.status === 'killed') {
+  if (isAgentPanelEnabled() && attachment.status === 'killed') {
     return null
   }
 
