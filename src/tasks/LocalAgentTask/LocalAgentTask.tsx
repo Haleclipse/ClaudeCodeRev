@@ -194,6 +194,27 @@ function getEvictAfter(
   return Date.now() + PANEL_GRACE_MS
 }
 
+/**
+ * Where an agent task stands: `running` (not terminal, or retained by the UI),
+ * `parked` (completed but still kept alive), `evicting` (its deadline not yet
+ * reached) or `gone`.
+ */
+export function getAgentTaskResidency(
+  task: LocalAgentTaskState,
+  now = Date.now(),
+): 'running' | 'parked' | 'evicting' | 'gone' {
+  if (!isTerminalTaskStatus(task.status) || task.retain) return 'running'
+  if (task.status === 'completed' && getKeepaliveReasons(task).size > 0) {
+    return 'parked'
+  }
+  if (task.evictAfter === undefined || task.evictAfter > now) return 'evicting'
+  return 'gone'
+}
+
+export function isParkedAgentTask(task: LocalAgentTaskState): boolean {
+  return getAgentTaskResidency(task) === 'parked'
+}
+
 // A queued message; origin and isMeta go onto the drained queued_command
 // attachment
 export type PendingAgentMessage = {

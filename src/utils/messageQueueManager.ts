@@ -13,6 +13,7 @@ import type {
   QueuedCommand,
   QueuePriority,
 } from '../types/textInputTypes.js'
+import { count } from './array.js'
 import type { PastedContent } from './config.js'
 import { extractTextContent } from './messages.js'
 import { objectGroupBy } from './objectGroupBy.js'
@@ -45,7 +46,7 @@ function logOperation(operation: QueueOperation, content?: string): void {
 // through this single queue. React components subscribe via
 // useSyncExternalStore (subscribeToCommandQueue / getCommandQueueSnapshot).
 // Non-React code (print.ts streaming loop) reads directly via
-// getCommandQueue() / getCommandQueueLength().
+// getCommandQueue() / getMainThreadQueueLength().
 //
 // Priority determines dequeue order: 'now' > 'next' > 'later'.
 // Within the same priority, commands are processed FIFO.
@@ -105,10 +106,10 @@ export function getCommandQueue(): QueuedCommand[] {
 }
 
 /**
- * Get the current queue length without copying.
+ * Number of queued commands for the main thread (those without an agentId).
  */
-export function getCommandQueueLength(): number {
-  return commandQueue.length
+export function getMainThreadQueueLength(): number {
+  return count(commandQueue, cmd => cmd.agentId === undefined)
 }
 
 /**
@@ -515,9 +516,6 @@ export function getPendingNotificationsSnapshot(): readonly QueuedCommand[] {
 
 /** @deprecated Use hasCommandsInQueue */
 export const hasPendingNotifications = hasCommandsInQueue
-
-/** @deprecated Use getCommandQueueLength */
-export const getPendingNotificationsCount = getCommandQueueLength
 
 /** @deprecated Use recheckCommandQueue */
 export const recheckPendingNotifications = recheckCommandQueue
