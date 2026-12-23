@@ -1,7 +1,15 @@
-import type { PluginError } from '../../types/plugin.js'
+import {
+  isPluginDependencyError,
+  type PluginError,
+} from '../../types/plugin.js'
+import { uniq } from '../array.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
-import { getEnabledPluginIdsForScope } from './dependencyResolver.js'
+import {
+  formatDependencyCountSuffix,
+  formatUnresolvedDependencySuffix,
+  getEnabledPluginIdsForScope,
+} from './dependencyResolver.js'
 import {
   getMarketplaceCacheOnly,
   getPluginById,
@@ -12,6 +20,8 @@ import {
   scopeToSettingSource,
 } from './pluginIdentifier.js'
 import { installResolvedPlugin } from './pluginInstallationHelpers.js'
+import { loadAllPluginsCacheOnly } from './pluginLoader.js'
+import { isSourceAllowedByPolicy } from './pluginPolicy.js'
 
 const INSTALL_SCOPE_ORDER = ['user', 'project', 'local'] as const
 
@@ -20,13 +30,19 @@ type InstallScope = (typeof INSTALL_SCOPE_ORDER)[number]
 /**
  * Install dependencies that loaded plugins report as not found.
  *
- * A dependency is installed only when its marketplace has been added, and a
- * cross-marketplace dependency additionally needs that marketplace listed in
- * the declaring marketplace's `allowCrossMarketplaceDependenciesOn`.
+ * A dependency is installed only when its marketplace has been added and
+ * policy does not block that marketplace's source; a cross-marketplace
+ * dependency additionally needs that marketplace listed in the declaring
+ * marketplace's `allowCrossMarketplaceDependenciesOn`. `marketplaceMissing`
+ * lists the unresolved ids that name no added marketplace.
  */
 export async function resolveMissingDependencies(
   errors: PluginError[],
-): Promise<{ installed: string[]; stillUnresolved: string[] }> {
+): Promise<{
+  installed: string[]
+  stillUnresolved: string[]
+  marketplaceMissing: string[]
+}> {
   // missing dependency -> plugins that declare it
   const dependents = new Map<string, Set<string>>()
   for (const error of errors) {
@@ -44,7 +60,7 @@ export async function resolveMissingDependencies(
     sources.add(error.source)
   }
   if (dependents.size === 0) {
-    return { installed: [], stillUnresolved: [] }
+    return { installed: [], stillUnresolved: [], marketplaceMissing: [] }
   }
 
   const knownMarketplaces = await loadKnownMarketplacesConfigSafe()
@@ -57,10 +73,19 @@ export async function resolveMissingDependencies(
   )
   const installed: string[] = []
   const stillUnresolved: string[] = []
+  const marketplaceMissing: string[] = []
 
   for (const [dependency, sources] of dependents) {
     const marketplace = parsePluginIdentifier(dependency).marketplace
     if (!marketplace || !knownMarketplaces[marketplace]) {
+      stillUnresolved.push(dependency)
+      marketplaceMissing.push(dependency)
+      continue
+    }
+    if (!isSourceAllowedByPolicy(knownMarketplaces[marketplace].source)) {
+      logForDebugging(
+        `resolveMissingDependencies: skipping "${dependency}" — marketplace "${marketplace}" is blocked by enterprise policy`,
+      )
       stillUnresolved.push(dependency)
       continue
     }
@@ -120,7 +145,39 @@ export async function resolveMissingDependencies(
       stillUnresolved.push(dependency)
     }
   }
-  return { installed, stillUnresolved }
+  return { installed, stillUnresolved, marketplaceMissing }
+}
+
+/** The dependency errors that loading reports for one plugin. */
+async function getDependencyErrorsForPlugin(pluginId: string) {
+  const { errors } = await loadAllPluginsCacheOnly()
+  return (
+    errors.filter(isPluginDependencyError) as Extract<
+      PluginError,
+      { dependency: string }
+    >[]
+  ).filter(error => error.source === pluginId)
+}
+
+/**
+ * Install whatever an already-installed plugin still misses. Returns null when
+ * the plugin has no dependency errors, otherwise the suffix describing what
+ * was installed and what stays unresolved.
+ */
+export async function installMissingDependenciesForPlugin(
+  pluginId: string,
+): Promise<{ suffix: string } | null> {
+  const errors = await getDependencyErrorsForPlugin(pluginId)
+  if (errors.length === 0) return null
+  const { installed, marketplaceMissing } =
+    await resolveMissingDependencies(errors)
+  const installedIds = new Set(installed)
+  const unresolved = uniq(errors.map(error => error.dependency)).filter(
+    id => !installedIds.has(id),
+  )
+  return {
+    suffix: `${formatDependencyCountSuffix(installed)}${formatUnresolvedDependencySuffix(unresolved, marketplaceMissing)}`,
+  }
 }
 
 /** First scope in which any of the dependents is enabled, else user. */

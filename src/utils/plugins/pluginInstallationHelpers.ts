@@ -17,7 +17,7 @@ import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.j
 import type { PluginDependencyConstraint } from '../../types/plugin.js'
 import { getCwd } from '../cwd.js'
 import { logForDebugging } from '../debug.js'
-import { toError } from '../errors.js'
+import { isFsInaccessible, toError } from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { logError } from '../log.js'
 import {
@@ -44,7 +44,11 @@ import {
   loadInstalledPluginsFromDisk,
 } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
-import { getMarketplaceCacheOnly, getPluginById } from './marketplaceManager.js'
+import {
+  getMarketplaceCacheOnly,
+  getPluginById,
+  loadKnownMarketplacesConfigSafe,
+} from './marketplaceManager.js'
 import { installPluginDependencies } from './pluginDependencies.js'
 import {
   isOfficialMarketplaceName,
@@ -57,7 +61,10 @@ import {
   getVersionedZipCachePath,
   loadAllPluginsCacheOnly,
 } from './pluginLoader.js'
-import { isPluginBlockedByPolicy } from './pluginPolicy.js'
+import {
+  isPluginBlockedByPolicy,
+  isSourceAllowedByPolicy,
+} from './pluginPolicy.js'
 import {
   calculatePluginVersion,
   getGitUrlForPluginSource,
@@ -66,6 +73,7 @@ import {
 } from './pluginVersioning.js'
 import {
   isLocalPluginSource,
+  type KnownMarketplacesFile,
   type PluginMarketplaceEntry,
   type PluginScope,
   type PluginSource,
@@ -359,6 +367,19 @@ export type InstallCoreResult =
     }
   | {
       ok: false
+      reason: 'marketplace-blocked-by-policy'
+      pluginName: string
+      marketplaceName: string
+    }
+  | {
+      ok: false
+      reason: 'dependency-marketplace-blocked-by-policy'
+      pluginName: string
+      blockedDependency: string
+      marketplaceName: string
+    }
+  | {
+      ok: false
       reason: 'range-conflict'
       dep: string
       ranges: string[]
@@ -398,6 +419,51 @@ export function formatResolutionError(
 }
 
 /**
+ * Whether the plugin is enabled and recorded as installed at this scope and
+ * project, and its install directory is still there.
+ */
+export async function isPluginInstalledOnDisk(
+  pluginId: string,
+  scope: 'user' | 'project' | 'local',
+): Promise<boolean> {
+  const settingSource = scopeToSettingSource(scope)
+  if (!getEnabledPluginIdsForScope(settingSource).has(pluginId)) return false
+  const projectPath = scope !== 'user' ? getCwd() : undefined
+  const install = loadInstalledPluginsFromDisk().plugins[pluginId]?.find(
+    entry => entry.scope === scope && entry.projectPath === projectPath,
+  )
+  if (!install) return false
+  try {
+    await getFsImplementation().stat(install.installPath)
+    return true
+  } catch (error) {
+    if (isFsInaccessible(error)) return false
+    throw error
+  }
+}
+
+/**
+ * The marketplace name in `pluginId` when that marketplace is registered and
+ * enterprise policy blocks its source; undefined otherwise.
+ */
+function getBlockedMarketplaceName(
+  pluginId: string,
+  knownMarketplaces: KnownMarketplacesFile,
+): string | undefined {
+  const marketplace = parsePluginIdentifier(pluginId).marketplace
+  const source = marketplace
+    ? knownMarketplaces[marketplace]?.source
+    : undefined
+  return source && !isSourceAllowedByPolicy(source) ? marketplace : undefined
+}
+
+type BlockedManifestDependency = {
+  ok: false
+  blockedDependency: string
+  blockedMarketplace?: string
+}
+
+/**
  * Resolves the dependencies a plugin's plugin.json declares that are not in
  * the install closure and either not enabled or listed in `forceInclude`. A
  * declared dependency that is not yet enabled and comes from a different
@@ -413,12 +479,19 @@ async function resolveManifestDependencies(params: {
   forceInclude: ReadonlySet<string>
   rootMarketplace: string | undefined
   allowedCrossMarketplaces: ReadonlySet<string>
+  knownMarketplaces: KnownMarketplacesFile
   depInfo: Map<
     string,
     { entry: PluginMarketplaceEntry; marketplaceInstallLocation: string }
   >
 }): Promise<
-  { ok: false; blockedDependency: string } | { ok: true; ids: string[] }
+  | BlockedManifestDependency
+  | {
+      ok: true
+      ids: string[]
+      blockedDependency?: undefined
+      blockedMarketplace?: undefined
+    }
 > {
   const ids: string[] = []
   for (const rawDep of params.rootManifestDeps ?? []) {
@@ -442,6 +515,13 @@ async function resolveManifestDependencies(params: {
       continue
     }
     if (isPluginBlockedByPolicy(dep)) return { ok: false, blockedDependency: dep }
+    const blockedMarketplace = getBlockedMarketplaceName(
+      dep,
+      params.knownMarketplaces,
+    )
+    if (blockedMarketplace) {
+      return { ok: false, blockedDependency: dep, blockedMarketplace }
+    }
     const info = await getPluginById(dep)
     if (!info) {
       logForDebugging(
@@ -500,6 +580,19 @@ export async function installResolvedPlugin({
   // are covered in one place.
   if (isPluginBlockedByPolicy(pluginId)) {
     return { ok: false, reason: 'blocked-by-policy', pluginName: entry.name }
+  }
+  const knownMarketplaces = await loadKnownMarketplacesConfigSafe()
+  const blockedMarketplace = getBlockedMarketplaceName(
+    pluginId,
+    knownMarketplaces,
+  )
+  if (blockedMarketplace) {
+    return {
+      ok: false,
+      reason: 'marketplace-blocked-by-policy',
+      pluginName: entry.name,
+      marketplaceName: blockedMarketplace,
+    }
   }
 
   // ── Resolve dependency closure ──
@@ -570,7 +663,10 @@ export async function installResolvedPlugin({
       if (constraint.version === undefined) continue
       const qualified = qualifyDependency(dep, plugin.source)
       if (Array.isArray(scopeEnabledPlugins?.[qualified])) continue
-      if (isPluginBlockedByPolicy(qualified)) {
+      if (
+        isPluginBlockedByPolicy(qualified) ||
+        getBlockedMarketplaceName(qualified, knownMarketplaces)
+      ) {
         logForDebugging(
           `installResolvedPlugin: ${qualified} version-unsatisfied but policy-blocked; not force-including`,
         )
@@ -606,16 +702,23 @@ export async function installResolvedPlugin({
   // closure could also be policy-blocked. Check before writing to settings
   // so a non-blocked plugin can't pull in a blocked dependency.
   for (const id of resolution.closure) {
-    if (
-      id !== pluginId &&
-      !alreadyEnabled.has(id) &&
-      isPluginBlockedByPolicy(id)
-    ) {
+    if (id === pluginId || alreadyEnabled.has(id)) continue
+    if (isPluginBlockedByPolicy(id)) {
       return {
         ok: false,
         reason: 'dependency-blocked-by-policy',
         pluginName: entry.name,
         blockedDependency: id,
+      }
+    }
+    const blockedBy = getBlockedMarketplaceName(id, knownMarketplaces)
+    if (blockedBy) {
+      return {
+        ok: false,
+        reason: 'dependency-marketplace-blocked-by-policy',
+        pluginName: entry.name,
+        blockedDependency: id,
+        marketplaceName: blockedBy,
       }
     }
   }
@@ -866,17 +969,25 @@ export async function installResolvedPlugin({
       forceInclude,
       rootMarketplace,
       allowedCrossMarketplaces,
+      knownMarketplaces,
       depInfo,
     })
     if (!manifestResolution.ok) {
       rollbackEnabledPlugins()
+      if (manifestResolution.blockedMarketplace) {
+        return {
+          ok: false,
+          reason: 'dependency-marketplace-blocked-by-policy',
+          pluginName: entry.name,
+          blockedDependency: manifestResolution.blockedDependency,
+          marketplaceName: manifestResolution.blockedMarketplace,
+        }
+      }
       return {
         ok: false,
         reason: 'dependency-blocked-by-policy',
         pluginName: entry.name,
-        blockedDependency: (
-          manifestResolution as { ok: false; blockedDependency: string }
-        ).blockedDependency,
+        blockedDependency: manifestResolution.blockedDependency,
       }
     }
     if (manifestResolution.ids.length > 0) {
@@ -1037,6 +1148,16 @@ export async function installPluginFromMarketplace({
           return {
             success: false,
             error: `Cannot install "${result.pluginName}": dependency "${result.blockedDependency}" is blocked by your organization's policy`,
+          }
+        case 'marketplace-blocked-by-policy':
+          return {
+            success: false,
+            error: `Cannot install "${result.pluginName}": marketplace "${result.marketplaceName}" is blocked by your organization's policy`,
+          }
+        case 'dependency-marketplace-blocked-by-policy':
+          return {
+            success: false,
+            error: `Cannot install "${result.pluginName}": dependency "${result.blockedDependency}" is from marketplace "${result.marketplaceName}", which is blocked by your organization's policy`,
           }
         case 'range-conflict': {
           const prefix = result.dep === pluginId ? 'Plugin' : 'Dependency'

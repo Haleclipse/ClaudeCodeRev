@@ -29,10 +29,12 @@ import {
   type PluginOperationResult,
 } from '../../services/plugins/pluginOperations.js'
 import { getPluginErrorMessage } from '../../types/plugin.js'
+import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
+import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
 import { getInstallCounts } from '../../utils/plugins/installCounts.js'
 import {
   isPluginInstalled,
@@ -52,6 +54,7 @@ import {
   saveMarketplaceToSettings,
 } from '../../utils/plugins/marketplaceManager.js'
 import { loadPluginMcpServers } from '../../utils/plugins/mcpPluginIntegration.js'
+import { resolveMissingDependencies } from '../../utils/plugins/missingDependencies.js'
 import { parseMarketplaceInput } from '../../utils/plugins/parseMarketplaceInput.js'
 import {
   parsePluginIdentifier,
@@ -552,10 +555,25 @@ export async function marketplaceAddHandler(
           sourceType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
 
+      // Plugins that were waiting on this marketplace can now get their
+      // dependencies installed
+      let installed: string[] = []
+      try {
+        installed = (
+          await resolveMissingDependencies((await loadAllPlugins()).errors)
+        ).installed
+      } catch (error) {
+        logForDebugging(
+          `marketplace add: dep auto-resolve skipped: ${errorMessage(error)}`,
+          { level: 'warn' },
+        )
+      }
+      const dependencySuffix = formatDependencyCountSuffix(installed)
+
       messages.push(
         alreadyMaterialized
-          ? `${figures.tick} Marketplace '${name}' already on disk — declared in ${scope} settings`
-          : `${figures.tick} Successfully added marketplace: ${name} (declared in ${scope} settings)`,
+          ? `${figures.tick} Marketplace '${name}' already on disk — declared in ${scope} settings${dependencySuffix}`
+          : `${figures.tick} Successfully added marketplace: ${name} (declared in ${scope} settings)${dependencySuffix}`,
       )
       return messages
     } catch (error) {

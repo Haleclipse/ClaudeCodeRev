@@ -43,6 +43,7 @@ import {
   loadKnownMarketplacesConfig,
   refreshMarketplace,
 } from '../../utils/plugins/marketplaceManager.js'
+import { installMissingDependenciesForPlugin } from '../../utils/plugins/missingDependencies.js'
 import { deletePluginDataDir } from '../../utils/plugins/pluginDirectories.js'
 import {
   parsePluginIdentifier,
@@ -51,6 +52,7 @@ import {
 import {
   formatResolutionError,
   installResolvedPlugin,
+  isPluginInstalledOnDisk,
 } from '../../utils/plugins/pluginInstallationHelpers.js'
 import {
   cachePlugin,
@@ -61,7 +63,10 @@ import {
   loadPluginManifest,
 } from '../../utils/plugins/pluginLoader.js'
 import { deletePluginOptions } from '../../utils/plugins/pluginOptionsStorage.js'
-import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
+import {
+  isPluginBlockedByPolicy,
+  isSourceAllowedByPolicy,
+} from '../../utils/plugins/pluginPolicy.js'
 import { getPluginEditableScopes } from '../../utils/plugins/pluginStartupCheck.js'
 import { calculatePluginVersion } from '../../utils/plugins/pluginVersioning.js'
 import type {
@@ -351,6 +356,7 @@ export async function installPluginOp(
   } else {
     const marketplaces = await loadKnownMarketplacesConfig()
     for (const [mktName, mktConfig] of Object.entries(marketplaces)) {
+      if (!isSourceAllowedByPolicy(mktConfig.source)) continue
       try {
         const marketplace = await getMarketplace(mktName)
         const pluginEntry = marketplace.plugins.find(p => p.name === pluginName)
@@ -379,6 +385,18 @@ export async function installPluginOp(
 
   const entry = foundPlugin
   const pluginId = `${entry.name}@${foundMarketplace}`
+
+  // Already installed at this scope: only fill in missing dependencies.
+  if (await isPluginInstalledOnDisk(pluginId, scope)) {
+    const backfill = await installMissingDependenciesForPlugin(pluginId)
+    return {
+      success: true,
+      message: `Plugin "${pluginId}" is already installed (scope: ${scope})${backfill?.suffix ?? ''}`,
+      pluginId,
+      pluginName: entry.name,
+      scope,
+    }
+  }
 
   const result = await installResolvedPlugin({
     pluginId,
@@ -414,6 +432,16 @@ export async function installPluginOp(
         return {
           success: false,
           message: `Plugin "${result.pluginName}" depends on "${result.blockedDependency}", which is blocked by your organization's policy`,
+        }
+      case 'marketplace-blocked-by-policy':
+        return {
+          success: false,
+          message: `Plugin "${result.pluginName}" is from marketplace "${result.marketplaceName}", which is blocked by your organization's policy`,
+        }
+      case 'dependency-marketplace-blocked-by-policy':
+        return {
+          success: false,
+          message: `Plugin "${result.pluginName}" depends on "${result.blockedDependency}" from marketplace "${result.marketplaceName}", which is blocked by your organization's policy`,
         }
       case 'range-conflict': {
         const prefix = result.dep === pluginId ? 'Plugin' : 'Dependency'
@@ -871,6 +899,14 @@ export async function updatePluginOp(
   if (marketplaceName) {
     const source = (await loadKnownMarketplacesConfig())[marketplaceName]
       ?.source
+    if (source && !isSourceAllowedByPolicy(source)) {
+      return {
+        success: false,
+        message: `Plugin "${pluginName}" is from marketplace "${marketplaceName}", which is blocked by your organization's policy`,
+        pluginId,
+        scope,
+      }
+    }
     if (
       source &&
       (source.source === 'github' ||

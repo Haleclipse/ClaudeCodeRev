@@ -33,6 +33,7 @@ import {
 import { resolveMissingDependencies } from './missingDependencies.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
 import { clearPluginCache, loadAllPluginsCacheOnly } from './pluginLoader.js'
+import { isSourceAllowedByPolicy } from './pluginPolicy.js'
 import { isMarketplaceAutoUpdate, type PluginScope } from './schemas.js'
 
 // Upper bound of the random delay before the background autoupdate starts
@@ -96,6 +97,7 @@ async function getAutoUpdateEnabledMarketplaces(): Promise<Set<string>> {
   const enabled = new Set<string>()
 
   for (const [name, entry] of Object.entries(config)) {
+    if (!isSourceAllowedByPolicy(entry.source)) continue
     // Settings-declared autoUpdate takes precedence over JSON state
     const declaredAutoUpdate = declared[name]?.autoUpdate
     const autoUpdate =

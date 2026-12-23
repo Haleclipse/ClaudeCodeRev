@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Annotation } from '../../components/design-system/Annotation.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Box, Text } from '../../ink.js'
 import {
@@ -35,6 +37,7 @@ import {
   getMarketplace,
   loadKnownMarketplacesConfig,
 } from '../../utils/plugins/marketplaceManager.js'
+import { installMissingDependenciesForPlugin } from '../../utils/plugins/missingDependencies.js'
 import { OFFICIAL_MARKETPLACE_NAME } from '../../utils/plugins/officialMarketplace.js'
 import { installPluginFromMarketplace } from '../../utils/plugins/pluginInstallationHelpers.js'
 import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
@@ -275,9 +278,18 @@ export function BrowseMarketplace({
             const globallyInstalled = isPluginGloballyInstalled(pluginId)
 
             if (globallyInstalled) {
-              setError(
-                `Plugin '${pluginId}' is already installed globally. Use '/plugin' to manage existing plugins.`,
-              )
+              const backfill =
+                await installMissingDependenciesForPlugin(pluginId)
+              if (backfill === null) {
+                setError(
+                  `Plugin '${pluginId}' is already installed globally. Use '/plugin' to manage existing plugins.`,
+                )
+              } else {
+                setResult(
+                  `Plugin "${pluginId}" is already installed${backfill.suffix}`,
+                )
+                await onInstallComplete()
+              }
             } else {
               // Navigate to the plugin details view
               setSelectedMarketplace(foundMarketplace)
@@ -308,7 +320,13 @@ export function BrowseMarketplace({
       }
     }
     void loadMarketplaceData()
-  }, [setError, targetMarketplace, targetPlugin])
+  }, [
+    setError,
+    setResult,
+    onInstallComplete,
+    targetMarketplace,
+    targetPlugin,
+  ])
 
   // Load plugins when a marketplace is selected
   useEffect(() => {
@@ -874,7 +892,7 @@ export function BrowseMarketplace({
         {/* Error message */}
         {installError && (
           <Box marginBottom={1}>
-            <Text color="error">Error: {installError}</Text>
+            <ErrorText error={installError} />
           </Box>
         )}
 
@@ -922,10 +940,9 @@ export function BrowseMarketplace({
         <Box marginBottom={1}>
           <Text bold>Install plugins</Text>
         </Box>
-        <Text dimColor>No new plugins available to install.</Text>
-        <Text dimColor>
-          All plugins from this marketplace are already installed.
-        </Text>
+        <EmptyState hint="All plugins from this marketplace are already installed.">
+          No new plugins available to install.
+        </EmptyState>
         <Box marginLeft={3}>
           <Text dimColor italic>
             <ConfigurableShortcutHint

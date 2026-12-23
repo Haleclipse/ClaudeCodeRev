@@ -19,6 +19,7 @@ import {
   getMarketplace,
   loadKnownMarketplacesConfig,
 } from './marketplaceManager.js'
+import { isSourceAllowedByPolicy } from './pluginPolicy.js'
 import {
   ALLOWED_OFFICIAL_MARKETPLACE_NAMES,
   type PluginMarketplaceEntry,
@@ -165,7 +166,8 @@ async function getLspPluginsFromMarketplaces(): Promise<
   try {
     const config = await loadKnownMarketplacesConfig()
 
-    for (const marketplaceName of Object.keys(config)) {
+    for (const [marketplaceName, knownMarketplace] of Object.entries(config)) {
+      if (!isSourceAllowedByPolicy(knownMarketplace.source)) continue
       try {
         const marketplace = await getMarketplace(marketplaceName)
         const isOfficial = isOfficialMarketplace(marketplaceName)

@@ -58,14 +58,7 @@ import { markPluginVersionOrphaned } from './cacheUtils.js'
 import { classifyFetchError, logPluginFetch } from './fetchTelemetry.js'
 import { GIT_NO_PROMPT_ENV } from './gitNonInteractive.js'
 import { removeAllPluginsForMarketplace } from './installedPluginsManager.js'
-import {
-  extractHostFromSource,
-  formatSourceForDisplay,
-  getHostPatternsFromAllowlist,
-  getStrictKnownMarketplaces,
-  isSourceAllowedByPolicy,
-  isSourceInBlocklist,
-} from './marketplaceHelpers.js'
+import { formatSourceForDisplay } from './marketplaceHelpers.js'
 import {
   OFFICIAL_MARKETPLACE_NAME,
   OFFICIAL_MARKETPLACE_SOURCE,
@@ -78,6 +71,13 @@ import {
 } from './pluginDirectories.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
 import { deletePluginOptions } from './pluginOptionsStorage.js'
+import {
+  extractHostFromSource,
+  getHostPatternsFromAllowlist,
+  getStrictKnownMarketplaces,
+  isSourceAllowedByPolicy,
+  isSourceInBlocklist,
+} from './pluginPolicy.js'
 import {
   isLocalMarketplaceSource,
   type KnownMarketplace,
@@ -535,6 +535,13 @@ export async function gitPull(
     : []
 
   if (ref) {
+    // A ref starting with "-" would be read by git as an option
+    if (ref.startsWith('-')) {
+      return {
+        code: 1,
+        stderr: `Invalid ref "${ref}": refs cannot start with "-"`,
+      }
+    }
     const fetchResult = await execFileNoThrowWithCwd(
       gitExe(),
       [...credentialArgs, 'fetch', 'origin', ref],
@@ -827,7 +834,7 @@ export async function gitClone(
     args.push('--branch', ref)
   }
 
-  args.push(gitUrl, targetPath)
+  args.push('--', gitUrl, targetPath)
 
   const timeoutMs = getPluginGitTimeoutMs()
   logForDebugging(
@@ -1401,17 +1408,18 @@ async function cacheMarketplaceFromUrl(
  * Generate a cache path for a marketplace source
  */
 function getCachePathForSource(source: MarketplaceSource): string {
-  const tempName =
+  const tempName = (
     source.source === 'github'
-      ? source.repo.replace('/', '-')
+      ? source.repo.replaceAll('/', '-')
       : source.source === 'npm'
-        ? source.package.replace('@', '').replace('/', '-')
+        ? source.package.replace('@', '').replaceAll('/', '-')
         : source.source === 'file'
           ? basename(source.path).replace('.json', '')
           : source.source === 'directory'
             ? basename(source.path)
             : 'temp_' + Date.now()
-  return tempName
+  ).replace(/[^a-zA-Z0-9\-_]/g, '-')
+  return tempName === '' ? 'temp_' + Date.now() : tempName
 }
 
 /**
@@ -1482,6 +1490,11 @@ async function loadAndCacheMarketplace(
   source: MarketplaceSource,
   onProgress?: MarketplaceProgressCallback,
 ): Promise<LoadedPluginMarketplace> {
+  if (!isSourceAllowedByPolicy(source)) {
+    throw new Error(
+      `Marketplace source '${formatSourceForDisplay(source)}' is blocked by enterprise policy.`,
+    )
+  }
   const fs = getFsImplementation()
   const cacheDir = getMarketplacesCacheDir()
 
@@ -2354,6 +2367,12 @@ export async function refreshAllMarketplaces(): Promise<void> {
     if (entry.source.source === 'settings') {
       continue
     }
+    if (!isSourceAllowedByPolicy(entry.source)) {
+      logForDebugging(
+        `Skipping policy-blocked marketplace '${name}' in bulk refresh`,
+      )
+      continue
+    }
     // inc-5046: same GCS intercept as refreshMarketplace() — bulk update
     // hits this path on `claude plugin marketplace update` (no name arg).
     if (name === OFFICIAL_MARKETPLACE_NAME) {
@@ -2449,6 +2468,12 @@ async function refreshMarketplaceUncoalesced(
   if (!entry) {
     throw new Error(
       `Marketplace '${name}' not found. Available marketplaces: ${Object.keys(config).join(', ')}`,
+    )
+  }
+
+  if (!isSourceAllowedByPolicy(entry.source)) {
+    throw new Error(
+      `Marketplace source '${formatSourceForDisplay(entry.source)}' is blocked by enterprise policy.`,
     )
   }
 

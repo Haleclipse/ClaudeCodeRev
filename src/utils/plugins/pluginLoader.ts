@@ -99,13 +99,7 @@ import {
 } from './gitNonInteractive.js'
 import { getInMemoryInstalledPlugins } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
-import {
-  formatSourceForDisplay,
-  getBlockedMarketplaces,
-  getStrictKnownMarketplaces,
-  isSourceAllowedByPolicy,
-  isSourceInBlocklist,
-} from './marketplaceHelpers.js'
+import { formatSourceForDisplay } from './marketplaceHelpers.js'
 import {
   getMarketplaceCacheOnly,
   getPluginByIdCacheOnly,
@@ -115,6 +109,12 @@ import { installPluginDependencies } from './pluginDependencies.js'
 import { getPluginSeedDirs, getPluginsDirectory } from './pluginDirectories.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
 import { validatePathWithinBase } from './pluginInstallationHelpers.js'
+import {
+  getBlockedMarketplaces,
+  getStrictKnownMarketplaces,
+  isSourceAllowedByPolicy,
+  isSourceInBlocklist,
+} from './pluginPolicy.js'
 import { PLUGIN_SETTINGS_KEYS } from './pluginSettingsKeys.js'
 import { calculatePluginVersion } from './pluginVersioning.js'
 import {

@@ -565,6 +565,30 @@ export function formatDependencyCountSuffix(installedDeps: string[]): string {
 }
 
 /**
+ * Format the " — N dependencies still unresolved: …" suffix for installs that
+ * left some dependencies out. `marketplaceMissing` are the ids whose
+ * marketplace is not added; they choose the hint that follows. Returns empty
+ * string when nothing is unresolved.
+ */
+export function formatUnresolvedDependencySuffix(
+  unresolved: string[],
+  marketplaceMissing: string[],
+): string {
+  if (unresolved.length === 0) return ''
+  const n = unresolved.length
+  const marketplace = marketplaceMissing
+    .map(id => parsePluginIdentifier(id).marketplace)
+    .find(name => name !== undefined)
+  const hint =
+    marketplace !== undefined
+      ? ` Is the "${marketplace}" marketplace added?`
+      : marketplaceMissing.length > 0
+        ? " Add the dependency's marketplace, then re-run install."
+        : ''
+  return ` — ${n} ${plural(n, 'dependency', 'dependencies')} still unresolved: ${unresolved.join(', ')}.${hint}`
+}
+
+/**
  * Format the "warning: required by X, Y" suffix for uninstall/disable
  * results. Em-dash style for CLI result messages (not the middot style
  * used in the notification UI). Returns empty string when no dependents.

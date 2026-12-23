@@ -17,7 +17,6 @@ import { isEnvTruthy } from '../envUtils.js'
 import { toError } from '../errors.js'
 import { logError } from '../log.js'
 import { checkGitAvailable, markGitUnavailable } from './gitAvailability.js'
-import { isSourceAllowedByPolicy } from './marketplaceHelpers.js'
 import {
   addMarketplaceSource,
   getMarketplacesCacheDir,
@@ -29,6 +28,7 @@ import {
   OFFICIAL_MARKETPLACE_SOURCE,
 } from './officialMarketplace.js'
 import { fetchOfficialMarketplaceFromGcs } from './officialMarketplaceGcs.js'
+import { isSourceAllowedByPolicy } from './pluginPolicy.js'
 
 /**
  * Reason why the official marketplace was not installed
