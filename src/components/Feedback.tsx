@@ -453,10 +453,9 @@ export function Feedback({
         title="Submit Feedback / Bug Report"
         onCancel={handleCancel}
         isCancelActive={step !== 'userInput' && !isFinished}
-        inputGuide={exitState =>
-          exitState.pending ? (
-            <Text>Press {exitState.keyName} again to exit</Text>
-          ) : step === 'userInput' ? (
+        hideInputGuide={step === 'submitting' || step === 'done'}
+        inputGuide={
+          step === 'userInput' ? (
             <Byline>
               <KeyboardShortcutHint chord="enter" action="continue" />
               <ConfigurableShortcutHint
