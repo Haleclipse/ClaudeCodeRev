@@ -293,6 +293,7 @@ import {
   commandBelongsToServer,
   filterToolsByServer,
 } from 'src/services/mcp/utils.js'
+import { setupCcdSessionMcp } from 'src/services/mcp/ccdSessionMcp.js'
 import { setupVscodeSdkMcp } from 'src/services/mcp/vscodeSdkMcp.js'
 import { getAllMcpConfigs } from 'src/services/mcp/config.js'
 import {
@@ -1701,6 +1702,7 @@ function runHeadlessStreaming(
 
       // Set up the special internal VSCode MCP server if necessary.
       setupVscodeSdkMcp(sdkClients)
+      setupCcdSessionMcp(sdkClients)
     }
   }
 
