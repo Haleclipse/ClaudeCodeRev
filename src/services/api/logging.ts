@@ -170,6 +170,7 @@ export function logAPIQuery({
   betas,
   permissionMode,
   querySource,
+  messageClientPlatform,
   queryTracking,
   thinkingType,
   effortValue,
@@ -182,6 +183,7 @@ export function logAPIQuery({
   betas?: string[]
   permissionMode?: PermissionMode
   querySource: string
+  messageClientPlatform?: string
   queryTracking?: QueryChainTracking
   thinkingType?: 'adaptive' | 'enabled' | 'disabled'
   effortValue?: EffortLevel | null
@@ -203,6 +205,10 @@ export function logAPIQuery({
       permissionMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     querySource:
       querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...(messageClientPlatform && {
+      messageClientPlatform:
+        messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     ...(queryTracking && {
       queryChainId:
         queryTracking.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -236,6 +242,7 @@ export function logAPIError({
   headers,
   queryTracking,
   querySource,
+  messageClientPlatform,
   llmSpan,
   fastMode,
   previousRequestId,
@@ -256,6 +263,7 @@ export function logAPIError({
   headers?: globalThis.Headers
   queryTracking?: QueryChainTracking
   querySource?: string
+  messageClientPlatform?: string
   /** The span from startLLMRequestSpan - pass this to correctly match responses to requests */
   llmSpan?: Span
   fastMode?: boolean
@@ -336,6 +344,10 @@ export function logAPIError({
       querySource:
         querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
+    ...(messageClientPlatform && {
+      messageClientPlatform:
+        messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     fastMode,
     ...(previousRequestId && {
       previousRequestId:
@@ -410,6 +422,7 @@ function logAPISuccess({
   costUSD,
   didFallBackToNonStreaming,
   querySource,
+  messageClientPlatform,
   gateway,
   queryTracking,
   permissionMode,
@@ -438,6 +451,7 @@ function logAPISuccess({
   costUSD: number
   didFallBackToNonStreaming: boolean
   querySource: string
+  messageClientPlatform?: string
   gateway?: KnownGateway
   queryTracking?: QueryChainTracking
   permissionMode?: PermissionMode
@@ -510,6 +524,10 @@ function logAPISuccess({
     isTTY: process.stdout.isTTY ?? false,
     querySource:
       querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...(messageClientPlatform && {
+      messageClientPlatform:
+        messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    }),
     ...(gateway && {
       gateway:
         gateway as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -588,6 +606,7 @@ export function logAPISuccessAndDuration({
   stopReason,
   didFallBackToNonStreaming,
   querySource,
+  messageClientPlatform,
   headers,
   costUSD,
   queryTracking,
@@ -618,6 +637,7 @@ export function logAPISuccessAndDuration({
   stopReason: BetaStopReason | null
   didFallBackToNonStreaming: boolean
   querySource: string
+  messageClientPlatform?: string
   headers?: globalThis.Headers
   costUSD: number
   queryTracking?: QueryChainTracking
@@ -704,6 +724,7 @@ export function logAPISuccessAndDuration({
     costUSD,
     didFallBackToNonStreaming,
     querySource,
+    messageClientPlatform,
     gateway,
     queryTracking,
     permissionMode,

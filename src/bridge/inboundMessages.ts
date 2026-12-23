@@ -8,8 +8,8 @@ import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import { detectImageFormatFromBase64 } from '../utils/imageFormat.js'
 
 /**
- * Process an inbound user message from the bridge, extracting content
- * and UUID for enqueueing. Supports both string content and
+ * Process an inbound user message from the bridge, extracting content,
+ * UUID and client platform for enqueueing. Supports both string content and
  * ContentBlockParam[] (e.g. messages containing images).
  *
  * Normalizes image blocks from bridge clients that may use camelCase
@@ -21,7 +21,11 @@ import { detectImageFormatFromBase64 } from '../utils/imageFormat.js'
 export function extractInboundMessageFields(
   msg: SDKMessage,
 ):
-  | { content: string | Array<ContentBlockParam>; uuid: UUID | undefined }
+  | {
+      content: string | Array<ContentBlockParam>
+      uuid: UUID | undefined
+      clientPlatform: string | undefined
+    }
   | undefined {
   if (msg.type !== 'user') return undefined
   const content = msg.message?.content
@@ -32,10 +36,15 @@ export function extractInboundMessageFields(
     'uuid' in msg && typeof msg.uuid === 'string'
       ? (msg.uuid as UUID)
       : undefined
+  const clientPlatform =
+    'client_platform' in msg && typeof msg.client_platform === 'string'
+      ? msg.client_platform
+      : undefined
 
   return {
     content: Array.isArray(content) ? normalizeImageBlocks(content) : content,
     uuid,
+    clientPlatform,
   }
 }
 

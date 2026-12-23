@@ -436,6 +436,10 @@ export async function* runToolUse(
       queryChainId: toolUseContext.queryTracking
         ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryDepth: toolUseContext.queryTracking?.depth,
+      ...(toolUseContext.options.messageClientPlatform && {
+        messageClientPlatform: toolUseContext.options
+          .messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(mcpServerType && {
         mcpServerType:
           mcpServerType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -812,6 +816,10 @@ async function checkPermissionsAndCallTool(
       queryChainId: toolUseContext.queryTracking
         ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryDepth: toolUseContext.queryTracking?.depth,
+      ...(toolUseContext.options.messageClientPlatform && {
+        messageClientPlatform: toolUseContext.options
+          .messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(mcpServerType && {
         mcpServerType:
           mcpServerType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -865,6 +873,10 @@ async function checkPermissionsAndCallTool(
       queryChainId: toolUseContext.queryTracking
         ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryDepth: toolUseContext.queryTracking?.depth,
+      ...(toolUseContext.options.messageClientPlatform && {
+        messageClientPlatform: toolUseContext.options
+          .messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(mcpServerType && {
         mcpServerType:
           mcpServerType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1242,6 +1254,10 @@ async function checkPermissionsAndCallTool(
       queryChainId: toolUseContext.queryTracking
         ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryDepth: toolUseContext.queryTracking?.depth,
+      ...(toolUseContext.options.messageClientPlatform && {
+        messageClientPlatform: toolUseContext.options
+          .messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(mcpServerType && {
         mcpServerType:
           mcpServerType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1647,6 +1663,10 @@ async function checkPermissionsAndCallTool(
       queryChainId: toolUseContext.queryTracking
         ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryDepth: toolUseContext.queryTracking?.depth,
+      ...(toolUseContext.options.messageClientPlatform && {
+        messageClientPlatform: toolUseContext.options
+          .messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      }),
       ...(mcpServerType && {
         mcpServerType:
           mcpServerType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1946,6 +1966,10 @@ async function checkPermissionsAndCallTool(
         queryChainId: toolUseContext.queryTracking
           ?.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         queryDepth: toolUseContext.queryTracking?.depth,
+        ...(toolUseContext.options.messageClientPlatform && {
+          messageClientPlatform: toolUseContext.options
+            .messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
         ...(mcpServerType && {
           mcpServerType:
             mcpServerType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

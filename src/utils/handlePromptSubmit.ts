@@ -83,6 +83,7 @@ type BaseExecutionParams = {
     input?: string,
     effort?: EffortValue,
     stopHookActive?: boolean,
+    clientPlatform?: string,
   ) => Promise<void>
   getAppState: () => AppState
   setAppState: (updater: (prev: AppState) => AppState) => void
@@ -598,6 +599,9 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
           const stopHookActive = commands.some(cmd => cmd.stopHookActive)
             ? true
             : undefined
+          const clientPlatform = commands.find(
+            cmd => cmd.clientPlatform,
+          )?.clientPlatform
           await onQuery(
             newMessages,
             abortController,
@@ -610,6 +614,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
             primaryInput,
             effort,
             stopHookActive,
+            clientPlatform,
           )
         } else {
           // Local slash commands that skip messages (e.g., /model, /theme).

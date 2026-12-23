@@ -711,6 +711,8 @@ export type Options = {
     clearedContent: Map<string, string>,
   ) => void
   querySource: QuerySource
+  /** `client_platform` of the user message being answered, for analytics */
+  messageClientPlatform?: string
   agents: AgentDefinition[]
   allowedAgentTypes?: string[]
   hasAppendSystemPrompt: boolean
@@ -1819,6 +1821,7 @@ async function* queryModel(
         betas: logBetas,
         permissionMode: permissionContext.mode,
         querySource: options.querySource,
+        messageClientPlatform: options.messageClientPlatform,
         queryTracking: options.queryTracking,
         thinkingType: logThinkingType,
         effortValue: logEffortValue,
@@ -3019,6 +3022,7 @@ async function* queryModel(
           didFallBackToNonStreaming,
           queryTracking: options.queryTracking,
           querySource: options.querySource,
+          messageClientPlatform: options.messageClientPlatform,
           llmSpan,
           fastMode: isFastModeRequest,
           previousRequestId,
@@ -3076,6 +3080,7 @@ async function* queryModel(
         didFallBackToNonStreaming,
         queryTracking: options.queryTracking,
         querySource: options.querySource,
+        messageClientPlatform: options.messageClientPlatform,
         llmSpan,
         fastMode: isFastModeRequest,
         previousRequestId,
@@ -3165,6 +3170,7 @@ async function* queryModel(
       ttftMs,
       didFallBackToNonStreaming,
       querySource: options.querySource,
+      messageClientPlatform: options.messageClientPlatform,
       headers: responseHeaders,
       costUSD,
       queryTracking: options.queryTracking,

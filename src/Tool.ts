@@ -216,6 +216,8 @@ export type ToolUseContext = {
     appendSubagentSystemPrompt?: string
     /** Override querySource for analytics tracking */
     querySource?: QuerySource
+    /** `client_platform` of the user message being answered, for analytics */
+    messageClientPlatform?: string
     /** Optional callback to get the latest tools (e.g., after MCP servers connect mid-query) */
     refreshTools?: () => Tools
   }

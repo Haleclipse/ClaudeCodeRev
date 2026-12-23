@@ -1362,6 +1362,12 @@ const SDKUserMessageContentSchema = lazySchema(() =>
     tool_use_result: z.unknown().optional(),
     priority: z.enum(['now', 'next', 'later']).optional(),
     origin: SDKMessageOriginSchema().optional(),
+    client_platform: z
+      .string()
+      .optional()
+      .describe(
+        '@internal The `anthropic-client-platform` value of the client that sent this message (e.g. `ios`, `android`, `web_claude_ai`, `desktop_app`). Injected server-side by CCR ingress from the request header.',
+      ),
     shouldQuery: z
       .boolean()
       .optional()

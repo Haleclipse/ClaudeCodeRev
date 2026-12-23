@@ -286,6 +286,7 @@ export class QueryEngine {
       stopHookActive?: boolean
       fileAttachments?: InboundAttachment[]
       origin?: MessageOrigin
+      clientPlatform?: string
     },
   ): AsyncGenerator<SDKMessage, void, unknown> {
     const {
@@ -468,6 +469,7 @@ export class QueryEngine {
         agentDefinitions: { activeAgents: agents, allAgents: [] },
         theme: resolveThemeSetting(getGlobalConfig().theme),
         maxBudgetUsd,
+        messageClientPlatform: options?.clientPlatform,
       },
       getAppState,
       setAppState,
@@ -778,6 +780,7 @@ export class QueryEngine {
         theme: resolveThemeSetting(getGlobalConfig().theme),
         agentDefinitions: { activeAgents: agents, allAgents: [] },
         maxBudgetUsd,
+        messageClientPlatform: options?.clientPlatform,
       },
       getAppState,
       setAppState,
@@ -1650,6 +1653,7 @@ export async function* ask({
   stopHookActive,
   fileAttachments,
   origin,
+  clientPlatform,
   cwd,
   tools,
   refreshTools,
@@ -1694,6 +1698,7 @@ export async function* ask({
   stopHookActive?: boolean
   fileAttachments?: InboundAttachment[]
   origin?: MessageOrigin
+  clientPlatform?: string
   cwd: string
   tools: Tools
   refreshTools?: () => Tools
@@ -1785,6 +1790,7 @@ export async function* ask({
       stopHookActive,
       fileAttachments,
       origin,
+      clientPlatform,
     })
   } finally {
     setReadFileCache(engine.getReadFileState())

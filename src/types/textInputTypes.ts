@@ -383,6 +383,11 @@ export type QueuedCommand = {
   agentId?: AgentId
   /** Set on asyncRewake task-notifications; passed through to the Stop hook input as stop_hook_active. */
   stopHookActive?: boolean
+  /**
+   * `client_platform` of the inbound user message this command came from.
+   * Carried into the query so API and tool telemetry can report it.
+   */
+  clientPlatform?: string
 }
 
 /**
