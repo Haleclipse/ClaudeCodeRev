@@ -2,7 +2,9 @@ import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import { isAbsolute, join, normalize, sep } from 'path'
 import {
+  getInitialMainLoopModel,
   getIsNonInteractiveSession,
+  getMainLoopModelOverride,
   getMemoryToggledOff,
   getProjectRoot,
 } from '../bootstrap/state.js'
@@ -19,15 +21,31 @@ import {
   getSettingsForSource,
 } from '../utils/settings/settings.js'
 
+/** Case-insensitive substring match of the model against any of the patterns */
+function matchesAnyPattern(model: string, patterns: string[]): boolean {
+  const lowerModel = model.toLowerCase()
+  for (const pattern of patterns) {
+    if (
+      typeof pattern === 'string' &&
+      pattern.length > 0 &&
+      lowerModel.includes(pattern.toLowerCase())
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Whether auto-memory features are enabled (memdir, agent memory, past session search).
  * Enabled by default. Priority chain (first defined wins):
  *   0. /toggle-memory turned it off for this session → OFF
  *   1. CLAUDE_CODE_DISABLE_AUTO_MEMORY env var (1/true → OFF, 0/false → ON)
- *   2. CLAUDE_CODE_SIMPLE (--bare) → OFF
- *   3. CCR without persistent storage → OFF (no CLAUDE_CODE_REMOTE_MEMORY_DIR)
- *   4. autoMemoryEnabled in settings.json (supports project-level opt-out)
- *   5. Default: enabled
+ *   2. The main model matches the tengu_sepia_cormorant list → OFF
+ *   3. CLAUDE_CODE_SIMPLE (--bare) → OFF
+ *   4. CCR without persistent storage → OFF (no CLAUDE_CODE_REMOTE_MEMORY_DIR)
+ *   5. autoMemoryEnabled in settings.json (supports project-level opt-out)
+ *   6. Default: enabled
  */
 export function isAutoMemoryEnabled(): boolean {
   if (getMemoryToggledOff()) {
@@ -39,6 +57,9 @@ export function isAutoMemoryEnabled(): boolean {
   }
   if (isEnvDefinedFalsy(envVal)) {
     return true
+  }
+  if (isAutoMemoryDisabledForModel()) {
+    return false
   }
   // --bare / SIMPLE: prompts.ts already drops the memory section from the
   // system prompt via its SIMPLE early-return; this gate stops the other half
@@ -57,6 +78,26 @@ export function isAutoMemoryEnabled(): boolean {
     return settings.autoMemoryEnabled
   }
   return true
+}
+
+/**
+ * Whether the main model (the session override, else the one chosen at
+ * startup) is named by the tengu_sepia_cormorant list.
+ */
+function isAutoMemoryDisabledForModel(): boolean {
+  const patterns = getFeatureValue_CACHED_MAY_BE_STALE<string[] | null>(
+    'tengu_sepia_cormorant',
+    null,
+  )
+  if (!Array.isArray(patterns) || patterns.length === 0) {
+    return false
+  }
+  const override = getMainLoopModelOverride()
+  const model = override !== undefined ? override : getInitialMainLoopModel()
+  if (typeof model !== 'string') {
+    return false
+  }
+  return matchesAnyPattern(model, patterns)
 }
 
 /**
