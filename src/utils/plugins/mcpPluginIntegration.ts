@@ -22,6 +22,7 @@ import {
 } from './mcpbHandler.js'
 import { getPluginDataDir } from './pluginDirectories.js'
 import {
+  fillOptionalUserConfigDefaults,
   getPluginStorageId,
   loadPluginOptions,
   substitutePluginVariables,
@@ -319,23 +320,6 @@ export function getUnconfiguredChannels(
 }
 
 /**
- * Look up saved user config for a server, if this server is declared as a
- * channel in the plugin's manifest. Returns undefined for non-channel servers
- * or channels without a userConfig schema — resolvePluginMcpEnvironment will
- * then skip ${user_config.X} substitution for that server.
- */
-function loadChannelUserConfig(
-  plugin: LoadedPlugin,
-  serverName: string,
-): UserConfigValues | undefined {
-  const channel = plugin.manifest.channels?.find(c => c.server === serverName)
-  if (!channel?.userConfig) {
-    return undefined
-  }
-  return loadMcpServerUserConfig(plugin.repository, serverName) ?? undefined
-}
-
-/**
  * Add plugin scope to MCP server configs
  * This adds a prefix to server names to avoid conflicts between plugins
  */
@@ -434,28 +418,33 @@ export async function extractMcpServersFromPlugins(
  * top-level manifest.userConfig values with the channel-specific per-server
  * config (assistant-mode channels). Channel-specific wins on collision so
  * plugins that declare the same key at both levels get the more specific value.
+ * Optional options the user left blank get their default (or "").
  *
- * Returns undefined when neither source has anything — resolvePluginMcpEnvironment
- * skips substituteUserConfigVariables in that case.
+ * Returns undefined when neither level declares a schema —
+ * resolvePluginMcpEnvironment skips substituteUserConfigVariables in that case.
  */
 function buildMcpUserConfig(
   plugin: LoadedPlugin,
   serverName: string,
 ): UserConfigValues | undefined {
-  // Gate on manifest.userConfig. loadPluginOptions always returns at least {}
-  // (it spreads two `?? {}` fallbacks), so without this guard topLevel is never
-  // undefined — the `!topLevel` check below is dead, we return {} for
-  // unconfigured plugins, and resolvePluginMcpEnvironment runs
-  // substituteUserConfigVariables against an empty map → throws on any
-  // ${user_config.X} ref. The manifest check also skips the unconditional
-  // keychain read (~50-100ms on macOS) for plugins that don't use options.
-  const topLevel = plugin.manifest.userConfig
+  const pluginSchema = plugin.manifest.userConfig
+  const channel = plugin.manifest.channels?.find(c => c.server === serverName)
+  const channelSchema = channel?.userConfig
+  // Without a schema at either level there is nothing to substitute. The
+  // checks also skip the unconditional keychain read (~50-100ms on macOS)
+  // for plugins that don't use options.
+  if (!pluginSchema && !channelSchema) return undefined
+
+  const topLevel = pluginSchema
     ? loadPluginOptions(getPluginStorageId(plugin))
     : undefined
-  const channelSpecific = loadChannelUserConfig(plugin, serverName)
-
-  if (!topLevel && !channelSpecific) return undefined
-  return { ...topLevel, ...channelSpecific }
+  const channelSpecific = channelSchema
+    ? (loadMcpServerUserConfig(plugin.repository, serverName) ?? undefined)
+    : undefined
+  return fillOptionalUserConfigDefaults(
+    { ...topLevel, ...channelSpecific },
+    { ...pluginSchema, ...channelSchema },
+  )
 }
 
 /**

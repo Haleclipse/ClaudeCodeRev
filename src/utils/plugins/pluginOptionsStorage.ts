@@ -309,6 +309,23 @@ export function getUnconfiguredOptions(
 }
 
 /**
+ * Configured values over a base that sets every option of `schema` to its
+ * default or the empty string, except those `required` without a default, so
+ * an optional option left blank still substitutes.
+ */
+export function fillOptionalUserConfigDefaults(
+  values: PluginOptionValues,
+  schema: PluginOptionSchema,
+): PluginOptionValues {
+  const defaults: PluginOptionValues = {}
+  for (const [key, field] of Object.entries(schema)) {
+    if (field.required && field.default === undefined) continue
+    defaults[key] = field.default ?? ''
+  }
+  return { ...defaults, ...values }
+}
+
+/**
  * Substitute ${CLAUDE_PLUGIN_ROOT} and ${CLAUDE_PLUGIN_DATA} with their paths.
  * On Windows, normalizes backslashes to forward slashes so shell commands
  * don't interpret them as escape characters.
