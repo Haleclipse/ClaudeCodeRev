@@ -19,7 +19,7 @@ import { applyColor } from '../ink/colorize.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../ink/events/paste-event.js'
 import type { Color } from '../ink/styles.js'
-import { Box, Text, useTerminalFocus, useTheme } from '../ink.js'
+import { Box, Text, useResolvedTheme, useTerminalFocus } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { LogOption, SerializedMessage } from '../types/logs.js'
@@ -33,7 +33,6 @@ import {
   isCustomTitleEnabled,
   saveCustomTitle,
 } from '../utils/sessionStorage.js'
-import { getTheme } from '../utils/theme.js'
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js'
 import { Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
@@ -210,8 +209,7 @@ export function LogSelector({
   const isTerminalFocused = useTerminalFocus()
   const isResumeWithRenameEnabled = isCustomTitleEnabled()
   const isDeepSearchEnabled = "external" === 'ant'
-  const [themeName] = useTheme()
-  const theme = getTheme(themeName)
+  const theme = useResolvedTheme()
   const highlightColor = useMemo(
     () => (text: string) => applyColor(text, theme.warning as Color),
     [theme.warning],
