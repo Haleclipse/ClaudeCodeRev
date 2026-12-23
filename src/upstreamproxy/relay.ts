@@ -26,7 +26,7 @@ import { textBefore } from '../utils/stringUtils.js'
 // blocked, so the WS upgrade must go through the same HTTP CONNECT proxy
 // everything else uses. undici's globalThis.WebSocket does not consult
 // the global dispatcher for the upgrade, so under Node we use the ws package
-// with an explicit agent (same pattern as SessionsWebSocket). Bun's native
+// with an explicit agent. Bun's native
 // WebSocket takes a proxy URL directly. Preloaded in startNodeRelay so
 // openTunnel stays synchronous and the CONNECT state machine doesn't race.
 type WSCtor = typeof import('ws').default

@@ -13,9 +13,9 @@ import {
   sendEventToRemoteSession,
 } from '../utils/teleport/api.js'
 import {
-  SessionsWebSocket,
-  type SessionsWebSocketCallbacks,
-} from './SessionsWebSocket.js'
+  SessionsV2Client,
+  type SessionsV2ClientCallbacks,
+} from './SessionsV2Client.js'
 
 /**
  * Type guard to check if a message is an SDKMessage (not a control message)
@@ -84,7 +84,7 @@ export type RemoteSessionCallbacks = {
   onConnected?: () => void
   /** Called when connection is lost and cannot be restored */
   onDisconnected?: () => void
-  /** Called on transient WS drop while reconnect backoff is in progress */
+  /** Called when the stream drops while reconnect backoff is in progress */
   onReconnecting?: () => void
   /** Called on error */
   onError?: (error: Error) => void
@@ -94,12 +94,12 @@ export type RemoteSessionCallbacks = {
  * Manages a remote CCR session.
  *
  * Coordinates:
- * - WebSocket subscription for receiving messages from CCR
+ * - SSE event stream for receiving messages from CCR
  * - HTTP POST for sending user messages to CCR
  * - Permission request/response flow
  */
 export class RemoteSessionManager {
-  private websocket: SessionsWebSocket | null = null
+  private client: SessionsV2Client | null = null
   private pendingPermissionRequests: Map<string, SDKControlPermissionRequest> =
     new Map()
   // Control requests we sent, awaiting their response
@@ -114,14 +114,14 @@ export class RemoteSessionManager {
   ) {}
 
   /**
-   * Connect to the remote session via WebSocket
+   * Connect to the remote session's event stream
    */
   connect(): void {
     logForDebugging(
       `[RemoteSessionManager] Connecting to session ${this.config.sessionId}`,
     )
 
-    const wsCallbacks: SessionsWebSocketCallbacks = {
+    const clientCallbacks: SessionsV2ClientCallbacks = {
       onMessage: message => this.handleMessage(message),
       onConnected: () => {
         logForDebugging('[RemoteSessionManager] Connected')
@@ -141,18 +141,18 @@ export class RemoteSessionManager {
       },
     }
 
-    this.websocket = new SessionsWebSocket(
+    this.client = new SessionsV2Client(
       this.config.sessionId,
       this.config.orgUuid,
       this.config.getAccessToken,
-      wsCallbacks,
+      clientCallbacks,
     )
 
-    void this.websocket.connect()
+    void this.client.connect()
   }
 
   /**
-   * Handle messages from WebSocket
+   * Handle messages from the event stream
    */
   private handleMessage(
     message:
@@ -231,7 +231,7 @@ export class RemoteSessionManager {
           error: `Unsupported control request subtype: ${inner.subtype}`,
         },
       }
-      this.websocket?.sendControlResponse(response)
+      this.client?.sendControlResponse(response)
     }
   }
 
@@ -300,14 +300,14 @@ export class RemoteSessionManager {
       `[RemoteSessionManager] Sending permission response: ${result.behavior}`,
     )
 
-    this.websocket?.sendControlResponse(response)
+    this.client?.sendControlResponse(response)
   }
 
   /**
    * Check if connected to the remote session
    */
   isConnected(): boolean {
-    return this.websocket?.isConnected() ?? false
+    return this.client?.isConnected() ?? false
   }
 
   /**
@@ -315,14 +315,14 @@ export class RemoteSessionManager {
    */
   cancelSession(): void {
     logForDebugging('[RemoteSessionManager] Sending interrupt signal')
-    this.websocket?.sendControlRequest({ subtype: 'interrupt' })
+    this.client?.sendControlRequest({ subtype: 'interrupt' })
   }
 
   /**
    * Send a control request and resolve with the payload of its response
    */
   sendControlRequest(request: SDKControlRequestInner): Promise<unknown> {
-    const requestId = this.websocket?.sendControlRequest(request)
+    const requestId = this.client?.sendControlRequest(request)
     if (requestId == null) {
       return Promise.reject(
         Error('[RemoteSessionManager] Cannot send: not connected'),
@@ -348,8 +348,8 @@ export class RemoteSessionManager {
    */
   disconnect(): void {
     logForDebugging('[RemoteSessionManager] Disconnecting')
-    this.websocket?.close()
-    this.websocket = null
+    this.client?.close()
+    this.client = null
     this.pendingPermissionRequests.clear()
     for (const pending of this.pendingControlRequests.values()) {
       pending.reject(Error('[RemoteSessionManager] Disconnected'))
@@ -358,12 +358,12 @@ export class RemoteSessionManager {
   }
 
   /**
-   * Force reconnect the WebSocket.
+   * Force reconnect the event stream.
    * Useful when the subscription becomes stale after container shutdown.
    */
   reconnect(): void {
-    logForDebugging('[RemoteSessionManager] Reconnecting WebSocket')
-    this.websocket?.reconnect()
+    logForDebugging('[RemoteSessionManager] Reconnecting SSE stream')
+    this.client?.reconnect()
   }
 }
 

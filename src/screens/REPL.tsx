@@ -2131,7 +2131,7 @@ export function REPL({
     [],
   )
 
-  // Remote session hook - manages WebSocket connection and message handling for --remote mode
+  // Remote session hook - manages the event stream and message handling for --remote mode
   const remoteSession = useRemoteSession({
     config: remoteSessionConfig,
     setMessages,

@@ -72,7 +72,7 @@ type UseRemoteSessionResult = {
  * Hook for managing a remote CCR session in the REPL.
  *
  * Handles:
- * - WebSocket connection to CCR
+ * - Event stream connection to CCR
  * - Converting SDK messages to REPL messages
  * - Sending user input to CCR via HTTP POST
  * - Permission request/response flow via existing ToolUseConfirm queue
@@ -104,7 +104,7 @@ export function useRemoteSession({
 
   // Event-sourced count of subagents running inside the remote daemon child.
   // The viewer's own AppState.tasks is empty — tasks live in a different
-  // process. task_started/task_notification reach us via the bridge WS.
+  // process. task_started/task_notification reach us via the event stream.
   const runningTaskIdsRef = useRef(new Set<string>())
   const writeTaskCount = useCallback(() => {
     const n = runningTaskIdsRef.current.size
@@ -132,7 +132,7 @@ export function useRemoteSession({
   // Track whether we've already updated the session title (for no-initial-prompt sessions)
   const hasUpdatedTitleRef = useRef(false)
 
-  // UUIDs of user messages we POSTed locally — the WS echoes them back and
+  // UUIDs of user messages we POSTed locally — the stream echoes them back and
   // we must filter them out when convertUserTextMessages is on, or the viewer
   // sees every typed message twice (once from local createUserMessage, once
   // from the echo). A single POST can echo MULTIPLE times with the same uuid:
@@ -145,7 +145,7 @@ export function useRemoteSession({
   // seeds the set from history UUIDs; only sendMessage populates it).
   const sentUUIDsRef = useRef(new BoundedUUIDSet(50))
 
-  // Keep a ref to tools so the WebSocket callback doesn't go stale
+  // Keep a ref to tools so the stream callback doesn't go stale
   const toolsRef = useRef(tools)
   useEffect(() => {
     toolsRef.current = tools
@@ -187,8 +187,8 @@ export function useRemoteSession({
         }
         logForDebugging(`[useRemoteSession] Received ${parts.join(' ')}`)
 
-        // Clear response timeout on any message received — including the WS
-        // echo of our own POST, which acts as a heartbeat. This must run
+        // Clear response timeout on any message received — including the
+        // stream echo of our own POST, which acts as a heartbeat. This must run
         // BEFORE the echo filter, or slow-to-stream agents (compaction, cold
         // start) spuriously trip the 60s unresponsive warning + reconnect.
         if (responseTimeoutRef.current) {
@@ -197,8 +197,8 @@ export function useRemoteSession({
         }
 
         // Echo filter: drop user messages we already added locally before POST.
-        // The server and/or worker round-trip our own send back on the WS with
-        // the same uuid we passed to sendEventToRemoteSession. DO NOT delete on
+        // The server and/or worker round-trip our own send back on the stream
+        // with the same uuid we passed to sendEventToRemoteSession. DO NOT delete on
         // match — the same uuid can echo more than once (server broadcast +
         // worker echo), and BoundedUUIDSet already caps growth via its ring.
         if (
@@ -427,7 +427,7 @@ export function useRemoteSession({
       onReconnecting: () => {
         logForDebugging('[useRemoteSession] Reconnecting')
         setConnStatus('reconnecting')
-        // WS gap = we may miss task_notification events. Clear rather than
+        // Stream gap = we may miss task_notification events. Clear rather than
         // drift high forever. Undercounts tasks that span the gap; accepted.
         runningTaskIdsRef.current.clear()
         writeTaskCount()
@@ -494,7 +494,7 @@ export function useRemoteSession({
 
       setIsLoading(true)
 
-      // Track locally-added message UUIDs so the WS echo can be filtered.
+      // Track locally-added message UUIDs so the stream echo can be filtered.
       // Must record BEFORE the POST to close the race where the echo arrives
       // before the POST promise resolves.
       if (opts?.uuid) sentUUIDsRef.current.add(opts.uuid)
@@ -560,7 +560,7 @@ export function useRemoteSession({
             )
             setMessages(prev => [...prev, warningMessage])
 
-            // Attempt to reconnect the WebSocket - the subscription may have become stale
+            // Attempt to reconnect the stream - the subscription may have become stale
             manager.reconnect()
           },
           timeoutMs,
