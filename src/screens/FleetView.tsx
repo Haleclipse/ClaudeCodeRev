@@ -1,0 +1,3837 @@
+// The `claude agents` view: background jobs by directory or state, with a
+// prompt that dispatches new ones and a peek panel that replies to them.
+import { randomUUID } from 'crypto'
+import figures from 'figures'
+import { createReadStream } from 'fs'
+import { stat } from 'fs/promises'
+import { isAbsolute, join } from 'path'
+import * as React from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react'
+import { createInterface } from 'readline'
+import { onExit } from 'signal-exit'
+import { fileURLToPath, pathToFileURL } from 'url'
+import { useInterval } from 'usehooks-ts'
+import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
+import { getSkillToolCommands } from '../commands.js'
+import { AutoUpdaterWrapper } from '../components/AutoUpdaterWrapper.js'
+import { Byline } from '../components/design-system/Byline.js'
+import { DiffStat } from '../components/design-system/DiffStat.js'
+import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
+import { Clawd } from '../components/LogoV2/Clawd.js'
+import {
+  getModeFromInput,
+  getValueFromInput,
+  isInputModeCharacter,
+  prependModeCharacterToInput,
+} from '../components/PromptInput/inputModes.js'
+import { PromptInputFooterSuggestions } from '../components/PromptInput/PromptInputFooterSuggestions.js'
+import { SearchBox } from '../components/SearchBox.js'
+import { getDefaultCharacters } from '../components/Spinner/utils.js'
+import { formatToolUseSummary } from '../components/tasks/RemoteSessionDetailDialog.js'
+import { BLACK_CIRCLE, BULLET_OPERATOR } from '../constants/figures.js'
+import { holdDaemonLease } from '../daemon/link.js'
+import {
+  expandPastedTextRefs,
+  formatPastedTextRef,
+  getPastedTextRefNumLines,
+} from '../history.js'
+import { useCopyOnSelect, useSelectionBgColor } from '../hooks/useCopyOnSelect.js'
+import { useDoublePress } from '../hooks/useDoublePress.js'
+import { useSearchInput } from '../hooks/useSearchInput.js'
+import { useTerminalSize } from '../hooks/useTerminalSize.js'
+import { AlternateScreen } from '../ink/components/AlternateScreen.js'
+import type { DOMElement } from '../ink/dom.js'
+import type { ClickEvent } from '../ink/events/click-event.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
+import type { WheelEvent } from '../ink/events/wheel-event.js'
+import ScrollBox, {
+  type ScrollBoxHandle,
+} from '../ink/components/ScrollBox.js'
+import { PasteEvent } from '../ink/events/paste-event.js'
+import { useAnimationFrame } from '../ink/hooks/use-animation-frame.js'
+import { useSelection } from '../ink/hooks/use-selection.js'
+import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
+import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
+import instances from '../ink/instances.js'
+import { clamp } from '../ink/layout/geometry.js'
+import { stringWidth } from '../ink/stringWidth.js'
+import {
+  enterAltScreenSequence,
+  leaveAltScreenSequence,
+} from '../ink/terminal.js'
+import { OSC, osc } from '../ink/termio/osc.js'
+import { Box, createRoot, Link, type Root, Text } from '../ink.js'
+import {
+  claimSpareSession,
+  discardSpareSession,
+  dispatchFleetViewJob,
+  FLEET_VIEW_DEFAULT_AGENT,
+  type FleetViewAgent,
+  getSpareSession,
+  listFleetViewAgents,
+  listSubRepos,
+  markSpareSessionReady,
+  prewarmSpareSession,
+  respawnJob,
+} from '../jobs/fleetViewDefaultAgent.js'
+import {
+  attachToJob,
+  deleteJob,
+  JOB_NOT_RUNNING_MESSAGE,
+  listLiveJobIds,
+  replyToJob,
+  stopJob,
+  withPendingReply,
+} from '../jobs/record.js'
+import {
+  createJobRecord,
+  failOrphanedJobs,
+  getJobDir,
+  isSettledJob,
+  jobOutcome,
+  type JobState,
+  listJobs,
+  readJobState,
+  renameJobForSession,
+  setJobPinned,
+  watchJobState,
+  writeJobOrder,
+  writeJobState,
+} from '../jobs/state.js'
+import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { type AppState, AppStateProvider } from '../state/AppState.js'
+import type { Theme } from '../utils/theme.js'
+import { count, uniq } from '../utils/array.js'
+import { openBrowser, openPath } from '../utils/browser.js'
+import { registerCleanup } from '../utils/cleanupRegistry.js'
+import {
+  removeFleetViewHeartbeat,
+  type SessionStatus,
+} from '../utils/concurrentSessions.js'
+import {
+  getGlobalConfig,
+  type PastedContent,
+  saveGlobalConfig,
+} from '../utils/config.js'
+import { getCwd } from '../utils/cwd.js'
+import { logForDebugging } from '../utils/debug.js'
+import { errorMessage } from '../utils/errors.js'
+import { formatDuration, formatRelativeTimeAgo } from '../utils/format.js'
+import { tailFile } from '../utils/fsOperations.js'
+import {
+  isFleetViewFullscreen,
+  isMouseTrackingEnabled,
+} from '../utils/fullscreen.js'
+import {
+  fetchPrDetailsSafe,
+  fetchPrStatusesBatch,
+  getPrStatusTone,
+  loadPrStatusCache,
+  type PrDetails,
+} from '../utils/ghPrStatus.js'
+import { findCanonicalGitRoot, findRepoRemoteSlug } from '../utils/git.js'
+import { PASTE_THRESHOLD } from '../utils/imagePaste.js'
+import { logError } from '../utils/log.js'
+import {
+  getLogoDisplayData,
+  truncatePath,
+} from '../utils/logoV2Utils.js'
+import {
+  getMainLoopModel,
+  renderModelSetting,
+} from '../utils/model/model.js'
+import { shortenHomePath } from '../utils/path.js'
+import { expandTilde } from '../utils/permissions/pathValidation.js'
+import { editPromptInEditor } from '../utils/promptEditor.js'
+import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
+import { getProjectDir } from '../utils/sessionStoragePortable.js'
+import { jsonParse } from '../utils/slowOperations.js'
+import { firstLineOf, plural, textBefore } from '../utils/stringUtils.js'
+import { truncateStartToWidth } from '../utils/truncate.js'
+import {
+  listAllLiveSessions,
+  sendControlToUdsSocket,
+} from '../utils/udsClient.js'
+
+type Activity =
+  | 'success'
+  | 'failure'
+  | 'stopped'
+  | 'flowing'
+  | 'slowing'
+  | 'stuck'
+
+export type Job = { id: string; state: JobState; activity: Activity }
+
+type Band = 'blocked' | 'completed' | 'active'
+
+type StateBucket = 'review' | 'blocked' | 'working' | 'done'
+
+type GroupMode = 'directory' | 'state'
+
+type PrStatuses = Map<string, PrDetails | null>
+
+type StatusSegment = { text: string; color: keyof Theme | undefined }
+
+type ChildRow = {
+  row: { id: string; href: string }
+  label: string
+  status: StatusSegment[]
+  diffStat?: { additions: number; deletions: number }
+  color?: keyof Theme
+  sortRank: number
+}
+
+type Suggestion = {
+  kind: 'agent' | 'repo' | 'skill' | 'routine'
+  name: string
+  description: string
+}
+
+type ParsedDispatch = {
+  template: FleetViewAgent
+  intent: string
+  matched: boolean
+  cwd?: string
+  routine?: string
+}
+
+type LoopKicks = { count: number; nextAt: number | null; mtimeMs: number }
+
+type FleetAction =
+  | { type: 'done' }
+  | {
+      type: 'open'
+      job: Job
+      query?: string
+      groupMode: GroupMode
+      jobs: Job[] | null
+      loopKicks: Map<string, LoopKicks>
+      statuses: Map<string, SessionStatus>
+      statusesTs: number
+      freshDispatch?: boolean
+    }
+
+const AGE_MIN_WIDTH = 3
+const MIN_DISPATCH_LENGTH = 4
+const ROW_PREFIX_WIDTH = 2
+
+/** Keys of `map` that are not in `keys` removed; `map` itself if none. */
+export function pruneMap<K, V>(map: Map<K, V>, keys: ReadonlySet<K>): Map<K, V> {
+  let pruned: Map<K, V> | undefined
+  for (const key of map.keys()) {
+    if (!keys.has(key)) (pruned ??= new Map(map)).delete(key)
+  }
+  return pruned ?? map
+}
+
+function jobAge(job: Job): string {
+  return formatDuration(Date.now() - Date.parse(job.state.createdAt), {
+    mostSignificantOnly: true,
+  })
+}
+
+/** "in X" before the next loop run, else the job's age. */
+function jobAgeLabel(job: Job, nextFireAt?: number | null): string {
+  if (nextFireAt != null && nextFireAt > Date.now()) {
+    return `in ${formatDuration(nextFireAt - Date.now(), { mostSignificantOnly: true })}`
+  }
+  return jobAge(job)
+}
+
+const CONTROL_CHARS_RE = /[\x00-\x08\x0E-\x1F\x7F-\x9F]/g
+
+/**
+ * The job's name, else the first words of its (redacted) intent, at most 25
+ * columns; without either, the template name.
+ */
+export function jobLabel(state: JobState, isCurrentSession = false): string {
+  if (state.name) {
+    return state.name.replace(CONTROL_CHARS_RE, '').replace(/\s+/g, ' ').trim()
+  }
+  const maxWidth = 25,
+    words = redactSecrets(state.intent)
+      .replace(CONTROL_CHARS_RE, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .filter(Boolean)
+  if (words.length === 0) {
+    if (isCurrentSession) return 'current session'
+    return state.template
+      .replace(CONTROL_CHARS_RE, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
+  const label =
+    words.length > 3 ? `${words.slice(0, 3).join(' ')}…` : words.join(' ')
+  if (stringWidth(label) <= maxWidth) return label
+  let cut = ''
+  let width = 0
+  for (const char of label) {
+    const charWidth = stringWidth(char)
+    if (width + charWidth > maxWidth - 1) break
+    cut += char
+    width += charWidth
+  }
+  return `${cut}…`
+}
+
+/**
+ * When a job gets its name, reveal it over the previous label a character at a
+ * time; returns the frame to draw while that runs.
+ */
+function useNameReveal(label: string, named: boolean) {
+  const previous = useRef({ label, hasName: named, fired: false })
+  const [reveal, setReveal] = useState<{ old: string; n: number } | null>(null)
+  useLayoutEffect(() => {
+    if (previous.current.fired || previous.current.hasName || !named) {
+      previous.current = {
+        label,
+        hasName: named,
+        fired: previous.current.fired,
+      }
+      return
+    }
+    const old = previous.current.label
+    previous.current = { label, hasName: true, fired: true }
+    const length = Math.max([...old].length, [...label].length)
+    if (length === 0) return
+    setReveal({ old, n: 1 })
+    let n = 1
+    const step = Math.max(16, Math.floor(360 / length)),
+      timer = setInterval(() => {
+        n = n + 1
+        if (n >= length) {
+          setReveal(null)
+          clearInterval(timer)
+        } else {
+          setReveal({ old, n })
+        }
+      }, step)
+    return () => {
+      clearInterval(timer)
+      setReveal(null)
+    }
+  }, [label, named])
+  if (!reveal) return null
+  const { old, n } = reveal
+  const oldChars = [...old]
+  const newChars = [...label]
+  const length = Math.max(oldChars.length, newChars.length)
+  const head = newChars.slice(0, Math.min(n, newChars.length)).join('')
+  let tail = ''
+  for (let i = n; i < length; i++) {
+    tail = tail + (i < oldChars.length ? oldChars[i] : ' ')
+  }
+  const pad = n > newChars.length ? ' '.repeat(n - newChars.length) : ''
+  const text = head + pad + tail
+  return { display: text, newLen: head.length }
+}
+
+function columnWidths(
+  jobs: Job[],
+  nextFireAt: (job: Job) => number | null | undefined,
+  originId?: string,
+) {
+  const age = Math.max(
+      AGE_MIN_WIDTH,
+      ...jobs.map(job => stringWidth(jobAgeLabel(job, nextFireAt(job)))),
+    ),
+    label = Math.min(
+      40,
+      Math.max(
+        12,
+        ...jobs.map(job =>
+          stringWidth(jobLabel(job.state, job.id === originId)),
+        ),
+      ),
+    )
+  return { age, label, prefix: ROW_PREFIX_WIDTH + label }
+}
+
+/**
+ * The outcome of a finished job (a default-agent job whose PRs are all merged
+ * counts as success), else how recently a running one was updated.
+ */
+export function deriveActivity(
+  state: JobState,
+  prStatuses?: PrStatuses,
+): Activity {
+  const outcome = jobOutcome(state.state)
+  if (outcome && state.tempo !== 'active') return outcome
+  if (
+    prStatuses &&
+    state.tempo !== 'active' &&
+    state.template === FLEET_VIEW_DEFAULT_AGENT.name &&
+    state.children?.length &&
+    state.children.every(
+      child => prStatuses.get(child.href)?.state === 'MERGED',
+    )
+  ) {
+    return 'success'
+  }
+  const factor = state.tempo === 'active' ? 1 : 5,
+    idleMs = Date.now() - Date.parse(state.updatedAt)
+  if (idleMs < factor * 3 * 60_000) return 'flowing'
+  if (idleMs < factor * 15 * 60_000) return 'slowing'
+  return 'stuck'
+}
+
+export function deriveBand(state: JobState): Band {
+  if (isSettledJob(state)) return 'completed'
+  if (state.tempo === 'blocked') return 'blocked'
+  return 'active'
+}
+
+const STATE_VIEW_ORDER: string[] = ['review', 'blocked', 'working', 'done']
+const STATE_VIEW_LABELS: Record<string, string> = {
+  review: 'Ready for review',
+  blocked: 'Blocked',
+  working: 'Working',
+  done: 'Done',
+}
+
+/** The group of a job in the state view. */
+export function stateBucket(
+  job: Job,
+  prStatuses?: PrStatuses,
+  status?: SessionStatus,
+): StateBucket {
+  if (status === 'busy') return 'working'
+  if (
+    job.state.children?.some(child => {
+      const details = prStatuses?.get(child.href)
+      return details?.state === 'OPEN' && getPrStatusTone(details) !== 'success'
+    })
+  ) {
+    return 'review'
+  }
+  if (
+    job.state.tempo === 'blocked' ||
+    job.activity === 'failure' ||
+    status === 'waiting'
+  ) {
+    return 'blocked'
+  }
+  if (job.activity === 'success' || job.activity === 'stopped') return 'done'
+  return 'working'
+}
+
+export function needsRespawn(state: JobState): boolean {
+  const outcome = jobOutcome(state.state)
+  return (
+    (outcome === 'failure' || outcome === 'stopped') && isSettledJob(state)
+  )
+}
+
+/**
+ * Split a filter query into its `a:` (template), `s:` (state), `o:` (output)
+ * and PR number parts; the other words are matched as text.
+ */
+export function parseQuery(query: string) {
+  let template: string | undefined
+  let state: string | undefined
+  let output: string | undefined
+  let pr: string | undefined
+  const text: string[] = []
+  for (const word of query.trim().split(/\s+/)) {
+    const lower = word.toLowerCase()
+    if (lower.startsWith('a:')) template = lower.slice(2) || undefined
+    else if (lower.startsWith('s:')) state = lower.slice(2) || undefined
+    else if (lower.startsWith('o:')) output = lower.slice(2)
+    else if (parsePrRef(word)) pr = parsePrRef(word)!
+    else text.push(word)
+  }
+  return { template, state, output, pr, text: text.join(' ').toLowerCase() }
+}
+
+/** The PR number of a single `#N` or `/pull/N` word. */
+export function parsePrRef(input: string): string | null {
+  const word = input.trim()
+  if (/\s/.test(word)) return null
+  return (
+    (/^#(\d+)$/.exec(word) ?? /\/pull\/(\d+)(?!\d)/.exec(word))?.[1] ?? null
+  )
+}
+
+export function jobMatchesPr(state: JobState, pr: string): boolean {
+  const pullRe = new RegExp(`/pull/${pr}(?!\\d)`)
+  return (
+    !!state.children?.some(
+      child => child.id === pr || pullRe.test(child.href),
+    ) || Object.values(state.output ?? {}).some(value => pullRe.test(value))
+  )
+}
+
+/**
+ * Turn the prompt into a dispatch: `@name` picks an agent, routine or
+ * repository; a leading agent name picks that agent; otherwise the default
+ * agent. Returns null for a filter query.
+ */
+export function parseDispatch(
+  input: string,
+  agents: FleetViewAgent[],
+  repos: Record<string, string> = {},
+  routines: Suggestion[] = [],
+): ParsedDispatch | null {
+  const text = input.trim()
+  const lower = text.toLowerCase()
+  if (
+    lower.startsWith('a:') ||
+    lower.startsWith('s:') ||
+    lower.startsWith('o:')
+  ) {
+    return null
+  }
+  let agent: FleetViewAgent | undefined,
+    cwd: string | undefined,
+    routine: string | undefined
+  const repoNames = Object.keys(repos),
+    rest = text
+      .replace(/(?:^|\s)@(\S+)/g, (match, name: string) => {
+        const mention = name.toLowerCase(),
+          namedAgent = agents.find(a => a.name.toLowerCase() === mention)
+        if (namedAgent) return (agent ??= namedAgent), ''
+        const namedRoutine = routines.find(
+          r => r.name.toLowerCase() === mention,
+        )
+        if (namedRoutine) return (routine ??= namedRoutine.name), ''
+        const repo = repoNames.find(r => r.toLowerCase() === mention)
+        if (repo) return (cwd ??= repos[repo]), ''
+        return match
+      })
+      .trim(),
+    space = rest.search(/\s/),
+    firstWord = (space < 0 ? rest : rest.slice(0, space)).toLowerCase(),
+    leading = agent
+      ? undefined
+      : agents.find(a => a.name.toLowerCase() === firstWord)
+  if (leading) {
+    return {
+      template: leading,
+      intent: space < 0 ? '' : rest.slice(space + 1).trim(),
+      matched: true,
+      cwd,
+      routine,
+    }
+  }
+  if (agent) {
+    return { template: agent, intent: rest, matched: true, cwd, routine }
+  }
+  return {
+    template: FLEET_VIEW_DEFAULT_AGENT,
+    intent: rest,
+    matched: false,
+    cwd,
+    routine,
+  }
+}
+
+function logAgentAction(
+  action: string,
+  state: JobState,
+  extra?: Record<string, unknown>,
+): void {
+  logEvent('tengu_bg_agent_action', {
+    action:
+      action as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    jobSessionId:
+      state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    agent:
+      state.template as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    jobState:
+      state.state as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    tempo:
+      state.tempo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...extra,
+  })
+}
+
+type RowAction = {
+  key: 'enter' | 'x'
+  label: 'attach' | 'stop' | 'delete'
+  bands: Band[]
+  run: (job: Job) => void | Promise<void>
+}
+
+/**
+ * The row actions: attach, stop (marked stopped at once) and delete.
+ * `updateJobs` returns an undo for the removal of `removedId`.
+ */
+function rowActions(
+  open: (job: Job) => void,
+  refresh: () => void,
+  follow: (id: string) => void,
+  updateJobs: (
+    update: (jobs: Job[]) => Job[],
+    removedId?: string,
+  ) => (() => void) | undefined,
+): RowAction[] {
+  return [
+    {
+      key: 'enter',
+      label: 'attach',
+      bands: ['blocked', 'completed', 'active'],
+      run: open,
+    },
+    {
+      key: 'x',
+      label: 'stop',
+      bands: ['active', 'blocked'],
+      run: async job => {
+        follow(job.id)
+        const now = new Date().toISOString()
+        updateJobs(jobs =>
+          jobs.map(other =>
+            other.id === job.id
+              ? {
+                  ...other,
+                  state: {
+                    ...other.state,
+                    state: 'stopped',
+                    detail: 'stopped',
+                    tempo: 'idle' as const,
+                    updatedAt: now,
+                    firstTerminalAt: other.state.firstTerminalAt ?? now,
+                  },
+                  activity: 'stopped' as const,
+                }
+              : other,
+          ),
+        )
+        await stopJob(job.id, job.state)
+        const dir = getJobDir(job.id),
+          state = await readJobState(dir)
+        if (state && !isSettledJob(state)) {
+          await writeJobState(dir, {
+            ...state,
+            state: 'stopped',
+            detail: 'stopped',
+            tempo: 'idle',
+            updatedAt: now,
+            firstTerminalAt: state.firstTerminalAt ?? now,
+          })
+        }
+        refresh()
+      },
+    },
+    {
+      key: 'x',
+      label: 'delete',
+      bands: ['completed'],
+      run: async job => {
+        logEvent('tengu_bg_agent_action', {
+          action:
+            'delete' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        const restore = updateJobs(
+          jobs => jobs.filter(other => other.id !== job.id),
+          job.id,
+        )
+        try {
+          await deleteJob(job.id)
+        } finally {
+          restore?.()
+        }
+        refresh()
+      },
+    },
+  ]
+}
+
+// Kept across remounts (after attaching) so the list renders at once
+let lastJobs: Job[] | null = null
+let lastLoopKicks = new Map<string, LoopKicks>()
+
+/** Seed the job list for the first mount. */
+export function seedLastJobs(jobs: { id: string; state: JobState }[]): void {
+  lastJobs = sortJobs(
+    jobs.map(job => ({ ...job, activity: deriveActivity(job.state) })),
+  )
+}
+
+let lastStatuses = new Map<string, SessionStatus>()
+let lastStatusesAt = 0
+let hasRemounted = false
+const repoCache = new Map<string, Record<string, string>>()
+const agentCache = new Map<string, FleetViewAgent[]>()
+const skillCache = new Map<string, Suggestion[]>()
+const routineCache = new Map<string, Suggestion[]>()
+
+export function _resetRemountCachesForTesting(): void {
+  repoCache.clear()
+  agentCache.clear()
+  skillCache.clear()
+  routineCache.clear()
+}
+
+function timeSince(iso: string): string {
+  return formatDuration(Date.now() - Date.parse(iso), {
+    mostSignificantOnly: true,
+  })
+}
+
+function spinnerChars(): string[] {
+  return getDefaultCharacters()
+}
+
+function spinnerFrames(): string[] {
+  const chars = spinnerChars()
+  return [...chars, ...[...chars].reverse()]
+}
+
+function idleGlyph(): string {
+  return spinnerChars()[4]!
+}
+
+function loopGlyph(): string {
+  return spinnerChars()[1]!
+}
+
+export function glyphColor(
+  state: { tempo?: string },
+  activity: Activity | null | undefined,
+  status: SessionStatus | undefined,
+): { color: keyof Theme | undefined; dim: boolean } {
+  if (
+    activity === 'success' ||
+    activity === 'failure' ||
+    activity === 'stopped'
+  ) {
+    return { color: outcomeColor(activity), dim: false }
+  }
+  if (status === 'busy') return { color: undefined, dim: false }
+  if (state.tempo === 'blocked' || status === 'waiting') {
+    return { color: 'error', dim: false }
+  }
+  return { color: undefined, dim: true }
+}
+
+function outcomeColor(
+  outcome: 'success' | 'failure' | 'stopped',
+): keyof Theme {
+  switch (outcome) {
+    case 'success':
+      return 'success'
+    case 'failure':
+    case 'stopped':
+      return 'inactive'
+  }
+}
+
+const ROW_COLOR_PRIORITY: Partial<Record<keyof Theme, number>> = {
+  error: 2,
+  warning: 1,
+}
+
+/** Raise the row color to the most urgent child color. */
+export function rollupJobColor(
+  color: keyof Theme | undefined,
+  children: { color?: keyof Theme }[],
+): keyof Theme | undefined {
+  let top = color
+  let rank = color ? (ROW_COLOR_PRIORITY[color] ?? 0) : 0
+  for (const child of children) {
+    if (child.color === undefined) continue
+    const childRank = ROW_COLOR_PRIORITY[child.color] ?? 0
+    if (childRank > rank) {
+      top = child.color
+      rank = childRank
+    }
+  }
+  return top
+}
+
+/** The PR color of a child, with errors shown as warnings. */
+export function childStatusColor(details: PrDetails): keyof Theme {
+  const tone = getPrStatusTone(details)
+  return tone === 'error' ? 'warning' : tone
+}
+
+const PEEK_CHILD_LIMIT = 8
+const CHILD_COLOR_PRIORITY: Partial<Record<keyof Theme, number>> = {
+  warning: 2,
+  success: 1,
+  inactive: 0,
+}
+
+export function rollupChildColor(
+  children: { color?: keyof Theme }[],
+): keyof Theme | undefined {
+  let top: keyof Theme | undefined
+  let rank = -1
+  for (const child of children) {
+    if (child.color === undefined) continue
+    const childRank = CHILD_COLOR_PRIORITY[child.color] ?? 0
+    if (childRank > rank) {
+      top = child.color
+      rank = childRank
+    }
+  }
+  return top
+}
+
+const PR_SEVERITY: Record<string, number> = {
+  error: 3,
+  warning: 2,
+  success: 1,
+}
+
+function sortBySeverity<T extends { sortRank: number }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => b.sortRank - a.sortRank)
+}
+
+/** The status segments of a PR row: merged/closed, checks and review. */
+export function actionableStatus(details: PrDetails): StatusSegment[] {
+  if (details.state === 'MERGED') return [{ text: 'merged', color: 'merged' }]
+  if (details.state === 'CLOSED') {
+    return [{ text: 'closed', color: 'inactive' }]
+  }
+  const segments: StatusSegment[] = [],
+    { failed, pending, passed } = details.checks,
+    total = failed + pending + passed
+  if (failed > 0) {
+    segments.push({ text: `${figures.cross} ${failed}/${total}`, color: 'error' })
+  } else if (pending > 0) {
+    segments.push({ text: `${passed}/${total}`, color: 'warning' })
+  } else if (total > 0) {
+    segments.push({ text: figures.tick, color: 'success' })
+  }
+  switch (details.review) {
+    case 'APPROVED':
+      segments.push({ text: 'approved', color: 'success' })
+      break
+    case 'CHANGES_REQUESTED':
+      segments.push({ text: figures.cross, color: 'error' })
+      break
+    case 'REVIEW_REQUIRED':
+      segments.push({ text: 'needs review', color: undefined })
+      break
+    case null:
+      break
+  }
+  if (segments.length === 0) {
+    segments.push({
+      text: details.state.toLowerCase(),
+      color: childStatusColor(details),
+    })
+  }
+  return segments
+}
+
+/** A job's PR rows, open PRs by severity first. */
+function buildChildRows(
+  children: { id: string; href: string }[],
+  prStatuses: PrStatuses,
+): ChildRow[] {
+  return sortBySeverity(
+    children.map(child => {
+      const details = prStatuses.get(child.href)
+      const tone = details ? getPrStatusTone(details) : undefined
+      return {
+        row: child,
+        label: details ? `#${details.number} ${details.title}` : `#${child.id}`,
+        status: details ? actionableStatus(details) : [],
+        diffStat:
+          details && details.state !== 'MERGED' && details.state !== 'CLOSED'
+            ? {
+                additions: details.additions,
+                deletions: details.deletions,
+              }
+            : undefined,
+        color: details ? childStatusColor(details) : undefined,
+        sortRank:
+          details?.state === 'OPEN' && tone ? (PR_SEVERITY[tone] ?? 0) : 0,
+      }
+    }),
+  )
+}
+
+/** Where the job was dispatched from, outside any `.claude/worktrees`. */
+export function spawnOrigin(state: {
+  originCwd?: string
+  cwd: string
+}): string {
+  if (state.originCwd) return state.originCwd
+  const match = state.cwd.match(/^(.+?)[/\\]\.claude[/\\]worktrees[/\\]/)
+  return match ? match[1]! : state.cwd
+}
+
+/** The directory view's group key: remote slug, git root or directory. */
+export function repoGroup(state: { originCwd?: string; cwd: string }): string {
+  const origin = spawnOrigin(state),
+    root = findCanonicalGitRoot(origin)
+  return (root ? findRepoRemoteSlug(root) : null) ?? root ?? origin
+}
+
+export function repoGroupLabel(group: string): string {
+  if (isAbsolute(group) || group.includes('\\')) return shortenHomePath(group)
+  return group.split('/').slice(1).join('/') || group
+}
+
+export function effectiveSortOrder(state: {
+  sortOrder?: number
+  createdAt: string
+}): number {
+  return state.sortOrder ?? Date.parse(state.createdAt)
+}
+
+export function sortJobs<T extends { state: JobState }>(jobs: T[]): T[] {
+  return [...jobs].sort(
+    (a, b) => effectiveSortOrder(a.state) - effectiveSortOrder(b.state),
+  )
+}
+
+/** One line for a transcript entry: text, tool use or `> ` prompt. */
+export function summarizeEvent(line: string): string | null {
+  try {
+    const event = jsonParse(line)
+    if (event.type === 'assistant') {
+      const content: any[] = event.message?.content ?? [],
+        text = content.find(block => block.type === 'text')?.text
+      if (text) return text
+      const toolUse = content.find(block => block.type === 'tool_use')
+      if (toolUse) {
+        const description = toolUse.input?.description
+        if (
+          toolUse.name === 'REPL' &&
+          typeof description === 'string' &&
+          description
+        ) {
+          return `REPL ${description}`
+        }
+        return formatToolUseSummary(toolUse.name, toolUse.input)
+      }
+    }
+    if (event.type === 'user') {
+      const content = event.message?.content,
+        text =
+          typeof content === 'string'
+            ? content
+            : content?.find((block: any) => block.type === 'text')?.text
+      if (text) return `> ${firstLineOf(text)}`
+    }
+  } catch {}
+  return null
+}
+
+function stripSystemBlocks(text: string): string {
+  return text.replace(
+    /<(system-reminder|task-notification)>[\s\S]*?(<\/\1>|$)/g,
+    ' ',
+  )
+}
+
+/** Without system blocks and tags, on one line. */
+function plainSummary(text: string): string {
+  return stripSystemBlocks(text)
+    .replace(/<\/?[\w-]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Dim text with `**`, `++` and backtick spans in bold. */
+function InlineMarkdown({ value }: { value: string }): React.ReactNode {
+  return (
+    <Text dimColor>
+      {value
+        .split(/(\*\*.+?\*\*|\+\+.+?\+\+|`[^`]+`)/g)
+        .map(renderMarkdownSpan)}
+    </Text>
+  )
+}
+
+function renderMarkdownSpan(part: string, index: number): React.ReactNode {
+  const match = part.match(/^(?:\*\*|\+\+|`)(.+?)(?:\*\*|\+\+|`)$/)
+  return match ? (
+    <Text key={index} bold>
+      {match[1]}
+    </Text>
+  ) : (
+    part
+  )
+}
+
+function transcriptPath(state: { cwd: string; sessionId: string }): string {
+  return join(getProjectDir(state.cwd), `${state.sessionId}.jsonl`)
+}
+
+export function isLoopJob(state: {
+  intent: string
+  initialPrompt?: string
+}): boolean {
+  const isLoop = (text?: string) =>
+    text?.trim().toLowerCase().startsWith('/loop') ?? false
+  return isLoop(state.intent) || isLoop(state.initialPrompt)
+}
+
+/** The row icon; null while busy (the spinner is drawn instead). */
+export function pickIcon(
+  state: JobState,
+  activity: Activity | null | undefined,
+  status: SessionStatus | undefined,
+): string | null {
+  if (activity && state.tempo !== 'active') {
+    return activity === 'success' ? idleGlyph() : BULLET_OPERATOR
+  }
+  if (status === 'busy') return null
+  if (isLoopJob(state)) return loopGlyph()
+  return idleGlyph()
+}
+
+function SpinnerGlyph(): React.ReactNode {
+  const [, time] = useAnimationFrame(120)
+  const frames = spinnerFrames()
+  return frames[Math.floor(time / 120) % frames.length]
+}
+
+/**
+ * Count a loop job's scheduled fires from its transcript and predict the next
+ * one from the median interval of the last seven.
+ */
+async function readLoopKicks(
+  path: string,
+): Promise<{ count: number; nextAt: number | null }> {
+  let count = 0
+  const recent: number[] = [],
+    RECENT_FIRES = 7,
+    TIMESTAMP_RE = /"timestamp":"([^"]+)"/,
+    lines = createInterface({
+      input: createReadStream(path, { encoding: 'utf-8' }),
+      crlfDelay: Infinity,
+    })
+  for await (const line of lines) {
+    if (!line.includes('"subtype":"scheduled_task_fire"')) continue
+    const match = line.match(TIMESTAMP_RE)
+    if (!match) continue
+    const at = Date.parse(match[1]!)
+    if (!Number.isFinite(at)) continue
+    count++
+    recent.push(at)
+    if (recent.length > RECENT_FIRES) recent.shift()
+  }
+  if (recent.length < 2) return { count, nextAt: null }
+  const gaps: number[] = []
+  for (let i = 1; i < recent.length; i++) gaps.push(recent[i]! - recent[i - 1]!)
+  gaps.sort((a, b) => a - b)
+  const median = gaps[Math.floor(gaps.length / 2)]!,
+    nextAt = recent.at(-1)! + median
+  if (nextAt <= Date.now()) return { count, nextAt: null }
+  return { count, nextAt }
+}
+
+/** The last event lines of a job's transcript, adjacent repeats dropped. */
+async function readLogTail(job: Job, limit = 12): Promise<string> {
+  try {
+    const { content } = await tailFile(transcriptPath(job.state), 16384),
+      events = content
+        .split('\n')
+        .map(summarizeEvent)
+        .filter(event => event !== null)
+    return events
+      .filter((event, i) => event !== events[i - 1])
+      .slice(-limit)
+      .join('\n')
+      .trim()
+  } catch {
+    return ''
+  }
+}
+
+/** A clickable URL for a single http(s) URL or absolute/`~` path. */
+function toLink(value: string): string | null {
+  const text = value.trim()
+  if (/\s/.test(text)) return null
+  if (/^https?:\/\//.test(text)) return text
+  const path = expandTilde(text)
+  return isAbsolute(path) ? pathToFileURL(path).href : null
+}
+
+/** Highlight ranges of the `a:` / `s:` / `o:` prefixes. */
+function filterPrefixRanges(query: string): [number, number][] {
+  const ranges: [number, number][] = []
+  for (const match of query.matchAll(/(?:^|\s)[aso]:/gi)) {
+    const end = match.index + match[0].length
+    ranges.push([end - 2, end])
+  }
+  return ranges
+}
+
+/** Highlight ranges of `@name` mentions of known names. */
+function mentionRanges(
+  query: string,
+  names: ReadonlySet<string>,
+): [number, number][] {
+  const ranges: [number, number][] = []
+  for (const match of query.matchAll(/(?:^|\s)@(\S+)/g)) {
+    if (!names.has(match[1]!.toLowerCase())) continue
+    const end = match.index + match[0].length
+    ranges.push([end - match[1]!.length - 1, end])
+  }
+  return ranges
+}
+
+function applySuggestion(query: string, sigil: string, name: string): string {
+  return query.replace(/[@/]\S*$/, () => `${sigil}${name} `)
+}
+
+/** The directory of an `@repo` mention (agent names take precedence). */
+export function extractRepoCwd(
+  query: string,
+  repos: Record<string, string>,
+  agents: { name: string }[] = [],
+): string | undefined {
+  const agentNames = new Set(agents.map(a => a.name.toLowerCase())),
+    repoNames = Object.keys(repos)
+  for (const match of query.matchAll(/(?:^|\s)@(\S+)/g)) {
+    const mention = match[1]!.toLowerCase()
+    if (agentNames.has(mention)) continue
+    const repo = repoNames.find(name => name.toLowerCase() === mention)
+    if (repo) return repos[repo]
+  }
+  return undefined
+}
+
+function toAgentSuggestion(agent: FleetViewAgent): Suggestion {
+  return {
+    kind: 'agent',
+    name: agent.name,
+    description: firstLineOf(agent.description),
+  }
+}
+
+/** `agents` followed by the `fallback` entries with other names. */
+function mergeAgents(
+  agents: FleetViewAgent[],
+  fallback: FleetViewAgent[],
+): FleetViewAgent[] {
+  if (agents === fallback || fallback.length === 0) return agents
+  const names = new Set(agents.map(a => a.name.toLowerCase()))
+  return [
+    ...agents,
+    ...fallback.filter(a => !names.has(a.name.toLowerCase())),
+  ]
+}
+
+function sortByLastUsed(agents: FleetViewAgent[]): FleetViewAgent[] {
+  const lastUsed = getGlobalConfig().agentLastUsed ?? {}
+  return agents.slice().sort((a, b) => {
+    const usedA = lastUsed[a.name] ?? 0,
+      usedB = lastUsed[b.name] ?? 0
+    if (usedA !== usedB) return usedB - usedA
+    return a.name.localeCompare(b.name)
+  })
+}
+
+/**
+ * The completions for the prompt: agents, routines and repositories for `@`,
+ * skills for `/`, all of them for an unmatched first word, and the agents on
+ * Tab with an empty prompt.
+ */
+function buildSuggestions(
+  query: string,
+  agents: FleetViewAgent[],
+  routines: Suggestion[],
+  repos: Record<string, string>,
+  skills: Suggestion[],
+  parsed: ParsedDispatch | null,
+  showAgents: boolean,
+) {
+  const firstWord = textBefore(query, ' ').toLowerCase(),
+    isSlashQuery = firstWord.startsWith('/'),
+    atMatch = query.match(/(?:^|\s)@(\S*)$/),
+    atPrefix = atMatch?.[1]?.toLowerCase(),
+    repoChosen =
+      atMatch &&
+      extractRepoCwd(query.slice(0, -atMatch[0].length), repos, agents) !==
+        undefined,
+    templateNames = new Set(agents.map(a => a.name.toLowerCase())),
+    repoNames = Object.keys(repos).filter(
+      name => !templateNames.has(name.toLowerCase()) && !/\s/.test(name),
+    ),
+    atSuggestions: Suggestion[] =
+      atPrefix === undefined
+        ? []
+        : [
+            ...sortByLastUsed(agents)
+              .filter(a => a.name.toLowerCase().startsWith(atPrefix))
+              .map(toAgentSuggestion),
+            ...routines
+              .filter(r => r.name.toLowerCase().startsWith(atPrefix))
+              .sort((a, b) => a.name.localeCompare(b.name)),
+            ...(repoChosen
+              ? []
+              : repoNames
+                  .filter(name => name.toLowerCase().startsWith(atPrefix))
+                  .sort((a, b) => a.localeCompare(b))
+                  .map(name => ({
+                    kind: 'repo' as const,
+                    name,
+                    description: repos[name]!,
+                  }))),
+          ],
+    slashMatch = query.match(/(?:^|\s)\/(\S*)$/),
+    slashPrefix = slashMatch?.[1]?.toLowerCase(),
+    slashSuggestions: Suggestion[] =
+      slashPrefix === undefined
+        ? []
+        : skills
+            .filter(s => s.name.toLowerCase().startsWith(slashPrefix))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+    firstWordSuggestions: Suggestion[] = isSlashQuery
+      ? []
+      : [
+          ...agents
+            .filter(a => a.name.toLowerCase().startsWith(firstWord))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map(toAgentSuggestion),
+          ...routines
+            .filter(r => r.name.toLowerCase().startsWith(firstWord))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          ...repoNames
+            .filter(name => name.toLowerCase().startsWith(firstWord))
+            .sort((a, b) => a.localeCompare(b))
+            .map(name => ({
+              kind: 'repo' as const,
+              name,
+              description: repos[name]!,
+            })),
+          ...skills
+            .filter(s => s.name.toLowerCase().startsWith(firstWord))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        ],
+    suggestions = !parsed
+      ? []
+      : atMatch
+        ? atSuggestions
+        : slashMatch
+          ? slashSuggestions
+          : showAgents && !query
+            ? sortByLastUsed(agents).map(toAgentSuggestion)
+            : !parsed.matched && firstWord && !query.includes(' ')
+              ? firstWordSuggestions
+              : []
+  return {
+    firstWord,
+    isSlashQuery,
+    atMatch: atMatch !== null,
+    slashMatch: slashMatch !== null,
+    templateNames,
+    repoNames,
+    suggestions,
+  }
+}
+
+/**
+ * The peek panel of a job: its PRs, outputs or question, and a reply box.
+ * Enter on an empty box (or →) attaches; space or Esc goes back.
+ */
+function PeekPanel({
+  job,
+  status,
+  isPending,
+  deleteArmed,
+  onBack,
+  onAttach,
+  onReply,
+  isTerminalFocused,
+  childRows,
+  replyDrafts,
+  renaming,
+}: {
+  job: Job
+  status: SessionStatus | undefined
+  isPending: boolean
+  deleteArmed: boolean
+  onBack: () => void
+  onAttach: () => void
+  onReply: (message: string) => Promise<string | null>
+  isTerminalFocused: boolean
+  childRows: ChildRow[]
+  replyDrafts: Map<string, string>
+  renaming: boolean
+}): React.ReactNode {
+  useEffect(() => logAgentAction('peek', job.state), [])
+  const [error, setError] = useState<string | null>(null)
+  // Set while a reply is being sent or the view is switching away
+  const sendingRef = useRef(false)
+  const savedDraft = replyDrafts.get(job.id) ?? ''
+  const [mode, setModeValue] = useState<'bash' | 'prompt'>(
+    getModeFromInput(savedDraft) === 'bash' ? 'bash' : 'prompt',
+  )
+  const modeRef = useRef(mode)
+  const setMode = useCallback((next: 'bash' | 'prompt') => {
+    modeRef.current = next
+    setModeValue(next)
+  }, [])
+  const isBashMode = mode === 'bash'
+  const {
+    query,
+    queryRef: inputRef,
+    setQuery: setInput,
+    cursorOffset,
+    setCursorOffset,
+    handleKeyDown,
+    handlePaste,
+  } = useSearchInput({
+    isActive: true,
+    multiline: true,
+    backspaceExitsOnEmpty: false,
+    initialQuery: getValueFromInput(savedDraft),
+    onExit: () => {
+      if (sendingRef.current) return
+      const text = queryRef.current.trim()
+      if (!text && modeRef.current === 'prompt') {
+        sendingRef.current = true
+        onAttach()
+        return
+      }
+      if (!text) return
+      const message = prependModeCharacterToInput(text, modeRef.current),
+        sentMode = modeRef.current
+      sendingRef.current = true
+      setQuery('')
+      setMode('prompt')
+      setError(null)
+      replyDrafts.delete(job.id)
+      const restoreDraft = () => {
+        if (queryRef.current === '') {
+          replyDrafts.set(job.id, message)
+          setQuery(text)
+        }
+        if (modeRef.current === 'prompt') setMode(sentMode)
+      }
+      void onReply(message)
+        .then(
+          failure => {
+            if (failure) {
+              restoreDraft()
+              setError(failure)
+            }
+          },
+          (err: unknown) => {
+            restoreDraft()
+            setError(errorMessage(err))
+          },
+        )
+        .finally(() => {
+          sendingRef.current = false
+        })
+    },
+    onCancel: onBack,
+    onSpaceOnEmpty: isBashMode ? undefined : onBack,
+  })
+  const queryRef = inputRef
+  const setQuery = setInput
+  useEffect(() => {
+    const draft = prependModeCharacterToInput(query, mode)
+    if (draft) replyDrafts.set(job.id, draft)
+    else replyDrafts.delete(job.id)
+  }, [query, mode, job.id, replyDrafts])
+
+  const shownRows = childRows.slice(0, PEEK_CHILD_LIMIT)
+  const moreCount = childRows.length - shownRows.length
+  const hrefs = shownRows.map(rowHref)
+  // An output value that is a child link (maybe with a few characters around)
+  const repeatsLink = (value: string) =>
+    hrefs.some(href => {
+      const at = value.indexOf(href)
+      return (
+        at >= 0 &&
+        !/\w/.test(value[at + href.length] ?? '') &&
+        value.length - href.length < 16
+      )
+    })
+  const outputs = job.state.needs
+    ? []
+    : Object.entries(job.state.output ?? {}).filter(
+        ([, value]) => !repeatsLink(value),
+      )
+  const keyWidth = Math.max(0, ...outputs.map(entryKeyWidth))
+  const hasDetails =
+    childRows.length > 0 || outputs.length > 0 || !!job.state.needs
+  const { color: ageColor } = glyphColor(job.state, job.activity, status)
+
+  return (
+    <>
+      <Box
+        flexDirection="column"
+        borderStyle="round"
+        borderColor={isBashMode ? 'bashBorder' : undefined}
+        borderDimColor={!isBashMode}
+        paddingX={1}
+        minHeight={5}
+        width="100%"
+        tabIndex={0}
+        autoFocus
+        onKeyDown={(e: KeyboardEvent) => {
+          if (renaming) return
+          if (modeRef.current === 'prompt') {
+            if (e.key === 'right' && !e.shift && !queryRef.current) {
+              e.preventDefault()
+              if (sendingRef.current) return
+              sendingRef.current = true
+              onAttach()
+              return
+            }
+            if (isInputModeCharacter(e.key) && !queryRef.current) {
+              e.preventDefault()
+              setMode('bash')
+              return
+            }
+          } else if (e.name === 'backspace' && !queryRef.current) {
+            e.preventDefault()
+            setMode('prompt')
+            return
+          }
+          handleKeyDown(e)
+        }}
+        onPaste={renaming ? undefined : handlePaste}
+      >
+        {!hasDetails && (
+          <Text wrap="truncate">
+            <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
+            {plainSummary(job.state.detail)}
+          </Text>
+        )}
+        {shownRows.length > 0 && (
+          <Box flexDirection="column">
+            {shownRows.map(renderChildRow)}
+            {moreCount > 0 && (
+              <Box paddingLeft={2}>
+                <Text dimColor>… {moreCount} more</Text>
+              </Box>
+            )}
+          </Box>
+        )}
+        {outputs.length > 0 && (
+          <Box flexDirection="column" marginTop={shownRows.length > 0 ? 1 : 0}>
+            {outputs.map(([key, value]) => (
+              <Box key={key}>
+                {outputs.length > 1 && (
+                  <Box width={keyWidth + 2} flexShrink={0}>
+                    <Text dimColor>{key}</Text>
+                  </Box>
+                )}
+                <Box flexGrow={1} width={0}>
+                  <Text wrap="truncate">
+                    <Text color={ageColor}>
+                      {timeSince(job.state.updatedAt)}
+                    </Text>{' '}
+                    <InlineMarkdown value={plainSummary(value)} />
+                  </Text>
+                </Box>
+              </Box>
+            ))}
+          </Box>
+        )}
+        {job.state.needs && (
+          <Box marginTop={childRows.length > 0 ? 1 : 0}>
+            <Text wrap="truncate">
+              <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
+              <InlineMarkdown value={plainSummary(job.state.needs)} />
+            </Text>
+          </Box>
+        )}
+        <Box flexGrow={1} />
+        <Box marginTop={1}>
+          <SearchBox
+            query={query}
+            cursorOffset={cursorOffset}
+            onCursorOffsetChange={setCursorOffset}
+            placeholder="reply"
+            prefix={isBashMode ? '!' : figures.pointer}
+            prefixColor={isBashMode ? 'bashBorder' : undefined}
+            isFocused={!renaming}
+            isTerminalFocused={isTerminalFocused}
+            width="100%"
+            borderless
+          />
+        </Box>
+        {error && (
+          <Text color="error" dimColor>
+            {error}
+          </Text>
+        )}
+      </Box>
+      <Box paddingLeft={2}>
+        <Text dimColor>
+          {renaming ? (
+            <Byline>
+              <KeyboardShortcutHint
+                chord="enter"
+                action="save"
+                format={{ keyCase: 'lower' }}
+              />
+              <KeyboardShortcutHint
+                chord="escape"
+                action="cancel"
+                format={{ keyCase: 'lower' }}
+              />
+            </Byline>
+          ) : (
+            <Byline>
+              {isBashMode && <Text color="bashBorder">! for bash mode</Text>}
+              {(query.trim() || (!isBashMode && !isPending)) && (
+                <KeyboardShortcutHint
+                  chord="enter"
+                  action={
+                    query.trim()
+                      ? 'send'
+                      : needsRespawn(job.state)
+                        ? 'resume'
+                        : 'open'
+                  }
+                  format={{ keyCase: 'lower' }}
+                />
+              )}
+              <KeyboardShortcutHint
+                chord={query.trim() || isBashMode ? 'escape' : ' '}
+                action="close"
+                format={{ keyCase: 'lower' }}
+              />
+              <KeyboardShortcutHint
+                chord="ctrl+x"
+                action={deleteArmed ? 'confirm' : 'delete'}
+              />
+            </Byline>
+          )}
+        </Text>
+      </Box>
+    </>
+  )
+}
+
+function renderChildRow(child: ChildRow): React.ReactNode {
+  return (
+    <Box key={child.row.href}>
+      <Box width={2} flexShrink={0}>
+        {child.color && <Text color={child.color}>{BLACK_CIRCLE}</Text>}
+      </Box>
+      <Box flexGrow={1} width={0}>
+        <Text wrap="truncate">
+          <Link url={child.row.href}>{child.label}</Link>
+        </Text>
+      </Box>
+      {child.diffStat &&
+        child.diffStat.additions + child.diffStat.deletions > 0 && (
+          <Box flexShrink={0} paddingLeft={1}>
+            <Link url={`${child.row.href}/files`}>
+              <DiffStat
+                added={child.diffStat.additions}
+                removed={child.diffStat.deletions}
+              />
+            </Link>
+          </Box>
+        )}
+      <Box flexShrink={0} paddingLeft={1}>
+        {child.status.map(renderStatusSegment)}
+      </Box>
+    </Box>
+  )
+}
+
+function renderStatusSegment(
+  segment: StatusSegment,
+  index: number,
+): React.ReactNode {
+  return (
+    <React.Fragment key={index}>
+      {index > 0 && <Text> </Text>}
+      <Text color={segment.color} dimColor={!segment.color}>
+        {segment.text}
+      </Text>
+    </React.Fragment>
+  )
+}
+
+function entryKeyWidth([key]: [string, string]): number {
+  return stringWidth(key)
+}
+
+function rowHref(child: ChildRow): string {
+  return child.row.href
+}
+
+/** The rename input with a block cursor, cut from the left if too wide. */
+function renderRename(
+  draft: string,
+  cursor: number,
+  width: number,
+): React.ReactNode {
+  const at = draft.slice(cursor, cursor + 1) || ' ',
+    after = draft.slice(cursor + 1),
+    before = truncateStartToWidth(
+      draft.slice(0, cursor),
+      width - stringWidth(at) - (after ? 1 : 0),
+    )
+  return (
+    <>
+      <Text>{before}</Text>
+      <Text inverse>{at}</Text>
+      <Text>{after}</Text>
+    </>
+  )
+}
+
+/** One row of the list: icon, name, summary, PR dots and age. */
+function JobRow({
+  job,
+  isFocused,
+  isOrigin,
+  logTail,
+  status,
+  cols,
+  loopKickCount,
+  loopNextFireMs,
+  childRows,
+  renaming,
+  deleteArmed,
+}: {
+  job: Job
+  isFocused: boolean
+  isOrigin: boolean
+  logTail: string | undefined
+  status: SessionStatus | undefined
+  cols: { age: number; label: number; prefix: number }
+  loopKickCount: number | undefined
+  loopNextFireMs: number | null | undefined
+  childRows: ChildRow[]
+  renaming: { draft: string; cursor: number } | undefined
+  deleteArmed: boolean
+}): React.ReactNode {
+  const band = deriveBand(job.state)
+  const outcome = jobOutcome(job.state.state)
+  const { color: baseColor, dim: baseDim } = glyphColor(
+    job.state,
+    job.activity,
+    status,
+  )
+  const color = deleteArmed
+    ? 'error'
+    : status === 'busy'
+      ? baseColor
+      : rollupJobColor(baseColor, childRows)
+  const dim = !deleteArmed && color === baseColor && baseDim
+  const symbol = pickIcon(job.state, outcome, status)
+  const age = jobAgeLabel(job, loopNextFireMs)
+  const result = job.state.output?.result
+  const href = result ? toLink(result) : null
+  const resultText = href ? undefined : result
+  const lastLine =
+    outcome !== 'success'
+      ? logTail?.split('\n').filter(Boolean).pop()
+      : undefined
+  const summary =
+    isOrigin && !job.state.name && !job.state.intent.trim()
+      ? `${figures.arrowRight} to return`
+      : outcome === 'success'
+        ? plainSummary(resultText || job.state.detail)
+        : plainSummary(job.state.detail) ||
+          (band === 'active' && plainSummary(lastLine ?? ''))
+  const label = jobLabel(job.state, isOrigin)
+  const reveal = useNameReveal(label, !!job.state.name)
+  const coloredChildren = childRows.filter(hasColor)
+  const childColor = rollupChildColor(childRows)
+  const firstChild = coloredChildren[0]
+
+  return (
+    <Box>
+      <Box width={cols.label + 2} flexShrink={0}>
+        <Text dimColor={!isFocused} wrap="truncate">
+          <Text
+            color={color}
+            dimColor={dim || (color === undefined && !isFocused)}
+          >
+            {symbol ?? <SpinnerGlyph />}
+          </Text>{' '}
+          {renaming ? (
+            renderRename(renaming.draft, renaming.cursor, cols.label)
+          ) : reveal ? (
+            <>
+              <Text dimColor={!isFocused}>
+                {reveal.display.slice(0, reveal.newLen)}
+              </Text>
+              <Text dimColor>{reveal.display.slice(reveal.newLen)}</Text>
+            </>
+          ) : href ? (
+            <Link url={href}>{label}</Link>
+          ) : (
+            label
+          )}
+        </Text>
+      </Box>
+      <Box flexGrow={1} width={0} paddingLeft={2}>
+        {deleteArmed ? (
+          <Text color="error" wrap="truncate">
+            delete?
+          </Text>
+        ) : (
+          <Text dimColor wrap="truncate">
+            {summary}
+            {loopKickCount !== undefined && loopKickCount > 0
+              ? ` ×${loopKickCount}`
+              : ''}
+          </Text>
+        )}
+      </Box>
+      <Box flexShrink={0} paddingLeft={1} justifyContent="flex-end">
+        {childColor !== undefined && firstChild && (
+          <Link url={firstChild.row.href}>
+            <Text color={childColor}>{BLACK_CIRCLE}</Text>
+            {coloredChildren.length > 1 && (
+              <Text dimColor> {coloredChildren.length}</Text>
+            )}
+            <Text> </Text>
+          </Link>
+        )}
+        <Box width={cols.age} justifyContent="flex-end">
+          <Text dimColor>{age}</Text>
+        </Box>
+      </Box>
+    </Box>
+  )
+}
+
+function hasColor(child: ChildRow): boolean {
+  return child.color !== undefined
+}
+
+const SUGGESTION_KIND_LABELS: Record<Suggestion['kind'], string> = {
+  agent: 'background',
+  repo: 'repo',
+  skill: 'skill',
+  routine: 'routine',
+}
+const NO_AGENTS: FleetViewAgent[] = []
+const NO_SUGGESTIONS: Suggestion[] = []
+
+type Row =
+  | { kind: 'header'; origin: string; group: string }
+  | { kind: 'job'; job: Job; origin: string; group: string }
+
+/** The `claude agents` screen. Resolves `onAction` to attach or quit. */
+export function FleetView({
+  onAction,
+  initialJobId,
+  initialQuery,
+  initialError,
+  initialGroupMode,
+}: {
+  onAction: (action: FleetAction) => void
+  initialJobId?: string
+  initialQuery?: string
+  initialError?: string
+  initialGroupMode?: GroupMode
+}): React.ReactNode {
+  'use no memo'
+  const [jobs, setJobs] = useState<Job[] | null>(lastJobs)
+  const jobsRef = useRef<Job[] | null>(null)
+  jobsRef.current = jobs
+  const [peerJobs, setPeerJobs] = useState<Job[]>([])
+  const [logTails, setLogTails] = useState<Record<string, string>>({})
+  const [prStatuses, setPrStatuses] = useState<PrStatuses>(() => new Map())
+  useEffect(() => {
+    void loadPrStatusCache().then(cached => {
+      if (cached.size) {
+        setPrStatuses(prev =>
+          prev.size ? new Map([...cached, ...prev]) : cached,
+        )
+      }
+    })
+  }, [])
+  useEffect(holdDaemonLease, [])
+  const prStatusesRef = useRef(prStatuses)
+  prStatusesRef.current = prStatuses
+  const [loopKicks, setLoopKicks] = useState(() => new Map(lastLoopKicks))
+  const loopKicksRef = useRef(loopKicks)
+  loopKicksRef.current = loopKicks
+  const cwd = getCwd(),
+    cwdGroup = repoGroup({ cwd }),
+    [agentsByDir, setAgentsByDir] = useState(() => new Map(agentCache)),
+    [focusedDir, setFocusedDir] = useState(cwd),
+    [repos, setRepos] = useState(() => repoCache.get(cwd) ?? {})
+  useEffect(() => {
+    if (repoCache.has(cwd)) return
+    let cancelled = false
+    void listSubRepos(cwd).then(found => {
+      repoCache.set(cwd, found)
+      if (!cancelled && Object.keys(found).length > 0) setRepos(found)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [cwd])
+  const [skillsByDir, setSkillsByDir] = useState(() => new Map(skillCache)),
+    [routinesByDir] = useState(() => new Map(routineCache)),
+    [focusIndex, setFocusIndex] = useState(0),
+    [hoverIndex, setHoverIndex] = useState<number | null>(null),
+    [isPeeking, setIsPeeking] = useState(false),
+    replyDraftsRef = useRef(new Map<string, string>()),
+    [showShortcuts, setShowShortcuts] = useState(false),
+    [showDetails, setShowDetails] = useState(false),
+    [isUpdating, setIsUpdating] = useState(false),
+    exit = () => onAction({ type: 'done' }),
+    [isExitPending, setExitPending] = useState(false),
+    handleCtrlC = useDoublePress(setExitPending, exit),
+    [renamingId, setRenamingId] = useState<string | null>(null),
+    renameSessionIdRef = useRef<string | null>(null),
+    renameSockRef = useRef<string | null>(null),
+    cancelRename = () => {
+      setRenamingId(null)
+      setRenameDraft('')
+      renameSessionIdRef.current = null
+      renameSockRef.current = null
+    },
+    [groupMode, setGroupMode] = useState<GroupMode>(
+      () =>
+        initialGroupMode ?? getGlobalConfig().fleetViewGroupMode ?? 'directory',
+    ),
+    groupModeRef = useRef(groupMode)
+  groupModeRef.current = groupMode
+  const [collapsedGroups, setCollapsedGroups] = useState(
+      () => new Set<string>(),
+    ),
+    toggleGroup = (group: string) =>
+      setCollapsedGroups(prev => {
+        const next = new Set(prev)
+        if (next.has(group)) next.delete(group)
+        else next.add(group)
+        return next
+      })
+  useTerminalTitle('claude agents')
+  // Row (job id or group) to keep focused when the list changes
+  const followIdRef = useRef<string | null>(null),
+    followGroupRef = useRef<string | null>(null),
+    focusedJobRef = useRef<Job | undefined>(undefined),
+    isTerminalFocused = useTerminalFocus(),
+    { columns } = useTerminalSize(),
+    rowPadding = columns >= 120 ? 1 : 0,
+    scrollRef = useRef<ScrollBoxHandle>(null),
+    focusedRowRef = useRef<DOMElement>(null),
+    {
+      query,
+      queryRef,
+      setQuery,
+      cursorOffset,
+      setCursorOffset,
+      handleKeyDown,
+      handlePaste,
+    } = useSearchInput({
+      initialQuery,
+      isActive: !isPeeking && renamingId === null,
+      multiline: true,
+      onExit: () => {},
+      onCancel: jobs === null ? handleCtrlC : undefined,
+      onSpaceOnEmpty: () => {
+        setShowAgentList(false)
+        setIsPeeking(peeking => {
+          if (!peeking && focusedJobRef.current) {
+            followIdRef.current = focusedJobRef.current.id
+          }
+          return !peeking
+        })
+      },
+    }),
+    pastedContentsRef = useRef<Record<number, PastedContent>>({}),
+    nextPasteIdRef = useRef(1),
+    {
+      query: renameDraft,
+      queryRef: renameDraftRef,
+      setQuery: setRenameDraft,
+      cursorOffset: renameCursor,
+      handleKeyDown: handleRenameKeyDown,
+      handlePaste: handleRenamePaste,
+    } = useSearchInput({
+      isActive: renamingId !== null,
+      backspaceExitsOnEmpty: false,
+      onExit: () => {
+        const sessionId = renameSessionIdRef.current,
+          sock = renameSockRef.current,
+          name = renameDraftRef.current.trim()
+        cancelRename()
+        if (!sessionId || !name) return
+        if (sock) {
+          setPeerJobs(prev =>
+            prev.map(job =>
+              job.state.sessionId !== sessionId
+                ? job
+                : {
+                    ...job,
+                    state: {
+                      ...job.state,
+                      name,
+                      intent: name,
+                      updatedAt: new Date().toISOString(),
+                    },
+                  },
+            ),
+          )
+          void sendControlToUdsSocket(sock, {
+            action: 'rename',
+            name,
+          }).catch(error => {
+            logForDebugging(`[fleetview] peer rename failed: ${error}`)
+            setPeerJobs(prev =>
+              prev.map(job =>
+                job.state.sessionId === sessionId && job.state.name === name
+                  ? {
+                      ...job,
+                      state: {
+                        ...job.state,
+                        updatedAt: new Date(0).toISOString(),
+                      },
+                    }
+                  : job,
+              ),
+            )
+          })
+          return
+        }
+        appliedSeqRef.current = ++refreshSeqRef.current
+        setJobs(prev =>
+          prev
+            ? prev.map(job =>
+                job.state.sessionId === sessionId
+                  ? { ...job, state: { ...job.state, name } }
+                  : job,
+              )
+            : prev,
+        )
+        void renameJobForSession(sessionId, name)
+      },
+      onCancel: cancelRename,
+    }),
+    cwdAgents = agentsByDir.get(cwd) ?? NO_AGENTS,
+    targetDir = extractRepoCwd(query, repos, cwdAgents) ?? focusedDir,
+    targetAgents = agentsByDir.get(targetDir) ?? NO_AGENTS,
+    agents = useMemo(
+      () => mergeAgents(targetAgents, cwdAgents),
+      [targetAgents, cwdAgents],
+    ),
+    skills = skillsByDir.get(targetDir) ?? skillsByDir.get(cwd) ?? NO_SUGGESTIONS,
+    routines =
+      routinesByDir.get(targetDir) ?? routinesByDir.get(cwd) ?? NO_SUGGESTIONS,
+    queryPr = parsePrRef(query),
+    prJobId = queryPr
+      ? (jobs ?? []).find(job => jobMatchesPr(job.state, queryPr))?.id
+      : undefined,
+    parsed = useMemo(
+      () => (prJobId ? null : parseDispatch(query, agents, repos, routines)),
+      [prJobId, query, agents, repos, routines],
+    ),
+    parsedRef = useRef(parsed)
+  parsedRef.current = parsed
+  // Jobs shown before the daemon lists them
+  const [dispatchingJobs, setDispatchingJobs] = useState<Job[]>([]),
+    [error, setError] = useState<string | null>(initialError ?? null),
+    [hint, setHint] = useState<string | null>(null),
+    [showAgentList, setShowAgentList] = useState(false),
+    [selectedSuggestion, setSelectedSuggestion] = useState(0)
+  useEffect(() => {
+    if (query) setShowAgentList(false)
+  }, [query])
+  useEffect(() => {
+    setSelectedSuggestion(0)
+  }, [query, showAgentList, targetDir])
+  // Bumped when agentLastUsed changes, to re-sort the suggestions
+  const [sortNonce, bumpSortNonce] = useReducer((n: number) => n + 1, 0),
+    built = useMemo(
+      () =>
+        buildSuggestions(
+          query,
+          agents,
+          routines,
+          repos,
+          skills,
+          parsed,
+          showAgentList,
+        ),
+      [query, agents, routines, repos, skills, parsed, showAgentList, sortNonce],
+    ),
+    {
+      firstWord,
+      isSlashQuery,
+      atMatch,
+      slashMatch,
+      templateNames,
+      repoNames,
+      suggestions,
+    } = built,
+    skipQueryResetRef = useRef(false),
+    removedIdsRef = useRef(new Set<string>()),
+    [deleteArmedId, setDeleteArmedId] = useState<string | null>(null),
+    deleteArmedRef = useRef<string | null>(null),
+    armDelete = (id: string | null) => {
+      deleteArmedRef.current = id
+      setDeleteArmedId(id)
+    }
+  useEffect(() => {
+    if (!deleteArmedId) return
+    const timer = setTimeout(arm => arm(null), 2000, armDelete)
+    return () => clearTimeout(timer)
+  }, [deleteArmedId])
+  const refreshSeqRef = useRef(0),
+    appliedSeqRef = useRef(0),
+    refresh = useCallback(async () => {
+      const seq = ++refreshSeqRef.current,
+        [records, liveIds] = await Promise.all([listJobs(), listLiveJobIds()]),
+        next = failOrphanedJobs(records, liveIds)
+          .filter(job => !removedIdsRef.current.has(job.id))
+          .map(job => ({
+            ...job,
+            activity: deriveActivity(job.state, prStatusesRef.current),
+          }))
+      if (seq <= appliedSeqRef.current) return
+      appliedSeqRef.current = seq
+      setJobs(prev => {
+        const sorted = sortJobs(next)
+        if (
+          prev &&
+          prev.length === sorted.length &&
+          prev.every(
+            (job, i) =>
+              job.id === sorted[i]!.id &&
+              job.state.updatedAt === sorted[i]!.state.updatedAt &&
+              job.state.state === sorted[i]!.state.state &&
+              job.state.pinned === sorted[i]!.state.pinned &&
+              job.activity === sorted[i]!.activity,
+          )
+        ) {
+          return prev
+        }
+        return sorted
+      })
+      const unfinished = next.filter(
+          job => deriveBand(job.state) !== 'completed',
+        ),
+        tails = await Promise.all(
+          unfinished.map(
+            async job => [job.id, await readLogTail(job)] as const,
+          ),
+        )
+      setLogTails(prev => {
+        const updated = Object.fromEntries(tails),
+          prevIds = Object.keys(prev)
+        if (
+          prevIds.length === tails.length &&
+          prevIds.every(id => prev[id] === updated[id])
+        ) {
+          return prev
+        }
+        return updated
+      })
+      const loopJobs = next.filter(job => isLoopJob(job.state))
+      if (loopJobs.length > 0) {
+        const changed = (
+          await Promise.all(
+            loopJobs.map(async job => {
+              const path = transcriptPath(job.state)
+              try {
+                const stats = await stat(path)
+                return [job.state.sessionId, stats.mtimeMs, path] as const
+              } catch {
+                return null
+              }
+            }),
+          )
+        )
+          .filter(entry => entry !== null)
+          .filter(([sessionId, mtimeMs]) => {
+            const known = loopKicksRef.current.get(sessionId)
+            return !known || known.mtimeMs !== mtimeMs
+          })
+        if (changed.length > 0) {
+          const read = await Promise.all(
+            changed.map(async ([sessionId, mtimeMs, path]) => {
+              try {
+                const kicks = await readLoopKicks(path)
+                return [sessionId, { mtimeMs, ...kicks }] as const
+              } catch {
+                return null
+              }
+            }),
+          )
+          setLoopKicks(prev => {
+            const updated = new Map(prev)
+            for (const entry of read) {
+              if (entry) updated.set(entry[0], entry[1])
+            }
+            return updated
+          })
+        }
+      }
+      const urls = uniq(
+          next.flatMap(
+            job => job.state.children?.map(child => child.href) ?? [],
+          ),
+        ),
+        openUrls = urls.filter(url => {
+          const state = prStatusesRef.current.get(url)?.state
+          return state !== 'MERGED' && state !== 'CLOSED'
+        })
+      if (openUrls.length > 0) {
+        const batch = getFeatureValue_CACHED_MAY_BE_STALE(
+          'tengu_fleetview_pr_batch',
+          true,
+        )
+        void (async () => {
+          let fetched: PrStatuses
+          if (batch) {
+            const result = await fetchPrStatusesBatch(openUrls)
+            fetched = result.statuses
+            for (const url of result.unbatched) {
+              fetched.set(url, await fetchPrDetailsSafe(url))
+            }
+          } else {
+            fetched = new Map(
+              await Promise.all(
+                openUrls.map(
+                  async url => [url, await fetchPrDetailsSafe(url)] as const,
+                ),
+              ),
+            )
+          }
+          setPrStatuses(prev => {
+            let differs = false
+            for (const [url, details] of fetched) {
+              const old = prev.get(url)
+              if (
+                old?.state !== details?.state ||
+                old?.title !== details?.title ||
+                old?.review !== details?.review ||
+                old?.mergeable !== details?.mergeable ||
+                old?.mergeStateStatus !== details?.mergeStateStatus ||
+                old?.checks.passed !== details?.checks.passed ||
+                old?.checks.failed !== details?.checks.failed ||
+                old?.checks.pending !== details?.checks.pending ||
+                old?.additions !== details?.additions ||
+                old?.deletions !== details?.deletions
+              ) {
+                differs = true
+                break
+              }
+            }
+            if (!differs) return prev
+            const updated = new Map(prev)
+            for (const [url, details] of fetched) {
+              if (details !== null || !prev.has(url)) updated.set(url, details)
+            }
+            return updated
+          })
+        })()
+      }
+      if (appliedSeqRef.current === seq) {
+        const sessionIds = new Set(next.map(job => job.state.sessionId)),
+          knownUrls = new Set(urls)
+        setLoopKicks(prev => pruneMap(prev, sessionIds))
+        setPrStatuses(prev => pruneMap(prev, knownUrls))
+      }
+    }, []),
+    actions = useMemo(
+      () =>
+        rowActions(
+          job =>
+            onAction({
+              type: 'open',
+              job,
+              query:
+                parsedRef.current === null ? undefined : queryRef.current,
+              groupMode: groupModeRef.current,
+              jobs: jobsRef.current,
+              loopKicks: loopKicksRef.current,
+              statuses: statusesRef.current,
+              statusesTs: statusesTsRef.current,
+            }),
+          () => void refresh(),
+          id => {
+            followIdRef.current = id
+          },
+          (update, removedId) => {
+            appliedSeqRef.current = ++refreshSeqRef.current
+            if (removedId) removedIdsRef.current.add(removedId)
+            setJobs(prev => (prev ? update(prev) : prev))
+            return removedId
+              ? () => removedIdsRef.current.delete(removedId)
+              : undefined
+          },
+        ),
+      [refresh, onAction],
+    )
+  useEffect(() => logForDebugging('[PERF:bg-remount-end]'), [])
+  useEffect(() => () => void removeFleetViewHeartbeat(), [])
+  const stateWatcherRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => stateWatcherRef.current?.(), [])
+  useInterval(refresh, 2000)
+  const [statuses, setStatuses] = useState(() => lastStatuses),
+    statusesRef = useRef(statuses)
+  statusesRef.current = statuses
+  const statusesTsRef = useRef(lastStatusesAt)
+  useInterval(() => {
+    void listAllLiveSessions()
+      .then(sessions => {
+        const next = new Map(
+          sessions
+            .filter(session => session.sessionId && session.status)
+            .map(session => [session.sessionId!, session.status!]),
+        )
+        for (const id of next.keys()) startingRef.current.delete(id)
+        const spare = getSpareSession()
+        if (
+          spare &&
+          sessions.some(session => session.sessionId === spare.sessionId)
+        ) {
+          markSpareSessionReady(spare.sessionId)
+        }
+        for (const id of replyingRef.current) {
+          if (next.get(id) === 'busy') replyingRef.current.delete(id)
+        }
+        setStatuses(prev =>
+          prev.size === next.size &&
+          [...next].every(([id, status]) => prev.get(id) === status)
+            ? prev
+            : next,
+        )
+        statusesTsRef.current = Date.now()
+      })
+      .catch(() => {})
+  }, 500)
+  // Sessions shown as busy until the registry reports them
+  const startingRef = useRef(new Set<string>()),
+    replyingRef = useRef(new Set<string>()),
+    statusOf = (sessionId: string): SessionStatus | undefined => {
+      if (replyingRef.current.has(sessionId)) return 'busy'
+      if (dispatchingJobs.some(job => job.state.sessionId === sessionId)) {
+        return 'busy'
+      }
+      const status = statuses.get(sessionId)
+      if (status) return status
+      if (startingRef.current.has(sessionId)) return 'busy'
+      return undefined
+    },
+    SHOW_PEER_SESSIONS = false,
+    [, setTick] = useState(0),
+    now = Date.now(),
+    loopJobIds = useMemo(
+      () =>
+        new Set(
+          (jobs ?? []).filter(job => isLoopJob(job.state)).map(job => job.id),
+        ),
+      [jobs],
+    ),
+    isLoopFireSoon = (jobs ?? []).some(job => {
+      if (!loopJobIds.has(job.id)) return false
+      const nextAt = loopKicks.get(job.state.sessionId)?.nextAt
+      return nextAt != null && nextAt > now && nextAt - now < 60000
+    })
+  useInterval(() => setTick(tick => tick + 1), isLoopFireSoon ? 1000 : null)
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+  useEffect(() => {
+    void prewarmSpareSession(cwd, true)
+  }, [cwd])
+  // Backfill agentLastUsed from existing jobs on the first mount
+  useEffect(() => {
+    if (hasRemounted) return
+    void listJobs()
+      .catch(() => [])
+      .then(records => {
+        let changed = false
+        saveGlobalConfig(config => {
+          const lastUsed = config.agentLastUsed ?? {},
+            updated = { ...lastUsed }
+          for (const job of records) {
+            if (job.state.template === FLEET_VIEW_DEFAULT_AGENT.name) continue
+            if (lastUsed[job.state.template] !== undefined) continue
+            const createdAt = Date.parse(job.state.createdAt)
+            if (Number.isNaN(createdAt)) continue
+            if (createdAt > (updated[job.state.template] ?? 0)) {
+              updated[job.state.template] = createdAt
+              changed = true
+            }
+          }
+          if (!changed) return config
+          return { ...config, agentLastUsed: updated }
+        })
+        if (changed) bumpSortNonce()
+      })
+  }, [])
+  useEffect(() => {
+    let cancelled = false
+    if (!agentsByDir.has(targetDir)) {
+      void listFleetViewAgents(targetDir)
+        .catch(() => [])
+        .then(found => {
+          if (cancelled) return
+          agentCache.set(targetDir, found)
+          setAgentsByDir(prev =>
+            prev.has(targetDir) ? prev : new Map(prev).set(targetDir, found),
+          )
+        })
+    }
+    if (!skillsByDir.has(targetDir)) {
+      void getSkillToolCommands(targetDir)
+        .catch(() => [])
+        .then(commands => {
+          if (cancelled) return
+          const found = commands.map(command => ({
+            kind: 'skill' as const,
+            name: command.name,
+            description: firstLineOf(command.description ?? ''),
+          }))
+          skillCache.set(targetDir, found)
+          setSkillsByDir(prev =>
+            prev.has(targetDir) ? prev : new Map(prev).set(targetDir, found),
+          )
+        })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [targetDir])
+  const selection = useSelection()
+  useCopyOnSelect(selection, true)
+  useSelectionBgColor(selection)
+  useLayoutEffect(() => {
+    const ink = instances.get(process.stdout)
+    if (!ink) return
+    ink.onHyperlinkClick = url => {
+      if (url.startsWith('file:')) {
+        try {
+          void openPath(fileURLToPath(url))
+        } catch {}
+      } else {
+        void openBrowser(url)
+      }
+    }
+    return () => {
+      ink.onHyperlinkClick = undefined
+    }
+  }, [])
+
+  const {
+      template: templateFilter,
+      state: stateFilter,
+      output: outputFilter,
+      pr: prFilter,
+      text: textFilter,
+    } = parsed
+      ? {
+          template: undefined,
+          state: undefined,
+          output: undefined,
+          pr: undefined,
+          text: '',
+        }
+      : parseQuery(query),
+    filteredJobs = (
+      SHOW_PEER_SESSIONS ? [...(jobs ?? []), ...peerJobs] : (jobs ?? [])
+    ).filter(job => {
+      if (
+        templateFilter &&
+        !job.state.template.toLowerCase().startsWith(templateFilter)
+      ) {
+        return false
+      }
+      if (prFilter && !jobMatchesPr(job.state, prFilter)) return false
+      if (
+        outputFilter !== undefined &&
+        !Object.values(job.state.output ?? {}).some(value =>
+          value.toLowerCase().includes(outputFilter),
+        )
+      ) {
+        return false
+      }
+      if (
+        stateFilter &&
+        !job.state.state.toLowerCase().startsWith(stateFilter) &&
+        !deriveBand(job.state).startsWith(stateFilter)
+      ) {
+        return false
+      }
+      if (textFilter) {
+        if (
+          ![
+            job.state.name,
+            job.state.intent,
+            ...Object.values(job.state.output ?? {}),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(textFilter)
+        ) {
+          return false
+        }
+      }
+      return true
+    }),
+    unlistedJobs = dispatchingJobs.filter(
+      pending => !filteredJobs.some(job => job.id === pending.id),
+    ),
+    visibleJobs =
+      unlistedJobs.length > 0
+        ? sortJobs([...unlistedJobs, ...filteredJobs])
+        : filteredJobs,
+    isStateView = groupMode === 'state',
+    groupOf = new Map(
+      visibleJobs.map(job => [
+        job.id,
+        job.state.pinned
+          ? 'pinned'
+          : isStateView
+            ? stateBucket(
+                job,
+                prStatusesRef.current,
+                statusOf(job.state.sessionId),
+              )
+            : repoGroup(job.state),
+      ]),
+    ),
+    sortedJobs = [...visibleJobs].sort((a, b) => {
+      const groupA = groupOf.get(a.id)!,
+        groupB = groupOf.get(b.id)!
+      if (groupA === 'pinned' || groupB === 'pinned') {
+        return (groupA === 'pinned' ? 0 : 1) - (groupB === 'pinned' ? 0 : 1)
+      }
+      if (isStateView) {
+        const order =
+          STATE_VIEW_ORDER.indexOf(groupA) - STATE_VIEW_ORDER.indexOf(groupB)
+        return order !== 0
+          ? order
+          : Date.parse(b.state.updatedAt) - Date.parse(a.state.updatedAt)
+      }
+      if (groupA === cwdGroup && groupB !== cwdGroup) return -1
+      if (groupB === cwdGroup && groupA !== cwdGroup) return 1
+      return groupA.localeCompare(groupB)
+    })
+  let rows: Row[] = []
+  for (let i = 0; i < sortedJobs.length; i++) {
+    const job = sortedJobs[i]!,
+      group = groupOf.get(job.id)!,
+      origin = spawnOrigin(job.state)
+    if (i === 0 || group !== groupOf.get(sortedJobs[i - 1]!.id)) {
+      const headerOrigin =
+        isStateView || group === 'pinned' || group === cwdGroup ? cwd : origin
+      rows.push({ kind: 'header', origin: headerOrigin, group })
+    }
+    rows.push({ kind: 'job', job, origin, group })
+  }
+  const groupCounts = new Map<string, number>()
+  for (const row of rows) {
+    if (row.kind === 'header') continue
+    groupCounts.set(row.group, (groupCounts.get(row.group) ?? 0) + 1)
+  }
+  if (collapsedGroups.size > 0) {
+    rows = rows.filter(
+      row => row.kind === 'header' || !collapsedGroups.has(row.group),
+    )
+  }
+
+  function rowIndexOf(id: string): number {
+    return rows.findIndex(row => row.kind === 'job' && row.job.id === id)
+  }
+  const defaultIndex =
+      rows[1]?.kind === 'job' && rows[1].origin === cwd ? 1 : 0,
+    hasManyGroups =
+      new Set(
+        rows.filter(row => row.kind === 'header').map(row => row.group),
+      ).size > 1,
+    rowsRef = useRef(rows)
+  rowsRef.current = rows
+  const focusedRow = rows[focusIndex],
+    focusedJob = focusedRow?.kind === 'job' ? focusedRow.job : undefined
+  focusedJobRef.current = focusedJob
+  const focusKey = focusedJob?.id ?? focusedRow?.group
+  useEffect(() => armDelete(null), [focusKey])
+  const focusedChildRows = useMemo(
+      () =>
+        focusedJob?.state.children
+          ? buildChildRows(focusedJob.state.children, prStatuses)
+          : [],
+      [focusedJob, prStatuses],
+    ),
+    focusedOrigin = focusedRow?.origin ?? cwd,
+    focusedGroup = focusedRow?.group ?? cwdGroup
+  useEffect(() => {
+    setFocusedDir(prev => (prev === focusedOrigin ? prev : focusedOrigin))
+  }, [focusedOrigin])
+  useLayoutEffect(() => {
+    if (followGroupRef.current) {
+      const index = rows.findIndex(
+        row => row.kind === 'header' && row.group === followGroupRef.current,
+      )
+      if (index >= 0 && index !== focusIndex) setFocusIndex(index)
+      if (index < 0 || rows[index + 1]?.group !== followGroupRef.current) {
+        followGroupRef.current = null
+      }
+      return
+    }
+    if (!followIdRef.current) return
+    const index = rowIndexOf(followIdRef.current)
+    if (index < 0) {
+      followIdRef.current = null
+      return
+    }
+    if (index !== focusIndex) {
+      logForDebugging(
+        `[FV-poll] follow re-pin moved focus: was=${focusIndex} now=${index} followId=${followIdRef.current}`,
+      )
+      setFocusIndex(index)
+    }
+  })
+  const widths = columnWidths(
+    sortedJobs,
+    job =>
+      loopJobIds.has(job.id)
+        ? loopKicks.get(job.state.sessionId)?.nextAt
+        : null,
+    initialJobId,
+  )
+  // Drop optimistic rows once the daemon lists the jobs
+  useEffect(() => {
+    if (dispatchingJobs.length === 0 || !jobs) return
+    const listed = dispatchingJobs.filter(pending =>
+      jobs.some(job => job.id === pending.id),
+    )
+    if (listed.length === 0) return
+    const ids = new Set(listed.map(pending => pending.id))
+    for (const pending of listed) {
+      const sessionId = pending.state.sessionId
+      startingRef.current.add(sessionId)
+      setTimeout(
+        (starting, id) => starting.delete(id),
+        30000,
+        startingRef.current,
+        sessionId,
+      )
+    }
+    setDispatchingJobs(prev => prev.filter(job => !ids.has(job.id)))
+    if (followIdRef.current && ids.has(followIdRef.current)) {
+      const index = rowsRef.current.findIndex(
+        row => row.kind === 'job' && row.job.id === followIdRef.current,
+      )
+      if (index >= 0) setFocusIndex(index)
+    }
+  }, [dispatchingJobs, jobs])
+  const isFirstQueryRef = useRef(true),
+    prFocusRef = useRef<string | null>(null),
+    isFilterQuery = parsed === null
+  useEffect(() => {
+    if (isFirstQueryRef.current) {
+      isFirstQueryRef.current = false
+      return
+    }
+    if (skipQueryResetRef.current) {
+      skipQueryResetRef.current = false
+      return
+    }
+    setError(null)
+    setHint(null)
+    if (!isFilterQuery) {
+      if (prFocusRef.current) {
+        if (followIdRef.current === prFocusRef.current) {
+          followIdRef.current = null
+          setFocusIndex(defaultIndex)
+        }
+        prFocusRef.current = null
+      }
+      return
+    }
+    followGroupRef.current = null
+    if (prJobId) {
+      prFocusRef.current = prJobId
+      followIdRef.current = prJobId
+      const index = rowIndexOf(prJobId)
+      if (index >= 0) setFocusIndex(index)
+      return
+    }
+    prFocusRef.current = null
+    followIdRef.current = null
+    setFocusIndex(defaultIndex)
+  }, [query])
+  useEffect(() => {
+    setFocusIndex(index => clamp(index, 0, Math.max(0, rows.length - 1)))
+  }, [rows.length])
+  const shouldClosePeek =
+    isPeeking &&
+    (sortedJobs.length === 0 ||
+      focusedRow?.kind === 'header' ||
+      (focusedRow === undefined &&
+        (followIdRef.current === null ||
+          rowIndexOf(followIdRef.current) < 0)))
+  useEffect(() => {
+    if (shouldClosePeek) setIsPeeking(false)
+  }, [shouldClosePeek])
+  useLayoutEffect(() => {
+    if (!focusedRowRef.current) return
+    const offset =
+      rowsRef.current[focusIndex]?.kind === 'header' && focusIndex > 0 ? -1 : 0
+    scrollRef.current?.scrollToElement(focusedRowRef.current, offset)
+  }, [focusIndex])
+  // Focus the preselected job once it is listed (given two job lists)
+  const initialFocusRef = useRef(0)
+  useEffect(() => {
+    if (initialFocusRef.current >= 2 || jobs === null) return
+    initialFocusRef.current++
+    if (!initialJobId) {
+      initialFocusRef.current = 2
+      setFocusIndex(defaultIndex)
+      return
+    }
+    const index = rowsRef.current.findIndex(
+      row => row.kind === 'job' && row.job.id === initialJobId,
+    )
+    if (index >= 0) {
+      initialFocusRef.current = 2
+      setFocusIndex(index)
+      followIdRef.current = initialJobId
+    }
+  }, [jobs, initialJobId, defaultIndex])
+  // ctrl+x stops a running job and arms delete; again within 2s deletes
+  const runRowAction = (
+      key: RowAction['key'],
+      job: Job | undefined,
+      isGroupAction = false,
+    ) => {
+      if (!job) return
+      if (job.state.backend === 'peer') return
+      const band = deriveBand(job.state),
+        action = actions.find(a => a.key === key && a.bands.includes(band))
+      if (!action) return
+      if (key === 'x' && !isGroupAction && deleteArmedRef.current !== job.id) {
+        armDelete(job.id)
+        if (action.label === 'stop') {
+          void Promise.resolve(action.run(job)).catch(logError)
+        }
+        return
+      }
+      armDelete(null)
+      const chosen =
+        key === 'x'
+          ? (actions.find(a => a.label === 'delete') ?? action)
+          : action
+      void Promise.resolve(chosen.run(job)).catch(logError)
+    },
+    openJob = (job: Job | undefined) => {
+      if (!job) return
+      if (dispatchingJobs.some(pending => pending.id === job.id)) return
+      runRowAction('enter', job)
+    },
+    moveIndex = (index: number, delta: number) => {
+      const length = rows.length
+      if (length === 0) return 0
+      let next = (index + delta + length) % length
+      // With the peek panel open, skip group headers
+      if (isPeeking) {
+        while (next !== index && rows[next]?.kind === 'header') {
+          next = (next + delta + length) % length
+        }
+      }
+      return next
+    },
+    pendingOrderRef = useRef(new Map<string, number>()),
+    orderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null),
+    flushOrder = useCallback(() => {
+      const entries = Array.from(pendingOrderRef.current)
+      pendingOrderRef.current.clear()
+      return Promise.all(
+        entries.map(([id, order]) => writeJobOrder(getJobDir(id), order)),
+      ).catch(logError)
+    }, [])
+  useEffect(
+    () => () => {
+      if (orderTimerRef.current) clearTimeout(orderTimerRef.current)
+      void flushOrder()
+    },
+    [flushOrder],
+  )
+  const reorder = (delta: number) => {
+      const current = rows[focusIndex],
+        target = rows[focusIndex + delta]
+      if (
+        current?.kind !== 'job' ||
+        target?.kind !== 'job' ||
+        current.group !== target.group
+      ) {
+        return
+      }
+      if (isStateView && current.group !== 'pinned') return
+      const first = current.job,
+        second = target.job
+      if (
+        dispatchingJobs.some(
+          pending => pending.id === first.id || pending.id === second.id,
+        )
+      ) {
+        return
+      }
+      if (first.state.backend === 'peer' || second.state.backend === 'peer') {
+        return
+      }
+      const firstOrder = effectiveSortOrder(first.state),
+        secondOrder = effectiveSortOrder(second.state),
+        orders = new Map<string, number>()
+      if (firstOrder === secondOrder) {
+        // Equal orders: number the whole group, then swap
+        const pendingIds = new Set(dispatchingJobs.map(pending => pending.id))
+        let position = 0
+        for (const row of rows) {
+          if (
+            row.kind === 'job' &&
+            row.group === current.group &&
+            !pendingIds.has(row.job.id)
+          ) {
+            orders.set(row.job.id, position++)
+          }
+        }
+        const firstPosition = orders.get(first.id)!
+        orders.set(first.id, orders.get(second.id)!)
+        orders.set(second.id, firstPosition)
+      } else {
+        orders.set(first.id, secondOrder)
+        orders.set(second.id, firstOrder)
+      }
+      followIdRef.current = first.id
+      appliedSeqRef.current = ++refreshSeqRef.current
+      setJobs(prev =>
+        prev
+          ? sortJobs(
+              prev.map(job => {
+                const order = orders.get(job.id)
+                return order === undefined
+                  ? job
+                  : { ...job, state: { ...job.state, sortOrder: order } }
+              }),
+            )
+          : prev,
+      )
+      for (const [id, order] of orders) pendingOrderRef.current.set(id, order)
+      if (orderTimerRef.current) clearTimeout(orderTimerRef.current)
+      orderTimerRef.current = setTimeout(
+        (timer, flush, reload, seq, applied) => {
+          timer.current = null
+          applied.current = ++seq.current
+          void flush().finally(() => void reload())
+        },
+        100,
+        orderTimerRef,
+        flushOrder,
+        refresh,
+        refreshSeqRef,
+        appliedSeqRef,
+      )
+    },
+    onKeyDown = (e: KeyboardEvent) => {
+      const consume = () => {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+      if (renamingId !== null) {
+        consume()
+        if (e.ctrl && e.key === 'c') {
+          cancelRename()
+          return
+        }
+        if (e.key === 'up' || e.key === 'down') return
+        handleRenameKeyDown(e)
+        return
+      }
+      if (e.ctrl && e.key === 'c') {
+        consume()
+        if (showShortcuts || showDetails) {
+          setShowShortcuts(false)
+          setShowDetails(false)
+          return
+        }
+        if (queryRef.current) setQuery('')
+        handleCtrlC()
+        return
+      }
+      if (e.key === 'escape') {
+        consume()
+        if (isPeeking) setIsPeeking(false)
+        else if (showShortcuts) setShowShortcuts(false)
+        else if (showDetails) setShowDetails(false)
+        else if (showAgentList) setShowAgentList(false)
+        else if (queryRef.current) setQuery('')
+        else if (deleteArmedRef.current) armDelete(null)
+        else exit()
+        return
+      }
+      if (
+        showShortcuts &&
+        e.key !== '?' &&
+        e.key !== 'up' &&
+        e.key !== 'down' &&
+        !(e.ctrl && (e.key === 'p' || e.key === 'n'))
+      ) {
+        setShowShortcuts(false)
+      }
+      if (
+        e.shift &&
+        (e.key === 'up' || e.key === 'down') &&
+        suggestions.length === 0 &&
+        !isPeeking
+      ) {
+        consume()
+        reorder(e.key === 'up' ? -1 : 1)
+        return
+      }
+      if (e.ctrl && e.key === 'r') {
+        consume()
+        if (
+          !focusedJob ||
+          dispatchingJobs.some(pending => pending.id === focusedJob.id)
+        ) {
+          return
+        }
+        if (focusedJob.state.backend === 'peer' && !focusedJob.state.sock) {
+          return
+        }
+        renameSessionIdRef.current = focusedJob.state.sessionId
+        renameSockRef.current =
+          focusedJob.state.backend === 'peer'
+            ? (focusedJob.state.sock ?? null)
+            : null
+        setRenameDraft(focusedJob.state.name ?? '')
+        setRenamingId(focusedJob.id)
+        return
+      }
+      if (e.ctrl && e.key === 's') {
+        consume()
+        followIdRef.current = focusedJob?.id ?? null
+        followGroupRef.current = null
+        const mode =
+          groupModeRef.current === 'directory' ? 'state' : 'directory'
+        setGroupMode(mode)
+        saveGlobalConfig(config =>
+          config.fleetViewGroupMode === mode
+            ? config
+            : { ...config, fleetViewGroupMode: mode },
+        )
+        return
+      }
+      if (e.ctrl && e.key === 'g' && !isPeeking) {
+        consume()
+        const edited = editPromptInEditor(queryRef.current)
+        if (edited.content !== null && edited.content !== queryRef.current) {
+          setQuery(edited.content)
+        }
+        if (edited.error) setError(edited.error)
+        return
+      }
+      if (e.ctrl && e.key === 't') {
+        consume()
+        if (
+          !focusedJob ||
+          dispatchingJobs.some(pending => pending.id === focusedJob.id)
+        ) {
+          return
+        }
+        if (focusedJob.state.backend === 'peer') {
+          setError("Can't pin a session that's running in another terminal")
+          return
+        }
+        const id = focusedJob.id,
+          pinned = !focusedJob.state.pinned
+        followIdRef.current = id
+        // Unfold the pinned group when pinning
+        if (pinned) {
+          setCollapsedGroups(prev => {
+            if (!prev.has('pinned')) return prev
+            const next = new Set(prev)
+            next.delete('pinned')
+            return next
+          })
+        }
+        appliedSeqRef.current = ++refreshSeqRef.current
+        setJobs(
+          prev =>
+            prev?.map(job =>
+              job.id === id
+                ? { ...job, state: { ...job.state, pinned } }
+                : job,
+            ) ?? prev,
+        )
+        void setJobPinned(id, pinned).catch(logError)
+        return
+      }
+      if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
+        consume()
+        if (suggestions.length > 0) {
+          setSelectedSuggestion(index => Math.max(0, index - 1))
+          return
+        }
+        followGroupRef.current = null
+        setHoverIndex(null)
+        setFocusIndex(index => {
+          const next = moveIndex(index, -1),
+            row = rows[next]
+          followIdRef.current =
+            isPeeking && row?.kind === 'job' ? row.job.id : null
+          return next
+        })
+        return
+      }
+      if (e.key === 'down' || (e.ctrl && e.key === 'n')) {
+        consume()
+        if (suggestions.length > 0) {
+          setSelectedSuggestion(index =>
+            Math.min(suggestions.length - 1, index + 1),
+          )
+          return
+        }
+        followGroupRef.current = null
+        setHoverIndex(null)
+        setFocusIndex(index => {
+          const next = moveIndex(index, 1),
+            row = rows[next]
+          followIdRef.current =
+            isPeeking && row?.kind === 'job' ? row.job.id : null
+          return next
+        })
+        return
+      }
+      if (isPeeking && e.ctrl && e.key === 'x') {
+        consume()
+        if (
+          focusedJob &&
+          dispatchingJobs.some(pending => pending.id === focusedJob.id)
+        ) {
+          return
+        }
+        runRowAction('x', focusedJob)
+        return
+      }
+      if (isPeeking) return
+      const acceptSuggestion = (suggestion: Suggestion) => {
+        const sigil = suggestion.kind === 'skill' ? '/' : '@'
+        setQuery(
+          atMatch || slashMatch
+            ? applySuggestion(query, sigil, suggestion.name)
+            : `${sigil}${suggestion.name} `,
+        )
+      }
+      if (e.key === 'tab') {
+        consume()
+        if (!queryRef.current && agents.length > 0) {
+          setShowAgentList(shown => !shown)
+        } else if (suggestions.length > 0) {
+          acceptSuggestion(suggestions[selectedSuggestion] ?? suggestions[0]!)
+        }
+        return
+      }
+      if (e.key === 'right' && !e.shift && !queryRef.current && !isPeeking) {
+        consume()
+        openJob(focusedJob)
+        return
+      }
+      // meta/super+N opens the Nth job of the focused directory
+      if ((e.meta || e.superKey) && e.key >= '1' && e.key <= '9') {
+        consume()
+        let remaining = Number(e.key)
+        const row = rows.find(
+          r =>
+            r.kind === 'job' &&
+            r.origin === focusedOrigin &&
+            --remaining === 0,
+        )
+        if (row?.kind === 'job') openJob(row.job)
+        return
+      }
+      if (e.key === 'return') {
+        if (
+          !e.shift &&
+          (e.meta || queryRef.current[cursorOffset - 1] === '\\')
+        ) {
+          handleKeyDown(e)
+          return
+        }
+        consume()
+        const command = queryRef.current.trim().toLowerCase()
+        if (
+          command === '/exit' ||
+          command === '/quit' ||
+          EXIT_COMMAND_ALIASES.includes(command)
+        ) {
+          exit()
+          return
+        }
+        if (suggestions.length > 0) {
+          acceptSuggestion(suggestions[selectedSuggestion] ?? suggestions[0]!)
+          setShowAgentList(false)
+          return
+        }
+        const text = queryRef.current,
+          dispatch =
+            text === query
+              ? parsed
+              : parseDispatch(text, agents, repos, routines)
+        if (dispatch?.intent || dispatch?.routine) {
+          const intent = expandPastedTextRefs(
+            dispatch.intent,
+            pastedContentsRef.current,
+          )
+          if (
+            !dispatch.routine &&
+            intent.trim().length < MIN_DISPATCH_LENGTH
+          ) {
+            setError(null)
+            setHint('Too short — describe the task')
+            return
+          }
+          const attachAfter = e.shift,
+            dispatchCwd = dispatch.cwd ?? focusedDir,
+            spare = getSpareSession(),
+            isShort =
+              intent.length <= PASTE_THRESHOLD && !intent.includes('\n'),
+            useSpare =
+              !!spare &&
+              spare.ready &&
+              !dispatch.matched &&
+              !dispatch.routine &&
+              dispatchCwd === spare.cwd &&
+              isShort,
+            sessionId = useSpare ? spare.sessionId : randomUUID(),
+            short = sessionId.slice(0, 8)
+          followIdRef.current = short
+          skipQueryResetRef.current = true
+          const agentName = dispatch.matched ? dispatch.template.name : null,
+            optimistic: Job = {
+              id: short,
+              state: createJobRecord({
+                template: dispatch.routine
+                  ? { name: dispatch.routine, description: '' }
+                  : dispatch.template,
+                intent,
+                sessionId,
+                cwd: dispatchCwd,
+                originCwd: dispatchCwd,
+              }),
+              activity: 'flowing',
+            }
+          setDispatchingJobs(prev => [...prev, optimistic])
+          const draft = text,
+            pasted = pastedContentsRef.current
+          setQuery('')
+          pastedContentsRef.current = {}
+          const fail = (message: string) => {
+            setDispatchingJobs(prev => {
+              const others = prev.filter(job => job.id !== short)
+              if (!queryRef.current && others.length === 0) {
+                // Put the prompt back
+                skipQueryResetRef.current = true
+                pastedContentsRef.current = pasted
+                setQuery(draft)
+                setShowShortcuts(false)
+              }
+              return others
+            })
+            setError(message)
+          }
+          void (
+            useSpare
+              ? claimSpareSession(intent)
+              : dispatchFleetViewJob(
+                  dispatch.template,
+                  intent,
+                  sessionId,
+                  dispatchCwd,
+                  dispatch.routine,
+                )
+          ).then(
+            result => {
+              if (useSpare) void prewarmSpareSession(cwd)
+              if (!result.ok) return fail(result.error)
+              if (useSpare) {
+                replyingRef.current.add(sessionId)
+                setTimeout(
+                  (replying, id) => replying.delete(id),
+                  30000,
+                  replyingRef.current,
+                  sessionId,
+                )
+              }
+              if (agentName) {
+                let changed = false
+                saveGlobalConfig(config => {
+                  const now = Date.now(),
+                    lastUsed = config.agentLastUsed?.[agentName]
+                  if (lastUsed !== undefined && now - lastUsed < 60000) {
+                    return config
+                  }
+                  changed = true
+                  return {
+                    ...config,
+                    agentLastUsed: {
+                      ...(config.agentLastUsed ?? {}),
+                      [agentName]: now,
+                    },
+                  }
+                })
+                if (changed) bumpSortNonce()
+              }
+              if (attachAfter) {
+                onAction({
+                  type: 'open',
+                  job: optimistic,
+                  groupMode,
+                  jobs: jobsRef.current,
+                  loopKicks: loopKicksRef.current,
+                  statuses: statusesRef.current,
+                  statusesTs: statusesTsRef.current,
+                  freshDispatch: true,
+                })
+              } else {
+                void refresh()
+                if (!useSpare) {
+                  stateWatcherRef.current?.()
+                  stateWatcherRef.current = watchJobState(
+                    short,
+                    () => void refresh(),
+                  )
+                }
+              }
+            },
+            (err: unknown) => {
+              if (useSpare) void prewarmSpareSession(cwd)
+              fail(errorMessage(err))
+            },
+          )
+        } else if (!dispatch?.matched && !dispatch?.cwd) {
+          if (focusedRow?.kind === 'header') {
+            followGroupRef.current = focusedRow.group
+            followIdRef.current = null
+            toggleGroup(focusedRow.group)
+          } else {
+            openJob(focusedJob)
+          }
+        }
+        return
+      }
+      if (e.ctrl && e.key === 'x') {
+        consume()
+        if (suggestions.length > 0) return
+        if (focusedRow?.kind === 'header' && focusedGroupJobs.length > 0) {
+          followGroupRef.current = focusedRow.group
+          followIdRef.current = null
+          if (deleteArmedRef.current !== focusedRow.group) {
+            armDelete(focusedRow.group)
+            return
+          }
+          armDelete(null)
+          for (const job of focusedGroupJobs) {
+            if (dispatchingJobs.some(pending => pending.id === job.id)) continue
+            runRowAction('x', job, true)
+          }
+          return
+        }
+        if (
+          focusedJob &&
+          dispatchingJobs.some(pending => pending.id === focusedJob.id)
+        ) {
+          return
+        }
+        runRowAction('x', focusedJob)
+        return
+      }
+      if (e.key === '?' && queryRef.current === '') {
+        consume()
+        setShowShortcuts(shown => !shown)
+        logEvent('tengu_bg_agent_action', {
+          action:
+            'help_toggled' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        return
+      }
+      handleKeyDown(e)
+    },
+    onPaste = (e: PasteEvent) => {
+      if (renamingId !== null) {
+        handleRenamePaste(e)
+        return
+      }
+      if (showShortcuts) setShowShortcuts(false)
+      const text = e.text.replace(/\r\n|\r/g, '\n'),
+        lines = getPastedTextRefNumLines(text)
+      if (text.length > PASTE_THRESHOLD || lines > 2) {
+        e.preventDefault()
+        const id = nextPasteIdRef.current++
+        pastedContentsRef.current[id] = { id, type: 'text', content: text }
+        handlePaste(new PasteEvent(formatPastedTextRef(id, lines)))
+        return
+      }
+      handlePaste(e)
+    }
+
+  if (jobs === null) {
+    return (
+      <Box
+        tabIndex={0}
+        autoFocus
+        onKeyDown={handleKeyDown}
+        onPaste={onPaste}
+      />
+    )
+  }
+  const suggestionList =
+      suggestions.length > 0 ? (
+        <Box paddingLeft={2} marginBottom={1}>
+          <PromptInputFooterSuggestions
+            suggestions={suggestions.map(suggestion => ({
+              id: `${suggestion.kind}:${suggestion.name}`,
+              displayText:
+                suggestion.kind === 'skill'
+                  ? `/${suggestion.name}`
+                  : `@${suggestion.name}`,
+              description: `${SUGGESTION_KIND_LABELS[suggestion.kind]} · ${suggestion.description}`,
+            }))}
+            selectedSuggestion={Math.min(
+              selectedSuggestion,
+              suggestions.length - 1,
+            )}
+            maxColumnWidth={35}
+            noPad
+          />
+        </Box>
+      ) : null,
+    emptyState = (
+      <Box flexDirection="column">
+        <Text dimColor>
+          {'Agents here keep running even if you close this terminal — hand off a task and check back later.'}
+        </Text>
+        <Text dimColor>
+          {'Try: paste a link, or "review PR #123 for bugs" · "fix the failing test" · "babysit my PR until CI passes"'}
+        </Text>
+      </Box>
+    ),
+    canDispatch = !!(parsed?.intent || parsed?.routine),
+    waitingForPrompt =
+      !canDispatch && (parsed?.matched || parsed?.cwd !== undefined),
+    mentionNames = new Set([
+      ...templateNames,
+      ...routines.map(routine => routine.name.toLowerCase()),
+      ...repoNames.map(name => name.toLowerCase()),
+    ]),
+    mentions = mentionRanges(query, mentionNames),
+    highlights: [number, number][] =
+      parsed?.matched && firstWord === parsed.template.name.toLowerCase()
+        ? [[0, firstWord.length], ...mentions]
+        : isSlashQuery
+          ? [[0, firstWord.length], ...mentions]
+          : [...filterPrefixRanges(query), ...mentions],
+    isFocusedPending =
+      !!focusedJob &&
+      dispatchingJobs.some(pending => pending.id === focusedJob.id),
+    runningCount = count(jobs ?? [], job => !needsRespawn(job.state)),
+    enterAction = canDispatch
+      ? 'dispatch'
+      : focusedJob && needsRespawn(focusedJob.state)
+        ? 'resume'
+        : 'open',
+    focusedGroupJobs =
+      focusedRow?.kind === 'header'
+        ? sortedJobs.filter(job => groupOf.get(job.id) === focusedRow.group)
+        : [],
+    { version, cwd: displayCwd } = getLogoDisplayData(),
+    modelName = renderModelSetting(getMainLoopModel()),
+    cwdLabel = truncatePath(
+      displayCwd,
+      Math.max(
+        columns - 11 - (modelName ? stringWidth(modelName) + 3 : 0),
+        10,
+      ),
+    )
+
+  return (
+    <Box
+      flexDirection="column"
+      flexGrow={1}
+      tabIndex={0}
+      autoFocus
+      onKeyDown={onKeyDown}
+      onPaste={onPaste}
+      onWheel={(e: WheelEvent) => {
+        if (isPeeking) return
+        e.preventDefault()
+        scrollRef.current?.scrollBy(e.deltaY > 0 ? 3 : -3)
+      }}
+    >
+      <ScrollBox
+        ref={scrollRef}
+        flexGrow={1}
+        flexDirection="column"
+        stickyScroll
+      >
+        <Box gap={2} marginBottom={1}>
+          <Clawd />
+          <Box flexDirection="column">
+            <Text>
+              <Text bold>Claude Code</Text>{' '}
+              <Text color="claude" bold>
+                Agents
+              </Text>{' '}
+              <Text dimColor>v{version}</Text>
+            </Text>
+            <Text dimColor>
+              {[modelName, cwdLabel].filter(Boolean).join(' · ')}
+            </Text>
+            <Text dimColor>
+              <Byline>
+                {`${count(jobs ?? [], job => deriveBand(job.state) === 'blocked')} blocked`}
+                {`${count(jobs ?? [], job => deriveBand(job.state) === 'active')} working`}
+                {`${count(jobs ?? [], job => deriveBand(job.state) === 'completed')} done`}
+              </Byline>
+            </Text>
+          </Box>
+        </Box>
+        {rows.map((row, i) => {
+          const isFocused = i === focusIndex,
+            background =
+              isFocused && i !== hoverIndex
+                ? 'userMessageBackground'
+                : undefined,
+            onHover = () => {
+              if (i === focusIndex || (isPeeking && row.kind === 'header')) {
+                return
+              }
+              followIdRef.current =
+                isPeeking && row.kind === 'job' ? row.job.id : null
+              followGroupRef.current = null
+              setHoverIndex(i)
+              setFocusIndex(i)
+            }
+          if (row.kind === 'header') {
+            const isCurrent = hasManyGroups && row.group === focusedGroup,
+              jobCount = groupCounts.get(row.group) ?? 0,
+              isCollapsed = collapsedGroups.has(row.group)
+            return (
+              <Box
+                key={`h:${row.group}`}
+                ref={isFocused ? focusedRowRef : undefined}
+                marginTop={i > 0 ? 1 : 0}
+                backgroundColor={background}
+                onMouseEnter={query || isPeeking ? undefined : onHover}
+                onClick={() => {
+                  onHover()
+                  followGroupRef.current = row.group
+                  followIdRef.current = null
+                  toggleGroup(row.group)
+                }}
+              >
+                <Text bold={isCurrent || isFocused} dimColor={!isFocused}>
+                  {row.group === 'pinned'
+                    ? 'Pinned'
+                    : isStateView
+                      ? STATE_VIEW_LABELS[row.group]
+                      : repoGroupLabel(row.group)}
+                  {isCollapsed && (
+                    <>
+                      {' '}
+                      <Text dimColor>{jobCount}</Text>
+                    </>
+                  )}
+                </Text>
+              </Box>
+            )
+          }
+          const job = row.job
+          return (
+            <Box
+              key={job.id}
+              ref={isFocused ? focusedRowRef : undefined}
+              width="100%"
+              paddingLeft={rowPadding}
+              backgroundColor={background}
+              onMouseEnter={query || isPeeking ? undefined : onHover}
+              onClick={(e: ClickEvent) => {
+                if (e.hyperlinkUrl) return e.allowDefault()
+                onHover()
+                openJob(job)
+              }}
+            >
+              <JobRow
+                job={job}
+                isFocused={isFocused}
+                isOrigin={job.id === initialJobId}
+                logTail={logTails[job.id]}
+                cols={widths}
+                status={statusOf(job.state.sessionId)}
+                loopKickCount={
+                  loopJobIds.has(job.id)
+                    ? loopKicks.get(job.state.sessionId)?.count
+                    : undefined
+                }
+                loopNextFireMs={
+                  loopJobIds.has(job.id)
+                    ? loopKicks.get(job.state.sessionId)?.nextAt
+                    : undefined
+                }
+                childRows={
+                  job.state.children
+                    ? buildChildRows(job.state.children, prStatuses)
+                    : []
+                }
+                renaming={
+                  renamingId === job.id
+                    ? { draft: renameDraft, cursor: renameCursor }
+                    : undefined
+                }
+                deleteArmed={deleteArmedId === job.id}
+              />
+            </Box>
+          )
+        })}
+        {sortedJobs.length === 0 && !query && (
+          <Box paddingLeft={2}>{emptyState}</Box>
+        )}
+      </ScrollBox>
+      <Box flexShrink={0} flexDirection="column" marginTop={1}>
+        {suggestionList}
+        <Box
+          flexDirection="column"
+          borderStyle="round"
+          borderLeft={false}
+          borderRight={false}
+          borderDimColor
+        >
+          <SearchBox
+            query={query}
+            cursorOffset={cursorOffset}
+            onCursorOffsetChange={setCursorOffset}
+            placeholder="describe a task for a new session"
+            prefix={parsed ? figures.pointer : undefined}
+            prefixDim={!canDispatch}
+            highlights={highlights}
+            isFocused={!isPeeking && renamingId === null}
+            isTerminalFocused={isTerminalFocused}
+            width="100%"
+            borderless
+          />
+        </Box>
+      </Box>
+      {showShortcuts && !isPeeking ? (
+        <ShortcutsPanel
+          focusedPinned={focusedJob?.state.pinned ?? false}
+          canReorder={!isStateView || (focusedJob?.state.pinned ?? false)}
+          canRename={!!focusedJob}
+        />
+      ) : showDetails && !isPeeking ? (
+        <JobDetails job={focusedJob} />
+      ) : (
+        <Box flexShrink={0} paddingLeft={2} height={1}>
+          {isExitPending ? (
+            <Text dimColor>
+              Press Ctrl-C again to exit
+              {runningCount > 0 &&
+                ` · ${runningCount} ${plural(runningCount, 'agent')} will keep running`}
+            </Text>
+          ) : renamingId !== null ? (
+            <Text dimColor>
+              <Byline>
+                <KeyboardShortcutHint
+                  chord="enter"
+                  action="save"
+                  format={{ keyCase: 'lower' }}
+                />
+                <KeyboardShortcutHint
+                  chord="escape"
+                  action="cancel"
+                  format={{ keyCase: 'lower' }}
+                />
+              </Byline>
+            </Text>
+          ) : deleteArmedId ? (
+            <Text dimColor>
+              <KeyboardShortcutHint chord="ctrl+x" action="confirm" />
+            </Text>
+          ) : error ? (
+            <Text color="error" wrap="truncate-end">
+              {error}
+            </Text>
+          ) : hint ? (
+            <Text dimColor>{hint}</Text>
+          ) : !isPeeking && suggestions.length === 0 ? (
+            <Text dimColor>
+              <Byline>
+                {((focusedJob && !isFocusedPending) || canDispatch) &&
+                  !waitingForPrompt && (
+                    <KeyboardShortcutHint
+                      chord="enter"
+                      action={enterAction}
+                      format={{ keyCase: 'lower' }}
+                    />
+                  )}
+                {focusedRow?.kind === 'header' && query === '' && (
+                  <KeyboardShortcutHint
+                    chord="enter"
+                    action={
+                      collapsedGroups.has(focusedRow.group)
+                        ? 'expand'
+                        : 'collapse'
+                    }
+                    format={{ keyCase: 'lower' }}
+                  />
+                )}
+                {focusedJob && query === '' && (
+                  <KeyboardShortcutHint
+                    chord=" "
+                    action="peek"
+                    format={{ keyCase: 'lower' }}
+                  />
+                )}
+                {focusedJob && !isFocusedPending && query === '' ? (
+                  <KeyboardShortcutHint chord="ctrl+x" action="delete" />
+                ) : focusedGroupJobs.length > 0 ? (
+                  <KeyboardShortcutHint chord="ctrl+x" action="delete all" />
+                ) : null}
+                {query !== '' && (
+                  <KeyboardShortcutHint
+                    chord="escape"
+                    action="clear"
+                    format={{ keyCase: 'lower' }}
+                  />
+                )}
+                {query === '' && <Text>? for shortcuts</Text>}
+              </Byline>
+            </Text>
+          ) : null}
+        </Box>
+      )}
+      <AutoUpdaterWrapper
+        isUpdating={isUpdating}
+        onChangeIsUpdating={setIsUpdating}
+        showSuccessMessage
+        verbose={false}
+      />
+      {isPeeking && focusedJob && (
+        <Box
+          position="absolute"
+          bottom={0}
+          left={0}
+          right={0}
+          flexDirection="column"
+          opaque
+        >
+          <PeekPanel
+            key={focusedJob.id}
+            job={focusedJob}
+            renaming={renamingId !== null}
+            replyDrafts={replyDraftsRef.current}
+            status={statusOf(focusedJob.state.sessionId)}
+            isPending={isFocusedPending}
+            deleteArmed={deleteArmedId === focusedJob.id}
+            onBack={() => setIsPeeking(false)}
+            onAttach={() => {
+              setIsPeeking(false)
+              openJob(focusedJob)
+            }}
+            childRows={focusedChildRows}
+            onReply={async message => {
+              appliedSeqRef.current = ++refreshSeqRef.current
+              const sessionId = focusedJob.state.sessionId
+              replyingRef.current.add(sessionId)
+              setTimeout(
+                (replying, id) => replying.delete(id),
+                30000,
+                replyingRef.current,
+                sessionId,
+              )
+              setJobs(prev => {
+                if (!prev?.some(job => job.id === focusedJob.id)) return prev
+                return prev.map(job => {
+                  if (job.id !== focusedJob.id) return job
+                  const state = withPendingReply(job.state, message)
+                  return { ...job, state, activity: deriveActivity(state) }
+                })
+              })
+              let failure = await replyToJob(
+                focusedJob.id,
+                message,
+                focusedJob.state,
+              )
+              if (
+                failure === JOB_NOT_RUNNING_MESSAGE &&
+                getModeFromInput(message) === 'prompt'
+              ) {
+                const respawned = await respawnJob(focusedJob.id, {
+                  knownState: focusedJob.state,
+                  initialPrompt: message,
+                }).catch((err: unknown) => ({
+                  ok: false as const,
+                  error: `Couldn't respawn — ${errorMessage(err)}`,
+                  alive: false,
+                }))
+                failure = respawned.ok ? null : respawned.error
+              }
+              if (failure) replyingRef.current.delete(sessionId)
+              void refresh()
+              return failure
+            }}
+            isTerminalFocused={isTerminalFocused}
+          />
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+/** The `?` panel. */
+function ShortcutsPanel({
+  focusedPinned,
+  canReorder,
+  canRename,
+}: {
+  focusedPinned: boolean
+  canReorder: boolean
+  canRename: boolean
+}): React.ReactNode {
+  const shortcuts: string[] = []
+  if (canReorder) {
+    shortcuts.push(`shift+${figures.arrowUp + figures.arrowDown} to reorder`)
+  }
+  if (canRename) shortcuts.push('ctrl+r to rename')
+  shortcuts.push(
+    'ctrl+s to switch views',
+    `ctrl+t to ${focusedPinned ? 'unpin' : 'pin to top'}`,
+    '? to close',
+  )
+  const columns: string[][] = []
+  for (let i = 0; i < shortcuts.length; i += 2) {
+    columns.push(shortcuts.slice(i, i + 2))
+  }
+  return (
+    <Box flexShrink={0} paddingX={2} flexDirection="row" gap={4}>
+      {columns.map(renderShortcutColumn)}
+    </Box>
+  )
+}
+
+function renderShortcutColumn(
+  column: string[],
+  index: number,
+): React.ReactNode {
+  return (
+    <Box key={index} flexDirection="column">
+      {column.map(renderShortcutLine)}
+    </Box>
+  )
+}
+
+function renderShortcutLine(line: string): React.ReactNode {
+  return (
+    <Text key={line} dimColor>
+      {line}
+    </Text>
+  )
+}
+
+/** Where a job lives and which version runs it. */
+function JobDetails({ job }: { job: Job | undefined }): React.ReactNode {
+  if (!job) {
+    return (
+      <Box flexShrink={0} paddingX={2}>
+        <Text dimColor>no job focused</Text>
+      </Box>
+    )
+  }
+  const state = job.state
+  return (
+    <Box flexShrink={0} paddingX={2} flexDirection="row" gap={4}>
+      <Box flexDirection="column">
+        <Text>
+          <Text dimColor>backend </Text>
+          {state.backend}
+        </Text>
+        <Text>
+          <Text dimColor>dir </Text>
+          {getJobDir(job.id)}
+        </Text>
+        <Text>
+          <Text dimColor>cwd </Text>
+          {state.worktreePath ?? state.cwd}
+        </Text>
+      </Box>
+      <Box flexDirection="column">
+        {state.backend === 'daemon' ? (
+          <Text>
+            <Text dimColor>shell </Text>claude attach {job.id}
+          </Text>
+        ) : null}
+        <Text>
+          <Text dimColor>session </Text>
+          {state.sessionId}
+        </Text>
+        <Text>
+          <Text dimColor>version </Text>
+          {state.cliVersion === undefined ? (
+            <Text dimColor>—</Text>
+          ) : state.cliVersion === MACRO.VERSION ? (
+            state.cliVersion
+          ) : (
+            <>
+              <Text color="warning">{state.cliVersion}</Text>
+              <Text dimColor> · current {MACRO.VERSION}</Text>
+            </>
+          )}
+        </Text>
+        <Text>
+          <Text dimColor>updated </Text>
+          {formatRelativeTimeAgo(new Date(state.updatedAt))}
+        </Text>
+      </Box>
+    </Box>
+  )
+}
+
+/** The alternate screen when the view runs fullscreen. */
+function FullscreenGate({
+  children,
+}: {
+  children: React.ReactNode
+}): React.ReactNode {
+  if (isFleetViewFullscreen()) {
+    return (
+      <AlternateScreen mouseTracking={isMouseTrackingEnabled()}>
+        {children}
+      </AlternateScreen>
+    )
+  }
+  return children
+}
+
+/**
+ * Run the view: render it, attach to the chosen job (respawning it first when
+ * needed) and render it again with the previous filter, until it is closed.
+ */
+export async function mountFleetView(root: Root): Promise<void> {
+  logEvent('tengu_bg_agent_action', {
+    action:
+      'list_open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+  registerCleanup(discardSpareSession)
+  let currentRoot = root,
+    selectedId = process.env.CLAUDE_AGENTS_SELECT
+  delete process.env.CLAUDE_AGENTS_SELECT
+  let query: string | undefined,
+    error: string | undefined,
+    groupMode: GroupMode | undefined,
+    appState: AppState | undefined
+  for (;;) {
+    const action = await new Promise<FleetAction>(resolve => {
+        currentRoot.render(
+          <FullscreenGate>
+            <AppStateProvider
+              initialState={appState}
+              onChangeAppState={({ newState }) => {
+                appState = newState
+              }}
+            >
+              <KeybindingSetup>
+                <FleetView
+                  onAction={resolve}
+                  initialJobId={selectedId}
+                  initialQuery={query}
+                  initialError={error}
+                  initialGroupMode={groupMode}
+                />
+              </KeybindingSetup>
+            </AppStateProvider>
+          </FullscreenGate>,
+        )
+      }),
+      fullscreen = isFleetViewFullscreen()
+    if (!fullscreen) currentRoot.render(null)
+    currentRoot.unmount()
+    error = undefined
+    if (action.type === 'done') break
+    // Leave the alternate screen if the process dies while attached
+    const removeExitHandler = fullscreen
+      ? onExit(
+          () => void process.stdout.write(leaveAltScreenSequence()),
+        )
+      : () => {}
+    if (fullscreen) {
+      process.stdout.write(`${enterAltScreenSequence()}
+  \x1B[2mOpening ${jobLabel(action.job.state, action.job.id === selectedId)}…\x1B[0m
+`)
+    }
+    selectedId = action.job.id
+    query = action.query
+    groupMode = action.groupMode
+    lastJobs = action.jobs
+    lastLoopKicks = action.loopKicks
+    lastStatuses = action.statuses
+    lastStatusesAt = action.statusesTs
+    hasRemounted = true
+    const startedAt = Date.now(),
+      respawned = await respawnJob(
+        action.job.id,
+        action.freshDispatch
+          ? undefined
+          : {
+              knownState: action.job.state,
+              knownAlive:
+                Date.now() - action.statusesTs < 1500 &&
+                action.statuses.get(action.job.state.sessionId) !== undefined
+                  ? true
+                  : undefined,
+            },
+      ).catch((err: unknown) => ({
+        ok: false as const,
+        error: `Couldn't respawn — ${errorMessage(err)}`,
+        alive: false,
+      }))
+    logForDebugging(
+      `[FV-attach] respawnJob ${action.job.id}: ok=${respawned.ok} alive=${!respawned.ok && respawned.alive} err=${respawned.ok ? '' : respawned.error}`,
+    )
+    if (respawned.ok || respawned.alive) {
+      logAgentAction('attach', action.job.state)
+      process.stdout.write(
+        osc(OSC.SET_TITLE_AND_ICON, jobLabel(action.job.state, true)),
+      )
+      const attachedAt = Date.now()
+      let result = await attachToJob(action.job.id)
+      if (result.kind === 'error' && result.orphaned) {
+        const forced = await respawnJob(action.job.id, {
+          force: true,
+          knownState: action.job.state,
+        }).catch((err: unknown) => ({
+          ok: false as const,
+          error: `Couldn't respawn — ${errorMessage(err)}`,
+          alive: false,
+        }))
+        if (forced.ok) result = await attachToJob(action.job.id)
+        else result = { kind: 'error', msg: forced.error }
+      }
+      if (result.kind === 'error') error = result.msg
+      logAgentAction('detach', action.job.state, {
+        attachDurationMs: Date.now() - attachedAt,
+      })
+      logForDebugging(
+        `[FV-attach] attachJob returned after ${Date.now() - startedAt}ms — remounting list`,
+      )
+    } else {
+      error = respawned.error
+    }
+    if (fullscreen) process.stdout.write(enterAltScreenSequence())
+    currentRoot = await createRoot({ exitOnCtrlC: false })
+    logForDebugging('[PERF:bg-remount-start]')
+    removeExitHandler()
+  }
+}
