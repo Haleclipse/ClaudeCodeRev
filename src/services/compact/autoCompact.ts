@@ -1,12 +1,12 @@
 import { feature } from 'bun:bundle'
 import {
+  getIsNonInteractiveSession,
   getLastInteractionTime,
   getSdkBetas,
 } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
-import { getGlobalConfig } from '../../utils/config.js'
 import { getContextWindowForModel } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
@@ -16,6 +16,7 @@ import { formatTokens } from '../../utils/format.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
 import { getCanonicalName } from '../../utils/model/model.js'
+import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
@@ -71,10 +72,20 @@ export function parseAutoCompactWindow(
   return Math.round(tokens)
 }
 
+/**
+ * Whether /autocompact is offered: interactive sessions where
+ * tengu_amber_redwood2 is served.
+ */
+export function isAutoCompactWindowConfigurable(): boolean {
+  if (getIsNonInteractiveSession()) return false
+  return !!getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_redwood2', '')
+}
+
 // Window served by tengu_amber_redwood2, for Opus 4.7 while auto-compact is
-// enabled
+// enabled. Non-interactive sessions don't use it.
 function getServedAutoCompactWindow(model: string): number | undefined {
   if (!isAutoCompactEnabled()) return
+  if (getIsNonInteractiveSession()) return
   if (getCanonicalName(model) !== 'claude-opus-4-7') return
   const value = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_amber_redwood2',
@@ -297,8 +308,7 @@ export function isAutoCompactEnabled(): boolean {
     return false
   }
   // Check if user has disabled auto-compact in their settings
-  const userConfig = getGlobalConfig()
-  return userConfig.autoCompactEnabled
+  return getConfigSetting('autoCompactEnabled', true).value
 }
 
 export async function shouldAutoCompact(
@@ -523,7 +533,7 @@ function notifyServedAutoCompactWindow(
   if (source !== 'auto' || configured >= modelWindow) return
   toolUseContext.addNotification?.({
     key: 'autocompact-auto-hint',
-    text: `compacted at the auto window (${formatTokens(configured)}) · set autoCompactWindow in settings.json to configure`,
+    text: `compacted at the auto window (${formatTokens(configured)}) · use /autocompact to configure`,
     priority: 'medium',
   })
 }
