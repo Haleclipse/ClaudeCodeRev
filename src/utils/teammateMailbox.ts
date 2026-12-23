@@ -38,6 +38,8 @@ const LOCK_OPTIONS = {
     minTimeout: 5,
     maxTimeout: 100,
   },
+  // proper-lockfile's default onCompromised throws
+  onCompromised: (error: Error) => logError(error),
 }
 
 export type TeammateMessage = {

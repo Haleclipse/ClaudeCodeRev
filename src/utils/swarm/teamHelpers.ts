@@ -180,6 +180,8 @@ function teamNotFoundError(teamName: string): Error {
 const TEAM_FILE_LOCK_OPTIONS = {
   realpath: false,
   retries: { retries: 10, minTimeout: 5, maxTimeout: 100 },
+  // proper-lockfile's default onCompromised throws
+  onCompromised: () => {},
 }
 
 /**
