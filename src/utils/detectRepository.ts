@@ -1,6 +1,8 @@
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
-import { getRemoteUrl, redactGitRemoteCredentials } from './git.js'
+import { execFileNoThrow } from './execFileNoThrow.js'
+import { getRemoteUrl, gitExe, redactGitRemoteCredentials } from './git.js'
+import { textBefore } from './stringUtils.js'
 
 export type ParsedRepository = {
   host: string
@@ -37,11 +39,18 @@ export async function detectCurrentRepositoryWithHost(): Promise<ParsedRepositor
   }
 
   try {
-    const remoteUrl = await getRemoteUrl()
+    let remoteUrl = await getRemoteUrl()
+    if (!remoteUrl) {
+      const { stdout, code } = await execFileNoThrow(
+        gitExe(),
+        ['config', '--get', 'remote.origin.url'],
+        { preserveOutputOnError: false },
+      )
+      remoteUrl = code === 0 ? stdout.trim() || null : null
+    }
     logForDebugging(`Git remote URL: ${redactGitRemoteCredentials(remoteUrl)}`)
     if (!remoteUrl) {
       logForDebugging('No git remote URL found')
-      repositoryWithHostCache.set(cwd, null)
       return null
     }
 
@@ -49,11 +58,11 @@ export async function detectCurrentRepositoryWithHost(): Promise<ParsedRepositor
     logForDebugging(
       `Parsed repository: ${parsed ? `${parsed.host}/${parsed.owner}/${parsed.name}` : null} from URL: ${redactGitRemoteCredentials(remoteUrl)}`,
     )
-    repositoryWithHostCache.set(cwd, parsed)
+    // Only successful lookups are cached; failures are retried next time.
+    if (parsed) repositoryWithHostCache.set(cwd, parsed)
     return parsed
   } catch (error) {
     logForDebugging(`Error detecting repository: ${error}`)
-    repositoryWithHostCache.set(cwd, null)
     return null
   }
 }
@@ -105,7 +114,7 @@ export function parseGitRemote(input: string): ParsedRepository | null {
   if (urlMatch?.[1] && urlMatch[2] && urlMatch[3] && urlMatch[4]) {
     const protocol = urlMatch[1]
     const hostWithPort = urlMatch[2]
-    const hostWithoutPort = hostWithPort.split(':')[0] ?? ''
+    const hostWithoutPort = textBefore(hostWithPort, ':')
     if (!looksLikeRealHostname(hostWithoutPort)) return null
     // Only preserve port for HTTPS — SSH/git ports are not usable for constructing
     // web URLs (e.g. ssh://git@ghe.corp.com:2222 → port 2222 is SSH, not HTTPS).
