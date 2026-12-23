@@ -69,6 +69,8 @@ type PreviousState = {
   /** Cache-editing beta header presence — should NOT break cache anymore
    *  (sticky-on latched in claude.ts). Tracked to verify the fix. */
   cachedMCEnabled: boolean
+  /** Cache-diagnosis beta header presence (latched in claude.ts). */
+  cacheDiagnosis: boolean
   /** Resolved effort (env → options → model default). Goes into output_config
    *  or anthropic_internal.effort_override. */
   effortValue: string
@@ -98,6 +100,7 @@ type PendingChanges = {
   autoModeChanged: boolean
   overageChanged: boolean
   cachedMCChanged: boolean
+  cacheDiagnosisChanged: boolean
   effortChanged: boolean
   extraBodyChanged: boolean
   messagesHistoryChanged: boolean
@@ -155,6 +158,7 @@ const persistedStateSchema = lazySchema(() =>
       is1hCacheTTL: z.boolean().default(false),
       queryDepth: z.number().optional(),
       cachedMCEnabled: z.boolean(),
+      cacheDiagnosis: z.boolean().default(false),
       effortValue: z.string(),
       extraBodyHash: z.number(),
       callCount: z.number(),
@@ -394,6 +398,7 @@ export type PromptStateSnapshot = {
   is1hCacheTTL?: boolean
   queryDepth?: number
   cachedMCEnabled?: boolean
+  cacheDiagnosis?: boolean
   effortValue?: string | number
   extraBodyParams?: unknown
   messagesForAPI?: ReadonlyArray<UserMessage | AssistantMessage>
@@ -419,6 +424,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       is1hCacheTTL = false,
       queryDepth,
       cachedMCEnabled = false,
+      cacheDiagnosis = false,
       effortValue,
       extraBodyParams,
       messagesForAPI,
@@ -488,6 +494,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         is1hCacheTTL,
         queryDepth,
         cachedMCEnabled,
+        cacheDiagnosis,
         effortValue: effortStr,
         extraBodyHash,
         callCount: 1,
@@ -519,6 +526,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     const autoModeChanged = autoModeActive !== prev.autoModeActive
     const overageChanged = isUsingOverage !== prev.isUsingOverage
     const cachedMCChanged = cachedMCEnabled !== prev.cachedMCEnabled
+    const cacheDiagnosisChanged = cacheDiagnosis !== prev.cacheDiagnosis
     const effortChanged = effortStr !== prev.effortValue
     const extraBodyChanged = extraBodyHash !== prev.extraBodyHash
     // Only indices present in the previous call are compared; newly appended
@@ -539,6 +547,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
       autoModeChanged ||
       overageChanged ||
       cachedMCChanged ||
+      cacheDiagnosisChanged ||
       effortChanged ||
       extraBodyChanged ||
       messagesHistoryChanged
@@ -591,6 +600,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
         autoModeChanged,
         overageChanged,
         cachedMCChanged,
+        cacheDiagnosisChanged,
         effortChanged,
         extraBodyChanged,
         messagesHistoryChanged,
@@ -634,6 +644,7 @@ export function recordPromptState(snapshot: PromptStateSnapshot): void {
     prev.is1hCacheTTL = is1hCacheTTL
     prev.queryDepth = queryDepth
     prev.cachedMCEnabled = cachedMCEnabled
+    prev.cacheDiagnosis = cacheDiagnosis
     prev.effortValue = effortStr
     prev.extraBodyHash = extraBodyHash
     prev.messageHashes = messageHashes
@@ -767,6 +778,9 @@ export async function checkResponseForCacheBreak(
       if (changes.cachedMCChanged) {
         parts.push('cached microcompact toggled')
       }
+      if (changes.cacheDiagnosisChanged) {
+        parts.push('cache diagnosis toggled')
+      }
       if (changes.effortChanged) {
         parts.push(
           `effort changed (${changes.prevEffortValue || 'default'} → ${changes.newEffortValue || 'default'})`,
@@ -818,6 +832,7 @@ export async function checkResponseForCacheBreak(
       autoModeChanged: changes?.autoModeChanged ?? false,
       overageChanged: changes?.overageChanged ?? false,
       cachedMCChanged: changes?.cachedMCChanged ?? false,
+      cacheDiagnosisChanged: changes?.cacheDiagnosisChanged ?? false,
       effortChanged: changes?.effortChanged ?? false,
       extraBodyChanged: changes?.extraBodyChanged ?? false,
       messagesHistoryChanged: changes?.messagesHistoryChanged ?? false,

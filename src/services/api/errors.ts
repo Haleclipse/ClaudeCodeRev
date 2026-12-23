@@ -7,7 +7,10 @@ import type {
   BetaMessage,
   BetaStopReason,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
-import { AFK_MODE_BETA_HEADER } from 'src/constants/betas.js'
+import {
+  AFK_MODE_BETA_HEADER,
+  CACHE_DIAGNOSIS_BETA_HEADER,
+} from 'src/constants/betas.js'
 import type { SDKAssistantMessageError } from 'src/entrypoints/agentSdkTypes.js'
 import type {
   AssistantMessage,
@@ -450,6 +453,16 @@ export function isAdvisorToolResultRejected(error: unknown): boolean {
     error instanceof APIError &&
     error.status === 400 &&
     error.message.includes('Advisor tool result content could not be processed')
+  )
+}
+
+/** Server rejected the cache-diagnosis beta header. */
+export function isCacheDiagnosisBetaRejected(error: unknown): boolean {
+  return (
+    error instanceof APIError &&
+    error.status === 400 &&
+    error.message.includes(CACHE_DIAGNOSIS_BETA_HEADER) &&
+    error.message.includes('anthropic-beta')
   )
 }
 

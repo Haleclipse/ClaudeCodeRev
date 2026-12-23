@@ -124,6 +124,7 @@ import {
 } from '@anthropic-ai/sdk/error'
 import {
   getAfkModeHeaderLatched,
+  getCacheDiagnosisHeaderLatched,
   getCacheEditingHeaderLatched,
   getFastModeHeaderLatched,
   getLastApiCompletionTimestamp,
@@ -131,6 +132,7 @@ import {
   getSessionId,
   getThinkingClearLatched,
   setAfkModeHeaderLatched,
+  setCacheDiagnosisHeaderLatched,
   setCacheEditingHeaderLatched,
   setFastModeHeaderLatched,
   setLastMainRequestId,
@@ -139,6 +141,7 @@ import {
 } from 'src/bootstrap/state.js'
 import {
   AFK_MODE_BETA_HEADER,
+  CACHE_DIAGNOSIS_BETA_HEADER,
   CONTEXT_1M_BETA_HEADER,
   CONTEXT_MANAGEMENT_BETA_HEADER,
   EFFORT_BETA_HEADER,
@@ -246,6 +249,7 @@ import {
   getErrorMessageIfRefusal,
   isAdvisorToolResultRejected,
   isAfkModeBetaRejected,
+  isCacheDiagnosisBetaRejected,
   isValidAPIMessage,
   type RefusalStopDetails,
 } from './errors.js'
@@ -979,6 +983,39 @@ function getPreviousRequestIdFromMessages(
   return undefined
 }
 
+// The message ID paired with that request ID, sent as
+// diagnostics.previous_message_id
+function getPreviousMessageIdFromMessages(
+  messages: Message[],
+): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i]!
+    if (msg.type === 'assistant' && msg.requestId) {
+      return msg.message.id
+    }
+  }
+  return undefined
+}
+
+// Prompt cache diagnosis: first-party-only betas, the first-party API (or
+// Claude Platform on AWS at its default endpoint), and the gate
+function isCacheDiagnosisEnabled(): boolean {
+  if (!shouldIncludeFirstPartyOnlyBetas()) return false
+  const provider = getAPIProvider()
+  if (
+    !(
+      (provider === 'firstParty' && isFirstPartyAnthropicBaseUrl()) ||
+      (provider === 'anthropicAws' && !process.env.ANTHROPIC_AWS_BASE_URL)
+    )
+  ) {
+    return false
+  }
+  return getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_prompt_cache_diagnostics',
+    false,
+  )
+}
+
 function isMedia(
   block: BetaContentBlockParam,
 ): block is BetaImageBlockParam | BetaRequestDocumentBlock {
@@ -1098,6 +1135,7 @@ async function* queryModel(
   // so concurrent agents don't clobber each other's request chain tracking.
   // Also naturally handles rollback/undo since removed messages won't be in the array.
   const previousRequestId = getPreviousRequestIdFromMessages(messages)
+  const previousMessageId = getPreviousMessageIdFromMessages(messages)
 
   const resolvedModel =
     getAPIProvider() === 'bedrock' &&
@@ -1446,6 +1484,18 @@ async function* queryModel(
     }
   }
 
+  // Unlike the latches above, false is sticky too: a server rejection turns
+  // it off without re-checking the gate
+  let cacheDiagnosisHeaderLatched = false
+  {
+    const latched = getCacheDiagnosisHeaderLatched()
+    cacheDiagnosisHeaderLatched = latched === true
+    if (latched === null && isCacheDiagnosisEnabled()) {
+      cacheDiagnosisHeaderLatched = true
+      setCacheDiagnosisHeaderLatched(true)
+    }
+  }
+
   const contextHint = (
     require('../compact/contextHint.js') as typeof import('../compact/contextHint.js')
   ).createContextHintController({
@@ -1507,6 +1557,7 @@ async function* queryModel(
       is1hCacheTTL: cacheTtl === '1h',
       queryDepth: options.queryTracking?.depth,
       cachedMCEnabled: cacheEditingHeaderLatched,
+      cacheDiagnosis: cacheDiagnosisHeaderLatched,
       effortValue: effort,
       extraBodyParams: getExtraBodyParams(),
       messagesForAPI,
@@ -1748,6 +1799,12 @@ async function* queryModel(
       betasParams.push(contextHintParams.betaHeader)
       contextHintBody = contextHintParams.body
     }
+    if (
+      cacheDiagnosisHeaderLatched &&
+      !betasParams.includes(CACHE_DIAGNOSIS_BETA_HEADER)
+    ) {
+      betasParams.push(CACHE_DIAGNOSIS_BETA_HEADER)
+    }
     const simulateProxyUsage = isEnvTruthy(
       process.env.CLAUDE_CODE_SIMULATE_PROXY_USAGE,
     )
@@ -1797,6 +1854,13 @@ async function* queryModel(
         output_config: outputConfig,
       }),
       ...(speed !== undefined && { speed }),
+      ...(cacheDiagnosisHeaderLatched &&
+      isAgenticQuery &&
+      previousMessageId &&
+      useBetas &&
+      !simulateProxyUsage
+        ? { diagnostics: { previous_message_id: previousMessageId } }
+        : {}),
     }
   }
 
@@ -1966,6 +2030,18 @@ async function* queryModel(
                 '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
             return 'retry:advisor-strip'
+          }
+          if (
+            cacheDiagnosisHeaderLatched &&
+            isCacheDiagnosisBetaRejected(error)
+          ) {
+            cacheDiagnosisHeaderLatched = false
+            setCacheDiagnosisHeaderLatched(false)
+            logForDebugging(
+              '[cache-diagnosis] server rejected beta — dropping header latch',
+              { level: 'warn' },
+            )
+            return 'retry:cache-diagnosis-beta'
           }
           {
             const hintRetry = await contextHint?.onRequestError(

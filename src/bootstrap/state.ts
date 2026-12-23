@@ -258,6 +258,9 @@ type State = {
   // microcompact is first enabled, keep sending the header so mid-session
   // GrowthBook/settings toggles don't bust the prompt cache.
   cacheEditingHeaderLatched: boolean | null
+  // Sticky-on latch for the cache-diagnosis beta header: true once the gate
+  // passes, false after the server rejects the header.
+  cacheDiagnosisHeaderLatched: boolean | null
   // Sticky-on latch for clearing thinking from prior tool loops. Triggered
   // when >1h since last API call (confirmed cache miss — no cache-hit
   // benefit to keeping thinking). Once latched, stays on so the newly-warmed
@@ -443,6 +446,7 @@ function getInitialState(): State {
     afkModeHeaderLatched: null,
     fastModeHeaderLatched: null,
     cacheEditingHeaderLatched: null,
+    cacheDiagnosisHeaderLatched: null,
     thinkingClearLatched: null,
     // Current prompt ID
     promptId: null,
@@ -1860,6 +1864,14 @@ export function setCacheEditingHeaderLatched(v: boolean): void {
   STATE.cacheEditingHeaderLatched = v
 }
 
+export function getCacheDiagnosisHeaderLatched(): boolean | null {
+  return STATE.cacheDiagnosisHeaderLatched
+}
+
+export function setCacheDiagnosisHeaderLatched(v: boolean): void {
+  STATE.cacheDiagnosisHeaderLatched = v
+}
+
 export function getThinkingClearLatched(): boolean | null {
   return STATE.thinkingClearLatched
 }
@@ -1876,6 +1888,7 @@ export function clearBetaHeaderLatches(): void {
   STATE.afkModeHeaderLatched = null
   STATE.fastModeHeaderLatched = null
   STATE.cacheEditingHeaderLatched = null
+  STATE.cacheDiagnosisHeaderLatched = null
   STATE.thinkingClearLatched = null
 }
 
