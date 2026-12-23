@@ -152,18 +152,29 @@ export function parseSettingSourcesFlag(flag: string): SettingSource[] {
   return result
 }
 
+// The last result, keyed by the allowed-sources array it was derived from
+let enabledSourcesCache:
+  | { allowed: SettingSource[]; result: SettingSource[] }
+  | undefined
+
 /**
- * Get enabled setting sources with policy/flag always included
+ * Get enabled setting sources with policy/flag always included, in
+ * SETTING_SOURCES order (later sources override earlier ones)
  * @returns Array of enabled SettingSource values
  */
 export function getEnabledSettingSources(): SettingSource[] {
   const allowed = getAllowedSettingSources()
+  if (enabledSourcesCache?.allowed === allowed) {
+    return enabledSourcesCache.result
+  }
 
   // Always include policy and flag settings
-  const result = new Set<SettingSource>(allowed)
-  result.add('policySettings')
-  result.add('flagSettings')
-  return Array.from(result)
+  const enabled = new Set<SettingSource>(allowed)
+  enabled.add('flagSettings')
+  enabled.add('policySettings')
+  const result = SETTING_SOURCES.filter(source => enabled.has(source))
+  enabledSourcesCache = { allowed, result }
+  return result
 }
 
 /**
