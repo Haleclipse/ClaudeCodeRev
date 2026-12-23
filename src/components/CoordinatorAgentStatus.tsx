@@ -142,7 +142,8 @@ export function CoordinatorTaskPanel(): React.ReactNode {
   const visibleTasks = getDisplayedAgentTasks(tasks, taskDecorations)
   const hasTasks = Object.values(tasks).some(isPanelAgentTask)
 
-  // 1s tick: re-render for elapsed time + evict tasks past their deadline.
+  // 1s tick: evict tasks past their deadline, and re-render for elapsed time
+  // while some panel task has not reached a terminal status.
   // The eviction deletes from prev.tasks, which makes useCoordinatorTaskCount
   // (and other consumers) see the updated count without their own tick.
   const tasksRef = useRef(tasks)
@@ -153,12 +154,16 @@ export function CoordinatorTaskPanel(): React.ReactNode {
     const interval = setInterval(
       (tasksRef, taskRegistry, setTick) => {
         const now = Date.now()
+        let hasActive = false
         for (const t of Object.values(tasksRef.current)) {
-          if (isPanelAgentTask(t) && (t.evictAfter ?? Infinity) <= now) {
+          if (!isPanelAgentTask(t)) continue
+          if ((t.evictAfter ?? Infinity) <= now) {
             taskRegistry.evictTerminal(t.id)
+          } else if (!isTerminalStatus(t.status)) {
+            hasActive = true
           }
         }
-        setTick((prev: number) => prev + 1)
+        if (hasActive) setTick((prev: number) => prev + 1)
       },
       1000,
       tasksRef,

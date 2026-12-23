@@ -27,7 +27,10 @@ const FALLBACK_POLL_MS = 5000 // Fallback in case fs.watch misses events
  * Implements the useSyncExternalStore contract: subscribe/getSnapshot.
  */
 class TasksV2Store {
-  /** Stable array reference; replaced only on fetch. undefined until started. */
+  /**
+   * Stable array reference; replaced only when a fetch reads a changed list.
+   * undefined until started.
+   */
   #tasks: Task[] | undefined = undefined
   /**
    * Set when the hide timer has elapsed (all tasks completed for >5s), or
@@ -110,6 +113,8 @@ class TasksV2Store {
     this.#debounceTimer.unref()
   }
 
+  refetch = (): Promise<void> => this.#fetch()
+
   #fetch = async (): Promise<void> => {
     const taskListId = getTaskListId()
     // Task list ID can change mid-session (TeamCreateTool sets
@@ -118,9 +123,11 @@ class TasksV2Store {
     const current = (await listTasks(taskListId)).filter(
       t => !t.metadata?._internal,
     )
-    this.#tasks = current
-
     const hasIncomplete = current.some(t => t.status !== 'completed')
+    // Keep the previous array when nothing changed, so subscribers don't
+    // re-render on every read.
+    const changed = !tasksEqual(this.#tasks, current)
+    if (changed) this.#tasks = current
 
     if (hasIncomplete || current.length === 0) {
       // Has unresolved tasks (open/in_progress) or empty — reset hide state
@@ -135,7 +142,7 @@ class TasksV2Store {
       this.#hideTimer.unref()
     }
 
-    this.#notify()
+    if (changed) this.#notify()
 
     // Schedule fallback poll only when there are incomplete tasks that
     // need monitoring. When all tasks are completed (or there are none),
@@ -247,4 +254,33 @@ export function useTasksV2WithCollapseEffect(): Task[] | undefined {
   }, [hidden, setAppState])
 
   return tasks
+}
+
+function tasksEqual(prev: Task[] | undefined, next: Task[]): boolean {
+  if (prev === undefined || prev.length !== next.length) return false
+  for (let i = 0; i < next.length; i++) {
+    const a = prev[i]!
+    const b = next[i]!
+    if (
+      a.id !== b.id ||
+      a.status !== b.status ||
+      a.subject !== b.subject ||
+      a.activeForm !== b.activeForm ||
+      a.owner !== b.owner ||
+      a.description !== b.description ||
+      !arraysEqual(a.blockedBy, b.blockedBy) ||
+      !arraysEqual(a.blocks, b.blocks)
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
 }
