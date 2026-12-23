@@ -1425,9 +1425,13 @@ async function run(): Promise<CommanderCommand> {
       },
     )
     .addOption(
-      new Option('-d2e, --debug-to-stderr', 'Enable debug mode (to stderr)')
+      new Option(
+        '-d2e, --debug-to-stderr',
+        '(deprecated) Enable debug mode (to stderr)',
+      )
         .argParser(Boolean)
-        .hideHelp(),
+        .hideHelp()
+        .implies({ debug: true }),
     )
     .option(
       '--debug-file <path>',
@@ -1992,7 +1996,6 @@ async function run(): Promise<CommanderCommand> {
 
       const {
         debug = false,
-        debugToStderr = false,
         dangerouslySkipPermissions,
         allowDangerouslySkipPermissions = false,
         tools: baseTools = [],
@@ -3727,6 +3730,7 @@ async function run(): Promise<CommanderCommand> {
         const defaultState = getDefaultAppState()
         const headlessInitialState: AppState = {
           ...defaultState,
+          mainLoopModel: initialMainLoopModel,
           mcp: {
             ...defaultState.mcp,
             clients: mcpClients,
@@ -4146,7 +4150,7 @@ async function run(): Promise<CommanderCommand> {
         : null
 
       const sessionConfig = {
-        debug: debug || debugToStderr,
+        debug,
         commands: [...commands, ...mcpCommands],
         initialTools,
         mcpClients,
@@ -4289,7 +4293,7 @@ async function run(): Promise<CommanderCommand> {
           root,
           { getFpsMetrics, stats, initialState },
           {
-            debug: debug || debugToStderr,
+            debug,
             commands,
             initialTools: [],
             initialMessages: [connectInfoMessage],
@@ -4373,7 +4377,7 @@ async function run(): Promise<CommanderCommand> {
           root,
           { getFpsMetrics, stats, initialState },
           {
-            debug: debug || debugToStderr,
+            debug,
             commands,
             initialTools: [],
             initialMessages: [sshInfoMessage],
@@ -4500,7 +4504,7 @@ async function run(): Promise<CommanderCommand> {
           root,
           { getFpsMetrics, stats, initialState: assistantInitialState },
           {
-            debug: debug || debugToStderr,
+            debug,
             commands: remoteCommands,
             initialTools: [],
             initialMessages: [infoMessage],
@@ -4769,7 +4773,7 @@ async function run(): Promise<CommanderCommand> {
             root,
             { getFpsMetrics, stats, initialState: remoteInitialState },
             {
-              debug: debug || debugToStderr,
+              debug,
               commands: remoteCommands,
               initialTools: [],
               initialMessages: initialUserMessage
@@ -5292,7 +5296,10 @@ async function run(): Promise<CommanderCommand> {
 
   if (feature('TRANSCRIPT_CLASSIFIER')) {
     program.addOption(
-      new Option('--enable-auto-mode', 'Opt in to auto mode').hideHelp(),
+      new Option(
+        '--enable-auto-mode',
+        '(deprecated) Opt in to auto mode',
+      ).hideHelp(),
     )
   }
 
@@ -5874,6 +5881,31 @@ async function run(): Promise<CommanderCommand> {
         import('./cli/handlers/util.js'),
       ])
       await pluginValidateHandler(await createSubcommandRoot(), manifestPath, options)
+    })
+
+  // Plugin tag command
+  pluginCmd
+    .command('tag [path]')
+    .description(
+      'Create a {name}--v{version} git tag for a plugin release, validating that plugin.json and any enclosing marketplace entry agree',
+    )
+    .option('--push', 'Push the tag to --remote after creating it')
+    .option('--dry-run', 'Print what would be tagged without creating it')
+    .option(
+      '-f, --force',
+      'Skip the dirty-working-tree and tag-already-exists checks',
+    )
+    .option(
+      '-m, --message <msg>',
+      'Tag annotation message (use %s for the version)',
+    )
+    .option('--remote <name>', 'Remote to push to with --push', 'origin')
+    .action(async (pluginPath, options) => {
+      const [{ pluginTagHandler }, { createSubcommandRoot }] = await Promise.all([
+        import('./cli/handlers/plugins.js'),
+        import('./cli/handlers/util.js'),
+      ])
+      await pluginTagHandler(await createSubcommandRoot(), pluginPath, options)
     })
 
   // Plugin list command
