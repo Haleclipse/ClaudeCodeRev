@@ -2,7 +2,7 @@ import { APIError } from '@anthropic-ai/sdk'
 import type { MessageParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import isEqual from 'lodash-es/isEqual.js'
 import { getIsNonInteractiveSession } from '../bootstrap/state.js'
-import { isClaudeAISubscriber } from '../utils/auth.js'
+import { getSubscriptionType, isClaudeAISubscriber } from '../utils/auth.js'
 import { getModelBetas } from '../utils/betas.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { logError } from '../utils/log.js'
@@ -219,6 +219,7 @@ type RawWindowUtilization = {
 type RawUtilization = {
   five_hour?: RawWindowUtilization
   seven_day?: RawWindowUtilization
+  overage?: RawWindowUtilization
 }
 let rawUtilization: RawUtilization = {}
 
@@ -231,6 +232,7 @@ function extractRawUtilization(headers: globalThis.Headers): RawUtilization {
   for (const [key, abbrev] of [
     ['five_hour', '5h'],
     ['seven_day', '7d'],
+    ['overage', 'overage'],
   ] as const) {
     const util = headers.get(
       `anthropic-ratelimit-unified-${abbrev}-utilization`,
@@ -568,6 +570,12 @@ export function extractQuotaStatusFromError(error: APIError): void {
   }
 
   try {
+    // The state before this response, compared with what the 429 reports
+    const { status: priorStatus, isUsingOverage: priorIsUsingOverage } =
+      currentLimits
+    const priorFiveHourUtilization = rawUtilization.five_hour?.utilization
+    const priorSevenDayUtilization = rawUtilization.seven_day?.utilization
+    const priorOverageUtilization = rawUtilization.overage?.utilization
     let newLimits = { ...currentLimits }
     if (error.headers) {
       // Process headers (applies mocks from /mock-limits command if active)
@@ -580,6 +588,49 @@ export function extractQuotaStatusFromError(error: APIError): void {
     }
     // For errors, always set status to rejected even if headers are not present.
     newLimits.status = 'rejected'
+
+    if (
+      (priorStatus !== 'rejected' || priorIsUsingOverage) &&
+      !(
+        priorStatus === 'allowed' &&
+        !priorIsUsingOverage &&
+        priorFiveHourUtilization === undefined &&
+        priorSevenDayUtilization === undefined &&
+        priorOverageUtilization === undefined
+      )
+    ) {
+      const priorUtilization =
+        newLimits.rateLimitType === 'five_hour'
+          ? priorFiveHourUtilization
+          : newLimits.rateLimitType?.startsWith('seven_day')
+            ? priorSevenDayUtilization
+            : newLimits.rateLimitType === 'overage'
+              ? priorOverageUtilization
+              : Math.max(
+                  priorFiveHourUtilization ?? 0,
+                  priorSevenDayUtilization ?? 0,
+                  priorOverageUtilization ?? 0,
+                )
+      // A limit hit while the tracked utilization was still low
+      if (priorUtilization === undefined || priorUtilization < 0.8) {
+        logEvent('tengu_quota_mismatch', {
+          priorStatus:
+            priorStatus as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          priorIsUsingOverage,
+          priorFiveHourUtilization,
+          priorSevenDayUtilization,
+          priorOverageUtilization,
+          rateLimitType: (newLimits.rateLimitType ??
+            undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          subscriptionType: (getSubscriptionType() ??
+            undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          hadPriorUtilizationData:
+            priorFiveHourUtilization !== undefined ||
+            priorSevenDayUtilization !== undefined ||
+            priorOverageUtilization !== undefined,
+        })
+      }
+    }
 
     if (!isEqual(currentLimits, newLimits)) {
       emitStatusChange(newLimits)

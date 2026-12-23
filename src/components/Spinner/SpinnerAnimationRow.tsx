@@ -3,6 +3,10 @@ import * as React from 'react'
 import { useMemo, useRef } from 'react'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text, useAnimationFrame } from '../../ink.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../../services/analytics/index.js'
 import type { InProcessTeammateTaskState } from '../../tasks/InProcessTeammateTask/types.js'
 import { formatDuration, formatNumber } from '../../utils/format.js'
 import { toInkColor } from '../../utils/ink.js'
@@ -18,6 +22,8 @@ import { interpolateColor, toRGBColor } from './utils.js'
 const SEP_WIDTH = stringWidth(' · ')
 const THINKING_BARE_WIDTH = stringWidth('thinking')
 const SHOW_TOKENS_AFTER_MS = 16_000
+// Times without new tokens at which a stalled spinner is reported
+const STALL_REPORT_THRESHOLDS_MS = [10_000, 45_000]
 
 // Thinking shimmer constants. Previously lived in a separate ThinkingShimmerText
 // component with its own useAnimationFrame(50) — inlined here to reuse our
@@ -139,12 +145,39 @@ export function SpinnerAnimationRow({
   // while leader is idle, they'd otherwise flag a false stall after 10s.
   // Treating leaderIsIdle like hasActiveTools resets the stall timer; the
   // thinking mode is treated the same way.
-  const { isStalled, stalledIntensity } = useStalledAnimation(
-    time,
-    currentResponseLength,
-    hasActiveTools || leaderIsIdle || mode === 'thinking',
-    reducedMotion,
-  )
+  const isStallSuppressed =
+    hasActiveTools || leaderIsIdle || mode === 'thinking'
+  const { isStalled, stalledIntensity, timeSinceLastToken } =
+    useStalledAnimation(
+      time,
+      currentResponseLength,
+      isStallSuppressed,
+      reducedMotion,
+    )
+
+  // Report each threshold once per stall; new tokens start over
+  const reportedStallThresholdsRef = useRef(new Set<number>())
+  if (timeSinceLastToken === 0) {
+    if (reportedStallThresholdsRef.current.size > 0) {
+      reportedStallThresholdsRef.current = new Set()
+    }
+  } else {
+    for (const thresholdMs of STALL_REPORT_THRESHOLDS_MS) {
+      if (
+        timeSinceLastToken >= thresholdMs &&
+        !reportedStallThresholdsRef.current.has(thresholdMs)
+      ) {
+        reportedStallThresholdsRef.current.add(thresholdMs)
+        logEvent('tengu_spinner_stalled_ui', {
+          threshold_ms: thresholdMs,
+          mode: mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          override_color: overrideColor != null,
+          time_since_last_token_ms: Math.round(timeSinceLastToken),
+          response_length: currentResponseLength,
+        })
+      }
+    }
+  }
 
   const frame = reducedMotion ? 0 : Math.floor(time / 120)
 
