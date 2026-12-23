@@ -38,7 +38,7 @@ import {
   formatNumber,
   formatSecondsShort,
 } from '../../utils/format.js'
-import { getGlobalConfig } from '../../utils/config.js'
+import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import { CtrlOToExpand } from '../CtrlOToExpand.js'
 import { MoreLines } from '../design-system/MoreLines.js'
 import { useAppStateStore } from '../../state/appStoreContext.js'
@@ -372,7 +372,7 @@ function TurnDurationMessage({
     return running.length > 0 ? getPillLabel(running) : null
   })
 
-  const showTurnDuration = getGlobalConfig().showTurnDuration ?? true
+  const showTurnDuration = getConfigSetting('showTurnDuration', true).value
 
   const duration = formatDuration(message.durationMs)
   const hasBudget = message.budgetLimit !== undefined

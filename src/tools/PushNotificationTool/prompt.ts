@@ -1,5 +1,5 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { getGlobalConfig } from '../../utils/config.js'
+import { getConfigSetting } from '../../utils/settings/configSettings.js'
 
 export function isPushNotificationEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE(
@@ -18,7 +18,7 @@ export function isInputNeededPushEnabled(): boolean {
 export function isAgentPushEnabled(): boolean {
   return (
     isPushNotificationEnabled() &&
-    getGlobalConfig().agentPushNotifEnabled === true
+    getConfigSetting('agentPushNotifEnabled', false).value
   )
 }
 

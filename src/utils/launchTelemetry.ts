@@ -3,6 +3,11 @@ import {
   GLOBAL_CONFIG_KEYS,
   type GlobalConfig,
 } from './config.js'
+import {
+  CONFIG_SETTING_KEYS,
+  type ConfigSettingKey,
+} from './settings/configSettings.js'
+import { getInitialSettings } from './settings/settings.js'
 
 /** The CLI sets this at startup when it is unset */
 const EXCLUDED_ENV_VARS = new Set(['CLAUDE_CODE_ENTRYPOINT'])
@@ -43,13 +48,20 @@ const EXCLUDED_SETTING_KEYS = new Set([
 
 /**
  * Keys (never values) of the global config settings that differ from their
- * defaults.
+ * defaults. The /config keys that live in settings.json take the settings
+ * value first.
  */
 export function getNonDefaultSettingKeys(config: GlobalConfig): string[] {
+  const settings = getInitialSettings()
   const keys: string[] = []
   for (const key of GLOBAL_CONFIG_KEYS) {
     if (EXCLUDED_SETTING_KEYS.has(key)) continue
-    const value = config[key]
+    const settingsValue = (CONFIG_SETTING_KEYS as readonly string[]).includes(
+      key,
+    )
+      ? settings[key as ConfigSettingKey]
+      : undefined
+    const value = settingsValue ?? config[key]
     const defaultValue = DEFAULT_GLOBAL_CONFIG[key]
     if (value === undefined || isDefaultValue(value, defaultValue)) continue
     keys.push(key)

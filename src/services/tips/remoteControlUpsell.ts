@@ -5,6 +5,7 @@ import {
   getRemoteControlAtStartup,
   saveGlobalConfig,
 } from '../../utils/config.js'
+import { getConfigSetting } from '../../utils/settings/configSettings.js'
 
 // The idle notification stops after this many showings.
 const MAX_UPSELL_SEEN_COUNT = 3
@@ -50,11 +51,11 @@ function hasUsedRemoteControl(): boolean {
  */
 export function isPushNotifUpsellEligible(): boolean {
   if (!isBridgeEnabled() || !isPushNotificationEnabled()) return false
-  const config = getGlobalConfig()
   return (
     hasUsedRemoteControl() &&
-    config.agentPushNotifEnabled !== true &&
-    (config.pushNotifUpsellSeenCount ?? 0) < MAX_PUSH_UPSELL_SEEN_COUNT
+    getConfigSetting('agentPushNotifEnabled', false).value !== true &&
+    (getGlobalConfig().pushNotifUpsellSeenCount ?? 0) <
+      MAX_PUSH_UPSELL_SEEN_COUNT
   )
 }
 
@@ -64,7 +65,7 @@ export function isPushNotifUpsellRelevant(): boolean {
     isBridgeEnabled() &&
     isPushNotificationEnabled() &&
     hasUsedRemoteControl() &&
-    getGlobalConfig().agentPushNotifEnabled !== true
+    getConfigSetting('agentPushNotifEnabled', false).value !== true
   )
 }
 

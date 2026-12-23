@@ -8,7 +8,6 @@ import React, {
   useSyncExternalStore,
 } from 'react'
 import useStdin from '../../ink/hooks/use-stdin.js'
-import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import {
   type CustomTheme,
   getCustomThemeSlug,
@@ -16,6 +15,10 @@ import {
   pluginThemeStore,
   watchCustomThemesDir,
 } from '../../utils/customThemes.js'
+import {
+  getConfigSetting,
+  setUserSetting,
+} from '../../utils/settings/configSettings.js'
 import {
   getSystemThemeName,
   type SystemTheme,
@@ -72,11 +75,11 @@ type Props = {
 }
 
 function defaultInitialTheme(): ThemeSetting {
-  return getGlobalConfig().theme
+  return getConfigSetting('theme', 'dark').value
 }
 
 function defaultSaveTheme(setting: ThemeSetting): void {
-  saveGlobalConfig(current => ({ ...current, theme: setting }))
+  setUserSetting('theme', setting)
 }
 
 export function ThemeProvider({

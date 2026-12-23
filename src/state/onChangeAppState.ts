@@ -19,6 +19,7 @@ import type {
   SessionExternalMetadata,
   SessionState,
 } from '../utils/sessionState.js'
+import { setUserSetting } from '../utils/settings/configSettings.js'
 import {
   getSettingsForSource,
   updateSettingsForSource,
@@ -124,28 +125,20 @@ export function onChangeAppState(
   if (newState.expandedView !== oldState.expandedView) {
     const showExpandedTodos = newState.expandedView === 'tasks'
     const showSpinnerTree = newState.expandedView === 'teammates'
-    if (
-      getGlobalConfig().showExpandedTodos !== showExpandedTodos ||
-      getGlobalConfig().showSpinnerTree !== showSpinnerTree
-    ) {
-      saveGlobalConfig(current => ({
-        ...current,
-        showExpandedTodos,
-        showSpinnerTree,
-      }))
-    }
+    saveGlobalConfig(current => {
+      if (
+        current.showExpandedTodos === showExpandedTodos &&
+        current.showSpinnerTree === showSpinnerTree
+      ) {
+        return current
+      }
+      return { ...current, showExpandedTodos, showSpinnerTree }
+    })
   }
 
-  // verbose
-  if (
-    newState.verbose !== oldState.verbose &&
-    getGlobalConfig().verbose !== newState.verbose
-  ) {
-    const verbose = newState.verbose
-    saveGlobalConfig(current => ({
-      ...current,
-      verbose,
-    }))
+  // verbose → persist to user settings
+  if (newState.verbose !== oldState.verbose) {
+    setUserSetting('verbose', newState.verbose)
   }
 
   // tungstenPanelVisible (ant-only tmux panel sticky toggle)

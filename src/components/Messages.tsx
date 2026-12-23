@@ -41,7 +41,6 @@ import {
   collapseReadSearchGroups,
 } from '../utils/collapseReadSearch.js'
 import { collapseTeammateShutdowns } from '../utils/collapseTeammateShutdowns.js'
-import { getGlobalConfig } from '../utils/config.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { applyGrouping } from '../utils/groupToolUses.js'
@@ -61,6 +60,7 @@ import {
   type StreamingToolUse,
   shouldShowUserMessage,
 } from '../utils/messages.js'
+import { getConfigSetting } from '../utils/settings/configSettings.js'
 import { plural } from '../utils/stringUtils.js'
 import { renderableSearchText } from '../utils/transcriptSearch.js'
 import { Divider } from './design-system/Divider.js'
@@ -886,7 +886,8 @@ const MessagesImpl = ({
   const { progress } = useTerminalNotification()
   const prevProgressState = useRef<string | null>(null)
   const progressEnabled =
-    getGlobalConfig().terminalProgressBarEnabled && !getIsRemoteMode()
+    getConfigSetting('terminalProgressBarEnabled', true).value &&
+      !getIsRemoteMode()
   useEffect(() => {
     const state = progressEnabled
       ? hasToolsInProgress

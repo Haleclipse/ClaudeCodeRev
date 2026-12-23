@@ -5,14 +5,14 @@ import {
   checkAndRefreshOAuthTokenIfNeeded,
   getClaudeAIOAuthTokens,
 } from '../utils/auth.js'
-import {
-  type GlobalConfig,
-  getGlobalConfig,
-  saveGlobalConfig,
-} from '../utils/config.js'
+import { type GlobalConfig, getGlobalConfig } from '../utils/config.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { classifyAxiosError } from '../utils/errors.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
+import {
+  getInitialSettings,
+  updateSettingsForSource,
+} from '../utils/settings/settings.js'
 import { createSignal } from '../utils/signal.js'
 import { getClaudeCodeUserAgent } from '../utils/userAgent.js'
 import { logEvent } from './analytics/index.js'
@@ -42,6 +42,21 @@ const preferencesHydrated = createSignal()
 export const getPushReachability = pushReachabilityStore.getState
 export const subscribeToPushReachability = pushReachabilityStore.subscribe
 export const subscribeToPreferencesHydrated = preferencesHydrated.subscribe
+
+/** The push preferences: the settings values, else the global config ones. */
+function getNotifPreferences(): Pick<
+  GlobalConfig,
+  'agentPushNotifEnabled' | 'inputNeededNotifEnabled'
+> {
+  const settings = getInitialSettings()
+  const config = getGlobalConfig()
+  return {
+    agentPushNotifEnabled:
+      settings.agentPushNotifEnabled ?? config.agentPushNotifEnabled,
+    inputNeededNotifEnabled:
+      settings.inputNeededNotifEnabled ?? config.inputNeededNotifEnabled,
+  }
+}
 
 function getPreferencesUrl(): string {
   return `${getOauthConfig().BASE_API_URL}/api/claude_code/notification/preferences`
@@ -95,7 +110,7 @@ async function patchPreferences(body: {
 }
 
 export function syncPreferencesToServer(): void {
-  const config = getGlobalConfig()
+  const config = getNotifPreferences()
   const featurePreference: FeaturePreference = {}
   if (typeof config.agentPushNotifEnabled === 'boolean') {
     featurePreference.bogosort = { enable_push: config.agentPushNotifEnabled }
@@ -149,8 +164,11 @@ export async function hydratePreferencesFromServer(): Promise<void> {
   const featurePreference = response.preferences.feature_preference
   const serverAgentPush = featurePreference?.bogosort?.enable_push
   const serverInputNeeded = featurePreference?.code_requires_action?.enable_push
-  const current = getGlobalConfig()
-  const seeded: Partial<GlobalConfig> = {}
+  const current = getNotifPreferences()
+  const seeded: Pick<
+    GlobalConfig,
+    'agentPushNotifEnabled' | 'inputNeededNotifEnabled'
+  > = {}
   if (
     current.agentPushNotifEnabled === undefined &&
     typeof serverAgentPush === 'boolean'
@@ -167,10 +185,9 @@ export async function hydratePreferencesFromServer(): Promise<void> {
     has_active_channel: reachability?.has_active_channel,
     server_bogosort: serverAgentPush,
     server_code_requires_action: serverInputNeeded,
-    seeded_agentPushNotifEnabled: seeded.agentPushNotifEnabled,
-    seeded_inputNeededNotifEnabled: seeded.inputNeededNotifEnabled,
+    seeded: Object.keys(seeded).length > 0,
   })
   if (Object.keys(seeded).length === 0) return
-  saveGlobalConfig(prev => ({ ...prev, ...seeded }))
+  updateSettingsForSource('userSettings', seeded)
   preferencesHydrated.emit()
 }
