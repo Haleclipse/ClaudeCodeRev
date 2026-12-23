@@ -1,6 +1,6 @@
 /**
- * Print-mode MCP connection at startup: --mcp-config servers first, then
- * claude.ai connectors (with plugin / manual-server dedup), each under a
+ * Print-mode MCP connection at startup: --mcp-config servers and claude.ai
+ * connectors (with plugin / manual-server dedup) side by side, each under a
  * bounded wait. Extracted from main.tsx's headless path; state is read and
  * written through the caller's store.
  */
@@ -59,39 +59,13 @@ export function createHeadlessMcpConnector(opts: {
   // early in main.tsx so only residual time blocks below. --bare skips
   // claude.ai entirely for perf-sensitive scripts.
   async function connect(): Promise<void> {
-    // Either connect both groups side by side, or claude.ai after the
-    // --mcp-config servers
-    const concurrent = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_mcp_concurrent_connect',
-      false,
-    )
-    if (concurrent) {
-      await Promise.all([
-        awaitMcpConnect(
-          mcpNonBlocking,
-          () => connectMcpBatch(regularMcpConfigs, 'regular', state),
-          '--mcp-config servers',
-        ),
-        awaitMcpConnect(
-          mcpNonBlocking,
-          () =>
-            claudeaiConfigPromise.then(claudeaiConfigs =>
-              connectClaudeAiConnectors({
-                claudeaiConfigs,
-                regularMcpConfigs,
-                state,
-              }),
-            ),
-          'claude.ai connectors',
-        ),
-      ])
-    } else {
-      await awaitMcpConnect(
+    await Promise.all([
+      awaitMcpConnect(
         mcpNonBlocking,
         () => connectMcpBatch(regularMcpConfigs, 'regular', state),
         '--mcp-config servers',
-      )
-      await awaitMcpConnect(
+      ),
+      awaitMcpConnect(
         mcpNonBlocking,
         () =>
           claudeaiConfigPromise.then(claudeaiConfigs =>
@@ -102,8 +76,8 @@ export function createHeadlessMcpConnector(opts: {
             }),
           ),
         'claude.ai connectors',
-      )
-    }
+      ),
+    ])
   }
   return { connect }
 }
