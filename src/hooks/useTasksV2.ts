@@ -1,5 +1,6 @@
 import { type FSWatcher, watch } from 'fs'
 import { useEffect, useSyncExternalStore } from 'react'
+import { getIsRemoteMode } from '../bootstrap/state.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import { createSignal } from '../utils/signal.js'
 import type { Task } from '../utils/tasks.js'
@@ -218,14 +219,18 @@ const NOOP_SNAPSHOT = (): undefined => undefined
 
 /**
  * Hook to get the current task list for the persistent UI display.
- * Returns tasks when TodoV2 is enabled, otherwise returns undefined.
+ * Returns tasks when TodoV2 is enabled and not in remote mode, otherwise
+ * returns undefined.
  * All hook instances share a single file watcher via TasksV2Store.
  * Hides the list after 5 seconds if there are no open tasks.
  */
 export function useTasksV2(): Task[] | undefined {
   const teamContext = useAppState(s => s.teamContext)
 
-  const enabled = isTodoV2Enabled() && (!teamContext || isTeamLead(teamContext))
+  const enabled =
+    isTodoV2Enabled() &&
+    !getIsRemoteMode() &&
+    (!teamContext || isTeamLead(teamContext))
 
   const store = enabled ? getStore() : null
 
