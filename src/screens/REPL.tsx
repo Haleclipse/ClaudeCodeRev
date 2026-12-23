@@ -637,6 +637,7 @@ import { createClassifierApprovalsSetter } from '../utils/classifierApprovals.js
 import { makeSetWebBrowserSlice } from '../state/webBrowserState.js'
 import { createReplContextSetter } from '../state/replContexts.js'
 import type { TmuxSocket } from '../utils/tmuxSocket.js'
+import { logTerminalProbe } from '../utils/terminalProbe.js'
 
 // Stable empty array for hooks that accept MCPServerConnection[] — avoids
 // creating a new [] literal on every render in remote mode, which would
@@ -1259,6 +1260,11 @@ export function REPL({
     if (isRemoteSession) return
     void performStartupChecks(setAppState)
   }, [setAppState, isRemoteSession])
+
+  useEffect(() => {
+    const timer = setTimeout(logTerminalProbe, 500)
+    return () => clearTimeout(timer)
+  }, [])
 
   // Allow Claude in Chrome MCP to send prompts through MCP notifications
   // and sync permission mode changes to the Chrome extension
