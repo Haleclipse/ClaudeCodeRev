@@ -33,7 +33,8 @@ export function useVoiceCursor() {
   const reducedMotion = useAppState(
     s => s.settings.prefersReducedMotion ?? false,
   )
-  const isRecording = useVoiceState(s => s.voiceState) === 'recording'
+  const voiceState = useVoiceState(s => s.voiceState)
+  const isRecording = voiceState === 'recording'
   if (isRecording && !wasRecording) smoothedLevel = 0
   wasRecording = isRecording
   const audioLevels = useVoiceState(s => s.voiceAudioLevels)
