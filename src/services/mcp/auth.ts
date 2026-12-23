@@ -394,7 +394,7 @@ export function hasMcpDiscoveryButNoToken(
   if (isXaaEnabled() && serverConfig.oauth?.xaa) {
     return false
   }
-  // Servers that send their own auth headers may not need OAuth tokens at all
+  // Servers with a headersHelper or static headers are never skipped
   if (
     serverConfig.headersHelper ||
     (serverConfig.headers && Object.keys(serverConfig.headers).length > 0)
