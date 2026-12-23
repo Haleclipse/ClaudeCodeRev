@@ -132,6 +132,8 @@ async function executeForkedSlashCommand(
   logEvent('tengu_slash_command_forked', {
     command_name:
       command.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    _PROTO_skill_name:
+      command.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
     invocation_trigger:
       'user-slash' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...buildSkillTelemetryFields(
@@ -664,6 +666,10 @@ export async function processSlashCommand(
         returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
         commandName,
       ),
+      ...(returnedCommand.type === 'prompt' && {
+        _PROTO_skill_name:
+          returnedCommand.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      }),
       ...("external" === 'ant' && {
         skill_name:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -768,6 +774,10 @@ export async function processSlashCommand(
       returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
       commandName,
     ),
+    ...(returnedCommand.type === 'prompt' && {
+      _PROTO_skill_name:
+        returnedCommand.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+    }),
     ...("external" === 'ant' && {
       skill_name:
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

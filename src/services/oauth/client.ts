@@ -21,7 +21,6 @@ import type { AccountInfo } from '../../utils/config.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
 import { getOauthProfileFromOauthToken } from './getOauthProfile.js'
 import type {
   BillingType,
@@ -274,18 +273,11 @@ export async function refreshOAuthToken(
         : undefined,
     }
   } catch (error) {
-    const responseBody =
-      axios.isAxiosError(error) && error.response?.data
-        ? jsonStringify(error.response.data)
-        : undefined
     logEvent('tengu_oauth_token_refresh_failure', {
       error: errorMessage(
         error,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...(responseBody && {
-        responseBody:
-          responseBody as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      }),
+      ...getOAuthErrorFields(error),
     })
     throw error
   }
@@ -623,4 +615,38 @@ export function storeOAuthAccountInfo({
       oauthAccount: { ...current.oauthAccount, ...accountInfo },
     }
   })
+}
+
+// The token endpoint's error types are short lowercase identifiers
+const OAUTH_ERROR_TYPE_PATTERN = /^[a-z][a-z_]{0,39}$/
+
+// HTTP status and error type of a failed token request, without the response
+// body
+function getOAuthErrorFields(error: unknown): {
+  oauth_error_status?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  oauth_error_type?: AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+} {
+  if (!axios.isAxiosError(error) || !error.response) return {}
+  const status = error.response.status
+  const data = error.response.data
+  let errorType = 'unparseable'
+  if (data && typeof data === 'object') {
+    const field = data.error
+    const value =
+      typeof field === 'string'
+        ? field
+        : field && typeof field === 'object'
+          ? field.type
+          : undefined
+    if (typeof value === 'string' && OAUTH_ERROR_TYPE_PATTERN.test(value)) {
+      errorType = value
+    }
+  }
+  return {
+    oauth_error_status: String(
+      status,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    oauth_error_type:
+      errorType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  }
 }

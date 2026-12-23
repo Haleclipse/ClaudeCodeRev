@@ -222,6 +222,8 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     cachedInputTokens: response.usage.cache_read_input_tokens ?? 0,
     uncachedInputTokens: response.usage.cache_creation_input_tokens ?? 0,
     durationMsIncludingRetries: now - start,
+    stop_reason: (response.stop_reason ??
+      undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     timeSinceLastApiCallMs:
       lastCompletion !== null ? now - lastCompletion : undefined,
   })
