@@ -1,5 +1,6 @@
 import React, { useRef } from 'react'
 import { Messages } from '../components/Messages.js'
+import { SYNTHETIC_MODEL } from '../constants/messages.js'
 import { stripAnsi } from '../ink/stripAnsi.js'
 import {
   KeybindingProvider,
@@ -14,7 +15,6 @@ import { AppStateProvider } from '../state/AppState.js'
 import { getDefaultAppState } from '../state/AppStateStore.js'
 import type { Tools } from '../Tool.js'
 import type { Message } from '../types/message.js'
-import { SYNTHETIC_MODEL } from './messages.js'
 import { renderToAnsiString } from './staticRender.js'
 
 /**
