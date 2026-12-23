@@ -1,5 +1,9 @@
 import React from 'react'
 import { Box, Text } from '../ink.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import type { Message } from '../types/message.js'
+import { getGlobalConfig } from '../utils/config.js'
+import { parseIntEnv } from '../utils/envUtils.js'
 import { formatTokens } from '../utils/format.js'
 import { Select } from './CustomSelect/index.js'
 import { Dialog } from './design-system/Dialog.js'
@@ -10,6 +14,42 @@ type Props = {
   sessionAgeMinutes: number
   estimatedTokens: number
   onDone: (action: ResumeReturnAction) => void
+}
+
+/**
+ * Whether resuming `messages` should offer to resume from a summary: returns
+ * the dialog's numbers when the session is both old and large, otherwise null.
+ */
+export function getResumeReturnPrompt(
+  messages: Message[],
+  estimateTokens: (messages: Message[]) => number,
+): { sessionAgeMinutes: number; estimatedTokens: number } | null {
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_gleaming_fair', false)) {
+    return null
+  }
+  if (getGlobalConfig().resumeReturnDismissed) return null
+  const thresholdMinutes = parseIntEnv(
+    process.env.CLAUDE_CODE_RESUME_THRESHOLD_MINUTES,
+    70,
+  )
+  const tokenThreshold = parseIntEnv(
+    process.env.CLAUDE_CODE_RESUME_TOKEN_THRESHOLD,
+    100_000,
+  )
+  // Skip anything from the last minute (e.g. messages written while
+  // resuming) so the age reflects the real last turn
+  const cutoff = Date.now() - 60_000
+  const lastTimestamp = messages.findLast(
+    m =>
+      (m.type === 'user' || m.type === 'assistant') &&
+      Date.parse(m.timestamp) < cutoff,
+  )?.timestamp
+  if (!lastTimestamp) return null
+  const sessionAgeMinutes = (Date.now() - Date.parse(lastTimestamp)) / 60_000
+  if (sessionAgeMinutes < thresholdMinutes) return null
+  const estimatedTokens = estimateTokens(messages)
+  if (estimatedTokens < tokenThreshold) return null
+  return { sessionAgeMinutes, estimatedTokens }
 }
 
 /**
