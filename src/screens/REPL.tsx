@@ -5179,6 +5179,9 @@ export function REPL({
   // Gated: the callback is empty in this build and nothing reads either value.
   const gatedActionRef = useRef(false)
   const gatedAction = useCallback(() => {}, [messages, store, setMessages])
+  // Never read, and the effect is empty
+  const emptyGateRef = useRef(false)
+  useEffect(() => {}, [])
 
   const handleExit = useCallback(async () => {
     setIsExiting(true)
