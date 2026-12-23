@@ -23,7 +23,11 @@ import { isEnvTruthy } from '../envUtils.js'
 import { getModelStrings, resolveOverriddenModel } from './modelStrings.js'
 import type { ModelKey } from './configs.js'
 import { formatModelPricing, getOpus46CostTier } from '../modelCost.js'
-import { getSettings_DEPRECATED } from '../settings/settings.js'
+import {
+  getEffectiveSettingSource,
+  getRelativeSettingsFilePathForSource,
+  getSettings_DEPRECATED,
+} from '../settings/settings.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { getAPIProvider, isFirstPartyLikeProvider } from './providers.js'
 import { LIGHTNING_BOLT } from '../../constants/figures.js'
@@ -346,6 +350,23 @@ export function renderModelSetting(setting: ModelName | ModelAlias): string {
     return renderModelName(parseUserSpecifiedModel(setting))
   }
   return renderModelName(setting)
+}
+
+/**
+ * " (from …)" when the model setting comes from project or managed settings,
+ * "" otherwise (including when --model, /model or ANTHROPIC_MODEL chose it).
+ */
+export function getModelSourceAnnotation(): string {
+  if (getMainLoopModelOverride() !== undefined) return ''
+  if (process.env.ANTHROPIC_MODEL) return ''
+  switch (getEffectiveSettingSource('model')) {
+    case 'projectSettings':
+      return ` (from ${getRelativeSettingsFilePathForSource('projectSettings')})`
+    case 'policySettings':
+      return ' (from managed settings)'
+    default:
+      return ''
+  }
 }
 
 // @[MODEL LAUNCH]: Add display name cases for the new model (base + [1m] variant if applicable).
