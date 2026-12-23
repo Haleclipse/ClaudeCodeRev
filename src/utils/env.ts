@@ -250,7 +250,7 @@ export const detectDeploymentEnvironment = memoize((): string => {
     return 'devpod'
   }
   if (process.env.DAYTONA_WS_ID) return 'daytona'
-  if (process.env.CLOUD_WORKSTATIONS_CLUSTER_ID) {
+  if (isEnvTruthy(process.env.GOOGLE_CLOUD_WORKSTATIONS)) {
     return 'gcp-cloud-workstations'
   }
   if (process.env.C9_PID || process.env.C9_USER) return 'aws-cloud9'
