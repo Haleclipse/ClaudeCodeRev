@@ -5,9 +5,13 @@ export type InflightWork = {
   kinds: string[]
 }
 
-// No reader is visible
 let latestInflightWork: InflightWork = { tasks: 0, queued: 0, kinds: [] }
 
 export function reportInflightWork(work: InflightWork): void {
   latestInflightWork = work
+}
+
+/** A copy of the last reported background work. */
+export function getInflightWork(): InflightWork {
+  return { ...latestInflightWork }
 }
