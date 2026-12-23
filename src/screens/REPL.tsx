@@ -1,6 +1,6 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { feature } from 'bun:bundle'
-import { spawnSync } from 'child_process'
+import { detachFromBgSession } from '../daemon/detach.js'
 import {
   snapshotOutputTokensForTurn,
   getCurrentTurnTokenBudget,
@@ -276,12 +276,15 @@ import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js'
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js'
 import { createRerunAliasTable } from '../tools/BashTool/rerunAliases.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
+import { getConfigSetting } from '../utils/settings/configSettings.js'
 import { hasConsoleBillingAccess } from '../utils/billing.js'
 import {
   logEvent,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from 'src/services/analytics/index.js'
+import { isFgLeftArrowAgentsAvailable } from '../cli/fleetGate.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
+import { shouldAutoOpenProTrialExpired } from '../services/proTrial.js'
 import {
   textForResubmit,
   handleMessageFromStream,
@@ -307,12 +310,16 @@ import { generateSessionTitle } from '../utils/sessionTitle.js'
 import { LOCAL_COMMAND_STDOUT_TAG } from '../constants/xml.js'
 import { escapeXml } from '../utils/xml.js'
 import type { ThinkingConfig } from '../utils/thinking.js'
-import { gracefulShutdownSync } from '../utils/gracefulShutdown.js'
+import {
+  gracefulShutdown,
+  gracefulShutdownSync,
+} from '../utils/gracefulShutdown.js'
 import {
   handlePromptSubmit,
   type PromptInputHelpers,
 } from '../utils/handlePromptSubmit.js'
 import { useQueueProcessor } from '../hooks/useQueueProcessor.js'
+import { useAgentWakeRouter } from '../hooks/useAgentWakeRouter.js'
 import { useMailboxBridge } from '../hooks/useMailboxBridge.js'
 import { applyMessageOp, type MessageOp } from '../utils/messageOps.js'
 import {
@@ -443,10 +450,7 @@ import {
   updateSessionName,
   updateSessionActivity,
 } from '../utils/concurrentSessions.js'
-// Imported for its module initialization only.
-import '../jobs/fleetViewDefaultAgent.js'
-// Imported for its module initialization only.
-import '../routines/loadRoutines.js'
+import { openAgentsViaLeftArrow } from '../commands/background/openAgentsViaLeftArrow.js'
 import {
   isInProcessTeammateTask,
   type InProcessTeammateTaskState,
@@ -473,10 +477,10 @@ import {
   type IdeType,
 } from '../utils/ide.js'
 import { useIDEIntegration } from '../hooks/useIDEIntegration.js'
-import exit from '../commands/exit/index.js'
+import { renameSystemReminder } from '../commands/rename/rename.js'
 import { ExitFlow } from '../components/ExitFlow.js'
 import {
-  collectBackgroundWorkItems,
+  listBackgroundWorkItems,
   summarizeBackgroundWork,
 } from '../utils/backgroundWorkItems.js'
 import { getCurrentWorktreeSession } from '../utils/worktree.js'
@@ -485,7 +489,7 @@ import {
   enqueue,
   type SetAppState,
   getCommandQueue,
-  getCommandQueueLength,
+  getMainThreadQueueLength,
   removeByFilter,
 } from '../utils/messageQueueManager.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
@@ -521,6 +525,7 @@ const UndercoverAutoCallout =
     : null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { activityManager } from '../utils/activityManager.js'
+import { ApiConnectionStatus } from '../services/api/connectionStatus.js'
 import { createAbortController } from '../utils/abortController.js'
 import { MCPConnectionManager } from 'src/services/mcp/MCPConnectionManager.js'
 import { useFeedbackSurvey } from 'src/components/FeedbackSurvey/useFeedbackSurvey.js'
@@ -601,7 +606,7 @@ import {
   NO_REMOTE_SESSION,
   toRemoteSessionHandle,
 } from '../remote/remoteSessionHandle.js'
-import { REMOTE_SAFE_COMMANDS } from '../commands.js'
+import { builtInCommandNames, REMOTE_SAFE_COMMANDS } from '../commands.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
 import {
   FullscreenLayout,
@@ -1378,6 +1383,9 @@ export function REPL({
   const abortControllerRef = useRef<AbortController | null>(null)
   abortControllerRef.current = abortController
 
+  // Connection state of the current query, read when it is cancelled
+  const apiConnectionStatusRef = useRef<ApiConnectionStatus | null>(null)
+
   // Ref for the bridge result callback — set after useReplBridge initializes,
   // read in the onQuery finally block to notify mobile clients that a turn ended.
   const sendBridgeResultRef = useRef<() => void>(() => {})
@@ -1691,7 +1699,6 @@ export function REPL({
       })
     })
   }, [setAppState])
-  useBgSessionStateFile()
   const [haikuTitle, setHaikuTitle] = useState<string>()
   // Gates the one-shot Haiku call that generates the tab title. Seeded true
   // on resume (initialMessages present) so we don't re-title a resumed
@@ -1762,7 +1769,7 @@ export function REPL({
   // Report the session's background work whenever its size, its kinds or the
   // command queue changes
   const backgroundWork = summarizeBackgroundWork(tasks)
-  const queuedCommandCount = getCommandQueueLength()
+  const queuedCommandCount = getMainThreadQueueLength()
   useEffect(() => {
     reportInflightWork({
       tasks: backgroundWork.count,
@@ -1849,6 +1856,20 @@ export function REPL({
     (op: MessageOp) => setMessages(prev => applyMessageOp(prev, op)),
     [setMessages],
   )
+  // A renamed background job tells the model its new name
+  useBgSessionStateFile(
+    useCallback(
+      (name: string) =>
+        setMessages(prev => [
+          ...prev,
+          createUserMessage({
+            content: renameSystemReminder(name),
+            isMeta: true,
+          }),
+        ]),
+      [setMessages],
+    ),
+  )
   // Capture the baseline message count alongside the placeholder text so
   // the render can hide it once displayedMessages grows past the baseline.
   const setUserInputOnProcessing = useCallback((input: string | undefined) => {
@@ -1898,9 +1919,15 @@ export function REPL({
   // overlay appear/dismiss). With autoScrollEnabled off, only force = true
   // re-pins (the tool-permission overlay appear/dismiss).
   const repinScroll = useCallback(
-    (force = false) => {
-      if (!force && !getGlobalConfig().autoScrollEnabled) return
-      scrollRef.current?.scrollToBottom()
+    (force = false, reason = '?') => {
+      if (!force && !getConfigSetting('autoScrollEnabled', true).value) return
+      const box = scrollRef.current
+      if (box && !box.isSticky()) {
+        logForDebugging(
+          `repinScroll(${reason}, force=${force}): yanking from scrollTop=${box.getScrollTop()} (max=${Math.max(0, box.getScrollHeight() - box.getViewportHeight())})`,
+        )
+      }
+      box?.scrollToBottom()
       onRepin()
       if (cursorRef.current !== null) setCursor(null)
     },
@@ -1916,7 +1943,7 @@ export function REPL({
   const lastMsgIsHuman = lastMsg != null && isHumanTurn(lastMsg)
   useEffect(() => {
     if (lastMsgIsHuman) {
-      repinScroll()
+      repinScroll(false, 'lastMsgIsHuman')
     }
   }, [lastMsgIsHuman, lastMsg, repinScroll])
   // Assistant-chat: lazy-load remote history on scroll-up. No-op unless
@@ -2003,7 +2030,7 @@ export function REPL({
         Date.now() - lastUserScrollTsRef.current >=
           RECENT_SCROLL_REPIN_WINDOW_MS
       ) {
-        repinScroll()
+        repinScroll(false, 'typedIntoEmpty')
       }
       // Sync ref immediately (like setMessages) so callers that read
       // inputValueRef before React commits — e.g. the auto-restore finally
@@ -2512,7 +2539,7 @@ export function REPL({
       // Without this, the spinner briefly disappears between consecutive notifications
       // (e.g., multiple background agents completing in rapid succession) because
       // isLoading goes false momentarily between processing each one.
-      getCommandQueueLength() > 0) &&
+      getMainThreadQueueLength() > 0) &&
     // Hide spinner when waiting for leader to approve permission request
     !pendingWorkerRequest &&
     // Hide spinner when streaming text is visible (the text IS the feedback),
@@ -3013,6 +3040,14 @@ export function REPL({
     )
       return 'ultraplan-launch'
 
+    // Background sessions skip the onboarding, plugin and promotion dialogs
+    if (isBgSession()) {
+      if (allowDialogsWithAnimation && showRemoteCallout) {
+        return 'remote-callout'
+      }
+      return undefined
+    }
+
     // Onboarding dialogs (special conditions)
     if (allowDialogsWithAnimation && showIdeOnboarding) return 'ide-onboarding'
 
@@ -3105,12 +3140,12 @@ export function REPL({
     if (now) {
       scrollTopBeforeDialogRef.current =
         scrollBox && !scrollBox.isSticky() ? scrollBox.getScrollTop() : null
-      repinScroll(true)
+      repinScroll(true, 'permissionDialogAppear')
     } else if (scrollTopBeforeDialogRef.current !== null) {
       scrollBox?.scrollTo(scrollTopBeforeDialogRef.current)
       scrollTopBeforeDialogRef.current = null
     } else {
-      repinScroll(true)
+      repinScroll(true, 'permissionDialogDismiss')
     }
   }, [focusedInputDialog, repinScroll])
 
@@ -3118,7 +3153,13 @@ export function REPL({
   const hasToolJSX = toolJSX?.jsx != null
   const prevHasToolJSXRef = useRef(hasToolJSX)
   useLayoutEffect(() => {
-    if (prevHasToolJSXRef.current !== hasToolJSX) repinScroll()
+    // A tool dialog appearing or going only re-pins when already at the bottom
+    if (
+      prevHasToolJSXRef.current !== hasToolJSX &&
+      (scrollRef.current?.isSticky() ?? true)
+    ) {
+      repinScroll(false, `toolJsxDialog→${hasToolJSX}`)
+    }
     prevHasToolJSXRef.current = hasToolJSX
   }, [hasToolJSX, repinScroll])
 
@@ -3204,6 +3245,7 @@ export function REPL({
   const cancelRequestProps = {
     setToolUseConfirmQueue,
     onCancel,
+    getConnectionSummary: () => apiConnectionStatusRef.current?.summary(),
     onAgentsKilled: () =>
       setMessages(prev => [...prev, createAgentsKilledMessage()]),
     isMessageSelectorVisible: isMessageSelectorVisible || !!showBashesDialog,
@@ -4031,12 +4073,14 @@ export function REPL({
         return
       }
 
+      apiConnectionStatusRef.current = new ApiConnectionStatus()
       const toolUseContext = getToolUseContext(
         messagesIncludingNewMessages,
         newMessages,
         abortController,
         mainLoopModelParam,
       )
+      toolUseContext.options.connection = apiConnectionStatusRef.current
       if (clientPlatform) {
         toolUseContext.options.messageClientPlatform = clientPlatform
       }
@@ -4408,7 +4452,7 @@ export function REPL({
           abortController.signal.reason === 'user-cancel' &&
           !queryGuard.isActive &&
           inputValueRef.current === '' &&
-          getCommandQueueLength() === 0 &&
+          getMainThreadQueueLength() === 0 &&
           !store.getState().viewingAgentTaskId
         ) {
           const msgs = messagesRef.current
@@ -4610,7 +4654,7 @@ export function REPL({
     ) => {
       // Re-pin scroll to bottom on submit so the user always sees the new
       // exchange (matches OpenCode's auto-scroll behavior).
-      repinScroll()
+      repinScroll(false, 'onSubmit')
       // Typing past the resume-return dialog answers it implicitly
       setResumeReturnPrompt(prev => (prev === null ? prev : null))
 
@@ -4698,6 +4742,8 @@ export function REPL({
                 display?: CommandResultDisplay
                 shouldQuery?: boolean
                 metaMessages?: string[]
+                nextInput?: string
+                submitNextInput?: boolean
               },
             ): void => {
               doneWasCalled = true
@@ -4755,6 +4801,13 @@ export function REPL({
                 helpers.setCursorOffset(stashedPrompt.cursorOffset)
                 setPastedContents(stashedPrompt.pastedContents)
                 setStashedPrompt(undefined)
+              }
+              if (doneOptions?.nextInput) {
+                if (doneOptions.submitNextInput) {
+                  enqueue({ value: doneOptions.nextInput, mode: 'prompt' })
+                } else {
+                  setInputValue(doneOptions.nextInput)
+                }
               }
             }
 
@@ -4914,18 +4967,32 @@ export function REPL({
       // process — they have no remote equivalent. Let those fall through to
       // handlePromptSubmit so they execute locally. Prompt commands and
       // plain text go to the remote.
-      const remoteSlashCommand =
-        activeRemote.isRemoteMode && isSlashCommand
-          ? commands.find(c => {
-              const name = input.trim().slice(1).split(/\s/)[0]
-              return (
+      const remoteCommandName =
+          activeRemote.isRemoteMode && isSlashCommand
+            ? input.trim().slice(1).split(/\s/)[0]
+            : undefined,
+        remoteSlashCommand = remoteCommandName
+          ? commands.find(
+              c =>
                 isCommandEnabled(c) &&
-                (c.name === name ||
-                  c.aliases?.includes(name!) ||
-                  getCommandName(c) === name)
-              )
-            })
+                (c.name === remoteCommandName ||
+                  c.aliases?.includes(remoteCommandName) ||
+                  getCommandName(c) === remoteCommandName),
+            )
           : undefined
+      // A built-in command the remote session lacks is not sent to it
+      if (
+        remoteCommandName &&
+        !remoteSlashCommand &&
+        builtInCommandNames().has(remoteCommandName)
+      ) {
+        addNotification({
+          key: 'remote-slash-command-unavailable',
+          text: `/${remoteCommandName} isn't available in remote sessions yet`,
+          priority: 'medium',
+        })
+        return
+      }
       if (
         activeRemote.isRemoteMode &&
         remoteSlashCommand?.type !== 'local-jsx'
@@ -5197,49 +5264,84 @@ export function REPL({
   }, [])
 
   // Gated: the callback is empty in this build and nothing reads either value.
-  const gatedActionRef = useRef(false)
-  const gatedAction = useCallback(() => {}, [messages, store, setMessages])
-  // Never read, and the effect is empty
-  const emptyGateRef = useRef(false)
-  useEffect(() => {}, [])
+  // Left arrow on an empty prompt backgrounds the conversation and opens the
+  // agents view
+  const openingAgentsRef = useRef(false)
+  const openAgents = useCallback(() => {
+    if (feature('BG_SESSIONS')) {
+      if (openingAgentsRef.current) return
+      const { tasks, effortValue } = store.getState(),
+        warn = (text: string) =>
+          setMessages(prev => {
+            const last = prev.at(-1)
+            if (
+              last?.type === 'system' &&
+              last.subtype === 'informational' &&
+              last.content === text
+            ) {
+              return prev
+            }
+            return [...prev, createSystemMessage(text, 'warning')]
+          }),
+        work = summarizeBackgroundWork(tasks)
+      if (work.count > 0) {
+        warn(
+          `Cannot open agents — ${work.count} background task(s) running. Use /background to confirm abandoning them.`,
+        )
+        return
+      }
+      openingAgentsRef.current = true
+      void openAgentsViaLeftArrow(messages, effortValue).then(error => {
+        openingAgentsRef.current = false
+        warn(error as string)
+      })
+    }
+  }, [messages, store, setMessages])
+  // Once per mount, show the expired Pro trial dialog
+  const proTrialOpenedRef = useRef(false)
+  useEffect(() => {
+    if (proTrialOpenedRef.current || !shouldAutoOpenProTrialExpired()) return
+    proTrialOpenedRef.current = true
+    void onSubmitRef.current('/pro-trial-expired', {
+      setCursorOffset: () => {},
+      clearBuffer: () => {},
+      resetHistory: () => {},
+    })
+  }, [])
+
+  // Left arrow in a background session detaches from it
+  const handleDetach = useCallback(() => detachFromBgSession(), [])
 
   const handleExit = useCallback(async () => {
     setIsExiting(true)
-    // In bg sessions, always detach instead of kill — even when a worktree is
-    // active. Without this guard, the worktree branch below short-circuits into
-    // ExitFlow (which calls gracefulShutdown) before exit.tsx is ever loaded.
-    if (feature('BG_SESSIONS') && isBgSession()) {
-      spawnSync('tmux', ['detach-client'], { stdio: 'ignore' })
-      setIsExiting(false)
-      return
-    }
     const showWorktree = getCurrentWorktreeSession() !== null
-    // Background work that stops on exit (session cron tasks)
-    const backgroundItems = collectBackgroundWorkItems()
+    // Background work that stops on exit: tasks and session cron tasks
+    const backgroundItems = listBackgroundWorkItems(store.getState().tasks)
     if (showWorktree || backgroundItems.length > 0) {
+      const dismiss = () => {
+        setExitFlow(null)
+        setIsExiting(false)
+      }
       setExitFlow(
         <ExitFlow
           showWorktree={showWorktree}
           backgroundItems={backgroundItems}
           onDone={() => {}}
-          onCancel={() => {
-            setExitFlow(null)
-            setIsExiting(false)
-          }}
+          onCancel={dismiss}
+          onDetach={
+            feature('BG_SESSIONS') && isBgSession()
+              ? () => {
+                  dismiss()
+                  detachFromBgSession()
+                }
+              : undefined
+          }
         />,
       )
       return
     }
-    const exitMod = await exit.load()
-    const exitFlowResult = await exitMod.call(() => {})
-    setExitFlow(exitFlowResult)
-    // If call() returned without killing the process (bg session detach),
-    // clear isExiting so the UI is usable on reattach. No-op on the normal
-    // path — gracefulShutdown's process.exit() means we never get here.
-    if (exitFlowResult === null) {
-      setIsExiting(false)
-    }
-  }, [])
+    await gracefulShutdown(0, 'prompt_input_exit')
+  }, [store])
 
   const handleShowMessageSelector = useCallback(() => {
     if (isRemoteSession) {
@@ -5393,7 +5495,14 @@ export function REPL({
         })
       }),
     edit: async msg => {
-      if (isRemoteSession) return
+      if (isRemoteSession) {
+        addNotification({
+          key: 'remote-rewind-unavailable',
+          text: 'Rewind is not yet available in remote sessions',
+          priority: 'medium',
+        })
+        return
+      }
       // Same skip-confirm check as /rewind: lossless → direct, else confirm dialog.
       const rawIdx = findRawIndex(msg.uuid)
       const raw = rawIdx >= 0 ? messages[rawIdx] : undefined
@@ -5452,6 +5561,8 @@ export function REPL({
         limit: undefined,
         isPartialView: file.contentDiffersFromDisk,
       })
+      // Already injected, so not attached again as nested memory
+      loadedNestedMemoryPathsRef.current.add(file.path)
     }
 
     // Initial message handling is done via the initialMessage effect
@@ -5558,6 +5669,26 @@ export function REPL({
     hasActiveLocalJsxUI: isShowingLocalJSXCommand,
     queryGuard,
   })
+
+  // Resume parked agents that have queued task notifications
+  const dispatchParkedAgent = useCallback(
+    async (agentId: string, prompt: string) => {
+      const toolUseContext = getToolUseContext(
+        messagesRef.current,
+        [],
+        new AbortController(),
+        mainLoopModel,
+      )
+      await resumeAgentBackground({
+        agentId,
+        prompt,
+        toolUseContext,
+        canUseTool,
+      })
+    },
+    [getToolUseContext, canUseTool, mainLoopModel],
+  )
+  useAgentWakeRouter(dispatchParkedAgent)
 
   // We'll use the global lastInteractionTime from state.ts
 
@@ -7104,7 +7235,15 @@ export function REPL({
                         agents={agentDefinitions.activeAgents}
                         isLoading={isLoading}
                         onExit={handleExit}
-                        onLeftArrowOnEmpty={undefined}
+                        onLeftArrowOnEmpty={
+                          isBgSession()
+                            ? handleDetach
+                            : !isLoading &&
+                                isFgLeftArrowAgentsAvailable() &&
+                                getGlobalConfig().leftArrowOpensAgents !== false
+                              ? openAgents
+                              : undefined
+                        }
                         verbose={verbose}
                         messages={messages}
                         onInputChange={setInputValue}
