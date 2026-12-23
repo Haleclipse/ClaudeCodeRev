@@ -26,7 +26,11 @@ import {
   shouldUseClaudeAIAuth,
 } from '../services/oauth/client.js'
 import { getOauthProfileFromOauthToken } from '../services/oauth/getOauthProfile.js'
-import type { OAuthTokens, SubscriptionType } from '../services/oauth/types.js'
+import type {
+  OAuthTokens,
+  RateLimitTier,
+  SubscriptionType,
+} from '../services/oauth/types.js'
 import {
   getApiKeyFromFileDescriptor,
   getOAuthTokenFromFileDescriptor,
@@ -1278,8 +1282,10 @@ export const getClaudeAIOAuthTokens = memoize((): OAuthTokens | null => {
       refreshToken: null,
       expiresAt: null,
       scopes: ['user:inference'],
-      subscriptionType: null,
-      rateLimitTier: null,
+      subscriptionType:
+        (process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE as SubscriptionType) || null,
+      rateLimitTier:
+        (process.env.CLAUDE_CODE_RATE_LIMIT_TIER as RateLimitTier) || null,
     }
   }
 
@@ -1292,8 +1298,10 @@ export const getClaudeAIOAuthTokens = memoize((): OAuthTokens | null => {
       refreshToken: null,
       expiresAt: null,
       scopes: ['user:inference'],
-      subscriptionType: null,
-      rateLimitTier: null,
+      subscriptionType:
+        (process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE as SubscriptionType) || null,
+      rateLimitTier:
+        (process.env.CLAUDE_CODE_RATE_LIMIT_TIER as RateLimitTier) || null,
     }
   }
 
