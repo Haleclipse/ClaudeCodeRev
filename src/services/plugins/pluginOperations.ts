@@ -393,13 +393,12 @@ export async function installPluginOp(
   // dependency installed at a version outside its constraint, or disabled,
   // goes through a full install resolution instead.
   if (await isPluginInstalledOnDisk(pluginId, scope)) {
-    if (
-      !(await getDependencyErrorsForPlugin(pluginId)).some(
-        error =>
-          error.type !== 'dependency-unsatisfied' ||
-          error.reason !== 'not-found',
-      )
-    ) {
+    const dependencyErrors = await getDependencyErrorsForPlugin(pluginId)
+    const needsResolution = dependencyErrors.some(
+      error =>
+        error.type !== 'dependency-unsatisfied' || error.reason !== 'not-found',
+    )
+    if (!needsResolution) {
       const backfill = await installMissingDependenciesForPlugin(pluginId)
       return {
         success: true,
