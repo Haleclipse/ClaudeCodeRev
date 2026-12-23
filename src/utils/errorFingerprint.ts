@@ -6,13 +6,19 @@ function hash12(text: string): string {
 }
 
 /**
- * Replaces URLs, filesystem paths, UUIDs / long hex strings and long digit
- * runs with placeholders, after truncating to 500 characters.
+ * Replaces URLs, email addresses, secret-looking keys, filesystem paths, UUIDs
+ * / long hex strings, base64 runs, IPv4 addresses and long digit runs with
+ * placeholders, after truncating to 500 characters.
  */
 function scrubErrorMessage(text: string): string {
   return text
     .slice(0, 500)
     .replace(/https?:\/\/\S+/gi, '<url>')
+    .replace(/\b[\w.+-]+@[\w.-]+\.\w{2,}\b/g, '<email>')
+    .replace(
+      /\b(?:sk-ant|sk|pk|ghp|gho|ghs|ghu|github_pat|xox[bpoars])[-_][\w-]{8,}\b/gi,
+      '<key>',
+    )
     .replace(/[A-Za-z]:\\[^\s"']*/g, '<path>')
     .replace(/\\\\[^\s"']+/g, '<path>')
     .replace(/(?:[^\s"'\\]+\\){2,}[^\s"']+/g, '<path>')
@@ -22,28 +28,41 @@ function scrubErrorMessage(text: string): string {
       '<id>',
     )
     .replace(/\b[0-9a-fA-F]{16,}\b/g, '<id>')
+    .replace(/\b[A-Za-z0-9+/]{32,}={0,2}/g, '<b64>')
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '<ip>')
     .replace(/\b\d{4,}\b/g, '<num>')
 }
 
 /**
  * Function names from the first `max` stack frames of the first 4000
  * characters of a stack; frames whose name contains a path separator or a
- * `:<digit>` are skipped.
+ * `:<digit>` are skipped. topFrame is the first frame location found, as
+ * file:line:column without directories.
  */
-function extractStackFrameNames(stack: string, max = 5): string[] {
+function extractStackFrameNames(
+  stack: string,
+  max = 5,
+): { names: string[]; topFrame: string | undefined } {
   const names: string[] = []
+  let topFrame: string | undefined
   for (const line of stack.slice(0, 4000).split('\n')) {
     const trimmed = line.trim()
     if (!trimmed.startsWith('at ')) continue
-    let name = trimmed.slice(3)
-    const paren = name.indexOf(' (')
-    if (paren !== -1) name = name.slice(0, paren)
+    const frame = trimmed.slice(3)
+    const paren = frame.indexOf(' (')
+    if (topFrame === undefined) {
+      const location = (
+        paren !== -1 ? frame.slice(paren + 2, -1) : frame
+      ).match(/([^/\\]+:\d+:\d+)\)?$/)
+      if (location) topFrame = location[1]
+    }
+    let name = paren !== -1 ? frame.slice(0, paren) : frame
     name = name.replace(/^async\s+/, '').replace(/^new\s+/, '')
     if (name.includes('/') || name.includes('\\') || /:\d/.test(name)) continue
     if (name) names.push(name)
     if (names.length >= max) break
   }
-  return names
+  return { names, topFrame }
 }
 
 function safeString(value: unknown): string {
@@ -61,8 +80,9 @@ type FingerprintFields = Record<
 
 /**
  * Hashed identifying fields for an uncaught error or unhandled rejection:
- * error_message_hash always, plus error_code, error_constructor and
- * error_stack_hash when available. Returns {} if anything throws.
+ * error_message_hash always, plus error_code, error_constructor,
+ * error_stack_hash and error_top_frame when available. Returns {} if anything
+ * throws.
  */
 export function getErrorFingerprintFields(err: unknown): FingerprintFields {
   try {
@@ -80,10 +100,11 @@ export function getErrorFingerprintFields(err: unknown): FingerprintFields {
         fields.error_constructor = constructorName
       }
       if (typeof err.stack === 'string') {
-        const frames = extractStackFrameNames(err.stack)
-        if (frames.length > 0) {
-          fields.error_stack_hash = hash12(frames.join('|'))
+        const { names, topFrame } = extractStackFrameNames(err.stack)
+        if (names.length > 0) {
+          fields.error_stack_hash = hash12(names.join('|'))
         }
+        if (topFrame !== undefined) fields.error_top_frame = topFrame
       }
     }
     return fields as FingerprintFields
