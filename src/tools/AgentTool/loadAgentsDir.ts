@@ -174,14 +174,15 @@ export type BaseAgentDefinition = {
    * full CLAUDE.md and interprets their output. Saves ~5-15 Gtok/week across
    * 34M+ Explore spawns. Kill-switch: tengu_slim_subagent_claudemd. */
   omitClaudeMd?: boolean
+  /** As the main-thread agent, append its prompt to the default system prompt
+   * instead of replacing it (set on CLAUDE_AGENT). */
+  appendSystemPrompt?: boolean
 }
 
 // Built-in agents - dynamic prompts only, no static systemPrompt field
 export type BuiltInAgentDefinition = BaseAgentDefinition & {
   source: 'built-in'
   baseDir: 'built-in'
-  /** Set to true on CLAUDE_AGENT; nothing in this version reads it. */
-  appendSystemPrompt?: boolean
   callback?: () => void
   getSystemPrompt: (params: {
     toolUseContext: Pick<ToolUseContext, 'options'>

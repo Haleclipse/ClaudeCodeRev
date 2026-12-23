@@ -15,7 +15,9 @@ export { asSystemPrompt, type SystemPrompt } from './systemPromptType.js'
  * Builds the effective system prompt array based on priority:
  * 0. Override system prompt (if set, e.g., via loop mode - REPLACES all other prompts)
  * 1. Coordinator system prompt (if coordinator mode is active)
- * 2. Agent system prompt (if mainThreadAgentDefinition is set; REPLACES default)
+ * 2. Agent system prompt (if mainThreadAgentDefinition is set; REPLACES default,
+ *    unless the agent sets appendSystemPrompt: then it follows the custom or
+ *    default prompt)
  * 3. Custom system prompt (if specified via --system-prompt)
  * 4. Default system prompt (the standard Claude Code prompt)
  *
@@ -77,6 +79,20 @@ export function buildEffectiveSystemPrompt({
       source:
         'main-thread' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+  }
+
+  // An agent with appendSystemPrompt adds its prompt after the custom/default
+  // one instead of replacing it
+  if (agentSystemPrompt && mainThreadAgentDefinition?.appendSystemPrompt) {
+    return asSystemPrompt([
+      ...(typeof customSystemPrompt === 'string'
+        ? [customSystemPrompt]
+        : Array.isArray(customSystemPrompt)
+          ? customSystemPrompt
+          : defaultSystemPrompt),
+      agentSystemPrompt,
+      ...(appendSystemPrompt ? [appendSystemPrompt] : []),
+    ])
   }
 
   return asSystemPrompt([

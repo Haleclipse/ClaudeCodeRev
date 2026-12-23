@@ -48,6 +48,14 @@ export function getBuiltInAgents(): AgentDefinition[] {
     STATUSLINE_SETUP_AGENT,
   ]
 
+  if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false)) {
+    /* eslint-disable @typescript-eslint/no-require-imports */
+    const { CLAUDE_AGENT } =
+      require('./built-in/claudeAgent.js') as typeof import('./built-in/claudeAgent.js')
+    /* eslint-enable @typescript-eslint/no-require-imports */
+    agents.push(CLAUDE_AGENT)
+  }
+
   if (areExplorePlanAgentsEnabled()) {
     agents.push(EXPLORE_AGENT, PLAN_AGENT)
   }
