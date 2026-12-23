@@ -84,6 +84,8 @@ import {
   areFileEditsInputsEquivalent,
   findActualString,
   getPatchForEdit,
+  hasUnicodeEscapeOrNonAscii,
+  matchUnicodeEscaping,
   preserveQuoteStyle,
 } from './utils.js'
 
@@ -339,10 +341,13 @@ export const FileEditTool = buildTool({
     // Use findActualString to handle quote normalization
     const actualOldString = findActualString(file, old_string)
     if (!actualOldString) {
+      const escapeNote = hasUnicodeEscapeOrNonAscii(old_string)
+        ? '\n(note: Edit also tried swapping \\uXXXX escapes and their characters; neither form matched, so the mismatch is likely elsewhere in old_string. Re-read the file and copy the exact surrounding text.)'
+        : ''
       return {
         result: false,
         behavior: 'ask',
-        message: `String to replace not found in file.\nString: ${old_string}`,
+        message: `String to replace not found in file.\nString: ${old_string}${escapeNote}`,
         meta: {
           isFilePathAbsolute: String(isAbsolute(file_path)),
         },
@@ -498,11 +503,12 @@ export const FileEditTool = buildTool({
     const actualOldString =
       findActualString(originalFileContents, old_string) || old_string
 
-    // Preserve curly quotes in new_string when the file uses them
-    const actualNewString = preserveQuoteStyle(
+    // Preserve curly quotes in new_string when the file uses them, and write
+    // it in the same \uXXXX or character form as the match
+    const actualNewString = matchUnicodeEscaping(
       old_string,
       actualOldString,
-      new_string,
+      preserveQuoteStyle(old_string, actualOldString, new_string),
     )
 
     // 4. Generate patch

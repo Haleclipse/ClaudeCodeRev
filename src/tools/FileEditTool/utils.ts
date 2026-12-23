@@ -63,9 +63,56 @@ export function stripTrailingWhitespace(str: string): string {
   return result
 }
 
+const UNICODE_ESCAPE_RE = /\\u[0-9a-fA-F]{4}/
+const NON_ASCII_RE = /[\u0080-\uffff]/
+
+/** Turns \uXXXX escapes into their characters; `\\` is left as it is. */
+function unescapeUnicode(str: string): string {
+  return str.replace(/(\\\\)|\\u([0-9a-fA-F]{4})/g, (match, backslashes, hex) =>
+    backslashes !== undefined ? match : String.fromCharCode(parseInt(hex, 16)),
+  )
+}
+
+/** Writes non-ASCII characters as \uXXXX escapes. */
+function escapeNonAscii(str: string): string {
+  return str.replace(/[\u0080-\uffff]/g, char => {
+    return '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')
+  })
+}
+
+/** Whether findActualString also tried an escape swap for this string. */
+export function hasUnicodeEscapeOrNonAscii(str: string): boolean {
+  return UNICODE_ESCAPE_RE.test(str) || NON_ASCII_RE.test(str)
+}
+
+/**
+ * When old_string matched with its escapes swapped (see findActualString),
+ * apply the same swap to new_string.
+ */
+export function matchUnicodeEscaping(
+  oldString: string,
+  actualOldString: string,
+  newString: string,
+): string {
+  if (oldString === actualOldString) return newString
+  if (
+    NON_ASCII_RE.test(oldString) &&
+    escapeNonAscii(oldString) === actualOldString
+  ) {
+    return escapeNonAscii(newString)
+  }
+  if (
+    UNICODE_ESCAPE_RE.test(oldString) &&
+    unescapeUnicode(oldString) === actualOldString
+  ) {
+    return unescapeUnicode(newString)
+  }
+  return newString
+}
+
 /**
  * Finds the actual string in the file content that matches the search string,
- * accounting for quote normalization
+ * accounting for quote normalization and \uXXXX escapes versus characters
  * @param fileContent The file content to search in
  * @param searchString The string to search for
  * @returns The actual string found in the file, or null if not found
@@ -87,6 +134,20 @@ export function findActualString(
   if (searchIndex !== -1) {
     // Find the actual string in the file that matches
     return fileContent.substring(searchIndex, searchIndex + searchString.length)
+  }
+
+  // Try with \uXXXX escapes turned into characters, then the other way round
+  if (UNICODE_ESCAPE_RE.test(searchString)) {
+    const unescaped = unescapeUnicode(searchString)
+    if (unescaped !== searchString && fileContent.includes(unescaped)) {
+      return unescaped
+    }
+  }
+  if (NON_ASCII_RE.test(searchString)) {
+    const escaped = escapeNonAscii(searchString)
+    if (escaped !== searchString && fileContent.includes(escaped)) {
+      return escaped
+    }
   }
 
   return null
