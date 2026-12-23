@@ -22,6 +22,8 @@ import {
   getRemoteTaskSessionUrl,
   registerRemoteAgentTask,
 } from '../../tasks/RemoteAgentTask/RemoteAgentTask.js'
+import { isInsideGitRepo } from '../../utils/background/remote/preconditions.js'
+import { getCwd } from '../../utils/cwd.js'
 import { detectCurrentRepositoryWithHost } from '../../utils/detectRepository.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { getBranch, getDefaultBranch, gitExe } from '../../utils/git.js'
@@ -66,6 +68,13 @@ export type ReviewScope =
 export async function resolveReviewScope(
   args: string,
 ): Promise<{ ok: true; scope: ReviewScope } | { ok: false; error: string }> {
+  if (!(await isInsideGitRepo())) {
+    logEvent('tengu_review_remote_precondition_failed', {})
+    return {
+      ok: false,
+      error: `/ultrareview needs a git repository so it can clone your code into a cloud sandbox, but ${getCwd()} is not inside one. Run "git init" here to create a repository, or cd into an existing one.`,
+    }
+  }
   const trimmed = args.trim()
   if (/^\d+$/.test(trimmed)) {
     const repo = await detectCurrentRepositoryWithHost()
@@ -74,7 +83,7 @@ export async function resolveReviewScope(
       return {
         ok: false,
         error:
-          "Could not detect a GitHub repository for the current directory. Run `/ultrareview <PR#>` from inside the repo's checkout.",
+          '/ultrareview <PR#> needs a GitHub remote so it knows which repository the PR is in. If this project is not on GitHub yet, run "gh repo create --source=. --push" to create one; if a GitHub repo already exists, run "git remote add origin REPO_URL". Or run /ultrareview with no argument to review your current branch instead.',
       }
     }
     if (repo.host !== 'github.com') {
@@ -100,6 +109,25 @@ export async function resolveReviewScope(
       ok: false,
       error:
         'Repo is too large to bundle. Push a PR and use `/ultrareview <PR#>` instead.',
+    }
+  }
+
+  // A named base branch must exist, on origin or locally
+  if (trimmed) {
+    const refExists = async (ref: string) =>
+      (
+        await execFileNoThrow(
+          gitExe(),
+          ['rev-parse', '--verify', '--quiet', ref],
+          { preserveOutputOnError: false },
+        )
+      ).code === 0
+    if (!(await refExists(`origin/${trimmed}`)) && !(await refExists(trimmed))) {
+      logEvent('tengu_review_remote_precondition_failed', {})
+      return {
+        ok: false,
+        error: `"${trimmed}" is not a branch in this repo. /ultrareview takes a PR number, a branch name, or no argument (reviews your current branch). Try /ultrareview by itself.`,
+      }
     }
   }
 
@@ -211,6 +239,8 @@ export type RemoteReviewLaunchResult =
       launched: true
       sessionId: string
       sessionUrl: string
+      taskId: string
+      title: string
       blocks: ContentBlockParam[]
     }
 
@@ -251,7 +281,18 @@ export async function launchRemoteReview(
             ',',
           ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
-      const reasons = blockers.map(formatPreconditionError).join('\n')
+      // Missing repository or remote: spell out how to set one up
+      const reasons = blockers
+        .map(e => {
+          if (e.type === 'not_in_git_repo') {
+            return `/ultrareview needs a git repository so it can clone your code into a cloud sandbox, but ${getCwd()} is not inside one. Run "git init" here to create a repository, or cd into an existing one.`
+          }
+          if (e.type === 'no_git_remote') {
+            return '/ultrareview needs a GitHub remote so it can clone this repository into the cloud. If this project is not on GitHub yet, run "gh repo create --source=. --push" to create one; if a GitHub repo already exists, run "git remote add origin REPO_URL && git push -u origin HEAD".'
+          }
+          return formatPreconditionError(e)
+        })
+        .join('\n')
       return failed(`Ultrareview cannot launch:\n${reasons}`)
     }
   }
@@ -300,6 +341,7 @@ export async function launchRemoteReview(
   let command
   let target
   let scopeNote = ''
+  let createFailMessage: string | undefined
   if (scope.mode === 'pr') {
     // PR mode: refs/pull/N/head via github.com. Orchestrator --pr N.
     const repo = await detectCurrentRepositoryWithHost()
@@ -319,6 +361,9 @@ export async function launchRemoteReview(
         BUGHUNTER_PR_NUMBER: scope.prNumber,
         BUGHUNTER_REPOSITORY: `${repo.owner}/${repo.name}`,
         ...commonEnvVars,
+      },
+      onCreateFail: message => {
+        createFailMessage = message
       },
     })
     command = `/ultrareview ${scope.prNumber}`
@@ -345,12 +390,17 @@ export async function launchRemoteReview(
       onBundleFail: message => {
         bundleFailMessage = message
       },
+      onCreateFail: message => {
+        createFailMessage = message
+      },
     })
     if (!session) {
       logEvent('tengu_review_remote_teleport_failed', {})
       return failed(
         bundleFailMessage ??
-          'Repo is too large. Push a PR and use `/ultrareview <PR#>` instead.',
+          (createFailMessage
+            ? `Ultrareview could not start the remote session: ${createFailMessage}`
+            : 'Repo is too large. Push a PR and use `/ultrareview <PR#>` instead.'),
       )
     }
     command = '/ultrareview'
@@ -360,9 +410,14 @@ export async function launchRemoteReview(
 
   if (!session) {
     logEvent('tengu_review_remote_teleport_failed', {})
+    if (createFailMessage) {
+      return failed(
+        `Ultrareview could not start the remote session: ${createFailMessage}`,
+      )
+    }
     return null
   }
-  registerRemoteAgentTask({
+  const { taskId } = registerRemoteAgentTask({
     remoteTaskType: 'ultrareview',
     session,
     command,
@@ -380,6 +435,8 @@ export async function launchRemoteReview(
     launched: true,
     sessionId: session.id,
     sessionUrl,
+    taskId,
+    title: session.title,
     blocks: [
       {
         type: 'text',
@@ -401,6 +458,8 @@ export type UltrareviewLaunchResult =
       status: 'launched'
       sessionId: string
       sessionUrl: string
+      taskId: string
+      title: string
       message: string
       billingNote: string
     }
@@ -408,8 +467,9 @@ export type UltrareviewLaunchResult =
 /**
  * SDK-side /ultrareview entry (the `ultrareview_launch` control request).
  * Same flow as the slash command, but the confirm step is driven by the
- * caller: without `confirm`, an overage gate that needs confirmation is
- * reported back as `needs-confirm` instead of rendering the dialog.
+ * caller: without `confirm`, the launch is reported back as `needs-confirm`
+ * (with the overage dialog's text when the overage gate needs confirmation)
+ * instead of rendering the dialog.
  */
 export async function launchUltrareviewFromSdk(
   args: string,
@@ -448,6 +508,19 @@ export async function launchUltrareviewFromSdk(
     }
     confirmOverage()
   }
+  // Without `confirm` nothing is launched: report what would be reviewed, and
+  // the expected duration and cost
+  if (!options.confirm) {
+    return {
+      status: 'needs-confirm',
+      body: `${
+        resolved.scope.mode === 'pr'
+          ? `Reviewing PR ${resolved.scope.repo}#${resolved.scope.prNumber}`
+          : `Reviewing current branch against ${resolved.scope.baseBranch}\nScope: ${resolved.scope.diffStat}`
+      }\n${getUltrareviewDurationNote()} \u00b7 Est. cost ${getUltrareviewCostNote()} USD`,
+      billingNote: gate.billingNote,
+    }
+  }
   const result = await launchRemoteReview(
     resolved.scope,
     options.context,
@@ -467,6 +540,8 @@ export async function launchUltrareviewFromSdk(
     status: 'launched',
     sessionId: result.sessionId,
     sessionUrl: result.sessionUrl,
+    taskId: result.taskId,
+    title: result.title,
     message: result.blocks
       .map(b => (b.type === 'text' ? b.text : ''))
       .join('')

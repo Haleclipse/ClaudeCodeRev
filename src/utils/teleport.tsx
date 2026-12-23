@@ -1043,8 +1043,9 @@ export async function teleportToRemote(options: {
    */
   onBundleFail?: (message: string, kind?: 'env_create' | 'bundle') => void
   /**
-   * Called with "<status> <statusText>: <body>" when the create-session
-   * request returns a non-success status.
+   * Called with the server's error message, or "<status> <statusText>" when the
+   * response carries none, when the create-session request returns a
+   * non-success status.
    */
   onCreateFail?: (message: string) => void
   /**
@@ -1161,12 +1162,21 @@ export async function teleportToRemote(options: {
       logForDebugging(
         `[teleportToRemote] explicit env ${options.environmentId}, ${Object.keys(envVars).length} env vars, ${seedBundleFileId ? `bundle=${seedBundleFileId}` : `source=${gitSource?.url ?? 'none'}@${options.branchName ?? 'default'}`}`,
       )
-      const response = await axios.post(url, requestBody, { headers, signal })
+      const response = await axios.post(url, requestBody, {
+        headers,
+        signal,
+        validateStatus: status => status < 500,
+      })
       if (response.status !== 200 && response.status !== 201) {
         logError(
           new Error(
             `CreateSession ${response.status}: ${jsonStringify(response.data)}`,
           ),
+        )
+        const errorBody = response.data as { error?: { message?: string } }
+        options.onCreateFail?.(
+          errorBody?.error?.message ||
+            `${response.status} ${response.statusText || ''}`.trim(),
         )
         return null
       }
@@ -1543,8 +1553,10 @@ export async function teleportToRemote(options: {
           `API request failed with status ${response.status}: ${response.statusText}\n\nResponse data: ${jsonStringify(response.data, null, 2)}`,
         ),
       )
+      const errorBody = response.data as { error?: { message?: string } }
       options.onCreateFail?.(
-        `${response.status} ${response.statusText}: ${jsonStringify(response.data)}`,
+        errorBody?.error?.message ||
+          `${response.status} ${response.statusText || ''}`.trim(),
       )
       return null
     }
