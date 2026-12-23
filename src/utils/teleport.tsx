@@ -1359,7 +1359,8 @@ export async function teleportToRemote(options: {
     // generation and bundling. An empty list auto-creates the default cloud
     // environment.
     let environments = await fetchEnvironments()
-    if (environments.length === 0) {
+    const noEnvironments = environments.length === 0
+    if (noEnvironments) {
       try {
         environments = [await createDefaultCloudEnvironment(undefined, signal)]
         logForDebugging('[teleportToRemote] Auto-created default cloud env')
