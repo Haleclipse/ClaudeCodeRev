@@ -8,6 +8,7 @@ import {
   isClaudeAISubscriber,
   refreshAndGetAwsCredentials,
   refreshGcpCredentialsIfNeeded,
+  shouldUseWIFAuth,
 } from 'src/utils/auth.js'
 import { isBgSession } from 'src/utils/concurrentSessions.js'
 import { getUserAgent } from 'src/utils/http.js'
@@ -36,7 +37,6 @@ import {
 } from '../../utils/envUtils.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
-import { isWIFActive } from '../wif/wifDetect.js'
 import {
   getWIFCredentials,
   getWIFTokenCache,
@@ -392,9 +392,9 @@ export async function getAnthropicClient({
   // Determine authentication method based on available tokens
   const resolvedApiKey = apiKey || getAnthropicApiKey()
 
-  // Workload Identity Federation: used when there is neither a subscription
-  // nor an API key. The WIF token replaces any Authorization header.
-  if (!isClaudeAISubscriber() && !resolvedApiKey && isWIFActive()) {
+  // Workload Identity Federation: used when there is no API key and
+  // shouldUseWIFAuth(). The WIF token replaces any Authorization header.
+  if (!resolvedApiKey && shouldUseWIFAuth()) {
     const tokenCache = await getWIFTokenCache()
     if (tokenCache !== null) {
       const credentials = await getWIFCredentials()
@@ -402,9 +402,9 @@ export async function getAnthropicClient({
       return new Anthropic({
         apiKey: null,
         authToken: await tokenCache.getToken(),
-        baseURL: credentials?.baseURL ?? process.env.ANTHROPIC_BASE_URL,
+        baseURL: process.env.ANTHROPIC_BASE_URL || credentials?.baseURL,
         ...ARGS,
-        defaultHeaders: rest,
+        defaultHeaders: { ...rest, ...credentials?.extraHeaders },
         ...(isDebugToStdErr() && { logger: createStderrLogger() }),
       })
     }

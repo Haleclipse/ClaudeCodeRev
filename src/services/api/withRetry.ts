@@ -23,6 +23,7 @@ import {
   isAnthropicAuthEnabled,
   isClaudeAISubscriber,
   isEnterpriseSubscriber,
+  shouldUseWIFAuth,
 } from '../../utils/auth.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { errorMessage } from '../../utils/errors.js'
@@ -53,7 +54,6 @@ import {
   isMockRateLimitError,
 } from '../rateLimitMocking.js'
 import { WorkloadIdentityError } from '../wif/sdkCredentials/types.js'
-import { isWIFActive } from '../wif/wifDetect.js'
 import { getWIFTokenCache } from '../wif/workloadIdentity.js'
 import { REPEATED_529_ERROR_MESSAGE } from './errors.js'
 import { extractConnectionErrorDetails } from './errorUtils.js'
@@ -291,12 +291,8 @@ export async function* withRetry<T>(
           isOAuthTokenRevokedError(lastError)
         ) {
           // Drop the cached WIF token so the next request exchanges a new one
-          if (
-            !isClaudeAISubscriber() &&
-            !getAnthropicApiKey() &&
-            isWIFActive()
-          ) {
-            ;(await getWIFTokenCache())?.invalidate()
+          if (!getAnthropicApiKey() && shouldUseWIFAuth()) {
+            ;(await getWIFTokenCache().catch(() => null))?.invalidate()
           }
           const failedAccessToken = isAnthropicAuthEnabled()
             ? getClaudeAIOAuthTokens()?.accessToken
@@ -812,7 +808,9 @@ async function handleWIFCredentialError(error: unknown): Promise<boolean> {
       error.statusCode === 401 ||
       error.statusCode >= 500)
   ) {
-    ;(await getWIFTokenCache())?.invalidate()
+    const tokenCache = await getWIFTokenCache().catch(() => null)
+    if (tokenCache === null) return false
+    tokenCache.invalidate()
     return true
   }
   return false
@@ -862,9 +860,8 @@ function shouldRetry(error: APIError): boolean {
 
   // With WIF, the cached token is invalidated before the retry
   if (
-    !isClaudeAISubscriber() &&
     !getAnthropicApiKey() &&
-    isWIFActive() &&
+    shouldUseWIFAuth() &&
     (error.status === 401 || isOAuthTokenRevokedError(error))
   ) {
     return true

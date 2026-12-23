@@ -1,14 +1,25 @@
 // Workload Identity Federation credentials for the CLI, on top of the vendored
 // SDK credential chain.
 import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
-import { defaultCredentials } from './sdkCredentials/credential-chain.js'
-import { loadConfig } from './sdkCredentials/credentials.js'
+import { resolveCredentialsFromConfig } from './sdkCredentials/credential-chain.js'
+import {
+  getCredentialsPath,
+  loadConfig,
+} from './sdkCredentials/credentials.js'
+import { readEnv } from './sdkCredentials/runtime.js'
 import { TokenCache } from './sdkCredentials/token-cache.js'
 import {
   type CredentialResult,
+  type CredentialsConfig,
   WorkloadIdentityError,
 } from './sdkCredentials/types.js'
+import {
+  clearWIFPrecedenceSourceCache,
+  getWIFPrecedenceSource,
+} from './wifDetect.js'
+import { withCredentialsLock } from './wifLock.js'
 
 export {
   defaultCredentials,
@@ -26,10 +37,12 @@ export {
   WorkloadIdentityError,
 } from './sdkCredentials/types.js'
 export {
+  getWIFAuthType,
   getWIFPrecedenceSource,
   getWIFStatusLine,
   isWIFActive,
 } from './wifDetect.js'
+export { withCredentialsLock } from './wifLock.js'
 
 let wifCredentialsPromise: Promise<CredentialResult | null> | undefined
 let wifTokenCachePromise: Promise<TokenCache | null> | undefined
@@ -37,20 +50,31 @@ let wifTokenCachePromise: Promise<TokenCache | null> | undefined
 export function getWIFCredentials(): Promise<CredentialResult | null> {
   if (wifCredentialsPromise === undefined) {
     wifCredentialsPromise = (async () => {
-      const config = await loadConfig()
-      if (config?.authentication.type === 'user_oauth') {
-        logForDebugging(
-          'user_oauth profile detected; not supported in CC (inc-4829)',
-          { level: 'error' },
-        )
-        return null
+      const config = await loadWIFConfig()
+      if (config === null) return null
+      const credentialsPath =
+        getWIFPrecedenceSource() === 'env-quad'
+          ? null
+          : await getCredentialsPath(config)
+      const baseURL = process.env.ANTHROPIC_BASE_URL || config.base_url
+      const resolvedConfig = {
+        ...config,
+        base_url: baseURL,
+        ...(config.authentication.credentials_path || credentialsPath === null
+          ? {}
+          : {
+              authentication: {
+                ...config.authentication,
+                credentials_path: credentialsPath,
+              },
+            }),
       }
       const [{ getUserAgent }, { getProxyFetchOptions }] = await Promise.all([
         import('../../utils/http.js'),
         import('../../utils/proxy.js'),
       ])
-      return defaultCredentials({
-        baseURL: process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com',
+      const credentials = resolveCredentialsFromConfig(resolvedConfig, {
+        baseURL: baseURL || 'https://api.anthropic.com',
         fetch: (url, init) =>
           fetch(url, {
             ...init,
@@ -62,9 +86,18 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
         onCacheWriteError: error =>
           logForDebugging(String(error), { level: 'warn' }),
       })
+      if (config.authentication.type === 'user_oauth' && credentialsPath) {
+        credentials.provider = withCredentialsLock(
+          credentials.provider,
+          credentialsPath,
+        )
+      }
+      return credentials
     })().catch(error => {
       logError(error)
-      return null
+      throw error instanceof WorkloadIdentityError
+        ? error
+        : new WorkloadIdentityError(errorMessage(error))
     })
   }
   return wifCredentialsPromise
@@ -94,4 +127,31 @@ export function getWIFTokenCache(): Promise<TokenCache | null> {
 export function resetWIFSingletonsForTesting(): void {
   wifCredentialsPromise = undefined
   wifTokenCachePromise = undefined
+  clearWIFPrecedenceSourceCache()
+}
+
+// The env-quad source builds its config from the environment alone; other
+// sources read the profile files.
+async function loadWIFConfig(): Promise<CredentialsConfig | null> {
+  if (getWIFPrecedenceSource() === 'env-quad') {
+    const federationRuleId = readEnv('ANTHROPIC_FEDERATION_RULE_ID')
+    const organizationId = readEnv('ANTHROPIC_ORGANIZATION_ID')
+    if (federationRuleId && organizationId) {
+      const identityTokenFile = readEnv('ANTHROPIC_IDENTITY_TOKEN_FILE')
+      return {
+        organization_id: organizationId,
+        base_url: readEnv('ANTHROPIC_BASE_URL'),
+        authentication: {
+          type: 'oidc_federation',
+          federation_rule_id: federationRuleId,
+          service_account_id: readEnv('ANTHROPIC_SERVICE_ACCOUNT_ID'),
+          identity_token: identityTokenFile
+            ? { source: 'file', path: identityTokenFile }
+            : undefined,
+          scope: readEnv('ANTHROPIC_SCOPE'),
+        },
+      }
+    }
+  }
+  return loadConfig()
 }

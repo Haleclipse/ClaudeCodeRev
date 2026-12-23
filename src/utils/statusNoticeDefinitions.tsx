@@ -14,6 +14,7 @@ import { relative } from 'path'
 import { formatNumber } from './format.js'
 import type { getGlobalConfig } from './config.js'
 import {
+  describeHowToDisableAuthTokenSource,
   getAnthropicApiKeyWithSource,
   getApiKeyFromConfigOrMacOSKeychain,
   getAuthTokenSource,
@@ -174,9 +175,7 @@ const bothAuthMethodsNotice: StatusNoticeDefinition = {
           </Text>
           <Text color="warning">
             · Trying to use {apiKeySource}?{' '}
-            {authTokenInfo.source === 'claude.ai'
-              ? 'claude /logout to sign out of claude.ai.'
-              : `Unset the ${authTokenInfo.source} environment variable.`}
+            {describeHowToDisableAuthTokenSource(authTokenInfo.source)}
           </Text>
         </Box>
       </Box>

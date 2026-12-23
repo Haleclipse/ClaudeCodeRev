@@ -4,12 +4,12 @@
 
 import axios from 'axios'
 import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
-import { isWIFActive } from '../services/wif/wifDetect.js'
 import {
   getAnthropicApiKey,
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
   isClaudeAISubscriber,
+  shouldUseWIFAuth,
 } from './auth.js'
 import { logError } from './log.js'
 import { getClaudeCodeUserAgent } from './userAgent.js'
@@ -65,15 +65,19 @@ export type AuthHeaders = {
 }
 
 export async function getAuthHeadersAsync(): Promise<AuthHeaders> {
-  if (!isClaudeAISubscriber() && !getAnthropicApiKey() && isWIFActive()) {
+  if (!getAnthropicApiKey() && shouldUseWIFAuth()) {
     try {
-      const { getWIFTokenCache } = await import(
+      const { getWIFCredentials, getWIFTokenCache } = await import(
         '../services/wif/workloadIdentity.js'
       )
-      const tokenCache = await getWIFTokenCache()
+      const [tokenCache, credentials] = await Promise.all([
+        getWIFTokenCache(),
+        getWIFCredentials(),
+      ])
       if (tokenCache !== null) {
         return {
           headers: {
+            ...credentials?.extraHeaders,
             Authorization: `Bearer ${await tokenCache.getToken()}`,
             'anthropic-beta': OAUTH_BETA_HEADER,
           },
@@ -81,6 +85,10 @@ export async function getAuthHeadersAsync(): Promise<AuthHeaders> {
       }
     } catch (error) {
       logError(error)
+      return {
+        headers: {},
+        error: error instanceof Error ? error.message : String(error),
+      }
     }
   }
   return getAuthHeaders()

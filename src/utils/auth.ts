@@ -31,6 +31,7 @@ import type {
   RateLimitTier,
   SubscriptionType,
 } from '../services/oauth/types.js'
+import { isWIFActive } from '../services/wif/wifDetect.js'
 import {
   getApiKeyFromFileDescriptor,
   getOAuthTokenFromFileDescriptor,
@@ -112,6 +113,33 @@ export const SDK_OAUTH_REFRESH_ENTRYPOINTS = new Set([
   'claude-vscode',
 ])
 
+/**
+ * Whether requests authenticate with a WIF (profile or federation env) token:
+ * a WIF source is configured, and none of the higher-priority options applies
+ * (--bare, `claude ssh` socket, managed OAuth context, auth token or OAuth
+ * token, apiKeyHelper, third-party provider).
+ */
+export function shouldUseWIFAuth(): boolean {
+  if (!isWIFActive()) return false
+  if (
+    isBareMode() ||
+    process.env.ANTHROPIC_UNIX_SOCKET ||
+    isManagedOAuthContext() ||
+    process.env.ANTHROPIC_AUTH_TOKEN ||
+    process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+    getOAuthTokenFromFileDescriptor() ||
+    getConfiguredApiKeyHelper() ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
+  ) {
+    return false
+  }
+  return true
+}
+
 /** Whether we are supporting direct 1P auth. */
 // this code is closely related to getAuthTokenSource
 export function isAnthropicAuthEnabled(): boolean {
@@ -128,6 +156,9 @@ export function isAnthropicAuthEnabled(): boolean {
   if (process.env.ANTHROPIC_UNIX_SOCKET) {
     return !!process.env.CLAUDE_CODE_OAUTH_TOKEN
   }
+
+  // WIF auth takes precedence over claude.ai OAuth
+  if (shouldUseWIFAuth()) return false
 
   const is3P =
     isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
@@ -165,6 +196,26 @@ export function isAnthropicAuthEnabled(): boolean {
     (hasExternalApiKey && !isManagedOAuthContext())
 
   return !shouldDisableAuth
+}
+
+/** How to stop using an auth token source, for auth conflict notices. */
+export function describeHowToDisableAuthTokenSource(
+  source: ReturnType<typeof getAuthTokenSource>['source'],
+): string {
+  switch (source) {
+    case 'claude.ai':
+      return 'claude /logout to sign out of claude.ai.'
+    case 'profile':
+      return 'Run `ant auth logout`, or remove the active profile under ~/.config/anthropic/configs/.'
+    case 'apiKeyHelper':
+      return 'Unset the apiKeyHelper setting.'
+    case 'CCR_OAUTH_TOKEN_FILE':
+      return 'This token is injected by the CCR host; check the host session.'
+    case 'none':
+      return ''
+    default:
+      return `Unset the ${source} environment variable.`
+  }
 }
 
 /** Where the auth token is being sourced from, if any. */
@@ -214,6 +265,10 @@ export function getAuthTokenSource() {
   const apiKeyHelper = getConfiguredApiKeyHelper()
   if (apiKeyHelper && !isManagedOAuthContext()) {
     return { source: 'apiKeyHelper' as const, hasToken: true }
+  }
+
+  if (shouldUseWIFAuth()) {
+    return { source: 'profile' as const, hasToken: true }
   }
 
   const oauthTokens = getClaudeAIOAuthTokens()
@@ -1930,7 +1985,7 @@ export function getAccountInformation() {
     accountInfo.tokenSource = authTokenSource
   } else if (isClaudeAISubscriber()) {
     accountInfo.subscription = getSubscriptionName()
-  } else {
+  } else if (authTokenSource !== 'profile') {
     accountInfo.tokenSource = authTokenSource
   }
   const { key: apiKey, source: apiKeySource } = getAnthropicApiKeyWithSource()

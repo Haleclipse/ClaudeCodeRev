@@ -1,53 +1,82 @@
 // Detects whether Workload Identity Federation authentication is configured.
 import { readFileSync } from 'fs'
+import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
 import { isFsInaccessible } from '../../utils/errors.js'
 
 const FEDERATION_ENV_VARS = [
   'ANTHROPIC_FEDERATION_RULE_ID',
   'ANTHROPIC_ORGANIZATION_ID',
-  'ANTHROPIC_IDENTITY_TOKEN',
-  'ANTHROPIC_IDENTITY_TOKEN_FILE',
 ]
 
-export type WIFSource = 'credentials-file' | 'env-quad'
+export type WIFSource = 'profile-explicit' | 'env-quad' | 'profile-implicit'
 
-export function getWIFPrecedenceSource(): WIFSource | null {
-  const configPath = getProfileConfigPath()
-  const content =
-    configPath !== null ? readFileIfAccessible(configPath) : null
-  if (content !== null) {
-    let config
-    try {
-      config = JSON.parse(content)
-    } catch {}
-    const type = config?.authentication?.type
-    if (type === 'oidc_federation') return 'credentials-file'
-    if (type !== undefined) return null
+/**
+ * The WIF source that applies, computed once per process: the profile named by
+ * ANTHROPIC_PROFILE (without falling back to env vars), else both federation
+ * env vars, else the active profile. A profile qualifies when its
+ * authentication.type is oidc_federation or user_oauth.
+ */
+export const getWIFPrecedenceSource = memoize((): WIFSource | null => {
+  const configDir = getConfigRoot()
+  const envProfile = process.env.ANTHROPIC_PROFILE?.trim()
+  if (envProfile) {
+    if (configDir === null) return null
+    const type = readAuthType(join(configDir, 'configs', `${envProfile}.json`))
+    return type === 'oidc_federation' || type === 'user_oauth'
+      ? 'profile-explicit'
+      : null
   }
-  if (FEDERATION_ENV_VARS.some(name => process.env[name]?.trim())) {
+  if (FEDERATION_ENV_VARS.every(name => process.env[name]?.trim())) {
     return 'env-quad'
   }
+  if (configDir !== null) {
+    const type = readAuthType(
+      join(configDir, 'configs', `${getProfileName(configDir)}.json`),
+    )
+    if (type === 'oidc_federation' || type === 'user_oauth') {
+      return 'profile-implicit'
+    }
+  }
   return null
+})
+
+export function clearWIFPrecedenceSourceCache(): void {
+  getWIFPrecedenceSource.cache.clear?.()
 }
 
 export function isWIFActive(): boolean {
   return getWIFPrecedenceSource() !== null
 }
 
+export function getWIFAuthType(): 'oidc_federation' | 'user_oauth' | null {
+  const source = getWIFPrecedenceSource()
+  if (source === null) return null
+  if (source === 'env-quad') return 'oidc_federation'
+  const configDir = getConfigRoot()
+  if (configDir === null) return null
+  const profile =
+    source === 'profile-explicit'
+      ? (process.env.ANTHROPIC_PROFILE?.trim() ?? 'default')
+      : getProfileName(configDir)
+  const type = readAuthType(join(configDir, 'configs', `${profile}.json`))
+  return type === 'oidc_federation' || type === 'user_oauth' ? type : null
+}
+
 export function getWIFStatusLine(): string {
   const source = getWIFPrecedenceSource()
   if (source === 'env-quad') {
-    const organizationId = process.env.ANTHROPIC_ORGANIZATION_ID
-    const federationRuleId = process.env.ANTHROPIC_FEDERATION_RULE_ID
-    if (!organizationId || !federationRuleId) {
-      return 'incomplete config (need FEDERATION_RULE_ID + ORGANIZATION_ID)'
-    }
-    return `env-quad · org ${shortenId(organizationId)} · rule ${shortenId(federationRuleId)}`
+    return `env-quad · org ${shortenId(process.env.ANTHROPIC_ORGANIZATION_ID ?? '')} · rule ${shortenId(process.env.ANTHROPIC_FEDERATION_RULE_ID ?? '')}`
   }
-  if (source === 'credentials-file') {
+  if (source === 'profile-explicit' || source === 'profile-implicit') {
     const configDir = getConfigRoot()
-    return `credentials-file · profile ${configDir ? getProfileName(configDir) : 'default'}`
+    const profile =
+      configDir === null
+        ? 'default'
+        : source === 'profile-explicit'
+          ? (process.env.ANTHROPIC_PROFILE?.trim() ?? 'default')
+          : getProfileName(configDir)
+    return `credentials-file · ${getWIFAuthType() ?? 'unknown'} · profile ${profile}`
   }
   return 'inactive'
 }
@@ -56,18 +85,22 @@ function shortenId(id: string): string {
   return id.length <= 6 ? id : `…${id.slice(-6)}`
 }
 
-function getProfileConfigPath(): string | null {
-  const configDir = getConfigRoot()
-  if (configDir === null) return null
-  return join(configDir, 'configs', `${getProfileName(configDir)}.json`)
-}
-
 function getProfileName(configDir: string): string {
   return (
-    process.env.ANTHROPIC_PROFILE?.trim() ||
-    readFileIfAccessible(join(configDir, 'active_config'))?.trim() ||
-    'default'
+    readFileIfAccessible(join(configDir, 'active_config'))?.trim() || 'default'
   )
+}
+
+function readAuthType(configPath: string): string | null {
+  const content = readFileIfAccessible(configPath)
+  if (content === null) return null
+  let config
+  try {
+    config = JSON.parse(content)
+  } catch {
+    return null
+  }
+  return config?.authentication?.type ?? null
 }
 
 function getConfigRoot(): string | null {

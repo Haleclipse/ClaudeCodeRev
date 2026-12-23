@@ -3,9 +3,13 @@ import figures from 'figures'
 import * as React from 'react'
 import { color, Text } from '../ink.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
-import { getWIFStatusLine, isWIFActive } from '../services/wif/wifDetect.js'
+import { getWIFStatusLine } from '../services/wif/wifDetect.js'
 import { uniq } from './array.js'
-import { getAccountInformation, isClaudeAISubscriber } from './auth.js'
+import {
+  getAccountInformation,
+  isClaudeAISubscriber,
+  shouldUseWIFAuth,
+} from './auth.js'
 import {
   getLargeMemoryFiles,
   getMemoryFiles,
@@ -316,9 +320,9 @@ export function buildAccountProperties(): Property[] {
     })
   }
 
-  if (isWIFActive()) {
+  if (shouldUseWIFAuth()) {
     properties.push({
-      label: 'WIF',
+      label: 'Profile',
       value: getWIFStatusLine(),
     })
   }
