@@ -2306,6 +2306,9 @@ function runHeadlessStreaming(
                 value: joinPromptValues(batch.map(c => c.value)),
                 uuid: batch.findLast(c => c.uuid)?.uuid ?? command.uuid,
                 fileAttachments: batch.flatMap(c => c.fileAttachments ?? []),
+                clientPlatform:
+                  batch.find(c => c.clientPlatform)?.clientPlatform ??
+                  command.clientPlatform,
               }
             }
           }
@@ -2534,6 +2537,7 @@ function runHeadlessStreaming(
                     (cmd.mode === 'task-notification'
                       ? { kind: 'task-notification' }
                       : undefined),
+                  clientPlatform: cmd.clientPlatform,
                   cwd: cwd(),
                   tools: allTools,
                   refreshTools: () => buildAllTools(getAppState()),
@@ -4587,10 +4591,12 @@ function runHeadlessStreaming(
                       mode: 'prompt' as const,
                       uuid,
                       skipSlashCommands: true,
-                      ...(peerFrom && {
-                        origin: { kind: 'peer', from: peerFrom },
-                        isMeta: true,
-                      }),
+                      ...(peerFrom
+                        ? {
+                            origin: { kind: 'peer', from: peerFrom },
+                            isMeta: true,
+                          }
+                        : { clientPlatform: fields.clientPlatform }),
                     })
                     void run()
                   },
@@ -4795,6 +4801,7 @@ function runHeadlessStreaming(
       }
 
       const fileAttachments = extractInboundAttachments(message)
+      const clientPlatform = message.client_platform
       enqueue({
         mode: 'prompt' as const,
         // file_attachments rides the protobuf catchall from the web composer.
@@ -4803,6 +4810,7 @@ function runHeadlessStreaming(
         uuid: message.uuid,
         priority: message.priority,
         shouldQuery: message.shouldQuery,
+        clientPlatform,
         // Kept so the replayed user message can echo them back
         ...(fileAttachments.length > 0 && { fileAttachments }),
       })
