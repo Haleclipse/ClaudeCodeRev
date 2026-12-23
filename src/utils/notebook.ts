@@ -204,7 +204,7 @@ export function mapNotebookCellsToToolResult(
       (acc, curr) => {
         if (acc.length === 0) return [curr]
 
-        const prev = acc[acc.length - 1]
+        const prev = acc.at(-1)
         if (prev && prev.type === 'text' && curr.type === 'text') {
           // Merge the text blocks
           prev.text += '\n' + curr.text
