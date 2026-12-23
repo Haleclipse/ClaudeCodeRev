@@ -17,6 +17,7 @@ import { getGlobalConfig } from '../utils/config.js'
 import { isDebugMode } from '../utils/debug.js'
 import { isBareMode, isEnvTruthy } from '../utils/envUtils.js'
 import { lt } from '../utils/semver.js'
+import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 
 /**
  * Runtime check for bridge mode entitlement.
@@ -177,7 +178,10 @@ function getOauthAccountInfo(): ReturnType<
 }
 function getAutoUploadSessionsSetting(): boolean | undefined {
   try {
-    return getGlobalConfig().autoUploadSessions
+    return (
+      getSessionSettingsCache()?.settings.autoUploadSessions ??
+      getGlobalConfig().autoUploadSessions
+    )
   } catch {
     return undefined
   }

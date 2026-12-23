@@ -13,3 +13,6 @@ export const NOTIFICATION_CHANNELS = [
 
 // Valid editor modes (excludes deprecated 'emacs' which is auto-migrated to 'normal')
 export const EDITOR_MODES = ['normal', 'vim'] as const
+
+// Valid ways for spawned teammates to execute
+export const TEAMMATE_MODES = ['auto', 'tmux', 'in-process'] as const

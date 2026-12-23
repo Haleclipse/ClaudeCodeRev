@@ -1,5 +1,10 @@
 import { z } from 'zod/v4'
 import { SandboxSettingsSchema } from '../../entrypoints/sandboxTypes.js'
+import {
+  EDITOR_MODES,
+  NOTIFICATION_CHANNELS,
+  TEAMMATE_MODES,
+} from '../configConstants.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { lazySchema } from '../lazySchema.js'
 import {
@@ -7,6 +12,7 @@ import {
   type PermissionMode,
 } from '../permissions/PermissionMode.js'
 import { MarketplaceSourceSchema } from '../plugins/schemas.js'
+import { THEME_SETTINGS } from '../theme.js'
 import { CLAUDE_CODE_SETTINGS_SCHEMA_URL } from './constants.js'
 import {
   getEnabledSettingsFeatures,
@@ -1080,6 +1086,83 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
             'Useful for enterprise administrators to add organization-specific context ' +
             '(e.g., "All plugins from our internal marketplace are vetted and approved.").',
         ),
+      theme: z
+        .union([
+          z.enum(THEME_SETTINGS),
+          z
+            .string()
+            .startsWith('custom:')
+            .transform(value => value as `custom:${string}`),
+        ])
+        .optional()
+        .describe('Color theme for the UI'),
+      editorMode: z
+        .enum(EDITOR_MODES)
+        .optional()
+        .catch(undefined)
+        .describe('Key binding mode for the prompt input'),
+      verbose: z
+        .boolean()
+        .optional()
+        .describe('Show full tool output instead of truncated summaries'),
+      preferredNotifChannel: z
+        .enum(NOTIFICATION_CHANNELS)
+        .optional()
+        .describe('Preferred OS notification channel'),
+      autoCompactEnabled: z
+        .boolean()
+        .optional()
+        .describe('Automatically compact conversation when context fills'),
+      autoScrollEnabled: z
+        .boolean()
+        .optional()
+        .describe(
+          'Auto-scroll the conversation view to bottom (fullscreen mode only)',
+        ),
+      fileCheckpointingEnabled: z
+        .boolean()
+        .optional()
+        .describe('Snapshot files before edits so /rewind can restore them'),
+      showTurnDuration: z
+        .boolean()
+        .optional()
+        .describe('Show "Cooked for Nm Ns" after each assistant turn'),
+      showMessageTimestamps: z
+        .boolean()
+        .optional()
+        .describe('Stamp each assistant message with its arrival time'),
+      terminalProgressBarEnabled: z
+        .boolean()
+        .optional()
+        .describe('Emit OSC 9;4 progress sequences during long operations'),
+      todoFeatureEnabled: z
+        .boolean()
+        .optional()
+        .describe('Enable the todo / task tracking panel'),
+      teammateMode: z
+        .enum(TEAMMATE_MODES)
+        .optional()
+        .describe('How spawned teammates execute (tmux, in-process, auto)'),
+      remoteControlAtStartup: z
+        .boolean()
+        .optional()
+        .describe('Start Remote Control bridge automatically each session'),
+      autoUploadSessions: z
+        .boolean()
+        .optional()
+        .describe(
+          'Mirror local sessions to claude.ai as view-only (no remote control)',
+        ),
+      inputNeededNotifEnabled: z
+        .boolean()
+        .optional()
+        .describe(
+          'Push to mobile when a permission prompt or question is waiting',
+        ),
+      agentPushNotifEnabled: z
+        .boolean()
+        .optional()
+        .describe('Allow Claude to push proactive mobile notifications'),
       ...getFeatureSettingsShape(features),
     })
     .passthrough()

@@ -31,6 +31,7 @@ import type { MemoryType } from './memory/types.js'
 import { normalizePathForConfigKey } from './path.js'
 import { getEssentialTrafficOnlyReason } from './privacyLevel.js'
 import { getManagedFilePath } from './settings/managedPath.js'
+import { getSessionSettingsCache } from './settings/settingsCache.js'
 import type { ThemeSetting } from './theme.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -496,6 +497,14 @@ export type GlobalConfig = {
   // Fullscreen in-app text selection behavior
   copyOnSelect?: boolean // Auto-copy to clipboard on mouse-up (undefined → true; lets cmd+c "work" via no-op)
 
+  // Left arrow on an empty prompt opens agents (undefined → true)
+  leftArrowOpensAgents?: boolean
+
+  // Last time each agent was dispatched from the agents view (ms)
+  agentLastUsed?: Record<string, number>
+  // How the agents view groups sessions
+  fleetViewGroupMode?: 'directory' | 'state'
+
   // GitHub repo path mapping for teleport directory switching
   // Key: "owner/repo" (lowercase), Value: array of absolute paths where repo is cloned
   githubRepoPaths?: Record<string, string[]>
@@ -709,6 +718,7 @@ export const GLOBAL_CONFIG_KEYS = [
   'lspRecommendationIgnoredCount',
   'copyFullResponse',
   'copyOnSelect',
+  'leftArrowOpensAgents',
   'permissionExplainerEnabled',
   'prStatusFooterEnabled',
   'remoteControlAtStartup',
@@ -1183,12 +1193,15 @@ export function getGlobalConfig(): GlobalConfig {
 
 /**
  * Returns the effective value of remoteControlAtStartup. Precedence:
- *   1. User's explicit config value (always wins — honors opt-out)
- *   2. CCR auto-connect default (ant-only build, GrowthBook-gated)
- *   3. false (Remote Control must be explicitly opted into)
+ *   1. The merged settings value, when a settings file sets it
+ *   2. User's explicit config value (honors opt-out)
+ *   3. CCR auto-connect default (ant-only build, GrowthBook-gated)
+ *   4. false (Remote Control must be explicitly opted into)
  */
 export function getRemoteControlAtStartup(): boolean {
-  const explicit = getGlobalConfig().remoteControlAtStartup
+  const explicit =
+    getSessionSettingsCache()?.settings.remoteControlAtStartup ??
+    getGlobalConfig().remoteControlAtStartup
   if (explicit !== undefined) return explicit
   if (feature('CCR_AUTO_CONNECT')) {
     if (ccrAutoConnect?.getCcrAutoConnectDefault()) return true
