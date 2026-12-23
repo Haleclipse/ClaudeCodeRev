@@ -252,7 +252,7 @@ export function autoUpdateMarketplacesAndPluginsInBackground(): Promise<void> {
         return
       }
 
-      // Spread out the marketplace refreshes of sessions starting together
+      // Random delay of up to AUTOUPDATE_JITTER_MS before the refresh
       const jitterMs = Math.floor(Math.random() * AUTOUPDATE_JITTER_MS)
       await sleep(jitterMs, undefined, { unref: true })
 

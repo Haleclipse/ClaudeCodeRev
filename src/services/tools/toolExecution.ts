@@ -1917,7 +1917,7 @@ async function checkPermissionsAndCallTool(
 
     endToolExecutionSpan({
       success: false,
-      // The message can carry paths or commands, so it is opt-in
+      // The error message when OTEL_LOG_TOOL_DETAILS is set, else the error type
       error: isToolDetailsLoggingEnabled() ? errorMsg : errorType,
     })
     endToolSpan(toolSpan)

@@ -4,7 +4,7 @@ import {
   type GlobalConfig,
 } from './config.js'
 
-/** Set by the CLI itself, so it says nothing about the user's environment */
+/** The CLI sets this at startup when it is unset */
 const EXCLUDED_ENV_VARS = new Set(['CLAUDE_CODE_ENTRYPOINT'])
 
 /**
@@ -28,7 +28,7 @@ export function getSetEnvVarNames(
   return names.sort()
 }
 
-/** Config keys that record state rather than a choice the user made */
+/** Excluded config keys */
 const EXCLUDED_SETTING_KEYS = new Set([
   'tipsHistory',
   'installMethod',

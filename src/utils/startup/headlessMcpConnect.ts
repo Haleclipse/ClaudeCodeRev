@@ -236,7 +236,7 @@ async function awaitMcpConnect(
   label: string,
 ): Promise<void> {
   if (mcpNonBlocking) {
-    // Defer the start so the caller is not held up by it
+    // The start is deferred with setImmediate; rejections are ignored
     setImmediate(
       (start: typeof startConnect) =>
         void Promise.resolve(start()).catch(() => {}),

@@ -1,5 +1,4 @@
-// Many build tools and the JVM take their proxy from variables or options of
-// their own instead of HTTP(S)_PROXY. Derive those for subprocesses.
+// Derive tool-specific proxy settings for subprocesses.
 
 type ProxyEndpoint = {
   host: string
@@ -8,7 +7,7 @@ type ProxyEndpoint = {
   pass: string
 }
 
-/** A value with whitespace or quotes cannot be passed in JAVA_TOOL_OPTIONS. */
+/** Values with whitespace or quotes are left out of JAVA_TOOL_OPTIONS. */
 const JAVA_OPTION_UNSAFE_PATTERN = /[ \t\n\v\f\r'"]/
 
 /**
@@ -110,7 +109,7 @@ function buildJavaProxyOptions(
   add('https.proxyUser', https.user)
   add('https.proxyPassword', https.pass)
   if (noProxy) add('http.nonProxyHosts', toJavaNonProxyHosts(noProxy))
-  // The JDK refuses Basic proxy authentication unless these are emptied.
+  // Both disabledSchemes properties are always appended, emptied.
   options.push('-Djdk.http.auth.tunneling.disabledSchemes=')
   options.push('-Djdk.http.auth.proxying.disabledSchemes=')
   return options.join(' ')
