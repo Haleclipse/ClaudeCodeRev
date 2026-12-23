@@ -91,6 +91,8 @@ export async function registerSession(): Promise<boolean> {
   const kind: SessionKind = envSessionKind() ?? 'interactive'
   const dir = getSessionsDir()
   const pidFile = join(dir, `${process.pid}.json`)
+  // Always undefined here
+  const tmux: string | undefined = undefined
 
   registerCleanup(async () => {
     try {
@@ -115,6 +117,7 @@ export async function registerSession(): Promise<boolean> {
         peerProtocol: PEER_PROTOCOL_VERSION,
         kind,
         entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
+        ...(tmux && { tmux }),
         ...(feature('UDS_INBOX')
           ? { messagingSocketPath: process.env.CLAUDE_CODE_MESSAGING_SOCKET }
           : {}),
