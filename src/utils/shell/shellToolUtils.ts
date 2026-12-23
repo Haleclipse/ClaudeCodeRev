@@ -24,3 +24,11 @@ export function isPowerShellToolEnabled(): boolean {
   if (isEnvDefinedFalsy(envValue)) return false
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_ridge', false)
 }
+
+/**
+ * Whether a Bash tool is available. Prompts and tool messages use it to choose
+ * between the Bash and PowerShell wording.
+ */
+export function isBashToolEnabled(): boolean {
+  return true
+}

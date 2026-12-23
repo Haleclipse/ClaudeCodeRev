@@ -20,7 +20,7 @@ function assertNoModuleLoading(code: string): void {
   if (match) {
     throw new Error(
       `Module loading (${match[1]}) is not available in REPL — the vm context is sealed. ` +
-        "Use the tool globals instead: await Bash({command: '...'}), await Read({file_path: '...'}), await Glob({pattern: '...'}), etc.",
+        "Use the tool globals instead: await Read({file_path: '...'}), await Glob({pattern: '...'}), the registered shell tool, etc.",
     )
   }
 }

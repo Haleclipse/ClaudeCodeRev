@@ -4,9 +4,11 @@ import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import { toolMatchesName, type Tool, type ToolUseContext } from '../../Tool.js'
 import type { AssistantMessage } from '../../types/message.js'
 import { getCwd } from '../../utils/cwd.js'
+import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { GLOB_TOOL_NAME } from '../GlobTool/prompt.js'
+import { POWERSHELL_TOOL_NAME } from '../PowerShellTool/toolName.js'
 import { REPL_TOOL_NAME } from './constants.js'
 import { createSamplingFunctions } from './sampling.js'
 import { createToolWrappers } from './toolWrappers.js'
@@ -314,12 +316,16 @@ function installShorthands(
     return helperState.cwd !== getCwd() ? { path: helperState.cwd } : {}
   }
   async function runShell(command: string, timeout?: unknown): Promise<string> {
+    const hasBash = isBashToolEnabled()
+    const cdPrefix =
+      helperState.cwd === getCwd()
+        ? ''
+        : hasBash
+          ? `cd ${shellQuote(helperState.cwd)} && `
+          : `Set-Location -LiteralPath '${helperState.cwd.replace(/'/g, "''")}'; `
     const result = asObject(
-      await callTool(BASH_TOOL_NAME, {
-        command:
-          helperState.cwd === getCwd()
-            ? command
-            : `cd ${shellQuote(helperState.cwd)} && ${command}`,
+      await callTool(hasBash ? BASH_TOOL_NAME : POWERSHELL_TOOL_NAME, {
+        command: cdPrefix + command,
         ...(typeof timeout === 'number' && { timeout }),
       }),
     )

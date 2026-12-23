@@ -25,13 +25,19 @@ let _primitiveTools: readonly Tool[] | undefined
  * excludes Glob/Grep when hasEmbeddedSearchTools() is true.
  */
 export function getReplPrimitiveTools(): readonly Tool[] {
-  return (_primitiveTools ??= [
+  if (_primitiveTools) return _primitiveTools
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { PowerShellTool } =
+    require('../PowerShellTool/PowerShellTool.js') as typeof import('../PowerShellTool/PowerShellTool.js')
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  return (_primitiveTools = [
     FileReadTool,
     FileWriteTool,
     FileEditTool,
     GlobTool,
     GrepTool,
     BashTool,
+    PowerShellTool,
     NotebookEditTool,
   ])
 }

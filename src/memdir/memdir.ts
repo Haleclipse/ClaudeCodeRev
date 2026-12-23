@@ -28,6 +28,7 @@ import { getErrnoCode } from '../utils/errors.js'
 import { formatFileSize } from '../utils/format.js'
 import { getProjectDir } from '../utils/sessionStorage.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
+import { isBashToolEnabled } from '../utils/shell/shellToolUtils.js'
 import {
   DIR_EXISTS_GUIDANCE,
   DIRS_EXIST_GUIDANCE,
@@ -390,7 +391,8 @@ export function buildSearchingPastContextSection(autoMemDir: string): string[] {
   // In REPL mode, both Grep and Bash are hidden from direct use — the model
   // calls them from inside REPL scripts, so the grep shell form is what it
   // will write in the script anyway.
-  const embedded = hasEmbeddedSearchTools() || isReplModeEnabled()
+  const embedded =
+    (hasEmbeddedSearchTools() || isReplModeEnabled()) && isBashToolEnabled()
   const memSearch = embedded
     ? `grep -rn "<search term>" ${autoMemDir} --include="*.md"`
     : `${GREP_TOOL_NAME} with pattern="<search term>" path="${autoMemDir}" glob="*.md"`

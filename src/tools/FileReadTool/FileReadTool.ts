@@ -79,8 +79,10 @@ import type { PermissionDecision } from '../../utils/permissions/PermissionResul
 import { matchWildcardPattern } from '../../utils/permissions/shellRuleMatching.js'
 import { readFileInRange } from '../../utils/readFileInRange.js'
 import { semanticNumber } from '../../utils/semanticNumber.js'
+import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
+import { POWERSHELL_TOOL_NAME } from '../PowerShellTool/toolName.js'
 import { getDefaultFileReadingLimits } from './limits.js'
 import {
   DESCRIPTION,
@@ -881,13 +883,19 @@ async function callInner(
 
     const cellsJsonBytes = Buffer.byteLength(cellsJson)
     if (cellsJsonBytes > maxSizeBytes) {
-      throw new Error(
-        `Notebook content (${formatFileSize(cellsJsonBytes)}) exceeds maximum allowed size (${formatFileSize(maxSizeBytes)}). ` +
-          `Use ${BASH_TOOL_NAME} with jq to read specific portions:\n` +
+      const readCommands = isBashToolEnabled()
+        ? `Use ${BASH_TOOL_NAME} with jq to read specific portions:\n` +
           `  cat "${file_path}" | jq '.cells[:20]' # First 20 cells\n` +
           `  cat "${file_path}" | jq '.cells[100:120]' # Cells 100-120\n` +
           `  cat "${file_path}" | jq '.cells | length' # Count total cells\n` +
-          `  cat "${file_path}" | jq '.cells[] | select(.cell_type=="code") | .source' # All code sources`,
+          `  cat "${file_path}" | jq '.cells[] | select(.cell_type=="code") | .source' # All code sources`
+        : `Use ${POWERSHELL_TOOL_NAME} to read specific portions:\n` +
+          `  Get-Content "${file_path}" | ConvertFrom-Json | Select-Object -ExpandProperty cells | Select-Object -First 20\n` +
+          `  Get-Content "${file_path}" | ConvertFrom-Json | Select-Object -ExpandProperty cells | Select-Object -Skip 100 -First 20 # Cells 100-120\n` +
+          `  (Get-Content "${file_path}" | ConvertFrom-Json).cells.Count # Count total cells\n` +
+          `  Get-Content "${file_path}" | ConvertFrom-Json | Select-Object -ExpandProperty cells | Where-Object cell_type -eq code | Select-Object -ExpandProperty source`
+      throw new Error(
+        `Notebook content (${formatFileSize(cellsJsonBytes)}) exceeds maximum allowed size (${formatFileSize(maxSizeBytes)}). ${readCommands}`,
       )
     }
 

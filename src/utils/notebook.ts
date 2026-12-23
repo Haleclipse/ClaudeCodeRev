@@ -5,6 +5,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/index.mjs'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import { formatOutput } from '../tools/BashTool/utils.js'
+import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
 import type {
   NotebookCell,
   NotebookCellOutput,
@@ -15,6 +16,7 @@ import type {
 } from '../types/notebook.js'
 import { getFsImplementation } from './fsOperations.js'
 import { expandPath } from './path.js'
+import { isBashToolEnabled } from './shell/shellToolUtils.js'
 import { jsonParse } from './slowOperations.js'
 
 const LARGE_OUTPUT_THRESHOLD = 10000
@@ -102,10 +104,13 @@ function processCell(
   if (cell.cell_type === 'code' && cell.outputs?.length) {
     const outputs = cell.outputs.map(processOutput)
     if (!includeLargeOutputs && isLargeOutputs(outputs)) {
+      const readCommand = isBashToolEnabled()
+        ? `${BASH_TOOL_NAME} with: cat <notebook_path> | jq '.cells[${index}].outputs'`
+        : `${POWERSHELL_TOOL_NAME} with: Get-Content <notebook_path> | ConvertFrom-Json | Select-Object -ExpandProperty cells | Select-Object -Index ${index} | Select-Object -ExpandProperty outputs`
       cellData.outputs = [
         {
           output_type: 'stream',
-          text: `Outputs are too large to include. Use ${BASH_TOOL_NAME} with: cat <notebook_path> | jq '.cells[${index}].outputs'`,
+          text: `Outputs are too large to include. Use ${readCommand}`,
         },
       ]
     } else {

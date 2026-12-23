@@ -2,6 +2,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/gr
 import { getSubscriptionType } from '../../utils/auth.js'
 import { hasEmbeddedSearchTools } from '../../utils/embeddedTools.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../utils/envUtils.js'
+import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { isTeammate } from '../../utils/teammate.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
@@ -224,9 +225,10 @@ ${
 
   // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
   // dedicated Glob/Grep tools, so point at grep via Bash instead.
-  const contentSearchHint = hasEmbeddedSearchTools()
-    ? '`grep` via the Bash tool'
-    : `the ${GREP_TOOL_NAME} tool`
+  const contentSearchHint =
+    hasEmbeddedSearchTools() && isBashToolEnabled()
+      ? '`grep` via the Bash tool'
+      : `the ${GREP_TOOL_NAME} tool`
   const whenNotToUseSection = forkEnabled
     ? ''
     : `
