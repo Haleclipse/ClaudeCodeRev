@@ -997,6 +997,7 @@ const SAFE_SKILL_PROPERTIES = new Set([
   'getPromptForCommand',
   'frontmatterKeys',
   'createdBy',
+  'urlTemplate',
   // CommandBase properties
   'name',
   'description',
