@@ -3,6 +3,7 @@ import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
 import { StatusRow } from '../../components/design-system/StatusRow.js'
 import { SearchBox } from '../../components/SearchBox.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
@@ -982,12 +983,9 @@ function EmptyStateMessage({
     case 'no-marketplaces-configured':
     default:
       return (
-        <>
-          <Text dimColor>No plugins available.</Text>
-          <Text dimColor>
-            Add a marketplace first using the Marketplaces tab.
-          </Text>
-        </>
+        <EmptyState hint="Add a marketplace first using the Marketplaces tab.">
+          No plugins available.
+        </EmptyState>
       )
   }
 }

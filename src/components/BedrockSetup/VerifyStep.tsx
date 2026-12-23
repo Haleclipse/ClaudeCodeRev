@@ -2,6 +2,7 @@ import React, { type ReactNode, useEffect, useState } from 'react'
 import { Box, Text } from '../../ink.js'
 import { plural } from '../../utils/stringUtils.js'
 import { Select } from '../CustomSelect/select.js'
+import { ConfirmSelect } from '../design-system/ConfirmSelect.js'
 import { LoadingState } from '../design-system/LoadingState.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { useWizard } from '../wizard/index.js'
@@ -95,15 +96,12 @@ export function VerifyStep(): ReactNode {
                 </Text>
               )}
             </Box>
-            <Select
-              options={[
-                { label: 'Go back and fix', value: 'back' },
-                { label: 'Save anyway (skip verification)', value: 'skip' },
-              ]}
-              onChange={value => {
-                if (value === 'back') goBack()
-                else goNext()
-              }}
+            <ConfirmSelect
+              cancelFirst
+              focus="cancel"
+              confirmLabel="Save anyway (skip verification)"
+              cancelLabel="Go back and fix"
+              onConfirm={goNext}
               onCancel={goBack}
             />
           </Box>
