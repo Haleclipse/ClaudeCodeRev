@@ -187,10 +187,10 @@ function getKeepaliveReasons(task: LocalAgentTaskState): Set<string> {
  */
 function getEvictAfter(
   task: LocalAgentTaskState,
-  { park }: { park: boolean },
+  options: { park: boolean },
 ): number | undefined {
   if (task.retain) return undefined
-  if (park && getKeepaliveReasons(task).size > 0) return undefined
+  if (options.park && getKeepaliveReasons(task).size > 0) return undefined
   return Date.now() + PANEL_GRACE_MS
 }
 
