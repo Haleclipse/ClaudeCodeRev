@@ -54,7 +54,7 @@ export type SessionCaps = {
   // 'remote' under the --remote flag
   workspace: 'local' | 'remote'
   canDrive: boolean
-  transcriptSource: 'local-jsonl'
+  transcriptSource: 'local-jsonl' | 'ccr-api'
   // The ssh, direct connect or CCR session the REPL is attached to
   remote: ActiveRemoteSessionHandle | null
 }
