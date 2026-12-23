@@ -34,6 +34,7 @@ import type {
   Tools,
   ToolUseContext,
 } from '../../Tool.js'
+import { hasAgentKeepalive } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { killShellTasksForAgent } from '../../tasks/LocalShellTask/killShellTasks.js'
 import type { Command } from '../../types/command.js'
 import type { AgentId } from '../../types/ids.js'
@@ -971,73 +972,145 @@ export async function* runAgent({
       agentDefinition.callback()
     }
   } finally {
-    // The query threw or the generator was closed early before SubagentStop
-    // ran: run it once here.
-    if (!subagentStopHandled) {
-      try {
-        for await (const _ of executeStopHooks(
-          undefined,
-          undefined,
-          5000,
-          false,
-          agentId,
-          agentToolUseContext,
-          undefined,
-          agentDefinition.agentType,
-        )) {
-          // drain
-        }
-      } catch (error) {
-        logForDebugging(
-          `[runAgent] SubagentStop on interrupted query failed: ${error}`,
-        )
-      }
+    // A background agent that completed with keepalive reasons leaves its
+    // monitors running
+    const keepMonitors =
+      isAsync &&
+      subagentStopHandled &&
+      !agentAbortController.signal.aborted &&
+      hasAgentKeepalive(agentId, toolUseContext.taskRegistry)
+    const cleanupSteps: Array<{
+      name: string
+      /** Skipped while the agent's monitors are kept */
+      keepaliveGated?: boolean
+      run: () => unknown
+    }> = [
+      {
+        // The query threw or the generator was closed early before
+        // SubagentStop ran: run it once here.
+        name: 'SubagentStop',
+        run: async () => {
+          if (subagentStopHandled) return
+          try {
+            for await (const _ of executeStopHooks(
+              undefined,
+              undefined,
+              5000,
+              false,
+              agentId,
+              agentToolUseContext,
+              undefined,
+              agentDefinition.agentType,
+            )) {
+              // drain
+            }
+          } catch (error) {
+            logForDebugging(
+              `[runAgent] SubagentStop on interrupted query failed: ${error}`,
+            )
+          }
+        },
+      },
+      // Clean up agent-specific MCP servers (runs on normal completion, abort,
+      // or error)
+      { name: 'mcp', run: () => mcpCleanup() },
+      // Clean up agent's session hooks
+      {
+        name: 'sessionHooks',
+        run: () => {
+          if (agentDefinition.hooks) {
+            toolUseContext.sessionHooksRegistry.clear(agentId)
+          }
+        },
+      },
+      // Clean up prompt cache tracking state for this agent
+      {
+        name: 'promptCacheTracking',
+        run: () => {
+          if (
+            feature('PROMPT_CACHE_BREAK_DETECTION') &&
+            isPromptCacheBreakDetectionEnabled()
+          ) {
+            cleanupAgentTracking(agentId)
+          }
+        },
+      },
+      // Release cloned file state cache memory
+      {
+        name: 'readFileState',
+        run: () => agentToolUseContext.readFileState.clear(),
+      },
+      // Release the cloned fork context messages
+      {
+        name: 'initialMessages',
+        run: () => {
+          initialMessages.length = 0
+        },
+      },
+      {
+        name: 'replHydrationSnapshot',
+        run: () => {
+          agentToolUseContext.replHydration = undefined
+        },
+      },
+      // Release perfetto agent registry entry
+      { name: 'perfetto', run: () => unregisterPerfettoAgent(agentId) },
+      // Release transcript subdir mapping
+      {
+        name: 'transcriptSubdir',
+        run: () => clearAgentTranscriptSubdir(agentId),
+      },
+      // Release this agent's todos entry. Without this, every subagent that
+      // called TodoWrite leaves a key in AppState.todos forever (even after all
+      // items complete, the value is [] but the key stays). Whale sessions
+      // spawn hundreds of agents; each orphaned key is a small leak that adds up.
+      {
+        name: 'todos',
+        run: () => toolUseContext.agentLifecycle.clearTodos(agentId),
+      },
+      // Same for the agent's REPL VM context — and stop its pending timers so
+      // setTimeout/setInterval callbacks don't fire after the agent is gone.
+      {
+        name: 'replContext',
+        run: () => {
+          const replContext = toolUseContext.getAppState().replContexts[agentId]
+          if (replContext) {
+            replContext.clearAllTimers()
+            toolUseContext.setReplContext(agentId, undefined)
+          }
+        },
+      },
+      {
+        name: 'mcpMonitors',
+        keepaliveGated: true,
+        run: () => {
+          /* eslint-disable @typescript-eslint/no-require-imports */
+          if (feature('MONITOR_MCP')) {
+            const mcpMod =
+              require('../../tasks/MonitorMcpTask/MonitorMcpTask.js') as typeof import('../../tasks/MonitorMcpTask/MonitorMcpTask.js')
+            mcpMod.killMonitorMcpTasksForAgent(
+              agentId,
+              toolUseContext.taskRegistry,
+            )
+          }
+          /* eslint-enable @typescript-eslint/no-require-imports */
+        },
+      },
+      // Kill any background bash tasks this agent spawned. Without this, a
+      // `run_in_background` shell loop (e.g. test fixture fake-logs.sh) outlives
+      // the agent as a PPID=1 zombie once the main session eventually exits.
+      {
+        name: 'shellTasks',
+        run: () =>
+          killShellTasksForAgent(agentId, toolUseContext.taskRegistry, {
+            skipMonitors: keepMonitors,
+          }),
+      },
+    ]
+    for (const step of cleanupSteps) {
+      if (keepMonitors && step.keepaliveGated) continue
+      await step.run()
     }
-    // Clean up agent-specific MCP servers (runs on normal completion, abort, or error)
-    await mcpCleanup()
-    // Clean up agent's session hooks
-    if (agentDefinition.hooks) {
-      toolUseContext.sessionHooksRegistry.clear(agentId)
-    }
-    // Clean up prompt cache tracking state for this agent
-    if (
-      feature('PROMPT_CACHE_BREAK_DETECTION') &&
-      isPromptCacheBreakDetectionEnabled()
-    ) {
-      cleanupAgentTracking(agentId)
-    }
-    // Release cloned file state cache memory
-    agentToolUseContext.readFileState.clear()
-    // Release the cloned fork context messages
-    initialMessages.length = 0
-    agentToolUseContext.replHydration = undefined
-    // Release perfetto agent registry entry
-    unregisterPerfettoAgent(agentId)
-    // Release transcript subdir mapping
-    clearAgentTranscriptSubdir(agentId)
-    // Release this agent's todos entry. Without this, every subagent that
-    // called TodoWrite leaves a key in AppState.todos forever (even after all
-    // items complete, the value is [] but the key stays). Whale sessions
-    // spawn hundreds of agents; each orphaned key is a small leak that adds up.
-    toolUseContext.agentLifecycle.clearTodos(agentId)
-    // Same for the agent's REPL VM context — and stop its pending timers so
-    // setTimeout/setInterval callbacks don't fire after the agent is gone.
-    const replContext = toolUseContext.getAppState().replContexts[agentId]
-    if (replContext) {
-      replContext.clearAllTimers()
-      toolUseContext.setReplContext(agentId, undefined)
-    }
-    // Kill any background bash tasks this agent spawned. Without this, a
-    // `run_in_background` shell loop (e.g. test fixture fake-logs.sh) outlives
-    // the agent as a PPID=1 zombie once the main session eventually exits.
-    killShellTasksForAgent(agentId, toolUseContext.taskRegistry)
-    /* eslint-disable @typescript-eslint/no-require-imports */
-    if (feature('MONITOR_MCP')) {
-      const mcpMod =
-        require('../../tasks/MonitorMcpTask/MonitorMcpTask.js') as typeof import('../../tasks/MonitorMcpTask/MonitorMcpTask.js')
-      mcpMod.killMonitorMcpTasksForAgent(agentId, toolUseContext.taskRegistry)
-    }
-    /* eslint-enable @typescript-eslint/no-require-imports */
   }
 }
 
