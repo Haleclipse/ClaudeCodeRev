@@ -9,6 +9,14 @@ export function isContextHintEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_hazel_osprey', false)
 }
 
+/** Value sent as context_hint.target_tokens_saved (left out when not positive). */
+export function getContextHintTargetTokens(): number {
+  return getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_hazel_osprey_floor',
+    CONTEXT_HINT_DEFAULT_TARGET_TOKENS,
+  )
+}
+
 /** The server rejected the context_hint request (422 / 424). */
 export function isContextHintRejectedError(error: unknown): boolean {
   return (
@@ -76,3 +84,5 @@ export function logContextHintBusyFallback(
 }
 
 export const CONTEXT_HINT_BETA_HEADER = 'context-hint-2026-04-09'
+
+const CONTEXT_HINT_DEFAULT_TARGET_TOKENS = 75_000

@@ -11,6 +11,7 @@ import type { QuerySource } from '../../constants/querySource.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import {
   CONTEXT_HINT_BETA_HEADER,
+  getContextHintTargetTokens,
   getErrorRequestId,
   isContextHintConflictError,
   isContextHintEnabled,
@@ -120,7 +121,9 @@ export type ContextHintController = {
   active: boolean
   buildRequestParams(messages: APIMessages): {
     betaHeader: string
-    body: { context_hint: { enabled: boolean } } | null
+    body: {
+      context_hint: { enabled: boolean; target_tokens_saved?: number }
+    } | null
   } | null
   onRequestError(
     error: unknown,
@@ -156,9 +159,19 @@ export function createContextHintController(params: {
       const hasClearable =
         planKeepRecentClear(messages, HINT_KEEP_RECENT).tokensSaved >=
         KEEP_RECENT_MC_MIN_TOKENS_SAVED
+      const targetTokens = getContextHintTargetTokens()
       return {
         betaHeader: CONTEXT_HINT_BETA_HEADER,
-        body: hasClearable ? { context_hint: { enabled: true } } : null,
+        body: hasClearable
+          ? {
+              context_hint: {
+                enabled: true,
+                ...(targetTokens > 0 && {
+                  target_tokens_saved: targetTokens,
+                }),
+              },
+            }
+          : null,
       }
     },
     async onRequestError(
