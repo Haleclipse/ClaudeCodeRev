@@ -141,6 +141,9 @@ The relevant documentation for your detected language is included below in \`<do
 **Agent design (tool surface, context management, caching strategy):**
 → Refer to \`shared/agent-design.md\`
 
+**Anthropic CLI (\`ant\`) — terminal access, version-controlled agent/environment YAML, scripting:**
+→ Refer to \`shared/anthropic-cli.md\`
+
 **Managed Agents (server-managed stateful agents):**
 → Refer to \`shared/managed-agents-overview.md\` and the rest of the \`shared/managed-agents-*.md\` files. For Python, TypeScript, and cURL, language-specific code examples live in \`{lang}/managed-agents/README.md\`. Java, Go, Ruby, and PHP also support the API — translate the calls using your SDK's patterns from \`{lang}/claude-api.md\`. C# does not currently have Managed Agents support; use raw HTTP from \`curl/managed-agents.md\` as a reference.
 
