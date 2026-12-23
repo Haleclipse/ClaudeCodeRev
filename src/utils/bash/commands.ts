@@ -244,6 +244,7 @@ export function extractOutputRedirections(cmd: string): {
   const visit = (node: TsNode): void => {
     if (node.type === 'file_redirect') {
       let operator: '>' | '>>' | null = null
+      let isFdDupOperator = false
       let target: TsNode | null = null
       for (const child of node.children) {
         if (child.type === '>' || child.type === '&>' || child.type === '>|') {
@@ -256,6 +257,7 @@ export function extractOutputRedirections(cmd: string): {
           operator = '>>'
         } else if (child.type === '>&') {
           operator = '>'
+          isFdDupOperator = true
         } else if (child.type === '<') {
           // Input redirection — nothing is written, but reading from
           // /dev/tcp or /dev/udp opens a network connection
@@ -277,8 +279,9 @@ export function extractOutputRedirections(cmd: string): {
           target = child
         }
       }
+      if (!operator || !target) return
       // `2>&1` style: the target is a file descriptor number, not a path
-      if (!operator || !target || target.type === 'number') return
+      if (target.type === 'number' && isFdDupOperator) return
 
       // SECURITY: Targets whose value is only known at runtime (variables,
       // command substitutions, concatenations, interpolating strings) can't

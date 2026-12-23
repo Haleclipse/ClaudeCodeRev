@@ -1732,6 +1732,7 @@ function tryParseRedirect(P: ParseState, greedy = false): TsNode | null {
       // nests the pipeline as a child of heredoc_redirect. ast.ts
       // walkHeredocRedirect fails closed on pipeline/command via tooComplex.
       if (tc === '|' && peek(P.L, 1) !== '|') {
+        const opStart = P.L.b
         advance(P.L)
         skipBlanks(P.L)
         const pipeCmds: TsNode[] = []
@@ -1755,6 +1756,9 @@ function tryParseRedirect(P: ParseState, greedy = false): TsNode | null {
           kids.push(
             mk(P, 'pipeline', pipeCmds[0]!.startIndex, pl.endIndex, pipeCmds),
           )
+        } else {
+          // No command after `|`: emit ERROR so ast.ts rejects it
+          kids.push(mk(P, 'ERROR', opStart, P.L.b, []))
         }
         continue
       }
@@ -1764,11 +1768,13 @@ function tryParseRedirect(P: ParseState, greedy = false): TsNode | null {
         (tc === '&' && peek(P.L, 1) === '&') ||
         (tc === '|' && peek(P.L, 1) === '|')
       ) {
+        const opStart = P.L.b
         advance(P.L)
         advance(P.L)
         skipBlanks(P.L)
         const rhs = parseCommand(P)
         if (rhs) kids.push(rhs)
+        else kids.push(mk(P, 'ERROR', opStart, P.L.b, []))
         continue
       }
       // Terminator / unhandled metachar — consume rest of line as ERROR so
