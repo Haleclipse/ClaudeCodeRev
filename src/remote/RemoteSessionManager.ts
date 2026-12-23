@@ -10,6 +10,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import {
   type RemoteMessageContent,
+  type SendEventResult,
   sendEventToRemoteSession,
 } from '../utils/teleport/api.js'
 import {
@@ -65,6 +66,13 @@ export type RemoteSessionConfig = {
    * it is.
    */
   isAttachToExisting?: boolean
+  /** Refreshes the OAuth token after a 401 from the event stream */
+  onAuth401?: (staleAccessToken: string) => Promise<boolean>
+  /**
+   * Check of the attached session still running in the background; a
+   * rejection ends the connection with its message.
+   */
+  preflightCheck?: Promise<unknown>
 }
 
 export type RemoteSessionCallbacks = {
@@ -146,6 +154,7 @@ export class RemoteSessionManager {
       this.config.orgUuid,
       this.config.getAccessToken,
       clientCallbacks,
+      this.config.onAuth401,
     )
 
     void this.client.connect()
@@ -217,22 +226,22 @@ export class RemoteSessionManager {
       )
       this.pendingPermissionRequests.set(request_id, inner)
       this.callbacks.onPermissionRequest(inner, request_id)
-    } else {
-      // Send an error response for unrecognized subtypes so the server
-      // doesn't hang waiting for a reply that never comes.
-      logForDebugging(
-        `[RemoteSessionManager] Unsupported control request subtype: ${inner.subtype}`,
-      )
-      const response: SDKControlResponse = {
-        type: 'control_response',
-        response: {
-          subtype: 'error',
-          request_id,
-          error: `Unsupported control request subtype: ${inner.subtype}`,
-        },
-      }
-      this.client?.sendControlResponse(response)
+      return
     }
+
+    // Send an error response for unrecognized subtypes so the server
+    // doesn't hang waiting for a reply that never comes.
+    logForDebugging(
+      `[RemoteSessionManager] Unsupported control request subtype: ${inner.subtype}`,
+    )
+    this.client?.sendControlResponse({
+      type: 'control_response',
+      response: {
+        subtype: 'error',
+        request_id,
+        error: `Unsupported control request subtype: ${inner.subtype}`,
+      },
+    })
   }
 
   /**
@@ -241,26 +250,26 @@ export class RemoteSessionManager {
   async sendMessage(
     content: RemoteMessageContent,
     opts?: { uuid?: string },
-  ): Promise<boolean> {
+  ): Promise<SendEventResult> {
     logForDebugging(
       `[RemoteSessionManager] Sending message to session ${this.config.sessionId}`,
     )
 
-    const success = await sendEventToRemoteSession(
+    const result = await sendEventToRemoteSession(
       this.config.sessionId,
       content,
       opts,
     )
 
-    if (!success) {
+    if (!result.ok) {
       logError(
         new Error(
-          `[RemoteSessionManager] Failed to send message to session ${this.config.sessionId}`,
+          `[RemoteSessionManager] Failed to send message to session ${this.config.sessionId}: ${result.reason}`,
         ),
       )
     }
 
-    return success
+    return result
   }
 
   /**
@@ -377,13 +386,17 @@ export function createRemoteSessionConfig(
   hasInitialPrompt = false,
   viewerOnly = false,
   isAttachToExisting = false,
+  preflightCheck?: Promise<unknown>,
+  onAuth401?: (staleAccessToken: string) => Promise<boolean>,
 ): RemoteSessionConfig {
   return {
     sessionId,
     getAccessToken,
+    onAuth401,
     orgUuid,
     hasInitialPrompt,
     viewerOnly,
     isAttachToExisting,
+    preflightCheck,
   }
 }
