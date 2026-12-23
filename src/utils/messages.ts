@@ -4029,14 +4029,6 @@ You have exited auto mode. The user may now want to interact more directly. You 
   teammate_shutdown_batch: () => [],
 }
 
-// Who changed the memory directory, per memory_update source
-const MEMORY_UPDATE_SOURCE_LABELS: Record<
-  PendingMemoryUpdate['source'],
-  string
-> = {
-  dream: 'Background memory consolidation',
-}
-
 export function normalizeAttachmentForAPI(
   attachment: Attachment,
 ): UserMessage[] {
@@ -4658,6 +4650,14 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
 // Edit results above this many characters of pre-edit content are written to
 // the transcript without the originalFile copy.
 const MAX_TRANSCRIPT_ORIGINAL_FILE_CHARS = 10_000
+
+// Who changed the memory directory, per memory_update source
+const MEMORY_UPDATE_SOURCE_LABELS: Record<
+  PendingMemoryUpdate['source'],
+  string
+> = {
+  dream: 'Background memory consolidation',
+}
 
 export function truncateOriginalFileForTranscript(
   toolUseResult: unknown,
