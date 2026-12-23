@@ -616,7 +616,7 @@
         "CLAUDE_CODE_COORDINATOR_MODE"
       ],
       "sites": [
-        "src/tools/AgentTool/builtInAgents.ts:41"
+        "src/tools/AgentTool/builtInAgents.ts:40"
       ]
     },
     {
@@ -760,7 +760,7 @@
       ],
       "env": [],
       "sites": [
-        "src/constants/prompts.ts:63"
+        "src/constants/prompts.ts:64"
       ]
     },
     {
@@ -907,7 +907,7 @@
       ],
       "env": [],
       "sites": [
-        "src/constants/prompts.ts:87",
+        "src/constants/prompts.ts:88",
         "src/tools/SkillTool/SkillTool.ts:129",
         "src/utils/attachments.ts:109"
       ]
@@ -1212,7 +1212,7 @@
       "env": [],
       "sites": [
         "src/components/Messages.tsx:116",
-        "src/constants/prompts.ts:70",
+        "src/constants/prompts.ts:71",
         "src/main.tsx:2633",
         "src/query/stopHooks.ts:56",
         "src/tools/ToolSearchTool/prompt.ts:11",
@@ -1238,7 +1238,7 @@
       "env": [],
       "sites": [
         "src/components/Settings/Config.tsx:255",
-        "src/constants/prompts.ts:75",
+        "src/constants/prompts.ts:76",
         "src/hooks/useGlobalKeybindings.tsx:107",
         "src/hooks/useGlobalKeybindings.tsx:177",
         "src/main.tsx:2635",
@@ -1271,7 +1271,7 @@
       "flags": [],
       "env": [],
       "sites": [
-        "src/constants/prompts.ts:81"
+        "src/constants/prompts.ts:82"
       ]
     },
     {
@@ -2682,8 +2682,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/tools/AgentTool/builtInAgents.ts:41 (dynamic)",
-        "src/tools/AgentTool/builtInAgents.ts:41 (require)"
+        "src/tools/AgentTool/builtInAgents.ts:40 (dynamic)",
+        "src/tools/AgentTool/builtInAgents.ts:40 (require)"
       ]
     },
     {
@@ -2985,8 +2985,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/constants/prompts.ts:63 (dynamic)",
-        "src/constants/prompts.ts:63 (require)"
+        "src/constants/prompts.ts:64 (dynamic)",
+        "src/constants/prompts.ts:64 (require)"
       ]
     },
     {
@@ -3151,8 +3151,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/constants/prompts.ts:87 (dynamic)",
-        "src/constants/prompts.ts:87 (require)",
+        "src/constants/prompts.ts:88 (dynamic)",
+        "src/constants/prompts.ts:88 (require)",
         "src/tools/SkillTool/SkillTool.ts:129 (dynamic)",
         "src/tools/SkillTool/SkillTool.ts:129 (require)",
         "src/utils/attachments.ts:109 (dynamic)",
@@ -3328,8 +3328,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/constants/prompts.ts:81 (dynamic)",
-        "src/constants/prompts.ts:81 (require)"
+        "src/constants/prompts.ts:82 (dynamic)",
+        "src/constants/prompts.ts:82 (require)"
       ]
     },
     {
@@ -3659,8 +3659,8 @@
         "src/components/MessageTimestamp.tsx:4",
         "src/components/Messages.tsx:29",
         "src/components/PromptInput/Notifications.tsx:24",
-        "src/components/PromptInput/PromptInput.tsx:111",
-        "src/components/PromptInput/PromptInputFooter.tsx:14",
+        "src/components/PromptInput/PromptInput.tsx:112",
+        "src/components/PromptInput/PromptInputFooter.tsx:15",
         "src/components/StatusLine.tsx:31",
         "src/components/VirtualMessageList.tsx:18",
         "src/components/diff/DiffDialog.tsx:10",
@@ -3927,7 +3927,7 @@
         "src/components/tasks/RemoteSessionProgress.tsx:3",
         "src/components/tasks/ShellDetailDialog.tsx:8",
         "src/components/tasks/ShellProgress.tsx:6",
-        "src/components/tasks/taskStatusUtils.tsx:10",
+        "src/components/tasks/taskStatusUtils.tsx:11",
         "src/state/AppStateStore.ts:27",
         "src/utils/messageQueueManager.ts:3",
         "src/utils/messages.ts:122",
