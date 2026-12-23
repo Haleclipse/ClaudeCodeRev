@@ -28,9 +28,7 @@ export function ViewHookMode({
     <Dialog
       title="Hook details"
       onCancel={onCancel}
-      inputGuide={() => (
-        <KeyboardShortcutHint chord="escape" action="go back" />
-      )}
+      inputGuide={<KeyboardShortcutHint chord="escape" action="go back" />}
     >
       <Box flexDirection="column" gap={1}>
         <Box flexDirection="column">
