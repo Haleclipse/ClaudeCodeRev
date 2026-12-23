@@ -6,18 +6,23 @@ import {
 } from 'src/services/analytics/index.js'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Spinner } from '../../components/Spinner.js'
 import TextInput from '../../components/TextInput.js'
 import { Box, Text } from '../../ink.js'
-import { toError } from '../../utils/errors.js'
+import { logForDebugging } from '../../utils/debug.js'
+import { errorMessage, toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
+import { formatDependencyCountSuffix } from '../../utils/plugins/dependencyResolver.js'
 import {
   addMarketplaceSource,
   saveMarketplaceToSettings,
 } from '../../utils/plugins/marketplaceManager.js'
+import { resolveMissingDependencies } from '../../utils/plugins/missingDependencies.js'
 import { parseMarketplaceInput } from '../../utils/plugins/parseMarketplaceInput.js'
+import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js'
 import type { ViewState } from './types.js'
 
 type Props = {
@@ -97,6 +102,19 @@ export function AddMarketplace({
           sourceType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
 
+      let installedDeps: string[] = []
+      try {
+        installedDeps = (
+          await resolveMissingDependencies((await loadAllPlugins()).errors)
+        ).installed
+      } catch (err) {
+        logForDebugging(
+          `marketplace add: dep auto-resolve skipped: ${errorMessage(err)}`,
+          { level: 'warn' },
+        )
+      }
+      if (installedDeps.length > 0) clearAllCaches()
+
       await onAddComplete()
 
       setProgressMessage('')
@@ -104,7 +122,9 @@ export function AddMarketplace({
 
       if (cliMode) {
         // In CLI mode, set result to trigger completion
-        setResult(`Successfully added marketplace: ${name}`)
+        setResult(
+          `Successfully added marketplace: ${name}${formatDependencyCountSuffix(installedDeps)}`,
+        )
       } else {
         // In interactive mode, switch to browse view
         setViewState({ type: 'browse-marketplace', targetMarketplace: name })
@@ -170,7 +190,7 @@ export function AddMarketplace({
         )}
         {error && (
           <Box marginTop={1}>
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
           </Box>
         )}
         {result && (
