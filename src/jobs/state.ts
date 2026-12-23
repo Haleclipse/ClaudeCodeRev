@@ -17,6 +17,13 @@ export const sessionStateRecordSchema = lazySchema(() =>
       state: z.string(),
       detail: z.string(),
       tempo: z.enum(['active', 'idle', 'blocked']).optional(),
+      inFlight: z
+        .object({
+          tasks: z.number(),
+          queued: z.number(),
+          kinds: z.array(z.string()),
+        })
+        .optional(),
       needs_you: z.boolean().optional(),
       needs: z.string().optional(),
       output: z.record(z.string(), z.string()).nullable().default(null),
@@ -32,6 +39,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       initialPrompt: z.string().optional(),
       name: z.string().optional(),
       sessionId: z.string(),
+      cliVersion: z.string().optional(),
       cwd: z.string(),
       createdAt: z.string(),
       updatedAt: z.string(),
@@ -40,8 +48,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       worktreeBranch: z.string().optional(),
       worktreeHookBased: z.boolean().optional(),
       originCwd: z.string().optional(),
-      tmuxSocket: z.string().optional(),
-      backend: z.enum(['tmux', 'daemon', 'peer']).default('tmux'),
+      backend: z.enum(['daemon', 'peer']).default('daemon'),
       sock: z.string().optional(),
       pid: z.number().optional(),
       sortOrder: z.number().optional(),
