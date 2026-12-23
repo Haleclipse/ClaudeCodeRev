@@ -1,4 +1,6 @@
+import { randomUUID } from 'crypto'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { setCwdState } from '../bootstrap/state.js'
 import { BoundedUUIDSet } from '../bridge/bridgeMessaging.js'
 import type { SDKSystemMessage } from '../entrypoints/agentSdkTypes.js'
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js'
@@ -27,6 +29,7 @@ import type {
   PermissionMode,
 } from '../types/permissions.js'
 import { logForDebugging } from '../utils/debug.js'
+import { errorMessage } from '../utils/errors.js'
 import { truncateToWidth } from '../utils/format.js'
 import {
   type ApiMetricsEvent,
@@ -37,7 +40,11 @@ import {
 } from '../utils/messages.js'
 import { generateSessionTitle } from '../utils/sessionTitle.js'
 import type { RemoteMessageContent } from '../utils/teleport/api.js'
-import { updateSessionTitle } from '../utils/teleport/api.js'
+import {
+  markSessionRead,
+  reportClientPresence,
+  updateSessionTitle,
+} from '../utils/teleport/api.js'
 
 // How long to wait for a response before showing a warning
 const RESPONSE_TIMEOUT_MS = 60000 // 60 seconds
@@ -124,6 +131,9 @@ export function useRemoteSession({
   // Timer for detecting stuck sessions
   const responseTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  // Identifies this client in presence reports
+  const clientIdRef = useRef(randomUUID())
+
   // Track whether the remote session is compacting. During compaction the
   // CLI worker is busy with an API call and won't emit messages for a while;
   // use a longer timeout and suppress spurious "unresponsive" warnings.
@@ -164,11 +174,21 @@ export function useRemoteSession({
     if (permissionModeRef.current === permissionMode) return
     permissionModeRef.current = permissionMode
     if (permissionMode === 'bubble') return
-    void managerRef.current?.sendControlRequest({
-      subtype: 'set_permission_mode',
-      mode: permissionMode,
-    })
-  }, [permissionMode, config])
+    void managerRef.current
+      ?.sendControlRequest({
+        subtype: 'set_permission_mode',
+        mode: permissionMode,
+      })
+      .catch(error => {
+        setMessages(prev => [
+          ...prev,
+          createSystemMessage(
+            `Couldn't change permission mode on the remote session — ${errorMessage(error)}`,
+            'warning',
+          ),
+        ])
+      })
+  }, [permissionMode, config, setMessages])
 
   // Initialize and connect to remote session
   useEffect(() => {
@@ -244,6 +264,7 @@ export function useRemoteSession({
           logForDebugging(
             `[useRemoteSession] Init received with ${sdkMessage.slash_commands.length} slash commands`,
           )
+          if (sdkMessage.cwd) setCwdState(sdkMessage.cwd)
           onInit(sdkMessage)
         }
 
@@ -320,7 +341,7 @@ export function useRemoteSession({
           sdkMessage,
           config.viewerOnly
             ? { convertToolResults: true, convertUserTextMessages: true }
-            : undefined,
+            : { convertUserTextMessages: true },
         )
 
         if (converted.type === 'message') {
@@ -479,6 +500,38 @@ export function useRemoteSession({
     managerRef.current = manager
     manager.connect()
 
+    // Report this client's presence, refreshed as often as the server asks
+    const clientId = clientIdRef.current
+    let presenceInterval: NodeJS.Timeout | null = null
+    void reportClientPresence(config.sessionId, clientId).then(
+      refreshSeconds => {
+        if (managerRef.current !== manager || refreshSeconds == null) return
+        presenceInterval = setInterval(
+          (sessionId: string, id: string) =>
+            void reportClientPresence(sessionId, id),
+          refreshSeconds * 1000,
+          config.sessionId,
+          clientId,
+        )
+      },
+    )
+
+    // An attach whose preflight check fails ends with the reason
+    void config.preflightCheck?.catch(error => {
+      if (managerRef.current !== manager) return
+      setMessages(prev => [
+        ...prev,
+        createSystemMessage(errorMessage(error), 'warning'),
+      ])
+      manager.disconnect()
+      managerRef.current = null
+      setConnStatus('disconnected')
+      setIsLoading(false)
+      runningTaskIdsRef.current.clear()
+      writeTaskCount()
+      setInProgressToolUseIDs({ action: 'clear' })
+    })
+
     return () => {
       logForDebugging('[useRemoteSession] Cleanup - disconnecting')
       // Clear any pending timeout
@@ -486,6 +539,12 @@ export function useRemoteSession({
         clearTimeout(responseTimeoutRef.current)
         responseTimeoutRef.current = null
       }
+      if (presenceInterval) {
+        clearInterval(presenceInterval)
+        presenceInterval = null
+      }
+      void reportClientPresence(config.sessionId, clientId, true)
+      void markSessionRead(config.sessionId)
       manager.disconnect()
       managerRef.current = null
     }
@@ -527,10 +586,17 @@ export function useRemoteSession({
       // before the POST promise resolves.
       if (opts?.uuid) sentUUIDsRef.current.add(opts.uuid)
 
-      const success = await manager.sendMessage(content, opts)
+      const result = await manager.sendMessage(content, opts)
 
-      if (!success) {
+      if (!result.ok) {
         // No need to undo the pre-POST add — BoundedUUIDSet's ring evicts it.
+        setMessages(prev => [
+          ...prev,
+          createSystemMessage(
+            `Couldn't send your message — ${result.reason}. It wasn't delivered to the remote session.`,
+            'warning',
+          ),
+        ])
         setIsLoading(false)
         return false
       }
@@ -597,7 +663,7 @@ export function useRemoteSession({
         )
       }
 
-      return success
+      return true
     },
     [config, setIsLoading, setMessages],
   )
