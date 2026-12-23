@@ -380,6 +380,25 @@ export function isDangerousRemovalPath(resolvedPath: string): boolean {
 }
 
 /**
+ * Whether a path goes down into a directory and later back up with `..`. If a
+ * symlink sits in the descended part, the path can lead somewhere other than
+ * where it lexically appears to.
+ */
+function hasDotDotAfterDescent(path: string): boolean {
+  const segments = path.split(getPlatform() === 'windows' ? /[\\/]/ : '/')
+  let descended = false
+  for (const segment of segments) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') {
+      if (descended) return true
+    } else {
+      descended = true
+    }
+  }
+  return false
+}
+
+/**
  * Validates a file system path, handling tilde expansion and glob patterns.
  * Returns whether the path is allowed and the resolved path for error messages.
  */
@@ -389,8 +408,7 @@ export function validatePath(
   toolPermissionContext: ToolPermissionContext,
   operationType: FileOperationType,
 ): ResolvedPathCheckResult {
-  // Remove surrounding quotes if present
-  const cleanPath = expandTilde(path.replace(/^['"]|['"]$/g, ''))
+  const cleanPath = expandTilde(path)
 
   // SECURITY: Block UNC paths that could leak credentials
   if (containsVulnerableUncPath(cleanPath)) {
@@ -474,6 +492,21 @@ export function validatePath(
       toolPermissionContext,
       operationType,
     )
+  }
+
+  if (
+    (operationType === 'write' || operationType === 'create') &&
+    hasDotDotAfterDescent(cleanPath)
+  ) {
+    return {
+      allowed: false,
+      resolvedPath: cleanPath,
+      decisionReason: {
+        type: 'other',
+        reason:
+          "Path contains '..' traversal after a directory segment, which may follow a symlink outside the working directory",
+      },
+    }
   }
 
   // Resolve path
