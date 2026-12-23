@@ -10,7 +10,7 @@ import {
 import { runCleanupFunctions } from './cleanupRegistry.js'
 import {
   cleanupTerminalModes,
-  markShutdownInProgress,
+  claimShutdown,
 } from './gracefulShutdown.js'
 import { severTtyInputForRelaunch } from './execRelaunch.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
@@ -61,7 +61,7 @@ export async function relaunchSession(
   } else {
     childArgs = ['--resume', getSessionId()]
   }
-  markShutdownInProgress()
+  claimShutdown()
   setInterval(() => {}, 2 ** 30)
   await withTimeout(flushSessionStorage(), 2000, 'flush timeout').catch(
     () => {},

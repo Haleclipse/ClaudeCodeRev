@@ -368,25 +368,6 @@ export function isShuttingDown(): boolean {
   return shutdownInProgress
 }
 
-/** Reset shutdown state - only for use in tests */
-export function resetShutdownState(): void {
-  shutdownInProgress = false
-  resumeHintPrinted = false
-  if (failsafeTimer !== undefined) {
-    clearTimeout(failsafeTimer)
-    failsafeTimer = undefined
-  }
-  pendingShutdown = undefined
-}
-
-/**
- * Returns the in-flight shutdown promise, if any. Only for use in tests
- * to await completion before restoring mocks.
- */
-export function getPendingShutdownForTesting(): Promise<void> | undefined {
-  return pendingShutdown
-}
-
 /**
  * Detect orphaned process when terminal closes without delivering SIGHUP.
  * macOS revokes TTY file descriptors instead of signaling, leaving the process
@@ -412,7 +393,7 @@ function startOrphanCheck(): void {
 }
 
 /** Stop the orphan-check interval, if running. */
-export function clearOrphanCheckInterval(): void {
+export function disarmOrphanCheck(): void {
   if (orphanCheckInterval !== undefined) {
     clearInterval(orphanCheckInterval)
     orphanCheckInterval = undefined
@@ -422,11 +403,38 @@ export function clearOrphanCheckInterval(): void {
 /**
  * Enter the shutting-down state without running gracefulShutdown: sets
  * shutdownInProgress and clears the orphan-check interval. Used by /update
- * before it hands the session to a new process.
+ * before it hands the session to a new process, and by the in-process switch
+ * to the agents view while it unmounts the REPL.
  */
-export function markShutdownInProgress(): void {
+export function claimShutdown(): void {
   shutdownInProgress = true
-  clearOrphanCheckInterval()
+  disarmOrphanCheck()
+}
+
+/** Undo claimShutdown: leave the shutting-down state and restart the check. */
+export function releaseShutdownClaim(): void {
+  shutdownInProgress = false
+  startOrphanCheck()
+}
+
+/** Reset shutdown state - only for use in tests */
+export function resetShutdownState(): void {
+  shutdownInProgress = false
+  resumeHintPrinted = false
+  if (failsafeTimer !== undefined) {
+    clearTimeout(failsafeTimer)
+    failsafeTimer = undefined
+  }
+  disarmOrphanCheck()
+  pendingShutdown = undefined
+}
+
+/**
+ * Returns the in-flight shutdown promise, if any. Only for use in tests
+ * to await completion before restoring mocks.
+ */
+export function getPendingShutdownForTesting(): Promise<void> | undefined {
+  return pendingShutdown
 }
 
 // Graceful shutdown function that drains the event loop

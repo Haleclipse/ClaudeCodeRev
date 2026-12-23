@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { statSync } from 'fs'
 import { chmod, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { z } from 'zod'
@@ -14,7 +15,7 @@ import {
 import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
-import { errorMessage, isFsInaccessible } from './errors.js'
+import { errorMessage, isENOENT, isFsInaccessible } from './errors.js'
 import {
   getProcessStartTime,
   isProcessRunning,
@@ -23,6 +24,7 @@ import { lazySchema } from './lazySchema.js'
 import { getPlatform } from './platform.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import { getAgentId } from './teammate.js'
+import { withResolvers } from './withResolvers.js'
 
 export type SessionKind = 'interactive' | 'bg' | 'daemon' | 'daemon-worker'
 export type SessionStatus = 'busy' | 'idle' | 'waiting'
@@ -74,6 +76,46 @@ export function isBgSession(): boolean {
   return envSessionKind() === 'bg'
 }
 
+/** Whether this background session is run by the daemon (not tmux). */
+export function isDaemonBgBackend(): boolean {
+  return process.env.CLAUDE_BG_BACKEND === 'daemon'
+}
+
+// A file in the sessions directory whose recent mtime means the agents view is
+// open
+const FLEETVIEW_HEARTBEAT_FILE = '.fleetview-heartbeat'
+const FLEETVIEW_HEARTBEAT_FRESH_MS = 5000
+let heartbeatCache: { at: number; value: boolean } | undefined
+
+export async function removeFleetViewHeartbeat(): Promise<void> {
+  try {
+    await unlink(join(getSessionsDir(), FLEETVIEW_HEARTBEAT_FILE))
+  } catch {}
+}
+
+/** Whether the heartbeat file is fresh. The answer is cached for a second. */
+export function isFleetViewWatching(): boolean {
+  const now = Date.now()
+  if (heartbeatCache && now - heartbeatCache.at < 1000) {
+    return heartbeatCache.value
+  }
+  let value = false
+  try {
+    const { mtimeMs } = statSync(
+      join(getSessionsDir(), FLEETVIEW_HEARTBEAT_FILE),
+    )
+    value = now - mtimeMs < FLEETVIEW_HEARTBEAT_FRESH_MS
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logForDebugging(
+        `[concurrentSessions] heartbeat stat failed: ${errorMessage(error)}`,
+      )
+    }
+  }
+  heartbeatCache = { at: now, value }
+  return value
+}
+
 /**
  * Write a PID file for this session and register cleanup.
  *
@@ -88,11 +130,13 @@ export function isBgSession(): boolean {
 export async function registerSession(): Promise<boolean> {
   if (getAgentId() != null) return false
 
+  // PID file updates made while registering wait until the file is written
+  const registration = withResolvers<void>()
+  pidFileWriteQueue = registration.promise
+
   const kind: SessionKind = envSessionKind() ?? 'interactive'
   const dir = getSessionsDir()
   const pidFile = join(dir, `${process.pid}.json`)
-  // Always undefined here
-  const tmux: string | undefined = undefined
 
   registerCleanup(async () => {
     try {
@@ -117,7 +161,6 @@ export async function registerSession(): Promise<boolean> {
         peerProtocol: PEER_PROTOCOL_VERSION,
         kind,
         entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
-        ...(tmux && { tmux }),
         ...(feature('UDS_INBOX')
           ? { messagingSocketPath: process.env.CLAUDE_CODE_MESSAGING_SOCKET }
           : {}),
@@ -140,6 +183,8 @@ export async function registerSession(): Promise<boolean> {
   } catch (e) {
     logForDebugging(`[concurrentSessions] register failed: ${errorMessage(e)}`)
     return false
+  } finally {
+    registration.resolve()
   }
 }
 

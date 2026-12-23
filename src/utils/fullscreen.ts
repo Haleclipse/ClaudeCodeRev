@@ -163,6 +163,19 @@ export function isFullscreenEnvEnabled(
 }
 
 /**
+ * The agents view's own fullscreen decision: CLAUDE_CODE_NO_FLICKER first (0
+ * off, 1 on), otherwise on except under tmux -CC. The `tui` setting and the
+ * tengu_pewter_brook gate are not consulted.
+ */
+export function isFleetViewFullscreen(
+  state: FullscreenState = defaultState,
+): boolean {
+  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_NO_FLICKER)) return false
+  if (isEnvTruthy(process.env.CLAUDE_CODE_NO_FLICKER)) return true
+  return !isTmuxControlMode(state)
+}
+
+/**
  * Which step of isFullscreenEnvEnabled() decides the renderer (same order,
  * without caching the gate value). Reported in telemetry.
  */
