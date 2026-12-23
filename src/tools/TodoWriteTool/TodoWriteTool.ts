@@ -5,6 +5,7 @@ import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { isTodoV2Enabled } from '../../utils/tasks.js'
 import { TodoListSchema } from '../../utils/todo/types.js'
+import { unusedGate } from '../../utils/unusedGate.js'
 import { VERIFICATION_AGENT_TYPE } from '../AgentTool/constants.js'
 import { TODO_WRITE_TOOL_NAME } from './constants.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
@@ -75,9 +76,7 @@ export const TodoWriteTool = buildTool({
     let verificationNudgeNeeded = false
     if (
       feature('VERIFICATION_AGENT') &&
-      (
-        require('../../services/analytics/growthbook.js') as typeof import('../../services/analytics/growthbook.js')
-      ).getFeatureValue_CACHED_MAY_BE_STALE('tengu_hive_evidence', false) &&
+      unusedGate() &&
       !context.agentId &&
       allDone &&
       todos.length >= 3 &&

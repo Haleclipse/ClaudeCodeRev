@@ -26,6 +26,7 @@ import {
   getTeamName,
 } from '../../utils/teammate.js'
 import { writeToMailbox } from '../../utils/teammateMailbox.js'
+import { unusedGate } from '../../utils/unusedGate.js'
 import { VERIFICATION_AGENT_TYPE } from '../AgentTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from './constants.js'
 import { DESCRIPTION, PROMPT } from './prompt.js'
@@ -333,9 +334,7 @@ export const TaskUpdateTool = buildTool({
     let verificationNudgeNeeded = false
     if (
       feature('VERIFICATION_AGENT') &&
-      (
-        require('../../services/analytics/growthbook.js') as typeof import('../../services/analytics/growthbook.js')
-      ).getFeatureValue_CACHED_MAY_BE_STALE('tengu_hive_evidence', false) &&
+      unusedGate() &&
       !context.agentId &&
       updates.status === 'completed'
     ) {
