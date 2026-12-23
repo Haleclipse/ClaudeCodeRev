@@ -61,20 +61,13 @@ export function useInputBuffer({
 
       lastPushTime.current = now
 
+      // Don't add if it's the same as the entry at the current position
+      if (buffer[currentIndex]?.text === text) return
+
       setBuffer(prevBuffer => {
-        // If we're not at the end of the buffer, truncate everything after current position
-        const newBuffer =
-          currentIndex >= 0 ? prevBuffer.slice(0, currentIndex + 1) : prevBuffer
-
-        // Don't add if it's the same as the last entry
-        const lastEntry = newBuffer[newBuffer.length - 1]
-        if (lastEntry && lastEntry.text === text) {
-          return newBuffer
-        }
-
-        // Add new entry
+        // Truncate everything after the current position, then add the new entry
         const updatedBuffer = [
-          ...newBuffer,
+          ...prevBuffer.slice(0, currentIndex + 1),
           { text, cursorOffset, pastedContents, timestamp: now },
         ]
 
@@ -87,28 +80,23 @@ export function useInputBuffer({
       })
 
       // Update current index to point to the new entry
-      setCurrentIndex(prev => {
-        const newIndex = prev >= 0 ? prev + 1 : buffer.length
-        return Math.min(newIndex, maxBufferSize - 1)
-      })
+      setCurrentIndex(prev => Math.min(prev + 1, maxBufferSize - 1))
     },
-    [debounceMs, maxBufferSize, currentIndex, buffer.length],
+    [debounceMs, maxBufferSize, currentIndex, buffer],
   )
 
   const undo = useCallback((): BufferEntry | undefined => {
-    if (currentIndex < 0 || buffer.length === 0) {
-      return undefined
+    // Cancel any pending push
+    if (pendingPush.current) {
+      clearTimeout(pendingPush.current)
+      pendingPush.current = null
     }
 
-    const targetIndex = Math.max(0, currentIndex - 1)
-    const entry = buffer[targetIndex]
+    const entry = buffer[currentIndex]
+    if (!entry) return undefined
 
-    if (entry) {
-      setCurrentIndex(targetIndex)
-      return entry
-    }
-
-    return undefined
+    setCurrentIndex(currentIndex - 1)
+    return entry
   }, [buffer, currentIndex])
 
   const clearBuffer = useCallback(() => {
@@ -121,7 +109,7 @@ export function useInputBuffer({
     }
   }, [lastPushTime, pendingPush])
 
-  const canUndo = currentIndex > 0 && buffer.length > 1
+  const canUndo = currentIndex >= 0 && buffer[currentIndex] !== undefined
 
   return {
     pushToBuffer,
