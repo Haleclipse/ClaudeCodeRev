@@ -64,7 +64,7 @@ type LockedOverride = {
 type Props = {
   onExit: (
     result?: string,
-    options?: { display?: CommandResultDisplay },
+    options?: { display?: CommandResultDisplay; nextInput?: string },
   ) => void
   commands: Command[]
 }
@@ -182,19 +182,26 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
     }
     return states
   })
-  // The focused skill is recorded but has no visible reader in this build
   const [focusedSkill, setFocusedSkill] = useState(skills[0])
 
   const { rows } = useModalOrTerminalSize(useTerminalSize())
   const visibleCount = clamp(rows - 10, 4, skills.length)
 
   // Toggling and saving overrides are not visible in this build: space does
-  // nothing and enter just closes.
+  // nothing. Enter puts the focused skill in the prompt.
   const handleToggle = () => {
     return
   }
   const handleDone = () => {
-    onExit('Skills dialog dismissed', { display: 'system' })
+    if (focusedSkill) {
+      const nextInput =
+        focusedSkill.userInvocable !== false
+          ? `/${focusedSkill.name} `
+          : `use the ${focusedSkill.name} skill `
+      onExit(undefined, { display: 'skip', nextInput })
+    } else {
+      onExit('Skills dialog dismissed', { display: 'system' })
+    }
     return
   }
 
@@ -231,7 +238,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   return (
     <Dialog
       title="Skills"
-      subtitle={`${skills.length} ${plural(skills.length, 'skill')}${sortByTokens ? ' · sorted by tokens' : ''} · ${sortKey} to sort, ${cancelKey} to close`}
+      subtitle={`${skills.length} ${plural(skills.length, 'skill')}${sortByTokens ? ' · sorted by tokens' : ''} · ${doneKey} to use, ${sortKey} to sort, ${cancelKey} to close`}
       onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
       hideInputGuide
     >
