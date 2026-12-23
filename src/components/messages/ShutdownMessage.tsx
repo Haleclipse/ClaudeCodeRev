@@ -20,10 +20,12 @@ type ShutdownRequestProps = {
 export function ShutdownRequestDisplay({
   request,
 }: ShutdownRequestProps): React.ReactNode {
-  const title = `Shutdown request from ${request.from}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <RoundedBox color="warning" title={title}>
+      <RoundedBox
+        color="warning"
+        title={`Shutdown request from ${request.from}`}
+      >
         {request.reason && <Text>Reason: {request.reason}</Text>}
       </RoundedBox>
     </Box>
@@ -40,10 +42,9 @@ type ShutdownRejectedProps = {
 export function ShutdownRejectedDisplay({
   response,
 }: ShutdownRejectedProps): React.ReactNode {
-  const title = `Shutdown rejected by ${response.from}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <RoundedBox color="subtle" title={title}>
+      <RoundedBox color="subtle" title={`Shutdown rejected by ${response.from}`}>
         <DashedBox>
           <Text>Reason: {response.reason}</Text>
         </DashedBox>

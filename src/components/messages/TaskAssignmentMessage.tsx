@@ -14,10 +14,12 @@ type Props = {
  * Renders a task assignment with a cyan border (team-related color).
  */
 export function TaskAssignmentDisplay({ assignment }: Props): React.ReactNode {
-  const title = `Task #${assignment.taskId} assigned by ${assignment.assignedBy}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <RoundedBox color="cyan_FOR_SUBAGENTS_ONLY" title={title}>
+      <RoundedBox
+        color="cyan_FOR_SUBAGENTS_ONLY"
+        title={`Task #${assignment.taskId} assigned by ${assignment.assignedBy}`}
+      >
         <Text bold>{assignment.subject}</Text>
         {assignment.description && (
           <Text dimColor>{assignment.description}</Text>

@@ -26,10 +26,12 @@ type PlanApprovalRequestProps = {
 export function PlanApprovalRequestDisplay({
   request,
 }: PlanApprovalRequestProps): React.ReactNode {
-  const title = `Plan Approval Request from ${request.from}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <RoundedBox color="planMode" title={title}>
+      <RoundedBox
+        color="planMode"
+        title={`Plan Approval Request from ${request.from}`}
+      >
         <DashedBox>
           <Markdown>{request.planContent}</Markdown>
         </DashedBox>
@@ -52,10 +54,9 @@ export function PlanApprovalResponseDisplay({
   senderName,
 }: PlanApprovalResponseProps): React.ReactNode {
   if (response.approved) {
-    const title = `✓ Plan Approved by ${senderName}`
     return (
       <Box flexDirection="column" marginY={1}>
-        <RoundedBox color="success" title={title}>
+        <RoundedBox color="success" title={`✓ Plan Approved by ${senderName}`}>
           <Text>
             You can now proceed with implementation. Your plan mode
             restrictions have been lifted.
@@ -65,10 +66,9 @@ export function PlanApprovalResponseDisplay({
     )
   }
 
-  const title = `✗ Plan Rejected by ${senderName}`
   return (
     <Box flexDirection="column" marginY={1}>
-      <RoundedBox color="error" title={title}>
+      <RoundedBox color="error" title={`✗ Plan Rejected by ${senderName}`}>
         {response.feedback && (
           <DashedBox>
             <Text>Feedback: {response.feedback}</Text>
