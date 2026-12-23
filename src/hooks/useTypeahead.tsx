@@ -1454,9 +1454,10 @@ export function useTypeahead({
 
         // Check if all suggestions share a common prefix longer than the current input
         // (skipped for template suggestions, which replace the whole token)
-        const commonPrefix = suggestions.some(
+        const hasTemplateSuggestion = suggestions.some(
           s => getTemplateReplacement(s.metadata) !== null,
         )
+        const commonPrefix = hasTemplateSuggestion
           ? ''
           : findLongestCommonPrefix(suggestions)
 
