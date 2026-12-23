@@ -14,6 +14,7 @@ import {
   type TaskType,
 } from '../../Task.js'
 import type { TaskState } from '../../tasks/types.js'
+import type { AgentId } from '../../types/ids.js'
 import { enqueuePendingNotification } from '../messageQueueManager.js'
 import { enqueueSdkEvent, type TaskUpdatedPatch } from '../sdkEventQueue.js'
 import { getTaskOutputDelta, getTaskOutputPath } from './diskOutput.js'
@@ -53,6 +54,19 @@ export type TaskRegistry = {
   all(): Record<string, TaskState>
 }
 
+/** Drop the agent names that point at a removed task (copy on write). */
+function removeAgentNamesFor(
+  registry: Map<string, AgentId>,
+  taskId: string,
+): Map<string, AgentId> {
+  if (registry === undefined || registry.size === 0) return registry
+  let next: Map<string, AgentId> | undefined
+  for (const [name, agentId] of registry) {
+    if (agentId === taskId) (next ??= new Map(registry)).delete(name)
+  }
+  return next ?? registry
+}
+
 /**
  * TaskRegistry backed by AppState.tasks, for ToolUseContext.taskRegistry.
  */
@@ -71,7 +85,11 @@ export function createTaskRegistry(
       setAppState(prev => {
         if (!(taskId in prev.tasks)) return prev
         const { [taskId]: _removed, ...tasks } = prev.tasks
-        return { ...prev, tasks }
+        return {
+          ...prev,
+          tasks,
+          agentNameRegistry: removeAgentNamesFor(prev.agentNameRegistry, taskId),
+        }
       })
     },
     evictTerminal(taskId) {
@@ -241,7 +259,11 @@ export function evictTerminalTask(
       return prev
     }
     const { [taskId]: _, ...remainingTasks } = prev.tasks
-    return { ...prev, tasks: remainingTasks }
+    return {
+      ...prev,
+      tasks: remainingTasks,
+      agentNameRegistry: removeAgentNamesFor(prev.agentNameRegistry, taskId),
+    }
   })
 }
 
@@ -350,7 +372,14 @@ export function applyTaskOffsetsAndEvictions(
       delete newTasks[id]
       changed = true
     }
-    return changed ? { ...prev, tasks: newTasks } : prev
+    if (!changed) return prev
+    let agentNameRegistry = prev.agentNameRegistry
+    for (const id of evictedTaskIds) {
+      if (!(id in newTasks)) {
+        agentNameRegistry = removeAgentNamesFor(agentNameRegistry, id)
+      }
+    }
+    return { ...prev, tasks: newTasks, agentNameRegistry }
   })
 }
 
