@@ -4920,12 +4920,10 @@ export function REPL({
         apiMetricsGenerationRef.current++
 
         // Send to remote session
-        if (
-          (await activeRemote.sendMessage(remoteContent, {
-            uuid: userMessage.uuid,
-          })) &&
-          remoteSlashCommand?.name === 'clear'
-        ) {
+        const sent = await activeRemote.sendMessage(remoteContent, {
+          uuid: userMessage.uuid,
+        })
+        if (sent && remoteSlashCommand?.name === 'clear') {
           setMessages(() => [])
         }
         return
