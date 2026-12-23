@@ -598,7 +598,7 @@ export function useTypeahead({
   const latestSearchTokenRef = useRef<string | null>(null)
   // What the latest search was for: an @-mention or a plain file token
   // (re-used when the file index finishes building and the search is re-fired)
-  const latestSearchTriggerRef = useRef<'file' | 'at'>('file')
+  const latestSearchTriggerRef = useRef<'file' | 'at' | 'slash-template'>('file')
   // Track previous input to detect actual text changes vs. callback recreations
   const prevInputRef = useRef('')
   // Track the latest path token to discard stale results from path completion
@@ -718,6 +718,7 @@ export function useTypeahead({
       const token = latestSearchTokenRef.current
       if (token === null) return
       const trigger = latestSearchTriggerRef.current
+      if (trigger === 'slash-template') return
       latestSearchTokenRef.current = null
       void fetchFileSuggestions(token, trigger === 'at')
     })
