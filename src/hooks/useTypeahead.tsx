@@ -32,6 +32,7 @@ import {
   useAppStateStore,
   useSetAppState,
 } from '../state/appStoreContext.js'
+import type { ServerResourceTemplate } from '../services/mcp/types.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type {
   InlineGhostText,
@@ -47,10 +48,12 @@ import {
   type ShellCompletionType,
 } from '../utils/bash/shellCompletion.js'
 import { formatLogMetadata } from '../utils/format.js'
+import { looksLikeCommand } from '../utils/processUserInput/processSlashCommand.js'
 import {
   getSessionIdFromLog,
   searchSessionsByCustomTitle,
 } from '../utils/sessionStorage.js'
+import { textBefore } from '../utils/stringUtils.js'
 import {
   applyCommandSuggestion,
   findMidInputSlashCommand,
@@ -764,6 +767,40 @@ export function useTypeahead({
     150,
   )
 
+  // Completion of one server's resource templates, typed as `/server:...`
+  const fetchSlashTemplateSuggestions = useCallback(
+    async (
+      searchToken: string,
+      serverName: string,
+      templates: ServerResourceTemplate[],
+    ): Promise<void> => {
+      latestSearchTokenRef.current = searchToken
+      latestSearchTriggerRef.current = 'slash-template'
+      const suggestions = await generateResourceTemplateSuggestions(
+        searchToken,
+        { [serverName]: templates },
+        store.getState().mcp.clients,
+        '/',
+      )
+      if (latestSearchTokenRef.current !== searchToken) return
+      const items = suggestions ?? []
+      setSuggestionsState(() => ({
+        commandArgumentHint: undefined,
+        suggestions: items,
+        selectedSuggestion: items.length > 0 ? 0 : -1,
+      }))
+      setSuggestionType(items.length > 0 ? 'command' : 'none')
+      setMaxColumnWidth(undefined)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- store is a stable context ref
+    [setSuggestionsState],
+  )
+
+  const debouncedFetchSlashTemplateSuggestions = useDebounceCallback(
+    fetchSlashTemplateSuggestions,
+    150,
+  )
+
   // Handle immediate suggestion logic (cheap operations)
   // biome-ignore lint/correctness/useExhaustiveDependencies: store is a stable context ref, read imperatively at call-time
   const updateSuggestions = useCallback(
@@ -772,6 +809,7 @@ export function useTypeahead({
       const effectiveCursorOffset = inputCursorOffset ?? cursorOffsetRef.current
       if (suppressSuggestions) {
         debouncedFetchFileSuggestions.cancel()
+        debouncedFetchSlashTemplateSuggestions.cancel()
         clearSuggestions()
         return
       }
@@ -874,6 +912,7 @@ export function useTypeahead({
 
         if (members.length > 0) {
           debouncedFetchFileSuggestions.cancel()
+          debouncedFetchSlashTemplateSuggestions.cancel()
           setSuggestionsState(prev => ({
             commandArgumentHint: undefined,
             suggestions: members,
@@ -937,6 +976,7 @@ export function useTypeahead({
           // Clear suggestions if args end with whitespace (user is done with path)
           if (args.match(/\s+$/)) {
             debouncedFetchFileSuggestions.cancel()
+            debouncedFetchSlashTemplateSuggestions.cancel()
             clearSuggestions()
             return
           }
@@ -958,6 +998,7 @@ export function useTypeahead({
 
           // No suggestions found - clear and return
           debouncedFetchFileSuggestions.cancel()
+          debouncedFetchSlashTemplateSuggestions.cancel()
           clearSuggestions()
           return
         }
@@ -1072,12 +1113,15 @@ export function useTypeahead({
         }
 
         const commandItems = generateCommandSuggestions(value, commands)
+        const firstWord = textBefore(value.slice(1), ' ')
         setSuggestionsState(() => ({
           commandArgumentHint,
           suggestions: commandItems,
           selectedSuggestion: commandItems.length > 0 ? 0 : -1,
           suggestionsEmptyMessage:
-            commandItems.length === 0 && value.length > 1
+            commandItems.length === 0 &&
+            value.length > 1 &&
+            looksLikeCommand(firstWord)
               ? `No commands match "${value}"`
               : undefined,
         }))
@@ -1095,6 +1139,7 @@ export function useTypeahead({
         // we need to clear the suggestions. However, we should not return
         // because there may be relevant @ symbol and file suggestions.
         debouncedFetchFileSuggestions.cancel()
+        debouncedFetchSlashTemplateSuggestions.cancel()
         clearSuggestions()
       } else if (
         isCommandInput(value) &&
@@ -1196,6 +1241,7 @@ export function useTypeahead({
         } else {
           // If we had file suggestions but now there's no completion token
           debouncedFetchFileSuggestions.cancel()
+          debouncedFetchSlashTemplateSuggestions.cancel()
           clearSuggestions()
         }
       }
@@ -1208,6 +1254,7 @@ export function useTypeahead({
 
         if (mode !== 'bash' || value !== inputSnapshot) {
           debouncedFetchFileSuggestions.cancel()
+          debouncedFetchSlashTemplateSuggestions.cancel()
           clearSuggestions()
         }
       }
@@ -1219,6 +1266,7 @@ export function useTypeahead({
       clearSuggestions,
       debouncedFetchFileSuggestions,
       debouncedFetchSlackChannels,
+      debouncedFetchSlashTemplateSuggestions,
       mode,
       suppressSuggestions,
       // Note: using suggestionsRef instead of suggestions to avoid recreating
@@ -1288,6 +1336,7 @@ export function useTypeahead({
       // Cancel any pending debounced fetches to prevent flicker when accepting
       debouncedFetchFileSuggestions.cancel()
       debouncedFetchSlackChannels.cancel()
+      debouncedFetchSlashTemplateSuggestions.cancel()
 
       const index = selectedSuggestion === -1 ? 0 : selectedSuggestion
       const suggestion = suggestions[index]
@@ -1649,6 +1698,7 @@ export function useTypeahead({
     agents,
     debouncedFetchFileSuggestions,
     debouncedFetchSlackChannels,
+    debouncedFetchSlashTemplateSuggestions,
     effectiveGhostText,
     sessionEnvVars,
   ])
@@ -1673,6 +1723,7 @@ export function useTypeahead({
           onSubmit,
         )
         debouncedFetchFileSuggestions.cancel()
+        debouncedFetchSlashTemplateSuggestions.cancel()
         if (result?.reSuggest) {
           void updateSuggestions(result.newInput, result.newInput.length)
         } else {
@@ -1690,6 +1741,7 @@ export function useTypeahead({
         setCursorOffset(newInput.length)
         onSubmit(newInput, /* isSubmittingSlashCommand */ true)
         debouncedFetchFileSuggestions.cancel()
+        debouncedFetchSlashTemplateSuggestions.cancel()
         clearSuggestions()
       }
     } else if (
@@ -1710,6 +1762,7 @@ export function useTypeahead({
           metadata?.completionType,
         )
         debouncedFetchFileSuggestions.cancel()
+        debouncedFetchSlashTemplateSuggestions.cancel()
         clearSuggestions()
       }
     } else if (
@@ -1726,6 +1779,7 @@ export function useTypeahead({
         setCursorOffset,
       )
       debouncedFetchFileSuggestions.cancel()
+      debouncedFetchSlashTemplateSuggestions.cancel()
       clearSuggestions()
     } else if (
       suggestionType === 'slack-channel' &&
@@ -1774,6 +1828,7 @@ export function useTypeahead({
             setCursorOffset,
           )
           debouncedFetchFileSuggestions.cancel()
+          debouncedFetchSlashTemplateSuggestions.cancel()
           if (template?.partial) {
             void updateSuggestions(
               newInput,
@@ -1794,6 +1849,7 @@ export function useTypeahead({
         // suggestions and let the submit handler process the current input.
         if (isCommandInput(input)) {
           debouncedFetchFileSuggestions.cancel()
+          debouncedFetchSlashTemplateSuggestions.cancel()
           clearSuggestions()
           return
         }
@@ -1826,6 +1882,7 @@ export function useTypeahead({
         // to avoid data loss - just clear suggestions
 
         debouncedFetchFileSuggestions.cancel()
+        debouncedFetchSlashTemplateSuggestions.cancel()
         clearSuggestions()
       }
     }
@@ -1843,6 +1900,7 @@ export function useTypeahead({
     clearSuggestions,
     debouncedFetchFileSuggestions,
     debouncedFetchSlackChannels,
+    debouncedFetchSlashTemplateSuggestions,
     updateSuggestions,
   ])
 
@@ -1855,12 +1913,14 @@ export function useTypeahead({
   const handleAutocompleteDismiss = useCallback(() => {
     debouncedFetchFileSuggestions.cancel()
     debouncedFetchSlackChannels.cancel()
+    debouncedFetchSlashTemplateSuggestions.cancel()
     clearSuggestions()
     // Remember the input when dismissed to prevent immediate re-triggering
     dismissedForInputRef.current = input
   }, [
     debouncedFetchFileSuggestions,
     debouncedFetchSlackChannels,
+    debouncedFetchSlashTemplateSuggestions,
     clearSuggestions,
     input,
   ])
