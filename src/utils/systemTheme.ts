@@ -11,7 +11,8 @@
  * updated by the watcher once the OSC 11 response arrives.
  */
 
-import type { ThemeName, ThemeSetting } from './theme.js'
+import { getCustomThemeBase, getCustomThemeSlug } from './customThemes.js'
+import { isThemeName, type ThemeName, type ThemeSetting } from './theme.js'
 
 export type SystemTheme = 'dark' | 'light'
 
@@ -37,13 +38,17 @@ export function setCachedSystemTheme(theme: SystemTheme): void {
 }
 
 /**
- * Resolve a ThemeSetting (which may be 'auto') to a concrete ThemeName.
+ * Resolve a ThemeSetting (which may be 'auto' or a custom theme) to a concrete
+ * ThemeName. A custom theme resolves to its base theme, or 'dark' when it has
+ * no registered base.
  */
 export function resolveThemeSetting(setting: ThemeSetting): ThemeName {
   if (setting === 'auto') {
     return getSystemThemeName()
   }
-  return setting
+  if (isThemeName(setting)) return setting
+  const slug = getCustomThemeSlug(setting)
+  return (slug && getCustomThemeBase(slug)) || 'dark'
 }
 
 /**
