@@ -351,3 +351,19 @@ function toStringList(value: unknown): string[] {
     .map(item => (typeof item === 'string' ? item.trim() : ''))
     .filter(item => item !== '')
 }
+
+/** `cron(<expression>)`, or the event name with `#<channel>` when filtered. */
+function formatTrigger(trigger: RoutineTrigger): string {
+  switch (trigger.type) {
+    case 'cron':
+      return `cron(${trigger.expression})`
+    case 'event': {
+      const channel = trigger.filter.find(f => f.field === 'channel')?.values[0]
+      return channel ? `${trigger.event}#${channel}` : trigger.event
+    }
+  }
+}
+
+export function formatTriggers(triggers: RoutineTrigger[]): string {
+  return triggers.map(formatTrigger).join(', ')
+}

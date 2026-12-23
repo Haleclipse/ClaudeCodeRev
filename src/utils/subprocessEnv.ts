@@ -1,3 +1,4 @@
+import { feature } from 'bun:bundle'
 import { pickBy } from 'lodash-es'
 import { homedir } from 'os'
 import { dirname, posix } from 'path'
@@ -367,11 +368,28 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     : {}
   const hasToolchainEnv = Object.keys(toolchainEnv).length > 0
   const scrub = shouldScrubSubprocessEnv()
-  // Always true
-  let gatedEnv = true
+  // Variables that mark a background session, not passed on to subprocesses
+  let hasSessionEnv = false
+  if (feature('BG_SESSIONS')) {
+    hasSessionEnv =
+      process.env.CLAUDE_CODE_SESSION_KIND !== undefined ||
+      process.env.CLAUDE_BG_SOURCE !== undefined ||
+      process.env.CLAUDE_BG_ISOLATION !== undefined ||
+      process.env.CLAUDE_BG_BACKEND !== undefined ||
+      process.env.CLAUDE_CODE_SESSION_NAME !== undefined
+  }
 
-  if (!hasProxyEnv && !hasToolchainEnv && !scrub && gatedEnv) return process.env
+  if (!hasProxyEnv && !hasToolchainEnv && !scrub && !hasSessionEnv) {
+    return process.env
+  }
   const env = { ...process.env, ...proxyEnv, ...toolchainEnv }
+  if (feature('BG_SESSIONS')) {
+    delete env.CLAUDE_CODE_SESSION_KIND
+    delete env.CLAUDE_BG_SOURCE
+    delete env.CLAUDE_BG_ISOLATION
+    delete env.CLAUDE_BG_BACKEND
+    delete env.CLAUDE_CODE_SESSION_NAME
+  }
   if (!scrub) return env
   for (const k of GHA_SUBPROCESS_SCRUB) {
     delete env[k]
