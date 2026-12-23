@@ -51,10 +51,9 @@ function extractStackFrameNames(
     const frame = trimmed.slice(3)
     const paren = frame.indexOf(' (')
     if (topFrame === undefined) {
-      const location = (
-        paren !== -1 ? frame.slice(paren + 2, -1) : frame
-      ).match(/([^/\\]+:\d+:\d+)\)?$/)
-      if (location) topFrame = location[1]
+      const location = paren !== -1 ? frame.slice(paren + 2, -1) : frame
+      const match = location.match(/([^/\\]+:\d+:\d+)\)?$/)
+      if (match) topFrame = match[1]
     }
     let name = paren !== -1 ? frame.slice(0, paren) : frame
     name = name.replace(/^async\s+/, '').replace(/^new\s+/, '')
