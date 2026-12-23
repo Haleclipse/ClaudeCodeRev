@@ -649,6 +649,11 @@ export function updateSettingsForSource(
   }
 
   try {
+    getSettingsWithErrors()
+  } catch (error) {
+    logError(error)
+  }
+  try {
     settingsChanged.emit(source)
   } catch (error) {
     for (const e of error instanceof AggregateError ? error.errors : [error])
