@@ -215,7 +215,8 @@ export async function trackDatadogEvent(
     }
 
     // Normalize model names for cardinality reduction (external users only)
-    if (process.env.USER_TYPE !== 'ant' && typeof allData.model === 'string') {
+    const isExternalUser = process.env.USER_TYPE !== 'ant'
+    if (isExternalUser && typeof allData.model === 'string') {
       // Events for models other than Claude models are not sent
       if (!allData.model.toLowerCase().includes('claude')) return
       const shortName = getCanonicalName(allData.model.replace(/\[1m]$/i, ''))

@@ -61,9 +61,11 @@ export function createHeadlessMcpConnector(opts: {
   async function connect(): Promise<void> {
     // Either connect both groups side by side, or claude.ai after the
     // --mcp-config servers
-    if (
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_mcp_concurrent_connect', false)
-    ) {
+    const concurrent = getFeatureValue_CACHED_MAY_BE_STALE(
+      'tengu_mcp_concurrent_connect',
+      false,
+    )
+    if (concurrent) {
       await Promise.all([
         awaitMcpConnect(
           mcpNonBlocking,

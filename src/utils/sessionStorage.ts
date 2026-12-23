@@ -4247,12 +4247,11 @@ export async function loadTranscriptFile(
     const parentUuids = new Set<UUID>()
     // With the prune gate on, also collect the UUIDs that have user/assistant
     // children (these are mid-conversation nodes, not dead ends)
-    const hasUserAssistantChild = getFeatureValue_CACHED_MAY_BE_STALE(
+    const pruneEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
       'tengu_pebble_leaf_prune',
       false,
     )
-      ? new Set<UUID>()
-      : null
+    const hasUserAssistantChild = pruneEnabled ? new Set<UUID>() : null
     for (const msg of messages.values()) {
       if (msg.parentUuid !== null) {
         parentUuids.add(msg.parentUuid)

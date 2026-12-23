@@ -323,7 +323,8 @@ export function FullscreenLayout({
   // A search overlay (history search, quick open, global search) renders in
   // the bottom slot; let it take more than half the screen so a short
   // terminal doesn't cut it off.
-  const maxHeight = useIsSearchOverlayActive()
+  const isSearchOverlayActive = useIsSearchOverlayActive()
+  const maxHeight = isSearchOverlayActive
     ? terminalRows - MODAL_TRANSCRIPT_PEEK
     : '50%'
   // Scroll-derived chrome state lives HERE, not in REPL. StickyTracker
