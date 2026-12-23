@@ -8,18 +8,35 @@ function getTranspiler(): Bun.Transpiler {
 }
 
 export function transpileReplCode(code: string): string {
-  const transpiled = getTranspiler().transformSync(code)
-  assertNoModuleLoading(transpiled)
+  const replTranspiler = getTranspiler()
+  const transpiled = replTranspiler.transformSync(code)
+  assertNoModuleLoading(replTranspiler, code)
   return transpiled
 }
 
-const MODULE_LOADING_RE = /\b(import|require)\s*\(/
+// Import kinds reported by scanImports that load a module, mapped to the name
+// used in the error message
+const MODULE_LOADING_KINDS: Record<string, string> = {
+  'import-statement': 'import',
+  'dynamic-import': 'import',
+  'require-call': 'require',
+}
 
-function assertNoModuleLoading(code: string): void {
-  const match = MODULE_LOADING_RE.exec(code)
-  if (match) {
+function assertNoModuleLoading(
+  replTranspiler: Bun.Transpiler,
+  code: string,
+): void {
+  let imports: ReturnType<Bun.Transpiler['scanImports']>
+  try {
+    imports = replTranspiler.scanImports(code.replace(/^#!.*\n?/, ''))
+  } catch {
+    return
+  }
+  for (const { kind } of imports) {
+    const name = MODULE_LOADING_KINDS[kind]
+    if (!name) continue
     throw new Error(
-      `Module loading (${match[1]}) is not available in REPL — the vm context is sealed. ` +
+      `Module loading (${name}) is not available in REPL — the vm context is sealed. ` +
         "Use the tool globals instead: await Read({file_path: '...'}), await Glob({pattern: '...'}), the registered shell tool, etc.",
     )
   }
