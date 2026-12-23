@@ -180,11 +180,10 @@ export class ApiConnectionStatus {
         failure => now - failure.at < FAILURE_WINDOW_MS,
       )
       this.recentFailureCodes.push({ code: details.code, at: now })
-      if (
-        this.recentFailureCodes.filter(failure =>
-          CONNECTION_ERROR_CODES.has(failure.code),
-        ).length >= OFFLINE_FAILURE_COUNT
-      ) {
+      const networkFailureCount = this.recentFailureCodes.filter(failure =>
+        CONNECTION_ERROR_CODES.has(failure.code),
+      ).length
+      if (networkFailureCount >= OFFLINE_FAILURE_COUNT) {
         return 'offline'
       }
       return { kind: 'connection', detail: details.message }
