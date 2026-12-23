@@ -51,6 +51,7 @@ import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { shouldUseGlobalCacheScope } from '../utils/betas.js'
 import { isForkSubagentEnabled } from '../tools/AgentTool/forkSubagent.js'
+import { logForDebugging } from '../utils/debug.js'
 import {
   systemPromptSection,
   resolveSystemPromptSections,
@@ -118,6 +119,12 @@ const CLAUDE_4_5_OR_4_6_MODEL_IDS = {
 // processUserInputBase).
 export const THINKING_REMINDER =
   '<system-reminder>Respond with just the action or changes and without a thinking block, unless this is a redesign or requires fresh reasoning.</system-reminder>'
+
+const VERIFY_WORKFLOW_PROMPT = `Work step by step:
+
+1. Reproduce the issue and observe the actual symptom before editing (hit the URL, read the rendered page, inspect the built file).
+2. Edit the source to resolve the issue.
+3. Re-observe the symptom to verify the fix. Rebuild, reload, or regenerate as needed. Don't stop until the symptom is gone.`
 
 /**
  * Thinking-frequency reminders: on when the model's canonical name contains
@@ -437,6 +444,21 @@ export function isSimpleSystemPrompt(): boolean {
   )
 }
 
+// Whether to add the reproduce-then-verify section: CLAUDE_CODE_VERIFY_PROMPT
+// or the tengu_sparrow_ledger flag
+function isVerifyPromptEnabled(): boolean {
+  const fromEnv = isEnvTruthy(process.env.CLAUDE_CODE_VERIFY_PROMPT)
+  const enabled =
+    fromEnv ||
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_sparrow_ledger', false)
+  if (enabled) {
+    logForDebugging(
+      `verify_prompt_arm_active source=${fromEnv ? 'env' : 'growthbook'}`,
+    )
+  }
+  return enabled
+}
+
 export async function getSystemPrompt(
   tools: Tools,
   model: string,
@@ -521,6 +543,9 @@ export async function getSystemPrompt(
       ? [systemPromptSection('brief', () => getBriefSection())]
       : []),
     systemPromptSection('focus_mode', () => getFocusModeSection()),
+    systemPromptSection('reproduce_verify_workflow', () =>
+      isVerifyPromptEnabled() ? VERIFY_WORKFLOW_PROMPT : null,
+    ),
   ]
 
   const resolvedDynamicSections =
