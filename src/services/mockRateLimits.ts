@@ -897,3 +897,35 @@ export function checkMockFastModeRateLimit(
 
   return headersToSend
 }
+
+// Mock Pro plan trial: "not-started", "expired", or a number of days left.
+// Nothing writes it in this build.
+let mockProTrial = null as string | null
+
+export type MockProTrialState = { endsAt: string | null }
+
+export function getMockProTrialState(): MockProTrialState | null {
+  if (process.env.USER_TYPE !== 'ant') {
+    return null
+  }
+  const value = mockProTrial
+  const msPerDay = 24 * 60 * 60 * 1000
+  switch (value) {
+    case 'not-started':
+      return { endsAt: null }
+    case 'expired':
+      return { endsAt: new Date(Date.now() - msPerDay).toISOString() }
+    default: {
+      const days = Number(value)
+      return Number.isFinite(days) && days > 0
+        ? { endsAt: new Date(Date.now() + days * msPerDay).toISOString() }
+        : null
+    }
+  }
+}
+
+export function setMockProTrialState(_state: MockProTrialState): void {
+  if (process.env.USER_TYPE !== 'ant') {
+    return
+  }
+}
