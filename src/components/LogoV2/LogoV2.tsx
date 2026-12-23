@@ -24,6 +24,7 @@ import {
   createGuestPassesFeed,
 } from './feedConfigs.js'
 import { getGlobalConfig, saveGlobalConfig } from 'src/utils/config.js'
+import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import { resolveThemeSetting } from 'src/utils/systemTheme.js'
 import { getInitialSettings } from 'src/utils/settings/settings.js'
 import {
@@ -39,6 +40,7 @@ import {
 } from '../../projectOnboardingState.js'
 import { CondensedLogo } from './CondensedLogo.js'
 import { ModelPinNotice } from './ModelPinNotice.js'
+import { formatTrialBadge, getProTrialState } from '../../services/proTrial.js'
 import { OffscreenFreeze } from '../OffscreenFreeze.js'
 import { checkForReleaseNotesSync } from '../../utils/releaseNotes.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
@@ -194,6 +196,22 @@ export function LogoV2(): React.ReactNode {
     LEFT_PANEL_MAX_WIDTH - 20,
   )
 
+  // The Pro trial badge, shown below the cwd line
+  let trialBadge: React.ReactNode = null
+  {
+    const trialState = getProTrialState()
+    const label = formatTrialBadge(trialState)
+    if (label) {
+      trialBadge = (
+        <Text
+          color={trialState.status === 'expired' ? 'suggestion' : 'warning'}
+        >
+          {label}
+        </Text>
+      )
+    }
+  }
+
   // Show condensed logo if no new changelog and not showing onboarding and not forcing full logo
   if (
     !hasReleaseNotes &&
@@ -256,7 +274,9 @@ export function LogoV2(): React.ReactNode {
   // Calculate layout and display values
   const layoutMode = getLayoutMode(columns)
 
-  const userTheme = resolveThemeSetting(getGlobalConfig().theme)
+  const userTheme = resolveThemeSetting(
+    getConfigSetting('theme', 'dark').value,
+  )
   const borderTitle = ` ${color('claude', userTheme)('Claude Code')} ${color('inactive', userTheme)(`v${version}`)} `
   const compactBorderTitle = color('claude', userTheme)(' Claude Code ')
 
@@ -279,6 +299,10 @@ export function LogoV2(): React.ReactNode {
         separator.length
       : columns - layoutWidth
     const truncatedCwd = truncatePath(cwd, Math.max(cwdAvailableWidth, 10))
+    // Either part may be missing (the cwd can be hidden)
+    const agentAndCwd = [agentName && `@${agentName}`, truncatedCwd]
+      .filter(Boolean)
+      .join(' · ')
     // OffscreenFreeze: logo is the first thing to enter scrollback; useMainLoopModelSetting()
     // subscribes to model changes and getLogoDisplayData() reads cwd/subscription —
     // any change while in scrollback forces a full reset.
@@ -306,9 +330,8 @@ export function LogoV2(): React.ReactNode {
             </Box>
             <Text dimColor>{modelDisplayName}</Text>
             <Text dimColor>{billingType}</Text>
-            <Text dimColor>
-              {agentName ? `@${agentName} · ${truncatedCwd}` : truncatedCwd}
-            </Text>
+            {agentAndCwd && <Text dimColor>{agentAndCwd}</Text>}
+            {trialBadge}
           </Box>
         </OffscreenFreeze>
         {ChannelsNoticeModule && <ChannelsNoticeModule.ChannelsNotice />}
@@ -342,7 +365,9 @@ export function LogoV2(): React.ReactNode {
       cwdSeparator.length
     : LEFT_PANEL_MAX_WIDTH
   const truncatedCwd = truncatePath(cwd, Math.max(cwdAvailableWidth, 10))
-  const cwdLine = agentName ? `@${agentName} · ${truncatedCwd}` : truncatedCwd
+  const agentLabel = agentName && `@${agentName}`
+  // Either part may be missing (the cwd can be hidden)
+  const cwdLine = [agentLabel, truncatedCwd].filter(Boolean).join(' · ')
   const optimalLeftWidth = calculateOptimalLeftWidth(
     welcomeMessage,
     cwdLine,
@@ -404,7 +429,8 @@ export function LogoV2(): React.ReactNode {
 
               <Box flexDirection="column" alignItems="center">
                 <Text dimColor>{modelLine}</Text>
-                <Text dimColor>{cwdLine}</Text>
+                {cwdLine && <Text dimColor>{cwdLine}</Text>}
+                {trialBadge}
               </Box>
             </Box>
 

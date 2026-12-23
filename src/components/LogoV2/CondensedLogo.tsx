@@ -4,6 +4,7 @@ import { useMainLoopModelSetting } from '../../hooks/useMainLoopModel.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
+import { formatTrialBadge, getProTrialState } from '../../services/proTrial.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { getEffortSuffix } from '../../utils/effort.js'
 import { truncate } from '../../utils/format.js'
@@ -99,11 +100,33 @@ export function CondensedLogo(): ReactNode {
   )
 
   const effortSuffix = getEffortSuffix(model, effortValue)
+
+  // The Pro trial badge follows the billing text, which gives up its width
+  let trialBadge: ReactNode = null
+  let trialBadgeWidth = 0
+  {
+    const trialState = getProTrialState()
+    const label = formatTrialBadge(trialState)
+    if (label) {
+      trialBadgeWidth = stringWidth(` · ${label}`)
+      trialBadge = (
+        <Text>
+          <Text dimColor> · </Text>
+          <Text
+            color={trialState.status === 'expired' ? 'suggestion' : 'warning'}
+          >
+            {label}
+          </Text>
+        </Text>
+      )
+    }
+  }
+
   const { shouldSplit, truncatedModel, truncatedBilling } =
     formatModelAndBilling(
       modelDisplayName + effortSuffix,
       billingType,
-      textWidth,
+      textWidth - trialBadgeWidth,
     )
 
   // Truncate path, accounting for agent name if present
@@ -113,6 +136,9 @@ export function CondensedLogo(): ReactNode {
     ? textWidth - atPrefix.length - stringWidth(agentName) - separator.length
     : textWidth
   const truncatedCwd = truncatePath(cwd, Math.max(cwdAvailableWidth, 10))
+  const agentLabel = agentName && `${atPrefix}${agentName}`
+  // Either part may be missing (the cwd can be hidden)
+  const agentAndCwd = [agentLabel, truncatedCwd].filter(Boolean).join(separator)
 
   // OffscreenFreeze: the logo sits at the top of the message list and is the
   // first thing to enter scrollback. useMainLoopModelSetting() subscribes to
@@ -133,16 +159,20 @@ export function CondensedLogo(): ReactNode {
             {shouldSplit ? (
               <>
                 <Text dimColor>{truncatedModel}</Text>
-                <Text dimColor>{truncatedBilling}</Text>
+                <Text>
+                  <Text dimColor>{truncatedBilling}</Text>
+                  {trialBadge}
+                </Text>
               </>
             ) : (
-              <Text dimColor>
-                {truncatedModel} · {truncatedBilling}
+              <Text>
+                <Text dimColor>
+                  {truncatedModel} · {truncatedBilling}
+                </Text>
+                {trialBadge}
               </Text>
             )}
-            <Text dimColor>
-              {agentName ? `@${agentName} · ${truncatedCwd}` : truncatedCwd}
-            </Text>
+            {agentAndCwd && <Text dimColor>{agentAndCwd}</Text>}
             {!showOpus47Upsell && showGuestPassesUpsell && (
               <GuestPassesUpsell />
             )}
