@@ -19,7 +19,7 @@ import type { InputEvent } from '../ink/events/input-event.js'
 import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import type { WheelEvent } from '../ink/events/wheel-event.js'
 import { getFocusManager } from '../ink/focus.js'
-// KeybindingDispatcher intentionally uses useInput to intercept all keystrokes before
+// ChordInterceptor intentionally uses useInput to intercept all keystrokes before
 // other handlers process them - this is required for chord sequence support
 // eslint-disable-next-line custom-rules/prefer-use-keybindings
 import { Box, type Key, useInput } from '../ink.js'
@@ -146,7 +146,7 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
   >(null)
   const chordTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  // Handler registry for action callbacks (used by KeybindingDispatcher to invoke handlers)
+  // Handler registry for action callbacks (used by ChordInterceptor to invoke handlers)
   const handlerRegistryRef = useRef(
     new Map<
       string,
@@ -251,7 +251,7 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
       preDispatchRef={preDispatchRef}
     >
       {isDomKeybindingDispatchEnabled() ? (
-        <KeybindingDispatcher
+        <ChordInterceptor
           bindings={bindings}
           pendingChordRef={pendingChordRef}
           setPendingChord={setPendingChord}
@@ -260,10 +260,10 @@ export function KeybindingSetup({ children }: Props): React.ReactNode {
           preDispatchRef={preDispatchRef}
         >
           {children}
-        </KeybindingDispatcher>
+        </ChordInterceptor>
       ) : (
         <>
-          <KeybindingDispatcher
+          <ChordInterceptor
             bindings={bindings}
             pendingChordRef={pendingChordRef}
             setPendingChord={setPendingChord}
@@ -297,7 +297,7 @@ type HandlerRegistration = {
   singleKey?: boolean
 }
 
-function KeybindingDispatcher({
+export function ChordInterceptor({
   bindings,
   pendingChordRef,
   setPendingChord,

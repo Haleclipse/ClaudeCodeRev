@@ -67,7 +67,7 @@ type KeybindingContextValue = {
   /** Register a handler for an action (used by useKeybinding) */
   registerHandler: (registration: HandlerRegistration) => () => void
 
-  /** Invoke all handlers for an action (used by KeybindingDispatcher) */
+  /** Invoke all handlers for an action (used by ChordInterceptor) */
   invokeAction: (action: string) => boolean
 
   /** Register a handler that runs before keybinding resolution (used by usePreDispatch) */
@@ -86,7 +86,7 @@ type ProviderProps = {
   activeContexts: Set<KeybindingContextName>
   registerActiveContext: (context: KeybindingContextName) => void
   unregisterActiveContext: (context: KeybindingContextName) => void
-  /** Ref to handler registry (used by KeybindingDispatcher) */
+  /** Ref to handler registry (used by ChordInterceptor) */
   handlerRegistryRef: RefObject<Map<string, Set<HandlerRegistration>>>
   /** Ref to the handlers that run before keybinding resolution */
   preDispatchRef: RefObject<Set<PreDispatchHandler>>

@@ -14,7 +14,7 @@ type Options = {
   isActive?: boolean
 }
 
-// Given to useInput while KeybindingDispatcher handles the keys on DOM events
+// Given to useInput while ChordInterceptor handles the keys on DOM events
 const ignoreInput = () => {}
 
 /**
@@ -44,7 +44,7 @@ export function useKeybinding(
   const { context = 'Global', isActive = true } = options
   const keybindingContext = useOptionalKeybindingContext()
 
-  // Register handler with the context for KeybindingDispatcher to invoke
+  // Register handler with the context for ChordInterceptor to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
     return keybindingContext.registerHandler({
@@ -138,7 +138,7 @@ export function useKeybindings(
   const { context = 'Global', isActive = true } = options
   const keybindingContext = useOptionalKeybindingContext()
 
-  // Register all handlers with the context for KeybindingDispatcher to invoke
+  // Register all handlers with the context for ChordInterceptor to invoke
   useEffect(() => {
     if (!keybindingContext || !isActive) return
 
