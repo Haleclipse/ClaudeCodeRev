@@ -46,6 +46,7 @@ import {
 import type { AttributionSnapshotMessage } from '../types/logs.js'
 import {
   type ContentReplacementEntry,
+  type ForkContextRefEntry,
   type ContextCollapseCommitEntry,
   type ContextCollapseSnapshotEntry,
   type Entry,
@@ -202,6 +203,7 @@ export const ENTRY_APPEND_POLICY: Record<string, AppendEntryPolicy> = {
   'marble-origami-commit': 'always',
   'marble-origami-snapshot': 'always',
   'content-replacement': 'route-by-agent',
+  'fork-context-ref': 'route-by-agent',
 }
 
 /**
@@ -1413,7 +1415,9 @@ class Project {
       }
       case 'route-by-agent': {
         const targetFile =
-          entry.type === 'content-replacement' && entry.agentId
+          (entry.type === 'content-replacement' ||
+            entry.type === 'fork-context-ref') &&
+          entry.agentId
             ? getAgentTranscriptPath(entry.agentId)
             : sessionFile
         void this.enqueueWrite(targetFile, entry)
@@ -1467,7 +1471,8 @@ class Project {
               await this.persistToRemote(sessionId, entry)
             }
           } else if (this.internalEventWriter && isTranscriptMessage(entry)) {
-            await this.persistToRemote(sessionId, entry)
+            // Sidechain uploads are not awaited
+            void this.persistToRemote(sessionId, entry)
           }
         }
         return
@@ -1676,6 +1681,56 @@ export async function recordSidechainTranscript(
     agentId,
     startingParentUuid,
   )
+}
+
+/**
+ * Record that a fork's context is a prefix of the parent transcript, in place
+ * of a copy of it.
+ */
+export async function recordForkContextRef(
+  ref: Omit<ForkContextRefEntry, 'type'>,
+) {
+  await getProject().appendEntry({ type: 'fork-context-ref', ...ref })
+}
+
+const FORK_CONTEXT_PREFIX_CACHE_MAX = 4
+// By parentLastUuid, least recently used first
+const forkContextPrefixCache = new Map<UUID, Message[]>()
+
+/**
+ * The parent messages a fork-context-ref stands for, read from the parent
+ * transcript. Empty when the referenced message is not found.
+ */
+export async function loadForkContextPrefix(
+  ref: ForkContextRefEntry,
+): Promise<Message[]> {
+  const cached = forkContextPrefixCache.get(ref.parentLastUuid)
+  if (cached) {
+    forkContextPrefixCache.delete(ref.parentLastUuid)
+    forkContextPrefixCache.set(ref.parentLastUuid, cached)
+    return cached
+  }
+
+  const parentFile = getTranscriptPathForSession(ref.parentSessionId)
+  const { messages } = await loadTranscriptFile(parentFile)
+  const leaf = messages.get(ref.parentLastUuid)
+  if (!leaf) {
+    logForDebugging(
+      `[fork-context-ref] parent uuid ${ref.parentLastUuid} not found in ${parentFile}; returning empty prefix`,
+      { level: 'warn' },
+    )
+    return []
+  }
+
+  const prefix = buildConversationChain(messages, leaf)
+    .filter(m => !m.isSidechain)
+    .map(({ isSidechain, parentUuid, ...message }) => message)
+  if (forkContextPrefixCache.size >= FORK_CONTEXT_PREFIX_CACHE_MAX) {
+    const oldest = forkContextPrefixCache.keys().next().value
+    if (oldest !== undefined) forkContextPrefixCache.delete(oldest)
+  }
+  forkContextPrefixCache.set(ref.parentLastUuid, prefix)
+  return prefix
 }
 
 export async function recordQueueOperation(queueOp: QueueOperationMessage) {
@@ -4028,6 +4083,7 @@ export async function loadTranscriptFile(
   attributionSnapshots: Map<UUID, AttributionSnapshotMessage>
   contentReplacements: Map<UUID, ContentReplacementRecord[]>
   agentContentReplacements: Map<AgentId, ContentReplacementRecord[]>
+  forkContextRefs: Map<AgentId, ForkContextRefEntry>
   contextCollapseCommits: ContextCollapseCommitEntry[]
   contextCollapseSnapshot: ContextCollapseSnapshotEntry | undefined
   leafUuids: Set<UUID>
@@ -4052,6 +4108,7 @@ export async function loadTranscriptFile(
     AgentId,
     ContentReplacementRecord[]
   >()
+  const forkContextRefs = new Map<AgentId, ForkContextRefEntry>()
   // Array, not Map — commit order matters (nested collapses).
   const contextCollapseCommits: ContextCollapseCommitEntry[] = []
   // Last-wins — later entries supersede.
@@ -4141,6 +4198,8 @@ export async function loadTranscriptFile(
         contentReplacements.set(entry.sessionId, existing)
         existing.push(...entry.replacements)
       }
+    } else if (entry.type === 'fork-context-ref') {
+      forkContextRefs.set(entry.agentId, entry)
     } else if (entry.type === 'marble-origami-commit') {
       contextCollapseCommits.push(entry)
     } else if (entry.type === 'marble-origami-snapshot') {
@@ -4371,6 +4430,7 @@ export async function loadTranscriptFile(
       attributionSnapshots,
       contentReplacements,
       agentContentReplacements,
+      forkContextRefs,
       contextCollapseCommits,
       contextCollapseSnapshot,
       leafUuids,
@@ -4819,7 +4879,7 @@ export async function getAgentTranscript(agentId: AgentId): Promise<{
   const agentFile = getAgentTranscriptPath(agentId)
 
   try {
-    const { messages, agentContentReplacements } =
+    const { messages, agentContentReplacements, forkContextRefs } =
       await loadTranscriptFile(agentFile)
 
     // Find messages with matching agentId
@@ -4845,14 +4905,20 @@ export async function getAgentTranscript(agentId: AgentId): Promise<{
     // Build the conversation chain
     const transcript = buildConversationChain(messages, leafMessage)
 
-    // Filter to only include messages with this agentId
-    const agentTranscript = transcript.filter(msg => msg.agentId === agentId)
+    // Filter to only include messages with this agentId, as Message[]
+    const agentTranscript = transcript
+      .filter(msg => msg.agentId === agentId)
+      .map(({ isSidechain, parentUuid, ...msg }) => msg)
 
+    // A fork recorded its parent context as a reference; put it back in front
+    const forkContextRef = forkContextRefs.get(agentId)
     return {
-      // Convert TranscriptMessage[] to Message[]
-      messages: agentTranscript.map(
-        ({ isSidechain, parentUuid, ...msg }) => msg,
-      ),
+      messages:
+        forkContextRef === undefined
+          ? agentTranscript
+          : (await loadForkContextPrefix(forkContextRef)).concat(
+              agentTranscript,
+            ),
       contentReplacements: agentContentReplacements.get(agentId) ?? [],
     }
   } catch {

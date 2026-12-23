@@ -71,6 +71,7 @@ import { getAgentModel } from '../../utils/model/agent.js'
 import type { ModelAlias } from '../../utils/model/aliases.js'
 import {
   clearAgentTranscriptSubdir,
+  recordForkContextRef,
   recordSidechainTranscript,
   setAgentTranscriptSubdir,
   writeAgentMetadata,
@@ -284,6 +285,7 @@ export async function* runAgent({
   transcriptSubdir,
   onQueryProgress,
   isTeammate = false,
+  resumePersistedCount,
 }: {
   agentDefinition: AgentDefinition
   promptMessages: Message[]
@@ -347,6 +349,9 @@ export async function* runAgent({
   /** In-process teammates keep the todo/task tools that tengu_shale_finch
    * strips from other subagents. */
   isTeammate?: boolean
+  /** On resume, the number of leading messages already in the transcript; only
+   * the ones after them are recorded. */
+  resumePersistedCount?: number
 }): AsyncGenerator<Message, void> {
   // Track subagent usage for feature discovery
 
@@ -799,7 +804,38 @@ export async function* runAgent({
   // Record initial messages before the query loop starts, plus the agentType
   // so resume can route correctly when subagent_type is omitted. Both writes
   // are fire-and-forget — persistence failure shouldn't block the agent.
-  void recordSidechainTranscript(initialMessages, agentId).catch(_err =>
+  // A resumed agent only records what follows the history already on disk. A
+  // fork of the main thread's messages records a reference to them instead of
+  // a copy.
+  let messagesToRecord = initialMessages
+  let recordAfterUuid: UUID | null = null
+  if (resumePersistedCount !== undefined) {
+    messagesToRecord = initialMessages.slice(resumePersistedCount)
+    recordAfterUuid = (initialMessages[resumePersistedCount - 1]?.uuid ??
+      null) as UUID | null
+  } else if (
+    forkContextMessages !== undefined &&
+    forkContextMessages === toolUseContext.messages &&
+    toolUseContext.agentId === undefined
+  ) {
+    const parentLastUuid = contextMessages.at(-1)?.uuid as UUID | undefined
+    if (parentLastUuid !== undefined) {
+      messagesToRecord = initialMessages.slice(contextMessages.length)
+      void recordForkContextRef({
+        agentId,
+        parentSessionId: getSessionId() as UUID,
+        parentLastUuid,
+        contextLength: contextMessages.length,
+      }).catch(_err =>
+        logForDebugging(`Failed to record fork-context-ref: ${_err}`),
+      )
+    }
+  }
+  void recordSidechainTranscript(
+    messagesToRecord,
+    agentId,
+    recordAfterUuid,
+  ).catch(_err =>
     logForDebugging(`Failed to record sidechain transcript: ${_err}`),
   )
   void writeAgentMetadata(agentId, {
@@ -809,7 +845,8 @@ export async function* runAgent({
   }).catch(_err => logForDebugging(`Failed to write agent metadata: ${_err}`))
 
   // Track the last recorded message UUID for parent chain continuity
-  let lastRecordedUuid: UUID | null = initialMessages.at(-1)?.uuid ?? null
+  let lastRecordedUuid: UUID | null =
+    (messagesToRecord.at(-1)?.uuid as UUID | undefined) ?? recordAfterUuid
   // Whether SubagentStop hooks already ran inside the query (or the query
   // finished normally); if not, finally runs them once.
   let subagentStopHandled = false

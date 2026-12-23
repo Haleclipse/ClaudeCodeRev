@@ -184,6 +184,19 @@ export type ContentReplacementEntry = {
   replacements: ContentReplacementRecord[]
 }
 
+/**
+ * Stands for the parent messages a forked subagent started from: the parent
+ * transcript's chain ending at parentLastUuid. Written to the subagent's
+ * transcript instead of a copy.
+ */
+export type ForkContextRefEntry = {
+  type: 'fork-context-ref'
+  agentId: AgentId
+  parentSessionId: UUID
+  parentLastUuid: UUID
+  contextLength: number
+}
+
 export type FileHistorySnapshotMessage = {
   type: 'file-history-snapshot'
   messageId: UUID
@@ -313,6 +326,7 @@ export type Entry =
   | PermissionModeEntry
   | WorktreeStateEntry
   | ContentReplacementEntry
+  | ForkContextRefEntry
   | ContextCollapseCommitEntry
   | ContextCollapseSnapshotEntry
 
