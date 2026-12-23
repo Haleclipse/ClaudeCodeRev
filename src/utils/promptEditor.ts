@@ -92,12 +92,14 @@ export function editFileInEditor(filePath: string): EditorResult {
       (result.status !== null && result.status !== 0)
     ) {
       const editorName = toIDEDisplayName(editor)
-      const reason = result.error
-        ? result.error.message
-        : result.signal
-          ? `terminated by signal ${result.signal}`
-          : `exited with code ${result.status}`
-      return { content: null, error: `${editorName} ${reason}` }
+      return {
+        content: null,
+        error: result.error
+          ? `Couldn't open ${editorName} — ${result.error.message}`
+          : result.signal
+            ? `${editorName} closed unexpectedly (${result.signal})`
+            : `${editorName} quit unexpectedly (exit code ${result.status})`,
+      }
     }
 
     // Read the edited content
