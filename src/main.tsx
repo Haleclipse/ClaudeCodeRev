@@ -265,7 +265,10 @@ import {
 import { refreshExampleCommands } from './utils/exampleCommands.js'
 import { findClosestCommand } from './utils/findClosestCommand.js'
 import type { FpsMetrics } from './utils/fpsTracker.js'
-import { getNoFlickerEnvSetting } from './utils/fullscreen.js'
+import {
+  getFullscreenEntryPath,
+  getNoFlickerEnvSetting,
+} from './utils/fullscreen.js'
 import { getWorktreePaths } from './utils/getWorktreePaths.js'
 import { resetGitFileWatcher } from './utils/git/gitFilesystem.js'
 import {
@@ -367,7 +370,11 @@ import {
   updateSessionName,
 } from 'src/utils/concurrentSessions.js'
 import { getCwd } from 'src/utils/cwd.js'
-import { logForDebugging, setHasFormattedOutput } from 'src/utils/debug.js'
+import {
+  isDebugToStdErr,
+  logForDebugging,
+  setHasFormattedOutput,
+} from 'src/utils/debug.js'
 import {
   errorMessage,
   getErrnoCode,
@@ -3571,7 +3578,6 @@ async function run(): Promise<CommanderCommand> {
         hasStdin: Boolean(inputPrompt),
         verbose,
         debug,
-        debugToStderr,
         print: print ?? false,
         outputFormat: outputFormat ?? 'text',
         inputFormat: inputFormat ?? 'text',
@@ -6477,7 +6483,6 @@ async function logTenguInit({
   hasStdin,
   verbose,
   debug,
-  debugToStderr,
   print,
   outputFormat,
   inputFormat,
@@ -6500,7 +6505,6 @@ async function logTenguInit({
   hasStdin: boolean
   verbose: boolean
   debug: boolean
-  debugToStderr: boolean
   print: boolean
   outputFormat: string
   inputFormat: string
@@ -6528,7 +6532,7 @@ async function logTenguInit({
       hasStdin,
       verbose,
       debug,
-      debugToStderr,
+      debugToStderr: isDebugToStdErr(),
       print,
       outputFormat:
         outputFormat as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -6568,6 +6572,8 @@ async function logTenguInit({
         noFlickerEnvVar:
           noFlickerEnvVar as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       }),
+      rendererEntryPath:
+        getFullscreenEntryPath() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       is_simple: isBareMode() || undefined,
       is_coordinator:
         feature('COORDINATOR_MODE') &&
