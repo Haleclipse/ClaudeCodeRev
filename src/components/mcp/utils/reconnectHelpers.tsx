@@ -33,7 +33,7 @@ export function handleReconnectResult(
     case 'needs-auth':
       return {
         message: opts?.hasHeadersHelper
-          ? `${serverName} requires authentication. Check that the headersHelper script returns valid credentials, then use the 'Reconnect' option.`
+          ? `${serverName} requires authentication. Use 'Authenticate' if the upstream server uses OAuth, or check the headersHelper script and use 'Reconnect'.`
           : `${serverName} requires authentication. Use the 'Authenticate' option.`,
         success: false,
       }

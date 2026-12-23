@@ -724,7 +724,7 @@ export function MCPRemoteServerMenu({
         value: 'claudeai-auth',
       })
     }
-  } else if (!server.config.headersHelper) {
+  } else {
     if (isEffectivelyAuthenticated) {
       menuOptions.push({
         label: 'Re-authenticate',
@@ -773,25 +773,21 @@ export function MCPRemoteServerMenu({
         title={`${capitalizedServerName} MCP Server`}
         onCancel={onCancel}
         hideBorder={borderless}
-        inputGuide={exitState =>
-          exitState.pending ? (
-            <Text>Press {exitState.keyName} again to exit</Text>
-          ) : (
-            <Byline>
-              <KeyboardShortcutHint
-                chord={['up', 'down']}
-                format={{ arrowSep: '' }}
-                action="navigate"
-              />
-              <KeyboardShortcutHint chord="enter" action="select" />
-              <ConfigurableShortcutHint
-                action="confirm:no"
-                context="Confirmation"
-                fallback="Esc"
-                description="back"
-              />
-            </Byline>
-          )
+        inputGuide={
+          <Byline>
+            <KeyboardShortcutHint
+              chord={['up', 'down']}
+              format={{ arrowSep: '' }}
+              action="navigate"
+            />
+            <KeyboardShortcutHint chord="enter" action="select" />
+            <ConfigurableShortcutHint
+              action="confirm:no"
+              context="Confirmation"
+              fallback="Esc"
+              description="back"
+            />
+          </Byline>
         }
       >
         <Box flexDirection="column" gap={0}>
