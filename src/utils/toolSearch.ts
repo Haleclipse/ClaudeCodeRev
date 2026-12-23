@@ -279,7 +279,7 @@ export function isToolSearchEnabledOptimistic(): boolean {
   // tool_reference is a beta content type that third-party API gateways
   // (ANTHROPIC_BASE_URL proxies) typically don't support. When the provider
   // is 'firstParty' but the base URL points elsewhere, the proxy will reject
-  // tool_reference blocks with a 400. Vertex/Bedrock/Foundry are unaffected —
+  // tool_reference blocks with a 400. Bedrock/Foundry are unaffected —
   // they have their own endpoints and beta headers.
   // https://github.com/anthropics/claude-code/issues/30912
   //
@@ -302,6 +302,16 @@ export function isToolSearchEnabledOptimistic(): boolean {
       loggedOptimistic = true
       logForDebugging(
         `[ToolSearch:optimistic] disabled: ANTHROPIC_BASE_URL=${process.env.ANTHROPIC_BASE_URL} is not a first-party Anthropic host. Set ENABLE_TOOL_SEARCH=true (or auto / auto:N) if your proxy forwards tool_reference blocks.`,
+      )
+    }
+    return false
+  }
+
+  if (!process.env.ENABLE_TOOL_SEARCH && getAPIProvider() === 'vertex') {
+    if (!loggedOptimistic) {
+      loggedOptimistic = true
+      logForDebugging(
+        '[ToolSearch:optimistic] disabled: Vertex AI does not accept the tool-search beta header. Set ENABLE_TOOL_SEARCH=true to override.',
       )
     }
     return false
