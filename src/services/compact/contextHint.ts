@@ -2,7 +2,15 @@ import {
   getThinkingClearLatched,
   setThinkingClearLatched,
 } from 'src/bootstrap/state.js'
+import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { logForDebugging } from 'src/utils/debug.js'
+import {
+  isPersistError,
+  PERSISTED_OUTPUT_CLOSING_TAG,
+  PERSISTED_OUTPUT_TAG,
+  persistToolResult,
+} from '../../utils/toolResultStorage.js'
+import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { QuerySource } from '../../constants/querySource.js'
 import type { AssistantMessage, UserMessage } from '../../types/message.js'
 import {
@@ -20,18 +28,21 @@ import {
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import {
   applyKeepRecentMicrocompact,
-  collectCompactableToolIds,
+  KEEP_RECENT_MC_MIN_TOKENS_SAVED,
+  planKeepRecentClear,
   resetMicrocompactState,
 } from './microCompact.js'
 
 const HINT_KEEP_RECENT = 5
 const EMPTY_CLEARED_IDS = new Set<string>()
+const EMPTY_CLEARED_CONTENT = new Map<string, string>()
 
 type APIMessages = (UserMessage | AssistantMessage)[]
 
 export type HintEditsResult = {
   messages: APIMessages
   clearedIds: Set<string>
+  clearedContent: Map<string, string>
   applied: {
     thinkingCleared: boolean
     mcApplied: boolean
@@ -44,13 +55,24 @@ export type HintEditsResult = {
 export type HintRejectResult = {
   messages: APIMessages
   clearedIds: Set<string>
+  clearedContent: Map<string, string>
   thinkingCleared: boolean
 }
 
-export function applyHintEdits(
+// Saves a result being cleared to disk, so the placeholder can point at it
+async function persistClearedToolResult(
+  content: NonNullable<ToolResultBlockParam['content']>,
+  toolUseId: string,
+): Promise<string | null> {
+  const result = await persistToolResult(content, toolUseId)
+  if (isPersistError(result)) return null
+  return `${PERSISTED_OUTPUT_TAG}Tool result saved to: ${result.filepath}\n\nUse ${FILE_READ_TOOL_NAME} to view${PERSISTED_OUTPUT_CLOSING_TAG}`
+}
+
+export async function applyHintEdits(
   messages: APIMessages,
   querySource: QuerySource,
-): HintEditsResult {
+): Promise<HintEditsResult> {
   const preCompactTokenEstimate = roughTokenCountEstimationForMessages(messages)
   let thinkingCleared = false
   if (getThinkingClearLatched() !== true) {
@@ -74,10 +96,10 @@ export function applyHintEdits(
     }
     logThinkingClearLatched('context_hint', Math.round(thinkingChars / 4))
   }
-  const microcompactResult = applyKeepRecentMicrocompact(
+  const microcompactResult = await applyKeepRecentMicrocompact(
     messages,
     querySource,
-    { keepRecent: HINT_KEEP_RECENT },
+    { keepRecent: HINT_KEEP_RECENT, persist: persistClearedToolResult },
   )
   if (!microcompactResult) resetMicrocompactState()
   const resultMessages = (
@@ -91,6 +113,8 @@ export function applyHintEdits(
   return {
     messages: resultMessages,
     clearedIds: microcompactResult?.clearedIds ?? EMPTY_CLEARED_IDS,
+    clearedContent:
+      microcompactResult?.clearedContent ?? EMPTY_CLEARED_CONTENT,
     applied: {
       thinkingCleared,
       mcApplied: !!microcompactResult,
@@ -101,12 +125,12 @@ export function applyHintEdits(
   }
 }
 
-export function handleHintReject(params: {
+export async function handleHintReject(params: {
   messages: APIMessages
   querySource: QuerySource
   requestId: string | undefined
-}): HintRejectResult {
-  const edits = applyHintEdits(params.messages, params.querySource)
+}): Promise<HintRejectResult> {
+  const edits = await applyHintEdits(params.messages, params.querySource)
   logContextHintReject({
     requestId: params.requestId,
     preCompactTokenEstimate: edits.preCompactTokenEstimate,
@@ -119,6 +143,7 @@ export function handleHintReject(params: {
   return {
     messages: edits.messages,
     clearedIds: edits.clearedIds,
+    clearedContent: edits.clearedContent,
     thinkingCleared: edits.applied.thinkingCleared,
   }
 }
@@ -130,12 +155,15 @@ export type ContextHintController = {
     betaHeader: string
     body: { context_hint: { enabled: boolean } } | null
   } | null
-  onRequestError(error: unknown, messages: APIMessages): HintRejectResult | null
+  onRequestError(
+    error: unknown,
+    messages: APIMessages,
+  ): Promise<HintRejectResult | null>
   classifyStreamError(error: unknown): boolean
   onStreamFallback(
     messages: APIMessages,
     requestId: string | undefined,
-  ): HintRejectResult | null
+  ): Promise<HintRejectResult | null>
   strip(): void
 }
 
@@ -157,19 +185,20 @@ export function createContextHintController(params: {
       requestParamsSent = false
       if (!active || disabled) return null
       requestParamsSent = true
-      // The beta header goes out either way; the hint itself only once there
-      // are more compactable tool results than a reject would keep
+      // The beta header goes out either way; the hint itself only when a reject
+      // would clear enough tool results
       const hasClearable =
-        collectCompactableToolIds(messages).length > HINT_KEEP_RECENT
+        planKeepRecentClear(messages, HINT_KEEP_RECENT).tokensSaved >=
+        KEEP_RECENT_MC_MIN_TOKENS_SAVED
       return {
         betaHeader: CONTEXT_HINT_BETA_HEADER,
         body: hasClearable ? { context_hint: { enabled: true } } : null,
       }
     },
-    onRequestError(
+    async onRequestError(
       error: unknown,
       messages: APIMessages,
-    ): HintRejectResult | null {
+    ): Promise<HintRejectResult | null> {
       if (!requestParamsSent || disabled) return null
       const requestId = getErrorRequestId(error)
       if (isContextHintRejectedError(error)) {
@@ -186,6 +215,7 @@ export function createContextHintController(params: {
         return {
           messages,
           clearedIds: EMPTY_CLEARED_IDS,
+          clearedContent: EMPTY_CLEARED_CONTENT,
           thinkingCleared: false,
         }
       }
@@ -208,10 +238,10 @@ export function createContextHintController(params: {
       streamErrorClassified = true
       return true
     },
-    onStreamFallback(
+    async onStreamFallback(
       messages: APIMessages,
       requestId: string | undefined,
-    ): HintRejectResult | null {
+    ): Promise<HintRejectResult | null> {
       const wasStreamError = streamErrorClassified
       disabled = true
       if (!wasStreamError) return null

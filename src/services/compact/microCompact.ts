@@ -30,6 +30,12 @@ import {
 
 const TIME_BASED_MC_CLEARED_MESSAGE = '[Old tool result content cleared]'
 
+// Opening tag of a result that was saved to disk and replaced by its path
+const PERSISTED_OUTPUT_PREFIX = '<persisted-output>'
+
+/** Keep-recent clearing only happens when it would save at least this much */
+export const KEEP_RECENT_MC_MIN_TOKENS_SAVED = 20_000
+
 const IMAGE_MAX_TOKEN_SIZE = 2000
 
 // Only compact these tools
@@ -252,6 +258,33 @@ export function collectCompactableToolIds(messages: Message[]): string[] {
   return ids
 }
 
+/** file_path of every Read call whose tool_use ID is in `clearedIds` */
+export function collectClearedReadPaths(
+  messages: Message[],
+  clearedIds: Set<string>,
+): string[] {
+  const paths: string[] = []
+  for (const message of messages) {
+    if (
+      message.type !== 'assistant' ||
+      !Array.isArray(message.message.content)
+    ) {
+      continue
+    }
+    for (const block of message.message.content) {
+      if (
+        block.type === 'tool_use' &&
+        block.name === FILE_READ_TOOL_NAME &&
+        clearedIds.has(block.id)
+      ) {
+        const filePath = (block.input as { file_path?: unknown }).file_path
+        if (typeof filePath === 'string') paths.push(filePath)
+      }
+    }
+  }
+  return paths
+}
+
 // Prefix-match because promptCategory.ts sets the querySource to
 // 'repl_main_thread:outputStyle:<style>' when a non-default output style
 // is active. The bare 'repl_main_thread' is only used for the default style.
@@ -399,9 +432,57 @@ async function cachedMicrocompactPath(
   return { messages }
 }
 
+function isAlreadyCleared(content: ToolResultBlockParam['content']): boolean {
+  return (
+    typeof content === 'string' &&
+    (content === TIME_BASED_MC_CLEARED_MESSAGE ||
+      content.startsWith(PERSISTED_OUTPUT_PREFIX))
+  )
+}
+
+/**
+ * Work out what keeping only the `keepRecent` latest compactable results would
+ * clear: the results not cleared yet, and the tokens they hold.
+ */
+export function planKeepRecentClear(
+  messages: Message[],
+  keepRecent: number,
+): {
+  clearSet: Set<string>
+  keepSet: Set<string>
+  tokensSaved: number
+  candidates: ToolResultBlockParam[]
+} {
+  const compactableIds = collectCompactableToolIds(messages)
+  const keepCount = Math.max(1, keepRecent)
+  const keepSet = new Set(compactableIds.slice(-keepCount))
+  const clearSet = new Set(compactableIds.filter(id => !keepSet.has(id)))
+  let tokensSaved = 0
+  const candidates: ToolResultBlockParam[] = []
+  if (clearSet.size > 0) {
+    for (const message of messages) {
+      if (message.type !== 'user' || !Array.isArray(message.message.content)) {
+        continue
+      }
+      for (const block of message.message.content) {
+        if (
+          block.type === 'tool_result' &&
+          clearSet.has(block.tool_use_id) &&
+          !isAlreadyCleared(block.content)
+        ) {
+          tokensSaved += calculateToolResultTokens(block)
+          candidates.push(block)
+        }
+      }
+    }
+  }
+  return { clearSet, keepSet, tokensSaved, candidates }
+}
+
 export function applyClearedToolResults(
   messages: Message[],
   clearedIds: Set<string>,
+  clearedContent?: Map<string, string>,
 ): Message[] {
   if (clearedIds.size === 0) return [...messages]
   return messages.map(message => {
@@ -410,15 +491,14 @@ export function applyClearedToolResults(
     }
     let touched = false
     const newContent = message.message.content.map(block => {
-      if (
-        block.type === 'tool_result' &&
-        clearedIds.has(block.tool_use_id) &&
-        block.content !== TIME_BASED_MC_CLEARED_MESSAGE
-      ) {
-        touched = true
-        return { ...block, content: TIME_BASED_MC_CLEARED_MESSAGE }
+      if (block.type !== 'tool_result' || !clearedIds.has(block.tool_use_id)) {
+        return block
       }
-      return block
+      const replacement =
+        clearedContent?.get(block.tool_use_id) ?? TIME_BASED_MC_CLEARED_MESSAGE
+      if (block.content === replacement) return block
+      touched = true
+      return { ...block, content: replacement }
     })
     return touched
       ? { ...message, message: { ...message.message, content: newContent } }
@@ -426,44 +506,42 @@ export function applyClearedToolResults(
   })
 }
 
-export function applyKeepRecentMicrocompact(
+export async function applyKeepRecentMicrocompact(
   messages: Message[],
   querySource: QuerySource | undefined,
-  options: { keepRecent: number },
-): {
+  options: {
+    keepRecent: number
+    /** Returns the replacement for a saved result, or null if it wasn't saved */
+    persist?: (
+      content: NonNullable<ToolResultBlockParam['content']>,
+      toolUseId: string,
+    ) => Promise<string | null>
+  },
+): Promise<{
   messages: Message[]
   tokensSaved: number
   clearedIds: Set<string>
-} | null {
-  const compactableIds = collectCompactableToolIds(messages)
-  const keepCount = Math.max(1, options.keepRecent)
-  const keepSet = new Set(compactableIds.slice(-keepCount))
-  const clearSet = new Set(compactableIds.filter(id => !keepSet.has(id)))
-  if (clearSet.size === 0) return null
-  let tokensSaved = 0
-  const result = messages.map(message => {
-    if (message.type !== 'user' || !Array.isArray(message.message.content)) {
-      return message
-    }
-    let touched = false
-    const newContent = message.message.content.map(block => {
-      if (
-        block.type === 'tool_result' &&
-        clearSet.has(block.tool_use_id) &&
-        block.content !== TIME_BASED_MC_CLEARED_MESSAGE
-      ) {
-        tokensSaved += calculateToolResultTokens(block)
-        touched = true
-        return { ...block, content: TIME_BASED_MC_CLEARED_MESSAGE }
-      }
-      return block
-    })
-    if (!touched) return message
-    return { ...message, message: { ...message.message, content: newContent } }
-  })
-  if (tokensSaved === 0) return null
+  clearedContent: Map<string, string>
+} | null> {
+  const { keepSet, tokensSaved, candidates } = planKeepRecentClear(
+    messages,
+    options.keepRecent,
+  )
+  if (tokensSaved < KEEP_RECENT_MC_MIN_TOKENS_SAVED) return null
+  const clearedIds = new Set(candidates.map(block => block.tool_use_id))
+  const clearedContent = new Map<string, string>()
+  for (const block of candidates) {
+    const persisted = block.content
+      ? await options.persist?.(block.content, block.tool_use_id)
+      : null
+    clearedContent.set(
+      block.tool_use_id,
+      persisted ?? TIME_BASED_MC_CLEARED_MESSAGE,
+    )
+  }
+  const result = applyClearedToolResults(messages, clearedIds, clearedContent)
   logEvent('tengu_time_based_microcompact', {
-    toolsCleared: clearSet.size,
+    toolsCleared: clearedIds.size,
     toolsKept: keepSet.size,
     keepRecent: options.keepRecent,
     tokensSaved,
@@ -471,7 +549,7 @@ export function applyKeepRecentMicrocompact(
       'context_hint' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   logForDebugging(
-    `[KEEP-RECENT MC] context_hint trigger, cleared ${clearSet.size} tool results (~${tokensSaved} tokens), kept last ${keepSet.size}`,
+    `[KEEP-RECENT MC] context_hint trigger, cleared ${clearedIds.size} tool results (~${tokensSaved} tokens), kept last ${keepSet.size}`,
   )
   suppressCompactWarning()
   resetMicrocompactState()
@@ -482,5 +560,5 @@ export function applyKeepRecentMicrocompact(
   ) {
     notifyCacheDeletion(querySource)
   }
-  return { messages: result, tokensSaved, clearedIds: clearSet }
+  return { messages: result, tokensSaved, clearedIds, clearedContent }
 }

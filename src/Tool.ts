@@ -327,7 +327,10 @@ export type ToolUseContext = {
   getFileHistoryState: () => FileHistoryState | undefined
   applyFileHistoryOp: (op: FileHistoryOp) => void
   applyAttributionOp: (op: AttributionOp) => void
-  applyHintClears?: (clearedIds: Set<string>) => void
+  applyHintClears?: (
+    clearedIds: Set<string>,
+    clearedContent: Map<string, string>,
+  ) => void
   setConversationId?: (id: UUID) => void
   agentId?: AgentId // Only set for subagents; use getSessionId() for session ID. Hooks use this to distinguish subagent calls.
   agentType?: string // Subagent type name. For the main thread's --agent type, hooks fall back to getMainThreadAgentType().

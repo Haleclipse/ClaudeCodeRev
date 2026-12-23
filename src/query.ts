@@ -13,7 +13,10 @@ import {
   type AutoCompactTrackingState,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
-import { applyClearedToolResults } from './services/compact/microCompact.js'
+import {
+  applyClearedToolResults,
+  collectClearedReadPaths,
+} from './services/compact/microCompact.js'
 import {
   isReactiveCompactEnabled,
   isWithheldMediaSizeError,
@@ -106,10 +109,12 @@ import {
   getMaxOutputTokensForModel,
 } from './services/api/claude.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './services/analytics/growthbook.js'
+import { getQuerySourceCategory } from './services/analytics/querySourceCategory.js'
 import { executePostSamplingHooks } from './utils/hooks/postSamplingHooks.js'
 import { executeStopFailureHooks } from './utils/hooks.js'
 import type { QuerySource } from './constants/querySource.js'
 import { createDumpPromptsFetch } from './services/api/dumpPrompts.js'
+import { resetToolResultDedupState } from './services/tools/dedupToolResults.js'
 import { StreamingToolExecutor } from './services/tools/StreamingToolExecutor.js'
 import { queryCheckpoint } from './utils/queryProfiler.js'
 import { runTools } from './services/tools/toolOrchestration.js'
@@ -127,6 +132,7 @@ import {
 } from './bootstrap/state.js'
 import { createBudgetTracker, checkTokenBudget } from './query/tokenBudget.js'
 import { count } from './utils/array.js'
+import { expandPath } from './utils/path.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const snipModule = feature('HISTORY_SNIP')
@@ -641,9 +647,11 @@ async function* queryLoop(
     // instead of all request bodies from the session (~500MB for long sessions).
     // Note: agentId is effectively constant during a query() call - it only changes
     // between queries (e.g., /clear command or session resume).
-    const dumpPromptsFetch = config.gates.isAnt
-      ? createDumpPromptsFetch(toolUseContext.agentId ?? config.sessionId)
-      : undefined
+    const dumpPromptsFetch =
+      config.gates.isAnt &&
+      getQuerySourceCategory(querySource) !== 'auxiliary'
+        ? createDumpPromptsFetch(toolUseContext.agentId ?? config.sessionId)
+        : undefined
 
     // Block if we've hit the hard blocking limit (only applies when auto-compact is OFF)
     // This reserves space so users can still run /compact manually
@@ -745,14 +753,25 @@ async function* queryLoop(
               onStreamingFallback: () => {
                 streamingFallbackOccured = true
               },
-              onHintCleared: ids => {
-                toolUseContext.applyHintClears?.(ids)
+              onHintCleared: (ids, clearedContent) => {
+                toolUseContext.applyHintClears?.(ids, clearedContent)
+                for (const filePath of collectClearedReadPaths(
+                  messagesForQuery,
+                  ids,
+                )) {
+                  toolUseContext.readFileState.delete(expandPath(filePath))
+                }
+                if (toolUseContext.resultDedupState) {
+                  resetToolResultDedupState(toolUseContext.resultDedupState)
+                }
                 messagesForQuery = applyClearedToolResults(
                   messagesForQuery,
                   ids,
+                  clearedContent,
                 )
               },
               querySource,
+              messageClientPlatform: toolUseContext.options.messageClientPlatform,
               agents: toolUseContext.options.agentDefinitions.activeAgents,
               allowedAgentTypes:
                 toolUseContext.options.agentDefinitions.allowedAgentTypes,
