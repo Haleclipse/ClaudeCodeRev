@@ -442,7 +442,7 @@ export type AppState = DeepImmutable<{
   advisorModel?: string
   // Effort value
   effortValue?: EffortValue
-  // Auto-compact window (tokens) from settings / /autocompact. Undefined =
+  // Auto-compact window (tokens) from settings. Undefined =
   // model context window. CLAUDE_CODE_AUTO_COMPACT_WINDOW still wins.
   autoCompactWindow?: number
   // Set synchronously in launchUltraplan before the detached flow starts.

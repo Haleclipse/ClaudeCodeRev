@@ -784,7 +784,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .catch(undefined)
         .describe('Persisted effort level for supported models.'),
       // Same bounds as AUTOCOMPACT_WINDOW_MIN / AUTOCOMPACT_WINDOW_MAX in
-      // services/compact/autoCompact.ts (set via /autocompact)
+      // services/compact/autoCompact.ts
       autoCompactWindow: z
         .number()
         .int()
