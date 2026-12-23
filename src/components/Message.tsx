@@ -30,6 +30,7 @@ import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { logError } from '../utils/log.js'
 import type { buildMessageLookups } from '../utils/messages.js'
 import { CompactSummary } from './CompactSummary.js'
+import { Divider } from './design-system/Divider.js'
 import { AdvisorMessage } from './messages/AdvisorMessage.js'
 import { AssistantRedactedThinkingMessage } from './messages/AssistantRedactedThinkingMessage.js'
 import { AssistantTextMessage } from './messages/AssistantTextMessage.js'
@@ -206,6 +207,13 @@ function MessageImpl({
       if (message.subtype === 'microcompact_boundary') {
         // Logged at creation time in createMicrocompactBoundaryMessage
         return null
+      }
+      if (message.subtype === 'read_divider') {
+        return (
+          <Box marginTop={1} width="100%">
+            <Divider title={message.content} color="inactive" />
+          </Box>
+        )
       }
       if (feature('HISTORY_SNIP')) {
         /* eslint-disable @typescript-eslint/no-require-imports */

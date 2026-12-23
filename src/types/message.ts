@@ -101,6 +101,7 @@ export type SystemApiMetricsMessage = SystemMessageBase & {
 }
 export type SystemFileSnapshotMessage = SystemMessageBase & { subtype: 'file_snapshot' }
 export type SystemThinkingMessage = SystemMessageBase & { subtype: 'thinking' }
+export type SystemReadDividerMessage = SystemMessageBase & { subtype: 'read_divider'; content: string }
 
 export type SystemMessage =
   | SystemInformationalMessage | SystemAPIErrorMessage | SystemLocalCommandMessage
@@ -108,7 +109,7 @@ export type SystemMessage =
   | SystemStopHookSummaryMessage | SystemTurnDurationMessage | SystemAwaySummaryMessage
   | SystemMemorySavedMessage | SystemCompactBoundaryMessage | SystemMicrocompactBoundaryMessage
   | SystemAgentsKilledMessage | SystemApiMetricsMessage | SystemFileSnapshotMessage
-  | SystemThinkingMessage
+  | SystemThinkingMessage | SystemReadDividerMessage
 
 // --- Other message types ---
 export type AttachmentMessage = MessageBase & { type: 'attachment'; attachment: { type: string; [key: string]: unknown } }
