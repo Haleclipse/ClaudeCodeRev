@@ -16,7 +16,7 @@
  *      Each /bridge call bumps epoch — it IS the register. No separate /worker/register.
  *   3. createV2ReplTransport(worker_jwt, worker_epoch)         → SSE + CCRClient
  *   4. createTokenRefreshScheduler                             → proactive /bridge re-call (new JWT + new epoch)
- *   5. 401 on SSE → rebuild transport with fresh /bridge credentials (same seq-num)
+ *   5. 401 / 4091 on SSE → rebuild transport with fresh /bridge credentials (same seq-num)
  *
  * No register/poll/ack/stop/heartbeat/deregister environment lifecycle.
  * The Environments API historically existed because CCR's /worker/*
@@ -58,6 +58,10 @@ import {
   BoundedUUIDSet,
 } from './bridgeMessaging.js'
 import { logBridgeSkip } from './debugUtils.js'
+import {
+  setPrSubscription,
+  setSlackThreadSubscription,
+} from './githubPrSubscription.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { isInProtectedNamespace } from '../utils/envUtils.js'
@@ -91,7 +95,11 @@ const ANTHROPIC_VERSION = '2023-06-01'
 // Telemetry discriminator for ws_connected. 'initial' is the default and
 // never passed to rebuildTransport (which can only be called post-init);
 // Exclude<> makes that constraint explicit at both signatures.
-type ConnectCause = 'initial' | 'proactive_refresh' | 'auth_401_recovery'
+type ConnectCause =
+  | 'initial'
+  | 'proactive_refresh'
+  | 'auth_401_recovery'
+  | 'init_4091_recovery'
 
 function oauthHeaders(accessToken: string): Record<string, string> {
   return {
@@ -107,6 +115,8 @@ export type EnvLessBridgeParams = {
   title: string
   getAccessToken: () => string | undefined
   onAuth401?: (staleAccessToken: string) => Promise<boolean>
+  /** Called before the proactive JWT refresh fetches new credentials. */
+  onProactiveRefresh?: () => Promise<void>
   /**
    * Converts internal Message[] → SDKMessage[] for writeMessages() and the
    * initial-flush/drain paths. Injected rather than imported — mappers.ts
@@ -168,6 +178,13 @@ export type EnvLessBridgeParams = {
     readers: InternalEventReaders,
   ) => void
   onTransportPersistenceTeardown?: () => void
+  /**
+   * Attach to this existing session instead of creating one. No history is
+   * flushed to it, and failures before the handle exists leave it unarchived.
+   */
+  reattachSessionId?: string
+  /** SSE sequence number to resume the reattached session from. */
+  reattachSequenceNum?: number
 }
 
 /**
@@ -186,6 +203,7 @@ export async function initEnvLessBridgeCore(
     title,
     getAccessToken,
     onAuth401,
+    onProactiveRefresh,
     toSDKMessages,
     initialHistoryCap,
     initialMessages,
@@ -207,7 +225,10 @@ export async function initEnvLessBridgeCore(
     branch = '',
     onTransportPersistenceReady,
     onTransportPersistenceTeardown,
+    reattachSessionId,
+    reattachSequenceNum,
   } = params
+  const isReattach = !!reattachSessionId
 
   const cfg = await getReplBridgeConfig()
 
@@ -220,29 +241,36 @@ export async function initEnvLessBridgeCore(
 
   const { getOriginalCwd } = await import('../bootstrap/state.js')
   const { getMainLoopModel } = await import('../utils/model/model.js')
-  const createdSessionId = await withRetry(
-    () =>
-      createCodeSession(
-        baseUrl,
-        accessToken,
-        title,
-        cfg.http_timeout_ms,
-        tags,
-        gitRepoUrl ? { gitRepoUrl, branch } : undefined,
-        getOriginalCwd(),
-        getMainLoopModel(),
-      ),
-    'createCodeSession',
-    cfg,
-  )
-  if (!createdSessionId) {
-    onStateChange?.('failed', 'Session creation failed — see debug log')
-    logBridgeSkip('v2_session_create_failed', undefined, true)
-    return null
+  let sessionId: string
+  if (reattachSessionId) {
+    sessionId = reattachSessionId
+    logForDebugging(`[remote-bridge] Reattaching to session ${sessionId}`)
+    logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_reattached')
+  } else {
+    const createdSessionId = await withRetry(
+      () =>
+        createCodeSession(
+          baseUrl,
+          accessToken,
+          title,
+          cfg.http_timeout_ms,
+          tags,
+          gitRepoUrl ? { gitRepoUrl, branch } : undefined,
+          getOriginalCwd(),
+          getMainLoopModel(),
+        ),
+      'createCodeSession',
+      cfg,
+    )
+    if (!createdSessionId) {
+      onStateChange?.('failed', 'Session creation failed — see debug log')
+      logBridgeSkip('v2_session_create_failed', undefined, true)
+      return null
+    }
+    sessionId = createdSessionId
+    logForDebugging(`[remote-bridge] Created session ${sessionId}`)
+    logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_created')
   }
-  const sessionId: string = createdSessionId
-  logForDebugging(`[remote-bridge] Created session ${sessionId}`)
-  logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_created')
 
   // ── 2. Fetch bridge credentials (POST /bridge → worker_jwt, expires_in, api_base_url) ──
   const credentials = await withRetry(
@@ -271,13 +299,15 @@ export async function initEnvLessBridgeCore(
       undefined,
       true,
     )
-    void archiveSession(
-      sessionId,
-      baseUrl,
-      accessToken,
-      orgUUID,
-      cfg.http_timeout_ms,
-    )
+    if (!isReattach) {
+      void archiveSession(
+        sessionId,
+        baseUrl,
+        accessToken,
+        orgUUID,
+        cfg.http_timeout_ms,
+      )
+    }
     return null
   }
   logForDebugging(
@@ -298,6 +328,7 @@ export async function initEnvLessBridgeCore(
       epoch: credentials.worker_epoch,
       heartbeatIntervalMs: cfg.heartbeat_interval_ms,
       heartbeatJitterFraction: cfg.heartbeat_jitter_fraction,
+      initialSequenceNum: reattachSequenceNum,
       // Per-instance closure — keeps the worker JWT out of
       // process.env.CLAUDE_CODE_SESSION_ACCESS_TOKEN, which mcp/client.ts
       // reads ungatedly and would otherwise send to user-configured ws/http
@@ -313,13 +344,15 @@ export async function initEnvLessBridgeCore(
     )
     onStateChange?.('failed', `Transport setup failed: ${errorMessage(err)}`)
     logBridgeSkip('v2_transport_setup_failed', undefined, true)
-    void archiveSession(
-      sessionId,
-      baseUrl,
-      accessToken,
-      orgUUID,
-      cfg.http_timeout_ms,
-    )
+    if (!isReattach) {
+      void archiveSession(
+        sessionId,
+        baseUrl,
+        accessToken,
+        orgUUID,
+        cfg.http_timeout_ms,
+      )
+    }
     return null
   }
   logForDebugging(
@@ -351,10 +384,13 @@ export async function initEnvLessBridgeCore(
   // so the server receives [history..., live...] in order.
   const flushGate = new FlushGate<Message>()
 
-  let initialFlushDone = false
+  let initialFlushDone = isReattach
   let tornDown = false
   let teardownPromise: Promise<void> | undefined
   let authRecoveryInFlight = false
+  // 401 / 4091 recoveries since the transport last connected
+  let transportRecoveryAttempts = 0
+  const MAX_TRANSPORT_RECOVERY_ATTEMPTS = 3
   let hasPendingAction = false
   const reportState = (
     state: SessionStateValue,
@@ -410,6 +446,12 @@ export async function initEnvLessBridgeCore(
       ),
     )
   }
+  // Set by subscribePR: the agent that receives the PR's webhook events
+  let prWebhookTarget: {
+    agentId: string
+    repo: string
+    prNumber: number
+  } | null = null
   // Latch for onUserMessage — flips true when the callback returns true
   // (policy says "done deriving"). sessionId is const (no re-create path —
   // rebuildTransport swaps JWT/epoch, same session), so no reset needed.
@@ -445,12 +487,11 @@ export async function initEnvLessBridgeCore(
   const refresh = createTokenRefreshScheduler({
     refreshBufferMs: cfg.token_refresh_buffer_ms,
     getAccessToken: async () => {
-      // Unconditionally refresh OAuth before calling /bridge — getAccessToken()
-      // returns expired tokens as non-null strings (doesn't check expiresAt),
-      // so truthiness doesn't mean valid. Pass the stale token to onAuth401
-      // so handleOAuth401Error's keychain-comparison can detect parallel refresh.
+      // Let onProactiveRefresh refresh OAuth before calling /bridge —
+      // getAccessToken() returns expired tokens as non-null strings (doesn't
+      // check expiresAt), so truthiness doesn't mean valid.
       const stale = getAccessToken()
-      if (onAuth401) await onAuth401(stale ?? '')
+      if (onProactiveRefresh) await onProactiveRefresh()
       return getAccessToken() ?? stale
     },
     onRefresh: (sid, oauthToken) => {
@@ -513,6 +554,7 @@ export async function initEnvLessBridgeCore(
   function wireTransportCallbacks(): void {
     transport.setOnConnect(() => {
       clearTimeout(connectDeadline)
+      transportRecoveryAttempts = 0
       logForDebugging('[remote-bridge] v2 transport connected')
       logForDiagnosticsNoPII('info', 'bridge_repl_v2_transport_connected')
       if (onTransportPersistenceReady) {
@@ -594,10 +636,22 @@ export async function initEnvLessBridgeCore(
       // onClose fires only for TERMINAL failures: 401 (JWT invalid),
       // 4090 (CCR epoch mismatch), 4091 (CCR init failed), or SSE 10-min
       // reconnect budget exhausted. Transient disconnects are handled
-      // transparently inside SSETransport. 401 we can recover from (fetch
-      // fresh JWT, rebuild transport); all other codes are dead-ends.
-      if (code === 401 && !authRecoveryInFlight) {
-        void recoverFromAuthFailure()
+      // transparently inside SSETransport. 401 and 4091 we can recover from
+      // (fetch fresh JWT, rebuild transport); all other codes are dead-ends.
+      if ((code === 401 || code === 4091) && !authRecoveryInFlight) {
+        if (transportRecoveryAttempts >= MAX_TRANSPORT_RECOVERY_ATTEMPTS) {
+          logForDebugging(
+            `[remote-bridge] ${code} recovery exhausted after ${transportRecoveryAttempts} attempts`,
+            { level: 'error' },
+          )
+          onStateChange?.(
+            'failed',
+            `Transport recovery exhausted (code ${code})`,
+          )
+          return
+        }
+        transportRecoveryAttempts++
+        void recoverTransport(code)
         return
       }
       onStateChange?.('failed', `Transport closed (code ${code})`)
@@ -669,22 +723,28 @@ export async function initEnvLessBridgeCore(
     }
   }
 
-  // ── 8. 401 recovery (OAuth refresh + rebuild) ───────────────────────────
-  async function recoverFromAuthFailure(): Promise<void> {
+  // ── 8. 401 / 4091 recovery (credential refresh + rebuild) ───────────────
+  // Only 401 forces an OAuth refresh; 4091 reuses the current token.
+  async function recoverTransport(code: 401 | 4091): Promise<void> {
     // setOnClose already guards `!authRecoveryInFlight` but that check and
     // this set must be atomic against onRefresh — claim synchronously before
     // any await. Laptop wake fires both paths ~simultaneously.
     if (authRecoveryInFlight) return
     authRecoveryInFlight = true
-    onStateChange?.('reconnecting', 'JWT expired — refreshing')
-    logForDebugging('[remote-bridge] 401 on SSE — attempting JWT refresh')
+    onStateChange?.(
+      'reconnecting',
+      code === 401 ? 'JWT expired — refreshing' : 'CCR init failed — retrying',
+    )
+    logForDebugging(
+      `[remote-bridge] ${code} on transport — attempting credential refresh + rebuild`,
+    )
     try {
-      // Unconditionally try OAuth refresh — getAccessToken() returns expired
+      // On 401 try OAuth refresh — getAccessToken() returns expired
       // tokens as non-null strings, so !oauthToken doesn't catch expiry.
       // Pass the stale token so handleOAuth401Error's keychain-comparison
       // can detect if another tab already refreshed.
       const stale = getAccessToken()
-      if (onAuth401) await onAuth401(stale ?? '')
+      if (code === 401 && onAuth401) await onAuth401(stale ?? '')
       const oauthToken = getAccessToken() ?? stale
       if (!oauthToken || tornDown) {
         if (!tornDown) {
@@ -706,7 +766,7 @@ export async function initEnvLessBridgeCore(
       )
       if (!fresh || tornDown) {
         if (!tornDown) {
-          onStateChange?.('failed', 'JWT refresh failed after 401')
+          onStateChange?.('failed', `JWT refresh failed after ${code}`)
         }
         return
       }
@@ -715,21 +775,33 @@ export async function initEnvLessBridgeCore(
           onStateChange?.('failed', getCredentialsFailureMessage(fresh))
         return
       }
-      // If 401 interrupted the initial flush, writeBatch may have silently
-      // no-op'd on the closed uploader (ccr.close() ran in the SSE wrapper
-      // before our setOnClose callback). Reset so the new onConnect re-flushes
-      // (initialFlushDone is outer-scope, so it doesn't reset with the transport).
-      initialFlushDone = false
-      await rebuildTransport(fresh, 'auth_401_recovery')
-      logForDebugging('[remote-bridge] Transport rebuilt after 401')
+      // If the failure interrupted the initial flush, writeBatch may have
+      // silently no-op'd on the closed uploader (ccr.close() ran in the SSE
+      // wrapper before our setOnClose callback). Reset so the new onConnect
+      // re-flushes (initialFlushDone is outer-scope, so it doesn't reset with
+      // the transport). A reattached session is never flushed to.
+      initialFlushDone = isReattach
+      await rebuildTransport(
+        fresh,
+        code === 401 ? 'auth_401_recovery' : 'init_4091_recovery',
+      )
+      logForDebugging(`[remote-bridge] Transport rebuilt after ${code}`)
     } catch (err) {
       logForDebugging(
-        `[remote-bridge] 401 recovery failed: ${errorMessage(err)}`,
+        `[remote-bridge] ${code} recovery failed: ${errorMessage(err)}`,
         { level: 'error' },
       )
-      logForDiagnosticsNoPII('error', 'bridge_repl_v2_jwt_refresh_failed')
+      logForDiagnosticsNoPII(
+        'error',
+        code === 401
+          ? 'bridge_repl_v2_jwt_refresh_failed'
+          : 'bridge_repl_v2_4091_recovery_failed',
+      )
       if (!tornDown) {
-        onStateChange?.('failed', `JWT refresh failed: ${errorMessage(err)}`)
+        onStateChange?.(
+          'failed',
+          `Transport recovery failed (${code}): ${errorMessage(err)}`,
+        )
       }
     } finally {
       authRecoveryInFlight = false
@@ -740,7 +812,7 @@ export async function initEnvLessBridgeCore(
 
   // Start flushGate BEFORE connect so writeMessages() during handshake
   // queues instead of racing the history POST.
-  if (initialMessages && initialMessages.length > 0) {
+  if (!isReattach && initialMessages && initialMessages.length > 0) {
     flushGate.start()
   }
   transport.connect()
@@ -834,6 +906,22 @@ export async function initEnvLessBridgeCore(
     // next while-check, so close-before-archive drops the result.
     reportState('idle')
     void transport.write(makeResultMessage(sessionId))
+
+    if (skipArchive) {
+      transport.close()
+      logForDebugging(
+        `[remote-bridge] Teardown complete (skipArchive): session=${sessionId}`,
+      )
+      logForDiagnosticsNoPII('info', 'bridge_repl_v2_teardown')
+      logEvent('tengu_bridge_repl_teardown', {
+        v2: true,
+        archive_status:
+          'skipped_teleport' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        archive_ok: false,
+      })
+      unregister()
+      return
+    }
 
     const budgetMs = cfg.teardown_archive_timeout_ms
     const startedAt = Date.now()
@@ -929,6 +1017,7 @@ export async function initEnvLessBridgeCore(
     bridgeSessionId: sessionId,
     environmentId: '',
     sessionIngressUrl: credentials.api_base_url,
+    getLastSequenceNum: () => transport.getLastSequenceNum(),
     writeMessages(messages) {
       const filtered = messages.filter(
         m =>
@@ -1071,6 +1160,61 @@ export async function initEnvLessBridgeCore(
       reportState('idle')
       void transport.write(makeResultMessage(sessionId))
       logForDebugging(`[remote-bridge] Sent result`)
+    },
+    async subscribePR(repo, prNumber, agentId) {
+      const previousTarget = prWebhookTarget
+      if (agentId) prWebhookTarget = { agentId, repo, prNumber }
+      const subscribed = await setPrSubscription(
+        'subscribe',
+        sessionId,
+        repo,
+        prNumber,
+        baseUrl,
+        getAccessToken,
+      )
+      if (!subscribed && agentId) prWebhookTarget = previousTarget
+      return subscribed
+    },
+    async unsubscribePR(repo, prNumber) {
+      const unsubscribed = await setPrSubscription(
+        'unsubscribe',
+        sessionId,
+        repo,
+        prNumber,
+        baseUrl,
+        getAccessToken,
+      )
+      if (
+        unsubscribed &&
+        prWebhookTarget?.repo === repo &&
+        prWebhookTarget.prNumber === prNumber
+      ) {
+        prWebhookTarget = null
+      }
+      return unsubscribed
+    },
+    getPRWebhookTarget() {
+      return prWebhookTarget
+    },
+    subscribeSlackThread(channel, threadTs) {
+      return setSlackThreadSubscription(
+        'subscribe',
+        sessionId,
+        channel,
+        threadTs,
+        baseUrl,
+        getAccessToken,
+      )
+    },
+    unsubscribeSlackThread(channel, threadTs) {
+      return setSlackThreadSubscription(
+        'unsubscribe',
+        sessionId,
+        channel,
+        threadTs,
+        baseUrl,
+        getAccessToken,
+      )
     },
     teardown,
     [Symbol.asyncDispose]() {

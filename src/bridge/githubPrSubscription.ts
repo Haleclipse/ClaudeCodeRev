@@ -62,6 +62,58 @@ export async function setPrSubscription(
   return true
 }
 
+/**
+ * POST /v1/code/slack/{subscribe|unsubscribe}-thread. A 409 counts as success.
+ * Returns false on any failure.
+ */
+export async function setSlackThreadSubscription(
+  action: 'subscribe' | 'unsubscribe',
+  sessionId: string,
+  channel: string,
+  threadTs: string,
+  baseUrl: string,
+  getAccessToken: () => string | undefined,
+): Promise<boolean> {
+  const accessToken = getAccessToken()
+  if (!accessToken) {
+    logForDebugging(`[bridge] No access token for ${action}-thread`)
+    return false
+  }
+  const url = `${baseUrl}/v1/code/slack/${action}-thread`
+  const body = {
+    session_id: toCompatSessionId(sessionId),
+    channel,
+    thread_ts: threadTs,
+  }
+  let response
+  try {
+    response = await axios.post(url, body, {
+      headers: prSubscriptionHeaders(accessToken),
+      timeout: 10_000,
+      validateStatus: s => s < 500,
+    })
+  } catch (err: unknown) {
+    logForDebugging(
+      `[bridge] ${action}-thread request failed: ${errorMessage(err)}`,
+    )
+    return false
+  }
+  if (
+    !(
+      (response.status >= 200 && response.status < 300) ||
+      response.status === 409
+    )
+  ) {
+    const detail = extractErrorDetail(response.data)
+    logForDebugging(
+      `[bridge] ${action}-thread failed ${response.status}${detail ? `: ${detail}` : ''}`,
+    )
+    return false
+  }
+  logForDebugging(`[bridge] ${action}-thread ${channel}/${threadTs} ok`)
+  return true
+}
+
 function prSubscriptionHeaders(
   accessToken: string,
   orgUUID?: string,

@@ -74,6 +74,8 @@ export async function relaunchSession(
 
   const env: NodeJS.ProcessEnv = { ...process.env }
   delete env.CLAUDE_CODE_TUI_JUST_SWITCHED
+  delete env.CLAUDE_BRIDGE_REATTACH_SESSION
+  delete env.CLAUDE_BRIDGE_REATTACH_SEQ
   Object.assign(env, options.env)
   for (const key of options.dropEnv ?? []) delete env[key]
 

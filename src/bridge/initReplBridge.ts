@@ -191,6 +191,18 @@ export async function initReplBridge(
     },
   }
 
+  // Set by /update so that the relaunched process reattaches to the same
+  // remote session. Consumed here.
+  const reattachSessionId = process.env.CLAUDE_BRIDGE_REATTACH_SESSION
+  const reattachSeq = process.env.CLAUDE_BRIDGE_REATTACH_SEQ
+  if (reattachSessionId) {
+    delete process.env.CLAUDE_BRIDGE_REATTACH_SESSION
+    delete process.env.CLAUDE_BRIDGE_REATTACH_SEQ
+  }
+  const reattachSequenceNum = reattachSeq
+    ? Number.parseInt(reattachSeq, 10) || undefined
+    : undefined
+
   // 1. Runtime gate
   if (!(await isBridgeEnabledBlocking())) {
     logBridgeSkip('not_enabled', '[bridge:repl] Skipping: bridge not enabled')
@@ -499,11 +511,16 @@ export async function initReplBridge(
   const gitRepoUrl = await getRemoteUrl()
 
   const handle = await initEnvLessBridgeCore({
+    reattachSessionId,
+    reattachSequenceNum,
     baseUrl,
     orgUUID,
     title,
     getAccessToken: getBridgeAccessToken,
     onAuth401: handleOAuth401Error,
+    onProactiveRefresh: async () => {
+      await checkAndRefreshOAuthTokenIfNeeded()
+    },
     toSDKMessages,
     initialHistoryCap,
     initialMessages,

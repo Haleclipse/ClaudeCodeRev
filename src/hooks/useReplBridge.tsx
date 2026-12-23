@@ -631,7 +631,14 @@ export function useReplBridge(
       clearTimeout(failureTimeoutRef.current)
       failureTimeoutRef.current = undefined
       if (handleRef.current) {
-        let skipArchive = false
+        // Set by /update: tear down without archiving the remote session
+        const skipArchive = store.getState().replBridgeSkipNextArchive
+        if (skipArchive) {
+          setAppState(prev => {
+            if (!prev.replBridgeSkipNextArchive) return prev
+            return { ...prev, replBridgeSkipNextArchive: false }
+          })
+        }
         logForDebugging(
           `[bridge:repl] Hook cleanup: starting teardown for session=${handleRef.current.bridgeSessionId}${skipArchive ? ' (skipArchive)' : ''}`,
         )

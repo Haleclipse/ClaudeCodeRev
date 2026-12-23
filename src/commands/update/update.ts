@@ -1,6 +1,7 @@
 import chalk from 'chalk'
 import { join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
+import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
 import { getRelaunchCwd, relaunchSession } from '../../utils/relaunch.js'
@@ -54,12 +55,33 @@ export const call: LocalCommandCall = async (_args, context) => {
   const assistantTeamName = teamName?.startsWith('assistant-')
     ? teamName
     : undefined
+  // With Remote Control connected, leave the remote session unarchived and let
+  // the new process reattach to it.
+  const bridge = getReplBridgeHandle()
+  const bridgeSessionId = bridge?.bridgeSessionId
+  const lastSequenceNum = bridge?.getLastSequenceNum()
+  if (bridgeSessionId) {
+    context.setAppState(prev =>
+      prev.replBridgeSkipNextArchive
+        ? prev
+        : { ...prev, replBridgeSkipNextArchive: true },
+    )
+    await bridge!.teardown({ skipArchive: true })
+  }
+  const env: Record<string, string> = {}
+  if (assistantTeamName) {
+    env.CLAUDE_INTERNAL_ASSISTANT_TEAM_NAME = assistantTeamName
+  }
+  if (bridgeSessionId) {
+    env.CLAUDE_BRIDGE_REATTACH_SESSION = bridgeSessionId
+    if (lastSequenceNum !== undefined && lastSequenceNum > 0) {
+      env.CLAUDE_BRIDGE_REATTACH_SEQ = String(lastSequenceNum)
+    }
+  }
   return relaunchSession({
     launcher: await resolveLauncher(),
     freshIfNoTranscript: true,
-    env: assistantTeamName
-      ? { CLAUDE_INTERNAL_ASSISTANT_TEAM_NAME: assistantTeamName }
-      : undefined,
+    env: Object.keys(env).length > 0 ? env : undefined,
     preSpawn: () =>
       process.stdout.write(
         chalk.dim(

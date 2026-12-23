@@ -9,6 +9,7 @@ export type ReplBridgeHandle = {
   bridgeSessionId: string
   environmentId: string
   sessionIngressUrl: string
+  getLastSequenceNum(): number
   writeMessages(messages: Message[]): void
   reportMetadata(metadata: Record<string, unknown>): void
   writeSdkMessages(messages: SDKMessage[]): void
@@ -16,6 +17,20 @@ export type ReplBridgeHandle = {
   sendControlResponse(response: SDKControlResponse): void
   sendControlCancelRequest(requestId: string): void
   sendResult(): void
+  /** Subscribe the session to a PR's events; agentId receives them. */
+  subscribePR(
+    repo: string,
+    prNumber: number,
+    agentId?: string,
+  ): Promise<boolean>
+  unsubscribePR(repo: string, prNumber: number): Promise<boolean>
+  getPRWebhookTarget(): {
+    agentId: string
+    repo: string
+    prNumber: number
+  } | null
+  subscribeSlackThread(channel: string, threadTs: string): Promise<boolean>
+  unsubscribeSlackThread(channel: string, threadTs: string): Promise<boolean>
   teardown(opts?: { skipArchive?: boolean }): Promise<void>
 }
 
