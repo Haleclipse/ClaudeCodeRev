@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { Box, Text } from '../../ink.js'
+import { Box } from '../../ink.js'
+import { RoundedBox } from '../design-system/RoundedBox.js'
 import { Markdown } from '../Markdown.js'
 
 type Props = {
@@ -12,19 +13,10 @@ export function UserPlanMessage({
   planContent,
 }: Props): React.ReactNode {
   return (
-    <Box
-      flexDirection="column"
-      borderStyle="round"
-      borderColor="planMode"
-      marginTop={addMargin ? 1 : 0}
-      paddingX={1}
-    >
-      <Box marginBottom={1}>
-        <Text bold color="planMode">
-          Plan to implement
-        </Text>
-      </Box>
-      <Markdown>{planContent}</Markdown>
+    <Box marginTop={addMargin ? 1 : 0}>
+      <RoundedBox color="planMode" title="Plan to implement">
+        <Markdown>{planContent}</Markdown>
+      </RoundedBox>
     </Box>
   )
 }
