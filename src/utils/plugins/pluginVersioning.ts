@@ -196,6 +196,17 @@ function githubRepoToGitUrl(repo: string): string {
     : `git@github.com:${repo}.git`
 }
 
+/** Separates the plugin name from the version in release tags */
+const VERSION_TAG_SEPARATOR = '--v'
+
+/** Release tag name for a plugin version, e.g. `name--v1.2.0` */
+export function getPluginVersionTag(
+  pluginName: string,
+  version: string,
+): string {
+  return `${pluginName}${VERSION_TAG_SEPARATOR}${version}`
+}
+
 /**
  * Resolve a semver range against the git tags of a plugin's repository.
  *
@@ -205,7 +216,8 @@ function githubRepoToGitUrl(repo: string): string {
  * if there is none (or the lookup fails).
  *
  * `cache` maps a repo URL to its `ls-remote` output promise, so callers
- * resolving several ranges against the same repository run it once.
+ * resolving several ranges against the same repository run it once. A failed
+ * lookup is evicted, so a later call retries.
  */
 export async function resolveVersionRange(
   repoUrl: string,
@@ -234,12 +246,13 @@ export async function resolveVersionRange(
   try {
     stdout = await lsRemote
   } catch (error) {
+    cache?.delete(repoUrl)
     logForDebugging(
       `resolveVersionRange: ls-remote failed for ${repoUrl}: ${error instanceof Error ? error.message : String(error)}`,
     )
     return null
   }
-  const prefix = `${pluginName}--v`
+  const prefix = `${pluginName}${VERSION_TAG_SEPARATOR}`
   const tags = new Map<string, ResolvedVersionTag>()
   for (const line of stdout.split('\n')) {
     const tab = line.indexOf('\t')

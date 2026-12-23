@@ -61,6 +61,11 @@ import {
   scopeToSettingSource,
 } from '../../utils/plugins/pluginIdentifier.js'
 import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js'
+import {
+  executePluginTag,
+  getPluginTagMessage,
+  planPluginTag,
+} from '../../utils/plugins/pluginTag.js'
 import type { PluginSource } from '../../utils/plugins/schemas.js'
 import {
   type ValidationResult,
@@ -169,6 +174,93 @@ export async function pluginValidateHandler(
   )
   await root.waitUntilExit()
   process.exit(allSuccess ? 0 : 1)
+}
+
+// plugin tag
+export async function pluginTagHandler(
+  root: Root,
+  pluginPath: string | undefined,
+  options: {
+    push?: boolean
+    dryRun?: boolean
+    force?: boolean
+    message?: string
+    remote?: string
+  },
+): Promise<void> {
+  const result = await planPluginTag(pluginPath ?? '.', {
+    force: options.force,
+  })
+  const lines: string[] = []
+  for (const warning of result.warnings) {
+    lines.push(`${figures.warning} ${warning}`)
+  }
+  if (!result.ok) {
+    lines.push(`${figures.cross} ${result.error}`)
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  const { plan } = result
+  lines.push(
+    `Plugin:  ${plan.pluginName}`,
+    `Version: ${plan.version} (from ${plan.versionFrom})`,
+  )
+  if (plan.marketplace) {
+    lines.push(
+      `Marketplace entry: plugins[${plan.marketplace.entryIndex}] in ${plan.marketplace.path}` +
+        (plan.marketplace.entryVersion
+          ? ` (version: ${plan.marketplace.entryVersion})`
+          : ''),
+    )
+  }
+  lines.push(`Tag:     ${plan.tag}`, '')
+
+  const remote = options.remote ?? 'origin'
+  const force = options.force ?? false
+  const message = getPluginTagMessage(plan, options.message)
+  const pushCommand = `git -C ${plan.gitRoot} push ${force ? '--force ' : ''}${remote} refs/tags/${plan.tag}`
+  if (options.dryRun) {
+    lines.push(
+      `${figures.tick} Dry run — would create tag ${plan.tag} at HEAD in ${plan.gitRoot}`,
+      `  git -C ${plan.gitRoot} tag ${force ? '-f ' : ''}-a ${plan.tag} -m ${jsonStringify(message)}`,
+      `  ${pushCommand}`,
+    )
+    renderLinesAndExit(root, lines, 0)
+    return
+  }
+
+  const tagResult = await executePluginTag(plan, {
+    push: options.push ?? false,
+    force,
+    message: options.message,
+    remote,
+  })
+  if (!tagResult.ok) {
+    lines.push(`${figures.cross} ${tagResult.error}`)
+    renderLinesAndExit(root, lines, 1)
+    return
+  }
+  lines.push(`${figures.tick} Created tag ${plan.tag}`)
+  if (tagResult.pushed) {
+    lines.push(`${figures.tick} Pushed to ${remote}`)
+  } else {
+    lines.push(`  Push with: ${pushCommand}`)
+  }
+  renderLinesAndExit(root, lines, 0)
+}
+
+/** Render one frame of output, then exit the process with `exitCode` */
+function renderLinesAndExit(
+  root: Root,
+  lines: string[],
+  exitCode: number,
+): void {
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{lines.join('\n')}</Text>
+    </RenderOnceAndExit>,
+  )
+  void root.waitUntilExit().then(() => process.exit(exitCode))
 }
 
 // plugin list (lines 5217–5416)

@@ -34,6 +34,7 @@ import { DiscoverPlugins } from './DiscoverPlugins.js'
 import { ManageMarketplaces } from './ManageMarketplaces.js'
 import { ManagePlugins } from './ManagePlugins.js'
 import { formatErrorMessage, getErrorGuidance } from './PluginErrors.js'
+import { PluginTag } from './PluginTag.js'
 import { type ParsedCommand, parsePluginArgs } from './parseArgs.js'
 import type { PluginSettingsProps, ViewState } from './types.js'
 import { ValidatePlugin } from './ValidatePlugin.js'
@@ -649,6 +650,15 @@ function getInitialViewState(parsedCommand: ParsedCommand): ViewState {
       return { type: 'help' }
     case 'validate':
       return { type: 'validate', path: parsedCommand.path }
+    case 'tag':
+      return {
+        type: 'tag',
+        path: parsedCommand.path,
+        push: parsedCommand.push,
+        dryRun: parsedCommand.dryRun,
+        force: parsedCommand.force,
+        unknownFlag: parsedCommand.unknownFlag,
+      }
     case 'install':
       if (parsedCommand.marketplace) {
         return {
@@ -901,6 +911,11 @@ export function PluginSettings({
           {' '}
           /plugin validate &lt;path&gt; - Validate a manifest file or directory
         </Text>
+        <Text>
+          {' '}
+          /plugin tag [path] [--push] [--dry-run] [-f] - Create a release tag for
+          the plugin
+        </Text>
         <Text> </Text>
         <Text dimColor>Other:</Text>
         <Text> /plugin - Main plugin menu</Text>
@@ -912,6 +927,19 @@ export function PluginSettings({
 
   if (viewState.type === 'validate') {
     return <ValidatePlugin onComplete={onComplete} path={viewState.path} />
+  }
+
+  if (viewState.type === 'tag') {
+    return (
+      <PluginTag
+        onComplete={onComplete}
+        path={viewState.path}
+        push={viewState.push}
+        dryRun={viewState.dryRun}
+        force={viewState.force}
+        unknownFlag={viewState.unknownFlag}
+      />
+    )
   }
 
   if (viewState.type === 'marketplace-menu') {
