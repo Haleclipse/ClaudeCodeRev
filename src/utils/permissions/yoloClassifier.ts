@@ -925,10 +925,23 @@ async function classifyYoloActionXml(
       // In fast-only mode, stage 1 is final — handle block + unparseable here.
       if (mode === 'fast') {
         if (stage1Block === null) {
-          logAutoModeOutcome('parse_failure', model, { classifierType })
+          const failureMode =
+            stage1Raw.stop_reason === 'refusal' ||
+            (stage1Text === '' && stage1Raw.stop_reason !== 'max_tokens')
+              ? 'policy_refusal'
+              : 'unparseable'
+          logAutoModeOutcome('parse_failure', model, {
+            classifierType,
+            failureKind: failureMode,
+          })
           return {
             shouldBlock: true,
-            reason: 'Classifier stage 1 unparseable - blocking for safety',
+            reason: getClassifierFailureReason(
+              'stage 1',
+              failureMode,
+              stage1Raw.stop_reason,
+            ),
+            failureMode,
             model,
             usage: stage1Usage,
             durationMs: stage1DurationMs,
@@ -997,10 +1010,23 @@ async function classifyYoloActionXml(
     )
 
     if (stage2Block === null) {
-      logAutoModeOutcome('parse_failure', model, { classifierType })
+      const failureMode =
+        stage2Raw.stop_reason === 'refusal' ||
+        (stage2Text === '' && stage2Raw.stop_reason !== 'max_tokens')
+          ? 'policy_refusal'
+          : 'unparseable'
+      logAutoModeOutcome('parse_failure', model, {
+        classifierType,
+        failureKind: failureMode,
+      })
       return {
         shouldBlock: true,
-        reason: 'Classifier stage 2 unparseable - blocking for safety',
+        reason: getClassifierFailureReason(
+          'stage 2',
+          failureMode,
+          stage2Raw.stop_reason,
+        ),
+        failureMode,
         model,
         usage: totalUsage,
         durationMs: totalDurationMs,
@@ -1298,13 +1324,26 @@ export async function classifyYoloAction(
     )
 
     if (!toolUseBlock) {
-      logForDebugging('Auto mode classifier: No tool use block found', {
-        level: 'warn',
+      const refused =
+        result.stop_reason === 'refusal' ||
+        (result.content.length === 0 && result.stop_reason !== 'max_tokens')
+      logForDebugging(
+        refused
+          ? `Auto mode classifier: input blocked by upstream policy (stop_reason=${result.stop_reason})`
+          : 'Auto mode classifier: No tool use block found',
+        { level: 'warn' },
+      )
+      logAutoModeOutcome('parse_failure', model, {
+        failureKind: refused ? 'policy_refusal' : 'no_tool_use',
       })
-      logAutoModeOutcome('parse_failure', model, { failureKind: 'no_tool_use' })
       return {
         shouldBlock: true,
-        reason: 'Classifier returned no tool use block - blocking for safety',
+        reason: getClassifierFailureReason(
+          refused ? 'tool_use' : 'no tool use block',
+          refused ? 'policy_refusal' : 'unparseable',
+          result.stop_reason,
+        ),
+        failureMode: refused ? 'policy_refusal' : 'unparseable',
         model,
         usage,
         durationMs,
@@ -1328,7 +1367,12 @@ export async function classifyYoloAction(
       })
       return {
         shouldBlock: true,
-        reason: 'Invalid classifier response - blocking for safety',
+        reason: getClassifierFailureReason(
+          'invalid schema',
+          'unparseable',
+          result.stop_reason,
+        ),
+        failureMode: 'unparseable',
         model,
         usage,
         durationMs,
@@ -1489,6 +1533,15 @@ function isJsonlTranscriptEnabled(): boolean {
     {} as AutoModeConfig,
   )
   return config?.jsonlTranscript === true
+}
+
+/** Deny reason for a response without a usable verdict. */
+function getClassifierFailureReason(
+  stage: string,
+  failureMode: 'policy_refusal' | 'unparseable',
+  stopReason: string | null,
+): string {
+  return 'Auto mode could not evaluate this action and is blocking it for safety'
 }
 
 /**

@@ -363,6 +363,8 @@ export type YoloClassifierResult = {
   shouldBlock: boolean
   reason: string
   unavailable?: boolean
+  /** Why a response could not be parsed into a verdict (blocks either way) */
+  failureMode?: 'policy_refusal' | 'unparseable'
   /**
    * API returned "prompt is too long" — the classifier transcript exceeded
    * the context window. Deterministic (same transcript → same error), so
