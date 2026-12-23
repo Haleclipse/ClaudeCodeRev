@@ -1,18 +1,40 @@
-// Background sessions: `claude --bg` and the dispatch chain behind it, shared
-// with /background, left-arrow on an empty prompt and the agents view.
+// Background sessions: `claude --bg`, `attach`, `logs`, `kill`, `respawn` and
+// `rm`, and the dispatch chain behind them, shared with /background, left
+// arrow on an empty prompt and the agents view.
 import chalk from 'chalk'
 import { randomUUID } from 'crypto'
-import { mkdir, rm } from 'fs/promises'
-import { sendControlRequest } from '../daemon/link.js'
-import { DAEMON_PROTOCOL_VERSION, type Dispatch } from '../daemon/protocol.js'
-import { createJobRecord, getJobDir, readJobState, writeJobState } from '../jobs/state.js'
+import { mkdir, readdir, rm } from 'fs/promises'
+import { attachToSession } from '../daemon/attach.js'
+import { sendControlRequest, subscribeToWorker } from '../daemon/link.js'
+import { ensureDaemon } from '../daemon/onDemand.js'
+import {
+  DAEMON_PROTOCOL_VERSION,
+  type Dispatch,
+  SHORT_ID_RE,
+} from '../daemon/protocol.js'
+import { respawnJob } from '../jobs/fleetViewDefaultAgent.js'
+import { deleteJob } from '../jobs/record.js'
+import {
+  createJobRecord,
+  getJobDir,
+  getJobsDir,
+  isTerminalJobState,
+  listJobs,
+  readJobState,
+  writeJobState,
+} from '../jobs/state.js'
 import type { Routine } from '../routines/loadRoutines.js'
 import { formatTriggers } from '../routines/triggers.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { getAgentDefinitionsWithOverrides } from '../tools/AgentTool/loadAgentsDir.js'
 import { eagerParseCliFlag } from '../utils/cliArgs.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
+import { sleep } from '../utils/sleep.js'
 import { dispatchBgSession, type DispatchFailureReason } from './bgDispatch.js'
 import { daemonHint } from './fleetGate.js'
 
@@ -306,6 +328,245 @@ export function formatBgHints(short: string, note?: string): string {
     hint(`claude logs ${short}`, 'show recent output'),
     hint(`claude kill ${short}`, 'stop this session'),
   ].join('\n')
+}
+
+// The one job whose id starts with `prefix`; prints why and exits otherwise
+async function resolveJobShort(
+  prefix: string | undefined,
+  usage: string,
+): Promise<string> {
+  if (!prefix) {
+    process.stderr.write(`Usage: ${usage}\n`)
+    process.exit(1)
+  }
+  const matches = (await readdir(getJobsDir()).catch(() => []))
+    .filter(name => SHORT_ID_RE.test(name))
+    .filter(name => name.startsWith(prefix))
+  if (matches.length === 1) return matches[0]!
+  process.stderr.write(
+    matches.length === 0
+      ? `No job matching '${prefix}'. Run 'claude agents' to list running sessions.\n`
+      : `Ambiguous prefix '${prefix}', matches: ${matches.join(', ')}\n`,
+  )
+  process.exit(1)
+}
+
+/** `claude logs <id>`: the recent output of a running session. */
+export async function logsHandler(id: string | undefined): Promise<void> {
+  const short = await resolveJobShort(id, 'claude logs <id>')
+  const tail = await new Promise<string[] | string>(resolve => {
+    const unsubscribe = subscribeToWorker(
+      short,
+      500,
+      frame => {
+        if (frame.type === 'snapshot') {
+          unsubscribe()
+          resolve(frame.streamTail)
+        }
+      },
+      reason => {
+        unsubscribe()
+        resolve(reason)
+      },
+    )
+  })
+  if (typeof tail === 'string') {
+    process.stderr.write(`Couldn't read logs for ${short} — ${tail}\n`)
+    process.exit(1)
+  }
+  process.stdout.write(tail.join(''))
+}
+
+/** `claude attach <id>`: open the session in this terminal. */
+export async function attachHandler(id: string | undefined): Promise<void> {
+  const short = await resolveJobShort(id, 'claude attach <id>')
+  const daemon = await ensureDaemon(() =>
+    process.stderr.write('Starting background daemon…\n'),
+  )
+  if (!daemon.ok) {
+    process.stderr.write(
+      `Couldn't attach — background daemon is unavailable (${daemon.reason})${daemonHint('status')}\n`,
+    )
+    return process.exit(1)
+  }
+  let attachedAt = Date.now()
+  let result = await attachToSession(short)
+  for (
+    let attempt = 0;
+    result.msg && /ERESPAWNING|ESTARTING/.test(result.msg) && attempt < 20;
+    attempt++
+  ) {
+    if (attempt === 0 && result.msg.includes('ERESPAWNING')) {
+      process.stderr.write('Migrating job to attachable PTY…\n')
+    }
+    await sleep(500)
+    attachedAt = Date.now()
+    result = await attachToSession(short)
+  }
+  // Dropped right away while the job is still listed: it is respawning
+  if (result.outcome === 'disconnected' && Date.now() - attachedAt < 2000) {
+    const list = await sendControlRequest({
+      proto: DAEMON_PROTOCOL_VERSION,
+      op: 'list',
+    })
+    if (
+      list.ok &&
+      list.op === 'list' &&
+      list.jobs.some(
+        (job: { short: string; outcome?: string }) =>
+          job.short === short && !job.outcome,
+      )
+    ) {
+      process.stderr.write(`Session ${short} is respawning — reconnecting…\n`)
+      await sleep(500)
+      result = await attachToSession(short)
+    }
+  }
+  if (result.outcome === 'detached' && result.msg) {
+    process.stderr.write(`${result.msg}\n`)
+  }
+  if (result.outcome === 'disconnected') {
+    process.stderr.write(
+      `Session ${short} closed the connection — it may have exited or be respawning. Run \`claude attach ${short}\` to try again.\n`,
+    )
+  }
+  if (result.outcome === 'error') {
+    const reason = result.msg?.includes('ERESPAWNING')
+      ? 'Job is respawning after an upgrade — try attach again in a moment.'
+      : result.msg && /ENOENT|ECONNREFUSED|ESTARTING/.test(result.msg)
+        ? 'Background daemon is restarting — try again in a moment.'
+        : (result.msg ?? 'unknown')
+    process.stderr.write(`Couldn't attach to ${short} — ${reason}\n`)
+  }
+  process.exit(result.outcome === 'error' ? 1 : 0)
+}
+
+/** `claude respawn <id>|--all`: restart sessions, running ones included. */
+export async function respawnHandler(
+  target: string | undefined,
+): Promise<void> {
+  if (!target) {
+    process.stderr.write('usage: claude respawn <id>|--all\n')
+    process.exitCode = 1
+    return
+  }
+  const daemon = await ensureDaemon(() =>
+    process.stderr.write('Starting background daemon…\n'),
+  )
+  if (!daemon.ok) {
+    process.stderr.write(
+      `Couldn't respawn — background daemon is unavailable (${daemon.reason})${daemonHint('status')}\n`,
+    )
+    process.exitCode = 1
+    return
+  }
+  if (target === '--all') {
+    const live = (await listJobs()).filter(
+      job => !isTerminalJobState(job.state.state),
+    )
+    if (live.length === 0) {
+      process.stdout.write('no live jobs to respawn\n')
+      return
+    }
+    for (const job of live) {
+      const result = await respawnJob(job.id, {
+        force: true,
+        knownState: job.state,
+      })
+      if (result.ok) process.stdout.write(`respawned ${job.id}\n`)
+      else {
+        process.exitCode = 1
+        process.stderr.write(`${job.id}: ${result.error}\n`)
+      }
+    }
+    return
+  }
+  const matches = (await readdir(getJobsDir()).catch(() => []))
+    .filter(name => SHORT_ID_RE.test(name))
+    .filter(name => name.startsWith(target))
+  if (matches.length !== 1) {
+    process.stderr.write(
+      matches.length === 0
+        ? `No job matching '${target}'\n`
+        : `Ambiguous prefix '${target}', matches: ${matches.join(', ')}\n`,
+    )
+    process.exitCode = 1
+    return
+  }
+  const short = matches[0]!
+  const result = await respawnJob(short, { force: true })
+  if (!result.ok) {
+    process.stderr.write(`${result.error}\n`)
+    process.exitCode = 1
+    return
+  }
+  process.stdout.write(`respawned ${short}\n`)
+}
+
+/** `claude kill <id>`: stop the session, keeping its job and worktree. */
+export async function killHandler(id: string | undefined): Promise<void> {
+  const short = await resolveJobShort(id, 'claude kill <id>')
+  let response = await sendControlRequest({
+    proto: DAEMON_PROTOCOL_VERSION,
+    op: 'kill',
+    short,
+  })
+  for (
+    let attempt = 0;
+    !response.ok && response.code === 'ESTARTING' && attempt < 10;
+    attempt++
+  ) {
+    await sleep(200)
+    response = await sendControlRequest({
+      proto: DAEMON_PROTOCOL_VERSION,
+      op: 'kill',
+      short,
+    })
+  }
+  if (!response.ok) {
+    process.stderr.write(`Couldn't stop ${short} — ${response.error}\n`)
+    process.exit(1)
+  }
+  process.stdout.write(`killed ${short}\n`)
+  const state = await readJobState(getJobDir(short))
+  if (state?.worktreePath) {
+    process.stdout.write(
+      chalk.dim(
+        `  worktree retained at ${state.worktreePath}\n  run 'claude rm ${short}' to remove worktree and job state\n`,
+      ),
+    )
+  }
+}
+
+/** `claude rm <id>`: end the job and delete its worktree and state. */
+export async function rmHandler(id: string | undefined): Promise<void> {
+  if (!id) {
+    process.stderr.write('Usage: claude rm <id>\n')
+    process.exit(1)
+  }
+  const matches = (await readdir(getJobsDir()).catch(() => []))
+    .filter(name => SHORT_ID_RE.test(name))
+    .filter(name => name.startsWith(id))
+  if (matches.length !== 1) {
+    process.stderr.write(
+      matches.length === 0
+        ? `No job matching '${id}'\n`
+        : `Ambiguous prefix '${id}', matches: ${matches.join(', ')}\n`,
+    )
+    process.exit(1)
+  }
+  const short = matches[0]!
+  const state = await readJobState(getJobDir(short))
+  logEvent('tengu_bg_agent_action', {
+    action:
+      'delete' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
+  await deleteJob(short)
+  process.stdout.write(
+    `removed ${short}` +
+      (state?.worktreePath ? `\n  worktree: ${state.worktreePath}` : '') +
+      '\n',
+  )
 }
 
 /** The session `--resume` / `-r` points at, before any `--`. */

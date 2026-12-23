@@ -1,9 +1,206 @@
-// Side-effect import; no visible usage in this build.
-import './paths.js'
-import { DAEMON_DETACH_SEQUENCE } from './protocol.js'
-
-/** DAEMON_DETACH_SEQUENCE as bytes; no reader is visible in this build. */
-export const DETACH_SEQUENCE_BUFFER = Buffer.from(
+// The attach client of `claude attach` and the agents view: relays the
+// terminal to a background session over the daemon's control socket.
+import { randomUUID } from 'crypto'
+import { connect } from 'net'
+import {
+  enterAltScreenSequence,
+  leaveAltScreenSequence,
+} from '../ink/terminal.js'
+import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
+import { ESU, SHOW_CURSOR } from '../ink/termio/dec.js'
+import { errorMessage } from '../utils/errors.js'
+import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import { sendControlRequest } from './link.js'
+import { getDaemonControlSockPath } from './paths.js'
+import {
   DAEMON_DETACH_SEQUENCE,
-  'ascii',
-)
+  DAEMON_PROTOCOL_VERSION,
+  extractDetachMessage,
+} from './protocol.js'
+
+// Ctrl+B is the prefix key; Ctrl+B d detaches
+const PREFIX_KEY = 2
+const DETACH_KEY = 100
+
+/** DAEMON_DETACH_SEQUENCE as bytes. */
+const DETACH_SEQUENCE_BUFFER = Buffer.from(DAEMON_DETACH_SEQUENCE, 'ascii')
+
+export type AttachResult = {
+  outcome: 'detached' | 'disconnected' | 'error'
+  /** The detach message, or why the attach ended. */
+  msg?: string
+}
+
+// Length of the longest tail of `data` that begins the detach sequence
+function matchDetachPrefix(data: Buffer): number {
+  const longest = Math.min(data.length, DETACH_SEQUENCE_BUFFER.length - 1)
+  outer: for (let length = longest; length > 0; length--) {
+    const start = data.length - length
+    for (let i = 0; i < length; i++) {
+      if (data[start + i] !== DETACH_SEQUENCE_BUFFER[i]) continue outer
+    }
+    return length
+  }
+  return 0
+}
+
+/** Attach the terminal to the session until it detaches or the link drops. */
+export async function attachToSession(
+  short: string,
+  io: { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream } = {
+    stdin: process.stdin,
+    stdout: process.stdout,
+  },
+): Promise<AttachResult> {
+  const { stdin, stdout } = io
+  const cols = 'columns' in stdout ? (stdout.columns ?? 120) : 120
+  const rows = 'rows' in stdout ? (stdout.rows ?? 30) : 30
+  let lastCols = cols
+  let lastRows = rows
+  const attachId = randomUUID()
+  let resolveResult: (result: AttachResult) => void
+  const result = new Promise<AttachResult>(resolve => {
+    resolveResult = resolve
+  })
+  let done = false
+  let attached = false
+  let prefixPending = false
+  const wasRaw = 'isRaw' in stdin ? Boolean(stdin.isRaw) : false
+  const socket = connect(getDaemonControlSockPath())
+
+  function finish(outcome: AttachResult['outcome'], msg?: string): void {
+    if (done) return
+    done = true
+    if (attached) {
+      stdout.write(ESU + SHOW_CURSOR + leaveAltScreenSequence())
+    }
+    if ('setRawMode' in stdin) stdin.setRawMode(wasRaw)
+    stdin.removeListener('readable', onReadable)
+    if ('removeListener' in stdout) stdout.removeListener('resize', onResize)
+    socket.destroy()
+    resolveResult({ outcome, msg })
+  }
+
+  function onResize(): void {
+    if (done) return
+    const newCols = 'columns' in stdout ? (stdout.columns ?? cols) : cols
+    const newRows = 'rows' in stdout ? (stdout.rows ?? rows) : rows
+    // Shrinking leaves stale cells on screen
+    if (newCols < lastCols || newRows < lastRows) {
+      stdout.write(ERASE_SCREEN + CURSOR_HOME)
+    }
+    lastCols = newCols
+    lastRows = newRows
+    sendControlRequest({
+      proto: DAEMON_PROTOCOL_VERSION,
+      op: 'resize',
+      short,
+      cols: newCols,
+      rows: newRows,
+      attachId,
+    })
+  }
+
+  // Keystrokes go to the session, except the detach chord
+  function onInput(input: Buffer | string): void {
+    if (done) return
+    const bytes = typeof input === 'string' ? Buffer.from(input, 'utf8') : input
+    let forwarded = 0
+    for (let i = 0; i < bytes.length; i++) {
+      const byte = bytes[i]!
+      if (prefixPending) {
+        prefixPending = false
+        if (i > forwarded) socket.write(bytes.subarray(forwarded, i))
+        if (byte === DETACH_KEY) return finish('detached')
+        socket.write(Buffer.from([PREFIX_KEY, byte]))
+        forwarded = i + 1
+        continue
+      }
+      if (byte === PREFIX_KEY) {
+        if (i > forwarded) socket.write(bytes.subarray(forwarded, i))
+        forwarded = i + 1
+        prefixPending = true
+      }
+    }
+    if (forwarded < bytes.length) socket.write(bytes.subarray(forwarded))
+  }
+
+  function onReadable(): void {
+    let chunk
+    while ((chunk = stdin.read()) !== null) onInput(chunk)
+  }
+
+  let ackBuffer: Buffer = Buffer.alloc(0)
+  // A partial detach sequence held back until the next chunk
+  let heldOutput: Buffer = Buffer.alloc(0)
+
+  function onOutput(chunk: Buffer): void {
+    if (done) return
+    const data =
+      heldOutput.length > 0 ? Buffer.concat([heldOutput, chunk]) : chunk
+    const detachAt = data.indexOf(DETACH_SEQUENCE_BUFFER)
+    if (detachAt >= 0) {
+      const before = data.subarray(0, detachAt)
+      if (detachAt > 0) stdout.write(before)
+      heldOutput = Buffer.alloc(0)
+      return finish('detached', extractDetachMessage(before))
+    }
+    const partial = matchDetachPrefix(data)
+    if (data.length > partial) {
+      stdout.write(data.subarray(0, data.length - partial))
+    }
+    heldOutput =
+      partial > 0
+        ? Buffer.from(data.subarray(data.length - partial))
+        : Buffer.alloc(0)
+  }
+
+  socket.on('data', chunk => {
+    if (done) return
+    if (attached) {
+      onOutput(chunk)
+      return
+    }
+    // The first line is the ack; output follows it
+    ackBuffer = Buffer.concat([ackBuffer, chunk])
+    const newline = ackBuffer.indexOf(10)
+    if (newline < 0) return
+    const line = ackBuffer.subarray(0, newline).toString('utf8')
+    const rest = ackBuffer.subarray(newline + 1)
+    let ack
+    try {
+      ack = jsonParse(line)
+    } catch (error) {
+      return finish('error', `bad ack: ${errorMessage(error)}`)
+    }
+    if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
+    attached = true
+    stdout.write(
+      enterAltScreenSequence() + '\n  \x1B[2mAttaching…\x1B[0m\n',
+    )
+    if ('setRawMode' in stdin) stdin.setRawMode(true)
+    if ('on' in stdout) stdout.on('resize', onResize)
+    stdin.on('readable', onReadable)
+    onReadable()
+    if (rest.length) onOutput(rest)
+  })
+  socket.on('error', error => finish('error', errorMessage(error)))
+  socket.once('close', () => {
+    if (!done) {
+      finish(attached ? 'disconnected' : 'error', 'control socket closed')
+    }
+  })
+  socket.once('connect', () => {
+    socket.write(
+      jsonStringify({
+        proto: DAEMON_PROTOCOL_VERSION,
+        op: 'attach',
+        short,
+        cols,
+        rows,
+        attachId,
+      }) + '\n',
+    )
+  })
+  return result
+}
