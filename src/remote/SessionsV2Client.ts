@@ -52,6 +52,14 @@ export type SessionsV2ClientCallbacks = {
 
 type ClientState = 'idle' | 'connecting' | 'connected' | 'closed'
 
+function isControlMessage(message: SessionsMessage): boolean {
+  return (
+    message.type === 'control_request' ||
+    message.type === 'control_response' ||
+    message.type === 'control_cancel_request'
+  )
+}
+
 function isSessionsMessage(value: unknown): value is SessionsMessage {
   // Accept any payload with a string `type` field. Downstream handlers
   // (sdkMessageAdapter, RemoteSessionManager) decide what to do with
@@ -77,6 +85,8 @@ export class SessionsV2Client {
     private readonly orgUuid: string,
     private readonly getAccessToken: () => string,
     private readonly callbacks: SessionsV2ClientCallbacks,
+    /** Refreshes the token after a 401; resolves true when it did. */
+    private readonly onAuth401?: (failedToken: string) => Promise<boolean>,
   ) {}
 
   /**
@@ -141,6 +151,12 @@ export class SessionsV2Client {
         { level: 'error' },
       )
       void response.body?.cancel()
+      if (response.status === 401 && this.onAuth401) {
+        logForDebugging('[SessionsV2Client] 401 on SSE connect — refreshing')
+        await this.onAuth401(this.getAccessToken())
+        this.handleStreamEnd()
+        return
+      }
       if (PERMANENT_HTTP_STATUSES.has(response.status)) {
         this.state = 'closed'
         this.callbacks.onClose?.()
@@ -216,13 +232,20 @@ export class SessionsV2Client {
         if (!isNaN(sequenceNum) && sequenceNum > this.lastSequenceNum) {
           this.lastSequenceNum = sequenceNum
         }
-        if (isSessionsMessage(event.payload)) {
-          this.callbacks.onMessage(event.payload)
-        } else {
+        if (!isSessionsMessage(event.payload)) {
           logForDebugging(
             `[SessionsV2Client] Dropping client_event with no payload.type (event_type=${event.event_type})`,
           )
+          return
         }
+        // Control messages are only taken from the worker
+        if (isControlMessage(event.payload) && event.source !== 'worker') {
+          logForDebugging(
+            `[SessionsV2Client] Dropping ${event.payload.type} from source=${event.source}`,
+          )
+          return
+        }
+        this.callbacks.onMessage(event.payload)
         return
       }
       case 'ephemeral_event': {
@@ -324,6 +347,31 @@ export class SessionsV2Client {
       })
       if (!response.ok) {
         void response.body?.cancel()
+        if (response.status === 401 && this.onAuth401) {
+          logForDebugging(
+            '[SessionsV2Client] 401 on POST — refreshing + retry',
+          )
+          if (await this.onAuth401(this.getAccessToken())) {
+            const retry = await fetch(url, {
+              method: 'POST',
+              headers: this.authHeaders(),
+              body: jsonStringify(body),
+              signal: AbortSignal.timeout(30000),
+              ...getProxyFetchOptions({ url }),
+            })
+            if (retry.ok) {
+              const retried = (await retry.json()) as {
+                results?: Array<{ sequence_num?: number | string }>
+              }
+              const first = retried.results?.[0]
+              const retriedNum = first
+                ? parseInt(String(first.sequence_num), 10)
+                : NaN
+              return { sequence_num: isNaN(retriedNum) ? 0 : retriedNum }
+            }
+            void retry.body?.cancel()
+          }
+        }
         logForDebugging(
           `[SessionsV2Client] POST /events returned ${response.status}`,
           { level: 'warn' },
