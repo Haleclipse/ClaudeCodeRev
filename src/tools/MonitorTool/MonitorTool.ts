@@ -1,6 +1,10 @@
 import { z } from 'zod/v4'
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import {
+  addAgentKeepalive,
+  removeAgentKeepalive,
+} from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { killTask } from '../../tasks/LocalShellTask/killShellTasks.js'
 import { spawnShellTask } from '../../tasks/LocalShellTask/LocalShellTask.js'
 import { getCurrentAgentId } from '../../utils/agentOwnership.js'
@@ -182,6 +186,8 @@ async function runMonitor(
     },
   )
   taskRef.id = handle.taskId
+  // A subagent's monitor keeps its task around while it runs
+  addAgentKeepalive(agentId, `monitor:${handle.taskId}`, taskRegistry)
   const timeout = persistent
     ? undefined
     : setTimeout(() => {
@@ -198,6 +204,7 @@ async function runMonitor(
     if (timeout) clearTimeout(timeout)
     batcher.flush(true)
     stopped = true
+    removeAgentKeepalive(agentId, `monitor:${handle.taskId}`, taskRegistry)
   })
   return {
     data: {

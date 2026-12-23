@@ -11,7 +11,7 @@ import {
   WORKTREE_TAG,
 } from '../../constants/xml.js'
 import type { Task, TaskStateBase } from '../../Task.js'
-import { createTaskStateBase } from '../../Task.js'
+import { createTaskStateBase, isTerminalTaskStatus } from '../../Task.js'
 import type { Tools } from '../../Tool.js'
 import { findToolByName } from '../../Tool.js'
 import type { AgentToolResult } from '../../tools/AgentTool/agentToolUtils.js'
@@ -177,6 +177,23 @@ export function createActivityDescriptionResolver(
   }
 }
 
+function getKeepaliveReasons(task: LocalAgentTaskState): Set<string> {
+  return task.keepaliveReasons ?? new Set()
+}
+
+/**
+ * Eviction deadline for an agent reaching a terminal status: none while the UI
+ * retains it, or (when `park`) while something still keeps it alive.
+ */
+function getEvictAfter(
+  task: LocalAgentTaskState,
+  { park }: { park: boolean },
+): number | undefined {
+  if (task.retain) return undefined
+  if (park && getKeepaliveReasons(task).size > 0) return undefined
+  return Date.now() + PANEL_GRACE_MS
+}
+
 // A queued message; origin and isMeta go onto the drained queued_command
 // attachment
 export type PendingAgentMessage = {
@@ -219,6 +236,9 @@ export type LocalAgentTaskState = TaskStateBase & {
   // timestamp = hide + GC-eligible after this time. Set at terminal transition
   // and on unselect; cleared on retain.
   evictAfter?: number
+  // Why the task must stay around after it completes (e.g. "monitor:<taskId>"
+  // for a Monitor it started); blocks eviction while non-empty.
+  keepaliveReasons?: Set<string>
 }
 
 export function isLocalAgentTask(task: unknown): task is LocalAgentTaskState {
@@ -238,6 +258,58 @@ export function isLocalAgentTask(task: unknown): task is LocalAgentTaskState {
  */
 export function isPanelAgentTask(t: unknown): t is LocalAgentTaskState {
   return isLocalAgentTask(t) && t.agentType !== 'main-session'
+}
+
+export function addAgentKeepalive(
+  agentId: string | undefined,
+  reason: string,
+  taskRegistry: TaskRegistry,
+): void {
+  if (!agentId) return
+  taskRegistry.update<LocalAgentTaskState>(agentId, task => {
+    if (!isLocalAgentTask(task) || getKeepaliveReasons(task).has(reason)) {
+      return task
+    }
+    return {
+      ...task,
+      keepaliveReasons: new Set(getKeepaliveReasons(task)).add(reason),
+    }
+  })
+}
+
+export function removeAgentKeepalive(
+  agentId: string | undefined,
+  reason: string,
+  taskRegistry: TaskRegistry,
+): void {
+  if (!agentId) return
+  taskRegistry.update<LocalAgentTaskState>(agentId, task => {
+    if (!isLocalAgentTask(task) || !getKeepaliveReasons(task).has(reason)) {
+      return task
+    }
+    const keepaliveReasons = new Set(getKeepaliveReasons(task))
+    keepaliveReasons.delete(reason)
+    const settled =
+      keepaliveReasons.size === 0 &&
+      isTerminalTaskStatus(task.status) &&
+      !task.retain
+    return {
+      ...task,
+      keepaliveReasons,
+      ...(settled && task.evictAfter === undefined
+        ? { evictAfter: Date.now() + PANEL_GRACE_MS }
+        : {}),
+    }
+  })
+}
+
+export function hasAgentKeepalive(
+  agentId: string | undefined,
+  taskRegistry: TaskRegistry,
+): boolean {
+  if (!agentId) return false
+  const task = taskRegistry.get(agentId)
+  return isLocalAgentTask(task) && getKeepaliveReasons(task).size > 0
 }
 
 export function queuePendingMessage(
@@ -415,7 +487,7 @@ export function killAsyncAgent(
       ...task,
       status: 'killed',
       endTime: Date.now(),
-      evictAfter: task.retain ? undefined : Date.now() + PANEL_GRACE_MS,
+      evictAfter: getEvictAfter(task, { park: false }),
       abortController: undefined,
       unregisterCleanup: undefined,
       selectedAgent: undefined,
@@ -562,7 +634,7 @@ export function completeAgentTask(
       status: 'completed',
       result,
       endTime: Date.now(),
-      evictAfter: task.retain ? undefined : Date.now() + PANEL_GRACE_MS,
+      evictAfter: getEvictAfter(task, { park: true }),
       abortController: undefined,
       unregisterCleanup: undefined,
       selectedAgent: undefined,
@@ -592,7 +664,7 @@ export function failAgentTask(
       status: 'failed',
       error,
       endTime: Date.now(),
-      evictAfter: task.retain ? undefined : Date.now() + PANEL_GRACE_MS,
+      evictAfter: getEvictAfter(task, { park: false }),
       abortController: undefined,
       unregisterCleanup: undefined,
       selectedAgent: undefined,
@@ -656,6 +728,7 @@ export function registerAsyncAgent({
     pendingMessages: [],
     retain: false,
     diskLoaded: false,
+    keepaliveReasons: new Set(),
   }
 
   // Register cleanup handler
@@ -732,6 +805,7 @@ export function registerAgentForeground({
     pendingMessages: [],
     retain: false,
     diskLoaded: false,
+    keepaliveReasons: new Set(),
   }
 
   // Create background signal promise

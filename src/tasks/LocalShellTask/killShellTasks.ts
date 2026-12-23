@@ -55,16 +55,20 @@ export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
  * Kill all running bash tasks spawned by a given agent.
  * Called from runAgent.ts finally block so background processes don't outlive
  * the agent that started them (prevents 10-day fake-logs.sh zombies).
+ * With `skipMonitors`, its monitors keep running and its queued notifications
+ * stay.
  */
 export function killShellTasksForAgent(
   agentId: AgentId,
   taskRegistry: TaskRegistry,
+  options?: { skipMonitors?: boolean },
 ): void {
   for (const [taskId, task] of Object.entries(taskRegistry.all())) {
     if (
       isLocalShellTask(task) &&
       task.agentId === agentId &&
-      task.status === 'running'
+      task.status === 'running' &&
+      !(options?.skipMonitors && task.kind === 'monitor')
     ) {
       logForDebugging(
         `killShellTasksForAgent: killing orphaned shell task ${taskId} (agent ${agentId} exiting)`,
@@ -76,5 +80,7 @@ export function killShellTasksForAgent(
   // has exited and won't drain them. killTask fires 'killed' notifications
   // asynchronously; drop the ones already queued and any that land later sit
   // harmlessly (no consumer matches a dead agentId).
-  dequeueAllMatching(cmd => cmd.agentId === agentId)
+  if (!options?.skipMonitors) {
+    dequeueAllMatching(cmd => cmd.agentId === agentId)
+  }
 }
