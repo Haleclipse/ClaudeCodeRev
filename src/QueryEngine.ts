@@ -71,7 +71,6 @@ import {
   type AttributionOp,
   applyAttributionOpToState,
 } from './utils/commitAttribution.js'
-import { getGlobalConfig } from './utils/config.js'
 import { getCwd } from './utils/cwd.js'
 import { logForDebugging } from './utils/debug.js'
 import { isBareMode, isEnvTruthy } from './utils/envUtils.js'
@@ -110,6 +109,7 @@ import {
   recordTranscript,
   transcriptCursorEnd,
 } from './utils/sessionStorage.js'
+import { getConfigSetting } from './utils/settings/configSettings.js'
 import { createTeammateColors } from './utils/swarm/teammateColors.js'
 import { asSystemPrompt } from './utils/systemPromptType.js'
 import { resolveThemeSetting } from './utils/systemTheme.js'
@@ -179,6 +179,8 @@ export type QueryEngineConfig = {
   commands: Command[]
   mcpClients: MCPServerConnection[]
   agents: AgentDefinition[]
+  /** `Agent(...)` restriction of the main thread agent */
+  allowedAgentTypes?: string[]
   canUseTool: CanUseToolFn
   getAppState: () => AppState
   setAppState: (f: (prev: AppState) => AppState) => void
@@ -209,6 +211,8 @@ export type QueryEngineConfig = {
   onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
   sessionState?: SessionState
   includePartialMessages?: boolean
+  /** Also report subagent text and thinking blocks as agent progress */
+  forwardSubagentText?: boolean
   setSDKStatus?: ToolUseContext['setSDKStatus']
   abortController?: AbortController
   orphanedPermission?: OrphanedPermission
@@ -314,7 +318,9 @@ export class QueryEngine {
       setAppState,
       replayUserMessages = false,
       includePartialMessages = false,
+      forwardSubagentText = false,
       agents = [],
+      allowedAgentTypes,
       setSDKStatus,
       orphanedPermission,
       deferredToolUse,
@@ -469,10 +475,15 @@ export class QueryEngine {
         appendSystemPrompt,
         planModeInstructions,
         appendSubagentSystemPrompt,
-        agentDefinitions: { activeAgents: agents, allAgents: [] },
-        theme: resolveThemeSetting(getGlobalConfig().theme),
+        agentDefinitions: {
+          activeAgents: agents,
+          allAgents: [],
+          allowedAgentTypes,
+        },
+        theme: resolveThemeSetting(getConfigSetting('theme', 'dark').value),
         maxBudgetUsd,
         messageClientPlatform: options?.clientPlatform,
+        forwardSubagentText,
       },
       getAppState,
       setAppState,
@@ -781,10 +792,15 @@ export class QueryEngine {
         appendSystemPrompt,
         planModeInstructions,
         appendSubagentSystemPrompt,
-        theme: resolveThemeSetting(getGlobalConfig().theme),
-        agentDefinitions: { activeAgents: agents, allAgents: [] },
+        theme: resolveThemeSetting(getConfigSetting('theme', 'dark').value),
+        agentDefinitions: {
+          activeAgents: agents,
+          allAgents: [],
+          allowedAgentTypes,
+        },
         maxBudgetUsd,
         messageClientPlatform: options?.clientPlatform,
+        forwardSubagentText,
       },
       getAppState,
       setAppState,
@@ -1687,10 +1703,12 @@ export async function* ask({
   abortController,
   replayUserMessages = false,
   includePartialMessages = false,
+  forwardSubagentText = false,
   handleElicitation,
   onCommandLifecycle,
   sessionState,
   agents = [],
+  allowedAgentTypes,
   setSDKStatus,
   orphanedPermission,
   deferredToolUse,
@@ -1733,10 +1751,12 @@ export async function* ask({
   abortController?: AbortController
   replayUserMessages?: boolean
   includePartialMessages?: boolean
+  forwardSubagentText?: boolean
   handleElicitation?: ToolUseContext['handleElicitation']
   onCommandLifecycle?: ToolUseContext['onCommandLifecycle']
   sessionState?: SessionState
   agents?: AgentDefinition[]
+  allowedAgentTypes?: string[]
   setSDKStatus?: ToolUseContext['setSDKStatus']
   orphanedPermission?: OrphanedPermission
   deferredToolUse?: HookDeferredToolAttachment
@@ -1748,6 +1768,7 @@ export async function* ask({
     commands,
     mcpClients,
     agents,
+    allowedAgentTypes,
     canUseTool,
     getAppState,
     setAppState,
@@ -1774,6 +1795,7 @@ export async function* ask({
     sessionState,
     replayUserMessages,
     includePartialMessages,
+    forwardSubagentText,
     setSDKStatus,
     abortController,
     orphanedPermission,

@@ -47,6 +47,7 @@ import {
   isBuiltInAgent,
   parseAgentsFromJson,
 } from 'src/tools/AgentTool/loadAgentsDir.js'
+import { resolveAgentTools } from 'src/tools/AgentTool/agentToolUtils.js'
 import type { Message, NormalizedUserMessage } from 'src/types/message.js'
 import type { QueuedCommand } from 'src/types/textInputTypes.js'
 import {
@@ -68,6 +69,7 @@ import type {
 import { externalMetadataToAppState } from 'src/state/onChangeAppState.js'
 import { getInMemoryErrors, logError, logMCPDebug } from 'src/utils/log.js'
 import { writeToStdout } from 'src/utils/process.js'
+import { getVersionSuffix } from 'src/utils/versionSuffix.js'
 import type { Stream } from 'src/utils/stream.js'
 import { EMPTY_USAGE } from 'src/services/api/logging.js'
 import {
@@ -1192,6 +1194,7 @@ function runHeadlessStreaming(
     fallbackModel: string | undefined
     replayUserMessages?: boolean | undefined
     includePartialMessages?: boolean | undefined
+    forwardSubagentText?: boolean | undefined
     enableAuthStatus?: boolean | undefined
     agent?: string | undefined
     setSDKStatus?: (status: SDKStatus) => void
@@ -1735,11 +1738,35 @@ function runHeadlessStreaming(
 
   // State for dynamically added MCP servers (via mcp_set_servers control message)
   // These are separate from SDK MCP servers and support all transport types
-  let dynamicMcpState: DynamicMcpState = {
-    clients: [],
-    tools: [],
-    configs: {},
-    policyRules: new Set(),
+  let dynamicMcpState: DynamicMcpState
+  if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
+    // In a remote session the non-plugin dynamic-scope servers connected at
+    // startup start out as part of the dynamic set
+    const startupClients = mcpClients.filter(
+      client =>
+        client.config.scope === 'dynamic' &&
+        !('pluginSource' in client.config),
+    )
+    const startupNames = new Set(startupClients.map(client => client.name))
+    dynamicMcpState = {
+      clients: startupClients,
+      configs: Object.fromEntries(
+        startupClients.map(client => [client.name, client.config]),
+      ),
+      tools: getAppState().mcp.tools.filter(tool =>
+        [...startupNames].some(name =>
+          tool.name.startsWith(getMcpPrefix(name)),
+        ),
+      ),
+      policyRules: new Set(),
+    }
+  } else {
+    dynamicMcpState = {
+      clients: [],
+      tools: [],
+      configs: {},
+      policyRules: new Set(),
+    }
   }
 
   setMcpClientsAccessor(() => [
@@ -1747,6 +1774,13 @@ function runHeadlessStreaming(
     ...sdkClients,
     ...dynamicMcpState.clients,
   ])
+
+  // Mutable commands and agents for hot reloading
+  let currentCommands = commands
+  let currentAgents = agents
+  // `Agent(...)` restriction of the main thread agent's tools, set by
+  // buildAllTools and passed to ask()
+  let allowedAgentTypes: string[] | undefined
 
   // Shared tool assembly for ask() and the get_context_usage control request.
   // Closes over the mutable sdkTools/dynamicMcpState bindings so both call
@@ -1764,6 +1798,24 @@ function runHeadlessStreaming(
       ),
       'name',
     )
+    // The main thread agent's tools / disallowedTools apply to the pool
+    const mainThreadAgentType = getMainThreadAgentType()
+    allowedAgentTypes = undefined
+    if (mainThreadAgentType) {
+      const mainThreadAgent = currentAgents.find(
+        a => a.agentType === mainThreadAgentType,
+      )
+      if (mainThreadAgent) {
+        const resolved = resolveAgentTools(
+          mainThreadAgent,
+          allTools,
+          false,
+          true,
+        )
+        allTools = resolved.resolvedTools
+        allowedAgentTypes = resolved.allowedAgentTypes
+      }
+    }
     if (options.permissionPromptToolName) {
       allTools = allTools.filter(
         tool => !toolMatchesName(tool, options.permissionPromptToolName!),
@@ -2084,10 +2136,6 @@ function runHeadlessStreaming(
   // Idle timeout management
   const idleTimeout = createIdleTimeoutManager(() => !running)
 
-  // Mutable commands and agents for hot reloading
-  let currentCommands = commands
-  let currentAgents = agents
-
   // Clear all plugin-related caches, reload commands/agents/hooks.
   // Called after CLAUDE_CODE_SYNC_PLUGIN_INSTALL completes (before first query)
   // and after non-sync background install finishes.
@@ -2132,7 +2180,7 @@ function runHeadlessStreaming(
     const supportedConfigs: Record<string, McpServerConfigForProcessTransport> =
       {}
     for (const [name, config] of Object.entries(newConfigs)) {
-      if (skipNames?.has(name)) continue
+      if (skipNames?.has(name) && !(name in dynamicMcpState.configs)) continue
       const type = config.type
       if (
         type === undefined ||
@@ -2569,6 +2617,7 @@ function runHeadlessStreaming(
                   abortController,
                   replayUserMessages: options.replayUserMessages,
                   includePartialMessages: options.includePartialMessages,
+                  forwardSubagentText: options.forwardSubagentText,
                   onCommandLifecycle: structuredIO.onCommandLifecycle,
                   sessionState: structuredIO.sessionState,
                   handleElicitation: (serverName, params, elicitSignal) =>
@@ -2583,6 +2632,7 @@ function runHeadlessStreaming(
                       getElicitationPermissionDisplay(params._meta),
                     ),
                   agents: currentAgents,
+                  allowedAgentTypes,
                   orphanedPermission: cmd.orphanedPermission,
                   deferredToolUse: pendingDeferredToolUse,
                   setSDKStatus: (status, extra) => {
@@ -3435,6 +3485,7 @@ function runHeadlessStreaming(
               : requestedModel
           activeUserSpecifiedModel = model
           setMainLoopModelOverride(model)
+          setAppState(prev => ({ ...prev, mainLoopModelForSession: model }))
           structuredIO.sessionState.notifyMetadataChanged({ model })
           injectModelSwitchBreadcrumbs(requestedModel, model)
 
@@ -3448,6 +3499,11 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'mcp_status') {
           sendControlResponseSuccess(message, {
             mcpServers: buildMcpServerStatuses(),
+          })
+        } else if (message.request.subtype === 'get_binary_version') {
+          sendControlResponseSuccess(message, {
+            version: `${MACRO.VERSION}${getVersionSuffix()}`,
+            buildTime: MACRO.BUILD_TIME,
           })
         } else if (message.request.subtype === 'get_context_usage') {
           try {
@@ -3640,6 +3696,7 @@ function runHeadlessStreaming(
                   name: getCommandName(cmd),
                   description: formatDescriptionWithSource(cmd),
                   argumentHint: cmd.argumentHint || '',
+                  aliases: cmd.aliases?.length ? cmd.aliases : undefined,
                 })),
               agents: currentAgents.map(a => ({
                 name: a.agentType,
@@ -4361,6 +4418,10 @@ function runHeadlessStreaming(
           const newModel = getMainLoopModel()
           if (newModel !== prevModel) {
             activeUserSpecifiedModel = newModel
+            setAppState(prev => ({
+              ...prev,
+              mainLoopModelForSession: newModel,
+            }))
             const modelArg = incoming.model ? String(incoming.model) : 'default'
             structuredIO.sessionState.notifyMetadataChanged({ model: newModel })
             injectModelSwitchBreadcrumbs(modelArg, newModel)
@@ -4630,6 +4691,10 @@ function runHeadlessStreaming(
                       model === 'default' ? getDefaultMainLoopModel() : model
                     activeUserSpecifiedModel = resolved
                     setMainLoopModelOverride(resolved)
+                    setAppState(prev => ({
+                      ...prev,
+                      mainLoopModelForSession: resolved ?? null,
+                    }))
                   },
                   onSetMaxThinkingTokens(maxTokens) {
                     thinkingConfig = thinkingConfigFromMaxTokens(
