@@ -6,9 +6,9 @@ import {
 } from 'src/utils/messages.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import { findToolByName, type Tools, type ToolUseContext } from '../../Tool.js'
-import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
 import { createChildAbortController } from '../../utils/abortController.js'
+import { SHELL_TOOL_NAMES } from '../../utils/shell/shellToolUtils.js'
 import { getReplOnlyToolHint, runToolUse } from './toolExecution.js'
 
 type MessageUpdate = {
@@ -360,10 +360,10 @@ export class StreamingToolExecutor {
 
         if (isErrorResult) {
           thisToolErrored = true
-          // Only Bash errors cancel siblings. Bash commands often have implicit
+          // Only shell errors cancel siblings. Shell commands often have implicit
           // dependency chains (e.g. mkdir fails → subsequent commands pointless).
           // Read/WebFetch/etc are independent — one failure shouldn't nuke the rest.
-          if (tool.block.name === BASH_TOOL_NAME) {
+          if (SHELL_TOOL_NAMES.includes(tool.block.name)) {
             this.hasErrored = true
             this.erroredToolDescription = this.getToolDescription(tool)
             this.siblingAbortController.abort('sibling_error')

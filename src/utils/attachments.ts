@@ -26,6 +26,7 @@ import { TODO_WRITE_TOOL_NAME } from '../tools/TodoWriteTool/constants.js'
 import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../tools/TaskUpdateTool/constants.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import type { TodoList } from './todo/types.js'
 import {
@@ -2914,9 +2915,13 @@ export function parseAtMentionedFileLines(
 async function getDiagnosticAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  // Diagnostics are only useful if the agent has the Bash tool to act on them
+  // Diagnostics are only useful if the agent has a shell tool to act on them
   if (
-    !toolUseContext.options.tools.some(t => toolMatchesName(t, BASH_TOOL_NAME))
+    !toolUseContext.options.tools.some(
+      t =>
+        toolMatchesName(t, BASH_TOOL_NAME) ||
+        toolMatchesName(t, POWERSHELL_TOOL_NAME),
+    )
   ) {
     return []
   }
@@ -2943,9 +2948,13 @@ async function getDiagnosticAttachments(
 async function getLSPDiagnosticAttachments(
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  // LSP diagnostics are only useful if the agent has the Bash tool to act on them
+  // LSP diagnostics are only useful if the agent has a shell tool to act on them
   if (
-    !toolUseContext.options.tools.some(t => toolMatchesName(t, BASH_TOOL_NAME))
+    !toolUseContext.options.tools.some(
+      t =>
+        toolMatchesName(t, BASH_TOOL_NAME) ||
+        toolMatchesName(t, POWERSHELL_TOOL_NAME),
+    )
   ) {
     return []
   }

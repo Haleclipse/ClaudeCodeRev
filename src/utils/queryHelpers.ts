@@ -8,7 +8,6 @@ import type { SDKMessage } from 'src/entrypoints/agentSdkTypes.js'
 import type { CanUseToolFn } from '../hooks/useCanUseTool.js'
 import { runTools } from '../services/tools/toolOrchestration.js'
 import { findToolByName, type Tool, type Tools } from '../Tool.js'
-import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
 import type { Input as FileReadInput } from '../tools/FileReadTool/FileReadTool.js'
 import {
@@ -36,6 +35,7 @@ import type {
 } from './permissions/PermissionPromptToolResultSchema.js'
 import type { ProcessUserInputContext } from './processUserInput/processUserInput.js'
 import { recordTranscript } from './sessionStorage.js'
+import { SHELL_TOOL_NAMES } from './shell/shellToolUtils.js'
 
 export type PermissionPromptTool = Tool<
   ReturnType<typeof permissionToolInputSchema>,
@@ -596,7 +596,7 @@ export function extractReadFilesFromMessages(
 }
 
 /**
- * Extract the top-level CLI tools used in BashTool calls from message history.
+ * Extract the top-level CLI tools used in shell tool calls from message history.
  * Returns a deduplicated set of command names (e.g. 'vercel', 'aws', 'git').
  */
 export function extractBashToolsFromMessages(messages: Message[]): Set<string> {
@@ -607,7 +607,10 @@ export function extractBashToolsFromMessages(messages: Message[]): Set<string> {
       Array.isArray(message.message.content)
     ) {
       for (const content of message.message.content) {
-        if (content.type === 'tool_use' && content.name === BASH_TOOL_NAME) {
+        if (
+          content.type === 'tool_use' &&
+          SHELL_TOOL_NAMES.includes(content.name)
+        ) {
           const { input } = content
           if (
             typeof input !== 'object' ||

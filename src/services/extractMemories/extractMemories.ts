@@ -35,6 +35,7 @@ import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
 import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
+import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
 import { REPL_TOOL_NAME } from '../../tools/REPLTool/constants.js'
 import type {
   AssistantMessage,
@@ -55,6 +56,7 @@ import {
   createMemorySavedMessage,
   createUserMessage,
 } from '../../utils/messages.js'
+import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
@@ -204,8 +206,38 @@ function denyAutoMemTool(tool: Tool, reason: string) {
 }
 
 /**
+ * True for a PowerShell removal command (`Remove-Item` or one of its aliases,
+ * with at most `-Path` / `-LiteralPath`) whose targets are all .md paths inside
+ * the auto-memory directory, without wildcard, variable or pipeline
+ * characters.
+ */
+function isMemoryDirPowerShellRemoveCommand(command: string): boolean {
+  const tokens = command.trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? []
+  if (tokens.length < 2) return false
+  if (!/^(remove-item|ri|del|erase|rd|rm|rmdir)$/i.test(tokens[0]!)) {
+    return false
+  }
+  let fileCount = 0
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i]!
+    if (/^-(?:Literal)?Path$/i.test(token)) continue
+    if (token.startsWith('-')) return false
+    const path =
+      (token.startsWith('"') && token.endsWith('"')) ||
+      (token.startsWith("'") && token.endsWith("'"))
+        ? token.slice(1, -1)
+        : token
+    if (/[*?[\]$`(){}|;&<>"',]/.test(path)) return false
+    if (!path.endsWith('.md')) return false
+    if (!isAutoMemPath(path)) return false
+    fileCount++
+  }
+  return fileCount > 0
+}
+
+/**
  * Creates a canUseTool function that allows Read/Grep/Glob (unrestricted),
- * read-only Bash commands, and Edit/Write only for paths within the
+ * read-only shell commands, and Edit/Write only for paths within the
  * auto-memory directory. Shared by extractMemories and autoDream.
  */
 /**
@@ -273,25 +305,30 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
       return { behavior: 'allow' as const, updatedInput: input }
     }
 
-    // Allow Bash only for commands that pass BashTool.isReadOnly.
-    // `tool` IS BashTool here — no static import needed.
-    if (tool.name === BASH_TOOL_NAME) {
+    // Allow Bash / PowerShell only for commands that pass the tool's isReadOnly,
+    // or that remove memory files. `tool` IS the shell tool here — no static
+    // import needed.
+    if (tool.name === BASH_TOOL_NAME || tool.name === POWERSHELL_TOOL_NAME) {
       const parsed = tool.inputSchema.safeParse(input)
       if (parsed.success) {
         if (tool.isReadOnly(parsed.data)) {
           return { behavior: 'allow' as const, updatedInput: input }
         }
         const command = (parsed.data as { command?: unknown }).command
-        if (
-          typeof command === 'string' &&
-          (await isMemoryDirRmCommand(command))
-        ) {
-          return { behavior: 'allow' as const, updatedInput: input }
+        if (typeof command === 'string') {
+          if (
+            tool.name === BASH_TOOL_NAME
+              ? await isMemoryDirRmCommand(command)
+              : isMemoryDirPowerShellRemoveCommand(command)
+          ) {
+            return { behavior: 'allow' as const, updatedInput: input }
+          }
         }
       }
+      const isBash = tool.name === BASH_TOOL_NAME
       return denyAutoMemTool(
         tool,
-        `Only read-only shell commands and rm with all paths inside ${memoryDir} are permitted in this context (ls, find, grep, cat, stat, wc, head, tail, and similar)`,
+        `Only read-only shell commands and ${isBash ? 'rm' : 'Remove-Item'} with all paths inside ${memoryDir} are permitted in this context (${isBash ? 'ls, find, grep, cat, stat, wc, head, tail, and similar' : 'Get-ChildItem, Get-Content, Select-Object -First/-Last, and similar'})`,
       )
     }
 
@@ -303,7 +340,7 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
       if (tool.name === FILE_EDIT_TOOL_NAME && isTinyMemoryEnabled()) {
         return denyAutoMemTool(
           tool,
-          `${FILE_EDIT_TOOL_NAME} is not permitted in tiny memory mode — memories are immutable, so delete via Bash rm and rewrite via ${FILE_WRITE_TOOL_NAME}.`,
+          `${FILE_EDIT_TOOL_NAME} is not permitted in tiny memory mode — memories are immutable, so delete via ${isBashToolEnabled() ? 'Bash rm' : 'PowerShell Remove-Item'} and rewrite via ${FILE_WRITE_TOOL_NAME}.`,
         )
       }
       const filePath = input.file_path
@@ -312,9 +349,12 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
       }
     }
 
+    const shellToolName = isBashToolEnabled()
+      ? BASH_TOOL_NAME
+      : POWERSHELL_TOOL_NAME
     return denyAutoMemTool(
       tool,
-      `only ${FILE_READ_TOOL_NAME}, ${GREP_TOOL_NAME}, ${GLOB_TOOL_NAME}, read-only ${BASH_TOOL_NAME}, and ${FILE_EDIT_TOOL_NAME}/${FILE_WRITE_TOOL_NAME} within ${memoryDir} are allowed`,
+      `only ${FILE_READ_TOOL_NAME}, ${GREP_TOOL_NAME}, ${GLOB_TOOL_NAME}, read-only ${shellToolName}, and ${FILE_EDIT_TOOL_NAME}/${FILE_WRITE_TOOL_NAME} within ${memoryDir} are allowed`,
     )
   }
 }

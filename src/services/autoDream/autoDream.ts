@@ -22,6 +22,7 @@ import {
   createUserMessage,
   createMemorySavedMessage,
 } from '../../utils/messages.js'
+import { SHELL_TOOL_NAMES } from '../../utils/shell/shellToolUtils.js'
 import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
@@ -65,7 +66,6 @@ import {
   failDreamTask,
   isDreamTask,
 } from '../../tasks/DreamTask/DreamTask.js'
-import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
 
@@ -255,10 +255,10 @@ export function initAutoDream(): void {
       const extra = tinyMemory
         ? `
 
-**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar) plus \`rm\` for \`.md\` paths inside the memory directory. ${FILE_EDIT_TOOL_NAME} is not permitted — memories are immutable, so use rm + ${FILE_WRITE_TOOL_NAME} to replace, never edit in place. Plan your exploration with this in mind — no need to probe.`
+**Tool constraints for this run:** Shell access is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar) plus deleting \`.md\` paths inside the memory directory. ${FILE_EDIT_TOOL_NAME} is not permitted — memories are immutable, so delete + ${FILE_WRITE_TOOL_NAME} to replace, never edit in place. Plan your exploration with this in mind — no need to probe.`
         : `
 
-**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar) plus \`rm\` for \`.md\` paths inside the memory directory. Anything else that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.
+**Tool constraints for this run:** Shell access is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar) plus deleting \`.md\` paths inside the memory directory. Anything else that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.
 
 Sessions since last consolidation (${sessionIds.length}):
 ${sessionIds.map(id => `- ${id}`).join('\n')}`
@@ -365,15 +365,17 @@ function makeDreamProgressWatcher(
           if (typeof input.file_path === 'string') {
             touchedPaths.push(input.file_path)
           }
-        } else if (block.name === BASH_TOOL_NAME) {
-          // rm of memory files (tiny memory pruning)
+        } else if (SHELL_TOOL_NAMES.includes(block.name)) {
+          // removal of memory files (tiny memory pruning)
           const input = block.input as { command?: unknown }
           if (
             typeof input.command === 'string' &&
-            /^\s*rm\b/.test(input.command)
+            /^\s*(rm|remove-item|ri|del|erase)\b/i.test(input.command)
           ) {
-            for (const match of input.command.matchAll(/\/\S+\.md\b/g)) {
-              touchedPaths.push(match[0])
+            for (const match of input.command.matchAll(
+              /"[^"]*\.md"|'[^']*\.md'|(?:\/|[A-Za-z]:[\\/])\S*\.md\b/g,
+            )) {
+              touchedPaths.push(match[0].replace(/^["']|["']$/g, ''))
             }
           }
         }

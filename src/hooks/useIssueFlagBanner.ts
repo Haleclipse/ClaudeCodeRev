@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
-import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import type { Message } from '../types/message.js'
 import { getUserMessageText } from '../utils/messages.js'
+import { SHELL_TOOL_NAMES } from '../utils/shell/shellToolUtils.js'
 
 const EXTERNAL_COMMAND_PATTERNS = [
   /\bcurl\b/,
@@ -59,7 +59,7 @@ export function isSessionContainerCompatible(messages: Message[]): boolean {
       if (toolName.startsWith('mcp__')) {
         return false
       }
-      if (toolName === BASH_TOOL_NAME) {
+      if (SHELL_TOOL_NAMES.includes(toolName)) {
         const input = (block as { input?: Record<string, unknown> }).input
         const command = (input?.command as string) || ''
         if (EXTERNAL_COMMAND_PATTERNS.some(p => p.test(command))) {
