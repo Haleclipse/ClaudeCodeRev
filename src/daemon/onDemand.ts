@@ -139,7 +139,11 @@ function daemonSpawnEnv(): NodeJS.ProcessEnv {
   if (
     getPlatform() !== 'macos' &&
     process.env.CLAUDE_CODE_OAUTH_TOKEN &&
-    plainTextStorage.read()?.claudeAiOauth?.refreshToken
+    (
+      plainTextStorage.read() as {
+        claudeAiOauth?: { refreshToken?: string }
+      } | null
+    )?.claudeAiOauth?.refreshToken
   ) {
     delete env.CLAUDE_CODE_OAUTH_TOKEN
     delete env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR

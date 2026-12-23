@@ -255,7 +255,7 @@ export async function runSupervisor(
       log.write('supervisor', `unknown config key '${key}' — upgrade claude?`)
     }
   } else {
-    log.write('supervisor', `config load failed: ${loaded.error} — idling`)
+    log.write('supervisor', `config load failed: ${(loaded as { error: string }).error} — idling`)
   }
   await auth.ready
   let spawnIndex = 0
@@ -297,7 +297,7 @@ export async function runSupervisor(
     if (!next.ok) {
       log.write(
         'supervisor',
-        `config reload failed: ${next.error} — keeping last-good config`,
+        `config reload failed: ${(next as { error: string }).error} — keeping last-good config`,
       )
       return
     }

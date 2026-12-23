@@ -98,7 +98,7 @@ export function updateRoster(
 ): Promise<void> {
   const result = writeChain.then(async () => {
     const current = await readRoster()
-    const next = mutate(current) ?? current
+    const next = (mutate(current) as Roster | undefined) ?? current
     next.supervisorPid = process.pid
     next.updatedAt = Date.now()
     await writeRoster(next)

@@ -436,7 +436,10 @@ export function createWorkerAuthClient(
         'type' in message &&
         message.type === 'auth_401_result'
       ) {
-        const result = message as { requestId: string; refreshed: boolean }
+        const result = message as unknown as {
+          requestId: string
+          refreshed: boolean
+        }
         const request = pending.get(result.requestId)
         if (request) {
           clearTimeout(request.timer)
