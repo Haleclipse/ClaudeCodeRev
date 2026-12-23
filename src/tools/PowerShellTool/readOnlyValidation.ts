@@ -815,43 +815,6 @@ export const CMDLET_ALLOWLIST: Record<string, CommandConfig> = Object.assign(
     // Cross-platform CLI tools
     // =========================================================================
     // File inspection
-    // SECURITY: file -C compiles a magic database and WRITES to disk. Only
-    // allow introspection flags; reject -C / --compile / -m / --magic-file.
-    file: {
-      safeFlags: [
-        '-b',
-        '--brief',
-        '-i',
-        '--mime',
-        '-L',
-        '--dereference',
-        '--mime-type',
-        '--mime-encoding',
-        '-z',
-        '--uncompress',
-        '-p',
-        '--preserve-date',
-        '-k',
-        '--keep-going',
-        '-r',
-        '--raw',
-        '-v',
-        '--version',
-        '-0',
-        '--print0',
-        '-s',
-        '--special-files',
-        '-l',
-        '-F',
-        '--separator',
-        '-e',
-        '-P',
-        '-N',
-        '--no-pad',
-        '-E',
-        '--extension',
-      ],
-    },
     tree: {
       safeFlags: ['/F', '/A', '/Q', '/L'],
     },

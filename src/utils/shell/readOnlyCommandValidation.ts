@@ -277,30 +277,39 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       ...GIT_AUTHOR_FILTER_FLAGS,
     },
     // SECURITY: Block `git reflog expire` (positional subcommand) — it writes
-    // to .git/logs/** by expiring reflog entries. `git reflog delete` similarly
-    // writes. Only `git reflog` (bare = show) and `git reflog show` are safe.
+    // to .git/logs/** by expiring reflog entries. `git reflog delete`, `drop`
+    // and `write` similarly write. Only `git reflog` (bare = show), `git reflog
+    // show` and `git reflog list` are safe.
     // The positional-arg fallthrough at ~:1730 would otherwise accept `expire`
     // as a non-flag arg, and `--all` is in GIT_REF_SELECTION_FLAGS → passes.
     additionalCommandIsDangerousCallback: (
       _rawCommand: string,
       args: string[],
     ) => {
-      // Block known write-capable subcommands: expire, delete, exists.
-      // Allow: `show`, ref names (HEAD, refs/*, branch names).
-      // The subcommand (if any) is the first positional arg. Subsequent
-      // positionals after `show` or after flags are ref names (safe).
-      const DANGEROUS_SUBCOMMANDS = new Set(['expire', 'delete', 'exists'])
+      const SAFE_SUBCOMMANDS = new Set(['show', 'list'])
+      const DANGEROUS_SUBCOMMANDS = new Set([
+        'expire',
+        'delete',
+        'exists',
+        'drop',
+        'write',
+      ])
+      // The subcommand (if any) is the first argument. Anything else in that
+      // position, including a ref name, is not allowed.
+      const firstArg = args[0]
+      if (
+        firstArg &&
+        !firstArg.startsWith('-') &&
+        !SAFE_SUBCOMMANDS.has(firstArg)
+      ) {
+        return true
+      }
       for (const token of args) {
-        if (!token || token.startsWith('-')) continue
-        // First non-flag positional: check if it's a dangerous subcommand.
-        // If it's `show` or a ref name like `HEAD`/`refs/...`, safe.
         if (DANGEROUS_SUBCOMMANDS.has(token)) {
           return true // Dangerous subcommand — writes to .git/logs/**
         }
-        // First positional is safe (show/HEAD/ref) — subsequent are ref args
-        return false
       }
-      return false // No positional = bare `git reflog` = safe (shows reflog)
+      return false
     },
   },
   'git stash list': {
@@ -337,6 +346,38 @@ export const GIT_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
       // elsewhere), `--server-option="sensitive-data"` exfiltrates the value
       // to whatever `origin` points to. The read-only path should never enable
       // network writes.
+    },
+    // At most one positional argument (the remote) is allowed, and it must not
+    // look like a URL or contain a variable.
+    additionalCommandIsDangerousCallback: (
+      _rawCommand: string,
+      args: string[],
+    ) => {
+      let positionalCount = 0
+      let optionsEnded = false
+      for (let i = 0; i < args.length; i++) {
+        const token = args[i]
+        if (!optionsEnded && token === '--') {
+          optionsEnded = true
+          continue
+        }
+        if (!optionsEnded && (!token || token.startsWith('-'))) {
+          if (token === '--sort') i++
+          continue
+        }
+        optionsEnded = true
+        if (
+          token.includes('://') ||
+          token.includes('@') ||
+          token.includes(':') ||
+          token.includes('$')
+        ) {
+          return true
+        }
+        positionalCount++
+        if (positionalCount > 1) return true
+      }
+      return false
     },
   },
   'git status': {
@@ -1478,7 +1519,6 @@ export const RIPGREP_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> =
         '--max-depth': 'number',
         '-a': 'none', // Text (search binary files)
         '--text': 'none',
-        '-z': 'none', // Search zip
         '-L': 'none', // Follow symlinks
         '--follow': 'none',
 
