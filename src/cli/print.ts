@@ -5230,6 +5230,9 @@ async function handleInitializeRequest(
   if (request.promptSuggestions !== undefined) {
     options.promptSuggestions = request.promptSuggestions
   }
+  if (request.forwardSubagentText !== undefined) {
+    options.forwardSubagentText = request.forwardSubagentText
+  }
   if (request.skills !== undefined) {
     setSessionSkillAllowlist(request.skills)
   }
@@ -5315,6 +5318,7 @@ async function handleInitializeRequest(
         name: getCommandName(cmd),
         description: formatDescriptionWithSource(cmd),
         argumentHint: cmd.argumentHint || '',
+        aliases: cmd.aliases?.length ? cmd.aliases : undefined,
       })),
     agents: agents.map(agent => ({
       name: agent.agentType,
