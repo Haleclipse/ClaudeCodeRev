@@ -11,6 +11,7 @@
  */
 
 import { randomUUID } from 'crypto'
+import { SYNTHETIC_MODEL } from '../constants/messages.js'
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type {
   SDKControlRequest,
@@ -569,6 +570,34 @@ export function makeResultMessage(sessionId: string): SDKResultSuccess {
     session_id: sessionId,
     uuid: randomUUID(),
   }
+}
+
+/**
+ * An assistant message the client writes itself, shown in the remote session
+ * as if it came from the model.
+ */
+export function makeSyntheticAssistantSDKMessage(
+  text: string,
+  sessionId: string,
+): SDKMessage {
+  return {
+    type: 'assistant',
+    message: {
+      id: randomUUID(),
+      container: null,
+      model: SYNTHETIC_MODEL,
+      role: 'assistant',
+      stop_reason: 'stop_sequence',
+      stop_sequence: '',
+      type: 'message',
+      usage: { ...EMPTY_USAGE },
+      content: [{ type: 'text', text, citations: null }],
+      context_management: null,
+    },
+    parent_tool_use_id: null,
+    session_id: sessionId,
+    uuid: randomUUID(),
+  } as SDKMessage
 }
 
 // ─── BoundedUUIDSet (echo-dedup ring buffer) ─────────────────────────────────

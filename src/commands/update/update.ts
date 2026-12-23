@@ -1,6 +1,7 @@
 import chalk from 'chalk'
 import { join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
+import { makeSyntheticAssistantSDKMessage } from '../../bridge/bridgeMessaging.js'
 import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
@@ -10,6 +11,7 @@ import {
   getMaterializedSessionFile,
   getProjectDir,
 } from '../../utils/sessionStorage.js'
+import { withTimeout } from '../../utils/sleep.js'
 import { which } from '../../utils/which.js'
 
 /**
@@ -66,6 +68,14 @@ export const call: LocalCommandCall = async (_args, context) => {
         ? prev
         : { ...prev, replBridgeSkipNextArchive: true },
     )
+    // Say so in the remote session before the connection closes
+    bridge!.writeSdkMessages([
+      makeSyntheticAssistantSDKMessage(
+        'Switching to latest Claude Code… reconnecting',
+        getSessionId(),
+      ),
+    ])
+    await withTimeout(bridge!.flush(), 2000, 'bridge flush').catch(() => {})
     await bridge!.teardown({ skipArchive: true })
   }
   const env: Record<string, string> = {}

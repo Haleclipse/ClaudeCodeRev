@@ -1021,6 +1021,7 @@ export async function initEnvLessBridgeCore(
     environmentId: '',
     sessionIngressUrl: credentials.api_base_url,
     getLastSequenceNum: () => transport.getLastSequenceNum(),
+    flush: () => transport.flush(),
     writeMessages(messages) {
       const filtered = messages.filter(
         m =>

@@ -10,6 +10,8 @@ export type ReplBridgeHandle = {
   environmentId: string
   sessionIngressUrl: string
   getLastSequenceNum(): number
+  /** Resolves once the transport has sent what was queued */
+  flush(): Promise<void>
   writeMessages(messages: Message[]): void
   reportMetadata(metadata: Record<string, unknown>): void
   writeSdkMessages(messages: SDKMessage[]): void
