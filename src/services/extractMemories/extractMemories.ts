@@ -326,9 +326,10 @@ export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
         }
       }
       const isBash = tool.name === BASH_TOOL_NAME
+      const removeCommand = isBash ? 'rm' : 'Remove-Item'
       return denyAutoMemTool(
         tool,
-        `Only read-only shell commands and ${isBash ? 'rm' : 'Remove-Item'} with all paths inside ${memoryDir} are permitted in this context (${isBash ? 'ls, find, grep, cat, stat, wc, head, tail, and similar' : 'Get-ChildItem, Get-Content, Select-Object -First/-Last, and similar'})`,
+        `Only read-only shell commands and ${removeCommand} with all paths inside ${memoryDir} are permitted in this context (${isBash ? 'ls, find, grep, cat, stat, wc, head, tail, and similar' : 'Get-ChildItem, Get-Content, Select-Object -First/-Last, and similar'})`,
       )
     }
 
