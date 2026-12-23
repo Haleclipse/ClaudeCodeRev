@@ -1925,7 +1925,8 @@ export function Config({
       if (e.key.length === 1 && e.key !== ' ') {
         e.preventDefault()
         setIsSearchMode(true)
-        setSearchQuery(e.key)
+        // '/' is the shortcut into search, not part of the query
+        setSearchQuery(e.key === '/' ? '' : e.key)
       }
     },
     [

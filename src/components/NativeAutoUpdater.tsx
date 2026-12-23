@@ -76,9 +76,18 @@ export function NativeAutoUpdater({
   useEffect(() => {
     isUpdatingRef.current = isUpdating
   })
+  // Once an update has been installed this session, stop checking
+  const autoUpdaterResultRef = useRef(autoUpdaterResult)
+  useEffect(() => {
+    autoUpdaterResultRef.current = autoUpdaterResult
+  })
 
   const checkForUpdates = useCallback(async () => {
     if (isUpdatingRef.current) {
+      return
+    }
+
+    if (autoUpdaterResultRef.current?.status === 'success') {
       return
     }
 

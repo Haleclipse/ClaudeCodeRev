@@ -138,6 +138,7 @@ export function statusLineShouldDisplay(settings: ReadonlySettings): boolean {
 function buildStatusLineCommandInput(
   permissionMode: PermissionMode,
   exceeds200kTokens: boolean,
+  fastMode: boolean,
   settings: ReadonlySettings,
   messages: Message[],
   addedDirs: string[],
@@ -216,6 +217,7 @@ function buildStatusLineCommandInput(
       remaining_percentage: contextPercentages.remaining,
     },
     exceeds_200k_tokens: exceeds200kTokens,
+    fast_mode: fastMode,
     ...((rateLimits.five_hour || rateLimits.seven_day) && {
       rate_limits: rateLimits,
     }),
@@ -276,6 +278,7 @@ function StatusLineInner({
   // re-reads settings.json on every call, so another session's /model write
   // would leak into this session's statusline (anthropics/claude-code#37596).
   const mainLoopModel = useMainLoopModel()
+  const fastMode = useAppState(s => s.fastMode ?? false)
 
   // Keep latest values in refs for stable callback access
   const settingsRef = useRef(settings)
@@ -288,6 +291,8 @@ function StatusLineInner({
   addedDirsRef.current = additionalWorkingDirectories
   const mainLoopModelRef = useRef(mainLoopModel)
   mainLoopModelRef.current = mainLoopModel
+  const fastModeRef = useRef(fastMode)
+  fastModeRef.current = fastMode
 
   // Track previous state to detect changes and cache expensive calculations
   const previousStateRef = useRef<{
@@ -296,12 +301,14 @@ function StatusLineInner({
     permissionMode: PermissionMode
     vimMode: VimMode | undefined
     mainLoopModel: ModelName
+    fastMode: boolean
   }>({
     messageId: null,
     exceeds200kTokens: false,
     permissionMode,
     vimMode,
     mainLoopModel,
+    fastMode,
   })
 
   // Debounce timer ref
@@ -349,6 +356,7 @@ function StatusLineInner({
           buildStatusLineCommandInput(
             permissionModeRef.current,
             exceeds200kTokens,
+            fastModeRef.current,
             settingsRef.current,
             msgs,
             Array.from(addedDirsRef.current.keys()),
@@ -388,19 +396,21 @@ function StatusLineInner({
     )
   }, [doUpdate])
 
-  // Only trigger update when assistant message, permission mode, vim mode, or model actually changes
+  // Only trigger update when assistant message, permission mode, vim mode, model, or fast mode actually changes
   useEffect(() => {
     if (
       lastAssistantMessageId !== previousStateRef.current.messageId ||
       permissionMode !== previousStateRef.current.permissionMode ||
       vimMode !== previousStateRef.current.vimMode ||
-      mainLoopModel !== previousStateRef.current.mainLoopModel
+      mainLoopModel !== previousStateRef.current.mainLoopModel ||
+      fastMode !== previousStateRef.current.fastMode
     ) {
       // Don't update messageId here — let doUpdate handle it so
       // exceeds200kTokens is recalculated with the latest messages
       previousStateRef.current.permissionMode = permissionMode
       previousStateRef.current.vimMode = vimMode
       previousStateRef.current.mainLoopModel = mainLoopModel
+      previousStateRef.current.fastMode = fastMode
       scheduleUpdate()
     }
   }, [
@@ -408,6 +418,7 @@ function StatusLineInner({
     permissionMode,
     vimMode,
     mainLoopModel,
+    fastMode,
     scheduleUpdate,
   ])
 

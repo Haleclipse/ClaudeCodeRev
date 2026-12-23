@@ -431,13 +431,13 @@ function ModeIndicator({
     parts.push(...hintParts)
   }
 
-  if (isBgSession() && isInputEmpty) {
-    parts.push(
+  // Rendered as its own Box sibling so the truncation of parts can't cut it
+  const detachHint =
+    isBgSession() && isInputEmpty ? (
       <Text dimColor key="bg-detach">
         {LEFT_ARROW} for agents
-      </Text>,
-    )
-  }
+      </Text>
+    ) : null
 
   // When we have teammate pills, always render them on their own line above other parts
   if (hasTeammatePills) {
@@ -445,6 +445,7 @@ function ModeIndicator({
     // the "esc to return to team lead" hint already replaces "esc to interrupt"
     const otherParts = [
       ...(modePart ? [modePart] : []),
+      ...(detachHint ? [detachHint] : []),
       ...(prBadge ? [prBadge] : []),
       ...parts,
       ...(isViewingCompletedTeammate ? [] : hintParts),
@@ -495,6 +496,7 @@ function ModeIndicator({
     !tasksPart &&
     !modePart &&
     !prBadge &&
+    !detachHint &&
     showHint
   ) {
     parts.push(
@@ -581,7 +583,13 @@ function ModeIndicator({
   // part (e.g. the selection copy/native-select hints) grow the column
   // from 0→1 row. Always render 1 row in fullscreen; return a space when
   // empty so Yoga reserves the row without painting anything visible.
-  if (parts.length === 0 && !tasksPart && !modePart && !prBadge) {
+  if (
+    parts.length === 0 &&
+    !tasksPart &&
+    !modePart &&
+    !prBadge &&
+    !detachHint
+  ) {
     return isFullscreenEnvEnabled() ? <Text> </Text> : null
   }
 
@@ -592,6 +600,14 @@ function ModeIndicator({
       {modePart && (
         <Box flexShrink={0}>
           {modePart}
+          {(detachHint || prBadge || tasksPart || parts.length > 0) && (
+            <Text dimColor> · </Text>
+          )}
+        </Box>
+      )}
+      {detachHint && (
+        <Box flexShrink={0}>
+          {detachHint}
           {(prBadge || tasksPart || parts.length > 0) && (
             <Text dimColor> · </Text>
           )}

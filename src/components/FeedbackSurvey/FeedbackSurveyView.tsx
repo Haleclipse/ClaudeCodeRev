@@ -11,7 +11,7 @@ type Props = {
   /** Bold question text. @default true */
   messageBold?: boolean
   mountDelayMs?: number
-  /** Offer "4: Not sure" between "Good" and "Dismiss". @default false */
+  /** Offer "4: Unsure" between "Good" and "Dismiss". @default false */
   showNotSure?: boolean
 }
 
@@ -32,11 +32,10 @@ const RATING_OPTIONS: ResponseOption[] = [
   { key: '2', label: 'Fine' },
   { key: '3', label: 'Good' },
 ]
-const NOT_SURE_OPTION: ResponseOption = { key: '4', label: 'Not sure' }
+const NOT_SURE_OPTION: ResponseOption = { key: '4', label: 'Unsure' }
 const DISMISS_OPTION: ResponseOption = { key: '0', label: 'Dismiss' }
 
 const OPTION_WIDTH = 10
-const NOT_SURE_OPTION_WIDTH = 12
 
 export function isValidResponseInput(
   input: string,
@@ -60,8 +59,6 @@ export function FeedbackSurveyView({
   const options = showNotSure
     ? [...RATING_OPTIONS, NOT_SURE_OPTION, DISMISS_OPTION]
     : [...RATING_OPTIONS, DISMISS_OPTION]
-  const itemWidth = showNotSure ? NOT_SURE_OPTION_WIDTH : OPTION_WIDTH
-
   useDebouncedDigitInput({
     inputValue,
     setInputValue,
@@ -84,7 +81,7 @@ export function FeedbackSurveyView({
 
       <Box marginLeft={2}>
         {options.map(({ key, label }) => (
-          <Box key={key} width={itemWidth}>
+          <Box key={key} width={OPTION_WIDTH}>
             <Button
               tabIndex={-1}
               onAction={() => {

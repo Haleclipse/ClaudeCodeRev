@@ -39,7 +39,7 @@ type Props = {
   message?: string
   /** Memory survey only: show this evaluation instead of the question. */
   memoryEvaluation?: MemoryEvaluation
-  /** Also accept "4: Not sure". @default false */
+  /** Also accept "4: Unsure". @default false */
   showNotSure?: boolean
 }
 
@@ -144,7 +144,7 @@ const RESPONSE_LABELS = {
   bad: 'Bad',
   fine: 'Fine',
   good: 'Good',
-  not_sure: 'Not sure',
+  not_sure: 'Unsure',
 } as const
 
 type PendingProps = {
