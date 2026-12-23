@@ -85,6 +85,7 @@ import {
 } from 'src/utils/conversationRecovery.js'
 import type { HookDeferredToolAttachment } from 'src/utils/attachments.js'
 import type {
+  ConnectedMCPServer,
   MCPServerConnection,
   McpSdkServerConfig,
   ScopedMcpServerConfig,
@@ -360,6 +361,7 @@ import type { UUID } from 'crypto'
 import { randomUUID } from 'crypto'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import type { AppState } from 'src/state/AppStateStore.js'
+import type { Store } from 'src/state/store.js'
 import {
   fileHistoryRewind,
   fileHistoryCanRestore,
@@ -600,6 +602,7 @@ export async function runHeadless(
   inputPrompt: string | AsyncIterable<string>,
   getAppState: () => AppState,
   setAppState: (f: (prev: AppState) => AppState) => void,
+  subscribeToAppState: Store<AppState>['subscribe'],
   commands: Command[],
   tools: Tools,
   sdkMcpConfigs: Record<string, McpSdkServerConfig>,
@@ -1055,6 +1058,7 @@ export async function runHeadless(
     sdkMcpConfigs,
     getAppState,
     setAppState,
+    subscribeToAppState,
     agents,
     options,
     turnInterruptionState,
@@ -1162,6 +1166,7 @@ function runHeadlessStreaming(
   sdkMcpConfigs: Record<string, McpSdkServerConfig>,
   getAppState: () => AppState,
   setAppState: (f: (prev: AppState) => AppState) => void,
+  subscribeToAppState: Store<AppState>['subscribe'],
   agents: AgentDefinition[],
   options: {
     verbose: boolean | undefined
@@ -1494,7 +1499,7 @@ function runHeadlessStreaming(
   let sdkTools: Tools = []
 
   // Track which MCP clients have had elicitation handlers registered
-  const elicitationRegistered = new Set<string>()
+  const elicitationRegistered = new WeakSet<ConnectedMCPServer['client']>()
 
   /**
    * Register elicitation request/completion handlers on connected MCP clients
@@ -1507,7 +1512,7 @@ function runHeadlessStreaming(
     for (const connection of clients) {
       if (
         connection.type !== 'connected' ||
-        elicitationRegistered.has(connection.name)
+        elicitationRegistered.has(connection.client)
       ) {
         continue
       }
@@ -1625,13 +1630,23 @@ function runHeadlessStreaming(
           },
         )
 
-        elicitationRegistered.add(serverName)
+        elicitationRegistered.add(connection.client)
       } catch {
         // setRequestHandler throws if the client wasn't created with
         // elicitation capability — skip silently
       }
     }
   }
+
+  // Also register on clients that reach appState later
+  let elicitationAppClients = getAppState().mcp.clients
+  registerElicitationHandlers(elicitationAppClients)
+  subscribeToAppState(() => {
+    const clients = getAppState().mcp.clients
+    if (clients === elicitationAppClients) return
+    elicitationAppClients = clients
+    registerElicitationHandlers(clients)
+  })
 
   async function updateSdkMcp() {
     // Check if SDK MCP servers need to be updated (new servers added or removed)
@@ -3590,10 +3605,20 @@ function runHeadlessStreaming(
             // Reload succeeded — gather response data best-effort so a
             // read failure doesn't mask the successful state change.
             // allSettled so one failure doesn't discard the others.
+            // Clients that the dynamic config doesn't manage stay out of the
+            // MCP diff.
+            const dynamicConfigNames = new Set(
+              Object.keys(dynamicMcpState.configs),
+            )
+            const unmanagedClientNames = new Set(
+              getAppState()
+                .mcp.clients.filter(c => !dynamicConfigNames.has(c.name))
+                .map(c => c.name),
+            )
             let plugins: SDKControlReloadPluginsResponse['plugins'] = []
             const [cmdsR, mcpR, pluginsR] = await Promise.allSettled([
               getCommands(cwd()),
-              applyPluginMcpDiff(),
+              applyPluginMcpDiff(unmanagedClientNames),
               loadAllPluginsCacheOnly(),
             ])
             if (cmdsR.status === 'fulfilled') {
@@ -3637,7 +3662,6 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'mcp_reconnect') {
           const currentAppState = getAppState()
           const { serverName } = message.request
-          elicitationRegistered.delete(serverName)
           // Config-existence gate must cover the SAME sources as the
           // operations below. SDK-injected servers (query({mcpServers:{...}}))
           // and dynamically-added servers were missing here, so
@@ -3810,7 +3834,6 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'mcp_toggle') {
           const currentAppState = getAppState()
           const { serverName, enabled } = message.request
-          elicitationRegistered.delete(serverName)
           // Gate must match the client-lookup spread below (which
           // includes sdkClients and dynamicMcpState.clients). Same fix as
           // mcp_reconnect above (gh-31339 / CC-314).
