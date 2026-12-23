@@ -225,6 +225,13 @@ function tokenize(
           tokens.push({ type: 'text', value: data.slice(seqStart, i) })
           result.state = 'ground'
           textStart = i
+        } else if (x10Mouse && isCSIIntermediate(code)) {
+          // ESC + punctuation (ESC-prefixed alt encoding): the ESC is a text
+          // token on its own and the punctuation is read again as ordinary
+          // text, so it does not swallow the next key
+          tokens.push({ type: 'text', value: data.slice(seqStart, i) })
+          result.state = 'ground'
+          textStart = i
         } else if (isCSIIntermediate(code)) {
           // Intermediate byte (e.g., ESC ( for charset) - continue buffering
           result.state = 'escapeIntermediate'
