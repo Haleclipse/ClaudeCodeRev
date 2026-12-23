@@ -82,6 +82,7 @@ import type {
   MCPServerConnection,
   McpSdkServerConfig,
   ScopedMcpServerConfig,
+  ServerResource,
 } from 'src/services/mcp/types.js'
 import {
   ChannelMessageNotificationSchema,
@@ -240,11 +241,17 @@ import {
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import 'src/utils/attributionHooks.js'
+import pMap from 'p-map'
 import {
   setupSdkMcpClients,
   connectToServer,
   clearServerCache,
   fetchToolsForClient,
+  fetchCommandsForClient,
+  fetchResourcesForClient,
+  isLocalMcpServer,
+  getMcpServerConnectionBatchSize,
+  getRemoteMcpServerConnectionBatchSize,
   areMcpConfigsEqual,
   reconnectMcpServerImpl,
   cleanupAllConnectedClients,
@@ -6518,36 +6525,95 @@ export async function reconcileMcpServers(
     }
   }
 
-  // Add new servers (including replacements)
-  for (const name of [...toAdd, ...toReplace]) {
+  // Add new servers (including replacements). Local and remote servers connect
+  // in two groups, each with its own concurrency limit; the results are
+  // applied in the order above.
+  const toConnect = [...toAdd, ...toReplace]
+  const connectServer = async (name: string) => {
     const config = desiredConfigs[name]
-    if (!config) continue
-    const scopedConfig = toScopedConfig(config)
+    if (!config) return null
 
     // SDK servers are managed by the SDK process, not the CLI.
     // Just track them without trying to connect.
     if (config.type === 'sdk') {
-      added.push(name)
-      continue
+      return {
+        name,
+        added: true,
+        client: null,
+        tools: [],
+        error: null,
+        fetched: null,
+      }
     }
+    const scopedConfig = toScopedConfig(config)
 
     try {
       const client = await connectToServer(name, scopedConfig)
-      newClients.push(client)
+      let tools: Tool[] = []
+      let fetched: {
+        name: string
+        cmds: Command[]
+        res: ServerResource[]
+      } | null = null
 
       if (client.type === 'connected') {
-        const serverTools = await fetchToolsForClient(client)
-        newTools.push(...serverTools)
-      } else if (client.type === 'failed') {
-        errors[name] = client.error || 'Connection failed'
+        tools = await fetchToolsForClient(client)
+        try {
+          const [cmds, res] = await Promise.all([
+            fetchCommandsForClient(client),
+            fetchResourcesForClient(client),
+          ])
+          fetched = { name, cmds, res }
+        } catch (e) {
+          logError(e)
+        }
       }
 
-      added.push(name)
+      const error =
+        client.type === 'failed' ? client.error || 'Connection failed' : null
+      return { name, added: true, client, tools, error, fetched }
     } catch (e) {
       const err = toError(e)
-      errors[name] = err.message
       logError(err)
+      return {
+        name,
+        added: false,
+        client: null,
+        tools: [],
+        error: err.message,
+        fetched: null,
+      }
     }
+  }
+  const isLocal = (name: string) => {
+    const config = desiredConfigs[name]
+    return !config || isLocalMcpServer(toScopedConfig(config))
+  }
+  const [localResults, remoteResults] = await Promise.all([
+    pMap(toConnect.filter(isLocal), connectServer, {
+      concurrency: getMcpServerConnectionBatchSize(),
+    }),
+    pMap(
+      toConnect.filter(name => !isLocal(name)),
+      connectServer,
+      { concurrency: getRemoteMcpServerConnectionBatchSize() },
+    ),
+  ])
+  const resultsByName = new Map(
+    [...localResults, ...remoteResults]
+      .filter(result => result !== null)
+      .map(result => [result.name, result]),
+  )
+
+  const fetchedResults = []
+  for (const name of toConnect) {
+    const result = resultsByName.get(name)
+    if (!result) continue
+    if (result.client) newClients.push(result.client)
+    newTools.push(...result.tools)
+    if (result.error) errors[result.name] = result.error
+    if (result.added) added.push(result.name)
+    if (result.fetched) fetchedResults.push(result.fetched)
   }
 
   // Build new configs
@@ -6602,6 +6668,16 @@ export async function reconcileMcpServers(
       return !allDynamicServerNames.has(c.name)
     })
 
+    // Remove old dynamic commands
+    const nonDynamicCommands = prev.mcp.commands.filter(c => {
+      for (const serverName of allDynamicServerNames) {
+        if (commandBelongsToServer(c, serverName)) {
+          return false
+        }
+      }
+      return true
+    })
+
     const permissionContext = prev.toolPermissionContext
     const replacePolicyRules = (
       rules: typeof permissionContext.alwaysAllowRules,
@@ -6636,6 +6712,14 @@ export async function reconcileMcpServers(
         ...prev.mcp,
         tools: [...nonDynamicTools, ...newTools],
         clients: [...nonDynamicClients, ...newClients],
+        commands: uniqBy(
+          [...nonDynamicCommands, ...fetchedResults.flatMap(f => f.cmds)],
+          'name',
+        ),
+        resources: {
+          ...omit(prev.mcp.resources, [...allDynamicServerNames]),
+          ...Object.fromEntries(fetchedResults.map(f => [f.name, f.res])),
+        },
       },
       toolPermissionContext: nextPermissionContext,
     }
