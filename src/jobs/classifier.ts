@@ -1,3 +1,929 @@
-// @generated-stub — missing from sourcemap, see scripts/gen-stubs.ts
+/**
+ * Job state classification: after each turn, say what the agent is doing and
+ * write it to the job's state.json for FleetView, the supervisor and the CLI.
+ */
+import { appendFile, mkdir, open } from 'fs/promises'
+import { join } from 'path'
+import { getSessionId } from '../bootstrap/state.js'
+import { needsInputSignal } from '../hooks/toolPermission/permissionQueueSignal.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
+import { getCacheControl, should1hCacheTTL } from '../services/api/claude.js'
+import type { PersistedWorktreeSession } from '../types/logs.js'
+import type { AssistantMessage } from '../types/message.js'
+import {
+  isBgSession,
+  isFleetViewWatching,
+  updateSessionActivity,
+  updateSessionName,
+} from '../utils/concurrentSessions.js'
+import { getCwd } from '../utils/cwd.js'
+import { logForDebugging } from '../utils/debug.js'
+import { truncate } from '../utils/format.js'
+import { getAssistantMessageText } from '../utils/messages.js'
+import { getMainLoopModel } from '../utils/model/model.js'
+// Keep this import before sessionStorage: import order is module init order
+import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
+import {
+  cacheSessionTitle,
+  getTranscriptPath,
+  saveAgentName,
+  worktreeStateSignal,
+} from '../utils/sessionStorage.js'
+import { sideQuery } from '../utils/sideQuery.js'
+import { sleep } from '../utils/sleep.js'
+import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import {
+  buildClassifierMessage,
+  classifyByHeuristic,
+  CLASSIFIER_SYSTEM_PROMPT,
+  CLASSIFIER_TAIL_CHARS,
+  type Classification,
+  closingShape,
+  heuristicFallback,
+  mergeClassification,
+  parseClassifierReply,
+  stateForApiError,
+} from './classifierHeuristics.js'
+import { getInflightWork } from './inflightWork.js'
+import { sendRv } from './rendezvous.js'
+import {
+  getJobDir,
+  isSettledJob,
+  isTerminalJobState,
+  type JobState,
+  listJobs,
+  readJobState,
+  writeJobState,
+} from './state.js'
 
-export {}
+export type ClassifiedResult = Classification & {
+  source: 'preclassify' | 'heuristic' | 'llm' | 'midturn'
+}
+
+/** How the classification is produced: the model, or the rules alone. */
+export type ClassifierEngine = 'llm' | 'heuristic'
+
+export type ClassifierJobState = {
+  prevState: string
+  prevStateSince: number
+  accumulatedOutputs: Record<string, string>
+  lastClassifyAt: number
+  capturedIntent: string
+  inFlight: Promise<void> | null
+  dispatchEmitted: boolean
+  latestAsk: string
+  kicked: boolean
+  lastMsgCount: number
+  permissionBridgeSubscribed: boolean
+  bridgeWriteChain: Promise<void>
+  lastEmittedDetail: string
+  /** Receives each classification; set by the stop hooks every turn. */
+  onClassified?: (result: ClassifiedResult, midturn: boolean) => void
+}
+
+/** Least time between two classifications made while a turn is running. */
+const MIDTURN_INTERVAL_MS = 15_000
+
+/** Added to each query's max_tokens, leaving room for thinking. */
+const THINKING_HEADROOM = 2048
+
+/** Write state.json, then push the changed fields to the daemon. */
+async function saveJobState(
+  dir: string,
+  record: JobState,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  await writeJobState(dir, record)
+  if (Object.keys(patch).length > 0) sendRv({ type: 'state', patch })
+}
+
+/** Classifier state for one query session. */
+export function createClassifierJobState(): ClassifierJobState {
+  return {
+    prevState: '',
+    prevStateSince: Date.now(),
+    accumulatedOutputs: {},
+    lastClassifyAt: 0,
+    capturedIntent: '',
+    inFlight: null,
+    dispatchEmitted: false,
+    latestAsk: '',
+    kicked: false,
+    lastMsgCount: 0,
+    permissionBridgeSubscribed: false,
+    bridgeWriteChain: Promise.resolve(),
+    lastEmittedDetail: '',
+  }
+}
+
+const IS_RESUME_LAUNCH = process.argv.some(
+  arg =>
+    arg === '-c' ||
+    arg === '--continue' ||
+    arg === '-r' ||
+    arg === '--resume' ||
+    arg.startsWith('--resume=') ||
+    arg.startsWith('-r='),
+)
+
+/** Record the dispatch once per session, unless it continued a conversation. */
+function logDispatchOnce(state: ClassifierJobState, agentType: string): void {
+  if (!isBgSession() || state.dispatchEmitted) return
+  state.dispatchEmitted = true
+  if (IS_RESUME_LAUNCH) return
+  logEvent('tengu_bg_agent_dispatch', {
+    agent:
+      agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    source: (process.env.CLAUDE_BG_SOURCE ??
+      'shell') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    intentLength: state.capturedIntent.length,
+  })
+}
+
+/** Keep the first prompt as the job's intent. */
+export function captureIntent(
+  state: ClassifierJobState,
+  prompt: string | undefined,
+): string {
+  if (state.capturedIntent || !prompt) return state.capturedIntent
+  state.capturedIntent = redactSecrets(textAfterSystemReminders(prompt)).slice(
+    0,
+    500,
+  )
+  return state.capturedIntent
+}
+
+export function captureLatestAsk(
+  state: ClassifierJobState,
+  content: string | undefined,
+): void {
+  if (!content) return
+  state.latestAsk = redactSecrets(textAfterSystemReminders(content)).slice(
+    0,
+    300,
+  )
+}
+
+/** The text after the last system reminder, trimmed. */
+function textAfterSystemReminders(text: string): string {
+  const closeTag = '</system-reminder>'
+  const end = text.lastIndexOf(closeTag)
+  return (end >= 0 ? text.slice(end + closeTag.length) : text).trim()
+}
+
+/** Mark the job active as a turn starts, once per turn. */
+export function markTurnActive(
+  state: ClassifierJobState,
+  jobId: string,
+  prompt: string | undefined,
+): void {
+  ensurePermissionBridge(state)
+  if (state.kicked) return
+  state.kicked = true
+  state.bridgeWriteChain = state.bridgeWriteChain
+    .then(() => setJobActive(jobId, prompt))
+    .catch(() => {})
+}
+
+/** Classify in the middle of a turn, at most every MIDTURN_INTERVAL_MS. */
+export function classifyAndPushDebounced(
+  state: ClassifierJobState,
+  jobId: string,
+  agentType: string,
+  messages: AssistantMessage[],
+  hasRunningTasks: boolean,
+  engine: ClassifierEngine,
+): void {
+  if (!state.kicked) {
+    state.kicked = true
+    setJobActive(jobId).catch(() => {})
+  }
+  const now = Date.now()
+  if (now - state.lastClassifyAt < MIDTURN_INTERVAL_MS) return
+  if (state.inFlight) return
+  state.lastClassifyAt = now
+  classifyAndPush(
+    state,
+    jobId,
+    agentType,
+    state.capturedIntent,
+    messages,
+    hasRunningTasks,
+    engine,
+    true,
+  ).catch(() => {})
+}
+
+async function setJobActive(jobId: string, prompt?: string): Promise<void> {
+  const dir = getJobDir(jobId),
+    record = await readJobState(dir)
+  if (!record) return
+  if (record.tempo === 'active') return
+  if (isSettledJob(record) && !prompt) return
+  const now = new Date().toISOString()
+  await saveJobState(
+    dir,
+    {
+      ...record,
+      tempo: 'active',
+      inFlight: getInflightWork(),
+      needs: undefined,
+      output: null,
+      updatedAt: now,
+    },
+    { tempo: 'active', needs: '' },
+  )
+  if (prompt)
+    appendFile(
+      join(dir, 'timeline.jsonl'),
+      jsonStringify({
+        at: now,
+        state: record.state,
+        detail: truncate(
+          redactSecrets(textAfterSystemReminders(prompt)),
+          200,
+          true,
+        ),
+        text: '',
+      }) + '\n',
+      'utf-8',
+    ).catch(() => {})
+}
+
+/**
+ * Mark the job blocked on `needs` (a pending approval or question), or active
+ * again when `needs` is null.
+ */
+export async function setPermissionBlock(
+  jobId: string,
+  needs: string | null,
+): Promise<void> {
+  const dir = getJobDir(jobId),
+    record = await readJobState(dir)
+  if (!record) return
+  if (needs) {
+    if (isTerminalJobState(record.state)) return
+    if (record.tempo === 'blocked' && record.needs === needs) return
+  } else if (record.tempo !== 'blocked') return
+  // Check again right before writing
+  const latest = (await readJobState(dir)) ?? record
+  if (needs) {
+    if (isTerminalJobState(latest.state)) return
+    if (latest.tempo === 'blocked' && latest.needs === needs) return
+  } else if (latest.tempo !== 'blocked') return
+  const tempo = needs ? 'blocked' : 'active'
+  await saveJobState(
+    dir,
+    {
+      ...latest,
+      tempo,
+      inFlight: getInflightWork(),
+      needs: needs ?? undefined,
+      updatedAt: new Date().toISOString(),
+    },
+    { tempo, needs: needs ?? '' },
+  )
+}
+
+export async function setWorktreeOwnership(
+  jobId: string,
+  worktreeSession: PersistedWorktreeSession | null,
+): Promise<void> {
+  const dir = getJobDir(jobId),
+    record = await readJobState(dir)
+  if (!record) return
+  const fields = worktreeOwnershipFields(worktreeSession, record)
+  if (
+    fields.worktreePath === record.worktreePath &&
+    fields.worktreeBranch === record.worktreeBranch &&
+    fields.worktreeHookBased === record.worktreeHookBased
+  )
+    return
+  await saveJobState(
+    dir,
+    { ...record, ...fields, updatedAt: new Date().toISOString() },
+    {},
+  )
+}
+
+/**
+ * Follow permission prompts and worktree changes into the job state. Subscribes
+ * once; writes only in a background session.
+ */
+export function ensurePermissionBridge(state: ClassifierJobState): void {
+  if (state.permissionBridgeSubscribed) return
+  state.permissionBridgeSubscribed = true
+  needsInputSignal.subscribe(needs => {
+    if (!isBgSession()) return
+    const jobId = getSessionId().slice(0, 8)
+    state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
+      setPermissionBlock(jobId, needs).catch(() => {}),
+    )
+  })
+  worktreeStateSignal.subscribe(worktreeSession => {
+    if (!isBgSession()) return
+    const jobId = getSessionId().slice(0, 8)
+    state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
+      setWorktreeOwnership(jobId, worktreeSession).catch(() => {}),
+    )
+  })
+}
+
+/** Record an API error that ended a turn. */
+export async function markApiFailure(
+  state: ClassifierJobState,
+  jobId: string,
+  apiError: string | undefined,
+  errorText: string,
+): Promise<void> {
+  const failure = stateForApiError(apiError, errorText)
+  if (!failure) return
+  const dir = getJobDir(jobId),
+    detail = truncate(redactSecrets(errorText.replace(/\s+/g, ' ').trim()), 160),
+    needs = `${failure.needs}${detail ? ` · ${detail}` : ''}`
+  state.bridgeWriteChain = state.bridgeWriteChain
+    .then(async () => {
+      const record = await readJobState(dir)
+      if (!record || isSettledJob(record)) return
+      const now = new Date().toISOString(),
+        tempo = failure.state === 'failed' ? 'idle' : 'blocked',
+        recordNeeds = failure.state === 'failed' ? undefined : needs
+      await saveJobState(
+        dir,
+        {
+          ...record,
+          state: failure.state,
+          detail,
+          tempo,
+          inFlight: getInflightWork(),
+          needs: recordNeeds,
+          updatedAt: now,
+          firstTerminalAt:
+            failure.state === 'failed' && !record.firstTerminalAt
+              ? now
+              : record.firstTerminalAt,
+        },
+        { state: failure.state, detail, tempo, needs: recordNeeds ?? '' },
+      )
+      appendFile(
+        join(dir, 'timeline.jsonl'),
+        jsonStringify({
+          at: now,
+          state: failure.state,
+          detail,
+          text: detail,
+        }) + '\n',
+        'utf-8',
+      ).catch(() => {})
+    })
+    .catch(() => {})
+  await state.bridgeWriteChain
+  state.prevState = failure.state
+  state.kicked = false
+}
+
+const NAME_ATTEMPTS = 3
+
+/** Give an unnamed job a short label that no live job is using. */
+async function nameJob(dir: string, intent: string): Promise<void> {
+  const jobs = await listJobs().catch(() => []),
+    taken = new Set(
+      jobs
+        .filter(
+          job => !isTerminalJobState(job.state.state) && job.state.name,
+        )
+        .map(job => job.state.name),
+    )
+  let name = ''
+  for (let attempt = 0; attempt < NAME_ATTEMPTS; attempt++) {
+    const avoid =
+      taken.size > 0
+        ? `
+
+Avoid these (already taken): ${[...taken].join(', ')}`
+        : ''
+    const response = await sideQuery({
+      querySource: 'agent_classifier',
+      model: getMainLoopModel(),
+      max_tokens: 32 + THINKING_HEADROOM,
+      maxRetries: 1,
+      messages: [
+        {
+          role: 'user',
+          content: `2-4 word lowercase label for this job:
+"${truncate(intent, 400)}"
+
+Include the MOST SPECIFIC identifier (component/file/feature). Skip generic
+verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
+        },
+      ],
+    }).catch(() => null)
+    const block = response?.content.find(b => b.type === 'text')
+    if (block?.type !== 'text') return
+    name = truncate(block.text.trim().toLowerCase(), 40)
+    if (!name) return
+    if (!taken.has(name)) break
+    taken.add(name)
+  }
+  if (taken.has(name)) return
+  const record = await readJobState(dir)
+  if (!record || record.name) return
+  await saveJobState(
+    dir,
+    { ...record, name, updatedAt: new Date().toISOString() },
+    { name },
+  )
+  cacheSessionTitle(name)
+  updateSessionName(name).catch(() => {})
+  saveAgentName(getSessionId(), name, getTranscriptPath(), 'auto').catch(
+    () => {},
+  )
+}
+
+/** Classify the turn and write the result, one classification at a time. */
+export async function classifyAndPush(
+  state: ClassifierJobState,
+  jobId: string,
+  agentType: string,
+  intent: string,
+  messages: AssistantMessage[],
+  hasRunningTasks: boolean,
+  engine: ClassifierEngine,
+  midturn = false,
+): Promise<void> {
+  logDispatchOnce(state, agentType)
+  const previous = state.inFlight
+  if (previous)
+    await Promise.race([
+      previous.catch(() => {}),
+      sleep(60_000, undefined, { unref: true }),
+    ])
+  const run = classifySession(
+    state,
+    jobId,
+    agentType,
+    intent,
+    messages,
+    hasRunningTasks,
+    engine,
+    midturn,
+  )
+  state.inFlight = run
+  try {
+    await run
+  } finally {
+    if (state.inFlight === run) state.inFlight = null
+    state.kicked = false
+  }
+}
+
+/** "Tool · what it is doing" for the last tool call. */
+function describeLastToolUse(messages: AssistantMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const content = messages[i]?.message.content
+    if (!Array.isArray(content)) continue
+    const block = content.findLast(b => b.type === 'tool_use')
+    if (block?.type !== 'tool_use') continue
+    const input = block.input as Record<string, unknown> | undefined,
+      target =
+        typeof input?.description === 'string'
+          ? input.description
+          : typeof input?.command === 'string'
+            ? input.command
+            : typeof input?.file_path === 'string'
+              ? input.file_path
+              : typeof input?.pattern === 'string'
+                ? input.pattern
+                : ''
+    return target
+      ? `${block.name} · ${truncate(redactSecrets(target), 80)}`
+      : block.name
+  }
+  return 'working'
+}
+
+async function classifySession(
+  state: ClassifierJobState,
+  jobId: string,
+  agentType: string,
+  intent: string,
+  messages: AssistantMessage[],
+  hasRunningTasks: boolean,
+  engine: ClassifierEngine,
+  midturn: boolean,
+): Promise<void> {
+  const dir = getJobDir(jobId),
+    record = await readJobState(dir),
+    messageCount = messages.length
+  if (
+    record &&
+    isTerminalJobState(record.state) &&
+    record.tempo !== 'active' &&
+    messageCount === state.lastMsgCount
+  )
+    return
+  if (record && isTerminalJobState(record.state)) {
+    state.prevState = ''
+    state.prevStateSince = Date.parse(record.updatedAt) || Date.now()
+  } else if (record && record.state !== state.prevState) {
+    state.prevState = record.state
+    state.prevStateSince = Date.parse(record.updatedAt) || Date.now()
+  }
+  let result: ClassifiedResult | null | undefined,
+    text = ''
+  if (midturn) {
+    if (record?.tempo === 'blocked') return
+    result = {
+      state: 'working',
+      tempo: 'active',
+      detail: describeLastToolUse(messages),
+      needs: undefined,
+      output: {},
+      source: 'midturn',
+    }
+  } else {
+    const assistantText = messages
+      .map(message => getAssistantMessageText(message) ?? '')
+      .filter(Boolean)
+      .join('\n\n')
+    text = redactSecrets(assistantText)
+    result = await classify(
+      text,
+      state.prevState || 'working',
+      state.latestAsk,
+      summarizeToolCalls(messages),
+      Math.round((Date.now() - state.prevStateSince) / 60_000),
+      engine,
+    )
+  }
+  if (!result) return
+  // With agents still running the job cannot be settled or waiting
+  if (hasRunningTasks) {
+    if (isTerminalJobState(result.state))
+      result.state = state.prevState || 'working'
+    if (result.tempo === 'idle' || result.tempo === 'blocked')
+      result.tempo = 'active'
+  }
+  if (result.state !== state.prevState) {
+    state.prevState = result.state
+    state.prevStateSince = Date.now()
+  }
+  state.accumulatedOutputs = result.output
+  state.onClassified?.(result, midturn)
+  if (!isBgSession()) {
+    state.lastMsgCount = messageCount
+    if (isFleetViewWatching())
+      await updateSessionActivity({
+        state: result.state,
+        detail: result.detail,
+        tempo: isTerminalJobState(result.state) ? 'idle' : result.tempo,
+        needs: result.tempo === 'blocked' ? result.needs : undefined,
+      })
+    return
+  }
+  const jobIntent = intent || state.capturedIntent,
+    current = await readJobState(dir)
+  // Someone else settled the job meanwhile
+  if (
+    current &&
+    isSettledJob(current) &&
+    current.updatedAt !== record?.updatedAt
+  )
+    return
+  state.lastMsgCount = messageCount
+  await mkdir(dir, { recursive: true }).catch(() => {})
+  const transcriptPath = getTranscriptPath(),
+    offset =
+      current?.linkScanPath && current.linkScanPath !== transcriptPath
+        ? 0
+        : (current?.linkScanOffset ?? 0),
+    { children, linkScanOffset, worktree } = await scanLinkRecords(
+      transcriptPath,
+      current?.children ?? null,
+      offset,
+    ),
+    now = new Date().toISOString(),
+    latest = (await readJobState(dir)) ?? current,
+    blockedMeanwhile =
+      latest?.tempo === 'blocked' && latest.updatedAt !== record?.updatedAt,
+    firstTerminal =
+      isTerminalJobState(result.state) && !latest?.firstTerminalAt
+  if (firstTerminal)
+    logEvent('tengu_bg_agent_terminal', {
+      agent:
+        agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      outcome:
+        result.state as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      durationMs: latest ? Date.now() - Date.parse(latest.createdAt) : 0,
+      classifySource:
+        result.source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+  const tempo = isTerminalJobState(result.state)
+      ? 'idle'
+      : blockedMeanwhile
+        ? 'blocked'
+        : result.tempo,
+    needs = isTerminalJobState(result.state)
+      ? undefined
+      : blockedMeanwhile
+        ? latest?.needs
+        : result.tempo === 'blocked'
+          ? result.needs
+          : undefined
+  await saveJobState(
+    dir,
+    {
+      state: result.state,
+      detail: result.detail,
+      tempo,
+      inFlight: getInflightWork(),
+      needs,
+      output:
+        Object.keys(state.accumulatedOutputs).length > 0
+          ? state.accumulatedOutputs
+          : null,
+      children,
+      linkScanOffset,
+      linkScanPath: transcriptPath,
+      template: agentType,
+      routine: latest?.routine,
+      intent: latest?.intent ?? jobIntent,
+      initialPrompt: latest?.initialPrompt,
+      name: latest?.name,
+      sessionId: latest?.sessionId ?? getSessionId(),
+      cliVersion: MACRO.VERSION,
+      cwd: latest?.cwd ?? getCwd(),
+      ...worktreeOwnershipFields(worktree, latest),
+      originCwd: latest?.originCwd,
+      backend: latest?.backend ?? 'daemon',
+      createdAt: latest?.createdAt ?? now,
+      updatedAt: now,
+      firstTerminalAt: firstTerminal ? now : (latest?.firstTerminalAt ?? null),
+    },
+    {
+      state: result.state,
+      detail: result.detail,
+      tempo,
+      needs: needs ?? '',
+    },
+  )
+  appendFile(
+    join(dir, 'timeline.jsonl'),
+    jsonStringify({
+      at: now,
+      state: result.state,
+      detail: result.detail,
+      text: text.slice(-4000),
+    }) + '\n',
+    'utf-8',
+  ).catch(() => {})
+  const nameSource = current?.intent || jobIntent
+  if (!current?.name && nameSource && engine === 'llm')
+    nameJob(dir, nameSource).catch(() => {})
+  logForDebugging(
+    `[classifier] ${state.prevState} · ${result.detail}${needs ? ` · needs: ${needs}` : ''}`,
+  )
+}
+
+/** Tool calls by name, e.g. "Bash×3, Read". */
+export function summarizeToolCalls(messages: AssistantMessage[]): string {
+  const counts = new Map<string, number>()
+  for (const message of messages) {
+    if (Array.isArray(message.message.content)) {
+      for (const block of message.message.content) {
+        if (block.type === 'tool_use')
+          counts.set(block.name, (counts.get(block.name) ?? 0) + 1)
+      }
+    }
+  }
+  return [...counts]
+    .map(([name, total]) => (total > 1 ? `${name}×${total}` : name))
+    .join(', ')
+}
+
+/**
+ * Classify the assistant text: the rules first, then the engine. Null when the
+ * model gave no usable reply.
+ */
+export async function classify(
+  text: string,
+  prevState: string,
+  latestAsk: string,
+  toolSummary: string,
+  minsInState: number,
+  engine: ClassifierEngine,
+): Promise<ClassifiedResult | null> {
+  const startedAt = Date.now(),
+    heuristic = classifyByHeuristic(text)
+  let path: 'preclassify' | 'heuristic' | 'apiError' | 'llm'
+  const usage = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+  }
+  let attempts = 0,
+    result: ClassifiedResult | null
+  if (heuristic) {
+    path = 'preclassify'
+    result = { ...mergeClassification({}, prevState, heuristic), source: path }
+  } else if (engine === 'heuristic') {
+    path = 'heuristic'
+    result = {
+      ...mergeClassification({}, prevState, heuristicFallback(text)),
+      source: path,
+    }
+  } else {
+    const tail = text.slice(-CLASSIFIER_TAIL_CHARS),
+      userMessage = buildClassifierMessage({
+        tail,
+        prev: prevState,
+        latestAsk,
+        toolSummary,
+        minsInState,
+      }),
+      cacheControl = getCacheControl({
+        ttl: should1hCacheTTL('agent_classifier') ? '1h' : undefined,
+      })
+    path = 'apiError'
+    let reply: ReturnType<typeof parseClassifierReply> = null
+    for (let attempt = 0; attempt < 2 && !reply; attempt++) {
+      attempts = attempt + 1
+      let response
+      try {
+        response = await sideQuery({
+          querySource: 'agent_classifier',
+          model: getMainLoopModel(),
+          max_tokens: 1024 + THINKING_HEADROOM,
+          maxRetries: 3,
+          skipSystemPromptPrefix: true,
+          system: [
+            {
+              type: 'text',
+              text: CLASSIFIER_SYSTEM_PROMPT,
+              cache_control: cacheControl,
+            },
+          ],
+          messages: [
+            {
+              role: 'user',
+              content:
+                attempt === 0
+                  ? userMessage
+                  : `${userMessage}
+
+Previous response was not valid JSON. Respond with ONLY the JSON object, nothing else.`,
+            },
+          ],
+        })
+      } catch (error) {
+        logForDebugging(`[classifier] sideQuery failed: ${error}`)
+        break
+      }
+      path = 'llm'
+      const responseUsage = response.usage
+      if (responseUsage) {
+        usage.input_tokens += responseUsage.input_tokens
+        usage.output_tokens += responseUsage.output_tokens
+        usage.cache_read_input_tokens +=
+          responseUsage.cache_read_input_tokens ?? 0
+        usage.cache_creation_input_tokens +=
+          responseUsage.cache_creation_input_tokens ?? 0
+      }
+      const block = response.content.find(b => b.type === 'text'),
+        replyText = block?.type === 'text' ? block.text.trim() : ''
+      if (!replyText) {
+        logForDebugging(
+          `[classifier] no text block in response, types=${response.content.map(b => b.type).join(',')}`,
+        )
+        continue
+      }
+      reply = parseClassifierReply(replyText)
+    }
+    result = reply
+      ? { ...mergeClassification(reply, prevState, null), source: 'llm' }
+      : null
+  }
+  logEvent('tengu_bg_classify', {
+    path: path as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    branch: (heuristic?.branch ??
+      (path === 'heuristic'
+        ? 'heuristic'
+        : 'none')) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    closingShape: closingShape(
+      text,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    prevState:
+      prevState as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    newState: (result?.state ??
+      'null') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    stateChanged: result !== null && result.state !== prevState,
+    minsInPrevState: Math.round(minsInState),
+    durationMs: Date.now() - startedAt,
+    tailChars: text.length,
+    ...(path === 'llm' && {
+      attempts,
+      inputTokens: usage.input_tokens,
+      outputTokens: usage.output_tokens,
+      cacheReadInputTokens: usage.cache_read_input_tokens,
+      cacheCreationInputTokens: usage.cache_creation_input_tokens,
+    }),
+  })
+  return result
+}
+
+/**
+ * The job's worktree fields after `worktreeSession`: undefined keeps the
+ * previous ones; leaving, or entering an existing worktree, clears them.
+ */
+export function worktreeOwnershipFields(
+  worktreeSession: PersistedWorktreeSession | null | undefined,
+  previous?: Pick<
+    JobState,
+    'worktreePath' | 'worktreeBranch' | 'worktreeHookBased'
+  > | null,
+) {
+  if (worktreeSession === undefined)
+    return {
+      worktreePath: previous?.worktreePath,
+      worktreeBranch: previous?.worktreeBranch,
+      worktreeHookBased: previous?.worktreeHookBased,
+    }
+  if (worktreeSession === null || worktreeSession.enteredExisting)
+    return {
+      worktreePath: undefined,
+      worktreeBranch: undefined,
+      worktreeHookBased: undefined,
+    }
+  return {
+    worktreePath: worktreeSession.worktreePath,
+    worktreeBranch: worktreeSession.worktreeBranch,
+    worktreeHookBased: worktreeSession.hookBased,
+  }
+}
+
+export const LINK_SCAN_MAX_BYTES = 4 * 1024 * 1024
+
+/**
+ * Read the transcript from `offset` (from the start if it shrank, at most the
+ * last LINK_SCAN_MAX_BYTES) for pull request links and the worktree session.
+ * The returned offset ends at the last complete line.
+ */
+export async function scanLinkRecords(
+  transcriptPath: string,
+  children: JobState['children'],
+  offset: number,
+): Promise<{
+  children: JobState['children']
+  linkScanOffset: number
+  worktree?: PersistedWorktreeSession | null
+}> {
+  let handle
+  try {
+    handle = await open(transcriptPath, 'r')
+  } catch {
+    return { children, linkScanOffset: offset }
+  }
+  let start = offset
+  try {
+    const { size } = await handle.stat()
+    if (size === offset) return { children, linkScanOffset: size }
+    start = size < offset ? 0 : offset
+    if (size - start > LINK_SCAN_MAX_BYTES) start = size - LINK_SCAN_MAX_BYTES
+    const buffer = Buffer.alloc(size - start)
+    await handle.read(buffer, 0, buffer.length, start)
+    const lastNewline = buffer.lastIndexOf(10)
+    if (lastNewline < 0) return { children, linkScanOffset: start }
+    const text = buffer.toString('utf-8', 0, lastNewline),
+      links = new Map((children ?? []).map(child => [child.href, child]))
+    let worktree: PersistedWorktreeSession | null | undefined
+    for (const line of text.split('\n')) {
+      const isPrLink = line.includes('"pr-link"'),
+        isWorktreeState = line.includes('"worktree-state"')
+      if (!isPrLink && !isWorktreeState) continue
+      try {
+        const entry = jsonParse(line)
+        if (entry.type === 'pr-link' && entry.prUrl)
+          links.set(entry.prUrl, {
+            id: String(entry.prNumber ?? entry.prUrl),
+            href: entry.prUrl,
+          })
+        else if (entry.type === 'worktree-state')
+          worktree = entry.worktreeSession ?? null
+      } catch {}
+    }
+    return {
+      children: links.size > 0 ? [...links.values()] : children,
+      linkScanOffset: start + lastNewline + 1,
+      worktree,
+    }
+  } catch (error) {
+    logForDebugging(`[classifier] scanLinkRecords error: ${error}`)
+    return { children, linkScanOffset: start }
+  } finally {
+    await handle.close().catch(() => {})
+  }
+}
