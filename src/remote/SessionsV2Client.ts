@@ -330,11 +330,10 @@ export class SessionsV2Client {
         )
         return null
       }
-      const result = (
-        (await response.json()) as {
-          results?: Array<{ sequence_num?: number | string }>
-        }
-      ).results?.[0]
+      const data = (await response.json()) as {
+        results?: Array<{ sequence_num?: number | string }>
+      }
+      const result = data.results?.[0]
       const sequenceNum = result
         ? parseInt(String(result.sequence_num), 10)
         : NaN
