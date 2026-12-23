@@ -17,8 +17,8 @@ import {
   extractFirstPromptFromHead,
   extractJsonStringField,
   extractLastJsonStringField,
-  findProjectDir,
   getProjectsDir,
+  listProjectDirCandidates,
   MAX_SANITIZED_LENGTH,
   readSessionLite,
   sanitizePath,
@@ -126,10 +126,12 @@ export function parseSessionInfoFromLite(
     undefined
   const sessionCwd =
     extractJsonStringField(head, 'cwd') || projectPath || undefined
-  // Type-scope tag extraction to the {"type":"tag"} JSONL line to avoid
-  // collision with tool_use inputs containing a `tag` parameter (git tag,
-  // Docker tags, cloud resource tags). Mirrors sessionStorage.ts:608.
-  const tagLine = tail.split('\n').findLast(l => l.startsWith('{"type":"tag"'))
+  // Type-scope tag extraction to JSONL lines carrying both "type":"tag" and a
+  // "tag" string, to avoid collision with tool_use inputs containing a `tag`
+  // parameter (git tag, Docker tags, cloud resource tags).
+  const tagLine = tail
+    .split('\n')
+    .findLast(l => l.includes('"type":"tag"') && l.includes('"tag":"'))
   const tag = tagLine
     ? extractLastJsonStringField(tagLine, 'tag') || undefined
     : undefined
@@ -324,11 +326,16 @@ async function gatherProjectCandidates(
     worktreePaths = []
   }
 
-  // No worktrees (or git not available / scanning disabled) — just scan the single project dir
+  // No worktrees (or git not available / scanning disabled) — just scan the
+  // project dir candidates for this path
   if (worktreePaths.length <= 1) {
-    const projectDir = await findProjectDir(canonicalDir)
-    if (!projectDir) return []
-    return listCandidates(projectDir, doStat, canonicalDir)
+    const found: Candidate[] = []
+    for (const projectDir of await listProjectDirCandidates(canonicalDir)) {
+      found.push(
+        ...(await listCandidates(projectDir, doStat, canonicalDir)),
+      )
+    }
+    return found
   }
 
   // Worktree-aware scanning: find all project dirs matching any worktree
@@ -350,10 +357,14 @@ async function gatherProjectCandidates(
   try {
     allDirents = await readdir(projectsDir, { withFileTypes: true })
   } catch {
-    // Fall back to single project dir
-    const projectDir = await findProjectDir(canonicalDir)
-    if (!projectDir) return []
-    return listCandidates(projectDir, doStat, canonicalDir)
+    // Fall back to the project dir candidates for this path
+    const found: Candidate[] = []
+    for (const projectDir of await listProjectDirCandidates(canonicalDir)) {
+      found.push(
+        ...(await listCandidates(projectDir, doStat, canonicalDir)),
+      )
+    }
+    return found
   }
 
   const all: Candidate[] = []
@@ -361,13 +372,10 @@ async function gatherProjectCandidates(
 
   // Always include the user's actual directory (handles subdirectories
   // like /repo/packages/my-app that won't match worktree root prefixes)
-  const canonicalProjectDir = await findProjectDir(canonicalDir)
-  if (canonicalProjectDir) {
-    const dirBase = basename(canonicalProjectDir)
+  for (const projectDir of await listProjectDirCandidates(canonicalDir)) {
+    const dirBase = basename(projectDir)
     seenDirs.add(caseInsensitive ? dirBase.toLowerCase() : dirBase)
-    all.push(
-      ...(await listCandidates(canonicalProjectDir, doStat, canonicalDir)),
-    )
+    all.push(...(await listCandidates(projectDir, doStat, canonicalDir)))
   }
 
   for (const dirent of allDirents) {

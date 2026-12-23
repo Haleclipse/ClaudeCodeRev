@@ -9,9 +9,17 @@
 import type { UUID } from 'crypto'
 import { once } from 'events'
 import { createWriteStream } from 'fs'
-import { open as fsOpen, readdir, realpath, stat } from 'fs/promises'
+import {
+  type FileHandle,
+  open as fsOpen,
+  readdir,
+  realpath,
+  stat,
+} from 'fs/promises'
 import { join } from 'path'
+import { createInterface } from 'readline'
 import { getClaudeConfigHomeDir } from './envUtils.js'
+import { extractFirstPromptFromEntry } from './firstPrompt.js'
 import { getWorktreePathsPortable } from './getWorktreePathsPortable.js'
 import { djb2Hash } from './hash.js'
 
@@ -117,97 +125,6 @@ export function extractLastJsonStringField(
   return lastValue
 }
 
-// ---------------------------------------------------------------------------
-// First prompt extraction from head chunk
-// ---------------------------------------------------------------------------
-
-/**
- * Pattern matching auto-generated or system messages that should be skipped
- * when looking for the first meaningful user prompt. Matches anything that
- * starts with a lowercase XML-like tag (IDE context, hook output, task
- * notifications, channel messages, etc.) or a synthetic interrupt marker.
- */
-const SKIP_FIRST_PROMPT_PATTERN =
-  /^(?:\s*<[a-z][\w-]*[\s>]|\[Request interrupted by user[^\]]*\])/
-
-const COMMAND_NAME_RE = /<command-name>(.*?)<\/command-name>/
-
-/**
- * Extracts the first meaningful user prompt from a JSONL head chunk.
- *
- * Skips tool_result messages, isMeta, isCompactSummary, command-name messages,
- * and auto-generated patterns (session hooks, tick, IDE metadata, etc.).
- * Truncates to 200 chars.
- */
-export function extractFirstPromptFromHead(head: string): string {
-  let start = 0
-  let commandFallback = ''
-  while (start < head.length) {
-    const newlineIdx = head.indexOf('\n', start)
-    const line =
-      newlineIdx >= 0 ? head.slice(start, newlineIdx) : head.slice(start)
-    start = newlineIdx >= 0 ? newlineIdx + 1 : head.length
-
-    if (!line.includes('"type":"user"') && !line.includes('"type": "user"'))
-      continue
-    if (line.includes('"tool_result"')) continue
-    if (line.includes('"isMeta":true') || line.includes('"isMeta": true'))
-      continue
-    if (
-      line.includes('"isCompactSummary":true') ||
-      line.includes('"isCompactSummary": true')
-    )
-      continue
-
-    try {
-      const entry = JSON.parse(line) as Record<string, unknown>
-      if (entry.type !== 'user') continue
-
-      const message = entry.message as Record<string, unknown> | undefined
-      if (!message) continue
-
-      const content = message.content
-      const texts: string[] = []
-      if (typeof content === 'string') {
-        texts.push(content)
-      } else if (Array.isArray(content)) {
-        for (const block of content as Record<string, unknown>[]) {
-          if (block.type === 'text' && typeof block.text === 'string') {
-            texts.push(block.text as string)
-          }
-        }
-      }
-
-      for (const raw of texts) {
-        let result = raw.replace(/\n/g, ' ').trim()
-        if (!result) continue
-
-        // Skip slash-command messages but remember first as fallback
-        const cmdMatch = COMMAND_NAME_RE.exec(result)
-        if (cmdMatch) {
-          if (!commandFallback) commandFallback = cmdMatch[1]!
-          continue
-        }
-
-        // Format bash input with ! prefix before the generic XML skip
-        const bashMatch = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(result)
-        if (bashMatch) return `! ${bashMatch[1]!.trim()}`
-
-        if (SKIP_FIRST_PROMPT_PATTERN.test(result)) continue
-
-        if (result.length > 200) {
-          result = result.slice(0, 200).trim() + '\u2026'
-        }
-        return result
-      }
-    } catch {
-      continue
-    }
-  }
-  if (commandFallback) return commandFallback
-  return ''
-}
-
 /**
  * Writes entries to `path` as JSONL (one JSON.stringify(entry) + '\n' per
  * entry) through a write stream with mode 0o600, waiting for 'drain' when the
@@ -230,6 +147,62 @@ export async function writeJsonlEntries(
     stream.destroy()
     throw error
   }
+}
+
+// ---------------------------------------------------------------------------
+// First prompt extraction from head chunk
+// ---------------------------------------------------------------------------
+
+/**
+ * Extracts the first meaningful user prompt from a JSONL head chunk.
+ *
+ * Skips tool_result messages, isMeta, isCompactSummary, command-name messages,
+ * and auto-generated patterns (session hooks, tick, IDE metadata, etc.).
+ * Truncates to 200 chars.
+ */
+export function extractFirstPromptFromHead(head: string): string {
+  let start = 0
+  const state = { commandFallback: '' }
+  while (start < head.length) {
+    const newlineIdx = head.indexOf('\n', start)
+    const line =
+      newlineIdx >= 0 ? head.slice(start, newlineIdx) : head.slice(start)
+    start = newlineIdx >= 0 ? newlineIdx + 1 : head.length
+
+    if (!line.includes('"type":"user"') && !line.includes('"type": "user"'))
+      continue
+    if (line.includes('"tool_result"')) continue
+    if (line.includes('"isMeta":true') || line.includes('"isMeta": true'))
+      continue
+    if (
+      line.includes('"isCompactSummary":true') ||
+      line.includes('"isCompactSummary": true')
+    )
+      continue
+
+    try {
+      const entry = JSON.parse(line) as Record<string, unknown>
+      const prompt = extractFirstPromptFromEntry(entry, state)
+      if (prompt !== undefined) return prompt
+    } catch {
+      continue
+    }
+  }
+  return state.commandFallback
+}
+
+/** Same extraction as extractFirstPromptFromHead over already parsed entries. */
+export function extractFirstPromptFromEntries(entries: unknown[]): string {
+  const state = { commandFallback: '' }
+  for (const entry of entries) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const prompt = extractFirstPromptFromEntry(
+      entry as Record<string, unknown>,
+      state,
+    )
+    if (prompt !== undefined) return prompt
+  }
+  return state.commandFallback
 }
 
 // ---------------------------------------------------------------------------
@@ -269,6 +242,38 @@ export async function readHeadAndTail(
     }
   } catch {
     return { head: '', tail: '' }
+  }
+}
+
+/**
+ * Streams a transcript line by line until a user or assistant entry shows up.
+ * Returns false when there is none or the file cannot be read.
+ */
+export async function hasConversationMessages(
+  filePath: string,
+): Promise<boolean> {
+  let handle: FileHandle
+  try {
+    handle = await fsOpen(filePath, 'r')
+  } catch {
+    return false
+  }
+  try {
+    const lines = createInterface({ input: handle.createReadStream() })
+    for await (const line of lines) {
+      if (
+        line.includes('"type":"user"') ||
+        line.includes('"type":"assistant"')
+      ) {
+        lines.close()
+        return true
+      }
+    }
+    return false
+  } catch {
+    return false
+  } finally {
+    await handle.close().catch(() => {})
   }
 }
 
@@ -361,6 +366,20 @@ export function getProjectDir(projectDir: string): string {
 }
 
 /**
+ * Resolves a directory path to its canonical form using realpath + NFC
+ * normalization. Falls back to NFC-only if realpath fails (e.g., the
+ * directory doesn't exist yet). Ensures symlinked paths (e.g.,
+ * /tmp → /private/tmp on macOS) resolve to the same project directory.
+ */
+export async function canonicalizePath(dir: string): Promise<string> {
+  try {
+    return (await realpath(dir)).normalize('NFC')
+  } catch {
+    return dir.normalize('NFC')
+  }
+}
+
+/**
  * The existing project directories that may hold sessions for a path: the
  * exact directory first, plus — for paths long enough to be truncated — every
  * other directory sharing the truncated prefix.
@@ -392,20 +411,6 @@ export async function resolveExistingProjectDir(
   projectPath: string,
 ): Promise<string | undefined> {
   return (await listProjectDirCandidates(projectPath))[0]
-}
-
-/**
- * Resolves a directory path to its canonical form using realpath + NFC
- * normalization. Falls back to NFC-only if realpath fails (e.g., the
- * directory doesn't exist yet). Ensures symlinked paths (e.g.,
- * /tmp → /private/tmp on macOS) resolve to the same project directory.
- */
-export async function canonicalizePath(dir: string): Promise<string> {
-  try {
-    return (await realpath(dir)).normalize('NFC')
-  } catch {
-    return dir.normalize('NFC')
-  }
 }
 
 /**
@@ -446,10 +451,10 @@ export async function findProjectDir(
 /**
  * Resolve a sessionId to its on-disk JSONL file path.
  *
- * When `dir` is provided: canonicalize it, look in that project's directory
- * (with findProjectDir fallback for Bun/Node hash mismatches), then fall back
- * to sibling git worktrees. `projectPath` in the result is the canonical
- * user-facing directory the file was found under.
+ * When `dir` is provided: canonicalize it, look in every project directory
+ * candidate for it (listProjectDirCandidates), then fall back to sibling git
+ * worktrees. `projectPath` in the result is the canonical user-facing
+ * directory the file was found under.
  *
  * When `dir` is omitted: scan all project directories under ~/.claude/projects/.
  * `projectPath` is undefined in this case (no meaningful project path to report).
@@ -473,18 +478,25 @@ export async function resolveSessionFilePath(
 > {
   const fileName = `${sessionId}.jsonl`
 
+  async function tryProjectDir(
+    projectDir: string,
+    projectPath: string | undefined,
+  ) {
+    const filePath = join(projectDir, fileName)
+    try {
+      const s = await stat(filePath)
+      if (s.size > 0) return { filePath, projectPath, fileSize: s.size }
+    } catch {
+      // ENOENT/EACCES/ENOTDIR — keep searching
+    }
+    return undefined
+  }
+
   if (dir) {
     const canonical = await canonicalizePath(dir)
-    const projectDir = await findProjectDir(canonical)
-    if (projectDir) {
-      const filePath = join(projectDir, fileName)
-      try {
-        const s = await stat(filePath)
-        if (s.size > 0)
-          return { filePath, projectPath: canonical, fileSize: s.size }
-      } catch {
-        // ENOENT/EACCES — keep searching
-      }
+    for (const projectDir of await listProjectDirCandidates(canonical)) {
+      const found = await tryProjectDir(projectDir, canonical)
+      if (found) return found
     }
     // Worktree fallback — sessions may live under a different worktree root
     let worktreePaths: string[]
@@ -495,14 +507,9 @@ export async function resolveSessionFilePath(
     }
     for (const wt of worktreePaths) {
       if (wt === canonical) continue
-      const wtProjectDir = await findProjectDir(wt)
-      if (!wtProjectDir) continue
-      const filePath = join(wtProjectDir, fileName)
-      try {
-        const s = await stat(filePath)
-        if (s.size > 0) return { filePath, projectPath: wt, fileSize: s.size }
-      } catch {
-        // ENOENT/EACCES — keep searching
+      for (const projectDir of await listProjectDirCandidates(wt)) {
+        const found = await tryProjectDir(projectDir, wt)
+        if (found) return found
       }
     }
     return undefined
@@ -517,14 +524,8 @@ export async function resolveSessionFilePath(
     return undefined
   }
   for (const name of dirents) {
-    const filePath = join(projectsDir, name, fileName)
-    try {
-      const s = await stat(filePath)
-      if (s.size > 0)
-        return { filePath, projectPath: undefined, fileSize: s.size }
-    } catch {
-      // ENOENT/ENOTDIR — not in this project, keep scanning
-    }
+    const found = await tryProjectDir(join(projectsDir, name), undefined)
+    if (found) return found
   }
   return undefined
 }
