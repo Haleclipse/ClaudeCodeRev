@@ -107,6 +107,29 @@ export function getProcessCommand(pid: string | number): string | null {
 }
 
 /**
+ * Gets the start time of a process as printed by `ps -o lstart=` (C locale,
+ * UTC)
+ * @param pid - The process ID
+ * @returns The start time string, or undefined if it cannot be read
+ */
+export async function getProcessStartTime(
+  pid: number,
+): Promise<string | undefined> {
+  try {
+    const result = await execFileNoThrowWithCwd(
+      'ps',
+      ['-o', 'lstart=', '-p', String(pid)],
+      { timeout: 1000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } },
+    )
+    return result.code === 0 && result.stdout
+      ? result.stdout.trim()
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Gets the command lines for a process and its ancestors in a single call
  * @param pid - The starting process ID
  * @param maxDepth - Maximum depth to traverse (default: 10)
