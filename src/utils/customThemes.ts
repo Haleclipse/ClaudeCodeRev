@@ -39,9 +39,6 @@ const MAX_THEME_FILE_BYTES = 256 * 1024
 /** slug -> base theme, for resolving `custom:<slug>` outside React. */
 let slugToBase: Map<string, ThemeName> | undefined
 
-/** Themes contributed by plugins. */
-export const pluginThemeStore = createStore<CustomTheme[]>([])
-
 export function getCustomThemeBase(slug: string): ThemeName | undefined {
   return slugToBase?.get(slug)
 }
@@ -52,6 +49,9 @@ export function registerThemeBases(themes: readonly CustomTheme[]): void {
     slugToBase.set(theme.slug, theme.base)
   }
 }
+
+/** Themes contributed by plugins. */
+export const pluginThemeStore = createStore<CustomTheme[]>([])
 
 export function getCustomThemesDir(): string {
   return join(getClaudeConfigHomeDir(), 'themes')

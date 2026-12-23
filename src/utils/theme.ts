@@ -100,6 +100,13 @@ export const THEME_NAMES = [
 /** A renderable theme. Always resolvable to a concrete color palette. */
 export type ThemeName = (typeof THEME_NAMES)[number]
 
+export function isThemeName(value: unknown): value is ThemeName {
+  return (
+    typeof value === 'string' &&
+    (THEME_NAMES as readonly string[]).includes(value)
+  )
+}
+
 export const THEME_SETTINGS = ['auto', ...THEME_NAMES] as const
 
 /**
@@ -594,13 +601,6 @@ const darkDaltonizedTheme: Theme = {
   rainbow_blue_shimmer: 'rgb(180,205,240)',
   rainbow_indigo_shimmer: 'rgb(195,180,230)',
   rainbow_violet_shimmer: 'rgb(230,180,210)',
-}
-
-export function isThemeName(value: unknown): value is ThemeName {
-  return (
-    typeof value === 'string' &&
-    (THEME_NAMES as readonly string[]).includes(value)
-  )
 }
 
 export function getTheme(themeName: ThemeName): Theme {
