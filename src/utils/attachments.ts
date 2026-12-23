@@ -610,6 +610,7 @@ export type Attachment =
       isSubAgent?: boolean
       planFilePath: string
       planExists: boolean
+      customInstructions?: string
     }
   | {
       type: 'plan_mode_reentry'
@@ -1272,6 +1273,7 @@ async function getPlanModeAttachments(
     isSubAgent: !!toolUseContext.agentId,
     planFilePath,
     planExists: existingPlan !== null,
+    customInstructions: toolUseContext.options.planModeInstructions,
   })
 
   return attachments
