@@ -62,6 +62,12 @@ import {
   formatCreditAmount,
   getCachedReferrerReward,
 } from '../api/referral.js'
+import {
+  formatTeamArtifactTip,
+  getUnseenTeamArtifacts,
+  logTeamArtifactTipShown,
+  markTeamArtifactsSeen,
+} from './teamArtifacts.js'
 import { getSessionsSinceLastShown } from './tipHistory.js'
 import type { Tip, TipContext } from './types.js'
 
@@ -102,6 +108,24 @@ async function isMarketplacePluginRelevant(
 }
 
 const externalTips: Tip[] = [
+  {
+    id: 'team-artifacts',
+    content: async () => {
+      const unseen = await getUnseenTeamArtifacts()
+      logTeamArtifactTipShown(unseen)
+      void markTeamArtifactsSeen()
+      return formatTeamArtifactTip(unseen)
+    },
+    cooldownSessions: 1,
+    isRelevant: async () => {
+      if (
+        !getFeatureValue_CACHED_MAY_BE_STALE('tengu_tussock_oriole', false)
+      ) {
+        return false
+      }
+      return (await getUnseenTeamArtifacts()).length > 0
+    },
+  },
   {
     id: 'new-user-warmup',
     content: async () =>

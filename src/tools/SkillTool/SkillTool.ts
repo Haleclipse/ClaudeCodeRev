@@ -13,6 +13,7 @@ import {
   type PromptCommand,
 } from 'src/commands.js'
 import { isToolDetailsLoggingEnabled } from 'src/services/analytics/metadata.js'
+import { getTeamTipAnalytics } from 'src/services/tips/teamArtifacts.js'
 import type {
   Tool,
   ToolCallProgress,
@@ -218,6 +219,7 @@ async function executeForkedSkill(
       command.kind,
       command.createdBy,
     ),
+    ...getTeamTipAnalytics(command.source, commandName),
     ...(process.env.USER_TYPE === 'ant' && {
       skill_name:
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -798,6 +800,10 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         command?.loadedFrom,
         command?.kind,
         command?.type === 'prompt' ? command.createdBy : undefined,
+      ),
+      ...getTeamTipAnalytics(
+        command?.type === 'prompt' ? command.source : undefined,
+        commandName,
       ),
       ...(process.env.USER_TYPE === 'ant' && {
         skill_name:

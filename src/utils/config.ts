@@ -136,6 +136,8 @@ export type ProjectConfig = {
   }
   /** Spawn mode for `claude remote-control` multi-session. Set by first-run dialog or `w` toggle. */
   remoteControlSpawnMode?: 'same-dir' | 'worktree'
+  // Skill and command paths already announced by the team-artifacts tip
+  seenTeamArtifactPaths?: string[]
 }
 
 const DEFAULT_PROJECT_CONFIG: ProjectConfig = {
