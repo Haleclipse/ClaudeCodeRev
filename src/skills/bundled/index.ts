@@ -8,7 +8,6 @@ import { registerFewerPermissionPromptsSkill } from './fewerPermissionPrompts.js
 import { registerKeybindingsSkill } from './keybindings.js'
 import { registerLoremIpsumSkill } from './loremIpsum.js'
 import { registerRememberSkill } from './remember.js'
-import { registerRuntimeVerificationSkill } from './runtimeVerification.js'
 import { registerSimplifySkill } from './simplify.js'
 import { registerSkillifySkill } from './skillify.js'
 import { registerStuckSkill } from './stuck.js'
@@ -28,7 +27,6 @@ export function initBundledSkills(): void {
   registerUpdateConfigSkill()
   registerKeybindingsSkill()
   registerVerifySkill()
-  registerRuntimeVerificationSkill()
   registerDebugSkill()
   registerLoremIpsumSkill()
   registerSkillifySkill()
