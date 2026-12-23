@@ -1144,7 +1144,7 @@ async function logClassifierRequestStall<T>(
   info: {
     toolName: string
     classifierModel: string
-    classifierStage: string
+    classifierStage: 'xml_s1' | 'xml_s2' | 'tool_use'
     promptTokensEstimate?: number
   },
 ): Promise<T> {
