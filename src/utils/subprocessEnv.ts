@@ -367,8 +367,10 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     : {}
   const hasToolchainEnv = Object.keys(toolchainEnv).length > 0
   const scrub = shouldScrubSubprocessEnv()
+  // Always true
+  let gatedEnv = true
 
-  if (!hasProxyEnv && !hasToolchainEnv && !scrub) return process.env
+  if (!hasProxyEnv && !hasToolchainEnv && !scrub && gatedEnv) return process.env
   const env = { ...process.env, ...proxyEnv, ...toolchainEnv }
   if (!scrub) return env
   for (const k of GHA_SUBPROCESS_SCRUB) {

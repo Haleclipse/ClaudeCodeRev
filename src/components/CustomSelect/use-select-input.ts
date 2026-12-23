@@ -185,9 +185,11 @@ export const useSelectInput = <T>({
     focusDirection,
   ])
 
+  // Always true
+  let gatedActive = true
   useKeybindings(keybindingHandlers, {
     context: 'Select',
-    isActive: !isDisabled,
+    isActive: !isDisabled && gatedActive,
   })
 
   // Remaining keys go through handleKeyDown (the caller wires it to the
