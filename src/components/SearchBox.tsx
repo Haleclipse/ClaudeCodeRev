@@ -4,6 +4,7 @@ import type { ClickEvent } from '../ink/events/click-event.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { Box, Text } from '../ink.js'
 import { Cursor } from '../utils/Cursor.js'
+import type { Theme } from '../utils/theme.js'
 
 type Props = {
   query: string
@@ -18,6 +19,8 @@ type Props = {
   highlights?: ReadonlyArray<readonly [number, number]>
   /** Render the prefix dimmed even while focused */
   prefixDim?: boolean
+  /** Theme color of the prefix */
+  prefixColor?: keyof Theme
   /** Makes the query clickable: receives the offset under the click */
   onCursorOffsetChange?: (offset: number) => void
 }
@@ -33,6 +36,7 @@ export function SearchBox({
   borderless = false,
   highlights = [],
   prefixDim = false,
+  prefixColor,
   onCursorOffsetChange,
 }: Props): React.ReactNode {
   const offset = cursorOffset ?? query.length
@@ -64,7 +68,9 @@ export function SearchBox({
       onClick={handleClick}
     >
       <Text dimColor={!isFocused}>
-        <Text dimColor={prefixDim}>{prefix}</Text>{' '}
+        <Text dimColor={prefixDim} color={prefixColor}>
+          {prefix}
+        </Text>{' '}
         {isFocused ? (
           query ? (
             renderHighlightedQuery(
