@@ -8,7 +8,10 @@ import { hasBinaryExtension, isBinaryContent } from '../constants/files.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
-import { execFileNoThrow } from './execFileNoThrow.js'
+import {
+  execFileNoThrow,
+  execFileNoThrowWithCwd,
+} from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
 import { parseConfigString } from './git/gitConfigParser.js'
 import {
@@ -278,12 +281,39 @@ export const getHead = async (): Promise<string> => {
   return getCachedHead()
 }
 
-export const getBranch = async (): Promise<string> => {
-  return getCachedBranch()
+// With `cwd`, git is asked directly in that directory instead of reading the
+// cached value for the current one
+export const getBranch = async (cwd?: string): Promise<string> => {
+  if (cwd === undefined) return getCachedBranch()
+  const { stdout, code } = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['rev-parse', '--abbrev-ref', 'HEAD'],
+    { cwd, preserveOutputOnError: false },
+  )
+  return code === 0 ? stdout.trim() || 'HEAD' : 'HEAD'
 }
 
-export const getDefaultBranch = async (): Promise<string> => {
-  return getCachedDefaultBranch()
+export const getDefaultBranch = async (cwd?: string): Promise<string> => {
+  if (cwd === undefined) return getCachedDefaultBranch()
+  const { stdout, code } = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'],
+    { cwd, preserveOutputOnError: false },
+  )
+  const originHead =
+      code === 0 ? stdout.trim().replace(/^origin\//, '') : '',
+    candidates = originHead
+      ? [originHead, 'main', 'master']
+      : ['main', 'master']
+  for (const name of candidates) {
+    const { code: verifyCode } = await execFileNoThrowWithCwd(
+      gitExe(),
+      ['show-ref', '--verify', '--quiet', `refs/remotes/origin/${name}`],
+      { cwd, preserveOutputOnError: false },
+    )
+    if (verifyCode === 0) return name
+  }
+  return 'main'
 }
 
 export const getRemoteUrl = async (): Promise<string | null> => {
@@ -408,11 +438,11 @@ export const getIsHeadOnRemote = async (): Promise<boolean> => {
   return code === 0
 }
 
-export const hasUnpushedCommits = async (): Promise<boolean> => {
-  const { stdout, code } = await execFileNoThrow(
+export const hasUnpushedCommits = async (cwd?: string): Promise<boolean> => {
+  const { stdout, code } = await execFileNoThrowWithCwd(
     gitExe(),
     ['rev-list', '--count', '@{u}..HEAD'],
-    { preserveOutputOnError: false },
+    { cwd, preserveOutputOnError: false },
   )
   return code === 0 && parseInt(stdout.trim(), 10) > 0
 }

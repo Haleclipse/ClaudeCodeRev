@@ -1,6 +1,6 @@
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
-import { execFileNoThrow } from './execFileNoThrow.js'
+import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getRemoteUrl, gitExe, redactGitRemoteCredentials } from './git.js'
 import { textBefore } from './stringUtils.js'
 
@@ -29,22 +29,25 @@ export async function detectCurrentRepository(): Promise<string | null> {
 /**
  * Like detectCurrentRepository, but also returns the host (e.g. "github.com"
  * or a GHE hostname). Callers that need to construct URLs against a specific
- * GitHub host should use this variant.
+ * GitHub host should use this variant. With `dir`, the remote of that
+ * directory is read instead of the current one's.
  */
-export async function detectCurrentRepositoryWithHost(): Promise<ParsedRepository | null> {
-  const cwd = getCwd()
+export async function detectCurrentRepositoryWithHost(
+  dir?: string,
+): Promise<ParsedRepository | null> {
+  const cwd = dir ?? getCwd()
 
   if (repositoryWithHostCache.has(cwd)) {
     return repositoryWithHostCache.get(cwd) ?? null
   }
 
   try {
-    let remoteUrl = await getRemoteUrl()
+    let remoteUrl = dir === undefined ? await getRemoteUrl() : null
     if (!remoteUrl) {
-      const { stdout, code } = await execFileNoThrow(
+      const { stdout, code } = await execFileNoThrowWithCwd(
         gitExe(),
         ['config', '--get', 'remote.origin.url'],
-        { preserveOutputOnError: false },
+        { cwd, preserveOutputOnError: false },
       )
       remoteUrl = code === 0 ? stdout.trim() || null : null
     }

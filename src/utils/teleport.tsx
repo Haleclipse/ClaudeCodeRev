@@ -1215,8 +1215,11 @@ export async function teleportToRemote(options: {
    * repository is not detected.
    */
   sourceUrl?: string
+  /** Repository directory; defaults to the current working directory */
+  cwd?: string
 }): Promise<TeleportToRemoteResponse | null> {
-  const { initialMessage, signal } = options
+  const { initialMessage, signal } = options,
+    cwd = options.cwd ?? getCwd()
   try {
     // Check authentication
     await checkAndRefreshOAuthTokenIfNeeded()
@@ -1464,7 +1467,9 @@ export async function teleportToRemote(options: {
       }
     }
 
-    const repoInfo = gitSource ? null : await detectCurrentRepositoryWithHost()
+    const repoInfo = gitSource
+      ? null
+      : await detectCurrentRepositoryWithHost(options.cwd)
 
     // Generate title and branch name for the session. Skip the Haiku call
     // when both title and outcome branch are explicitly provided.
@@ -1502,7 +1507,7 @@ export async function teleportToRemote(options: {
 
     // gitRoot gates both bundle creation and the gate check itself — no
     // point awaiting GrowthBook when there's nothing to bundle.
-    const gitRoot = findGitRoot(getCwd())
+    const gitRoot = findGitRoot(cwd)
     const forceBundle =
       options.allowBundle && isEnvTruthy(process.env.CCR_FORCE_BUNDLE)
     const bundleSeedGateOn =

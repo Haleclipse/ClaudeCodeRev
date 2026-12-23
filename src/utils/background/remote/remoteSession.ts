@@ -34,7 +34,7 @@ export type BackgroundRemoteSession = {
  */
 export type BackgroundRemoteSessionPrecondition =
   | { type: 'not_logged_in' }
-  | { type: 'not_in_git_repo' }
+  | { type: 'not_in_git_repo'; cwd: string }
   | { type: 'no_git_remote' }
   | { type: 'github_app_not_installed' }
   | { type: 'policy_blocked' }
@@ -47,8 +47,11 @@ export type BackgroundRemoteSessionPrecondition =
  */
 export async function checkBackgroundRemoteSessionEligibility({
   allowBundle = false,
+  cwd,
 }: {
   allowBundle?: boolean
+  /** Repository directory; defaults to the current working directory */
+  cwd?: string
 } = {}): Promise<BackgroundRemoteSessionPrecondition[]> {
   const errors: BackgroundRemoteSessionPrecondition[] = []
 
@@ -60,7 +63,7 @@ export async function checkBackgroundRemoteSessionEligibility({
 
   const [needsLogin, repository] = await Promise.all([
     checkNeedsClaudeAiLogin(),
-    detectCurrentRepositoryWithHost(),
+    detectCurrentRepositoryWithHost(cwd),
   ])
   let environments: EnvironmentResource[] | null = null
 
@@ -99,9 +102,9 @@ export async function checkBackgroundRemoteSessionEligibility({
       isEnvTruthy(process.env.CCR_ENABLE_BUNDLE) ||
       (await checkGate_CACHED_OR_BLOCKING('tengu_ccr_bundle_seed_enabled')))
 
-  if (!(await isInsideGitRepo())) {
-    errors.push({ type: 'not_in_git_repo' })
-  } else if (bundleSeedGateOn && findGitRoot(getCwd()) !== null) {
+  if (!(await isInsideGitRepo(cwd))) {
+    errors.push({ type: 'not_in_git_repo', cwd: cwd ?? getCwd() })
+  } else if (bundleSeedGateOn && findGitRoot(cwd ?? getCwd()) !== null) {
     // has .git/, bundle will work — skip remote+app checks
   } else if (repository === null) {
     errors.push({ type: 'no_git_remote' })

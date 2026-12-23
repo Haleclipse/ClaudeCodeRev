@@ -11,7 +11,7 @@ import { getCwd } from '../../cwd.js'
 import { logForDebugging } from '../../debug.js'
 import { detectCurrentRepository } from '../../detectRepository.js'
 import { errorMessage } from '../../errors.js'
-import { execFileNoThrow } from '../../execFileNoThrow.js'
+import { execFileNoThrowWithCwd } from '../../execFileNoThrow.js'
 import { findGitRoot, getIsClean, gitExe } from '../../git.js'
 import { jsonStringify } from '../../slowOperations.js'
 import { getOAuthHeaders } from '../../teleport/api.js'
@@ -69,12 +69,14 @@ export async function fetchRemoteEnvironmentsForEligibility(): Promise<
  * Checks whether the current directory is inside a git work tree, asking git
  * when no repository root is found by walking up the directory tree
  */
-export async function isInsideGitRepo(): Promise<boolean> {
-  if (findGitRoot(getCwd()) !== null) return true
-  const { stdout, code } = await execFileNoThrow(gitExe(), [
-    'rev-parse',
-    '--is-inside-work-tree',
-  ])
+export async function isInsideGitRepo(cwd?: string): Promise<boolean> {
+  const dir = cwd ?? getCwd()
+  if (findGitRoot(dir) !== null) return true
+  const { stdout, code } = await execFileNoThrowWithCwd(
+    gitExe(),
+    ['rev-parse', '--is-inside-work-tree'],
+    { cwd: dir },
+  )
   return code === 0 && stdout.trim() === 'true'
 }
 
