@@ -13,7 +13,9 @@ import { getModelMaxOutputTokens } from 'src/utils/context.js'
 import { getClaudeConfigHomeDir } from 'src/utils/envUtils.js'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import { getOriginalCwd } from '../bootstrap/state.js'
+import { isDaemonCliEnabled } from '../cli/fleetGate.js'
 import type { CommandResultDisplay } from '../commands.js'
+import { BackgroundServerSection } from '../components/BackgroundServerSection.js'
 import { Pane } from '../components/design-system/Pane.js'
 import { StatusIcon } from '../components/design-system/StatusIcon.js'
 import { Tree, TreeRow } from '../components/design-system/Tree.js'
@@ -408,6 +410,8 @@ export function Doctor({ onDone }: Props): React.ReactNode {
       </Box>
 
       <SandboxDoctorSection />
+
+      {isDaemonCliEnabled() ? <BackgroundServerSection /> : null}
 
       <McpParsingWarnings />
 
