@@ -144,7 +144,8 @@ export function extractHostFromSource(
  * Extracts the host from the source and tests it against the regex pattern.
  *
  * @param source - The marketplace source to check
- * @param pattern - The hostPattern entry from strictKnownMarketplaces
+ * @param pattern - The hostPattern entry from strictKnownMarketplaces or
+ *   blockedMarketplaces
  * @returns true if the source's host matches the pattern
  */
 function doesSourceMatchHostPattern(
@@ -171,7 +172,8 @@ function doesSourceMatchHostPattern(
  * Tests the source's .path (file and directory sources only) against the regex pattern.
  *
  * @param source - The marketplace source to check
- * @param pattern - The pathPattern entry from strictKnownMarketplaces
+ * @param pattern - The pathPattern entry from strictKnownMarketplaces or
+ *   blockedMarketplaces
  * @returns true if the source's path matches the pattern
  */
 function doesSourceMatchPathPattern(
@@ -335,9 +337,15 @@ export function isSourceInBlocklist(source: MarketplaceSource): boolean {
   if (blocklist === null) {
     return false
   }
-  return blocklist.some(blocked =>
-    areSourcesEquivalentForBlocklist(source, blocked),
-  )
+  return blocklist.some(blocked => {
+    if (blocked.source === 'hostPattern') {
+      return doesSourceMatchHostPattern(source, blocked)
+    }
+    if (blocked.source === 'pathPattern') {
+      return doesSourceMatchPathPattern(source, blocked)
+    }
+    return areSourcesEquivalentForBlocklist(source, blocked)
+  })
 }
 
 /**
