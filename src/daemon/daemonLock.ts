@@ -1,25 +1,50 @@
-import { readFile } from 'fs/promises'
+import { readFile, rename, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
-import { isENOENT } from '../utils/errors.js'
+import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { safeParseJSON } from '../utils/json.js'
+import { jsonStringify } from '../utils/slowOperations.js'
 
 const DAEMON_LOCK_FILENAME = 'daemon.lock'
 
-type DaemonLock = {
+export type DaemonLock = {
   pid: number
   version: string
+  jsonPath?: string
+  logPath?: string
+  startedAt?: number
+  origin?: string
 }
 
 function getDaemonLockPath(): string {
   return join(getClaudeConfigHomeDir(), DAEMON_LOCK_FILENAME)
 }
 
+function getDaemonLockTempPath(lock: DaemonLock): string {
+  return join(
+    getClaudeConfigHomeDir(),
+    `${DAEMON_LOCK_FILENAME}.tmp.${lock.pid}.${lock.startedAt}`,
+  )
+}
+
+/** Create the lock file; false when one exists already. */
+export async function tryCreateDaemonLock(lock: DaemonLock): Promise<boolean> {
+  try {
+    await writeFile(getDaemonLockPath(), jsonStringify(lock, null, 2), {
+      flag: 'wx',
+    })
+    return true
+  } catch (error) {
+    if (getErrnoCode(error) === 'EEXIST') return false
+    throw error
+  }
+}
+
 /**
  * Read ~/.claude/daemon.lock. Returns null if the file is missing or does not
  * hold a numeric pid and a string version; other read errors are thrown.
  */
-async function readDaemonLock(): Promise<DaemonLock | null> {
+export async function readDaemonLock(): Promise<DaemonLock | null> {
   let raw: string
   try {
     raw = await readFile(getDaemonLockPath(), 'utf8')
@@ -38,10 +63,47 @@ async function readDaemonLock(): Promise<DaemonLock | null> {
 }
 
 /**
+ * Replace the lock with `lock` through a temp file and rename. Returns whether
+ * the lock on disk is this one afterwards.
+ */
+export async function takeOverDaemonLock(lock: DaemonLock): Promise<boolean> {
+  const tempPath = getDaemonLockTempPath(lock)
+  await writeFile(tempPath, jsonStringify(lock, null, 2), { flag: 'wx' })
+  try {
+    await rename(tempPath, getDaemonLockPath())
+  } catch (error) {
+    const code = getErrnoCode(error)
+    if (code === 'EEXIST' || code === 'EPERM') {
+      await unlink(getDaemonLockPath()).catch(() => {})
+      try {
+        await rename(tempPath, getDaemonLockPath())
+      } catch (retryError) {
+        await unlink(tempPath).catch(() => {})
+        throw retryError
+      }
+    } else {
+      await unlink(tempPath).catch(() => {})
+      throw error
+    }
+  }
+  const current = await readDaemonLock()
+  return current?.pid === lock.pid && current?.startedAt === lock.startedAt
+}
+
+/** Delete the lock file, if there is one. */
+export async function removeDaemonLock(): Promise<void> {
+  try {
+    await unlink(getDaemonLockPath())
+  } catch (error) {
+    if (!isENOENT(error)) throw error
+  }
+}
+
+/**
  * Whether the process at pid looks like the claude daemon, judged by
  * /proc/<pid>/cmdline. Counts as a match when that file cannot be read.
  */
-async function isClaudeDaemonProcess(pid: number): Promise<boolean> {
+export async function isClaudeDaemonProcess(pid: number): Promise<boolean> {
   let cmdline: string
   try {
     cmdline = await readFile(`/proc/${pid}/cmdline`, 'utf8')
@@ -56,7 +118,7 @@ async function isClaudeDaemonProcess(pid: number): Promise<boolean> {
 }
 
 /** The daemon lock, if the process it names is still alive and is the daemon. */
-async function readLiveDaemonLock(): Promise<DaemonLock | null> {
+export async function readLiveDaemonLock(): Promise<DaemonLock | null> {
   const lock = await readDaemonLock()
   if (!lock) return null
   try {

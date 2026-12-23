@@ -1,9 +1,13 @@
 import { createHash, randomBytes } from 'crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { chmod, lstat, mkdir, readdir, rm, utimes } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
-import { join } from 'path'
+import { connect } from 'net'
+import { basename, dirname, join } from 'path'
+import { getJobsDir } from '../jobs/state.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
+import { getPlatform } from '../utils/platform.js'
 
 /** `<config home>/daemon`. */
 export function getDaemonConfigDir(): string {
@@ -62,3 +66,130 @@ export const getDaemonPipeKey = memoize(
   },
   () => getClaudeConfigHomeDir(),
 )
+
+/** Named pipe used for `name` on Windows. */
+function getDaemonPipeName(name: string): string {
+  return `\\\\.\\pipe\\cc-daemon-${getDaemonPipeKey()}-${name}`
+}
+
+/**
+ * Create the runtime directory (mode 0700) and refresh its mtime. Refuses to
+ * use it when it or its parent belongs to another user.
+ */
+export async function ensureDaemonRuntimeDir(): Promise<void> {
+  if (getPlatform() === 'windows') return
+  const runtimeDir = getDaemonRuntimeDir()
+  await mkdir(runtimeDir, { recursive: true, mode: 0o700 })
+  const now = new Date()
+  await utimes(runtimeDir, now, now).catch(() => {})
+  const uid = process.getuid?.()
+  for (const dir of [dirname(runtimeDir), runtimeDir]) {
+    const info = await lstat(dir)
+    if (uid !== undefined && info.uid !== uid) {
+      throw new Error(`refusing to bind: ${dir} is owned by uid ${info.uid}`)
+    }
+    if ((info.mode & 0o777) !== 0o700) await chmod(dir, 0o700)
+  }
+}
+
+/**
+ * Remove the runtime directories of other config homes that are no longer in
+ * use: nothing listens on their control socket, they are older than 10s, and
+ * they hold no rendezvous or PTY sockets.
+ */
+export function removeStaleDaemonRuntimeDirs(): void {
+  if (getPlatform() === 'windows') return
+  const runtimeDir = getDaemonRuntimeDir()
+  const userDir = dirname(runtimeDir)
+  const ownName = basename(runtimeDir)
+  readdir(userDir, { withFileTypes: true })
+    .then(async entries => {
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name === ownName) continue
+        const dir = join(userDir, entry.name)
+        if (!(await isSocketDead(join(dir, 'control.sock')))) continue
+        const info = await lstat(dir).catch(() => null)
+        if (!info || Date.now() - info.mtimeMs < 10_000) continue
+        const rendezvousSocks = await readdir(join(dir, 'rv')).catch(() => [])
+        const ptySocks = await readdir(join(dir, 'pty')).catch(() => [])
+        if (rendezvousSocks.length || ptySocks.length) continue
+        await rm(dir, { recursive: true, force: true }).catch(() => {})
+      }
+    })
+    .catch(() => {})
+}
+
+/** Whether nothing listens on the socket at `path` any more. */
+function isSocketDead(path: string): Promise<boolean> {
+  let resolve: (dead: boolean) => void
+  const result = new Promise<boolean>(r => {
+    resolve = r
+  })
+  const socket = connect(path)
+  socket.setTimeout(1000, () => {
+    socket.destroy()
+    resolve(false)
+  })
+  socket.on('error', error => {
+    const code = getErrnoCode(error)
+    resolve(code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'ENOTSOCK')
+  })
+  socket.once('connect', () => {
+    socket.destroy()
+    resolve(false)
+  })
+  return result
+}
+
+/** `<config home>/daemon/dispatch`, where clients drop dispatch files. */
+export function getDaemonDispatchDir(): string {
+  return join(getDaemonConfigDir(), 'dispatch')
+}
+
+/** Dispatch files that were not accepted. */
+export function getDaemonDispatchRejectedDir(): string {
+  return join(getDaemonConfigDir(), 'dispatch', 'rejected')
+}
+
+export function getDaemonRosterPath(): string {
+  return join(getDaemonConfigDir(), 'roster.json')
+}
+
+/** Directory of the workers' rendezvous sockets. */
+export function getDaemonRvDir(): string {
+  return join(getDaemonRuntimeDir(), 'rv')
+}
+
+export function getDaemonRvSockPath(id: string): string {
+  if (getPlatform() === 'windows') return getDaemonPipeName(`rv-${id}`)
+  return join(getDaemonRvDir(), `${id}.sock`)
+}
+
+/** Directory of the workers' PTY host sockets. */
+export function getDaemonPtyDir(): string {
+  return join(getDaemonRuntimeDir(), 'pty')
+}
+
+export function getDaemonPtySockPath(id: string): string {
+  if (getPlatform() === 'windows') return getDaemonPipeName(`pty-${id}`)
+  return join(getDaemonPtyDir(), `${id}.sock`)
+}
+
+/** File in which the PTY host of `sock` records why it failed. */
+export function getPtyErrorPath(sock: string): string {
+  return `${sock}.err`
+}
+
+export function getDaemonControlSockPath(): string {
+  if (getPlatform() === 'windows') return getDaemonPipeName('control')
+  return join(getDaemonRuntimeDir(), 'control.sock')
+}
+
+/** `<jobs>/settled`, records of background sessions that have ended. */
+export function getSettledJobsDir(): string {
+  return join(getJobsDir(), 'settled')
+}
+
+export function getSettledJobPath(id: string): string {
+  return join(getSettledJobsDir(), `${id}.json`)
+}
