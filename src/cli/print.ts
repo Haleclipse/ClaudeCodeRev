@@ -216,6 +216,7 @@ import {
   setInitJsonSchema,
   getInitJsonSchema,
   setSdkAgentProgressSummariesEnabled,
+  setMcpClientsAccessor,
 } from 'src/bootstrap/state.js'
 import { createSyntheticOutputTool } from 'src/tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { parseSessionIdentifier } from 'src/utils/sessionUrl.js'
@@ -1743,6 +1744,12 @@ function runHeadlessStreaming(
     configs: {},
     policyRules: new Set(),
   }
+
+  setMcpClientsAccessor(() => [
+    ...getAppState().mcp.clients,
+    ...sdkClients,
+    ...dynamicMcpState.clients,
+  ])
 
   // Shared tool assembly for ask() and the get_context_usage control request.
   // Closes over the mutable sdkTools/dynamicMcpState bindings so both call
