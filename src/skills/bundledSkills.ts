@@ -16,7 +16,8 @@ export type BundledSkillDefinition = {
   name: string
   description: string
   aliases?: string[]
-  whenToUse?: string
+  /** A function is read on every access of the command's whenToUse. */
+  whenToUse?: string | (() => string)
   argumentHint?: string
   allowedTools?: string[]
   model?: string
@@ -80,7 +81,6 @@ export function registerBundledSkill(definition: BundledSkillDefinition): void {
     hasUserSpecifiedDescription: true,
     allowedTools: definition.allowedTools ?? [],
     argumentHint: definition.argumentHint,
-    whenToUse: definition.whenToUse,
     model: definition.model,
     disableModelInvocation: definition.disableModelInvocation ?? false,
     userInvocable: definition.userInvocable ?? true,
@@ -95,6 +95,16 @@ export function registerBundledSkill(definition: BundledSkillDefinition): void {
     isHidden: !(definition.userInvocable ?? true),
     progressMessage: 'running',
     getPromptForCommand,
+  }
+  if (typeof definition.whenToUse === 'function') {
+    const getWhenToUse = definition.whenToUse
+    Object.defineProperty(command, 'whenToUse', {
+      get: getWhenToUse,
+      enumerable: true,
+      configurable: true,
+    })
+  } else if (definition.whenToUse !== undefined) {
+    command.whenToUse = definition.whenToUse
   }
   bundledSkills.push(command)
 }

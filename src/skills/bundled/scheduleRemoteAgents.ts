@@ -135,6 +135,9 @@ async function getCurrentRepoHttpsUrl(): Promise<string | null> {
 
 function buildPrompt(opts: {
   userTimezone: string
+  nowUtcIso: string
+  nowLocal: string
+  oneOffEnabled: boolean
   connectorsInfo: string
   gitRepoUrl: string | null
   environmentsInfo: string
@@ -145,6 +148,9 @@ function buildPrompt(opts: {
 }): string {
   const {
     userTimezone,
+    nowUtcIso,
+    nowLocal,
+    oneOffEnabled,
     connectorsInfo,
     gitRepoUrl,
     environmentsInfo,
@@ -174,7 +180,7 @@ Set \`header: "Action"\` and offer the four actions (create/list/update/run) as 
 
   return `# Schedule Remote Agents
 
-You are helping the user schedule, update, list, or run **remote** Claude Code agents. These are NOT local cron jobs — each routine spawns a fully isolated remote session (CCR) in Anthropic's cloud infrastructure, either on a recurring cron schedule or once at a specific time. The agent runs in a sandboxed environment with its own git checkout, tools, and optional MCP connections.
+You are helping the user schedule, update, list, or run **remote** Claude Code agents. These are NOT local cron jobs — each routine spawns a fully isolated remote session (CCR) in Anthropic's cloud infrastructure${oneOffEnabled ? ', either on a recurring cron schedule or once at a specific time' : ' on a recurring cron schedule'}. The agent runs in a sandboxed environment with its own git checkout, tools, and optional MCP connections.
 
 ## First Step
 
@@ -228,9 +234,7 @@ For a recurring schedule:
 }
 \`\`\`
 
-For a one-time run, replace \`"cron_expression": "CRON_EXPR"\` with \`"run_once_at": "YYYY-MM-DDTHH:MM:SSZ"\` (RFC3339 UTC, must be in the future). Everything else is identical.
-
-Generate a fresh lowercase UUID for \`events[].data.uuid\` yourself.
+${oneOffEnabled ? 'For a one-time run, replace `"cron_expression": "CRON_EXPR"` with `"run_once_at": "YYYY-MM-DDTHH:MM:SSZ"` (RFC3339 UTC, must be in the future). Everything else is identical.\n\n' : ''}Generate a fresh lowercase UUID for \`events[].data.uuid\` yourself.
 
 ## Available MCP Connectors
 
@@ -255,9 +259,7 @@ ${createdEnvironment ? `\n**Note:** A new environment \`${createdEnvironment.nam
 
 ### Create Routine — Required Fields
 - \`name\` (string) — A descriptive name
-- Exactly ONE of:
-  - \`cron_expression\` (string) — 5-field cron in UTC. **Minimum interval is 1 hour.**
-  - \`run_once_at\` (string) — RFC3339 UTC timestamp. Must be in the future. Fires once, then auto-disables.
+${oneOffEnabled ? '- Exactly ONE of:\n  - `cron_expression` (string) — 5-field cron in UTC. **Minimum interval is 1 hour.**\n  - `run_once_at` (string) — RFC3339 UTC timestamp. Must be in the future. Fires once, then auto-disables.' : '- `cron_expression` (string) — 5-field cron in UTC. **Minimum interval is 1 hour.**'}
 - \`job_config\` (object) — Session configuration (see structure above)
 
 ### Create Routine — Optional Fields
@@ -269,13 +271,13 @@ ${createdEnvironment ? `\n**Note:** A new environment \`${createdEnvironment.nam
 
 ### Update Routine — Optional Fields
 All fields optional (partial update):
-- \`name\`, \`cron_expression\`, \`run_once_at\`, \`enabled\`, \`job_config\`
+- \`name\`, \`cron_expression\`${oneOffEnabled ? ', `run_once_at`' : ''}, \`enabled\`, \`job_config\`
 - \`mcp_connections\` — Replace MCP connections
 - \`clear_mcp_connections\` (boolean) — Remove all MCP connections
 
 ### Cron Expression Examples
 
-The user's local timezone is **${userTimezone}**. Cron expressions and \`run_once_at\` timestamps are always in UTC. When the user says a local time, convert it to UTC but confirm with them: "9am ${userTimezone} = Xam UTC, so the cron would be \`0 X * * 1-5\`." For one-time runs, the same conversion applies — "run this at 3pm" → \`"run_once_at": "YYYY-MM-DDTHH:00:00Z"\` with their 3pm converted to UTC.
+The user's local timezone is **${userTimezone}**. Cron expressions${oneOffEnabled ? ' and `run_once_at` timestamps' : ''} are always in UTC. When the user says a local time, convert it to UTC but confirm with them: "9am ${userTimezone} = Xam UTC, so the cron would be \`0 X * * 1-5\`."${oneOffEnabled ? ' For one-time runs, the same conversion applies — "run this at 3pm" → `"run_once_at": "YYYY-MM-DDTHH:00:00Z"` with their 3pm converted to UTC.' : ''}
 
 - \`0 9 * * 1-5\` — Every weekday at 9am **UTC**
 - \`0 */2 * * *\` — Every 2 hours
@@ -284,7 +286,17 @@ The user's local timezone is **${userTimezone}**. Cron expressions and \`run_onc
 - \`0 8 1 * *\` — First of every month at 8am **UTC**
 
 Minimum interval is 1 hour. \`*/30 * * * *\` will be rejected.
+${
+  oneOffEnabled
+    ? `
+### Current Time (for one-off runs)
 
+When /schedule was invoked it was **${nowLocal}** (${userTimezone}) / **${nowUtcIso}** UTC. Treat this as an approximate anchor only — the conversation may have been running for a while since then.
+
+**Before computing any \`run_once_at\` value, you MUST re-check the current time** by running \`date -u +%Y-%m-%dT%H:%M:%SZ\` via the Bash tool. Do not guess or infer today's date from conversation context. Resolve relative requests ("tomorrow at 9am", "in 3 hours", "next Monday") against the freshly fetched time, then echo the resolved local time AND the UTC timestamp back to the user for confirmation before creating the routine. If the resolved time is already in the past, ask the user to clarify rather than silently rolling forward.
+`
+    : ''
+}
 ## Workflow
 
 ### CREATE a new routine:
@@ -294,7 +306,7 @@ Minimum interval is 1 hour. \`*/30 * * * *\` will be rejected.
    - Specific about what to do and what success looks like
    - Clear about which files/areas to focus on
    - Explicit about what actions to take (open PRs, commit, just analyze, etc.)
-3. **Set the schedule** — Ask when and how often. The user's timezone is ${userTimezone}. When they say a time (e.g., "every morning at 9am"), assume they mean their local time and convert to UTC for the cron expression. Always confirm the conversion: "9am ${userTimezone} = Xam UTC." If they want a one-time run (e.g., "once at 3pm", "tomorrow morning", "remind me to check X later"), use \`run_once_at\` instead of \`cron_expression\` — same timezone conversion applies.
+3. **Set the schedule** — Ask when and how often. The user's timezone is ${userTimezone}. When they say a time (e.g., "every morning at 9am"), assume they mean their local time and convert to UTC for the cron expression. Always confirm the conversion: "9am ${userTimezone} = Xam UTC."${oneOffEnabled ? ' If they want a one-time run (e.g., "once at 3pm", "tomorrow morning", "remind me to check X later"), use `run_once_at` instead of `cron_expression` — same timezone conversion applies. **First re-check the current time with `date -u` via Bash** (the reference time above may be stale in a long conversation), resolve the relative phrase against that fresh value, and confirm the resulting absolute timestamp with the user.' : ''}
 4. **Choose the model** — Default to \`claude-sonnet-4-6\`. Tell the user which model you're defaulting to and ask if they want a different one.
 5. **Validate connections** — Infer what services the agent will need from the user's description. For example, if they say "check Datadog and Slack me errors," the agent needs both Datadog and Slack MCP connectors. Cross-reference with the connectors list above. If any are missing, warn the user and link them to https://claude.ai/customize/connectors to connect first.${gitRepoUrl ? ` The default git repo is already set to \`${gitRepoUrl}\`. Ask the user if this is the right repo or if they need a different one.` : ' Ask which git repos the remote agent needs cloned into its environment.'}
 6. **Review and confirm** — Show the full configuration before creating. Let them adjust.
@@ -322,8 +334,7 @@ Minimum interval is 1 hour. \`*/30 * * * *\` will be rejected.
 
 - These are REMOTE agents — they run in Anthropic's cloud, not on the user's machine. They cannot access local files, local services, or local environment variables.
 - Always convert cron to human-readable when displaying
-- When listing routines, \`ended_reason: "run_once_fired"\` means a one-shot already ran (shows as "Ran" in the web UI). The user can re-arm it by updating with a new \`run_once_at\`.
-- Default to \`enabled: true\` unless user says otherwise
+${oneOffEnabled ? '- When listing routines, `ended_reason: "run_once_fired"` means a one-shot already ran (shows as "Ran" in the web UI). The user can re-arm it by updating with a new `run_once_at`.\n' : ''}- Default to \`enabled: true\` unless user says otherwise
 - Accept GitHub URLs in any format (https://github.com/org/repo, org/repo, etc.) and normalize to the full HTTPS URL (without .git suffix)
 - The prompt is the most important part — spend time getting it right. The remote agent starts with zero context, so the prompt must be self-contained.
 - To delete a routine, direct users to https://claude.ai/code/routines
@@ -332,19 +343,28 @@ ${userArgs ? `\n## User Request\n\nThe user said: "${userArgs}"\n\nStart by unde
 }
 
 export function registerScheduleRemoteAgentsSkill(): void {
+  const oneOffAtRegistration = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_mocha_barista',
+    false,
+  )
   registerBundledSkill({
     name: 'schedule',
     aliases: ['routines'],
-    description:
-      'Create, update, list, or run scheduled remote agents (routines) on a cron schedule or once at a specific time.',
-    whenToUse:
-      'When the user wants to schedule a recurring remote agent, set up automated tasks, create a cron job for Claude Code, or manage their scheduled agents/routines. Also use when the user wants a one-time scheduled run ("run this once at 3pm", "remind me to check X tomorrow").',
+    description: `Create, update, list, or run scheduled remote agents (routines) ${oneOffAtRegistration ? 'on a cron schedule or once at a specific time' : 'that execute on a cron schedule'}.`,
+    whenToUse: () =>
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_orchid_mantis', false)
+        ? 'When the user wants to schedule a recurring or one-time remote agent ("run this every Monday", "open a cleanup PR for X in 2 weeks"), or to manage existing routines. ALSO OFFER PROACTIVELY: after you finish work that has a natural future follow-up, end your reply with a one-line offer to schedule a background agent to do it. Strong signals: a feature flag / gate / experiment / staged rollout was just shipped (offer a one-time agent in ~2 weeks to open a cleanup PR or evaluate results), a new alert/monitor was created (offer a recurring agent to triage it), a TODO/migration with a "remove once X" condition was left behind (offer a one-time agent to do the removal). Skip the offer for refactors, bug fixes, and anything that is done once it ships. Name a concrete action and cadence ("in 2 weeks", "every Monday") and only offer when the run just succeeded — do not pitch a schedule for something that has not happened yet.'
+        : `When the user wants to schedule a recurring remote agent, set up automated tasks, create a cron job for Claude Code, or manage their scheduled agents/routines.${oneOffAtRegistration ? ' Also use when the user wants a one-time scheduled run ("run this once at 3pm", "remind me to check X tomorrow").' : ''}`,
     userInvocable: true,
     isEnabled: () =>
       !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
       getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
       isPolicyAllowed('allow_remote_sessions'),
-    allowedTools: [REMOTE_TRIGGER_TOOL_NAME, ASK_USER_QUESTION_TOOL_NAME],
+    allowedTools: [
+      REMOTE_TRIGGER_TOOL_NAME,
+      ASK_USER_QUESTION_TOOL_NAME,
+      'Bash(date *)',
+    ],
     async getPromptForCommand(args: string, context: ToolUseContext) {
       if (!getClaudeAIOAuthTokens()?.accessToken) {
         return [
@@ -431,6 +451,21 @@ export function registerScheduleRemoteAgentsSkill(): void {
       }
 
       const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      const now = new Date()
+      const nowUtcIso = now.toISOString()
+      const nowLocal = now.toLocaleString('en-US', {
+        timeZone: userTimezone,
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      const oneOffEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
+        'tengu_mocha_barista',
+        false,
+      )
       const connectorsInfo = formatConnectorsInfo(connectors)
       const gitRepoUrl = await getCurrentRepoHttpsUrl()
       const lines = ['Available environments:']
@@ -442,6 +477,9 @@ export function registerScheduleRemoteAgentsSkill(): void {
       const environmentsInfo = lines.join('\n')
       const prompt = buildPrompt({
         userTimezone,
+        nowUtcIso,
+        nowLocal,
+        oneOffEnabled,
         connectorsInfo,
         gitRepoUrl,
         environmentsInfo,
