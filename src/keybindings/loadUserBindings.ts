@@ -425,6 +425,11 @@ export async function initializeKeybindingWatcher(
   store.watcher.on('add', path => handleChange(store, path))
   store.watcher.on('change', path => handleChange(store, path))
   store.watcher.on('unlink', path => handleDelete(store, path))
+  store.watcher.on('error', error =>
+    logForDebugging(`[keybindings] watcher error: ${errorMessage(error)}`, {
+      level: 'warn',
+    }),
+  )
 
   // Register cleanup
   registerCleanup(async () => disposeKeybindingWatcher(store))
