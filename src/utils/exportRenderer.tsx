@@ -50,16 +50,6 @@ function StaticKeybindingProvider({
   )
 }
 
-// Upper-bound how many NormalizedMessages a Message can produce.
-// normalizeMessages splits one Message with N content blocks into N
-// NormalizedMessages — 1:1 with block count. String content = 1 block.
-// AttachmentMessage etc. have no .message and normalize to ≤1.
-function normalizedUpperBound(m: Message): number {
-  if (!('message' in m)) return 1
-  const c = m.message.content
-  return Array.isArray(c) ? c.length : 1
-}
-
 /** The model of the first assistant reply in the conversation, if any. */
 function getConversationModel(messages: Message[]): string | undefined {
   for (const message of messages) {
@@ -69,6 +59,16 @@ function getConversationModel(messages: Message[]): string | undefined {
     }
   }
   return undefined
+}
+
+// Upper-bound how many NormalizedMessages a Message can produce.
+// normalizeMessages splits one Message with N content blocks into N
+// NormalizedMessages — 1:1 with block count. String content = 1 block.
+// AttachmentMessage etc. have no .message and normalize to ≤1.
+function normalizedUpperBound(m: Message): number {
+  if (!('message' in m)) return 1
+  const c = m.message.content
+  return Array.isArray(c) ? c.length : 1
 }
 
 /**

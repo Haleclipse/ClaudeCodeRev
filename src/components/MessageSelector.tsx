@@ -1,13 +1,17 @@
 import { randomUUID, type UUID } from 'crypto'
 import figures from 'figures'
+import * as path from 'path'
 import * as React from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from 'src/services/analytics/index.js'
 import { CompactionFailedError } from 'src/services/compact/compact.js'
 import { useAppState } from 'src/state/appStoreContext.js'
+import type { FileEditOutput } from 'src/tools/FileEditTool/types.js'
+import type { Output as FileWriteToolOutput } from 'src/tools/FileWriteTool/FileWriteTool.js'
 import {
   type DiffStats,
   fileHistoryCanRestore,
@@ -15,30 +19,6 @@ import {
   fileHistoryGetDiffStats,
 } from 'src/utils/fileHistory.js'
 import { logError } from 'src/utils/log.js'
-import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
-import { Box, Text } from '../ink.js'
-import { useKeybindings } from '../keybindings/useKeybinding.js'
-import type {
-  Message,
-  PartialCompactDirection,
-  UserMessage,
-} from '../types/message.js'
-import { stripDisplayTags } from '../utils/displayTags.js'
-import {
-  createUserMessage,
-  extractTag,
-  getUserMessageText,
-  isEmptyMessageText,
-  isSyntheticMessage,
-  isToolUseResultMessage,
-} from '../utils/messages.js'
-import { type OptionWithDescription, Select } from './CustomSelect/select.js'
-import { Spinner } from './Spinner.js'
-
-import * as path from 'path'
-import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
-import type { FileEditOutput } from 'src/tools/FileEditTool/types.js'
-import type { Output as FileWriteToolOutput } from 'src/tools/FileWriteTool/FileWriteTool.js'
 import {
   BASH_STDERR_TAG,
   BASH_STDOUT_TAG,
@@ -49,16 +29,35 @@ import {
   TEAMMATE_MESSAGE_TAG,
   TICK_TAG,
 } from '../constants/xml.js'
+import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
+import { Box, Text } from '../ink.js'
+import { useKeybindings } from '../keybindings/useKeybinding.js'
+import type {
+  Message,
+  PartialCompactDirection,
+  UserMessage,
+} from '../types/message.js'
 import { count } from '../utils/array.js'
+import { stripDisplayTags } from '../utils/displayTags.js'
 import { formatRelativeTimeAgo, truncate } from '../utils/format.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
+import {
+  createUserMessage,
+  extractTag,
+  getUserMessageText,
+  isEmptyMessageText,
+  isSyntheticMessage,
+  isToolUseResultMessage,
+} from '../utils/messages.js'
 import type { Theme } from '../utils/theme.js'
+import { type OptionWithDescription, Select } from './CustomSelect/select.js'
 import { Byline } from './design-system/Byline.js'
 import { Dialog } from './design-system/Dialog.js'
 import { DiffStat } from './design-system/DiffStat.js'
 import { EmptyState } from './design-system/EmptyState.js'
 import { ErrorText } from './design-system/ErrorText.js'
 import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
+import { Spinner } from './Spinner.js'
 
 type RestoreOption =
   | 'both'
