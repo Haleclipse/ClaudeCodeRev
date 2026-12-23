@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'path'
 import { z } from 'zod/v4'
 import {
   getFlagSettingsInline,
+  getParentManagedSettings,
   getFlagSettingsPath,
   getOriginalCwd,
   getUseCoworkPlugins,
@@ -262,6 +263,35 @@ function getValidatedRemoteManagedSettings(): SettingsJson | null {
 }
 
 /**
+ * Managed settings handed down by an SDK parent process (--managed-settings),
+ * filtered and validated against the schema.
+ */
+function parseParentManagedSettings(): {
+  settings: SettingsJson | null
+  errors: ValidationError[]
+} {
+  const parentSettings = getParentManagedSettings()
+  if (!parentSettings || Object.keys(parentSettings).length === 0) {
+    return { settings: null, errors: [] }
+  }
+  const data = clone(parentSettings)
+  const warnings = filterInvalidSettingsEntries(data, 'parent managed settings')
+  const result = SettingsSchema().safeParse(data)
+  if (!result.success) {
+    return {
+      settings: null,
+      errors: [
+        ...warnings,
+        ...formatZodError(result.error, 'parent managed settings'),
+      ],
+    }
+  }
+  return Object.keys(result.data).length > 0
+    ? { settings: result.data, errors: warnings }
+    : { settings: null, errors: warnings }
+}
+
+/**
  * Parses inline settings set via the SDK (getFlagSettingsInline), filtering
  * invalid permission rules and unknown hook events before schema validation.
  */
@@ -408,7 +438,8 @@ export function getSettingsForSource(
 function getSettingsForSourceUncached(
   source: SettingSource,
 ): SettingsJson | null {
-  // For policySettings: first source wins (remote > HKLM/plist > file > HKCU)
+  // For policySettings: first source wins
+  // (remote > HKLM/plist > file > parent > HKCU)
   if (source === 'policySettings') {
     const remoteSettings = getValidatedRemoteManagedSettings()
     if (remoteSettings) {
@@ -423,6 +454,11 @@ function getSettingsForSourceUncached(
     const { settings: fileSettings } = loadManagedFileSettings()
     if (fileSettings) {
       return fileSettings
+    }
+
+    const { settings: parentSettings } = parseParentManagedSettings()
+    if (parentSettings) {
+      return parentSettings
     }
 
     const hkcu = getHkcuSettings()
@@ -456,13 +492,14 @@ function getSettingsForSourceUncached(
 /**
  * Get the origin of the highest-priority active policy settings source.
  * Uses "first source wins" — returns the first source that has content.
- * Priority: remote > plist/hklm > file (managed-settings.json) > hkcu
+ * Priority: remote > plist/hklm > file (managed-settings.json) > parent > hkcu
  */
 export function getPolicySettingsOrigin():
   | 'remote'
   | 'plist'
   | 'hklm'
   | 'file'
+  | 'parent'
   | 'hkcu'
   | null {
   // 1. Remote (highest)
@@ -482,7 +519,13 @@ export function getPolicySettingsOrigin():
     return 'file'
   }
 
-  // 4. HKCU (lowest — user-writable)
+  // 4. SDK parent process (--managed-settings)
+  const { settings: parentSettings } = parseParentManagedSettings()
+  if (parentSettings) {
+    return 'parent'
+  }
+
+  // 5. HKCU (lowest — user-writable)
   const hkcu = getHkcuSettings()
   if (Object.keys(hkcu.settings).length > 0) {
     return 'hkcu'
@@ -766,7 +809,8 @@ function loadSettingsFromDisk(): SettingsWithErrors {
     // Merge settings from each source in priority order with deep merging
     for (const source of getEnabledSettingSources()) {
       // policySettings: "first source wins" — use the highest-priority source
-      // that has content. Priority: remote > HKLM/plist > managed-settings.json > HKCU
+      // that has content. Priority: remote > HKLM/plist > managed-settings.json
+      // > parent > HKCU
       if (source === 'policySettings') {
         let policySettings: SettingsJson | null = null
         const policyErrors: ValidationError[] = []
@@ -809,7 +853,16 @@ function loadSettingsFromDisk(): SettingsWithErrors {
           policyErrors.push(...errors)
         }
 
-        // 4. HKCU (lowest — user-writable, only if nothing above exists)
+        // 4. SDK parent process (--managed-settings)
+        if (!policySettings) {
+          const { settings, errors } = parseParentManagedSettings()
+          if (settings) {
+            policySettings = settings
+          }
+          policyErrors.push(...errors)
+        }
+
+        // 5. HKCU (lowest — user-writable, only if nothing above exists)
         if (!policySettings) {
           const hkcu = getHkcuSettings()
           if (Object.keys(hkcu.settings).length > 0) {
