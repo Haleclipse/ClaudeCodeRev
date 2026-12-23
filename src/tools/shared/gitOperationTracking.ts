@@ -54,28 +54,33 @@ const GH_PR_ACTIONS: readonly { re: RegExp; action: PrAction; op: string }[] = [
   { re: /\bgh\s+pr\s+ready\b/, action: 'ready', op: 'pr_ready' },
 ]
 
+// PR / MR URL on any host: GitHub (and Enterprise) `/pull/`, Bitbucket
+// `/pull-requests/`, GitLab `/-/merge_requests/`
+const PR_URL_RE =
+  /https?:\/\/[^/\s"]+\/([^\s"]+?)\/(?:pull|pull-requests|-\/merge_requests)\/(\d+)/
+
 /**
- * Parse PR info from a GitHub PR URL.
+ * Parse PR info from a PR / MR URL.
  * Returns { prNumber, prUrl, prRepository } or null if not a valid PR URL.
  */
 function parsePrUrl(
   url: string,
 ): { prNumber: number; prUrl: string; prRepository: string } | null {
-  const match = url.match(/https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/)
+  const match = url.match(PR_URL_RE)
   if (match?.[1] && match?.[2]) {
     return {
       prNumber: parseInt(match[2], 10),
-      prUrl: url,
+      prUrl: match[0],
       prRepository: match[1],
     }
   }
   return null
 }
 
-/** Find a GitHub PR URL embedded anywhere in stdout and parse it. */
+/** Find the last PR / MR URL embedded anywhere in stdout and parse it. */
 function findPrInStdout(stdout: string): ReturnType<typeof parsePrUrl> {
-  const m = stdout.match(/https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/)
-  return m ? parsePrUrl(m[0]) : null
+  const matches = stdout.match(new RegExp(PR_URL_RE.source, 'g'))
+  return matches ? parsePrUrl(matches.at(-1)) : null
 }
 
 // Exported for testing purposes
@@ -247,6 +252,10 @@ export function trackGitOperations(
         'pr_create' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     getPrCounter()?.add(1)
+    if (stdout) {
+      const prInfo = findPrInStdout(stdout)
+      if (prInfo) void linkSessionToPRInfo(prInfo)
+    }
   }
   // Detect PR creation via curl to REST APIs (Bitbucket, GitHub API, GitLab API)
   // Check for POST method and PR endpoint separately to handle any argument order
@@ -267,6 +276,10 @@ export function trackGitOperations(
         'pr_create' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     getPrCounter()?.add(1)
+    if (stdout) {
+      const prInfo = findPrInStdout(stdout)
+      if (prInfo) void linkSessionToPRInfo(prInfo)
+    }
   }
 }
 
