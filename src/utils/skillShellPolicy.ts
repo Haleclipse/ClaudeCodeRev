@@ -1,3 +1,4 @@
+import { isEnvTruthy } from './envUtils.js'
 import { getSettings_DEPRECATED, getSettingsForSource } from './settings/settings.js'
 
 // Same block / inline syntax promptShellExecution executes, without the
@@ -9,10 +10,13 @@ export const SHELL_EXECUTION_DISABLED_PLACEHOLDER =
   '[shell command execution disabled by policy]'
 
 /**
- * disableSkillShellExecution: managed (policySettings) value first, then the
- * merged settings.
+ * Always disabled in Cowork. Otherwise disableSkillShellExecution: managed
+ * (policySettings) value first, then the merged settings.
  */
 export function isSkillShellExecutionDisabled(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)) {
+    return true
+  }
   if (getSettingsForSource('policySettings')?.disableSkillShellExecution === true) {
     return true
   }
