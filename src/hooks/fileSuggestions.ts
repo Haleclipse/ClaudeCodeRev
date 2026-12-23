@@ -830,11 +830,12 @@ async function fetchRemoteFileSuggestions(
   const remote = getRemoteSessionHandle()
   if (!remote) return []
   try {
-    const { suggestions } = (await remote.sendControlRequest({
-      subtype: 'file_suggestions',
-      query,
-    })) as { suggestions: Array<{ path: string; score?: number }> }
-    return suggestions.map(suggestion =>
+    return (
+      (await remote.sendControlRequest({
+        subtype: 'file_suggestions',
+        query,
+      })) as { suggestions: Array<{ path: string; score?: number }> }
+    ).suggestions.map(suggestion =>
       createFileSuggestionItem(suggestion.path, suggestion.score),
     )
   } catch (error) {
