@@ -36,6 +36,7 @@ import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.j
 import { getDumpPromptsPath } from '../../services/api/dumpPrompts.js'
 import { buildPostCompactMessages } from '../../services/compact/compact.js'
 import { resetMicrocompactState } from '../../services/compact/microCompact.js'
+import { getTeamTipAnalytics } from '../../services/tips/teamArtifacts.js'
 import type { Progress as AgentProgress } from '../../tools/AgentTool/AgentTool.js'
 import { runAgent } from '../../tools/AgentTool/runAgent.js'
 import { renderToolUseProgressMessage } from '../../tools/AgentTool/UI.js'
@@ -139,6 +140,7 @@ async function executeForkedSlashCommand(
       command.kind,
       command.createdBy,
     ),
+    ...getTeamTipAnalytics(command.source, command.name),
     ...(command.pluginInfo && {
       _PROTO_plugin_name: command.pluginInfo.pluginManifest
         .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
@@ -657,6 +659,10 @@ export async function processSlashCommand(
           ? returnedCommand.createdBy
           : undefined,
       ),
+      ...getTeamTipAnalytics(
+        returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
+        commandName,
+      ),
       ...("external" === 'ant' && {
         skill_name:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -756,6 +762,10 @@ export async function processSlashCommand(
       returnedCommand.loadedFrom,
       returnedCommand.kind,
       returnedCommand.type === 'prompt' ? returnedCommand.createdBy : undefined,
+    ),
+    ...getTeamTipAnalytics(
+      returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
+      commandName,
     ),
     ...("external" === 'ant' && {
       skill_name:
