@@ -31,6 +31,7 @@ import {
   toError,
 } from '../../utils/errors.js'
 import { count } from '../../utils/array.js'
+import { plural } from '../../utils/stringUtils.js'
 import type { ToolUseContext } from '../../Tool.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -294,15 +295,22 @@ ${sessionIds.map(id => `- ${id}`).join('\n')}`
       const filesTouchedCount = isDreamTask(dreamState)
         ? dreamState.filesTouched.length
         : 0
-      if (
-        appendSystemMessage &&
-        isDreamTask(dreamState) &&
-        dreamState.filesTouched.length > 0
-      ) {
-        appendSystemMessage({
+      if (isDreamTask(dreamState) && dreamState.filesTouched.length > 0) {
+        appendSystemMessage?.({
           ...createMemorySavedMessage(dreamState.filesTouched),
           verb: 'Improved',
         })
+        context.toolUseContext.setAppState(prev => ({
+          ...prev,
+          pendingMemoryUpdates: [
+            ...prev.pendingMemoryUpdates,
+            {
+              source: 'dream',
+              summary: `consolidated ${dreamState.filesTouched.length} ${plural(dreamState.filesTouched.length, 'memory file')}`,
+              paths: dreamState.filesTouched,
+            },
+          ],
+        }))
       }
       logForDebugging(
         `[autoDream] completed — cache: read=${result.totalUsage.cache_read_input_tokens} created=${result.totalUsage.cache_creation_input_tokens}`,

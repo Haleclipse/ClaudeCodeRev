@@ -32,6 +32,7 @@ const NULL_RENDERING_TYPES = [
   'context_efficiency',
   'deferred_tools_delta',
   'mcp_instructions_delta',
+  'memory_update',
   'token_usage',
   'ultrathink_effort',
   'max_turns_reached',

@@ -47,6 +47,7 @@ import {
 } from './claudemd.js'
 import { dirname, join, parse, relative, resolve } from 'path'
 import { getCwd } from 'src/utils/cwd.js'
+import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import { getViewedTeammateTask } from '../state/selectors.js'
 import { logError } from './log.js'
 import { logAntError } from './debug.js'
@@ -748,6 +749,14 @@ export type Attachment =
       removedNames: string[]
     }
   | {
+      type: 'memory_update'
+      source: PendingMemoryUpdate['source']
+      summary: string
+      paths: string[]
+      /** Changed paths whose earlier contents are already in context */
+      inContextPaths: string[]
+    }
+  | {
       type: 'bagel_console'
       errorCount: number
       warningCount: number
@@ -999,6 +1008,9 @@ export async function getAttachments(
         ),
         maybe('async_hook_responses', async () =>
           getAsyncHookResponseAttachments(),
+        ),
+        maybe('memory_update', () =>
+          Promise.resolve(getMemoryUpdateAttachments(toolUseContext)),
         ),
         maybe('token_usage', async () =>
           Promise.resolve(
@@ -3529,6 +3541,29 @@ async function getUnifiedTaskAttachments(
     description: taskAttachment.description,
     deltaSummary: taskAttachment.deltaSummary,
     outputFilePath: getTaskOutputPath(taskAttachment.taskId),
+  }))
+}
+
+// Takes the pending background memory updates, emptying the list
+function getMemoryUpdateAttachments(
+  toolUseContext: ToolUseContext,
+): Attachment[] {
+  const updates = toolUseContext.getAppState().pendingMemoryUpdates
+  if (updates.length === 0) return []
+  toolUseContext.setAppState(prev =>
+    prev.pendingMemoryUpdates.length === 0
+      ? prev
+      : { ...prev, pendingMemoryUpdates: [] },
+  )
+  const isInContext = (path: string) =>
+    toolUseContext.readFileState.has(path) ||
+    (toolUseContext.loadedNestedMemoryPaths?.has(path) ?? false)
+  return updates.map(update => ({
+    type: 'memory_update' as const,
+    source: update.source,
+    summary: update.summary,
+    paths: update.paths,
+    inContextPaths: update.paths.filter(isInContext),
   }))
 }
 

@@ -37,6 +37,7 @@ import {
   getPdfTooLargeErrorMessage,
   getRequestTooLargeErrorMessage,
 } from '../services/api/errors.js'
+import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import type { AnyObject, Progress } from '../Tool.js'
 import { isConnectorTextBlock } from '../types/connectorText.js'
 import type {
@@ -4021,6 +4022,14 @@ You have exited auto mode. The user may now want to interact more directly. You 
   teammate_shutdown_batch: () => [],
 }
 
+// Who changed the memory directory, per memory_update source
+const MEMORY_UPDATE_SOURCE_LABELS: Record<
+  PendingMemoryUpdate['source'],
+  string
+> = {
+  dream: 'Background memory consolidation',
+}
+
 export function normalizeAttachmentForAPI(
   attachment: Attachment,
 ): UserMessage[] {
@@ -4577,6 +4586,25 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
       }
       return wrapMessagesInSystemReminder([
         createUserMessage({ content: parts.join('\n\n'), isMeta: true }),
+      ])
+    }
+    case 'memory_update': {
+      const parts = [
+        `${MEMORY_UPDATE_SOURCE_LABELS[attachment.source]} updated your memory directory: ${attachment.summary}`,
+      ]
+      if (attachment.paths.length > 0) {
+        parts.push(`Files changed: ${attachment.paths.join(', ')}`)
+      }
+      if (attachment.inContextPaths.length > 0) {
+        parts.push(
+          `Your loaded copy of ${attachment.inContextPaths.join(', ')} is now stale relative to disk — Read it again if you need current contents.`,
+        )
+      }
+      parts.push(
+        'This is ambient context — do not narrate it to the user unless they ask or it is directly relevant to their request.',
+      )
+      return wrapMessagesInSystemReminder([
+        createUserMessage({ content: parts.join('\n'), isMeta: true }),
       ])
     }
     case 'verify_plan_reminder': {

@@ -95,6 +95,13 @@ export type FooterItem =
 
 export type { ReplContext }
 
+/** A memory directory change made in the background, not yet told to the model */
+export type PendingMemoryUpdate = {
+  source: 'dream'
+  summary: string
+  paths: string[]
+}
+
 export type AppState = DeepImmutable<{
   settings: SettingsJson
   verbose: boolean
@@ -383,6 +390,8 @@ export type AppState = DeepImmutable<{
     }>
     selectedIndex: number
   }
+  // Reported with the next main-thread turn's attachments (memory_update)
+  pendingMemoryUpdates: PendingMemoryUpdate[]
   // Pending permission request on worker side (shown while waiting for leader approval)
   pendingWorkerRequest: {
     toolName: string
@@ -586,6 +595,7 @@ export function getDefaultAppState(): AppState {
       queue: [],
       selectedIndex: 0,
     },
+    pendingMemoryUpdates: [],
     pendingWorkerRequest: null,
     pendingSandboxRequest: null,
     promptSuggestion: {
