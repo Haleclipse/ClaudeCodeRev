@@ -93,7 +93,7 @@ const getRecentTeamArtifacts = memoize(async (): Promise<TeamArtifact[]> => {
   return artifacts
 })
 
-// The latest scan, kept for attributing invocations without rescanning
+// The latest scan result, read by getTeamArtifactAuthor
 let latestTeamArtifacts: TeamArtifact[] | undefined
 
 const MAX_SEEN_PATHS = 100
