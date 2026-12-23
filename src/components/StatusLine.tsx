@@ -38,6 +38,11 @@ import {
 } from '../utils/context.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
+import {
+  type EffortValue,
+  getDisplayedEffortLevel,
+  modelSupportsEffort,
+} from '../utils/effort.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { getGitWorktreeName } from '../utils/git.js'
 import {
@@ -146,6 +151,8 @@ function buildStatusLineCommandInput(
   gitWorktree: string | null,
   vimMode: VimMode | undefined,
   cwd: string,
+  effortValue: EffortValue | undefined,
+  thinkingEnabled: boolean | undefined,
 ): StatusLineCommandInput {
   const agentType = getMainThreadAgentType()
   const worktreeSession = getCurrentWorktreeSession()
@@ -218,6 +225,14 @@ function buildStatusLineCommandInput(
     },
     exceeds_200k_tokens: exceeds200kTokens,
     fast_mode: fastMode,
+    ...(modelSupportsEffort(runtimeModel) && {
+      effort: {
+        level: getDisplayedEffortLevel(runtimeModel, effortValue),
+      },
+    }),
+    thinking: {
+      enabled: thinkingEnabled !== false,
+    },
     ...((rateLimits.five_hour || rateLimits.seven_day) && {
       rate_limits: rateLimits,
     }),
@@ -279,6 +294,8 @@ function StatusLineInner({
   // would leak into this session's statusline (anthropics/claude-code#37596).
   const mainLoopModel = useMainLoopModel()
   const fastMode = useAppState(s => s.fastMode ?? false)
+  const effortValue = useAppState(s => s.effortValue)
+  const thinkingEnabled = useAppState(s => s.thinkingEnabled)
 
   // Keep latest values in refs for stable callback access
   const settingsRef = useRef(settings)
@@ -293,6 +310,10 @@ function StatusLineInner({
   mainLoopModelRef.current = mainLoopModel
   const fastModeRef = useRef(fastMode)
   fastModeRef.current = fastMode
+  const effortValueRef = useRef(effortValue)
+  effortValueRef.current = effortValue
+  const thinkingEnabledRef = useRef(thinkingEnabled)
+  thinkingEnabledRef.current = thinkingEnabled
 
   // Track previous state to detect changes and cache expensive calculations
   const previousStateRef = useRef<{
@@ -302,6 +323,8 @@ function StatusLineInner({
     vimMode: VimMode | undefined
     mainLoopModel: ModelName
     fastMode: boolean
+    effortValue: EffortValue | undefined
+    thinkingEnabled: boolean | undefined
   }>({
     messageId: null,
     exceeds200kTokens: false,
@@ -309,6 +332,8 @@ function StatusLineInner({
     vimMode,
     mainLoopModel,
     fastMode,
+    effortValue,
+    thinkingEnabled,
   })
 
   // Debounce timer ref
@@ -364,6 +389,8 @@ function StatusLineInner({
             gitWorktree,
             vimModeRef.current,
             cwd,
+            effortValueRef.current,
+            thinkingEnabledRef.current,
           ),
           controller.signal,
           undefined,
@@ -396,14 +423,17 @@ function StatusLineInner({
     )
   }, [doUpdate])
 
-  // Only trigger update when assistant message, permission mode, vim mode, model, or fast mode actually changes
+  // Only trigger update when assistant message, permission mode, vim mode,
+  // model, fast mode, effort or thinking actually changes
   useEffect(() => {
     if (
       lastAssistantMessageId !== previousStateRef.current.messageId ||
       permissionMode !== previousStateRef.current.permissionMode ||
       vimMode !== previousStateRef.current.vimMode ||
       mainLoopModel !== previousStateRef.current.mainLoopModel ||
-      fastMode !== previousStateRef.current.fastMode
+      fastMode !== previousStateRef.current.fastMode ||
+      effortValue !== previousStateRef.current.effortValue ||
+      thinkingEnabled !== previousStateRef.current.thinkingEnabled
     ) {
       // Don't update messageId here — let doUpdate handle it so
       // exceeds200kTokens is recalculated with the latest messages
@@ -411,6 +441,8 @@ function StatusLineInner({
       previousStateRef.current.vimMode = vimMode
       previousStateRef.current.mainLoopModel = mainLoopModel
       previousStateRef.current.fastMode = fastMode
+      previousStateRef.current.effortValue = effortValue
+      previousStateRef.current.thinkingEnabled = thinkingEnabled
       scheduleUpdate()
     }
   }, [
@@ -419,6 +451,8 @@ function StatusLineInner({
     vimMode,
     mainLoopModel,
     fastMode,
+    effortValue,
+    thinkingEnabled,
     scheduleUpdate,
   ])
 
