@@ -3242,7 +3242,7 @@ async function finishLoadingPluginFromPath(
     }
   }
 
-  errorsOut.push(...errors)
+  if (enabled) errorsOut.push(...errors)
   return plugin
 }
 
