@@ -6,6 +6,7 @@ import {
 } from '../../bridge/bridgeConfig.js'
 // Side-effect import; no visible usage in this build.
 import '../../jobs/state.js'
+import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type {
   LocalJSXCommandContext,
@@ -74,6 +75,15 @@ export async function performRename(
       name: newName,
     },
   }))
+
+  // An attached cloud session keeps its own title; rename that one too.
+  const remote = getRemoteSessionHandle()
+  if (remote?.kind === 'ccr' && remote.sessionId) {
+    const remoteSessionId = remote.sessionId
+    void import('../../utils/teleport/api.js').then(({ updateSessionTitle }) =>
+      updateSessionTitle(remoteSessionId, newName),
+    )
+  }
 
   return `Session renamed to: ${newName}`
 }

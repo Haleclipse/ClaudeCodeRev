@@ -5,12 +5,14 @@ import {
   CLAUDE_CONFIG_DIRECTORIES,
   loadMarkdownFilesForSubdir,
 } from 'src/utils/markdownConfigLoader.js'
+import { getIsRemoteMode } from '../bootstrap/state.js'
 import type { SuggestionItem } from '../components/PromptInput/PromptInputFooterSuggestions.js'
 import {
   CHUNK_MS,
   FileIndex,
   yieldToEventLoop,
 } from '../native-ts/file-index/index.js'
+import { getRemoteSessionHandle } from '../remote/remoteSessionHandle.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { FileSuggestionCommandInput } from '../types/fileSuggestion.js'
 import { uniq } from '../utils/array.js'
@@ -749,6 +751,12 @@ export async function generateFileSuggestions(
   partialPath: string,
   showOnEmpty = false,
 ): Promise<SuggestionItem[]> {
+  // A remote workspace's files are searched by the remote session.
+  if (getIsRemoteMode()) {
+    if (!partialPath && !showOnEmpty) return []
+    return fetchRemoteFileSuggestions(partialPath)
+  }
+
   // If input is empty and we don't want to show suggestions on empty, return nothing
   if (!partialPath && !showOnEmpty) {
     return []
@@ -812,6 +820,27 @@ export async function generateFileSuggestions(
     return matches
   } catch (error) {
     logError(error)
+    return []
+  }
+}
+
+async function fetchRemoteFileSuggestions(
+  query: string,
+): Promise<SuggestionItem[]> {
+  const remote = getRemoteSessionHandle()
+  if (!remote) return []
+  try {
+    const { suggestions } = (await remote.sendControlRequest({
+      subtype: 'file_suggestions',
+      query,
+    })) as { suggestions: Array<{ path: string; score?: number }> }
+    return suggestions.map(suggestion =>
+      createFileSuggestionItem(suggestion.path, suggestion.score),
+    )
+  } catch (error) {
+    logForDebugging(
+      `[FileIndex] remote file_suggestions RPC failed: ${errorMessage(error)}`,
+    )
     return []
   }
 }
