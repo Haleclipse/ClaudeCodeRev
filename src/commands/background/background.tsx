@@ -231,7 +231,7 @@ function BackgroundConfirm({
     return <Text dimColor>Backgrounding…</Text>
   }
 
-  function handleDecline(): void {
+  const handleDecline = () => {
     logEvent('tengu_background_declined', { inflight_count: inflight.count })
     onDone()
   }

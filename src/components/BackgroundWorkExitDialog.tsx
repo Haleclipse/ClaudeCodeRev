@@ -79,10 +79,10 @@ export function BackgroundWorkExitDialog({
       <Select
         options={[
           ...(onDetach
-            ? [{ label: 'Detach (keep running)', value: 'detach' }]
+            ? [{ label: 'Detach (keep running)', value: 'detach' as const }]
             : []),
-          { label: 'Exit anyway', value: 'exit' },
-          { label: 'Stay', value: 'stay' },
+          { label: 'Exit anyway', value: 'exit' as const },
+          { label: 'Stay', value: 'stay' as const },
         ]}
         onChange={handleChoice}
       />
