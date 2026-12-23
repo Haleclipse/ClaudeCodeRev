@@ -76,7 +76,7 @@ import {
   resolveAppliedEffort,
 } from '../../utils/effort.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
-import { errorMessage } from '../../utils/errors.js'
+import { errorMessage, toError } from '../../utils/errors.js'
 import { computeFingerprintFromMessages } from '../../utils/fingerprint.js'
 import { captureAPIRequest, logError } from '../../utils/log.js'
 import {
@@ -127,17 +127,14 @@ import {
   getCacheDiagnosisHeaderLatched,
   getCacheEditingHeaderLatched,
   getFastModeHeaderLatched,
-  getLastApiCompletionTimestamp,
   getPromptCache1hAllowlist,
   getSessionId,
-  getThinkingClearLatched,
   setAfkModeHeaderLatched,
   setCacheDiagnosisHeaderLatched,
   setCacheEditingHeaderLatched,
   setFastModeHeaderLatched,
   setLastMainRequestId,
   setPromptCache1hAllowlist,
-  setThinkingClearLatched,
 } from 'src/bootstrap/state.js'
 import {
   AFK_MODE_BETA_HEADER,
@@ -242,6 +239,7 @@ import {
   getAnthropicClient,
   StreamIdleTimeoutError,
 } from './client.js'
+import type { ApiConnectionStatus } from './connectionStatus.js'
 import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
@@ -262,7 +260,6 @@ import {
   type NonNullableUsage,
 } from './logging.js'
 import {
-  CACHE_TTL_1HOUR_MS,
   checkResponseForCacheBreak,
   isPromptCacheBreakDetectionEnabled,
   recordPromptState,
@@ -715,6 +712,8 @@ export type Options = {
     clearedContent: Map<string, string>,
   ) => void
   querySource: QuerySource
+  /** Connection phase tracker of the REPL query, when there is one */
+  connection?: ApiConnectionStatus
   /** `client_platform` of the user message being answered, for analytics */
   messageClientPlatform?: string
   agents: AgentDefinition[]
@@ -1504,24 +1503,6 @@ async function* queryModel(
     is529Error,
   })
 
-  // Only latch from agentic queries. The latch is set here but not passed to
-  // getAPIContextManagement.
-  let thinkingClearLatched = getThinkingClearLatched() === true
-  if (!thinkingClearLatched && isAgenticQuery) {
-    if (contextHint?.active) {
-    } else {
-      const lastCompletion = getLastApiCompletionTimestamp()
-      if (
-        lastCompletion !== null &&
-        Date.now() - lastCompletion > CACHE_TTL_1HOUR_MS
-      ) {
-        thinkingClearLatched = true
-        setThinkingClearLatched(true)
-        contextHint?.logThinkingClearLatched('ttl', 0)
-      }
-    }
-  }
-
   const effort = resolveAppliedEffort(options.model, options.effortValue)
   // Effort level reported on cost / token metrics and API events
   const effortLevel =
@@ -1944,6 +1925,7 @@ async function* queryModel(
         if (!options.agentId) {
           headlessProfilerCheckpoint('api_request_sent')
         }
+        options.connection?.push({ type: 'sending' })
 
         clearSlowFirstByteTimer()
         const slowFirstByteMs =
@@ -2050,8 +2032,6 @@ async function* queryModel(
             )
             if (hintRetry) {
               messagesForAPI = hintRetry.messages
-              thinkingClearLatched =
-                thinkingClearLatched || hintRetry.thinkingCleared
               consumedCacheEdits = null
               if (hintRetry.clearedIds.size > 0) {
                 options.onHintCleared?.(
@@ -2064,6 +2044,9 @@ async function* queryModel(
           }
           return
         },
+        onRetry: options.connection
+          ? retry => options.connection?.push({ type: 'retrying', ...retry })
+          : undefined,
       },
     )
 
@@ -2223,6 +2206,14 @@ async function* queryModel(
           }
           endQueryProfile()
           isFirstChunk = false
+        }
+
+        if (options.connection) {
+          let bytes = 0
+          try {
+            bytes = jsonStringify(part).length
+          } catch {}
+          options.connection.push({ type: 'receiving', bytes })
         }
 
         switch (part.type) {
@@ -2850,8 +2841,6 @@ async function* queryModel(
         )
         if (hintFallback) {
           messagesForAPI = hintFallback.messages
-          thinkingClearLatched =
-            thinkingClearLatched || hintFallback.thinkingCleared
           consumedCacheEdits = null
           if (hintFallback.clearedIds.size > 0) {
             options.onHintCleared?.(
@@ -3102,6 +3091,7 @@ async function* queryModel(
           llmSpan,
           fastMode: isFastModeRequest,
           previousRequestId,
+          connectionSummary: options.connection?.summary(),
           effort: effortLevel,
         })
 
@@ -3160,6 +3150,7 @@ async function* queryModel(
         llmSpan,
         fastMode: isFastModeRequest,
         previousRequestId,
+        connectionSummary: options.connection?.summary(),
         effort: effortLevel,
       })
 
@@ -3170,6 +3161,7 @@ async function* queryModel(
         return
       }
 
+      options.connection?.push({ type: 'failed', error: toError(error) })
       yield getAssistantMessageFromErrorWithStatus(error, errorModel, {
         messages,
         messagesForAPI,
@@ -3223,6 +3215,8 @@ async function* queryModel(
     setLastMainRequestId(streamRequestId)
   }
 
+  options.connection?.push({ type: 'completed' })
+
   // Precompute scalars so the fire-and-forget .then() closure doesn't pin the
   // full messagesForAPI array (the entire conversation up to the context window
   // limit) until getToolPermissionContext() resolves.
@@ -3261,6 +3255,7 @@ async function* queryModel(
       fastMode: isFastModeRequest,
       previousRequestId,
       betas: lastRequestBetas,
+      connectionSummary: options.connection?.summary(),
       effort: effortLevel,
     })
   })

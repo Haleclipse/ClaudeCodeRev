@@ -37,6 +37,7 @@ import {
 } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
 import { EMPTY_USAGE } from './emptyUsage.js'
+import type { ConnectionSummary } from './connectionStatus.js'
 import { classifyAPIError } from './errors.js'
 import { extractConnectionErrorDetails } from './errorUtils.js'
 
@@ -246,6 +247,7 @@ export function logAPIError({
   llmSpan,
   fastMode,
   previousRequestId,
+  connectionSummary,
   effort,
 }: {
   error: unknown
@@ -268,6 +270,8 @@ export function logAPIError({
   llmSpan?: Span
   fastMode?: boolean
   previousRequestId?: string | null
+  /** Time the query has spent in each connection phase */
+  connectionSummary?: ConnectionSummary
   effort?: EffortLevel
 }): void {
   const gateway = detectGateway({
@@ -353,6 +357,7 @@ export function logAPIError({
       previousRequestId:
         previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
+    ...(connectionSummary && connectionSummary),
     ...getAnthropicEnvMetadata(),
   })
 
@@ -434,6 +439,7 @@ function logAPISuccess({
   fastMode,
   previousRequestId,
   betas,
+  connectionSummary,
 }: {
   model: string
   preNormalizedModel: string
@@ -463,6 +469,7 @@ function logAPISuccess({
   fastMode?: boolean
   previousRequestId?: string | null
   betas?: string[]
+  connectionSummary?: ConnectionSummary
 }): void {
   const isNonInteractiveSession = getIsNonInteractiveSession()
   const isPostCompaction = consumePostCompaction()
@@ -583,6 +590,7 @@ function logAPISuccess({
         previousRequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...(isPostCompaction && { isPostCompaction }),
+    ...(connectionSummary && connectionSummary),
     ...getAnthropicEnvMetadata(),
     timeSinceLastApiCallMs,
   })
@@ -619,6 +627,7 @@ export function logAPISuccessAndDuration({
   fastMode,
   previousRequestId,
   betas,
+  connectionSummary,
   effort,
 }: {
   model: string
@@ -657,6 +666,7 @@ export function logAPISuccessAndDuration({
   /** Request ID from the previous API call in this session */
   previousRequestId?: string | null
   betas?: string[]
+  connectionSummary?: ConnectionSummary
   effort?: EffortLevel
 }): void {
   const gateway = detectGateway({
@@ -736,6 +746,7 @@ export function logAPISuccessAndDuration({
     fastMode,
     previousRequestId,
     betas,
+    connectionSummary,
   })
   // Log API request event for OTLP
   void logOTelEvent('api_request', {

@@ -28,7 +28,7 @@ const SSL_ERROR_CODES = new Set([
   'ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC',
 ])
 
-const CONNECTION_ERROR_CODES = new Set([
+export const CONNECTION_ERROR_CODES = new Set([
   'ECONNREFUSED',
   'ConnectionRefused',
   'ENOTFOUND',
