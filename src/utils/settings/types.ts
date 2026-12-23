@@ -619,6 +619,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         })
         .optional()
         .describe('Custom status line display configuration'),
+      prUrlTemplate: z
+        .string()
+        .optional()
+        .describe(
+          'URL template for PR links in the footer badge and inline messages. Placeholders: {host} {owner} {repo} {number} {url}. Example: "https://reviews.example.com/{owner}/{repo}/pull/{number}"',
+        ),
       subagentStatusLine: z
         .object({
           type: z.literal('command'),
