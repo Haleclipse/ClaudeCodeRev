@@ -55,6 +55,7 @@ function RateLimitOptionsMenu({
   const rateLimitTier = getRateLimitTier()
   const hasExtraUsageEnabled =
     getOauthAccountInfo()?.hasExtraUsageEnabled === true
+  const isUsageBased = getOauthAccountInfo()?.billingType === 'usage_based'
   const isMax = subscriptionType === 'max'
   const isMax20x = isMax && rateLimitTier === 'default_claude_max_20x'
   const isTeamOrEnterprise =
@@ -88,12 +89,11 @@ function RateLimitOptionsMenu({
         // Org spend cap depleted - non-admins can't request more since there's nothing to allocate
         // - out_of_credits: wallet empty
         // - org_level_disabled_until: org spend cap hit for the month
-        // - org_service_zero_credit_limit: org service has zero credit limit
+        // - org_service_level_disabled: the service is disabled for the org
         const isOrgSpendCapDepleted =
           claudeAiLimits.overageDisabledReason === 'out_of_credits' ||
           claudeAiLimits.overageDisabledReason === 'org_level_disabled_until' ||
-          claudeAiLimits.overageDisabledReason ===
-            'org_service_zero_credit_limit'
+          claudeAiLimits.overageDisabledReason === 'org_service_level_disabled'
         // Hide for non-admin Team/Enterprise users when org spend cap is depleted
         showExtraUsage = !(needsToRequestFromAdmin && isOrgSpendCapDepleted)
       }
@@ -103,13 +103,14 @@ function RateLimitOptionsMenu({
           claudeAiLimits.overageStatus === 'rejected' ||
           claudeAiLimits.overageStatus === 'allowed_warning'
 
+        const usageName = isUsageBased ? 'usage' : 'extra usage'
         let label: string
         if (needsToRequestFromAdmin) {
-          label = isOverageState ? 'Request more' : 'Request extra usage'
+          label = isOverageState ? 'Request more' : `Request ${usageName}`
         } else {
           label = hasExtraUsageEnabled
-            ? 'Add funds to continue with extra usage'
-            : 'Switch to extra usage'
+            ? `Add funds to continue with ${usageName}`
+            : `Switch to ${usageName}`
         }
 
         actionOptions.push({
@@ -139,7 +140,7 @@ function RateLimitOptionsMenu({
 
     const cancelOption: OptionWithDescription<RateLimitOptionsMenuOptionType> =
       {
-        label: 'Stop and wait for limit to reset',
+        label: isUsageBased ? 'Stop' : 'Stop and wait for limit to reset',
         value: 'cancel',
       }
 
@@ -153,6 +154,7 @@ function RateLimitOptionsMenu({
     isMax20x,
     isTeamOrEnterprise,
     hasExtraUsageEnabled,
+    isUsageBased,
     claudeAiLimits.overageStatus,
     claudeAiLimits.overageDisabledReason,
     upgradePaths,
