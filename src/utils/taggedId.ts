@@ -46,9 +46,14 @@ function uuidToBigInt(uuid: string): bigint {
  *
  * @param tag - The tag prefix (e.g. "user", "org")
  * @param uuid - A UUID string (with or without hyphens)
- * @returns Tagged ID string like "user_01PaGUP2rbg1XDh7Z9W1CEpd"
+ * @returns Tagged ID string like "user_01PaGUP2rbg1XDh7Z9W1CEpd", or
+ *   undefined when the UUID cannot be parsed
  */
-export function toTaggedId(tag: string, uuid: string): string {
-  const n = uuidToBigInt(uuid)
-  return `${tag}_${VERSION}${base58Encode(n)}`
+export function toTaggedId(tag: string, uuid: string): string | undefined {
+  try {
+    const n = uuidToBigInt(uuid)
+    return `${tag}_${VERSION}${base58Encode(n)}`
+  } catch {
+    return undefined
+  }
 }

@@ -56,9 +56,10 @@ export function getTelemetryAttributes(): Attributes {
       shouldIncludeAttribute('OTEL_METRICS_INCLUDE_ACCOUNT_UUID')
     ) {
       attributes['user.account_uuid'] = accountUuid
-      attributes['user.account_id'] =
+      const accountId =
         process.env.CLAUDE_CODE_ACCOUNT_TAGGED_ID ||
         toTaggedId('user', accountUuid)
+      if (accountId) attributes['user.account_id'] = accountId
     }
   }
 
