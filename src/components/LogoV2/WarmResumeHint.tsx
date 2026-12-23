@@ -126,7 +126,7 @@ export function WarmResumeHint(): React.ReactNode {
   useEffect(() => {
     if (!eligible || hasStartedRef.current || preview) return
     let cancelled = false
-    void (async () => {
+    const showHint = async () => {
       await initializeGrowthBook().catch(() => null)
       if (cancelled || hasStartedRef.current) return
       // Only a value assigned by an experiment counts (or a local override)
@@ -160,7 +160,8 @@ export function WarmResumeHint(): React.ReactNode {
           ? current
           : { ...current, warmResumeHintShown: true },
       )
-    })()
+    }
+    void showHint()
     return () => {
       cancelled = true
     }
