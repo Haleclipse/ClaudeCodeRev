@@ -1,3 +1,4 @@
+import type { ensureConnectedClient } from '../services/mcp/client.js'
 import type {
   createSkillCommand,
   parseSkillFrontmatterFields,
@@ -21,6 +22,9 @@ import type {
  * Registration happens at loadSkillsDir.ts module init, which is eagerly
  * evaluated at startup via the static import from commands.ts — long before
  * any MCP server connects.
+ *
+ * client.ts likewise registers its connection accessor here at module init
+ * (registerMCPClientAccessors).
  */
 
 export type MCPSkillBuilders = {
@@ -28,10 +32,19 @@ export type MCPSkillBuilders = {
   parseSkillFrontmatterFields: typeof parseSkillFrontmatterFields
 }
 
+export type MCPClientAccessors = {
+  ensureConnectedClient: typeof ensureConnectedClient
+}
+
 let builders: MCPSkillBuilders | null = null
+let clientAccessors: MCPClientAccessors | null = null
 
 export function registerMCPSkillBuilders(b: MCPSkillBuilders): void {
   builders = b
+}
+
+export function registerMCPClientAccessors(a: MCPClientAccessors): void {
+  clientAccessors = a
 }
 
 export function getMCPSkillBuilders(): MCPSkillBuilders {

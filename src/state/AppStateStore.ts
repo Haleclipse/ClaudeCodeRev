@@ -151,6 +151,8 @@ export type AppState = DeepImmutable<{
   replBridgeConnected: boolean
   // Always-on bridge: ingress WebSocket is open (= "Connected" - user on claude.ai)
   replBridgeSessionActive: boolean
+  // Always-on bridge: skip archiving the session on the next teardown
+  replBridgeSkipNextArchive: boolean
   // Always-on bridge: poll loop is in error backoff (= "Reconnecting")
   replBridgeReconnecting: boolean
   // Always-on bridge: connect URL for Ready state (?bridge=envId)
@@ -517,6 +519,7 @@ export function getDefaultAppState(): AppState {
     replBridgeOutboundOnly: false,
     replBridgeConnected: false,
     replBridgeSessionActive: false,
+    replBridgeSkipNextArchive: false,
     replBridgeReconnecting: false,
     replBridgeConnectUrl: undefined,
     replBridgeSessionUrl: undefined,

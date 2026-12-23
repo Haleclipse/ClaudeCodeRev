@@ -53,6 +53,7 @@ import {
 import { getOauthConfig } from '../../constants/oauth.js'
 import { PRODUCT_URL } from '../../constants/product.js'
 import { MAX_MCP_RESULT_SIZE_CHARS_OVERRIDE } from '../../constants/toolLimits.js'
+import { registerMCPClientAccessors } from '../../skills/mcpSkillBuilders.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import {
   type Tool,
@@ -1920,6 +1921,8 @@ export function mcpToolInputToAutoClassifierInput(
     ? keys.map(k => `${k}=${String(input[k])}`).join(' ')
     : toolName
 }
+
+registerMCPClientAccessors({ ensureConnectedClient })
 
 export const fetchToolsForClient = memoizeWithLRU(
   async (client: MCPServerConnection): Promise<Tool[]> => {

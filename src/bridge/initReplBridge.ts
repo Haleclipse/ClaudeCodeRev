@@ -563,9 +563,9 @@ function wrapBridgeHandleTeardown(
     return null
   }
   const teardown = handle.teardown.bind(handle)
-  handle.teardown = async () => {
+  handle.teardown = async opts => {
     stopClientPresence()
-    await teardown()
+    await teardown(opts)
   }
   return handle
 }

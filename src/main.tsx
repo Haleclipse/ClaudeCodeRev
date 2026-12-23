@@ -3930,6 +3930,7 @@ async function run(): Promise<CommanderCommand> {
         replBridgeOutboundOnly: ccrMirrorEnabled,
         replBridgeConnected: false,
         replBridgeSessionActive: false,
+        replBridgeSkipNextArchive: false,
         replBridgeReconnecting: false,
         replBridgeConnectUrl: undefined,
         replBridgeSessionUrl: undefined,

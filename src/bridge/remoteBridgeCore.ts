@@ -811,7 +811,9 @@ export async function initEnvLessBridgeCore(
   //     skipped when less than 200ms of it is left
   // Repeated calls get the in-flight promise, so every caller waits for the
   // archive to finish.
-  function teardown(): Promise<void> {
+  let skipArchive = false
+  function teardown(opts?: { skipArchive?: boolean }): Promise<void> {
+    if (opts?.skipArchive) skipArchive = true
     if (teardownPromise) return teardownPromise
     tornDown = true
     teardownPromise = runTeardown()
