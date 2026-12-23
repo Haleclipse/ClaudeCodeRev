@@ -931,7 +931,7 @@ export async function getAttachments(
             getAutoModeAttachments(messages, toolUseContext),
           ),
           maybe('auto_mode_exit', () =>
-            getAutoModeExitAttachment(toolUseContext),
+            getAutoModeExitAttachment(messages, toolUseContext),
           ),
         ]
       : []),
@@ -1386,13 +1386,9 @@ async function getAutoModeAttachments(
   messages: Message[] | undefined,
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
-  const appState = toolUseContext.getAppState()
-  const permissionContext = appState.toolPermissionContext
-  const inAuto = permissionContext.mode === 'auto'
-  const inPlanWithAuto =
-    permissionContext.mode === 'plan' &&
-    (autoModeStateModule?.isAutoModeActive() ?? false)
-  if (!inAuto && !inPlanWithAuto) {
+  // Only in auto mode itself: in plan mode (classifier active or not) the auto
+  // mode instructions are not attached
+  if (toolUseContext.getAppState().toolPermissionContext.mode !== 'auto') {
     return []
   }
 
@@ -1428,24 +1424,26 @@ async function getAutoModeAttachments(
  * This is a one-time notification to tell the model it's no longer in auto mode.
  */
 async function getAutoModeExitAttachment(
+  messages: Message[] | undefined,
   toolUseContext: ToolUseContext,
 ): Promise<Attachment[]> {
   if (!needsAutoModeExitAttachment()) {
     return []
   }
 
-  const appState = toolUseContext.getAppState()
+  setNeedsAutoModeExitAttachment(false)
   // Suppress when auto is still active — covers both mode==='auto' and
   // plan-with-auto-active (where mode==='plan' but classifier runs).
   if (
-    appState.toolPermissionContext.mode === 'auto' ||
+    toolUseContext.getAppState().toolPermissionContext.mode === 'auto' ||
     (autoModeStateModule?.isAutoModeActive() ?? false)
   ) {
-    setNeedsAutoModeExitAttachment(false)
     return []
   }
-
-  setNeedsAutoModeExitAttachment(false)
+  // Nothing to take back if the history has no auto_mode attachment
+  if (!getAutoModeAttachmentTurnCount(messages ?? []).foundAutoModeAttachment) {
+    return []
+  }
   return [{ type: 'auto_mode_exit' }]
 }
 
