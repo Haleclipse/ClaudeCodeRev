@@ -23,6 +23,30 @@ export type UriTemplateMatch = {
 }
 
 /**
+ * The replacement carried by a template suggestion's metadata: the text to put
+ * in the input, and whether more of the template remains to fill in. Null for
+ * other suggestions.
+ */
+export function getTemplateReplacement(
+  metadata: unknown,
+): { replacement: string; partial: boolean } | null {
+  if (
+    typeof metadata === 'object' &&
+    metadata !== null &&
+    'replacement' in metadata &&
+    typeof metadata.replacement === 'string' &&
+    'partial' in metadata &&
+    typeof metadata.partial === 'boolean'
+  ) {
+    return {
+      replacement: metadata.replacement,
+      partial: metadata.partial,
+    }
+  }
+  return null
+}
+
+/**
  * The literal part of a URI template before its first variable.
  */
 export function getUriTemplateLiteralPrefix(uriTemplate: string): string {
@@ -174,7 +198,7 @@ export function findBestTemplateMatch(
 /**
  * Builds the input text after completing the current variable with `value`:
  * the input up to the value start, the value, and the literal that follows
- * the variable in the template.
+ * the variable (and any variables directly after it) in the template.
  */
 export function buildTemplateCompletionText(
   input: string,
@@ -194,7 +218,9 @@ export function buildTemplateCompletionText(
       variableIndex++
     }
   }
-  const next = currentIndex >= 0 ? tokens[currentIndex + 1] : undefined
+  let nextIndex = currentIndex + 1
+  while (tokens[nextIndex]?.type === 'variable') nextIndex++
+  const next = currentIndex >= 0 ? tokens[nextIndex] : undefined
   const suffix = next?.type === 'literal' ? next.value : ''
   return prefix + value + suffix
 }

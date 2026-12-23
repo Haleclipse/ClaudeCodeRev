@@ -6,6 +6,7 @@ import {
   generateFileSuggestions,
 } from 'src/hooks/fileSuggestions.js'
 import { completeResourceTemplateArgument } from 'src/services/mcp/client.js'
+import { normalizeNameForMCP } from 'src/services/mcp/normalization.js'
 import type {
   ConnectedMCPServer,
   MCPServerConnection,
@@ -87,7 +88,10 @@ function createSuggestionFromSource(source: SuggestionSource): SuggestionItem {
         id: `mcp-template::${source.server}__${source.uriTemplate}`,
         displayText: source.displayText,
         description: source.description,
-        metadata: { partial: true },
+        metadata: {
+          replacement: formatTemplateReplacement('@', source.displayText, true),
+          partial: true,
+        },
       }
     case 'agent':
       return {
@@ -270,15 +274,17 @@ export async function generateUnifiedSuggestions(
  * generateUnifiedSuggestions.
  *
  * Before a template matches, lists the server's templates whose URI template
- * starts with `rest`. Inside a template variable, asks the server
- * (completion/complete) for values of that variable; each suggestion carries
- * the full completed text in metadata.replacement, and metadata.partial when
- * more of the template remains to fill in.
+ * extends `rest`. Inside a template variable, asks the server
+ * (completion/complete) for values of that variable. Each suggestion carries
+ * the text that replaces the typed token (starting with `triggerPrefix`) in
+ * metadata.replacement, and metadata.partial when more of the template remains
+ * to fill in.
  */
 export async function generateResourceTemplateSuggestions(
   token: string,
   resourceTemplates: Record<string, ServerResourceTemplate[]>,
   clients: MCPServerConnection[],
+  triggerPrefix: string,
 ): Promise<SuggestionItem[] | null> {
   const colonIndex = token.indexOf(':')
   if (colonIndex === -1) return null
@@ -290,31 +296,61 @@ export async function generateResourceTemplateSuggestions(
   const match = findBestTemplateMatch(rest, templates)
   if (!match) {
     if (!rest) return null
-    const matching = templates.filter(template =>
-      template.uriTemplate.startsWith(rest),
+    const matching = templates.filter(
+      template =>
+        template.uriTemplate.startsWith(rest) &&
+        template.uriTemplate.length > rest.length,
     )
     if (matching.length === 0) return null
-    return matching.slice(0, MAX_UNIFIED_SUGGESTIONS).map(template => ({
-      id: `mcp-template::${serverName}__${template.uriTemplate}`,
-      displayText: `${serverName}:${getUriTemplateLiteralPrefix(template.uriTemplate)}`,
-      description: truncateDescription(
-        template.description || template.name || template.uriTemplate,
-      ),
-      metadata: { partial: true },
-    }))
+    return matching.slice(0, MAX_UNIFIED_SUGGESTIONS).map(template => {
+      const literalPrefix = getUriTemplateLiteralPrefix(template.uriTemplate)
+      return {
+        id: `mcp-template::${serverName}__${template.uriTemplate}`,
+        displayText: `${serverName}:${literalPrefix}`,
+        description: truncateDescription(
+          template.description || template.name || template.uriTemplate,
+        ),
+        metadata: {
+          replacement: formatTemplateReplacement(
+            triggerPrefix,
+            `${serverName}:${literalPrefix}`,
+            true,
+          ),
+          partial: true,
+        },
+      }
+    })
   }
 
+  const normalizedServerName = normalizeNameForMCP(serverName)
   const client = clients.find(
     (c): c is ConnectedMCPServer =>
-      c.name === serverName && c.type === 'connected',
+      normalizeNameForMCP(c.name) === normalizedServerName &&
+      c.type === 'connected',
   )
   if (!client) return []
+  // The server expects decoded values; the input may hold %-escapes
+  const resolvedArgs: Record<string, string> = {}
+  for (const [name, value] of Object.entries(match.resolvedArgs)) {
+    try {
+      resolvedArgs[name] = decodeURIComponent(value)
+    } catch {
+      resolvedArgs[name] = value
+    }
+  }
+  const argValue = (() => {
+    try {
+      return decodeURIComponent(match.argValue)
+    } catch {
+      return match.argValue
+    }
+  })()
   const values = await completeResourceTemplateArgument(
     client,
     match.template.uriTemplate,
     match.argName,
-    match.argValue,
-    match.resolvedArgs,
+    argValue,
+    resolvedArgs,
   )
   if (values.length === 0) return []
 
@@ -324,12 +360,35 @@ export async function generateResourceTemplateSuggestions(
   const partial = hasMoreTemplateVariables(match)
   return values.slice(0, MAX_UNIFIED_SUGGESTIONS).map(value => {
     const completed = buildTemplateCompletionText(rest, match, value)
-    const replacement = `${serverName}:${completed}`
     return {
       id: `mcp-template-value::${serverName}__${completed}`,
       displayText: completed.slice(match.valueStartIndex),
       description,
-      metadata: { partial, replacement },
+      metadata: {
+        replacement: formatTemplateReplacement(
+          triggerPrefix,
+          `${serverName}:${completed}`,
+          partial,
+        ),
+        partial,
+      },
     }
   })
+}
+
+/**
+ * The input text for a template suggestion typed after `triggerPrefix`. An
+ * @-mention containing spaces is quoted, and the quote is left open while
+ * there is more of the template to fill in.
+ */
+function formatTemplateReplacement(
+  triggerPrefix: string,
+  text: string,
+  partial: boolean,
+): string {
+  if (triggerPrefix === '@' && text.includes(' ')) {
+    return partial ? `@"${text}` : `@"${text}"`
+  }
+  if (triggerPrefix === '/') return `/${text.replace(/ /g, '%20')}`
+  return `${triggerPrefix}${text}`
 }

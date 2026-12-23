@@ -7,6 +7,7 @@ import {
   isSkillOff,
 } from '../../commands.js'
 import type { SuggestionItem } from '../../components/PromptInput/PromptInputFooterSuggestions.js'
+import { getTemplateReplacement } from '../../services/mcp/uriTemplate.js'
 import { getSkillUsageScore } from './skillUsageTracking.js'
 
 // Treat these characters as word separators for command search
@@ -541,7 +542,9 @@ export function generateCommandSuggestions(
 }
 
 /**
- * Apply selected command to input
+ * Apply selected command (or template replacement) to input. Returns the new
+ * input and whether suggestions should be generated again for it, or null when
+ * the suggestion can't be applied.
  */
 export function applyCommandSuggestion(
   suggestion: string | SuggestionItem,
@@ -550,7 +553,20 @@ export function applyCommandSuggestion(
   onInputChange: (value: string) => void,
   setCursorOffset: (offset: number) => void,
   onSubmit: (value: string, isSubmittingSlashCommand?: boolean) => void,
-): void {
+): { newInput: string; reSuggest: boolean } | null {
+  if (typeof suggestion !== 'string') {
+    const template = getTemplateReplacement(suggestion.metadata)
+    if (template) {
+      const newInput = template.replacement
+      onInputChange(newInput)
+      setCursorOffset(newInput.length)
+      if (shouldExecute && !template.partial) {
+        onSubmit(newInput.trim(), /* isSubmittingSlashCommand */ true)
+      }
+      return { newInput, reSuggest: template.partial }
+    }
+  }
+
   // Extract command name and object from string or SuggestionItem metadata
   let commandName: string
   let commandObj: Command | undefined
@@ -559,7 +575,7 @@ export function applyCommandSuggestion(
     commandObj = shouldExecute ? getCommand(commandName, commands) : undefined
   } else {
     if (!isCommandMetadata(suggestion.metadata)) {
-      return // Invalid suggestion, nothing to apply
+      return null // Invalid suggestion, nothing to apply
     }
     commandName = suggestion.metadata.name
     commandObj = suggestion.metadata
@@ -579,6 +595,7 @@ export function applyCommandSuggestion(
       onSubmit(newInput, /* isSubmittingSlashCommand */ true)
     }
   }
+  return { newInput, reSuggest: false }
 }
 
 // Helper function at bottom of file per CLAUDE.md
