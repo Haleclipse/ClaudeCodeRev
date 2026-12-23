@@ -1,8 +1,8 @@
 import figures from 'figures'
 import React, { useEffect, useRef, useState } from 'react'
-import { getSessionId } from '../../bootstrap/state.js'
+import { getSessionId } from 'src/bootstrap/state.js'
+import { getReplBridgeHandle } from 'src/bridge/replBridgeHandle.js'
 import { setPrSubscription } from '../../bridge/githubPrSubscription.js'
-import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
@@ -51,6 +51,14 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   return <AutofixPr onDone={onDone} context={context} args={args.trim()} />
 }
 
+// Whether the PR can be monitored by a background agent in this session
+// instead of a remote one.
+function canMonitorLocally(
+  _eligibility: Awaited<ReturnType<typeof checkRemoteAgentEligibility>>,
+): boolean {
+  return false
+}
+
 type Phase = 'checking' | 'spawning' | 'subscribing' | 'spawning-local'
 
 const PHASE_MESSAGES: Record<Phase, string> = {
@@ -58,14 +66,6 @@ const PHASE_MESSAGES: Record<Phase, string> = {
   spawning: 'Spawning remote autofix session…',
   subscribing: 'Turning on autofix…',
   'spawning-local': 'Spawning background autofix agent…',
-}
-
-// Whether the PR can be monitored by a background agent in this session
-// instead of a remote one.
-function canMonitorLocally(
-  _eligibility: Awaited<ReturnType<typeof checkRemoteAgentEligibility>>,
-): boolean {
-  return false
 }
 
 function AutofixPr({
