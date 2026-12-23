@@ -212,6 +212,8 @@ export type ToolUseContext = {
     customSystemPrompt?: string | string[]
     /** Additional system prompt appended after the main system prompt */
     appendSystemPrompt?: string
+    /** Custom workflow body for the plan-mode system reminder */
+    planModeInstructions?: string
     /** Additional system prompt appended to every Task-tool subagent (and propagated to nested subagents) */
     appendSubagentSystemPrompt?: string
     /** Override querySource for analytics tracking */

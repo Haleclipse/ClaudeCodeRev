@@ -192,6 +192,7 @@ export type QueryEngineConfig = {
   isolationLatch?: IsolationLatch
   customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
+  planModeInstructions?: string
   appendSubagentSystemPrompt?: string
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
@@ -303,6 +304,7 @@ export class QueryEngine {
       canUseTool,
       customSystemPrompt,
       appendSystemPrompt,
+      planModeInstructions,
       appendSubagentSystemPrompt,
       excludeDynamicSections,
       userSpecifiedModel,
@@ -465,6 +467,7 @@ export class QueryEngine {
         isNonInteractiveSession: true,
         customSystemPrompt,
         appendSystemPrompt,
+        planModeInstructions,
         appendSubagentSystemPrompt,
         agentDefinitions: { activeAgents: agents, allAgents: [] },
         theme: resolveThemeSetting(getGlobalConfig().theme),
@@ -776,6 +779,7 @@ export class QueryEngine {
         isNonInteractiveSession: true,
         customSystemPrompt,
         appendSystemPrompt,
+        planModeInstructions,
         appendSubagentSystemPrompt,
         theme: resolveThemeSetting(getGlobalConfig().theme),
         agentDefinitions: { activeAgents: agents, allAgents: [] },
@@ -1672,6 +1676,7 @@ export async function* ask({
   isolationLatch,
   customSystemPrompt,
   appendSystemPrompt,
+  planModeInstructions,
   appendSubagentSystemPrompt,
   excludeDynamicSections,
   userSpecifiedModel,
@@ -1712,6 +1717,7 @@ export async function* ask({
   mutableMessages?: Message[]
   customSystemPrompt?: string | string[]
   appendSystemPrompt?: string
+  planModeInstructions?: string
   appendSubagentSystemPrompt?: string
   excludeDynamicSections?: boolean
   userSpecifiedModel?: string
@@ -1752,6 +1758,7 @@ export async function* ask({
     isolationLatch,
     customSystemPrompt,
     appendSystemPrompt,
+    planModeInstructions,
     appendSubagentSystemPrompt,
     excludeDynamicSections,
     userSpecifiedModel,

@@ -1769,6 +1769,7 @@ export async function createPlanModeAttachmentIfNeeded(
 
   const planFilePath = getPlanFilePath(context.agentId)
   const planExists = getPlan(context.agentId) !== null
+  const customInstructions = context.options?.planModeInstructions
 
   return createAttachmentMessage({
     type: 'plan_mode',
@@ -1776,6 +1777,7 @@ export async function createPlanModeAttachmentIfNeeded(
     isSubAgent: !!context.agentId,
     planFilePath,
     planExists,
+    ...(customInstructions !== undefined && { customInstructions }),
   })
 }
 
