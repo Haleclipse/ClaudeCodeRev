@@ -13,7 +13,8 @@ import {
 import * as authModule from '../utils/auth.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { getGlobalConfig } from '../utils/config.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
+import { isDebugMode } from '../utils/debug.js'
+import { isBareMode, isEnvTruthy } from '../utils/envUtils.js'
 import { lt } from '../utils/semver.js'
 
 /**
@@ -101,6 +102,46 @@ export async function getBridgeDisabledReason(): Promise<string | null> {
     return null
   }
   return 'Remote Control is not available in this build.'
+}
+
+/**
+ * Auth state to append to a Remote Control login or availability error, or an
+ * empty string outside debug mode. Credentials and the organization ID are
+ * reported only as set or unset.
+ */
+export function getBridgeAuthDebugInfo(): string {
+  if (!isDebugMode()) return ''
+  const presence = (value: string | undefined) => (value ? 'set' : 'unset')
+  try {
+    const tokens = authModule.getClaudeAIOAuthTokens()
+    const providerEnv = [
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX',
+      'CLAUDE_CODE_USE_FOUNDRY',
+      'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+      'CLAUDE_CODE_USE_MANTLE',
+    ].filter(name => isEnvTruthy(process.env[name]))
+    return [
+      '',
+      '[debug] Remote Control auth state:',
+      `  isBareMode=${isBareMode()}`,
+      `  hasOAuthAccessToken=${!!tokens?.accessToken}`,
+      `  oauthScopes=${tokens?.scopes?.join(',') ?? 'none'}`,
+      `  isAnthropicAuthEnabled=${authModule.isAnthropicAuthEnabled()}`,
+      `  isClaudeAISubscriber=${isClaudeAISubscriber()}`,
+      `  hasProfileScope=${hasProfileScope()}`,
+      `  oauthAccount.organizationUuid=${getOauthAccountInfo()?.organizationUuid ? 'set' : 'unset'}`,
+      `  ANTHROPIC_API_KEY=${presence(process.env.ANTHROPIC_API_KEY)}`,
+      `  ANTHROPIC_AUTH_TOKEN=${presence(process.env.ANTHROPIC_AUTH_TOKEN)}`,
+      `  apiKeyHelper=${authModule.getConfiguredApiKeyHelper() ? 'set' : 'unset'}`,
+      `  CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=${presence(process.env.CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR)}`,
+      `  CLAUDE_CODE_OAUTH_TOKEN=${presence(process.env.CLAUDE_CODE_OAUTH_TOKEN)}`,
+      `  ANTHROPIC_UNIX_SOCKET=${presence(process.env.ANTHROPIC_UNIX_SOCKET)}`,
+      `  3P env=${providerEnv.length ? providerEnv.join(',') : 'none'}`,
+    ].join('\n')
+  } catch (err) {
+    return `\n[debug] failed to collect auth state: ${err}`
+  }
 }
 
 // try/catch: main.tsx:5698 calls isBridgeEnabled() while defining the Commander
