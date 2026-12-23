@@ -66,6 +66,7 @@ export function formatToken(
   orderedListNumber: number | null = null,
   parent: Token | null = null,
   highlight: CliHighlight | null = null,
+  inListItem = false,
 ): string {
   switch (token.type) {
     case 'blockquote': {
@@ -105,13 +106,17 @@ export function formatToken(
     case 'em':
       return chalk.italic(
         (token.tokens ?? [])
-          .map(_ => formatToken(_, theme, 0, null, parent, highlight))
+          .map(_ =>
+            formatToken(_, theme, 0, null, parent, highlight, inListItem),
+          )
           .join(''),
       )
     case 'strong':
       return chalk.bold(
         (token.tokens ?? [])
-          .map(_ => formatToken(_, theme, 0, null, parent, highlight))
+          .map(_ =>
+            formatToken(_, theme, 0, null, parent, highlight, inListItem),
+          )
           .join(''),
       )
     case 'heading':
@@ -212,9 +217,26 @@ export function formatToken(
         return token.text
       }
       if (parent?.type === 'list_item') {
-        return `${orderedListNumber === null ? '-' : getListNumber(listDepth, orderedListNumber) + '.'} ${token.tokens ? token.tokens.map(_ => formatToken(_, theme, listDepth, orderedListNumber, token, highlight)).join('') : linkifyIssueReferences(token.text)}${EOL}`
+        const text = token.tokens
+          ? token.tokens
+              .map(_ =>
+                formatToken(
+                  _,
+                  theme,
+                  listDepth,
+                  orderedListNumber,
+                  token,
+                  highlight,
+                  true,
+                ),
+              )
+              .join('')
+          : keepNumberWithPreviousWord(linkifyIssueReferences(token.text))
+        return `${orderedListNumber === null ? '-' : getListNumber(listDepth, orderedListNumber) + '.'} ${text}${EOL}`
       }
-      return linkifyIssueReferences(token.text)
+      return inListItem
+        ? keepNumberWithPreviousWord(linkifyIssueReferences(token.text))
+        : linkifyIssueReferences(token.text)
     case 'table': {
       const tableToken = token as Tokens.Table
 
@@ -408,6 +430,14 @@ function numberToRoman(n: number): string {
     }
   }
   return result
+}
+
+/**
+ * Replaces the space before a short number followed by "." or ")" with a
+ * no-break space, so the number does not wrap onto a line of its own.
+ */
+function keepNumberWithPreviousWord(text: string): string {
+  return text.replace(/ (\d{1,9}[.)])(?!\w)/g, '\u00a0$1')
 }
 
 function getListNumber(listDepth: number, orderedListNumber: number): string {
