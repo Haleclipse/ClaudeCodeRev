@@ -81,6 +81,13 @@ export function setBtwHistory(history: BtwHistoryEntry[]): void {
   btwState.history = history
 }
 
+/** Appends one answered round, keeping the newest MAX_BTW_HISTORY. */
+export function appendBtwHistory(question: string, response: string): void {
+  btwState.history = [...btwState.history, { question, response }].slice(
+    -MAX_BTW_HISTORY,
+  )
+}
+
 export type SideQuestionResult = {
   response: string | null
   /** True when response is a placeholder (tool-use attempt, API error), not a model answer */
@@ -188,9 +195,7 @@ ${question}`
       agentResult.messages,
     )
     if (threadHistory && response && !synthetic) {
-      btwState.history = [...btwState.history, { question, response }].slice(
-        -MAX_BTW_HISTORY,
-      )
+      appendBtwHistory(question, response)
     }
 
     return {

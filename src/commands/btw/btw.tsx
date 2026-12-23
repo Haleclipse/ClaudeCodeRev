@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useInterval } from 'usehooks-ts'
 import type { CommandResultDisplay } from '../../commands.js'
 import { Byline } from '../../components/design-system/Byline.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { Markdown } from '../../components/Markdown.js'
 import { SpinnerGlyph } from '../../components/Spinner/SpinnerGlyph.js'
@@ -15,6 +16,7 @@ import ScrollBox, {
 } from '../../ink/components/ScrollBox.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { Box, Text } from '../../ink.js'
+import { getRemoteSessionHandle } from '../../remote/remoteSessionHandle.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
 import { createAbortController } from '../../utils/abortController.js'
@@ -31,6 +33,7 @@ import {
 } from '../../utils/messages.js'
 import type { ProcessUserInputContext } from '../../utils/processUserInput/processUserInput.js'
 import {
+  appendBtwHistory,
   type BtwHistoryEntry,
   clearBtwHistory,
   getBtwHistory,
@@ -78,6 +81,7 @@ function BtwSideQuestion({
   const [forking, setForking] = useState(false)
   const scrollRef = useRef<ScrollBoxHandle>(null)
   const { rows, columns } = useModalOrTerminalSize(useTerminalSize())
+  const remoteSession = getRemoteSessionHandle()
 
   // Animate spinner while loading
   useInterval(() => setFrame(f => f + 1), response || error ? null : 80)
@@ -106,7 +110,7 @@ function BtwSideQuestion({
       return
     }
     // f: fork the /btw thread into a new session
-    if (e.key === 'f' && response && !synthetic) {
+    if (e.key === 'f' && response && !synthetic && !remoteSession) {
       e.preventDefault()
       forkingRef.current = true
       setForking(true)
@@ -160,24 +164,34 @@ function BtwSideQuestion({
 
     async function fetchResponse(): Promise<void> {
       try {
-        const cacheSafeParams = await buildCacheSafeParams(context)
-        const result = await runSideQuestion({
-          question,
-          cacheSafeParams,
-          parentController: abortController,
-          onRetry: retryInfo => {
-            if (abortController.signal.aborted) return
-            setRetry({
-              ...retryInfo,
-              retryAt: Date.now() + retryInfo.retryInMs,
+        // An attached remote session answers from its own conversation.
+        const remote = getRemoteSessionHandle()
+        const result = remote
+          ? ((await remote.sendControlRequest({
+              subtype: 'side_question',
+              question,
+            })) as { response?: string; synthetic?: boolean })
+          : await runSideQuestion({
+              question,
+              cacheSafeParams: await buildCacheSafeParams(context),
+              parentController: abortController,
+              onRetry: retryInfo => {
+                if (abortController.signal.aborted) return
+                setRetry({
+                  ...retryInfo,
+                  retryAt: Date.now() + retryInfo.retryInMs,
+                })
+              },
             })
-          },
-        })
 
         if (!abortController.signal.aborted) {
           if (result.response) {
             setResponse(result.response)
-            setSynthetic(result.synthetic)
+            setSynthetic(result.synthetic ?? false)
+            // runSideQuestion records local rounds itself
+            if (remote && !result.synthetic) {
+              appendBtwHistory(question, result.response)
+            }
           } else {
             setError('No response received')
           }
@@ -232,7 +246,7 @@ function BtwSideQuestion({
       <Box marginTop={1} marginLeft={2} maxHeight={maxContentHeight}>
         <ScrollBox ref={scrollRef} flexDirection="column" flexGrow={1}>
           {error ? (
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
           ) : response ? (
             <Markdown>{response}</Markdown>
           ) : (
@@ -249,7 +263,7 @@ function BtwSideQuestion({
               {(response || error) && (
                 <KeyboardShortcutHint chord={['up', 'down']} action="scroll" />
               )}
-              {response && !synthetic && (
+              {response && !synthetic && !remoteSession && (
                 <KeyboardShortcutHint chord="f" action="fork" />
               )}
               {history.length > 0 && (
