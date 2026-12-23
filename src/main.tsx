@@ -44,6 +44,7 @@ import { readFileSync } from 'fs'
 import mapValues from 'lodash-es/mapValues.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
+import { isAgentsFleetEnabled } from 'src/cli/fleetGate.js'
 import { cliError, cliWarn } from './cli/exit.js'
 import { TREE_CHARS } from './constants/figures.js'
 import { getOauthConfig } from './constants/oauth.js'
@@ -137,6 +138,7 @@ import { getPlatform } from './utils/platform.js'
 import { getBaseRenderOptions } from './utils/renderOptions.js'
 import { getSessionIngressAuthToken } from './utils/sessionIngressAuth.js'
 import { settingsChangeDetector } from './utils/settings/changeDetector.js'
+import { getConfigSetting } from './utils/settings/configSettings.js'
 import { skillChangeDetector } from './utils/skills/skillChangeDetector.js'
 import { sleep, withTimeout } from './utils/sleep.js'
 import { jsonParse, writeFileSync_DEPRECATED } from './utils/slowOperations.js'
@@ -168,7 +170,7 @@ const kairosGate = feature('KAIROS')
   ? (require('./assistant/gate.js') as typeof import('./assistant/gate.js'))
   : null
 
-import { relative, resolve } from 'path'
+import { isAbsolute, relative, resolve } from 'path'
 import { isAnalyticsDisabled } from 'src/services/analytics/config.js'
 import { shutdownDatadog } from 'src/services/analytics/datadog.js'
 import { shutdown1PEventLogging } from 'src/services/analytics/firstPartyEventLogger.js'
@@ -226,6 +228,7 @@ import { initBundledSkills } from './skills/bundled/index.js'
 import { resolveInitialModels } from './utils/startup/initialModels.js'
 import { getTeamOnboardingDiscoveryMessages } from './teamOnboarding.js'
 import type { AgentColorName } from './tools/AgentTool/agentColorManager.js'
+import { getBuiltInAgents } from './tools/AgentTool/builtInAgents.js'
 import {
   getAgentDefinitionsWithOverrides,
   isBuiltInAgent,
@@ -445,6 +448,7 @@ import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js'
 import { migrateReplBridgeEnabledToRemoteControlAtStartup } from './migrations/migrateReplBridgeEnabledToRemoteControlAtStartup.js'
 import { migrateSonnet1mToSonnet45 } from './migrations/migrateSonnet1mToSonnet45.js'
 import { migrateSonnet45ToSonnet46 } from './migrations/migrateSonnet45ToSonnet46.js'
+import { migrateUserIntentToSettings } from './migrations/migrateUserIntentToSettings.js'
 import { resetAutoModeOptInForDefaultOffer } from './migrations/resetAutoModeOptInForDefaultOffer.js'
 import { resetProToOpusDefault } from './migrations/resetProToOpusDefault.js'
 import { createRemoteSessionConfig } from './remote/RemoteSessionManager.js'
@@ -642,8 +646,8 @@ async function logStartupTelemetry(config: GlobalConfig): Promise<void> {
       SandboxManager.isAutoAllowBashIfSandboxedEnabled(),
     auto_updater_disabled: isAutoUpdaterDisabled(),
     prefers_reduced_motion: getInitialSettings().prefersReducedMotion ?? false,
-    theme:
-      config.theme as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    theme: getConfigSetting('theme', 'dark')
+      .value as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     set_env_var_count: envVarNames.length,
     set_env_vars: envVarNames.join(
       ',',
@@ -658,7 +662,7 @@ async function logStartupTelemetry(config: GlobalConfig): Promise<void> {
 
 // @[MODEL LAUNCH]: Consider any migrations you may need for model strings. See migrateSonnet1mToSonnet45.ts for an example.
 // Bump this when adding a new sync migration so existing users re-run the set.
-const CURRENT_MIGRATION_VERSION = 11
+const CURRENT_MIGRATION_VERSION = 12
 function runMigrations(): void {
   if (getGlobalConfig().migrationVersion !== CURRENT_MIGRATION_VERSION) {
     migrateAutoUpdatesToSettings()
@@ -670,6 +674,7 @@ function runMigrations(): void {
     migrateSonnet45ToSonnet46()
     migrateOpusToOpus1m()
     migrateReplBridgeEnabledToRemoteControlAtStartup()
+    migrateUserIntentToSettings()
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       resetAutoModeOptInForDefaultOffer()
     }
@@ -2054,7 +2059,7 @@ async function run(): Promise<CommanderCommand> {
           ? viewMode === 'verbose'
           : initialBriefTranscript
             ? false
-            : getGlobalConfig().verbose)
+            : getConfigSetting('verbose', false).value)
       let print = options.print
       const init = options.init ?? false
       const initOnly = options.initOnly ?? false
@@ -2344,11 +2349,17 @@ async function run(): Promise<CommanderCommand> {
           : addendum
       }
 
-      const { mode: permissionMode, notification: permissionModeNotification } =
-        initialPermissionModeFromCLI({
-          permissionModeCli,
-          dangerouslySkipPermissions,
-        })
+      // --agent naming a built-in agent brings that agent's permissionMode
+      const agentPermissionMode = agentCli
+          ? getBuiltInAgents().find(a => a.agentType === agentCli)
+              ?.permissionMode
+          : undefined,
+        { mode: permissionMode, notification: permissionModeNotification } =
+          initialPermissionModeFromCLI({
+            permissionModeCli,
+            dangerouslySkipPermissions,
+            agentPermissionMode,
+          })
 
       // Store session bypass permissions mode for trust dialog check
       setSessionBypassPermissionsMode(permissionMode === 'bypassPermissions')
@@ -2362,6 +2373,7 @@ async function run(): Promise<CommanderCommand> {
         if (
           (options as { enableAutoMode?: boolean }).enableAutoMode ||
           permissionModeCli === 'auto' ||
+          agentPermissionMode === 'auto' ||
           permissionMode === 'auto' ||
           (!permissionModeCli && isDefaultPermissionModeAuto())
         ) {
@@ -3125,7 +3137,13 @@ async function run(): Promise<CommanderCommand> {
       ) {
         const agentSystemPrompt = mainThreadAgentDefinition.getSystemPrompt()
         if (agentSystemPrompt) {
-          if (!systemPrompt) {
+          if (mainThreadAgentDefinition.appendSystemPrompt) {
+            // Goes ahead of the appended system prompt instead of replacing
+            // the default one
+            appendSystemPrompt = appendSystemPrompt
+              ? `${agentSystemPrompt}\n\n${appendSystemPrompt}`
+              : agentSystemPrompt
+          } else if (!systemPrompt) {
             systemPrompt = agentSystemPrompt
           }
         }
@@ -3140,9 +3158,12 @@ async function run(): Promise<CommanderCommand> {
       if (mainThreadAgentDefinition?.initialPrompt) {
         const initialPrompt = mainThreadAgentDefinition.initialPrompt
         if (typeof inputPrompt === 'string') {
-          inputPrompt = inputPrompt
-            ? `${initialPrompt}\n\n${inputPrompt}`
-            : initialPrompt
+          // `{{intent}}` in the initialPrompt stands for the user's input
+          inputPrompt = initialPrompt.includes('{{intent}}')
+            ? initialPrompt.split('{{intent}}').join(inputPrompt)
+            : inputPrompt
+              ? `${initialPrompt}\n\n${inputPrompt}`
+              : initialPrompt
         } else if (!inputPrompt) {
           inputPrompt = initialPrompt
         }
@@ -3996,9 +4017,9 @@ async function run(): Promise<CommanderCommand> {
         }),
         agentNameRegistry: new Map(),
         agentTypesInvokedThisSession: new Set(),
-        verbose: verbose ?? getGlobalConfig().verbose ?? false,
-        showMessageTimestamps:
-          getGlobalConfig().showMessageTimestamps ?? false,
+        verbose: verbose ?? getConfigSetting('verbose', false).value,
+        showMessageTimestamps: getConfigSetting('showMessageTimestamps', false)
+          .value,
         mainLoopModel: initialMainLoopModel,
         mainLoopModelForSession: null,
         isBriefOnly: initialIsBriefOnly,
@@ -4093,6 +4114,7 @@ async function run(): Promise<CommanderCommand> {
           queue: [],
           selectedIndex: 0,
         },
+        pendingMemoryUpdates: [],
         pendingWorkerRequest: null,
         pendingSandboxRequest: null,
         authVersion: 0,
@@ -4642,39 +4664,51 @@ async function run(): Promise<CommanderCommand> {
             )
           }
 
+          // Get OAuth credentials for remote session
+          let apiCreds: { accessToken: string; orgUUID: string }
+          try {
+            apiCreds = await prepareApiRequest()
+          } catch (error) {
+            logError(toError(error))
+            return await exitWithError(
+              root,
+              `Error: ${errorMessage(error) || 'Failed to authenticate'}`,
+              () => gracefulShutdown(1),
+            )
+          }
+
           let remoteSessionId: string
+          // An attached session is fetched in the background: an archived one
+          // is reported by the REPL, and other fetch failures are only logged
+          let preflightCheck: Promise<void> | undefined
           if (attachSessionId) {
             logEvent('tengu_remote_attach_session', {
               session_id:
                 attachSessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
-            try {
-              if (
-                (await fetchSession(attachSessionId)).session_status ===
-                'archived'
-              ) {
-                logEvent('tengu_remote_attach_session_rejected', {
-                  reason:
-                    'archived' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-                })
-                return await exitWithError(
-                  root,
-                  `Error: Remote session ${attachSessionId} is archived and cannot accept new messages.\nView it at ${getRemoteSessionUrl(attachSessionId)}?m=0`,
-                  () => gracefulShutdown(1),
-                )
-              }
-            } catch (error) {
-              logEvent('tengu_remote_attach_session_rejected', {
-                reason:
-                  'fetch_failed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              })
-              return await exitWithError(
-                root,
-                `Error: ${errorMessage(error)}`,
-                () => gracefulShutdown(1),
-              )
-            }
             remoteSessionId = attachSessionId
+            preflightCheck = fetchSession(attachSessionId, apiCreds).then(
+              session => {
+                if (session.session_status === 'archived') {
+                  logEvent('tengu_remote_attach_session_rejected', {
+                    reason:
+                      'archived' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                  })
+                  throw new Error(
+                    `Remote session ${attachSessionId} is archived and cannot accept new messages.\nView it at ${getRemoteSessionUrl(attachSessionId)}?m=0`,
+                  )
+                }
+                if (session.session_context.cwd) {
+                  setCwdState(session.session_context.cwd)
+                }
+              },
+              error => {
+                logForDebugging(
+                  `[--remote] preflight fetchSession failed (continuing via WS): ${errorMessage(error)}`,
+                )
+              },
+            )
+            preflightCheck.catch(() => {})
           } else {
             logEvent('tengu_remote_create_session', {
               has_initial_prompt: String(
@@ -4730,23 +4764,11 @@ async function run(): Promise<CommanderCommand> {
           setIsRemoteMode(true)
           switchSession(asSessionId(remoteSessionId))
 
-          // Get OAuth credentials for remote session
-          let apiCreds: { accessToken: string; orgUUID: string }
-          try {
-            apiCreds = await prepareApiRequest()
-          } catch (error) {
-            logError(toError(error))
-            return await exitWithError(
-              root,
-              `Error: ${errorMessage(error) || 'Failed to authenticate'}`,
-              () => gracefulShutdown(1),
-            )
-          }
-
           // Create remote session config for the REPL
-          const { getClaudeAIOAuthTokens: getTokensForRemote } = await import(
-            './utils/auth.js'
-          )
+          const {
+            getClaudeAIOAuthTokens: getTokensForRemote,
+            handleOAuth401Error,
+          } = await import('./utils/auth.js')
           const getAccessTokenForRemote = (): string =>
             getTokensForRemote()?.accessToken ?? apiCreds.accessToken
           const remoteSessionConfig = createRemoteSessionConfig(
@@ -4756,6 +4778,8 @@ async function run(): Promise<CommanderCommand> {
             hasInitialPrompt,
             false,
             attachSessionId !== null,
+            preflightCheck,
+            handleOAuth401Error,
           )
 
           // Add remote session info as initial system message
@@ -4904,21 +4928,22 @@ async function run(): Promise<CommanderCommand> {
             }
           }
         }
-        if ("external" === 'ant') {
+        if (isAgentsFleetEnabled()) {
           if (
             options.resume &&
             typeof options.resume === 'string' &&
             !maybeSessionId
           ) {
             // Check for ccshare URL (e.g. https://go/ccshare/boris-20260311-211036)
-            const { parseCcshareId, loadCcshare } = await import(
-              './utils/ccshareResume.js'
-            )
-            const ccshareId = parseCcshareId(options.resume)
-            if (ccshareId) {
+            const ccshare =
+              "external" === 'ant'
+                ? await import('./utils/ccshareResume.js')
+                : null
+            const ccshareId = ccshare?.parseCcshareId(options.resume)
+            if ("external" === 'ant' && ccshareId) {
               try {
                 const resumeStart = performance.now()
-                const logOption = await loadCcshare(ccshareId)
+                const logOption = await ccshare.loadCcshare(ccshareId)
                 const result = await loadConversationForResume(
                   logOption,
                   undefined,
@@ -4965,6 +4990,9 @@ async function run(): Promise<CommanderCommand> {
               }
             } else {
               const resolvedPath = resolve(options.resume)
+              // failure_reason for tengu_session_resumed if an exception escapes
+              let resumeFailurePhase: 'load_error' | 'processing_error' =
+                'load_error'
               try {
                 const resumeStart = performance.now()
                 let logOption
@@ -4981,6 +5009,7 @@ async function run(): Promise<CommanderCommand> {
                     undefined /* sourceFile */,
                   )
                   if (result) {
+                    resumeFailurePhase = 'processing_error'
                     processedResume = await processResumedConversation(
                       result,
                       {
@@ -5006,14 +5035,28 @@ async function run(): Promise<CommanderCommand> {
                       entrypoint:
                         'file' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                       success: false,
+                      failure_reason:
+                        'not_found_explicit_id' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                     })
                   }
+                } else if (isAbsolute(options.resume)) {
+                  logEvent('tengu_session_resumed', {
+                    entrypoint:
+                      'file' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                    success: false,
+                    failure_reason:
+                      'not_found_explicit_id' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                  })
                 }
               } catch (error) {
                 logEvent('tengu_session_resumed', {
                   entrypoint:
                     'file' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                   success: false,
+                  failure_reason:
+                    resumeFailurePhase as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                  error_name: toError(error)
+                    .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
                 })
                 logError(error)
                 await exitWithError(
@@ -6156,7 +6199,7 @@ async function run(): Promise<CommanderCommand> {
   // Agents command - list configured agents
   program
     .command('agents')
-    .description('List configured agents')
+    .description('Manage background and configured agents')
     .option(
       '--setting-sources <sources>',
       'Comma-separated list of setting sources to load (user, project, local).',

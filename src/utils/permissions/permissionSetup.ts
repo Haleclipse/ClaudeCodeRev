@@ -759,16 +759,20 @@ function isSymlinkTo({
 export function initialPermissionModeFromCLI({
   permissionModeCli,
   dangerouslySkipPermissions,
+  agentPermissionMode,
 }: {
   permissionModeCli: string | undefined
   dangerouslySkipPermissions: boolean | undefined
+  /** permissionMode of the built-in agent named by --agent */
+  agentPermissionMode?: PermissionMode
 }): { mode: PermissionMode; notification?: string } {
   // CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: the mode is always default; a requested
   // bypass / non-default mode is reported on stderr and as the notification.
   if (isScrubEnabled()) {
     const overridden =
       dangerouslySkipPermissions ||
-      (permissionModeCli && permissionModeCli !== 'default')
+      (permissionModeCli && permissionModeCli !== 'default') ||
+      (agentPermissionMode && agentPermissionMode !== 'default')
     const message =
       'Permission mode forced to default — CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set ' +
       '(allowed_non_write_users hardening). Declare allowedTools explicitly, or set CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0 to opt out.'
@@ -821,6 +825,16 @@ export function initialPermissionModeFromCLI({
       }
     } else {
       orderedModes.push(parsedMode)
+    }
+  }
+  if (agentPermissionMode) {
+    if (agentPermissionMode === 'auto' && autoModeCircuitBrokenSync) {
+      logForDebugging(
+        'agent frontmatter requested auto mode but circuit breaker active — falling through',
+        { level: 'warn' },
+      )
+    } else {
+      orderedModes.push(agentPermissionMode)
     }
   }
   if (settings.permissions?.defaultMode) {
