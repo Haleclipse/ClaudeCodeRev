@@ -71,10 +71,9 @@ export function applyAutoCompactWindow(
     return 'CLAUDE_CODE_AUTO_COMPACT_WINDOW is set and takes precedence. Unset it to change this setting.'
   }
   const normalized = arg.trim().toLowerCase()
-  const requested =
+  const isReset =
     normalized === 'reset' || normalized === 'unset' || normalized === 'default'
-      ? 'auto'
-      : parseAutoCompactWindow(normalized)
+  const requested = isReset ? 'auto' : parseAutoCompactWindow(normalized)
   if (requested === undefined) {
     return `Couldn't parse '${arg}'. Expected 'auto' or 100k–1M tokens (e.g. 500k, 200000, or 200 as shorthand)`
   }

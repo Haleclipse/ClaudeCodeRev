@@ -46,7 +46,8 @@ export function getProTrialState(): ProTrialState {
 }
 
 export async function startProTrial(): Promise<ProTrialState> {
-  if (getMockProTrialState()) {
+  const mock = getMockProTrialState()
+  if (mock) {
     const endsAt = new Date(
       Date.now() + PRO_TRIAL_FALLBACK_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString()
