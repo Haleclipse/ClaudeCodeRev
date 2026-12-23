@@ -333,7 +333,8 @@ export async function cleanupOldSessionFiles(): Promise<CleanupResult> {
 /**
  * Generic helper for cleaning up old files in a single directory
  * @param dirPath Path to the directory to clean
- * @param extension File extension to filter (e.g., '.md', '.jsonl')
+ * @param extension File extension to filter (e.g., '.md', '.jsonl'); '' matches
+ *   every file
  * @param removeEmptyDir Whether to remove the directory if empty after cleanup
  */
 async function cleanupSingleDirectory(
@@ -400,95 +401,79 @@ export function cleanupOldPlanFiles(): Promise<CleanupResult> {
   return cleanupSingleDirectory(plansDir, '.md')
 }
 
-export async function cleanupOldFileHistoryBackups(): Promise<CleanupResult> {
+/**
+ * Remove the directories under <config home>/<subdirectory> not modified since
+ * the cleanup cutoff, then the subdirectory itself if that leaves it empty.
+ */
+async function cleanupOldSubdirectories(
+  subdirectory: string,
+): Promise<CleanupResult> {
   const cutoffDate = getCutoffDate()
   const result: CleanupResult = { messages: 0, errors: 0 }
   if (cutoffDate === null) {
     return result
   }
   const fsImpl = getFsImplementation()
+  const baseDir = join(getClaudeConfigHomeDir(), subdirectory)
 
+  let dirents
   try {
-    const configDir = getClaudeConfigHomeDir()
-    const fileHistoryStorageDir = join(configDir, 'file-history')
-
-    let dirents
-    try {
-      dirents = await fsImpl.readdir(fileHistoryStorageDir)
-    } catch {
-      return result
-    }
-
-    const fileHistorySessionsDirs = dirents
-      .filter(dirent => dirent.isDirectory())
-      .map(dirent => join(fileHistoryStorageDir, dirent.name))
-
-    await Promise.all(
-      fileHistorySessionsDirs.map(async fileHistorySessionDir => {
-        try {
-          const stats = await fsImpl.stat(fileHistorySessionDir)
-          if (stats.mtime < cutoffDate) {
-            await fsImpl.rm(fileHistorySessionDir, {
-              recursive: true,
-              force: true,
-            })
-            result.messages++
-          }
-        } catch {
-          result.errors++
-        }
-      }),
-    )
-
-    await tryRmdir(fileHistoryStorageDir, fsImpl)
-  } catch (error) {
-    logError(error as Error)
+    dirents = await fsImpl.readdir(baseDir)
+  } catch {
+    return result
   }
 
+  for (const dirent of dirents) {
+    if (!dirent.isDirectory()) continue
+    const dirPath = join(baseDir, dirent.name)
+    try {
+      const stats = await fsImpl.stat(dirPath)
+      if (stats.mtime < cutoffDate) {
+        await fsImpl.rm(dirPath, { recursive: true, force: true })
+        result.messages++
+      }
+    } catch {
+      result.errors++
+    }
+  }
+
+  await tryRmdir(baseDir, fsImpl)
   return result
 }
 
-export async function cleanupOldSessionEnvDirs(): Promise<CleanupResult> {
-  const cutoffDate = getCutoffDate()
-  const result: CleanupResult = { messages: 0, errors: 0 }
-  if (cutoffDate === null) {
-    return result
-  }
-  const fsImpl = getFsImplementation()
+export function cleanupOldFileHistoryBackups(): Promise<CleanupResult> {
+  return cleanupOldSubdirectories('file-history')
+}
 
-  try {
-    const configDir = getClaudeConfigHomeDir()
-    const sessionEnvBaseDir = join(configDir, 'session-env')
+export function cleanupOldSessionEnvDirs(): Promise<CleanupResult> {
+  return cleanupOldSubdirectories('session-env')
+}
 
-    let dirents
-    try {
-      dirents = await fsImpl.readdir(sessionEnvBaseDir)
-    } catch {
-      return result
-    }
+function cleanupOldTaskDirs(): Promise<CleanupResult> {
+  return cleanupOldSubdirectories('tasks')
+}
 
-    const sessionEnvDirs = dirents
-      .filter(dirent => dirent.isDirectory())
-      .map(dirent => join(sessionEnvBaseDir, dirent.name))
+function cleanupOldDumpPrompts(): Promise<CleanupResult> {
+  return cleanupSingleDirectory(
+    join(getClaudeConfigHomeDir(), 'dump-prompts'),
+    '.jsonl',
+  )
+}
 
-    for (const sessionEnvDir of sessionEnvDirs) {
-      try {
-        const stats = await fsImpl.stat(sessionEnvDir)
-        if (stats.mtime < cutoffDate) {
-          await fsImpl.rm(sessionEnvDir, { recursive: true, force: true })
-          result.messages++
-        }
-      } catch {
-        result.errors++
-      }
-    }
+function cleanupOldShellSnapshots(): Promise<CleanupResult> {
+  return cleanupSingleDirectory(
+    join(getClaudeConfigHomeDir(), 'shell-snapshots'),
+    '.sh',
+  )
+}
 
-    await tryRmdir(sessionEnvBaseDir, fsImpl)
-  } catch (error) {
-    logError(error as Error)
-  }
-
-  return result
+// Every file in the config backups directory; the directory itself is kept
+function cleanupOldBackups(): Promise<CleanupResult> {
+  return cleanupSingleDirectory(
+    join(getClaudeConfigHomeDir(), 'backups'),
+    '',
+    false,
+  )
 }
 
 /**
@@ -689,7 +674,11 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldPlanFiles()
   await cleanupOldFileHistoryBackups()
   await cleanupOldSessionEnvDirs()
+  await cleanupOldTaskDirs()
   await cleanupOldDebugLogs()
+  await cleanupOldDumpPrompts()
+  await cleanupOldShellSnapshots()
+  await cleanupOldBackups()
   await cleanupOldHfiAuthFile()
   const cutoffDate = getCutoffDate()
   if (cutoffDate !== null) {
