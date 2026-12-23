@@ -432,11 +432,9 @@ export async function getSystemPrompt(
   opts?: { excludeDynamicSections?: boolean },
 ): Promise<string[]> {
   if (isSimpleSystemPrompt()) {
-    return [
-      opts?.excludeDynamicSections
-        ? "You are Claude Code, Anthropic's official CLI for Claude."
-        : `You are Claude Code, Anthropic's official CLI for Claude.\n\nCWD: ${getCwd()}\nDate: ${getSessionStartDate()}`,
-    ]
+    return opts?.excludeDynamicSections
+      ? []
+      : [`CWD: ${getCwd()}\nDate: ${getSessionStartDate()}`]
   }
 
   const cwd = getCwd()
