@@ -573,8 +573,9 @@ export class CCRClient {
     const authHeaders = this.getAuthHeaders()
     if (Object.keys(authHeaders).length === 0) return { ok: false }
 
+    const fullUrl = `${this.sessionBaseUrl}${path}`
     try {
-      const response = await fetch(`${this.sessionBaseUrl}${path}`, {
+      const response = await fetch(fullUrl, {
         method: method.toUpperCase(),
         headers: {
           ...authHeaders,
@@ -584,7 +585,7 @@ export class CCRClient {
         },
         body: jsonStringify(body),
         signal: AbortSignal.timeout(timeout),
-        ...getProxyFetchOptions(),
+        ...getProxyFetchOptions({ url: fullUrl }),
       })
       // The response body is never read
       void response.body?.cancel()
@@ -937,7 +938,7 @@ export class CCRClient {
             'User-Agent': getClaudeCodeUserAgent(),
           },
           signal: AbortSignal.timeout(30_000),
-          ...getProxyFetchOptions(),
+          ...getProxyFetchOptions({ url }),
         })
         if (response.ok) {
           return (await response.json()) as T
