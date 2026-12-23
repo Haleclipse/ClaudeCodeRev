@@ -22,5 +22,7 @@ export default {
   get immediate() {
     return shouldInferenceConfigCommandBeImmediate()
   },
+  requires: { ink: true },
+  thinClientDispatch: 'control-request',
   load: () => import('./model.js'),
 } satisfies Command

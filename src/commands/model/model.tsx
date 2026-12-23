@@ -1,7 +1,10 @@
 import chalk from 'chalk'
 import * as React from 'react'
 import { useEffect, useState } from 'react'
-import { getTotalOutputTokens } from '../../bootstrap/state.js'
+import {
+  getIsRemoteMode,
+  getTotalOutputTokens,
+} from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
@@ -9,6 +12,10 @@ import { ModelPicker } from '../../components/ModelPicker.js'
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js'
 import { useNotifications } from '../../context/notifications.js'
 import { Box, Text } from '../../ink.js'
+import {
+  getRemoteSessionHandle,
+  isWritableRemoteSession,
+} from '../../remote/remoteSessionHandle.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -19,7 +26,9 @@ import {
   useSetAppState,
 } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
+import { logForDebugging } from '../../utils/debug.js'
 import type { EffortLevel } from '../../utils/effort.js'
+import { errorMessage } from '../../utils/errors.js'
 import { isBilledAsExtraUsage } from '../../utils/extraUsage.js'
 import {
   clearFastModeCooldown,
@@ -200,6 +209,33 @@ function SetModelAndClose({
   const { addNotification } = useNotifications()
 
   useEffect(() => {
+    // A writable remote session owns its model; ask it to switch
+    const remote = getRemoteSessionHandle()
+    if (remote && isWritableRemoteSession()) {
+      const model = args === 'default' ? null : args
+      void remote
+        .sendControlRequest({
+          subtype: 'set_model',
+          model: model ?? undefined,
+        })
+        .then(() => {
+          setAppState(prev => ({
+            ...prev,
+            mainLoopModel: model,
+            mainLoopModelForSession: null,
+          }))
+          onDone(`Set model to ${chalk.bold(renderModelLabel(model))}`)
+        })
+        .catch(error => {
+          logForDebugging(
+            `[remote] set_model rejected: ${errorMessage(error)}`,
+          )
+          onDone(`Remote session couldn't switch to ${args}`, {
+            display: 'system',
+          })
+        })
+      return
+    }
     void setModelFromArg(args, () => store.getState(), setAppState).then(
       result => {
         if (result.ok) {
@@ -300,6 +336,14 @@ export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
       args: args as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     return <SetModelAndClose args={args} onDone={onDone} />
+  }
+
+  if (getIsRemoteMode()) {
+    onDone(
+      'Model picker shows local options in remote sessions — use /model <name> instead',
+      { display: 'system' },
+    )
+    return
   }
 
   return <ModelPickerWrapper onDone={onDone} />
