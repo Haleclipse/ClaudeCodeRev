@@ -3543,8 +3543,10 @@ export function REPL({
             return { ...prev, attribution: updated }
           })
         },
-        applyHintClears(ids) {
-          setMessages(prev => applyClearedToolResults(prev, ids))
+        applyHintClears(ids, clearedContent) {
+          setMessages(prev =>
+            applyClearedToolResults(prev, ids, clearedContent),
+          )
         },
         openMessageSelector: () => {
           if (!disabled) {
