@@ -17,6 +17,7 @@ import { getSettingsWithAllErrors } from './settings/allErrors.js'
 import { isSettingSourceEnabled } from './settings/constants.js'
 import {
   getSettings_DEPRECATED,
+  getSettingsForSource,
   rawSettingsContainsKey,
 } from './settings/settings.js'
 import { textBefore } from './stringUtils.js'
@@ -36,6 +37,13 @@ function isRetentionCleanupAllowed(): boolean {
       'Skipping retention cleanup: userSettings source is disabled (--setting-sources) and no enabled source provides cleanupPeriodDays.',
     )
     return false
+  }
+
+  // A managed cleanupPeriodDays applies regardless of errors in other settings
+  if (
+    getSettingsForSource('policySettings')?.cleanupPeriodDays !== undefined
+  ) {
+    return true
   }
 
   // If settings have validation errors but the user explicitly set cleanupPeriodDays,
