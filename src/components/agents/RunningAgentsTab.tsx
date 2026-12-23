@@ -11,6 +11,7 @@ import type { TaskState } from '../../tasks/types.js'
 import { formatDuration, formatNumber } from '../../utils/format.js'
 import { firstLineOf } from '../../utils/stringUtils.js'
 import { truncateToWidth } from '../../utils/truncate.js'
+import { EmptyState } from '../design-system/EmptyState.js'
 import { StatusIcon } from '../design-system/StatusIcon.js'
 import { useTabHeaderFocus } from '../design-system/Tabs.js'
 
@@ -144,7 +145,7 @@ export function RunningAgentsTab({ onExit }: Props): React.ReactNode {
   return (
     <Box flexDirection="column" tabIndex={0} autoFocus onKeyDown={handleKeyDown}>
       {allAgents.length === 0 && (
-        <Text dimColor>No subagents are currently running.</Text>
+        <EmptyState>No subagents are currently running.</EmptyState>
       )}
       {runningAgents.map(task => (
         <RunningAgentRow

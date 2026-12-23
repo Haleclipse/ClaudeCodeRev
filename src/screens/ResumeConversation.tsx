@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js'
 import { getOriginalCwd, switchSession } from '../bootstrap/state.js'
 import type { Command } from '../commands.js'
+import { EmptyState } from '../components/design-system/EmptyState.js'
 import { KeyboardShortcutHint } from '../components/design-system/KeyboardShortcutHint.js'
 import { LoadingState } from '../components/design-system/LoadingState.js'
 import { LogSelector } from '../components/LogSelector.js'
@@ -497,7 +498,7 @@ function NoConversationsMessage(): React.ReactNode {
 
   return (
     <Box flexDirection="column">
-      <Text>No conversations found to resume.</Text>
+      <EmptyState>No conversations found to resume.</EmptyState>
       <Text dimColor>
         Press{' '}
         <KeyboardShortcutHint
