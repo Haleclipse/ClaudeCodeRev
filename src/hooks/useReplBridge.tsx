@@ -1,6 +1,9 @@
 import { feature } from 'bun:bundle'
 import React, { useCallback, useEffect, useRef } from 'react'
-import { setMainLoopModelOverride } from '../bootstrap/state.js'
+import {
+  getIsRemoteMode,
+  setMainLoopModelOverride,
+} from '../bootstrap/state.js'
 import { isPersistentRemoteSessionEnabled } from '../bridge/bridgeEnabled.js'
 import {
   type BridgePermissionCallbacks,
@@ -30,6 +33,8 @@ import {
   useAppStateStore,
   useSetAppState,
 } from '../state/appStoreContext.js'
+import type { AppStateStore } from '../state/AppStateStore.js'
+import type { SetAppState } from '../Task.js'
 import type { Message } from '../types/message.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -47,6 +52,7 @@ import {
   isBypassPermissionsModeDisabled,
   transitionPermissionMode,
 } from '../utils/permissions/permissionSetup.js'
+import type { PermissionMode as InternalPermissionMode } from '../utils/permissions/PermissionMode.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -205,7 +211,7 @@ export function useReplBridge(
   // Passes current messages as initialMessages so the remote session
   // starts with the existing conversation context (e.g. from /bridge).
   useEffect(() => {
-    if (!replBridgeEnabled) return
+    if (!replBridgeEnabled || getIsRemoteMode()) return
 
     const outboundOnly = replBridgeOutboundOnly
     function notifyBridgeFailed(detail?: string, wasConnected = false): void {
@@ -297,6 +303,136 @@ export function useReplBridge(
       }, BRIDGE_FAILURE_DISMISS_MS)
     }
 
+    // Map of pending bridge permission response handlers, keyed by request_id.
+    // Each entry is an onResponse handler waiting for CCR to reply.
+    const pendingPermissionHandlers = new Map<
+      string,
+      (response: BridgePermissionResponse) => void
+    >()
+
+    // Dispatch incoming control_response messages to registered handlers
+    function handlePermissionResponse(msg: SDKControlResponse): void {
+      const requestId = msg.response?.request_id
+      if (!requestId) return
+      const handler = pendingPermissionHandlers.get(requestId)
+      if (!handler) {
+        logForDebugging(
+          `[bridge:repl] No handler for control_response request_id=${requestId} (late response after local resolve, or unknown id)`,
+          { level: 'verbose' },
+        )
+        return
+      }
+      pendingPermissionHandlers.delete(requestId)
+      // Extract the permission decision from the control_response payload
+      const inner = msg.response
+      if (
+        inner.subtype === 'success' &&
+        inner.response &&
+        isBridgePermissionResponse(inner.response)
+      ) {
+        handler(inner.response)
+      }
+    }
+
+    // State change callback — maps bridge lifecycle events to AppState.
+    function handleStateChange(state: BridgeState, detail?: string): void {
+      logForDebugging(
+        `[bridge:repl] handleStateChange state=${state} detail="${detail}" cancelled=${cancelled} outboundOnly=${outboundOnly}`,
+      )
+      if (cancelled) return
+      if (outboundOnly) {
+        logForDebugging(
+          `[bridge:repl] Mirror state=${state}${detail ? ` detail=${detail}` : ''}`,
+        )
+        // Sync replBridgeConnected so the forwarding effect starts/stops
+        // writing as the transport comes up or dies.
+        if (state === 'failed') {
+          setAppState(prev => {
+            if (!prev.replBridgeConnected) return prev
+            return { ...prev, replBridgeConnected: false }
+          })
+        } else if (state === 'ready' || state === 'connected') {
+          setAppState(prev => {
+            if (prev.replBridgeConnected) return prev
+            return { ...prev, replBridgeConnected: true }
+          })
+        }
+        return
+      }
+      const handle = handleRef.current
+      switch (state) {
+        case 'ready':
+          setAppState(prev => {
+            const sessionUrl = handle
+              ? getRemoteSessionUrl(
+                  handle.bridgeSessionId,
+                  handle.sessionIngressUrl,
+                )
+              : prev.replBridgeSessionUrl
+            const envId = handle?.environmentId
+            const sessionId = handle?.bridgeSessionId
+            if (
+              prev.replBridgeConnected &&
+              !prev.replBridgeSessionActive &&
+              !prev.replBridgeReconnecting &&
+              prev.replBridgeSessionUrl === sessionUrl &&
+              prev.replBridgeEnvironmentId === envId &&
+              prev.replBridgeSessionId === sessionId
+            ) {
+              return prev
+            }
+            return {
+              ...prev,
+              replBridgeConnected: true,
+              replBridgeSessionActive: false,
+              replBridgeReconnecting: false,
+              replBridgeSessionUrl: sessionUrl,
+              replBridgeEnvironmentId: envId,
+              replBridgeSessionId: sessionId,
+              replBridgeError: undefined,
+            }
+          })
+          break
+        case 'connected': {
+          setAppState(prev => {
+            if (prev.replBridgeSessionActive) return prev
+            return {
+              ...prev,
+              replBridgeConnected: true,
+              replBridgeSessionActive: true,
+              replBridgeReconnecting: false,
+              replBridgeError: undefined,
+            }
+          })
+          sendSystemInit()
+          break
+        }
+        case 'reconnecting':
+          setAppState(prev => {
+            if (prev.replBridgeReconnecting) return prev
+            return {
+              ...prev,
+              replBridgeReconnecting: true,
+              replBridgeSessionActive: false,
+            }
+          })
+          break
+        case 'failed':
+          // Clear any previous failure dismiss timer
+          clearTimeout(failureTimeoutRef.current)
+          notifyBridgeFailed(detail, handle !== null)
+          setAppState(prev => ({
+            ...prev,
+            replBridgeError: detail,
+            replBridgeReconnecting: false,
+            replBridgeSessionActive: false,
+            replBridgeConnected: false,
+          }))
+          scheduleFailureDismiss()
+          break
+      }
+    }
+
     void (async () => {
       try {
         // Wait for any in-progress teardown to complete before registering
@@ -320,202 +456,6 @@ export function useReplBridge(
         const { shouldShowAppUpgradeMessage } = await import(
           '../bridge/replBridgeConfig.js'
         )
-
-        // When a user message arrives from claude.ai, inject it into the REPL.
-        // Preserves the original UUID so that when the message is forwarded
-        // back to CCR, it matches the original — avoiding duplicate messages.
-        //
-        // Async because file_attachments (if present) need a network fetch +
-        // disk write before we enqueue with the @path prefix. Caller doesn't
-        // await — messages with attachments just land in the queue slightly
-        // later, which is fine (web messages aren't rapid-fire).
-        async function handleInboundMessage(msg: SDKMessage): Promise<void> {
-          try {
-            const fields = extractInboundMessageFields(msg)
-            if (!fields) return
-
-            const { uuid } = fields
-
-            // Dynamic import keeps the bridge code out of non-BRIDGE_MODE builds.
-            const { resolveAndPrepend } = await import(
-              '../bridge/inboundAttachments.js'
-            )
-            let sanitized = fields.content
-            if (feature('KAIROS_GITHUB_WEBHOOKS')) {
-              /* eslint-disable @typescript-eslint/no-require-imports */
-              const { sanitizeInboundWebhookContent } =
-                require('../bridge/webhookSanitizer.js') as typeof import('../bridge/webhookSanitizer.js')
-              /* eslint-enable @typescript-eslint/no-require-imports */
-              sanitized = sanitizeInboundWebhookContent(fields.content)
-            }
-            const content = await resolveAndPrepend(msg, sanitized)
-
-            const preview =
-              typeof content === 'string'
-                ? content.slice(0, 80)
-                : `[${content.length} content blocks]`
-            logForDebugging(
-              `[bridge:repl] Injecting inbound user message: ${preview}${uuid ? ` uuid=${uuid}` : ''}`,
-            )
-            // Sender session for messages relayed from another Claude
-            // session (peer origin); unset in external builds.
-            let peerFrom: string | undefined = undefined
-            enqueue({
-              value: content,
-              mode: 'prompt' as const,
-              uuid,
-              // skipSlashCommands stays true as defense-in-depth —
-              // processUserInputBase overrides it internally when bridgeOrigin
-              // is set AND the resolved command passes isBridgeSafeCommand.
-              // This keeps exit-word suppression and immediate-command blocks
-              // intact for any code path that checks skipSlashCommands directly.
-              skipSlashCommands: true,
-              // Peer-session messages are injected as meta instead of
-              // bridge-origin.
-              ...(peerFrom
-                ? { origin: { kind: 'peer', from: peerFrom }, isMeta: true }
-                : { bridgeOrigin: true }),
-            })
-          } catch (e) {
-            logForDebugging(
-              `[bridge:repl] handleInboundMessage failed: ${e}`,
-              { level: 'error' },
-            )
-          }
-        }
-
-        // State change callback — maps bridge lifecycle events to AppState.
-        function handleStateChange(
-          state: BridgeState,
-          detail?: string,
-        ): void {
-          logForDebugging(
-            `[bridge:repl] handleStateChange state=${state} detail="${detail}" cancelled=${cancelled} outboundOnly=${outboundOnly}`,
-          )
-          if (cancelled) return
-          if (outboundOnly) {
-            logForDebugging(
-              `[bridge:repl] Mirror state=${state}${detail ? ` detail=${detail}` : ''}`,
-            )
-            // Sync replBridgeConnected so the forwarding effect starts/stops
-            // writing as the transport comes up or dies.
-            if (state === 'failed') {
-              setAppState(prev => {
-                if (!prev.replBridgeConnected) return prev
-                return { ...prev, replBridgeConnected: false }
-              })
-            } else if (state === 'ready' || state === 'connected') {
-              setAppState(prev => {
-                if (prev.replBridgeConnected) return prev
-                return { ...prev, replBridgeConnected: true }
-              })
-            }
-            return
-          }
-          const handle = handleRef.current
-          switch (state) {
-            case 'ready':
-              setAppState(prev => {
-                const sessionUrl = handle
-                  ? getRemoteSessionUrl(
-                      handle.bridgeSessionId,
-                      handle.sessionIngressUrl,
-                    )
-                  : prev.replBridgeSessionUrl
-                const envId = handle?.environmentId
-                const sessionId = handle?.bridgeSessionId
-                if (
-                  prev.replBridgeConnected &&
-                  !prev.replBridgeSessionActive &&
-                  !prev.replBridgeReconnecting &&
-                  prev.replBridgeSessionUrl === sessionUrl &&
-                  prev.replBridgeEnvironmentId === envId &&
-                  prev.replBridgeSessionId === sessionId
-                ) {
-                  return prev
-                }
-                return {
-                  ...prev,
-                  replBridgeConnected: true,
-                  replBridgeSessionActive: false,
-                  replBridgeReconnecting: false,
-                  replBridgeSessionUrl: sessionUrl,
-                  replBridgeEnvironmentId: envId,
-                  replBridgeSessionId: sessionId,
-                  replBridgeError: undefined,
-                }
-              })
-              break
-            case 'connected': {
-              setAppState(prev => {
-                if (prev.replBridgeSessionActive) return prev
-                return {
-                  ...prev,
-                  replBridgeConnected: true,
-                  replBridgeSessionActive: true,
-                  replBridgeReconnecting: false,
-                  replBridgeError: undefined,
-                }
-              })
-              sendSystemInit()
-              break
-            }
-            case 'reconnecting':
-              setAppState(prev => {
-                if (prev.replBridgeReconnecting) return prev
-                return {
-                  ...prev,
-                  replBridgeReconnecting: true,
-                  replBridgeSessionActive: false,
-                }
-              })
-              break
-            case 'failed':
-              // Clear any previous failure dismiss timer
-              clearTimeout(failureTimeoutRef.current)
-              notifyBridgeFailed(detail, handle !== null)
-              setAppState(prev => ({
-                ...prev,
-                replBridgeError: detail,
-                replBridgeReconnecting: false,
-                replBridgeSessionActive: false,
-                replBridgeConnected: false,
-              }))
-              scheduleFailureDismiss()
-              break
-          }
-        }
-
-        // Map of pending bridge permission response handlers, keyed by request_id.
-        // Each entry is an onResponse handler waiting for CCR to reply.
-        const pendingPermissionHandlers = new Map<
-          string,
-          (response: BridgePermissionResponse) => void
-        >()
-
-        // Dispatch incoming control_response messages to registered handlers
-        function handlePermissionResponse(msg: SDKControlResponse): void {
-          const requestId = msg.response?.request_id
-          if (!requestId) return
-          const handler = pendingPermissionHandlers.get(requestId)
-          if (!handler) {
-            logForDebugging(
-              `[bridge:repl] No handler for control_response request_id=${requestId} (late response after local resolve, or unknown id)`,
-              { level: 'verbose' },
-            )
-            return
-          }
-          pendingPermissionHandlers.delete(requestId)
-          // Extract the permission decision from the control_response payload
-          const inner = msg.response
-          if (
-            inner.subtype === 'success' &&
-            inner.response &&
-            isBridgePermissionResponse(inner.response)
-          ) {
-            handler(inner.response)
-          }
-        }
 
         const handle = await initReplBridge({
           outboundOnly,
@@ -546,75 +486,8 @@ export function useReplBridge(
               return { ...prev, thinkingEnabled: enabled }
             })
           },
-          onSetPermissionMode(mode) {
-            // Policy guards MUST fire before transitionPermissionMode —
-            // its internal auto-gate check is a defensive throw (with a
-            // setAutoModeActive(true) side-effect BEFORE the throw) rather
-            // than a graceful reject. Letting that throw escape would:
-            // (1) leave STATE.autoModeActive=true while the mode is
-            //     unchanged (3-way invariant violation per src/CLAUDE.md)
-            // (2) fail to send a control_response → server kills WS
-            // These mirror print.ts handleSetPermissionMode; the bridge
-            // can't import the checks directly (bootstrap-isolation), so
-            // it relies on this verdict to emit the error response.
-            if (mode === 'bypassPermissions') {
-              if (isBypassPermissionsModeDisabled()) {
-                return {
-                  ok: false,
-                  error:
-                    'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration',
-                }
-              }
-              if (
-                !store.getState().toolPermissionContext
-                  .isBypassPermissionsModeAvailable
-              ) {
-                return {
-                  ok: false,
-                  error:
-                    'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions',
-                }
-              }
-            }
-            if (
-              feature('TRANSCRIPT_CLASSIFIER') &&
-              mode === 'auto' &&
-              !isAutoModeGateEnabled()
-            ) {
-              const reason = getAutoModeUnavailableReason()
-              return {
-                ok: false,
-                error: reason
-                  ? `Cannot set permission mode to auto: ${getAutoModeUnavailableNotification(reason)}`
-                  : 'Cannot set permission mode to auto',
-              }
-            }
-            // Guards passed — apply via the centralized transition so
-            // prePlanMode stashing and auto-mode state sync all fire.
-            setAppState(prev => {
-              const current = prev.toolPermissionContext.mode
-              if (current === mode) return prev
-              const next = transitionPermissionMode(
-                current,
-                mode,
-                prev.toolPermissionContext,
-              )
-              return {
-                ...prev,
-                toolPermissionContext: { ...next, mode },
-              }
-            })
-            // Recheck queued permission prompts now that mode changed.
-            setImmediate(() => {
-              getLeaderToolUseConfirmQueue()?.(currentQueue => {
-                currentQueue.forEach(item => {
-                  void item.recheckPermission()
-                })
-                return currentQueue
-              })
-            })
-            return { ok: true }
-          },
+          onSetPermissionMode: mode =>
+            handleSetPermissionMode(mode, store, setAppState),
           onStateChange: handleStateChange,
           initialMessages: messages.length > 0 ? messages : undefined,
           getMessages: () => messagesRef.current,
@@ -680,57 +553,10 @@ export function useReplBridge(
             `[bridge:repl] Mirror initialized, session=${handle.bridgeSessionId}`,
           )
         } else {
-          // Build bridge permission callbacks so the interactive permission
-          // handler can race bridge responses against local user interaction.
-          const permissionCallbacks: BridgePermissionCallbacks = {
-            sendRequest(
-              requestId,
-              toolName,
-              input,
-              toolUseId,
-              description,
-              permissionSuggestions,
-              blockedPath,
-            ) {
-              handle.sendControlRequest({
-                type: 'control_request',
-                request_id: requestId,
-                request: {
-                  subtype: 'can_use_tool',
-                  tool_name: toolName,
-                  display_name: formatToolDisplayName(toolName),
-                  input,
-                  tool_use_id: toolUseId,
-                  description,
-                  ...(permissionSuggestions && {
-                    permission_suggestions: permissionSuggestions,
-                  }),
-                  ...(blockedPath && { blocked_path: blockedPath }),
-                },
-              })
-            },
-            sendResponse(requestId, response) {
-              const payload: Record<string, unknown> = { ...response }
-              handle.sendControlResponse({
-                type: 'control_response',
-                response: {
-                  subtype: 'success',
-                  request_id: requestId,
-                  response: payload,
-                },
-              })
-            },
-            cancelRequest(requestId) {
-              handle.sendControlCancelRequest(requestId)
-              pendingPermissionHandlers.delete(requestId)
-            },
-            onResponse(requestId, handler) {
-              pendingPermissionHandlers.set(requestId, handler)
-              return () => {
-                pendingPermissionHandlers.delete(requestId)
-              }
-            },
-          }
+          const permissionCallbacks = createBridgePermissionCallbacks(
+            handle,
+            pendingPermissionHandlers,
+          )
           setAppState(prev => ({
             ...prev,
             replBridgePermissionCallbacks: permissionCallbacks,
@@ -805,10 +631,11 @@ export function useReplBridge(
       clearTimeout(failureTimeoutRef.current)
       failureTimeoutRef.current = undefined
       if (handleRef.current) {
+        let skipArchive = false
         logForDebugging(
-          `[bridge:repl] Hook cleanup: starting teardown for session=${handleRef.current.bridgeSessionId}`,
+          `[bridge:repl] Hook cleanup: starting teardown for session=${handleRef.current.bridgeSessionId}${skipArchive ? ' (skipArchive)' : ''}`,
         )
-        teardownPromiseRef.current = handleRef.current.teardown()
+        teardownPromiseRef.current = handleRef.current.teardown({ skipArchive })
         handleRef.current = null
         setReplBridgeHandle(null)
       }
@@ -890,4 +717,203 @@ export function useReplBridge(
   }, [])
 
   return { sendBridgeResult }
+}
+
+// When a user message arrives from claude.ai, inject it into the REPL.
+// Preserves the original UUID so that when the message is forwarded
+// back to CCR, it matches the original — avoiding duplicate messages.
+//
+// Async because file_attachments (if present) need a network fetch +
+// disk write before we enqueue with the @path prefix. Caller doesn't
+// await — messages with attachments just land in the queue slightly
+// later, which is fine (web messages aren't rapid-fire).
+async function handleInboundMessage(msg: SDKMessage): Promise<void> {
+  try {
+    const fields = extractInboundMessageFields(msg)
+    if (!fields) return
+
+    const { uuid } = fields
+
+    // Dynamic import keeps the bridge code out of non-BRIDGE_MODE builds.
+    const { resolveAndPrepend } = await import(
+      '../bridge/inboundAttachments.js'
+    )
+    let sanitized = fields.content
+    if (feature('KAIROS_GITHUB_WEBHOOKS')) {
+      /* eslint-disable @typescript-eslint/no-require-imports */
+      const { sanitizeInboundWebhookContent } =
+        require('../bridge/webhookSanitizer.js') as typeof import('../bridge/webhookSanitizer.js')
+      /* eslint-enable @typescript-eslint/no-require-imports */
+      sanitized = sanitizeInboundWebhookContent(fields.content)
+    }
+    const content = await resolveAndPrepend(msg, sanitized)
+
+    const preview =
+      typeof content === 'string'
+        ? content.slice(0, 80)
+        : `[${content.length} content blocks]`
+    logForDebugging(
+      `[bridge:repl] Injecting inbound user message: ${preview}${uuid ? ` uuid=${uuid}` : ''}`,
+    )
+    // Sender session for messages relayed from another Claude
+    // session (peer origin); unset in external builds.
+    let peerFrom: string | undefined = undefined
+    enqueue({
+      value: content,
+      mode: 'prompt' as const,
+      uuid,
+      // skipSlashCommands stays true as defense-in-depth —
+      // processUserInputBase overrides it internally when bridgeOrigin
+      // is set AND the resolved command passes isBridgeSafeCommand.
+      // This keeps exit-word suppression and immediate-command blocks
+      // intact for any code path that checks skipSlashCommands directly.
+      skipSlashCommands: true,
+      // Peer-session messages are injected as meta instead of
+      // bridge-origin.
+      ...(peerFrom
+        ? { origin: { kind: 'peer', from: peerFrom }, isMeta: true }
+        : { bridgeOrigin: true, clientPlatform: fields.clientPlatform }),
+    })
+  } catch (e) {
+    logForDebugging(
+      `[bridge:repl] handleInboundMessage failed: ${e}`,
+      { level: 'error' },
+    )
+  }
+}
+
+// Applies a remote set_permission_mode request. The verdict goes back to the
+// bridge, which answers the control_request with it.
+function handleSetPermissionMode(
+  mode: InternalPermissionMode,
+  store: AppStateStore,
+  setAppState: SetAppState,
+): { ok: true } | { ok: false; error: string } {
+  // Policy guards MUST fire before transitionPermissionMode —
+  // its internal auto-gate check is a defensive throw (with a
+  // setAutoModeActive(true) side-effect BEFORE the throw) rather
+  // than a graceful reject. Letting that throw escape would:
+  // (1) leave STATE.autoModeActive=true while the mode is
+  //     unchanged (3-way invariant violation per src/CLAUDE.md)
+  // (2) fail to send a control_response → server kills WS
+  // These mirror print.ts handleSetPermissionMode; the bridge
+  // can't import the checks directly (bootstrap-isolation), so
+  // it relies on this verdict to emit the error response.
+  if (mode === 'bypassPermissions') {
+    if (isBypassPermissionsModeDisabled()) {
+      return {
+        ok: false,
+        error:
+          'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration',
+      }
+    }
+    if (
+      !store.getState().toolPermissionContext
+        .isBypassPermissionsModeAvailable
+    ) {
+      return {
+        ok: false,
+        error:
+          'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions',
+      }
+    }
+  }
+  if (
+    feature('TRANSCRIPT_CLASSIFIER') &&
+    mode === 'auto' &&
+    !isAutoModeGateEnabled()
+  ) {
+    const reason = getAutoModeUnavailableReason()
+    return {
+      ok: false,
+      error: reason
+        ? `Cannot set permission mode to auto: ${getAutoModeUnavailableNotification(reason)}`
+        : 'Cannot set permission mode to auto',
+    }
+  }
+  // Guards passed — apply via the centralized transition so
+  // prePlanMode stashing and auto-mode state sync all fire.
+  setAppState(prev => {
+    const current = prev.toolPermissionContext.mode
+    if (current === mode) return prev
+    const next = transitionPermissionMode(
+      current,
+      mode,
+      prev.toolPermissionContext,
+    )
+    return {
+      ...prev,
+      toolPermissionContext: { ...next, mode },
+    }
+  })
+  // Recheck queued permission prompts now that mode changed.
+  setImmediate(() => {
+    getLeaderToolUseConfirmQueue()?.(currentQueue => {
+      currentQueue.forEach(item => {
+        void item.recheckPermission()
+      })
+      return currentQueue
+    })
+  })
+  return { ok: true }
+}
+
+// Build bridge permission callbacks so the interactive permission
+// handler can race bridge responses against local user interaction.
+function createBridgePermissionCallbacks(
+  handle: ReplBridgeHandle,
+  pendingPermissionHandlers: Map<
+    string,
+    (response: BridgePermissionResponse) => void
+  >,
+): BridgePermissionCallbacks {
+  return {
+    sendRequest(
+      requestId,
+      toolName,
+      input,
+      toolUseId,
+      description,
+      permissionSuggestions,
+      blockedPath,
+    ) {
+      handle.sendControlRequest({
+        type: 'control_request',
+        request_id: requestId,
+        request: {
+          subtype: 'can_use_tool',
+          tool_name: toolName,
+          display_name: formatToolDisplayName(toolName),
+          input,
+          tool_use_id: toolUseId,
+          description,
+          ...(permissionSuggestions && {
+            permission_suggestions: permissionSuggestions,
+          }),
+          ...(blockedPath && { blocked_path: blockedPath }),
+        },
+      })
+    },
+    sendResponse(requestId, response) {
+      const payload: Record<string, unknown> = { ...response }
+      handle.sendControlResponse({
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: requestId,
+          response: payload,
+        },
+      })
+    },
+    cancelRequest(requestId) {
+      handle.sendControlCancelRequest(requestId)
+      pendingPermissionHandlers.delete(requestId)
+    },
+    onResponse(requestId, handler) {
+      pendingPermissionHandlers.set(requestId, handler)
+      return () => {
+        pendingPermissionHandlers.delete(requestId)
+      }
+    },
+  }
 }
