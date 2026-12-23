@@ -24,6 +24,7 @@ const recap = {
   isEnabled: () =>
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_sedge_lantern', true),
   supportsNonInteractive: false,
+  thinClientDispatch: 'post-text',
   load: () => Promise.resolve({ call }),
 } satisfies Command
 

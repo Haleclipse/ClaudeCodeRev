@@ -17,6 +17,7 @@ const terminalSetup = {
       ? 'Enable Option+Enter key binding for newlines and visual bell'
       : 'Install Shift+Enter key binding for newlines',
   isHidden: env.terminal !== null && env.terminal in NATIVE_CSIU_TERMINALS,
+  requires: { ink: true },
   load: () => import('./terminalSetup.js'),
 } satisfies Command
 

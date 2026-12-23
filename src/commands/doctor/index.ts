@@ -7,6 +7,7 @@ const doctor: Command = {
   isEnabled: () => !isEnvTruthy(process.env.DISABLE_DOCTOR_COMMAND),
   type: 'local-jsx',
   immediate: true,
+  requires: { ink: true },
   load: () => import('./doctor.js'),
 }
 

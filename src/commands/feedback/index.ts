@@ -10,6 +10,7 @@ const feedback = {
   // instead of hiding the command (see getFeedbackUnavailableReason).
   // The ant exclusion is not observable in the external bundle (folds to true).
   isEnabled: () => process.env.USER_TYPE !== 'ant',
+  requires: { ink: true },
   load: () => import('./feedback.js'),
 } satisfies Command
 

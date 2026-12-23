@@ -203,6 +203,13 @@ export type CommandBase = {
   isSensitive?: boolean // If true, args are redacted from the conversation history
   /** Defaults to `name`. Only override when the displayed name differs (e.g. plugin prefix stripping). */
   userFacingName?: () => string
+  /**
+   * What the command needs from the session it runs in. When omitted it follows
+   * from the command type (see getCommandRequirements in commands.ts).
+   */
+  requires?: { workspace?: boolean; ink?: boolean }
+  /** How a thin client hands the command to the remote session. */
+  thinClientDispatch?: 'control-request' | 'post-text'
 }
 
 export type Command = CommandBase &

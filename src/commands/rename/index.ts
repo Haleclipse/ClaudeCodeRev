@@ -7,6 +7,7 @@ const rename = {
   description: 'Rename the current conversation',
   immediate: true,
   argumentHint: '[name]',
+  requires: { ink: true },
   load: () => import('./rename.js'),
 } satisfies Command
 

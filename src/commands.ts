@@ -13,15 +13,10 @@ import copy from './commands/copy/index.js'
 import desktop from './commands/desktop/index.js'
 import commitPushPr from './commands/commit-push-pr.js'
 import compact from './commands/compact/index.js'
-import {
-  autocompact,
-  autocompactNonInteractive,
-} from './commands/autocompact/index.js'
 import config from './commands/config/index.js'
 import { context, contextNonInteractive } from './commands/context/index.js'
 import cost from './commands/cost/index.js'
 import diff from './commands/diff/index.js'
-import ctx_viz from './commands/ctx_viz/index.js'
 import doctor from './commands/doctor/index.js'
 import memory from './commands/memory/index.js'
 import toggleMemory from './commands/toggle-memory/index.js'
@@ -139,9 +134,7 @@ import fast, { fastNonInteractive } from './commands/fast/index.js'
 import passes from './commands/passes/index.js'
 import privacySettings from './commands/privacy-settings/index.js'
 import hooks from './commands/hooks/index.js'
-import stopHook from './commands/stop-hook/index.js'
 import loops from './commands/loops/index.js'
-import files from './commands/files/index.js'
 import branch from './commands/branch/index.js'
 import agents from './commands/agents/index.js'
 import plugin from './commands/plugin/index.js'
@@ -186,7 +179,6 @@ import env from './commands/env/index.js'
 import exit, { exitNonInteractive } from './commands/exit/index.js'
 import update from './commands/update/index.js'
 import exportCommand from './commands/export/index.js'
-import mode from './commands/mode/index.js'
 import model, { modelNonInteractive } from './commands/model/index.js'
 import remoteEnv from './commands/remote-env/index.js'
 import upgrade from './commands/upgrade/index.js'
@@ -209,6 +201,7 @@ const usageReport: Command = {
   progressMessage: 'analyzing your sessions',
   source: 'builtin',
   disableModelInvocation: true,
+  requires: { workspace: true },
   async getPromptForCommand(args, context) {
     const real = (await import('./commands/insights.js')).default
     if (real.type !== 'prompt') throw new Error('unreachable')
@@ -239,14 +232,11 @@ export { getCommandName, isCommandEnabled } from './types/command.js'
 
 // Commands that get eliminated from the external build
 export const INTERNAL_ONLY_COMMANDS = [
-  autocompact,
-  autocompactNonInteractive,
   backfillSessions,
   breakCache,
   bughunter,
   commit,
   commitPushPr,
-  ctx_viz,
   goodClaude,
   issue,
   initVerifiers,
@@ -278,6 +268,7 @@ const COMMANDS = memoize((): Command[] => [
   addDir,
   advisor,
   agents,
+  ...(forkCmd ? [forkCmd] : []),
   branch,
   btw,
   chrome,
@@ -296,7 +287,6 @@ const COMMANDS = memoize((): Command[] => [
   effort,
   exit,
   fast,
-  files,
   focus,
   heapDump,
   help,
@@ -308,7 +298,6 @@ const COMMANDS = memoize((): Command[] => [
   mcp,
   memory,
   mobile,
-  mode,
   toggleMemory,
   model,
   remoteEnv,
@@ -342,7 +331,6 @@ const COMMANDS = memoize((): Command[] => [
   usage,
   usageReport,
   ...(webCmd ? [webCmd] : []),
-  ...(forkCmd ? [forkCmd] : []),
   ...(proactive ? [proactive] : []),
   ...(briefCommand ? [briefCommand] : []),
   ...(bridge ? [bridge] : []),
@@ -354,7 +342,6 @@ const COMMANDS = memoize((): Command[] => [
   powerup,
   privacySettings,
   hooks,
-  stopHook,
   loops,
   exportCommand,
   sandboxToggle,
@@ -687,12 +674,28 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   terminalSetup,
   privacySettings,
   stats,
+  focus,
+  powerup,
+  passes,
+  extraUsage,
+  resetLimits,
+  resetLimitsNonInteractive,
+  ...(agentsPlatform ? [agentsPlatform] : []),
+  ...(remoteControlServerCommand ? [remoteControlServerCommand] : []),
+  rename,
+  btw,
+  context,
   clear, // Clear screen
   cost, // Show session cost (local cost tracking)
   compact,
-  files,
   summary,
   version,
+  stickers,
+  breakCache,
+  env,
+  toggleMemory,
+  ...(forceSnip ? [forceSnip] : []),
+  ...(recapCommand ? [recapCommand] : []),
 ])
 
 /**
@@ -709,12 +712,10 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
  */
 export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   compact, // Shrink context — useful mid-session from a phone
-  autocompactNonInteractive,
   clear, // Wipe transcript
   cost, // Show session cost
   contextNonInteractive,
   summary, // Summarize conversation
-  files, // List tracked files
   exitNonInteractive,
   extraUsageNonInteractive,
   renameNonInteractive,
@@ -725,7 +726,6 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   ...(recapCommand ? [recapCommand] : []),
   ...(peersCmd ? [peersCmd] : []),
   reloadPlugins,
-  mode,
 ])
 
 /**
@@ -767,13 +767,50 @@ export function isBridgeExecutableCommand(cmd: Command): boolean {
 }
 
 /**
- * Filter commands to only include those safe for remote mode.
+ * What a command needs from the session it runs in: its own `requires`, or the
+ * default for its type.
+ */
+function getCommandRequirements(cmd: Command) {
+  if (cmd.requires) {
+    return {
+      workspace: cmd.requires.workspace ?? false,
+      ink: cmd.requires.ink ?? false,
+    }
+  }
+  switch (cmd.type) {
+    case 'prompt':
+      return { workspace: false, ink: false }
+    case 'local':
+      return { workspace: true, ink: false }
+    case 'local-jsx':
+      return { workspace: true, ink: true }
+  }
+}
+
+/**
+ * Whether a command works from a thin client: it needs no local workspace, or
+ * it declares how to reach the remote session.
+ */
+function isThinClientCommand(cmd: Command): boolean {
+  return (
+    !getCommandRequirements(cmd).workspace ||
+    cmd.thinClientDispatch !== undefined
+  )
+}
+
+/**
+ * Filter commands for a REPL whose session runs elsewhere: skills that need no
+ * local workspace, plus REMOTE_SAFE_COMMANDS.
  * Used to pre-filter commands when rendering the REPL in --remote mode,
  * preventing local-only commands from being briefly available before
  * the CCR init message arrives.
  */
-export function filterCommandsForRemoteMode(commands: Command[]): Command[] {
-  return commands.filter(cmd => REMOTE_SAFE_COMMANDS.has(cmd))
+export function filterCommandsForThinClient(commands: Command[]): Command[] {
+  return commands.filter(
+    cmd =>
+      (cmd.type === 'prompt' && isThinClientCommand(cmd)) ||
+      REMOTE_SAFE_COMMANDS.has(cmd),
+  )
 }
 
 export function filterNonInteractiveCommands(commands: Command[]): Command[] {

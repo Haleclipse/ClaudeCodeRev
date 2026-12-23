@@ -16,6 +16,7 @@ const toggleMemory = {
       : false,
   isHidden: false,
   supportsNonInteractive: false,
+  thinClientDispatch: 'post-text',
   load: () => import('./toggle-memory.js'),
   userFacingName() {
     return 'toggle-memory'

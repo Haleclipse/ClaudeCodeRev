@@ -5,6 +5,7 @@ const stickers = {
   name: 'stickers',
   description: 'Order Claude Code stickers',
   supportsNonInteractive: false,
+  requires: {},
   load: () => import('./stickers.js'),
 } satisfies Command
 

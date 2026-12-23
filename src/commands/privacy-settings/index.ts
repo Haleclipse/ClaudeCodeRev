@@ -8,6 +8,7 @@ const privacySettings = {
   isEnabled: () => {
     return isConsumerSubscriber()
   },
+  requires: { ink: true },
   load: () => import('./privacy-settings.js'),
 } satisfies Command
 

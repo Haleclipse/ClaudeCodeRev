@@ -19,6 +19,7 @@ export const extraUsage = {
   name: 'extra-usage',
   description: 'Configure extra usage to keep working when limits are hit',
   isEnabled: () => isExtraUsageAllowed() && !getIsNonInteractiveSession(),
+  requires: { ink: true },
   load: () => import('./extra-usage.js'),
 } satisfies Command
 

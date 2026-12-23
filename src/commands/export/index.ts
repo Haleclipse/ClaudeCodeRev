@@ -5,6 +5,7 @@ const exportCommand = {
   name: 'export',
   description: 'Export the current conversation to a file or clipboard',
   argumentHint: '[filename]',
+  requires: { ink: true },
   load: () => import('./export.js'),
 } satisfies Command
 

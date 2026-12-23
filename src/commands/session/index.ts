@@ -10,6 +10,7 @@ const session = {
   get isHidden() {
     return !getIsRemoteMode()
   },
+  requires: { ink: true },
   load: () => import('./session.js'),
 } satisfies Command
 

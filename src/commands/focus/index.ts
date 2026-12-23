@@ -9,6 +9,7 @@ const focus = {
     'Toggle focus view (show only your prompt, a tool summary, and the final response)',
   isEnabled: isFullscreenEnvEnabled,
   immediate: true,
+  requires: { ink: true },
   load: () =>
     Promise.resolve({
       async call(onDone, context) {

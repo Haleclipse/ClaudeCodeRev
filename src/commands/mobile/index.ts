@@ -5,6 +5,7 @@ const mobile = {
   name: 'mobile',
   aliases: ['ios', 'android'],
   description: 'Show QR code to download the Claude mobile app',
+  requires: { ink: true },
   load: () => import('./mobile.js'),
 } satisfies Command
 

@@ -242,6 +242,7 @@ const teamOnboarding = {
   isEnabled: () => true,
   isHidden: false,
   progressMessage: 'scanning usage data',
+  requires: { workspace: true },
   userFacingName() {
     return 'team-onboarding'
   },

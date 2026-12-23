@@ -9,6 +9,7 @@ const copy = {
   name: 'copy',
   description:
     "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)",
+  requires: { ink: true },
   load: () => import('./copy.js'),
 } satisfies Command
 

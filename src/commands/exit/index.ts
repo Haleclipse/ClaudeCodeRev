@@ -6,6 +6,7 @@ const exit = {
   aliases: ['quit'],
   description: 'Exit the CLI',
   immediate: true,
+  requires: { ink: true },
   load: () => import('./exit.js'),
 } satisfies Command
 

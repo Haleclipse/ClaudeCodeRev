@@ -18,5 +18,6 @@ export default {
     const { eligible, hasCache } = checkCachedPassesEligibility()
     return !eligible || !hasCache
   },
+  requires: { ink: true },
   load: () => import('./passes.js'),
 } satisfies Command

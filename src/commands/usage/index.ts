@@ -5,5 +5,6 @@ export default {
   name: 'usage',
   description: 'Show plan usage limits',
   availability: ['claude-ai'],
+  requires: { ink: true },
   load: () => import('./usage.js'),
 } satisfies Command

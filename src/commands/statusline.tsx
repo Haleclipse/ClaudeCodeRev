@@ -17,6 +17,7 @@ const statusline = {
   source: 'builtin',
   disableNonInteractive: true,
   disableModelInvocation: true,
+  requires: { workspace: true },
   async getPromptForCommand(args): Promise<ContentBlockParam[]> {
     const prompt =
       args.trim() || 'Configure my statusLine from my shell PS1 configuration'
