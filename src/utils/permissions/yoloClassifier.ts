@@ -140,8 +140,9 @@ export type AutoModeRules = {
  * Parses the external permissions template into the settings.autoMode schema
  * shape. The external template wraps each section's defaults in
  * <user_*_to_replace> tags (user settings replace these defaults unless they
- * include "$defaults"), so the captured tag contents ARE the defaults. Bullet items are single-line in the
- * template; each line starting with `- ` becomes one array entry.
+ * include "$defaults"), so the captured tag contents ARE the defaults. Bullet
+ * items are single-line in the template; each line starting with `- ` becomes
+ * one array entry.
  * Used by `claude auto-mode defaults`. Always returns external defaults,
  * never the Anthropic-internal template.
  */
