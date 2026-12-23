@@ -39,7 +39,11 @@ import {
   tryAcquireSchedulerLock,
 } from './cronTasksLock.js'
 import { logForDebugging } from './debug.js'
-import { isProcessRunning } from './genericProcessUtils.js'
+import {
+  getCurrentProcessStartToken,
+  getProcessStartTokenSync,
+  isProcessRunning,
+} from './genericProcessUtils.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const loopFireModule = feature('LOOP_DYNAMIC')
@@ -198,6 +202,31 @@ export function createCronScheduler(
   let watcher: FSWatcher | null = null
   let stopped = false
   let isOwner = false
+  // Start time read for a creator PID, refreshed once a minute.
+  const startTokenByPid = new Map<
+    number,
+    { at: number; token: string | undefined }
+  >()
+
+  // Whether the process that created a task is gone: not running, or its PID
+  // now belongs to a process with a different start time.
+  function isCreatorProcessGone(
+    pid: number,
+    recorded: string | undefined,
+  ): boolean {
+    if (!isProcessRunning(pid)) {
+      startTokenByPid.delete(pid)
+      return true
+    }
+    if (recorded === undefined) return false
+    const now = Date.now()
+    let cached = startTokenByPid.get(pid)
+    if (!cached || now - cached.at >= 60_000) {
+      cached = { at: now, token: getProcessStartTokenSync(pid) }
+      startTokenByPid.set(pid, cached)
+    }
+    return cached.token !== undefined && cached.token !== recorded
+  }
 
   // Which file tasks this instance fires: tasks with no recorded session need
   // the lock; this session's tasks don't; another session's task is taken over
@@ -207,7 +236,8 @@ export function createCronScheduler(
     if (t.createdBySessionId === sessionId) return true
     return (
       isOwner &&
-      (t.createdByPid === undefined || !isProcessRunning(t.createdByPid))
+      (t.createdByPid === undefined ||
+        isCreatorProcessGone(t.createdByPid, t.createdByProcStart))
     )
   }
 
@@ -243,6 +273,7 @@ export function createCronScheduler(
         t.createdByPid !== process.pid
       ) {
         t.createdByPid = process.pid
+        t.createdByProcStart = getCurrentProcessStartToken()
         refreshed = true
       }
     }
@@ -515,6 +546,11 @@ export function createCronScheduler(
       awaitWriteFinish: { stabilityThreshold: FILE_STABILITY_MS },
       ignorePermissionErrors: true,
     })
+    watcher.on('error', e =>
+      logForDebugging(`[ScheduledTasks] watcher error: ${e}`, {
+        level: 'warn',
+      }),
+    )
     watcher.on('add', () => void load(false))
     watcher.on('change', () => void load(false))
     watcher.on('unlink', () => {

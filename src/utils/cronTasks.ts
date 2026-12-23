@@ -8,7 +8,7 @@
 //
 // File format:
 //   { "tasks": [{ id, cron, prompt, createdAt, recurring?, permanent?,
-//                 createdBySessionId?, createdByPid? }] }
+//                 createdBySessionId?, createdByPid?, createdByProcStart? }] }
 
 import { randomUUID } from 'crypto'
 import { readFileSync } from 'fs'
@@ -25,6 +25,7 @@ import { computeNextCronRun, parseCronExpression } from './cron.js'
 import { logForDebugging } from './debug.js'
 import { isFsInaccessible } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
+import { getCurrentProcessStartToken } from './genericProcessUtils.js'
 import { safeParseJSON } from './json.js'
 import { logError } from './log.js'
 import { jsonStringify } from './slowOperations.js'
@@ -65,11 +66,13 @@ export type CronTask = {
   createdBySessionId?: string
   /** Process id of the creating session. */
   createdByPid?: number
+  /** Start time of the creating process, to tell it from a reused PID. */
+  createdByProcStart?: string
   /**
    * Runtime-only flag. false → session-scoped (never written to disk).
    * File-backed tasks leave this undefined; writeCronTasks strips it so
    * the on-disk shape stays { id, cron, prompt, createdAt, lastFiredAt?, recurring?, permanent?,
-   * createdBySessionId?, createdByPid? }.
+   * createdBySessionId?, createdByPid?, createdByProcStart? }.
    */
   durable?: boolean
   /**
@@ -159,6 +162,9 @@ export async function readCronTasks(dir?: string): Promise<CronTask[]> {
       ...(typeof t.createdByPid === 'number' && {
         createdByPid: t.createdByPid,
       }),
+      ...(typeof t.createdByProcStart === 'string' && {
+        createdByProcStart: t.createdByProcStart,
+      }),
     })
   }
   return out
@@ -242,6 +248,7 @@ export async function addCronTask(
     ...task,
     createdBySessionId: getSessionId(),
     createdByPid: process.pid,
+    createdByProcStart: getCurrentProcessStartToken(),
   })
   await writeCronTasks(tasks)
   return id

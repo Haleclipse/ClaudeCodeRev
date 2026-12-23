@@ -107,6 +107,45 @@ export function getProcessCommand(pid: string | number): string | null {
 }
 
 /**
+ * Synchronous counterpart of getProcessStartTime().
+ * @param pid - The process ID
+ * @returns The start time string, or undefined if it cannot be read
+ */
+export function getProcessStartTokenSync(pid: number): string | undefined {
+  try {
+    const result = execSyncWithDefaults_DEPRECATED(
+      `LC_ALL=C TZ=UTC ps -o lstart= -p ${pid}`,
+      { timeout: 1000 },
+    )
+    return result ? result.trim() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Whether the process with this PID still has the recorded start time. A
+ * missing record, or a start time that cannot be read, counts as a match.
+ * @param pid - The process ID
+ * @param recorded - The start time recorded for the process
+ */
+export async function isSameProcessStart(
+  pid: number,
+  recorded: string | undefined,
+): Promise<boolean> {
+  if (recorded === undefined) return true
+  const current = await getProcessStartTime(pid)
+  return current === undefined || current === recorded
+}
+
+let currentProcessStartToken: string | undefined
+
+/** Start time of the current process, read on first use. */
+export function getCurrentProcessStartToken(): string | undefined {
+  return (currentProcessStartToken ??= getProcessStartTokenSync(process.pid))
+}
+
+/**
  * Gets the start time of a process as printed by `ps -o lstart=` (C locale,
  * UTC)
  * @param pid - The process ID

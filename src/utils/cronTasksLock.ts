@@ -3,7 +3,8 @@
 // When multiple Claude sessions run in the same project directory, only one
 // should drive the cron scheduler. The first session to acquire this lock
 // becomes the scheduler; others stay passive and periodically probe the lock.
-// If the owner dies (PID no longer running), a passive session takes over.
+// If the owner dies (PID no longer running, or reused), a passive session
+// takes over.
 //
 // Pattern mirrors computerUseLock.ts: O_EXCL atomic create, PID liveness
 // probe, stale-lock recovery, cleanup-on-exit.
@@ -15,7 +16,11 @@ import { getProjectRoot, getSessionId } from '../bootstrap/state.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getErrnoCode } from './errors.js'
-import { isProcessRunning } from './genericProcessUtils.js'
+import {
+  getCurrentProcessStartToken,
+  isProcessRunning,
+  isSameProcessStart,
+} from './genericProcessUtils.js'
 import { safeParseJSON } from './json.js'
 import { lazySchema } from './lazySchema.js'
 import { jsonStringify } from './slowOperations.js'
@@ -26,6 +31,7 @@ const schedulerLockSchema = lazySchema(() =>
   z.object({
     sessionId: z.string(),
     pid: z.number(),
+    procStart: z.string().optional(),
     acquiredAt: z.number(),
   }),
 )
@@ -103,8 +109,9 @@ function registerLockCleanup(opts?: SchedulerLockOptions): void {
  *
  * Uses O_EXCL ('wx') for atomic test-and-set. If the file exists:
  *   - Already ours → true (idempotent re-acquire)
- *   - Another live PID → false
- *   - Stale (PID dead / corrupt) → unlink and retry exclusive create once
+ *   - Another live owner → false
+ *   - Stale (PID dead or reused / corrupt) → unlink and retry exclusive create
+ *     once
  *
  * If two sessions race to recover a stale lock, only one create succeeds.
  */
@@ -113,12 +120,13 @@ export async function tryAcquireSchedulerLock(
 ): Promise<boolean> {
   const dir = opts?.dir
   // "sessionId" in the lock file is really just a stable owner key. REPL
-  // uses getSessionId(); daemon callers supply their own UUID. PID remains
-  // the liveness signal regardless.
+  // uses getSessionId(); daemon callers supply their own UUID. PID and process
+  // start time remain the liveness signal regardless.
   const sessionId = opts?.lockIdentity ?? getSessionId()
   const lock: SchedulerLock = {
     sessionId,
     pid: process.pid,
+    procStart: getCurrentProcessStartToken(),
     acquiredAt: Date.now(),
   }
 
@@ -146,7 +154,11 @@ export async function tryAcquireSchedulerLock(
 
   // Corrupt or unparseable — treat as stale.
   // Another live session — blocked.
-  if (existing && isProcessRunning(existing.pid)) {
+  if (
+    existing &&
+    isProcessRunning(existing.pid) &&
+    (await isSameProcessStart(existing.pid, existing.procStart))
+  ) {
     if (lastBlockedBy !== existing.sessionId) {
       lastBlockedBy = existing.sessionId
       logForDebugging(
