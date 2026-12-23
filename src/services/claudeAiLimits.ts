@@ -589,8 +589,10 @@ export function extractQuotaStatusFromError(error: APIError): void {
     // For errors, always set status to rejected even if headers are not present.
     newLimits.status = 'rejected'
 
+    // Not already known to be rejected, or running on overage until now
+    const isNewRejection = priorStatus !== 'rejected' || priorIsUsingOverage
     if (
-      (priorStatus !== 'rejected' || priorIsUsingOverage) &&
+      isNewRejection &&
       !(
         priorStatus === 'allowed' &&
         !priorIsUsingOverage &&
