@@ -2,8 +2,8 @@ import type { ReactNode } from 'react'
 import React, { useContext } from 'react'
 import Text from '../../ink/components/Text.js'
 import type { Color, Styles } from '../../ink/styles.js'
-import { getTheme, type Theme } from '../../utils/theme.js'
-import { useTheme } from './ThemeProvider.js'
+import type { Theme } from '../../utils/theme.js'
+import { useResolvedTheme } from './ThemeProvider.js'
 
 /** True while the subtree is hovered: dimColor text renders in its normal
  *  color instead of the inactive gray. Crosses Box boundaries (Ink's style
@@ -99,8 +99,7 @@ export default function ThemedText({
   wrap = 'wrap',
   children,
 }: Props): React.ReactNode {
-  const [themeName] = useTheme()
-  const theme = getTheme(themeName)
+  const theme = useResolvedTheme()
   const hovered = useContext(TextHoverColorContext)
 
   // Resolve theme keys to raw colors. Hover lifts the dim instead of forcing

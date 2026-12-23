@@ -5,14 +5,28 @@ import React, {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import useStdin from '../../ink/hooks/use-stdin.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import {
+  type CustomTheme,
+  getCustomThemeSlug,
+  loadUserThemes,
+  pluginThemeStore,
+  watchCustomThemesDir,
+} from '../../utils/customThemes.js'
+import {
   getSystemThemeName,
   type SystemTheme,
 } from '../../utils/systemTheme.js'
-import type { ThemeName, ThemeSetting } from '../../utils/theme.js'
+import {
+  applyThemeOverrides,
+  getTheme,
+  type Theme,
+  type ThemeName,
+  type ThemeSetting,
+} from '../../utils/theme.js'
 
 type ThemeContextValue = {
   /** The saved user preference. May be 'auto'. */
@@ -23,6 +37,15 @@ type ThemeContextValue = {
   cancelPreview: () => void
   /** The resolved theme to render with. Never 'auto'. */
   currentTheme: ThemeName
+  /** Colors of `currentTheme` with custom theme overrides applied. */
+  resolvedTheme: Theme
+  /** User themes followed by plugin themes. */
+  customThemes: CustomTheme[]
+  /** The custom theme in effect, if the setting selects one. */
+  activeCustomTheme: CustomTheme | undefined
+  reloadCustomThemes: () => void
+  /** Colors to render instead of the active custom theme's (editor preview). */
+  setPreviewOverrides: (overrides: Partial<Theme> | null) => void
 }
 
 // Non-'auto' default so useTheme() works without a provider (tests, tooling).
@@ -35,6 +58,11 @@ const ThemeContext = createContext<ThemeContextValue>({
   savePreview: () => {},
   cancelPreview: () => {},
   currentTheme: DEFAULT_THEME,
+  resolvedTheme: getTheme(DEFAULT_THEME),
+  customThemes: [],
+  activeCustomTheme: undefined,
+  reloadCustomThemes: () => {},
+  setPreviewOverrides: () => {},
 })
 
 type Props = {
@@ -60,6 +88,17 @@ export function ThemeProvider({
     initialState ?? defaultInitialTheme,
   )
   const [previewTheme, setPreviewTheme] = useState<ThemeSetting | null>(null)
+  const [previewOverrides, setPreviewOverrides] =
+    useState<Partial<Theme> | null>(null)
+  const [userThemes, setUserThemes] = useState(() => loadUserThemes())
+  const pluginThemes = useSyncExternalStore(
+    pluginThemeStore.subscribe,
+    pluginThemeStore.getState,
+  )
+  const customThemes = useMemo(
+    () => [...userThemes, ...pluginThemes],
+    [userThemes, pluginThemes],
+  )
 
   // Track terminal theme for 'auto' resolution. Seeds from $COLORFGBG (or
   // 'dark' if unset); the OSC 11 watcher corrects it on first poll.
@@ -69,6 +108,10 @@ export function ThemeProvider({
 
   // The setting currently in effect (preview wins while picker is open)
   const activeSetting = previewTheme ?? themeSetting
+
+  const reloadCustomThemes = () => setUserThemes(loadUserThemes())
+
+  useEffect(() => watchCustomThemesDir(reloadCustomThemes), [])
 
   const { internal_querier } = useStdin()
 
@@ -93,8 +136,25 @@ export function ThemeProvider({
     }
   }, [activeSetting, internal_querier])
 
-  const currentTheme: ThemeName =
-    activeSetting === 'auto' ? systemTheme : activeSetting
+  const customSlug = getCustomThemeSlug(activeSetting)
+  const activeCustomTheme = customSlug
+    ? customThemes.find(theme => theme.slug === customSlug)
+    : undefined
+  const currentTheme: ThemeName = activeCustomTheme
+    ? activeCustomTheme.base
+    : activeSetting === 'auto'
+      ? systemTheme
+      : customSlug
+        ? 'dark'
+        : (activeSetting as ThemeName)
+  const resolvedTheme = useMemo(
+    () =>
+      applyThemeOverrides(
+        getTheme(currentTheme),
+        previewOverrides ?? activeCustomTheme?.overrides,
+      ),
+    [currentTheme, previewOverrides, activeCustomTheme],
+  )
 
   const value = useMemo<ThemeContextValue>(
     () => ({
@@ -129,8 +189,21 @@ export function ThemeProvider({
         }
       },
       currentTheme,
+      resolvedTheme,
+      customThemes,
+      activeCustomTheme,
+      reloadCustomThemes,
+      setPreviewOverrides,
     }),
-    [themeSetting, previewTheme, currentTheme, onThemeSave],
+    [
+      themeSetting,
+      previewTheme,
+      currentTheme,
+      onThemeSave,
+      resolvedTheme,
+      customThemes,
+      activeCustomTheme,
+    ],
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
@@ -157,4 +230,24 @@ export function usePreviewTheme() {
   const { setPreviewTheme, savePreview, cancelPreview } =
     useContext(ThemeContext)
   return { setPreviewTheme, savePreview, cancelPreview }
+}
+
+/** The colors to render with, custom theme overrides included. */
+export function useResolvedTheme(): Theme {
+  return useContext(ThemeContext).resolvedTheme
+}
+
+export function useCustomThemes() {
+  const {
+    customThemes,
+    activeCustomTheme,
+    reloadCustomThemes,
+    setPreviewOverrides,
+  } = useContext(ThemeContext)
+  return {
+    customThemes,
+    activeCustomTheme,
+    reloadCustomThemes,
+    setPreviewOverrides,
+  }
 }

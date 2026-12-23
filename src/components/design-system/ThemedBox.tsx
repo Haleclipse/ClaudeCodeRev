@@ -7,8 +7,8 @@ import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import type { PasteEvent } from '../../ink/events/paste-event.js'
 import type { WheelEvent } from '../../ink/events/wheel-event.js'
 import type { Color, Styles } from '../../ink/styles.js'
-import { getTheme, type Theme } from '../../utils/theme.js'
-import { useTheme } from './ThemeProvider.js'
+import type { Theme } from '../../utils/theme.js'
+import { useResolvedTheme } from './ThemeProvider.js'
 
 // Color props that accept theme keys
 type ThemedColorProps = {
@@ -89,8 +89,7 @@ function ThemedBox({
   ref,
   ...rest
 }: PropsWithChildren<Props>): React.ReactNode {
-  const [themeName] = useTheme()
-  const theme = getTheme(themeName)
+  const theme = useResolvedTheme()
 
   // Resolve theme keys to raw colors
   const resolvedBorderColor = resolveColor(borderColor, theme)

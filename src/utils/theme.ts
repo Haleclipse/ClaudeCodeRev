@@ -104,9 +104,10 @@ export const THEME_SETTINGS = ['auto', ...THEME_NAMES] as const
 
 /**
  * A theme preference as stored in user config. `'auto'` follows the system
- * dark/light mode and is resolved to a ThemeName at runtime.
+ * dark/light mode and is resolved to a ThemeName at runtime; `custom:<slug>`
+ * selects a user or plugin theme layered over one of the built-in themes.
  */
-export type ThemeSetting = (typeof THEME_SETTINGS)[number]
+export type ThemeSetting = (typeof THEME_SETTINGS)[number] | `custom:${string}`
 
 /**
  * Light theme using explicit RGB values to avoid inconsistencies
@@ -595,6 +596,13 @@ const darkDaltonizedTheme: Theme = {
   rainbow_violet_shimmer: 'rgb(230,180,210)',
 }
 
+export function isThemeName(value: unknown): value is ThemeName {
+  return (
+    typeof value === 'string' &&
+    (THEME_NAMES as readonly string[]).includes(value)
+  )
+}
+
 export function getTheme(themeName: ThemeName): Theme {
   switch (themeName) {
     case 'light':
@@ -610,6 +618,53 @@ export function getTheme(themeName: ThemeName): Theme {
     default:
       return darkTheme
   }
+}
+
+/** Color names accepted in the `ansi:<name>` form. */
+const ANSI_COLOR_NAMES = new Set([
+  'black',
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'white',
+  'blackBright',
+  'redBright',
+  'greenBright',
+  'yellowBright',
+  'blueBright',
+  'magentaBright',
+  'cyanBright',
+  'whiteBright',
+])
+
+/** Whether a string is a color value: rgb(), #hex, ansi256() or ansi:name. */
+export function isValidColor(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  if (/^rgb\(\s?\d{1,3},\s?\d{1,3},\s?\d{1,3}\s?\)$/.test(value)) {
+    return true
+  }
+  if (/^#[0-9a-fA-F]{6}$/.test(value) || /^#[0-9a-fA-F]{3}$/.test(value)) {
+    return true
+  }
+  if (/^ansi256\(\d{1,3}\)$/.test(value)) return true
+  if (value.startsWith('ansi:')) return ANSI_COLOR_NAMES.has(value.slice(5))
+  return false
+}
+
+/** Layers valid color overrides of existing keys on top of a theme. */
+export function applyThemeOverrides(
+  theme: Theme,
+  overrides: Partial<Theme> | undefined,
+): Theme {
+  if (!overrides) return theme
+  const result: Record<string, string> = { ...theme }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (Object.hasOwn(theme, key) && isValidColor(value)) result[key] = value
+  }
+  return result as Theme
 }
 
 // Create a chalk instance with 256-color level for Apple Terminal

@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Text, useTheme } from '../../ink.js'
-import { getTheme, type Theme } from '../../utils/theme.js'
+import { Text, useResolvedTheme } from '../../ink.js'
+import type { Theme } from '../../utils/theme.js'
 import { interpolateColor, parseRGB, toRGBColor } from './utils.js'
 
 type Props = {
@@ -16,8 +16,7 @@ export function FlashingChar({
   messageColor,
   shimmerColor,
 }: Props): React.ReactNode {
-  const [themeName] = useTheme()
-  const theme = getTheme(themeName)
+  const theme = useResolvedTheme()
 
   const baseColorStr = theme[messageColor]
   const shimmerColorStr = theme[shimmerColor]

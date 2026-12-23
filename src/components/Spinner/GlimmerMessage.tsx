@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { stringWidth } from '../../ink/stringWidth.js'
-import { Text, useTheme } from '../../ink.js'
+import { Text, useResolvedTheme } from '../../ink.js'
 import { getGraphemeSegmenter } from '../../utils/intl.js'
-import { getTheme, type Theme } from '../../utils/theme.js'
+import type { Theme } from '../../utils/theme.js'
 import type { SpinnerMode } from './types.js'
 import { interpolateColor, parseRGB, toRGBColor } from './utils.js'
 
@@ -27,8 +27,7 @@ export function GlimmerMessage({
   shimmerColor,
   stalledIntensity = 0,
 }: Props): React.ReactNode {
-  const [themeName] = useTheme()
-  const theme = getTheme(themeName)
+  const theme = useResolvedTheme()
 
   // This component re-renders at 20fps (glimmerIndex changes every 50ms) but
   // message is stable within a turn. Precompute grapheme segmentation + widths

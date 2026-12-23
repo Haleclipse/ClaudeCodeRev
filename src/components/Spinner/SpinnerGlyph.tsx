@@ -1,6 +1,6 @@
 import * as React from 'react'
-import { Box, Text, useTheme } from '../../ink.js'
-import { getTheme, type Theme } from '../../utils/theme.js'
+import { Box, Text, useResolvedTheme } from '../../ink.js'
+import type { Theme } from '../../utils/theme.js'
 import {
   getDefaultCharacters,
   interpolateColor,
@@ -34,8 +34,7 @@ export function SpinnerGlyph({
   reducedMotion = false,
   time = 0,
 }: Props): React.ReactNode {
-  const [themeName] = useTheme()
-  const theme = getTheme(themeName)
+  const theme = useResolvedTheme()
 
   // Reduced motion: slowly flashing orange dot
   if (reducedMotion) {

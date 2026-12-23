@@ -1,10 +1,12 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
+import { useState } from 'react'
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import {
   Box,
   Text,
+  useCustomThemes,
   usePreviewTheme,
   useTheme,
   useThemeSetting,
@@ -13,6 +15,11 @@ import { useRegisterKeybindingContext } from '../keybindings/KeybindingContext.j
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
+import {
+  type CustomTheme,
+  getCustomThemeSlug,
+  toCustomThemeSetting,
+} from '../utils/customThemes.js'
 import { gracefulShutdown } from '../utils/gracefulShutdown.js'
 import { updateSettingsForSource } from '../utils/settings/settings.js'
 import type { ThemeSetting } from '../utils/theme.js'
@@ -36,7 +43,11 @@ export type ThemePickerProps = {
   skipExitHandling?: boolean
   /** Called when the user cancels (presses Escape). If skipExitHandling is true and this is provided, it will be called instead of just saving the preview. */
   onCancel?: () => void
+  /** Offers creating (no argument) and editing custom themes. */
+  onCustomTheme?: (theme?: CustomTheme) => void
 }
+
+const NEW_CUSTOM_THEME = '__new_custom_theme__'
 
 export function ThemePicker({
   onThemeSelect,
@@ -46,6 +57,7 @@ export function ThemePicker({
   hideEscToCancel = false,
   skipExitHandling = false,
   onCancel: onCancelProp,
+  onCustomTheme,
 }: ThemePickerProps): React.ReactNode {
   const [theme] = useTheme()
   const themeSetting = useThemeSetting()
@@ -88,7 +100,34 @@ export function ThemePicker({
     skipExitHandling ? () => {} : undefined,
   )
 
-  const themeOptions: { label: string; value: ThemeSetting }[] = [
+  const { customThemes } = useCustomThemes()
+  const [focusedSetting, setFocusedSetting] = useState<
+    ThemeSetting | typeof NEW_CUSTOM_THEME
+  >(themeSetting)
+  const focusedSlug = getCustomThemeSlug(focusedSetting)
+  const focusedTheme = focusedSlug
+    ? customThemes.find(t => t.slug === focusedSlug)
+    : undefined
+  const editShortcut = useShortcutDisplay(
+    'theme:editCustom',
+    'ThemePicker',
+    'ctrl+e',
+  )
+  useKeybinding(
+    'theme:editCustom',
+    () => {
+      if (focusedTheme && onCustomTheme) {
+        savePreview()
+        onCustomTheme(focusedTheme)
+      }
+    },
+    { context: 'ThemePicker' },
+  )
+
+  const themeOptions: {
+    label: string
+    value: ThemeSetting | typeof NEW_CUSTOM_THEME
+  }[] = [
     ...(feature('AUTO_THEME')
       ? [{ label: 'Auto (match terminal)', value: 'auto' as const }]
       : []),
@@ -110,6 +149,16 @@ export function ThemePicker({
       label: 'Light mode (ANSI colors only)',
       value: 'light-ansi',
     },
+    ...customThemes.map(t => ({
+      label:
+        t.source === 'user'
+          ? `${t.name} (custom)`
+          : `${t.name} (from ${t.source.plugin})`,
+      value: toCustomThemeSetting(t.slug),
+    })),
+    ...(onCustomTheme
+      ? [{ label: 'New custom theme…', value: NEW_CUSTOM_THEME }]
+      : []),
   ]
 
   const content = (
@@ -131,9 +180,16 @@ export function ThemePicker({
         <Select
           options={themeOptions}
           onFocus={setting => {
-            setPreviewTheme(setting as ThemeSetting)
+            setFocusedSetting(setting as ThemeSetting)
+            if (setting === NEW_CUSTOM_THEME) cancelPreview()
+            else setPreviewTheme(setting as ThemeSetting)
           }}
           onChange={(setting: string) => {
+            if (setting === NEW_CUSTOM_THEME) {
+              cancelPreview()
+              onCustomTheme?.(undefined)
+              return
+            }
             savePreview()
             onThemeSelect(setting as ThemeSetting)
           }}
@@ -148,7 +204,7 @@ export function ThemePicker({
                   await gracefulShutdown(0)
                 }
           }
-          visibleOptionCount={themeOptions.length}
+          visibleOptionCount={Math.min(themeOptions.length, 12)}
           defaultValue={themeSetting}
           defaultFocusValue={themeSetting}
         />
@@ -207,6 +263,12 @@ export function ThemePicker({
                 ) : (
                   <Byline>
                     <KeyboardShortcutHint chord="enter" action="select" />
+                    {focusedTheme && onCustomTheme && (
+                      <KeyboardShortcutHint
+                        chord={editShortcut}
+                        action="edit"
+                      />
+                    )}
                     <KeyboardShortcutHint chord="escape" action="cancel" />
                   </Byline>
                 )}

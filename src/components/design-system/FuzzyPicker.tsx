@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { WheelEvent } from '../../ink/events/wheel-event.js'
 import { clamp } from '../../ink/layout/geometry.js'
 import { Box, Text, useTerminalFocus } from '../../ink.js'
 import { SearchBox } from '../SearchBox.js'
 import { Byline } from './Byline.js'
+import { EmptyState } from './EmptyState.js'
 import { KeyboardShortcutHint } from './KeyboardShortcutHint.js'
 import { ListItem } from './ListItem.js'
 import { Pane } from './Pane.js'
@@ -24,7 +26,11 @@ type Props<T> = {
   items: readonly T[]
   getKey: (item: T) => string
   /** Keep to one line — preview handles overflow. */
-  renderItem: (item: T, isFocused: boolean) => React.ReactNode
+  renderItem: (
+    item: T,
+    isFocused: boolean,
+    isMarked: boolean,
+  ) => React.ReactNode
   renderPreview?: (item: T) => React.ReactNode
   /** 'right' keeps hints stable (no bounce), but needs width. */
   previewPosition?: 'bottom' | 'right'
@@ -38,6 +44,11 @@ type Props<T> = {
   onQueryChange: (query: string) => void
   /** Enter key. Primary action. */
   onSelect: (item: T) => void
+  /**
+   * Makes Tab (or a click, once something is marked) toggle a mark on items;
+   * Enter then accepts all marked items.
+   */
+  onSelectMany?: (items: T[]) => void
   /**
    * Tab key. If provided, Tab no longer aliases Enter — it gets its own
    * handler and hint. Shift+Tab falls through to this if onShiftTab is unset.
@@ -59,6 +70,7 @@ type Props<T> = {
    */
   matchLabel?: string
   selectAction?: string
+  cancelAction?: string
   extraHints?: React.ReactNode
 }
 
@@ -81,6 +93,7 @@ export function FuzzyPicker<T>({
   direction = 'down',
   onQueryChange,
   onSelect,
+  onSelectMany,
   onTab,
   onShiftTab,
   onFocus,
@@ -88,33 +101,86 @@ export function FuzzyPicker<T>({
   emptyMessage = 'No results',
   matchLabel,
   selectAction = 'select',
+  cancelAction = 'cancel',
   extraHints,
 }: Props<T>): React.ReactNode {
+  'use no memo'
   const isTerminalFocused = useTerminalFocus()
   const { rows, columns } = useTerminalSize()
-  const [focusedIndex, setFocusedIndex] = useState(0)
+  // The focused item and the first visible one move independently: the wheel
+  // scrolls the window without moving focus.
+  const [cursor, setCursor] = useState({ focus: 0, window: 0 })
+  const { focus: focusedIndex, window: windowStart } = cursor
+  const [hovered, setHovered] = useState<T | undefined>(undefined)
+  const [marked, setMarked] = useState(new Map<string, T>())
+  const multiSelect = onSelectMany !== undefined
+  const hasStatusLine = Boolean(matchLabel) || multiSelect
 
   // Cap visibleCount so the picker never exceeds the terminal height. When it
   // overflows, each re-render (arrow key, ctrl+p) mis-positions the cursor-up
   // by the overflow amount and a previously-drawn line flashes blank.
   const visibleCount = Math.max(
     MIN_VISIBLE,
-    Math.min(requestedVisible, rows - CHROME_ROWS - (matchLabel ? 1 : 0)),
+    Math.min(requestedVisible, rows - CHROME_ROWS - (hasStatusLine ? 1 : 0)),
   )
 
   // Full hint row with onTab+onShiftTab is ~100 chars and wraps inconsistently
   // below that. Compact mode drops shift+tab and shortens labels.
   const compact = columns < 120
+  const maxWindow = Math.max(0, items.length - visibleCount)
 
-  const step = (delta: 1 | -1) => {
-    setFocusedIndex(i => clamp(i + delta, 0, items.length - 1))
+  const step = (delta: number) => {
+    setHovered(undefined)
+    setCursor(({ focus, window }) => {
+      const next = clamp(focus + delta, 0, items.length - 1)
+      return {
+        focus: next,
+        window:
+          next < window
+            ? next
+            : next >= window + visibleCount
+              ? next - visibleCount + 1
+              : window,
+      }
+    })
   }
 
-  // onKeyDown fires after useSearchInput's useInput, so onExit must be a
-  // no-op — return/downArrow are handled by handleKeyDown below. onCancel
-  // still covers escape/ctrl+c/ctrl+d. Backspace-on-empty is disabled so
-  // a held backspace doesn't eject the user from the dialog.
-  const { query, cursorOffset } = useSearchInput({
+  const toggleMark = (item: T | undefined) => {
+    if (item === undefined) return
+    const key = getKey(item)
+    setMarked(previous => {
+      const next = new Map(previous)
+      if (next.has(key)) next.delete(key)
+      else next.set(key, item)
+      return next
+    })
+  }
+
+  const scrollWindow = (delta: number) => {
+    setCursor(previous => ({
+      ...previous,
+      window: clamp(previous.window + delta, 0, maxWindow),
+    }))
+  }
+
+  const handleWheel = (e: WheelEvent) => {
+    if (e.deltaY === 0) return
+    const down = e.deltaY > 0
+    if (direction === 'up') scrollWindow(down ? -1 : 1)
+    else scrollWindow(down ? 1 : -1)
+    e.stopImmediatePropagation()
+  }
+
+  // Keys reach useSearchInput only through handleKeyDown below, so onExit is a
+  // no-op — return/downArrow are handled there. onCancel still covers
+  // escape/ctrl+c/ctrl+d. Backspace-on-empty is disabled so a held backspace
+  // doesn't eject the user from the dialog.
+  const {
+    query,
+    cursorOffset,
+    handleKeyDown: handleSearchKeyDown,
+    handlePaste,
+  } = useSearchInput({
     isActive: true,
     onExit: () => {},
     onCancel,
@@ -135,9 +201,20 @@ export function FuzzyPicker<T>({
       step(direction === 'up' ? -1 : 1)
       return
     }
+    if (e.key === 'pageup' || e.key === 'pagedown') {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const pages = e.key === 'pagedown' ? 1 : -1
+      step((direction === 'up' ? -pages : pages) * visibleCount)
+      return
+    }
     if (e.key === 'return') {
       e.preventDefault()
       e.stopImmediatePropagation()
+      if (multiSelect && marked.size > 0) {
+        onSelectMany([...marked.values()])
+        return
+      }
       const selected = items[focusedIndex]
       if (selected) onSelect(selected)
       return
@@ -146,41 +223,67 @@ export function FuzzyPicker<T>({
       e.preventDefault()
       e.stopImmediatePropagation()
       const selected = items[focusedIndex]
-      if (!selected) return
+      if (multiSelect) {
+        toggleMark(selected)
+        step(e.shift ? -1 : 1)
+        return
+      }
       const tabAction = e.shift ? (onShiftTab ?? onTab) : onTab
       if (tabAction) {
-        tabAction.handler(selected)
-      } else {
+        tabAction.handler(selected!)
+      } else if (selected) {
         onSelect(selected)
       }
+      return
     }
+    handleSearchKeyDown(e)
   }
 
   useEffect(() => {
     onQueryChange(query)
-    setFocusedIndex(0)
+    setCursor({ focus: 0, window: 0 })
+    setHovered(undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
 
   useEffect(() => {
-    setFocusedIndex(i => clamp(i, 0, items.length - 1))
-  }, [items.length])
+    setCursor(previous => ({
+      focus: clamp(previous.focus, 0, items.length - 1),
+      window: clamp(previous.window, 0, maxWindow),
+    }))
+    setHovered(undefined)
+  }, [items.length, maxWindow])
 
+  // A hovered item takes over the preview until the pointer leaves.
   const focused = items[focusedIndex]
+  const previewItem = hovered ?? focused
   useEffect(() => {
-    onFocus?.(focused)
+    onFocus?.(previewItem)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focused])
+  }, [previewItem])
 
-  const windowStart = clamp(
-    focusedIndex - visibleCount + 1,
-    0,
-    items.length - visibleCount,
-  )
   const visible = items.slice(windowStart, windowStart + visibleCount)
+
+  const handleItemClick = (item: T) => {
+    if (multiSelect && marked.size > 0) toggleMark(item)
+    else onSelect(item)
+  }
 
   const emptyText =
     typeof emptyMessage === 'function' ? emptyMessage(query) : emptyMessage
+
+  const statusLine = hasStatusLine ? (
+    <Text dimColor>
+      {matchLabel}
+      {matchLabel && marked.size > 0 ? ' · ' : null}
+      {marked.size > 0 ? (
+        <Text>
+          <Text color="success">{marked.size}</Text> selected
+        </Text>
+      ) : null}
+      {!matchLabel && marked.size === 0 ? ' ' : null}
+    </Text>
+  ) : null
 
   const searchBox = (
     <SearchBox
@@ -203,13 +306,16 @@ export function FuzzyPicker<T>({
       getKey={getKey}
       renderItem={renderItem}
       emptyText={emptyText}
+      marked={marked}
+      onItemClick={handleItemClick}
+      onItemHover={setHovered}
     />
   )
 
   const preview =
-    renderPreview && focused ? (
+    renderPreview && previewItem ? (
       <Box flexDirection="column" flexGrow={1}>
-        {renderPreview(focused)}
+        {renderPreview(previewItem)}
       </Box>
     ) : null
 
@@ -221,21 +327,18 @@ export function FuzzyPicker<T>({
       <Box
         flexDirection="row"
         gap={2}
-        height={visibleCount + (matchLabel ? 1 : 0)}
+        height={visibleCount + (statusLine ? 1 : 0)}
       >
         <Box flexDirection="column" flexShrink={0}>
           {listBlock}
-          {matchLabel && <Text dimColor>{matchLabel}</Text>}
+          {statusLine}
         </Box>
         {preview ?? <Box flexGrow={1} />}
       </Box>
     ) : (
-      // Box (not fragment) so the outer gap={1} doesn't insert a blank line
-      // between list/matchLabel/preview — that read as extra space above the
-      // prompt in direction='up'.
       <Box flexDirection="column">
         {listBlock}
-        {matchLabel && <Text dimColor>{matchLabel}</Text>}
+        {statusLine}
         {preview}
       </Box>
     )
@@ -245,10 +348,11 @@ export function FuzzyPicker<T>({
     <Pane color="permission">
       <Box
         flexDirection="column"
-        gap={1}
         tabIndex={0}
         autoFocus
         onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+        onWheel={handleWheel}
       >
         <Text bold color="permission">
           {title}
@@ -264,18 +368,31 @@ export function FuzzyPicker<T>({
             />
             <KeyboardShortcutHint
               chord="enter"
-              action={compact ? firstWord(selectAction) : selectAction}
+              action={
+                multiSelect && marked.size > 0
+                  ? `accept ${marked.size}`
+                  : compact
+                    ? firstWord(selectAction)
+                    : selectAction
+              }
             />
-            {onTab && (
-              <KeyboardShortcutHint chord="tab" action={onTab.action} />
+            {multiSelect ? (
+              <KeyboardShortcutHint chord="tab" action="mark" />
+            ) : (
+              <>
+                {onTab && (
+                  <KeyboardShortcutHint chord="tab" action={onTab.action} />
+                )}
+                {onShiftTab && !compact && (
+                  <KeyboardShortcutHint
+                    chord="shift+tab"
+                    action={onShiftTab.action}
+                    format={{ keyCase: 'lower' }}
+                  />
+                )}
+              </>
             )}
-            {onShiftTab && !compact && (
-              <KeyboardShortcutHint
-                chord="shift+tab"
-                action={onShiftTab.action}
-              />
-            )}
-            <KeyboardShortcutHint chord="escape" action="cancel" />
+            <KeyboardShortcutHint chord="escape" action={cancelAction} />
             {extraHints}
           </Byline>
         </Text>
@@ -293,6 +410,9 @@ type ListProps<T> = Pick<
   total: number
   focusedIndex: number
   emptyText: string
+  marked: ReadonlyMap<string, T>
+  onItemClick: (item: T) => void
+  onItemHover: (item: T | undefined) => void
 }
 
 function List<T>({
@@ -305,30 +425,38 @@ function List<T>({
   getKey,
   renderItem,
   emptyText,
+  marked,
+  onItemClick,
+  onItemHover,
 }: ListProps<T>): React.ReactNode {
   if (visible.length === 0) {
     return (
       <Box height={visibleCount} flexShrink={0}>
-        <Text dimColor>{emptyText}</Text>
+        <EmptyState>{emptyText}</EmptyState>
       </Box>
     )
   }
 
   const rows = visible.map((item, i) => {
+    const key = getKey(item)
     const actualIndex = windowStart + i
     const isFocused = actualIndex === focusedIndex
+    const isMarked = marked.has(key)
     const atLowEdge = i === 0 && windowStart > 0
     const atHighEdge =
       i === visible.length - 1 && windowStart + visibleCount! < total
     return (
       <ListItem
-        key={getKey(item)}
+        key={key}
         isFocused={isFocused}
+        isSelected={isMarked}
         showScrollUp={direction === 'up' ? atHighEdge : atLowEdge}
         showScrollDown={direction === 'up' ? atLowEdge : atHighEdge}
         styled={false}
+        onClick={() => onItemClick(item)}
+        onHoverChange={isHovered => isHovered && onItemHover(item)}
       >
-        {renderItem(item, isFocused)}
+        {renderItem(item, isFocused, isMarked)}
       </ListItem>
     )
   })
@@ -338,6 +466,7 @@ function List<T>({
       height={visibleCount}
       flexShrink={0}
       flexDirection={direction === 'up' ? 'column-reverse' : 'column'}
+      onMouseLeave={() => onItemHover(undefined)}
     >
       {rows}
     </Box>
