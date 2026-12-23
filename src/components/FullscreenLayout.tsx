@@ -30,6 +30,7 @@ import type { Message } from '../types/message.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import { plural } from '../utils/stringUtils.js'
+import { Badge } from './design-system/Badge.js'
 import { Divider } from './design-system/Divider.js'
 import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
@@ -588,18 +589,18 @@ function NewMessagesPill({
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
       >
-        <Text
-          backgroundColor={
+        <Badge
+          color={
             hover ? 'userMessageBackgroundHover' : 'userMessageBackground'
           }
-          dimColor
+          textColor="text"
+          padded
         >
-          {' '}
           {count > 0
             ? `${count} new ${plural(count, 'message')}`
             : 'Jump to bottom'}{' '}
-          ({scrollBottomShortcut}) {figures.arrowDown}{' '}
-        </Text>
+          ({scrollBottomShortcut}) {figures.arrowDown}
+        </Badge>
       </Box>
     </Box>
   )

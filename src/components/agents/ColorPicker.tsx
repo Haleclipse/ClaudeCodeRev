@@ -8,6 +8,7 @@ import {
   type AgentColorName,
 } from '../../tools/AgentTool/agentColorManager.js'
 import { capitalize } from '../../utils/stringUtils.js'
+import { Badge } from '../design-system/Badge.js'
 
 type ColorOption = AgentColorName | 'automatic'
 
@@ -69,12 +70,7 @@ export function ColorPicker({
                 <Text bold={isSelected}>Automatic color</Text>
               ) : (
                 <Box gap={1}>
-                  <Text
-                    backgroundColor={AGENT_COLOR_TO_THEME_COLOR[option]}
-                    color="inverseText"
-                  >
-                    {' '}
-                  </Text>
+                  <Badge color={AGENT_COLOR_TO_THEME_COLOR[option]}>{' '}</Badge>
                   <Text bold={isSelected}>{capitalize(option)}</Text>
                 </Box>
               )}
@@ -91,14 +87,9 @@ export function ColorPicker({
             @{agentName}{' '}
           </Text>
         ) : (
-          <Text
-            backgroundColor={AGENT_COLOR_TO_THEME_COLOR[selectedValue]}
-            color="inverseText"
-            bold
-          >
-            {' '}
-            @{agentName}{' '}
-          </Text>
+          <Badge color={AGENT_COLOR_TO_THEME_COLOR[selectedValue]} bold padded>
+            @{agentName}
+          </Badge>
         )}
       </Box>
     </Box>

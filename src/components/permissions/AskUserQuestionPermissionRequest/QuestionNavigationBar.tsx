@@ -5,6 +5,7 @@ import { stringWidth } from '../../../ink/stringWidth.js'
 import { Box, Text } from '../../../ink.js'
 import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { truncateToWidth } from '../../../utils/format.js'
+import { Badge } from '../../design-system/Badge.js'
 
 type Props = {
   questions: Question[]
@@ -110,30 +111,24 @@ export function QuestionNavigationBar({
 
         return (
           <Box key={q?.question || `question-${index}`}>
-            {isSelected ? (
-              <Text backgroundColor="permission" color="inverseText">
-                {' '}
-                {checkbox} {displayText}{' '}
-              </Text>
-            ) : (
-              <Text>
-                {' '}
-                {checkbox} {displayText}{' '}
-              </Text>
-            )}
+            <Badge color={isSelected ? 'permission' : undefined} padded>
+              {checkbox} {displayText}
+            </Badge>
           </Box>
         )
       })}
       {!hideSubmitTab && (
         <Box key="submit">
-          {currentQuestionIndex === questions.length ? (
-            <Text backgroundColor="permission" color="inverseText">
-              {' '}
-              {figures.tick} Submit{' '}
-            </Text>
-          ) : (
-            <Text> {figures.tick} Submit </Text>
-          )}
+          <Badge
+            color={
+              currentQuestionIndex === questions.length
+                ? 'permission'
+                : undefined
+            }
+            padded
+          >
+            {figures.tick} Submit
+          </Badge>
         </Box>
       )}
       {!hideArrows && (

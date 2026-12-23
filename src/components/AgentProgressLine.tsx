@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Box, Text } from '../ink.js'
 import { formatNumber } from '../utils/format.js'
 import type { Theme } from '../utils/theme.js'
+import { Badge } from './design-system/Badge.js'
 import { TreeRow } from './design-system/Tree.js'
 
 type Props = {
@@ -63,22 +64,13 @@ export function AgentProgressLine({
             </>
           ) : (
             <>
-              <Text
-                bold
-                backgroundColor={color}
-                color={color ? 'inverseText' : undefined}
-              >
+              <Badge color={color} bold>
                 {agentType}
-              </Text>
+              </Badge>
               {description && (
                 <>
                   {' ('}
-                  <Text
-                    backgroundColor={descriptionColor}
-                    color={descriptionColor ? 'inverseText' : undefined}
-                  >
-                    {description}
-                  </Text>
+                  <Badge color={descriptionColor}>{description}</Badge>
                   {')'}
                 </>
               )}

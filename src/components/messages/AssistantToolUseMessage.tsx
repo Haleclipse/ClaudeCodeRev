@@ -21,6 +21,7 @@ import { useIsClassifierChecking } from '../../utils/classifierApprovalsHook.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { logError } from '../../utils/log.js'
 import type { buildMessageLookups } from '../../utils/messages.js'
+import { Badge } from '../design-system/Badge.js'
 import { MessageResponse } from '../MessageResponse.js'
 import { useSelectedMessageBg } from '../messageActions.js'
 import { SentryErrorBoundary } from '../SentryErrorBoundary.js'
@@ -235,16 +236,13 @@ export function AssistantToolUseMessage({
               />
             ))}
           <Box flexShrink={0}>
-            <Text
+            <Badge
+              color={userFacingToolNameBackgroundColor}
               bold
               wrap="truncate-end"
-              backgroundColor={userFacingToolNameBackgroundColor}
-              color={
-                userFacingToolNameBackgroundColor ? 'inverseText' : undefined
-              }
             >
               {userFacingToolName}
-            </Text>
+            </Badge>
           </Box>
           {renderedToolUseMessage !== '' && (
             <Box flexWrap="nowrap">

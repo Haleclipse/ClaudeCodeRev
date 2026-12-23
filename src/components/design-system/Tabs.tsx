@@ -18,6 +18,7 @@ import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { Theme } from '../../utils/theme.js'
+import { Badge } from './Badge.js'
 
 type TabsProps = {
   children: Array<React.ReactElement<TabProps>>
@@ -313,15 +314,16 @@ function TabHeader({
   const hasColorCursor = color && isCurrent && headerFocused
   return (
     <Box ref={cursorRef}>
-      <Text
-        backgroundColor={hasColorCursor ? color : undefined}
-        color={hasColorCursor ? 'inverseText' : undefined}
-        inverse={isCurrent && !hasColorCursor}
-        bold={isCurrent}
-      >
-        {' '}
-        {title}{' '}
-      </Text>
+      {hasColorCursor ? (
+        <Badge color={color} bold padded>
+          {title}
+        </Badge>
+      ) : (
+        <Text inverse={isCurrent} bold={isCurrent}>
+          {' '}
+          {title}{' '}
+        </Text>
+      )}
     </Box>
   )
 }

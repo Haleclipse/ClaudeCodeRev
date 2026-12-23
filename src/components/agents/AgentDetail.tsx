@@ -12,6 +12,7 @@ import {
   isBuiltInAgent,
 } from '../../tools/AgentTool/loadAgentsDir.js'
 import { getAgentModelDisplay } from '../../utils/model/agent.js'
+import { Badge } from '../design-system/Badge.js'
 import { Markdown } from '../Markdown.js'
 import { getActualRelativeAgentFilePath } from './agentFileUtils.js'
 
@@ -99,10 +100,9 @@ export function AgentDetail({ agent, tools, onBack }: Props): React.ReactNode {
         <Box>
           <Text>
             <Text bold>Color</Text>:{' '}
-            <Text backgroundColor={backgroundColor} color="inverseText">
-              {' '}
-              {agent.agentType}{' '}
-            </Text>
+            <Badge color={backgroundColor} padded>
+              {agent.agentType}
+            </Badge>
           </Text>
         </Box>
       )}

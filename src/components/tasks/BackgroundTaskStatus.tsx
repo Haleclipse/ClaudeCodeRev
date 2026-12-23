@@ -24,6 +24,7 @@ import {
 } from '../../tools/AgentTool/agentColorManager.js'
 import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
 import type { Theme } from '../../utils/theme.js'
+import { Badge } from '../design-system/Badge.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { shouldHideTasksFooter } from './taskStatusUtils.js'
 
@@ -231,9 +232,9 @@ function AgentPill({
   let label: React.ReactNode
   if (highlighted) {
     label = color ? (
-      <Text backgroundColor={color} color="inverseText" bold={isViewed}>
+      <Badge color={color} bold={isViewed}>
         @{name}
-      </Text>
+      </Badge>
     ) : (
       <Text color="background" inverse bold={isViewed}>
         @{name}
