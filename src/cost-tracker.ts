@@ -30,6 +30,7 @@ import {
 } from './bootstrap/state.js'
 import type { QuerySource } from './constants/querySource.js'
 import type { ModelUsage } from './entrypoints/agentSdkTypes.js'
+import type { EffortLevel } from './entrypoints/sdk/runtimeTypes.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -321,6 +322,7 @@ export function addToTotalSessionCost(
   usage: Usage,
   model: string,
   querySource?: QuerySource,
+  effort?: EffortLevel,
 ): number {
   const modelUsage = addToTotalModelUsage(cost, usage, model)
   addToTotalCostState(cost, modelUsage, model)
@@ -330,6 +332,7 @@ export function addToTotalSessionCost(
     model,
     ...(isFastModeEnabled() && usage.speed === 'fast' && { speed: 'fast' }),
     ...(querySourceCategory && { query_source: querySourceCategory }),
+    ...(effort && { effort }),
   }
 
   getCostCounter()?.add(cost, attrs)

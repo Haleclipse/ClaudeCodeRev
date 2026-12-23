@@ -12,7 +12,6 @@ import {
   findCommand,
   getCommand,
   getCommandName,
-  hasCommand,
   type PromptCommand,
 } from 'src/commands.js'
 import { NO_CONTENT_MESSAGE } from 'src/constants/messages.js'
@@ -33,6 +32,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
 } from '../../services/analytics/index.js'
+import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.js'
 import { getDumpPromptsPath } from '../../services/api/dumpPrompts.js'
 import { buildPostCompactMessages } from '../../services/compact/compact.js'
 import { resetMicrocompactState } from '../../services/compact/microCompact.js'
@@ -444,16 +444,19 @@ export async function processSlashCommand(
     }
   }
 
-  const { commandName, args: parsedArgs, isMcp } = parsed
+  const { commandName, args: parsedArgs } = parsed
+  const { isMcp } = parsed
 
+  const isBuiltIn = builtInCommandNames().has(commandName)
   const sanitizedCommandName = isMcp
     ? 'mcp'
-    : !builtInCommandNames().has(commandName)
-      ? 'custom'
-      : commandName
+    : isBuiltIn
+      ? commandName
+      : 'custom'
+  const command = findCommand(commandName, context.options.commands)
 
   // Check if it's a real command before processing
-  if (!hasCommand(commandName, context.options.commands)) {
+  if (!command) {
     // Check if this looks like a command name vs a file path or other input
     // Also check if it's an actual file path that exists
     let isFilePath = false
@@ -549,6 +552,32 @@ export async function processSlashCommand(
       shouldQuery: true,
     }
   }
+
+  // Known commands emit their own user prompt event for OTLP, including the
+  // ones handled locally that never reach the model
+  const commandSource = isMcp
+    ? 'mcp'
+    : isBuiltIn ||
+        (command.type === 'prompt' &&
+          (command.source === 'bundled' || command.source === 'builtin'))
+      ? 'builtin'
+      : 'custom'
+  const promptText =
+    command.isSensitive && parsedArgs.trim()
+      ? `/${commandName} ***`
+      : inputString
+  const promptId = randomUUID()
+  setPromptId(promptId)
+  void logOTelEvent('user_prompt', {
+    prompt_length: String(promptText.length),
+    prompt: redactIfDisabled(promptText),
+    'prompt.id': promptId,
+    command_name:
+      commandSource === 'builtin' || isToolDetailsLoggingEnabled()
+        ? commandName
+        : commandSource,
+    command_source: commandSource,
+  })
 
   // Track slash command usage for feature discovery
 

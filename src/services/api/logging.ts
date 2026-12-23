@@ -239,6 +239,7 @@ export function logAPIError({
   llmSpan,
   fastMode,
   previousRequestId,
+  effort,
 }: {
   error: unknown
   model: string
@@ -259,6 +260,7 @@ export function logAPIError({
   llmSpan?: Span
   fastMode?: boolean
   previousRequestId?: string | null
+  effort?: EffortLevel
 }): void {
   const gateway = detectGateway({
     headers:
@@ -352,6 +354,7 @@ export function logAPIError({
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
     ...(querySource && { query_source: querySource }),
+    ...(effort && { effort }),
   })
 
   if (attempt > 1) {
@@ -363,6 +366,7 @@ export function logAPIError({
       total_retry_duration_ms: String(durationMsIncludingRetries),
       speed: fastMode ? 'fast' : 'normal',
       ...(querySource && { query_source: querySource }),
+      ...(effort && { effort }),
     })
   }
 
@@ -596,6 +600,7 @@ export function logAPISuccessAndDuration({
   fastMode,
   previousRequestId,
   betas,
+  effort,
 }: {
   model: string
   preNormalizedModel: string
@@ -632,6 +637,7 @@ export function logAPISuccessAndDuration({
   /** Request ID from the previous API call in this session */
   previousRequestId?: string | null
   betas?: string[]
+  effort?: EffortLevel
 }): void {
   const gateway = detectGateway({
     headers,
@@ -722,6 +728,7 @@ export function logAPISuccessAndDuration({
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
     query_source: querySource,
+    ...(effort && { effort }),
   })
   if (newMessages) {
     logRawApiResponseBody(newMessages, {

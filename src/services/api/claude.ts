@@ -70,7 +70,10 @@ import {
   getSonnet1mExpTreatmentEnabled,
   has1mContext,
 } from '../../utils/context.js'
-import { resolveAppliedEffort } from '../../utils/effort.js'
+import {
+  convertEffortValueToLevel,
+  resolveAppliedEffort,
+} from '../../utils/effort.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { errorMessage } from '../../utils/errors.js'
 import { computeFingerprintFromMessages } from '../../utils/fingerprint.js'
@@ -1460,6 +1463,11 @@ async function* queryModel(
   }
 
   const effort = resolveAppliedEffort(options.model, options.effortValue)
+  // Effort level reported on cost / token metrics and API events
+  const effortLevel =
+    modelSupportsEffort(options.model) && effort !== undefined
+      ? convertEffortValueToLevel(effort)
+      : undefined
 
   if (
     feature('PROMPT_CACHE_BREAK_DETECTION') &&
@@ -2410,6 +2418,7 @@ async function* queryModel(
               usage,
               options.model,
               options.querySource,
+              effortLevel,
             )
 
             const refusalMessage = getErrorMessageIfRefusal(
@@ -3005,6 +3014,7 @@ async function* queryModel(
           llmSpan,
           fastMode: isFastModeRequest,
           previousRequestId,
+          effort: effortLevel,
         })
 
         if (error instanceof APIUserAbortError) {
@@ -3061,6 +3071,7 @@ async function* queryModel(
         llmSpan,
         fastMode: isFastModeRequest,
         previousRequestId,
+        effort: effortLevel,
       })
 
       // Don't yield an assistant error message for user aborts
@@ -3099,6 +3110,7 @@ async function* queryModel(
         fallbackUsage,
         options.model,
         options.querySource,
+        effortLevel,
       )
     }
   }
@@ -3159,6 +3171,7 @@ async function* queryModel(
       fastMode: isFastModeRequest,
       previousRequestId,
       betas: lastRequestBetas,
+      effort: effortLevel,
     })
   })
 
