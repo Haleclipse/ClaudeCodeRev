@@ -349,8 +349,8 @@ export async function fetchSession(
 
   if (response.status !== 200) {
     // Extract error message from response if available
-    const errorData = response.data as { error?: { message?: string } }
-    const apiMessage = errorData?.error?.message
+    const apiMessage = (response.data as { error?: { message?: string } })?.error
+      ?.message
 
     if (response.status === 404) {
       throw new Error(`Session not found: ${sessionId}`)
@@ -416,19 +416,21 @@ export async function sendEventToRemoteSession(
     const url = `${getOauthConfig().BASE_API_URL}/v1/code/sessions/${sessionId}/events`
     const headers = getOAuthHeaders(accessToken)
 
-    const userEvent = {
-      uuid: opts?.uuid ?? randomUUID(),
-      session_id: sessionId,
-      type: 'user',
-      parent_tool_use_id: null,
-      message: {
-        role: 'user',
-        content: messageContent,
-      },
-    }
-
     const requestBody = {
-      events: [{ payload: userEvent }],
+      events: [
+        {
+          payload: {
+            uuid: opts?.uuid ?? randomUUID(),
+            session_id: sessionId,
+            type: 'user',
+            parent_tool_use_id: null,
+            message: {
+              role: 'user',
+              content: messageContent,
+            },
+          },
+        },
+      ],
     }
 
     logForDebugging(
