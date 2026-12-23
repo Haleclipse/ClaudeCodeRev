@@ -201,7 +201,8 @@ export class DaemonWorker {
       })
       return
     }
-    if (code !== 0 || uptime < HEALTHY_UPTIME_MS) {
+    const crashed = code !== 0 || uptime < HEALTHY_UPTIME_MS
+    if (crashed) {
       this.consecutiveCrashes++
       const delay = crashBackoffMs(this.consecutiveCrashes)
       this.logger.write(

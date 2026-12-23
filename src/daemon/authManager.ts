@@ -89,7 +89,8 @@ export function createAuthManager(
   }
 
   async function readTokens() {
-    const tokens = await (await loadAuth()).getClaudeAIOAuthTokensAsync()
+    const auth = await loadAuth()
+    const tokens = await auth.getClaudeAIOAuthTokensAsync()
     if (tokens?.accessToken && tokens.accessToken !== snapshot?.accessToken) {
       snapshot = {
         accessToken: tokens.accessToken,
@@ -111,7 +112,7 @@ export function createAuthManager(
       refreshTimer = null
     }
     log('auth: no token found, will re-check keychain every 30s')
-    recheckTimer = setInterval(function () {
+    const recheck = function () {
       loadAuth()
         .then(async auth => {
           auth.clearOAuthTokenCache()
@@ -131,7 +132,8 @@ export function createAuthManager(
           }
         })
         .catch(error => log(`auth: keychain re-check error: ${error}`))
-    }, KEYCHAIN_RECHECK_MS)
+    }
+    recheckTimer = setInterval(recheck, KEYCHAIN_RECHECK_MS)
     recheckTimer.unref()
   }
 
@@ -193,7 +195,8 @@ export function createAuthManager(
     }
     log('auth: handling 401')
     const auth = await loadAuth()
-    if (await auth.handleOAuth401Error(failedToken)) {
+    const recovered = await auth.handleOAuth401Error(failedToken)
+    if (recovered) {
       auth.clearOAuthTokenCache()
       await readTokens()
       log('auth: 401 recovery succeeded')

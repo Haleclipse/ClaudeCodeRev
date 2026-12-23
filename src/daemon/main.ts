@@ -239,7 +239,8 @@ export async function daemonMain(args: string[]): Promise<void> {
     case 'start':
     case 'stop':
     case 'restart': {
-      if (!(await isServiceInstalled())) {
+      const installed = await isServiceInstalled()
+      if (!installed) {
         writeError(
           'service not installed — run `claude daemon install` first',
         )
@@ -247,9 +248,9 @@ export async function daemonMain(args: string[]): Promise<void> {
       }
       if (sub !== 'stop' && (await isServiceExecutableMissing())) {
         writeOut('service binary missing — regenerating service file')
-        const installed = await installService({ jsonPath, logPath })
-        if (!installed.ok) {
-          writeError(`regenerate failed: ${installed.error}`)
+        const regenerated = await installService({ jsonPath, logPath })
+        if (!regenerated.ok) {
+          writeError(`regenerate failed: ${regenerated.error}`)
           process.exit(1)
         }
         writeOut(sub === 'start' ? 'started' : 'restarted')
@@ -364,7 +365,8 @@ export async function tailLog(logPath: string): Promise<void> {
   })
   while (!stopped) {
     // Start over when the log was rotated
-    if ((await handle.stat()).size < offset) offset = 0
+    const size = (await handle.stat()).size
+    if (size < offset) offset = 0
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset)
     if (bytesRead > 0) {
       process.stdout.write(buffer.subarray(0, bytesRead))
