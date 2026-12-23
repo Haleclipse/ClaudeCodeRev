@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { EmptyState } from '../../components/design-system/EmptyState.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { StatusRow } from '../../components/design-system/StatusRow.js'
 import { SearchBox } from '../../components/SearchBox.js'
 import { useSearchInput } from '../../hooks/useSearchInput.js'
@@ -38,6 +39,7 @@ import {
   loadMarketplacesWithGracefulDegradation,
 } from '../../utils/plugins/marketplaceHelpers.js'
 import { loadKnownMarketplacesConfig } from '../../utils/plugins/marketplaceManager.js'
+import { installMissingDependenciesForPlugin } from '../../utils/plugins/missingDependencies.js'
 import { OFFICIAL_MARKETPLACE_NAME } from '../../utils/plugins/officialMarketplace.js'
 import { installPluginFromMarketplace } from '../../utils/plugins/pluginInstallationHelpers.js'
 import { isPluginBlockedByPolicy } from '../../utils/plugins/pluginPolicy.js'
@@ -287,9 +289,19 @@ export function DiscoverPlugins({
             // Project/local-scope installs don't block — user may want to
             // promote to user scope so it's available everywhere (gh-29997).
             if (isPluginGloballyInstalled(foundPlugin.pluginId)) {
-              setError(
-                `Plugin '${foundPlugin.pluginId}' is already installed. Use '/plugin' to manage existing plugins.`,
+              const backfill = await installMissingDependenciesForPlugin(
+                foundPlugin.pluginId,
               )
+              if (backfill === null) {
+                setError(
+                  `Plugin '${foundPlugin.pluginId}' is already installed. Use '/plugin' to manage existing plugins.`,
+                )
+              } else {
+                setResult(
+                  `Plugin "${foundPlugin.pluginId}" is already installed${backfill.suffix}`,
+                )
+                await onInstallComplete?.()
+              }
             } else {
               setSelectedPlugin(foundPlugin)
               setViewState('plugin-details')
@@ -305,7 +317,7 @@ export function DiscoverPlugins({
       }
     }
     void loadAllPlugins()
-  }, [setError, targetPlugin])
+  }, [setError, setResult, onInstallComplete, targetPlugin])
 
   // Install selected plugins
   const installSelectedPlugins = async () => {
@@ -679,7 +691,7 @@ export function DiscoverPlugins({
 
         {installError && (
           <Box marginBottom={1}>
-            <Text color="error">Error: {installError}</Text>
+            <ErrorText error={installError} />
           </Box>
         )}
 
@@ -789,7 +801,7 @@ export function DiscoverPlugins({
       {/* No search results */}
       {filteredPlugins.length === 0 && searchQuery && (
         <Box marginBottom={1}>
-          <Text dimColor>No plugins match &quot;{searchQuery}&quot;</Text>
+          <EmptyState>No plugins match &quot;{searchQuery}&quot;</EmptyState>
         </Box>
       )}
 
