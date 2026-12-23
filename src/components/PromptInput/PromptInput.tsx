@@ -213,6 +213,7 @@ import {
   remapSelectedIndex,
   useCoordinatorTaskCount,
 } from '../CoordinatorAgentStatus.js'
+import { Badge } from '../design-system/Badge.js'
 import { Divider } from '../design-system/Divider.js'
 import { getEffortNotificationText } from '../EffortIndicator.js'
 import { getFastIconString } from '../FastIcon.js'
@@ -3283,10 +3284,9 @@ function PromptInput({
                 {'─'.repeat(
                   Math.max(0, columns - stringWidth(swarmBanner.text) - 4),
                 )}
-                <Text backgroundColor={swarmBanner.bgColor} color="inverseText">
-                  {' '}
-                  {swarmBanner.text}{' '}
-                </Text>
+                <Badge color={swarmBanner.bgColor} padded>
+                  {swarmBanner.text}
+                </Badge>
                 {'──'}
               </>
             ) : (
