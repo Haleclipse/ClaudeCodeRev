@@ -46,12 +46,9 @@ export async function setPrSubscription(
     logForDebugging(`[bridge] ${action}-pr request failed: ${errorMessage(err)}`)
     return false
   }
-  if (
-    !(
-      (response.status >= 200 && response.status < 300) ||
-      response.status === 409
-    )
-  ) {
+  const ok =
+    (response.status >= 200 && response.status < 300) || response.status === 409
+  if (!ok) {
     const detail = extractErrorDetail(response.data)
     logForDebugging(
       `[bridge] ${action}-pr failed ${response.status}${detail ? `: ${detail}` : ''}`,
