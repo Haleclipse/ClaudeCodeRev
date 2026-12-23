@@ -1,6 +1,7 @@
 import figures from 'figures'
 import React from 'react'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
+import { RoundedBox } from '../../components/design-system/RoundedBox.js'
 import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
@@ -17,7 +18,7 @@ export function WarningsStep({ warnings, onContinue }: WarningsStepProps) {
 
   return (
     <>
-      <Box flexDirection="column" borderStyle="round" paddingX={1}>
+      <RoundedBox>
         <Box flexDirection="column" marginBottom={1}>
           <Text bold>{figures.warning} Setup Warnings</Text>
           <Text dimColor>
@@ -60,7 +61,7 @@ export function WarningsStep({ warnings, onContinue }: WarningsStepProps) {
             <Text color="claude">{GITHUB_ACTION_SETUP_DOCS_URL}</Text>
           </Text>
         </Box>
-      </Box>
+      </RoundedBox>
     </>
   )
 }

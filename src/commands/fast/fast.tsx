@@ -6,9 +6,11 @@ import type {
 } from '../../commands.js'
 import { Byline } from '../../components/design-system/Byline.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { DocsLink } from '../../components/design-system/DocsLink.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { FastIcon, getFastIconString } from '../../components/FastIcon.js'
-import { Box, Link, Text } from '../../ink.js'
+import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -127,7 +129,7 @@ export function FastModePicker({
     >
       {unavailableReason ? (
         <Box marginLeft={2}>
-          <Text color="error">{unavailableReason}</Text>
+          <ErrorText error={unavailableReason} />
         </Box>
       ) : (
         <>
@@ -159,12 +161,7 @@ export function FastModePicker({
           )}
         </>
       )}
-      <Text dimColor>
-        Learn more:{' '}
-        <Link url="https://code.claude.com/docs/en/fast-mode">
-          https://code.claude.com/docs/en/fast-mode
-        </Link>
-      </Text>
+      <DocsLink url="https://code.claude.com/docs/en/fast-mode" />
     </Dialog>
   )
 }

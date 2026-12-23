@@ -1,5 +1,6 @@
 import React from 'react'
 import { Heading } from '../../components/design-system/Heading.js'
+import { RoundedBox } from '../../components/design-system/RoundedBox.js'
 import { Box, Text } from '../../ink.js'
 import type { Workflow } from './types.js'
 
@@ -41,7 +42,7 @@ export function CreatingStep({
 
   return (
     <>
-      <Box flexDirection="column" borderStyle="round" paddingX={1}>
+      <RoundedBox>
         <Box marginBottom={1}>
           <Heading subtitle="Create GitHub Actions workflow">Install GitHub App</Heading>
         </Box>
@@ -72,7 +73,7 @@ export function CreatingStep({
             </Box>
           )
         })}
-      </Box>
+      </RoundedBox>
     </>
   )
 }

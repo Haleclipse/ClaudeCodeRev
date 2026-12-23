@@ -1,5 +1,6 @@
 import React from 'react'
 import { Heading } from '../../components/design-system/Heading.js'
+import { RoundedBox } from '../../components/design-system/RoundedBox.js'
 import { GITHUB_ACTION_SETUP_DOCS_URL } from '../../constants/github-app.js'
 import { Box, Text } from '../../ink.js'
 
@@ -16,7 +17,7 @@ export function ErrorStep({
 }: ErrorStepProps) {
   return (
     <>
-      <Box flexDirection="column" borderStyle="round" paddingX={1}>
+      <RoundedBox>
         <Box marginBottom={1}>
           <Heading>Install GitHub App</Heading>
         </Box>
@@ -43,7 +44,7 @@ export function ErrorStep({
             <Text color="claude">{GITHUB_ACTION_SETUP_DOCS_URL}</Text>
           </Text>
         </Box>
-      </Box>
+      </RoundedBox>
       <Box marginLeft={3}>
         <Text dimColor>Press any key to exit</Text>
       </Box>

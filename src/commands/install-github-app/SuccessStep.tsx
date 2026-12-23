@@ -1,5 +1,6 @@
 import React from 'react'
 import { Heading } from '../../components/design-system/Heading.js'
+import { RoundedBox } from '../../components/design-system/RoundedBox.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
 import { Box, Text } from '../../ink.js'
 
@@ -18,7 +19,7 @@ export function SuccessStep({
 }: SuccessStepProps): React.ReactNode {
   return (
     <>
-      <Box flexDirection="column" borderStyle="round" paddingX={1}>
+      <RoundedBox>
         <Box marginBottom={1}>
           <Heading subtitle="Success">Install GitHub App</Heading>
         </Box>
@@ -64,7 +65,7 @@ export function SuccessStep({
             <Text>3. Merge the PR to enable Claude PR assistance</Text>
           </>
         )}
-      </Box>
+      </RoundedBox>
       <Box marginLeft={3}>
         <Text dimColor>Press any key to exit</Text>
       </Box>

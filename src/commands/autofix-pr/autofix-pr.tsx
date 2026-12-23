@@ -2,6 +2,7 @@ import figures from 'figures'
 import React, { useEffect, useRef, useState } from 'react'
 import { setPrSubscription } from '../../bridge/githubPrSubscription.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { ErrorText } from '../../components/design-system/ErrorText.js'
 import { KeyboardShortcutHint } from '../../components/design-system/KeyboardShortcutHint.js'
 import { LoadingState } from '../../components/design-system/LoadingState.js'
 import { getOauthConfig } from '../../constants/oauth.js'
@@ -275,7 +276,7 @@ function AutofixPr({
       <Box flexDirection="column" gap={1} marginBottom={1}>
         {error ? (
           <>
-            <Text color="error">{error}</Text>
+            <ErrorText error={error} />
             <Text dimColor>
               <KeyboardShortcutHint chord={['escape', 'enter']} action="close" />
             </Text>

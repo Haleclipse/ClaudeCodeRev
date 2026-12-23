@@ -8,6 +8,8 @@ import type {
 } from '../../commands.js'
 import { Select } from '../../components/CustomSelect/index.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { EmptyState } from '../../components/design-system/EmptyState.js'
+import { MoreLines } from '../../components/design-system/MoreLines.js'
 import {
   IdeAutoConnectDialog,
   IdeDisableAutoConnectDialog,
@@ -115,12 +117,12 @@ function IDEScreen({
     >
       <Box flexDirection="column">
         {availableIDEs.length === 0 && (
-          <Text dimColor>
+          <EmptyState>
             {isSupportedJetBrainsTerminal()
               ? 'No available IDEs detected. Please install the plugin and restart your IDE:\n' +
                 'https://docs.claude.com/s/claude-code-jetbrains'
               : 'No available IDEs detected. Make sure your IDE has the Claude Code extension or plugin installed and is running.'}
-          </Text>
+          </EmptyState>
         )}
 
         {availableIDEs.length !== 0 && (
@@ -170,7 +172,7 @@ function IDEScreen({
               ))}
               {unavailableIDEs.length > 4 && (
                 <Box paddingLeft={3}>
-                  <Text dimColor>…and {unavailableIDEs.length - 4} more</Text>
+                  <MoreLines count={unavailableIDEs.length - 4} unit="IDE" />
                 </Box>
               )}
             </Box>

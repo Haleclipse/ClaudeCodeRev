@@ -4,6 +4,7 @@ import {
   Select,
 } from '../../components/CustomSelect/select.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
+import { DocsLink } from '../../components/design-system/DocsLink.js'
 import { Box, Text } from '../../ink.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { isClaudeAISubscriber } from '../../utils/auth.js'
@@ -217,7 +218,7 @@ function ClaudeInChromeMenu({
             </Text>
           </>
         )}
-        <Text dimColor>Learn more: https://code.claude.com/docs/en/chrome</Text>
+        <DocsLink url="https://code.claude.com/docs/en/chrome" />
       </Box>
     </Dialog>
   )
