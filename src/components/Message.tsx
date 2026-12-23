@@ -208,13 +208,6 @@ function MessageImpl({
         // Logged at creation time in createMicrocompactBoundaryMessage
         return null
       }
-      if (message.subtype === 'read_divider') {
-        return (
-          <Box marginTop={1} width="100%">
-            <Divider title={message.content} color="inactive" />
-          </Box>
-        )
-      }
       if (feature('HISTORY_SNIP')) {
         /* eslint-disable @typescript-eslint/no-require-imports */
         const { isSnipBoundaryMessage } =
@@ -234,6 +227,13 @@ function MessageImpl({
           // message (above) is what shows when snips actually execute.
           return null
         }
+      }
+      if (message.subtype === 'read_divider') {
+        return (
+          <Box marginTop={1} width="100%">
+            <Divider title={message.content} color="inactive" />
+          </Box>
+        )
       }
       if (message.subtype === 'local_command') {
         return (
