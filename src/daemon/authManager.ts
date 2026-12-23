@@ -219,9 +219,10 @@ export function createAuthManager(
 
   function requestReauth() {
     if (pendingReauth) return pendingReauth
-    return (pendingReauth = reauthenticate().finally(() => {
+    pendingReauth = reauthenticate().finally(() => {
       pendingReauth = null
-    }))
+    })
+    return pendingReauth
   }
 
   async function reauthenticate() {

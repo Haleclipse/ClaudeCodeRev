@@ -32,20 +32,21 @@ function BackgroundServerStatus({
 }): React.ReactNode {
   const status = use(promise)
   const supervisor = status.supervisor
-  const workerCount = status.workersLive ?? status.workersRoster
-  const mode = status.serviceInstalled ? 'service-managed' : 'ephemeral'
+  const bgWorkerCount = status.workersLive ?? status.workersRoster
   return (
     <>
       {supervisor === null ? (
         <Tree.Node>Status: not running</Tree.Node>
       ) : (
         <Tree.Node>
-          Status: running · pid {supervisor.pid} · v{supervisor.version} · {workerCount} bg{' '}
-          {plural(workerCount, 'worker')}
+          Status: running · pid {supervisor.pid} · v{supervisor.version} · {bgWorkerCount} bg{' '}
+          {plural(bgWorkerCount, 'worker')}
           {status.controlReachable ? '' : ' · control.sock unreachable'}
         </Tree.Node>
       )}
-      <Tree.Node>Mode: {mode}</Tree.Node>
+      <Tree.Node>
+        Mode: {status.serviceInstalled ? 'service-managed' : 'ephemeral'}
+      </Tree.Node>
       {supervisor !== null && supervisor.version !== MACRO.VERSION ? (
         <Tree.Node color="warning">
           Server version v{supervisor.version} differs from this CLI (v

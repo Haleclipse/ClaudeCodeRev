@@ -12,9 +12,6 @@ import {
   rosterSchema,
 } from './protocol.js'
 
-/** Updates run one after another on this chain. */
-let writeChain: Promise<unknown> = Promise.resolve()
-
 function emptyRoster(): Roster {
   return {
     proto: DAEMON_PROTOCOL_VERSION,
@@ -88,6 +85,9 @@ async function writeRoster(roster: Roster): Promise<void> {
   await mkdir(dirname(rosterPath), { recursive: true }).catch(() => {})
   await atomicWriteFile(rosterPath, jsonStringify(roster, null, 2))
 }
+
+/** Updates run one after another on this chain. */
+let writeChain: Promise<unknown> = Promise.resolve()
 
 /**
  * Apply `mutate` to the roster and write it back. A `mutate` that returns
