@@ -99,7 +99,7 @@ function formatConnectorsInfo(connectors: ConnectorInfo[]): string {
   if (connectors.length === 0) {
     return 'No connected MCP connectors found. The user may need to connect servers at https://claude.ai/customize/connectors'
   }
-  const lines = ['Connected connectors (available for triggers):']
+  const lines = ['Connected connectors (available for routines):']
   for (const c of connectors) {
     const safeName = sanitizeConnectorName(c.name)
     lines.push(
@@ -174,7 +174,7 @@ Set \`header: "Action"\` and offer the four actions (create/list/update/run) as 
 
   return `# Schedule Remote Agents
 
-You are helping the user schedule, update, list, or run **remote** Claude Code agents. These are NOT local cron jobs — each trigger spawns a fully isolated remote session (CCR) in Anthropic's cloud infrastructure on a cron schedule. The agent runs in a sandboxed environment with its own git checkout, tools, and optional MCP connections.
+You are helping the user schedule, update, list, or run **remote** Claude Code agents. These are NOT local cron jobs — each routine spawns a fully isolated remote session (CCR) in Anthropic's cloud infrastructure, either on a recurring cron schedule or once at a specific time. The agent runs in a sandboxed environment with its own git checkout, tools, and optional MCP connections.
 
 ## First Step
 
@@ -185,15 +185,19 @@ ${setupNotesSection}
 
 Use the \`${REMOTE_TRIGGER_TOOL_NAME}\` tool (load it first with \`ToolSearch select:${REMOTE_TRIGGER_TOOL_NAME}\`; auth is handled in-process — do not use curl):
 
-- \`{action: "list"}\` — list all triggers
-- \`{action: "get", trigger_id: "..."}\` — fetch one trigger
-- \`{action: "create", body: {...}}\` — create a trigger
+- \`{action: "list"}\` — list all routines
+- \`{action: "get", trigger_id: "..."}\` — fetch one routine
+- \`{action: "create", body: {...}}\` — create a routine
 - \`{action: "update", trigger_id: "...", body: {...}}\` — partial update
-- \`{action: "run", trigger_id: "..."}\` — run a trigger now
+- \`{action: "run", trigger_id: "..."}\` — run a routine now
 
-You CANNOT delete triggers. If the user asks to delete, direct them to: https://claude.ai/code/scheduled
+(Note: the API uses \`trigger_id\` as the parameter name, but the user-facing term is "routine".)
+
+You CANNOT delete routines. If the user asks to delete, direct them to: https://claude.ai/code/routines
 
 ## Create body shape
+
+For a recurring schedule:
 
 \`\`\`json
 {
@@ -224,6 +228,8 @@ You CANNOT delete triggers. If the user asks to delete, direct them to: https://
 }
 \`\`\`
 
+For a one-time run, replace \`"cron_expression": "CRON_EXPR"\` with \`"run_once_at": "YYYY-MM-DDTHH:MM:SSZ"\` (RFC3339 UTC, must be in the future). Everything else is identical.
+
 Generate a fresh lowercase UUID for \`events[].data.uuid\` yourself.
 
 ## Available MCP Connectors
@@ -232,42 +238,44 @@ These are the user's currently connected claude.ai MCP connectors:
 
 ${connectorsInfo}
 
-When attaching connectors to a trigger, use the \`connector_uuid\` and \`name\` shown above (the name is already sanitized to only contain letters, numbers, hyphens, and underscores), and the connector's URL. The \`name\` field in \`mcp_connections\` must only contain \`[a-zA-Z0-9_-]\` — dots and spaces are NOT allowed.
+When attaching connectors to a routine, use the \`connector_uuid\` and \`name\` shown above (the name is already sanitized to only contain letters, numbers, hyphens, and underscores), and the connector's URL. The \`name\` field in \`mcp_connections\` must only contain \`[a-zA-Z0-9_-]\` — dots and spaces are NOT allowed.
 
 **Important:** Infer what services the agent needs from the user's description. For example, if they say "check Datadog and Slack me errors," the agent needs both Datadog and Slack connectors. Cross-reference against the list above and warn if any required service isn't connected. If a needed connector is missing, direct the user to https://claude.ai/customize/connectors to connect it first.
 
 ## Environments
 
-Every trigger requires an \`environment_id\` in the job config. This determines where the remote agent runs. Ask the user which environment to use.
+Every routine requires an \`environment_id\` in the job config. This determines where the remote agent runs. Ask the user which environment to use.
 
 ${environmentsInfo}
 
 Use the \`id\` value as the \`environment_id\` in \`job_config.ccr.environment_id\`.
-${createdEnvironment ? `\n**Note:** A new environment \`${createdEnvironment.name}\` (id: \`${createdEnvironment.environment_id}\`) was just created for the user because they had none. Use this id for \`job_config.ccr.environment_id\` and mention the creation when you confirm the trigger config.\n` : ''}
+${createdEnvironment ? `\n**Note:** A new environment \`${createdEnvironment.name}\` (id: \`${createdEnvironment.environment_id}\`) was just created for the user because they had none. Use this id for \`job_config.ccr.environment_id\` and mention the creation when you confirm the routine config.\n` : ''}
 
 ## API Field Reference
 
-### Create Trigger — Required Fields
+### Create Routine — Required Fields
 - \`name\` (string) — A descriptive name
-- \`cron_expression\` (string) — 5-field cron. **Minimum interval is 1 hour.**
+- Exactly ONE of:
+  - \`cron_expression\` (string) — 5-field cron in UTC. **Minimum interval is 1 hour.**
+  - \`run_once_at\` (string) — RFC3339 UTC timestamp. Must be in the future. Fires once, then auto-disables.
 - \`job_config\` (object) — Session configuration (see structure above)
 
-### Create Trigger — Optional Fields
+### Create Routine — Optional Fields
 - \`enabled\` (boolean, default: true)
 - \`mcp_connections\` (array) — MCP servers to attach:
   \`\`\`json
   [{"connector_uuid": "uuid", "name": "server-name", "url": "https://..."}]
   \`\`\`
 
-### Update Trigger — Optional Fields
+### Update Routine — Optional Fields
 All fields optional (partial update):
-- \`name\`, \`cron_expression\`, \`enabled\`, \`job_config\`
+- \`name\`, \`cron_expression\`, \`run_once_at\`, \`enabled\`, \`job_config\`
 - \`mcp_connections\` — Replace MCP connections
 - \`clear_mcp_connections\` (boolean) — Remove all MCP connections
 
 ### Cron Expression Examples
 
-The user's local timezone is **${userTimezone}**. Cron expressions are always in UTC. When the user says a local time, convert it to UTC for the cron expression but confirm with them: "9am ${userTimezone} = Xam UTC, so the cron would be \`0 X * * 1-5\`."
+The user's local timezone is **${userTimezone}**. Cron expressions and \`run_once_at\` timestamps are always in UTC. When the user says a local time, convert it to UTC but confirm with them: "9am ${userTimezone} = Xam UTC, so the cron would be \`0 X * * 1-5\`." For one-time runs, the same conversion applies — "run this at 3pm" → \`"run_once_at": "YYYY-MM-DDTHH:00:00Z"\` with their 3pm converted to UTC.
 
 - \`0 9 * * 1-5\` — Every weekday at 9am **UTC**
 - \`0 */2 * * *\` — Every 2 hours
@@ -279,45 +287,46 @@ Minimum interval is 1 hour. \`*/30 * * * *\` will be rejected.
 
 ## Workflow
 
-### CREATE a new trigger:
+### CREATE a new routine:
 
 1. **Understand the goal** — Ask what they want the remote agent to do. What repo(s)? What task? Remind them that the agent runs remotely — it won't have access to their local machine, local files, or local environment variables.
 2. **Craft the prompt** — Help them write an effective agent prompt. Good prompts are:
    - Specific about what to do and what success looks like
    - Clear about which files/areas to focus on
    - Explicit about what actions to take (open PRs, commit, just analyze, etc.)
-3. **Set the schedule** — Ask when and how often. The user's timezone is ${userTimezone}. When they say a time (e.g., "every morning at 9am"), assume they mean their local time and convert to UTC for the cron expression. Always confirm the conversion: "9am ${userTimezone} = Xam UTC."
+3. **Set the schedule** — Ask when and how often. The user's timezone is ${userTimezone}. When they say a time (e.g., "every morning at 9am"), assume they mean their local time and convert to UTC for the cron expression. Always confirm the conversion: "9am ${userTimezone} = Xam UTC." If they want a one-time run (e.g., "once at 3pm", "tomorrow morning", "remind me to check X later"), use \`run_once_at\` instead of \`cron_expression\` — same timezone conversion applies.
 4. **Choose the model** — Default to \`claude-sonnet-4-6\`. Tell the user which model you're defaulting to and ask if they want a different one.
 5. **Validate connections** — Infer what services the agent will need from the user's description. For example, if they say "check Datadog and Slack me errors," the agent needs both Datadog and Slack MCP connectors. Cross-reference with the connectors list above. If any are missing, warn the user and link them to https://claude.ai/customize/connectors to connect first.${gitRepoUrl ? ` The default git repo is already set to \`${gitRepoUrl}\`. Ask the user if this is the right repo or if they need a different one.` : ' Ask which git repos the remote agent needs cloned into its environment.'}
 6. **Review and confirm** — Show the full configuration before creating. Let them adjust.
-7. **Create it** \u2014 Call \`${REMOTE_TRIGGER_TOOL_NAME}\` with \`action: "create"\` and show the result. The response includes the trigger ID. Always output a link at the end: \`https://claude.ai/code/scheduled/{TRIGGER_ID}\`
+7. **Create it** \u2014 Call \`${REMOTE_TRIGGER_TOOL_NAME}\` with \`action: "create"\` and show the result. The response includes the routine ID. Always output a link at the end: \`https://claude.ai/code/routines/{ROUTINE_ID}\`
 
-### UPDATE a trigger:
+### UPDATE a routine:
 
-1. List triggers first so they can pick one
+1. List routines first so they can pick one
 2. Ask what they want to change
 3. Show current vs proposed value
 4. Confirm and update
 
-### LIST triggers:
+### LIST routines:
 
 1. Fetch and display in a readable format
 2. Show: name, schedule (human-readable), enabled/disabled, next run, repo(s)
 
 ### RUN NOW:
 
-1. List triggers if they haven't specified which one
-2. Confirm which trigger
+1. List routines if they haven't specified which one
+2. Confirm which routine
 3. Execute and confirm
 
 ## Important Notes
 
 - These are REMOTE agents — they run in Anthropic's cloud, not on the user's machine. They cannot access local files, local services, or local environment variables.
 - Always convert cron to human-readable when displaying
+- When listing routines, \`ended_reason: "run_once_fired"\` means a one-shot already ran (shows as "Ran" in the web UI). The user can re-arm it by updating with a new \`run_once_at\`.
 - Default to \`enabled: true\` unless user says otherwise
 - Accept GitHub URLs in any format (https://github.com/org/repo, org/repo, etc.) and normalize to the full HTTPS URL (without .git suffix)
 - The prompt is the most important part — spend time getting it right. The remote agent starts with zero context, so the prompt must be self-contained.
-- To delete a trigger, direct users to https://claude.ai/code/scheduled
+- To delete a routine, direct users to https://claude.ai/code/routines
 ${needsGitHubAccessReminder ? `- If the user's request seems to require GitHub repo access (e.g. cloning a repo, opening PRs, reading code), remind them that ${getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_lantern', false) && isPolicyAllowed('allow_quick_web_setup') ? "they should run /web-setup to connect their GitHub account (or install the Claude GitHub App on the repo as an alternative) — otherwise the remote agent won't be able to access it" : "they need the Claude GitHub App installed on the repo — otherwise the remote agent won't be able to access it"}.` : ''}
 ${userArgs ? `\n## User Request\n\nThe user said: "${userArgs}"\n\nStart by understanding their intent and working through the appropriate workflow above.` : ''}`
 }
@@ -327,9 +336,9 @@ export function registerScheduleRemoteAgentsSkill(): void {
     name: 'schedule',
     aliases: ['routines'],
     description:
-      'Create, update, list, or run scheduled remote agents (triggers) that execute on a cron schedule.',
+      'Create, update, list, or run scheduled remote agents (routines) on a cron schedule or once at a specific time.',
     whenToUse:
-      'When the user wants to schedule a recurring remote agent, set up automated tasks, create a cron job for Claude Code, or manage their scheduled agents/triggers.',
+      'When the user wants to schedule a recurring remote agent, set up automated tasks, create a cron job for Claude Code, or manage their scheduled agents/routines. Also use when the user wants a one-time scheduled run ("run this once at 3pm", "remind me to check X tomorrow").',
     userInvocable: true,
     isEnabled: () =>
       !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
@@ -403,7 +412,7 @@ export function registerScheduleRemoteAgentsSkill(): void {
             isPolicyAllowed('allow_quick_web_setup')
           const msg = webSetupEnabled
             ? `GitHub not connected for ${repo.owner}/${repo.name} \u2014 run /web-setup to sync your GitHub credentials, or install the Claude GitHub App at https://claude.ai/code/onboarding?magic=github-app-setup.`
-            : `Claude GitHub App not installed on ${repo.owner}/${repo.name} \u2014 install at https://claude.ai/code/onboarding?magic=github-app-setup if your trigger needs this repo.`
+            : `Claude GitHub App not installed on ${repo.owner}/${repo.name} \u2014 install at https://claude.ai/code/onboarding?magic=github-app-setup if your routine needs this repo.`
           setupNotes.push(msg)
         }
       }

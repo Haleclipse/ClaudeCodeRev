@@ -46,7 +46,7 @@ const TRIGGERS_BETA = 'ccr-triggers-2026-01-30'
 
 export const RemoteTriggerTool = buildTool({
   name: REMOTE_TRIGGER_TOOL_NAME,
-  searchHint: 'manage scheduled remote agent triggers',
+  searchHint: 'manage scheduled remote agent routines',
   maxResultSizeChars: 100_000,
   shouldDefer: true,
   get inputSchema(): InputSchema {
