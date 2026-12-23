@@ -19,6 +19,7 @@ import { logForDebugging } from '../debug.js'
 import { logForDiagnosticsNoPII } from '../diagLogs.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from '../envUtils.js'
 import { getErrnoCode, isENOENT } from '../errors.js'
+import { lazySchema } from '../lazySchema.js'
 import { writeFileSyncAndFlush_DEPRECATED } from '../file.js'
 import { readFileSync } from '../fileRead.js'
 import { getFsImplementation, safeResolvePath } from '../fsOperations.js'
@@ -980,6 +981,16 @@ export function getInitialSettings(): SettingsJson {
  */
 export const getSettings_DEPRECATED = getInitialSettings
 
+// The autoMode section as read by getAutoModeConfig
+const autoModeSettingsSchema = lazySchema(() =>
+  z.object({
+    allow: z.array(z.string()).optional(),
+    soft_deny: z.array(z.string()).optional(),
+    deny: z.array(z.string()).optional(),
+    environment: z.array(z.string()).optional(),
+  }),
+)
+
 /**
  * Reads a single key from the merged settings. Reports
  * tengu_plugin_settings_premature_read when the plugin settings base has not
@@ -1138,12 +1149,7 @@ export function getAutoModeConfig():
   | { allow?: string[]; soft_deny?: string[]; environment?: string[] }
   | undefined {
   if (feature('TRANSCRIPT_CLASSIFIER')) {
-    const schema = z.object({
-      allow: z.array(z.string()).optional(),
-      soft_deny: z.array(z.string()).optional(),
-      deny: z.array(z.string()).optional(),
-      environment: z.array(z.string()).optional(),
-    })
+    const schema = autoModeSettingsSchema()
 
     const allow: string[] = []
     const soft_deny: string[] = []

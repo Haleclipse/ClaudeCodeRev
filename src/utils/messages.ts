@@ -22,7 +22,10 @@ import {
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import type { AgentId } from 'src/types/ids.js'
 import { CHANNEL_MESSAGE_ARRIVAL_PREFIX } from '../constants/channelMessage.js'
-import { NO_CONTENT_MESSAGE } from '../constants/messages.js'
+import {
+  NO_CONTENT_MESSAGE,
+  SYNTHETIC_MODEL,
+} from '../constants/messages.js'
 import { OUTPUT_STYLE_CONFIG } from '../constants/outputStyles.js'
 import { INPUT_SOURCE_TAG_OPEN } from '../constants/xml.js'
 import { isAutoMemoryEnabled } from '../memdir/paths.js'
@@ -319,7 +322,7 @@ export function isCommandBreadcrumbText(text: string): boolean {
   )
 }
 
-export const SYNTHETIC_MODEL = '<synthetic>'
+export { SYNTHETIC_MODEL }
 
 export const SYNTHETIC_MESSAGES = new Set([
   INTERRUPT_MESSAGE,

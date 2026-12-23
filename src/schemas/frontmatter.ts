@@ -201,9 +201,9 @@ const OutputStyleFrontmatterSchema = lazySchema(() =>
 )
 
 const FRONTMATTER_SCHEMAS = {
-  skill: SkillFrontmatterSchema,
-  agent: AgentFrontmatterSchema,
-  'output-style': OutputStyleFrontmatterSchema,
+  skill: lazySchema(() => SkillFrontmatterSchema().strict()),
+  agent: lazySchema(() => AgentFrontmatterSchema().strict()),
+  'output-style': lazySchema(() => OutputStyleFrontmatterSchema().strict()),
 }
 
 // Each (event, surface, detail) is reported once per process
@@ -234,9 +234,7 @@ export function shadowValidateFrontmatter(
   frontmatter: unknown,
 ): void {
   try {
-    const result = FRONTMATTER_SCHEMAS[surface]()
-      .strict()
-      .safeParse(frontmatter)
+    const result = FRONTMATTER_SCHEMAS[surface]().safeParse(frontmatter)
     if (result.success) return
     for (const issue of result.error.issues) {
       if (issue.code === 'unrecognized_keys') {

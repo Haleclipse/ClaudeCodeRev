@@ -2,6 +2,7 @@ import type { UUID } from 'crypto'
 import pickBy from 'lodash-es/pickBy.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
+import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
 import { type Command, getCommandName, isCommandEnabled } from '../commands.js'
 import { selectableUserMessagesFilter } from '../components/MessageSelector.js'
 import type { SpinnerMode } from '../components/Spinner/types.js'
@@ -210,7 +211,7 @@ export async function handlePromptSubmit(
   // Skip for remote bridge messages — "exit" typed on iOS shouldn't kill the local session
   if (
     !skipSlashCommands &&
-    ['exit', 'quit', ':q', ':q!', ':wq', ':wq!'].includes(input.trim())
+    EXIT_COMMAND_ALIASES.includes(input.trim())
   ) {
     // Trigger the exit command which will show the feedback dialog
     const exitCommand = commands.find(cmd => cmd.name === 'exit')

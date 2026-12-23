@@ -1,6 +1,7 @@
 import type { ConfigScope } from 'src/services/mcp/types.js'
 import { HOOK_EVENTS } from 'src/entrypoints/agentSdkTypes.js'
 import type { ZodError, ZodIssue } from 'zod/v4'
+import { lazySchema } from '../lazySchema.js'
 import { jsonParse } from '../slowOperations.js'
 import { plural } from '../stringUtils.js'
 import { validatePermissionRule } from './permissionValidation.js'
@@ -175,6 +176,8 @@ export function formatZodError(
   })
 }
 
+const strictSettingsSchema = lazySchema(() => SettingsSchema().strict())
+
 /**
  * Validates that settings file content conforms to the SettingsSchema.
  * This is used during file edits to ensure the resulting file is valid.
@@ -193,7 +196,7 @@ export function validateSettingsFileContent(content: string):
     const jsonData = jsonParse(content)
 
     // Validate against SettingsSchema in strict mode
-    const result = SettingsSchema().strict().safeParse(jsonData)
+    const result = strictSettingsSchema().safeParse(jsonData)
 
     if (result.success) {
       return { isValid: true }
