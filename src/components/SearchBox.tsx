@@ -17,6 +17,10 @@ type Props = {
   borderless?: boolean
   /** [start, end) ranges of the query to color (e.g. recognized tokens) */
   highlights?: ReadonlyArray<readonly [number, number]>
+  /** [start, end) range of the query to dim */
+  dimRange?: readonly [number, number]
+  /** Drawn at the cursor in place of the inverted character */
+  cursorChar?: React.ReactNode
   /** Render the prefix dimmed even while focused */
   prefixDim?: boolean
   /** Theme color of the prefix */
@@ -35,6 +39,8 @@ export function SearchBox({
   cursorOffset,
   borderless = false,
   highlights = [],
+  dimRange,
+  cursorChar,
   prefixDim = false,
   prefixColor,
   onCursorOffsetChange,
@@ -76,12 +82,16 @@ export function SearchBox({
             renderHighlightedQuery(
               query,
               highlights,
+              dimRange,
               isTerminalFocused ? offset : -1,
+              cursorChar,
             )
           ) : isTerminalFocused ? (
             <>
-              <Text inverse>{placeholder.charAt(0)}</Text>
-              <Text dimColor>{placeholder.slice(1)}</Text>
+              {cursorChar ?? <Text inverse>{placeholder.charAt(0)}</Text>}
+              <Text dimColor>
+                {cursorChar ? placeholder : placeholder.slice(1)}
+              </Text>
             </>
           ) : (
             <Text dimColor>{placeholder}</Text>
@@ -97,22 +107,31 @@ export function SearchBox({
 }
 
 /**
- * Render the query split at highlight-range and cursor boundaries: chars
- * inside any [start, end) range are colored; the char at `cursor` is
- * inverse-video (pass -1 for no cursor). A cursor at the end renders as a
- * trailing inverse space.
+ * Render the query split at highlight-range, dim-range and cursor boundaries:
+ * chars inside any [start, end) highlight range are colored and those inside
+ * `dimRange` are dimmed; the char at `cursor` is inverse-video (pass -1 for no
+ * cursor), or replaced by `cursorChar` when given. A cursor at the end renders
+ * as a trailing inverse space.
  */
 function renderHighlightedQuery(
   query: string,
   highlights: ReadonlyArray<readonly [number, number]>,
+  dimRange: readonly [number, number] | undefined,
   cursor: number,
+  cursorChar: React.ReactNode,
 ): React.ReactNode {
   const isHighlighted = (i: number) =>
     highlights.some(([start, end]) => i >= start && i < end)
+  const isDimmed = (i: number) =>
+    !!dimRange && i >= dimRange[0] && i < dimRange[1]
   const boundaries = new Set([0, query.length])
   for (const [start, end] of highlights) {
     boundaries.add(start)
     boundaries.add(end)
+  }
+  if (dimRange) {
+    boundaries.add(dimRange[0])
+    boundaries.add(dimRange[1])
   }
   if (cursor >= 0) {
     boundaries.add(cursor)
@@ -126,13 +145,18 @@ function renderHighlightedQuery(
     const text = start < query.length ? query.slice(start, end) : ' '
     if (!text) continue
     segments.push(
-      <Text
-        key={start}
-        color={isHighlighted(start) ? 'suggestion' : undefined}
-        inverse={start === cursor}
-      >
-        {text}
-      </Text>,
+      start === cursor && cursorChar ? (
+        <Text key={start}>{cursorChar}</Text>
+      ) : (
+        <Text
+          key={start}
+          color={isHighlighted(start) ? 'suggestion' : undefined}
+          dimColor={isDimmed(start)}
+          inverse={start === cursor}
+        >
+          {text}
+        </Text>
+      ),
     )
   }
   return segments
