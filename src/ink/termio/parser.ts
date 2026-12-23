@@ -19,7 +19,7 @@ import { DEC } from './dec.js'
 import { parseEsc } from './esc.js'
 import { parseOSC } from './osc.js'
 import { applySGR } from './sgr.js'
-import { createTokenizer, type Token, type Tokenizer } from './tokenize.js'
+import { createTokenizer, type Tokenizer } from './tokenize.js'
 import type { Action, Grapheme, TextStyle } from './types.js'
 import { defaultStyle } from './types.js'
 
@@ -28,11 +28,10 @@ import { defaultStyle } from './types.js'
 // =============================================================================
 
 function* segmentGraphemes(str: string): Generator<Grapheme> {
-  // All printable ASCII: one column per char, no segmentation needed
+  // All ASCII: one column per char, no segmentation needed
   let asciiOnly = true
   for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i)
-    if (code < 32 || code >= 127) {
+    if (str.charCodeAt(i) >= 128) {
       asciiOnly = false
       break
     }
@@ -275,15 +274,34 @@ function identifySequence(
  * const actions1 = parser.feed('partial\x1b[')
  * const actions2 = parser.feed('31mred')  // state maintained internally
  * ```
+ *
+ * With `forOutput`, a possibly unfinished grapheme at the end of a feed is
+ * held back until the next feed (or flush()).
  */
 export class Parser {
-  private tokenizer: Tokenizer = createTokenizer()
+  private tokenizer: Tokenizer
+  private forOutput: boolean
+  private tail = ''
+
+  constructor(options?: { forOutput?: boolean }) {
+    this.forOutput = options?.forOutput ?? false
+    this.tokenizer = createTokenizer({ forOutput: this.forOutput })
+  }
 
   style: TextStyle = defaultStyle()
   inLink = false
   linkUrl: string | undefined
 
+  /** Emit the held-back text. */
+  flush(): Action[] {
+    if (!this.tail) return []
+    const actions = this.processText(this.tail, false)
+    this.tail = ''
+    return actions
+  }
+
   reset(): void {
+    this.tail = ''
     this.tokenizer.reset()
     this.style = defaultStyle()
     this.inLink = false
@@ -295,29 +313,31 @@ export class Parser {
     const tokens = this.tokenizer.feed(input)
     const actions: Action[] = []
 
-    for (const token of tokens) {
-      const tokenActions = this.processToken(token)
-      actions.push(...tokenActions)
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i]!
+      if (token.type === 'text') {
+        const text = this.tail + token.value
+        this.tail = ''
+        const holdEnd = this.forOutput && i === tokens.length - 1
+        actions.push(...this.processText(text, holdEnd))
+      } else {
+        if (this.tail) {
+          actions.push(...this.processText(this.tail, false))
+          this.tail = ''
+        }
+        actions.push(...this.processSequence(token.value))
+      }
     }
 
     return actions
   }
 
-  private processToken(token: Token): Action[] {
-    switch (token.type) {
-      case 'text':
-        return this.processText(token.value)
-
-      case 'sequence':
-        return this.processSequence(token.value)
-    }
-  }
-
-  private processText(text: string): Action[] {
+  private processText(text: string, holdEnd: boolean): Action[] {
     // Text actions share the style object: SGR and reset replace it
     const style = this.style
     if (text.indexOf('\x07') === -1) {
       const graphemes = [...segmentGraphemes(text)]
+      this.holdTail(graphemes, holdEnd)
       return graphemes.length > 0 ? [{ type: 'text', graphemes, style }] : []
     }
 
@@ -333,7 +353,48 @@ export class Parser {
       actions.push({ type: 'bell' })
     }
     actions.pop() // no BEL after the last part
+    const last = actions.at(-1)
+    if (last?.type === 'text') {
+      this.holdTail(last.graphemes, holdEnd)
+      if (last.graphemes.length === 0) actions.pop()
+    }
     return actions
+  }
+
+  /**
+   * Move a possibly unfinished grapheme from the end of `graphemes` to the
+   * tail, along with the ZWJ / regional indicator graphemes it may join.
+   */
+  private holdTail(graphemes: Grapheme[], holdEnd: boolean): void {
+    if (!holdEnd || graphemes.length === 0) return
+    const last = graphemes.at(-1)!
+    const code = last.value.charCodeAt(last.value.length - 1)
+    if (code < 32) return
+    this.tail = last.value
+    graphemes.pop()
+    // A lone high surrogate also takes the grapheme before it
+    if (code >= 0xd800 && code <= 0xdbff && graphemes.length > 0) {
+      this.tail = graphemes.pop()!.value + this.tail
+    }
+    while (graphemes.length > 0 && this.tail.length <= 64) {
+      const value = graphemes.at(-1)!.value
+      const end = value.charCodeAt(value.length - 1)
+      const codePoint =
+        end >= 0xdc00 && end <= 0xdfff
+          ? value.codePointAt(value.length - 2)
+          : end
+      if (
+        codePoint === 0x200d ||
+        (codePoint !== undefined &&
+          codePoint >= 0x1f1e6 &&
+          codePoint <= 0x1f1ff)
+      ) {
+        this.tail = value + this.tail
+        graphemes.pop()
+      } else {
+        break
+      }
+    }
   }
 
   private processSequence(seq: string): Action[] {

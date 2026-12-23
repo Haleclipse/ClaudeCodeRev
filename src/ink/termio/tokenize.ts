@@ -43,6 +43,11 @@ type TokenizerOptions = {
    * output streams, and enabling this there swallows display text. Default false.
    */
   x10Mouse?: boolean
+  /**
+   * Tokenizing output streams: don't split C0 control chars of short chunks
+   * into text tokens of their own. Default false.
+   */
+  forOutput?: boolean
 }
 
 /**
@@ -60,6 +65,7 @@ export function createTokenizer(options?: TokenizerOptions): Tokenizer {
   let currentState: State = 'ground'
   let currentBuffer = ''
   const x10Mouse = options?.x10Mouse ?? false
+  const forOutput = options?.forOutput ?? false
 
   return {
     feed(input: string): Token[] {
@@ -69,6 +75,7 @@ export function createTokenizer(options?: TokenizerOptions): Tokenizer {
         currentBuffer,
         false,
         x10Mouse,
+        forOutput,
       )
       currentState = result.state.state
       currentBuffer = result.state.buffer
@@ -76,7 +83,14 @@ export function createTokenizer(options?: TokenizerOptions): Tokenizer {
     },
 
     flush(): Token[] {
-      const result = tokenize('', currentState, currentBuffer, true, x10Mouse)
+      const result = tokenize(
+        '',
+        currentState,
+        currentBuffer,
+        true,
+        x10Mouse,
+        forOutput,
+      )
       currentState = result.state.state
       currentBuffer = result.state.buffer
       return result.tokens
@@ -108,6 +122,7 @@ function tokenize(
   initialBuffer: string,
   flush: boolean,
   x10Mouse: boolean,
+  forOutput: boolean,
 ): { tokens: Token[]; state: InternalState } {
   const tokens: Token[] = []
   const result: InternalState = {
@@ -160,7 +175,7 @@ function tokenize(
             tokens.push({ type: 'text', value: '\x7f' })
             textStart = i
           }
-        } else if (code < 0x20 && data.length < 64) {
+        } else if (!forOutput && code < 0x20 && data.length < 64) {
           // In short chunks (under 64 chars), any other C0 control char is its
           // own text token (CR LF as one "\r"), so e.g. Ctrl+J is not merged
           // into adjacent text.

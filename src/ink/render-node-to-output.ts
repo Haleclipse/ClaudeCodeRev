@@ -184,6 +184,9 @@ function drainProportional(
 const OSC = '\u001B]'
 const BEL = '\u0007'
 
+/** Backing array of buildCharToSegmentMap, grown as needed and reused. */
+let segmentMapBuffer = new Uint32Array(0)
+
 function wrapWithOsc8Link(text: string, url: string): string {
   return `${OSC}8;;${url}${BEL}${text}${OSC}8;;${BEL}`
 }
@@ -191,13 +194,18 @@ function wrapWithOsc8Link(text: string, url: string): string {
 /**
  * Build a mapping from each character position in the plain text to its segment index.
  * Returns an array where charToSegment[i] is the segment index for character i.
- * Preallocated typed array + fill: long texts made the per-char push the
- * dominant cost here.
+ * Reused typed array + fill: long texts made the per-char push the
+ * dominant cost here. The returned view is only valid until the next call.
  */
 function buildCharToSegmentMap(segments: StyledSegment[]): Uint32Array {
   let total = 0
   for (let i = 0; i < segments.length; i++) total += segments[i]!.text.length
-  const map = new Uint32Array(total)
+  if (segmentMapBuffer.length < total) {
+    segmentMapBuffer = new Uint32Array(
+      Math.max(total, segmentMapBuffer.length * 2),
+    )
+  }
+  const map = segmentMapBuffer.subarray(0, total)
   let pos = 0
   for (let i = 0; i < segments.length; i++) {
     const end = pos + segments[i]!.text.length

@@ -61,6 +61,7 @@ import {
   CharPool,
   cellAt,
   createScreen,
+  HYPERLINK_POOL_RESET_SIZE,
   HyperlinkPool,
   isEmptyCellAt,
   migrateScreenPools,
@@ -835,12 +836,14 @@ export default class Ink {
     this.backFrame = this.frontFrame
     this.frontFrame = frame
 
-    // Periodically reset char/hyperlink pools to prevent unbounded growth
+    // Periodically reset a grown hyperlink pool to prevent unbounded growth
     // during long sessions. 5 minutes is infrequent enough that the O(cells)
     // migration cost is negligible. Reuses renderStart to avoid extra clock call.
     if (renderStart - this.lastPoolResetTime > 5 * 60 * 1000) {
-      this.resetPools()
       this.lastPoolResetTime = renderStart
+      if (this.hyperlinkPool.size > HYPERLINK_POOL_RESET_SIZE) {
+        this.resetPools()
+      }
     }
 
     const flickers: FrameEvent['flickers'] = []
@@ -1981,15 +1984,14 @@ export default class Ink {
   }
 
   /**
-   * Replace char/hyperlink pools with fresh instances to prevent unbounded
+   * Replace the hyperlink pool with a fresh instance to prevent unbounded
    * growth during long sessions. Migrates the front frame's screen IDs into
-   * the new pools so diffing remains correct. The back frame doesn't need
+   * the new pool so diffing remains correct. The back frame doesn't need
    * migration — resetScreen zeros it before any reads.
    *
    * Call between conversation turns or periodically.
    */
   resetPools(): void {
-    this.charPool = new CharPool()
     this.hyperlinkPool = new HyperlinkPool()
     migrateScreenPools(
       this.frontFrame.screen,
@@ -1997,9 +1999,8 @@ export default class Ink {
       this.hyperlinkPool,
     )
     // Back frame's data is zeroed by resetScreen before reads, but its pool
-    // references are used by the renderer to intern new characters. Point
-    // them at the new pools so the next frame's IDs are comparable.
-    this.backFrame.screen.charPool = this.charPool
+    // references are used by the renderer to intern new hyperlinks. Point it
+    // at the new pool so the next frame's IDs are comparable.
     this.backFrame.screen.hyperlinkPool = this.hyperlinkPool
   }
 

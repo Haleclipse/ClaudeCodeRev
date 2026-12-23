@@ -77,7 +77,14 @@ export class CharPool {
   get(index: number): string {
     return this.strings[index] ?? ' '
   }
+
+  get size(): number {
+    return this.strings.length
+  }
 }
+
+/** Hyperlink pools holding more strings than this get reset. */
+export const HYPERLINK_POOL_RESET_SIZE = 4096
 
 // Hyperlink string pool shared across all screens.
 // Index 0 = no hyperlink.
@@ -98,6 +105,10 @@ export class HyperlinkPool {
 
   get(id: number): string | undefined {
     return id === 0 ? undefined : this.strings[id]
+  }
+
+  get size(): number {
+    return this.strings.length
   }
 }
 
@@ -614,12 +625,15 @@ export function migrateScreenPools(
 
   const size = screen.width * screen.height
   const cells = screen.cells
+  const migrateChars = oldCharPool !== charPool
 
   // Re-intern chars and hyperlinks in a single pass, stride by 2
   for (let ci = 0; ci < size << 1; ci += 2) {
     // Re-intern charId (word0)
-    const oldCharId = cells[ci]!
-    cells[ci] = charPool.intern(oldCharPool.get(oldCharId))
+    if (migrateChars) {
+      const oldCharId = cells[ci]!
+      cells[ci] = charPool.intern(oldCharPool.get(oldCharId))
+    }
 
     // Re-intern hyperlinkId (packed in word1)
     const word1 = cells[ci + 1]!
