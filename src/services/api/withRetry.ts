@@ -20,6 +20,7 @@ import {
   getAnthropicApiKey,
   getClaudeAIOAuthTokens,
   handleOAuth401Error,
+  isAnthropicAuthEnabled,
   isClaudeAISubscriber,
   isEnterpriseSubscriber,
 } from '../../utils/auth.js'
@@ -65,6 +66,9 @@ const MAX_529_RETRIES = 3
 // CCR (CLAUDE_CODE_REMOTE) 401/403: bounded retries at a fixed delay
 const MAX_REMOTE_AUTH_RETRIES = 2
 const REMOTE_AUTH_RETRY_DELAY_MS = 1000
+// Consecutive 401s after which an OAuth token that refreshing does not change
+// stops being retried
+const MAX_UNCHANGED_OAUTH_TOKEN_RETRIES = 2
 export const BASE_DELAY_MS = 500
 // Without persistent retry, a computed retry delay above this fails the request
 // instead of waiting
@@ -224,6 +228,7 @@ export async function* withRetry<T>(
   let lastError: unknown
   let persistentAttempt = 0
   let remoteAuthRetries = 0
+  let unchangedOAuthTokenRetries = 0
   const onErrorRetriedTags = new Set<string>()
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     if (options.signal?.aborted) {
@@ -293,16 +298,26 @@ export async function* withRetry<T>(
           ) {
             ;(await getWIFTokenCache())?.invalidate()
           }
-          const failedAccessToken = getClaudeAIOAuthTokens()?.accessToken
+          const failedAccessToken = isAnthropicAuthEnabled()
+            ? getClaudeAIOAuthTokens()?.accessToken
+            : undefined
           if (failedAccessToken) {
             await handleOAuth401Error(failedAccessToken)
-            // With an SDK OAuth refresh callback registered, an unchanged
-            // token after the refresh attempt fails without retrying it
-            if (
-              getSdkOAuthTokenRefreshCallback() !== null &&
-              getClaudeAIOAuthTokens()?.accessToken === failedAccessToken
-            ) {
-              throw new CannotRetryError(lastError, retryContext)
+            if (getClaudeAIOAuthTokens()?.accessToken === failedAccessToken) {
+              // With an SDK OAuth refresh callback registered, an unchanged
+              // token after the refresh attempt fails without retrying it.
+              // Without one it gets a couple of attempts; remote-mode auth
+              // errors are bounded separately
+              if (
+                getSdkOAuthTokenRefreshCallback() !== null ||
+                (!isRemoteAuthError(lastError) &&
+                  ++unchangedOAuthTokenRetries >=
+                    MAX_UNCHANGED_OAUTH_TOKEN_RETRIES)
+              ) {
+                throw new CannotRetryError(lastError, retryContext)
+              }
+            } else {
+              unchangedOAuthTokenRetries = 0
             }
           }
         }
@@ -835,10 +850,10 @@ function shouldRetry(error: APIError): boolean {
     return true
   }
 
-  // With an SDK OAuth refresh callback, 401 / token revoked are retryable
+  // With Anthropic OAuth, 401 / token revoked are retryable
   // (the main retry loop refreshes the token first)
   if (
-    getSdkOAuthTokenRefreshCallback() !== null &&
+    isAnthropicAuthEnabled() &&
     getClaudeAIOAuthTokens()?.accessToken &&
     (error.status === 401 || isOAuthTokenRevokedError(error))
   ) {
