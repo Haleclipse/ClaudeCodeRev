@@ -13,7 +13,12 @@ import { basename, extname, join } from 'path'
 import { createStore } from '../state/store.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
-import { getErrnoCode, isENOENT, isFsInaccessible } from './errors.js'
+import {
+  errorMessage,
+  getErrnoCode,
+  isENOENT,
+  isFsInaccessible,
+} from './errors.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import {
   getTheme,
@@ -263,5 +268,10 @@ export function watchCustomThemesDir(onChange: () => void): () => void {
   watcher.on('add', onChange)
   watcher.on('change', onChange)
   watcher.on('unlink', onChange)
+  watcher.on('error', error =>
+    logForDebugging(`[theme] watcher error: ${errorMessage(error)}`, {
+      level: 'warn',
+    }),
+  )
   return () => void watcher.close()
 }
