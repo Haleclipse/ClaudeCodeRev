@@ -1,9 +1,15 @@
 // The process behind `--bg-pty-host <sock> <cols> <rows> -- <file> [args…]`:
 // runs a background session in a Bun.Terminal and serves it on a unix socket.
-import { createWriteStream, writeFileSync, type WriteStream } from 'fs'
+import {
+  createWriteStream,
+  mkdirSync,
+  writeFileSync,
+  type WriteStream,
+} from 'fs'
 import { unlink } from 'fs/promises'
 import { createServer, type Socket } from 'net'
 import { getPriority, setPriority } from 'os'
+import { dirname } from 'path'
 import { getPlatform } from '../utils/platform.js'
 import { sleep } from '../utils/sleep.js'
 import { getPtyErrorPath } from './paths.js'
@@ -29,6 +35,12 @@ export async function runPtyHost(argv: string[]): Promise<void> {
     )
   }
   const sock = argv[0]!
+  process.on('uncaughtException', error =>
+    failPtyHost(sock, `uncaught: ${error?.stack ?? String(error)}`),
+  )
+  process.on('unhandledRejection', (reason: any) =>
+    failPtyHost(sock, `unhandledRejection: ${reason?.stack ?? String(reason)}`),
+  )
   const cols = Number(argv[1]) || 200
   const rows = Number(argv[2]) || 50
   const file = argv[separator + 1]!
@@ -279,14 +291,13 @@ function createRecorder(
   }
 }
 
-/** Leaves the message in `<sock>.err` for the supervisor, then exits. */
+/** Leaves the message in the error file for the supervisor, then exits. */
 function failPtyHost(sock: string | undefined, message: string): never {
-  if (sock && getPlatform() !== 'windows') {
+  if (sock) {
     try {
-      writeFileSync(
-        getPtyErrorPath(sock),
-        `${new Date().toISOString()} ${message}\n`,
-      )
+      const errorPath = getPtyErrorPath(sock)
+      mkdirSync(dirname(errorPath), { recursive: true })
+      writeFileSync(errorPath, `${new Date().toISOString()} ${message}\n`)
     } catch {}
   }
   process.exit(1)

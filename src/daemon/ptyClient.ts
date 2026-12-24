@@ -137,15 +137,13 @@ export function connectPtyHost(
   }
 
   function hostDied(): void {
-    if (getPlatform() !== 'windows') {
-      readFile(getPtyErrorPath(sock), 'utf8')
-        .then(message =>
-          logForDebugging(`[bg-pty] host crash: ${message.trim()}`, {
-            level: 'warn',
-          }),
-        )
-        .catch(() => {})
-    }
+    readFile(getPtyErrorPath(sock), 'utf8')
+      .then(message =>
+        logForDebugging(`[bg-pty] host crash: ${message.trim()}`, {
+          level: 'warn',
+        }),
+      )
+      .catch(() => {})
     try {
       process.kill(-pid, 'SIGTERM')
     } catch {
@@ -213,9 +211,7 @@ export function connectPtyHost(
       droppedCountdown = 0
       socket = client
       client.on('drain', clearBackpressureTimers)
-      if (getPlatform() !== 'windows') {
-        unlink(getPtyErrorPath(sock)).catch(() => {})
-      }
+      unlink(getPtyErrorPath(sock)).catch(() => {})
       for (const frame of pending.splice(0)) sendFrame(frame)
       pendingBytes = 0
       const decode = createFrameDecoder(handleFrame, message => {

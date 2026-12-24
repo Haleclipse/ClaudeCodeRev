@@ -175,8 +175,21 @@ export function getDaemonPtySockPath(id: string): string {
   return join(getDaemonPtyDir(), `${id}.sock`)
 }
 
+/** Pid and error files of the PTY hosts. */
+export function getDaemonPtyPidsDir(): string {
+  return join(getDaemonConfigDir(), 'pty-pids')
+}
+
+export function getDaemonPtyPidPath(id: string): string {
+  return join(getDaemonPtyPidsDir(), `${id}.pid`)
+}
+
 /** File in which the PTY host of `sock` records why it failed. */
 export function getPtyErrorPath(sock: string): string {
+  // A named pipe has no directory, so its error file goes under pty-pids
+  if (getPlatform() === 'windows') {
+    return join(getDaemonPtyPidsDir(), `${sock.split('\\').pop()}.err`)
+  }
   return `${sock}.err`
 }
 
