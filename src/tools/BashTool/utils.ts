@@ -172,7 +172,7 @@ export function formatOutput(content: string): {
 }
 
 export const stdErrAppendShellResetMessage = (stderr: string): string =>
-  `${stderr.trim()}\nShell cwd was reset to ${getOriginalCwd()}`
+  `${stderr.trim()}\nShell cwd was reset to ${getCwd()}`
 
 export function resetCwdIfOutsideProject(
   toolPermissionContext: ToolPermissionContext,
@@ -189,7 +189,11 @@ export function resetCwdIfOutsideProject(
       !pathInAllowedWorkingPath(cwd, toolPermissionContext))
   ) {
     // Reset to original directory if maintaining project dir OR outside allowed working directory
-    setCwd(originalCwd)
+    try {
+      setCwd(originalCwd)
+    } catch {
+      return true
+    }
     if (!shouldMaintain) {
       logEvent('tengu_bash_tool_reset_to_original_dir', {})
       return true

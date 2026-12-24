@@ -7,6 +7,7 @@ import {
 } from 'fs'
 import { type FileHandle, mkdir, open, realpath } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
+import { homedir } from 'os'
 import { isAbsolute, resolve } from 'path'
 import { join as posixJoin } from 'path/posix'
 import { logEvent } from 'src/services/analytics/index.js'
@@ -263,19 +264,32 @@ export async function exec(
   try {
     await realpath(cwd)
   } catch {
-    const fallback = getOriginalCwd()
-    logForDebugging(
-      `Shell CWD "${cwd}" no longer exists, recovering to "${fallback}"`,
-    )
-    try {
-      await realpath(fallback)
-      updateCwd(fallback)
-      cwd = fallback
-    } catch {
+    const candidates = [getOriginalCwd(), homedir(), getTempDir()]
+    let recovered: string | null = null
+    let recoveredIndex = -1
+    for (const [index, candidate] of candidates.entries()) {
+      try {
+        recovered = await realpath(candidate)
+        recoveredIndex = index
+        break
+      } catch {}
+    }
+    if (recovered === null) {
       return createFailedCommand(
         `Working directory "${cwd}" no longer exists. Please restart Claude from an existing directory.`,
       )
     }
+    logForDebugging(
+      `Shell CWD "${cwd}" no longer exists, recovering to "${recovered}"`,
+    )
+    updateCwd(recovered)
+    // The command runs only if the original directory was the one recovered
+    if (recoveredIndex > 0) {
+      return createFailedCommand(
+        `Working directory "${cwd}" was deleted; shell cwd recovered to "${recovered}". Re-issue your command (it will run from the recovered directory).`,
+      )
+    }
+    cwd = recovered
   }
 
   // If already aborted, don't spawn the process at all
