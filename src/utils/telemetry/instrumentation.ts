@@ -335,7 +335,7 @@ function getBigQueryExportingReader() {
   })
 }
 
-function isBigQueryMetricsEnabled() {
+export function isBigQueryMetricsEnabled() {
   if (isTelemetryDisabled()) return false
   // BigQuery metrics are enabled for:
   // 1. API customers (excluding Claude.ai subscribers and Bedrock/Vertex)
