@@ -4102,7 +4102,13 @@ function scanTranscriptChunks(
     const boundaryHead =
       length <= boundaryScanBytes ? line : line.subarray(0, boundaryScanBytes)
     if (boundaryHead.includes(boundaryMarker)) {
-      const boundary = jsonParse(line.toString('utf8'))
+      let boundary
+      try {
+        boundary = jsonParse(line.toString('utf8'))
+      } catch {
+        // A corrupt line is no boundary
+        boundary = null
+      }
       if (
         boundary?.type === 'system' &&
         boundary.subtype === 'compact_boundary'
@@ -4250,7 +4256,18 @@ function scanTranscriptChunks(
     forEachLine(
       (buf, start, length, fileOffset) => {
         if (resetOffsets.has(fileOffset)) onCompactBoundary()
-        const entry = jsonParse(buf.toString('utf8', start, start + length))
+        // Skip leading NUL bytes and drop lines that don't parse, so one
+        // corrupt line doesn't fail the whole load
+        let from = start
+        const end = start + length
+        while (from < end && buf[from] === 0) from++
+        if (from === end) return
+        let entry
+        try {
+          entry = jsonParse(buf.toString('utf8', from, end))
+        } catch {
+          return
+        }
         if (entry) onEntry(entry)
       },
       fileOffset => wanted.has(fileOffset),
@@ -4272,7 +4289,11 @@ function readAttributionSnapshotAt(
   try {
     const buf = Buffer.allocUnsafe(length)
     readSync(fd, buf, 0, length, offset)
-    return jsonParse(buf.toString('utf8'))
+    try {
+      return jsonParse(buf.toString('utf8'))
+    } catch {
+      return null
+    }
   } finally {
     closeSync(fd)
   }
