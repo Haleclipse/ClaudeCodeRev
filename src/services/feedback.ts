@@ -245,8 +245,8 @@ async function buildFeedbackData({
   backgroundTasks?: BackgroundTasks
 }) {
   // Extract last assistant message ID from messages array
-  const lastAssistantMessageId =
-    getLastAssistantMessage(messages)?.requestId ?? null
+  const lastAssistantMessage = getLastAssistantMessage(messages)
+  const lastAssistantMessageId = lastAssistantMessage?.requestId ?? null
 
   const [diskTranscripts, rawTranscriptJsonl, isGit] = await Promise.all([
     loadAllSubagentTranscriptsFromDisk(),
