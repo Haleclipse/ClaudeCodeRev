@@ -11,10 +11,6 @@ import { getJobsDir } from './state.js'
 
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
-const draftSchema = lazySchema(() =>
-  z.object({ q: z.string(), ts: z.number() }),
-)
-
 /** The draft file of a directory. */
 function draftPath(key: string): string {
   const hash = createHash('sha256').update(key).digest('hex').slice(0, 8)
@@ -42,6 +38,10 @@ export function saveDraftSync(key: string, query: string): void {
 export async function deleteDraft(key: string): Promise<void> {
   await unlink(draftPath(key)).catch(() => {})
 }
+
+const draftSchema = lazySchema(() =>
+  z.object({ q: z.string(), ts: z.number() }),
+)
 
 /** The saved prompt, if it is not empty or too old. */
 export async function readDraft(key: string): Promise<string | undefined> {
