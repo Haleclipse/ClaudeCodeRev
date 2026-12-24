@@ -164,6 +164,7 @@ import { getAgentContext } from 'src/utils/agentContext.js'
 import { isClaudeAISubscriber } from 'src/utils/auth.js'
 import {
   getToolSearchBetaHeader,
+  filterBetasForProvider,
   modelSupportsStructuredOutputs,
   modelSupportsTemperature,
   shouldIncludeFirstPartyOnlyBetas,
@@ -1167,7 +1168,7 @@ async function* queryModel(
   // Always send the advisor beta header when advisor is enabled, so
   // non-agentic queries (compact, side_question, extract_memories, etc.)
   // can parse advisor server_tool_use blocks already in the conversation history.
-  if (isAdvisorEnabled()) {
+  if (isAdvisorEnabled() && shouldIncludeFirstPartyOnlyBetas()) {
     betas.push(ADVISOR_BETA_HEADER)
   }
 
@@ -1835,7 +1836,10 @@ async function* queryModel(
       system,
       tools: allTools,
       tool_choice: options.toolChoice,
-      ...(useBetas && !simulateProxyUsage && { betas: betasParams }),
+      ...(useBetas &&
+        !simulateProxyUsage && {
+          betas: filterBetasForProvider(betasParams),
+        }),
       metadata: getAPIMetadata(),
       max_tokens: maxOutputTokens,
       thinking,
