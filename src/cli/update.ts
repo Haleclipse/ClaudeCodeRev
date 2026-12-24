@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { bgSupervisorNounCap } from 'src/cli/fleetGate.js'
 import { hasDaemonVersionMismatch } from 'src/daemon/daemonLock.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import {
@@ -306,13 +307,7 @@ export async function update() {
           ) + '\n',
         )
         await regenerateCompletionCache()
-        if (await hasDaemonVersionMismatch(result.latestVersion!)) {
-          writeToStdout(
-            chalk.dim(
-              'Claude daemon will restart for the upgrade once background jobs finish',
-            ) + '\n',
-          )
-        }
+        await announceDaemonRestart(result.latestVersion!)
       } else {
         writeToStdout(
           chalk.green(`Claude Code is up to date (${MACRO.VERSION})`) + '\n',
@@ -458,13 +453,7 @@ export async function update() {
         ) + '\n',
       )
       await regenerateCompletionCache()
-      if (await hasDaemonVersionMismatch(latestVersion!)) {
-        writeToStdout(
-          chalk.dim(
-            'Claude daemon will restart for the upgrade once background jobs finish',
-          ) + '\n',
-        )
-      }
+      await announceDaemonRestart(latestVersion!)
       break
     case 'no_permissions':
       process.stderr.write(
@@ -506,4 +495,15 @@ export async function update() {
       break
   }
   await gracefulShutdown(0)
+}
+
+/** Tell that a running daemon of another version restarts on the new one. */
+async function announceDaemonRestart(newVersion: string) {
+  if (await hasDaemonVersionMismatch(newVersion)) {
+    writeToStdout(
+      chalk.dim(
+        `${bgSupervisorNounCap()} will restart on the new version shortly; background jobs continue uninterrupted`,
+      ) + '\n',
+    )
+  }
 }

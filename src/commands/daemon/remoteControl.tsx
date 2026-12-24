@@ -2,6 +2,7 @@
 // detail.
 import { basename, resolve } from 'path'
 import React, { useState } from 'react'
+import { bgSupervisorNoun } from '../../cli/fleetGate.js'
 import { Select } from '../../components/CustomSelect/select.js'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
@@ -87,7 +88,7 @@ export function RemoteControlDetail({
     return (
       <Dialog
         title="Remove server?"
-        subtitle={`Stop serving ${server.dir} to claude.ai. The daemon will stop the worker on its next reconcile.`}
+        subtitle={`Stop serving ${server.dir} to claude.ai. The ${bgSupervisorNoun()} will stop the worker on its next reconcile.`}
         onCancel={() => setConfirmingRemove(false)}
         color="error"
       >
@@ -104,7 +105,7 @@ export function RemoteControlDetail({
   }
 
   const options = [
-    { label: 'Restart daemon', value: 'restart' },
+    { label: `Restart ${bgSupervisorNoun()}`, value: 'restart' },
     { label: 'Remove', value: 'remove' },
     { label: 'Back', value: 'back' },
   ]
@@ -180,7 +181,7 @@ export function NewRemoteControlForm({
       hint: value => {
         const dir = resolve(expandTilde(value.trim() || defaultDir))
         return isPathTrusted(dir)
-          ? 'Exposed to claude.ai/code via the daemon.'
+          ? `Exposed to claude.ai/code via the ${bgSupervisorNoun()}.`
           : `${dir} is not yet trusted — you'll be asked to trust it on submit.`
       },
     },
