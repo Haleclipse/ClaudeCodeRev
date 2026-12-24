@@ -1,4 +1,4 @@
-import { WAIT_MAX_DURATION_S } from "./types.js";
+import { WAIT_MAX_DURATION_S } from "./timeouts.js";
 
 const JAVASCRIPT_TOOL_NAME = "javascript_tool";
 

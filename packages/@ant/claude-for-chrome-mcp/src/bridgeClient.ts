@@ -14,8 +14,10 @@ import {
 import {
   DEFAULT_TOOL_CALL_TIMEOUT_MS,
   DISCOVERY_TIMEOUT_MS,
-  localPlatformLabel,
   PEER_WAIT_TIMEOUT_MS,
+} from "./timeouts.js";
+import {
+  localPlatformLabel,
   type BridgePermissionRequest,
   type ChromeExtensionInfo,
   type ClaudeForChromeContext,
