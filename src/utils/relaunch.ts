@@ -1,4 +1,4 @@
-import { spawn } from 'child_process'
+import { spawnSync } from 'child_process'
 import { stat } from 'fs/promises'
 import { constants } from 'os'
 import { dirname } from 'path'
@@ -12,7 +12,6 @@ import {
   cleanupTerminalModes,
   claimShutdown,
 } from './gracefulShutdown.js'
-import { severTtyInputForRelaunch } from './execRelaunch.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
 import {
   flushSessionStorage,
@@ -37,9 +36,10 @@ export type RelaunchOptions = {
 }
 
 /**
- * Restart Claude Code and resume the current session: flush and clean up,
- * spawn the launcher with `--resume <sessionId>` (or `options.args`), then
- * exit with the child's exit code (128 + n when it was killed by signal n).
+ * Restart Claude Code and resume the current session: reset the terminal, flush
+ * and clean up, run the launcher with `--resume <sessionId>` (or
+ * `options.args`) while this process blocks, then exit with the child's exit
+ * code. A child killed by a signal has that signal raised here as well.
  */
 export async function relaunchSession(
   options: RelaunchOptions = {},
@@ -62,14 +62,13 @@ export async function relaunchSession(
     childArgs = ['--resume', getSessionId()]
   }
   claimShutdown()
-  setInterval(() => {}, 2 ** 30)
-  await withTimeout(flushSessionStorage(), 2000, 'flush timeout').catch(
-    () => {},
-  )
   cleanupTerminalModes()
-  await withTimeout(runCleanupFunctions(), 2000, 'cleanup timeout').catch(
-    () => {},
-  )
+  await Promise.all([
+    flushSessionStorage().catch(() => {}),
+    withTimeout(runCleanupFunctions(), 2000, 'cleanup timeout').catch(
+      () => {},
+    ),
+  ])
   options.preSpawn?.()
 
   const env: NodeJS.ProcessEnv = { ...process.env }
@@ -79,29 +78,30 @@ export async function relaunchSession(
   Object.assign(env, options.env)
   for (const key of options.dropEnv ?? []) delete env[key]
 
-  const child = spawn(cmd, [...prefixArgs, ...childArgs], {
-    stdio: 'inherit',
-    env,
-    cwd: getRelaunchCwd(),
-  })
-  child.ref()
-  severTtyInputForRelaunch()
+  // Signals meant for the child do not end this process
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.removeAllListeners(signal)
     process.on(signal, () => {})
   }
-  return new Promise<never>(() => {
-    child.on('close', (code, signal) => {
-      const signalExitCode = signal
-        ? 128 + (constants.signals[signal] ?? 0)
-        : 0
-      process.exit(code ?? signalExitCode)
-    })
-    child.on('error', error => {
-      process.stderr.write(`Failed to relaunch Claude Code: ${error.message}\n`)
-      process.exit(1)
-    })
+  const child = spawnSync(cmd, [...prefixArgs, ...childArgs], {
+    stdio: 'inherit',
+    env,
+    cwd: getRelaunchCwd(),
   })
+  process.removeAllListeners('beforeExit')
+  process.removeAllListeners('exit')
+  if (child.error) {
+    process.stderr.write(
+      `Failed to relaunch Claude Code: ${child.error.message}\n`,
+    )
+    process.exit(1)
+  }
+  if (child.signal) {
+    process.removeAllListeners(child.signal)
+    process.kill(process.pid, child.signal)
+    process.exit(128 + (constants.signals[child.signal] ?? 0))
+  }
+  process.exit(child.status ?? (child.signal ? 1 : 0))
 }
 
 /**
