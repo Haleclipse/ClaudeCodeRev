@@ -88,6 +88,8 @@ export type SystemStopHookSummaryMessage = SystemMessageBase & {
 export type SystemTurnDurationMessage = SystemMessageBase & {
   subtype: 'turn_duration'; durationMs: number
   budgetTokens?: number; budgetLimit?: number; budgetNudges?: number; messageCount?: number
+  /** Set by the focus view: messages of the turn it folded away */
+  briefHiddenCount?: number
 }
 export type SystemAwaySummaryMessage = SystemMessageBase & { subtype: 'away_summary'; content: string }
 export type SystemMemorySavedMessage = SystemMessageBase & { subtype: 'memory_saved'; writtenPaths: string[] }

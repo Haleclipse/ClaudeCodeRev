@@ -390,8 +390,13 @@ function TurnDurationMessage({
         : ''
     return `${showTurnDuration ? ' \u00B7 ' : ''}${usage}${nudges}`
   })()
+  const hiddenCount = message.briefHiddenCount ?? 0
+  const hiddenSuffix =
+    hiddenCount > 0
+      ? `${showTurnDuration || hasBudget ? ' \u00B7 ' : ''}${hiddenCount} ${hiddenCount === 1 ? 'message' : 'messages'} hidden (/focus to show)`
+      : ''
 
-  if (!showTurnDuration && !hasBudget) {
+  if (!showTurnDuration && !hasBudget && !hiddenSuffix) {
     return null
   }
 
@@ -408,6 +413,7 @@ function TurnDurationMessage({
       <Text dimColor>
         {showTurnDuration && `${verb} for ${duration}`}
         {budgetSuffix}
+        {hiddenSuffix}
         {backgroundTaskSummary &&
           ` \u00B7 ${backgroundTaskSummary} still running`}
       </Text>

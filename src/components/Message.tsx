@@ -535,7 +535,20 @@ export function areMessagePropsEqual(prev: Props, next: Props): boolean {
   // containerWidth is an absolute number in the no-metadata path (wrapper
   // Box is skipped). Static messages must re-render on terminal resize.
   if (prev.containerWidth !== next.containerWidth) return false
-  if (prev.isStatic && next.isStatic) return true
+  if (prev.isStatic && next.isStatic) {
+    // The focus view attaches the hidden count to a static turn_duration row
+    const prevHiddenCount =
+      prev.message.type === 'system' &&
+      prev.message.subtype === 'turn_duration'
+        ? prev.message.briefHiddenCount
+        : undefined
+    const nextHiddenCount =
+      next.message.type === 'system' &&
+      next.message.subtype === 'turn_duration'
+        ? next.message.briefHiddenCount
+        : undefined
+    return prevHiddenCount === nextHiddenCount
+  }
   return false
 }
 

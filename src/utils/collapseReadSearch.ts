@@ -1099,7 +1099,9 @@ function mergeCollapsedGroups(
  * contribute their toolStats via `getAgentToolStats`. While loading, the
  * latest non-empty assistant text of the open turn is kept as the group's
  * pendingText; a turn whose last visible message is a finished text is no
- * longer open.
+ * longer open. The turn_duration message of a finished turn gets
+ * briefHiddenCount, the number of its messages the view folded away; the
+ * system messages left out above and thinking are not counted.
  */
 export function collapseForFocusView(
   messages: RenderableMessage[],
@@ -1178,16 +1180,18 @@ export function collapseForFocusView(
     let summary: CollapsedReadSearchGroup | null = null
     let summaryIndex = turnEnd
     let pendingText: string | undefined
+    // Messages the view leaves out by design, which don't count as hidden
+    let omittedCount = 0
     for (let j = i; j < turnEnd; j++) {
       if (j === breakerIndex || keptIndices.has(j)) continue
       const m = messages[j]!
       if (m.type === 'system') {
         if (
-          !(
-            m.subtype === 'api_metrics' ||
-            (m.subtype === 'informational' && m.level === 'info')
-          )
+          m.subtype === 'api_metrics' ||
+          (m.subtype === 'informational' && m.level === 'info')
         ) {
+          omittedCount++
+        } else {
           keptIndices.add(j)
         }
         continue
@@ -1212,6 +1216,11 @@ export function collapseForFocusView(
           block.text.trim().length > 0
         ) {
           pendingText = block.text
+        } else if (
+          block?.type === 'thinking' ||
+          block?.type === 'redacted_thinking'
+        ) {
+          omittedCount++
         }
       } else if (m.type === 'user') {
         if (summary) {
@@ -1276,7 +1285,15 @@ export function collapseForFocusView(
       ordered.push([summaryIndex, summary])
     }
     ordered.sort((a, b) => a[0] - b[0])
-    for (const [, m] of ordered) result.push(m)
+    const hiddenCount = isOpenTurn
+      ? 0
+      : turnEnd - i - ordered.length - omittedCount
+    for (const [, m] of ordered)
+      result.push(
+        hiddenCount > 0 && m.type === 'system' && m.subtype === 'turn_duration'
+          ? { ...m, briefHiddenCount: hiddenCount }
+          : m,
+      )
     i = turnEnd
   }
   return result
