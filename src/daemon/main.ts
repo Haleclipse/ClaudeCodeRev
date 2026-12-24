@@ -35,6 +35,59 @@ import {
 } from './launchd.js'
 import { type DaemonOrigin, runSupervisor } from './supervisor.js'
 
+const USAGE_LIFECYCLE = `Usage: claude daemon [subcommand] [options]
+
+Service lifecycle:
+  run [json-path]   Run the supervisor in the foreground (default when piped)
+  status            Show daemon pid, version, uptime
+  log               Tail the daemon log (Ctrl-C to stop)
+  uninstall         Remove the background service (launchctl/systemd)
+  stop [--any]      Stop the background service (--any: also stop a transient daemon)
+`
+
+const USAGE_INSTALL = `  install, i        Install as a launchctl/systemd service (persists across reboot)
+`
+
+const USAGE_INSTALL_DISABLED = `
+  Service install is disabled in this version — the daemon runs on demand
+  and exits when the last client disconnects.
+`
+
+const USAGE_LISTING = `
+Listing:
+  list [--json]                             Flat list across all kinds
+  scheduled [--json]                        List scheduled tasks
+  assistant [--json]                        List assistants
+  remote-control [--json]                   List remote-control servers
+
+Mutation (require the service to be installed):
+  scheduled -a --cron "<expr>" --prompt "<text>" [--dir <path>]
+            [--permission-mode <mode>] [--model <id>] [--id <task-id>]
+  scheduled -r <task-id>
+  assistant -a [--dir <path>] [--name <n>] [--model <id>]
+            [--permission-mode <mode>]
+  assistant -r <name-or-dir>
+  remote-control -a [--dir <path>] [--name <n>]
+                 [--spawn-mode same-dir|worktree]
+  remote-control -r <name-or-dir>
+`
+
+const USAGE_OPTIONS = `
+Options:
+  --json-path <p>   Config file (default: ~/.claude/daemon.json)
+  --log-file <p>    Log file (default: ~/.claude/daemon.log)
+  --help, -h        Show this help
+`
+
+/** Subcommands that need the worker registry. */
+const REGISTRY_SUBCOMMANDS = new Set([
+  'list',
+  'scheduled',
+  'assistant',
+  'remote-control',
+  'hub',
+])
+
 /** The help text: lifecycle, install, listing and mutation, options. */
 function getDaemonUsage(): string {
   return (
@@ -452,13 +505,10 @@ async function uninstallUnmarkedService(): Promise<void> {
   if (process.env.CLAUDE_CONFIG_DIR || !isServiceInstallSupported()) return
   try {
     if (!(await isServiceInstalled())) return
-    if (
-      (await readFile(getServiceFilePath(), 'utf8').catch(() => '')).includes(
-        SERVICE_MARKER,
-      )
-    ) {
-      return
-    }
+    const serviceFile = await readFile(getServiceFilePath(), 'utf8').catch(
+      () => '',
+    )
+    if (serviceFile.includes(SERVICE_MARKER)) return
     const result = await uninstallService()
     logEvent('tengu_daemon_auto_uninstall', { ok: result.ok })
   } catch (error) {
@@ -511,56 +561,3 @@ export async function tailLog(logPath: string): Promise<void> {
   }
   await handle.close()
 }
-
-const USAGE_LIFECYCLE = `Usage: claude daemon [subcommand] [options]
-
-Service lifecycle:
-  run [json-path]   Run the supervisor in the foreground (default when piped)
-  status            Show daemon pid, version, uptime
-  log               Tail the daemon log (Ctrl-C to stop)
-  uninstall         Remove the background service (launchctl/systemd)
-  stop [--any]      Stop the background service (--any: also stop a transient daemon)
-`
-
-const USAGE_INSTALL = `  install, i        Install as a launchctl/systemd service (persists across reboot)
-`
-
-const USAGE_INSTALL_DISABLED = `
-  Service install is disabled in this version — the daemon runs on demand
-  and exits when the last client disconnects.
-`
-
-const USAGE_LISTING = `
-Listing:
-  list [--json]                             Flat list across all kinds
-  scheduled [--json]                        List scheduled tasks
-  assistant [--json]                        List assistants
-  remote-control [--json]                   List remote-control servers
-
-Mutation (require the service to be installed):
-  scheduled -a --cron "<expr>" --prompt "<text>" [--dir <path>]
-            [--permission-mode <mode>] [--model <id>] [--id <task-id>]
-  scheduled -r <task-id>
-  assistant -a [--dir <path>] [--name <n>] [--model <id>]
-            [--permission-mode <mode>]
-  assistant -r <name-or-dir>
-  remote-control -a [--dir <path>] [--name <n>]
-                 [--spawn-mode same-dir|worktree]
-  remote-control -r <name-or-dir>
-`
-
-const USAGE_OPTIONS = `
-Options:
-  --json-path <p>   Config file (default: ~/.claude/daemon.json)
-  --log-file <p>    Log file (default: ~/.claude/daemon.log)
-  --help, -h        Show this help
-`
-
-/** Subcommands that need the worker registry. */
-const REGISTRY_SUBCOMMANDS = new Set([
-  'list',
-  'scheduled',
-  'assistant',
-  'remote-control',
-  'hub',
-])
