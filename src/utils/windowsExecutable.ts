@@ -29,10 +29,11 @@ export function findWindowsExecutable(name: string): string | null {
   const systemRoot = process.env.SYSTEMROOT || 'C:\\Windows'
   const whereExe = join(systemRoot, 'System32', 'where.exe')
   try {
-    const paths = execFileSync(whereExe, [name], {
+    const output = execFileSync(whereExe, [name], {
       stdio: 'pipe',
       encoding: 'utf8',
     })
+    const paths = output
       .trim()
       .split(/\r?\n/)
       .filter(Boolean)
