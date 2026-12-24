@@ -6,8 +6,12 @@ import {
   enterAltScreenSequence,
   leaveAltScreenSequence,
 } from '../ink/terminal.js'
-import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
-import { ESU, SHOW_CURSOR } from '../ink/termio/dec.js'
+import {
+  CURSOR_HOME,
+  ERASE_SCREEN,
+  RESET_SCROLL_REGION,
+} from '../ink/termio/csi.js'
+import { decreset, decset, ESU, SHOW_CURSOR } from '../ink/termio/dec.js'
 import { errorMessage } from '../utils/errors.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
@@ -44,15 +48,21 @@ function matchDetachPrefix(data: Buffer): number {
   return 0
 }
 
-/** Attach the terminal to the session until it detaches or the link drops. */
+/**
+ * Attach the terminal to the session until it detaches or the link drops. The
+ * DEC modes the session has on are turned on while attached. With
+ * `holdScreenOnDisconnect`, a dropped link leaves the alt screen up.
+ */
 export async function attachToSession(
   short: string,
-  io: { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream } = {
-    stdin: process.stdin,
-    stdout: process.stdout,
-  },
+  options: {
+    stdin?: NodeJS.ReadStream
+    stdout?: NodeJS.WriteStream
+    holdScreenOnDisconnect?: boolean
+  } = {},
 ): Promise<AttachResult> {
-  const { stdin, stdout } = io
+  const stdin = options.stdin ?? process.stdin
+  const stdout = options.stdout ?? process.stdout
   const cols = 'columns' in stdout ? (stdout.columns ?? 120) : 120
   const rows = 'rows' in stdout ? (stdout.rows ?? 30) : 30
   let lastCols = cols
@@ -65,6 +75,7 @@ export async function attachToSession(
   let done = false
   let attached = false
   let prefixPending = false
+  let decModes: number[] = []
   const wasRaw = 'isRaw' in stdin ? Boolean(stdin.isRaw) : false
   const socket = connect(getDaemonControlSockPath())
 
@@ -72,7 +83,15 @@ export async function attachToSession(
     if (done) return
     done = true
     if (attached) {
-      stdout.write(ESU + SHOW_CURSOR + leaveAltScreenSequence())
+      const holdScreen =
+        outcome === 'disconnected' && options.holdScreenOnDisconnect
+      stdout.write(
+        ESU +
+          decModes.map(decreset).reverse().join('') +
+          SHOW_CURSOR +
+          RESET_SCROLL_REGION +
+          (holdScreen ? '' : leaveAltScreenSequence()),
+      )
     }
     if ('setRawMode' in stdin) stdin.setRawMode(wasRaw)
     stdin.removeListener('readable', onReadable)
@@ -175,8 +194,11 @@ export async function attachToSession(
     }
     if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
     attached = true
+    decModes = (ack.op === 'attach' ? ack.decModes : undefined) ?? []
     stdout.write(
-      enterAltScreenSequence() + '\n  \x1B[2mAttaching…\x1B[0m\n',
+      enterAltScreenSequence() +
+        decModes.map(decset).join('') +
+        '\n  \x1B[2mAttaching…\x1B[0m\n',
     )
     if ('setRawMode' in stdin) stdin.setRawMode(true)
     if ('on' in stdout) stdout.on('resize', onResize)
