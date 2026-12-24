@@ -268,14 +268,13 @@ function buildUserSystemPrompt(
   customSystemPrompt: string | string[] | undefined,
   appendSystemPrompt: string | undefined,
 ): string | undefined {
-  const parts = [
+  const customText =
     typeof customSystemPrompt === 'string'
       ? customSystemPrompt
       : Array.isArray(customSystemPrompt)
         ? customSystemPrompt.join('\n\n')
-        : undefined,
-    appendSystemPrompt,
-  ].filter(part => !!part)
+        : undefined
+  const parts = [customText, appendSystemPrompt].filter(part => !!part)
   return parts.length > 0 ? parts.join('\n\n') : undefined
 }
 
