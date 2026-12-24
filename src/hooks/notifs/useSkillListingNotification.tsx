@@ -4,7 +4,7 @@ import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 
 /**
  * Subscribes to AppState.mainLoopModel and setAppState. The effect body is
- * empty in this build.
+ * empty.
  */
 export function useSkillListingNotification(): void {
   const setAppState = useSetAppState()

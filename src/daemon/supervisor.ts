@@ -396,8 +396,9 @@ export async function runSupervisor(
       await removeDaemonLock()
     }
   }
-  // An idle exit releases the lock first and then stops the sessions; on a
-  // signal they keep running for the next supervisor
+  // Only an idle exit releases the lock first and then stops the sessions;
+  // after an abort or an upgrade restart they keep running for the next
+  // supervisor
   if (idleExit) {
     await releaseLock()
     background.manager?.killAll('SIGTERM')

@@ -37,7 +37,7 @@ const loopFireModule = feature('LOOP_DYNAMIC')
   ? (require('../utils/loopFire.js') as typeof import('../utils/loopFire.js'))
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
-// Gated; contents not visible in this build.
+// Gated; contents not visible.
 const routinesModule: {
   getRoutineCronTasks: (
     projectRoot: string,
@@ -99,7 +99,7 @@ export function useScheduledTasks({
         // waiting on this response.
         workload: WORKLOAD_CRON,
       })
-    // Gated; contents not visible in this build.
+    // Gated; contents not visible.
     const routine: string | undefined = undefined
 
     const scheduler = createCronScheduler({

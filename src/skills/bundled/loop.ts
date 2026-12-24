@@ -190,7 +190,7 @@ ${args}`
 }
 
 function buildDynamicUsageMessage(): string {
-  // The trailing ${''} is the remnant of gated text not present in this build.
+  // The trailing ${''} is the remnant of gated text.
   return `Usage: /loop [interval] <prompt>
 
 Run a prompt or slash command on a recurring interval — or with no interval, let the model self-pace based on the task.
@@ -278,7 +278,7 @@ export function registerLoopSkill(): void {
     isEnabled: isKairosCronEnabled,
     async getPromptForCommand(args, context) {
       const trimmed = args.trim()
-      // Result is not used in this build.
+      // Result is not used.
       const untilMatch = trimmed.match(/^until\s+(.+)$/is)
       if (feature('LOOP_DYNAMIC')) {
         // Empty input or a bare interval: run the loop.md tasks, or the

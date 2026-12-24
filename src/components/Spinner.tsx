@@ -348,8 +348,7 @@ function SpinnerWithVerbInner({
   // off the 50ms clock) is fine. Other triggers (mode change, setMessages)
   // cause re-renders that refresh this in practice.
   let contextTipsActive = false
-  // Gated override that shows spinnerTip as is; its condition is not visible
-  // in this build.
+  // Gated override that shows spinnerTip as is; its condition is not visible.
   let pinSpinnerTip = false
   const tipsEnabled = settings.spinnerTipsEnabled !== false
   const showClearTip = tipsEnabled && elapsedSnapshot > 1_800_000

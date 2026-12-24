@@ -96,7 +96,7 @@ function formatPathLink(filePath: string): string {
   return `\x1b]8;;${fileUrl}\x07${filePath}\x1b]8;;\x07`
 }
 
-// Appended to the setup messages; always empty in this build.
+// Appended to the setup messages; always empty.
 function getSetupMessageSuffix(): string {
   return ''
 }

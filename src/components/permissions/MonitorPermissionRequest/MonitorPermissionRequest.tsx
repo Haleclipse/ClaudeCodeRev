@@ -27,8 +27,7 @@ export function MonitorPermissionRequest({
     [toolUseConfirm.input],
   )
   const input = parsed.success ? parsed.data : undefined
-  // The input schema has no `mcp` field, so this branch is not reachable
-  // with this build's schema.
+  // The input schema has no `mcp` field, so this branch is not reachable.
   const mcp =
     input && 'mcp' in input
       ? (input.mcp as { server: string; tool: string })

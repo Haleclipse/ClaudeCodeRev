@@ -2303,7 +2303,7 @@ export async function* executeHooks({
     | { ok: true; value: string }
     | { ok: false; error: unknown }
     | undefined
-  // Gated state; holds its initial value in this build.
+  // Gated state; holds its initial value.
   let extendedJsonInputResult: typeof jsonInputResult
   function getJsonInput(_pluginId: string | undefined) {
     if (jsonInputResult !== undefined) {

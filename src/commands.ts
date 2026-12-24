@@ -132,7 +132,7 @@ const forkCmd = feature('FORK_SUBAGENT')
 const forceSnip = feature('HISTORY_SNIP')
   ? require('./commands/force-snip.js').default
   : null
-// Slot for a command that this build does not include
+// Gated command slot; always null
 const gatedInternalCommand: Command | null = null
 /* eslint-enable @typescript-eslint/no-require-imports */
 import permissions from './commands/permissions/index.js'
@@ -588,8 +588,7 @@ export function getMcpSkillCommands(
 export type SkillOverride = 'on' | 'name-only' | 'user-invocable-only' | 'off'
 
 /**
- * Per-skill override from the skillOverrides setting. Always 'on' in this
- * build.
+ * Per-skill override from the skillOverrides setting. Always 'on'.
  */
 export function getSkillOverride(_cmd: Command): SkillOverride {
   return 'on'

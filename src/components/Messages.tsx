@@ -470,7 +470,7 @@ const MessagesImpl = ({
     showMessageTimestampsSetting &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_silk_hinge', false)
   const appStateStore = useAppStateStore()
-  // Gated state; holds its initial value in this build.
+  // Gated state; holds its initial value.
   const gatedFlag = false
   const gatedMessagesView = useMemo(() => null, [messages, gatedFlag])
   // Virtual scroll replaces the transcript cap: everything is scrollable and
@@ -792,7 +792,7 @@ const MessagesImpl = ({
     () => new Set(streamingToolUses.map(_ => _.contentBlock.id)),
     [streamingToolUses],
   )
-  // Gated state; holds its initial value in this build.
+  // Gated state; holds its initial value.
   const gatedRenderableView = useMemo(
     () => null,
     [renderableMessages, gatedMessagesView],

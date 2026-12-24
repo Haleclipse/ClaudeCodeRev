@@ -115,7 +115,7 @@ export async function* executeStopHooks(
         stop_hook_active: stopHookActive,
         last_assistant_message: lastAssistantText,
       }
-  // Gated state; holds its initial value in this build.
+  // Gated state; holds its initial value.
   let extendedHookInput: Record<string, unknown> | undefined
 
   // Trust check is now centralized in executeHooks()

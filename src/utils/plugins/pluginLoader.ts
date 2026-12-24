@@ -3536,7 +3536,7 @@ async function assemblePluginLoadResult(
     inlinePlugins.length > 0
       ? loadSessionOnlyPlugins(inlinePlugins)
       : Promise.resolve({ plugins: [], errors: [] }),
-    // Skill plugin source; it has no loader in this build.
+    // Skill plugin source; it has no loader.
     Promise.resolve({ plugins: [], errors: [] }),
   ])
   // 3. Load built-in plugins that ship with the CLI

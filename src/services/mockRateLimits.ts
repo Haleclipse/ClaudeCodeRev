@@ -899,7 +899,7 @@ export function checkMockFastModeRateLimit(
 }
 
 // Mock Pro plan trial: "not-started", "expired", or a number of days left.
-// Nothing writes it in this build.
+// Nothing writes it.
 let mockProTrial = null as string | null
 
 export type MockProTrialState = { endsAt: string | null }

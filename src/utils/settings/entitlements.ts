@@ -157,7 +157,7 @@ type FeaturePermissionsShape = ReturnType<
   (typeof SETTINGS_FEATURES)['autoMode']['permissionsShape']
 >
 
-/** Slices enabled in this build. */
+/** Slices whose build gate is on. */
 export function getEnabledSettingsFeatures(): SettingsFeature[] {
   return SETTINGS_FEATURE_NAMES.filter(name =>
     SETTINGS_FEATURES[name].buildGate(),

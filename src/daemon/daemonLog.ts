@@ -36,7 +36,7 @@ export async function openDaemonLog(logPath: string): Promise<DaemonLog> {
         rotating = true
         const previous = stream
         void (async () => {
-          // Windows cannot rename a file that is still open
+          // On Windows the old stream is closed before rotating
           if (getPlatform() === 'windows') {
             await endLogStream(previous)
             await rotateLog(logPath)

@@ -26,7 +26,7 @@ const cronTools = feature('AGENT_TRIGGERS')
       require('./tools/ScheduleCronTool/CronListTool.js').CronListTool,
     ]
   : []
-// Gated; contents not visible in this build.
+// Gated; contents not visible.
 const gatedToolsAfterCron: Tool[] = []
 const ScheduleWakeupTool = feature('LOOP_DYNAMIC')
   ? require('./tools/ScheduleWakeupTool/ScheduleWakeupTool.js')
@@ -88,7 +88,7 @@ const VerifyPlanExecutionTool =
     ? require('./tools/VerifyPlanExecutionTool/VerifyPlanExecutionTool.js')
         .VerifyPlanExecutionTool
     : null
-// Gated; contents not visible in this build.
+// Gated; contents not visible.
 const GatedToolAfterLSP: Tool | null = null
 const GatedToolBeforeWorktreeA: Tool | null = null
 const GatedToolBeforeWorktreeB: Tool | null = null
@@ -123,7 +123,7 @@ const coordinatorModeModule = feature('COORDINATOR_MODE')
 const SnipTool = feature('HISTORY_SNIP')
   ? require('./tools/SnipTool/SnipTool.js').SnipTool
   : null
-// Gated; contents not visible in this build.
+// Gated; contents not visible.
 const getGatedToolAfterSnip: (() => Tool) | null = null
 const ListPeersTool = feature('UDS_INBOX')
   ? require('./tools/ListPeersTool/ListPeersTool.js').ListPeersTool

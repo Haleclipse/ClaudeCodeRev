@@ -113,7 +113,7 @@ import {
   writeJobState,
 } from '../jobs/state.js'
 import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
-// Side-effect import; no visible usage in this build.
+// Side-effect import; no visible usage.
 import '../routines/loadRoutines.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
@@ -1757,7 +1757,7 @@ export function FleetView({
     }
   }, [cwd])
   const [skillsByDir, setSkillsByDir] = useState(() => new Map(skillCache)),
-    // No code loads routines yet, so the setter is unused
+    // The setter has no caller
     [routinesByDir, setRoutinesByDir] = useState(() => new Map(routineCache)),
     [focusIndex, setFocusIndex] = useState(0),
     [hoverIndex, setHoverIndex] = useState<number | null>(null),

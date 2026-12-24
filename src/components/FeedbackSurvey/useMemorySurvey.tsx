@@ -43,7 +43,7 @@ function getMemorySurveyProbability(): number {
   )
 }
 
-// Constant false in this build: when true, surveys skip the random sampling.
+// Constant false: when true, surveys skip the random sampling.
 function isMemorySurveySamplingBypassed(): boolean {
   return false
 }
@@ -69,7 +69,7 @@ function isMemorySurveyEligible(): boolean {
   )
 }
 
-// Constant false in this build: when true, the survey is driven by
+// Constant false: when true, the survey is driven by
 // AppState.lastMemoryEvaluation instead of the keyword path.
 function isJudgeMemorySurveyEnabled(): boolean {
   return false
@@ -133,7 +133,7 @@ export function useMemorySurvey(
   const memoryReadSeen = useRef(false)
   const messagesRef = useRef(messages)
   messagesRef.current = messages
-  // Nothing writes this field in this build.
+  // Nothing writes this field.
   const lastMemoryEvaluation = useAppState(s => s.lastMemoryEvaluation)
   const [evaluation, setEvaluation] = useState<MemoryEvaluation | null>(null)
   // Evaluation behind the open survey, attached to its events

@@ -5,7 +5,7 @@ const rateLimitOptions = {
   type: 'local-jsx',
   name: 'rate-limit-options',
   description: 'Show options when rate limit is reached',
-  // The second operand is compiled out (false) in this build
+  // The second operand is compiled out (false)
   isEnabled: () => isClaudeAISubscriber() || false,
   isHidden: true, // Hidden from help - only used internally
   load: () => import('./rate-limit-options.js'),

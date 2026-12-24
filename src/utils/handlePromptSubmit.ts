@@ -661,7 +661,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
   }
 }
 
-// Gate skeleton: the channel-message branch is empty in this build.
+// Gate skeleton: the channel-message branch is empty.
 function handleChannelUserMessage(
   message: UserMessage,
   origin: MessageOrigin,

@@ -46,7 +46,7 @@ export function useBgSessionStateFile(
     return () => watcher?.close()
   }, [onRename])
 
-  // The registered callback has no visible reader in this build
+  // The registered callback has no visible reader
   useEffect(() => {
     if (getIsRemoteMode()) return
     setUnusedSlot((name: string) => {

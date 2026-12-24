@@ -169,7 +169,7 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
 
   // Effective state per skill: locked value, then localSettings, then
   // project / user settings, then "on"
-  // The setter has no visible caller in this build
+  // The setter has no visible caller
   const [draftStates, setDraftStates] = useState(() => {
     const states: Record<string, SkillOverrideState> = {}
     for (const skill of skills) {
@@ -187,8 +187,8 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   const { rows } = useModalOrTerminalSize(useTerminalSize())
   const visibleCount = clamp(rows - 10, 4, skills.length)
 
-  // Toggling and saving overrides are not visible in this build: space does
-  // nothing. Enter puts the focused skill in the prompt.
+  // Toggling and saving overrides are not visible: space does nothing. Enter
+  // puts the focused skill in the prompt.
   const handleToggle = () => {
     return
   }

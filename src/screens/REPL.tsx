@@ -2493,7 +2493,7 @@ export function REPL({
     }
   }, [toolPermissionContext.mode, setMessages])
 
-  // Gated state; holds its initial value in this build.
+  // Gated state; holds its initial value.
   const gatedRef = useRef(false)
   // If worktree creation was slow and sparse-checkout isn't configured,
   // nudge the user toward settings.worktree.sparsePaths.
@@ -2909,7 +2909,7 @@ export function REPL({
   // Session-scoped environment variables for shell commands, handed to tools
   // as ToolUseContext.sessionEnvVars. Cleared in clearConversation.
   const sessionEnvVarsRef = useRef(new Map<string, string>())
-  // ToolUseContext.tmuxSocket; never assigned in this build.
+  // ToolUseContext.tmuxSocket; never assigned.
   const tmuxSocketRef = useRef<TmuxSocket | undefined>(undefined)
   // Session-level relevant-memory selector conversation (cached manifest +
   // prior selections). Reset in clearConversation and on compaction.
@@ -4283,7 +4283,7 @@ export function REPL({
         return
       }
 
-      // Gated state; holds its initial value in this build.
+      // Gated state; holds its initial value.
       let gatedQueryCompleted = false
       try {
         // isLoading is derived from queryGuard — tryStart() above already
@@ -5263,7 +5263,7 @@ export function REPL({
     return true
   }, [])
 
-  // Gated: the callback is empty in this build and nothing reads either value.
+  // Gated: the callback is empty and nothing reads either value.
   // Left arrow on an empty prompt backgrounds the conversation and opens the
   // agents view
   const openingAgentsRef = useRef(false)

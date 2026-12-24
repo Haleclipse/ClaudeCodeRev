@@ -35,7 +35,7 @@ import { Divider } from './design-system/Divider.js'
 import { MODAL_PADDING_X } from './design-system/Pane.js'
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js'
 import PromptInputFooterSuggestions from './PromptInput/PromptInputFooterSuggestions.js'
-// Side-effect import; no visible usage in this build.
+// Side-effect import; no visible usage.
 import './unusedConstants.js'
 import type { StickyPrompt } from './VirtualMessageList.js'
 

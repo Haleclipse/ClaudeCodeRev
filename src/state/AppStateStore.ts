@@ -181,7 +181,7 @@ export type AppState = DeepImmutable<{
   // Per-task decoration text from the subagentStatusLine command, keyed by task id
   taskDecorations: { [taskId: string]: { content: string } }
   // Judge evaluation for an assistant turn, read by the memory survey (no
-  // writer in this build)
+  // writer)
   lastMemoryEvaluation?: { assistantUuid: string; evaluation: MemoryEvaluation }
   // Name → AgentId registry populated by Agent tool when `name` is provided.
   // Latest-wins on collision. Used by SendMessage to route by name.

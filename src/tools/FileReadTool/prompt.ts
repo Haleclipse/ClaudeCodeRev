@@ -54,7 +54,7 @@ export const OFFSET_INSTRUCTION_DEFAULT =
 export const OFFSET_INSTRUCTION_TARGETED =
   '- When you already know which part of the file you need, only read that part. This can be important for larger files.'
 
-/** Appended to the end of the Read tool prompt; returns '' in this build. */
+/** Appended to the end of the Read tool prompt; returns ''. */
 function getReadPromptSuffix(): string {
   return ''
 }

@@ -344,8 +344,8 @@ export function countToolUses(messages: MessageType[]): number {
   return count
 }
 
-// frameCount is not in agentToolResultSchema and has no producer in this
-// build; nested counts are only accumulated.
+// frameCount is not in agentToolResultSchema and has no producer; nested
+// counts are only accumulated.
 export type AgentToolStats = NonNullable<AgentToolResult['toolStats']> & {
   frameCount?: number
 }

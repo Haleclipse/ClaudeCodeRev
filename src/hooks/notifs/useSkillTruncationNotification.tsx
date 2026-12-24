@@ -4,7 +4,7 @@ import { useAppState } from '../../state/appStoreContext.js'
 
 /**
  * Subscribes to AppState.skillTruncationStats and the notification API.
- * The effect body is empty in this build.
+ * The effect body is empty.
  */
 export function useSkillTruncationNotification(): void {
   const { addNotification, removeNotification } = useNotifications()

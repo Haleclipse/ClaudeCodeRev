@@ -1,10 +1,10 @@
-// Side-effect import; no visible usage in this build.
+// Side-effect import; no visible usage.
 import '../analytics/growthbook.js'
 
-// Gated; holds its initial value in this build.
+// Gated; holds its initial value.
 const GATED_SECTION_LINES: string[] = []
 
-// Gated; always false in this build.
+// Gated; always false.
 function isGatedSectionEnabled(): boolean {
   return false
 }
