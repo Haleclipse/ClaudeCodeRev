@@ -4,7 +4,8 @@ import {
   type ExitState,
   useExitOnCtrlCDWithKeybindings,
 } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
-import { Box, type DOMElement, measureElement, Text } from '../../ink.js'
+import measureElement from '../../ink/measure-element.js'
+import { Box, type DOMElement, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { Theme } from '../../utils/theme.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
