@@ -91,7 +91,6 @@ function buildCloudOfferSection(): string {
     !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
     isPolicyAllowed('allow_remote_sessions') &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_cinder_almanac', false) &&
     !(getAllowedChannels().length > 0)
   ) {
     return `
@@ -123,8 +122,7 @@ function buildSessionOnlyNote(): string {
   if (
     !isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_surreal_dali', false) &&
-    isPolicyAllowed('allow_remote_sessions') &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_cinder_almanac', false)
+    isPolicyAllowed('allow_remote_sessions')
   ) {
     if (getAllowedChannels().length > 0) {
       return ` End the confirmation with this exact line on its own, italicized: ${SESSION_ONLY_FOOTER}`
