@@ -402,7 +402,18 @@ export async function validateMarketplaceManifest(
   // with strict entries to catch typos inside individual plugin entries too.
   const strictMarketplaceSchema = PluginMarketplaceSchema()
     .extend({
-      plugins: z.array(PluginMarketplaceEntrySchema().strict()),
+      plugins: z.array(
+        PluginMarketplaceEntrySchema()
+          .strict()
+          .refine(
+            p =>
+              typeof p.source === 'string' || p.source.source !== 'unsupported',
+            {
+              message:
+                "source.source: 'unsupported' is a parse-time placeholder and cannot be authored",
+            },
+          ),
+      ),
     })
     .strict()
   const result = strictMarketplaceSchema.safeParse(parsed)
@@ -503,10 +514,10 @@ export async function validateMarketplaceManifest(
       }
     }
 
-    // Warn if no description in metadata
-    if (!marketplace.metadata?.description) {
+    // Warn if neither description field is set
+    if (!marketplace.description && !marketplace.metadata?.description) {
       warnings.push({
-        path: 'metadata.description',
+        path: 'description',
         message:
           'No marketplace description provided. Adding a description helps users understand what this marketplace offers',
       })

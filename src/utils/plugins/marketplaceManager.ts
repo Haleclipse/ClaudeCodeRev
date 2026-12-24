@@ -24,6 +24,7 @@ import isEqual from 'lodash-es/isEqual.js'
 import mapValues from 'lodash-es/mapValues.js'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'path'
+import { z } from 'zod/v4'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { logForDebugging } from '../debug.js'
 import { isEnvTruthy } from '../envUtils.js'
@@ -1369,8 +1370,11 @@ async function cacheMarketplaceFromUrl(
   }
 
   safeCallProgress(onProgress, 'Validating marketplace data')
-  // Validate the response is a valid marketplace
-  const result = PluginMarketplaceSchema().safeParse(response.data)
+  // Validate the response is a valid marketplace. Plugin entries are left
+  // unparsed here and are parsed when the cached file is read.
+  const result = PluginMarketplaceSchema()
+    .extend({ plugins: z.array(z.unknown()) })
+    .safeParse(response.data)
   if (!result.success) {
     logPluginFetch(
       'marketplace_url',
@@ -1397,8 +1401,8 @@ async function cacheMarketplaceFromUrl(
   const cacheDir = join(cachePath, '..')
   await fs.mkdir(cacheDir)
 
-  // Write the validated marketplace file
-  writeFileSync_DEPRECATED(cachePath, jsonStringify(result.data, null, 2), {
+  // Write the downloaded marketplace file as received
+  writeFileSync_DEPRECATED(cachePath, jsonStringify(response.data, null, 2), {
     encoding: 'utf-8',
     flush: true,
   })

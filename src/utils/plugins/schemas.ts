@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import { HooksSchema } from '../../schemas/hooks.js'
 import { McpServerConfigSchema } from '../../services/mcp/types.js'
+import { logForDebugging } from '../debug.js'
 import { lazySchema } from '../lazySchema.js'
 
 /**
@@ -308,6 +309,12 @@ export const PluginAuthorSchema = lazySchema(() =>
  */
 const PluginManifestMetadataSchema = lazySchema(() =>
   z.object({
+    $schema: z
+      .string()
+      .optional()
+      .describe(
+        'JSON Schema reference for editor autocomplete/validation; ignored at load time',
+      ),
     name: z
       .string()
       .min(1, 'Plugin name cannot be empty')
@@ -702,11 +709,9 @@ const PluginManifestUserConfigSchema = lazySchema(() =>
       .optional()
       .describe(
         'User-configurable values this plugin needs. Prompted at enable time. ' +
-          'Non-sensitive values saved to settings.json; sensitive values to secure storage ' +
-          '(macOS keychain or .credentials.json). Available as ${user_config.KEY} in ' +
-          'MCP/LSP server config, hook commands, and (non-sensitive only) skill/agent content. ' +
-          'Note: sensitive values share a single keychain entry with OAuth tokens — keep ' +
-          'secret counts small to stay under the ~2KB stdin-safe limit (see INC-3028).',
+          'Non-sensitive values saved to settings.json; sensitive values to secure storage. ' +
+          'Available as ${user_config.KEY} in MCP/LSP server config, hook commands, and ' +
+          '(non-sensitive only) skill/agent content. Keep sensitive value counts small.',
       ),
   }),
 )
@@ -989,8 +994,8 @@ const PluginManifestSettingsSchema = lazySchema(() =>
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        'Settings to merge when plugin is enabled. ' +
-          'Only keys in PLUGIN_SETTINGS_KEYS (pluginSettingsKeys.ts) are kept',
+        'Settings to merge into the user settings while this plugin is enabled. ' +
+          'Only the documented allowlisted keys are applied.',
       ),
   }),
 )
@@ -1279,6 +1284,15 @@ export const PluginSourceSchema = lazySchema(() =>
         'Plugin located in a subdirectory of a larger repository (monorepo). ' +
           'Only the specified subdirectory is materialized; the rest of the repo is not downloaded.',
       ),
+    z
+      .object({
+        source: z.literal('unsupported'),
+      })
+      .describe(
+        'Placeholder for source types this Claude Code version does not ' +
+          'recognize. Never authored by hand — PluginMarketplaceSchema rewrites ' +
+          'unparseable sources to this so the entry remains in marketplace.plugins (detectDelistedPlugins must not see it as removed). Install attempts fail at cachePlugin with a clear "update Claude Code" message.',
+      ),
     // TODO (future work) gist
     // TODO (future work) single file?
   ]),
@@ -1327,7 +1341,14 @@ const SettingsMarketplacePluginSchema = lazySchema(() =>
         'Plugins in a settings-sourced marketplace must use remote sources ' +
         '(github, git-subdir, npm, url). Relative-path sources like "./foo" ' +
         'have no marketplace repository to resolve against.',
-    }),
+    })
+    .refine(
+      p => typeof p.source === 'string' || p.source.source !== 'unsupported',
+      {
+        message:
+          "source.source: 'unsupported' is a parse-time placeholder and cannot be authored. Use a remote source (github, git-subdir, npm, url).",
+      },
+    ),
 )
 
 /**
@@ -1408,6 +1429,48 @@ export const PluginMarketplaceEntrySchema = lazySchema(() =>
     }),
 )
 
+// Only the name of a marketplace entry, used to keep a placeholder for entries
+// that fail the full entry schema.
+const PluginMarketplaceEntryNameSchema = lazySchema(() =>
+  z.object({
+    name: z
+      .string()
+      .min(1)
+      .refine(name => !name.includes(' ')),
+  }),
+)
+
+/**
+ * Parse marketplace.json plugin entries one at a time. An entry that fails the
+ * entry schema becomes an 'unsupported' source placeholder if it has a usable
+ * name, and is dropped otherwise.
+ */
+function parseMarketplacePluginEntries(
+  entries: unknown[],
+): PluginMarketplaceEntry[] {
+  const entrySchema = PluginMarketplaceEntrySchema()
+  return entries.flatMap((entry, index): PluginMarketplaceEntry[] => {
+    const result = entrySchema.safeParse(entry)
+    if (result.success) return [result.data]
+    const name = PluginMarketplaceEntryNameSchema().safeParse(entry).data?.name
+    const issues = result.error.issues
+      .map(issue => `${issue.path.join('.')}: ${issue.message}`)
+      .join(', ')
+    if (name) {
+      logForDebugging(
+        `Stubbing unparseable marketplace plugin entry (${name}): ${issues}`,
+        { level: 'warn' },
+      )
+      return [{ name, source: { source: 'unsupported' }, strict: true }]
+    }
+    logForDebugging(
+      `Dropping unparseable marketplace plugin entry (index ${index}): ${issues}`,
+      { level: 'warn' },
+    )
+    return []
+  })
+}
+
 /**
  * Schema for plugin marketplace configuration
  *
@@ -1416,12 +1479,24 @@ export const PluginMarketplaceEntrySchema = lazySchema(() =>
  */
 export const PluginMarketplaceSchema = lazySchema(() =>
   z.object({
+    $schema: z
+      .string()
+      .optional()
+      .describe(
+        'JSON Schema reference for editor autocomplete/validation; ignored at load time',
+      ),
     name: MarketplaceNameSchema(),
+    version: z.string().optional().describe('Marketplace manifest version'),
+    description: z
+      .string()
+      .optional()
+      .describe('Human-readable description of this marketplace'),
     owner: PluginAuthorSchema().describe(
       'Marketplace maintainer or curator information',
     ),
     plugins: z
-      .array(PluginMarketplaceEntrySchema())
+      .array(z.unknown())
+      .transform(parseMarketplacePluginEntries)
       .describe('Collection of available plugins in this marketplace'),
     forceRemoveDeletedPlugins: z
       .boolean()
@@ -1464,13 +1539,13 @@ export const PluginIdSchema = lazySchema(() =>
   z
     .string()
     .regex(
-      /^[a-z0-9][-a-z0-9._]*@[a-z0-9][-a-z0-9._]*$/i,
+      /^[A-Za-z0-9][-A-Za-z0-9._]*@[A-Za-z0-9][-A-Za-z0-9._]*$/,
       'Plugin ID must be in format: plugin@marketplace',
     ),
 )
 
 const DEP_REF_REGEX =
-  /^[a-z0-9][-a-z0-9._]*(@[a-z0-9][-a-z0-9._]*)?(@\^[^@]*)?$/i
+  /^[A-Za-z0-9][-A-Za-z0-9._]*(@[A-Za-z0-9][-A-Za-z0-9._]*)?(@\^[^@]*)?$/
 
 /**
  * Schema for entries in a plugin's `dependencies` array.
@@ -1502,11 +1577,11 @@ export const DependencyRefSchema = lazySchema(() =>
         name: z
           .string()
           .min(1)
-          .regex(/^[a-z0-9][-a-z0-9._]*$/i),
+          .regex(/^[A-Za-z0-9][-A-Za-z0-9._]*$/),
         marketplace: z
           .string()
           .min(1)
-          .regex(/^[a-z0-9][-a-z0-9._]*$/i)
+          .regex(/^[A-Za-z0-9][-A-Za-z0-9._]*$/)
           .optional(),
       })
       .loose()
