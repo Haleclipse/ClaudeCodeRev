@@ -26,6 +26,7 @@ import { hasEmbeddedSearchTools } from '../utils/embeddedTools.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { getErrnoCode } from '../utils/errors.js'
 import { formatFileSize } from '../utils/format.js'
+import { isLeanPromptEnabled } from '../utils/leanPrompt.js'
 import { getProjectDir } from '../utils/sessionStorage.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import { isBashToolEnabled } from '../utils/shell/shellToolUtils.js'
@@ -37,12 +38,14 @@ import {
 } from './memdirConstants.js'
 import {
   MEMORY_FRONTMATTER_EXAMPLE,
+  selectTypesSection,
   TRUSTING_RECALL_SECTION,
   TYPES_SECTION_INDIVIDUAL,
   WHAT_NOT_TO_SAVE_SECTION,
   WHEN_TO_ACCESS_SECTION,
 } from './memoryTypes.js'
 import {
+  buildLeanMemoryPrompt,
   buildTinyCombinedMemoryPrompt,
   buildTinyMemoryLines,
 } from './tinyMemoryPrompts.js'
@@ -204,12 +207,16 @@ function logMemoryDirCounts(
  *
  * Used by both buildMemoryPrompt (agent memory, includes content) and
  * loadMemoryPrompt (system prompt, content injected via user context instead).
+ *
+ * `useFullTypesSection` keeps the full types section where the other prompts
+ * may point at the memory-types skill instead.
  */
 export function buildMemoryLines(
   displayName: string,
   memoryDir: string | null,
   extraGuidelines?: string[],
   skipIndex = false,
+  useFullTypesSection = false,
 ): string[] {
   const howToSave = skipIndex
     ? [
@@ -253,7 +260,9 @@ export function buildMemoryLines(
     '',
     'If the user explicitly asks you to remember something, save it immediately as whichever type fits best. If they ask you to forget something, find and remove the relevant entry.',
     '',
-    ...TYPES_SECTION_INDIVIDUAL,
+    ...(useFullTypesSection
+      ? TYPES_SECTION_INDIVIDUAL
+      : selectTypesSection(TYPES_SECTION_INDIVIDUAL)),
     ...WHAT_NOT_TO_SAVE_SECTION,
     '',
     ...howToSave,
@@ -301,7 +310,13 @@ export function buildMemoryPrompt(params: {
     // No memory file yet
   }
 
-  const lines = buildMemoryLines(displayName, memoryDir, extraGuidelines)
+  const lines = buildMemoryLines(
+    displayName,
+    memoryDir,
+    extraGuidelines,
+    false,
+    true,
+  )
 
   if (entrypointContent.trim()) {
     const t = truncateEntrypointContent(entrypointContent)
@@ -426,10 +441,27 @@ export function buildSearchingPastContextSection(autoMemDir: string): string[] {
  * Team memory requires auto memory (enforced by isTeamMemoryEnabled), so
  * there is no team-only branch.
  *
+ * CLAUDE_COWORK_MEMORY_GUIDELINES replaces the whole memory prompt with its
+ * text. Lean-prompt models get one short section instead of the instructions.
+ *
  * Returns null when auto memory is disabled.
  */
-export async function loadMemoryPrompt(): Promise<string | null> {
+export async function loadMemoryPrompt(
+  model?: string,
+): Promise<string | null> {
   const autoEnabled = isAutoMemoryEnabled()
+
+  const coworkGuidelines = process.env.CLAUDE_COWORK_MEMORY_GUIDELINES
+  if (autoEnabled && coworkGuidelines && coworkGuidelines.trim()) {
+    const autoDir = getAutoMemPath()
+    await ensureMemoryDirExists(autoDir)
+    logMemoryDirCounts(autoDir, {
+      memory_type:
+        'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    return `# auto memory
+${coworkGuidelines.trim()}`
+  }
 
   const skipIndex = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_moth_copse',
@@ -456,6 +488,32 @@ export async function loadMemoryPrompt(): Promise<string | null> {
     coworkExtraGuidelines && coworkExtraGuidelines.trim().length > 0
       ? [coworkExtraGuidelines]
       : undefined
+
+  if (autoEnabled && !isTinyMemoryEnabled() && isLeanPromptEnabled(model)) {
+    const autoDir = getAutoMemPath()
+    const teamDir =
+      feature('TEAMMEM') && teamMemPaths!.isTeamMemoryEnabled()
+        ? teamMemPaths!.getTeamMemPath()
+        : null
+    await ensureMemoryDirExists(teamDir ?? autoDir)
+    logMemoryDirCounts(autoDir, {
+      memory_type:
+        'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    if (teamDir) {
+      logMemoryDirCounts(teamDir, {
+        memory_type:
+          'team' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    }
+    return buildLeanMemoryPrompt(
+      autoDir,
+      teamDir,
+      skipIndex,
+      buildSearchingPastContextSection(autoDir),
+      extraGuidelines,
+    )
+  }
 
   // Tiny memory: one immutable fact per file (see tinyMemoryPrompts.ts)
   if (autoEnabled && isTinyMemoryEnabled()) {
@@ -554,11 +612,12 @@ export async function loadMemoryPrompt(): Promise<string | null> {
 
 // Whether the auto memory prompt can be split into the part without the memory
 // directory and the part naming it: auto memory on, and neither tiny nor team
-// memory
-function canSplitMemoryPrompt(): boolean {
+// memory nor a lean-prompt model
+function canSplitMemoryPrompt(model: string | undefined): boolean {
   if (!isAutoMemoryEnabled()) return false
   if (isTinyMemoryEnabled()) return false
   if (feature('TEAMMEM') && teamMemPaths!.isTeamMemoryEnabled()) return false
+  if (isLeanPromptEnabled(model)) return false
   return true
 }
 
@@ -567,8 +626,8 @@ function canSplitMemoryPrompt(): boolean {
  * of the system prompt under excludeDynamicSections; null when the prompt
  * cannot be split.
  */
-export function buildStaticMemoryPrompt(): string | null {
-  if (!canSplitMemoryPrompt()) return null
+export function buildStaticMemoryPrompt(model?: string): string | null {
+  if (!canSplitMemoryPrompt(model)) return null
   return buildMemoryLines(AUTO_MEM_DISPLAY_NAME, null, undefined, false).join(
     '\n',
   )
@@ -579,8 +638,10 @@ export function buildStaticMemoryPrompt(): string | null {
  * the directory path, the Cowork guidelines and how to search past context when
  * the prompt is split, otherwise the whole memory prompt.
  */
-export async function loadDynamicMemoryPrompt(): Promise<string | null> {
-  if (!canSplitMemoryPrompt()) return loadMemoryPrompt()
+export async function loadDynamicMemoryPrompt(
+  model?: string,
+): Promise<string | null> {
+  if (!canSplitMemoryPrompt(model)) return loadMemoryPrompt(model)
   const autoDir = getAutoMemPath()
   await ensureMemoryDirExists(autoDir)
   logMemoryDirCounts(autoDir, {

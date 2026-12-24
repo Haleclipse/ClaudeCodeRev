@@ -527,7 +527,7 @@ export async function getSystemPrompt(
       ? []
       : [
           systemPromptSection(`memory${sectionSuffix}`, () =>
-            loadMemoryPrompt(),
+            loadMemoryPrompt(model),
           ),
         ]),
     systemPromptSection('ant_model_override', () =>
@@ -600,7 +600,7 @@ export async function getSystemPrompt(
           getUsingYourToolsSection(enabledTools),
           getSimpleToneAndStyleSection(),
         ]),
-    ...(opts?.excludeDynamicSections ? [buildStaticMemoryPrompt()] : []),
+    ...(opts?.excludeDynamicSections ? [buildStaticMemoryPrompt(model)] : []),
     // === BOUNDARY MARKER - DO NOT MOVE OR REMOVE ===
     ...(shouldUseGlobalCacheScope() ? [SYSTEM_PROMPT_DYNAMIC_BOUNDARY] : []),
     // --- Dynamic content (registry-managed) ---
@@ -613,11 +613,12 @@ export async function getSystemPrompt(
  * excludeDynamicSections (env info, memory), keyed by their "# " heading.
  */
 export async function getExcludedDynamicSectionsContent(
+  model: string | undefined,
   additionalWorkingDirectories?: string[],
 ): Promise<Record<string, string>> {
   const [envInfo, memory] = await Promise.all([
     computeDynamicEnvInfo(additionalWorkingDirectories),
-    loadDynamicMemoryPrompt(),
+    loadDynamicMemoryPrompt(model),
   ])
   const sections: Record<string, string> = {}
   if (envInfo) {

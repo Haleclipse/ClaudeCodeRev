@@ -11,6 +11,9 @@
  * trivial without reasoning through a helper's conditional rendering.
  */
 
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
+
 export const MEMORY_TYPES = [
   'user',
   'feedback',
@@ -28,6 +31,51 @@ export type MemoryType = (typeof MEMORY_TYPES)[number]
 export function parseMemoryType(raw: unknown): MemoryType | undefined {
   if (typeof raw !== 'string') return undefined
   return MEMORY_TYPES.find(t => t === raw)
+}
+
+/**
+ * Whether the memory prompts give one line per type and point at the
+ * memory-types skill instead of the full `## Types of memory` section.
+ */
+export function isLeanMemoryTypesEnabled(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_LEAN_PROMPT)) return true
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ochre_finch', false)
+}
+
+function buildLeanTypesSection(types: readonly MemoryType[]): string[] {
+  return [
+    '## Types of memory',
+    '',
+    'Save a memory when you learn one of the following — pick the matching `type:`:',
+    '',
+    ...types.map(type => `- **${type}** — ${MEMORY_TYPE_DESCRIPTIONS[type]}`),
+    '',
+    `Invoke the \`${MEMORY_TYPES_SKILL_NAME}\` skill for scope, body structure and examples once you've decided to save.`,
+    '',
+  ]
+}
+
+/** The types section a memory prompt includes. */
+export function selectTypesSection(
+  fullSection: readonly string[],
+  types: readonly MemoryType[] = MEMORY_TYPES,
+): readonly string[] {
+  return isLeanMemoryTypesEnabled()
+    ? buildLeanTypesSection(types)
+    : fullSection
+}
+
+/** Bundled skill holding the full types reference. */
+export const MEMORY_TYPES_SKILL_NAME = 'memory-types'
+
+const MEMORY_TYPE_DESCRIPTIONS: Record<MemoryType, string> = {
+  user: "the user's role, expertise, or working preferences",
+  feedback:
+    "a correction or confirmation of how you should approach work. Confirmations ('yes, good call') are quieter than corrections — watch for them",
+  project:
+    'ongoing work, deadlines, or decisions not derivable from code or git history',
+  reference:
+    'where to find information in an external system (issue tracker, dashboard, channel)',
 }
 
 /**

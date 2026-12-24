@@ -306,7 +306,8 @@ async function countSystemTokens(
 
   let redirectedContextTokens = 0
   if (redirectDynamicSections) {
-    const excludedSections = await getExcludedDynamicSectionsContent()
+    const excludedSections =
+      await getExcludedDynamicSectionsContent(undefined)
     const redirectedContent = [
       ...Object.values(systemContext),
       ...Object.values(excludedSections),
