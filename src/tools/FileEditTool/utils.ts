@@ -1,7 +1,7 @@
 import { type StructuredPatchHunk, structuredPatch } from 'diff'
 import { logError } from 'src/utils/log.js'
 import { expandPath } from 'src/utils/path.js'
-import { countCharInString } from 'src/utils/stringUtils.js'
+import { countCharInString, escapeRegExp } from 'src/utils/stringUtils.js'
 import {
   DIFF_TIMEOUT_MS,
   getPatchForDisplay,
@@ -73,11 +73,24 @@ function unescapeUnicode(str: string): string {
   )
 }
 
-/** Writes non-ASCII characters as \uXXXX escapes. */
-function escapeNonAscii(str: string): string {
-  return str.replace(/[\u0080-\uffff]/g, char => {
-    return '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0')
-  })
+/**
+ * Regex source matching the string with its non-ASCII characters written as
+ * \uXXXX escapes, hex digits in either case.
+ */
+function escapedFormPattern(str: string): string {
+  let source = ''
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i)
+    if (code >= 128) {
+      source += '\\\\u'
+      for (const digit of code.toString(16).padStart(4, '0')) {
+        source += digit >= 'a' ? `[${digit}${digit.toUpperCase()}]` : digit
+      }
+    } else {
+      source += escapeRegExp(str[i]!)
+    }
+  }
+  return source
 }
 
 /** Whether findActualString also tried an escape swap for this string. */
@@ -97,9 +110,36 @@ export function matchUnicodeEscaping(
   if (oldString === actualOldString) return newString
   if (
     NON_ASCII_RE.test(oldString) &&
-    escapeNonAscii(oldString) === actualOldString
+    new RegExp(`^${escapedFormPattern(oldString)}$`).test(actualOldString)
   ) {
-    return escapeNonAscii(newString)
+    // Escape the new characters the way the file does: a character it
+    // already had keeps its hex digits, others follow the case used most
+    const written = new Map<number, string>()
+    let upperCount = 0
+    let lowerCount = 0
+    for (let i = 0, at = 0; i < oldString.length; i++) {
+      const code = oldString.charCodeAt(i)
+      if (code >= 128) {
+        const hex = actualOldString.slice(at + 2, at + 6)
+        written.set(code, hex)
+        for (const digit of hex) {
+          if (digit >= 'a' && digit <= 'f') lowerCount++
+          else if (digit >= 'A' && digit <= 'F') upperCount++
+        }
+        at += 6
+      } else {
+        at += 1
+      }
+    }
+    return newString.replace(/[\u0080-\uffff]/g, char => {
+      const code = char.charCodeAt(0)
+      const hex = written.get(code)
+      if (hex !== undefined) return '\\u' + hex
+      const digits = code.toString(16).padStart(4, '0')
+      return (
+        '\\u' + (upperCount > lowerCount ? digits.toUpperCase() : digits)
+      )
+    })
   }
   if (
     UNICODE_ESCAPE_RE.test(oldString) &&
@@ -144,10 +184,10 @@ export function findActualString(
     }
   }
   if (NON_ASCII_RE.test(searchString)) {
-    const escaped = escapeNonAscii(searchString)
-    if (escaped !== searchString && fileContent.includes(escaped)) {
-      return escaped
-    }
+    const match = fileContent.match(
+      new RegExp(escapedFormPattern(searchString)),
+    )
+    if (match) return match[0]
   }
 
   return null
