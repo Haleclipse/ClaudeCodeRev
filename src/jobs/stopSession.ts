@@ -1,5 +1,5 @@
 // Stop the background session this process runs: /stop, the leave dialog's
-// "Stop session" and /exit from Remote Control.
+// "Stop session", the exit keys and /exit from Remote Control.
 import { getSessionId } from '../bootstrap/state.js'
 import { buildDetachSequence } from '../daemon/protocol.js'
 import {
@@ -17,7 +17,7 @@ function getCurrentJobDir(): string | undefined {
 
 /** Mark an unsettled job stopped and exit; the transcript is kept. */
 export async function stopBackgroundSession(
-  source: 'exit_dialog' | 'stop_command' | 'bridge',
+  source: 'exit_dialog' | 'stop_command' | 'bridge' | 'keybind_exit',
 ): Promise<void> {
   logEvent('tengu_bg_agent_action', {
     action:

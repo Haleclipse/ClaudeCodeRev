@@ -33,6 +33,8 @@ import { useSubagentStatusLine } from '../../hooks/useSubagentStatusLine.js'
 import { useAppState, useAppStateStore } from 'src/state/appStoreContext.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
+import { listBackgroundWorkItems } from '../../utils/backgroundWorkItems.js'
+import { getCurrentWorktreeSession } from '../../utils/worktreeSession.js'
 import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetGate.js'
 import { LEFT_ARROW } from '../../constants/figures.js'
 import HistorySearchInput from './HistorySearchInput.js'
@@ -105,10 +107,23 @@ export function PromptInputFooterLeftSide({
   onOpenTasksDialog,
 }: Props): React.ReactNode {
   useSubagentStatusLine()
+  const store = useAppStateStore()
   if (exitMessage.show) {
+    // Exiting a background session stops it, except that with work that exit
+    // would stop, and no worktree to decide on, it offers detaching
+    const keepsRunning =
+      isBgSession() &&
+      getCurrentWorktreeSession() === null &&
+      listBackgroundWorkItems(store.getState().tasks).length > 0
+    const exitVerb = !isBgSession()
+      ? 'exit'
+      : keepsRunning
+        ? 'detach (session keeps running)'
+        : 'stop session'
     return (
       <Text dimColor key="exit-message">
-        Press {exitMessage.key} again to {isBgSession() ? 'detach' : 'exit'}
+        Press {exitMessage.key} again to{' '}
+        {exitVerb}
       </Text>
     )
   }
