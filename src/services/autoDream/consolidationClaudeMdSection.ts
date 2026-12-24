@@ -1,8 +1,8 @@
 // Gated; holds its initial value.
-const GATED_SECTION_LINES: string[] = []
+const CLAUDE_MD_SECTION_LINES: string[] = []
 
 // Gated; always false.
-function isGatedSectionEnabled(): boolean {
+function isClaudeMdSectionEnabled(): boolean {
   return false
 }
 
@@ -12,8 +12,8 @@ function isGatedSectionEnabled(): boolean {
  * off.
  */
 export function buildClaudeMdGatedSection(): string {
-  if (!isGatedSectionEnabled()) return ''
+  if (!isClaudeMdSectionEnabled()) return ''
   return `
-${GATED_SECTION_LINES.join('\n')}
+${CLAUDE_MD_SECTION_LINES.join('\n')}
 `
 }
