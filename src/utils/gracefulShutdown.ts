@@ -11,25 +11,10 @@ import {
   isSessionPersistenceDisabled,
 } from '../bootstrap/state.js'
 import instances from '../ink/instances.js'
+import { resetTerminalModes } from '../ink/resetTerminalModes.js'
 import { leaveAltScreenSequence } from '../ink/terminal.js'
-import {
-  DISABLE_KITTY_KEYBOARD,
-  DISABLE_MODIFY_OTHER_KEYS,
-} from '../ink/termio/csi.js'
-import {
-  DBP,
-  DFE,
-  DISABLE_MOUSE_TRACKING,
-  DTN,
-  SHOW_CURSOR,
-} from '../ink/termio/dec.js'
-import {
-  CLEAR_ITERM2_PROGRESS,
-  CLEAR_TAB_STATUS,
-  CLEAR_TERMINAL_TITLE,
-  supportsTabStatus,
-  wrapForMultiplexer,
-} from '../ink/termio/osc.js'
+import { DISABLE_MOUSE_TRACKING } from '../ink/termio/dec.js'
+import { CLEAR_TERMINAL_TITLE } from '../ink/termio/osc.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -106,23 +91,9 @@ export function cleanupTerminalModes(): void {
     // saved cursor position. Safe to skip full unmount: this function already
     // sends all the terminal-reset sequences, and the process is exiting.
     inst?.detachForShutdown()
-    // Disable extended key reporting — always send both since terminals
-    // silently ignore whichever they don't implement
-    writeSync(1, DISABLE_MODIFY_OTHER_KEYS)
-    writeSync(1, DISABLE_KITTY_KEYBOARD)
-    // Disable focus events (DECSET 1004)
-    writeSync(1, DFE)
-    // Disable theme-change notifications (DECSET 2031)
-    writeSync(1, DTN)
-    // Disable bracketed paste mode
-    writeSync(1, DBP)
-    // Show cursor
-    writeSync(1, SHOW_CURSOR)
-    // Clear iTerm2 progress bar - prevents lingering progress indicator
-    // that can cause bell sounds when returning to the terminal tab
-    writeSync(1, CLEAR_ITERM2_PROGRESS)
-    // Clear tab status (OSC 21337) so a stale dot doesn't linger
-    if (supportsTabStatus()) writeSync(1, wrapForMultiplexer(CLEAR_TAB_STATUS))
+    // Turn off key reporting, focus and theme events, bracketed paste and the
+    // progress / tab status; show the cursor and reset the scroll region
+    resetTerminalModes()
     // Clear terminal title so the tab doesn't show stale session info.
     // Respect CLAUDE_CODE_DISABLE_TERMINAL_TITLE — if the user opted out of
     // title changes, don't clear their existing title on exit either.
