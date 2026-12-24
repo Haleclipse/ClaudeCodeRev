@@ -239,12 +239,21 @@ export function BrowseMarketplace({
         }
 
         // Handle targetMarketplace and targetPlugin after marketplaces are loaded
-        if (targetPlugin) {
-          // Search for the plugin across all marketplaces
+        if (
+          targetMarketplace &&
+          !marketplaceInfos.some(m => m.name === targetMarketplace)
+        ) {
+          setError(`Marketplace "${targetMarketplace}" not found`)
+        } else if (targetPlugin) {
+          // Search for the plugin in the specified marketplace, or in all of
+          // them when none is specified
           let foundPlugin: InstallablePlugin | null = null
           let foundMarketplace: string | null = null
 
-          for (const [name] of Object.entries(config)) {
+          const namesToSearch = targetMarketplace
+            ? [targetMarketplace]
+            : Object.keys(config)
+          for (const name of namesToSearch) {
             const marketplace = await getMarketplace(name)
             if (marketplace) {
               const plugin = marketplace.plugins.find(
@@ -297,19 +306,15 @@ export function BrowseMarketplace({
               setViewState('plugin-details')
             }
           } else {
-            setError(`Plugin "${targetPlugin}" not found in any marketplace`)
+            const searched = targetMarketplace
+              ? `marketplace "${targetMarketplace}"`
+              : 'any marketplace'
+            setError(`Plugin "${targetPlugin}" not found in ${searched}`)
           }
         } else if (targetMarketplace) {
           // Navigate directly to the specified marketplace
-          const marketplaceExists = marketplaceInfos.some(
-            m => m.name === targetMarketplace,
-          )
-          if (marketplaceExists) {
-            setSelectedMarketplace(targetMarketplace)
-            setViewState('plugin-list')
-          } else {
-            setError(`Marketplace "${targetMarketplace}" not found`)
-          }
+          setSelectedMarketplace(targetMarketplace)
+          setViewState('plugin-list')
         }
       } catch (err) {
         setError(
