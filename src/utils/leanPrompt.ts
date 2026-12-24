@@ -1,4 +1,4 @@
-import memoize from 'lodash-es/memoize.js'
+import { memoize } from 'lodash-es'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getCanonicalName } from './model/model.js'
