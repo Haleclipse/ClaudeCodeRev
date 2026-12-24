@@ -115,6 +115,8 @@ const VCS_DIRECTORIES_TO_EXCLUDE = [
  * so they're tuned to match those tools' semantics, not GNU find/grep.
  *
  * `find` ↔ GlobTool:
+ * - Inject `-S dfs`: bfs defaults to breadth-first search, which keeps many
+ *   file descriptors open on large trees. A later user-supplied -S overrides.
  * - Inject `-regextype findutils-default`: bfs defaults to POSIX BRE for
  *   -regex, but GNU find defaults to emacs-flavor (which supports `\|`
  *   alternation). Without this, `find . -regex '.*\.\(js\|ts\)'` silently
@@ -164,6 +166,8 @@ export function createFindGrepShellIntegration(): string | null {
     'unalias find 2>/dev/null || true',
     'unalias grep 2>/dev/null || true',
     createArgv0ShellFunction('find', 'bfs', [
+      '-S',
+      'dfs',
       '-regextype',
       'findutils-default',
     ]),
