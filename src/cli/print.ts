@@ -66,12 +66,17 @@ import {
   getCommandsByMaxPriority,
   markCommandCompleted,
 } from 'src/utils/messageQueueManager.js'
-import type {
-  RequiresActionDetails,
-  SessionExternalMetadata,
-  SessionState,
+import {
+  buildRestartedTasksReminder,
+  type RequiresActionDetails,
+  type SessionExternalMetadata,
+  type SessionInternalMetadata,
+  type SessionState,
 } from 'src/utils/sessionState.js'
-import { externalMetadataToAppState } from 'src/state/onChangeAppState.js'
+import {
+  externalMetadataToAppState,
+  internalMetadataToAppState,
+} from 'src/state/onChangeAppState.js'
 import { getInMemoryErrors, logError, logMCPDebug } from 'src/utils/log.js'
 import { writeToStdout } from 'src/utils/process.js'
 import { getVersionSuffix } from 'src/utils/versionSuffix.js'
@@ -1042,6 +1047,27 @@ export async function runHeadless(
     filteredTools = filteredTools.filter(
       tool => !toolMatchesName(tool, options.permissionPromptToolName!),
     )
+  }
+
+  // The background tasks of the previous worker stopped with its container:
+  // tell the model, and clear the stored list
+  if (isEnvTruthy(process.env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN)) {
+    const orphanedTasks = (await structuredIO.restoredWorkerState)?.internal
+      ?.running_background_tasks
+    if (orphanedTasks && orphanedTasks.length > 0) {
+      logForDebugging(
+        `[print.ts] ${orphanedTasks.length} orphaned background task(s) after restart`,
+      )
+      initialMessages.push(
+        createUserMessage({
+          content: buildRestartedTasksReminder(orphanedTasks),
+          isMeta: true,
+        }),
+      )
+      structuredIO.sessionState.notifyInternalMetadataChanged({
+        running_background_tasks: [],
+      })
+    }
   }
 
   headlessProfilerCheckpoint('after_loadInitialMessages')
@@ -5817,7 +5843,10 @@ export async function loadInitialMessages(
     forkSession: boolean | undefined
     outputFormat: string | undefined
     sessionStartHooksPromise?: ReturnType<typeof runLifecycleHooks>
-    restoredWorkerState: Promise<SessionExternalMetadata | null>
+    restoredWorkerState: Promise<{
+      external: SessionExternalMetadata | null
+      internal: SessionInternalMetadata | null
+    } | null>
   },
 ): Promise<LoadInitialMessagesResult> {
   const persistSession = !isSessionPersistenceDisabled()
@@ -6024,10 +6053,19 @@ export async function loadInitialMessages(
           hydrateFromCCRv2InternalEvents(parsedSessionId.sessionId),
           options.restoredWorkerState,
         ])
-        if (metadata) {
-          setAppState(externalMetadataToAppState(metadata))
-          if (typeof metadata.model === 'string') {
-            setMainLoopModelOverride(metadata.model)
+        if (metadata?.external || metadata?.internal) {
+          setAppState(prev =>
+            internalMetadataToAppState(metadata.internal ?? {})(
+              externalMetadataToAppState(metadata.external ?? {})(prev),
+            ),
+          )
+          if (typeof metadata.external?.model === 'string') {
+            const model =
+              metadata.external.model === 'default'
+                ? getDefaultMainLoopModel()
+                : metadata.external.model
+            setMainLoopModelOverride(model)
+            setAppState(prev => ({ ...prev, mainLoopModel: model }))
           }
         }
       } else if (

@@ -69,6 +69,7 @@ import {
 import {
   type RequiresActionDetails,
   type SessionExternalMetadata,
+  type SessionInternalMetadata,
   SessionState,
 } from '../utils/sessionState.js'
 import { jsonParse } from '../utils/slowOperations.js'
@@ -227,10 +228,12 @@ export class StructuredIO {
   readonly structuredInput: AsyncGenerator<StdinMessage | SDKMessage>
   private readonly pendingRequests = new Map<string, PendingRequest<unknown>>()
 
-  // CCR external_metadata read back on worker start; null when the
-  // transport doesn't restore. Assigned by RemoteIO.
-  restoredWorkerState: Promise<SessionExternalMetadata | null> =
-    Promise.resolve(null)
+  // CCR external_metadata and internal_metadata read back on worker start;
+  // null when the transport doesn't restore. Assigned by RemoteIO.
+  restoredWorkerState: Promise<{
+    external: SessionExternalMetadata | null
+    internal: SessionInternalMetadata | null
+  } | null> = Promise.resolve(null)
 
   private inputClosed = false
   private unexpectedResponseCallback?: (

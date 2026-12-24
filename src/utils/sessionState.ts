@@ -49,12 +49,24 @@ export type SessionExternalMetadata = {
   current_branches?: Record<string, string | null>
 }
 
+// CCR internal_metadata keys — push in onChangeAppState, restore in
+// internalMetadataToAppState (the tasks become a reminder instead).
+export type SessionInternalMetadata = {
+  // Session-level allow rules, without the mcp__ ones
+  session_allow_rules?: string[] | null
+  // Running shell and monitor tasks, which a worker restart stops
+  running_background_tasks?: { task_id: string; description: string }[]
+}
+
 type SessionStateChangedListener = (
   state: SessionStateValue,
   details?: RequiresActionDetails,
 ) => void
 type SessionMetadataChangedListener = (
   metadata: SessionExternalMetadata,
+) => void
+type SessionInternalMetadataChangedListener = (
+  metadata: SessionInternalMetadata,
 ) => void
 type PermissionModeChangedListener = (mode: PermissionMode) => void
 
@@ -66,6 +78,7 @@ type PermissionModeChangedListener = (mode: PermissionMode) => void
 export class SessionState {
   onStateChanged?: SessionStateChangedListener
   onMetadataChanged?: SessionMetadataChangedListener
+  onInternalMetadataChanged?: SessionInternalMetadataChangedListener
   /**
    * Listener for permission-mode changes from onChangeAppState.
    * Wired by print.ts to emit an SDK system:status message so CCR/IDE clients
@@ -153,4 +166,19 @@ export class SessionState {
   notifyPermissionModeChanged(mode: PermissionMode): void {
     this.onPermissionModeChanged?.(mode)
   }
+
+  notifyInternalMetadataChanged(metadata: SessionInternalMetadata): void {
+    this.onInternalMetadataChanged?.(metadata)
+  }
+}
+
+/** Reminder about the background tasks that a container restart stopped. */
+export function buildRestartedTasksReminder(
+  tasks: NonNullable<SessionInternalMetadata['running_background_tasks']>,
+): string {
+  return `<system-reminder>
+The container was restarted. The following background tasks were running and are now stopped:
+${tasks.map(task => `- ${task.description || '(no description)'} (task ${task.task_id})`).join('\n')}
+Re-create them if still needed.
+</system-reminder>`
 }

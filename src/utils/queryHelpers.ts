@@ -33,6 +33,11 @@ import type {
   inputSchema as permissionToolInputSchema,
   outputSchema as permissionToolOutputSchema,
 } from './permissions/PermissionPromptToolResultSchema.js'
+import {
+  applyPermissionUpdates,
+  persistPermissionUpdates,
+} from './permissions/PermissionUpdate.js'
+import type { PermissionUpdate } from './permissions/PermissionUpdateSchema.js'
 import type { ProcessUserInputContext } from './processUserInput/processUserInput.js'
 import { recordTranscript } from './sessionStorage.js'
 import { SHELL_TOOL_NAMES } from './shell/shellToolUtils.js'
@@ -353,6 +358,23 @@ export async function* handleOrphanedPermission(
         `Orphaned permission for ${toolName}: updatedInput is undefined, falling back to original tool input`,
         { level: 'warn' },
       )
+    }
+    // An "always allow" answer carries rules: apply and save them here too
+    const updatedPermissions = permissionResult.updatedPermissions as
+      | PermissionUpdate[]
+      | undefined
+    if (Array.isArray(updatedPermissions)) {
+      try {
+        processUserInputContext.setToolPermissionContext(context =>
+          applyPermissionUpdates(context, updatedPermissions),
+        )
+        persistPermissionUpdates(updatedPermissions)
+      } catch (error) {
+        logForDebugging(
+          `Orphaned permission for ${toolName}: malformed updatedPermissions ignored: ${error}`,
+          { level: 'warn' },
+        )
+      }
     }
   }
   const finalToolUseBlock: ToolUseBlock = {

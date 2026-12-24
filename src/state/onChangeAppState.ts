@@ -2,21 +2,28 @@ import {
   getIsRemoteMode,
   setMainLoopModelOverride,
 } from '../bootstrap/state.js'
+import { isBackgroundTask } from '../tasks/types.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
   clearGcpCredentialsCache,
 } from '../utils/auth.js'
-import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
+import {
+  checkHasTrustDialogAccepted,
+  getGlobalConfig,
+  saveGlobalConfig,
+} from '../utils/config.js'
 import { toError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import { applyConfigEnvironmentVariables } from '../utils/managedEnv.js'
+import { getDefaultMainLoopModel } from '../utils/model/model.js'
 import {
   permissionModeFromString,
   toExternalPermissionMode,
 } from '../utils/permissions/PermissionMode.js'
 import type {
   SessionExternalMetadata,
+  SessionInternalMetadata,
   SessionState,
 } from '../utils/sessionState.js'
 import { setUserSetting } from '../utils/settings/configSettings.js'
@@ -41,6 +48,28 @@ export function externalMetadataToAppState(
     ...(typeof metadata.is_ultraplan_mode === 'boolean' && {
       isUltraplanMode: metadata.is_ultraplan_mode,
     }),
+  })
+}
+
+// Restores the session-level allow rules on worker restart.
+export function internalMetadataToAppState(
+  metadata: SessionInternalMetadata,
+): (prev: AppState) => AppState {
+  const rules = metadata.session_allow_rules
+  if (!Array.isArray(rules)) return prev => prev
+  const sessionRules = rules.filter(
+    rule => typeof rule === 'string' && !rule.startsWith('mcp__'),
+  )
+  if (sessionRules.length === 0) return prev => prev
+  return prev => ({
+    ...prev,
+    toolPermissionContext: {
+      ...prev.toolPermissionContext,
+      alwaysAllowRules: {
+        ...prev.toolPermissionContext.alwaysAllowRules,
+        session: sessionRules,
+      },
+    },
   })
 }
 
@@ -98,6 +127,30 @@ export function onChangeAppState(
     sessionState?.notifyPermissionModeChanged(newMode)
   }
 
+  // Report changes of the running shell and monitor tasks
+  if (sessionState && newState.tasks !== oldState.tasks) {
+    const prevTasks = getRunningShellTasks(oldState)
+    const nextTasks = getRunningShellTasks(newState)
+    if (
+      prevTasks.length !== nextTasks.length ||
+      nextTasks.some((task, i) => task.task_id !== prevTasks[i]?.task_id)
+    ) {
+      sessionState.notifyInternalMetadataChanged({
+        running_background_tasks: nextTasks,
+      })
+    }
+  }
+
+  // Report changes of the session-level allow rules, without the mcp__ ones
+  const prevSessionRules = oldState.toolPermissionContext.alwaysAllowRules.session
+  const newSessionRules = newState.toolPermissionContext.alwaysAllowRules.session
+  if (prevSessionRules !== newSessionRules) {
+    const rules = newSessionRules?.filter(rule => !rule.startsWith('mcp__'))
+    sessionState?.notifyInternalMetadataChanged({
+      session_allow_rules: rules?.length ? rules : null,
+    })
+  }
+
   // mainLoopModel: persist the choice to user settings. A model set in project
   // or local settings would win on the next start, so a different choice is
   // also written to local settings; otherwise a local value is removed.
@@ -119,6 +172,9 @@ export function onChangeAppState(
       }
     }
     setMainLoopModelOverride(model)
+    sessionState?.notifyMetadataChanged({
+      model: model ?? getDefaultMainLoopModel(),
+    })
   }
 
   // expandedView → persist as showExpandedTodos + showSpinnerTree for backwards compat
@@ -161,13 +217,29 @@ export function onChangeAppState(
       clearAwsCredentialsCache()
       clearGcpCredentialsCache()
 
-      // Re-apply environment variables when settings.env changes
+      // Re-apply environment variables when settings.env changes, once the
+      // workspace is trusted
       // This is additive-only: new vars are added, existing may be overwritten, nothing is deleted
-      if (newState.settings.env !== oldState.settings.env) {
+      if (
+        newState.settings.env !== oldState.settings.env &&
+        checkHasTrustDialogAccepted()
+      ) {
         applyConfigEnvironmentVariables()
       }
     } catch (error) {
       logError(toError(error))
     }
   }
+}
+
+function getRunningShellTasks(
+  state: AppState,
+): NonNullable<SessionInternalMetadata['running_background_tasks']> {
+  return Object.values(state.tasks)
+    .filter(
+      task =>
+        isBackgroundTask(task) &&
+        (task.type === 'local_bash' || task.type === 'monitor_mcp'),
+    )
+    .map(task => ({ task_id: task.id, description: task.description }))
 }

@@ -163,6 +163,9 @@ export class RemoteIO extends StructuredIO {
       this.sessionState.onMetadataChanged = metadata => {
         this.ccrClient?.reportMetadata(metadata)
       }
+      this.sessionState.onInternalMetadataChanged = metadata => {
+        this.ccrClient?.reportInternalMetadata(metadata)
+      }
       // Report each repo checkout's current branch as session metadata
       void startRepoBranchTracking(metadata =>
         this.sessionState.notifyMetadataChanged(metadata),
