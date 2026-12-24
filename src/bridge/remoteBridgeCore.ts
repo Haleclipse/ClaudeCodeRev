@@ -233,7 +233,8 @@ export async function initEnvLessBridgeCore(
     reattachSessionId,
     reattachSequenceNum,
   } = params
-  const isReattach = !!reattachSessionId
+  // Becomes false when a reattach falls back to a fresh session
+  let isReattach = !!reattachSessionId
 
   const cfg = await getReplBridgeConfig()
 
@@ -244,19 +245,15 @@ export async function initEnvLessBridgeCore(
     return null
   }
 
+  const oauthToken: string = accessToken
   const { getOriginalCwd } = await import('../bootstrap/state.js')
   const { getMainLoopModel } = await import('../utils/model/model.js')
-  let sessionId: string
-  if (reattachSessionId) {
-    sessionId = reattachSessionId
-    logForDebugging(`[remote-bridge] Reattaching to session ${sessionId}`)
-    logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_reattached')
-  } else {
+  async function createSession(): Promise<string | null> {
     const createdSessionId = await withRetry(
       () =>
         createCodeSession(
           baseUrl,
-          accessToken,
+          oauthToken,
           title,
           cfg.http_timeout_ms,
           tags,
@@ -267,28 +264,63 @@ export async function initEnvLessBridgeCore(
       'createCodeSession',
       cfg,
     )
+    if (createdSessionId) {
+      logForDebugging(`[remote-bridge] Created session ${createdSessionId}`)
+      logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_created')
+    }
+    return createdSessionId
+  }
+  let sessionId: string
+  if (reattachSessionId) {
+    sessionId = reattachSessionId
+    logForDebugging(`[remote-bridge] Reattaching to session ${sessionId}`)
+    logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_reattached')
+  } else {
+    const createdSessionId = await createSession()
     if (!createdSessionId) {
       onStateChange?.('failed', 'Session creation failed — see debug log')
       logBridgeSkip('v2_session_create_failed', undefined, true)
       return null
     }
     sessionId = createdSessionId
-    logForDebugging(`[remote-bridge] Created session ${sessionId}`)
-    logForDiagnosticsNoPII('info', 'bridge_repl_v2_session_created')
   }
 
   // ── 2. Fetch bridge credentials (POST /bridge → worker_jwt, expires_in, api_base_url) ──
-  const credentials = await withRetry(
+  let credentials = await withRetry(
     () =>
       fetchRemoteCredentials(
         sessionId,
         baseUrl,
-        accessToken,
+        oauthToken,
         cfg.http_timeout_ms,
       ),
     'fetchRemoteCredentials',
     cfg,
   )
+  // No credentials for the session being reattached: continue with a fresh one.
+  // A terminal failure does not fall back.
+  if (isReattach && credentials === null) {
+    logForDebugging(
+      `[remote-bridge] Reattach to ${sessionId} failed; falling back to fresh session`,
+    )
+    logForDiagnosticsNoPII('info', 'bridge_repl_v2_reattach_fallback')
+    const freshSessionId = await createSession()
+    if (freshSessionId) {
+      sessionId = freshSessionId
+      isReattach = false
+      credentials = await withRetry(
+        () =>
+          fetchRemoteCredentials(
+            sessionId,
+            baseUrl,
+            oauthToken,
+            cfg.http_timeout_ms,
+          ),
+        'fetchRemoteCredentials (post-fallback)',
+        cfg,
+      )
+    }
+  }
   if (!credentials || isTerminalCredentialsFailure(credentials)) {
     const failureMessage = credentials
       ? getCredentialsFailureMessage(credentials as TerminalCredentialsFailure)
@@ -308,7 +340,7 @@ export async function initEnvLessBridgeCore(
       void archiveSession(
         sessionId,
         baseUrl,
-        accessToken,
+        oauthToken,
         orgUUID,
         cfg.http_timeout_ms,
       )
@@ -333,7 +365,7 @@ export async function initEnvLessBridgeCore(
       epoch: credentials.worker_epoch,
       heartbeatIntervalMs: cfg.heartbeat_interval_ms,
       heartbeatJitterFraction: cfg.heartbeat_jitter_fraction,
-      initialSequenceNum: reattachSequenceNum,
+      initialSequenceNum: isReattach ? reattachSequenceNum : undefined,
       // Per-instance closure — keeps the worker JWT out of
       // process.env.CLAUDE_CODE_SESSION_ACCESS_TOKEN, which mcp/client.ts
       // reads ungatedly and would otherwise send to user-configured ws/http
@@ -353,7 +385,7 @@ export async function initEnvLessBridgeCore(
       void archiveSession(
         sessionId,
         baseUrl,
-        accessToken,
+        oauthToken,
         orgUUID,
         cfg.http_timeout_ms,
       )
