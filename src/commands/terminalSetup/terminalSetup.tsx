@@ -44,6 +44,10 @@ const NATIVE_CSIU_TERMINALS: Record<string, string> = {
   WarpTerminal: 'Warp',
 }
 
+// Where to allow clipboard access by hand
+const ITERM2_CLIPBOARD_SETTING_PATH =
+  'iTerm2 → Settings → General → Selection → check "Applications in terminal may access clipboard"'
+
 const VSCODE_SCROLL_SENSITIVITY_KEY =
   'terminal.integrated.mouseWheelScrollSensitivity'
 const VSCODE_SCROLL_SENSITIVITY = 3
@@ -169,6 +173,40 @@ export async function setupTerminal(theme: ThemeName): Promise<string> {
   return result
 }
 
+/**
+ * Turn on iTerm2's "Applications in terminal may access clipboard" setting so
+ * that OSC 52 copies reach the clipboard. Returns the text to show.
+ */
+export async function enableITerm2ClipboardAccess(
+  theme: ThemeName,
+): Promise<string> {
+  const manualHint = chalk.dim(ITERM2_CLIPBOARD_SETTING_PATH)
+  try {
+    const { stdout, code } = await execFileNoThrow('defaults', [
+      'read',
+      'com.googlecode.iterm2',
+      'AllowClipboardAccess',
+    ])
+    if (code === 0 && stdout.trim() === '1') {
+      return `${color('success', theme)('iTerm2 clipboard access already enabled')}${EOL}${EOL}`
+    }
+    const { code: writeCode } = await execFileNoThrow('defaults', [
+      'write',
+      'com.googlecode.iterm2',
+      'AllowClipboardAccess',
+      '-bool',
+      'true',
+    ])
+    if (writeCode !== 0) {
+      return `${color('warning', theme)("Couldn't update iTerm2 clipboard setting.")}${EOL}${manualHint}${EOL}${EOL}`
+    }
+    return `${color('success', theme)('Enabled "Applications in terminal may access clipboard" in iTerm2')}${EOL}${chalk.dim('Restart iTerm2 for this to take effect. Undo: defaults write com.googlecode.iterm2 AllowClipboardAccess -bool false')}${EOL}${EOL}`
+  } catch (error) {
+    logError(error)
+    return `${color('warning', theme)("Couldn't update iTerm2 clipboard setting.")}${EOL}${manualHint}${EOL}${EOL}`
+  }
+}
+
 export function isShiftEnterKeyBindingInstalled(): boolean {
   return getGlobalConfig().shiftEnterKeyBindingInstalled === true
 }
@@ -192,6 +230,23 @@ export async function call(
   context: ToolUseContext & LocalJSXCommandContext,
   _args: string,
 ): Promise<null> {
+  // In iTerm2, also under tmux or screen, clipboard access is what's left to set
+  // up
+  if (
+    platform() === 'darwin' &&
+    process.env.__CFBundleIdentifier === 'com.googlecode.iterm2' &&
+    (env.terminal === 'iTerm.app' ||
+      env.terminal === 'tmux' ||
+      env.terminal === 'screen' ||
+      env.terminal === null)
+  ) {
+    const message = `${await enableITerm2ClipboardAccess(context.options.theme)}Shift+Enter is natively supported in iTerm2.
+
+No configuration needed. Just use Shift+Enter to add newlines.${getSetupMessageSuffix()}`
+    onDone(message)
+    return null
+  }
+
   if (env.terminal && env.terminal in NATIVE_CSIU_TERMINALS) {
     const message = `Shift+Enter is natively supported in ${NATIVE_CSIU_TERMINALS[env.terminal]}.
 
@@ -215,6 +270,10 @@ No configuration needed. Just use Shift+Enter to add newlines.${getSetupMessageS
     // For Linux and other platforms, we don't show native terminal options
     // since they're not currently supported
 
+    const remoteClipboardHint =
+      process.env.LC_TERMINAL === 'iTerm2'
+        ? `${EOL}${EOL}You appear to be connected from iTerm2 on another machine. For /copy to reach your local clipboard, on that machine open:${EOL}${chalk.dim(ITERM2_CLIPBOARD_SETTING_PATH)}`
+        : ''
     const message = `Terminal setup cannot be run from ${terminalName}.
 
 This command configures a convenient Shift+Enter shortcut for multi-line prompts.
@@ -227,7 +286,7 @@ ${platformTerminals}   • IDE: VSCode, Cursor, Windsurf, Zed
    • Other: Alacritty
 3. Return to tmux/screen - settings will persist
 
-${chalk.dim('Note: iTerm2, WezTerm, Ghostty, Kitty, and Warp support Shift+Enter natively.')}${getSetupMessageSuffix()}`
+${chalk.dim('Note: iTerm2, WezTerm, Ghostty, Kitty, and Warp support Shift+Enter natively.')}${remoteClipboardHint}${getSetupMessageSuffix()}`
     onDone(message)
     return null
   }
