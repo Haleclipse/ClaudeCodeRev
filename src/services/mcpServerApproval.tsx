@@ -28,30 +28,34 @@ export async function handleMcpjsonServerApprovals(root: Root): Promise<void> {
   }
 
   await markJobBlockedOnMcpApproval(pendingServers)
-  await new Promise<void>(resolve => {
-    const done = (): void => void resolve()
-    if (pendingServers.length === 1 && pendingServers[0] !== undefined) {
-      const serverName = pendingServers[0]
-      root.render(
-        <AppStateProvider>
-          <KeybindingSetup>
-            <MCPServerApprovalDialog serverName={serverName} onDone={done} />
-          </KeybindingSetup>
-        </AppStateProvider>,
-      )
-    } else {
-      root.render(
-        <AppStateProvider>
-          <KeybindingSetup>
-            <MCPServerMultiselectDialog
-              serverNames={pendingServers}
-              onDone={done}
-            />
-          </KeybindingSetup>
-        </AppStateProvider>,
-      )
-    }
-  })
+  try {
+    await new Promise<void>(resolve => {
+      const done = (): void => void resolve()
+      if (pendingServers.length === 1 && pendingServers[0] !== undefined) {
+        const serverName = pendingServers[0]
+        root.render(
+          <AppStateProvider>
+            <KeybindingSetup>
+              <MCPServerApprovalDialog serverName={serverName} onDone={done} />
+            </KeybindingSetup>
+          </AppStateProvider>,
+        )
+      } else {
+        root.render(
+          <AppStateProvider>
+            <KeybindingSetup>
+              <MCPServerMultiselectDialog
+                serverNames={pendingServers}
+                onDone={done}
+              />
+            </KeybindingSetup>
+          </AppStateProvider>,
+        )
+      }
+    })
+  } finally {
+    await unblockJobAfterMcpApproval()
+  }
 }
 
 /**
@@ -77,6 +81,29 @@ async function markJobBlockedOnMcpApproval(
         detail: `${count} new MCP ${servers} ${need} approval`,
         tempo: 'blocked',
         needs: `approve ${count} new MCP ${servers} in .mcp.json (${serverNames.join(', ')}) — attach to respond`,
+        updatedAt: new Date().toISOString(),
+      })
+    } catch (error) {
+      logError(error)
+    }
+  }
+}
+
+/** Once the approval dialog is done, a job still shown as blocked goes on. */
+async function unblockJobAfterMcpApproval(): Promise<void> {
+  if (feature('BG_SESSIONS')) {
+    if (!isBgSession()) return
+    const jobDir = process.env.CLAUDE_JOB_DIR
+    if (!jobDir) return
+    const record = await readJobState(jobDir)
+    if (!record || record.state !== 'blocked') return
+    try {
+      await writeJobState(jobDir, {
+        ...record,
+        state: 'working',
+        tempo: 'idle',
+        needs: undefined,
+        detail: record.intent ?? '',
         updatedAt: new Date().toISOString(),
       })
     } catch (error) {

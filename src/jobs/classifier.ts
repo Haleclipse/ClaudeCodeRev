@@ -130,8 +130,19 @@ const IS_RESUME_LAUNCH = process.argv.some(
     arg.startsWith('-r='),
 )
 
+/** `surface_<name>: true` for each surface, added to the classifier events. */
+function surfaceFields(surfaces: Set<string>): Record<string, true> {
+  const fields: Record<string, true> = {}
+  for (const surface of surfaces) fields[`surface_${surface}`] = true
+  return fields
+}
+
 /** Record the dispatch once per session, unless it continued a conversation. */
-function logDispatchOnce(state: ClassifierJobState, agentType: string): void {
+function logDispatchOnce(
+  state: ClassifierJobState,
+  agentType: string,
+  surfaces: Set<string>,
+): void {
   if (!isBgSession() || state.dispatchEmitted) return
   state.dispatchEmitted = true
   if (IS_RESUME_LAUNCH) return
@@ -141,6 +152,7 @@ function logDispatchOnce(state: ClassifierJobState, agentType: string): void {
     source: (process.env.CLAUDE_BG_SOURCE ??
       'shell') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     intentLength: state.capturedIntent.length,
+    ...surfaceFields(surfaces),
   })
 }
 
@@ -197,6 +209,7 @@ export function classifyAndPushDebounced(
   messages: AssistantMessage[],
   hasRunningTasks: boolean,
   engine: ClassifierEngine,
+  surfaces: Set<string>,
 ): void {
   if (!state.kicked) {
     state.kicked = true
@@ -214,6 +227,7 @@ export function classifyAndPushDebounced(
     messages,
     hasRunningTasks,
     engine,
+    surfaces,
     true,
   ).catch(() => {})
 }
@@ -331,6 +345,34 @@ export function ensurePermissionBridge(state: ClassifierJobState): void {
       setWorktreeOwnership(jobId, worktreeSession).catch(() => {}),
     )
   })
+}
+
+/**
+ * A turn was cut short (aborted, or stopped by a hook): a job still shown as
+ * active goes back to idle.
+ */
+export function markTurnAborted(
+  state: ClassifierJobState,
+  jobId: string,
+): void {
+  state.kicked = false
+  const dir = getJobDir(jobId)
+  state.bridgeWriteChain = state.bridgeWriteChain
+    .then(async () => {
+      const record = await readJobState(dir)
+      if (!record || record.tempo !== 'active') return
+      await saveJobState(
+        dir,
+        {
+          ...record,
+          tempo: 'idle',
+          inFlight: undefined,
+          updatedAt: new Date().toISOString(),
+        },
+        { tempo: 'idle' },
+      )
+    })
+    .catch(() => {})
 }
 
 /** Record an API error that ended a turn. */
@@ -456,9 +498,10 @@ export async function classifyAndPush(
   messages: AssistantMessage[],
   hasRunningTasks: boolean,
   engine: ClassifierEngine,
+  surfaces: Set<string> = new Set(),
   midturn = false,
 ): Promise<void> {
-  logDispatchOnce(state, agentType)
+  logDispatchOnce(state, agentType, surfaces)
   const previous = state.inFlight
   if (previous)
     await Promise.race([
@@ -473,6 +516,7 @@ export async function classifyAndPush(
     messages,
     hasRunningTasks,
     engine,
+    surfaces,
     midturn,
   )
   state.inFlight = run
@@ -517,6 +561,7 @@ async function classifySession(
   messages: AssistantMessage[],
   hasRunningTasks: boolean,
   engine: ClassifierEngine,
+  surfaces: Set<string>,
   midturn: boolean,
 ): Promise<void> {
   const dir = getJobDir(jobId),
@@ -561,6 +606,7 @@ async function classifySession(
       summarizeToolCalls(messages),
       Math.round((Date.now() - state.prevStateSince) / 60_000),
       engine,
+      surfaces,
     )
   }
   if (!result) return
@@ -624,6 +670,7 @@ async function classifySession(
       durationMs: latest ? Date.now() - Date.parse(latest.createdAt) : 0,
       classifySource:
         result.source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...surfaceFields(surfaces),
     })
   const tempo = isTerminalJobState(result.state)
       ? 'idle'
@@ -719,6 +766,7 @@ export async function classify(
   toolSummary: string,
   minsInState: number,
   engine: ClassifierEngine,
+  surfaces: Set<string> = new Set(),
 ): Promise<ClassifiedResult | null> {
   const startedAt = Date.now(),
     heuristic = classifyByHeuristic(text)
@@ -813,6 +861,9 @@ Previous response was not valid JSON. Respond with ONLY the JSON object, nothing
   }
   logEvent('tengu_bg_classify', {
     path: path as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    engine:
+      engine as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    ...surfaceFields(surfaces),
     branch: (heuristic?.branch ??
       (path === 'heuristic'
         ? 'heuristic'

@@ -77,6 +77,10 @@ import {
   startRelevantMemoryPrefetch,
 } from './utils/attachments.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
+// Its messages are left out of media-size recovery; no module here
+const deniedToolUseModule = null as {
+  isToolUseDeniedMessage(message: AssistantMessage): boolean
+} | null
 const skillPrefetch = feature('EXPERIMENTAL_SKILL_SEARCH')
   ? (require('./services/skillSearch/prefetch.js') as typeof import('./services/skillSearch/prefetch.js'))
   : null
@@ -175,6 +179,26 @@ function* yieldMissingToolResultBlocks(
       })
     }
   }
+}
+
+// Records on a background session's job that a turn was cut short, by an
+// abort or by a hook
+function onTurnAborted(
+  toolUseContext: ToolUseContext,
+  querySource: QuerySource,
+): void {
+  if (
+    !jobClassifier ||
+    !classifierJobState ||
+    !isBgSession() ||
+    !querySource.startsWith('repl_main_thread') ||
+    toolUseContext.agentId
+  )
+    return
+  jobClassifier.markTurnAborted(
+    classifierJobState,
+    getSessionId().slice(0, 8),
+  )
 }
 
 // Records on a background session's job that a turn ended on a surfaced API
@@ -708,10 +732,11 @@ async function* queryLoop(
     // flip during the 5-30s stream, and withhold-without-recover would eat
     // the message. PTL doesn't hoist because its withholding is ungated —
     // it predates the experiment and is already the control-arm baseline.
-    const mediaRecoveryEnabled = isReactiveCompactEnabled()
+    const mainLoopModel = toolUseContext.options.mainLoopModel
+    const mediaRecoveryEnabled = isReactiveCompactEnabled(mainLoopModel)
     // Not when the user set the auto-compact window explicitly
     const reactiveSkip =
-      isReactiveCompactEnabled() &&
+      isReactiveCompactEnabled(mainLoopModel) &&
       isAutoCompactEnabled() &&
       !isAutoCompactWindowUserConfigured(
         toolUseContext.options.mainLoopModel,
@@ -1179,6 +1204,7 @@ async function* queryLoop(
           toolUse: false,
         })
       }
+      onTurnAborted(toolUseContext, querySource)
       return { reason: 'aborted_streaming' }
     }
 
@@ -1232,8 +1258,14 @@ async function* queryLoop(
       // lost). If the oversized media is in the preserved tail, the
       // post-compact turn will media-error again; hasAttemptedReactiveCompact
       // prevents a spiral and the error surfaces.
+      const isToolUseDenied =
+        deniedToolUseModule !== null &&
+        lastMessage?.type === 'assistant' &&
+        deniedToolUseModule.isToolUseDeniedMessage(lastMessage)
       const isWithheldMedia =
-        mediaRecoveryEnabled && isWithheldMediaSizeError(lastMessage)
+        mediaRecoveryEnabled &&
+        !isToolUseDenied &&
+        isWithheldMediaSizeError(lastMessage)
       if (isWithheld413) {
         // First: drain all staged context-collapses. Gated on the PREVIOUS
         // transition not being collapse_drain_retry — if we already drained
@@ -1750,6 +1782,7 @@ async function* queryLoop(
           turnCount: nextTurnCountOnAbort,
         })
       }
+      onTurnAborted(toolUseContext, querySource)
       return { reason: 'aborted_tools' }
     }
 
@@ -1759,6 +1792,7 @@ async function* queryLoop(
 
     // If a hook indicated to prevent continuation, stop here
     if (shouldPreventContinuation) {
+      onTurnAborted(toolUseContext, querySource)
       return { reason: 'hook_stopped' }
     }
 
@@ -1864,6 +1898,7 @@ async function* queryLoop(
             toolUse: false,
           })
         }
+        onTurnAborted(updatedToolUseContext, querySource)
         return { reason: 'aborted_tools' }
       }
 
@@ -1876,6 +1911,7 @@ async function* queryLoop(
           toolUseID: batchToolUseID,
           hookEvent: 'PostToolBatch',
         })
+        onTurnAborted(updatedToolUseContext, querySource)
         return { reason: 'hook_stopped' }
       }
     }

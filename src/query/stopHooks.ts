@@ -118,11 +118,10 @@ export async function* handleStopHooks(
 
   // Classify the turn: a background session (or one FleetView is watching)
   // writes its job state, a remote one publishes a post-turn summary
-  const sinks = classifierSummaryModule
-      ? classifierSummaryModule.sinksFor(
-          classifierSummaryModule.detectSurfaces(),
-        )
+  const surfaces = classifierSummaryModule
+      ? classifierSummaryModule.detectSurfaces()
       : null,
+    sinks = surfaces ? classifierSummaryModule.sinksFor(surfaces) : null,
     engine = sinks ? classifierSummaryModule.engineFor(sinks) : null
   if (
     classifierJobState &&
@@ -193,6 +192,7 @@ export async function* handleStopHooks(
           assistantHistory,
           hasRunningAgentTasks(toolUseContext.getAppState().tasks),
           engine,
+          surfaces!,
         )
         .catch(error => {
           logForDebugging(`[classifier] error: ${errorMessage(error)}`, {
