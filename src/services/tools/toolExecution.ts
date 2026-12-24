@@ -1899,6 +1899,7 @@ async function checkPermissionsAndCallTool(
       )
     }
 
+    // TOOD(hackyon): refactor so we don't have different experiences for MCP tools
     if (isMcpTool(tool)) {
       await addToolResult(toolOutput)
     } else {
