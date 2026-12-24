@@ -1,0 +1,16 @@
+diff --git a/build/src/auth/identitypoolclient.js b/build/src/auth/identitypoolclient.js
+index 3b3f0b3bca016031e681c1882bcf92f11da899f8..7e04f0f516a044ea7253230781d786d967c69f4b 100644
+--- a/build/src/auth/identitypoolclient.js
++++ b/build/src/auth/identitypoolclient.js
+@@ -117,7 +117,10 @@ class IdentityPoolClient extends baseexternalclient_1.BaseExternalAccountClient
+             this.stsCredential = new stscredentials_1.StsCredentials({
+                 tokenExchangeEndpoint: this.getTokenUrl(),
+                 clientAuthentication: this.clientAuth,
+-                transporter: new gaxios_1.Gaxios({ agent: mtlsAgent }),
++                transporter: new gaxios_1.Gaxios({
++                    ...(this.transporter.defaults || {}),
++                    agent: mtlsAgent,
++                }),
+             });
+             this.transporter = new gaxios_1.Gaxios({
+                 ...(this.transporter.defaults || {}),
