@@ -4950,35 +4950,42 @@ function runHeadlessStreaming(
 
 /**
  * Headless MCP pre-wait: when MCP servers are still pending, poll every 50 ms
- * until no client is pending, for at most maxWaitMs, then log
- * tengu_headless_mcp_prewait.
+ * until none of the waited-for clients is pending, for at most maxWaitMs, then
+ * log tengu_headless_mcp_prewait.
  */
 export async function waitForPendingMcpBeforeFirstCommand(
   getAppState: () => AppState,
   maxWaitMs = 2000,
 ): Promise<void> {
+  // remote_baku sessions wait for local servers only
+  const localOnly = process.env.CLAUDE_CODE_ENTRYPOINT === 'remote_baku'
+  const isWaitedFor = (client: MCPServerConnection) =>
+    client.type === 'pending' &&
+    (!localOnly || isLocalMcpServer(client.config))
   const mcpBefore = getAppState().mcp
   const pendingBefore = count(
     mcpBefore.clients,
     client => client.type === 'pending',
   )
+  const pendingWaitedBefore = count(mcpBefore.clients, isWaitedFor)
   const toolsBefore = mcpBefore.tools.length
-  if (pendingBefore === 0) return
+  if (pendingWaitedBefore === 0) return
 
   const startedAt = Date.now()
   const deadline = startedAt + maxWaitMs
   while (Date.now() < deadline) {
-    if (getAppState().mcp.clients.every(client => client.type !== 'pending')) {
-      break
-    }
+    if (!getAppState().mcp.clients.some(isWaitedFor)) break
     await sleep(50)
   }
   const mcpAfter = getAppState().mcp
   logEvent('tengu_headless_mcp_prewait', {
+    localOnly,
     pendingBefore,
+    pendingWaitedBefore,
     toolsBefore,
     waitedMs: Date.now() - startedAt,
     pendingAfter: count(mcpAfter.clients, client => client.type === 'pending'),
+    pendingWaitedAfter: count(mcpAfter.clients, isWaitedFor),
     toolsAfter: mcpAfter.tools.length,
     mcpNonBlocking: isEnvTruthy(process.env.MCP_CONNECTION_NONBLOCKING),
   })

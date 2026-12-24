@@ -42,6 +42,7 @@ export function getClientPlatform(): string {
     case 'claude-vscode':
       return 'claude_code_vscode'
     case 'remote':
+    case 'remote_baku':
     case 'remote_desktop':
     case 'remote_mobile':
       return 'claude_code_remote'

@@ -12,6 +12,7 @@ const KNOWN_ENTRYPOINTS = new Set([
   'local-agent',
   'claude-desktop',
   'remote',
+  'remote_baku',
   'remote_desktop',
   'remote_mobile',
   'claude_in_slack',
