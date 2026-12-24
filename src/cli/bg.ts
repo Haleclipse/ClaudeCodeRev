@@ -1,6 +1,6 @@
-// Background sessions: `claude --bg`, `attach`, `logs`, `kill`, `respawn` and
-// `rm`, and the dispatch chain behind them, shared with /background, left
-// arrow on an empty prompt and the agents view.
+// Background sessions: `claude --bg`, `attach`, `logs`, `stop` (`kill`),
+// `respawn` and `rm`, and the dispatch chain behind them, shared with
+// /background, left arrow on an empty prompt and the agents view.
 import chalk from 'chalk'
 import { randomUUID } from 'crypto'
 import { mkdir, readdir, rm } from 'fs/promises'
@@ -13,7 +13,7 @@ import {
   SHORT_ID_RE,
 } from '../daemon/protocol.js'
 import { respawnJob } from '../jobs/fleetViewDefaultAgent.js'
-import { deleteJob } from '../jobs/record.js'
+import { deleteJob, stopJob } from '../jobs/record.js'
 import {
   createJobRecord,
   getJobDir,
@@ -27,7 +27,7 @@ import type { Routine } from '../routines/loadRoutines.js'
 import { formatTriggers } from '../routines/triggers.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
+  logEventAsync,
 } from '../services/analytics/index.js'
 import { getAgentDefinitionsWithOverrides } from '../tools/AgentTool/loadAgentsDir.js'
 import { eagerParseCliFlag } from '../utils/cliArgs.js'
@@ -55,6 +55,7 @@ type BgWorktree = {
 export type BgSpawnExtra = {
   intent?: string
   name?: string
+  nameSource?: 'user' | 'auto'
   detail?: string
   worktree?: BgWorktree
 }
@@ -79,6 +80,7 @@ export async function preSeedReplBgJob(
       template: { name: 'bg', description: '' },
       intent,
       name: seed.name,
+      nameSource: seed.nameSource,
       detail:
         seed.detail ?? (idle ? '(idle — attach to send a prompt)' : undefined),
       tempo: idle ? 'idle' : undefined,
@@ -100,13 +102,15 @@ export async function spawnBgSession(
   source: 'shell' | 'fleet' | 'repl' = 'shell',
   cwd?: string,
   extra?: BgSpawnExtra,
+  /** Lets the worker take up the Remote Control session of its job again. */
+  reattachEnv?: Record<string, string>,
 ): Promise<BgSpawnResult> {
   const id = sessionId ?? randomUUID()
   const short = id.slice(0, 8)
   const jobDir = getJobDir(short)
   try {
     await mkdir(jobDir, { recursive: true })
-    return await assembleAndDispatch(argv, source, cwd, extra, {
+    return await assembleAndDispatch(argv, source, cwd, extra, reattachEnv, {
       sessionId: id,
       short,
       jobDir,
@@ -129,6 +133,7 @@ async function assembleAndDispatch(
   source: 'shell' | 'fleet' | 'repl',
   cwd: string | undefined,
   extra: BgSpawnExtra | undefined,
+  reattachEnv: Record<string, string> | undefined,
   job: { sessionId: string; short: string; jobDir: string; freshDir: boolean },
 ): Promise<BgSpawnResult> {
   const { sessionId, short, jobDir, freshDir } = job
@@ -136,6 +141,8 @@ async function assembleAndDispatch(
   const flags = separator >= 0 ? argv.slice(0, separator) : argv
   const agentName = eagerParseCliFlag('--agent', flags)
   const routineName = undefined as string | undefined
+  const explicitName =
+    eagerParseCliFlag('--name', flags) ?? eagerParseCliFlag('-n', flags)
   const resumeTarget = parseResumeTarget(flags)
   const intent =
     separator >= 0
@@ -146,7 +153,8 @@ async function assembleAndDispatch(
             arg.length > 0 &&
             arg !== resumeTarget &&
             arg !== agentName &&
-            arg !== routineName,
+            arg !== routineName &&
+            arg !== explicitName,
         )
   const targetsSession = flags.some(
     arg =>
@@ -159,6 +167,10 @@ async function assembleAndDispatch(
   )
   const forkRequested = flags.includes('--fork-session')
   const sessionFreeFlags = stripSessionTargetArgs(flags)
+  // Without `--` the positional arguments may hold the prompt, so a restart
+  // keeps the flags only
+  const respawnFlags =
+    separator >= 0 ? sessionFreeFlags : extractRespawnFlags(sessionFreeFlags)
   const resumesSelf = resumeTarget !== undefined && resumeTarget === sessionId
   const forkFlag = targetsSession && !forkRequested ? ['--fork-session'] : []
   const sessionFlags = resumesSelf
@@ -177,47 +189,59 @@ async function assembleAndDispatch(
   let routine = undefined as Routine | undefined
   let seeded = false
   let seedWrite: Promise<void> | undefined
-  if (
-    source !== 'fleet' &&
-    (freshDir || (await readJobState(jobDir)) === null)
-  ) {
-    const seedIntent = extra?.intent ?? intent ?? ''
-    const idle = !agentName && seedIntent === '' && !extra?.detail
-    seedWrite = writeJobState(
-      jobDir,
-      createJobRecord({
-        template: {
-          name: agentName ?? routineName ?? 'bg',
-          description: agentDefinition?.whenToUse ?? routine?.description ?? '',
-          initialPrompt: agentDefinition?.initialPrompt,
-        },
-        routine: routineName,
-        intent: seedIntent,
-        name: extra?.name,
-        detail:
-          extra?.detail ??
-          (idle
-            ? routine
-              ? `(idle — waiting for ${formatTriggers(routine.triggers)})`
-              : '(idle — attach to send a prompt)'
-            : undefined),
-        tempo: idle ? 'idle' : undefined,
-        sessionId,
-        cwd: cwd ?? getCwd(),
-        worktreePath: extra?.worktree?.path,
-        worktreeBranch: extra?.worktree?.branch,
-        worktreeHookBased: extra?.worktree?.hookBased,
-        originCwd: extra?.worktree?.originCwd,
-      }),
-    )
-      .then(() => {
-        seeded = true
-      })
-      .catch(error =>
-        logForDebugging(`bg seed state write failed: ${errorMessage(error)}`, {
-          level: 'warn',
+  if (source !== 'fleet') {
+    const state = freshDir ? null : await readJobState(jobDir)
+    if (state === null) {
+      const seedIntent = extra?.intent ?? intent ?? ''
+      const idle = !agentName && seedIntent === '' && !extra?.detail
+      seedWrite = writeJobState(
+        jobDir,
+        createJobRecord({
+          template: {
+            name: agentName ?? routineName ?? 'bg',
+            description:
+              agentDefinition?.whenToUse ?? routine?.description ?? '',
+            initialPrompt: agentDefinition?.initialPrompt,
+          },
+          routine: routineName,
+          respawnFlags,
+          intent: seedIntent,
+          name: explicitName ?? extra?.name,
+          nameSource: explicitName ? 'user' : extra?.nameSource,
+          detail:
+            extra?.detail ??
+            (idle
+              ? routine
+                ? `(idle — waiting for ${formatTriggers(routine.triggers)})`
+                : '(idle — attach to send a prompt)'
+              : undefined),
+          tempo: idle ? 'idle' : undefined,
+          sessionId,
+          cwd: cwd ?? getCwd(),
+          worktreePath: extra?.worktree?.path,
+          worktreeBranch: extra?.worktree?.branch,
+          worktreeHookBased: extra?.worktree?.hookBased,
+          originCwd: extra?.worktree?.originCwd,
         }),
       )
+        .then(() => {
+          seeded = true
+        })
+        .catch(error =>
+          logForDebugging(
+            `bg seed state write failed: ${errorMessage(error)}`,
+            { level: 'warn' },
+          ),
+        )
+    } else if (respawnFlags.length > 0 && state.respawnFlags.length === 0) {
+      seedWrite = writeJobState(jobDir, { ...state, respawnFlags }).catch(
+        error =>
+          logForDebugging(
+            `bg respawnFlags patch failed: ${errorMessage(error)}`,
+            { level: 'warn' },
+          ),
+      )
+    }
   }
   const dispatch: Dispatch = {
       proto: DAEMON_PROTOCOL_VERSION,
@@ -237,9 +261,13 @@ async function assembleAndDispatch(
                 ...(separator >= 0 ? argv.slice(separator) : []),
               ],
             }
-          : { mode: 'prompt', args: [...sessionFlags, ...argv] },
+          : {
+              mode: 'prompt',
+              args: [...sessionFlags, ...stripSessionIdArgs(argv)],
+            },
       respawnFlags: sessionFreeFlags,
       env: collectDispatchEnv(),
+      reattachEnv,
       worktree: extra?.worktree
         ? { path: extra.worktree.path, ownershipToken: sessionId }
         : undefined,
@@ -250,7 +278,10 @@ async function assembleAndDispatch(
           : 'none',
       agent: agentName,
       routine: routineName,
-      seed: { intent: extra?.intent ?? intent ?? '', name: extra?.name },
+      seed: {
+        intent: extra?.intent ?? intent ?? '',
+        name: explicitName ?? extra?.name,
+      },
       cols: process.stdout.columns || undefined,
       rows: process.stdout.rows || undefined,
     },
@@ -292,7 +323,7 @@ async function assembleAndDispatch(
   }
   return {
     ok: false,
-    error: `Couldn't reach the background daemon (${describeDispatchFailure(result.reason)})${daemonHint('status')}`,
+    error: `Couldn't reach the ${bgSupervisorNoun()} (${describeDispatchFailure(result.reason)})${daemonHint('status')}`,
   }
 }
 
@@ -331,7 +362,7 @@ export function formatBgHints(short: string, note?: string): string {
     hint('claude agents', 'list sessions'),
     hint(`claude attach ${short}`, 'open in this terminal'),
     hint(`claude logs ${short}`, 'show recent output'),
-    hint(`claude kill ${short}`, 'stop this session'),
+    hint(`claude stop ${short}`, 'stop this session'),
   ].join('\n')
 }
 
@@ -505,32 +536,29 @@ export async function respawnHandler(
   process.stdout.write(`respawned ${short}\n`)
 }
 
-/** `claude kill <id>`: stop the session, keeping its job and worktree. */
-export async function killHandler(id: string | undefined): Promise<void> {
-  const short = await resolveJobShort(id, 'claude kill <id>')
-  let response = await sendControlRequest({
-    proto: DAEMON_PROTOCOL_VERSION,
-    op: 'kill',
-    short,
-  })
-  for (
-    let attempt = 0;
-    !response.ok && response.code === 'ESTARTING' && attempt < 10;
-    attempt++
-  ) {
-    await sleep(200)
-    response = await sendControlRequest({
-      proto: DAEMON_PROTOCOL_VERSION,
-      op: 'kill',
-      short,
-    })
-  }
-  if (!response.ok) {
-    process.stderr.write(`Couldn't stop ${short} — ${response.error}\n`)
+/** `claude stop <id>`: stop the session, keeping its job and worktree. */
+export async function stopHandler(id: string | undefined): Promise<void> {
+  const short = await resolveJobShort(id, 'claude stop <id>')
+  const { confirmed, error } = await stopJob(short)
+  if (!confirmed) {
+    process.stderr.write(
+      error
+        ? `couldn't confirm ${short} was stopped — ${error}\n`
+        : `couldn't confirm ${short} was stopped — the background service may be restarting. Try again in a moment.\n`,
+    )
     process.exit(1)
+    return
   }
-  process.stdout.write(`killed ${short}\n`)
+  process.stdout.write(`stopped ${short}\n`)
   const state = await readJobState(getJobDir(short))
+  await logEventAsync('tengu_bg_agent_action', {
+    action:
+      'stop' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    source:
+      'cli' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    jobSessionId: (state?.sessionId ??
+      '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  })
   if (state?.worktreePath) {
     process.stdout.write(
       chalk.dim(
@@ -560,11 +588,21 @@ export async function rmHandler(id: string | undefined): Promise<void> {
   }
   const short = matches[0]!
   const state = await readJobState(getJobDir(short))
-  logEvent('tengu_bg_agent_action', {
+  const { removed, error } = await deleteJob(short)
+  if (!removed) {
+    process.stderr.write(
+      `couldn't confirm ${short} was stopped — ${error ?? 'the background service may be restarting. Try again in a moment.'}\n`,
+    )
+    process.exit(1)
+  }
+  await logEventAsync('tengu_bg_agent_action', {
     action:
       'delete' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    source:
+      'cli' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    jobSessionId: (state?.sessionId ??
+      '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  await deleteJob(short)
   process.stdout.write(
     `removed ${short}` +
       (state?.worktreePath ? `\n  worktree: ${state.worktreePath}` : '') +
@@ -598,17 +636,87 @@ function stripSessionTargetArgs(argv: string[]): string[] {
       arg === '-c' ||
       arg === '--continue' ||
       arg.startsWith('--resume=') ||
-      arg.startsWith('-r=')
+      arg.startsWith('-r=') ||
+      arg.startsWith('--session-id=')
     ) {
       continue
     }
-    if (arg === '--resume' || arg === '-r') {
+    if (arg === '--resume' || arg === '-r' || arg === '--session-id') {
       if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith('-')) i++
       continue
     }
     rest.push(arg)
   }
   return rest
+}
+
+// The arguments of a prompt dispatch without a `--session-id` of the caller;
+// what follows `--` is kept as it is
+function stripSessionIdArgs(argv: string[]): string[] {
+  const rest: string[] = []
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (arg === '--') {
+      rest.push(...argv.slice(i))
+      break
+    }
+    if (arg.startsWith('--session-id=')) continue
+    if (arg === '--session-id') {
+      if (argv[i + 1] !== undefined && !argv[i + 1]!.startsWith('-')) i++
+      continue
+    }
+    rest.push(arg)
+  }
+  return rest
+}
+
+// Flags whose next argument is their value
+const RESPAWN_VALUE_FLAGS = new Set([
+  '--model',
+  '-m',
+  '--permission-mode',
+  '--agent',
+  '--routine',
+  '--effort',
+  '--add-dir',
+  '--mcp-config',
+  '--settings',
+  '--system-prompt',
+  '--system-prompt-file',
+  '--append-system-prompt',
+  '--append-system-prompt-file',
+  '--fallback-model',
+  '--permission-prompt-tool',
+  '--allowed-tools',
+  '--allowedTools',
+  '--disallowed-tools',
+  '--disallowedTools',
+  '--session-id',
+  '--debug-file',
+])
+
+// The flags of a launch without `--`: values of the flags above stay with
+// them, and an unknown flag followed by an argument is dropped with it
+function extractRespawnFlags(argv: string[]): string[] {
+  const flags: string[] = []
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (!arg.startsWith('-')) continue
+    const next = argv[i + 1],
+      nextIsArgument = next !== undefined && !next.startsWith('-')
+    if (RESPAWN_VALUE_FLAGS.has(arg)) {
+      flags.push(arg)
+      if (next !== undefined) {
+        flags.push(next)
+        i++
+      }
+    } else if (nextIsArgument) {
+      i++
+    } else {
+      flags.push(arg)
+    }
+  }
+  return flags
 }
 
 // Environment the worker takes from this process; the rest is the daemon's

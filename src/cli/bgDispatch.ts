@@ -12,6 +12,7 @@ import { logEvent } from '../services/analytics/index.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
+import { sleep } from '../utils/sleep.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 
 export type DispatchFailureReason =
@@ -40,11 +41,12 @@ export async function dispatchBgSession(
   // After a successful dispatch the daemon is assumed to be running
   const viaSocket = dispatchedBefore
   if (!viaSocket) {
-    // Only a shell dispatch may ask to install the service
+    // Only a shell dispatch may ask to install the service; the others go
+    // straight to a transient daemon
     const daemon =
       dispatch.source === 'shell'
         ? await ensureDaemonOrOfferInstall()
-        : await ensureDaemon()
+        : await ensureDaemon({ forceTransient: true })
     if (!daemon.ok) {
       recordDispatchFallback('daemon-unreachable')
       return { ok: false, reason: 'daemon-unreachable', detail: daemon.reason }
@@ -87,17 +89,17 @@ export async function dispatchBgSession(
     }
     try {
       const record = jsonStringify({ ...dispatch, nonce })
-      await atomicWriteFile(dispatchFile, record).catch(async error => {
+      await atomicWriteFile(dispatchFile, record, 0o600).catch(async error => {
         if (!isENOENT(error)) throw error
-        await mkdir(dispatchDir, { recursive: true })
-        await atomicWriteFile(dispatchFile, record)
+        await mkdir(dispatchDir, { recursive: true, mode: 0o700 })
+        await atomicWriteFile(dispatchFile, record, 0o600)
       })
     } catch (error) {
       reason = 'dispatch-write'
       detail = errorMessage(error)
       break
     }
-    const ack = await sendControlRequest(
+    let ack = await sendControlRequest(
       {
         proto: DAEMON_PROTOCOL_VERSION,
         op: 'await-ack',
@@ -107,6 +109,20 @@ export async function dispatchBgSession(
       },
       { timeoutMs: 6000 },
     )
+    // The supervisor may still be adopting its workers
+    for (let i = 0; !ack.ok && ack.code === 'ESTARTING' && i < 10; i++) {
+      await sleep(200)
+      ack = await sendControlRequest(
+        {
+          proto: DAEMON_PROTOCOL_VERSION,
+          op: 'await-ack',
+          short: dispatch.short,
+          nonce,
+          timeoutMs: 5000,
+        },
+        { timeoutMs: 6000 },
+      )
+    }
     if (ack.ok && ack.op === 'await-ack') {
       return recordDispatch(dispatch, ack.pid, ack.messagingSock)
     }

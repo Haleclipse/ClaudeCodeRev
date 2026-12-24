@@ -2,7 +2,7 @@
 // cannot dispatch over the control socket.
 import chokidar from 'chokidar'
 import { once } from 'events'
-import { mkdir, readdir, readFile, rename, stat, unlink } from 'fs/promises'
+import { lstat, mkdir, readdir, readFile, rename, unlink } from 'fs/promises'
 import { basename, join } from 'path'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
@@ -19,9 +19,10 @@ async function rejectDispatchFile(
   path: string,
   reason: string,
 ): Promise<void> {
-  await mkdir(getDaemonDispatchRejectedDir(), { recursive: true }).catch(
-    () => {},
-  )
+  await mkdir(getDaemonDispatchRejectedDir(), {
+    recursive: true,
+    mode: 0o700,
+  }).catch(() => {})
   await rename(
     path,
     join(getDaemonDispatchRejectedDir(), basename(path)),
@@ -38,11 +39,12 @@ async function processDispatchFile(
 ): Promise<void> {
   let stats
   try {
-    stats = await stat(path)
+    stats = await lstat(path)
   } catch (error) {
     if (isENOENT(error)) return
     return rejectDispatchFile(path, errorMessage(error))
   }
+  if (stats.isSymbolicLink()) return rejectDispatchFile(path, 'symlink')
   if (stats.size > DISPATCH_MAX_BYTES) {
     return rejectDispatchFile(path, `oversized (${stats.size} bytes)`)
   }
@@ -94,7 +96,9 @@ function isTempFile(name: string): boolean {
 export async function watchDispatchDir(
   onDispatch: (dispatch: Dispatch) => void,
 ): Promise<{ close(): Promise<void> }> {
-  await mkdir(getDaemonDispatchDir(), { recursive: true }).catch(() => {})
+  await mkdir(getDaemonDispatchDir(), { recursive: true, mode: 0o700 }).catch(
+    () => {},
+  )
   const platform = getPlatform()
   const usePolling = typeof Bun !== 'undefined' && platform === 'macos'
   const watcher = chokidar.watch(getDaemonDispatchDir(), {

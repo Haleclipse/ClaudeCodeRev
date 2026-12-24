@@ -36,6 +36,7 @@ import {
   bridgeReattachEnv,
   createJobRecord,
   getJobDir,
+  invalidateJobState,
   isSettledJob,
   type JobState,
   readJobState,
@@ -134,6 +135,7 @@ export async function dispatchFleetViewJob(
     )
   } catch (error) {
     await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+    invalidateJobState(jobDir)
     return {
       ok: false,
       error: `Couldn't create the job — ${errorMessage(error)}`,
@@ -147,7 +149,10 @@ export async function dispatchFleetViewJob(
       jobCwd,
     )
   if (!spawned.ok) {
-    await deleteJob(short)
+    // deleteJob keeps the directory of a job it cannot confirm stopped
+    await stopJob(short).catch(() => {})
+    await rm(jobDir, { recursive: true, force: true }).catch(() => {})
+    invalidateJobState(jobDir)
     return { ok: false, error: spawned.error }
   }
   logForDebugging('[PERF:bg-dispatch-end]')
@@ -192,28 +197,25 @@ export async function prewarmSpareSession(
   logForDebugging(`[PERF:bg-spare-start] ${short}`)
   sparePrewarm = (async () => {
     try {
+      const spareCwd = await canonicalizePath(cwd)
       const spawned = await spawnBgSession(
         ['--agent', FLEET_VIEW_DEFAULT_AGENT.name],
         sessionId,
         'fleet',
-        cwd,
+        spareCwd,
       )
       if (!spawned.ok) {
-        await rm(getJobDir(short), { recursive: true, force: true }).catch(
-          () => {},
-        )
+        await deleteJob(short).catch(() => {})
         return
       }
       if (spareDisabled) {
         await deleteJob(short)
         return
       }
-      spareSession = { jobId: short, sessionId, cwd, ready: false }
+      spareSession = { jobId: short, sessionId, cwd: spareCwd, ready: false }
       logForDebugging(`[PERF:bg-spare-spawned] ${short}`)
     } catch {
-      await rm(getJobDir(short), { recursive: true, force: true }).catch(
-        () => {},
-      )
+      await deleteJob(short).catch(() => {})
     }
   })()
   try {
