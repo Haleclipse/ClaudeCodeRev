@@ -1,19 +1,13 @@
 // The `remoteControl` daemon worker and its entries in daemon.json.
 
-import { mkdir, readFile } from 'fs/promises'
 import { pickBy } from 'lodash-es'
-import { dirname } from 'path'
 import { z } from 'zod/v4'
 import { getBridgeTokenOverride } from '../../bridge/bridgeConfig.js'
 import { BRIDGE_LOGIN_ERROR } from '../../bridge/types.js'
 import { EXTERNAL_PERMISSION_MODES } from '../../types/permissions.js'
-import { atomicWriteFile } from '../../utils/atomicWrite.js'
-import { isENOENT } from '../../utils/errors.js'
-import { safeParseJSON } from '../../utils/json.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
+import { toDirEntries, writeDaemonJson } from '../daemonJson.js'
 import { EXIT_CODE_PERMANENT } from '../exitCodes.js'
-import { getDaemonConfigPath } from '../files.js'
 import type { DaemonWorkerRun } from '../workerRegistry.js'
 
 export const remoteControlEntrySchema = lazySchema(() =>
@@ -40,39 +34,20 @@ export async function upsertRemoteControlEntry(
   entry: Partial<RemoteControlEntry> & { dir: string },
   configPath?: string,
 ): Promise<'added' | 'updated'> {
-  const jsonPath = configPath ?? getDaemonConfigPath()
-  let config: Record<string, any> = {}
-  try {
-    const raw = await readFile(jsonPath, 'utf8')
-    const parsed = safeParseJSON(raw, false) as any
-    if (parsed === null && raw.trim() !== '') {
-      throw new Error(`daemon.json is malformed: ${jsonPath}`)
+  let result: 'added' | 'updated' = 'added'
+  await writeDaemonJson(config => {
+    const entries = toDirEntries(config.remoteControl)
+    const index = entries.findIndex(other => other.dir === entry.dir)
+    if (index >= 0) {
+      const defined = pickBy(entry, value => value !== undefined)
+      entries[index] = { ...entries[index], ...defined }
+      result = 'updated'
+    } else {
+      entries.push(entry)
+      result = 'added'
     }
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      config = parsed
-    }
-  } catch (error) {
-    if (!isENOENT(error)) throw error
-  }
-  const remoteControl = config.remoteControl
-  const entries: any[] = Array.isArray(remoteControl)
-    ? remoteControl.filter(other => other && typeof other.dir === 'string')
-    : remoteControl && typeof remoteControl.dir === 'string'
-      ? [remoteControl]
-      : []
-  const index = entries.findIndex(other => other.dir === entry.dir)
-  let result: 'added' | 'updated'
-  if (index >= 0) {
-    const defined = pickBy(entry, value => value !== undefined)
-    entries[index] = { ...entries[index], ...defined }
-    result = 'updated'
-  } else {
-    entries.push(entry)
-    result = 'added'
-  }
-  config.remoteControl = entries
-  await mkdir(dirname(jsonPath), { recursive: true })
-  await atomicWriteFile(jsonPath, jsonStringify(config, null, 2) + '\n')
+    config.remoteControl = entries
+  }, configPath)
   return result
 }
 
@@ -81,31 +56,13 @@ export async function removeRemoteControlEntry(
   dir: string,
   configPath?: string,
 ): Promise<void> {
-  const jsonPath = configPath ?? getDaemonConfigPath()
-  let config: Record<string, any>
-  try {
-    const raw = await readFile(jsonPath, 'utf8')
-    const parsed = safeParseJSON(raw, false) as any
-    if (parsed === null && raw.trim() !== '') {
-      throw new Error(`daemon.json is malformed: ${jsonPath}`)
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
-    config = parsed
-  } catch (error) {
-    if (isENOENT(error)) return
-    throw error
-  }
-  const remoteControl = config.remoteControl
-  const entries: any[] = Array.isArray(remoteControl)
-    ? remoteControl.filter(other => other && typeof other.dir === 'string')
-    : remoteControl && typeof remoteControl.dir === 'string'
-      ? [remoteControl]
-      : []
-  const remaining = entries.filter(other => other.dir !== dir)
-  if (remaining.length === entries.length) return
-  if (remaining.length === 0) delete config.remoteControl
-  else config.remoteControl = remaining
-  await atomicWriteFile(jsonPath, jsonStringify(config, null, 2) + '\n')
+  await writeDaemonJson(config => {
+    const entries = toDirEntries(config.remoteControl)
+    const remaining = entries.filter(other => other.dir !== dir)
+    if (remaining.length === entries.length) return false
+    if (remaining.length === 0) delete config.remoteControl
+    else config.remoteControl = remaining
+  }, configPath)
 }
 
 /** Serve one directory over Remote Control with the headless bridge. */

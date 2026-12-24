@@ -1,7 +1,7 @@
 // The `scheduled` daemon worker and its section of daemon.json.
 
-import { mkdir, readFile } from 'fs/promises'
-import { dirname, join } from 'path'
+import { readFile } from 'fs/promises'
+import { join } from 'path'
 import { z } from 'zod/v4'
 import { atomicWriteFile } from '../../utils/atomicWrite.js'
 import { parseCronExpression } from '../../utils/cron.js'
@@ -10,12 +10,15 @@ import {
   jitteredNextCronRunMs,
 } from '../../utils/cronTasks.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
-import { isENOENT } from '../../utils/errors.js'
+import {
+  getCurrentProcessStartToken,
+  isSameProcessStart,
+} from '../../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../../utils/json.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { WORKLOAD_CRON } from '../../utils/workloadContext.js'
-import { getDaemonConfigPath } from '../files.js'
+import { readDaemonJson, writeDaemonJson } from '../daemonJson.js'
 import type { DaemonWorkerRun } from '../workerRegistry.js'
 
 /** What `daemon.scheduled.status.json` records about each task. */
@@ -82,7 +85,12 @@ function getScheduledStatusPath(): string {
 async function writeScheduledStatus(
   tasks: Record<string, ScheduledTaskStatus>,
 ): Promise<void> {
-  const status = { workerPid: process.pid, writtenAt: Date.now(), tasks }
+  const status = {
+    workerPid: process.pid,
+    workerProcStart: getCurrentProcessStartToken(),
+    writtenAt: Date.now(),
+    tasks,
+  }
   try {
     await atomicWriteFile(getScheduledStatusPath(), jsonStringify(status))
   } catch {}
@@ -115,34 +123,15 @@ export async function readScheduledWorkerStatus(): Promise<{
   } catch {
     return null
   }
+  if (
+    !(await isSameProcessStart(
+      status.workerPid,
+      status.workerProcStart as string | undefined,
+    ))
+  ) {
+    return null
+  }
   return parsed as any
-}
-
-/**
- * daemon.json as a plain object. A missing or blank file is `{}`; a file that
- * is not JSON throws.
- */
-async function readDaemonJson(configPath?: string) {
-  const jsonPath = configPath ?? getDaemonConfigPath()
-  let existing: Record<string, any> = {}
-  let raw: string
-  try {
-    raw = await readFile(jsonPath, 'utf8')
-  } catch (error) {
-    if (isENOENT(error)) return { jsonPath, existing }
-    throw error
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    if (raw.trim() === '') return { jsonPath, existing }
-    throw new Error(`daemon.json is malformed: ${jsonPath}`)
-  }
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    existing = parsed as Record<string, any>
-  }
-  return { jsonPath, existing }
 }
 
 /**
@@ -183,28 +172,20 @@ function setScheduledSection(
   }
 }
 
-async function writeDaemonJson(
-  jsonPath: string,
-  config: object,
-): Promise<void> {
-  await mkdir(dirname(jsonPath), { recursive: true })
-  await atomicWriteFile(jsonPath, jsonStringify(config, null, 2) + '\n')
-}
-
 /** Add a task, replacing the one with the same id. */
 export async function upsertScheduledTask(
   task: ScheduledTask,
   configPath?: string,
 ): Promise<void> {
   scheduledTaskSchema().parse(task)
-  const { jsonPath, existing } = await readDaemonJson(configPath)
-  const section = getScheduledSection(existing)
-  const tasks = section.tasks.filter(
-    other => !(other && typeof other === 'object' && other.id === task.id),
-  )
-  tasks.push(task)
-  setScheduledSection(existing, { ...section, tasks })
-  await writeDaemonJson(jsonPath, existing)
+  await writeDaemonJson(config => {
+    const section = getScheduledSection(config)
+    const tasks = section.tasks.filter(
+      other => !(other && typeof other === 'object' && other.id === task.id),
+    )
+    tasks.push(task)
+    setScheduledSection(config, { ...section, tasks })
+  }, configPath)
 }
 
 /** Delete a task; false when there is none with this id. */
@@ -212,34 +193,36 @@ export async function removeScheduledTask(
   id: string,
   configPath?: string,
 ): Promise<boolean> {
-  const { jsonPath, existing } = await readDaemonJson(configPath)
-  if (!('scheduled' in existing)) return false
-  const section = getScheduledSection(existing)
-  const tasks = section.tasks.filter(
-    other => !(other && typeof other === 'object' && other.id === id),
-  )
-  if (tasks.length === section.tasks.length) return false
-  if (tasks.length === 0) {
-    const scheduled = existing.scheduled
-    if (Array.isArray(scheduled) && scheduled.length > 1) {
-      existing.scheduled = scheduled.slice(1)
+  let removed = false
+  await writeDaemonJson(config => {
+    if (!('scheduled' in config)) return false
+    const section = getScheduledSection(config)
+    const tasks = section.tasks.filter(
+      other => !(other && typeof other === 'object' && other.id === id),
+    )
+    if (tasks.length === section.tasks.length) return false
+    if (tasks.length === 0) {
+      const scheduled = config.scheduled
+      if (Array.isArray(scheduled) && scheduled.length > 1) {
+        config.scheduled = scheduled.slice(1)
+      } else {
+        delete config.scheduled
+      }
     } else {
-      delete existing.scheduled
+      setScheduledSection(config, { ...section, tasks })
     }
-  } else {
-    setScheduledSection(existing, { ...section, tasks })
-  }
-  await writeDaemonJson(jsonPath, existing)
-  return true
+    removed = true
+  }, configPath)
+  return removed
 }
 
 /** The tasks that pass the schema. */
 export async function listScheduledTasks(
   configPath?: string,
 ): Promise<ScheduledTask[]> {
-  const { existing } = await readDaemonJson(configPath)
-  if (!('scheduled' in existing)) return []
-  const section = getScheduledSection(existing)
+  const config = await readDaemonJson(configPath)
+  if (!('scheduled' in config)) return []
+  const section = getScheduledSection(config)
   const tasks: ScheduledTask[] = []
   for (const entry of section.tasks) {
     const parsed = scheduledTaskSchema().safeParse(entry)
