@@ -1,5 +1,10 @@
 import { execFileSync, spawn } from 'child_process'
-import { constants as fsConstants, readFileSync, unlinkSync } from 'fs'
+import {
+  closeSync,
+  constants as fsConstants,
+  readFileSync,
+  unlinkSync,
+} from 'fs'
 import { type FileHandle, mkdir, open, realpath } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { isAbsolute, resolve } from 'path'
@@ -51,6 +56,7 @@ import {
 } from './subprocessEnv.js'
 import { getTraceparent } from './telemetry/sessionTracing.js'
 import type { TmuxSocket } from './tmuxSocket.js'
+import { getClaudeCodeUserAgentWithSuffix } from './userAgent.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
 const DEFAULT_TIMEOUT = 30 * 60 * 1000 // 30 minutes
@@ -392,6 +398,7 @@ export async function exec(
   // SECURITY: O_NOFOLLOW prevents symlink-following attacks from the sandbox.
   // On Windows, use string flags — numeric flags can produce EINVAL through libuv.
   let outputHandle: FileHandle | undefined
+  let seccompFd: number | undefined
   if (!usePipeMode) {
     const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0
     outputHandle = await open(
@@ -409,13 +416,14 @@ export async function exec(
     const traceparent = getTraceparent()
     // Linux native builds pass the embedded apply-seccomp helper to sandboxed
     // commands as an inherited fd
-    const seccompFd = shouldUseSandbox ? await openSelfExecutable() : undefined
+    seccompFd = shouldUseSandbox ? await openSelfExecutable() : undefined
     const childProcess = spawn(spawnBinary, shellArgs, {
       env: {
         ...subprocessEnv(),
         SHELL: shellType === 'bash' ? binShell : undefined,
         GIT_EDITOR: 'true',
         CLAUDECODE: '1',
+        AI_AGENT: getClaudeCodeUserAgentWithSuffix('agent'),
         ...envOverrides,
         ...(traceparent && { TRACEPARENT: traceparent }),
         ...(process.env.USER_TYPE === 'ant' && {
@@ -449,6 +457,11 @@ export async function exec(
       } catch {
         // fd may already be closed by the child; safe to ignore
       }
+    }
+    if (seccompFd !== undefined) {
+      try {
+        closeSync(seccompFd)
+      } catch {}
     }
 
     // In pipe mode, attach the caller's callbacks alongside StreamWrapper.
@@ -527,6 +540,11 @@ export async function exec(
       } catch {
         // May already be closed
       }
+    }
+    if (seccompFd !== undefined) {
+      try {
+        closeSync(seccompFd)
+      } catch {}
     }
     taskOutput.clear()
 
