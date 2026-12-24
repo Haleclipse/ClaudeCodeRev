@@ -18,7 +18,6 @@ import type { IDESelection } from '../../hooks/useIdeSelection.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import { useVoiceEnabled } from '../../hooks/useVoiceEnabled.js'
 import { Box, Text } from '../../ink.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { CACHE_TTL_1HOUR_MS } from '../../services/api/promptCacheBreakDetection.js'
 import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js'
 import { calculateTokenWarningState } from '../../services/compact/autoCompact.js'
@@ -263,11 +262,7 @@ function NotificationContent({
   // the 1h prompt cache TTL since the last API call. Recomputed every 30s.
   const [cacheExpiryHint, setCacheExpiryHint] = useState<string | null>(null)
   useEffect(() => {
-    if (
-      getIsRemoteMode() ||
-      getSubscriptionType() !== 'pro' ||
-      !getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_swift', false)
-    ) {
+    if (getIsRemoteMode() || getSubscriptionType() !== 'pro') {
       setCacheExpiryHint(prev => (prev === null ? prev : null))
       return
     }
