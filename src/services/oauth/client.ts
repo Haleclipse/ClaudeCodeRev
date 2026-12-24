@@ -242,6 +242,7 @@ export async function refreshOAuthToken(
         updates.claudeCodeTrialEndsAt = profileInfo.claudeCodeTrialEndsAt
         updates.claudeCodeTrialDurationDays =
           profileInfo.claudeCodeTrialDurationDays
+        updates.seatTier = profileInfo.seatTier
       }
       if (Object.keys(updates).length > 0) {
         saveGlobalConfig(current => ({
@@ -366,6 +367,7 @@ export async function fetchProfileInfo(accessToken: string): Promise<{
   subscriptionType: SubscriptionType | null
   displayName?: string
   rateLimitTier: RateLimitTier | null
+  seatTier: string | null
   hasExtraUsageEnabled: boolean | null
   billingType: BillingType | null
   accountCreatedAt?: string
@@ -403,6 +405,7 @@ export async function fetchProfileInfo(accessToken: string): Promise<{
     subscriptionType: SubscriptionType | null
     displayName?: string
     rateLimitTier: RateLimitTier | null
+    seatTier: string | null
     hasExtraUsageEnabled: boolean | null
     billingType: BillingType | null
     accountCreatedAt?: string
@@ -413,6 +416,7 @@ export async function fetchProfileInfo(accessToken: string): Promise<{
   } = {
     subscriptionType,
     rateLimitTier: profile?.organization?.rate_limit_tier ?? null,
+    seatTier: profile?.organization?.seat_tier ?? null,
     hasExtraUsageEnabled:
       profile?.organization?.has_extra_usage_enabled ?? null,
     billingType: profile?.organization?.billing_type ?? null,
@@ -540,6 +544,7 @@ export async function populateOAuthAccountInfoIfNeeded(): Promise<boolean> {
           profile.organization.claude_code_trial_ends_at ?? null,
         claudeCodeTrialDurationDays:
           profile.organization.claude_code_trial_duration_days ?? null,
+        seatTier: profile.organization.seat_tier ?? null,
       })
       return true
     }
@@ -559,6 +564,7 @@ export function storeOAuthAccountInfo({
   ccOnboardingFlags,
   claudeCodeTrialEndsAt,
   claudeCodeTrialDurationDays,
+  seatTier,
 }: {
   accountUuid: string
   emailAddress: string
@@ -571,6 +577,7 @@ export function storeOAuthAccountInfo({
   ccOnboardingFlags?: Record<string, unknown>
   claudeCodeTrialEndsAt?: string | null
   claudeCodeTrialDurationDays?: number | null
+  seatTier?: string | null
 }): void {
   const accountInfo: AccountInfo = {
     accountUuid,
@@ -583,6 +590,7 @@ export function storeOAuthAccountInfo({
     ccOnboardingFlags,
     claudeCodeTrialEndsAt,
     claudeCodeTrialDurationDays,
+    seatTier,
   }
   if (displayName) {
     accountInfo.displayName = displayName
@@ -604,6 +612,7 @@ export function storeOAuthAccountInfo({
         accountInfo.claudeCodeTrialEndsAt &&
       current.oauthAccount?.claudeCodeTrialDurationDays ===
         accountInfo.claudeCodeTrialDurationDays &&
+      current.oauthAccount?.seatTier === accountInfo.seatTier &&
       JSON.stringify(current.oauthAccount?.ccOnboardingFlags) ===
         JSON.stringify(accountInfo.ccOnboardingFlags)
     ) {

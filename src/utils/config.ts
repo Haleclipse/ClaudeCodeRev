@@ -180,6 +180,10 @@ export type AccountInfo = {
   ccOnboardingFlags?: Record<string, unknown>
   claudeCodeTrialEndsAt?: string | null
   claudeCodeTrialDurationDays?: number | null
+  organizationType?: string | null
+  organizationRateLimitTier?: string | null
+  userRateLimitTier?: string | null
+  seatTier?: string | null
 }
 
 // TODO: 'emacs' is kept for backward compatibility - remove after a few releases

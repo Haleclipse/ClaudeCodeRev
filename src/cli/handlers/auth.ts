@@ -84,6 +84,7 @@ export async function installOAuthTokens(tokens: OAuthTokens): Promise<void> {
         profile.organization.claude_code_trial_ends_at ?? null,
       claudeCodeTrialDurationDays:
         profile.organization.claude_code_trial_duration_days ?? null,
+      seatTier: profile.organization.seat_tier ?? null,
     })
   } else if (tokens.tokenAccount) {
     // Fallback to token exchange account data when profile endpoint fails

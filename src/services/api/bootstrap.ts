@@ -7,7 +7,11 @@ import {
 } from 'src/utils/auth.js'
 import { z } from 'zod'
 import { getOauthConfig, OAUTH_BETA_HEADER } from '../../constants/oauth.js'
-import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
+import {
+  type AccountInfo,
+  getGlobalConfig,
+  saveGlobalConfig,
+} from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { withOAuth401Retry } from '../../utils/http.js'
 import { lazySchema } from '../../utils/lazySchema.js'
@@ -54,10 +58,54 @@ const bootstrapResponseSchema = lazySchema(() =>
           })),
       )
       .nullish(),
+    oauth_account: z
+      .object({
+        account_uuid: z.string().nullish(),
+        account_email: z.string().nullish(),
+        organization_uuid: z.string().nullish(),
+        organization_name: z.string().nullish(),
+        organization_type: z.string().nullish(),
+        organization_rate_limit_tier: z.string().nullish(),
+        user_rate_limit_tier: z.string().nullish(),
+        seat_tier: z.string().nullish(),
+      })
+      .passthrough()
+      .nullish(),
   }),
 )
 
 type BootstrapResponse = z.infer<ReturnType<typeof bootstrapResponseSchema>>
+
+/**
+ * Overlay the server's account fields on the stored account, when the response
+ * is for that account (or names none).
+ */
+function mergeOAuthAccount(
+  account: AccountInfo | undefined,
+  remote: BootstrapResponse['oauth_account'],
+): AccountInfo | undefined {
+  if (!account || !remote) return account
+  if (
+    remote.account_uuid != null &&
+    remote.account_uuid !== account.accountUuid
+  ) {
+    return account
+  }
+  const update: Partial<AccountInfo> = {
+    organizationType: remote.organization_type ?? null,
+    organizationRateLimitTier: remote.organization_rate_limit_tier ?? null,
+    userRateLimitTier: remote.user_rate_limit_tier ?? null,
+    seatTier: remote.seat_tier ?? null,
+  }
+  if (remote.account_email != null) update.emailAddress = remote.account_email
+  if (remote.organization_uuid != null) {
+    update.organizationUuid = remote.organization_uuid
+  }
+  if (remote.organization_name != null) {
+    update.organizationName = remote.organization_name
+  }
+  return { ...account, ...update }
+}
 
 async function fetchBootstrapAPI(): Promise<BootstrapResponse | null> {
   if (isEssentialTrafficOnly()) {
@@ -142,10 +190,16 @@ export async function fetchBootstrapData(): Promise<void> {
 
     // Only persist if data actually changed — avoids a config write on every startup.
     const config = getGlobalConfig()
+    const oauthAccount = mergeOAuthAccount(
+      config.oauthAccount,
+      response.oauth_account,
+    )
+    const accountUnchanged = isEqual(oauthAccount, config.oauthAccount)
     if (
       isEqual(config.clientDataCache, clientData) &&
       isEqual(config.additionalModelOptionsCache, additionalModelOptions) &&
-      isEqual(config.additionalModelCostsCache, additionalModelCosts)
+      isEqual(config.additionalModelCostsCache, additionalModelCosts) &&
+      accountUnchanged
     ) {
       logForDebugging('[Bootstrap] Cache unchanged, skipping write')
       return
@@ -157,6 +211,10 @@ export async function fetchBootstrapData(): Promise<void> {
       clientDataCache: clientData,
       additionalModelOptionsCache: additionalModelOptions,
       additionalModelCostsCache: additionalModelCosts,
+      oauthAccount: mergeOAuthAccount(
+        current.oauthAccount,
+        response.oauth_account,
+      ),
     }))
   } catch (error) {
     logError(error)

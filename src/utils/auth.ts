@@ -1881,6 +1881,10 @@ export function getRateLimitTier(): string | null {
   return oauthTokens.rateLimitTier ?? null
 }
 
+export function getSeatTier(): string | null {
+  return getOauthAccountInfo()?.seatTier ?? null
+}
+
 export function getSubscriptionName(): string {
   const subscriptionType = getSubscriptionType()
 
