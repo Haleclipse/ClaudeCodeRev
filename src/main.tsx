@@ -46,6 +46,7 @@ import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
 import { isAgentsFleetEnabled } from 'src/cli/fleetGate.js'
 import { cliError, cliWarn } from './cli/exit.js'
+import { validateSdkUrlHost } from './cli/sdkUrlGuard.js'
 import { TREE_CHARS } from './constants/figures.js'
 import { getOauthConfig } from './constants/oauth.js'
 import { getRemoteSessionUrl } from './constants/product.js'
@@ -2822,6 +2823,25 @@ async function run(): Promise<CommanderCommand> {
         if (inputFormat !== 'stream-json' || outputFormat !== 'stream-json') {
           return cliError(
             `Error: --sdk-url requires both --input-format=stream-json and --output-format=stream-json.`,
+          )
+        }
+        // Only approved hosts, and only when organization policy allows
+        // Remote Control
+        const rejection = validateSdkUrlHost(sdkUrl)
+        if (rejection !== null) {
+          logEvent('tengu_sdk_url_host_rejected', {})
+          await Promise.race([
+            Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
+            sleep(500, undefined, { unref: true }),
+          ]).catch(() => {})
+          return cliError(
+            `Error: --sdk-url rejected: ${rejection}. This flag is reserved for Remote Control worker processes connecting to Anthropic's backend.`,
+          )
+        }
+        await waitForPolicyLimitsToLoad()
+        if (!isPolicyAllowed('allow_remote_control')) {
+          return cliError(
+            "Error: Remote Control is disabled by your organization's policy.",
           )
         }
       }
