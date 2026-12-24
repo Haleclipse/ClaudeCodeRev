@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react'
+import { useEffect, useMemo, useReducer } from 'react'
 import { onGrowthBookRefresh } from '../services/analytics/growthbook.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { ModelAlias } from '../utils/model/aliases.js'
@@ -8,12 +8,9 @@ import {
   parseUserSpecifiedModel,
 } from '../utils/model/model.js'
 
-// The model setting in effect (session override, then user setting, then
-// default), before it is resolved to a full model name.
-export function useMainLoopModelSetting(): ModelName | ModelAlias {
-  const mainLoopModel = useAppState(s => s.mainLoopModel)
-  const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
-
+// Re-renders the caller on every GrowthBook refresh and returns the number of
+// refreshes, for use as a memo dependency
+function useGrowthBookRefreshCount(): number {
   // parseUserSpecifiedModel reads tengu_ant_model_override via
   // _CACHED_MAY_BE_STALE (in resolveAntModel). Until GB init completes,
   // that's the stale disk cache; after, it's the in-memory remoteEval map.
@@ -22,13 +19,24 @@ export function useMainLoopModelSetting(): ModelName | ModelAlias {
   // Without this, the alias resolution is frozen until something else
   // happens to re-render the component — the API would sample one model
   // while /model (which also re-resolves) displays another.
-  const [, forceRerender] = useReducer(x => x + 1, 0)
+  const [refreshCount, forceRerender] = useReducer(x => x + 1, 0)
   useEffect(() => onGrowthBookRefresh(forceRerender), [])
+  return refreshCount
+}
 
-  return (
-    mainLoopModelForSession ??
-    mainLoopModel ??
-    getDefaultMainLoopModelSetting()
+// The model setting in effect (session override, then user setting, then
+// default), before it is resolved to a full model name.
+export function useMainLoopModelSetting(): ModelName | ModelAlias {
+  const mainLoopModel = useAppState(s => s.mainLoopModel)
+  const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
+  const refreshCount = useGrowthBookRefreshCount()
+
+  return useMemo(
+    () =>
+      mainLoopModelForSession ??
+      mainLoopModel ??
+      getDefaultMainLoopModelSetting(),
+    [mainLoopModelForSession, mainLoopModel, refreshCount],
   )
 }
 
@@ -36,5 +44,17 @@ export function useMainLoopModelSetting(): ModelName | ModelAlias {
 // API calls. Use this over getMainLoopModel() when the component needs to
 // update upon a model config change.
 export function useMainLoopModel(): ModelName {
-  return parseUserSpecifiedModel(useMainLoopModelSetting())
+  const mainLoopModel = useAppState(s => s.mainLoopModel)
+  const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
+  const refreshCount = useGrowthBookRefreshCount()
+
+  return useMemo(
+    () =>
+      parseUserSpecifiedModel(
+        mainLoopModelForSession ??
+          mainLoopModel ??
+          getDefaultMainLoopModelSetting(),
+      ),
+    [mainLoopModelForSession, mainLoopModel, refreshCount],
+  )
 }
