@@ -33,11 +33,6 @@ import {
 import type { Dispatch } from './protocol.js'
 import { encodeControlFrame } from './ptyProtocol.js'
 
-/** Delays between attempts to send a claim. */
-const CLAIM_RETRY_DELAYS_MS = [
-  50, 100, 150, 200, 250, 300, 400, 500, 500, 500,
-]
-
 /** What a spare is told to become, sent as one line of JSON. */
 type ClaimMessage = {
   cwd: string
@@ -279,13 +274,18 @@ function buildClaim(
   return { cwd: dispatch.cwd, env, argv, sessionId: dispatch.sessionId }
 }
 
+/** Delays between attempts to send a claim. */
+const CLAIM_RETRY_DELAYS_MS = [
+  50, 100, 150, 200, 250, 300, 400, 500, 500, 500,
+]
+
 /** Retry while the spare is not listening yet, for up to 5 seconds. */
 async function sendClaimWithRetry(
   sockPath: string,
   claim: ClaimMessage,
 ): Promise<void> {
-  const startedAt = Date.now(),
-    timeoutMs = 5000
+  const startedAt = Date.now()
+  const timeoutMs = 5000
   for (let attempt = 0; ; attempt++) {
     if (Date.now() - startedAt > timeoutMs) {
       throw new Error('send-claim timeout')
