@@ -23,6 +23,7 @@ import {
 } from '../../utils/auth.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { createDisposableInterval } from '../../utils/disposableInterval.js'
 import { classifyAxiosError, getErrnoCode } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { settingsChangeDetector } from '../../utils/settings/changeDetector.js'
@@ -57,7 +58,7 @@ const DEFAULT_MAX_RETRIES = 5
 const POLLING_INTERVAL_MS = 60 * 60 * 1000 // 1 hour
 
 // Background polling state
-let pollingIntervalId: ReturnType<typeof setInterval> | null = null
+let pollingIntervalId: Disposable | null = null
 
 // Promise that resolves when initial remote settings loading completes
 // This allows other systems to wait for remote settings before initializing
@@ -707,21 +708,20 @@ export function startBackgroundPolling(): void {
     return
   }
 
-  pollingIntervalId = setInterval(() => {
-    void pollRemoteSettings()
-  }, POLLING_INTERVAL_MS)
-  pollingIntervalId.unref()
+  pollingIntervalId = createDisposableInterval(
+    () => void pollRemoteSettings(),
+    POLLING_INTERVAL_MS,
+    { unref: true },
+  )
 
   // Register cleanup to stop polling on shutdown
-  registerCleanup(async () => stopBackgroundPolling())
+  registerCleanup(pollingIntervalId)
 }
 
 /**
  * Stop background polling for remote settings
  */
 export function stopBackgroundPolling(): void {
-  if (pollingIntervalId !== null) {
-    clearInterval(pollingIntervalId)
-    pollingIntervalId = null
-  }
+  pollingIntervalId?.[Symbol.dispose]()
+  pollingIntervalId = null
 }

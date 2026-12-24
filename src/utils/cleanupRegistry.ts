@@ -24,14 +24,18 @@ function toCleanupFunction(
  * Register a cleanup function to run during graceful shutdown.
  * @param cleanup - Function to run during cleanup (can be sync or async), or a
  * Disposable / AsyncDisposable object
- * @returns Unregister function that removes the cleanup handler
+ * @returns Unregister function that removes the cleanup handler; it is also
+ * `Disposable`, so `using` removes the handler at the end of the scope
  */
 export function registerCleanup(
   cleanup: CleanupFunction | AsyncDisposable | Disposable,
-): () => void {
+): (() => void) & Disposable {
   const cleanupFn = toCleanupFunction(cleanup)
   cleanupFunctions.add(cleanupFn)
-  return () => cleanupFunctions.delete(cleanupFn) // Return unregister function
+  const unregister = (): void => {
+    cleanupFunctions.delete(cleanupFn)
+  }
+  return Object.assign(unregister, { [Symbol.dispose]: unregister })
 }
 
 /**

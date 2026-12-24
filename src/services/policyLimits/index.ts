@@ -29,6 +29,7 @@ import {
 } from '../../utils/auth.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { createDisposableInterval } from '../../utils/disposableInterval.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import { classifyAxiosError } from '../../utils/errors.js'
 import { safeParseJSON } from '../../utils/json.js'
@@ -59,7 +60,7 @@ const DEFAULT_MAX_RETRIES = 5
 const POLLING_INTERVAL_MS = 60 * 60 * 1000 // 1 hour
 
 // Background polling state
-let pollingIntervalId: ReturnType<typeof setInterval> | null = null
+let pollingIntervalId: Disposable | null = null
 let cleanupRegistered = false
 
 // Promise that resolves when initial policy limits loading completes
@@ -695,14 +696,15 @@ export function startBackgroundPolling(): void {
     return
   }
 
-  pollingIntervalId = setInterval(() => {
-    void pollPolicyLimits()
-  }, POLLING_INTERVAL_MS)
-  pollingIntervalId.unref()
+  pollingIntervalId = createDisposableInterval(
+    () => void pollPolicyLimits(),
+    POLLING_INTERVAL_MS,
+    { unref: true },
+  )
 
   if (!cleanupRegistered) {
     cleanupRegistered = true
-    registerCleanup(async () => stopBackgroundPolling())
+    registerCleanup(stopBackgroundPolling)
   }
 }
 
@@ -710,8 +712,6 @@ export function startBackgroundPolling(): void {
  * Stop background polling for policy limits
  */
 export function stopBackgroundPolling(): void {
-  if (pollingIntervalId !== null) {
-    clearInterval(pollingIntervalId)
-    pollingIntervalId = null
-  }
+  pollingIntervalId?.[Symbol.dispose]()
+  pollingIntervalId = null
 }
