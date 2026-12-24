@@ -1,4 +1,6 @@
 import chalk from 'chalk'
+import memoize from 'lodash-es/memoize.js'
+import { getCwd } from 'src/utils/cwd.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { fileHistoryEnabled } from 'src/utils/fileHistory.js'
 import {
@@ -20,6 +22,7 @@ import {
   getGlobalConfig,
   getRemoteControlAtStartup,
 } from '../../utils/config.js'
+import { isDesktopInstalled } from '../../utils/desktopDeepLink.js'
 import {
   getEffortEnvOverride,
   modelSupportsEffort,
@@ -39,6 +42,7 @@ import {
   isVSCodeInstalled,
   isWindsurfInstalled,
 } from '../../utils/ide.js'
+import { loadMarkdownFilesForSubdir } from '../../utils/markdownConfigLoader.js'
 import {
   getMainLoopModel,
   getUserSpecifiedModelSetting,
@@ -107,6 +111,17 @@ async function isMarketplacePluginRelevant(
   }
   return false
 }
+
+async function hasUserDefined(kind: 'skills' | 'agents'): Promise<boolean> {
+  try {
+    return (await loadMarkdownFilesForSubdir(kind, getCwd())).length > 0
+  } catch (error) {
+    logForDebugging(`hasUserDefined(${kind}) failed: ${error}`)
+    return false
+  }
+}
+
+const isDesktopInstalledMemo = memoize(isDesktopInstalled)
 
 const externalTips: Tip[] = [
   {
@@ -429,7 +444,7 @@ const externalTips: Tip[] = [
     cooldownSessions: 15,
     async isRelevant() {
       const config = getGlobalConfig()
-      return config.numStartups > 10
+      return config.numStartups > 10 && !(await hasUserDefined('skills'))
     },
   },
   {
@@ -455,7 +470,7 @@ const externalTips: Tip[] = [
     cooldownSessions: 15,
     async isRelevant() {
       const config = getGlobalConfig()
-      return config.numStartups > 5
+      return config.numStartups > 5 && !(await hasUserDefined('agents'))
     },
   },
   {
@@ -465,7 +480,7 @@ const externalTips: Tip[] = [
     cooldownSessions: 15,
     async isRelevant() {
       const config = getGlobalConfig()
-      return config.numStartups > 5
+      return config.numStartups > 5 && (await hasUserDefined('agents'))
     },
   },
   {
@@ -473,7 +488,8 @@ const externalTips: Tip[] = [
     content: async () =>
       'Run Claude Code locally or remotely using the Claude desktop app: clau.de/desktop',
     cooldownSessions: 15,
-    isRelevant: async () => getPlatform() !== 'linux',
+    isRelevant: async () =>
+      getPlatform() !== 'linux' && !(await isDesktopInstalledMemo()),
   },
   {
     id: 'desktop-shortcut',
