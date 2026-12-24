@@ -443,7 +443,7 @@ export function should1hCacheTTL(querySource?: QuerySource): boolean {
     const config = getFeatureValue_CACHED_MAY_BE_STALE<{
       allowlist?: string[]
     }>('tengu_prompt_cache_1h_config', {
-      allowlist: ['repl_main_thread*', 'sdk', 'auto_mode'],
+      allowlist: ['repl_main_thread*', 'sdk', 'auto_mode', 'memdir_relevance'],
     })
     allowlist = config.allowlist ?? []
     setPromptCache1hAllowlist(allowlist)
