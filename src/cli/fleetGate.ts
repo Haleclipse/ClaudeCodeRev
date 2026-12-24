@@ -1,32 +1,53 @@
 // Runtime gates for the background-session ("agents fleet") surfaces: the
 // `claude agents` view, `--bg`, the session subcommands, `/background`,
 // `/stop` and left-arrow on an empty prompt.
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
-import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
-
-/** Whether requests go to a third-party provider. */
-function isThirdPartyProvider(): boolean {
-  return (
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_ANTHROPIC_AWS) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_USE_MANTLE)
-  )
-}
+import { getIsRemoteMode } from '../bootstrap/state.js'
+import {
+  getFeatureValue_CACHED_MAY_BE_STALE,
+  hasGrowthBookCachedValue,
+  hasGrowthBookEnvOverride,
+  initializeGrowthBook,
+} from '../services/analytics/growthbook.js'
+import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
+import { withTimeout } from '../utils/sleep.js'
+import { isBackgroundAgentsDisabled } from './fleetOptOut.js'
 
 export function isAgentsFleetEnabled(): boolean {
   return (
-    !isThirdPartyProvider() &&
-    !isEssentialTrafficOnly() &&
+    !isBackgroundAgentsDisabled() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false)
   )
+}
+
+/**
+ * Get the inputs of `isAgentsFleetEnabled` ready: load the settings and, unless
+ * the answer is already known, give GrowthBook up to 300ms to initialize.
+ */
+export async function ensureFleetGateHydrated(): Promise<void> {
+  if (getSessionSettingsCache() === null) {
+    const { getSettingsWithErrors } = await import(
+      '../utils/settings/settings.js'
+    )
+    getSettingsWithErrors()
+  }
+  if (
+    isBackgroundAgentsDisabled() ||
+    hasGrowthBookEnvOverride('tengu_slate_meadow') ||
+    hasGrowthBookCachedValue('tengu_slate_meadow')
+  ) {
+    return
+  }
+  await withTimeout(
+    initializeGrowthBook(),
+    300,
+    'gb-before-fleet-gate',
+  ).catch(() => {})
 }
 
 export function isFgLeftArrowAgentsAvailable(): boolean {
   return (
     isAgentsFleetEnabled() &&
+    !getIsRemoteMode() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_fg_left_arrow_agents', false)
   )
 }
@@ -61,6 +82,10 @@ export function daemonHint(command: string): string {
 }
 
 export function fleetGateRejected(command: string): never {
-  process.stderr.write(`'${command}' is not available in this release.\n`)
+  process.stderr.write(
+    typeof Bun === 'undefined'
+      ? "Background sessions need the native Claude Code build.\nRun 'claude install' to switch.\n"
+      : `'${command}' is not available in this release.\n`,
+  )
   process.exit(1)
 }

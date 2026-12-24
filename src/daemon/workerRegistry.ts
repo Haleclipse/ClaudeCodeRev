@@ -3,6 +3,7 @@
 /* eslint-disable custom-rules/no-process-exit */
 
 import { z } from 'zod/v4'
+import { isDaemonWorkerRegistryEnabled } from '../cli/fleetGate.js'
 import { errorMessage } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { getPlatform } from '../utils/platform.js'
@@ -93,12 +94,17 @@ export function registerShutdownHandlers(
 
 /**
  * Run a worker of the given kind with the configuration read from stdin as
- * `{config, initialAccessToken}`. Exits 2 on bad input and with the temporary
- * failure code when the run fails with HTTP 429.
+ * `{config, initialAccessToken}`. Exits 2 on bad input or on a kind other than
+ * the heartbeat without the worker registry, and with the temporary failure
+ * code when the run fails with HTTP 429.
  */
 export async function runDaemonWorker(kind?: string): Promise<void> {
   if (!kind || !(kind in WORKER_KINDS)) {
     process.stderr.write(`unknown worker kind: ${kind}\n`)
+    process.exit(2)
+  }
+  if (kind !== 'heartbeat' && !isDaemonWorkerRegistryEnabled()) {
+    process.stderr.write(`worker kind '${kind}' is not available.\n`)
     process.exit(2)
   }
   const worker = WORKER_KINDS[kind as WorkerKind]

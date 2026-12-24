@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
+import { isBackgroundAgentsDisabled } from '../../cli/fleetOptOut.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { unusedGate } from '../../utils/unusedGate.js'
@@ -48,7 +49,10 @@ export function getBuiltInAgents(): AgentDefinition[] {
     STATUSLINE_SETUP_AGENT,
   ]
 
-  if (getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false)) {
+  if (
+    !isBackgroundAgentsDisabled() &&
+    getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_meadow', false)
+  ) {
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { CLAUDE_AGENT } =
       require('./built-in/claudeAgent.js') as typeof import('./built-in/claudeAgent.js')
