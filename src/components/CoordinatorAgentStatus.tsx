@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BLACK_CIRCLE } from '../constants/figures.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { Ansi, Box, Text } from '../ink.js'
+import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
 import {
@@ -25,6 +26,7 @@ import {
 } from '../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { TaskStatus } from '../Task.js'
 import { isAgentPanelEnabled } from '../utils/agentPanelEnabled.js'
+import { count } from '../utils/array.js'
 import { formatDuration, formatNumber } from '../utils/format.js'
 import { SUBAGENT_STATUS_LINE_COLUMN_RESERVE } from '../utils/subagentStatusLine.js'
 import { Byline } from './design-system/Byline.js'
@@ -138,6 +140,11 @@ export function CoordinatorTaskPanel(): React.ReactNode {
   const selectedIndex = tasksSelected ? coordinatorTaskIndex : undefined
   const setAppState = useSetAppState()
   const taskRegistry = useTaskRegistry()
+  const killAgentsShortcut = useShortcutDisplay(
+    'chat:killAgents',
+    'Chat',
+    'ctrl+x ctrl+k',
+  )
 
   const visibleTasks = getDisplayedAgentTasks(tasks, taskDecorations)
   const hasTasks = Object.values(tasks).some(isPanelAgentTask)
@@ -209,6 +216,10 @@ export function CoordinatorTaskPanel(): React.ReactNode {
     selectedIndex !== undefined && selectedIndex > 0
       ? visibleTasks[selectedIndex - 1]
       : undefined
+  const unfinishedCount = count(
+    visibleTasks,
+    t => !isTerminalStatus(t.status),
+  )
   const hint = selectedTask ? (
     <Byline>
       <KeyboardShortcutHint chord="enter" action="view" />
@@ -216,6 +227,13 @@ export function CoordinatorTaskPanel(): React.ReactNode {
         chord="x"
         action={isTerminalStatus(selectedTask.status) ? 'clear' : 'stop'}
       />
+      {unfinishedCount > 1 && (
+        <KeyboardShortcutHint
+          chord={killAgentsShortcut}
+          action="stop all agents"
+          format={{ keyCase: 'lower' }}
+        />
+      )}
     </Byline>
   ) : (
     <Byline>

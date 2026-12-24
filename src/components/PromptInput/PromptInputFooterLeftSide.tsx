@@ -33,8 +33,6 @@ import { useSubagentStatusLine } from '../../hooks/useSubagentStatusLine.js'
 import { useAppState, useAppStateStore } from 'src/state/appStoreContext.js'
 import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { isBgSession } from '../../utils/concurrentSessions.js'
-import { listBackgroundWorkItems } from '../../utils/backgroundWorkItems.js'
-import { getCurrentWorktreeSession } from '../../utils/worktree.js'
 import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetGate.js'
 import { LEFT_ARROW } from '../../constants/figures.js'
 import HistorySearchInput from './HistorySearchInput.js'
@@ -107,23 +105,12 @@ export function PromptInputFooterLeftSide({
   onOpenTasksDialog,
 }: Props): React.ReactNode {
   useSubagentStatusLine()
-  const store = useAppStateStore()
   if (exitMessage.show) {
-    // Exiting a background session stops it, except that with work that exit
-    // would stop, and no worktree to decide on, it offers detaching
-    const keepsRunning =
-      isBgSession() &&
-      getCurrentWorktreeSession() === null &&
-      listBackgroundWorkItems(store.getState().tasks).length > 0
-    const exitVerb = !isBgSession()
-      ? 'exit'
-      : keepsRunning
-        ? 'detach (session keeps running)'
-        : 'stop session'
+    // Exiting a background session detaches; it keeps running
     return (
       <Text dimColor key="exit-message">
         Press {exitMessage.key} again to{' '}
-        {exitVerb}
+        {isBgSession() ? 'detach (session keeps running)' : 'exit'}
       </Text>
     )
   }
@@ -217,6 +204,10 @@ function ModeIndicator({
   // subagentStatusLine decorations
   const taskDecorations = useAppState(s => s.taskDecorations)
   const teamContext = useAppState(s => s.teamContext)
+  // A row is selected in the agent panel, which shows its own key hints
+  const isPanelRowSelected = useAppState(
+    s => s.footerSelection === 'tasks' && s.coordinatorTaskIndex >= 0,
+  )
   // Set once in initialState (main.tsx --remote mode) and never mutated — lazy
   // init captures the immutable value without a subscription.
   const store = useAppStateStore()
@@ -270,11 +261,6 @@ function ModeIndicator({
     'Global',
     'ctrl+t',
   )
-  const killAgentsShortcut = useShortcutDisplay(
-    'chat:killAgents',
-    'Chat',
-    'ctrl+x ctrl+k',
-  )
   const voiceKeyShortcut = feature('VOICE_MODE')
     ? // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
       useShortcutDisplay('voice:pushToTalk', 'Chat', 'Space')
@@ -306,10 +292,6 @@ function ModeIndicator({
       })
     }
   }, [voiceEnabled, voiceHintUnderCap])
-  const isKillAgentsConfirmShowing = useAppState(
-    s => s.notifications.current?.key === 'kill-agents-confirm',
-  )
-
   // Derive team info from teamContext (no filesystem I/O needed)
   // Match the same logic as TeamStatus to avoid trailing separator
   // In-process mode uses Shift+Down/Up navigation, not footer teams menu
@@ -429,9 +411,6 @@ function ModeIndicator({
   const hasAnyInProcessTeammates = Object.values(tasks).some(
     t => t.type === 'in_process_teammate' && t.status === 'running',
   )
-  const hasRunningAgentTasks = Object.values(tasks).some(
-    t => t.type === 'local_agent' && t.status === 'running',
-  )
 
   // Get hint parts separately for potential second-line rendering
   const hintParts = showHint
@@ -439,12 +418,9 @@ function ModeIndicator({
         isLoading,
         escShortcut,
         todosShortcut,
-        killAgentsShortcut,
         hasTaskItems,
         expandedView,
         hasAnyInProcessTeammates,
-        hasRunningAgentTasks,
-        isKillAgentsConfirmShowing,
         hasSelection,
       )
     : []
@@ -609,7 +585,12 @@ function ModeIndicator({
     )
   }
 
-  if ((tasksPart || hasCoordinatorTasks) && showHint && !hasTeams) {
+  if (
+    (tasksPart || hasCoordinatorTasks) &&
+    showHint &&
+    !hasTeams &&
+    !isPanelRowSelected
+  ) {
     parts.push(
       <Text dimColor key="manage-tasks">
         {tasksSelected ? (
@@ -684,12 +665,9 @@ function getSpinnerHintParts(
   isLoading: boolean,
   escShortcut: string,
   todosShortcut: string,
-  killAgentsShortcut: string,
   hasTaskItems: boolean,
   expandedView: 'none' | 'tasks' | 'teammates',
   hasTeammates: boolean,
-  hasRunningAgentTasks: boolean,
-  isKillAgentsConfirmShowing: boolean,
   hasSelection: boolean,
 ): React.ReactElement[] {
   let toggleAction: string
@@ -721,17 +699,6 @@ function getSpinnerHintParts(
             <KeyboardShortcutHint
               chord={escShortcut}
               action="interrupt"
-              format={{ keyCase: 'lower' }}
-            />
-          </Text>,
-        ]
-      : []),
-    ...(!isLoading && hasRunningAgentTasks && !isKillAgentsConfirmShowing
-      ? [
-          <Text dimColor key="kill-agents">
-            <KeyboardShortcutHint
-              chord={killAgentsShortcut}
-              action="stop agents"
               format={{ keyCase: 'lower' }}
             />
           </Text>,

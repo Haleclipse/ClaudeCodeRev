@@ -21,6 +21,8 @@ type Props = {
   onDone: () => void
   onKillAgent?: () => void
   onBack?: () => void
+  /** Set when other agents are running too */
+  killAllAgentsShortcut?: string
 }
 
 export function AsyncAgentDetailDialog({
@@ -28,6 +30,7 @@ export function AsyncAgentDetailDialog({
   onDone,
   onKillAgent,
   onBack,
+  killAllAgentsShortcut,
 }: Props): React.ReactNode {
   const [theme] = useTheme()
 
@@ -135,6 +138,13 @@ export function AsyncAgentDetailDialog({
             <KeyboardShortcutHint chord={['escape', 'enter', 'space']} action="close" />
             {agent.status === 'running' && onKillAgent && (
               <KeyboardShortcutHint chord="x" action="stop" />
+            )}
+            {agent.status === 'running' && killAllAgentsShortcut && (
+              <KeyboardShortcutHint
+                chord={killAllAgentsShortcut}
+                action="stop all agents"
+                format={{ keyCase: 'lower' }}
+              />
             )}
           </Byline>
         }
