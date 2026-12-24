@@ -664,13 +664,17 @@ export function useTypeahead({
     async (searchToken: string, isAtSymbol = false): Promise<void> => {
       latestSearchTokenRef.current = searchToken
       latestSearchTriggerRef.current = isAtSymbol ? 'at' : 'file'
+      // In remote mode local MCP resources, resource templates and agents are
+      // not offered
+      const isRemote = getIsRemoteMode()
       // MCP resource template completion (`server:...`) takes precedence for
       // @-mentions; null means the token isn't a template reference.
       let combinedItems: SuggestionItem[] | null = null
-      const resourceTemplates = isAtSymbol
-        ? store.getState().mcp.resourceTemplates
-        : mcpResourceTemplates
-      if (isAtSymbol) {
+      const resourceTemplates =
+        isAtSymbol && !isRemote
+          ? store.getState().mcp.resourceTemplates
+          : mcpResourceTemplates
+      if (isAtSymbol && !isRemote) {
         loadMissingResourceTemplates()
         combinedItems = await generateResourceTemplateSuggestions(
           searchToken,
@@ -684,10 +688,10 @@ export function useTypeahead({
         combinedItems = await generateUnifiedSuggestions(
           defaultFileSuggestionState,
           searchToken,
-          mcpResources,
-          agents,
+          isRemote ? {} : mcpResources,
+          isRemote ? [] : agents,
           isAtSymbol,
-          resourceTemplates,
+          isRemote ? {} : resourceTemplates,
         )
       }
       // Discard stale results if a newer query was initiated while waiting
@@ -1732,14 +1736,16 @@ export function useTypeahead({
           // If token starts with @, search without the @ prefix
           const isAtSymbol = completionInfo.token.startsWith('@')
           const searchToken = extractSearchToken(completionInfo)
+          const isRemote = getIsRemoteMode()
 
           latestSearchTokenRef.current = searchToken
           latestSearchTriggerRef.current = isAtSymbol ? 'at' : 'file'
-          const resourceTemplates = isAtSymbol
-            ? store.getState().mcp.resourceTemplates
-            : mcpResourceTemplates
+          const resourceTemplates =
+            isAtSymbol && !isRemote
+              ? store.getState().mcp.resourceTemplates
+              : mcpResourceTemplates
           let templateSuggestions: SuggestionItem[] | null = null
-          if (isAtSymbol) {
+          if (isAtSymbol && !isRemote) {
             loadMissingResourceTemplates()
             templateSuggestions = await generateResourceTemplateSuggestions(
               searchToken,
@@ -1754,10 +1760,10 @@ export function useTypeahead({
             (await generateUnifiedSuggestions(
               defaultFileSuggestionState,
               searchToken,
-              mcpResources,
-              agents,
+              isRemote ? {} : mcpResources,
+              isRemote ? [] : agents,
               isAtSymbol,
-              resourceTemplates,
+              isRemote ? {} : resourceTemplates,
             ))
           // Discard stale results if a newer query was initiated while waiting
           if (latestSearchTokenRef.current !== searchToken) return
