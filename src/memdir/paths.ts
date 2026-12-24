@@ -175,8 +175,15 @@ function validateMemoryPath(
     // Reject trivial remainders that would expand to $HOME or an ancestor.
     // normalize('') = '.', normalize('.') = '.', normalize('foo/..') = '.',
     // normalize('..') = '..', normalize('foo/../..') = '..'
+    // A remainder that normalizes to "../…" leaves $HOME as well.
     const restNorm = normalize(rest || '.')
-    if (restNorm === '.' || restNorm === '..') {
+    if (
+      restNorm === '.' ||
+      restNorm === '..' ||
+      restNorm.startsWith(`..${sep}`) ||
+      restNorm.startsWith('../') ||
+      restNorm.startsWith('..\\')
+    ) {
       return undefined
     }
     candidate = join(homedir(), rest)
@@ -221,14 +228,13 @@ function getAutoMemPathOverride(): string | undefined {
  * intentionally excluded — a malicious repo could otherwise set
  * autoMemoryDirectory: "~/.ssh" and gain silent write access to sensitive
  * directories via the filesystem.ts write carve-out (which fires when
- * isAutoMemPath() matches and hasAutoMemPathOverride() is false). This follows
- * the same pattern as hasSkipDangerousModePermissionPrompt() etc.
+ * isAutoMemPath() matches and hasAutoMemPathOverride() is false).
+ * localSettings is not read either.
  */
 function getAutoMemPathSetting(): string | undefined {
   const dir =
     getSettingsForSource('policySettings')?.autoMemoryDirectory ??
     getSettingsForSource('flagSettings')?.autoMemoryDirectory ??
-    getSettingsForSource('localSettings')?.autoMemoryDirectory ??
     getSettingsForSource('userSettings')?.autoMemoryDirectory
   return validateMemoryPath(dir, true)
 }
@@ -257,7 +263,7 @@ function getAutoMemBase(): string {
  *
  * Resolution order:
  *   1. CLAUDE_COWORK_MEMORY_PATH_OVERRIDE env var (full-path override, used by Cowork)
- *   2. autoMemoryDirectory in settings.json (trusted sources only: policy/local/user)
+ *   2. autoMemoryDirectory in settings.json (trusted sources only: policy/flag/user)
  *   3. <memoryBase>/projects/<sanitized-git-root>/memory/
  *      where memoryBase is resolved by getMemoryBaseDir()
  *

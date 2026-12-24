@@ -12,6 +12,7 @@ import {
 import {
   type ChannelEntry,
   getAllowedChannels,
+  getIsRemoteMode,
   setAllowedChannels,
   setHasDevChannels,
   setSessionTrustAccepted,
@@ -48,7 +49,11 @@ import {
 } from './utils/config.js'
 import { logForDebugging } from './utils/debug.js'
 import { updateDeepLinkTerminalPreference } from './utils/deepLink/terminalPreference.js'
-import { isEnvTruthy, isRunningOnHomespace } from './utils/envUtils.js'
+import {
+  isBareMode,
+  isEnvTruthy,
+  isRunningOnHomespace,
+} from './utils/envUtils.js'
 import { toError } from './utils/errors.js'
 import { type FpsMetrics, FpsTracker } from './utils/fpsTracker.js'
 import { updateGithubRepoPathMapping } from './utils/githubRepoPathMapping.js'
@@ -199,11 +204,13 @@ export async function showSetupScreens(
   // only affects tool execution permissions, not workspace trust.
   // Note: non-interactive sessions (CI/CD with -p) never reach showSetupScreens at all.
   // Skip permission checks in claubbit
+  let showedTrustDialog = false
   if (!isEnvTruthy(process.env.CLAUBBIT)) {
     // Fast-path: skip TrustDialog import+render when CWD is already trusted.
     // If it returns true, the TrustDialog would auto-resolve regardless of
     // security features, so we can skip the dynamic import and render cycle.
     if (!checkHasTrustDialogAccepted()) {
+      showedTrustDialog = true
       const { TrustDialog } = await import(
         './components/TrustDialog/TrustDialog.js'
       )
@@ -261,6 +268,16 @@ export async function showSetupScreens(
   // In normal mode, this happens after the trust dialog is accepted
   // This includes potentially dangerous environment variables from untrusted sources
   applyConfigEnvironmentVariables()
+
+  // setup() runs before the trust dialog and starts the team memory watcher
+  // only in a trusted workspace; start it when the dialog was shown here
+  if (feature('TEAMMEM') && showedTrustDialog) {
+    if (!getIsRemoteMode() && !isBareMode()) {
+      void import('./services/teamMemorySync/watcher.js').then(m =>
+        m.startTeamMemoryWatcher(),
+      )
+    }
+  }
 
   // Initialize telemetry after env vars are applied so OTEL endpoint env vars and
   // otelHeadersHelper (which requires trust to execute) are available.

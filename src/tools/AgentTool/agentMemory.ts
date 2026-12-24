@@ -13,12 +13,13 @@ import { sanitizePath } from '../../utils/path.js'
 export type AgentMemoryScope = 'user' | 'project' | 'local'
 
 /**
- * Sanitize an agent type name for use as a directory name.
- * Replaces colons (invalid on Windows, used in plugin-namespaced agent
- * types like "my-plugin:my-agent") with dashes.
+ * Sanitize an agent type name for use as a directory name: every character
+ * outside [a-zA-Z0-9_-] becomes a dash, the colons of plugin-namespaced agent
+ * types like "my-plugin:my-agent" included, and an empty result is "unknown".
  */
 function sanitizeAgentTypeForPath(agentType: string): string {
-  return agentType.replaceAll(':', '-')
+  const sanitized = agentType.replace(/[^a-zA-Z0-9\-_]/g, '-')
+  return sanitized === '' ? 'unknown' : sanitized
 }
 
 /**
