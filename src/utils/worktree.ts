@@ -1286,7 +1286,8 @@ export async function getAgentWorktreeChanges(
 
 /**
  * Remove a worktree created by createAgentWorktree.
- * For git-based worktrees, removes the worktree directory and deletes the temporary branch.
+ * For git-based worktrees, removes the worktree directory and deletes the temporary branch,
+ * unless the worktree has uncommitted changes and `source` is not an exit (returns false then).
  * For hook-based worktrees, delegates to the WorktreeRemove hook.
  * Must be called with the main repo's git root (for git worktrees), not the worktree path,
  * since the worktree directory is deleted during this operation.
@@ -1334,6 +1335,21 @@ export async function removeAgentWorktree(
     status.code === 0 && status.stdout.trim()
       ? countCharInString(status.stdout.trim(), '\n') + 1
       : 0
+  // Uncommitted changes keep the worktree, except for the exit sources
+  if (changedFiles > 0 && source !== 'exit_tool' && source !== 'exit_dialog') {
+    logForDebugging(
+      `removeAgentWorktree: aborted ${source} removal — ${changedFiles} changed file(s) would be lost, kept ${worktreePath}`,
+      { level: 'warn' },
+    )
+    logEvent('tengu_worktree_removed', {
+      source:
+        source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      changed_files: changedFiles,
+      commits: 0,
+      aborted: 1,
+    })
+    return false
+  }
 
   await execFileNoThrowWithCwd(gitExe(), ['worktree', 'unlock', worktreePath], {
     cwd: gitRoot,
