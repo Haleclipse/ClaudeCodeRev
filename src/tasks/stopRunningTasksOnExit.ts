@@ -1,4 +1,5 @@
 import type { AppState } from '../state/AppStateStore.js'
+import type { TaskStateBase } from '../Task.js'
 import { logError } from '../utils/log.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 import { evictTaskOutput } from '../utils/task/diskOutput.js'
@@ -10,7 +11,10 @@ import { isLocalShellTask } from './LocalShellTask/guards.js'
  * The task records in the store are left as they are.
  */
 export function stopRunningTasksOnExit(tasks: AppState['tasks']): void {
-  for (const task of Object.values(tasks)) {
+  // Every task has the base fields; some can also be aborted
+  for (const task of Object.values(tasks) as (TaskStateBase & {
+    abortController?: AbortController
+  })[]) {
     if (task.status !== 'running') continue
     try {
       if (isLocalShellTask(task)) {
