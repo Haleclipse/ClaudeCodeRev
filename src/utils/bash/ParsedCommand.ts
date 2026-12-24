@@ -148,7 +148,12 @@ class TreeSitterParsedCommand implements IParsedCommand {
         result.subarray(redir.endIndex),
       ])
     }
-    return result.toString('utf8').trim().replace(/\s+/g, ' ')
+    // Collapse only horizontal whitespace: each line stays its own command
+    return result
+      .toString('utf8')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/[ \t]*\n[ \t]*/g, '\n')
+      .trim()
   }
 
   getOutputRedirections(): OutputRedirection[] {
