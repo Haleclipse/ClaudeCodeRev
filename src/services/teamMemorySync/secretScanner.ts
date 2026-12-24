@@ -223,8 +223,8 @@ const SECRET_RULES: SecretRule[] = [
   },
 ]
 
-// Keyword-context patterns, too loose to block an upload on: redactSecrets
-// applies them on top of SECRET_RULES, the scan doesn't
+// Looser keyword-context patterns, for redaction only: redactSecrets applies
+// them on top of SECRET_RULES, the upload scan doesn't
 const LOOSE_SECRET_RULES: SecretRule[] = [
   {
     id: 'loose-sk-ant',

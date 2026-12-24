@@ -174,8 +174,8 @@ export async function setupTerminal(theme: ThemeName): Promise<string> {
 }
 
 /**
- * Turn on iTerm2's "Applications in terminal may access clipboard" setting so
- * that OSC 52 copies reach the clipboard. Returns the text to show.
+ * Turn on iTerm2's "Applications in terminal may access clipboard" setting,
+ * for /copy. Returns the text to show.
  */
 export async function enableITerm2ClipboardAccess(
   theme: ThemeName,

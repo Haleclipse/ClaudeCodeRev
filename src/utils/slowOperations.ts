@@ -193,7 +193,7 @@ export function jsonStringify(
   )
 }
 
-/** One JSONL line. Not timed: the transcript write queue calls it per entry. */
+/** One JSONL line, without slow-operation timing. */
 export function jsonlLine(value: unknown): string {
   return JSON.stringify(value) + '\n'
 }

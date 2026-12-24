@@ -118,7 +118,7 @@ export async function call(
   const { message, newName, isGenerated } = await performRename(args, context)
   onDone(message, {
     display: 'system',
-    // Only a name the user typed is worth telling the model about
+    // Only a name the user typed is announced to the model
     metaMessages:
       newName && !isGenerated ? [renameSystemReminder(newName)] : undefined,
   })
