@@ -11,7 +11,7 @@ import { parseTokenBudget } from '../utils/tokenBudget.js'
 import { tokenCountWithEstimation } from '../utils/tokens.js'
 import { count } from '../utils/array.js'
 import { dirname, join } from 'path'
-import { getTempDir } from '../utils/tempfile.js'
+import { getUserTempDir } from '../utils/tempfile.js'
 import figures from 'figures'
 // eslint-disable-next-line custom-rules/prefer-use-keybindings -- / n N Esc [ v are bare letters in transcript modal context, same class as g/G/j/k in ScrollKeybindingHandler
 import { getFocusManager } from '../ink/focus.js'
@@ -24,7 +24,7 @@ import {
   getExternalEditorShortName,
   openFileInExternalEditor,
 } from '../utils/editor.js'
-import { writeFile } from 'fs/promises'
+import { mkdir, writeFile } from 'fs/promises'
 import {
   Box,
   Text,
@@ -106,6 +106,7 @@ import {
 } from '../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
 import { hasRunningAgentTasks, hasRunningShellTasks } from '../Task.js'
 import { reportInflightWork } from '../jobs/inflightWork.js'
+import { stopBackgroundSession } from '../jobs/stopSession.js'
 import {
   isLocalAgentTask,
   queuePendingMessage,
@@ -175,6 +176,7 @@ import { buildEffectiveSystemPrompt } from '../utils/systemPrompt.js'
 import { getSystemContext, getUserContext } from '../context.js'
 import { getMemoryFiles } from '../utils/claudemd.js'
 import { getImageLimits } from '../utils/model/imageLimits.js'
+import { getRuntimeMainLoopModel } from '../utils/model/model.js'
 import { startBackgroundHousekeeping } from '../utils/backgroundHousekeeping.js'
 import {
   getTotalCost,
@@ -480,6 +482,7 @@ import { useIDEIntegration } from '../hooks/useIDEIntegration.js'
 import { renameSystemReminder } from '../commands/rename/rename.js'
 import { ExitFlow } from '../components/ExitFlow.js'
 import {
+  countInflightWork,
   listBackgroundWorkItems,
   summarizeBackgroundWork,
 } from '../utils/backgroundWorkItems.js'
@@ -530,6 +533,7 @@ import { createAbortController } from '../utils/abortController.js'
 import { MCPConnectionManager } from 'src/services/mcp/MCPConnectionManager.js'
 import { useFeedbackSurvey } from 'src/components/FeedbackSurvey/useFeedbackSurvey.js'
 import { useMemorySurvey } from 'src/components/FeedbackSurvey/useMemorySurvey.js'
+import { useMemoryWriteSurvey } from 'src/components/FeedbackSurvey/useMemoryWriteSurvey.js'
 import { usePostCompactSurvey } from 'src/components/FeedbackSurvey/usePostCompactSurvey.js'
 import { ActiveFeedbackSurvey } from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
 import { useInstallMessages } from 'src/hooks/notifs/useInstallMessages.js'
@@ -1768,7 +1772,7 @@ export function REPL({
 
   // Report the session's background work whenever its size, its kinds or the
   // command queue changes
-  const backgroundWork = summarizeBackgroundWork(tasks)
+  const backgroundWork = countInflightWork(tasks)
   const queuedCommandCount = getMainThreadQueueLength()
   useEffect(() => {
     reportInflightWork({
@@ -2517,7 +2521,9 @@ export function REPL({
   const {
     onBeforeQuery: mrOnBeforeQuery,
     onTurnComplete: mrOnTurnComplete,
+    onSessionRestored: mrOnSessionRestored,
     render: mrRender,
+    ownsInput: mrOwnsInput,
   } = useMoreRight({
     enabled: moreRightEnabled,
     setMessages,
@@ -2562,6 +2568,12 @@ export function REPL({
     workerSandboxHost: workerSandboxPermissions.queue[0]?.host,
   })
 
+  // Memory write survey: keep or undo a write to auto memory
+  const memoryWriteSurvey = useMemoryWriteSurvey({
+    hasActivePrompt,
+    otherSurveyActive: false,
+  })
+
   // Post-compact survey: shown after compaction if feature gate is enabled
   const postCompactSurvey = usePostCompactSurvey(
     messages,
@@ -2574,7 +2586,9 @@ export function REPL({
   // was read this conversation
   const memorySurvey = useMemorySurvey(messages, isLoading, hasActivePrompt, {
     enabled: !isRemoteSession,
-    otherSurveyActive: postCompactSurvey.state !== 'closed',
+    otherSurveyActive:
+      memoryWriteSurvey.state !== 'closed' ||
+      postCompactSurvey.state !== 'closed',
   })
 
   const feedbackSurveyOriginal = useFeedbackSurvey(
@@ -2583,7 +2597,9 @@ export function REPL({
     submitCount,
     'session',
     hasActivePrompt,
-    postCompactSurvey.state !== 'closed' || memorySurvey.state !== 'closed',
+    memoryWriteSurvey.state !== 'closed' ||
+      postCompactSurvey.state !== 'closed' ||
+      memorySurvey.state !== 'closed',
   )
 
   const showIssueFlagBanner = useIssueFlagBanner(messages, submitCount)
@@ -2611,7 +2627,8 @@ export function REPL({
     messages,
     isLoading,
     hasActivePrompt,
-    feedbackSurvey.state !== 'closed' ||
+    memoryWriteSurvey.state !== 'closed' ||
+      feedbackSurvey.state !== 'closed' ||
       postCompactSurvey.state !== 'closed' ||
       memorySurvey.state !== 'closed',
   )
@@ -2953,6 +2970,7 @@ export function REPL({
         initialMessages,
         combinedInitialTools,
       )
+      mrOnSessionRestored!(initialMessages)
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3772,7 +3790,10 @@ export function REPL({
         await Promise.all([
           getSystemPrompt(
             toolUseContext.options.tools,
-            mainLoopModel,
+            getRuntimeMainLoopModel({
+              permissionMode: toolPermissionContext.mode,
+              mainLoopModel,
+            }),
             Array.from(
               toolPermissionContext.additionalWorkingDirectories.keys(),
             ),
@@ -4103,6 +4124,10 @@ export function REPL({
       // Current value from the store, not the one captured when this callback
       // was created.
       const freshToolPermissionContext = store.getState().toolPermissionContext
+      const runtimeModel = getRuntimeMainLoopModel({
+        permissionMode: freshToolPermissionContext.mode,
+        mainLoopModel: mainLoopModelParam,
+      })
       const [, , defaultSystemPrompt, baseUserContext, systemContext] =
         await Promise.all([
           // IMPORTANT: do this after setMessages() above, to avoid UI jank
@@ -4120,7 +4145,7 @@ export function REPL({
             : undefined,
           getSystemPrompt(
             freshTools,
-            mainLoopModelParam,
+            runtimeModel,
             Array.from(
               freshToolPermissionContext.additionalWorkingDirectories.keys(),
             ),
@@ -4392,15 +4417,12 @@ export function REPL({
             snapshotOutputTokensForTurn(null)
           }
 
-          // Add turn duration message for turns longer than 30s or with a budget
+          // Add turn duration message for every turn that queried the model
           // Skip if user aborted
           // Defer if swarm teammates are still running (show when they finish)
           const turnDurationMs =
             Date.now() - loadingStartTimeRef.current - totalPausedMsRef.current
-          if (
-            (turnDurationMs > 30000 || budgetInfo !== undefined) &&
-            !abortController.signal.aborted
-          ) {
+          if (shouldQuery && !abortController.signal.aborted) {
             const hasRunningSwarmAgents = getAllInProcessTeammateTasks(
               store.getState().tasks,
             ).some(t => t.status === 'running')
@@ -5340,6 +5362,9 @@ export function REPL({
       )
       return
     }
+    if (feature('BG_SESSIONS') && isBgSession()) {
+      return stopBackgroundSession('keybind_exit')
+    }
     await gracefulShutdown(0, 'prompt_input_exit')
   }, [store])
 
@@ -5415,8 +5440,9 @@ export function REPL({
           generationRequestId: null,
         },
       }))
+      mrOnSessionRestored!(prev.slice(0, messageIndex))
     },
-    [setMessages, setAppState],
+    [setMessages, setAppState, mrOnSessionRestored],
   )
 
   // Synchronous rewind + input population. Used directly by auto-restore on
@@ -5666,7 +5692,7 @@ export function REPL({
 
   useQueueProcessor({
     executeQueuedInput,
-    hasActiveLocalJsxUI: isShowingLocalJSXCommand,
+    hasActiveLocalJsxUI: isShowingLocalJSXCommand || mrOwnsInput!,
     queryGuard,
   })
 
@@ -6186,7 +6212,9 @@ export function REPL({
             w,
           )
           const text = raw.replace(/[ \t]+$/gm, '')
-          const path = join(getTempDir(), `cc-transcript-${Date.now()}.txt`)
+          const dir = getUserTempDir()
+          await mkdir(dir, { recursive: true, mode: 0o700 })
+          const path = join(dir, `cc-transcript-${Date.now()}.txt`)
           await writeFile(path, text)
           const opened = openFileInExternalEditor(path)
           setStatus(
@@ -6262,9 +6290,10 @@ export function REPL({
   // otherwise Shift+Down stacks BackgroundTasksDialog on top and deadlocks input.
   const { handleKeyDown: handleBackgroundTaskKeyDown } =
     useBackgroundTaskNavigation({
-      onOpenBackgroundTasks: isShowingLocalJSXCommand
-        ? undefined
-        : () => setShowBashesDialog(true),
+      onOpenBackgroundTasks:
+        isShowingLocalJSXCommand || mrOwnsInput
+          ? undefined
+          : () => setShowBashesDialog(true),
     })
   // Hold-to-talk voice key handling (VOICE_MODE builds only)
   const { handleKeyDown: handleVoiceKeyDown } = useVoiceKeybindingHandler({
@@ -7207,6 +7236,7 @@ export function REPL({
                         />
                       )}
                       <ActiveFeedbackSurvey
+                        memoryWriteSurvey={memoryWriteSurvey}
                         postCompactSurvey={postCompactSurvey}
                         memorySurvey={memorySurvey}
                         feedbackSurvey={feedbackSurvey}
@@ -7338,7 +7368,11 @@ export function REPL({
                         const appState = context.getAppState()
                         const defaultSysPrompt = await getSystemPrompt(
                           context.options.tools,
-                          context.options.mainLoopModel,
+                          getRuntimeMainLoopModel({
+                            permissionMode:
+                              appState.toolPermissionContext.mode,
+                            mainLoopModel: context.options.mainLoopModel,
+                          }),
                           Array.from(
                             appState.toolPermissionContext.additionalWorkingDirectories.keys(),
                           ),

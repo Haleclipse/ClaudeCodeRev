@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { useInputValue } from '../PromptInput/promptInputValueStore.js'
 import { FeedbackSurvey } from './FeedbackSurvey.js'
+import { MemoryWriteSurveyView } from './MemoryWriteSurveyView.js'
+import type { MemoryWriteSurveyState } from './useMemoryWriteSurvey.js'
 
 type FeedbackSurveyProps = React.ComponentProps<typeof FeedbackSurvey>
 type SurveyState = FeedbackSurveyProps['state']
@@ -10,9 +12,15 @@ type Survey = Pick<
   'state' | 'lastResponse' | 'handleSelect' | 'handleUndo' | 'handleTranscriptSelect'
 >
 
-type ActiveSurvey = 'postCompact' | 'memory' | 'feedback' | 'frustration'
+type ActiveSurvey =
+  | 'memoryWrite'
+  | 'postCompact'
+  | 'memory'
+  | 'feedback'
+  | 'frustration'
 
 type Props = {
+  memoryWriteSurvey: MemoryWriteSurveyState
   postCompactSurvey: Pick<
     Survey,
     'state' | 'lastResponse' | 'handleSelect' | 'handleUndo'
@@ -26,10 +34,11 @@ type Props = {
 }
 
 /**
- * Picks the one survey to show: post-compact, then memory, then feedback, then
- * frustration; null when all are closed.
+ * Picks the one survey to show: memory write, then post-compact, then memory,
+ * then feedback, then frustration; null when all are closed.
  */
 function getActiveSurvey(states: Record<ActiveSurvey, SurveyState>): ActiveSurvey | null {
+  if (states.memoryWrite !== 'closed') return 'memoryWrite'
   if (states.postCompact !== 'closed') return 'postCompact'
   if (states.memory !== 'closed') return 'memory'
   if (states.feedback !== 'closed') return 'feedback'
@@ -39,6 +48,7 @@ function getActiveSurvey(states: Record<ActiveSurvey, SurveyState>): ActiveSurve
 
 /** Renders only the active survey (see getActiveSurvey). */
 export function ActiveFeedbackSurvey({
+  memoryWriteSurvey,
   postCompactSurvey,
   memorySurvey,
   feedbackSurvey,
@@ -49,12 +59,27 @@ export function ActiveFeedbackSurvey({
 }: Props): React.ReactNode {
   const inputValue = useInputValue()
   const activeSurvey = getActiveSurvey({
+    memoryWrite: memoryWriteSurvey.state,
     postCompact: postCompactSurvey.state,
     memory: memorySurvey.state,
     feedback: feedbackSurvey.state,
     frustration: frustrationDetection.state,
   })
   switch (activeSurvey) {
+    case 'memoryWrite':
+      if (!memoryWriteSurvey.record) return null
+      return (
+        <MemoryWriteSurveyView
+          record={memoryWriteSurvey.record}
+          summary={memoryWriteSurvey.summary}
+          lineCount={memoryWriteSurvey.lineCount}
+          summaryLineThreshold={memoryWriteSurvey.summaryLineThreshold}
+          countdownSec={memoryWriteSurvey.countdownSec}
+          onOutcome={memoryWriteSurvey.handleOutcome}
+          inputValue={inputValue}
+          setInputValue={setInputValue}
+        />
+      )
     case 'postCompact':
       return (
         <FeedbackSurvey

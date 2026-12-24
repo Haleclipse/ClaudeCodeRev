@@ -1,6 +1,7 @@
 import { basename, dirname, sep } from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
 import { z } from 'zod/v4'
+import { captureMemoryWrite } from '../../memdir/memoryReviewSurvey.js'
 import { stampMemoryFileContent } from '../../memdir/memoryStamps.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
@@ -128,8 +129,8 @@ export const FileWriteTool = buildTool({
     const summary = getToolUseSummary(input)
     return summary ? `Writing ${summary}` : 'Writing file'
   },
-  async prompt() {
-    return getWriteToolDescription()
+  async prompt({ model }) {
+    return getWriteToolDescription(model)
   },
   renderToolUseMessage,
   isResultTruncated,
@@ -304,6 +305,8 @@ export const FileWriteTool = buildTool({
       getFileHistoryState,
       applyFileHistoryOp,
       dynamicSkillDirTriggers,
+      setAppState,
+      agentId,
     },
     _,
     parentMessage,
@@ -467,6 +470,25 @@ export const FileWriteTool = buildTool({
         type: 'update',
       })
 
+      // Queue a write to auto memory for the memory write survey
+      {
+        const record = captureMemoryWrite(
+          { agentId },
+          {
+            filePath: fullFilePath,
+            afterContent: content,
+            beforeContent: oldContent,
+            structuredPatch: patch,
+          },
+        )
+        if (record) {
+          setAppState(prev => ({
+            ...prev,
+            memoryWriteQueue: [...(prev.memoryWriteQueue ?? []), record],
+          }))
+        }
+      }
+
       return {
         data,
       }
@@ -491,6 +513,24 @@ export const FileWriteTool = buildTool({
       filePath: fullFilePath,
       type: 'create',
     })
+
+    {
+      const record = captureMemoryWrite(
+        { agentId },
+        {
+          filePath: fullFilePath,
+          afterContent: content,
+          beforeContent: oldContent,
+          structuredPatch: [],
+        },
+      )
+      if (record) {
+        setAppState(prev => ({
+          ...prev,
+          memoryWriteQueue: [...(prev.memoryWriteQueue ?? []), record],
+        }))
+      }
+    }
 
     return {
       data,

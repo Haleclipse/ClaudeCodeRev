@@ -1,5 +1,6 @@
 import React from 'react'
-import { Box, Button, Text } from '../../ink.js'
+import { Box, Text } from '../../ink.js'
+import { SurveyOptions } from './SurveyOptions.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
 import type { FeedbackSurveyResponse } from './utils.js'
 
@@ -79,29 +80,14 @@ export function FeedbackSurveyView({
         </Text>
       </Box>
 
-      <Box marginLeft={2}>
-        {options.map(({ key, label }) => (
-          <Box key={key} width={OPTION_WIDTH}>
-            <Button
-              tabIndex={-1}
-              onAction={() => {
-                setInputValue('')
-                onSelect(inputToResponse[key])
-              }}
-            >
-              {({ hovered }) => (
-                <Text
-                  backgroundColor={
-                    hovered ? 'userMessageBackgroundHover' : undefined
-                  }
-                >
-                  <Text color="ansi:cyan">{key}</Text>: {label}
-                </Text>
-              )}
-            </Button>
-          </Box>
-        ))}
-      </Box>
+      <SurveyOptions
+        options={options}
+        optionWidth={OPTION_WIDTH}
+        onSelect={key => {
+          setInputValue('')
+          onSelect(inputToResponse[key])
+        }}
+      />
     </Box>
   )
 }

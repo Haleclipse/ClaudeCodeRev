@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, sep } from 'path'
 import { logEvent } from 'src/services/analytics/index.js'
+import { captureMemoryWrite } from '../../memdir/memoryReviewSurvey.js'
 import { stampMemoryFileContent } from '../../memdir/memoryStamps.js'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
 import {
@@ -104,8 +105,8 @@ export const FileEditTool = buildTool({
   async description() {
     return 'A tool for editing files'
   },
-  async prompt() {
-    return getEditToolDescription()
+  async prompt({ model }) {
+    return getEditToolDescription(model)
   },
   userFacingName,
   getToolUseSummary,
@@ -421,6 +422,8 @@ export const FileEditTool = buildTool({
       getFileHistoryState,
       applyFileHistoryOp,
       dynamicSkillDirTriggers,
+      setAppState,
+      agentId,
     },
     _,
     parentMessage,
@@ -601,6 +604,25 @@ export const FileEditTool = buildTool({
         durationMs: Date.now() - startTime,
         hasDiff: !!diff,
       })
+    }
+
+    // Queue a write to auto memory for the memory write survey
+    {
+      const record = captureMemoryWrite(
+        { agentId },
+        {
+          filePath: absoluteFilePath,
+          afterContent: updatedFile,
+          beforeContent: fileExists ? originalFileContents : null,
+          structuredPatch: patch,
+        },
+      )
+      if (record) {
+        setAppState(prev => ({
+          ...prev,
+          memoryWriteQueue: [...(prev.memoryWriteQueue ?? []), record],
+        }))
+      }
     }
 
     // 8. Yield result

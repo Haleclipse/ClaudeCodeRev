@@ -3,6 +3,7 @@ import type { TodoList } from 'src/utils/todo/types.js'
 import type { BridgePermissionCallbacks } from '../bridge/bridgePermissionCallbacks.js'
 import type { Command } from '../commands.js'
 import type { MemoryEvaluation } from '../components/FeedbackSurvey/useMemorySurvey.js'
+import type { MemoryWriteRecord } from '../memdir/memoryReviewSurvey.js'
 import type { ChannelPermissionCallbacks } from '../services/mcp/channelPermissions.js'
 import type { ElicitationRequestEvent } from '../services/mcp/elicitationHandler.js'
 import type {
@@ -410,6 +411,8 @@ export type AppState = DeepImmutable<{
     acceptedAt: number
     generationRequestId: string | null
   }
+  // Memory writes waiting for the memory write survey, oldest first
+  memoryWriteQueue?: MemoryWriteRecord[]
   speculation: SpeculationState
   speculationSessionTimeSavedMs: number
   // Summary of the last completed turn, from the job classifier; null once a
@@ -610,6 +613,7 @@ export function getDefaultAppState(): AppState {
       acceptedAt: 0,
       generationRequestId: null,
     },
+    memoryWriteQueue: [],
     speculation: IDLE_SPECULATION_STATE,
     speculationSessionTimeSavedMs: 0,
     authVersion: 0,

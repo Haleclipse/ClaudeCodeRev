@@ -16,7 +16,11 @@ export function useMoreRight(_args: {
 }): {
   onBeforeQuery: (input: string, all: M[], n: number) => Promise<boolean>
   onTurnComplete: (all: M[], aborted: boolean) => Promise<void>
+  // Not returned by this stub
+  onSessionRestored?: (messages: M[]) => void
   render: () => null
+  // Not returned by this stub
+  ownsInput?: boolean
 } {
   return {
     onBeforeQuery: async () => true,
