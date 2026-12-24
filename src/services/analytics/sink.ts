@@ -10,7 +10,7 @@
 
 import { trackDatadogEvent } from './datadog.js'
 import { logEventTo1P, shouldSampleEvent } from './firstPartyEventLogger.js'
-import { checkStatsigFeatureGate_CACHED_MAY_BE_STALE } from './growthbook.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from './growthbook.js'
 import { attachAnalyticsSink, stripProtoFields } from './index.js'
 import { isSinkKilled } from './sinkKillswitch.js'
 
@@ -36,7 +36,7 @@ function shouldTrackDatadog(): boolean {
 
   // Fallback to cached value from previous session
   try {
-    return checkStatsigFeatureGate_CACHED_MAY_BE_STALE(DATADOG_GATE_NAME)
+    return getFeatureValue_CACHED_MAY_BE_STALE(DATADOG_GATE_NAME, false)
   } catch {
     return false
   }
@@ -94,8 +94,10 @@ function logEventAsyncImpl(
  * Called from main.tsx during setupBackend().
  */
 export function initializeAnalyticsGates(): void {
-  isDatadogGateEnabled =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(DATADOG_GATE_NAME)
+  isDatadogGateEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
+    DATADOG_GATE_NAME,
+    false,
+  )
 }
 
 /**

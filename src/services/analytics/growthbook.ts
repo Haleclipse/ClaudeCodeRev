@@ -801,64 +801,13 @@ export function getFeatureValue_CACHED_WITH_REFRESH<T>(
 }
 
 /**
- * Check a Statsig feature gate value via GrowthBook, with fallback to Statsig cache.
- *
- * **MIGRATION ONLY**: This function is for migrating existing Statsig gates to GrowthBook.
- * For new features, use `getFeatureValue_CACHED_MAY_BE_STALE()` instead.
- *
- * - Checks GrowthBook disk cache first
- * - Falls back to Statsig's cachedStatsigGates during migration
- * - The value may be stale if the cache hasn't been updated recently
- *
- * @deprecated Use getFeatureValue_CACHED_MAY_BE_STALE() for new code. This function
- * exists only to support migration of existing Statsig gates.
- */
-export function checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
-  gate: string,
-): boolean {
-  // Check env var overrides first (for eval harnesses)
-  const overrides = getEnvOverrides()
-  if (overrides && gate in overrides) {
-    return Boolean(overrides[gate])
-  }
-  const configOverrides = getConfigOverrides()
-  if (configOverrides && gate in configOverrides) {
-    return Boolean(configOverrides[gate])
-  }
-
-  if (!isGrowthBookEnabled()) {
-    return false
-  }
-
-  // Log experiment exposure if data is available, otherwise defer until after init
-  if (experimentDataByFeature.has(gate)) {
-    logExposureForFeature(gate)
-  } else {
-    pendingExposures.add(gate)
-  }
-
-  // Return cached value immediately from disk
-  // First check GrowthBook cache, then fall back to Statsig cache for migration
-  const config = getGlobalConfig()
-  const gbCached = config.cachedGrowthBookFeatures?.[gate]
-  if (gbCached !== undefined) {
-    return Boolean(gbCached)
-  }
-  // Fallback to Statsig cache for migration period
-  return config.cachedStatsigGates?.[gate] ?? false
-}
-
-/**
  * Check a security restriction gate, waiting for re-init if in progress.
  *
  * Use this for security-critical gates where we need fresh values after auth changes.
  *
  * Behavior:
  * - If GrowthBook is re-initializing (e.g., after login), waits for it to complete
- * - Otherwise, returns cached value immediately (Statsig cache first, then GrowthBook)
- *
- * Statsig cache is checked first as a safety measure for security-related checks:
- * if the Statsig cache indicates the gate is enabled, we honor it.
+ * - Otherwise, returns cached value immediately
  */
 export async function checkSecurityRestrictionGate(
   gate: string,
@@ -883,15 +832,8 @@ export async function checkSecurityRestrictionGate(
     await reinitializingPromise
   }
 
-  // Check Statsig cache first - it may have correct value from previous logged-in session
-  const config = getGlobalConfig()
-  const statsigCached = config.cachedStatsigGates?.[gate]
-  if (statsigCached !== undefined) {
-    return Boolean(statsigCached)
-  }
-
-  // Then check GrowthBook cache
-  const gbCached = config.cachedGrowthBookFeatures?.[gate]
+  // Check GrowthBook cache
+  const gbCached = getGlobalConfig().cachedGrowthBookFeatures?.[gate]
   if (gbCached !== undefined) {
     return Boolean(gbCached)
   }

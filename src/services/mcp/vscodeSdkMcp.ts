@@ -1,10 +1,7 @@
 import { logForDebugging } from 'src/utils/debug.js'
 import { z } from 'zod/v4'
 import { lazySchema } from '../../utils/lazySchema.js'
-import {
-  checkStatsigFeatureGate_CACHED_MAY_BE_STALE,
-  getFeatureValue_CACHED_MAY_BE_STALE,
-} from '../analytics/growthbook.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import type { ConnectedMCPServer, MCPServerConnection } from './types.js'
 
@@ -81,17 +78,16 @@ export function setupVscodeSdkMcp(sdkClients: MCPServerConnection[]): void {
 
     // Send necessary experiment gates to VSCode immediately.
     const gates: Record<string, boolean | string> = {
-      tengu_vscode_review_upsell: checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
+      tengu_vscode_review_upsell: getFeatureValue_CACHED_MAY_BE_STALE(
         'tengu_vscode_review_upsell',
-      ),
-      tengu_vscode_onboarding: checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
-        'tengu_vscode_onboarding',
-      ),
-      // Browser support.
-      tengu_quiet_fern: getFeatureValue_CACHED_MAY_BE_STALE(
-        'tengu_quiet_fern',
         false,
       ),
+      tengu_vscode_onboarding: getFeatureValue_CACHED_MAY_BE_STALE(
+        'tengu_vscode_onboarding',
+        false,
+      ),
+      // Browser support.
+      tengu_quiet_fern: true,
       tengu_vscode_cc_auth: true,
       tengu_slate_ribbon: true,
     }

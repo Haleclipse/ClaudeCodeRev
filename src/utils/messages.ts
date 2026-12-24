@@ -29,10 +29,7 @@ import {
 import { OUTPUT_STYLE_CONFIG } from '../constants/outputStyles.js'
 import { INPUT_SOURCE_TAG_OPEN } from '../constants/xml.js'
 import { isAutoMemoryEnabled } from '../memdir/paths.js'
-import {
-  checkStatsigFeatureGate_CACHED_MAY_BE_STALE,
-  getFeatureValue_CACHED_MAY_BE_STALE,
-} from '../services/analytics/growthbook.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   getImageTooLargeErrorMessage,
   getPdfInvalidErrorMessage,
@@ -2357,8 +2354,9 @@ export function normalizeMessagesForAPI(
         const rawAttachmentMessage = normalizeAttachmentForAPI(
           message.attachment,
         )
-        const attachmentMessage = checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
+        const attachmentMessage = getFeatureValue_CACHED_MAY_BE_STALE(
           'tengu_chair_sermon',
+          false,
         )
           ? rawAttachmentMessage.map(ensureSystemReminderWrap)
           : rawAttachmentMessage
@@ -2406,8 +2404,9 @@ export function normalizeMessagesForAPI(
   // Gated together: the merge exists solely to feed the smoosh; running it
   // ungated changes VCR fixture hashes for @-mention scenarios (adjacent
   // [prompt, attachment] users) without any benefit when the smoosh is off.
-  const smooshed = checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
+  const smooshed = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_chair_sermon',
+    false,
   )
     ? smooshSystemReminderSiblings(mergeAdjacentUserMessages(withNonEmpty))
     : withNonEmpty
@@ -2708,7 +2707,7 @@ export function mergeUserContentBlocks(
     return [...a, ...b]
   }
 
-  if (!checkStatsigFeatureGate_CACHED_MAY_BE_STALE('tengu_chair_sermon')) {
+  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_chair_sermon', false)) {
     // Legacy (ungated) smoosh: only string-content tool_result + all-text
     // siblings → joined string. Matches pre-universal-smoosh behavior on main.
     // The precondition guarantees smooshIntoToolResult hits its string path
@@ -5779,7 +5778,7 @@ export function ensureToolResultPairing(
         // [tool_result, text] sibling the smoosh inside normalize never saw
         // (pairing runs after normalize). Re-smoosh just this one message.
         result.push(
-          checkStatsigFeatureGate_CACHED_MAY_BE_STALE('tengu_chair_sermon')
+          getFeatureValue_CACHED_MAY_BE_STALE('tengu_chair_sermon', false)
             ? smooshSystemReminderSiblings([patchedNext])[0]!
             : patchedNext,
         )

@@ -43,7 +43,6 @@ const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
 import { resolve } from 'path'
 import {
   checkSecurityRestrictionGate,
-  checkStatsigFeatureGate_CACHED_MAY_BE_STALE,
   getDynamicConfig_BLOCKS_ON_INIT,
   getFeatureValue_CACHED_MAY_BE_STALE,
 } from 'src/services/analytics/growthbook.js'
@@ -785,8 +784,9 @@ export function initialPermissionModeFromCLI({
 
   // Check GrowthBook gate first - highest precedence
   const growthBookDisableBypassPermissionsMode =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
+    getFeatureValue_CACHED_MAY_BE_STALE(
       'tengu_disable_bypass_permissions_mode',
+      false,
     )
 
   // Then check settings - lower precedence
@@ -1042,11 +1042,12 @@ export async function initializeToolPermissionContext({
     })
   }
 
-  // Check if bypassPermissions mode is available (not disabled by Statsig gate or settings)
+  // Check if bypassPermissions mode is available (not disabled by GrowthBook gate or settings)
   // Use cached values to avoid blocking on startup
   const growthBookDisableBypassPermissionsMode =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
+    getFeatureValue_CACHED_MAY_BE_STALE(
       'tengu_disable_bypass_permissions_mode',
+      false,
     )
   const settings = getSettings_DEPRECATED() || {}
   const settingsDisableBypassPermissionsMode =
@@ -1544,13 +1545,14 @@ export function hasAutoModeOptInAnySource(): boolean {
 }
 
 /**
- * Checks if bypassPermissions mode is currently disabled by Statsig gate or settings.
- * This is a synchronous version that uses cached Statsig values.
+ * Checks if bypassPermissions mode is currently disabled by GrowthBook gate or settings.
+ * This is a synchronous version that uses cached GrowthBook values.
  */
 export function isBypassPermissionsModeDisabled(): boolean {
   const growthBookDisableBypassPermissionsMode =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
+    getFeatureValue_CACHED_MAY_BE_STALE(
       'tengu_disable_bypass_permissions_mode',
+      false,
     )
   const settings = getSettings_DEPRECATED() || {}
   const settingsDisableBypassPermissionsMode =
