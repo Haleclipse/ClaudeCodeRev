@@ -510,6 +510,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .boolean()
         .optional()
         .describe('Disable all hooks and statusLine execution'),
+      disableBackgroundAgents: z
+        .boolean()
+        .optional()
+        .describe(
+          'Disable the background-agents fleet (`claude agents`, `--bg`, /background, the on-demand daemon). Typically set in managed settings. Equivalent to CLAUDE_CODE_DISABLE_AGENTS_FLEET=1.',
+        ),
       disableSkillShellExecution: z
         .boolean()
         .optional()
@@ -1107,6 +1113,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
             .transform(value => value as `custom:${string}`),
         ])
         .optional()
+        .catch(undefined)
         .describe('Color theme for the UI'),
       editorMode: z
         .enum(EDITOR_MODES)
@@ -1120,6 +1127,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
       preferredNotifChannel: z
         .enum(NOTIFICATION_CHANNELS)
         .optional()
+        .catch(undefined)
         .describe('Preferred OS notification channel'),
       autoCompactEnabled: z
         .boolean()
@@ -1154,6 +1162,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
       teammateMode: z
         .enum(TEAMMATE_MODES)
         .optional()
+        .catch(undefined)
         .describe('How spawned teammates execute (tmux, in-process, auto)'),
       remoteControlAtStartup: z
         .boolean()
@@ -1163,7 +1172,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .enum(['transient', 'ask'])
         .optional()
         .describe(
-          "When no background daemon is running: 'transient' spawns one for this login session; 'ask' offers to install a persistent service",
+          "When no background service is running: 'transient' spawns one for this login session; 'ask' offers to install it persistently",
         ),
       autoUploadSessions: z
         .boolean()
