@@ -16,6 +16,7 @@ import {
   isTeamMemoryEnabled,
 } from '../../memdir/teamMemPaths.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
+import { checkHasTrustDialogAccepted } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { getGithubRepo } from '../../utils/git.js'
@@ -268,6 +269,7 @@ async function startFileWatcher(teamDir: string): Promise<void> {
  *
  * Returns early (before creating any state) if:
  *   - TEAMMEM build flag is off
+ *   - the workspace trust dialog has not been accepted
  *   - team memory is disabled (isTeamMemoryEnabled)
  *   - OAuth is not available (isTeamMemorySyncAvailable)
  *   - the current repo has no github.com remote
@@ -288,6 +290,7 @@ export async function startTeamMemoryWatcher(): Promise<void> {
   if (!feature('TEAMMEM')) {
     return
   }
+  if (!checkHasTrustDialogAccepted()) return
   if (!isTeamMemoryEnabled() || !isTeamMemorySyncAvailable()) {
     return
   }
