@@ -6,6 +6,8 @@ import type { StructuredPatchHunk } from 'diff'
 import { readFile, unlink } from 'fs/promises'
 import { basename, dirname, sep } from 'path'
 import { z } from 'zod/v4'
+import { countWrappedRows } from '../ink/countWrappedRows.js'
+import { wrapAnsi } from '../ink/wrapAnsi.js'
 import { isFeedbackSurveyDisabled } from '../services/analytics/config.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { isPolicyAllowed } from '../services/policyLimits/index.js'
@@ -14,7 +16,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
 import { parseFrontmatter } from '../utils/frontmatterParser.js'
 import { lazySchema } from '../utils/lazySchema.js'
-import { countCharInString } from '../utils/stringUtils.js'
+import sliceAnsi from '../utils/sliceAnsi.js'
 import { ENTRYPOINT_NAME } from './memdirConstants.js'
 import {
   getAutoMemEntrypoint,
@@ -55,6 +57,9 @@ const configSchema = lazySchema(() =>
     })
     .partial(),
 )
+
+// Columns of the diff preview's line-number gutter
+const DIFF_GUTTER_WIDTH = 6
 
 /** The tengu_slate_siskin config over the defaults. */
 export function getMemoryWriteSurveyConfig(): typeof DEFAULT_CONFIG {
@@ -131,14 +136,130 @@ export function removeFromMemoryWriteQueue(
   return next.length === queue.length ? queue : next
 }
 
-/** Changed lines of an edit (all hunk lines), or lines of a new memory. */
-export function countMemoryWriteLines(record: MemoryWriteRecord): number {
+/** Columns left for diff lines next to the line-number gutter. */
+function diffContentWidth(columns: number): number {
+  return columns > DIFF_GUTTER_WIDTH ? columns - DIFF_GUTTER_WIDTH : columns
+}
+
+/** Rows of the separators between the hunks of a diff. */
+function hunkSeparatorRows(hunks: StructuredPatchHunk[]): number {
+  return Math.max(0, hunks.length - 1)
+}
+
+/**
+ * Rows the preview of a write takes at `width`: an edit's wrapped hunk lines
+ * plus the hunk separators, or the wrapped lines of a new memory.
+ */
+export function countRenderedLines(
+  record: MemoryWriteRecord,
+  width: number,
+): number {
   if (record.isEdit) {
-    let total = 0
-    for (const hunk of record.structuredPatch) total += hunk.lines.length
-    return total
+    const contentWidth = diffContentWidth(width)
+    let rows = hunkSeparatorRows(record.structuredPatch)
+    for (const hunk of record.structuredPatch) {
+      rows += countWrappedRows(hunk.lines.join('\n'), contentWidth)
+    }
+    return rows
   }
-  return record.body === '' ? 0 : countCharInString(record.body, '\n') + 1
+  if (record.body === '') return 0
+  return countWrappedRows(record.body, width)
+}
+
+/**
+ * A new memory's body cut to `maxRows` display rows (lines are hard-wrapped),
+ * with the number of rows left out.
+ */
+export function clipMemoryBody(
+  body: string,
+  width: number,
+  maxRows: number,
+): { text: string; hiddenRows: number } {
+  if (body === '') return { text: '', hiddenRows: 0 }
+  if (maxRows <= 0) {
+    return { text: '', hiddenRows: countWrappedRows(body, width) }
+  }
+  if (width <= 0) {
+    const lines = body.split('\n')
+    const kept = lines.slice(0, maxRows)
+    return { text: kept.join('\n'), hiddenRows: lines.length - kept.length }
+  }
+  if (countWrappedRows(body, width) <= maxRows) {
+    return { text: body, hiddenRows: 0 }
+  }
+  const rows: string[] = []
+  let total = 0
+  for (const line of body.split('\n')) {
+    if (rows.length < maxRows) {
+      const wrapped = hardWrapLine(line, width)
+      total += wrapped.length
+      for (let i = 0; i < wrapped.length && rows.length < maxRows; i++) {
+        rows.push(wrapped[i]!)
+      }
+    } else {
+      total += countWrappedRows(line, width)
+    }
+  }
+  return { text: rows.join('\n'), hiddenRows: total - rows.length }
+}
+
+/**
+ * An edit's hunks cut to `maxRows` display rows (a separator row between hunks
+ * counts, and the line that crosses the budget is cut to it), with the number
+ * of rows left out.
+ */
+export function clipHunksToRows(
+  hunks: StructuredPatchHunk[],
+  width: number,
+  maxRows: number,
+): { hunks: StructuredPatchHunk[]; hiddenRows: number } {
+  const contentWidth = diffContentWidth(width),
+    separatorRows = hunkSeparatorRows(hunks),
+    hunkLineRows = (list: StructuredPatchHunk[]): number => {
+      let rows = 0
+      for (const hunk of list) {
+        rows += countWrappedRows(hunk.lines.join('\n'), contentWidth)
+      }
+      return rows
+    }
+  if (maxRows <= 0) {
+    return { hunks: [], hiddenRows: hunkLineRows(hunks) + separatorRows }
+  }
+  const total = hunkLineRows(hunks) + separatorRows
+  if (total <= maxRows) return { hunks, hiddenRows: 0 }
+  const kept: StructuredPatchHunk[] = []
+  let remaining = maxRows
+  for (const hunk of hunks) {
+    if (remaining <= 0) break
+    if (kept.length > 0) {
+      if (remaining <= 1) break
+      remaining -= 1
+    }
+    const lines: string[] = []
+    for (const line of hunk.lines) {
+      if (remaining <= 0) break
+      const rows = countWrappedRows(line, contentWidth)
+      if (rows <= remaining) {
+        lines.push(line)
+        remaining -= rows
+        continue
+      }
+      lines.push(sliceAnsi(line, 0, remaining * contentWidth))
+      remaining = 0
+    }
+    if (lines.length > 0) kept.push({ ...hunk, lines })
+  }
+  return { hunks: kept, hiddenRows: total - maxRows }
+}
+
+/** A line split into the rows of a hard wrap at `width`. */
+function hardWrapLine(line: string, width: number): string[] {
+  if (line === '') return ['']
+  return wrapAnsi(line, width, {
+    hard: true,
+    wordWrap: false,
+    trim: false,
+  }).split('\n')
 }
 
 /** The write as text for the one-sentence summary. */

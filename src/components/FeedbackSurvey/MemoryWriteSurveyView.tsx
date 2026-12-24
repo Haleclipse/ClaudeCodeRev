@@ -1,13 +1,17 @@
-import type { StructuredPatchHunk } from 'diff'
 import { basename } from 'path'
 import * as React from 'react'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
-import type { MemoryWriteRecord } from '../../memdir/memoryReviewSurvey.js'
+import {
+  clipHunksToRows,
+  clipMemoryBody,
+  type MemoryWriteRecord,
+} from '../../memdir/memoryReviewSurvey.js'
 import { Divider } from '../design-system/Divider.js'
 import { MoreLines } from '../design-system/MoreLines.js'
 import { StructuredDiffList } from '../StructuredDiffList.js'
+import { memoryWritePreviewWidth } from './memoryWritePreviewWidth.js'
 import { SurveyOptions } from './SurveyOptions.js'
 import { useDebouncedDigitInput } from './useDebouncedDigitInput.js'
 import type { MemoryWriteOutcome } from './useMemoryWriteSurvey.js'
@@ -36,7 +40,6 @@ function isValidOutcomeInput(input: string): input is OutcomeInput {
 type Props = {
   record: MemoryWriteRecord
   summary: string | null
-  lineCount: number
   summaryLineThreshold: number
   countdownSec: number | null
   onOutcome: (outcome: MemoryWriteOutcome) => void
@@ -48,7 +51,6 @@ type Props = {
 export function MemoryWriteSurveyView({
   record,
   summary,
-  lineCount,
   summaryLineThreshold,
   countdownSec,
   onOutcome,
@@ -63,8 +65,7 @@ export function MemoryWriteSurveyView({
     isValidDigit: isValidOutcomeInput,
     onDigit: digit => onOutcome(INPUT_TO_OUTCOME[digit]),
   })
-  const truncated = lineCount > summaryLineThreshold
-  const width = Math.max(20, columns - 6)
+  const width = memoryWritePreviewWidth(columns)
   const fileName = basename(record.filePath)
   const dividerLength = Math.max(0, columns - 2 - stringWidth(fileName) - 1)
 
@@ -92,10 +93,8 @@ export function MemoryWriteSurveyView({
           <RecordPreview
             record={record}
             summary={summary}
-            truncated={truncated}
             maxLines={summaryLineThreshold}
             width={width}
-            hiddenCount={Math.max(0, lineCount - summaryLineThreshold)}
           />
         </Box>
         <Divider char={DIVIDER_CHAR} />
@@ -112,69 +111,47 @@ export function MemoryWriteSurveyView({
   )
 }
 
-// Past the line limit a summary replaces the preview, when there is one;
-// otherwise the diff or body is cut to the limit.
+// A summary, when there is one, replaces the preview; otherwise the diff or
+// body is cut to `maxLines` display rows.
 function RecordPreview({
   record,
   summary,
-  truncated,
   maxLines,
   width,
-  hiddenCount,
 }: {
   record: MemoryWriteRecord
   summary: string | null
-  truncated: boolean
   maxLines: number
   width: number
-  hiddenCount: number
 }): React.ReactNode {
-  if (summary && truncated) {
+  const body = record.isEdit
+    ? null
+    : clipMemoryBody(record.body, width, maxLines)
+  const diff = record.isEdit
+    ? clipHunksToRows(record.structuredPatch, width, maxLines)
+    : null
+  if (summary) {
     return <Text wrap="wrap">{summary}</Text>
   }
-  if (record.isEdit && record.structuredPatch.length > 0) {
-    const hunks = truncated
-      ? truncateHunks(record.structuredPatch, maxLines)
-      : record.structuredPatch
+  if (record.isEdit && record.structuredPatch.length > 0 && diff) {
     return (
       <>
         <StructuredDiffList
-          hunks={hunks}
+          hunks={diff.hunks}
           dim={false}
           width={width}
           filePath={record.filePath}
           firstLine={null}
         />
-        {truncated && <MoreLines count={hiddenCount} />}
+        {diff.hiddenRows > 0 && <MoreLines count={diff.hiddenRows} />}
       </>
     )
   }
-  const lines = record.body.split('\n')
-  const shownLines = truncated ? lines.slice(0, maxLines) : lines
+  if (!body) return null
   return (
     <>
-      <Text wrap="wrap">{shownLines.join('\n')}</Text>
-      {truncated && <MoreLines count={hiddenCount} />}
+      <Text wrap="wrap">{body.text}</Text>
+      {body.hiddenRows > 0 && <MoreLines count={body.hiddenRows} />}
     </>
   )
-}
-
-/** The leading hunks up to `maxLines` lines, cutting the hunk that crosses it. */
-function truncateHunks(
-  hunks: StructuredPatchHunk[],
-  maxLines: number,
-): StructuredPatchHunk[] {
-  const kept: StructuredPatchHunk[] = []
-  let remaining = maxLines
-  for (const hunk of hunks) {
-    if (remaining <= 0) break
-    if (hunk.lines.length <= remaining) {
-      kept.push(hunk)
-      remaining -= hunk.lines.length
-    } else {
-      kept.push({ ...hunk, lines: hunk.lines.slice(0, remaining) })
-      remaining = 0
-    }
-  }
-  return kept
 }

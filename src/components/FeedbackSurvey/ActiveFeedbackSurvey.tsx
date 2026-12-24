@@ -37,7 +37,9 @@ type Props = {
  * Picks the one survey to show: memory write, then post-compact, then memory,
  * then feedback, then frustration; null when all are closed.
  */
-function getActiveSurvey(states: Record<ActiveSurvey, SurveyState>): ActiveSurvey | null {
+export function getActiveSurvey(
+  states: Record<ActiveSurvey, SurveyState>,
+): ActiveSurvey | null {
   if (states.memoryWrite !== 'closed') return 'memoryWrite'
   if (states.postCompact !== 'closed') return 'postCompact'
   if (states.memory !== 'closed') return 'memory'
@@ -72,7 +74,6 @@ export function ActiveFeedbackSurvey({
         <MemoryWriteSurveyView
           record={memoryWriteSurvey.record}
           summary={memoryWriteSurvey.summary}
-          lineCount={memoryWriteSurvey.lineCount}
           summaryLineThreshold={memoryWriteSurvey.summaryLineThreshold}
           countdownSec={memoryWriteSurvey.countdownSec}
           onOutcome={memoryWriteSurvey.handleOutcome}

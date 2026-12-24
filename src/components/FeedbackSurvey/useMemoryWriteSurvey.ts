@@ -2,8 +2,9 @@
 // the user keeps it or undoes it, and it is kept when the time runs out.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import {
-  countMemoryWriteLines,
+  countRenderedLines,
   formatMemoryWriteForSummary,
   getMemoryWriteSurveyConfig,
   isMemoryWriteSurveyEnabled,
@@ -25,6 +26,7 @@ import { getModelStrings } from '../../utils/model/modelStrings.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { logOTelEvent } from '../../utils/telemetry/events.js'
+import { memoryWritePreviewWidth } from './memoryWritePreviewWidth.js'
 
 const MEMORY_WRITE_SURVEY_EVENT = 'tengu_memory_write_survey_event'
 // The remaining seconds show once this few are left
@@ -42,9 +44,10 @@ export type MemoryWriteSurveyState = {
   state: 'closed' | 'open'
   record: MemoryWriteRecord | null
   summary: string | null
-  lineCount: number
   summaryLineThreshold: number
   countdownSec: number | null
+  // Never set: the hook's state for it has no writer
+  postReject: unknown
   handleOutcome: (outcome: MemoryWriteOutcome) => void
 }
 
@@ -52,9 +55,9 @@ const CLOSED_SURVEY: MemoryWriteSurveyState = {
   state: 'closed',
   record: null,
   summary: null,
-  lineCount: 0,
   summaryLineThreshold: 0,
   countdownSec: null,
+  postReject: null,
   handleOutcome: () => {},
 }
 
@@ -68,12 +71,17 @@ export function useMemoryWriteSurvey({
   const next = useAppState(s => s.memoryWriteQueue?.[0] ?? null)
   const queueDepth = useAppState(s => s.memoryWriteQueue?.length ?? 0)
   const setAppState = useSetAppState()
+  const { columns } = useTerminalSize()
+  const previewWidth = memoryWritePreviewWidth(columns)
   const [shown, setShown] = useState<{
     record: MemoryWriteRecord
     lineCount: number
   } | null>(null)
   const [summary, setSummary] = useState<string | null>(null)
   const [countdownSec, setCountdownSec] = useState<number | null>(null)
+  // The post-reject state and its timer are half-wired: nothing sets either
+  const [postReject, setPostReject] = useState<unknown>(null)
+  const postRejectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [retryTick, setRetryTick] = useState(0)
   const lastClosedAtRef = useRef(0)
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -123,21 +131,25 @@ export function useMemoryWriteSurvey({
     [setAppState],
   )
 
+  const resetShown = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current)
+      countdownTimerRef.current = null
+    }
+    summaryAbortRef.current?.abort()
+    summaryAbortRef.current = null
+    setShown(null)
+    setSummary(null)
+    setCountdownSec(null)
+    lastClosedAtRef.current = Date.now()
+  }, [])
+
   const close = useCallback(
     (id: string) => {
-      if (countdownTimerRef.current) {
-        clearInterval(countdownTimerRef.current)
-        countdownTimerRef.current = null
-      }
-      summaryAbortRef.current?.abort()
-      summaryAbortRef.current = null
-      setShown(null)
-      setSummary(null)
-      setCountdownSec(null)
-      lastClosedAtRef.current = Date.now()
+      resetShown()
       dequeue(id)
     },
-    [dequeue],
+    [resetShown, dequeue],
   )
 
   const handleOutcome = useCallback(
@@ -151,14 +163,14 @@ export function useMemoryWriteSurvey({
       if (outcome === 'reject') void undoMemoryWrite(shown.record)
       close(shown.record.id)
     },
-    [shown, summary, queueDepth, logSurveyEvent, close],
+    [shown, summary, queueDepth, logSurveyEvent, close, resetShown, dequeue],
   )
   // The countdown timer calls the latest handleOutcome
   const handleOutcomeRef = useRef(handleOutcome)
   handleOutcomeRef.current = handleOutcome
 
   useEffect(() => {
-    if (shown || !next) return
+    if (shown || postReject || !next) return
     if (hasActivePrompt || otherSurveyActive) return
     if (!isMemoryWriteSurveyEnabled()) {
       dequeue(next.id)
@@ -173,7 +185,7 @@ export function useMemoryWriteSurvey({
       )
       return () => clearTimeout(timer)
     }
-    const lineCount = countMemoryWriteLines(next)
+    const lineCount = countRenderedLines(next, previewWidth)
     setShown({ record: next, lineCount })
     logSurveyEvent('appeared', next, {
       lineCount,
@@ -206,12 +218,14 @@ export function useMemoryWriteSurvey({
     }
   }, [
     shown,
+    postReject,
     next,
     hasActivePrompt,
     otherSurveyActive,
     queueDepth,
     forced,
     config,
+    previewWidth,
     retryTick,
     logSurveyEvent,
     dequeue,
@@ -220,19 +234,20 @@ export function useMemoryWriteSurvey({
   useEffect(
     () => () => {
       if (countdownTimerRef.current) clearInterval(countdownTimerRef.current)
+      if (postRejectTimerRef.current) clearTimeout(postRejectTimerRef.current)
       summaryAbortRef.current?.abort()
     },
     [],
   )
 
-  if (!shown) return CLOSED_SURVEY
+  if (!shown && !postReject) return CLOSED_SURVEY
   return {
     state: 'open',
-    record: shown.record,
+    record: shown?.record ?? null,
     summary,
-    lineCount: shown.lineCount,
     summaryLineThreshold: config.summaryLineThreshold,
     countdownSec,
+    postReject,
     handleOutcome,
   }
 }
