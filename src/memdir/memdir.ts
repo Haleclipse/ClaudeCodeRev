@@ -491,10 +491,10 @@ ${coworkGuidelines.trim()}`
 
   if (autoEnabled && !isTinyMemoryEnabled() && isLeanPromptEnabled(model)) {
     const autoDir = getAutoMemPath()
-    const teamDir =
-      feature('TEAMMEM') && teamMemPaths!.isTeamMemoryEnabled()
-        ? teamMemPaths!.getTeamMemPath()
-        : null
+    const hasTeamMemory = feature('TEAMMEM')
+      ? teamMemPaths!.isTeamMemoryEnabled()
+      : false
+    const teamDir = hasTeamMemory ? teamMemPaths!.getTeamMemPath() : null
     await ensureMemoryDirExists(teamDir ?? autoDir)
     logMemoryDirCounts(autoDir, {
       memory_type:
@@ -518,7 +518,10 @@ ${coworkGuidelines.trim()}`
   // Tiny memory: one immutable fact per file (see tinyMemoryPrompts.ts)
   if (autoEnabled && isTinyMemoryEnabled()) {
     const autoDir = getAutoMemPath()
-    if (feature('TEAMMEM') && teamMemPaths!.isTeamMemoryEnabled()) {
+    const hasTeamMemory = feature('TEAMMEM')
+      ? teamMemPaths!.isTeamMemoryEnabled()
+      : false
+    if (hasTeamMemory) {
       const teamDir = teamMemPaths!.getTeamMemPath()
       await ensureMemoryDirExists(teamDir)
       logMemoryDirCounts(autoDir, {

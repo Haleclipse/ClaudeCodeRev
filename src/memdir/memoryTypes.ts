@@ -42,6 +42,19 @@ export function isLeanMemoryTypesEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ochre_finch', false)
 }
 
+/** Bundled skill holding the full types reference. */
+export const MEMORY_TYPES_SKILL_NAME = 'memory-types'
+
+const MEMORY_TYPE_DESCRIPTIONS: Record<MemoryType, string> = {
+  user: "the user's role, expertise, or working preferences",
+  feedback:
+    "a correction or confirmation of how you should approach work. Confirmations ('yes, good call') are quieter than corrections — watch for them",
+  project:
+    'ongoing work, deadlines, or decisions not derivable from code or git history',
+  reference:
+    'where to find information in an external system (issue tracker, dashboard, channel)',
+}
+
 function buildLeanTypesSection(types: readonly MemoryType[]): string[] {
   return [
     '## Types of memory',
@@ -63,19 +76,6 @@ export function selectTypesSection(
   return isLeanMemoryTypesEnabled()
     ? buildLeanTypesSection(types)
     : fullSection
-}
-
-/** Bundled skill holding the full types reference. */
-export const MEMORY_TYPES_SKILL_NAME = 'memory-types'
-
-const MEMORY_TYPE_DESCRIPTIONS: Record<MemoryType, string> = {
-  user: "the user's role, expertise, or working preferences",
-  feedback:
-    "a correction or confirmation of how you should approach work. Confirmations ('yes, good call') are quieter than corrections — watch for them",
-  project:
-    'ongoing work, deadlines, or decisions not derivable from code or git history',
-  reference:
-    'where to find information in an external system (issue tracker, dashboard, channel)',
 }
 
 /**
