@@ -19,6 +19,7 @@ import {
   disablePlugin,
   handlePluginCommandError,
   installPlugin,
+  prunePlugins,
   uninstallPlugin,
   updatePluginCli,
   VALID_INSTALLABLE_SCOPES,
@@ -932,7 +933,13 @@ export async function pluginInstallHandler(
 export async function pluginUninstallHandler(
   root: Root,
   plugin: string,
-  options: { scope?: string; cowork?: boolean; keepData?: boolean },
+  options: {
+    scope?: string
+    cowork?: boolean
+    keepData?: boolean
+    prune?: boolean
+    yes?: boolean
+  },
 ): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
   const scope = options.scope || 'user'
@@ -962,12 +969,56 @@ export async function pluginUninstallHandler(
     plugin,
     scope as 'user' | 'project' | 'local',
     options.keepData,
+    options.prune,
+    options.yes,
   )
+  // With --prune the message is the prune summary; the uninstall result has
+  // been written already
   root.render(
     <RenderOnceAndExit>
-      <Text>
-        {figures.tick} {message}
-      </Text>
+      <Text>{options.prune ? message : `${figures.tick} ${message}`}</Text>
+    </RenderOnceAndExit>,
+  )
+  await root.waitUntilExit()
+  process.exit(0)
+}
+
+// plugin prune
+export async function pluginPruneHandler(
+  root: Root,
+  options: {
+    scope?: string
+    cowork?: boolean
+    dryRun?: boolean
+    yes?: boolean
+  },
+): Promise<void> {
+  if (options.cowork) setUseCoworkPlugins(true)
+  const scope = options.scope || 'user'
+  if (options.cowork && scope !== 'user') {
+    cliError('--cowork can only be used with user scope')
+  }
+  if (
+    !VALID_INSTALLABLE_SCOPES.includes(
+      scope as (typeof VALID_INSTALLABLE_SCOPES)[number],
+    )
+  ) {
+    cliError(
+      `Invalid scope: ${scope}. Must be one of: ${VALID_INSTALLABLE_SCOPES.join(', ')}.`,
+    )
+  }
+  logEvent('tengu_plugin_prune_command', {
+    scope: scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    dry_run: options.dryRun ?? false,
+  })
+
+  const message = await prunePlugins(scope as 'user' | 'project' | 'local', {
+    dryRun: options.dryRun,
+    yes: options.yes,
+  })
+  root.render(
+    <RenderOnceAndExit>
+      <Text>{message}</Text>
     </RenderOnceAndExit>,
   )
   await root.waitUntilExit()

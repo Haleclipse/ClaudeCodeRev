@@ -23,7 +23,11 @@ import type { EditableSettingSource } from '../settings/constants.js'
 import { getSettingsForSource } from '../settings/settings.js'
 import { plural } from '../stringUtils.js'
 import { parsePluginIdentifier } from './pluginIdentifier.js'
-import type { PluginId } from './schemas.js'
+import type {
+  PluginId,
+  PluginInstallationEntry,
+  PluginScope,
+} from './schemas.js'
 
 /**
  * Synthetic marketplace sentinel for `--plugin-dir` plugins (pluginLoader.ts
@@ -545,6 +549,78 @@ export function getEnabledPluginIdsForScope(
       .filter(([, v]) => v === true || Array.isArray(v))
       .map(([k]) => k),
   )
+}
+
+/**
+ * The auto-installed plugins of a scope that no manually installed one reaches
+ * through `manifest.dependencies`. When a plugin installed at this scope did
+ * not load, its dependencies are unknown: no orphan is reported and those
+ * plugins are listed in `unloadable`.
+ */
+export function findOrphanedDependencies(
+  installations: Record<string, PluginInstallationEntry[]>,
+  plugins: readonly LoadedPlugin[],
+  scope: PluginScope,
+  projectPath: string | undefined,
+): { orphans: Set<PluginId>; unloadable: PluginId[]; autoCount: number } {
+  const manual = new Set<PluginId>()
+  const auto = new Set<PluginId>()
+  for (const [pluginId, entries] of Object.entries(installations)) {
+    const entry = entries.find(
+      e => e.scope === scope && e.projectPath === projectPath,
+    )
+    if (!entry) continue
+    if (entry.auto === true) auto.add(pluginId)
+    else manual.add(pluginId)
+  }
+  if (auto.size === 0) {
+    return { orphans: new Set(), unloadable: [], autoCount: 0 }
+  }
+
+  const bySource = new Map(plugins.map(p => [p.source, p]))
+  const unloadable: PluginId[] = []
+  for (const pluginId of [...manual, ...auto]) {
+    if (!bySource.has(pluginId)) unloadable.push(pluginId)
+  }
+  if (unloadable.length > 0) {
+    return { orphans: new Set(), unloadable, autoCount: auto.size }
+  }
+
+  const reached = new Set<PluginId>()
+  function visit(pluginId: PluginId): void {
+    if (reached.has(pluginId)) return
+    reached.add(pluginId)
+    const plugin = bySource.get(pluginId)
+    if (!plugin) return
+    for (const dependency of plugin.manifest.dependencies ?? []) {
+      visit(qualifyDependency(dependency, plugin.source))
+    }
+  }
+  for (const pluginId of manual) visit(pluginId)
+  const orphans = new Set<PluginId>()
+  for (const pluginId of auto) {
+    if (!reached.has(pluginId)) orphans.add(pluginId)
+  }
+  return { orphans, unloadable: [], autoCount: auto.size }
+}
+
+/**
+ * Format the hint that follows an uninstall which left orphaned dependencies,
+ * listing at most 5 of them. Returns empty string when there are none.
+ */
+export function formatOrphanedDependenciesSuffix(
+  orphans: ReadonlySet<PluginId>,
+  scope: PluginScope,
+): string {
+  if (orphans.size === 0) return ''
+  const names = [...orphans].map(id => parsePluginIdentifier(id).name)
+  const maxListed = 5
+  const listed =
+    names.length <= maxListed
+      ? names.join(', ')
+      : `${names.slice(0, maxListed).join(', ')}, …`
+  const scopeFlag = scope === 'user' ? '' : ` --scope ${scope}`
+  return `\n${orphans.size} auto-installed ${plural(orphans.size, 'dependency', 'dependencies')} no longer needed: ${listed}. Run \`claude plugin prune${scopeFlag}\` to remove.`
 }
 
 /**

@@ -9,25 +9,34 @@
  * For the core operations (without CLI side effects), see pluginOperations.ts
  */
 import figures from 'figures'
+import { createInterface } from 'readline'
 import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
+import {
+  findOrphanedDependencies,
+  formatOrphanedDependenciesSuffix,
+} from '../../utils/plugins/dependencyResolver.js'
+import { loadInstalledPluginsFromDisk } from '../../utils/plugins/installedPluginsManager.js'
 import { getManagedPluginNames } from '../../utils/plugins/managedPlugins.js'
 import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
+import { pruneOrphanedAutoDeps } from '../../utils/plugins/pluginInstallationHelpers.js'
+import { loadAllPluginsCacheOnly } from '../../utils/plugins/pluginLoader.js'
 import type { PluginScope } from '../../utils/plugins/schemas.js'
 import { writeToStdout } from '../../utils/process.js'
+import { plural } from '../../utils/stringUtils.js'
 import {
-  buildPluginTelemetryFields,
+  buildPluginIdAttributionFields,
   classifyPluginCommandError,
 } from '../../utils/telemetry/pluginTelemetry.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
 } from '../analytics/index.js'
 import {
   disableAllPluginsOp,
   disablePluginOp,
+  getProjectPathForScope,
   type InstallableScope,
   installPluginOp,
   uninstallPluginOp,
@@ -45,6 +54,7 @@ type PluginCliCommand =
   | 'disable'
   | 'disable-all'
   | 'update'
+  | 'prune'
 
 /**
  * Generic error handler for plugin CLI commands. Emits
@@ -67,22 +77,7 @@ export function handlePluginCommandError(
     `${figures.cross} Failed to ${operation}: ${errorMessage(error)}`,
   )
   const telemetryFields = plugin
-    ? (() => {
-        const { name, marketplace } = parsePluginIdentifier(plugin)
-        return {
-          _PROTO_plugin_name:
-            name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-          ...(marketplace && {
-            _PROTO_marketplace_name:
-              marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-          }),
-          ...buildPluginTelemetryFields(
-            name,
-            marketplace,
-            getManagedPluginNames(),
-          ),
-        }
-      })()
+    ? buildPluginIdAttributionFields(plugin, getManagedPluginNames())
     : {}
   logEvent('tengu_plugin_command_failed', {
     command:
@@ -116,21 +111,15 @@ export async function installPlugin(
     // Unredacted plugin_id was previously logged to general-access
     // additional_metadata for all users — dropped in favor of the privileged
     // column route.
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
     logEvent('tengu_plugin_installed_cli', {
-      _PROTO_plugin_name:
-        name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(marketplace && {
-        _PROTO_marketplace_name:
-          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
+      ...buildPluginIdAttributionFields(
+        result.pluginId || plugin,
+        getManagedPluginNames(),
+      ),
       scope: (result.scope ||
         scope) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       install_source:
         'cli-explicit' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...buildPluginTelemetryFields(name, marketplace, getManagedPluginNames()),
     })
 
     return result.message
@@ -140,14 +129,32 @@ export async function installPlugin(
 }
 
 /**
+ * The orphaned auto-installed dependencies at a scope of the current project
+ */
+async function findOrphanedPlugins(scope: InstallableScope) {
+  const projectPath = getProjectPathForScope(scope)
+  const { enabled, disabled } = await loadAllPluginsCacheOnly()
+  return findOrphanedDependencies(
+    loadInstalledPluginsFromDisk().plugins,
+    [...enabled, ...disabled],
+    scope,
+    projectPath,
+  )
+}
+
+/**
  * CLI command: Uninstall a plugin non-interactively
  * @param plugin Plugin name or plugin@marketplace identifier
  * @param scope Uninstall from scope: user, project, or local (defaults to 'user')
+ * @param prune Also remove the dependencies this leaves orphaned
+ * @param yes Do not ask before pruning
  */
 export async function uninstallPlugin(
   plugin: string,
   scope: InstallableScope = 'user',
   keepData = false,
+  prune = false,
+  yes = false,
 ): Promise<string> {
   try {
     const result = await uninstallPluginOp(plugin, scope, !keepData)
@@ -156,24 +163,123 @@ export async function uninstallPlugin(
       throw new Error(result.message)
     }
 
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
     logEvent('tengu_plugin_uninstalled_cli', {
-      _PROTO_plugin_name:
-        name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(marketplace && {
-        _PROTO_marketplace_name:
-          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
+      ...buildPluginIdAttributionFields(
+        result.pluginId || plugin,
+        getManagedPluginNames(),
+      ),
       scope: (result.scope ||
         scope) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...buildPluginTelemetryFields(name, marketplace, getManagedPluginNames()),
     })
 
-    return result.message
+    // The uninstall has happened: a failure from here on is only noted after
+    // its result
+    let resultWritten = false
+    try {
+      const found = await findOrphanedPlugins(scope)
+      if (prune) {
+        // Shown before the prune asks for confirmation
+        writeToStdout(`${figures.tick} ${result.message}\n`)
+        resultWritten = true
+        return await pruneFoundOrphans(found, scope, {
+          dryRun: false,
+          yes,
+          deleteDataDir: !keepData,
+        })
+      }
+      return (
+        result.message + formatOrphanedDependenciesSuffix(found.orphans, scope)
+      )
+    } catch (error) {
+      logError(error)
+      const note = `(${prune ? 'prune' : 'orphan scan'} failed: ${errorMessage(error)})`
+      if (resultWritten) return note
+      return `${prune ? `${figures.tick} ${result.message}` : result.message}\n${note}`
+    }
   } catch (error) {
     handlePluginCommandError(error, 'uninstall', plugin)
+  }
+}
+
+/**
+ * CLI command: Remove auto-installed dependencies that nothing needs anymore
+ * @param scope Scope to prune: user, project, or local (defaults to 'user')
+ */
+export async function prunePlugins(
+  scope: InstallableScope = 'user',
+  { dryRun = false, yes = false }: { dryRun?: boolean; yes?: boolean } = {},
+): Promise<string> {
+  try {
+    const found = await findOrphanedPlugins(scope)
+    return await pruneFoundOrphans(found, scope, {
+      dryRun,
+      yes,
+      deleteDataDir: true,
+    })
+  } catch (error) {
+    handlePluginCommandError(error, 'prune')
+  }
+}
+
+/**
+ * List the orphans and, unless it is a dry run, remove them once confirmed.
+ * Returns the message to show.
+ */
+async function pruneFoundOrphans(
+  found: Awaited<ReturnType<typeof findOrphanedPlugins>>,
+  scope: InstallableScope,
+  options: { dryRun: boolean; yes: boolean; deleteDataDir: boolean },
+): Promise<string> {
+  if (found.unloadable.length > 0) {
+    return `Skipped — cannot determine orphans: ${found.unloadable.join(', ')} failed to load. Fix or uninstall, then retry.`
+  }
+  if (found.orphans.size === 0) {
+    return found.autoCount === 0
+      ? `Nothing to prune (no auto-installed plugins at ${scope} scope).`
+      : `Nothing to prune (${found.autoCount} auto-installed ${plural(found.autoCount, 'plugin', 'plugins')} at ${scope} scope, all still needed).`
+  }
+
+  const installations = loadInstalledPluginsFromDisk().plugins
+  const projectPath = getProjectPathForScope(scope)
+  const lines = [...found.orphans].map(pluginId => {
+    const entry = installations[pluginId]?.find(
+      e => e.scope === scope && e.projectPath === projectPath,
+    )
+    return `  ${pluginId}${entry?.version ? ` (${entry.version})` : ''}`
+  })
+  const listing = `${found.orphans.size} auto-installed ${plural(found.orphans.size, 'plugin', 'plugins')} no longer needed at ${scope} scope:\n${lines.join('\n')}`
+  if (options.dryRun) return `${listing}\n(dry run — nothing removed)`
+  if (!options.yes) {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      const scopeFlag = scope === 'user' ? '' : ` --scope ${scope}`
+      return `${listing}\nNot a TTY — run \`claude plugin prune${scopeFlag} -y\` to remove.`
+    }
+    writeToStdout(`${listing}\nRemove? [y/N] `)
+    if (!(await confirmFromStdin())) return 'Aborted.'
+  }
+
+  const removed = await pruneOrphanedAutoDeps(
+    found.orphans,
+    scope,
+    projectPath,
+    { deleteDataDir: options.deleteDataDir },
+  )
+  logEvent('tengu_plugin_prune_cli', {
+    scope:
+      scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    removed_count: removed.length,
+  })
+  return `Removed ${removed.length} auto-installed ${plural(removed.length, 'plugin', 'plugins')}: ${removed.map(id => parsePluginIdentifier(id).name).join(', ')}`
+}
+
+/** Whether the first line of stdin is y or yes */
+async function confirmFromStdin(): Promise<boolean> {
+  const reader = createInterface({ input: process.stdin })
+  try {
+    for await (const line of reader) return /^y(es)?$/i.test(line.trim())
+    return false
+  } finally {
+    reader.close()
   }
 }
 
@@ -193,19 +299,13 @@ export async function disablePlugin(
       throw new Error(result.message)
     }
 
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
     logEvent('tengu_plugin_disabled_cli', {
-      _PROTO_plugin_name:
-        name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(marketplace && {
-        _PROTO_marketplace_name:
-          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
+      ...buildPluginIdAttributionFields(
+        result.pluginId || plugin,
+        getManagedPluginNames(),
+      ),
       scope:
         result.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...buildPluginTelemetryFields(name, marketplace, getManagedPluginNames()),
     })
 
     return `${figures.tick} ${result.message}`
@@ -256,25 +356,15 @@ export async function updatePluginCli(
     writeToStdout(`${figures.tick} ${result.message}\n`)
 
     if (!result.alreadyUpToDate && !result.skipped) {
-      const { name, marketplace } = parsePluginIdentifier(
-        result.pluginId || plugin,
-      )
       logEvent('tengu_plugin_updated_cli', {
-        _PROTO_plugin_name:
-          name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-        ...(marketplace && {
-          _PROTO_marketplace_name:
-            marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-        }),
+        ...buildPluginIdAttributionFields(
+          result.pluginId || plugin,
+          getManagedPluginNames(),
+        ),
         old_version: (result.oldVersion ||
           'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         new_version: (result.newVersion ||
           'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        ...buildPluginTelemetryFields(
-          name,
-          marketplace,
-          getManagedPluginNames(),
-        ),
       })
     }
 

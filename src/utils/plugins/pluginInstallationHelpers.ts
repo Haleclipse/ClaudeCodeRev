@@ -25,8 +25,8 @@ import {
   updateSettingsForSource,
 } from '../settings/settings.js'
 import { logOTelEvent } from '../telemetry/events.js'
-import { buildPluginTelemetryFields } from '../telemetry/pluginTelemetry.js'
-import { clearAllCaches } from './cacheUtils.js'
+import { buildPluginAttributionFields } from '../telemetry/pluginTelemetry.js'
+import { clearAllCaches, markPluginVersionOrphaned } from './cacheUtils.js'
 import {
   formatDependencyCountSuffix,
   formatNoMatchingTag,
@@ -42,6 +42,7 @@ import {
   addInstalledPlugin,
   getGitCommitSha,
   loadInstalledPluginsFromDisk,
+  removePluginInstallation,
 } from './installedPluginsManager.js'
 import { getManagedPluginNames } from './managedPlugins.js'
 import {
@@ -50,6 +51,7 @@ import {
   loadKnownMarketplacesConfigSafe,
 } from './marketplaceManager.js'
 import { installPluginDependencies } from './pluginDependencies.js'
+import { deletePluginDataDir } from './pluginDirectories.js'
 import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
@@ -61,6 +63,7 @@ import {
   getVersionedZipCachePath,
   loadAllPluginsCacheOnly,
 } from './pluginLoader.js'
+import { deletePluginOptions } from './pluginOptionsStorage.js'
 import {
   isPluginBlockedByPolicy,
   isSourceAllowedByPolicy,
@@ -419,6 +422,57 @@ export function formatResolutionError(
         : `Dependency "${r.missing}" (required by ${r.requiredBy}) not found in any configured marketplace`
     }
   }
+}
+
+/**
+ * Uninstall orphaned auto-installed dependencies at one scope and project:
+ * their installation records and `enabledPlugins` entries. A plugin with no
+ * other installation left also has its cached version marked orphaned and its
+ * options (and, unless `deleteDataDir` is false, its data directory) deleted.
+ * Returns the ids that were removed.
+ */
+export async function pruneOrphanedAutoDeps(
+  orphans: ReadonlySet<string>,
+  scope: PluginScope,
+  projectPath: string | undefined,
+  { deleteDataDir = true }: { deleteDataDir?: boolean } = {},
+): Promise<string[]> {
+  if (orphans.size === 0) return []
+  const installations = loadInstalledPluginsFromDisk().plugins
+  const lastInstallations: { id: string; installPath: string }[] = []
+  const removed: string[] = []
+  for (const pluginId of orphans) {
+    const entries = installations[pluginId]
+    const entry = entries?.find(
+      e => e.scope === scope && e.projectPath === projectPath,
+    )
+    if (!entry) continue
+    removePluginInstallation(pluginId, scope, projectPath)
+    removed.push(pluginId)
+    if ((entries?.length ?? 0) <= 1) {
+      lastInstallations.push({ id: pluginId, installPath: entry.installPath })
+    }
+  }
+  if (removed.length === 0) return []
+
+  const settingSource = scopeToSettingSource(scope)
+  const enabledPlugins: Record<string, boolean | string[] | undefined> = {
+    ...getSettingsForSource(settingSource)?.enabledPlugins,
+  }
+  for (const pluginId of removed) enabledPlugins[pluginId] = undefined
+  const { error } = updateSettingsForSource(settingSource, { enabledPlugins })
+  if (error) {
+    logForDebugging(
+      `pruneOrphanedAutoDeps: settings write failed at ${scope}: ${error.message}`,
+    )
+  }
+  clearAllCaches()
+  for (const { id, installPath } of lastInstallations) {
+    await markPluginVersionOrphaned(installPath)
+    deletePluginOptions(id)
+    if (deleteDataDir) await deletePluginDataDir(id)
+  }
+  return removed
 }
 
 /**
