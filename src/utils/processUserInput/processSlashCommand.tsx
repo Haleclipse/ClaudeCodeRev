@@ -1426,6 +1426,7 @@ async function getMessagesForPromptSlashCommand(
     skillContent,
     getAgentContext()?.agentId ?? null,
   )
+  context.options.activeSkill = command.name
 
   const metadata = formatCommandLoadingMetadata(command, args)
 
