@@ -706,9 +706,17 @@ export class Query implements AsyncIterator<any, void> {
     await this.request({ subtype: 'channel_enable', serverName })
   }
 
-  async mcpAuthenticate(serverName: string): Promise<any> {
-    return (await this.request({ subtype: 'mcp_authenticate', serverName }))
-      .response
+  async mcpAuthenticate(
+    serverName: string,
+    redirectUri?: string,
+  ): Promise<any> {
+    return (
+      await this.request({
+        subtype: 'mcp_authenticate',
+        serverName,
+        redirectUri,
+      })
+    ).response
   }
 
   async mcpClearAuth(serverName: string): Promise<any> {

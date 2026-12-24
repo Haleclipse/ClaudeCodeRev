@@ -17,6 +17,7 @@ import {
   performMCPOAuthFlow,
   revokeServerTokens,
 } from '../../services/mcp/auth.js'
+import { getClaudeAIConnectorAuthUrl } from '../../services/mcp/claudeai.js'
 import { clearServerCache } from '../../services/mcp/client.js'
 import {
   useMcpReconnect,
@@ -30,7 +31,6 @@ import {
   filterMcpPromptsByServer,
 } from '../../services/mcp/utils.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
-import { getOauthAccountInfo } from '../../utils/auth.js'
 import { openBrowser } from '../../utils/browser.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logMCPDebug } from '../../utils/log.js'
@@ -289,29 +289,11 @@ export function MCPRemoteServerMenu({
   const toggleMcpServer = useMcpToggleEnabled()
 
   const handleClaudeAIAuth = useCallback(async () => {
-    const claudeAiBaseUrl = getOauthConfig().CLAUDE_AI_ORIGIN
-    const accountInfo = getOauthAccountInfo()
-    const orgUuid = accountInfo?.organizationUuid
-
-    let authUrl: string
-    if (
-      orgUuid &&
-      server.config.type === 'claudeai-proxy' &&
-      server.config.id
-    ) {
-      // Use the direct auth URL with org and server IDs
-      // Replace 'mcprs' prefix with 'mcpsrv' if present
-      const serverId = server.config.id.startsWith('mcprs')
-        ? 'mcpsrv' + server.config.id.slice(5)
-        : server.config.id
-      const productSurface = encodeURIComponent(
-        process.env.CLAUDE_CODE_ENTRYPOINT || 'cli',
-      )
-      authUrl = `${claudeAiBaseUrl}/api/organizations/${orgUuid}/mcp/start-auth/${serverId}?product_surface=${productSurface}`
-    } else {
-      // Fall back to customize/connectors if we don't have the required IDs
-      authUrl = `${claudeAiBaseUrl}/customize/connectors`
-    }
+    // Fall back to customize/connectors if we don't have the required IDs
+    const authUrl =
+      (server.config.type === 'claudeai-proxy'
+        ? getClaudeAIConnectorAuthUrl(server.config)
+        : null) ?? `${getOauthConfig().CLAUDE_AI_ORIGIN}/customize/connectors`
 
     setClaudeAIAuthUrl(authUrl)
     setIsClaudeAIAuthenticating(true)

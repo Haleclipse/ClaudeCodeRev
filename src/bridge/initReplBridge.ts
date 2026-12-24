@@ -76,6 +76,7 @@ import {
   getBridgeTokenOverride,
 } from './bridgeConfig.js'
 import { isBridgeEnabledBlocking, isCseShimEnabled } from './bridgeEnabled.js'
+import type { ServerControlRequestHandlers } from './bridgeMessaging.js'
 import {
   getBridgeSession,
   updateBridgeSessionColorTag,
@@ -107,6 +108,10 @@ export type InitBridgeOptions = {
     mode: PermissionMode,
   ) => { ok: true } | { ok: false; error: string }
   onSetColor?: (color: string) => { ok: true } | { ok: false; error: string }
+  onMcpAuthenticate?: ServerControlRequestHandlers['onMcpAuthenticate']
+  onMcpOauthCallbackUrl?: ServerControlRequestHandlers['onMcpOauthCallbackUrl']
+  onMcpReconnect?: ServerControlRequestHandlers['onMcpReconnect']
+  onMcpStatus?: ServerControlRequestHandlers['onMcpStatus']
   onStateChange?: (state: BridgeState, detail?: string) => void
   initialMessages?: Message[]
   // Explicit session name from `/remote-control <name>`. When set, overrides
@@ -144,6 +149,10 @@ export async function initReplBridge(
     onSetMaxThinkingTokens,
     onSetPermissionMode,
     onSetColor,
+    onMcpAuthenticate,
+    onMcpOauthCallbackUrl,
+    onMcpReconnect,
+    onMcpStatus,
     onStateChange,
     initialMessages,
     getMessages,
@@ -570,12 +579,17 @@ export async function initReplBridge(
       )
       return suggestions.map(suggestion => ({ path: suggestion.displayText }))
     },
-    onReadFile: (path, maxBytes) =>
+    onReadFile: (path, maxBytes, encoding) =>
       readFileForRemote(
         path,
         maxBytes,
         getToolPermissionContext?.() ?? getEmptyToolPermissionContext(),
+        encoding,
       ),
+    onMcpAuthenticate,
+    onMcpOauthCallbackUrl,
+    onMcpReconnect,
+    onMcpStatus,
     onStateChange,
     outboundOnly,
     tags,

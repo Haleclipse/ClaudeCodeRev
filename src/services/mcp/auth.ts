@@ -334,15 +334,31 @@ export class AuthenticationCancelledError extends Error {
   }
 }
 
+// Scheme and host of a redirect URI, ignoring port and path; the input itself
+// when it does not parse as a URL
+function redirectUriOrigin(redirectUri: string): string {
+  try {
+    const url = new URL(redirectUri)
+    return `${url.protocol}//${url.hostname}`
+  } catch {
+    return redirectUri
+  }
+}
+
 // In-flight OAuth flows, keyed by redirect port: a new flow on the same port
 // aborts the previous one (which then rejects with AuthenticationCancelledError).
+// A flow with a caller-provided redirectUri uses no port and is not listed.
 const oauthFlowAbortControllers = new Map<number, AbortController>()
-// Per server: submits a pasted callback URL to the in-flight flow
-const oauthCallbackSubmitters = new Map<string, (callbackUrl: string) => void>()
+// Per server: submits a pasted callback URL to the in-flight flow. Returns false
+// for input that carries neither an authorization code nor an error.
+const oauthCallbackSubmitters = new Map<
+  string,
+  (callbackUrl: string) => boolean
+>()
 
 export function getOAuthCallbackSubmitter(
   serverName: string,
-): ((callbackUrl: string) => void) | undefined {
+): ((callbackUrl: string) => boolean) | undefined {
   return oauthCallbackSubmitters.get(serverName)
 }
 
@@ -929,7 +945,14 @@ export async function performMCPOAuthFlow(
   abortSignal?: AbortSignal,
   options?: {
     skipBrowserOpen?: boolean
-    onWaitingForCallback?: (submit: (callbackUrl: string) => void) => void
+    onWaitingForCallback?: (
+      submit: (callbackUrl: string) => boolean,
+      port: number,
+      state: string,
+    ) => void
+    // Redirect URI handled by the caller. No localhost listener is started;
+    // the callback URL comes in through the submit function.
+    redirectUri?: string
   },
 ): Promise<void> {
   // XAA (SEP-990): if configured, bypass the per-server consent dance.
@@ -1032,15 +1055,22 @@ export async function performMCPOAuthFlow(
   try {
     // Use configured callback port for pre-configured OAuth, otherwise find an available port
     const configuredCallbackPort = serverConfig.oauth?.callbackPort
-    const port = configuredCallbackPort ?? (await findAvailablePort())
-    const redirectUri = buildRedirectUri(port)
+    const useCustomRedirectUri = !!options?.redirectUri
+    const port = useCustomRedirectUri
+      ? 0
+      : (configuredCallbackPort ?? (await findAvailablePort()))
+    const redirectUri = options?.redirectUri ?? buildRedirectUri(port)
     logMCPDebug(
       serverName,
-      `Using redirect port: ${port}${configuredCallbackPort ? ' (from config)' : ''}`,
+      useCustomRedirectUri
+        ? `Using custom redirectUri: ${redirectUri} (no localhost listener)`
+        : `Using redirect port: ${port}${configuredCallbackPort ? ' (from config)' : ''}`,
     )
-    oauthFlowAbortControllers.get(port)?.abort()
     const flowAbortController = new AbortController()
-    oauthFlowAbortControllers.set(port, flowAbortController)
+    if (!useCustomRedirectUri) {
+      oauthFlowAbortControllers.get(port)?.abort()
+      oauthFlowAbortControllers.set(port, flowAbortController)
+    }
 
     const provider = new ClaudeAuthProvider(
       serverName,
@@ -1088,7 +1118,7 @@ export async function performMCPOAuthFlow(
     let server: Server | null = null
     let timeoutId: NodeJS.Timeout | null = null
     let abortHandler: (() => void) | null = null
-    let submitCallbackUrl: ((callbackUrl: string) => void) | null = null
+    let submitCallbackUrl: ((callbackUrl: string) => boolean) | null = null
 
     const cleanup = () => {
       if (server) {
@@ -1148,7 +1178,7 @@ export async function performMCPOAuthFlow(
       // is registered for the server (getOAuthCallbackSubmitter) and also
       // handed to the caller's onWaitingForCallback.
       {
-        const submit = (callbackUrl: string) => {
+        const submit = (callbackUrl: string): boolean => {
           try {
             const parsed = new URL(callbackUrl)
             const code = parsed.searchParams.get('code')
@@ -1162,12 +1192,12 @@ export async function performMCPOAuthFlow(
               rejectOnce(
                 new Error(`OAuth error: ${error} - ${errorDescription}`),
               )
-              return
+              return true
             }
 
             if (!code) {
               // Not a valid callback URL, ignore so the user can try again
-              return
+              return false
             }
 
             if (state !== oauthState) {
@@ -1175,7 +1205,7 @@ export async function performMCPOAuthFlow(
               rejectOnce(
                 new Error('OAuth state mismatch - possible CSRF attack'),
               )
-              return
+              return true
             }
 
             logMCPDebug(
@@ -1184,88 +1214,18 @@ export async function performMCPOAuthFlow(
             )
             cleanup()
             resolveOnce(code)
+            return true
           } catch {
             // Invalid URL, ignore so the user can try again
+            return false
           }
         }
         submitCallbackUrl = submit
         oauthCallbackSubmitters.set(serverName, submit)
-        options?.onWaitingForCallback?.(submit)
+        options?.onWaitingForCallback?.(submit, port, oauthState)
       }
 
-      server = createServer((req, res) => {
-        const parsedUrl = parse(req.url || '', true)
-
-        if (parsedUrl.pathname === '/callback') {
-          const code = parsedUrl.query.code as string
-          const state = parsedUrl.query.state as string
-          const error = parsedUrl.query.error
-          const errorDescription = parsedUrl.query.error_description as string
-          const errorUri = parsedUrl.query.error_uri as string
-
-          // Validate OAuth state to prevent CSRF attacks
-          if (!error && state !== oauthState) {
-            res.writeHead(400, { 'Content-Type': 'text/html' })
-            res.end(
-              `<h1>Authentication Error</h1><p>Invalid state parameter. Please try again.</p><p>You can close this window.</p>`,
-            )
-            cleanup()
-            rejectOnce(new Error('OAuth state mismatch - possible CSRF attack'))
-            return
-          }
-
-          if (error) {
-            res.writeHead(200, { 'Content-Type': 'text/html' })
-            // Sanitize error messages to prevent XSS
-            const sanitizedError = xss(String(error))
-            const sanitizedErrorDescription = errorDescription
-              ? xss(String(errorDescription))
-              : ''
-            res.end(
-              `<h1>Authentication Error</h1><p>${sanitizedError}: ${sanitizedErrorDescription}</p><p>You can close this window.</p>`,
-            )
-            cleanup()
-            let errorMessage = `OAuth error: ${error}`
-            if (errorDescription) {
-              errorMessage += ` - ${errorDescription}`
-            }
-            if (errorUri) {
-              errorMessage += ` (See: ${errorUri})`
-            }
-            rejectOnce(new Error(errorMessage))
-            return
-          }
-
-          if (code) {
-            res.writeHead(200, { 'Content-Type': 'text/html' })
-            res.end(
-              `<h1>Authentication Successful</h1><p>You can close this window. Return to Claude Code.</p>`,
-            )
-            cleanup()
-            resolveOnce(code)
-          }
-        }
-      })
-
-      server.on('error', (err: NodeJS.ErrnoException) => {
-        cleanup()
-        if (err.code === 'EADDRINUSE') {
-          const findCmd =
-            getPlatform() === 'windows'
-              ? `netstat -ano | findstr :${port}`
-              : `lsof -ti:${port} -sTCP:LISTEN`
-          rejectOnce(
-            new Error(
-              `OAuth callback port ${port} is already in use — another process may be holding it. ` +
-                `Run \`${findCmd}\` to find it.`,
-            ),
-          )
-        } else {
-          rejectOnce(new Error(`OAuth callback server failed: ${err.message}`))
-        }
-      })
-
-      server.listen(port, '127.0.0.1', async () => {
+      const startSdkAuth = async () => {
         try {
           logMCPDebug(serverName, `Starting SDK auth`)
           logMCPDebug(serverName, `Server URL: ${serverConfig.url}`)
@@ -1290,13 +1250,93 @@ export async function performMCPOAuthFlow(
           cleanup()
           rejectOnce(new Error(`SDK auth failed: ${errorMessage(error)}`))
         }
-      })
+      }
 
-      // Don't let the callback server or timeout pin the event loop — if the UI
-      // component unmounts without aborting (e.g. parent intercepts Esc), we'd
-      // rather let the process exit than stay alive for 5 minutes holding the
-      // port. The abortSignal is the intended lifecycle management.
-      server.unref()
+      if (useCustomRedirectUri) {
+        void startSdkAuth()
+      } else {
+        server = createServer((req, res) => {
+          const parsedUrl = parse(req.url || '', true)
+
+          if (parsedUrl.pathname === '/callback') {
+            const code = parsedUrl.query.code as string
+            const state = parsedUrl.query.state as string
+            const error = parsedUrl.query.error
+            const errorDescription = parsedUrl.query.error_description as string
+            const errorUri = parsedUrl.query.error_uri as string
+
+            // Validate OAuth state to prevent CSRF attacks
+            if (!error && state !== oauthState) {
+              res.writeHead(400, { 'Content-Type': 'text/html' })
+              res.end(
+                `<h1>Authentication Error</h1><p>Invalid state parameter. Please try again.</p><p>You can close this window.</p>`,
+              )
+              cleanup()
+              rejectOnce(
+                new Error('OAuth state mismatch - possible CSRF attack'),
+              )
+              return
+            }
+
+            if (error) {
+              res.writeHead(200, { 'Content-Type': 'text/html' })
+              // Sanitize error messages to prevent XSS
+              const sanitizedError = xss(String(error))
+              const sanitizedErrorDescription = errorDescription
+                ? xss(String(errorDescription))
+                : ''
+              res.end(
+                `<h1>Authentication Error</h1><p>${sanitizedError}: ${sanitizedErrorDescription}</p><p>You can close this window.</p>`,
+              )
+              cleanup()
+              let errorMessage = `OAuth error: ${error}`
+              if (errorDescription) {
+                errorMessage += ` - ${errorDescription}`
+              }
+              if (errorUri) {
+                errorMessage += ` (See: ${errorUri})`
+              }
+              rejectOnce(new Error(errorMessage))
+              return
+            }
+
+            if (code) {
+              res.writeHead(200, { 'Content-Type': 'text/html' })
+              res.end(
+                `<h1>Authentication Successful</h1><p>You can close this window. Return to Claude Code.</p>`,
+              )
+              cleanup()
+              resolveOnce(code)
+            }
+          }
+        })
+
+        server.on('error', (err: NodeJS.ErrnoException) => {
+          cleanup()
+          if (err.code === 'EADDRINUSE') {
+            const findCmd =
+              getPlatform() === 'windows'
+                ? `netstat -ano | findstr :${port}`
+                : `lsof -ti:${port} -sTCP:LISTEN`
+            rejectOnce(
+              new Error(
+                `OAuth callback port ${port} is already in use — another process may be holding it. ` +
+                  `Run \`${findCmd}\` to find it.`,
+              ),
+            )
+          } else {
+            rejectOnce(new Error(`OAuth callback server failed: ${err.message}`))
+          }
+        })
+
+        server.listen(port, '127.0.0.1', () => void startSdkAuth())
+
+        // Don't let the callback server or timeout pin the event loop — if the UI
+        // component unmounts without aborting (e.g. parent intercepts Esc), we'd
+        // rather let the process exit than stay alive for 5 minutes holding the
+        // port. The abortSignal is the intended lifecycle management.
+        server.unref()
+      }
 
       timeoutId = setTimeout(
         (cleanup, rejectOnce) => {
@@ -1583,6 +1623,23 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     // Check session credentials first (from DCR or previous auth)
     const storedInfo = data?.mcpOAuth?.[serverKey]
     if (storedInfo?.clientId) {
+      // In a browser flow, a client_id registered for another redirect URI
+      // origin is not reused. One stored without a redirect URI is reused only
+      // when the current one is http://localhost.
+      const registeredRedirectUri = storedInfo.redirectUri
+      if (
+        this.handleRedirection &&
+        (registeredRedirectUri
+          ? redirectUriOrigin(registeredRedirectUri) !==
+            redirectUriOrigin(this.redirectUri)
+          : !this.redirectUri.startsWith('http://localhost'))
+      ) {
+        logMCPDebug(
+          this.serverName,
+          `Cached client_id was registered for ${registeredRedirectUri ?? 'localhost'}; current redirectUri is ${this.redirectUri} — forcing re-DCR`,
+        )
+        return undefined
+      }
       logMCPDebug(this.serverName, `Found client info`)
       return {
         client_id: storedInfo.clientId,
@@ -1625,6 +1682,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           serverUrl: this.serverConfig.url,
           clientId: clientInformation.client_id,
           clientSecret: clientInformation.client_secret,
+          redirectUri: this.redirectUri,
           // Provide default values for required fields if not present
           accessToken: existingData.mcpOAuth?.[serverKey]?.accessToken || '',
           expiresAt: existingData.mcpOAuth?.[serverKey]?.expiresAt,

@@ -210,3 +210,24 @@ export function markClaudeAiMcpConnected(name: string): void {
 export function hasClaudeAiMcpEverConnected(name: string): boolean {
   return (getGlobalConfig().claudeAiMcpEverConnected ?? []).includes(name)
 }
+
+/**
+ * The URL that starts authorization of a claude.ai connector, or null without an
+ * organization id or a connector id.
+ */
+export function getClaudeAIConnectorAuthUrl(
+  config: McpClaudeAIProxyServerConfig,
+): string | null {
+  const orgUuid = getOauthAccountInfo()?.organizationUuid
+  if (!orgUuid || !config.id) return null
+
+  const claudeAiBaseUrl = getOauthConfig().CLAUDE_AI_ORIGIN
+  // Replace 'mcprs' prefix with 'mcpsrv' if present
+  const serverId = config.id.startsWith('mcprs')
+    ? 'mcpsrv' + config.id.slice(5)
+    : config.id
+  const productSurface = encodeURIComponent(
+    process.env.CLAUDE_CODE_ENTRYPOINT || 'cli',
+  )
+  return `${claudeAiBaseUrl}/api/organizations/${orgUuid}/mcp/start-auth/${serverId}?product_surface=${productSurface}`
+}

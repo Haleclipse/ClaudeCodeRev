@@ -54,6 +54,7 @@ import {
   isEligibleBridgeMessage,
   extractTitleText,
   BoundedUUIDSet,
+  type ServerControlRequestHandlers,
 } from './bridgeMessaging.js'
 import { logBridgeSkip } from './debugUtils.js'
 import { FlushGate } from './flushGate.js'
@@ -159,7 +160,17 @@ export type EnvLessBridgeParams = {
   onReadFile?: (
     path: string,
     maxBytes?: number,
-  ) => Promise<{ contents: string; absPath: string; truncated?: boolean }>
+    encoding?: 'utf-8' | 'base64',
+  ) => Promise<{
+    contents: string
+    absPath: string
+    truncated?: boolean
+    encoding?: 'base64'
+  }>
+  onMcpAuthenticate?: ServerControlRequestHandlers['onMcpAuthenticate']
+  onMcpOauthCallbackUrl?: ServerControlRequestHandlers['onMcpOauthCallbackUrl']
+  onMcpReconnect?: ServerControlRequestHandlers['onMcpReconnect']
+  onMcpStatus?: ServerControlRequestHandlers['onMcpStatus']
   onStateChange?: (state: BridgeState, detail?: string) => void
   /**
    * When true, skip opening the SSE read stream — only the CCRClient write
@@ -223,6 +234,10 @@ export async function initEnvLessBridgeCore(
     onSetColor,
     onFileSuggestions,
     onReadFile,
+    onMcpAuthenticate,
+    onMcpOauthCallbackUrl,
+    onMcpReconnect,
+    onMcpStatus,
     onStateChange,
     outboundOnly,
     tags,
@@ -661,6 +676,10 @@ export async function initEnvLessBridgeCore(
             onSetColor,
             onFileSuggestions,
             onReadFile,
+            onMcpAuthenticate,
+            onMcpOauthCallbackUrl,
+            onMcpReconnect,
+            onMcpStatus,
             outboundOnly,
           }),
       )

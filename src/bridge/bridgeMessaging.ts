@@ -12,7 +12,10 @@
 
 import { randomUUID } from 'crypto'
 import { SYNTHETIC_MODEL } from '../constants/messages.js'
-import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
+import type {
+  McpServerStatus,
+  SDKMessage,
+} from '../entrypoints/agentSdkTypes.js'
 import type {
   SDKControlRequest,
   SDKControlResponse,
@@ -237,7 +240,31 @@ export type ServerControlRequestHandlers = {
   onReadFile?: (
     path: string,
     maxBytes?: number,
-  ) => Promise<{ contents: string; absPath: string; truncated?: boolean }>
+    encoding?: 'utf-8' | 'base64',
+  ) => Promise<{
+    contents: string
+    absPath: string
+    truncated?: boolean
+    encoding?: 'base64'
+  }>
+  onMcpStatus?: () => McpServerStatus[]
+  /** Starts authentication of a server; see mcp_authenticate. */
+  onMcpAuthenticate?: (
+    serverName: string,
+    redirectUri?: string,
+  ) => Promise<{
+    authUrl?: string
+    requiresUserAction: boolean
+    callbackExpected: boolean
+    redirectScheme?: string
+    state?: string
+    callbackPort?: number
+  }>
+  onMcpOauthCallbackUrl?: (
+    serverName: string,
+    callbackUrl: string,
+  ) => Promise<void>
+  onMcpReconnect?: (serverName: string) => Promise<void>
 }
 
 const OUTBOUND_ONLY_ERROR =
@@ -268,6 +295,10 @@ export function handleServerControlRequest(
     onSetColor,
     onFileSuggestions,
     onReadFile,
+    onMcpAuthenticate,
+    onMcpOauthCallbackUrl,
+    onMcpReconnect,
+    onMcpStatus,
   } = handlers
   if (!transport) {
     logForDebugging(
@@ -489,6 +520,7 @@ export function handleServerControlRequest(
       void onReadFile(
         request.request.path as string,
         request.request.max_bytes as number | undefined,
+        request.request.encoding as 'utf-8' | 'base64' | undefined,
       )
         .then((file): SDKControlResponse => ({
           type: 'control_response',
@@ -511,6 +543,77 @@ export function handleServerControlRequest(
           void transport.write(event)
           logForDebugging(
             `[bridge:repl] Sent control_response for read_file request_id=${request.request_id} result=${result.response.subtype}`,
+          )
+        })
+      return
+    }
+
+    case 'mcp_status':
+      response = {
+        type: 'control_response',
+        response: {
+          subtype: 'success',
+          request_id: request.request_id,
+          response: { mcpServers: onMcpStatus?.() ?? [] },
+        },
+      }
+      break
+
+    case 'mcp_authenticate':
+    case 'mcp_oauth_callback_url':
+    case 'mcp_reconnect': {
+      const mcpRequest = request.request
+      const { subtype, serverName } = mcpRequest as {
+        subtype: string
+        serverName: string
+      }
+      const run =
+        mcpRequest.subtype === 'mcp_authenticate'
+          ? onMcpAuthenticate &&
+            ((name: string) =>
+              onMcpAuthenticate(
+                name,
+                mcpRequest.redirectUri as string | undefined,
+              ))
+          : mcpRequest.subtype === 'mcp_oauth_callback_url'
+            ? onMcpOauthCallbackUrl &&
+              ((name: string) =>
+                onMcpOauthCallbackUrl(name, mcpRequest.callbackUrl as string))
+            : onMcpReconnect
+      if (!run) {
+        response = {
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error: `${subtype} is not supported in this context (callback not registered)`,
+          },
+        }
+        break
+      }
+      // These run asynchronously; the response is written once they settle.
+      void run(serverName)
+        .then((result): SDKControlResponse => ({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: request.request_id,
+            response: result ?? {},
+          },
+        }))
+        .catch((error): SDKControlResponse => ({
+          type: 'control_response',
+          response: {
+            subtype: 'error',
+            request_id: request.request_id,
+            error: errorMessage(error),
+          },
+        }))
+        .then(result => {
+          const event = { ...result, session_id: sessionId }
+          void transport.write(event)
+          logForDebugging(
+            `[bridge:repl] Sent control_response for ${subtype} request_id=${request.request_id} result=${result.response.subtype}`,
           )
         })
       return

@@ -2,6 +2,7 @@ import React, {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useMemo,
 } from 'react'
 import type { Command } from '../../commands.js'
@@ -26,6 +27,16 @@ interface MCPConnectionContextValue {
 const MCPConnectionContext = createContext<MCPConnectionContextValue | null>(
   null,
 )
+
+// The mounted manager's reconnectMcpServer, for the Remote Control handlers,
+// which are not under this context
+let registeredReconnect:
+  | MCPConnectionContextValue['reconnectMcpServer']
+  | null = null
+
+export function getMcpReconnect() {
+  return registeredReconnect
+}
 
 export function useMcpReconnect() {
   const context = useContext(MCPConnectionContext)
@@ -65,6 +76,12 @@ export function MCPConnectionManager({
     () => ({ reconnectMcpServer, toggleMcpServer }),
     [reconnectMcpServer, toggleMcpServer],
   )
+  useEffect(() => {
+    registeredReconnect = reconnectMcpServer
+    return () => {
+      registeredReconnect = null
+    }
+  }, [reconnectMcpServer])
 
   return (
     <MCPConnectionContext.Provider value={value}>

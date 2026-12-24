@@ -18,8 +18,12 @@ import type { BridgeState, ReplBridgeHandle } from '../bridge/replBridge.js'
 import { setReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import type { Command } from '../commands.js'
 import {
+  findCommand,
+  getBridgeLocalCommand,
+  getCommandName,
   getSlashCommandToolSkills,
   isBridgeExecutableCommand,
+  isBridgeSafeCommand,
 } from '../commands.js'
 import { getRemoteSessionUrl } from '../constants/product.js'
 import { useNotifications } from '../context/notifications.js'
@@ -29,7 +33,20 @@ import type {
 } from '../entrypoints/agentSdkTypes.js'
 import type { SDKControlResponse } from '../entrypoints/sdk/controlTypes.js'
 import { Text } from '../ink.js'
+import { readJobState, writeJobState } from '../jobs/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
+import {
+  getOAuthCallbackSubmitter,
+  getPendingOAuthFlow,
+  performMCPOAuthFlow,
+  registerPendingOAuthFlow,
+} from '../services/mcp/auth.js'
+import { getClaudeAIConnectorAuthUrl } from '../services/mcp/claudeai.js'
+import { getMcpReconnect } from '../services/mcp/MCPConnectionManager.js'
 import {
   useAppState,
   useAppStateStore,
@@ -43,9 +60,11 @@ import {
   type AgentColorName,
 } from '../tools/AgentTool/agentColorManager.js'
 import type { Message } from '../types/message.js'
+import { isBgSession } from '../utils/concurrentSessions.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
+import { logError } from '../utils/log.js'
 import { enqueue } from '../utils/messageQueueManager.js'
 import { buildSystemInitMessage } from '../utils/messages/systemInit.js'
 import {
@@ -64,6 +83,7 @@ import {
   getTranscriptPath,
   saveAgentColor,
 } from '../utils/sessionStorage.js'
+import { parseSlashCommand } from '../utils/slashCommandParsing.js'
 import { getLeaderToolUseConfirmQueue } from '../utils/swarm/leaderPermissionBridge.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -87,6 +107,27 @@ export const BRIDGE_FAILURE_DISMISS_MS = 10_000
 const MAX_CONSECUTIVE_INIT_FAILURES = 3
 
 /**
+ * The immediate command that a Remote Control message invokes, or null. It is
+ * run through the command itself when that is a bridge-safe 'local' command,
+ * otherwise through its bridge stand-in.
+ */
+function parseImmediateBridgeCommand(
+  content: string,
+  commands: readonly Command[],
+): { target: Command; args: string; displayName: string } | null {
+  const parsed = parseSlashCommand(content)
+  if (!parsed) return null
+  const command = findCommand(parsed.commandName, commands as Command[])
+  if (!command?.immediate) return null
+  const target =
+    command.type === 'local' && isBridgeSafeCommand(command)
+      ? command
+      : getBridgeLocalCommand(command)
+  if (!target || target.type !== 'local') return null
+  return { target, args: parsed.args, displayName: getCommandName(command) }
+}
+
+/**
  * Hook that initializes an always-on bridge connection in the background
  * and writes new user/assistant messages to the bridge session.
  *
@@ -103,6 +144,11 @@ export function useReplBridge(
   abortControllerRef: React.RefObject<AbortController | null>,
   commands: readonly Command[],
   mainLoopModel: string,
+  runImmediateCommand?: (
+    command: Command,
+    args: string,
+    commandName: string,
+  ) => void,
 ): { sendBridgeResult: () => void } {
   const handleRef = useRef<ReplBridgeHandle | null>(null)
   const teardownPromiseRef = useRef<Promise<void> | undefined>(undefined)
@@ -120,6 +166,24 @@ export function useReplBridge(
   const setAppState = useSetAppState()
   const commandsRef = useRef(commands)
   commandsRef.current = commands
+  const runImmediateCommandRef = useRef(runImmediateCommand)
+  runImmediateCommandRef.current = runImmediateCommand
+  // Runs a message that invokes an immediate command and returns true; such a
+  // message is not queued.
+  const runIfImmediateCommand = (content: string): boolean => {
+    const run = runImmediateCommandRef.current
+    if (!run) return false
+    const invocation = parseImmediateBridgeCommand(content, commandsRef.current)
+    if (!invocation) return false
+    logEvent('tengu_immediate_command_executed', {
+      commandName:
+        invocation.displayName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      fromKeybinding: false,
+      bridgeOrigin: true,
+    })
+    run(invocation.target, invocation.args, invocation.displayName)
+    return true
+  }
   const mainLoopModelRef = useRef(mainLoopModel)
   mainLoopModelRef.current = mainLoopModel
   const messagesRef = useRef(messages)
@@ -474,7 +538,8 @@ export function useReplBridge(
           tags: outboundOnly ? ['ccr-mirror'] : undefined,
           getToolPermissionContext: () =>
             store.getState().toolPermissionContext,
-          onInboundMessage: msg => handleInboundMessage(msg, undefined),
+          onInboundMessage: msg =>
+            handleInboundMessage(msg, runIfImmediateCommand, undefined),
           onPermissionResponse: handlePermissionResponse,
           onInterrupt() {
             // A remote interrupt also cancels any pending /loop wakeup.
@@ -500,6 +565,161 @@ export function useReplBridge(
           },
           onSetPermissionMode: mode =>
             handleSetPermissionMode(mode, store, setAppState),
+          onMcpStatus() {
+            return store.getState().mcp.clients.map(client => {
+              let config
+              if (
+                client.config.type === 'sse' ||
+                client.config.type === 'http'
+              ) {
+                config = { type: client.config.type, url: client.config.url }
+              } else if (client.config.type === 'claudeai-proxy') {
+                config = {
+                  type: 'claudeai-proxy' as const,
+                  url: client.config.url,
+                  id: client.config.id,
+                }
+              } else if (
+                client.config.type === 'stdio' ||
+                client.config.type === undefined
+              ) {
+                config = {
+                  type: 'stdio' as const,
+                  command: client.config.command,
+                  args: client.config.args,
+                }
+              }
+              return {
+                name: client.name,
+                status: client.type,
+                config,
+                scope: client.config.scope,
+                serverInfo:
+                  client.type === 'connected' ? client.serverInfo : undefined,
+                error: client.type === 'failed' ? client.error : undefined,
+              }
+            })
+          },
+          async onMcpAuthenticate(serverName, redirectUri) {
+            const config = store
+              .getState()
+              .mcp.clients.find(client => client.name === serverName)?.config
+            if (!config) {
+              throw new Error(`MCP server "${serverName}" not found`)
+            }
+            if (config.type === 'claudeai-proxy') {
+              const authUrl = getClaudeAIConnectorAuthUrl(config)
+              if (!authUrl) {
+                throw new Error(
+                  'Unable to build claude.ai connector auth URL (missing org or server id)',
+                )
+              }
+              logEvent('tengu_claudeai_mcp_auth_started', {})
+              return {
+                authUrl,
+                requiresUserAction: true,
+                callbackExpected: false,
+              }
+            }
+            if (config.type !== 'sse' && config.type !== 'http') {
+              throw new Error(
+                `Server type "${config.type}" does not support OAuth authentication`,
+              )
+            }
+
+            // Resolves with the authorization URL and what the callback needs,
+            // or null when the flow completes without one
+            const startFlow = (flowRedirectUri?: string) => {
+              let resolveAuthUrl!: (url: string) => void
+              const authUrlPromise = new Promise<string>(resolve => {
+                resolveAuthUrl = resolve
+              })
+              let callbackPort: number | undefined
+              let state: string | undefined
+              const flow = performMCPOAuthFlow(
+                serverName,
+                config,
+                url => resolveAuthUrl(url),
+                undefined,
+                {
+                  skipBrowserOpen: true,
+                  redirectUri: flowRedirectUri,
+                  onWaitingForCallback: (_submit, port, flowState) => {
+                    callbackPort = port
+                    state = flowState
+                  },
+                },
+              )
+              registerPendingOAuthFlow(serverName, flow)
+              return Promise.race([
+                authUrlPromise.then(authUrl => ({
+                  authUrl,
+                  callbackPort,
+                  state,
+                })),
+                flow.then(() => null),
+              ])
+            }
+
+            let started = null
+            let redirectScheme = 'localhost'
+            if (redirectUri) {
+              try {
+                started = await startFlow(redirectUri)
+                redirectScheme = 'custom'
+              } catch (error) {
+                logForDebugging(
+                  `[bridge:mcp] AS rejected custom redirectUri for ${serverName}; falling back to localhost: ${errorMessage(error)}`,
+                )
+              }
+            }
+            if (redirectScheme === 'localhost') started = await startFlow()
+
+            if (!started) {
+              return { requiresUserAction: false, callbackExpected: false }
+            }
+            return {
+              authUrl: started.authUrl,
+              requiresUserAction: true,
+              callbackExpected: true,
+              redirectScheme,
+              state: started.state,
+              ...(redirectScheme === 'localhost' && {
+                callbackPort: started.callbackPort,
+              }),
+            }
+          },
+          async onMcpOauthCallbackUrl(serverName, callbackUrl) {
+            const submit = getOAuthCallbackSubmitter(serverName)
+            if (!submit) {
+              throw new Error(
+                `No OAuth flow in progress for "${serverName}" — call mcp_authenticate first`,
+              )
+            }
+            if (!submit(callbackUrl)) {
+              throw new Error(
+                'Invalid callback URL — no authorization code. The flow is still open; retry with the full redirect URL.',
+              )
+            }
+            const flow = getPendingOAuthFlow(serverName)
+            if (flow) await flow
+          },
+          async onMcpReconnect(serverName) {
+            const reconnect = getMcpReconnect()
+            if (!reconnect) {
+              throw new Error(
+                'MCP connection manager not ready — try again in a moment',
+              )
+            }
+            const result = await reconnect(serverName)
+            if (result.client.type !== 'connected') {
+              throw new Error(
+                result.client.type === 'failed'
+                  ? (result.client.error ?? 'Connection failed')
+                  : `Server status: ${result.client.type}`,
+              )
+            }
+          },
           onSetColor(color) {
             const isDefault = color === 'default'
             if (!isDefault && !AGENT_COLORS.includes(color as AgentColorName)) {
@@ -573,6 +793,7 @@ export function useReplBridge(
         // Skip initial messages in the forwarding effect — they were
         // already loaded as session events during creation.
         lastWrittenIndexRef.current = initialMessageCount
+        if (isBgSession()) void saveBridgeSessionId(handle.bridgeSessionId)
 
         if (outboundOnly) {
           setAppState(prev => {
@@ -619,15 +840,28 @@ export function useReplBridge(
             () => false,
           )
           if (cancelled) return
-          setMessages(prev => [
-            ...prev,
-            createBridgeStatusMessage(
-              url,
-              upgradeNudge
-                ? 'Please upgrade to the latest version of the Claude mobile app to see your Remote Control sessions.'
-                : undefined,
-            ),
-          ])
+          setMessages(prev => {
+            // One status message per session URL
+            if (
+              prev.some(
+                m =>
+                  m.type === 'system' &&
+                  m.subtype === 'bridge_status' &&
+                  m.url === url,
+              )
+            ) {
+              return prev
+            }
+            return [
+              ...prev,
+              createBridgeStatusMessage(
+                url,
+                upgradeNudge
+                  ? 'Please upgrade to the latest version of the Claude mobile app to see your Remote Control sessions.'
+                  : undefined,
+              ),
+            ]
+          })
 
           logForDebugging(
             `[bridge:repl] Hook initialized, session=${handle.bridgeSessionId}`,
@@ -766,6 +1000,7 @@ export function useReplBridge(
 // later, which is fine (web messages aren't rapid-fire).
 async function handleInboundMessage(
   msg: SDKMessage,
+  runIfImmediateCommand: (content: string) => boolean,
   // Not read
   _peerFrom: string | undefined,
 ): Promise<void> {
@@ -774,6 +1009,16 @@ async function handleInboundMessage(
     if (!fields) return
 
     const { uuid } = fields
+
+    if (
+      typeof fields.content === 'string' &&
+      runIfImmediateCommand(fields.content)
+    ) {
+      logForDebugging(
+        `[bridge:repl] Ran immediate command without enqueue: ${fields.content.slice(0, 80)}${uuid ? ` uuid=${uuid}` : ''}`,
+      )
+      return
+    }
 
     // Dynamic import keeps the bridge code out of non-BRIDGE_MODE builds.
     const { resolveAndPrepend } = await import(
@@ -956,5 +1201,24 @@ function createBridgePermissionCallbacks(
         pendingPermissionHandlers.delete(requestId)
       }
     },
+  }
+}
+
+// Writes the bridge session id into this background job's state. The stored
+// sequence number goes with the previous id, so it is cleared.
+async function saveBridgeSessionId(bridgeSessionId: string): Promise<void> {
+  const jobDir = process.env.CLAUDE_JOB_DIR
+  if (!jobDir) return
+  try {
+    const job = await readJobState(jobDir)
+    if (!job || job.bridgeSessionId === bridgeSessionId) return
+    await writeJobState(jobDir, {
+      ...job,
+      bridgeSessionId,
+      bridgeSessionSeq: undefined,
+      updatedAt: new Date().toISOString(),
+    })
+  } catch (error) {
+    logError(error)
   }
 }
