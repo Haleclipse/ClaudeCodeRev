@@ -225,6 +225,7 @@ async function executeForkedSkill(
     ...getTeamTipAnalytics(command.source, commandName),
     attribution_shown:
       getTeamArtifactAuthor(command.source, commandName) !== null,
+    skill_content_chars: command.contentLength,
     ...(process.env.USER_TYPE === 'ant' && {
       skill_name:
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -811,6 +812,9 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       ...getTeamTipAnalytics(commandSource, commandName),
       attribution_shown:
         getTeamArtifactAuthor(commandSource, commandName) !== null,
+      ...(command?.type === 'prompt' && {
+        skill_content_chars: command.contentLength,
+      }),
       ...(process.env.USER_TYPE === 'ant' && {
         skill_name:
           commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
