@@ -1151,7 +1151,7 @@ type ArrowBurst = { count: number; direction: 'up' | 'down' }
 
 // Some terminals report wheel scrolling as arrow key presses. On the stdin
 // emitter's 'arrow-burst' event: log the first one, and point at
-// /terminal-setup shortly after.
+// PgUp/PgDn shortly after.
 function useScrollArrowsHint(
   addNotification: ReturnType<typeof useNotifications>['addNotification'],
 ): void {
@@ -1182,7 +1182,7 @@ function showScrollArrowsHint(
   return addNotification({
     key: 'scroll-as-arrows',
     priority: 'immediate',
-    text: 'Scroll wheel is sending arrow keys · run /terminal-setup to fix',
+    text: 'Scroll wheel is sending arrow keys · use PgUp/PgDn to scroll',
     color: 'warning',
     timeoutMs: 12000,
   })

@@ -203,7 +203,7 @@ export default class App extends PureComponent<Props, State> {
   // ssh reconnect, laptop wake) and trigger terminal mode re-assert.
   // Initialized to now so startup doesn't false-trigger.
   lastStdinTime = Date.now()
-  arrowWindow: number[] = []
+  arrowWindow: { t: number; n: number }[] = []
   arrowWindowDir = ''
 
   // Determines if TTY is supported on the provided stdin
@@ -632,6 +632,8 @@ function processKeysInBatch(
     updateLastInteractionTime()
   }
 
+  detectArrowBurst(app, items)
+
   for (const item of items) {
     // Terminal responses (DECRPM, DA1, OSC replies, etc.) are not user
     // input — route them to the querier to resolve pending promises.
@@ -861,4 +863,52 @@ export function handleMouseEvent(app: App, m: ParsedMouse): void {
     }
   }
   app.props.onSelectionChange()
+}
+
+const ARROW_BURST_WINDOW_MS = 100
+const ARROW_BURST_THRESHOLD = 8
+
+// Emits 'arrow-burst' when at least ARROW_BURST_THRESHOLD unmodified up (or
+// down) keys arrive within ARROW_BURST_WINDOW_MS. A batch containing any
+// other input, or a change of direction, starts the window over.
+function detectArrowBurst(app: App, items: ParsedInput[]): void {
+  const first = items[0]
+  if (
+    first?.kind !== 'key' ||
+    (first.name !== 'up' && first.name !== 'down') ||
+    first.ctrl ||
+    first.meta ||
+    first.shift ||
+    first.isPasted ||
+    !items.every(
+      item =>
+        item.kind === 'key' &&
+        item.name === first.name &&
+        !item.ctrl &&
+        !item.meta &&
+        !item.shift,
+    )
+  ) {
+    app.arrowWindow.length = 0
+    return
+  }
+  if (app.arrowWindowDir !== first.name) {
+    app.arrowWindow.length = 0
+    app.arrowWindowDir = first.name
+  }
+  const now = performance.now()
+  const samples = app.arrowWindow
+  samples.push({ t: now, n: items.length })
+  while (samples.length > 0 && now - samples[0]!.t > ARROW_BURST_WINDOW_MS) {
+    samples.shift()
+  }
+  let total = 0
+  for (const sample of samples) total += sample.n
+  if (total >= ARROW_BURST_THRESHOLD) {
+    app.internal_eventEmitter.emit('arrow-burst', {
+      direction: first.name,
+      count: total,
+    })
+    samples.length = 0
+  }
 }
