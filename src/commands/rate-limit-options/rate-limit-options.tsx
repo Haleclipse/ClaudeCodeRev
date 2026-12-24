@@ -79,7 +79,8 @@ function RateLimitOptionsMenu({
       []
     const serverDriven = upgradePaths !== undefined
 
-    if (extraUsage.isEnabled()) {
+    const extraUsageEnabled = extraUsage.isEnabled()
+    if (extraUsageEnabled) {
       const hasBillingAccess = hasClaudeAiBillingAccess()
       const needsToRequestFromAdmin = isTeamOrEnterprise && !hasBillingAccess
       let showExtraUsage: boolean

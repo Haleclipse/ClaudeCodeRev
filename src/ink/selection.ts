@@ -713,8 +713,8 @@ function extractRowText(
   const noSelect = screen.noSelect
   const rowOff = row * screen.width
   const sw = screen.softWrap[row]!
-  const contentEnd =
-    (row + 1 < screen.height ? screen.softWrap[row + 1]! : 0) >>> 16
+  const nextSoftWrap = row + 1 < screen.height ? screen.softWrap[row + 1]! : 0
+  const contentEnd = nextSoftWrap >>> 16
   const lastCol = contentEnd > 0 ? Math.min(colEnd, contentEnd - 1) : colEnd
   const firstCol = sw !== 0 ? Math.max(colStart, sw & 0xffff) : colStart
   let line = ''

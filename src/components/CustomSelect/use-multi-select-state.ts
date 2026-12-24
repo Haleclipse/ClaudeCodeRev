@@ -247,7 +247,7 @@ export function useMultiSelectState<T>({
     [options, updateSelectedValues],
   )
 
-  return {
+  const state: MultiSelectState<T> = {
     ...navigation,
     selectedValues,
     inputValues,
@@ -420,4 +420,5 @@ export function useMultiSelectState<T>({
       }
     },
   }
+  return state
 }

@@ -11,9 +11,8 @@ export function getPillLabel(tasks: BackgroundTaskState[]): string | null {
   const first = tasks[0]
   if (!first) return null
   const n = tasks.length
-  const allSameType = tasks.every(t => t.type === first.type)
 
-  if (allSameType) {
+  if (tasks.every(t => t.type === first.type)) {
     switch (first.type) {
       case 'local_bash': {
         const monitors = count(

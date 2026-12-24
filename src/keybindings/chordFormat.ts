@@ -99,8 +99,9 @@ export function formatChords(chords: Chord[], format: ChordFormat = {}): string 
     : undefined
   if (!singles) return chords.map(chord).join('/')
   const shared = sharedModifierKeystroke(singles, opts)
+  const allArrows = singles.every(ks => ARROW_KEYS.has(ks.key))
   const sep =
-    singles.every(ks => ARROW_KEYS.has(ks.key)) &&
+    allArrows &&
     (!!shared || singles.every(ks => effectiveModifiers(ks, opts).length === 0))
       ? opts.arrowSep
       : '/'
@@ -208,7 +209,8 @@ function sharedModifierKeystroke(
   opts: ChordFormatOptions,
 ): ParsedKeystroke | undefined {
   const [first, ...rest] = keystrokes
-  if (!effectiveModifiers(first!, opts).length) return
+  const modifiers = effectiveModifiers(first!, opts)
+  if (!modifiers.length) return
   return rest.every(ks => sameModifiers(first!, ks, opts)) ? first : undefined
 }
 
