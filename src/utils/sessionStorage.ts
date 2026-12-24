@@ -108,7 +108,12 @@ import {
   writeJsonlEntries,
 } from './sessionStoragePortable.js'
 import { createSignal } from './signal.js'
-import { jsonParse, jsonStringify } from './slowOperations.js'
+import {
+  jsonlJoin,
+  jsonlLine,
+  jsonParse,
+  jsonStringify,
+} from './slowOperations.js'
 import type { ContentReplacementRecord } from './toolResultStorage.js'
 import { validateUuid } from './uuid.js'
 
@@ -903,7 +908,7 @@ class Project {
 
         for (let i = 0; i < batch.length; i++) {
           const { entry } = batch[i]!
-          const line = jsonStringify(entry) + '\n'
+          const line = jsonlLine(entry)
 
           if (content.length + line.length >= this.MAX_CHUNK_BYTES) {
             // Flush chunk and resolve its entries before starting a new one
@@ -1016,10 +1021,16 @@ class Project {
 
     const tail = await readFileTailAsync(sessionFile)
     const plan = this.planReAppendSessionMetadata(tail, skipTitleRefresh)
-    if (!plan) return
-    for (const entry of plan.entries) {
-      await appendEntryToFileAsync(plan.sessionFile, entry)
+    if (!plan || plan.entries.length === 0) return
+    // All entries in one append, mirrored as one batch
+    const content = jsonlJoin(plan.entries)
+    try {
+      await fsAppendFile(plan.sessionFile, content, { mode: 0o600 })
+    } catch {
+      await mkdir(dirname(plan.sessionFile), { recursive: true, mode: 0o700 })
+      await fsAppendFile(plan.sessionFile, content, { mode: 0o600 })
     }
+    this.fireMirror(plan.sessionFile, plan.entries)
   }
 
   /**
@@ -1293,8 +1304,8 @@ class Project {
    * buffered entries. Called on the first user/assistant message.
    */
   private async materializeSessionFile(): Promise<void> {
-    // Guard here too — reAppendSessionMetadataAsync writes via appendEntryToFileAsync
-    // (not appendEntry) so it would bypass the per-entry persistence check
+    // Guard here too — reAppendSessionMetadataAsync appends to the file itself
+    // (not via appendEntry) so it would bypass the per-entry persistence check
     // and create a metadata-only file despite --no-session-persistence.
     if (this.shouldSkipPersistence()) return
     this.ensureCurrentSessionFile()
@@ -3111,23 +3122,6 @@ function readFileTailSync(fullPath: string): string {
   }
 }
 /* eslint-enable custom-rules/no-sync-fs */
-
-/**
- * Async counterpart of appendEntryToFile.
- */
-async function appendEntryToFileAsync(
-  fullPath: string,
-  entry: Record<string, unknown>,
-): Promise<void> {
-  const line = jsonStringify(entry) + '\n'
-  try {
-    await fsAppendFile(fullPath, line, { mode: 0o600 })
-  } catch {
-    await mkdir(dirname(fullPath), { recursive: true, mode: 0o700 })
-    await fsAppendFile(fullPath, line, { mode: 0o600 })
-  }
-  getProject().fireMirror(fullPath, [entry])
-}
 
 /**
  * Async counterpart of readFileTailSync.

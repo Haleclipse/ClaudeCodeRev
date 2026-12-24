@@ -193,6 +193,21 @@ export function jsonStringify(
   )
 }
 
+/** One JSONL line. Not timed: the transcript write queue calls it per entry. */
+export function jsonlLine(value: unknown): string {
+  return JSON.stringify(value) + '\n'
+}
+
+/** The JSONL text for a batch of values, timed as one operation. */
+export function jsonlJoin(values: readonly unknown[]): string {
+  using _ = slowLogging`jsonlJoin(${values.length})`
+  let text = ''
+  for (let i = 0; i < values.length; i++) {
+    text += JSON.stringify(values[i]) + '\n'
+  }
+  return text
+}
+
 /**
  * Wrapped JSON.parse with slow operation logging.
  * Use this instead of JSON.parse directly to detect performance issues.
