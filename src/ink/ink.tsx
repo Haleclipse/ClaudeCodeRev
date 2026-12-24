@@ -33,7 +33,11 @@ import { FocusManager } from './focus.js'
 import { emptyFrame, type Frame, type FrameEvent } from './frame.js'
 import { dispatchClick, dispatchHover } from './hit-test.js'
 import instances from './instances.js'
-import { LogUpdate } from './log-update.js'
+import {
+  countDomNodes,
+  countFiberNodes,
+  LogUpdate,
+} from './log-update.js'
 import { nodeCache } from './node-cache.js'
 import { optimize } from './optimizer.js'
 import Output from './output.js'
@@ -1027,6 +1031,10 @@ export default class Ink {
         yogaMeasured: yc.measured,
         yogaCacheHits: yc.cacheHits,
         yogaLive: yc.live,
+        ...(process.env.CLAUDE_CODE_FRAME_TIMING_LOG && {
+          domLive: countDomNodes(this.rootNode),
+          fiberLive: countFiberNodes(this.container.current),
+        }),
       },
       flickers,
     })
