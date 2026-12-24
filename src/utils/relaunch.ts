@@ -64,7 +64,11 @@ export async function relaunchSession(
   claimShutdown()
   cleanupTerminalModes()
   await Promise.all([
-    flushSessionStorage().catch(() => {}),
+    withTimeout(
+      flushSessionStorage(),
+      30000,
+      'flush timeout (relaunch)',
+    ).catch(() => {}),
     withTimeout(runCleanupFunctions(), 2000, 'cleanup timeout').catch(
       () => {},
     ),
