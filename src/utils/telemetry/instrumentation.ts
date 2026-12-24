@@ -54,6 +54,7 @@ import { getHasFormattedOutput, logForDebugging } from '../debug.js'
 import { isEnvTruthy, parseIntEnv } from '../envUtils.js'
 import { errorMessage } from '../errors.js'
 import { getMTLSConfig } from '../mtls.js'
+import { isTelemetryDisabled } from '../privacyLevel.js'
 import { getProxyUrl, shouldBypassProxy } from '../proxy.js'
 import { getSettings_DEPRECATED } from '../settings/settings.js'
 import { jsonStringify } from '../slowOperations.js'
@@ -335,6 +336,7 @@ function getBigQueryExportingReader() {
 }
 
 function isBigQueryMetricsEnabled() {
+  if (isTelemetryDisabled()) return false
   // BigQuery metrics are enabled for:
   // 1. API customers (excluding Claude.ai subscribers and Bedrock/Vertex)
   // 2. Claude for Enterprise (C4E) users
