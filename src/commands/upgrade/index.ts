@@ -1,6 +1,7 @@
 import type { Command } from '../../commands.js'
 import { getSubscriptionType } from '../../utils/auth.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import { isMaxUpsellHidden } from '../../utils/planUpsell.js'
 
 const upgrade = {
   type: 'local-jsx',
@@ -8,6 +9,7 @@ const upgrade = {
   description: 'Upgrade to Max for higher rate limits and more Opus',
   availability: ['claude-ai'],
   isEnabled: () =>
+    !isMaxUpsellHidden() &&
     !isEnvTruthy(process.env.DISABLE_UPGRADE_COMMAND) &&
     getSubscriptionType() !== 'enterprise',
   load: () => import('./upgrade.js'),

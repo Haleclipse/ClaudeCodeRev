@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { getOauthProfileFromApiKey } from 'src/services/oauth/getOauthProfile.js'
 import { isClaudeAISubscriber } from 'src/utils/auth.js'
+import { isMaxUpsellHidden, isProUpsellHidden } from 'src/utils/planUpsell.js'
 import { Text } from '../../ink.js'
 import { logEvent } from '../../services/analytics/index.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
@@ -55,11 +56,11 @@ async function getExistingClaudeSubscription(): Promise<'Max' | 'Pro' | null> {
     return null
   }
 
-  if (profile.account.has_claude_max) {
+  if (profile.account.has_claude_max && !isMaxUpsellHidden()) {
     return 'Max'
   }
 
-  if (profile.account.has_claude_pro) {
+  if (profile.account.has_claude_pro && !isProUpsellHidden()) {
     return 'Pro'
   }
 

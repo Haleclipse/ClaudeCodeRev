@@ -11,6 +11,7 @@ import {
 import { hasClaudeAiBillingAccess } from '../utils/billing.js'
 import { type EffortValue, getDisplayedEffortLevel } from '../utils/effort.js'
 import { formatResetTime } from '../utils/format.js'
+import { isMaxUpsellHidden } from '../utils/planUpsell.js'
 import type { ClaudeAILimits } from './claudeAiLimits.js'
 
 const FEEDBACK_CHANNEL_ANT = '#briarpatch-cc'
@@ -348,7 +349,10 @@ function getWarningUpsellText(
     }
 
     // Pro/Max users: prompt to upgrade
-    if (subscriptionType === 'pro' || subscriptionType === 'max') {
+    if (
+      (subscriptionType === 'pro' || subscriptionType === 'max') &&
+      !isMaxUpsellHidden()
+    ) {
       return '/upgrade to keep using Claude Code'
     }
   }

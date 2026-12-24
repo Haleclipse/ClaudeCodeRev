@@ -11,6 +11,7 @@ import {
 } from 'src/utils/auth.js'
 import { hasClaudeAiBillingAccess } from 'src/utils/billing.js'
 import { isEnvTruthy } from 'src/utils/envUtils.js'
+import { isMaxUpsellHidden } from 'src/utils/planUpsell.js'
 import { MessageResponse } from '../MessageResponse.js'
 
 type UpsellParams = {
@@ -112,9 +113,15 @@ export function RateLimitMessage({
     [upgradePaths],
   )
 
+  const teamUpgradeBeacon = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_coral_beacon',
+    false,
+  )
+  const upgradeHidden = isMaxUpsellHidden()
   const teamUpgradeEnabled =
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_coral_beacon', false) &&
+    teamUpgradeBeacon &&
     !isTeamOrEnterprise &&
+    !upgradeHidden &&
     !isEnvTruthy(process.env.DISABLE_UPGRADE_COMMAND)
   const isExtraUsageCommandEnabled = extraUsage.isEnabled()
   const hasBillingAccess = hasClaudeAiBillingAccess()
@@ -124,6 +131,7 @@ export function RateLimitMessage({
   const serverOffersActionableOption =
     upgradePaths !== undefined &&
     ((upgradePaths.includes('upgrade_plan') &&
+      !upgradeHidden &&
       !isEnvTruthy(process.env.DISABLE_UPGRADE_COMMAND) &&
       subscriptionType !== 'enterprise') ||
       (upgradePaths.includes('overage') && isExtraUsageCommandEnabled))
@@ -163,7 +171,7 @@ export function RateLimitMessage({
       shouldAutoOpenRateLimitOptionsMenu: !!shouldAutoOpenRateLimitOptionsMenu,
       isTeamOrEnterprise,
       hasBillingAccess,
-      serverHidesUpgrade,
+      serverHidesUpgrade: serverHidesUpgrade || upgradeHidden,
       serverHidesOverage,
     })
     if (!message) return null
@@ -174,6 +182,7 @@ export function RateLimitMessage({
     isTeamOrEnterprise,
     shouldAutoOpenRateLimitOptionsMenu,
     serverHidesUpgrade,
+    upgradeHidden,
     serverHidesOverage,
     isExtraUsageCommandEnabled,
     hasBillingAccess,
