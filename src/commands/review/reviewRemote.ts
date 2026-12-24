@@ -239,7 +239,7 @@ export type RemoteReviewLaunchResult =
       launched: true
       sessionId: string
       sessionUrl: string
-      taskId: string
+      taskId: string | undefined
       title: string
       blocks: ContentBlockParam[]
     }
@@ -262,6 +262,7 @@ export async function launchRemoteReview(
   scope: ReviewScope,
   context: ToolUseContext,
   billingNote: string,
+  options?: { skipTaskRegistration?: boolean },
 ): Promise<RemoteReviewLaunchResult | null> {
   const failed = (text: string): RemoteReviewLaunchResult => ({
     launched: false,
@@ -417,13 +418,16 @@ export async function launchRemoteReview(
     }
     return null
   }
-  const { taskId } = registerRemoteAgentTask({
-    remoteTaskType: 'ultrareview',
-    session,
-    command,
-    context,
-    isRemoteReview: true,
-  })
+  let taskId: string | undefined
+  if (!options?.skipTaskRegistration) {
+    taskId = registerRemoteAgentTask({
+      remoteTaskType: 'ultrareview',
+      session,
+      command,
+      context,
+      isRemoteReview: true,
+    }).taskId
+  }
   logEvent('tengu_review_remote_launched', {})
   const sessionUrl = getRemoteTaskSessionUrl(session.id)
   // Concise — the tool-output block is visible to the user. The instruction to
@@ -458,7 +462,7 @@ export type UltrareviewLaunchResult =
       status: 'launched'
       sessionId: string
       sessionUrl: string
-      taskId: string
+      taskId: string | undefined
       title: string
       message: string
       billingNote: string
@@ -473,7 +477,11 @@ export type UltrareviewLaunchResult =
  */
 export async function launchUltrareviewFromSdk(
   args: string,
-  options: { confirm: boolean; context: ToolUseContext },
+  options: {
+    confirm: boolean
+    context: ToolUseContext
+    skipTaskRegistration?: boolean
+  },
 ): Promise<UltrareviewLaunchResult> {
   if (!isUltrareviewEnabled()) {
     return { status: 'error', message: 'Ultrareview is currently unavailable.' }
@@ -525,6 +533,7 @@ export async function launchUltrareviewFromSdk(
     resolved.scope,
     options.context,
     gate.billingNote,
+    { skipTaskRegistration: options.skipTaskRegistration },
   )
   if (!result?.launched) {
     return {
