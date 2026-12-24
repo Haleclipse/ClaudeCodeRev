@@ -351,6 +351,20 @@ export const env = {
   detectDeploymentEnvironment,
 }
 
+/**
+ * Returns the host platform for analytics reporting.
+ * If CLAUDE_CODE_HOST_PLATFORM is set to a valid platform value, that overrides
+ * the detected platform. This is useful for container/remote environments where
+ * process.platform reports the container OS but the actual host platform differs.
+ */
+export function getHostPlatformForAnalytics(): Platform {
+  const override = process.env.CLAUDE_CODE_HOST_PLATFORM
+  if (override === 'win32' || override === 'darwin' || override === 'linux') {
+    return override
+  }
+  return env.platform
+}
+
 // Shell names normalizeShellName() reports as they are
 const KNOWN_SHELL_NAMES = new Set([
   'zsh',
@@ -371,20 +385,6 @@ const KNOWN_SHELL_NAMES = new Set([
   'xonsh',
   'ion',
 ])
-
-/**
- * Returns the host platform for analytics reporting.
- * If CLAUDE_CODE_HOST_PLATFORM is set to a valid platform value, that overrides
- * the detected platform. This is useful for container/remote environments where
- * process.platform reports the container OS but the actual host platform differs.
- */
-export function getHostPlatformForAnalytics(): Platform {
-  const override = process.env.CLAUDE_CODE_HOST_PLATFORM
-  if (override === 'win32' || override === 'darwin' || override === 'linux') {
-    return override
-  }
-  return env.platform
-}
 
 /**
  * Shell executable path reduced to its name: no directory, no `.exe`, lower
