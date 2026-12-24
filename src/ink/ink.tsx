@@ -1080,9 +1080,13 @@ export default class Ink {
    * redraws the current content. Also the recovery path when the terminal
    * was cleared externally (macOS Cmd+K) and Ink's diff engine thinks
    * unchanged cells don't need repainting. Scrollback is preserved.
+   * Returns false when there was nothing to redraw: not a TTY, unmounted or
+   * paused.
    */
-  forceRedraw(): void {
-    if (!this.options.stdout.isTTY || this.isUnmounted || this.isPaused) return
+  forceRedraw(): boolean {
+    if (!this.options.stdout.isTTY || this.isUnmounted || this.isPaused) {
+      return false
+    }
     // A terminal size the resize handler hasn't seen yet takes the resize
     // path instead.
     if (
@@ -1090,19 +1094,19 @@ export default class Ink {
       (this.options.stdout.rows || 24) !== this.terminalRows
     ) {
       this.handleResize()
-      return
+      return true
     }
-    this.options.stdout.write(ERASE_SCREEN + CURSOR_HOME)
     if (this.altScreenActive) {
+      this.options.stdout.write(ERASE_SCREEN + CURSOR_HOME)
       this.resetFramesForAltScreen()
     } else {
-      this.repaint()
-      // repaint() resets frontFrame to 0×0. Without this flag the next
-      // frame's blit optimization copies from that empty screen and the
-      // diff sees no content. onRender resets the flag at frame end.
+      // The next frame goes out as a full reset, which clears the screen
+      // and leaves rows already in scrollback alone
+      this.log.forceFullReset()
       this.prevFrameContaminated = true
     }
     this.onRender()
+    return true
   }
 
   /**
