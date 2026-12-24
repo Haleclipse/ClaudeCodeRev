@@ -62,7 +62,7 @@ import type {
   PermissionResult,
 } from '../../utils/permissions/PermissionResult.js'
 import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js'
-import { exec } from '../../utils/Shell.js'
+import { exec, getExecutorShellName } from '../../utils/Shell.js'
 import type { ExecResult } from '../../utils/ShellCommand.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
@@ -707,8 +707,8 @@ export const BashTool = buildTool({
   async description({ description }) {
     return description || 'Run shell command'
   },
-  async prompt() {
-    return getSimplePrompt()
+  async prompt({ model }) {
+    return getSimplePrompt(model)
   },
   isConcurrencySafe(input) {
     return this.isReadOnly?.(input) ?? false
@@ -1136,6 +1136,9 @@ export const BashTool = buildTool({
       stderr_length: 0,
       exit_code: result.code,
       interrupted: wasInterrupted,
+      executor_shell:
+        (await getExecutorShellName()) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      executor_shell_overridden: Boolean(process.env.CLAUDE_CODE_SHELL),
     })
 
     // Log code indexing tool usage

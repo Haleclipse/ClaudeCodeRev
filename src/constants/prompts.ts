@@ -46,6 +46,7 @@ import {
   getScratchpadDir,
 } from '../utils/permissions/filesystem.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
+import { isLeanPromptEnabled } from '../utils/leanPrompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
@@ -137,7 +138,8 @@ export function isThinkingReminderEnabled(model: string): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_loud_sugary_rock', false)
 }
 
-function getCommunicationStyleSection(model: string): string {
+function getCommunicationStyleSection(model: string): string | null {
+  if (isLeanPromptEnabled(model)) return null
   return `# Text output (does not apply to tool calls)
 Assume users can't see most tool calls or thinking — only your text output. Before your first tool call, state in one sentence what you're about to do. While working, give short updates at key moments: when you find something, when you change direction, or when you hit a blocker. Brief is good — silent is not. One sentence per update is almost always enough.
 
@@ -150,6 +152,12 @@ End-of-turn summary: one or two sentences. What changed and what's next. Nothing
 Match responses to the task: a simple question gets a direct answer, not headers and sections.
 
 In code: default to writing no comments. Never write multi-paragraph docstrings or multi-line comment blocks — one short line max. Don't create planning, decision, or analysis documents unless the user asks for them — work from conversation context, not intermediate files.`
+}
+
+// The action_caution section; returns null either way
+function getActionCautionSection(model: string): string | null {
+  if (!isLeanPromptEnabled(model)) return null
+  return null
 }
 
 function getThinkingGuidanceSection(model: string): string | null {
@@ -444,6 +452,22 @@ export function isSimpleSystemPrompt(): boolean {
   )
 }
 
+// The whole static part of the system prompt for lean-prompt models
+function getLeanSystemSection(
+  model: string,
+  outputStyleConfig: OutputStyleConfig | null,
+): string {
+  return `${getSimpleIntroSection(outputStyleConfig)}
+
+# Harness
+ - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.
+ - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
+ - \`<system-reminder>\` tags in messages and tool results are injected by the harness, not the user. Hooks may intercept tool calls; treat hook output as user feedback.
+ - If the conversation grows long, automatic context compaction will be triggered.
+ - Prefer the dedicated file/search tools over shell commands when one fits. Independent tool calls can run in parallel in one response.
+ - Reference code as \`file_path:line_number\` — it's clickable.`
+}
+
 // Whether to add the reproduce-then-verify section: CLAUDE_CODE_VERIFY_PROMPT
 // or the tengu_sparrow_ledger flag
 function isVerifyPromptEnabled(): boolean {
@@ -471,6 +495,9 @@ export async function getSystemPrompt(
       : [`CWD: ${getCwd()}\nDate: ${getSessionStartDate()}`]
   }
 
+  const isLean = isLeanPromptEnabled(model)
+  // Lean prompt sections are cached under their own names
+  const sectionSuffix = isLean ? ':L' : ''
   const cwd = getCwd()
   const [skillToolCommands, outputStyleConfig] = await Promise.all([
     getSkillToolCommands(cwd),
@@ -481,8 +508,11 @@ export async function getSystemPrompt(
   const enabledTools = new Set(tools.map(_ => _.name))
 
   const dynamicSections = [
-    systemPromptSection('anti_verbosity', () =>
+    systemPromptSection(`anti_verbosity${sectionSuffix}`, () =>
       getCommunicationStyleSection(model),
+    ),
+    systemPromptSection(`action_caution${sectionSuffix}`, () =>
+      getActionCautionSection(model),
     ),
     systemPromptSection('thinking_guidance', () =>
       getThinkingGuidanceSection(model),
@@ -495,7 +525,11 @@ export async function getSystemPrompt(
     // without the directory and the model-only env info stay here.
     ...(opts?.excludeDynamicSections
       ? []
-      : [systemPromptSection('memory', () => loadMemoryPrompt())]),
+      : [
+          systemPromptSection(`memory${sectionSuffix}`, () =>
+            loadMemoryPrompt(),
+          ),
+        ]),
     systemPromptSection('ant_model_override', () =>
       getAntModelOverrideSection(),
     ),
@@ -553,15 +587,19 @@ export async function getSystemPrompt(
 
   return [
     // --- Static content (cacheable) ---
-    getSimpleIntroSection(outputStyleConfig),
-    getSimpleSystemSection(),
-    outputStyleConfig === null ||
-    outputStyleConfig.keepCodingInstructions === true
-      ? getSimpleDoingTasksSection()
-      : null,
-    getActionsSection(),
-    getUsingYourToolsSection(enabledTools),
-    getSimpleToneAndStyleSection(),
+    ...(isLean
+      ? [getLeanSystemSection(model, outputStyleConfig)]
+      : [
+          getSimpleIntroSection(outputStyleConfig),
+          getSimpleSystemSection(),
+          outputStyleConfig === null ||
+          outputStyleConfig.keepCodingInstructions === true
+            ? getSimpleDoingTasksSection()
+            : null,
+          getActionsSection(),
+          getUsingYourToolsSection(enabledTools),
+          getSimpleToneAndStyleSection(),
+        ]),
     ...(opts?.excludeDynamicSections ? [buildStaticMemoryPrompt()] : []),
     // === BOUNDARY MARKER - DO NOT MOVE OR REMOVE ===
     ...(shouldUseGlobalCacheScope() ? [SYSTEM_PROMPT_DYNAMIC_BOUNDARY] : []),

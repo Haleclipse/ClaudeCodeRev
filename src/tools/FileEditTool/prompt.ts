@@ -1,19 +1,27 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { isCompactLinePrefixEnabled } from '../../utils/file.js'
+import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 
 function getPreReadInstruction(): string {
   return `\n- You must use your \`${FILE_READ_TOOL_NAME}\` tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.`
 }
 
-export function getEditToolDescription(): string {
-  return getDefaultEditDescription()
+export function getEditToolDescription(model?: string): string {
+  return getDefaultEditDescription(model)
 }
 
-function getDefaultEditDescription(): string {
+function getDefaultEditDescription(model?: string): string {
   const prefixFormat = isCompactLinePrefixEnabled()
     ? 'line number + tab'
     : 'spaces + line number + arrow'
+  if (isLeanPromptEnabled(model)) {
+    return `Performs exact string replacement in a file.
+
+- You must ${FILE_READ_TOOL_NAME} the file in this conversation before editing, or the call will fail.
+- \`old_string\` must match the file exactly, including indentation, and be unique \u2014 the edit fails otherwise. Strip the Read line prefix (${prefixFormat}) before matching.
+- \`replace_all: true\` replaces every occurrence instead.`
+  }
   // Minimal-anchor guidance (tengu_edit_minimalanchor_jrn) replaces the
   // "provide a larger string" uniqueness advice.
   const uniquenessInstruction = getFeatureValue_CACHED_MAY_BE_STALE(

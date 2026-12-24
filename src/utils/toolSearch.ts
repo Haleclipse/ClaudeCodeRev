@@ -348,6 +348,7 @@ async function calculateDeferredToolDescriptionChars(
   tools: Tools,
   getToolPermissionContext: () => Promise<ToolPermissionContext>,
   agents: AgentDefinition[],
+  model: string,
 ): Promise<number> {
   const deferredTools = tools.filter(t => isDeferredTool(t))
   if (deferredTools.length === 0) return 0
@@ -358,6 +359,7 @@ async function calculateDeferredToolDescriptionChars(
         getToolPermissionContext,
         tools,
         agents,
+        model,
       })
       const inputSchema = tool.inputJSONSchema
         ? jsonStringify(tool.inputJSONSchema)
@@ -740,6 +742,7 @@ async function checkAutoThreshold(
       tools,
       getToolPermissionContext,
       agents,
+      model,
     )
   const charThreshold = getAutoToolSearchCharThreshold(model)
   return {

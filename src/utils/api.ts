@@ -47,6 +47,7 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
 import { createUserMessage } from './messages.js'
+import { isLeanPromptEnabled } from './leanPrompt.js'
 import {
   getAPIProvider,
   isFirstPartyAnthropicBaseUrl,
@@ -164,10 +165,12 @@ export async function toolToAPISchema(
   // call — name-only keying returned a stale schema (5.4% → 51% err rate, see
   // PR#25424). MCP tools also set inputJSONSchema but each has a stable schema,
   // so including it preserves their GB-flip cache stability.
+  // Lean-prompt models get their own "L:" entries: their descriptions differ.
   const cacheKey =
-    'inputJSONSchema' in tool && tool.inputJSONSchema
+    (isLeanPromptEnabled(options.model) ? 'L:' : '') +
+    ('inputJSONSchema' in tool && tool.inputJSONSchema
       ? `${tool.name}:${stringifySchemaCached(tool.inputJSONSchema)}`
-      : tool.name
+      : tool.name)
   const cache = getToolSchemaCache()
   let base = cache.get(cacheKey)
   if (!base) {

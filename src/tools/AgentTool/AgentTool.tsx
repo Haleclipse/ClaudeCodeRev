@@ -335,7 +335,13 @@ import type { AgentToolProgress, ShellProgress } from '../../types/tools.js'
 export type Progress = AgentToolProgress | ShellProgress
 
 export const AgentTool = buildTool({
-  async prompt({ agents, tools, getToolPermissionContext, allowedAgentTypes }) {
+  async prompt({
+    agents,
+    tools,
+    getToolPermissionContext,
+    allowedAgentTypes,
+    model,
+  }) {
     const toolPermissionContext = await getToolPermissionContext()
 
     // Get MCP servers that have tools available
@@ -363,7 +369,12 @@ export const AgentTool = buildTool({
     const isCoordinator = feature('COORDINATOR_MODE')
       ? isEnvTruthy(process.env.CLAUDE_CODE_COORDINATOR_MODE)
       : false
-    return await getPrompt(filteredAgents, isCoordinator, allowedAgentTypes)
+    return await getPrompt(
+      filteredAgents,
+      model,
+      isCoordinator,
+      allowedAgentTypes,
+    )
   },
   name: AGENT_TOOL_NAME,
   searchHint: 'delegate work to a subagent',

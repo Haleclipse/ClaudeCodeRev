@@ -93,6 +93,7 @@ import { applyMessageOp } from './utils/messageOps.js'
 import { countToolCalls, SYNTHETIC_MESSAGES } from './utils/messages.js'
 import {
   getMainLoopModel,
+  getRuntimeMainLoopModel,
   parseUserSpecifiedModel,
 } from './utils/model/model.js'
 import { loadAllPluginsCacheOnly } from './utils/plugins/pluginLoader.js'
@@ -378,6 +379,10 @@ export class QueryEngine {
     const initialMainLoopModel = userSpecifiedModel
       ? parseUserSpecifiedModel(userSpecifiedModel)
       : getMainLoopModel()
+    const runtimeMainLoopModel = getRuntimeMainLoopModel({
+      permissionMode: initialAppState.toolPermissionContext.mode,
+      mainLoopModel: initialMainLoopModel,
+    })
 
     const initialThinkingConfig: ThinkingConfig = thinkingConfig
       ? thinkingConfig
@@ -417,7 +422,7 @@ export class QueryEngine {
     // The caller can layer their own policy text via appendSystemPrompt.
     const memoryMechanicsPrompt =
       customSystemPrompt !== undefined && hasAutoMemPathOverride()
-        ? await loadMemoryPrompt()
+        ? await loadMemoryPrompt(runtimeMainLoopModel)
         : null
 
     const systemPrompt = asSystemPrompt([
@@ -974,7 +979,7 @@ export class QueryEngine {
         is_error: false,
         duration_ms: Date.now() - startTime,
         duration_api_ms: getTotalAPIDuration(),
-        num_turns: messages.length - 1,
+        num_turns: 0,
         result: resultText ?? '',
         stop_reason: null,
         session_id: getSessionId(),

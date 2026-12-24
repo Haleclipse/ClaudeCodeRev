@@ -164,7 +164,7 @@ export const GrepTool = buildTool({
   maxResultSizeChars: 20_000,
   strict: true,
   async description() {
-    return getDescription()
+    return getDescription(undefined)
   },
   userFacingName() {
     return 'Search'
@@ -238,8 +238,8 @@ export const GrepTool = buildTool({
       appState.toolPermissionContext,
     )
   },
-  async prompt() {
-    return getDescription()
+  async prompt({ model }) {
+    return getDescription(model)
   },
   renderToolUseMessage,
   renderToolUseErrorMessage,

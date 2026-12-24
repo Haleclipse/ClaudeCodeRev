@@ -2,6 +2,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/gr
 import { getSubscriptionType } from '../../utils/auth.js'
 import { hasEmbeddedSearchTools } from '../../utils/embeddedTools.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../utils/envUtils.js'
+import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
 import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { isTeammate } from '../../utils/teammate.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
@@ -78,6 +79,7 @@ export function shouldSteerAgentCost(): boolean {
 
 export async function getPrompt(
   agentDefinitions: AgentDefinition[],
+  model: string | undefined,
   isCoordinator?: boolean,
   allowedAgentTypes?: string[],
 ): Promise<string> {
@@ -246,6 +248,30 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
       ? `
 - When you launch multiple agents for independent work, send them in a single message with multiple tool uses so they run concurrently`
       : ''
+
+  // Lean-prompt models get a short list instead of the usage notes, the fork
+  // section and the examples
+  if (isLeanPromptEnabled(model)) {
+    const backgroundNote =
+      // eslint-disable-next-line custom-rules/no-process-env-top-level
+      !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS) &&
+      !isInProcessTeammate() &&
+      !forkEnabled
+        ? "\n- `run_in_background: true` runs the agent asynchronously; you'll be notified when it completes."
+        : ''
+    const teammateNote = isInProcessTeammate()
+      ? '\n- `run_in_background`, `name`, `team_name`, and `mode` are unavailable here — only synchronous subagents.'
+      : isTeammate()
+        ? '\n- `name`, `team_name`, and `mode` are unavailable here — teammates cannot spawn teammates.'
+        : ''
+    const remoteNote = ''
+
+    return `${shared}
+
+- The agent's final message is returned to you as the tool result; it is not shown to the user — relay what matters.
+- Use ${SEND_MESSAGE_TOOL_NAME} with the agent's ID or name to continue a previously spawned agent with its context intact; a new ${AGENT_TOOL_NAME} call${forkEnabled ? ' with a subagent_type' : ''} starts fresh.
+- \`isolation: "worktree"\` gives the agent its own git worktree (auto-cleaned if unchanged).${backgroundNote}${concurrencyNote}${teammateNote}`
+  }
 
   // Non-coordinator gets the full prompt with all sections
   return `${shared}
