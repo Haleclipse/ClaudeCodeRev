@@ -216,6 +216,13 @@ function PromptInputFooter({
             exitMessage={exitMessage}
             leftArrowPending={leftArrowPending}
             vimMode={vimMode}
+            // Only while the status line is actually on screen, which can
+            // then show the vim mode itself
+            hideVimModeIndicator={
+              !isShort &&
+              statusLineShouldDisplay(settings) &&
+              (settings?.statusLine?.hideVimModeIndicator ?? false)
+            }
             mode={mode}
             toolPermissionContext={toolPermissionContext}
             suppressHint={suppressHint}
