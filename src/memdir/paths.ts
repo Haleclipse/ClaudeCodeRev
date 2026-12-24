@@ -29,7 +29,8 @@ import { matchesAnyPattern } from '../utils/words.js'
  *   1. CLAUDE_CODE_DISABLE_AUTO_MEMORY env var (1/true → OFF, 0/false → ON)
  *   2. CLAUDE_CODE_SIMPLE (--bare) → OFF
  *   3. CCR without persistent storage → OFF (no CLAUDE_CODE_REMOTE_MEMORY_DIR)
- *   4. The main model matches the tengu_sepia_cormorant list → OFF
+ *   4. The main model matches the tengu_sepia_cormorant list, with
+ *      tengu_umber_petrel on → OFF
  *   5. autoMemoryEnabled in settings.json (supports project-level opt-out)
  *   6. Default: enabled
  */
@@ -68,9 +69,10 @@ export function isAutoMemoryEnabled(): boolean {
 
 /**
  * Whether the main model (the session override, else the one chosen at
- * startup) is named by the tengu_sepia_cormorant list.
+ * startup) is named by the tengu_sepia_cormorant list and
+ * tengu_umber_petrel is on.
  */
-function isAutoMemoryDisabledForModel(): boolean {
+export function isAutoMemoryDisabledForModel(): boolean {
   const patterns = getFeatureValue_CACHED_MAY_BE_STALE<string[] | null>(
     'tengu_sepia_cormorant',
     null,
@@ -80,10 +82,10 @@ function isAutoMemoryDisabledForModel(): boolean {
   }
   const override = getMainLoopModelOverride()
   const model = override !== undefined ? override : getInitialMainLoopModel()
-  if (typeof model !== 'string') {
+  if (typeof model !== 'string' || !matchesAnyPattern(model, patterns)) {
     return false
   }
-  return matchesAnyPattern(model, patterns)
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_umber_petrel', false)
 }
 
 /**
