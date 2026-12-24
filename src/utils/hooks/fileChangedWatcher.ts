@@ -24,6 +24,7 @@ export type FileChangedWatcher = {
   updateWatchPaths(paths: string[]): void
   onCwdChanged(oldCwd: string, newCwd: string): Promise<void>
   dispose(): void
+  [Symbol.dispose](): void
 }
 
 export function createFileChangedWatcher(): FileChangedWatcher {
@@ -54,7 +55,7 @@ export function createFileChangedWatcher(): FileChangedWatcher {
       (config?.FileChanged?.length ?? 0) > 0
 
     if (hasEnvHooks) {
-      unregisterCleanup = registerCleanup(async () => dispose())
+      unregisterCleanup = registerCleanup(dispose)
     }
 
     const paths = resolveWatchPaths(config)
@@ -98,6 +99,11 @@ export function createFileChangedWatcher(): FileChangedWatcher {
     watcher.on('change', p => handleFileEvent(p, 'change'))
     watcher.on('add', p => handleFileEvent(p, 'add'))
     watcher.on('unlink', p => handleFileEvent(p, 'unlink'))
+    watcher.on('error', error =>
+      logForDebugging(`FileChanged: watcher error: ${errorMessage(error)}`, {
+        level: 'warn',
+      }),
+    )
   }
 
   function handleFileEvent(
@@ -223,6 +229,7 @@ export function createFileChangedWatcher(): FileChangedWatcher {
     updateWatchPaths,
     onCwdChanged,
     dispose,
+    [Symbol.dispose]: dispose,
   }
 }
 

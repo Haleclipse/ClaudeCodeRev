@@ -5,6 +5,7 @@ import { getIsRemoteMode, getSessionId } from '../bootstrap/state.js'
 import { getJobDir, readJobState } from '../jobs/state.js'
 import { updateSessionName } from '../utils/concurrentSessions.js'
 import { logForDebugging } from '../utils/debug.js'
+import { errorMessage } from '../utils/errors.js'
 import {
   getCurrentSessionAgentName,
   saveAgentName,
@@ -37,6 +38,12 @@ export function useBgSessionStateFile(
         if (filename && filename !== 'state.json') return
         void syncName()
       })
+      watcher.on('error', error =>
+        logForDebugging(
+          `[jobStateNameSync] watcher error: ${errorMessage(error)}`,
+          { level: 'warn' },
+        ),
+      )
       watcher.unref()
     } catch (error) {
       logForDebugging(`[jobStateNameSync] watch skipped: ${error}`)
