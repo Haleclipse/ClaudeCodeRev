@@ -129,12 +129,14 @@ import {
   getFastModeHeaderLatched,
   getPromptCache1hAllowlist,
   getSessionId,
+  getThinkingTypeOverride,
   setAfkModeHeaderLatched,
   setCacheDiagnosisHeaderLatched,
   setCacheEditingHeaderLatched,
   setFastModeHeaderLatched,
   setLastMainRequestId,
   setPromptCache1hAllowlist,
+  setThinkingTypeOverride,
 } from 'src/bootstrap/state.js'
 import {
   AFK_MODE_BETA_HEADER,
@@ -246,6 +248,7 @@ import {
   CUSTOM_OFF_SWITCH_MESSAGE,
   getAssistantMessageFromErrorWithStatus,
   getErrorMessageIfRefusal,
+  getRejectedThinkingType,
   isAdvisorToolResultRejected,
   isAfkModeBetaRejected,
   isCacheDiagnosisBetaRejected,
@@ -1146,8 +1149,9 @@ async function* queryModel(
   const resolvedModel =
     getAPIProvider() === 'bedrock' &&
     options.model.includes('application-inference-profile')
-      ? ((await getInferenceProfileBackingModel(options.model)) ??
-        options.model)
+      ? ((await getInferenceProfileBackingModel(
+          normalizeModelStringForAPI(options.model),
+        )) ?? options.model)
       : options.model
 
   queryCheckpoint('query_tool_schema_build_start')
@@ -1691,9 +1695,13 @@ async function* queryModel(
       const disableAdaptiveThinking =
         isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING) &&
         (canonical.includes('opus-4-6') || canonical.includes('sonnet-4-6'))
+      // A type recorded after the server rejected the other one comes first
+      const thinkingTypeOverride = getThinkingTypeOverride(options.model)
       if (
-        modelSupportsAdaptiveThinking(resolvedModel) &&
-        !disableAdaptiveThinking
+        thinkingTypeOverride !== undefined
+          ? thinkingTypeOverride === 'adaptive'
+          : modelSupportsAdaptiveThinking(resolvedModel) &&
+            !disableAdaptiveThinking
       ) {
         // For models that support adaptive thinking, always use adaptive
         // thinking without a budget.
@@ -2032,6 +2040,19 @@ async function* queryModel(
               { level: 'warn' },
             )
             return 'retry:cache-diagnosis-beta'
+          }
+          {
+            const rejectedType = getRejectedThinkingType(error)
+            if (rejectedType) {
+              const retryType =
+                rejectedType === 'enabled' ? 'adaptive' : 'enabled'
+              setThinkingTypeOverride(options.model, retryType)
+              logForDebugging(
+                `[thinking] model rejected thinking.type=${rejectedType}; retrying with ${retryType}. For Bedrock application-inference-profile ARNs with bearer-token auth, granting bedrock:GetInferenceProfile to the token avoids this round-trip.`,
+                { level: 'warn' },
+              )
+              return 'retry:thinking-type'
+            }
           }
           {
             const hintRetry = await contextHint?.onRequestError(
