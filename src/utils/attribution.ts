@@ -17,8 +17,8 @@ import type { Entry } from '../types/logs.js'
 import {
   type AttributionData,
   calculateCommitAttribution,
+  getAttributionRepoRoot,
   isInternalModelRepo,
-  isInternalModelRepoCached,
   sanitizeModelName,
 } from './commitAttribution.js'
 import { logForDebugging } from './debug.js'
@@ -68,12 +68,11 @@ export function getAttributionTexts(): AttributionTexts {
   }
 
   // @[MODEL LAUNCH]: Update the hardcoded fallback model name below (guards against codename leaks).
-  // For internal repos, use the real model name. For external repos,
-  // fall back to "Claude Opus 4.7" for unrecognized models to avoid leaking codenames.
+  // Use the real model name for publicly named models and fall back to
+  // "Claude Opus 4.7" for unrecognized ones to avoid leaking codenames.
   const model = getMainLoopModel()
-  const isKnownPublicModel = getPublicModelDisplayName(model) !== null
   const modelName =
-    isInternalModelRepoCached() || isKnownPublicModel
+    getPublicModelDisplayName(model) !== null
       ? getPublicModelName(model)
       : 'Claude Opus 4.7'
   const defaultAttribution = `🤖 Generated with [Claude Code](${PRODUCT_URL})`
@@ -166,12 +165,16 @@ export function countUserPromptsInMessages(
  * Used to calculate the number of "steers" (user prompts - 1).
  *
  * Counts user messages that contain actual user-typed text,
- * excluding tool_result blocks, sidechain messages, and terminal output.
+ * excluding tool_result blocks, sidechain, meta and compact summary messages,
+ * and terminal output.
  */
 function countUserPromptsFromEntries(entries: ReadonlyArray<Entry>): number {
   const nonSidechain = entries.filter(
     entry =>
-      entry.type === 'user' && !('isSidechain' in entry && entry.isSidechain),
+      entry.type === 'user' &&
+      !('isSidechain' in entry && entry.isSidechain) &&
+      !('isMeta' in entry && entry.isMeta) &&
+      !('isCompactSummary' in entry && entry.isCompactSummary),
   )
   return countUserPromptsInMessages(nonSidechain)
 }
@@ -345,7 +348,7 @@ export async function getEnhancedPRAttribution(
     await Promise.all([
       getPRAttributionData(appState),
       getTranscriptStats(),
-      isInternalModelRepo(),
+      isInternalModelRepo(getAttributionRepoRoot()),
     ])
 
   const claudePercent = attributionData?.summary.claudePercent ?? 0

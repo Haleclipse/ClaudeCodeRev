@@ -95,48 +95,42 @@ export function getAttributionRepoRoot(): string {
   return findGitRoot(cwd) ?? getOriginalCwd()
 }
 
-// Cache for repo classification result. Primed once per process.
+// Cache of repo classification results, keyed by repo root.
 // 'internal' = remote matches INTERNAL_MODEL_REPOS allowlist
 // 'external' = has a remote, not on allowlist (public/open-source repo)
 // 'none'     = no remote URL (not a git repo, or no remote configured)
-let repoClassCache: 'internal' | 'external' | 'none' | null = null
+const repoClassCache = new Map<string, 'internal' | 'external' | 'none'>()
 
 /**
- * Synchronously return the cached repo classification.
- * Returns null if the async check hasn't run yet.
+ * Synchronously return the cached classification of the current attribution
+ * repo root. Returns null if the async check hasn't run yet.
  */
 export function getRepoClassCached(): 'internal' | 'external' | 'none' | null {
-  return repoClassCache
+  return repoClassCache.get(getAttributionRepoRoot()) ?? null
 }
 
 /**
- * Synchronously return the cached result of isInternalModelRepo().
- * Returns false if the check hasn't run yet (safe default: don't leak).
+ * Check if the repo at repoRoot is in the allowlist for internal model names.
+ * The classification is cached per directory.
  */
-export function isInternalModelRepoCached(): boolean {
-  return repoClassCache === 'internal'
-}
+export const isInternalModelRepo = sequential(
+  async (repoRoot: string): Promise<boolean> => {
+    const cached = repoClassCache.get(repoRoot)
+    if (cached !== undefined) {
+      return cached === 'internal'
+    }
 
-/**
- * Check if the current repo is in the allowlist for internal model names.
- * Memoized - only checks once per process.
- */
-export const isInternalModelRepo = sequential(async (): Promise<boolean> => {
-  if (repoClassCache !== null) {
-    return repoClassCache === 'internal'
-  }
+    const remoteUrl = await getRemoteUrlForDir(repoRoot)
 
-  const cwd = getAttributionRepoRoot()
-  const remoteUrl = await getRemoteUrlForDir(cwd)
-
-  if (!remoteUrl) {
-    repoClassCache = 'none'
-    return false
-  }
-  const isInternal = remoteMatchesInternalRepo(remoteUrl)
-  repoClassCache = isInternal ? 'internal' : 'external'
-  return isInternal
-})
+    if (!remoteUrl) {
+      repoClassCache.set(repoRoot, 'none')
+      return false
+    }
+    const isInternal = remoteMatchesInternalRepo(remoteUrl)
+    repoClassCache.set(repoRoot, isInternal ? 'internal' : 'external')
+    return isInternal
+  },
+)
 
 /**
  * Sanitize a surface key to use public model names.

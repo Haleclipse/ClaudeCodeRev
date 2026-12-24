@@ -360,7 +360,7 @@ export async function setup(
       // undercover ON until proven internal; if this resolves to internal, clear
       // the prompt cache so the next turn picks up the OFF state.
       void import('./utils/commitAttribution.js').then(async m => {
-        if (await m.isInternalModelRepo()) {
+        if (await m.isInternalModelRepo(m.getAttributionRepoRoot())) {
           const { clearSystemPromptSections } = await import(
             './constants/systemPromptSections.js'
           )
