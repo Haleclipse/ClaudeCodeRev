@@ -26,10 +26,10 @@ function parseVoiceModeArg(args: string): VoiceModeArg | undefined {
 const LANG_HINT_MAX_SHOWS = 2
 
 export const call: LocalCommandCall = async args => {
-  // Check auth and kill-switch before allowing voice mode
+  // Check auth before allowing voice mode
   if (!isVoiceModeEnabled()) {
     // Differentiate: OAuth-less users get an auth hint, everyone else
-    // gets nothing (command shouldn't be reachable when the kill-switch is on).
+    // gets a generic message.
     if (!isAnthropicAuthEnabled()) {
       return {
         type: 'text' as const,
