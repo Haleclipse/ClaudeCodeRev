@@ -11,6 +11,7 @@ import {
 import { isInBundledMode } from '../utils/bundledMode.js'
 import { isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
+import type { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { getXDGDataHome } from '../utils/xdg.js'
 import type { AuthManager } from './authManager.js'
@@ -63,7 +64,8 @@ export class DaemonWorker {
     readonly id: string,
     readonly kind: string,
     private config: unknown,
-    private execPath: string,
+    /** The command of a worker, before its `--daemon-worker` arguments. */
+    private invocation: ReturnType<typeof getRelaunchCommand>,
     private readonly logger: DaemonLog,
     private readonly authManager: AuthManager | undefined,
     private readonly onStateChange?: () => void,
@@ -114,12 +116,16 @@ export class DaemonWorker {
   private spawn(): void {
     const startedAt = Date.now()
     this.spawnedAt = startedAt
-    const child = spawn(this.execPath, ['--daemon-worker', this.kind], {
-      stdio: this.authManager
-        ? ['pipe', 'pipe', 'pipe', 'ipc']
-        : ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
+    const child = spawn(
+      this.invocation.cmd,
+      [...this.invocation.prefixArgs, '--daemon-worker', this.kind],
+      {
+        stdio: this.authManager
+          ? ['pipe', 'pipe', 'pipe', 'ipc']
+          : ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+      },
+    )
     this.child = child
     this.onStateChange?.()
     child.stdin!.on('error', error => {
@@ -159,12 +165,12 @@ export class DaemonWorker {
           return
         }
         void resolveInstalledExecutable().then(execPath => {
-          if (execPath && execPath !== this.execPath) {
+          if (execPath && execPath !== this.invocation.cmd) {
             this.logger.write(
               this.id,
               `execPath gone (version GC?) — re-resolved to ${execPath}`,
             )
-            this.execPath = execPath
+            this.invocation = { cmd: execPath, prefixArgs: [] }
             this.consecutiveCrashes = 0
           }
           onDone(null, null)

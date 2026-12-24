@@ -1,15 +1,13 @@
 // `claude daemon run`: the supervisor of the configured workers and of the
 // background sessions.
 
-/* eslint-disable custom-rules/no-process-exit */
-
 import { realpath, stat } from 'fs/promises'
-import { isDaemonWorkerRegistryEnabled } from '../cli/fleetGate.js'
+import { isDaemonServiceRecalled } from '../cli/fleetGate.js'
+import { initializeGrowthBook } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
-import { isInBundledMode } from '../utils/bundledMode.js'
 import { getErrnoCode } from '../utils/errors.js'
 import {
   getProcessStartTime,
@@ -17,14 +15,16 @@ import {
 } from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
-import { createAuthManager } from './authManager.js'
-import { startBgSupervisor } from './bgSupervisor.js'
 import {
-  diffDaemonConfig,
-  emptyDaemonConfig,
-  readDaemonConfig,
-  watchDaemonConfig,
-} from './daemonConfig.js'
+  getRelaunchCommand,
+  isRunningFromVersionsDir,
+} from '../utils/relaunchCommand.js'
+import { sleep } from '../utils/sleep.js'
+import { createAuthManager } from './authManager.js'
+import { sendControlRequest } from './link.js'
+import { startBgSupervisor } from './bgSupervisor.js'
+import { DAEMON_PROTOCOL_VERSION, type LeaseClient } from './protocol.js'
+import { watchDaemonConfig } from './daemonConfig.js'
 import {
   isClaudeDaemonProcess,
   readDaemonLock,
@@ -34,28 +34,26 @@ import {
   tryCreateDaemonLock,
 } from './daemonLock.js'
 import { openDaemonLog } from './daemonLog.js'
-import { getServiceExecutablePath } from './launchd.js'
-import { removeDaemonStatus, writeDaemonStatus } from './statusFile.js'
-import { DaemonWorker, SPAWN_STAGGER_MS } from './workerProcess.js'
-import { WORKER_KINDS, type WorkerKind } from './workerRegistry.js'
+import {
+  type ConfiguredWorkers,
+  startConfiguredWorkers,
+} from './daemonWorkers.js'
+import { getServiceExecutablePath, uninstallService } from './launchd.js'
+import { WORKER_KINDS } from './workerRegistry.js'
 
-/** How `claude daemon` was started. */
-export type DaemonOrigin = 'service' | 'cli' | 'auto' | 'foreground'
+/** How `claude daemon` was started; `transient` is on demand, by a client. */
+export type DaemonOrigin = 'service' | 'transient' | 'foreground'
 
 export type SupervisorOptions = {
   jsonPath: string
   logPath: string
   origin: DaemonOrigin
+  spawnedBy?: LeaseClient
   signal: AbortSignal
   watch?: typeof watchDaemonConfig
   createAuth?: typeof createAuthManager
   staleCheckIntervalMs?: number
   idleGraceMs?: number
-}
-
-/** The program workers are spawned with. */
-function resolveSelfPath(): string {
-  return isInBundledMode() ? process.execPath : process.argv[1]!
 }
 
 /** What the binary at `path` resolves to, or null. */
@@ -81,33 +79,22 @@ function binaryChanged(
   after: { target: string; mtimeMs: number },
 ): boolean {
   if (before.target !== after.target) return true
-  return !isInBundledMode() && before.mtimeMs !== after.mtimeMs
-}
-
-/** Configured workers other than the heartbeat need the worker registry. */
-function isSpawnedWorkerKind(kind: WorkerKind): boolean {
-  return kind === 'heartbeat' || isDaemonWorkerRegistryEnabled()
-}
-
-function countConfiguredWorkers(config: Record<string, any>): number {
-  let count = 0
-  for (const kind of Object.keys(WORKER_KINDS)) {
-    count += (config[kind] ?? []).length
-  }
-  return count
+  return !isRunningFromVersionsDir() && before.mtimeMs !== after.mtimeMs
 }
 
 /**
- * Run until aborted, idle without clients, or the binary changed; the result
- * says whether an upgrade was seen.
+ * Run until aborted, idle without clients, asked to shut down or yield over the
+ * control socket, recalled as a service, or the binary changed. The result says
+ * whether an upgrade was seen and the code to exit with.
  */
 export async function runSupervisor(
   options: SupervisorOptions,
-): Promise<{ upgradeDetected: boolean }> {
+): Promise<{ upgradeDetected: boolean; exitCode: number }> {
   const {
     jsonPath,
     logPath,
     origin,
+    spawnedBy,
     signal,
     watch = watchDaemonConfig,
     createAuth = createAuthManager,
@@ -119,18 +106,62 @@ export async function runSupervisor(
     'supervisor',
     `─── daemon start ─── version=${MACRO.VERSION} pid=${process.pid} origin=${origin}`,
   )
-  const running = await readLiveDaemonLock()
+  void initializeGrowthBook()
+  let running = await readLiveDaemonLock()
+  let askedToYield = false
+  // A service or foreground start takes over from a transient daemon
+  if (running && running.origin === 'transient' && origin !== 'transient') {
+    askedToYield = true
+    log.write(
+      'supervisor',
+      `transient daemon running (pid=${running.pid}, origin=transient) — asking it to yield to origin=${origin}`,
+    )
+    const response = await sendControlRequest({
+      proto: DAEMON_PROTOCOL_VERSION,
+      op: 'yield',
+    })
+    if (response.ok && response.op === 'yield' && response.yielding) {
+      const deadline = Date.now() + 5000
+      while (running && Date.now() < deadline) {
+        await sleep(100)
+        running = await readLiveDaemonLock()
+      }
+      logEvent('tengu_daemon_yield_takeover', {
+        ok: !running,
+        new_origin:
+          origin as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      if (running) {
+        log.write(
+          'supervisor',
+          'yield acked but lock still held after 5s — refusing to start',
+        )
+      }
+    } else {
+      log.write(
+        'supervisor',
+        response.ok
+          ? 'existing daemon refused to yield (it reports origin!=transient)'
+          : `existing daemon unreachable on control socket (${(response as { error: string }).error}); not taking over`,
+      )
+    }
+  }
   if (running) {
+    const reason = askedToYield
+      ? `origin=${running.origin ?? 'unknown'}; asked it to yield but the handover failed (see above)`
+      : origin === 'transient'
+        ? `origin=${running.origin ?? 'unknown'}; an on-demand daemon never displaces a running one`
+        : `origin=${running.origin ?? 'unknown'}; only a transient daemon can be displaced`
     const hint =
       getPlatform() === 'windows'
         ? `Stop it with \`taskkill /PID ${running.pid}\`, then retry.`
         : 'Run `claude daemon stop` to stop it, then retry.'
     log.write(
       'supervisor',
-      `another daemon is already running (pid=${running.pid}, version=${running.version}). ${hint}`,
+      `another daemon is already running (pid=${running.pid}, version=${running.version}, ${reason}). ${hint}`,
     )
     await log.close()
-    process.exit(1)
+    return { upgradeDetected: false, exitCode: 1 }
   }
   const lock = {
     pid: process.pid,
@@ -139,6 +170,7 @@ export async function runSupervisor(
     logPath,
     startedAt: Date.now(),
     origin,
+    spawnedBy,
     procStart: await getProcessStartTime(process.pid),
   }
   let locked = await tryCreateDaemonLock(lock)
@@ -160,7 +192,7 @@ export async function runSupervisor(
           `another daemon won the lock race (pid=${holder.pid}) — exiting`,
         )
         await log.close()
-        process.exit(1)
+        return { upgradeDetected: false, exitCode: 1 }
       }
       locked = await takeOverDaemonLock(lock)
     } else {
@@ -169,37 +201,60 @@ export async function runSupervisor(
     if (!locked) {
       log.write('supervisor', 'another daemon won the lock race — exiting')
       await log.close()
-      process.exit(1)
+      return { upgradeDetected: false, exitCode: 1 }
     }
   }
 
-  const workerExecPath = resolveSelfPath()
-  const binaryPath = getServiceExecutablePath()
+  const invocation = getRelaunchCommand({ pinToCurrentBinary: true })
+  // A native install is upgraded by repointing the launcher a service starts,
+  // anything else by replacing the script or executable that runs
+  const binaryPath = isRunningFromVersionsDir()
+    ? getServiceExecutablePath()
+    : (invocation.prefixArgs[0] ?? invocation.cmd)
   const startBinary = await statBinary(binaryPath)
-  const workers = new Map<string, DaemonWorker>()
+  let configured: ConfiguredWorkers | null = null
   const auth = createAuth(
     signal,
     message => log.write('supervisor', message),
-    () => {
-      for (const worker of workers.values()) {
-        if (WORKER_KINDS[worker.kind as WorkerKind].needsOAuth) return true
-      }
-      return false
-    },
+    () => configured?.hasOAuthConsumer() ?? false,
   )
-  let config = emptyDaemonConfig()
   let upgradeDetected = false
+  let shutdownRequested = false
+  let recalled = false
+  let yielded = false
   let finish: (() => void) | null = null
+  const yieldDaemon = () => {
+    if (origin !== 'transient') return false
+    if (!yielded) {
+      yielded = true
+      log.write(
+        'supervisor',
+        'yielding to a foreground/service daemon — bg workers will be re-adopted',
+      )
+      logEvent('tengu_daemon_yield', {})
+      finish?.()
+    }
+    return true
+  }
   const checkBinary = async () => {
     if (upgradeDetected || !startBinary) return upgradeDetected
     const current = await statBinary(binaryPath)
-    if (signal.aborted || !current || !binaryChanged(startBinary, current)) {
+    if (
+      signal.aborted ||
+      recalled ||
+      !current ||
+      !binaryChanged(startBinary, current)
+    ) {
       return false
     }
     upgradeDetected = true
+    const change =
+      startBinary.target === current.target
+        ? 'mtime changed'
+        : `${startBinary.target} → ${current.target}`
     log.write(
       'supervisor',
-      `binary at ${binaryPath} changed (${startBinary.target} → ${current.target}) — self-restarting for upgrade`,
+      `binary at ${binaryPath} changed (${change}) — self-restarting for upgrade`,
     )
     finish?.()
     return true
@@ -215,7 +270,15 @@ export async function runSupervisor(
   const updateIdleTimer = () => {
     // Started by a service manager: stays up without clients
     if (origin === 'service') return
-    if (idleExit || upgradeDetected || signal.aborted) return
+    if (
+      idleExit ||
+      upgradeDetected ||
+      shutdownRequested ||
+      yielded ||
+      signal.aborted
+    ) {
+      return
+    }
     if (clientCount() > 0) {
       if (idleTimer) {
         clearTimeout(idleTimer)
@@ -228,19 +291,17 @@ export async function runSupervisor(
       idleTimer = null
       if (signal.aborted || upgradeDetected || clientCount() > 0) return
       idleExit = true
-      const handles = background.manager?.liveHandleCount() ?? 0
-      const configured = countConfiguredWorkers(config)
+      const workerCount = configured?.workerCount() ?? 0
       log.write(
         'supervisor',
         `idle ${Math.round(idleGraceMs / 1000)}s with no clients — exiting` +
-          (handles + configured > 0
-            ? ` (terminating ${handles} bg + ${configured} configured workers)`
+          (workerCount > 0
+            ? ` (stopping ${workerCount} configured workers)`
             : ''),
       )
       logEvent('tengu_daemon_idle_exit', {
         grace_ms: idleGraceMs,
-        bg_handles: handles,
-        cfg_workers: configured,
+        cfg_workers: workerCount,
       })
       finish?.()
     }, idleGraceMs)
@@ -252,6 +313,12 @@ export async function runSupervisor(
       startBgSupervisor(message => log.write('bg', message), {
         getAuthSnapshot: () => auth.getAuthSnapshot(),
         onNudge: checkBinary,
+        onShutdown: () => {
+          shutdownRequested = true
+          log.write('supervisor', 'shutdown requested via control socket')
+          finish?.()
+        },
+        onYield: yieldDaemon,
         onKeepAliveChange: updateIdleTimer,
       }),
     )
@@ -262,47 +329,14 @@ export async function runSupervisor(
     })
     .catch(logError)
 
-  function publishStatus() {
-    const status: Record<string, { pid: number; startedAt: number }> = {}
-    for (const [id, worker] of workers) {
-      const current = worker.status
-      if (current) status[id] = current
-    }
-    void writeDaemonStatus(status)
-  }
-
-  const loaded = await readDaemonConfig(jsonPath)
-  if (loaded.ok) {
-    config = loaded.config
-    for (const key of loaded.unknownKeys) {
-      log.write('supervisor', `unknown config key '${key}' — upgrade claude?`)
-    }
-  } else {
-    log.write('supervisor', `config load failed: ${(loaded as { error: string }).error} — idling`)
-  }
-  await auth.ready
-  let spawnIndex = 0
-  for (const kind of Object.keys(WORKER_KINDS) as WorkerKind[]) {
-    if (!isSpawnedWorkerKind(kind)) continue
-    const entries = config[kind] ?? []
-    for (let i = 0; i < entries.length; i++) {
-      const id = `${kind}:${i}`
-      const worker = new DaemonWorker(
-        id,
-        kind,
-        entries[i],
-        workerExecPath,
-        log,
-        auth,
-        publishStatus,
-      )
-      workers.set(id, worker)
-      worker.start(spawnIndex++ * SPAWN_STAGGER_MS)
-      log.write('supervisor', `spawned ${id}`)
-    }
-  }
-  publishStatus()
-  const workerCount = countConfiguredWorkers(config)
+  configured = await startConfiguredWorkers({
+    jsonPath,
+    invocation,
+    logger: log,
+    authManager: auth,
+    watch,
+  })
+  const workerCount = configured.workerCount()
   log.write('supervisor', `workers=${workerCount}`)
   if (workerCount > 0) {
     log.write(
@@ -318,74 +352,17 @@ export async function runSupervisor(
   })
   updateIdleTimer()
 
-  const reload = async () => {
-    const next = await readDaemonConfig(jsonPath)
-    if (!next.ok) {
-      log.write(
-        'supervisor',
-        `config reload failed: ${(next as { error: string }).error} — keeping last-good config`,
-      )
-      return
-    }
-    for (const key of next.unknownKeys) {
-      log.write('supervisor', `unknown config key '${key}' — upgrade claude?`)
-    }
-    const diff = diffDaemonConfig(config, next.config)
-    config = next.config
-    for (const id of diff.stop) {
-      const worker = workers.get(id)
-      if (worker) {
-        await worker.stop()
-        workers.delete(id)
-        log.write('supervisor', `stopped ${id}`)
-      }
-    }
-    for (const { id, config: entry } of diff.restart) {
-      const worker = workers.get(id)
-      if (worker) {
-        await worker.stop()
-        worker.updateConfig(entry)
-        worker.start()
-        log.write('supervisor', `restarted ${id}`)
-      }
-    }
-    let startIndex = 0
-    for (const { id, kind, config: entry } of diff.start) {
-      if (!isSpawnedWorkerKind(kind)) continue
-      const worker = new DaemonWorker(
-        id,
-        kind,
-        entry,
-        workerExecPath,
-        log,
-        auth,
-        publishStatus,
-      )
-      workers.set(id, worker)
-      worker.start(startIndex++ * SPAWN_STAGGER_MS)
-      log.write('supervisor', `spawned ${id}`)
-    }
-    if (diff.stop.length + diff.start.length + diff.restart.length > 0) {
-      log.write(
-        'supervisor',
-        `reload: stopped=${diff.stop.length} started=${diff.start.length} restarted=${diff.restart.length}`,
-      )
-      logEvent('tengu_daemon_config_reload', {
-        stopped: diff.stop.length,
-        started: diff.start.length,
-        restarted: diff.restart.length,
-      })
-    }
-  }
-  // Reloads run one at a time
-  let reloads = Promise.resolve()
-  const unwatch = watch(jsonPath, () => {
-    reloads = reloads.then(reload).catch(error => logError(error))
-  })
-
   await new Promise<void>(resolve => {
     finish = resolve
-    if (signal.aborted || upgradeDetected || idleExit) return void resolve()
+    if (
+      signal.aborted ||
+      upgradeDetected ||
+      idleExit ||
+      shutdownRequested ||
+      yielded
+    ) {
+      return void resolve()
+    }
     signal.addEventListener('abort', () => resolve(), { once: true })
     if (!startBinary) {
       log.write(
@@ -395,8 +372,18 @@ export async function runSupervisor(
       return
     }
     const poll = setInterval(() => {
-      if (signal.aborted || upgradeDetected) return clearInterval(poll)
+      if (signal.aborted || upgradeDetected || recalled) {
+        return clearInterval(poll)
+      }
       void checkBinary()
+      if (origin === 'service' && isDaemonServiceRecalled()) {
+        recalled = true
+        log.write(
+          'supervisor',
+          'service recall flag set — draining workers and uninstalling service',
+        )
+        finish?.()
+      }
     }, staleCheckIntervalMs)
     poll.unref()
   })
@@ -406,9 +393,10 @@ export async function runSupervisor(
     idleTimer = null
   }
   if (upgradeDetected) logEvent('tengu_daemon_self_restart_on_upgrade', {})
+  if (recalled) logEvent('tengu_copper_lantern', {})
   log.write('supervisor', 'shutting down')
-  unwatch()
-  await reloads
+  configured.disposeWatcher()
+  await configured.drainReloads()
   let released = false
   // Remove the lock only while it is still ours
   const releaseLock = async () => {
@@ -423,18 +411,22 @@ export async function runSupervisor(
       await removeDaemonLock()
     }
   }
-  // Only an idle exit releases the lock first and then stops the sessions;
-  // after an abort or an upgrade restart they keep running for the next
-  // supervisor
-  if (idleExit) {
-    await releaseLock()
-    background.manager?.killAll('SIGTERM')
+  // Yielding closes the session manager first; the sessions keep running for
+  // the daemon taking over
+  if (yielded) {
+    await background.manager?.close()
+    background.manager = null
   }
-  await background.manager?.close()
-  await Promise.all(Array.from(workers.values()).map(worker => worker.stop()))
-  await removeDaemonStatus()
+  // An idle exit, a recall and a yield release the lock before stopping; only a
+  // recall stops the sessions
+  if (idleExit || recalled || yielded) {
+    await releaseLock()
+    if (recalled) background.manager?.killAll('SIGTERM')
+  }
+  await Promise.all([background.manager?.close(), configured.stop()])
   await releaseLock()
+  if (recalled) await uninstallService()
   await log.close()
   auth.dispose()
-  return { upgradeDetected }
+  return { upgradeDetected, exitCode: 0 }
 }

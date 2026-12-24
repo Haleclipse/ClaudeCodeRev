@@ -1,8 +1,8 @@
-// Supervision of the background sessions: dispatches, adoption of the previous
-// supervisor's workers, and the records written when a session ends.
+// Supervision of the background sessions: dispatches and the spare host kept
+// for the next one, adoption of the previous supervisor's workers, and the job
+// state of ended sessions.
 
-import { mkdir, readdir, rm, unlink, writeFile } from 'fs/promises'
-import { connect } from 'net'
+import { mkdir, readdir, readFile, rm, unlink } from 'fs/promises'
 import { join } from 'path'
 import {
   getJobDir,
@@ -10,10 +10,15 @@ import {
   readJobState,
   writeJobState,
 } from '../jobs/state.js'
-import { logEvent } from '../services/analytics/index.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
+import { getErrnoCode } from '../utils/errors.js'
+import { isProcessRunning } from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
-import { jsonStringify } from '../utils/slowOperations.js'
 import type { AuthSnapshot } from './authManager.js'
 import {
   BgWorker,
@@ -24,27 +29,38 @@ import {
 import { startControlServer } from './controlServer.js'
 import { watchDispatchDir } from './dispatch.js'
 import {
+  ensureDaemonConfigDir,
   ensureDaemonRuntimeDir,
   getDaemonPtyDir,
   getDaemonPtySockPath,
   getDaemonRuntimeDir,
   getDaemonRvDir,
   getPtyErrorPath,
-  getSettledJobPath,
-  getSettledJobsDir,
+  getPtyPidDir,
+  getPtyPidPath,
   removeStaleDaemonRuntimeDirs,
 } from './paths.js'
 import type { Dispatch } from './protocol.js'
-import { encodeControlFrame } from './ptyProtocol.js'
+import { killPtyHost } from './reap.js'
 import { readRoster, updateRoster } from './roster.js'
+import {
+  claimSpare,
+  reapOrphanSpares,
+  type SpareHost,
+  spawnSpare,
+} from './spare.js'
 
 /** How long a settled worker stays before it is retired. */
-const RETIRE_GRACE_MS = 600000
+const RETIRE_GRACE_MS = 3600000
 
 export type BgSupervisorOptions = {
   spawnPty?: PtySpawner
   getAuthSnapshot?: () => AuthSnapshot | undefined
   onNudge?: () => Promise<boolean>
+  /** Runs for a shutdown request on the control socket. */
+  onShutdown?: () => void
+  /** Whether the daemon gives way to another one that asks it to. */
+  onYield?: () => boolean
   /** Runs when the number of leases or live sessions may have changed. */
   onKeepAliveChange?: () => void
 }
@@ -59,11 +75,63 @@ export async function startBgSupervisor(
 ) {
   const workers = new Map<string, BgWorker>()
   // Records and files being written or removed for ended sessions
-  const pendingWrites: Promise<unknown>[] = []
+  const pendingWrites = new Set<Promise<unknown>>()
   const spawnPty = options.spawnPty ?? createPtySpawner()
   const onKeepAliveChange = options.onKeepAliveChange ?? (() => {})
   let closed = false
   let adopted = false
+  // A host already running, ready to take the next dispatch
+  let spare: SpareHost | null = null
+  let spareStarting = false
+  // A spare runs under a PTY host of its own, not under a given spawner
+  const sparesAllowed = options.spawnPty === undefined
+  const prepareSpare = () => {
+    if (
+      spare ||
+      spareStarting ||
+      closed ||
+      !adopted ||
+      !spawnPty ||
+      !sparesAllowed ||
+      getPlatform() === 'windows'
+    ) {
+      return
+    }
+    if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)) {
+      return
+    }
+    spareStarting = true
+    let started: SpareHost | null = null
+    let exitedEarly = false
+    const startedAt = Date.now()
+    spawnSpare({
+      log,
+      onExit: () => {
+        if (started === null) {
+          exitedEarly = true
+          return
+        }
+        if (spare === started) {
+          spare = null
+          // One that exits within 2s is not replaced
+          if (Date.now() - startedAt >= 2000) prepareSpare()
+        }
+      },
+    })
+      .then(host => {
+        started = host
+        if (!host || closed || exitedEarly) {
+          host?.dispose()
+          return
+        }
+        spare = host
+        logEvent('tengu_bg_spare_spawn', {})
+      })
+      .catch(error => logError(error))
+      .finally(() => {
+        spareStarting = false
+      })
+  }
   const dispatch = (entry: Dispatch, retries = 0) => {
     if (closed) return
     const existing = workers.get(entry.short)
@@ -75,29 +143,91 @@ export async function startBgSupervisor(
           existing.record.outcome) &&
         retries < 30
       ) {
+        if (retries === 15 && (existing.isKilling || existing.isRetiring)) {
+          logEvent('tengu_bg_dispatch_sigkill_escalate', {})
+          existing.kill('SIGKILL')
+        }
         setTimeout(dispatch, 100, entry, retries + 1)
         return
       }
       log(`bg: dup dispatch ${entry.short} dropped (existing handle still live)`)
       return
     }
+    if (
+      spare &&
+      spare.cliVersion === MACRO.VERSION &&
+      getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)
+    ) {
+      const claimed = spare
+      spare = null
+      try {
+        const worker = claimSpare(
+          entry,
+          claimed,
+          spawnPty,
+          options.getAuthSnapshot,
+        )
+        workers.set(entry.short, worker)
+        watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
+        onKeepAliveChange()
+        logEvent('tengu_bg_spare_claim', {
+          age_ms: Date.now() - claimed.startedAt,
+        })
+        log(`bg claimed-spare ${entry.short} (${entry.source})`)
+        prepareSpare()
+        return
+      } catch (error) {
+        const code = getErrnoCode(error)
+        const reason =
+          code === 'ENOENT'
+            ? 'enoent'
+            : code === 'ECONNREFUSED'
+              ? 'econnrefused'
+              : error instanceof Error
+                ? 'error'
+                : 'unknown'
+        logEvent('tengu_bg_spare_claim_fail', {
+          reason:
+            reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
+        claimed.dispose()
+      }
+    }
     const worker = BgWorker.spawn(entry, spawnPty, options.getAuthSnapshot)
     workers.set(entry.short, worker)
     watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
     onKeepAliveChange()
+    prepareSpare()
     log(`bg spawned ${entry.short} (${entry.source})`)
   }
+  const killAll = (signal: NodeJS.Signals = 'SIGTERM') => {
+    let count = 0
+    for (const worker of workers.values()) {
+      if (!worker.record.outcome) {
+        worker.kill(signal)
+        count++
+      }
+    }
+    return count
+  }
   await ensureDaemonRuntimeDir()
+  await ensureDaemonConfigDir()
   const control = await startControlServer(
     workers,
     dispatch,
     options.onNudge ?? (async () => false),
+    reapWorkers => {
+      const reaped = reapWorkers ? killAll('SIGTERM') : 0
+      options.onShutdown?.()
+      return reaped
+    },
     () => adopted,
+    options.onYield ?? (() => false),
   )
   control.onLeaseChange.subscribe(onKeepAliveChange)
-  await Promise.all([
-    ...(getPlatform() === 'windows'
-      ? []
+  await Promise.all(
+    getPlatform() === 'windows'
+      ? [mkdir(getPtyPidDir(), { recursive: true }).catch(() => {})]
       : [
           mkdir(getDaemonRvDir(), { recursive: true, mode: 0o700 }).catch(
             () => {},
@@ -105,28 +235,40 @@ export async function startBgSupervisor(
           mkdir(getDaemonPtyDir(), { recursive: true, mode: 0o700 }).catch(
             () => {},
           ),
-        ]),
-    mkdir(getSettledJobsDir(), { recursive: true }).catch(() => {}),
-  ])
+        ],
+  )
   removeStaleDaemonRuntimeDirs()
   const roster = await readRoster()
   let adoptedCount = 0
   let deadCount = 0
   await Promise.all(
     Object.entries(roster.workers).map(async ([short, entry]) => {
-      const worker = await BgWorker.adopt(
-        short,
-        entry,
-        spawnPty,
-        options.getAuthSnapshot,
-      )
+      let worker: BgWorker | null
+      try {
+        worker = await BgWorker.adopt(
+          short,
+          entry,
+          spawnPty,
+          options.getAuthSnapshot,
+        )
+      } catch (error) {
+        // Its PTY host is then reaped as one without a worker
+        logError(error)
+        deadCount++
+        return
+      }
       if (worker) {
         workers.set(short, worker)
         watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
         adoptedCount++
       } else {
         deadCount++
-        if (getPlatform() !== 'windows') {
+        if (getPlatform() === 'windows') {
+          void unlink(getPtyPidPath(short)).catch(() => {})
+          void unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
+            () => {},
+          )
+        } else {
           void unlink(entry.rendezvousSock).catch(() => {})
           if (entry.ptySock) {
             void unlink(entry.ptySock).catch(() => {})
@@ -150,6 +292,7 @@ export async function startBgSupervisor(
   }
   // PTY hosts can only be told apart from workers while the roster is readable
   if (!roster.parseFailed) void reapOrphanPtys(workers, log)
+  if (!roster.parseFailed) await reapOrphanSpares(workers, log)
   await updateRoster(next => {
     next.workers = {}
     for (const [short, worker] of workers) {
@@ -158,6 +301,7 @@ export async function startBgSupervisor(
   }).catch(error => logError(error))
   adopted = true
   onKeepAliveChange()
+  prepareSpare()
   const retireTimer = setInterval(
     (handles: Map<string, BgWorker>) => {
       for (const worker of handles.values()) {
@@ -180,22 +324,22 @@ export async function startBgSupervisor(
       }
       return count
     },
-    killAll: (signal: NodeJS.Signals) => {
-      for (const worker of workers.values()) {
-        if (!worker.record.outcome) worker.kill(signal)
-      }
-    },
+    pendingSettleWrites: () => pendingWrites.size,
+    killAll,
     close: async () => {
       closed = true
       clearInterval(retireTimer)
+      if (spare) {
+        spare.dispose()
+        spare = null
+      }
       await Promise.all([
         dispatchWatcher.close().catch(() => {}),
         control.close().catch(() => {}),
       ])
       for (const worker of workers.values()) worker.stop()
       // Let the records of ended sessions land before the runtime dir goes
-      await Promise.allSettled(pendingWrites)
-      pendingWrites.length = 0
+      await Promise.allSettled([...pendingWrites])
       if (
         workers.size === 0 &&
         !roster.parseFailed &&
@@ -212,18 +356,19 @@ export async function startBgSupervisor(
 
 /**
  * Keep the job state, the roster and the sockets in step with a worker. The
- * writes of an ended session are added to `pendingWrites`.
+ * writes of an ended session stay in `pendingWrites` until they finish.
  */
 function watchWorker(
   workers: Map<string, BgWorker>,
   worker: BgWorker,
   onChange: () => void,
-  pendingWrites: Promise<unknown>[],
+  pendingWrites: Set<Promise<unknown>>,
 ): void {
-  worker.onSettle.subscribe(outcome => {
-    pendingWrites.push(
-      writeSettledRecord(worker, outcome).catch(error => logError(error)),
-    )
+  const track = (write: Promise<unknown>) => {
+    pendingWrites.add(write)
+    void write.finally(() => pendingWrites.delete(write))
+  }
+  worker.onSettle.subscribe((outcome: SettledOutcome) => {
     const jobDir = getJobDir(worker.record.short)
     const jobState =
       outcome === 'done'
@@ -232,7 +377,7 @@ function watchWorker(
           ? 'stopped'
           : 'failed'
     const detail = worker.record.detail
-    pendingWrites.push(
+    track(
       readJobState(jobDir)
         .then(current => {
           // A job waiting on the user stays blocked when its session ends well
@@ -257,19 +402,24 @@ function watchWorker(
         })
         .catch(error => logError(error)),
     )
-    pendingWrites.push(
+    track(
       updateRoster(roster => {
         delete roster.workers[worker.record.short]
       }).catch(error => logError(error)),
     )
-    if (getPlatform() !== 'windows') {
+    if (getPlatform() === 'windows') {
+      track(unlink(getPtyPidPath(worker.record.short)).catch(() => {}))
+      track(
+        unlink(
+          getPtyErrorPath(getDaemonPtySockPath(worker.record.short)),
+        ).catch(() => {}),
+      )
+    } else {
       const entry = worker.rosterEntry()
-      pendingWrites.push(unlink(entry.rendezvousSock).catch(() => {}))
+      track(unlink(entry.rendezvousSock).catch(() => {}))
       if (entry.ptySock) {
-        pendingWrites.push(unlink(entry.ptySock).catch(() => {}))
-        pendingWrites.push(
-          unlink(getPtyErrorPath(entry.ptySock)).catch(() => {}),
-        )
+        track(unlink(entry.ptySock).catch(() => {}))
+        track(unlink(getPtyErrorPath(entry.ptySock)).catch(() => {}))
       }
     }
     workers.delete(worker.record.short)
@@ -281,8 +431,10 @@ function watchWorker(
         roster.workers[worker.record.short] = worker.rosterEntry()
       }).catch(error => logError(error))
     }
-    if (patch.state === 'crashed') {
+    if (patch.state === 'crashed' || patch.state === 'resuming') {
+      const state = patch.state
       const detail = worker.record.detail
+      const tempo = state === 'crashed' ? 'idle' : 'active'
       const jobDir = getJobDir(worker.record.short)
       readJobState(jobDir)
         .then(current => {
@@ -293,11 +445,13 @@ function watchWorker(
           ) {
             return
           }
+          // A restart only takes back the state a crash left
+          if (state === 'resuming' && current.state !== 'crashed') return
           return writeJobState(jobDir, {
             ...current,
-            state: 'crashed',
+            state,
             detail,
-            tempo: 'idle',
+            tempo,
             inFlight: undefined,
             updatedAt: new Date().toISOString(),
           })
@@ -307,73 +461,53 @@ function watchWorker(
   })
 }
 
-/** Record how a session ended under `<jobs>/settled`. */
-async function writeSettledRecord(
-  worker: BgWorker,
-  outcome: SettledOutcome,
-): Promise<void> {
-  const record = {
-    short: worker.record.short,
-    sessionId: worker.record.sessionId,
-    name: worker.record.name,
-    intent: worker.record.intent,
-    outcome,
-    cwd: worker.record.cwd,
-    worktreePath: worker.record.worktreePath,
-    startedAt: worker.record.startedAt,
-    settledAt: worker.record.settledAt ?? Date.now(),
-    attempts: worker.record.attempt,
-  }
-  await writeFile(
-    getSettledJobPath(record.short),
-    jsonStringify(record, null, 2),
-    'utf8',
-  )
-}
-
 /**
- * Stop the PTY hosts whose socket has no worker: connect and send a kill
- * frame, or delete the socket when nothing answers. Error files without a
- * socket are removed.
+ * Stop the PTY hosts that have no worker, found by their sockets (on Windows by
+ * their pid files). Error files without a socket are removed.
  */
 async function reapOrphanPtys(
   workers: Map<string, BgWorker>,
   log: (message: string) => void,
 ): Promise<void> {
-  if (getPlatform() === 'windows') return
-  const ptyDir = getDaemonPtyDir()
-  const files = await readdir(ptyDir).catch(() => [] as string[])
-  const sockets = new Set(files.filter(file => file.endsWith('.sock')))
+  const isWindows = getPlatform() === 'windows'
+  const [hostDir, extension] = isWindows
+    ? [getPtyPidDir(), '.pid']
+    : [getDaemonPtyDir(), '.sock']
+  const files = await readdir(hostDir).catch(() => [] as string[])
+  const hosts = new Set(files.filter(file => file.endsWith(extension)))
   let reaped = 0
   for (const file of files) {
-    if (!file.endsWith('.sock')) {
-      if (file.endsWith('.sock.err') && !sockets.has(file.slice(0, -4))) {
-        void unlink(join(ptyDir, file)).catch(() => {})
+    if (!file.endsWith(extension)) {
+      if (file.endsWith('.sock.err') && !hosts.has(file.slice(0, -4))) {
+        void unlink(join(hostDir, file)).catch(() => {})
       }
       continue
     }
-    const short = file.slice(0, -5)
+    const short = file.slice(0, -extension.length)
     if (workers.has(short)) continue
     reaped++
-    const sockPath = getDaemonPtySockPath(short)
-    const socket = connect(sockPath)
-    socket.on('error', () => {
-      void unlink(sockPath).catch(() => {})
-      void unlink(getPtyErrorPath(sockPath)).catch(() => {})
-    })
-    socket.once('connect', () => {
-      socket.resume()
-      socket.write(encodeControlFrame({ t: 'kill', sig: 'SIGTERM' }))
-      socket.end()
-      setTimeout(
-        (stale: ReturnType<typeof connect>) => stale.destroy(),
-        2000,
-        socket,
-      ).unref()
+    const pidPath = getPtyPidPath(short)
+    void killPtyHost(getDaemonPtySockPath(short)).then(sent => {
+      if (!isWindows) return
+      const errorPath = getPtyErrorPath(getDaemonPtySockPath(short))
+      if (sent) {
+        void unlink(pidPath).catch(() => {})
+        void unlink(errorPath).catch(() => {})
+        return
+      }
+      // A host that did not answer keeps its files while its process runs
+      void readFile(pidPath, 'utf8')
+        .then(pid => {
+          if (!isProcessRunning(Number(pid))) {
+            void unlink(pidPath).catch(() => {})
+            void unlink(errorPath).catch(() => {})
+          }
+        })
+        .catch(() => {})
     })
   }
   if (reaped) {
-    log(`bg orphan-reap: ${reaped} roster-less pty sock(s)`)
+    log(`bg orphan-reap: ${reaped} roster-less pty host(s)`)
     logEvent('tengu_bg_orphan_reap', { reaped })
   }
 }

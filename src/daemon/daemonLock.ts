@@ -4,7 +4,9 @@ import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../utils/json.js'
+import { killProcess } from '../utils/killProcess.js'
 import { jsonStringify } from '../utils/slowOperations.js'
+import type { LeaseClient } from './protocol.js'
 
 const DAEMON_LOCK_FILENAME = 'daemon.lock'
 
@@ -15,6 +17,8 @@ export type DaemonLock = {
   logPath?: string
   startedAt?: number
   origin?: string
+  /** The client that started the daemon on demand. */
+  spawnedBy?: LeaseClient
   /** Start time of the process, to tell a reused pid apart. */
   procStart?: string
 }
@@ -132,6 +136,14 @@ export async function readLiveDaemonLock(): Promise<DaemonLock | null> {
   if (!(await isClaudeDaemonProcess(lock.pid))) return null
   if (!(await isSameProcessStart(lock.pid, lock.procStart))) return null
   return lock
+}
+
+/** SIGTERM the live daemon and wait for it; returns its pid, if there is one. */
+export async function stopLiveDaemon(): Promise<number | null> {
+  const lock = await readLiveDaemonLock().catch(() => null)
+  if (!lock) return null
+  await killProcess(lock.pid)
+  return lock.pid
 }
 
 /** Whether a live daemon is running a version other than newVersion. */

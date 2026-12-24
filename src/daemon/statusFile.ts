@@ -1,13 +1,19 @@
-import { readFile, rename, unlink, writeFile } from 'fs/promises'
+import { readFile, unlink } from 'fs/promises'
 import { join } from 'path'
+import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
-import { getErrnoCode, isENOENT } from '../utils/errors.js'
+import {
+  getCurrentProcessStartToken,
+  isSameProcessStart,
+} from '../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../utils/json.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 
 /** Running workers of the daemon, as written by the supervisor. */
 export type DaemonStatusFile = {
   supervisorPid: number
+  /** Start time of the supervisor process, to tell a reused pid apart. */
+  supervisorProcStart?: string
   writtenAt: number
   workers: Record<string, { pid: number; startedAt: number }>
 }
@@ -20,26 +26,18 @@ function getDaemonStatusPath(): string {
 export async function writeDaemonStatus(
   workers: DaemonStatusFile['workers'],
 ): Promise<void> {
-  const statusPath = getDaemonStatusPath()
-  const tempPath = `${statusPath}.tmp.${process.pid}`
   const status: DaemonStatusFile = {
     supervisorPid: process.pid,
+    supervisorProcStart: getCurrentProcessStartToken(),
     writtenAt: Date.now(),
     workers,
   }
   try {
-    await writeFile(tempPath, jsonStringify(status, null, 2), 'utf8')
-    try {
-      await rename(tempPath, statusPath)
-    } catch (error) {
-      const code = getErrnoCode(error)
-      if (code !== 'EEXIST' && code !== 'EPERM' && code !== 'EXDEV') throw error
-      await unlink(statusPath).catch(() => {})
-      await rename(tempPath, statusPath)
-    }
-  } catch {
-    await unlink(tempPath).catch(() => {})
-  }
+    await atomicWriteFile(
+      getDaemonStatusPath(),
+      jsonStringify(status, null, 2),
+    )
+  } catch {}
 }
 
 export async function removeDaemonStatus(): Promise<void> {
@@ -56,8 +54,7 @@ export async function readDaemonStatus(): Promise<DaemonStatusFile | null> {
   let raw: string
   try {
     raw = await readFile(getDaemonStatusPath(), 'utf8')
-  } catch (error) {
-    if (isENOENT(error)) return null
+  } catch {
     return null
   }
   const parsed = safeParseJSON(raw, false)
@@ -75,5 +72,10 @@ export async function readDaemonStatus(): Promise<DaemonStatusFile | null> {
   } catch {
     return null
   }
+  const procStart =
+    typeof status.supervisorProcStart === 'string'
+      ? status.supervisorProcStart
+      : undefined
+  if (!(await isSameProcessStart(status.supervisorPid, procStart))) return null
   return parsed as DaemonStatusFile
 }

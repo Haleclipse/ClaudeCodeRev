@@ -3,49 +3,72 @@
 /* eslint-disable custom-rules/no-process-exit */
 
 import { spawn } from 'child_process'
-import { type FileHandle, open, readFile } from 'fs/promises'
+import { type FileHandle, open } from 'fs/promises'
 import {
+  ensureFleetGateHydrated,
   fleetGateRejected,
   isDaemonCliEnabled,
   isDaemonServiceInstallEnabled,
   isDaemonWorkerRegistryEnabled,
 } from '../cli/fleetGate.js'
+import { isAgentsFleetOptedOut } from '../cli/fleetOptOut.js'
+import {
+  shutdownDatadog,
+  trackDatadogEvent,
+} from '../services/analytics/datadog.js'
 import {
   initialize1PEventLogging,
   logEventTo1PAwaitable,
   shutdown1PEventLogging,
 } from '../services/analytics/firstPartyEventLogger.js'
-import { logEvent } from '../services/analytics/index.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
+import { safeParseJSON } from '../utils/json.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { sleep } from '../utils/sleep.js'
-import { daemonSpawnEnv } from './onDemand.js'
-import { readLiveDaemonLock } from './daemonLock.js'
+import { jsonStringify } from '../utils/slowOperations.js'
+import { plural } from '../utils/stringUtils.js'
+import { sendControlRequest } from './link.js'
+import { daemonSpawnEnv, waitForPing } from './onDemand.js'
+import { DAEMON_PROTOCOL_VERSION, type LeaseClient } from './protocol.js'
+import { reapBackgroundSessions } from './reap.js'
+import {
+  type DaemonLock,
+  readLiveDaemonLock,
+  stopLiveDaemon,
+} from './daemonLock.js'
 import { getDaemonConfigPath, getDaemonLogPath } from './files.js'
 import {
-  getServiceFilePath,
   installService,
+  isServiceExecutableMissing,
   isServiceInstalled,
   isServiceInstallSupported,
-  SERVICE_MARKER,
+  restartService,
+  startService,
   stopService,
   uninstallService,
 } from './launchd.js'
 import { type DaemonOrigin, runSupervisor } from './supervisor.js'
+
+/** Exit code of a service after an upgrade, for launchd to start it again. */
+const EXIT_CODE_SERVICE_RESTART = 70
 
 const USAGE_LIFECYCLE = `Usage: claude daemon [subcommand] [options]
 
 Service lifecycle:
   run [json-path]   Run the supervisor in the foreground (default when piped)
   status            Show daemon pid, version, uptime
-  log               Tail the daemon log (Ctrl-C to stop)
+  logs              Tail the daemon log (Ctrl-C to stop)
   uninstall         Remove the background service (launchctl/systemd)
-  stop [--any]      Stop the background service (--any: also stop a transient daemon)
+  stop              Shut down the supervisor and terminate background sessions
+                      --any           also stop a transient (non-service) daemon
+                      --keep-workers  leave detached sessions running
 `
 
-const USAGE_INSTALL = `  install, i        Install as a launchctl/systemd service (persists across reboot)
+const USAGE_SERVICE = `  install           Install as a launchctl/systemd service (persists across reboot)
+  start             Start the installed service
+  restart           Restart the installed service
 `
 
 const USAGE_INSTALL_DISABLED = `
@@ -53,24 +76,8 @@ const USAGE_INSTALL_DISABLED = `
   and exits when the last client disconnects.
 `
 
-const USAGE_LISTING = `
-Listing:
-  list [--json]                             Flat list across all kinds
-  scheduled [--json]                        List scheduled tasks
-  assistant [--json]                        List assistants
-  remote-control [--json]                   List remote-control servers
-
-Mutation (require the service to be installed):
-  scheduled -a --cron "<expr>" --prompt "<text>" [--dir <path>]
-            [--permission-mode <mode>] [--model <id>] [--id <task-id>]
-  scheduled -r <task-id>
-  assistant -a [--dir <path>] [--name <n>] [--model <id>]
-            [--permission-mode <mode>]
-  assistant -r <name-or-dir>
-  remote-control -a [--dir <path>] [--name <n>]
-                 [--spawn-mode same-dir|worktree]
-  remote-control -r <name-or-dir>
-`
+/** Where the listing and mutation section goes; it is not shown. */
+const USAGE_LISTING = ''
 
 const USAGE_OPTIONS = `
 Options:
@@ -88,12 +95,15 @@ const REGISTRY_SUBCOMMANDS = new Set([
   'hub',
 ])
 
-/** The help text: lifecycle, install, listing and mutation, options. */
+/** Subcommands that work while background sessions are gated off. */
+const UNGATED_SUBCOMMANDS = new Set(['run', 'status', 'stop', 'uninstall'])
+
+/** The help text: lifecycle, install, options. */
 function getDaemonUsage(): string {
   return (
     USAGE_LIFECYCLE +
-    (isDaemonServiceInstallEnabled() ? USAGE_INSTALL : USAGE_INSTALL_DISABLED) +
-    (isDaemonWorkerRegistryEnabled() ? USAGE_LISTING : '') +
+    (isDaemonServiceInstallEnabled() ? USAGE_SERVICE : USAGE_INSTALL_DISABLED) +
+    USAGE_LISTING +
     USAGE_OPTIONS
   )
 }
@@ -103,6 +113,7 @@ export function parseArgs(args: string[]) {
   let explicitJsonPath = false
   let logPath = getDaemonLogPath()
   let origin: DaemonOrigin | undefined
+  let spawnedBy: LeaseClient | undefined
   const consumed = new Set<number>()
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!
@@ -129,6 +140,10 @@ export function parseArgs(args: string[]) {
     } else if (arg.startsWith('--origin=')) {
       consumed.add(i)
       origin = parseOrigin(arg.slice(9))
+    } else if (arg === '--spawned-by' && args[i + 1]) {
+      consumed.add(i)
+      consumed.add(++i)
+      spawnedBy = parseSpawnedBy(args[i]!)
     }
   }
   const remaining: string[] = []
@@ -138,14 +153,13 @@ export function parseArgs(args: string[]) {
   const subcommands = new Set([
     'run',
     'install',
-    'i',
     'uninstall',
     'start',
     'stop',
     'restart',
     'status',
-    'log',
     'logs',
+    'log',
     'list',
     'scheduled',
     'assistant',
@@ -161,13 +175,27 @@ export function parseArgs(args: string[]) {
     }
   }
   if (index === -1) {
-    return { sub: defaultSub, jsonPath, logPath, origin, rest: remaining }
+    return {
+      sub: defaultSub,
+      jsonPath,
+      logPath,
+      origin,
+      spawnedBy,
+      rest: remaining,
+    }
   }
   const word = remaining[index]!
   if (!subcommands.has(word)) {
     // Not a path: an unknown subcommand
     if (!/[./\\~]/.test(word)) {
-      return { sub: word, jsonPath, logPath, origin, rest: [] as string[] }
+      return {
+        sub: word,
+        jsonPath,
+        logPath,
+        origin,
+        spawnedBy,
+        rest: [] as string[],
+      }
     }
     // A path is the config: `daemon <json-path>` runs it
     return {
@@ -175,6 +203,7 @@ export function parseArgs(args: string[]) {
       jsonPath: explicitJsonPath ? jsonPath : word,
       logPath,
       origin,
+      spawnedBy,
       rest: [] as string[],
     }
   }
@@ -184,16 +213,43 @@ export function parseArgs(args: string[]) {
     const path = rest.find(arg => !arg.startsWith('-'))
     if (path) jsonPath = path
   }
-  return { sub, jsonPath, logPath, origin, rest }
+  return { sub, jsonPath, logPath, origin, spawnedBy, rest }
 }
 
 function parseOrigin(value: string): DaemonOrigin | undefined {
-  return value === 'service' ||
-    value === 'cli' ||
-    value === 'auto' ||
-    value === 'foreground'
-    ? value
-    : undefined
+  if (value === 'service' || value === 'transient' || value === 'foreground') {
+    return value
+  }
+  if (value === 'auto') return 'transient'
+  return
+}
+
+/** The origin line of `status`. */
+function describeOrigin(lock: DaemonLock): string {
+  const origin = lock.origin ?? 'unknown'
+  if (origin !== 'transient' && origin !== 'auto') return origin
+  const spawnedBy = lock.spawnedBy
+  if (!spawnedBy) return 'transient — started on-demand by a client'
+  return `transient — started on-demand by \`${spawnedBy.label}\` (pid ${spawnedBy.pid}) in ${spawnedBy.cwd}`
+}
+
+/** The `--spawned-by` JSON, when all its fields are there. */
+function parseSpawnedBy(value: string): LeaseClient | undefined {
+  const parsed = safeParseJSON(value, false)
+  if (parsed === null || typeof parsed !== 'object') return
+  const spawnedBy = parsed as Record<string, unknown>
+  if (
+    typeof spawnedBy.label === 'string' &&
+    typeof spawnedBy.cwd === 'string' &&
+    typeof spawnedBy.pid === 'number'
+  ) {
+    return {
+      label: spawnedBy.label,
+      cwd: spawnedBy.cwd,
+      pid: spawnedBy.pid,
+    }
+  }
+  return
 }
 
 function writeOut(line: string): void {
@@ -207,26 +263,27 @@ function writeError(line: string): void {
 /** Give the pending analytics events up to 500ms, then exit. */
 async function flushAndExit(code: number): Promise<never> {
   await Promise.race([
-    shutdown1PEventLogging(),
+    Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
     sleep(500, undefined, { unref: true }),
   ]).catch(() => {})
   process.exit(code)
 }
 
 export async function daemonMain(args: string[]): Promise<void> {
+  await ensureFleetGateHydrated()
   if (args.includes('--help') || args.includes('-h')) {
     if (!isDaemonCliEnabled()) return fleetGateRejected('daemon')
     writeOut(getDaemonUsage())
     return
   }
   const parsed = parseArgs(args)
-  const { jsonPath, logPath, origin, rest } = parsed
+  const { jsonPath, logPath, origin, spawnedBy, rest } = parsed
   // Without the worker registry the hub shows the status instead
   const sub =
     parsed.sub === 'hub' && !isDaemonWorkerRegistryEnabled()
       ? 'status'
       : parsed.sub
-  if (sub !== 'run' && !isDaemonCliEnabled()) {
+  if (!UNGATED_SUBCOMMANDS.has(sub) && !isDaemonCliEnabled()) {
     return fleetGateRejected('daemon')
   }
   if (REGISTRY_SUBCOMMANDS.has(sub) && !isDaemonWorkerRegistryEnabled()) {
@@ -258,8 +315,13 @@ export async function daemonMain(args: string[]): Promise<void> {
       return process.exit(0)
     }
     case 'run': {
+      if (isAgentsFleetOptedOut()) {
+        writeError(
+          'claude daemon: background agents disabled (ZDR/3P/opt-out)',
+        )
+        return process.exit(0)
+      }
       process.title = 'claude daemon'
-      await uninstallUnmarkedService()
       const controller = new AbortController()
       let stopping = false
       const stop = () => {
@@ -274,81 +336,145 @@ export async function daemonMain(args: string[]): Promise<void> {
       process.on('SIGTERM', stop)
       const runOrigin = origin ?? 'foreground'
       let upgradeDetected: boolean
+      let exitCode: number
       try {
-        ;({ upgradeDetected } = await runSupervisor({
+        ;({ upgradeDetected, exitCode } = await runSupervisor({
           jsonPath,
           logPath,
           origin: runOrigin,
+          spawnedBy,
           signal: controller.signal,
         }))
       } catch (error) {
         logError(error)
-        await logEventTo1PAwaitable('tengu_daemon_startup_crash', {})
+        await Promise.all([
+          logEventTo1PAwaitable('tengu_daemon_startup_crash', {}),
+          trackDatadogEvent('tengu_daemon_startup_crash', {}),
+        ])
         return flushAndExit(1)
       }
-      // Without a service manager to restart it, start the new binary here
-      if (upgradeDetected && !(await serviceRestartsDaemon())) {
-        restartIntoNewBinary(jsonPath, logPath, runOrigin)
+      if (upgradeDetected) {
+        // launchd starts a service again; anything else restarts itself
+        if (runOrigin === 'service') {
+          return flushAndExit(EXIT_CODE_SERVICE_RESTART)
+        }
+        restartIntoNewBinary(jsonPath, logPath, runOrigin, spawnedBy)
       }
-      return process.exit(0)
+      return flushAndExit(exitCode)
     }
-    case 'install':
-    case 'i': {
+    case 'install': {
       if (!isDaemonServiceInstallEnabled()) {
         writeError(
           `\`claude daemon ${sub}\` is disabled in this version — the daemon runs on demand and exits when the last client disconnects.`,
         )
-        logEvent('tengu_daemon_install', { ok: false, disabled: true })
-        process.exit(1)
+        await logEventTo1PAwaitable('tengu_daemon_install', {
+          ok: false,
+          disabled: true,
+        })
+        return flushAndExit(1)
       }
       if (!isServiceInstallSupported()) {
         writeError(`service install not supported on ${process.platform}`)
-        process.exit(1)
+        return flushAndExit(1)
       }
       if (process.env.CLAUDE_CONFIG_DIR) {
         writeError(
           'service install only supports the default config dir — the launchd/systemd unit is a per-user singleton',
         )
-        process.exit(1)
+        return flushAndExit(1)
       }
       // Stop a detached daemon first: it holds the lock
-      const detached = await readLiveDaemonLock().catch(() => null)
-      if (detached) {
-        writeOut(`stopping detached daemon (pid ${detached.pid})`)
-        try {
-          process.kill(detached.pid, 'SIGTERM')
-        } catch {}
-        const deadline = Date.now() + 2000
-        while (Date.now() < deadline) {
-          try {
-            process.kill(detached.pid, 0)
-          } catch {
-            break
-          }
-          await sleep(50)
-        }
+      const stoppedPid = await stopLiveDaemon()
+      if (stoppedPid !== null) {
+        writeOut(`stopped detached daemon (pid ${stoppedPid})`)
       }
       const result = await installService({ jsonPath, logPath })
-      logEvent('tengu_daemon_install', { ok: result.ok })
-      if (result.ok) {
-        writeOut(`installed: ${result.servicePath}`)
-      } else {
+      if (!result.ok) {
+        await logEventTo1PAwaitable('tengu_daemon_install', { ok: false })
         writeError(`install failed: ${result.error}`)
         writeError(`  (service file was written to ${result.servicePath})`)
-        process.exit(1)
+        return flushAndExit(1)
       }
-      return
+      writeOut(`installed: ${result.servicePath}`)
+      const reachable = await waitForPing(5000)
+      await logEventTo1PAwaitable('tengu_daemon_install', {
+        ok: true,
+        reachable,
+      })
+      if (reachable) {
+        const running = await readLiveDaemonLock().catch(() => null)
+        writeOut(
+          `running: pid=${running?.pid ?? '?'} origin=${running?.origin ?? '?'} (managed by ${getPlatform() === 'macos' ? 'launchd' : 'systemd'})`,
+        )
+      } else {
+        writeError(
+          'warning: service installed but daemon not reachable within 5s — check `claude daemon logs`',
+        )
+      }
+      return flushAndExit(0)
     }
     case 'start':
-    case 'restart':
-      writeError(
-        `\`claude daemon ${sub}\` is disabled in this version — the daemon runs on demand and exits when the last client disconnects.`,
-      )
-      await logEventTo1PAwaitable('tengu_daemon_install', {
-        ok: false,
-        disabled: true,
+    case 'restart': {
+      if (!isDaemonServiceInstallEnabled()) {
+        writeError(
+          `\`claude daemon ${sub}\` is disabled in this version — the daemon runs on demand and exits when the last client disconnects.`,
+        )
+        await logEventTo1PAwaitable('tengu_daemon_install', {
+          ok: false,
+          disabled: true,
+        })
+        return flushAndExit(1)
+      }
+      if (!isServiceInstallSupported()) {
+        writeError(`service ${sub} not supported on ${process.platform}`)
+        process.exit(1)
+      }
+      if (process.env.CLAUDE_CONFIG_DIR) {
+        writeError(
+          'the launchd/systemd unit is a per-user singleton for the default config dir',
+        )
+        process.exit(1)
+      }
+      if (!(await isServiceInstalled())) {
+        writeError('service not installed — run `claude daemon install` first')
+        process.exit(1)
+      }
+      // A service file that names a removed binary is written again
+      if (await isServiceExecutableMissing()) {
+        writeOut('service binary missing — regenerating service file')
+        const stoppedPid = await stopLiveDaemon()
+        if (stoppedPid !== null) {
+          writeOut(`stopped detached daemon (pid ${stoppedPid})`)
+        }
+        const result = await installService({ jsonPath, logPath })
+        await logEventTo1PAwaitable('tengu_daemon_control', {
+          op_start: sub === 'start',
+          op_restart: sub === 'restart',
+          ok: result.ok,
+          regenerated: true,
+        })
+        if (result.ok) {
+          writeOut(sub === 'start' ? 'started' : 'restarted')
+        } else {
+          writeError(`regenerate failed: ${result.error}`)
+        }
+        return flushAndExit(result.ok ? 0 : 1)
+      }
+      const result = await (sub === 'start'
+        ? startService()
+        : restartService())
+      await logEventTo1PAwaitable('tengu_daemon_control', {
+        op_start: sub === 'start',
+        op_restart: sub === 'restart',
+        ok: result.ok,
       })
-      return flushAndExit(1)
+      if (result.ok) {
+        writeOut(sub === 'start' ? 'started' : 'restarted')
+      } else {
+        writeError(`${sub} failed: ${result.error}`)
+      }
+      return flushAndExit(result.ok ? 0 : 1)
+    }
     case 'uninstall': {
       const result = await uninstallService()
       await logEventTo1PAwaitable('tengu_daemon_control', {
@@ -363,29 +489,71 @@ export async function daemonMain(args: string[]): Promise<void> {
       return flushAndExit(result.ok ? 0 : 1)
     }
     case 'stop': {
-      if (!(await isServiceInstalled())) {
-        const running = await readLiveDaemonLock()
-        if (!running) {
-          writeOut('no daemon running')
-          return
+      const keepWorkers = rest.includes('--keep-workers')
+      const stoppedMessage = (terminated: number) =>
+        keepWorkers || terminated === 0
+          ? 'stopped'
+          : `stopped (terminated ${terminated} ${plural(terminated, 'background session')})`
+      const finish = async (ok: boolean, reaped: number) => {
+        await logEventTo1PAwaitable('tengu_daemon_control', {
+          op_stop: true,
+          ok,
+          reaped,
+        })
+        return flushAndExit(ok ? 0 : 1)
+      }
+      const installed = await isServiceInstalled()
+      const running = await readLiveDaemonLock()
+      if (!installed && running && !rest.includes('--any')) {
+        writeError(
+          `no background service is installed, but a daemon is running (pid=${running.pid}, origin=${running.origin ?? 'unknown'}). Run \`claude daemon stop --any\` to stop it.`,
+        )
+        return flushAndExit(1)
+      }
+      const response = await sendControlRequest({
+        proto: DAEMON_PROTOCOL_VERSION,
+        op: 'shutdown',
+        reapWorkers: !keepWorkers,
+      })
+      if (response.ok && response.op === 'shutdown') {
+        // Also the PTY hosts the supervisor had no worker for
+        const swept = keepWorkers
+          ? 0
+          : (await reapBackgroundSessions()).reaped
+        const terminated = Math.max(response.reaped, swept)
+        if (installed) {
+          const result = await stopService()
+          if (!result.ok) {
+            writeError(`stop failed: ${result.error}`)
+            return finish(false, terminated)
+          }
         }
-        if (!rest.includes('--any')) {
-          writeError(
-            `no background service is installed, but a daemon is running (pid=${running.pid}, origin=${running.origin ?? 'unknown'}). Run \`claude daemon stop --any\` to stop it.`,
+        writeOut(stoppedMessage(terminated))
+        if (!installed) {
+          writeOut(
+            'note: the next `claude agents` or `claude --bg` will start a new one',
           )
-          process.exit(1)
         }
-        if (getPlatform() === 'windows') {
-          writeError(
-            `daemon running (pid=${running.pid}) but Windows has no graceful ` +
-              `signal — stop it with \`taskkill /PID ${running.pid}\` or close the terminal it was started in.`,
-          )
-          process.exit(1)
+        return finish(true, terminated)
+      }
+      // No answer on the control socket: stop the service, or signal the holder
+      // of the lock
+      let signalled = false
+      if (installed) {
+        const result = await stopService()
+        if (!result.ok) {
+          writeError(`stop failed: ${result.error}`)
+          return finish(false, 0)
         }
+        signalled = true
+      } else if (running && getPlatform() !== 'windows') {
         try {
           process.kill(running.pid, 'SIGTERM')
+          signalled = true
         } catch (error) {
-          if (getErrnoCode(error) !== 'ESRCH') {
+          if (getErrnoCode(error) === 'ESRCH') {
+            signalled = true
+          } else {
             const hint =
               getErrnoCode(error) === 'EPERM'
                 ? ' (running as another user — try with elevated privileges)'
@@ -393,32 +561,30 @@ export async function daemonMain(args: string[]): Promise<void> {
             writeError(
               `could not stop daemon (pid=${running.pid}): ${errorMessage(error)}${hint}`,
             )
-            process.exit(1)
+            return finish(false, 0)
           }
         }
-        writeOut(`stopped (pid=${running.pid})`)
-        writeOut(
-          'note: the next `claude agents` or `claude --bg` will start a new one',
+      }
+      const reaped = keepWorkers ? 0 : (await reapBackgroundSessions()).reaped
+      if (running && !signalled && getPlatform() === 'windows') {
+        writeError(
+          (reaped > 0 ? `terminated ${reaped} background session(s); ` : '') +
+            `supervisor (pid=${running.pid}) is still running — stop it with ` +
+            `\`taskkill /PID ${running.pid}\` or close the terminal it was started in.`,
         )
-        await logEventTo1PAwaitable('tengu_daemon_control', {
-          op_start: false,
-          op_stop: true,
-          op_restart: false,
-          ok: true,
-        })
-        return flushAndExit(0)
+        return finish(false, reaped)
       }
-      const result = await stopService()
-      await logEventTo1PAwaitable('tengu_daemon_control', {
-        op_stop: true,
-        ok: result.ok,
-      })
-      if (result.ok) {
-        writeOut('stopped')
+      if (!signalled && !running && reaped === 0) {
+        writeOut('no daemon running')
       } else {
-        writeError(`stop failed: ${result.error}`)
+        writeOut(stoppedMessage(reaped))
+        if (!installed && running) {
+          writeOut(
+            'note: the next `claude agents` or `claude --bg` will start a new one',
+          )
+        }
       }
-      return flushAndExit(result.ok ? 0 : 1)
+      return finish(true, reaped)
     }
     case 'status': {
       const lock = await readLiveDaemonLock()
@@ -434,24 +600,53 @@ export async function daemonMain(args: string[]): Promise<void> {
       writeOut(`pid:     ${lock.pid}`)
       writeOut(`version: ${lock.version}`)
       writeOut(`uptime:  ${uptime}s`)
-      writeOut(`origin:  ${lock.origin ?? 'unknown'}`)
+      writeOut(`origin:  ${describeOrigin(lock)}`)
       writeOut(`config:  ${lock.jsonPath}`)
       writeOut(`log:     ${lock.logPath}`)
       const { getBgDaemonStatus, formatBgDaemonStatus } = await import(
         './status.js'
       )
-      writeOut(formatBgDaemonStatus(await getBgDaemonStatus()))
+      const bgStatus = await getBgDaemonStatus()
+      writeOut(formatBgDaemonStatus(bgStatus))
+      const lockOrigin = lock.origin
+      if (lockOrigin === 'transient' || lockOrigin === 'auto') {
+        writeOut('')
+        const liveWorkers = bgStatus.workersLive ?? 0
+        const clients = bgStatus.leaseClients
+        if (liveWorkers > 0 || clients.length > 0) {
+          writeOut('holding this daemon open:')
+          if (liveWorkers > 0) {
+            writeOut(
+              `  ${liveWorkers} ${plural(liveWorkers, 'bg worker')} running (daemon waits for them to settle)`,
+            )
+          }
+          for (const client of clients) {
+            writeOut(
+              `  \`${client.label}\` (pid ${client.pid}) in ${client.cwd}`,
+            )
+          }
+          writeOut('')
+          writeOut(
+            'to let it idle-exit: wait for (or cancel) bg workers and close any `claude agents`',
+          )
+        } else if (bgStatus.workersLive === 0) {
+          writeOut('nothing holding this daemon open — will idle-exit shortly')
+        }
+      }
       if (lock.version !== MACRO.VERSION) {
         writeOut('')
         writeOut(
           `warning: running daemon is ${lock.version}, but this claude is ${MACRO.VERSION}`,
         )
-        writeOut('  run `claude daemon restart` to pick up the new version')
+        const command = (await isServiceInstalled())
+          ? 'claude daemon stop'
+          : 'claude daemon stop --any'
+        writeOut(`  run \`${command}\` to pick up the new version`)
       }
       return process.exit(0)
     }
-    case 'log':
-    case 'logs': {
+    case 'logs':
+    case 'log': {
       await tailLog(logPath)
       return
     }
@@ -468,6 +663,7 @@ function restartIntoNewBinary(
   jsonPath: string,
   logPath: string,
   origin: DaemonOrigin,
+  spawnedBy: LeaseClient | undefined,
 ): void {
   const { cmd, prefixArgs } = getRelaunchCommand()
   spawn(
@@ -482,6 +678,7 @@ function restartIntoNewBinary(
       logPath,
       '--origin',
       origin,
+      ...(spawnedBy ? ['--spawned-by', jsonStringify(spawnedBy)] : []),
     ],
     {
       detached: true,
@@ -490,31 +687,6 @@ function restartIntoNewBinary(
       env: daemonSpawnEnv(),
     },
   ).unref()
-}
-
-/** Whether a service manager starts the daemon again after it exits. */
-async function serviceRestartsDaemon(): Promise<boolean> {
-  if (process.env.CLAUDE_CONFIG_DIR) return false
-  if (!isServiceInstallSupported()) return false
-  if (getPlatform() === 'linux') return !!process.env.INVOCATION_ID
-  return isServiceInstalled()
-}
-
-/** Uninstall a loaded service whose file does not carry the marker. */
-async function uninstallUnmarkedService(): Promise<void> {
-  if (process.env.CLAUDE_CONFIG_DIR || !isServiceInstallSupported()) return
-  try {
-    if (!(await isServiceInstalled())) return
-    const serviceFile = await readFile(getServiceFilePath(), 'utf8').catch(
-      () => '',
-    )
-    if (serviceFile.includes(SERVICE_MARKER)) return
-    const result = await uninstallService()
-    logEvent('tengu_daemon_auto_uninstall', { ok: result.ok })
-  } catch (error) {
-    logError(error)
-    logEvent('tengu_daemon_auto_uninstall', { ok: false, threw: true })
-  }
 }
 
 /** Follow the daemon log until interrupted. */

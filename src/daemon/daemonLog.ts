@@ -2,6 +2,7 @@ import { createWriteStream, type WriteStream } from 'fs'
 import { rename, stat, unlink } from 'fs/promises'
 import { isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
+import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 
 /** Size past which the log is rotated to `<path>.1`. */
 const MAX_LOG_BYTES = 10485760
@@ -12,8 +13,8 @@ export type DaemonLog = {
 }
 
 /**
- * Open the daemon log for appending. Lines are `[ISO time] [tag] message`,
- * echoed to stdout when it is a terminal.
+ * Open the daemon log for appending. Lines are `[ISO time] [tag] message`, the
+ * message with secrets redacted, echoed to stdout when it is a terminal.
  */
 export async function openDaemonLog(logPath: string): Promise<DaemonLog> {
   const echo = process.stdout.isTTY
@@ -28,7 +29,7 @@ export async function openDaemonLog(logPath: string): Promise<DaemonLog> {
   let rotating = false
   return {
     write(tag, message) {
-      const line = `[${new Date().toISOString()}] [${tag}] ${message}\n`
+      const line = `[${new Date().toISOString()}] [${tag}] ${redactSecrets(message)}\n`
       size += Buffer.byteLength(line)
       stream.write(line)
       if (echo) process.stdout.write(line)

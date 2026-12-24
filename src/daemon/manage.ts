@@ -53,40 +53,47 @@ function fail(message: string): never {
   process.exit(1)
 }
 
-function parseKindArgs(argv: string[]): KindArgs {
-  let action: KindArgs['action'] = 'list'
+/**
+ * `claude daemon <kind> <add|remove|list> [--flag value]`. The first argument
+ * without a leading `-` is the action, `list` when there is none.
+ */
+export function parseKindArgs(kind: string, argv: string[]): KindArgs {
   let removeTarget: string | undefined
   const flags = new Map<string, string>()
   let json = false
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!
+  const actionIndex = argv.findIndex(arg => !arg.startsWith('-'))
+  const word = actionIndex === -1 ? undefined : argv[actionIndex]
+  let action: KindArgs['action']
+  if (word === undefined || word === 'list') action = 'list'
+  else if (word === 'add' || word === 'remove') action = word
+  else {
+    fail(
+      `unknown action '${word}' — expected: claude daemon ${kind} <add|remove|list>`,
+    )
+  }
+  const options =
+    actionIndex === -1
+      ? argv
+      : [...argv.slice(0, actionIndex), ...argv.slice(actionIndex + 1)]
+  for (let i = 0; i < options.length; i++) {
+    const arg = options[i]!
     if (arg === '--json') {
       json = true
-      continue
-    }
-    if (arg === '-a' || arg === '--add') {
-      action = 'add'
-      continue
-    }
-    if (arg === '-r' || arg === '--remove') {
-      action = 'remove'
-      removeTarget = argv[++i]
-      continue
-    }
-    if (arg.startsWith('--add=')) {
-      action = 'add'
-      continue
-    }
-    if (arg.startsWith('--remove=')) {
-      action = 'remove'
-      removeTarget = arg.slice(9)
-      continue
-    }
-    if (arg.startsWith('--')) {
+    } else if (arg.startsWith('--')) {
       const eq = arg.indexOf('=')
-      if (eq !== -1) flags.set(arg.slice(2, eq), arg.slice(eq + 1))
-      else flags.set(arg.slice(2), argv[++i] ?? '')
-      continue
+      const name = eq !== -1 ? arg.slice(2, eq) : arg.slice(2)
+      if (name === 'add' || name === 'remove') {
+        fail(
+          `'${arg}' is no longer supported — use: claude daemon ${kind} <add|remove|list>`,
+        )
+      }
+      flags.set(name, eq !== -1 ? arg.slice(eq + 1) : (options[++i] ?? ''))
+    } else if (action === 'remove' && removeTarget === undefined) {
+      removeTarget = arg
+    } else {
+      fail(
+        `unknown option '${arg}' — expected: claude daemon ${kind} <add|remove|list>`,
+      )
     }
   }
   return { action, removeTarget, flags, json }
@@ -189,7 +196,9 @@ async function handleScheduled(
   }
 
   if (args.action === 'remove') {
-    if (!args.removeTarget) fail('missing task id for --remove')
+    if (!args.removeTarget) {
+      fail('usage: claude daemon scheduled remove <task-id>')
+    }
     await requireService()
     if (!(await removeScheduledTask(args.removeTarget, jsonPath))) {
       fail(`No scheduled task with id "${args.removeTarget}"`)
@@ -306,7 +315,9 @@ async function handleAssistant(
   }
 
   if (args.action === 'remove') {
-    if (!args.removeTarget) fail('missing name or dir for --remove')
+    if (!args.removeTarget) {
+      fail('usage: claude daemon assistant remove <name-or-dir>')
+    }
     await requireService()
     const dir = await findAssistantDir(args.removeTarget, jsonPath)
     await removeAssistantEntry(dir, jsonPath)
@@ -321,7 +332,7 @@ async function handleAssistant(
   const model = args.flags.has('model')
     ? args.flags.get('model') || null
     : undefined
-  fail('`claude daemon assistant -a` is not available in this build')
+  fail('`claude daemon assistant add` is not available in this build')
 }
 
 async function findAssistantDir(
@@ -374,7 +385,9 @@ async function handleRemoteControl(
   }
 
   if (args.action === 'remove') {
-    if (!args.removeTarget) fail('missing name or dir for --remove')
+    if (!args.removeTarget) {
+      fail('usage: claude daemon remote-control remove <name-or-dir>')
+    }
     await requireService()
     const dir = await findRemoteControlDir(args.removeTarget, jsonPath)
     await removeRemoteControlEntry(dir, jsonPath)
@@ -447,7 +460,7 @@ export async function handleCliKind(
   argv: string[],
   jsonPath: string = getDaemonConfigPath(),
 ): Promise<void> {
-  const args = parseKindArgs(argv)
+  const args = parseKindArgs(kind, argv)
   if (kind === 'scheduled') return handleScheduled(args, jsonPath)
   if (kind === 'assistant') return handleAssistant(args, jsonPath)
   return handleRemoteControl(args, jsonPath)
