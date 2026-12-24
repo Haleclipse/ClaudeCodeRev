@@ -28,6 +28,7 @@ export type { ExecResult } from './ShellCommand.js'
 
 import { accessSync } from 'fs'
 import { parseForSecurity } from './bash/ast.js'
+import { normalizeShellName } from './env.js'
 import { onCwdChangedForHooks } from './hooks/fileChangedWatcher.js'
 import { getClaudeTempDirName } from './permissions/filesystem.js'
 import { getPlatform } from './platform.js'
@@ -155,6 +156,18 @@ async function getShellConfigImpl(): Promise<ShellConfig> {
 
 // Memoize the entire shell config so it only happens once per session
 export const getShellConfig = memoize(getShellConfigImpl)
+
+/**
+ * Name of the shell that runs Bash tool commands, for telemetry.
+ */
+export async function getExecutorShellName(): Promise<string> {
+  try {
+    const { provider } = await getShellConfig()
+    return normalizeShellName(provider.shellPath)
+  } catch {
+    return 'none'
+  }
+}
 
 /**
  * Drop the memoized shell config so the next command rebuilds the provider
