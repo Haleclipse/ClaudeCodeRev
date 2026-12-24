@@ -686,6 +686,15 @@ function flushInteractionTime_inner(): void {
   interactionFlushed.emit()
 }
 
+/**
+ * Move the last-interaction timestamp to now without notifying the
+ * onInteraction subscribers.
+ */
+export function resetInteractionBaseline(): void {
+  STATE.lastInteractionTime = Date.now()
+  interactionTimeDirty = false
+}
+
 const interactionFlushed = createSignal()
 
 /**
