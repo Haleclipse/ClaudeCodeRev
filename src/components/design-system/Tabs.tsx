@@ -2,7 +2,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useState,
 } from 'react'
 import {
@@ -138,6 +138,9 @@ export function Tabs({
     return () => setOptInCount(n => n - 1)
   }, [])
   const optedIn = optInCount > 0
+  // With no child opted in there is nowhere else for focus to be, so the
+  // header counts as focused
+  const headerActive = headerFocused || !optedIn
 
   const handleTabChange = (offset: number) => {
     const newIndex = (selectedTabIndex + tabs.length + offset) % tabs.length
@@ -160,7 +163,7 @@ export function Tabs({
     },
     {
       context: 'Tabs',
-      isActive: !hidden && !disableNavigation && headerFocused,
+      isActive: !hidden && !disableNavigation && headerActive,
     },
   )
 
@@ -254,7 +257,7 @@ export function Tabs({
                 key={id}
                 title={title}
                 isCurrent={selectedTabIndex === i}
-                headerFocused={headerFocused}
+                headerFocused={headerActive && !disableNavigation}
                 color={color}
               />
             ))}
@@ -373,6 +376,7 @@ export function useTabHeaderFocus(): {
 } {
   const { headerFocused, focusHeader, blurHeader, registerOptIn } =
     useContext(TabsContext)
-  useEffect(registerOptIn, [registerOptIn])
+  // Layout effect: the opt-in is registered before the first frame is painted
+  useLayoutEffect(registerOptIn, [registerOptIn])
   return { headerFocused, focusHeader, blurHeader }
 }
