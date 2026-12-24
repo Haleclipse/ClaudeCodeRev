@@ -92,14 +92,11 @@ async function askInstallChoice(
 ): Promise<'yes' | 'once' | 'never' | 'no'> {
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   try {
-    const answer = (
-      await new Promise<string>(resolve => {
-        rl.once('close', () => resolve('n'))
-        rl.question(question, resolve)
-      })
-    )
-      .trim()
-      .toLowerCase()
+    const line = await new Promise<string>(resolve => {
+      rl.once('close', () => resolve('n'))
+      rl.question(question, resolve)
+    })
+    const answer = line.trim().toLowerCase()
     if (answer === '' || answer === 'y' || answer === 'yes') return 'yes'
     if (answer === 'once' || answer === 'o') return 'once'
     if (answer === 'never') return 'never'
