@@ -36,6 +36,7 @@ import {
   logEvent,
 } from '../analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
+import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 import { EMPTY_USAGE } from './emptyUsage.js'
 import type { ConnectionSummary } from './connectionStatus.js'
 import { classifyAPIError } from './errors.js'
@@ -204,8 +205,9 @@ export function logAPIQuery({
     }),
     permissionMode:
       permissionMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    querySource:
-      querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    querySource: normalizeQuerySourceForTelemetry(
+      querySource,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...(messageClientPlatform && {
       messageClientPlatform:
         messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -284,6 +286,7 @@ export function logAPIError({
   const statusCode = error instanceof APIError ? error.status : undefined
   const status = statusCode !== undefined ? String(statusCode) : undefined
   const errorType = classifyAPIError(error)
+  const telemetryQuerySource = normalizeQuerySourceForTelemetry(querySource)
 
   // Log detailed connection error info to debug logs (visible via --debug)
   const connectionDetails = extractConnectionErrorDetails(error)
@@ -344,9 +347,9 @@ export function logAPIError({
         queryTracking.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       queryDepth: queryTracking.depth,
     }),
-    ...(querySource && {
+    ...(telemetryQuerySource && {
       querySource:
-        querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        telemetryQuerySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
     ...(messageClientPlatform && {
       messageClientPlatform:
@@ -370,7 +373,7 @@ export function logAPIError({
     attempt: String(attempt),
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
-    ...(querySource && { query_source: querySource }),
+    ...(telemetryQuerySource && { query_source: telemetryQuerySource }),
     ...(effort && { effort }),
   })
 
@@ -382,7 +385,7 @@ export function logAPIError({
       total_attempts: String(attempt),
       total_retry_duration_ms: String(durationMsIncludingRetries),
       speed: fastMode ? 'fast' : 'normal',
-      ...(querySource && { query_source: querySource }),
+      ...(telemetryQuerySource && { query_source: telemetryQuerySource }),
       ...(effort && { effort }),
     })
   }
@@ -529,8 +532,9 @@ function logAPISuccess({
     isNonInteractiveSession,
     print: hasPrintFlag,
     isTTY: process.stdout.isTTY ?? false,
-    querySource:
-      querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    querySource: normalizeQuerySourceForTelemetry(
+      querySource,
+    ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     ...(messageClientPlatform && {
       messageClientPlatform:
         messageClientPlatform as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -759,7 +763,7 @@ export function logAPISuccessAndDuration({
     duration_ms: String(durationMs),
     request_id: requestId ?? undefined,
     speed: fastMode ? 'fast' : 'normal',
-    query_source: querySource,
+    query_source: normalizeQuerySourceForTelemetry(querySource),
     ...(effort && { effort }),
   })
   if (newMessages) {
