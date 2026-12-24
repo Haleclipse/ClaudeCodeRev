@@ -1,9 +1,6 @@
 import { feature } from 'bun:bundle'
 import memoize from 'lodash-es/memoize.js'
-import {
-  checkStatsigFeatureGate_CACHED_MAY_BE_STALE,
-  getFeatureValue_CACHED_MAY_BE_STALE,
-} from 'src/services/analytics/growthbook.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { getIsNonInteractiveSession, getSdkBetas } from '../bootstrap/state.js'
 import {
   BEDROCK_EXTRA_PARAMS_HEADERS,
@@ -11,6 +8,7 @@ import {
   CLI_INTERNAL_BETA_HEADER,
   CONTEXT_1M_BETA_HEADER,
   CONTEXT_MANAGEMENT_BETA_HEADER,
+  EFFORT_BETA_HEADER,
   INTERLEAVED_THINKING_BETA_HEADER,
   PROMPT_CACHING_SCOPE_BETA_HEADER,
   REDACT_THINKING_BETA_HEADER,
@@ -365,8 +363,10 @@ export const getAllModelBetas = memoize((model: string): string[] => {
   // this header was escaping that kill switch. Proxy gateways that look like
   // firstParty but forward to Vertex reject this header with 400.
   // github.com/deshaw/anthropic-issues/issues/5
-  const strictToolsEnabled =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE('tengu_tool_pear')
+  const strictToolsEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_tool_pear',
+    false,
+  )
   // 3P default: false. API rejects strict + token-efficient-tools together
   // (tool_use.py:139), so these are mutually exclusive — strict wins.
   const tokenEfficientToolsEnabled =
@@ -481,4 +481,21 @@ export function clearBetasCaches(): void {
   getAllModelBetas.cache?.clear?.()
   getModelBetas.cache?.clear?.()
   getBedrockExtraBodyParamsBetas.cache?.clear?.()
+}
+
+// Betas kept on a request when first-party-only betas are not included
+const THIRD_PARTY_BETA_ALLOWLIST = new Set<string>([
+  CLAUDE_CODE_20250219_BETA_HEADER,
+  INTERLEAVED_THINKING_BETA_HEADER,
+  CONTEXT_1M_BETA_HEADER,
+  CONTEXT_MANAGEMENT_BETA_HEADER,
+  STRUCTURED_OUTPUTS_BETA_HEADER,
+  WEB_SEARCH_BETA_HEADER,
+  EFFORT_BETA_HEADER,
+  TOOL_SEARCH_BETA_HEADER_3P,
+])
+
+export function filterBetasForProvider(betas: string[]): string[] {
+  if (shouldIncludeFirstPartyOnlyBetas()) return betas
+  return betas.filter(beta => THIRD_PARTY_BETA_ALLOWLIST.has(beta))
 }
