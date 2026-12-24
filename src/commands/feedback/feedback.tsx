@@ -4,43 +4,9 @@ import type {
   LocalJSXCommandContext,
 } from '../../commands.js'
 import { Feedback } from '../../components/Feedback.js'
-import { isPolicyAllowed } from '../../services/policyLimits/index.js'
+import { getFeedbackUnavailableReason } from '../../services/feedback.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
-import { isEnvTruthy } from '../../utils/envUtils.js'
-import { getAuthHeaders } from '../../utils/http.js'
-import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
-
-const ISSUES_URL = 'https://github.com/anthropics/claude-code/issues'
-
-// Why /feedback can't be used in this session, or null when it can.
-export function getFeedbackUnavailableReason(): string | null {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)) {
-    return `/feedback is not available when using Amazon Bedrock. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX)) {
-    return `/feedback is not available when using Vertex AI. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY)) {
-    return `/feedback is not available when using Microsoft Foundry. Report issues at ${ISSUES_URL}`
-  }
-  if (isEnvTruthy(process.env.DISABLE_FEEDBACK_COMMAND)) {
-    return '/feedback has been disabled via the DISABLE_FEEDBACK_COMMAND environment variable'
-  }
-  if (isEnvTruthy(process.env.DISABLE_BUG_COMMAND)) {
-    return '/feedback has been disabled via the DISABLE_BUG_COMMAND environment variable'
-  }
-  if (isEssentialTrafficOnly()) {
-    return '/feedback has been disabled via the CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC environment variable'
-  }
-  if (!isPolicyAllowed('allow_product_feedback')) {
-    return "/feedback has been disabled by your organization's policy"
-  }
-  if (getAuthHeaders().error) {
-    return `/feedback requires Anthropic credentials (OAuth or API key). Report issues at ${ISSUES_URL}`
-  }
-  return null
-}
 
 // Shared function to render the Feedback component
 export function renderFeedbackComponent(

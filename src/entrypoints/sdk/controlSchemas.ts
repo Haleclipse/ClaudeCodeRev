@@ -786,6 +786,42 @@ export const SDKControlRequestUserDialogResponseSchema = lazySchema(() =>
     .describe('Response from the SDK consumer for a request_user_dialog request.'),
 )
 
+export const SDKControlSubmitFeedbackRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('submit_feedback'),
+      description: z.string(),
+      surface: z
+        .enum(['cli', 'ccd', 'ccw', 'sdk'])
+        .optional()
+        .describe(
+          "Where the feedback flow was initiated. Stamped into the POST body and tengu_bug_report_* analytics so the triage pipeline can distinguish CCD/CCW reports from terminal reports landing in the same claude_cli_feedback table. Defaults to 'sdk'.",
+        ),
+    })
+    .describe(
+      "@internal Submits a /feedback report (description + current session transcript + sanitized error log) to api.anthropic.com/api/claude_cli_feedback using the CLI's auth and redaction. Runs the same getFeedbackUnavailableReason() policy checks as the terminal /feedback command — when feedback is disabled (3P provider, org policy, env kill-switch) the response carries unavailable_reason instead of an error.",
+    ),
+)
+
+export const SDKControlSubmitFeedbackResponseSchema = lazySchema(() =>
+  z
+    .object({
+      feedback_id: z.string().nullable(),
+      unavailable_reason: z
+        .string()
+        .optional()
+        .describe(
+          'Human-readable reason /feedback is disabled in this session (3P provider, org policy, env var). When set, no submission was attempted.',
+        ),
+      is_zdr_org: z.boolean().optional(),
+      failure_reason: z.string().optional(),
+      status_code: z.number().optional(),
+    })
+    .describe(
+      '@internal Result of a submit_feedback request. feedback_id is set on success; otherwise one of unavailable_reason / failure_reason explains why.',
+    ),
+)
+
 export const SDKControlOAuthTokenRefreshRequestSchema = lazySchema(() =>
   z
     .object({
@@ -878,6 +914,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlGetSettingsRequestSchema(),
     SDKControlElicitationRequestSchema(),
     SDKControlRequestUserDialogRequestSchema(),
+    SDKControlSubmitFeedbackRequestSchema(),
   ]),
 )
 

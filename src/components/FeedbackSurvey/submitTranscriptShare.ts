@@ -1,5 +1,9 @@
 import axios from 'axios'
 import { readFile, stat } from 'fs/promises'
+import {
+  redactSensitiveInfo,
+  redactSensitiveInfoDeep,
+} from '../../services/feedback.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type { Message } from '../../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
@@ -15,7 +19,6 @@ import {
   MAX_TRANSCRIPT_READ_BYTES,
 } from '../../utils/sessionStorage.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
-import { redactSensitiveInfo, redactSensitiveInfoDeep } from '../Feedback.js'
 
 // Fields serialized element by element (arrays) and entry by entry (objects of
 // arrays) when building the request body

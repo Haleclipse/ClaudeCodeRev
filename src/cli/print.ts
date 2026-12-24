@@ -28,6 +28,11 @@ import {
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { isPersistentRemoteSessionEnabled } from 'src/bridge/bridgeEnabled.js'
 import { classifyAPIError } from 'src/services/api/errors.js'
+import {
+  type FeedbackSurface,
+  getFeedbackUnavailableReason,
+  submitFeedbackReport,
+} from 'src/services/feedback.js'
 import { classifyToolError } from 'src/services/tools/toolExecution.js'
 import { APIError } from '@anthropic-ai/sdk'
 import { logForDebugging } from 'src/utils/debug.js'
@@ -4500,6 +4505,43 @@ function runHeadlessStreaming(
               // own body and returns null, saveAiGeneratedTitle is wrapped
               // above. Propagate (not swallow) so unexpected failures are
               // visible to the SDK caller (hostComms.ts catches and logs).
+              sendControlResponseError(message, errorMessage(e))
+            }
+          })()
+        } else if (message.request.subtype === 'submit_feedback') {
+          // Fire-and-forget: the upload must not block the stdin loop
+          const { description, surface } = message.request as {
+            description: string
+            surface?: FeedbackSurface
+          }
+          void (async () => {
+            try {
+              const unavailableReason = getFeedbackUnavailableReason()
+              if (unavailableReason) {
+                sendControlResponseSuccess(message, {
+                  feedback_id: null,
+                  unavailable_reason: unavailableReason,
+                })
+                return
+              }
+              const result = await submitFeedbackReport({
+                messages: mutableMessages,
+                description,
+                surface: surface ?? 'sdk',
+              })
+              if (result.success) {
+                sendControlResponseSuccess(message, {
+                  feedback_id: result.feedbackId,
+                })
+              } else {
+                sendControlResponseSuccess(message, {
+                  feedback_id: null,
+                  is_zdr_org: result.isZdrOrg,
+                  failure_reason: result.failureReason,
+                  status_code: result.statusCode,
+                })
+              }
+            } catch (e) {
               sendControlResponseError(message, errorMessage(e))
             }
           })()
