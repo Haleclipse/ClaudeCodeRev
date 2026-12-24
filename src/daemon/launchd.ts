@@ -1,6 +1,7 @@
-import { mkdir, unlink, writeFile } from 'fs/promises'
+import { access, mkdir, readFile, unlink, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
+import { setTimeout as delay } from 'timers/promises'
 import { isInBundledMode } from '../utils/bundledMode.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
@@ -8,9 +9,6 @@ import { getUserBinDir } from '../utils/xdg.js'
 import { escapeXml } from '../utils/xml.js'
 
 export const SERVICE_LABEL = 'com.anthropic.claude-daemon'
-
-/** Comment in the service files written here. */
-export const SERVICE_MARKER = 'claude-managed: v1'
 
 export type ServiceInstallResult = {
   ok: boolean
@@ -41,19 +39,20 @@ export function getServicePlistPath(): string {
   return join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`)
 }
 
-/** The file of the installed service. */
-export function getServiceFilePath(): string {
-  return getServicePlistPath()
-}
-
 /** The launchd domain of the current user. */
 function getLaunchctlDomain(): string {
   return `gui/${process.getuid!()}`
 }
 
+/** The service in that domain, as `bootout`, `print` and `kickstart` take it. */
+function getServiceTarget(): string {
+  return `${getLaunchctlDomain()}/${SERVICE_LABEL}`
+}
+
 /**
  * Write the LaunchAgent that runs `daemon` with the given config and log, then
- * load it. The plist is written even when loading fails.
+ * load it in place of one that is loaded already. launchd starts it again after
+ * an exit with a non-zero code. The plist is written even when loading fails.
  */
 export async function installService(options: {
   jsonPath: string
@@ -71,7 +70,6 @@ export async function installService(options: {
       await writeFile(
         plistPath,
         `<?xml version="1.0" encoding="UTF-8"?>
-<!-- ${SERVICE_MARKER} -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${SERVICE_LABEL}</string>
@@ -89,8 +87,8 @@ export async function installService(options: {
     <key>PATH</key><string>${escapePlistValue(envPath)}</string>
   </dict>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>1</integer>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>10</integer>
   <key>StandardOutPath</key><string>${escapePlistValue(logPath)}</string>
   <key>StandardErrorPath</key><string>${escapePlistValue(logPath)}</string>
 </dict></plist>
@@ -105,18 +103,18 @@ export async function installService(options: {
         servicePath: plistPath,
       }
     }
-    await execFileNoThrow('launchctl', ['unload', '-w', plistPath], {
+    await execFileNoThrow('launchctl', ['bootout', getServiceTarget()], {
       useCwd: false,
     })
     const { code, stderr, error } = await execFileNoThrow(
       'launchctl',
-      ['load', '-w', plistPath],
+      ['bootstrap', getLaunchctlDomain(), plistPath],
       { useCwd: false },
     )
     if (code !== 0) {
       return {
         ok: false,
-        error: stderr || error || 'launchctl load failed',
+        error: stderr || error || 'launchctl bootstrap failed',
         serviceId: SERVICE_LABEL,
         servicePath: plistPath,
       }
@@ -135,7 +133,7 @@ export async function installService(options: {
 export async function uninstallService(): Promise<ServiceControlResult> {
   {
     const plistPath = getServicePlistPath()
-    await execFileNoThrow('launchctl', ['unload', '-w', plistPath], {
+    await execFileNoThrow('launchctl', ['bootout', getServiceTarget()], {
       useCwd: false,
     })
     try {
@@ -148,15 +146,27 @@ export async function uninstallService(): Promise<ServiceControlResult> {
   return { ok: false, error: `not supported on ${process.platform}` }
 }
 
+export async function startService(): Promise<ServiceControlResult> {
+  return controlService('start')
+}
+
 export async function stopService(): Promise<ServiceControlResult> {
   return controlService('stop')
 }
 
+export async function restartService(): Promise<ServiceControlResult> {
+  return controlService('restart')
+}
+
+/**
+ * `restart` waits up to 10s for the process to leave after SIGTERM before it
+ * starts the service again. A `stop` that launchctl rejects counts as done.
+ */
 async function controlService(
   action: 'start' | 'stop' | 'restart',
 ): Promise<ServiceControlResult> {
   {
-    const target = `${getLaunchctlDomain()}/${SERVICE_LABEL}`
+    const target = getServiceTarget()
     let args: string[]
     switch (action) {
       case 'start':
@@ -165,17 +175,37 @@ async function controlService(
       case 'stop':
         args = ['kill', 'SIGTERM', target]
         break
-      case 'restart':
+      case 'restart': {
         await execFileNoThrow('launchctl', ['kill', 'SIGTERM', target], {
           useCwd: false,
         })
+        let exited = false
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const state = await execFileNoThrow('launchctl', ['print', target], {
+            useCwd: false,
+          })
+          if (state.code !== 0 || !/^\s*pid = /m.test(state.stdout)) {
+            exited = true
+            break
+          }
+          await delay(50)
+        }
+        if (!exited) {
+          return {
+            ok: false,
+            error:
+              'daemon did not exit within 10s of SIGTERM; restart aborted before kickstart',
+          }
+        }
         args = ['kickstart', target]
         break
+      }
     }
     const { code, stderr, error } = await execFileNoThrow('launchctl', args!, {
       useCwd: false,
     })
     if (code !== 0) {
+      if (action === 'stop') return { ok: true }
       return {
         ok: false,
         error: stderr || error || `launchctl ${args![0]} failed`,
@@ -186,12 +216,35 @@ async function controlService(
   return { ok: false, error: `not supported on ${process.platform}` }
 }
 
+/** Whether the plist names an executable that is no longer there. */
+export async function isServiceExecutableMissing(): Promise<boolean> {
+  const plistPath = getServicePlistPath()
+  if (!plistPath) return false
+  let plist: string
+  try {
+    plist = await readFile(plistPath, 'utf8')
+  } catch {
+    return false
+  }
+  const match = plist.match(
+    /<key>ProgramArguments<\/key><array>\s*<string>([^<]+)</,
+  )
+  const executablePath = match?.[1] ?? match?.[2]
+  if (!executablePath) return false
+  try {
+    await access(executablePath)
+    return false
+  } catch {
+    return true
+  }
+}
+
 /** Whether launchd has the service loaded. */
 export async function isServiceInstalled(): Promise<boolean> {
   {
     const { code } = await execFileNoThrow(
       'launchctl',
-      ['print', `${getLaunchctlDomain()}/${SERVICE_LABEL}`],
+      ['print', getServiceTarget()],
       { useCwd: false },
     )
     return code === 0
