@@ -3,12 +3,12 @@ import { Suspense, use, useState } from 'react'
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { getSubscriptionType } from '../../utils/auth.js'
 import {
   type BehaviorKey,
   type BehaviorStat,
   scanLocalUsage,
   type UsageScanResult,
+  type UsageShare,
   type UsageSummary,
 } from '../../utils/localUsageBreakdown.js'
 import { logError } from '../../utils/log.js'
@@ -46,7 +46,8 @@ const BEHAVIOR_COPY: Record<
   },
 }
 
-// Behaviors below this share of the period's cost are not shown
+// Behaviors and top contributors below this share of the period's cost are not
+// shown
 const MIN_SHARE_PERCENT = 10
 
 const EMPTY_SUMMARY: UsageSummary = {
@@ -59,6 +60,11 @@ const EMPTY_SUMMARY: UsageSummary = {
   plugins: [],
 }
 
+// Rows listed per attribution table, and its column widths
+const MAX_ATTRIBUTION_ROWS = 8
+const NAME_COLUMN_WIDTH = 28
+const PERCENT_COLUMN_WIDTH = 6
+
 export function UsageBreakdown({
   maxWidth,
 }: {
@@ -67,8 +73,6 @@ export function UsageBreakdown({
   if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_birch_compass', false)) {
     return null
   }
-  const subscriptionType = getSubscriptionType()
-  if (subscriptionType !== 'pro' && subscriptionType !== 'max') return null
   return <UsageBreakdownLoader maxWidth={maxWidth} />
 }
 
@@ -106,6 +110,14 @@ function getSignificantBehaviors(summary: UsageSummary): BehaviorStat[] {
   )
 }
 
+function hasAttribution(summary: UsageSummary): boolean {
+  return (
+    summary.agents.length > 0 ||
+    summary.skills.length > 0 ||
+    summary.plugins.length > 0
+  )
+}
+
 function BreakdownContent({
   maxWidth,
   scanPromise,
@@ -116,10 +128,13 @@ function BreakdownContent({
   const result = use(scanPromise)
   const [period, setPeriod] = useState<'day' | 'week'>('day')
   const hasOversizedFiles = result.oversizedFiles.length > 0
-  const hasDayBehaviors = getSignificantBehaviors(result.day).length > 0
-  const hasWeekBehaviors = getSignificantBehaviors(result.week).length > 0
+  const hasDayContent =
+    getSignificantBehaviors(result.day).length > 0 || hasAttribution(result.day)
+  const hasWeekContent =
+    getSignificantBehaviors(result.week).length > 0 ||
+    hasAttribution(result.week)
   const canSwitchPeriod =
-    !hasOversizedFiles && (hasDayBehaviors || hasWeekBehaviors)
+    !hasOversizedFiles && (hasDayContent || hasWeekContent)
 
   useKeybindings(
     {
@@ -149,7 +164,7 @@ function BreakdownContent({
     )
   }
 
-  if (!hasDayBehaviors && !hasWeekBehaviors) return null
+  if (!hasDayContent && !hasWeekContent) return null
 
   const summary = period === 'day' ? result.day : result.week
   const behaviors = getSignificantBehaviors(summary)
@@ -164,20 +179,64 @@ function BreakdownContent({
         </Text>
       </Box>
       <Box marginTop={1} flexDirection="column" gap={1}>
-        {behaviors.length === 0 ? (
+        {behaviors.length === 0 && !hasAttribution(summary) ? (
           <Text dimColor>
             Nothing over {MIN_SHARE_PERCENT}% in this period — try the other
             window.
           </Text>
         ) : (
-          behaviors.map(stat => (
-            <BehaviorRow
-              key={stat.key}
-              stat={stat}
-              totalCost={summary.totalCost}
+          <>
+            {behaviors.map(stat => (
+              <BehaviorRow
+                key={stat.key}
+                stat={stat}
+                totalCost={summary.totalCost}
+                maxWidth={maxWidth}
+              />
+            ))}
+            <TopContributorHint
+              top={summary.agents[0]}
               maxWidth={maxWidth}
+              headline={(percent, name) =>
+                `${percent}% of your usage came from subagents under "${name}"`
+              }
+              body="If this runs frequently, consider configuring its subagents with a cheaper model or tightening their prompts."
             />
-          ))
+            <TopContributorHint
+              top={summary.skills[0]}
+              maxWidth={maxWidth}
+              headline={(percent, name) =>
+                `${percent}% of your usage came from /${name}`
+              }
+              body="Heavy skills can be scoped down or run with a cheaper model via skill frontmatter."
+            />
+            <TopContributorHint
+              top={summary.plugins[0]}
+              maxWidth={maxWidth}
+              headline={(percent, name) =>
+                `${percent}% of your usage came from plugin "${name}"`
+              }
+              body="Review what this plugin contributes — its agents, skills, and MCP tools all count toward your limit."
+            />
+            {!hasAttribution(summary) ? (
+              <Box flexDirection="column">
+                <Text bold>Skills, subagents, and plugins</Text>
+                <Text dimColor wrap="wrap">
+                  No attribution data yet · accumulates as you use Claude
+                </Text>
+              </Box>
+            ) : (
+              <>
+                <AttributionTable
+                  title="Skills"
+                  rows={summary.skills}
+                  label={name => `/${name}`}
+                />
+                <AttributionTable title="Subagents" rows={summary.agents} />
+                <AttributionTable title="Plugins" rows={summary.plugins} />
+              </>
+            )}
+          </>
         )}
       </Box>
       <Box marginTop={1}>
@@ -212,6 +271,70 @@ function BreakdownHeader(): React.ReactNode {
         Approximate, based on local sessions on this machine — does not include
         other devices or claude.ai
       </Text>
+    </Box>
+  )
+}
+
+/** The names with the largest share of usage, one per row. */
+function AttributionTable({
+  title,
+  rows,
+  label,
+}: {
+  title: string
+  rows: UsageShare[]
+  label?: (name: string) => string
+}): React.ReactNode {
+  if (rows.length === 0) return null
+  const shownRows = rows.slice(0, MAX_ATTRIBUTION_ROWS)
+  const truncatedCount = rows.length - MAX_ATTRIBUTION_ROWS
+  return (
+    <Box flexDirection="column">
+      <Box
+        width={NAME_COLUMN_WIDTH + PERCENT_COLUMN_WIDTH}
+        justifyContent="space-between"
+      >
+        <Text>{title}</Text>
+        <Text dimColor>% of usage</Text>
+      </Box>
+      {shownRows.map(row => (
+        <Box key={row.name}>
+          <Box width={NAME_COLUMN_WIDTH}>
+            <Text dimColor wrap="truncate-end">
+              {label ? label(row.name) : row.name}
+            </Text>
+          </Box>
+          <Box width={PERCENT_COLUMN_WIDTH} justifyContent="flex-end">
+            <Text dimColor>{row.pct}%</Text>
+          </Box>
+        </Box>
+      ))}
+      {truncatedCount > 0 && <Text dimColor>… {truncatedCount} more</Text>}
+    </Box>
+  )
+}
+
+/** A headline and advice for the largest contributor, if it is large enough. */
+function TopContributorHint({
+  top,
+  maxWidth,
+  headline,
+  body,
+}: {
+  top: UsageShare | undefined
+  maxWidth: number
+  headline: (percent: number, name: string) => string
+  body: string
+}): React.ReactNode {
+  if (!top || top.pct < MIN_SHARE_PERCENT) return null
+  return (
+    <Box flexDirection="column" width={maxWidth}>
+      <Text wrap="wrap">{headline(top.pct, top.name)}</Text>
+      <Box paddingLeft={1}>
+        <Text dimColor wrap="wrap">
+          {body}
+        </Text>
+      </Box>
     </Box>
   )
 }
