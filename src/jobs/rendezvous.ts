@@ -4,12 +4,15 @@
 import { unlink } from 'fs/promises'
 import { createServer, type Server, type Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
+import { getReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import instances from '../ink/instances.js'
+import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
 import { runCleanupFunctions } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
 import { enqueue } from '../utils/messageQueueManager.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import { readJobState, writeJobState } from './state.js'
 
 let server: Server | undefined
 let client: Socket | undefined
@@ -87,14 +90,32 @@ function handleLine(line: string): void {
   const message = parsed as { type?: unknown; text?: unknown }
   if (message.type === 'shutdown') {
     sendRv({ type: 'shutting-down' })
-    void Promise.race([runCleanupFunctions(), sleep(2000)]).finally(() => {
+    // Keep the Remote Control session for the next worker of this job
+    const bridge = getReplBridgeHandle(),
+      pending: Promise<unknown>[] = []
+    if (bridge) {
+      const sequence = bridge.getLastSequenceNum()
+      bridge.teardown({ skipArchive: true }).catch(() => {})
+      const jobDir = process.env.CLAUDE_JOB_DIR
+      if (jobDir && sequence > 0) {
+        pending.push(saveBridgeSequence(jobDir, sequence).catch(() => {}))
+      }
+    }
+    pending.push(runCleanupFunctions())
+    void Promise.race([Promise.all(pending), sleep(5000)]).finally(() => {
       // eslint-disable-next-line custom-rules/no-process-exit
       process.exit(0)
     })
     return
   }
   if (message.type === 'repaint') {
-    instances.get(process.stdout)?.forceRedraw()
+    if (!instances.get(process.stdout)?.forceRedraw()) {
+      process.stdout.write(
+        ERASE_SCREEN +
+          CURSOR_HOME +
+          "\n  \x1B[2mSession can't redraw right now — Ctrl+B then d to detach\x1B[0m\n",
+      )
+    }
     return
   }
   if (message.type === 'reply' && typeof message.text === 'string') {
@@ -108,4 +129,17 @@ function handleLine(line: string): void {
     })
     logForDebugging(`[bg-rv] enqueued reply: ${message.text.slice(0, 80)}`)
   }
+}
+
+async function saveBridgeSequence(
+  jobDir: string,
+  sequence: number,
+): Promise<void> {
+  const record = await readJobState(jobDir)
+  if (!record || record.bridgeSessionSeq === sequence) return
+  await writeJobState(jobDir, {
+    ...record,
+    bridgeSessionSeq: sequence,
+    updatedAt: new Date().toISOString(),
+  })
 }
