@@ -1,5 +1,5 @@
 import { getLocalMonthYear } from 'src/constants/common.js'
-import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
+import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 
 export const WEB_SEARCH_TOOL_NAME = 'WebSearch'
 

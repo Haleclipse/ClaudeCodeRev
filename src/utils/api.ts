@@ -47,7 +47,7 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
 import { createUserMessage } from './messages.js'
-import { isLeanPromptEnabled } from './leanPrompt.js'
+import { isLeanPromptEnabled } from './model/leanPrompt.js'
 import {
   getAPIProvider,
   isFirstPartyAnthropicBaseUrl,

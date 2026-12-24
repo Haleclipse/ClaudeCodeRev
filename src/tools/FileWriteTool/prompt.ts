@@ -1,4 +1,4 @@
-import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
+import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 
 export const FILE_WRITE_TOOL_NAME = 'Write'

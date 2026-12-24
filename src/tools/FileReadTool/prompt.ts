@@ -1,5 +1,5 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
+import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 import { isPDFSupported } from '../../utils/pdfUtils.js'
 
 /**

@@ -1,4 +1,4 @@
-import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
+import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 
 export const WEB_FETCH_TOOL_NAME = 'WebFetch'
 

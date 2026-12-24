@@ -1,7 +1,7 @@
 import { memoize } from 'lodash-es'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import { isEnvTruthy } from './envUtils.js'
-import { getCanonicalName } from './model/model.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { isEnvTruthy } from '../envUtils.js'
+import { getCanonicalName } from './model.js'
 
 // Second model check of isLeanPromptModel; matches no model
 function isAdditionalLeanPromptModel(_model: string): boolean {

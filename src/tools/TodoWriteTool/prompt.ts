@@ -1,4 +1,4 @@
-import { isLeanPromptEnabled } from '../../utils/leanPrompt.js'
+import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
 
 export function getTodoWritePrompt(model?: string): string {
