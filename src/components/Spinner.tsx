@@ -70,21 +70,29 @@ type Props = {
   leaderIsIdle?: boolean
 }
 
-// Mode and overrides come from the spinner store (./Spinner/spinnerStore.ts);
-// SpinnerWithVerb reads them and passes them down.
+// Mode, overrides and compaction state come from the spinner store
+// (./Spinner/spinnerStore.ts); SpinnerWithVerb reads them and passes them down.
 type InnerProps = Props & {
   mode: SpinnerMode
   overrideColor?: keyof Theme | null
   overrideShimmerColor?: keyof Theme | null
   overrideMessage?: string | null
+  isCompacting?: boolean
+  compactingHintText?: string | null
 }
 
 // Thin wrapper: branches on isBriefOnly so the two variants have independent
 // hook call chains. Without this split, toggling /brief mid-render would
 // violate Rules of Hooks (the inner variant calls ~10 more hooks).
 export function SpinnerWithVerb(props: Props): React.ReactNode {
-  const { mode, overrideMessage, overrideColor, overrideShimmerColor } =
-    useSpinnerState()
+  const {
+    mode,
+    overrideMessage,
+    overrideColor,
+    overrideShimmerColor,
+    isCompacting,
+    compactingHintText,
+  } = useSpinnerState()
   const isBriefOnly = useAppState(s => s.isBriefOnly)
   // REPL overrides isBriefOnly→false when viewing a teammate transcript
   // (see isBriefOnly={viewedTeammateTask ? false : isBriefOnly}). That
@@ -120,6 +128,8 @@ export function SpinnerWithVerb(props: Props): React.ReactNode {
       overrideMessage={overrideMessage}
       overrideColor={overrideColor}
       overrideShimmerColor={overrideShimmerColor}
+      isCompacting={isCompacting}
+      compactingHintText={compactingHintText}
     />
   )
 }
@@ -133,6 +143,8 @@ function SpinnerWithVerbInner({
   overrideColor,
   overrideShimmerColor,
   overrideMessage,
+  isCompacting,
+  compactingHintText,
   spinnerSuffix,
   verbose,
   hasActiveTools = false,
@@ -412,6 +424,7 @@ function SpinnerWithVerbInner({
         leaderIsIdle={leaderIsIdle}
         thinkingStatus={thinkingStatus}
         effortSuffix={effortSuffix}
+        isCompacting={isCompacting}
       />
       {showSpinnerTree && hasRunningTeammates ? (
         <TeammateSpinnerTree
@@ -426,6 +439,12 @@ function SpinnerWithVerbInner({
         <Box width="100%" flexDirection="column">
           <MessageResponse>
             <TaskListV2 tasks={tasksV2} />
+          </MessageResponse>
+        </Box>
+      ) : isCompacting && compactingHintText ? (
+        <Box width="100%" flexDirection="column">
+          <MessageResponse>
+            <Text dimColor>{compactingHintText}</Text>
           </MessageResponse>
         </Box>
       ) : nextTask || effectiveTip || budgetText ? (

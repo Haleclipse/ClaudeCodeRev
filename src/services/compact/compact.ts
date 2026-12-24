@@ -102,6 +102,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../analytics/index.js'
+import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 import {
   getDefaultMaxOutputTokensForModel,
   queryModelWithStreaming,
@@ -528,6 +529,8 @@ export async function compactConversation(
   // Cold compaction: skip the prompt-cache-sharing fork and strip
   // non-essential attachments from what gets summarized
   stripNonEssential: boolean = false,
+  // Line the spinner shows while this compaction runs
+  hintText?: string | null,
 ): Promise<CompactionResult> {
   // For the compaction OTel event and SDK status in finally
   let compactError: string | undefined
@@ -571,7 +574,7 @@ export async function compactConversation(
     // Show requesting mode with up arrow and custom message
     context.setStreamMode?.('requesting')
     context.resetResponseLength?.()
-    context.onCompactProgress?.({ type: 'compact_start' })
+    context.onCompactProgress?.({ type: 'compact_start', hintText })
 
     // 3P default: true — forked-agent path reuses main conversation's prompt cache.
     // Experiment (Jan 2026) confirmed: false path is 98% cache miss, costs ~0.76% of
@@ -800,7 +803,9 @@ export async function compactConversation(
     const compactionUsage = getTokenUsage(summaryResponse)
 
     const querySourceForEvent =
-      recompactionInfo?.querySource ?? context.options.querySource ?? 'unknown'
+      normalizeQuerySourceForTelemetry(
+        recompactionInfo?.querySource ?? context.options.querySource,
+      ) ?? 'unknown'
 
     logEvent('tengu_compact', {
       preCompactTokenCount,

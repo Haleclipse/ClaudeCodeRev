@@ -3,13 +3,16 @@ import { createStore } from '../../state/store.js'
 import type { Theme } from '../../utils/theme.js'
 import type { SpinnerMode } from './types.js'
 
-// Spinner mode and the three spinner overrides (message, color, shimmer color),
-// held outside React state. SpinnerWithVerb subscribes to the whole store.
+// Spinner mode, the three spinner overrides (message, color, shimmer color) and
+// the compaction state with its hint line, held outside React state.
+// SpinnerWithVerb subscribes to the whole store.
 export type SpinnerState = {
   mode: SpinnerMode
   overrideMessage: string | null
   overrideColor: keyof Theme | null
   overrideShimmerColor: keyof Theme | null
+  isCompacting: boolean
+  compactingHintText: string | null
 }
 
 const INITIAL_SPINNER_STATE: SpinnerState = {
@@ -17,6 +20,8 @@ const INITIAL_SPINNER_STATE: SpinnerState = {
   overrideMessage: null,
   overrideColor: null,
   overrideShimmerColor: null,
+  isCompacting: false,
+  compactingHintText: null,
 }
 
 export const spinnerStore = createStore<SpinnerState>(INITIAL_SPINNER_STATE)
@@ -48,17 +53,32 @@ export function setSpinnerOverrideColor(
   )
 }
 
+export function setSpinnerCompacting(
+  isCompacting: boolean,
+  hintText: string | null = null,
+): void {
+  spinnerStore.setState(prev =>
+    prev.isCompacting === isCompacting && prev.compactingHintText === hintText
+      ? prev
+      : { ...prev, isCompacting, compactingHintText: hintText },
+  )
+}
+
 export function clearSpinnerOverrides(): void {
   spinnerStore.setState(prev =>
     prev.overrideMessage === null &&
     prev.overrideColor === null &&
-    prev.overrideShimmerColor === null
+    prev.overrideShimmerColor === null &&
+    !prev.isCompacting &&
+    prev.compactingHintText === null
       ? prev
       : {
           ...prev,
           overrideMessage: null,
           overrideColor: null,
           overrideShimmerColor: null,
+          isCompacting: false,
+          compactingHintText: null,
         },
   )
 }

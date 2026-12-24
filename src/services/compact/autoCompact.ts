@@ -485,7 +485,7 @@ export async function autoCompactIfNeeded(
     isColdCompactIdle() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_cold_compact', false)
 
-  notifyServedAutoCompactWindow(toolUseContext, model, autoCompactWindow)
+  const hintText = getAutoCompactWindowHint(model, autoCompactWindow)
 
   try {
     const compactionResult = await compactConversation(
@@ -497,6 +497,7 @@ export async function autoCompactIfNeeded(
       true, // isAutoCompact
       recompactionInfo,
       stripNonEssential,
+      hintText,
     )
 
     // Reset lastSummarizedMessageId since legacy compaction replaces all messages
@@ -538,24 +539,19 @@ export async function autoCompactIfNeeded(
   }
 }
 
-function notifyServedAutoCompactWindow(
-  toolUseContext: ToolUseContext,
+// The spinner line for a compaction at a served auto window smaller than the
+// model's context window; null otherwise
+function getAutoCompactWindowHint(
   model: string,
   autoCompactWindow: number | undefined,
-): void {
+): string | null {
   const canonicalModel = getCanonicalName(model)
-  if (getServedAutoCompactWindow(canonicalModel) === undefined) return
+  if (getServedAutoCompactWindow(canonicalModel) === undefined) return null
   const { source, configured } = resolveAutoCompactWindow(
     model,
     autoCompactWindow,
   )
   const modelWindow = getContextWindowForModel(model, getSdkBetas())
-  if (source !== 'auto' || configured >= modelWindow) return
-  toolUseContext.addNotification?.({
-    key: 'autocompact-auto-hint',
-    text: `compacting at the auto ${formatTokens(configured)} window · configure with /autocompact`,
-    priority: 'immediate',
-    color: 'suggestion',
-    timeoutMs: 12000,
-  })
+  if (source !== 'auto' || configured >= modelWindow) return null
+  return `Compacting at auto window (${formatTokens(configured)} tokens) · /autocompact to configure`
 }
