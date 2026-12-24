@@ -10,7 +10,6 @@ import { rename, rm } from 'fs/promises'
 import { dirname, join, resolve, sep } from 'path'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
 } from '../../services/analytics/index.js'
 import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.js'
@@ -1249,10 +1248,11 @@ export async function installPluginFromMarketplace({
     // extracts $.plugin_id for official-marketplace install tracking. Other
     // plugin lifecycle events drop the blob key — no downstream consumers.
     logEvent('tengu_plugin_installed', {
-      _PROTO_plugin_name:
-        entry.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      _PROTO_marketplace_name:
-        marketplaceName as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+      ...buildPluginAttributionFields(
+        entry.name,
+        marketplaceName,
+        getManagedPluginNames(),
+      ),
       plugin_id: (isOfficialMarketplaceName(marketplaceName)
         ? pluginId
         : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -1261,11 +1261,6 @@ export async function installPluginFromMarketplace({
       install_source: (trigger === 'hint'
         ? 'ui-suggestion'
         : 'ui-discover') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...buildPluginTelemetryFields(
-        entry.name,
-        marketplaceName,
-        getManagedPluginNames(),
-      ),
       ...(entry.version && {
         version:
           entry.version as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

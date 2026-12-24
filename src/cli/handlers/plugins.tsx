@@ -76,7 +76,7 @@ import {
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { RenderOnceAndExit } from '../../utils/staticRender.js'
 import { plural } from '../../utils/stringUtils.js'
-import { buildPluginTelemetryFields } from '../../utils/telemetry/pluginTelemetry.js'
+import { buildPluginIdAttributionFields } from '../../utils/telemetry/pluginTelemetry.js'
 import { cliError, cliOk } from '../exit.js'
 
 // Re-export for main.tsx to reference in option definitions
@@ -1073,21 +1073,13 @@ export async function pluginEnableHandler(
       throw new Error(result.message)
     }
 
-    const enabled = parsePluginIdentifier(result.pluginId || plugin)
     logEvent('tengu_plugin_enabled_cli', {
-      _PROTO_plugin_name:
-        enabled.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(enabled.marketplace && {
-        _PROTO_marketplace_name:
-          enabled.marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
-      scope:
-        result.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...buildPluginTelemetryFields(
-        enabled.name,
-        enabled.marketplace,
+      ...buildPluginIdAttributionFields(
+        result.pluginId || plugin,
         getManagedPluginNames(),
       ),
+      scope:
+        result.scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
   } catch (error) {
     return handlePluginCommandError(error, 'enable', plugin)
