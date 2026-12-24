@@ -198,6 +198,7 @@ export const ENTRY_APPEND_POLICY: Record<string, AppendEntryPolicy> = {
   'agent-color': 'always',
   'agent-setting': 'always',
   'pr-link': 'always',
+  'frame-link': 'always',
   'file-history-snapshot': 'always',
   'attribution-snapshot': 'always',
   'speculation-accept': 'always',
