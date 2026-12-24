@@ -38,6 +38,31 @@ export function plural(
 }
 
 /**
+ * The first `max` code points of `str`, so a surrogate pair is never split.
+ * The result can be longer than `max` in UTF-16 units.
+ */
+export function truncateByCodePoints(str: string, max: number): string {
+  if (str.length <= max) return str
+  const chars: string[] = []
+  for (const char of str) {
+    if (chars.length >= max) break
+    chars.push(char)
+  }
+  return chars.join('')
+}
+
+/**
+ * The last `max` UTF-16 units of `str`, dropping a leading low surrogate left
+ * by the cut.
+ */
+export function tailSurrogateSafe(str: string, max: number): string {
+  if (str.length <= max) return str
+  const tail = str.slice(-max)
+  const first = tail.charCodeAt(0)
+  return first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail
+}
+
+/**
  * Returns the part of `s` before the first `separator` (all of `s` if absent),
  * without allocating a split array.
  */

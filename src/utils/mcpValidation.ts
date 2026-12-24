@@ -8,6 +8,7 @@ import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import { countMessagesTokensWithAPI } from '../services/tokenEstimation.js'
 import { compressImageBlock } from './imageResizer.js'
 import { logError } from './log.js'
+import { truncateByCodePoints } from './stringUtils.js'
 
 export const MCP_TOKEN_COUNT_THRESHOLD_FACTOR = 0.5
 export const IMAGE_TOKEN_ESTIMATE = 1600
@@ -108,13 +109,6 @@ function getTruncationMessage(): string {
   return `\n\n[OUTPUT TRUNCATED - exceeded ${getMaxMcpOutputTokens()} token limit]
 
 The tool output was truncated. If this MCP server provides pagination or filtering tools, use them to retrieve specific portions of the data. If pagination is not available, inform the user that you are working with truncated output and results may be incomplete.`
-}
-
-function truncateString(content: string, maxChars: number): string {
-  if (content.length <= maxChars) {
-    return content
-  }
-  return content.slice(0, maxChars)
 }
 
 async function truncateContentBlocks(
@@ -219,7 +213,7 @@ export async function truncateMcpContent(
   const truncationMsg = getTruncationMessage()
 
   if (typeof content === 'string') {
-    return truncateString(content, maxChars) + truncationMsg
+    return truncateByCodePoints(content, maxChars) + truncationMsg
   } else {
     const truncatedBlocks = await truncateContentBlocks(
       content as ContentBlockParam[],
