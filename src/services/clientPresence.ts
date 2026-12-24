@@ -9,7 +9,6 @@ import {
 import { logForDebugging } from '../utils/debug.js'
 import { getClientPlatform } from '../utils/http.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
 
 /**
  * Remote Control client presence: while a bridge session is up, each user
@@ -17,7 +16,8 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from './analytics/growthbook.js'
  * terminal is actively in use, so claude.ai can show the session as attended.
  * Fire-and-forget — failures are logged and ignored.
  * Terminal focus changes are logged too; regaining focus sends a pulse
- * right away (still throttled).
+ * right away (still throttled). No pulse is sent while the terminal is known
+ * to be blurred.
  */
 
 type PresenceTarget = {
@@ -34,14 +34,6 @@ export function startClientPresence(
 ): void {
   stopClientPresence()
   if (isEssentialTrafficOnly()) return
-  if (
-    !getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_bridge_client_presence_enabled',
-      false,
-    )
-  ) {
-    return
-  }
   target = { sessionId, baseUrl, getAuthHeaders }
   lastPulseAt = 0
   unsubscribe = onInteraction(sendPresencePulse)
@@ -66,6 +58,10 @@ export function stopClientPresence(): void {
 
 function sendPresencePulse(): void {
   if (!target) return
+  if (getTerminalFocus() === false) {
+    logForDebugging('[presence] pulse skipped (terminal blurred)')
+    return
+  }
   const now = Date.now()
   if (now - lastPulseAt < PRESENCE_PULSE_MS) return
   lastPulseAt = now
