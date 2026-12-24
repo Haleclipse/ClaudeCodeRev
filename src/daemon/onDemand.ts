@@ -134,7 +134,7 @@ export async function ensureDaemon(
  * Environment of a daemon started from here. Outside macOS an OAuth token from
  * the environment is dropped when the stored credentials can be refreshed.
  */
-function daemonSpawnEnv(): NodeJS.ProcessEnv {
+export function daemonSpawnEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, INVOCATION_ID: '' }
   if (
     getPlatform() !== 'macos' &&

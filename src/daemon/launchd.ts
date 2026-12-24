@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, unlink, writeFile } from 'fs/promises'
+import { mkdir, unlink, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
 import { isInBundledMode } from '../utils/bundledMode.js'
@@ -8,6 +8,9 @@ import { getUserBinDir } from '../utils/xdg.js'
 import { escapeXml } from '../utils/xml.js'
 
 export const SERVICE_LABEL = 'com.anthropic.claude-daemon'
+
+/** Comment in the service files written here. */
+export const SERVICE_MARKER = 'claude-managed: v1'
 
 export type ServiceInstallResult = {
   ok: boolean
@@ -38,6 +41,11 @@ export function getServicePlistPath(): string {
   return join(homedir(), 'Library', 'LaunchAgents', `${SERVICE_LABEL}.plist`)
 }
 
+/** The file of the installed service. */
+export function getServiceFilePath(): string {
+  return getServicePlistPath()
+}
+
 /** The launchd domain of the current user. */
 function getLaunchctlDomain(): string {
   return `gui/${process.getuid!()}`
@@ -63,6 +71,7 @@ export async function installService(options: {
       await writeFile(
         plistPath,
         `<?xml version="1.0" encoding="UTF-8"?>
+<!-- ${SERVICE_MARKER} -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${SERVICE_LABEL}</string>
@@ -139,16 +148,8 @@ export async function uninstallService(): Promise<ServiceControlResult> {
   return { ok: false, error: `not supported on ${process.platform}` }
 }
 
-export async function startService(): Promise<ServiceControlResult> {
-  return controlService('start')
-}
-
 export async function stopService(): Promise<ServiceControlResult> {
   return controlService('stop')
-}
-
-export async function restartService(): Promise<ServiceControlResult> {
-  return controlService('restart')
 }
 
 async function controlService(
@@ -183,29 +184,6 @@ async function controlService(
     return { ok: true }
   }
   return { ok: false, error: `not supported on ${process.platform}` }
-}
-
-/** Whether the plist names an executable that is no longer there. */
-export async function isServiceExecutableMissing(): Promise<boolean> {
-  const plistPath = getServicePlistPath()
-  if (!plistPath) return false
-  let plist: string
-  try {
-    plist = await readFile(plistPath, 'utf8')
-  } catch {
-    return false
-  }
-  const match = plist.match(
-    /<key>ProgramArguments<\/key><array>\s*<string>([^<]+)</,
-  )
-  const executablePath = match?.[1] ?? match?.[2]
-  if (!executablePath) return false
-  try {
-    await access(executablePath)
-    return false
-  } catch {
-    return true
-  }
 }
 
 /** Whether launchd has the service loaded. */

@@ -96,7 +96,7 @@ function parseKindArgs(argv: string[]): KindArgs {
 async function requireService(): Promise<void> {
   if (!(await isServiceInstalled())) {
     fail(
-      'daemon service is not installed — run `claude daemon install` first',
+      'daemon service is not installed (service install is disabled in this version; the daemon runs on demand)',
     )
   }
 }

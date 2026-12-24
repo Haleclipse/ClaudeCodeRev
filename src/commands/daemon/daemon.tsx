@@ -15,13 +15,9 @@ import {
 } from '../../components/design-system/Tabs.js'
 import { readRoster } from '../../daemon/roster.js'
 import { readLiveDaemonLock } from '../../daemon/daemonLock.js'
-import { getDaemonConfigPath, getDaemonLogPath } from '../../daemon/files.js'
 import {
-  installService,
   isServiceInstalled,
   isServiceInstallSupported,
-  restartService,
-  startService,
   stopService,
   uninstallService,
 } from '../../daemon/launchd.js'
@@ -65,7 +61,7 @@ import {
 
 type HubKind = 'scheduled' | 'assistant' | 'remoteControl'
 
-type ServiceAction = 'install' | 'uninstall' | 'start' | 'stop' | 'restart'
+type ServiceAction = 'uninstall' | 'stop'
 
 type HubEntry = ScheduledTask | AssistantInfo | RemoteControlServerInfo
 
@@ -184,27 +180,11 @@ export function DaemonHub({
     let result: { ok: boolean; error?: string }
     try {
       switch (action) {
-        case 'install': {
-          const installed = await installService({
-            jsonPath: getDaemonConfigPath(),
-            logPath: getDaemonLogPath(),
-          })
-          result = installed.ok
-            ? { ok: true }
-            : { ok: false, error: installed.error }
-          break
-        }
         case 'uninstall':
           result = await uninstallService()
           break
-        case 'start':
-          result = await startService()
-          break
         case 'stop':
           result = await stopService()
-          break
-        case 'restart':
-          result = await restartService()
           break
       }
       if (!result.ok) setMessage(`${action} failed: ${result.error}`)
@@ -601,18 +581,14 @@ function truncateDir(dir: string): string {
 }
 
 const SERVICE_ACTION_LABELS: Record<ServiceAction, string> = {
-  install: 'Install service',
   uninstall: 'Uninstall service',
-  start: 'Start',
   stop: 'Stop',
-  restart: 'Restart',
 }
 
 function getServiceActions(data: HubData): ServiceAction[] {
-  if (!data.serviceSupported) return []
-  if (!data.serviceInstalled) return ['install']
-  if (data.lock === null) return ['start', 'uninstall']
-  return ['restart', 'stop', 'uninstall']
+  if (!data.serviceSupported || !data.serviceInstalled) return []
+  if (data.lock === null) return ['uninstall']
+  return ['stop', 'uninstall']
 }
 
 function ServiceStatusLine({
@@ -629,7 +605,9 @@ function ServiceStatusLine({
   if (data.lock === null) {
     return (
       <Text dimColor>
-        {data.serviceInstalled ? 'installed · not running' : 'not installed'}
+        {data.serviceInstalled
+          ? 'installed · not running'
+          : 'not installed (runs on demand)'}
       </Text>
     )
   }
