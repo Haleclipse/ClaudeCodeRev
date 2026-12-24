@@ -5,7 +5,7 @@ import type { Message } from 'src/types/message.js'
 import { logForDebugging } from '../debug.js'
 import type { AggregatedHookResult } from '../hooks.js'
 import type { HookCommand } from '../settings/types.js'
-import { DEFAULT_HOOK_SHELL } from '../shell/shellProvider.js'
+import { getDefaultShell } from '../shell/shellToolUtils.js'
 import { jsonStringify } from '../slowOperations.js'
 
 type OnHookSuccess = (
@@ -80,15 +80,17 @@ export function isHookEqual(
   const sameIf = (x: { if?: string }, y: { if?: string }) =>
     (x.if ?? '') === (y.if ?? '')
   switch (a.type) {
-    case 'command':
+    case 'command': {
       // shell is part of identity: same command string with different
-      // shells are distinct hooks. Default 'bash' so undefined === 'bash'.
+      // shells are distinct hooks. An undefined shell equals the default one.
+      const defaultShell = getDefaultShell()
       return (
         b.type === 'command' &&
         a.command === b.command &&
-        (a.shell ?? DEFAULT_HOOK_SHELL) === (b.shell ?? DEFAULT_HOOK_SHELL) &&
+        (a.shell ?? defaultShell) === (b.shell ?? defaultShell) &&
         sameIf(a, b)
       )
+    }
     case 'prompt':
       return b.type === 'prompt' && a.prompt === b.prompt && sameIf(a, b)
     case 'agent':

@@ -34,6 +34,7 @@ import { AbortError } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import type { PermissionDecision } from '../utils/permissions/PermissionResult.js'
 import { hasPermissionsToUseTool } from '../utils/permissions/permissions.js'
+import { SHELL_TOOL_NAMES } from '../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { handleCoordinatorPermission } from './toolPermission/handlers/coordinatorHandler.js'
 import { handleInteractivePermission } from './toolPermission/handlers/interactiveHandler.js'
@@ -55,12 +56,13 @@ export type CanUseToolFn<
   forceDecision?: PermissionDecision<Input>,
 ) => Promise<PermissionDecision<Input>>
 
-// Key of a denied call: the command for Bash, the whole input for other tools
+// Key of a denied call: the command for shell tools, the whole input for other
+// tools
 function denialInputKey(
   toolName: string,
   input: Record<string, unknown>,
 ): string {
-  return toolName === BASH_TOOL_NAME
+  return SHELL_TOOL_NAMES.includes(toolName)
     ? jsonStringify({ command: input.command })
     : jsonStringify(input)
 }

@@ -16,7 +16,7 @@ import { subprocessEnv } from './subprocessEnv.js'
 import { getPlatform } from './platform.js'
 import { findGitBashPath, windowsPathToPosixPath } from './windowsPaths.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
-import { DEFAULT_HOOK_SHELL } from './shell/shellProvider.js'
+import { getDefaultShell } from './shell/shellToolUtils.js'
 import { buildPowerShellArgs } from './shell/powershellProvider.js'
 import {
   loadPluginOptions,
@@ -831,7 +831,7 @@ function processHookJSONOutput({
 /**
  * Execute a command-based hook using bash or PowerShell.
  *
- * Shell resolution: hook.shell → 'bash'. PowerShell hooks spawn pwsh
+ * Shell resolution: hook.shell → getDefaultShell(). PowerShell hooks spawn pwsh
  * with -NoProfile -NonInteractive -Command and skip bash-specific prep
  * (POSIX path conversion, .sh auto-prepend, CLAUDE_CODE_SHELL_PREFIX).
  * See docs/design/ps-shell-selection.md §5.1.
@@ -872,14 +872,14 @@ async function execCommandHook(
 
   // --
   // Per-hook shell selection (phase 1 of docs/design/ps-shell-selection.md).
-  // Resolution order: hook.shell → DEFAULT_HOOK_SHELL. The defaultShell
+  // Resolution order: hook.shell → getDefaultShell(). The defaultShell
   // fallback (settings.defaultShell) is phase 2 — not wired yet.
   //
   // The bash path is the historical default and stays unchanged. The
   // PowerShell path deliberately skips the Windows-specific bash
   // accommodations (cygpath conversion, .sh auto-prepend, POSIX-quoted
   // SHELL_PREFIX).
-  const shellType = hook.shell ?? DEFAULT_HOOK_SHELL
+  const shellType = hook.shell ?? getDefaultShell()
 
   const isPowerShell = shellType === 'powershell'
 
@@ -1053,12 +1053,8 @@ async function execCommandHook(
   //   skips user profile scripts (faster, deterministic).
   //   -NonInteractive fails fast instead of prompting.
   //
-  // The Git Bash hard-exit in findGitBashPath() is still in place for
-  // bash hooks. PowerShell hooks never call it, so a Windows user with
-  // only pwsh and shell: 'powershell' on every hook could in theory run
-  // without Git Bash — but init.ts still calls setShellIfWindows() on
-  // startup, which will exit first. Relaxing that is phase 1 of the
-  // design's implementation order (separate PR).
+  // findGitBashPath() returns null when Git Bash is not installed; bash hooks
+  // then throw. PowerShell hooks never call it.
   let child: ChildProcessWithoutNullStreams
   if (shellType === 'powershell') {
     const pwshPath = await getCachedPowerShellPath()
@@ -1078,11 +1074,16 @@ async function execCommandHook(
   } else {
     // On Windows, use Git Bash explicitly (cmd.exe can't run bash syntax).
     // On other platforms, shell: true uses /bin/sh.
-    const shell = isWindows ? findGitBashPath() : true
+    const gitBashPath = isWindows ? findGitBashPath() : null
+    if (isWindows && !gitBashPath) {
+      throw new Error(
+        `Hook "${hook.command}" requires bash but Git Bash was not found. Install Git for Windows (https://git-scm.com/downloads/win), or add "shell": "powershell" to this hook's config.`,
+      )
+    }
     child = spawn(finalCommand, [], {
       env: envVars,
       cwd: safeCwd,
-      shell,
+      shell: isWindows ? gitBashPath! : true,
       // Prevent visible console window on Windows (no-op on other platforms)
       windowsHide: true,
     }) as ChildProcessWithoutNullStreams
@@ -1897,7 +1898,7 @@ export async function getMatchingHooks(
           .map(m => [
             hookDedupKey(
               m,
-              `${m.hook.shell ?? DEFAULT_HOOK_SHELL}\0${m.hook.command}\0${getIfCondition(m.hook)}`,
+              `${m.hook.shell ?? getDefaultShell()}\0${m.hook.command}\0${getIfCondition(m.hook)}`,
             ),
             m,
           ]),

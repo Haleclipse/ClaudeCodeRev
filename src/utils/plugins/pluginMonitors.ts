@@ -16,6 +16,7 @@ import { logForDebugging } from '../debug.js'
 import { shouldDisableAllHooksIncludingManaged } from '../hooks/hooksConfigSnapshot.js'
 import { shouldSkipHookDueToTrust } from '../hooks.js'
 import { exec } from '../Shell.js'
+import { getDefaultShell } from '../shell/shellToolUtils.js'
 import {
   getPluginStorageId,
   loadPluginOptions,
@@ -26,8 +27,9 @@ import type { PluginMonitor } from './schemas.js'
 
 /**
  * Plugin monitors: persistent background commands declared in a plugin's
- * manifest (`monitors`). Each one runs as a bash background task (kind
- * "monitor"); its stdout lines are delivered to the model as monitor events.
+ * manifest (`monitors`). Each one runs as a background task in the default
+ * shell (kind "monitor"); its stdout lines are delivered to the model as
+ * monitor events.
  */
 
 export type ResolvedPluginMonitor = {
@@ -122,7 +124,7 @@ function createPluginMonitorEventSink(
 }
 
 /**
- * Start one monitor as a background bash task. Returns its task ID, or
+ * Start one monitor as a background shell task. Returns its task ID, or
  * undefined when hooks are disabled or the workspace isn't trusted.
  */
 async function spawnPluginMonitor(
@@ -142,7 +144,7 @@ async function spawnPluginMonitor(
   const shellCommand = await exec(
     monitor.command,
     context.abortController.signal,
-    'bash',
+    getDefaultShell(),
     {
       preventCwdChanges: true,
       shouldUseSandbox: false,

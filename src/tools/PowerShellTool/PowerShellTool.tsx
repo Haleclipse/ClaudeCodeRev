@@ -56,6 +56,7 @@ import {
   getCachedPowerShellPath,
   getPowerShellEdition,
 } from '../../utils/shell/powershellDetection.js'
+import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { EndTruncatingAccumulator } from '../../utils/stringUtils.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
 import type { TaskRegistry } from '../../utils/task/framework.js'
@@ -512,6 +513,7 @@ export const PowerShellTool = buildTool({
     if (
       feature('MONITOR_TOOL') &&
       isMonitorToolEnabled() &&
+      isBashToolEnabled() &&
       !isBackgroundTasksDisabled &&
       !input.run_in_background
     ) {

@@ -16,6 +16,8 @@ import {
   getSettingsAfterPluginLoad,
   getSettingsForSource,
 } from './settings/settings.js'
+import { getCachedPowerShellPath } from './shell/powershellDetection.js'
+import { buildPowerShellArgs } from './shell/powershellProvider.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import { subprocessEnv } from './subprocessEnv.js'
 import { findGitBashPath, windowsPathToPosixPath } from './windowsPaths.js'
@@ -118,19 +120,33 @@ export async function runSubagentStatusLine(
     })),
   }
   const isWindows = getPlatform() === 'windows'
-  const result = await execFileNoThrowWithCwd(command, [], {
-    shell: isWindows ? findGitBashPath() : true,
+  const gitBashPath = isWindows ? findGitBashPath() : null
+  // Without Git Bash, Windows runs the command through PowerShell
+  const powerShellPath =
+    isWindows && !gitBashPath ? await getCachedPowerShellPath() : null
+  const toCommandPath =
+    isWindows && gitBashPath ? windowsPathToPosixPath : (path: string) => path
+  const envVars = {
+    ...subprocessEnv(),
+    CLAUDE_PROJECT_DIR: toCommandPath(getProjectRoot()),
+  }
+  const execOptions = {
     cwd,
-    env: {
-      ...subprocessEnv(),
-      CLAUDE_PROJECT_DIR: isWindows
-        ? windowsPathToPosixPath(getProjectRoot())
-        : getProjectRoot(),
-    },
+    env: envVars,
     timeout: SUBAGENT_STATUS_LINE_TIMEOUT_MS,
     input: jsonStringify(input),
     preserveOutputOnError: true,
-  })
+  }
+  const result = powerShellPath
+    ? await execFileNoThrowWithCwd(
+        powerShellPath,
+        buildPowerShellArgs(command),
+        { ...execOptions },
+      )
+    : await execFileNoThrowWithCwd(command, [], {
+        shell: isWindows ? (gitBashPath ?? true) : true,
+        ...execOptions,
+      })
   if (result.code !== 0) {
     logForDebugging(
       `subagentStatusLine exited ${result.code}: ${result.error ?? result.stderr}`,

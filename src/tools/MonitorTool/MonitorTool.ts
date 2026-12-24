@@ -11,6 +11,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getCurrentAgentId } from '../../utils/agentOwnership.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { exec } from '../../utils/Shell.js'
+import { isBashToolEnabled } from '../../utils/shell/shellToolUtils.js'
 import { bashToolHasPermission } from '../BashTool/bashPermissions.js'
 import { shouldUseSandbox } from '../BashTool/shouldUseSandbox.js'
 import {
@@ -247,7 +248,7 @@ const monitorToolBase = {
       : 'Monitoring'
   },
   isEnabled() {
-    return isMonitorToolEnabled()
+    return isMonitorToolEnabled() && isBashToolEnabled()
   },
   isConcurrencySafe() {
     return true

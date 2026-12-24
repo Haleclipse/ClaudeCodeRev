@@ -14,15 +14,21 @@ import { findWindowsExecutable } from './windowsExecutable.js'
 export function setShellIfWindows(): void {
   if (getPlatform() === 'windows') {
     const gitBashPath = findGitBashPath()
-    process.env.SHELL = gitBashPath
-    logForDebugging(`Using bash path: "${gitBashPath}"`)
+    if (gitBashPath) {
+      process.env.SHELL = gitBashPath
+      logForDebugging(`Using bash path: "${gitBashPath}"`)
+    } else {
+      logForDebugging('Git Bash not found; BashTool will be unavailable')
+    }
   }
 }
 
 /**
- * Find the path where `bash.exe` included with git-bash exists, exiting the process if not found.
+ * Find the path where `bash.exe` included with git-bash exists, or null if not
+ * found. Exits the process when CLAUDE_CODE_GIT_BASH_PATH points to a missing
+ * file.
  */
-export const findGitBashPath = memoize((): string => {
+export const findGitBashPath = memoize((): string | null => {
   const { existsSync } = getFsImplementation()
   if (process.env.CLAUDE_CODE_GIT_BASH_PATH) {
     if (existsSync(process.env.CLAUDE_CODE_GIT_BASH_PATH)) {
@@ -58,12 +64,7 @@ export const findGitBashPath = memoize((): string => {
     }
   }
 
-  // biome-ignore lint/suspicious/noConsole:: intentional console output
-  console.error(
-    'Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win). If installed but not in PATH, set environment variable pointing to your bash.exe, similar to: CLAUDE_CODE_GIT_BASH_PATH=C:\\Program Files\\Git\\bin\\bash.exe',
-  )
-  // eslint-disable-next-line custom-rules/no-process-exit
-  process.exit(1)
+  return null
 })
 
 /** Convert a Windows path to a POSIX path using pure JS. */

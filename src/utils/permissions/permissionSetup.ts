@@ -71,6 +71,7 @@ import { logForDebugging } from '../debug.js'
 import { gracefulShutdown } from '../gracefulShutdown.js'
 import { getMainLoopModel } from '../model/model.js'
 import { getPlatform } from '../platform.js'
+import { isBashToolEnabled } from '../shell/shellToolUtils.js'
 import { logPermissionModeChanged } from '../telemetry/events.js'
 import {
   CROSS_PLATFORM_CODE_EXEC,
@@ -1090,8 +1091,14 @@ export async function initializeToolPermissionContext({
     rulesFromDisk.some(
       rule => rule.ruleValue.toolName === POWERSHELL_TOOL_NAME,
     )
-  // On Windows, denying Bash without enabling PowerShell also denies PowerShell
-  if (getPlatform() === 'windows' && isBashDenied && !isPowerShellMentioned) {
+  // On Windows with a Bash tool, denying Bash without enabling PowerShell also
+  // denies PowerShell
+  if (
+    getPlatform() === 'windows' &&
+    isBashToolEnabled() &&
+    isBashDenied &&
+    !isPowerShellMentioned
+  ) {
     parsedDisallowedToolsCli = [
       ...parsedDisallowedToolsCli,
       POWERSHELL_TOOL_NAME,

@@ -36,6 +36,11 @@ const hasInternetAccess = memoize(async (): Promise<boolean> => {
   }
 })
 
+// No caller
+async function probeInternalNetworkAccess(): Promise<null> {
+  return null
+}
+
 async function isCommandAvailable(command: string): Promise<boolean> {
   try {
     // which does not execute the file.
@@ -328,6 +333,7 @@ function isSSHSession(): boolean {
 
 export const env = {
   hasInternetAccess,
+  probeInternalNetworkAccess,
   isCI: isEnvTruthy(process.env.CI),
   platform: (['win32', 'darwin'].includes(process.platform)
     ? process.platform
@@ -345,6 +351,27 @@ export const env = {
   detectDeploymentEnvironment,
 }
 
+// Shell names normalizeShellName() reports as they are
+const KNOWN_SHELL_NAMES = new Set([
+  'zsh',
+  'bash',
+  'fish',
+  'sh',
+  'dash',
+  'ash',
+  'ksh',
+  'tcsh',
+  'csh',
+  'nu',
+  'nushell',
+  'pwsh',
+  'powershell',
+  'cmd',
+  'elvish',
+  'xonsh',
+  'ion',
+])
+
 /**
  * Returns the host platform for analytics reporting.
  * If CLAUDE_CODE_HOST_PLATFORM is set to a valid platform value, that overrides
@@ -357,4 +384,23 @@ export function getHostPlatformForAnalytics(): Platform {
     return override
   }
   return env.platform
+}
+
+/**
+ * Shell executable path reduced to its name: no directory, no `.exe`, lower
+ * case. 'none' for an empty value, 'other' for a name not in the known set.
+ */
+export function normalizeShellName(shellPath: string | undefined): string {
+  if (!shellPath) return 'none'
+  const name = shellPath
+    .split(/[/\\]/)
+    .pop()!
+    .toLowerCase()
+    .replace(/\.exe$/, '')
+  return KNOWN_SHELL_NAMES.has(name) ? name : 'other'
+}
+
+/** Name of the user's shell, from SHELL or else COMSPEC. */
+export function getShellName(): string {
+  return normalizeShellName(process.env.SHELL || process.env.COMSPEC || '')
 }

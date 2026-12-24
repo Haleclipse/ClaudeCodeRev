@@ -140,7 +140,10 @@ import { getDenyRuleForTool } from './utils/permissions/permissions.js'
 import { hasEmbeddedSearchTools } from './utils/embeddedTools.js'
 import { BASH_TOOL_NAME } from './tools/BashTool/toolName.js'
 import { isEnvTruthy } from './utils/envUtils.js'
-import { isPowerShellToolEnabled } from './utils/shell/shellToolUtils.js'
+import {
+  isBashToolEnabled,
+  isPowerShellToolEnabled,
+} from './utils/shell/shellToolUtils.js'
 import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js'
 import { isWorktreeModeEnabled } from './utils/worktreeModeEnabled.js'
 import {
@@ -197,11 +200,13 @@ export function getAllBaseTools(): Tools {
   return [
     AgentTool,
     TaskOutputTool,
-    BashTool,
+    ...(isBashToolEnabled() ? [BashTool] : []),
     // Ant-native builds have bfs/ugrep embedded in the bun binary (same ARGV0
     // trick as ripgrep). When available, find/grep in Claude's shell are aliased
     // to these fast tools, so the dedicated Glob/Grep tools are unnecessary.
-    ...(hasEmbeddedSearchTools() ? [] : [GlobTool, GrepTool]),
+    ...(hasEmbeddedSearchTools() && isBashToolEnabled()
+      ? []
+      : [GlobTool, GrepTool]),
     ExitPlanModeV2Tool,
     FileReadTool,
     FileEditTool,
@@ -279,7 +284,8 @@ export const getTools = (
   permissionContext: ToolPermissionContext,
   options?: { skipReplFilter?: boolean },
 ): Tools => {
-  // Simple mode: only Bash, Read, and Edit tools
+  // Simple mode: only shell (Bash when available, PowerShell when enabled),
+  // Read, and Edit tools
   if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) {
     // --bare + REPL mode: REPL wraps Bash/Read/etc inside the VM, so
     // return REPL (plus Edit and Write, which REPL mode leaves direct)
@@ -295,7 +301,13 @@ export const getTools = (
       }
       return filterToolsByDenyRules(replSimple, permissionContext)
     }
-    const simpleTools: Tool[] = [BashTool, FileReadTool, FileEditTool]
+    const powerShellTool = getPowerShellTool()
+    const simpleTools: Tool[] = [
+      ...(isBashToolEnabled() ? [BashTool] : []),
+      ...(powerShellTool ? [powerShellTool] : []),
+      FileReadTool,
+      FileEditTool,
+    ]
     // When coordinator mode is also active, include AgentTool and TaskStopTool
     // so the coordinator gets Task+TaskStop (via useMergedTools filtering) and
     // workers get Bash/Read/Edit (via filterToolsForAgent filtering).
