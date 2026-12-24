@@ -2476,13 +2476,40 @@ export function mergeAssistantMessages(
   const hasNonThinkingContent = withoutBlankText.some(
     block => block.type !== 'thinking' && block.type !== 'redacted_thinking',
   )
+  const merged = moveToolUseBlocksToEnd(
+    hasNonThinkingContent ? withoutBlankText : content,
+  )
   return {
     ...a,
     message: {
       ...a.message,
-      content: hasNonThinkingContent ? withoutBlankText : content,
+      content: merged,
     },
   }
+}
+
+// When any block follows a tool_use block, moves the tool_use blocks after all
+// the others, keeping the order within both groups
+function moveToolUseBlocksToEnd<T extends { type: string }>(blocks: T[]): T[] {
+  let firstToolUse = -1
+  let hasBlockAfterToolUse = false
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i]!.type === 'tool_use') {
+      if (firstToolUse === -1) firstToolUse = i
+    } else if (firstToolUse !== -1) {
+      hasBlockAfterToolUse = true
+      break
+    }
+  }
+  if (!hasBlockAfterToolUse) return blocks
+
+  const toolUseBlocks: T[] = []
+  const otherBlocks: T[] = []
+  for (const block of blocks) {
+    if (block.type === 'tool_use') toolUseBlocks.push(block)
+    else otherBlocks.push(block)
+  }
+  return [...otherBlocks, ...toolUseBlocks]
 }
 
 export function isToolResultMessage(msg: Message): boolean {
