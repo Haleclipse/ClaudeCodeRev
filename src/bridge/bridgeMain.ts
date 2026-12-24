@@ -17,7 +17,7 @@ import { truncateToWidth } from '../utils/format.js'
 import { logError } from '../utils/log.js'
 import { sleep } from '../utils/sleep.js'
 import { plural } from '../utils/stringUtils.js'
-import { getTempDir } from '../utils/tempfile.js'
+import { getTempDir, getUserTempDir } from '../utils/tempfile.js'
 import { generateShortWordSlug } from '../utils/words.js'
 import {
   createAgentWorktree,
@@ -1101,8 +1101,7 @@ export async function runBridgeLoop(
             }
           } else if (config.verbose || process.env.USER_TYPE === 'ant') {
             sessionDebugFile = join(
-              getTempDir(),
-              'claude',
+              getUserTempDir(),
               `bridge-session-${safeId}.log`,
             )
           }
