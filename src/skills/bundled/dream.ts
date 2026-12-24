@@ -56,7 +56,8 @@ function buildSchedulePrompt(
   const h = parseInt(hour, 10)
   const m = parseInt(minute, 10)
   const ampm = h < 12 ? 'am' : 'pm'
-  const localTime = `${h === 0 ? 12 : h > 12 ? h - 12 : h}:${m.toString().padStart(2, '0')}${ampm}`
+  const hour12 = h === 0 ? 12 : h > 12 ? h - 12 : h
+  const localTime = `${hour12}:${m.toString().padStart(2, '0')}${ampm}`
   return `# Dream: Schedule Nightly Consolidation
 
 The user wants to set up a recurring nightly memory consolidation job.

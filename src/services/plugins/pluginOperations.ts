@@ -922,8 +922,8 @@ export async function updatePluginOp(
   // Refresh remote (git / github / url) marketplaces first so the update sees
   // newer commits; on failure fall back to the cached marketplace data.
   if (marketplaceName) {
-    const source = (await loadKnownMarketplacesConfig())[marketplaceName]
-      ?.source
+    const marketplaces = await loadKnownMarketplacesConfig()
+    const source = marketplaces[marketplaceName]?.source
     if (source && !isSourceAllowedByPolicy(source)) {
       return {
         success: false,

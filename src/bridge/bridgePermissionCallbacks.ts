@@ -43,9 +43,8 @@ function isBridgePermissionResponse(
  *  segment, underscores as spaces, words capitalized
  *  (mcp__server__do_thing → "Do Thing"). */
 function formatToolDisplayName(toolName: string): string {
-  return (toolName.split('__').pop() || toolName)
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, c => c.toUpperCase())
+  const baseName = toolName.split('__').pop() || toolName
+  return baseName.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 }
 
 export { formatToolDisplayName, isBridgePermissionResponse }

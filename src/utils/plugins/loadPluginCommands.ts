@@ -792,10 +792,12 @@ async function loadSkillsFromDirectory(
 
       // Prefer the frontmatter name so the invocation name is stable across
       // install layouts; fall back to the directory name
-      const baseSkillName = (
-        (typeof frontmatter.name === 'string' ? frontmatter.name.trim() : '') ||
-        basename(skillsPath)
-      ).replace(/[^a-zA-Z0-9_-]/g, '-')
+      const frontmatterName =
+        typeof frontmatter.name === 'string' ? frontmatter.name.trim() : ''
+      const baseSkillName = (frontmatterName || basename(skillsPath)).replace(
+        /[^a-zA-Z0-9_-]/g,
+        '-',
+      )
       const skillName = `${pluginName}:${baseSkillName}`
 
       const file: PluginMarkdownFile = {

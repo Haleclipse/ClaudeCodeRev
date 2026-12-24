@@ -83,20 +83,21 @@ async function collectUsageData(windowDays: number): Promise<{
       cwd: projectRoot,
     })
   ).stdout.trim()
+  const usageData = jsonStringify(
+    {
+      generatedBy: generatedBy || undefined,
+      currentRepo: normalizeGitRemoteUrl(originUrl) ?? basename(projectRoot),
+      windowDays,
+      sessionCount: scan.sessionFileCount,
+      slashCommands,
+      mcpServers,
+      sessionDescriptors: scan.sessionDescriptors,
+    },
+    null,
+    2,
+  )
   return {
-    usageData: jsonStringify(
-      {
-        generatedBy: generatedBy || undefined,
-        currentRepo: normalizeGitRemoteUrl(originUrl) ?? basename(projectRoot),
-        windowDays,
-        sessionCount: scan.sessionFileCount,
-        slashCommands,
-        mcpServers,
-        sessionDescriptors: scan.sessionDescriptors,
-      },
-      null,
-      2,
-    ),
+    usageData,
     sessionCount: scan.sessionFileCount,
     slashCommandCount: scan.slashCommandCounts.size,
     mcpServerCount: scan.mcpServerCounts.size,

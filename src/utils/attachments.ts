@@ -2280,15 +2280,14 @@ async function getRelevantMemoryAttachments(
   // Tiny memory: one synthesized paragraph per memory dir instead of the
   // selected files themselves. Cited memories get a last_read stamp.
   if (isTinyMemoryEnabled()) {
-    const syntheses = (
-      await Promise.all(
-        dirs.map(dir =>
-          findSynthesizedMemories(input, dir, memorySelector, signal).catch(
-            () => null,
-          ),
+    const results = await Promise.all(
+      dirs.map(dir =>
+        findSynthesizedMemories(input, dir, memorySelector, signal).catch(
+          () => null,
         ),
-      )
+      ),
     )
+    const syntheses = results
       .map((result, i) => {
         if (result === null) return null
         const dir = dirs[i]!

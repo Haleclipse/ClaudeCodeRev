@@ -1635,7 +1635,8 @@ async function cleanupSessionWorktree(
   const { dirty, commitsAhead, gitError } = skipChangeCheck
     ? { dirty: false, commitsAhead: 0, gitError: false }
     : await getAgentWorktreeChanges(wt.worktreePath, wt.headCommit)
-  if (dirty || commitsAhead > 0) {
+  const hasChanges = dirty || commitsAhead > 0
+  if (hasChanges) {
     const commits = `${commitsAhead} ${plural(commitsAhead, 'commit')}`
     const reason = gitError
       ? 'git error checking changes'

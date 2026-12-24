@@ -4986,7 +4986,8 @@ export function upsertMessageByUuid<T extends { uuid: string }>(
   messages: T[],
   message: T,
 ): T[] {
-  if (messages.findLastIndex(m => m.uuid === message.uuid) === -1) {
+  const index = messages.findLastIndex(m => m.uuid === message.uuid)
+  if (index === -1) {
     return [...messages, message]
   }
   return [...messages.filter(m => m.uuid !== message.uuid), message]
