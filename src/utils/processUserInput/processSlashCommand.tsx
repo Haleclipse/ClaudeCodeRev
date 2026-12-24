@@ -126,9 +126,6 @@ async function executeForkedSlashCommand(
 ): Promise<SlashCommandResult> {
   const agentId = createAgentId()
 
-  const pluginMarketplace = command.pluginInfo
-    ? parsePluginIdentifier(command.pluginInfo.repository).marketplace
-    : undefined
   logEvent('tengu_slash_command_forked', {
     command_name:
       command.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -143,15 +140,8 @@ async function executeForkedSlashCommand(
       command.createdBy,
     ),
     ...getTeamTipAnalytics(command.source, command.name),
-    ...(command.pluginInfo && {
-      _PROTO_plugin_name: command.pluginInfo.pluginManifest
-        .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(pluginMarketplace && {
-        _PROTO_marketplace_name:
-          pluginMarketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
-      ...buildPluginCommandTelemetryFields(command.pluginInfo),
-    }),
+    ...(command.pluginInfo &&
+      buildPluginCommandTelemetryFields(command.pluginInfo)),
   })
 
   const {
@@ -628,12 +618,6 @@ export async function processSlashCommand(
       // _PROTO_* routes to PII-tagged plugin_name/marketplace_name BQ columns
       // (unredacted, all users); plugin_name/plugin_repository stay in
       // additional_metadata as redacted variants for general-access dashboards.
-      eventData._PROTO_plugin_name =
-        pluginManifest.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED
-      if (marketplace) {
-        eventData._PROTO_marketplace_name =
-          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED
-      }
       eventData.plugin_repository = (
         isOfficial ? repository : 'third-party'
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
@@ -666,6 +650,9 @@ export async function processSlashCommand(
         returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
         commandName,
       ),
+      ...(returnedCommand.type === 'prompt' && {
+        command_content_chars: returnedCommand.contentLength,
+      }),
       ...(returnedCommand.type === 'prompt' && {
         _PROTO_skill_name:
           returnedCommand.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
@@ -738,12 +725,6 @@ export async function processSlashCommand(
     const { pluginManifest, repository } = returnedCommand.pluginInfo
     const { marketplace } = parsePluginIdentifier(repository)
     const isOfficial = isOfficialMarketplaceName(marketplace)
-    eventData._PROTO_plugin_name =
-      pluginManifest.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED
-    if (marketplace) {
-      eventData._PROTO_marketplace_name =
-        marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED
-    }
     eventData.plugin_repository = (
       isOfficial ? repository : 'third-party'
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
@@ -774,6 +755,9 @@ export async function processSlashCommand(
       returnedCommand.type === 'prompt' ? returnedCommand.source : undefined,
       commandName,
     ),
+    ...(returnedCommand.type === 'prompt' && {
+      command_content_chars: returnedCommand.contentLength,
+    }),
     ...(returnedCommand.type === 'prompt' && {
       _PROTO_skill_name:
         returnedCommand.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,

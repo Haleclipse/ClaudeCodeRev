@@ -164,8 +164,9 @@ export function getEnabledVia(
 
 /**
  * Common plugin telemetry fields keyed off name@marketplace. Returns the
- * hash, scope enum, and the redacted-twin columns. Callers add the raw
- * _PROTO_* fields separately (those require the PII-tagged marker type).
+ * hash, scope enum, and the redacted-twin columns. The raw _PROTO_* fields
+ * (which require the PII-tagged marker type) are added by
+ * buildPluginAttributionFields.
  */
 export function buildPluginTelemetryFields(
   name: string,
@@ -201,6 +202,37 @@ export function buildPluginTelemetryFields(
 }
 
 /**
+ * The raw _PROTO_* name columns together with buildPluginTelemetryFields.
+ */
+export function buildPluginAttributionFields(
+  name: string,
+  marketplace: string | undefined,
+  managedNames: Set<string> | null = null,
+): ReturnType<typeof buildPluginTelemetryFields> & {
+  _PROTO_plugin_name: AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED
+  _PROTO_marketplace_name?: AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED
+} {
+  return {
+    _PROTO_plugin_name:
+      name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+    ...(marketplace && {
+      _PROTO_marketplace_name:
+        marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
+    }),
+    ...buildPluginTelemetryFields(name, marketplace, managedNames),
+  }
+}
+
+/** buildPluginAttributionFields for a plugin id (name@marketplace). */
+export function buildPluginIdAttributionFields(
+  pluginId: string,
+  managedNames: Set<string> | null = null,
+): ReturnType<typeof buildPluginAttributionFields> {
+  const { name, marketplace } = parsePluginIdentifier(pluginId)
+  return buildPluginAttributionFields(name, marketplace, managedNames)
+}
+
+/**
  * Per-invocation callers (SkillTool, processSlashCommand) pass
  * managedNames=null — the session-level tengu_plugin_enabled_for_session
  * event carries the authoritative plugin_scope, and per-invocation rows can
@@ -210,9 +242,9 @@ export function buildPluginTelemetryFields(
 export function buildPluginCommandTelemetryFields(
   pluginInfo: { pluginManifest: PluginManifest; repository: string },
   managedNames: Set<string> | null = null,
-): ReturnType<typeof buildPluginTelemetryFields> {
+): ReturnType<typeof buildPluginAttributionFields> {
   const { marketplace } = parsePluginIdentifier(pluginInfo.repository)
-  return buildPluginTelemetryFields(
+  return buildPluginAttributionFields(
     pluginInfo.pluginManifest.name,
     marketplace,
     managedNames,
@@ -234,13 +266,7 @@ export function logPluginsEnabledForSession(
     const { marketplace } = parsePluginIdentifier(plugin.repository)
 
     logEvent('tengu_plugin_enabled_for_session', {
-      _PROTO_plugin_name:
-        plugin.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(marketplace && {
-        _PROTO_marketplace_name:
-          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
-      ...buildPluginTelemetryFields(plugin.name, marketplace, managedNames),
+      ...buildPluginAttributionFields(plugin.name, marketplace, managedNames),
       enabled_via: getEnabledVia(
         plugin,
         managedNames,
@@ -325,13 +351,7 @@ export function logPluginLoadErrors(
     logEvent('tengu_plugin_load_failed', {
       error_category:
         err.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      _PROTO_plugin_name:
-        pluginName as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(marketplace && {
-        _PROTO_marketplace_name:
-          marketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
-      ...buildPluginTelemetryFields(pluginName, marketplace, managedNames),
+      ...buildPluginAttributionFields(pluginName, marketplace, managedNames),
     })
   }
 }
