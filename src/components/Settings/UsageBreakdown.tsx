@@ -54,6 +54,9 @@ const EMPTY_SUMMARY: UsageSummary = {
   requestCount: 0,
   sessionCount: 0,
   behaviors: [],
+  agents: [],
+  skills: [],
+  plugins: [],
 }
 
 export function UsageBreakdown({

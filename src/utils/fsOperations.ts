@@ -712,6 +712,65 @@ export async function tailFile(
 }
 
 /**
+ * Async generator that yields the lines of a file as Buffers, without the
+ * newline. Reads the file in fixed-size chunks to avoid loading the entire
+ * file into memory.
+ * @param path - The path to the file to read
+ * @param chunkSize - Bytes per read
+ */
+export async function* readFileLines(
+  path: string,
+  chunkSize = 65536,
+): AsyncGenerator<Buffer, void, undefined> {
+  const fileHandle = await open(path, 'r')
+  const buffer = Buffer.alloc(chunkSize)
+  let position = 0
+  // Pieces of a line that spans chunks
+  let pending: Buffer[] = []
+  let pendingLength = 0
+  try {
+    while (true) {
+      const { bytesRead } = await fileHandle.read(
+        buffer,
+        0,
+        chunkSize,
+        position,
+      )
+      if (bytesRead === 0) break
+      position += bytesRead
+      const chunk = buffer.subarray(0, bytesRead)
+      let start = 0
+      while (start < bytesRead) {
+        const newline = chunk.indexOf(10, start)
+        if (newline === -1) {
+          pending.push(Buffer.from(chunk.subarray(start)))
+          pendingLength += bytesRead - start
+          break
+        }
+        if (pendingLength === 0) {
+          yield chunk.subarray(start, newline)
+        } else {
+          yield Buffer.concat(
+            [...pending, chunk.subarray(start, newline)],
+            pendingLength + (newline - start),
+          )
+          pending = []
+          pendingLength = 0
+        }
+        start = newline + 1
+      }
+    }
+  } finally {
+    await fileHandle.close()
+  }
+  if (pendingLength > 0) {
+    yield pending.length === 1
+      ? pending[0]!
+      : Buffer.concat(pending, pendingLength)
+  }
+}
+
+/**
  * Async generator that yields lines from a file in reverse order.
  * Reads the file backwards in chunks to avoid loading the entire file into memory.
  * @param path - The path to the file to read
