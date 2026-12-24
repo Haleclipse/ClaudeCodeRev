@@ -1995,7 +1995,7 @@ export const SDKTaskUpdatedMessageSchema = lazySchema(() =>
         is_backgrounded: z.boolean().optional(),
       })
       .describe(
-        'Wire-safe subset of TaskState fields that changed. Excludes abortController, unregisterCleanup, messages, result. Clients merge into their local task map.',
+        'Wire-safe subset of TaskState fields that changed. Excludes abortController, messages, result. Clients merge into their local task map.',
       ),
     uuid: UUIDPlaceholder(),
     session_id: z.string(),

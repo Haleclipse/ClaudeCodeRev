@@ -1466,7 +1466,6 @@ export async function runInProcessTeammate(
         }
         toolUseId = task.toolUseId
         task.onIdleCallbacks?.forEach(cb => cb())
-        task.unregisterCleanup?.()
         return {
           ...task,
           status: 'completed' as const,
@@ -1476,7 +1475,6 @@ export async function runInProcessTeammate(
           pendingUserMessages: [],
           inProgressToolUseIDs: undefined,
           abortController: undefined,
-          unregisterCleanup: undefined,
           currentWorkAbortController: undefined,
           onIdleCallbacks: [],
         }
@@ -1517,7 +1515,6 @@ export async function runInProcessTeammate(
         }
         toolUseId = task.toolUseId
         task.onIdleCallbacks?.forEach(cb => cb())
-        task.unregisterCleanup?.()
         return {
           ...task,
           status: 'failed' as const,
@@ -1530,7 +1527,6 @@ export async function runInProcessTeammate(
           pendingUserMessages: [],
           inProgressToolUseIDs: undefined,
           abortController: undefined,
-          unregisterCleanup: undefined,
           currentWorkAbortController: undefined,
         }
       },

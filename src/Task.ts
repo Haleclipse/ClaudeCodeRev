@@ -31,7 +31,6 @@ export function isTerminalTaskStatus(status: TaskStatus): boolean {
 
 export type TaskHandle = {
   taskId: string
-  cleanup?: () => void
 }
 
 export type SetAppState = (f: (prev: AppState) => AppState) => void

@@ -25,7 +25,6 @@ import type {
 } from '../../tasks/InProcessTeammateTask/types.js'
 import { createAbortController } from '../abortController.js'
 import { formatAgentId } from '../agentId.js'
-import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 import { emitTaskTerminatedSdk } from '../sdkEventQueue.js'
@@ -193,14 +192,6 @@ export async function spawnInProcessTeammate(
       messages: [], // Initialize to empty array so getDisplayedMessages works immediately
     }
 
-    // Register cleanup handler for graceful shutdown
-    const unregisterCleanup = registerCleanup(async () => {
-      logForDebugging(`[spawnInProcessTeammate] Cleanup called for ${agentId}`)
-      abortController.abort()
-      // Task state will be updated by the execution loop when it detects abort
-    })
-    taskState.unregisterCleanup = unregisterCleanup
-
     // Register task in AppState
     taskRegistry.register(taskState)
 
@@ -264,9 +255,6 @@ export function killInProcessTeammate(
     // Abort the controller to stop execution
     teammateTask.abortController?.abort()
 
-    // Call cleanup handler
-    teammateTask.unregisterCleanup?.()
-
     // Update task state
     killed = true
 
@@ -285,7 +273,6 @@ export function killInProcessTeammate(
       pendingUserMessages: [],
       inProgressToolUseIDs: undefined,
       abortController: undefined,
-      unregisterCleanup: undefined,
       currentWorkAbortController: undefined,
     }
   })

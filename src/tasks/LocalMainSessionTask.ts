@@ -27,7 +27,6 @@ import {
   runWithAgentContext,
   type SubagentContext,
 } from '../utils/agentContext.js'
-import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
 import { logError } from '../utils/log.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
@@ -104,11 +103,6 @@ export function registerMainSessionTask(
   // This ensures that aborting the task will abort the actual query
   const abortController = existingAbortController ?? createAbortController()
 
-  const unregisterCleanup = registerCleanup(async () => {
-    // Clean up on process exit
-    taskRegistry.remove(taskId)
-  })
-
   // Use provided agent definition or default
   const selectedAgent = mainThreadAgentDefinition ?? DEFAULT_MAIN_SESSION_AGENT
 
@@ -122,7 +116,6 @@ export function registerMainSessionTask(
     selectedAgent,
     agentType: 'main-session',
     abortController,
-    unregisterCleanup,
     retrieved: false,
     lastReportedToolCount: 0,
     lastReportedTokenCount: 0,
@@ -165,8 +158,6 @@ export function completeMainSessionTask(
 
     toolUseId = task.toolUseId
     description = task.description
-
-    task.unregisterCleanup?.()
 
     // No model-facing notification for main-session tasks; mark notified so
     // evictTerminalTask/generateTaskAttachments eviction guards pass.

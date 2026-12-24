@@ -26,7 +26,6 @@ export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
       logError(error)
     }
 
-    task.unregisterCleanup?.()
     if (task.cleanupTimeoutId) {
       clearTimeout(task.cleanupTimeoutId)
     }
@@ -37,7 +36,6 @@ export function killTask(taskId: string, taskRegistry: TaskRegistry): void {
       status: 'killed',
       notified: true,
       shellCommand: null,
-      unregisterCleanup: undefined,
       cleanupTimeoutId: undefined,
       endTime: Date.now(),
     }

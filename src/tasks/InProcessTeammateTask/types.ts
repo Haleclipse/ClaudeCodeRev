@@ -37,7 +37,6 @@ export type InProcessTeammateTaskState = TaskStateBase & {
   selectedAgent?: AgentDefinition
   abortController?: AbortController // Runtime only, not serialized to disk - kills WHOLE teammate
   currentWorkAbortController?: AbortController // Runtime only - aborts current turn without killing teammate
-  unregisterCleanup?: () => void // Runtime only
 
   // Plan mode approval tracking (planModeRequired is in identity)
   awaitingPlanApproval: boolean

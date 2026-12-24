@@ -24,7 +24,6 @@ import {
   createAbortController,
   createChildAbortController,
 } from '../../utils/abortController.js'
-import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { getToolSearchOrReadInfo } from '../../utils/collapseReadSearch.js'
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js'
 import { getAgentTranscriptPath } from '../../utils/sessionStorage.js'
@@ -233,7 +232,6 @@ export type LocalAgentTaskState = TaskStateBase & {
   agentType: string
   model?: string
   abortController?: AbortController
-  unregisterCleanup?: () => void
   error?: string
   result?: AgentToolResult
   progress?: AgentProgress
@@ -503,14 +501,12 @@ export function killAsyncAgent(
     }
     killed = true
     task.abortController?.abort()
-    task.unregisterCleanup?.()
     return {
       ...task,
       status: 'killed',
       endTime: Date.now(),
       evictAfter: getEvictAfter(task, { park: false }),
       abortController: undefined,
-      unregisterCleanup: undefined,
       selectedAgent: undefined,
     }
   })
@@ -648,8 +644,6 @@ export function completeAgentTask(
       return task
     }
 
-    task.unregisterCleanup?.()
-
     return {
       ...task,
       status: 'completed',
@@ -657,7 +651,6 @@ export function completeAgentTask(
       endTime: Date.now(),
       evictAfter: getEvictAfter(task, { park: true }),
       abortController: undefined,
-      unregisterCleanup: undefined,
       selectedAgent: undefined,
     }
   })
@@ -678,8 +671,6 @@ export function failAgentTask(
       return task
     }
 
-    task.unregisterCleanup?.()
-
     return {
       ...task,
       status: 'failed',
@@ -687,7 +678,6 @@ export function failAgentTask(
       endTime: Date.now(),
       evictAfter: getEvictAfter(task, { park: false }),
       abortController: undefined,
-      unregisterCleanup: undefined,
       selectedAgent: undefined,
     }
   })
@@ -752,13 +742,6 @@ export function registerAsyncAgent({
     keepaliveReasons: new Set(),
   }
 
-  // Register cleanup handler
-  const unregisterCleanup = registerCleanup(async () => {
-    killAsyncAgent(agentId, taskRegistry)
-  })
-
-  taskState.unregisterCleanup = unregisterCleanup
-
   // Register task in AppState
   taskRegistry.register(taskState)
 
@@ -804,10 +787,6 @@ export function registerAgentForeground({
 
   const abortController = createAbortController()
 
-  const unregisterCleanup = registerCleanup(async () => {
-    killAsyncAgent(agentId, taskRegistry)
-  })
-
   const taskState: LocalAgentTaskState = {
     ...createTaskStateBase(agentId, 'local_agent', description, toolUseId),
     type: 'local_agent',
@@ -818,7 +797,6 @@ export function registerAgentForeground({
     selectedAgent,
     agentType: selectedAgent.agentType ?? 'general-purpose',
     abortController,
-    unregisterCleanup,
     retrieved: false,
     lastReportedToolCount: 0,
     lastReportedTokenCount: 0,
@@ -911,7 +889,5 @@ export function unregisterAgentForeground(
     return
   }
 
-  const cleanupFn = task.unregisterCleanup
   taskRegistry.remove(taskId)
-  cleanupFn?.()
 }

@@ -21,7 +21,6 @@ import {
 import type { LocalJSXCommandContext } from '../../types/command.js'
 import { createAbortController } from '../../utils/abortController.js'
 import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
-import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { getCwd } from '../../utils/cwd.js'
 import { errorMessage } from '../../utils/errors.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
@@ -422,9 +421,6 @@ function startAutofixPrTeammate(
     pendingUserMessages: [],
     messages: [],
   }
-  taskState.unregisterCleanup = registerCleanup(async () => {
-    abortController.abort()
-  })
   context.taskRegistry.register(taskState)
   startInProcessTeammate({
     identity,

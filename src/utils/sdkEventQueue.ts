@@ -17,8 +17,8 @@ type TaskStartedEvent = {
 }
 
 // Wire-safe subset of TaskState fields that changed. Excludes
-// abortController, unregisterCleanup, messages, result. Clients merge it into
-// their local task map.
+// abortController, messages, result. Clients merge it into their local task
+// map.
 export type TaskUpdatedPatch = {
   status?: TaskStatus
   description?: string

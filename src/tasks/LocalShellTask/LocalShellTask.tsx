@@ -17,7 +17,6 @@ import type {
 } from '../../Task.js'
 import { createTaskStateBase } from '../../Task.js'
 import type { AgentId } from '../../types/ids.js'
-import { registerCleanup } from '../../utils/cleanupRegistry.js'
 import { getCwd } from '../../utils/cwd.js'
 import { tailFile } from '../../utils/fsOperations.js'
 import { logError } from '../../utils/log.js'
@@ -244,10 +243,6 @@ export async function spawnShellTask(
   const { taskOutput } = shellCommand
   const taskId = taskOutput.taskId
 
-  const unregisterCleanup = registerCleanup(async () => {
-    killTask(taskId, taskRegistry)
-  })
-
   const taskState: LocalShellTaskState = {
     ...createTaskStateBase(taskId, 'local_bash', description, toolUseId),
     type: 'local_bash',
@@ -256,7 +251,6 @@ export async function spawnShellTask(
     cwd: getCwd(),
     completionStatusSentInAttachment: false,
     shellCommand,
-    unregisterCleanup,
     lastReportedTotalLines: 0,
     isBackgrounded: true,
     agentId,
@@ -297,7 +291,6 @@ export async function spawnShellTask(
         status: shellResultToTaskStatus(result),
         result: { code: result.code, interrupted: result.interrupted },
         shellCommand: null,
-        unregisterCleanup: undefined,
         endTime: Date.now(),
       }
     })
@@ -317,12 +310,7 @@ export async function spawnShellTask(
     void evictTaskOutput(taskId)
   })
 
-  return {
-    taskId,
-    cleanup: () => {
-      unregisterCleanup()
-    },
-  }
+  return { taskId }
 }
 
 /**
@@ -339,10 +327,6 @@ export function registerForeground(
 
   const taskId = shellCommand.taskOutput.taskId
 
-  const unregisterCleanup = registerCleanup(async () => {
-    killTask(taskId, taskRegistry)
-  })
-
   const taskState: LocalShellTaskState = {
     ...createTaskStateBase(taskId, 'local_bash', description, toolUseId),
     type: 'local_bash',
@@ -351,7 +335,6 @@ export function registerForeground(
     cwd: getCwd(),
     completionStatusSentInAttachment: false,
     shellCommand,
-    unregisterCleanup,
     lastReportedTotalLines: 0,
     isBackgrounded: false, // Not yet backgrounded - running in foreground
     agentId,
@@ -404,7 +387,6 @@ function backgroundTask(
     cancelStallWatchdog()
     await flushAndCleanup(shellCommand)
     let wasKilled = false
-    let cleanupFn: (() => void) | undefined
 
     taskRegistry.update<LocalShellTaskState>(taskId, t => {
       if (t.status === 'killed') {
@@ -416,21 +398,14 @@ function backgroundTask(
         return t
       }
 
-      // Capture cleanup function to call outside of updater
-      cleanupFn = t.unregisterCleanup
-
       return {
         ...t,
         status: shellResultToTaskStatus(result),
         result: { code: result.code, interrupted: result.interrupted },
         shellCommand: null,
-        unregisterCleanup: undefined,
         endTime: Date.now(),
       }
     })
-
-    // Call cleanup outside of the state updater (avoid side effects in updater)
-    cleanupFn?.()
 
     enqueueShellNotification(
       taskId,
@@ -505,8 +480,7 @@ export function backgroundAll(
  * Unlike spawn(), this does NOT re-register the task — it flips isBackgrounded
  * on the existing registration and sets up a completion handler.
  * Used when the auto-background timer fires after registerForeground() has
- * already registered the task (avoiding duplicate task_started SDK events
- * and leaked cleanup callbacks).
+ * already registered the task (avoiding duplicate task_started SDK events).
  */
 export function backgroundExistingForegroundTask(
   taskId: string,
@@ -542,7 +516,6 @@ export function backgroundExistingForegroundTask(
     cancelStallWatchdog()
     await flushAndCleanup(shellCommand)
     let wasKilled = false
-    let cleanupFn: (() => void) | undefined
 
     taskRegistry.update<LocalShellTaskState>(taskId, t => {
       if (t.status === 'killed') {
@@ -553,18 +526,14 @@ export function backgroundExistingForegroundTask(
       if (t.notified) {
         return t
       }
-      cleanupFn = t.unregisterCleanup
       return {
         ...t,
         status: shellResultToTaskStatus(result),
         result: { code: result.code, interrupted: result.interrupted },
         shellCommand: null,
-        unregisterCleanup: undefined,
         endTime: Date.now(),
       }
     })
-
-    cleanupFn?.()
 
     enqueueShellNotification(
       taskId,
@@ -596,12 +565,9 @@ export function finalizeBackgroundedShellTask(
   result: ExecResult,
   taskRegistry: TaskRegistry,
 ): boolean {
-  let cleanupFn: (() => void) | undefined
   let finalized = false
   taskRegistry.update<LocalShellTaskState>(taskId, t => {
     if (t.notified) return t
-    // Capture cleanup function to call outside of updater
-    cleanupFn = t.unregisterCleanup
     finalized = true
     return {
       ...t,
@@ -609,11 +575,9 @@ export function finalizeBackgroundedShellTask(
       status: shellResultToTaskStatus(result),
       result: { code: result.code, interrupted: result.interrupted },
       shellCommand: null,
-      unregisterCleanup: undefined,
       endTime: Date.now(),
     }
   })
-  cleanupFn?.()
   return finalized
 }
 
@@ -631,9 +595,7 @@ export function unregisterForeground(
   if (!isLocalShellTask(task) || task.isBackgrounded || task.notified) {
     return
   }
-  const cleanupFn = task.unregisterCleanup
   taskRegistry.remove(taskId)
-  cleanupFn?.()
   emitTaskTerminatedSdk(taskId, status, {
     toolUseId: task.toolUseId,
     summary: task.description,

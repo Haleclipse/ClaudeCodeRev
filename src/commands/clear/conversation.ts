@@ -175,9 +175,6 @@ export async function clearConversation({
             if ('abortController' in task) {
               task.abortController?.abort()
             }
-            if ('unregisterCleanup' in task) {
-              task.unregisterCleanup?.()
-            }
           }
         } catch (error) {
           logError(error)
