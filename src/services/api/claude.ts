@@ -179,6 +179,7 @@ import {
 } from 'src/utils/fastMode.js'
 import { returnValue } from 'src/utils/generators.js'
 import { headlessProfilerCheckpoint } from 'src/utils/headlessProfiler.js'
+import { getMessageAttribution } from 'src/utils/messageAttribution.js'
 import { calculateUSDCost } from 'src/utils/modelCost.js'
 import { endQueryProfile, queryCheckpoint } from 'src/utils/queryProfiler.js'
 import {
@@ -712,6 +713,10 @@ export type Options = {
     clearedContent: Map<string, string>,
   ) => void
   querySource: QuerySource
+  /** Skill that spawned this subagent, for usage attribution */
+  spawnedBySkill?: string
+  /** Skill active in this turn, for usage attribution */
+  activeSkill?: string
   /** Connection phase tracker of the REPL query, when there is one */
   connection?: ApiConnectionStatus
   /** `client_platform` of the user message being answered, for analytics */
@@ -2158,6 +2163,11 @@ async function* queryModel(
           ),
         },
         requestId: streamRequestId ?? undefined,
+        ...getMessageAttribution(
+          options.querySource,
+          options.spawnedBySkill,
+          options.activeSkill,
+        ),
         type: 'assistant',
         uuid: randomUUID(),
         timestamp: new Date().toISOString(),
@@ -2442,6 +2452,11 @@ async function* queryModel(
                 ),
               },
               requestId: streamRequestId ?? undefined,
+              ...getMessageAttribution(
+                options.querySource,
+                options.spawnedBySkill,
+                options.activeSkill,
+              ),
               type: 'assistant',
               uuid: randomUUID(),
               timestamp: new Date().toISOString(),
@@ -2929,6 +2944,11 @@ async function* queryModel(
           ),
         },
         requestId: streamRequestId ?? undefined,
+        ...getMessageAttribution(
+          options.querySource,
+          options.spawnedBySkill,
+          options.activeSkill,
+        ),
         type: 'assistant',
         uuid: randomUUID(),
         timestamp: new Date().toISOString(),
@@ -3035,6 +3055,11 @@ async function* queryModel(
             ),
           },
           requestId: streamRequestId ?? undefined,
+          ...getMessageAttribution(
+            options.querySource,
+            options.spawnedBySkill,
+            options.activeSkill,
+          ),
           type: 'assistant',
           uuid: randomUUID(),
           timestamp: new Date().toISOString(),
