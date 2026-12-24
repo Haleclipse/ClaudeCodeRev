@@ -9,7 +9,11 @@ import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
 import { recordScrollInput, recordViewport } from '../ink/scrollProbe.js'
 import { getScrollWheelConfig } from '../ink/scrollWheelConfig.js'
-import type { FocusMove, SelectionState } from '../ink/selection.js'
+import {
+  type FocusMove,
+  isSelectionOffscreen,
+  type SelectionState,
+} from '../ink/selection.js'
 import { getClipboardPath } from '../ink/termio/osc.js'
 import { type Key, useStdin } from '../ink.js'
 import {
@@ -126,7 +130,7 @@ const WHEEL_DECAY_IDLE_MS = 500
  * are often intercepted by the terminal emulator for scrollback nav —
  * neither disturbs selection.
  * Bare arrows DO clear (user's cursor moves, native deselects). Wheel is
- * excluded — scroll:lineUp/Down already clears via the keybinding path.
+ * excluded — scrolling keeps the selection.
  */
 export function shouldClearSelectionOnKey(key: Key): boolean {
   if (key.wheelUp || key.wheelDown) return false
@@ -447,57 +451,12 @@ export function ScrollKeybindingHandler({
     if (text) showCopiedToast(text)
   }
 
-  // Translate selection to track a keyboard page jump. Selection coords are
-  // screen-buffer-local; a scrollTo that moves content by N rows must also
-  // shift anchor+focus by N so the highlight stays on the same text (native
-  // terminal behavior: selection moves with content, clips at viewport
-  // edges). Rows that scroll out of the viewport are captured into
-  // scrolledOffAbove/Below before the scroll so getSelectedText still
-  // returns the full text. Wheel scroll (scroll:lineUp/Down via scrollBy)
-  // still clears — its async pendingScrollDelta drain means the actual
-  // delta isn't known synchronously (follow-up).
-  function translateSelectionForJump(s: ScrollBoxHandle, delta: number): void {
-    const sel = selection.getState()
-    if (!sel?.anchor || !sel.focus) return
-    const top = s.getViewportTop()
-    const bottom = top + s.getViewportHeight() - 1
-    // Only translate if the selection is ON scrollbox content. Selections
-    // in the footer/prompt/StickyPromptHeader are on static text — the
-    // scroll doesn't move what's under them. Same guard as ink.tsx's
-    // auto-follow translate (commit 36a8d154).
-    if (sel.anchor.row < top || sel.anchor.row > bottom) return
-    // Cross-boundary: anchor in scrollbox, focus in footer/header. Mirror
-    // ink.tsx's Flag-3 guard — fall through without shifting OR capturing.
-    // The static endpoint pins the selection; shifting would teleport it
-    // into scrollbox content.
-    if (sel.focus.row < top || sel.focus.row > bottom) return
-    const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
-    const cur = s.getScrollTop() + s.getPendingDelta()
-    // Actual scroll distance after boundary clamp. jumpBy may call
-    // scrollToBottom when target >= max but the view can't move past max,
-    // so the selection shift is bounded here.
-    const actual = Math.max(0, Math.min(max, cur + delta)) - cur
-    if (actual === 0) return
-    if (actual > 0) {
-      // Scrolling down: content moves up. Rows at the TOP leave viewport.
-      // Anchor+focus shift -actual so they track the content that moved up.
-      selection.captureScrolledRows(top, top + actual - 1, 'above')
-      selection.shiftSelection(-actual, top, bottom)
-    } else {
-      // Scrolling up: content moves down. Rows at the BOTTOM leave viewport.
-      const a = -actual
-      selection.captureScrolledRows(bottom - a + 1, bottom, 'below')
-      selection.shiftSelection(a, top, bottom)
-    }
-  }
-
   useKeybindings(
     {
       'scroll:pageUp': () => {
         const s = scrollRef.current
         if (!s) return
         const d = -Math.max(1, Math.floor(s.getViewportHeight() / 2))
-        translateSelectionForJump(s, d)
         const sticky = jumpBy(s, d)
         onScroll?.(sticky, s)
       },
@@ -505,15 +464,10 @@ export function ScrollKeybindingHandler({
         const s = scrollRef.current
         if (!s) return
         const d = Math.max(1, Math.floor(s.getViewportHeight() / 2))
-        translateSelectionForJump(s, d)
         const sticky = jumpBy(s, d)
         onScroll?.(sticky, s)
       },
       'scroll:lineUp': () => {
-        // Wheel: scrollBy accumulates into pendingScrollDelta, drained async
-        // by the renderer. captureScrolledRows can't read the outgoing rows
-        // before they leave (drain is non-deterministic). Clear for now.
-        selection.clearSelection()
         const s = scrollRef.current
         // Return false (not consumed) when the ScrollBox content fits —
         // scroll would be a no-op. Lets a child component's handler take
@@ -529,7 +483,6 @@ export function ScrollKeybindingHandler({
         onScroll?.(false, s)
       },
       'scroll:lineDown': () => {
-        selection.clearSelection()
         const s = scrollRef.current
         if (!s || s.getScrollHeight() <= s.getViewportHeight()) return false
         wheelAccel.current ??= initAndLogWheelAccel()
@@ -543,24 +496,12 @@ export function ScrollKeybindingHandler({
       'scroll:top': () => {
         const s = scrollRef.current
         if (!s) return
-        translateSelectionForJump(s, -(s.getScrollTop() + s.getPendingDelta()))
         s.scrollTo(0)
         onScroll?.(false, s)
       },
       'scroll:bottom': () => {
         const s = scrollRef.current
         if (!s) return
-        const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
-        translateSelectionForJump(
-          s,
-          max - (s.getScrollTop() + s.getPendingDelta()),
-        )
-        // scrollTo(max) eager-writes scrollTop so the render-phase sticky
-        // follow computes followDelta=0. Without this, scrollToBottom()
-        // alone leaves scrollTop stale → followDelta=max-stale →
-        // shiftSelectionForFollow applies the SAME shift we already did
-        // above, 2× offset. scrollToBottom() then re-enables sticky.
-        s.scrollTo(max)
         s.scrollToBottom()
         onScroll?.(true, s)
       },
@@ -574,9 +515,7 @@ export function ScrollKeybindingHandler({
   function runPagerAction(action: ModalPagerAction): void {
     const s = scrollRef.current
     if (!s) return
-    const sticky = applyModalPagerAction(s, action, d =>
-      translateSelectionForJump(s, d),
-    )
+    const sticky = applyModalPagerAction(s, action)
     if (sticky === null) return
     onScroll?.(sticky, s)
   }
@@ -639,14 +578,16 @@ export function ScrollKeybindingHandler({
   )
 
   // Keyboard selection extension (shift+arrows / shift+home/end by default).
-  // Without a selection the key is not consumed. Shift+up/down with the focus
+  // Without a selection the key is not consumed. A selection that is entirely
+  // off-screen consumes the key without moving. Shift+up/down with the focus
   // already on the viewport edge scrolls the ScrollBox by one row instead
   // (only when the anchor is inside the viewport).
   function extendSelection(move: FocusMove): false | void {
     if (!selection.hasSelection()) return false
+    const sel = selection.getState()
+    if (sel && isSelectionOffscreen(sel)) return
     if (move === 'up' || move === 'down') {
       const s = scrollRef.current
-      const sel = selection.getState()
       if (s && sel?.anchor && sel.focus) {
         const top = s.getViewportTop()
         const bottom = top + s.getViewportHeight() - 1
@@ -661,26 +602,13 @@ export function ScrollKeybindingHandler({
           // Wait for an earlier scroll to drain: until then the screen still
           // holds the old rows.
           if (s.getPendingDelta() === 0 && canScroll) {
-            // When the side being scrolled toward already has captured rows,
-            // the captured rows and anchors of both sides are cleared.
-            if (
-              (atTop ? sel.scrolledOffAbove : sel.scrolledOffBelow).length > 0
-            ) {
-              sel.scrolledOffAbove = []
-              sel.scrolledOffBelow = []
-              sel.scrolledOffAboveSW = []
-              sel.scrolledOffBelowSW = []
-              sel.virtualAnchorRow = undefined
-            }
-            if (atTop) {
-              selection.captureScrolledRows(bottom, bottom, 'below')
-              selection.shiftAnchor(1, top, bottom)
-              s.scrollBy(-1)
-            } else {
-              selection.captureScrolledRows(top, top, 'above')
-              selection.shiftAnchor(-1, top, bottom)
-              s.scrollBy(1)
-            }
+            // Focus stays on the edge row and its virtual row goes one past
+            // it: the renderer's translation for this scroll then carries the
+            // focus to the newly exposed row.
+            sel.focus = { col: sel.focus.col, row: atTop ? top : bottom }
+            sel.virtualFocusRow = atTop ? top - 1 : bottom + 1
+            sel.virtualFocusCol = undefined
+            s.scrollBy(atTop ? -1 : 1)
             onScroll?.(false, s)
           }
           return
@@ -755,15 +683,14 @@ export function ScrollKeybindingHandler({
 
 /**
  * Auto-scroll the ScrollBox when the user drags a selection past its top or
- * bottom edge. The anchor is shifted in the opposite direction so it stays
- * on the same content (content that was at viewport row N is now at row N±d
- * after scrolling by d). Focus stays at the mouse position (edge row).
- *
- * Selection coords are screen-buffer-local, so the anchor is clamped to the
- * viewport bounds once the original content scrolls out. To preserve the full
- * selection, rows about to scroll out are captured into scrolledOffAbove/
- * scrolledOffBelow before each scroll step and joined back in by
- * getSelectedText.
+ * bottom edge. Only the scroll happens here; Ink translates the selection by
+ * the painted scroll (see FollowScroll): the anchor is shifted in the opposite
+ * direction so it stays on the same content (content that was at viewport row
+ * N is now at row N±d after scrolling by d), while focus stays at the mouse
+ * position (edge row). Selection coords are screen-buffer-local, so the anchor
+ * is clamped to the viewport bounds once the original content scrolls out;
+ * rows scrolling out are captured into scrolledOffAbove/scrolledOffBelow and
+ * joined back in by getSelectedText.
  */
 function useDragToScroll(
   scrollRef: RefObject<ScrollBoxHandle | null>,
@@ -812,33 +739,15 @@ function useDragToScroll(
         return
       }
       // scrollBy accumulates into pendingScrollDelta; the screen buffer
-      // doesn't update until the next render drains it. If a previous
-      // tick's scroll hasn't drained yet, captureScrolledRows would read
-      // stale content (same rows as last tick → duplicated in the
-      // accumulator AND missing the rows that actually scrolled out).
-      // Skip this tick; the 50ms interval will retry after Ink's 16ms
-      // render catches up. Also prevents shiftAnchor from desyncing.
+      // doesn't update until the next render drains it. Skip this tick while
+      // the previous one is still pending; the 50ms interval will retry after
+      // Ink's 16ms render catches up.
       if (s.getPendingDelta() !== 0) return
-      const top = s.getViewportTop()
-      const bottom = top + s.getViewportHeight() - 1
-      // Clamp anchor within [top, bottom]. Not [0, bottom]: the ScrollBox
-      // padding row at 0 would produce a blank line between scrolledOffAbove
-      // and the on-screen content in getSelectedText. The padding-row
-      // highlight was a minor visual nicety; text correctness wins.
       if (dir < 0) {
         if (s.getScrollTop() <= 0) {
           stop()
           return
         }
-        // Scrolling up: content moves down in viewport, so anchor row +N.
-        // Clamp to actual scroll distance so anchor stays in sync when near
-        // the top boundary (renderer clamps scrollTop to 0 on drain).
-        const actual = Math.min(AUTOSCROLL_LINES, s.getScrollTop())
-        // Capture rows about to scroll out the BOTTOM before scrollBy
-        // overwrites them. Only rows inside the selection are captured
-        // (captureScrolledRows intersects with selection bounds).
-        selection.captureScrolledRows(bottom - actual + 1, bottom, 'below')
-        selection.shiftAnchor(actual, 0, bottom)
         s.scrollBy(-AUTOSCROLL_LINES)
       } else {
         const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
@@ -846,13 +755,6 @@ function useDragToScroll(
           stop()
           return
         }
-        // Scrolling down: content moves up in viewport, so anchor row -N.
-        // Clamp to actual scroll distance so anchor stays in sync when near
-        // the bottom boundary (renderer clamps scrollTop to max on drain).
-        const actual = Math.min(AUTOSCROLL_LINES, max - s.getScrollTop())
-        // Capture rows about to scroll out the TOP.
-        selection.captureScrolledRows(top, top + actual - 1, 'above')
-        selection.shiftAnchor(-actual, top, bottom)
         s.scrollBy(AUTOSCROLL_LINES)
       }
       onScrollRef.current?.(false, s)
@@ -995,10 +897,6 @@ export function jumpBy(s: ScrollBoxHandle, delta: number): boolean {
   const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
   const target = s.getScrollTop() + s.getPendingDelta() + delta
   if (target >= max) {
-    // Eager-write scrollTop so follow-scroll sees followDelta=0. Callers
-    // that ran translateSelectionForJump already shifted; scrollToBottom()
-    // alone would double-shift via the render-phase sticky follow.
-    s.scrollTo(max)
     s.scrollToBottom()
     return true
   }
@@ -1099,51 +997,34 @@ export function modalPagerAction(
 /**
  * Applies a modal pager action to a ScrollBox. Returns the resulting sticky
  * state, or null if the action was null (nothing to do — caller should fall
- * through). Calls onBeforeJump(delta) before scrolling so the caller can
- * translate the text selection by the scroll delta (capture outgoing rows,
- * shift anchor+focus) instead of clearing it. Exported for testing.
+ * through). Exported for testing.
  */
 export function applyModalPagerAction(
   s: ScrollBoxHandle,
   act: ModalPagerAction | null,
-  onBeforeJump: (delta: number) => void,
 ): boolean | null {
   switch (act) {
     case null:
       return null
     case 'lineUp':
-    case 'lineDown': {
-      const d = act === 'lineDown' ? 1 : -1
-      onBeforeJump(d)
-      return jumpBy(s, d)
-    }
+    case 'lineDown':
+      return jumpBy(s, act === 'lineDown' ? 1 : -1)
     case 'halfPageUp':
     case 'halfPageDown': {
       const half = Math.max(1, Math.floor(s.getViewportHeight() / 2))
-      const d = act === 'halfPageDown' ? half : -half
-      onBeforeJump(d)
-      return jumpBy(s, d)
+      return jumpBy(s, act === 'halfPageDown' ? half : -half)
     }
     case 'fullPageUp':
     case 'fullPageDown': {
       const page = Math.max(1, s.getViewportHeight())
-      const d = act === 'fullPageDown' ? page : -page
-      onBeforeJump(d)
-      return jumpBy(s, d)
+      return jumpBy(s, act === 'fullPageDown' ? page : -page)
     }
     case 'top':
-      onBeforeJump(-(s.getScrollTop() + s.getPendingDelta()))
       s.scrollTo(0)
       return false
-    case 'bottom': {
-      const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight())
-      onBeforeJump(max - (s.getScrollTop() + s.getPendingDelta()))
-      // Eager-write scrollTop before scrollToBottom — same double-shift
-      // fix as scroll:bottom and jumpBy's max branch.
-      s.scrollTo(max)
+    case 'bottom':
       s.scrollToBottom()
       return true
-    }
   }
 }
 

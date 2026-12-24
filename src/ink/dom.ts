@@ -80,6 +80,9 @@ export type DOMElement = {
   scrollHeight?: number
   scrollViewportHeight?: number
   scrollViewportTop?: number
+  // scrollTop as of the last paint; the change since then translates the
+  // text selection (see FollowScroll in render-node-to-output).
+  scrollTopRendered?: number
   stickyScroll?: boolean
   // Set by ScrollBox.scrollToElement; render-node-to-output reads
   // el.yogaNode.getComputedTop() (FRESH — same Yoga pass as scrollHeight)

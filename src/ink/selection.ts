@@ -54,6 +54,10 @@ export type SelectionState = {
   virtualAnchorRow?: number
   /** Same for focus. */
   virtualFocusRow?: number
+  /** Original columns of endpoints clamped to a viewport edge, restored when
+   *  they come back into view. Set alongside the virtual rows. */
+  virtualAnchorCol?: number
+  virtualFocusCol?: number
   /** True if the mouse-down that started this selection had the alt
    *  modifier set (SGR button bit 0x08). On macOS xterm.js this is a
    *  signal that VS Code's macOptionClickForcesSelection is OFF — if it
@@ -94,6 +98,8 @@ export function startSelection(
   s.scrolledOffBelowSW = []
   s.virtualAnchorRow = undefined
   s.virtualFocusRow = undefined
+  s.virtualAnchorCol = undefined
+  s.virtualFocusCol = undefined
   s.lastPressHadAlt = false
 }
 
@@ -130,6 +136,8 @@ export function clearSelection(s: SelectionState): void {
   s.scrolledOffBelowSW = []
   s.virtualAnchorRow = undefined
   s.virtualFocusRow = undefined
+  s.virtualAnchorCol = undefined
+  s.virtualFocusCol = undefined
   s.lastPressHadAlt = false
 }
 
@@ -452,25 +460,25 @@ export function moveFocus(s: SelectionState, col: number, row: number): void {
   // shiftSelection clamp) no longer reflects intent. Anchor stays put so
   // virtualAnchorRow is still valid for its own round-trip.
   s.virtualFocusRow = undefined
+  s.virtualFocusCol = undefined
 }
 
 /**
- * Shift anchor AND focus by dRow, clamped to [minRow, maxRow]. Used for
- * keyboard scroll (PgUp/PgDn/ctrl+u/d/b/f): the whole selection must track
- * the content, unlike drag-to-scroll where focus stays at the mouse. Any
- * point that hits a clamp bound gets its col reset to the full-width edge —
- * its original content scrolled off-screen and was captured by
- * captureScrolledRows, so the col constraint was already consumed. Keeping
- * it would truncate the NEW content now at that screen row. Clamp col is 0
- * for dRow<0 (scrolling down, top leaves, 'above' semantics) or width-1 for
- * dRow>0 (scrolling up, bottom leaves, 'below' semantics).
+ * Shift anchor AND focus by dRow, clamped to [minRow, maxRow]. Used when the
+ * content under a settled selection scrolls (sticky follow, wheel, keyboard
+ * and programmatic scrolls): the whole selection must track the content,
+ * unlike drag-to-scroll where focus stays at the mouse. Any point that hits a
+ * clamp bound gets its col reset to the full-width edge — its original content
+ * scrolled off-screen and was captured by captureScrolledRows, so the col
+ * constraint was already consumed. Keeping it would truncate the NEW content
+ * now at that screen row. Clamp col is 0 for dRow<0 (scrolling down, top
+ * leaves, 'above' semantics) or width-1 for dRow>0 (scrolling up, bottom
+ * leaves, 'below' semantics). The original col is kept in virtualAnchorCol /
+ * virtualFocusCol and restored when the point comes back into view.
  *
- * If both ends overshoot the SAME viewport edge (select text → Home/End/g/G
- * jumps far enough that both are out of view), clear — otherwise both clamp
- * to the same corner cell and a ghost 1-cell highlight lingers, and
- * getSelectedText returns one unrelated char from that corner. Symmetric
- * with shiftSelectionForFollow's top-edge check, but bidirectional: keyboard
- * scroll can jump either way.
+ * Both ends can end up past the SAME viewport edge (select text → Home/End/g/G
+ * jumps far enough that both are out of view). The selection is then
+ * off-screen (isSelectionOffscreen) and is kept, so scrolling back restores it.
  */
 export function shiftSelection(
   s: SelectionState,
@@ -485,16 +493,10 @@ export function shiftSelection(
   // and scrolledOffAbove stays stale (highlight ≠ copy).
   const vAnchor = (s.virtualAnchorRow ?? s.anchor.row) + dRow
   const vFocus = (s.virtualFocusRow ?? s.focus.row) + dRow
-  if (
-    (vAnchor < minRow && vFocus < minRow) ||
-    (vAnchor > maxRow && vFocus > maxRow)
-  ) {
-    clearSelection(s)
-    return
-  }
-  // Debt = how far the nearer endpoint overshoots each edge. When debt
-  // shrinks (reverse scroll), those rows are back on-screen — pop from
-  // the accumulator so getSelectedText doesn't double-count them.
+  // Debt = how far the nearer endpoint overshoots each edge, at most the
+  // selection's height. When debt shrinks (reverse scroll), those rows are
+  // back on-screen — pop from the accumulator so getSelectedText doesn't
+  // double-count them.
   const oldMin = Math.min(
     s.virtualAnchorRow ?? s.anchor.row,
     s.virtualFocusRow ?? s.focus.row,
@@ -503,10 +505,30 @@ export function shiftSelection(
     s.virtualAnchorRow ?? s.anchor.row,
     s.virtualFocusRow ?? s.focus.row,
   )
-  const oldAboveDebt = Math.max(0, minRow - oldMin)
-  const oldBelowDebt = Math.max(0, oldMax - maxRow)
-  const newAboveDebt = Math.max(0, minRow - Math.min(vAnchor, vFocus))
-  const newBelowDebt = Math.max(0, Math.max(vAnchor, vFocus) - maxRow)
+  const rowCount = oldMax - oldMin + 1
+  const oldAboveDebt = Math.min(rowCount, Math.max(0, minRow - oldMin))
+  const oldBelowDebt = Math.min(rowCount, Math.max(0, oldMax - maxRow))
+  const newAboveDebt = Math.min(
+    rowCount,
+    Math.max(0, minRow - Math.min(vAnchor, vFocus)),
+  )
+  const newBelowDebt = Math.min(
+    rowCount,
+    Math.max(0, Math.max(vAnchor, vFocus) - maxRow),
+  )
+  // The whole selection moved from one side of the viewport to the other: the
+  // rows captured on one side now belong to the other.
+  if (oldBelowDebt === rowCount && newAboveDebt === rowCount) {
+    s.scrolledOffAbove = s.scrolledOffBelow
+    s.scrolledOffAboveSW = s.scrolledOffBelowSW
+    s.scrolledOffBelow = []
+    s.scrolledOffBelowSW = []
+  } else if (oldAboveDebt === rowCount && newBelowDebt === rowCount) {
+    s.scrolledOffBelow = s.scrolledOffAbove
+    s.scrolledOffBelowSW = s.scrolledOffAboveSW
+    s.scrolledOffAbove = []
+    s.scrolledOffAboveSW = []
+  }
   if (newAboveDebt < oldAboveDebt) {
     // scrolledOffAbove pushes newest at the end (closest to on-screen).
     // Never drop more rows than were actually captured.
@@ -546,16 +568,21 @@ export function shiftSelection(
   // Clamp col depends on which EDGE (not dRow direction): virtual tracking
   // means a top-clamped point can stay top-clamped during a dRow>0 reverse
   // shift — dRow-based clampCol would give it the bottom col.
-  const shift = (p: Point, vRow: number): Point => {
+  const shift = (vRow: number, col: number): Point => {
     if (vRow < minRow) return { col: 0, row: minRow }
     if (vRow > maxRow) return { col: width - 1, row: maxRow }
-    return { col: p.col, row: vRow }
+    return { col, row: vRow }
   }
-  s.anchor = shift(s.anchor, vAnchor)
-  s.focus = shift(s.focus, vFocus)
-  s.virtualAnchorRow =
-    vAnchor < minRow || vAnchor > maxRow ? vAnchor : undefined
-  s.virtualFocusRow = vFocus < minRow || vFocus > maxRow ? vFocus : undefined
+  const anchorCol = s.virtualAnchorCol ?? s.anchor.col
+  const focusCol = s.virtualFocusCol ?? s.focus.col
+  s.anchor = shift(vAnchor, anchorCol)
+  s.focus = shift(vFocus, focusCol)
+  const anchorClamped = vAnchor < minRow || vAnchor > maxRow
+  const focusClamped = vFocus < minRow || vFocus > maxRow
+  s.virtualAnchorRow = anchorClamped ? vAnchor : undefined
+  s.virtualAnchorCol = anchorClamped ? anchorCol : undefined
+  s.virtualFocusRow = focusClamped ? vFocus : undefined
+  s.virtualFocusCol = focusClamped ? focusCol : undefined
   // anchorSpan not virtual-tracked: it's for word/line extend-on-drag,
   // irrelevant to the keyboard-scroll round-trip case.
   if (s.anchorSpan) {
@@ -586,15 +613,21 @@ export function shiftAnchor(
   maxRow: number,
 ): void {
   if (!s.anchor) return
-  // Same virtual-row tracking as shiftSelection/shiftSelectionForFollow: the
-  // drag→follow transition hands off to shiftSelectionForFollow, which reads
-  // (virtualAnchorRow ?? anchor.row). Without this, drag-phase clamping
-  // leaves virtual undefined → follow initializes from the already-clamped
-  // row, under-counting total drift → shiftSelection's invariant-restore
-  // prematurely clears valid drag-phase accumulator entries.
+  // Same virtual-row tracking as shiftSelection: the drag→follow transition
+  // hands off to shiftSelection, which reads (virtualAnchorRow ?? anchor.row).
+  // Without this, drag-phase clamping leaves virtual undefined → follow
+  // initializes from the already-clamped row, under-counting total drift →
+  // shiftSelection's invariant-restore prematurely clears valid drag-phase
+  // accumulator entries.
   const raw = (s.virtualAnchorRow ?? s.anchor.row) + dRow
-  s.anchor = { col: s.anchor.col, row: clamp(raw, minRow, maxRow) }
-  s.virtualAnchorRow = raw < minRow || raw > maxRow ? raw : undefined
+  const clamped = raw < minRow || raw > maxRow
+  const col = s.virtualAnchorCol ?? s.anchor.col
+  s.anchor = {
+    col: clamped ? s.anchor.col : col,
+    row: clamp(raw, minRow, maxRow),
+  }
+  s.virtualAnchorRow = clamped ? raw : undefined
+  s.virtualAnchorCol = clamped ? col : undefined
   // anchorSpan not virtual-tracked (word/line extend, irrelevant to
   // keyboard-scroll round-trip) — plain clamp from current row.
   if (s.anchorSpan) {
@@ -608,82 +641,30 @@ export function shiftAnchor(
       kind: s.anchorSpan.kind,
     }
   }
-}
-
-/**
- * Shift the whole selection (anchor + focus + anchorSpan) by dRow, clamped
- * to [minRow, maxRow]. Used when sticky/auto-follow scrolls the ScrollBox
- * while a selection is active — native terminal behavior is for the
- * highlight to walk up the screen with the text (not stay at the same
- * screen position).
- *
- * Differs from shiftAnchor: during drag-to-scroll, focus tracks the live
- * mouse position and only anchor follows the text. During streaming-follow,
- * the selection is text-anchored at both ends — both must move. The
- * isDragging check in ink.tsx picks which shift to apply.
- *
- * If both ends would shift strictly BELOW minRow (unclamped), the selected
- * text has scrolled entirely off the top. Clear it — otherwise a single
- * inverted cell lingers at the viewport top as a ghost (native terminals
- * drop the selection when it leaves scrollback). Landing AT minRow is
- * still valid: that cell holds the correct text. Returns true if the
- * selection was cleared so the caller can notify React-land subscribers
- * (useHasSelection) — the caller is inside onRender so it can't use
- * notifySelectionChange (recursion), must fire listeners directly.
- */
-export function shiftSelectionForFollow(
-  s: SelectionState,
-  dRow: number,
-  minRow: number,
-  maxRow: number,
-): boolean {
-  if (!s.anchor) return false
-  // Mirror shiftSelection: compute raw (unclamped) positions from virtual
-  // if set, else current. This handles BOTH the update path (virtual already
-  // set from a prior keyboard scroll) AND the initialize path (first clamp
-  // happens HERE via follow-scroll, no prior keyboard scroll). Without the
-  // initialize path, follow-scroll-first leaves virtual undefined even
-  // though the clamp below occurred → a later PgUp computes debt from the
-  // clamped row instead of the true pre-clamp row and never pops the
-  // accumulator — getSelectedText double-counts the off-screen rows.
-  const rawAnchor = (s.virtualAnchorRow ?? s.anchor.row) + dRow
-  const rawFocus = s.focus
-    ? (s.virtualFocusRow ?? s.focus.row) + dRow
-    : undefined
-  if (rawAnchor < minRow && rawFocus !== undefined && rawFocus < minRow) {
-    clearSelection(s)
-    return true
-  }
-  // Clamp from raw, not p.row+dRow — so a virtual position coming back
-  // in-bounds lands at the TRUE position, not the stale clamped one.
-  s.anchor = { col: s.anchor.col, row: clamp(rawAnchor, minRow, maxRow) }
-  if (s.focus && rawFocus !== undefined) {
-    s.focus = { col: s.focus.col, row: clamp(rawFocus, minRow, maxRow) }
-  }
-  s.virtualAnchorRow =
-    rawAnchor < minRow || rawAnchor > maxRow ? rawAnchor : undefined
-  s.virtualFocusRow =
-    rawFocus !== undefined && (rawFocus < minRow || rawFocus > maxRow)
-      ? rawFocus
-      : undefined
-  // anchorSpan not virtual-tracked (word/line extend, irrelevant to
-  // keyboard-scroll round-trip) — plain clamp from current row.
-  if (s.anchorSpan) {
-    const shift = (p: Point): Point => ({
-      col: p.col,
-      row: clamp(p.row + dRow, minRow, maxRow),
-    })
-    s.anchorSpan = {
-      lo: shift(s.anchorSpan.lo),
-      hi: shift(s.anchorSpan.hi),
-      kind: s.anchorSpan.kind,
-    }
-  }
-  return false
 }
 
 export function hasSelection(s: SelectionState): boolean {
   return s.anchor !== null && s.focus !== null
+}
+
+/**
+ * True when both endpoints sit past the same viewport edge, so the whole
+ * selection is off-screen. It stays selected: nothing of it is drawn, and its
+ * text comes from the scrolled-off accumulators.
+ */
+export function isSelectionOffscreen(s: SelectionState): boolean {
+  if (
+    !s.anchor ||
+    !s.focus ||
+    s.virtualAnchorRow === undefined ||
+    s.virtualFocusRow === undefined
+  ) {
+    return false
+  }
+  return (
+    (s.virtualAnchorRow < s.anchor.row && s.virtualFocusRow < s.focus.row) ||
+    (s.virtualAnchorRow > s.anchor.row && s.virtualFocusRow > s.focus.row)
+  )
 }
 
 /**
@@ -794,10 +775,16 @@ export function getSelectedText(s: SelectionState, screen: Screen): string {
     joinRows(lines, s.scrolledOffAbove[i]!, s.scrolledOffAboveSW[i])
   }
 
-  for (let row = start.row; row <= end.row; row++) {
-    const rowStart = row === start.row ? start.col : 0
-    const rowEnd = row === end.row ? end.col : screen.width - 1
-    joinRows(lines, extractRowText(screen, row, rowStart, rowEnd), sw[row]! > 0)
+  if (!isSelectionOffscreen(s)) {
+    for (let row = start.row; row <= end.row; row++) {
+      const rowStart = row === start.row ? start.col : 0
+      const rowEnd = row === end.row ? end.col : screen.width - 1
+      joinRows(
+        lines,
+        extractRowText(screen, row, rowStart, rowEnd),
+        sw[row]! > 0,
+      )
+    }
   }
 
   for (let i = 0; i < s.scrolledOffBelow.length; i++) {
@@ -831,7 +818,7 @@ export function captureScrolledRows(
   side: 'above' | 'below',
 ): void {
   const b = selectionBounds(s)
-  if (!b || firstRow > lastRow) return
+  if (!b || firstRow > lastRow || isSelectionOffscreen(s)) return
   const { start, end } = b
   // Intersect [firstRow, lastRow] with [start.row, end.row]. Rows outside
   // the selection aren't captured — they weren't selected.
@@ -860,6 +847,7 @@ export function captureScrolledRows(
     // col constraint was applied to the captured row. Reset to col 0 so
     // the NEXT tick and the final getSelectedText read the full row.
     if (s.anchor && s.anchor.row === start.row && lo === start.row) {
+      s.virtualAnchorCol ??= s.anchor.col
       s.anchor = { col: 0, row: s.anchor.row }
       if (s.anchorSpan) {
         s.anchorSpan = {
@@ -875,6 +863,7 @@ export function captureScrolledRows(
     s.scrolledOffBelow.unshift(...captured)
     s.scrolledOffBelowSW.unshift(...capturedSW)
     if (s.anchor && s.anchor.row === end.row && hi === end.row) {
+      s.virtualAnchorCol ??= s.anchor.col
       s.anchor = { col: width - 1, row: s.anchor.row }
       if (s.anchorSpan) {
         s.anchorSpan = {
@@ -909,7 +898,7 @@ export function applySelectionOverlay(
   stylePool: StylePool,
 ): void {
   const b = selectionBounds(selection)
-  if (!b) return
+  if (!b || isSelectionOffscreen(selection)) return
   const { start, end } = b
   const width = screen.width
   const noSelect = screen.noSelect

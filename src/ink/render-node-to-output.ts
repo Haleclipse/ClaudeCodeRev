@@ -86,14 +86,14 @@ export function getScrollDrainNode(): DOMElement | null {
   return scrollDrainNode
 }
 
-// At-bottom follow scroll event this frame. When streaming content
-// triggers scrollTop = maxScroll, the ScrollBox records the delta +
-// viewport bounds here. ink.tsx consumes it post-render to translate any active
-// text selection by -delta so the highlight stays anchored to the TEXT
-// (native terminal behavior — the selection walks up the screen as content
-// scrolls, eventually clipping at the top). The frontFrame screen buffer
-// still holds the old content at that point — captureScrolledRows reads
-// from it before the front/back swap to preserve the text for copy.
+// Scroll event this frame: how far a ScrollBox's content moved on screen since
+// its last paint (sticky follow, wheel, keyboard, drag auto-scroll or
+// scrollTo), and the viewport bounds. ink.tsx consumes it post-render to
+// translate any active text selection by -delta so the highlight stays
+// anchored to the TEXT (native terminal behavior — the selection moves with
+// the content). The frontFrame screen buffer still holds the old content at
+// that point — captureScrolledRows reads from it before the front/back swap
+// to preserve the text for copy.
 export type FollowScroll = {
   delta: number
   viewportTop: number
@@ -771,9 +771,6 @@ function renderNodeToOutput(
         // — the imperative field takes precedence over the attribute so
         // scrollTo/scrollBy can break stickiness. pendingDelta<0 guard:
         // don't cancel an in-flight scroll-up when content races in.
-        // Capture scrollTop before follow so ink.tsx can translate any
-        // active text selection by the same delta (native terminal behavior:
-        // view keeps scrolling, highlight walks up with the text).
         const scrollTopBeforeFollow = node.scrollTop ?? 0
         const sticky =
           node.stickyScroll ?? Boolean(node.attributes['stickyScroll'])
@@ -808,15 +805,6 @@ function renderNodeToOutput(
               )
             }
             node.stickyScroll = true
-          }
-        }
-        const followDelta = (node.scrollTop ?? 0) - scrollTopBeforeFollow
-        if (followDelta > 0) {
-          const vpTop = node.scrollViewportTop ?? 0
-          followScroll = {
-            delta: followDelta,
-            viewportTop: vpTop,
-            viewportBottom: vpTop + innerHeight - 1,
           }
         }
         // Drain pendingScrollDelta. Native terminals (proportional burst
@@ -881,6 +869,17 @@ function renderNodeToOutput(
         if (scrollTop !== cur) node.pendingScrollDelta = undefined
         if (node.pendingScrollDelta !== undefined) scrollDrainNode = node
         scrollTop = clamped
+        // Taken from the painted scrollTop, after the drain and the clamp
+        const renderedDelta = scrollTop - (node.scrollTopRendered ?? scrollTop)
+        if (renderedDelta !== 0) {
+          const vpTop = node.scrollViewportTop ?? 0
+          followScroll = {
+            delta: renderedDelta,
+            viewportTop: vpTop,
+            viewportBottom: vpTop + innerHeight - 1,
+          }
+        }
+        node.scrollTopRendered = scrollTop
 
         if (content && contentYoga) {
           // Compute content wrapper's absolute render position with scroll

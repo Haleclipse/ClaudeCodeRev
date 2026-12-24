@@ -56,6 +56,7 @@ import {
   scanPositions,
 } from './render-to-screen.js'
 import createRenderer, { type Renderer } from './renderer.js'
+import { resetTerminalModes } from './resetTerminalModes.js'
 import {
   CellWidth,
   CharPool,
@@ -78,13 +79,13 @@ import {
   findPlainTextUrlAt,
   getSelectedText,
   hasSelection,
+  isSelectionOffscreen,
   moveFocus,
   type SelectionState,
   selectLineAt,
   selectWordAt,
   shiftAnchor,
   shiftSelection,
-  shiftSelectionForFollow,
   startSelection,
   updateSelection,
 } from './selection.js'
@@ -107,22 +108,13 @@ import {
   RESET_SCROLL_REGION,
 } from './termio/csi.js'
 import {
-  DBP,
-  DFE,
   DISABLE_MOUSE_TRACKING,
-  DTN,
   ENABLE_MOUSE_TRACKING,
   ENTER_ALT_SCREEN,
   HIDE_CURSOR,
   SHOW_CURSOR,
 } from './termio/dec.js'
-import {
-  CLEAR_ITERM2_PROGRESS,
-  CLEAR_TAB_STATUS,
-  setClipboard,
-  supportsTabStatus,
-  wrapForMultiplexer,
-} from './termio/osc.js'
+import { setClipboard } from './termio/osc.js'
 import { TerminalWriteProvider } from './useTerminalNotification.js'
 
 // Maximum layout width for non-TTY stdout without columns.
@@ -621,7 +613,9 @@ export default class Ink {
       this.prevFrameContaminated || overlaySig !== this.prevOverlaySig
     this.prevOverlaySig = overlaySig
     const overlayActive =
-      (selAnchor !== null && selFocus !== null) ||
+      (selAnchor !== null &&
+        selFocus !== null &&
+        !isSelectionOffscreen(this.selection)) ||
       !!this.searchHighlightQuery ||
       !!searchPositions
 
@@ -657,17 +651,17 @@ export default class Ink {
       }
     }
 
-    // Sticky/auto-follow scrolled the ScrollBox this frame. Translate the
-    // selection by the same delta so the highlight stays anchored to the
-    // TEXT (native terminal behavior — the selection walks up the screen
-    // as content scrolls, eventually clipping at the top). frontFrame
-    // still holds the PREVIOUS frame's screen (swap is at ~500 below), so
-    // captureScrolledRows reads the rows that are about to scroll out
-    // before they're overwritten — the text stays copyable until the
-    // selection scrolls entirely off. During drag, focus tracks the mouse
-    // (screen-local) so only anchor shifts — selection grows toward the
-    // mouse as the anchor walks up. After release, both ends are text-
-    // anchored and move as a block.
+    // A ScrollBox scrolled this frame (sticky follow, wheel, keyboard, drag
+    // auto-scroll or scrollTo). Translate the selection by the same delta so
+    // the highlight stays anchored to the TEXT (native terminal behavior —
+    // the selection moves with the content, and stays selected even once it
+    // is entirely off-screen). frontFrame still holds the PREVIOUS frame's
+    // screen (swap is at ~500 below), so captureScrolledRows reads the rows
+    // that are about to scroll out before they're overwritten — the text
+    // stays copyable. During drag, focus tracks the mouse (screen-local) so
+    // only anchor shifts — selection grows toward the mouse as the anchor
+    // walks away. After release, both ends are text-anchored and move as a
+    // block.
     const follow = consumeFollowScroll()
     if (
       follow &&
@@ -682,6 +676,11 @@ export default class Ink {
       this.selection.anchor.row <= follow.viewportBottom
     ) {
       const { delta, viewportTop, viewportBottom } = follow
+      // The rows about to leave the viewport: the top ones when the content
+      // moved up (delta > 0), the bottom ones when it moved down.
+      const firstRow = delta > 0 ? viewportTop : viewportBottom + delta + 1
+      const lastRow = delta > 0 ? viewportTop + delta - 1 : viewportBottom
+      const side = delta > 0 ? 'above' : 'below'
       // captureScrolledRows and shift* are a pair: capture grabs rows about
       // to scroll off, shift moves the selection endpoint so the same rows
       // won't intersect again next frame. Capturing without shifting leaves
@@ -694,9 +693,9 @@ export default class Ink {
           captureScrolledRows(
             this.selection,
             this.frontFrame.screen,
-            viewportTop,
-            viewportTop + delta - 1,
-            'above',
+            firstRow,
+            lastRow,
+            side,
           )
         }
         shiftAnchor(this.selection, -delta, viewportTop, viewportBottom)
@@ -704,15 +703,15 @@ export default class Ink {
         // Flag-3 guard: the anchor check above only proves ONE endpoint is
         // on scrollbox content. A drag from row 3 (scrollbox) into the
         // footer at row 6, then release, leaves focus outside the viewport
-        // — shiftSelectionForFollow would clamp it to viewportBottom,
-        // teleporting the highlight from static footer into the scrollbox.
-        // Symmetric check: require BOTH ends inside to translate. A
-        // straddling selection falls through to NEITHER shift NOR capture:
-        // the footer endpoint pins the selection, text scrolls away under
-        // the highlight, and getSelectedText reads the CURRENT screen
-        // contents — no accumulation. Dragging branch doesn't need this:
-        // shiftAnchor ignores focus, and the anchor DOES shift (so capture
-        // is correct there even when focus is in the footer).
+        // — shiftSelection would clamp it to viewportBottom, teleporting the
+        // highlight from static footer into the scrollbox. Symmetric check:
+        // require BOTH ends inside to translate. A straddling selection
+        // falls through to NEITHER shift NOR capture: the footer endpoint
+        // pins the selection, text scrolls away under the highlight, and
+        // getSelectedText reads the CURRENT screen contents — no
+        // accumulation. Dragging branch doesn't need this: shiftAnchor
+        // ignores focus, and the anchor DOES shift (so capture is correct
+        // there even when focus is in the footer).
         !this.selection.focus ||
         (this.selection.focus.row >= viewportTop &&
           this.selection.focus.row <= viewportBottom)
@@ -721,23 +720,18 @@ export default class Ink {
           captureScrolledRows(
             this.selection,
             this.frontFrame.screen,
-            viewportTop,
-            viewportTop + delta - 1,
-            'above',
+            firstRow,
+            lastRow,
+            side,
           )
         }
-        const cleared = shiftSelectionForFollow(
+        shiftSelection(
           this.selection,
           -delta,
           viewportTop,
           viewportBottom,
+          this.frontFrame.screen.width,
         )
-        // Auto-clear (both ends overshot minRow) must notify React-land
-        // so useHasSelection re-renders and the footer copy/escape hint
-        // disappears. notifySelectionChange() would recurse into onRender;
-        // fire the listeners directly — they schedule a React update for
-        // LATER, they don't re-enter this frame.
-        if (cleared) for (const cb of this.selectionListeners) cb()
       }
     }
 
@@ -763,7 +757,8 @@ export default class Ink {
     let selActive = false
     let hlActive = false
     if (this.altScreenActive) {
-      selActive = hasSelection(this.selection)
+      selActive =
+        hasSelection(this.selection) && !isSelectionOffscreen(this.selection)
       if (selActive) {
         applySelectionOverlay(frame.screen, this.selection, this.stylePool)
       }
@@ -1480,51 +1475,6 @@ export default class Ink {
   }
 
   /**
-   * Capture text from rows about to scroll out of the viewport during
-   * drag-to-scroll. Must be called BEFORE the ScrollBox scrolls so the
-   * screen buffer still holds the outgoing content. Accumulated into
-   * the selection state and joined back in by getSelectedText.
-   */
-  captureScrolledRows(
-    firstRow: number,
-    lastRow: number,
-    side: 'above' | 'below',
-  ): void {
-    captureScrolledRows(
-      this.selection,
-      this.frontFrame.screen,
-      firstRow,
-      lastRow,
-      side,
-    )
-  }
-
-  /**
-   * Shift anchor AND focus by dRow, clamped to [minRow, maxRow]. Used by
-   * keyboard scroll handlers (PgUp/PgDn etc.) so the highlight tracks the
-   * content instead of disappearing. Unlike shiftAnchor (drag-to-scroll),
-   * this moves BOTH endpoints — the user isn't holding the mouse at one
-   * edge. Supplies screen.width for the col-reset-on-clamp boundary.
-   */
-  shiftSelectionForScroll(dRow: number, minRow: number, maxRow: number): void {
-    const hadSel = hasSelection(this.selection)
-    shiftSelection(
-      this.selection,
-      dRow,
-      minRow,
-      maxRow,
-      this.frontFrame.screen.width,
-    )
-    // shiftSelection clears when both endpoints overshoot the same edge
-    // (Home/g/End/G page-jump past the selection). Notify subscribers so
-    // useHasSelection updates. Safe to call notifySelectionChange here —
-    // this runs from keyboard handlers, not inside onRender().
-    if (hadSel && !hasSelection(this.selection)) {
-      this.notifySelectionChange()
-    }
-  }
-
-  /**
    * Keyboard selection extension (shift+arrow/home/end). Moves focus;
    * anchor stays fixed so the highlight grows or shrinks relative to it.
    * Left/right wrap across row boundaries — native macOS text-edit
@@ -1907,24 +1857,7 @@ export default class Ink {
       writeSync(1, DISABLE_MOUSE_TRACKING)
       // Drain stdin so in-flight mouse events don't leak to the shell
       this.drainStdin()
-      // Disable extended key reporting (both kitty and modifyOtherKeys)
-      writeSync(1, DISABLE_MODIFY_OTHER_KEYS)
-      writeSync(1, DISABLE_KITTY_KEYBOARD)
-      // Disable focus events (DECSET 1004)
-      writeSync(1, DFE)
-      // Disable theme-change notifications (DECSET 2031)
-      writeSync(1, DTN)
-      // Disable bracketed paste mode
-      writeSync(1, DBP)
-      // Show cursor
-      writeSync(1, SHOW_CURSOR)
-      // Reset the scroll region, keeping the cursor where it is
-      writeSync(1, '\x1b7' + RESET_SCROLL_REGION + '\x1b8')
-      // Clear iTerm2 progress bar
-      writeSync(1, CLEAR_ITERM2_PROGRESS)
-      // Clear tab status (OSC 21337) so a stale dot doesn't linger
-      if (supportsTabStatus())
-        writeSync(1, wrapForMultiplexer(CLEAR_TAB_STATUS))
+      resetTerminalModes()
     }
     /* eslint-enable custom-rules/no-sync-fs */
 
