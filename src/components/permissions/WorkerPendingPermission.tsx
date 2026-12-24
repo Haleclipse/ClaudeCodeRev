@@ -27,16 +27,17 @@ export function WorkerPendingPermission({
   const agentColor = getTeammateColor()
 
   return (
-    <RoundedBox
-      color="warning"
-      title={
-        <>
-          <Spinner />
-          <Text> Waiting for team lead approval</Text>
-        </>
-      }
-    >
-      <Box flexDirection="column">
+    <RoundedBox color="warning">
+      {/* In the body, not the title: the title renders inside Text, which
+          can't hold the Spinner's Box */}
+      <Box>
+        <Spinner />
+        <Text bold color="warning">
+          {' '}
+          Waiting for team lead approval
+        </Text>
+      </Box>
+      <Box flexDirection="column" marginTop={1}>
         {agentName && agentColor && (
           <Box marginBottom={1}>
             <WorkerBadge name={agentName} color={agentColor} />

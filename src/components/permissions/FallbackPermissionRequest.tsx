@@ -170,16 +170,18 @@ export function FallbackPermissionRequest({
     [toolUseConfirm.tool.name, toolUseConfirm.tool.isMcp],
   )
 
+  const toolUseMessage = toolUseConfirm.tool.renderToolUseMessage(
+    toolUseConfirm.input as never,
+    { theme, verbose: true },
+  )
+
   return (
     <PermissionDialog title="Tool use" workerBadge={workerBadge}>
       <Box flexDirection="column" paddingX={2} paddingY={1}>
         <Text>
-          {userFacingName}(
-          {toolUseConfirm.tool.renderToolUseMessage(
-            toolUseConfirm.input as never,
-            { theme, verbose: true },
-          )}
-          )
+          {userFacingName}
+          {/* No empty parentheses when the tool renders no argument text */}
+          {toolUseMessage !== '' && <>({toolUseMessage})</>}
           {originalUserFacingName.endsWith(' (MCP)') ? (
             <Text dimColor> (MCP)</Text>
           ) : (
