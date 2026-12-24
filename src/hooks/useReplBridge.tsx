@@ -842,14 +842,13 @@ export function useReplBridge(
           if (cancelled) return
           setMessages(prev => {
             // One status message per session URL
-            if (
-              prev.some(
-                m =>
-                  m.type === 'system' &&
-                  m.subtype === 'bridge_status' &&
-                  m.url === url,
-              )
-            ) {
+            const alreadyShown = prev.some(
+              m =>
+                m.type === 'system' &&
+                m.subtype === 'bridge_status' &&
+                m.url === url,
+            )
+            if (alreadyShown) {
               return prev
             }
             return [

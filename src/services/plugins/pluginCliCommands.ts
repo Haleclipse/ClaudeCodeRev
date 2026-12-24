@@ -192,7 +192,8 @@ export async function uninstallPlugin(
       )
     } catch (error) {
       logError(error)
-      const note = `(${prune ? 'prune' : 'orphan scan'} failed: ${errorMessage(error)})`
+      const step = prune ? 'prune' : 'orphan scan'
+      const note = `(${step} failed: ${errorMessage(error)})`
       if (resultWritten) return note
       return `${prune ? `${figures.tick} ${result.message}` : result.message}\n${note}`
     }
@@ -255,7 +256,8 @@ async function pruneFoundOrphans(
       return `${listing}\nNot a TTY — run \`claude plugin prune${scopeFlag} -y\` to remove.`
     }
     writeToStdout(`${listing}\nRemove? [y/N] `)
-    if (!(await confirmFromStdin())) return 'Aborted.'
+    const confirmed = await confirmFromStdin()
+    if (!confirmed) return 'Aborted.'
   }
 
   const removed = await pruneOrphanedAutoDeps(

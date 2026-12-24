@@ -455,8 +455,9 @@ export async function pruneOrphanedAutoDeps(
   if (removed.length === 0) return []
 
   const settingSource = scopeToSettingSource(scope)
+  const settings = getSettingsForSource(settingSource)
   const enabledPlugins: Record<string, boolean | string[] | undefined> = {
-    ...getSettingsForSource(settingSource)?.enabledPlugins,
+    ...settings?.enabledPlugins,
   }
   for (const pluginId of removed) enabledPlugins[pluginId] = undefined
   const { error } = updateSettingsForSource(settingSource, { enabledPlugins })

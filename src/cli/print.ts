@@ -1054,8 +1054,8 @@ export async function runHeadless(
   // The background tasks of the previous worker stopped with its container:
   // tell the model, and clear the stored list
   if (isEnvTruthy(process.env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN)) {
-    const orphanedTasks = (await structuredIO.restoredWorkerState)?.internal
-      ?.running_background_tasks
+    const workerState = await structuredIO.restoredWorkerState
+    const orphanedTasks = workerState?.internal?.running_background_tasks
     if (orphanedTasks && orphanedTasks.length > 0) {
       logForDebugging(
         `[print.ts] ${orphanedTasks.length} orphaned background task(s) after restart`,

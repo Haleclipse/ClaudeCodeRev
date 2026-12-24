@@ -176,9 +176,15 @@ export class SessionState {
 export function buildRestartedTasksReminder(
   tasks: NonNullable<SessionInternalMetadata['running_background_tasks']>,
 ): string {
+  const lines = tasks
+    .map(
+      task =>
+        `- ${task.description || '(no description)'} (task ${task.task_id})`,
+    )
+    .join('\n')
   return `<system-reminder>
 The container was restarted. The following background tasks were running and are now stopped:
-${tasks.map(task => `- ${task.description || '(no description)'} (task ${task.task_id})`).join('\n')}
+${lines}
 Re-create them if still needed.
 </system-reminder>`
 }
