@@ -1,5 +1,6 @@
 import { connect, type Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
+import { getCwd } from '../utils/cwd.js'
 import { errorMessage } from '../utils/errors.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { readLines } from './lineReader.js'
@@ -13,8 +14,8 @@ export type ControlResponse =
 
 /**
  * Send one request on the control socket and resolve with the first response
- * line. A timeout, a socket error, unparseable output or the connection closing
- * resolve with code ENOCONN.
+ * line. A timeout resolves with code ETIMEOUT; a socket error, unparseable
+ * output or the connection closing with ENOCONN.
  */
 export async function sendControlRequest(
   request: object,
@@ -34,7 +35,7 @@ export async function sendControlRequest(
   }
   const socket = connect(getDaemonControlSockPath())
   socket.setTimeout(timeoutMs, () =>
-    finish({ ok: false, code: 'ENOCONN', error: 'control socket timeout' }),
+    finish({ ok: false, code: 'ETIMEOUT', error: 'control socket timeout' }),
   )
   socket.on('error', error =>
     finish({ ok: false, code: 'ENOCONN', error: errorMessage(error) }),
@@ -60,8 +61,7 @@ export async function sendControlRequest(
       finish({
         ok: false,
         code: 'ENOCONN',
-        error:
-          'daemon connection dropped mid-request — it may have restarted; retry',
+        error: 'connection dropped mid-request — it may have restarted; retry',
       })
     }
   })
@@ -70,10 +70,12 @@ export async function sendControlRequest(
 
 /**
  * Keep a lease connection to the daemon open, reconnecting 1s after a drop.
+ * The lease carries `label`, the working directory and the pid of the holder.
  * Neither the socket nor the timer keeps the process alive. Returns a function
  * that releases the lease.
  */
-export function holdDaemonLease(): () => void {
+export function holdDaemonLease(label: string): () => void {
+  const client = { label, cwd: getCwd(), pid: process.pid }
   let released = false
   let socket: Socket | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -83,7 +85,11 @@ export function holdDaemonLease(): () => void {
     socket.on('error', () => socket?.destroy())
     socket.once('connect', () =>
       socket?.write(
-        jsonStringify({ proto: DAEMON_PROTOCOL_VERSION, op: 'lease' }) + '\n',
+        jsonStringify({
+          proto: DAEMON_PROTOCOL_VERSION,
+          op: 'lease',
+          client,
+        }) + '\n',
       ),
     )
     socket.on('data', () => {})

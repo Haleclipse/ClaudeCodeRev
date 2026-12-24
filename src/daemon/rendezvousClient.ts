@@ -19,13 +19,16 @@ export type RendezvousConnection = {
 
 /**
  * Connect to a worker's rendezvous socket and greet it as the supervisor.
- * Messages with a `type` go to `onMessage`; `onDisconnect` runs when an open
- * connection closes, and the connection is retried with backoff.
+ * `onConnect` runs when a connection opens, messages with a `type` go to
+ * `onMessage`, `onDisconnect` runs when an open connection closes, and the
+ * connection is retried with backoff. A send after the last attempt starts the
+ * attempts over.
  */
 export function connectRendezvous(
   socketPath: string,
   onMessage: (message: any) => void,
   onDisconnect: () => void,
+  onConnect?: () => void,
 ): RendezvousConnection {
   let current: Socket | undefined
   let closed = false
@@ -47,6 +50,7 @@ export function connectRendezvous(
       connected = true
       attempts = 0
       current = socket
+      onConnect?.()
       socket.write(
         jsonStringify({
           proto: DAEMON_PROTOCOL_VERSION,
@@ -91,7 +95,13 @@ export function connectRendezvous(
   connect()
   return {
     send(message) {
-      if (!current || current.destroyed) return false
+      if (!current || current.destroyed) {
+        if (attempts >= MAX_CONNECT_ATTEMPTS) {
+          attempts = 0
+          scheduleReconnect()
+        }
+        return false
+      }
       try {
         current.write(jsonStringify(message) + '\n')
         return true

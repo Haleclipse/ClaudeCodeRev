@@ -64,6 +64,7 @@ export const dispatchSchema = lazySchema(() =>
       }),
     ]),
     env: z.record(z.string(), z.string()).default({}),
+    reattachEnv: z.record(z.string(), z.string()).optional(),
     worktree: z
       .object({
         path: z.string(),
@@ -136,7 +137,22 @@ export const controlRequestSchema = lazySchema(() => {
     }),
     z.object({
       proto,
+      op: z.literal('yield'),
+    }),
+    z.object({
+      proto,
       op: z.literal('lease'),
+      client: z
+        .object({
+          label: z.string(),
+          cwd: z.string(),
+          pid: z.number(),
+        })
+        .optional(),
+    }),
+    z.object({
+      proto,
+      op: z.literal('leases'),
     }),
     z.object({
       proto,
@@ -211,6 +227,11 @@ export const controlRequestSchema = lazySchema(() => {
       op: z.literal('respawn-stale'),
       short,
     }),
+    z.object({
+      proto,
+      op: z.literal('shutdown'),
+      reapWorkers: z.boolean().optional(),
+    }),
   ])
 })
 
@@ -219,18 +240,5 @@ export type WorkerRecord = z.infer<ReturnType<typeof workerRecordSchema>>
 export type Roster = z.infer<ReturnType<typeof rosterSchema>>
 export type ControlRequest = z.infer<ReturnType<typeof controlRequestSchema>>
 
-/** A worker session that has ended. */
-export const settledRecordSchema = lazySchema(() =>
-  z.object({
-    short: z.string().regex(SHORT_ID_RE),
-    sessionId: z.string(),
-    name: z.string().optional(),
-    intent: z.string(),
-    outcome: z.enum(['done', 'failed', 'crashed', 'killed']),
-    cwd: z.string(),
-    worktreePath: z.string().optional(),
-    startedAt: z.number(),
-    settledAt: z.number(),
-    attempts: z.number(),
-  }),
-)
+/** Who holds a lease on the daemon, or started it on demand. */
+export type LeaseClient = { label: string; cwd: string; pid: number }

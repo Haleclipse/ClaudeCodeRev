@@ -4,8 +4,12 @@ import { rm, unlink } from 'fs/promises'
 import { createServer, type Socket } from 'net'
 import { join } from 'path'
 import { StringDecoder } from 'string_decoder'
-import { ERASE_SCREEN } from '../ink/termio/csi.js'
-import { logEvent } from '../services/analytics/index.js'
+import { bgSupervisorNoun } from '../cli/fleetGate.js'
+import { CURSOR_HOME, ERASE_LINE, ERASE_SCREEN } from '../ink/termio/csi.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { errorMessage } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import {
@@ -18,10 +22,12 @@ import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import type { BgWorker } from './bgWorker.js'
 import { ensureDaemonRuntimeDir, getDaemonControlSockPath } from './paths.js'
+import { isPeerAllowed } from './peerCredentials.js'
 import {
   controlRequestSchema,
   DAEMON_PROTOCOL_VERSION,
   type Dispatch,
+  type LeaseClient,
   MIN_DAEMON_PROTOCOL_VERSION,
 } from './protocol.js'
 
@@ -36,34 +42,58 @@ export type ControlServer = {
 }
 
 /**
- * Listen on the control socket. A request that arrives before adoption is done
- * gets ESTARTING, except for ping, nudge and lease.
+ * Listen on the control socket. A connection of another user is dropped, and
+ * one that sends no request line within 30s is closed. Before adoption is done
+ * only ping, nudge, yield, lease, leases and shutdown are served; the other
+ * requests get ESTARTING.
  */
 export async function startControlServer(
   workers: Map<string, BgWorker>,
   dispatch: (entry: Dispatch) => void,
   nudge: () => Promise<boolean>,
+  onShutdown: (reapWorkers: boolean) => number = () => 0,
   isReady: () => boolean = () => true,
+  onYield: () => boolean = () => false,
 ): Promise<ControlServer> {
   const sockPath = getDaemonControlSockPath()
   await ensureDaemonRuntimeDir()
   await unlink(sockPath).catch(() => {})
   const connections = new Set<Socket>()
-  const leases = new Set<Socket>()
+  // Lease connections and, when the client says, who holds them
+  const leases = new Map<Socket, LeaseClient | null>()
   const onLeaseChange = createSignal()
-  const addLease = (socket: Socket) => {
+  const addLease = (socket: Socket, client: LeaseClient | null) => {
     if (leases.has(socket)) return
-    leases.add(socket)
+    leases.set(socket, client)
+    logEvent('tengu_daemon_lease', {
+      op: 'open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
     socket.once('close', () => {
       leases.delete(socket)
+      logEvent('tengu_daemon_lease', {
+        op: 'close' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
       onLeaseChange.emit()
     })
     onLeaseChange.emit()
   }
+  const listLeaseClients = () => {
+    const clients: LeaseClient[] = []
+    for (const client of leases.values()) {
+      if (client) clients.push(client)
+    }
+    return clients
+  }
   const server = createServer(socket => {
+    if (!isPeerAllowed(socket)) {
+      logEvent('tengu_daemon_peer_uid_reject', {})
+      socket.destroy()
+      return
+    }
     connections.add(socket)
     socket.once('close', () => connections.delete(socket))
     socket.on('error', () => socket.destroy())
+    socket.setTimeout(30000, () => socket.destroy())
     let pending = Buffer.alloc(0)
     const onData = (chunk: Buffer) => {
       pending = Buffer.concat([pending, chunk])
@@ -73,14 +103,18 @@ export async function startControlServer(
         return
       }
       socket.off('data', onData)
+      socket.setTimeout(0)
       const line = pending.subarray(0, newline).toString('utf8')
       const rest = pending.subarray(newline + 1)
       handleRequest(
         workers,
         dispatch,
         nudge,
+        onShutdown,
         isReady,
+        onYield,
         addLease,
+        listLeaseClients,
         socket,
         line,
         rest,
@@ -171,7 +205,7 @@ async function awaitAck(
   }
   return replyAndClose(socket, {
     ok: false,
-    error: "daemon didn't acknowledge in time — retry",
+    error: `${bgSupervisorNoun()} didn't acknowledge in time — retry`,
     code: 'ETIMEOUT',
   })
 }
@@ -180,8 +214,11 @@ async function handleRequest(
   workers: Map<string, BgWorker>,
   dispatch: (entry: Dispatch) => void,
   nudge: () => Promise<boolean>,
+  onShutdown: (reapWorkers: boolean) => number,
   isReady: () => boolean,
-  addLease: (socket: Socket) => void,
+  onYield: () => boolean,
+  addLease: (socket: Socket, client: LeaseClient | null) => void,
+  listLeaseClients: () => LeaseClient[],
   socket: Socket,
   line: string,
   rest: Buffer,
@@ -219,15 +256,34 @@ async function handleRequest(
       restarting: await nudge(),
     })
   }
+  if (op === 'yield') {
+    return replyAndClose(socket, {
+      ok: true,
+      op: 'yield',
+      yielding: onYield(),
+    })
+  }
   if (op === 'lease') {
-    addLease(socket)
+    addLease(socket, parseLeaseClient(request.client))
     socket.write(jsonStringify({ ok: true, op: 'lease' }) + '\n')
     return
+  }
+  if (op === 'leases') {
+    return replyAndClose(socket, {
+      ok: true,
+      op: 'leases',
+      clients: listLeaseClients(),
+    })
+  }
+  if (op === 'shutdown') {
+    const reapWorkers = request.reapWorkers !== false
+    const reaped = onShutdown(reapWorkers)
+    return replyAndClose(socket, { ok: true, op: 'shutdown', reaped })
   }
   if (!isReady()) {
     return replyAndClose(socket, {
       ok: false,
-      error: 'daemon starting (adoption in progress)',
+      error: `${bgSupervisorNoun()} starting (adoption in progress)`,
       code: 'ESTARTING',
     })
   }
@@ -244,7 +300,7 @@ async function handleRequest(
     })
     return replyAndClose(socket, {
       ok: false,
-      error: `proto mismatch (server=${DAEMON_PROTOCOL_VERSION}, client=${proto}) — daemon and CLI versions differ; restart claude`,
+      error: `proto mismatch (server=${DAEMON_PROTOCOL_VERSION}, client=${proto}) — ${bgSupervisorNoun()} and CLI versions differ; restart claude`,
       code: 'EPROTO',
       serverProto: DAEMON_PROTOCOL_VERSION,
       serverVersion: MACRO.VERSION,
@@ -262,7 +318,10 @@ async function handleRequest(
   switch (message.op) {
     case 'ping':
     case 'nudge':
+    case 'yield':
     case 'lease':
+    case 'leases':
+    case 'shutdown':
       // Answered above
       return
     case 'list':
@@ -279,7 +338,8 @@ async function handleRequest(
         alive:
           worker !== undefined &&
           !worker.record.outcome &&
-          !worker.isRetiring,
+          !worker.isRetiring &&
+          !worker.isKilling,
       })
     }
     case 'await-ack':
@@ -303,7 +363,12 @@ async function handleRequest(
       )
     case 'reply': {
       const worker = workers.get(message.short)
-      if (!worker || worker.isRetiring) {
+      if (
+        !worker ||
+        worker.isRetiring ||
+        worker.isKilling ||
+        worker.record.outcome
+      ) {
         return replyAndClose(socket, {
           ok: false,
           error: 'job not found — it may have already exited',
@@ -368,7 +433,7 @@ async function handleRequest(
     }
     case 'attach': {
       const worker = workers.get(message.short)
-      if (!worker || worker.record.outcome) {
+      if (!worker || worker.isKilling || worker.record.outcome) {
         return replyAndClose(socket, {
           ok: false,
           error: 'job not found — it may have already exited',
@@ -422,7 +487,7 @@ async function handleRequest(
           code: 'ERESPAWNING',
         })
       }
-      addLease(socket)
+      addLease(socket, null)
       socket.write(
         jsonStringify({
           ok: true,
@@ -432,11 +497,17 @@ async function handleRequest(
       )
       logEvent('tengu_bg_attach', {})
       // Hold the first output until the screen is cleared, 64KB have arrived
-      // or 500ms have passed
+      // or 500ms have passed. A session that has written nothing by then gets a
+      // placeholder and is asked to repaint every second until it clears the
+      // screen.
+      const homeAndClearLine = CURSOR_HOME + ERASE_LINE
+      // Carried between chunks so a split sequence is still seen
+      const tailLength = 6
       let held: string[] | null = []
       let heldLength = 0
       let previousTail = ''
       let cancelRepaint = () => {}
+      let repaintTimer: ReturnType<typeof setInterval> | undefined
       const release = (write: boolean) => {
         if (held === null) return
         const chunks = held
@@ -446,13 +517,51 @@ async function handleRequest(
           for (const chunk of chunks) socket.write(chunk)
         }
       }
-      const timer = setTimeout(release, 500, true)
+      const timer = setTimeout(() => {
+        const nothingWritten = held !== null && heldLength === 0
+        release(true)
+        if (nothingWritten && !socket.destroyed) {
+          const state = worker.record.state
+          const notice =
+            state === 'starting' ||
+            state === 'resuming' ||
+            state === 'adopted' ||
+            state === 'crashed'
+              ? 'Session is starting — it will appear once ready. Ctrl+B then d to detach'
+              : 'Waiting for session to redraw… Ctrl+B then d to detach'
+          socket.write(
+            ERASE_SCREEN + CURSOR_HOME + `\n  \x1b[2m${notice}\x1b[0m\n`,
+          )
+          repaintTimer = setInterval(() => {
+            const size = worker.attachers.get(attacherKey)
+            cancelRepaint()
+            cancelRepaint = worker.resizeForRepaint(
+              size?.cols ?? message.cols,
+              size?.rows ?? message.rows,
+            )
+          }, 1000)
+          repaintTimer.unref()
+        }
+      }, 500)
       const unsubscribeStream = worker.onStream.subscribe(data => {
         if (socket.destroyed) return
+        if (
+          repaintTimer &&
+          (data.includes(ERASE_SCREEN) || data.includes(homeAndClearLine))
+        ) {
+          clearInterval(repaintTimer)
+          repaintTimer = undefined
+        }
         if (held !== null) {
           const joined = previousTail + data
-          if (joined.includes(ERASE_SCREEN)) {
-            const chunk = data.includes(ERASE_SCREEN) ? data : joined
+          if (
+            joined.includes(ERASE_SCREEN) ||
+            joined.includes(homeAndClearLine)
+          ) {
+            const chunk =
+              data.includes(ERASE_SCREEN) || data.includes(homeAndClearLine)
+                ? data
+                : joined
             // The session is redrawing: no need to nudge it with a resize
             cancelRepaint()
             release(false)
@@ -462,7 +571,7 @@ async function handleRequest(
           }
           held.push(data)
           heldLength += data.length
-          previousTail = data.slice(-3)
+          previousTail = joined.slice(-tailLength)
           if (heldLength > 65536) release(true)
           return
         }
@@ -483,6 +592,7 @@ async function handleRequest(
       if (rest.length) worker.write(decoder.write(rest))
       socket.on('data', chunk => worker.write(decoder.write(chunk)))
       socket.once('close', () => {
+        if (repaintTimer) clearInterval(repaintTimer)
         cancelRepaint()
         release(false)
         const remainder = decoder.end()
@@ -511,7 +621,7 @@ async function handleRequest(
           code: 'ENOJOB',
         })
       }
-      addLease(socket)
+      addLease(socket, null)
       writeLine(socket, {
         type: 'snapshot',
         record: worker.record,
@@ -546,4 +656,18 @@ async function handleRequest(
         code: 'EUNKNOWN',
       })
   }
+}
+
+/** The client of a lease request, when all its fields are there. */
+function parseLeaseClient(value: unknown): LeaseClient | null {
+  if (value === null || typeof value !== 'object') return null
+  const client = value as Record<string, unknown>
+  if (
+    typeof client.label === 'string' &&
+    typeof client.cwd === 'string' &&
+    typeof client.pid === 'number'
+  ) {
+    return { label: client.label, cwd: client.cwd, pid: client.pid }
+  }
+  return null
 }

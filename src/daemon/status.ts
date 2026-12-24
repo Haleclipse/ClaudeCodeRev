@@ -4,6 +4,7 @@ import { readFile, stat } from 'fs/promises'
 import { count } from '../utils/array.js'
 import { safeParseJSON } from '../utils/json.js'
 import { getPlatform } from '../utils/platform.js'
+import { plural } from '../utils/stringUtils.js'
 import { readLiveDaemonLock } from './daemonLock.js'
 import { getDaemonConfigPath, getDaemonLogPath } from './files.js'
 import { isServiceInstalled } from './launchd.js'
@@ -13,7 +14,7 @@ import {
   getDaemonRosterPath,
   getDaemonRuntimeDir,
 } from './paths.js'
-import { DAEMON_PROTOCOL_VERSION } from './protocol.js'
+import { DAEMON_PROTOCOL_VERSION, type LeaseClient } from './protocol.js'
 import { readRoster } from './roster.js'
 
 export type BgDaemonStatus = Awaited<ReturnType<typeof getBgDaemonStatus>>
@@ -45,11 +46,19 @@ export async function getBgDaemonStatus() {
   ])
   let workersLive: number | null = null
   let workersSkewed: number | null = null
+  let leaseClients: LeaseClient[] = []
   if (ping.ok) {
-    const list: any = await sendControlRequest(
-      { op: 'list', proto: DAEMON_PROTOCOL_VERSION },
-      { timeoutMs: 1000 },
-    ).catch(() => ({ ok: false }))
+    const notOk = { ok: false as const }
+    const [list, leases]: any[] = await Promise.all([
+      sendControlRequest(
+        { op: 'list', proto: DAEMON_PROTOCOL_VERSION },
+        { timeoutMs: 1000 },
+      ).catch(() => notOk),
+      sendControlRequest(
+        { op: 'leases', proto: DAEMON_PROTOCOL_VERSION },
+        { timeoutMs: 1000 },
+      ).catch(() => notOk),
+    ])
     if (list.ok && 'jobs' in list) {
       workersLive = count(list.jobs, (job: any) => !job.outcome)
       workersSkewed = count(
@@ -60,6 +69,8 @@ export async function getBgDaemonStatus() {
           job.cliVersion !== MACRO.VERSION,
       )
     }
+    // A daemon that does not know the op lists no clients
+    if (leases.ok && 'clients' in leases) leaseClients = leases.clients
   }
   return {
     supervisor: lock
@@ -86,6 +97,7 @@ export async function getBgDaemonStatus() {
     logSizeBytes: logInfo?.size ?? null,
     serviceInstalled,
     configuredWorkers,
+    leaseClients,
   }
 }
 
@@ -104,22 +116,23 @@ async function countConfiguredWorkers(configPath: string): Promise<number> {
 }
 
 export function formatBgDaemonStatus(status: BgDaemonStatus): string {
-  const lines = ['', 'bg daemon:']
+  const lines = ['', 'bg sessions:']
   lines.push(`  sock dir:     ${status.sockDir}`)
   lines.push(
     `  control.sock: ${status.controlReachable ? 'reachable' : `unreachable (${status.controlError ?? 'unknown'})`}`,
   )
   if (status.workersLive !== null) {
-    const skew =
-      status.workersSkewed && status.workersSkewed > 0
-        ? ` — ${status.workersSkewed} on different binary`
-        : ''
     lines.push(
-      `  bg workers:   ${status.workersLive} live (control), ${status.workersRoster} in roster${skew}`,
+      `  bg workers:   ${status.workersLive} running (control.sock), ${status.workersRoster} in roster.json`,
     )
+    if (status.workersSkewed && status.workersSkewed > 0) {
+      lines.push(
+        `                ${status.workersSkewed} from a different CLI version`,
+      )
+    }
   } else {
     lines.push(
-      `  bg workers:   ${status.workersRoster} in roster (${status.controlReachable ? 'live count unavailable' : 'control unreachable'})`,
+      `  bg workers:   ${status.workersRoster} in roster.json (${status.controlReachable ? 'live count unavailable' : 'control unreachable'})`,
     )
   }
   lines.push(
@@ -128,6 +141,15 @@ export function formatBgDaemonStatus(status: BgDaemonStatus): string {
   lines.push(
     `  daemon.log:   ${status.logSizeBytes === null ? 'absent' : `${formatBytes(status.logSizeBytes)} at ${status.logPath}`}`,
   )
+  if (
+    !status.supervisor &&
+    !status.controlReachable &&
+    status.workersRoster > 0
+  ) {
+    lines.push(
+      `  warning:      supervisor not running but ${status.workersRoster} ${plural(status.workersRoster, 'worker')} in roster — run \`claude daemon stop\` to reap them`,
+    )
+  }
   return lines.join('\n')
 }
 

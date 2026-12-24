@@ -82,8 +82,10 @@ function countRawWorkers(raw: unknown): number {
 
 async function writeRoster(roster: Roster): Promise<void> {
   const rosterPath = getDaemonRosterPath()
-  await mkdir(dirname(rosterPath), { recursive: true }).catch(() => {})
-  await atomicWriteFile(rosterPath, jsonStringify(roster, null, 2))
+  await mkdir(dirname(rosterPath), { recursive: true, mode: 0o700 }).catch(
+    () => {},
+  )
+  await atomicWriteFile(rosterPath, jsonStringify(roster, null, 2), 0o600)
 }
 
 /** Updates run one after another on this chain. */
