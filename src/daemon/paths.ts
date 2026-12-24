@@ -4,7 +4,6 @@ import { chmod, lstat, mkdir, readdir, rm, utimes } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { connect } from 'net'
 import { basename, dirname, join } from 'path'
-import { getJobsDir } from '../jobs/state.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
@@ -95,7 +94,7 @@ export async function ensureDaemonRuntimeDir(): Promise<void> {
 /**
  * Remove the runtime directories of other config homes that are no longer in
  * use: nothing listens on their control socket, they are older than 10s, and
- * they hold no rendezvous or PTY sockets.
+ * they hold no rendezvous, PTY or spare host sockets.
  */
 export function removeStaleDaemonRuntimeDirs(): void {
   if (getPlatform() === 'windows') return
@@ -112,7 +111,10 @@ export function removeStaleDaemonRuntimeDirs(): void {
         if (!info || Date.now() - info.mtimeMs < 10_000) continue
         const rendezvousSocks = await readdir(join(dir, 'rv')).catch(() => [])
         const ptySocks = await readdir(join(dir, 'pty')).catch(() => [])
-        if (rendezvousSocks.length || ptySocks.length) continue
+        const spareSocks = await readdir(join(dir, 'spare')).catch(() => [])
+        if (rendezvousSocks.length || ptySocks.length || spareSocks.length) {
+          continue
+        }
         await rm(dir, { recursive: true, force: true }).catch(() => {})
       }
     })
@@ -175,6 +177,19 @@ export function getDaemonPtySockPath(id: string): string {
   return join(getDaemonPtyDir(), `${id}.sock`)
 }
 
+/** Sockets of the pre-warmed spare hosts. */
+export function getDaemonSpareDir(): string {
+  return join(getDaemonRuntimeDir(), 'spare')
+}
+
+export function getDaemonSparePtySockPath(id: string): string {
+  return join(getDaemonSpareDir(), `${id}.pty.sock`)
+}
+
+export function getDaemonSpareClaimSockPath(id: string): string {
+  return join(getDaemonSpareDir(), `${id}.claim.sock`)
+}
+
 /** Pid and error files of the PTY hosts. */
 export function getDaemonPtyPidsDir(): string {
   return join(getDaemonConfigDir(), 'pty-pids')
@@ -198,11 +213,3 @@ export function getDaemonControlSockPath(): string {
   return join(getDaemonRuntimeDir(), 'control.sock')
 }
 
-/** `<jobs>/settled`, records of background sessions that have ended. */
-export function getSettledJobsDir(): string {
-  return join(getJobsDir(), 'settled')
-}
-
-export function getSettledJobPath(id: string): string {
-  return join(getSettledJobsDir(), `${id}.json`)
-}
