@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import {
   getLastInteractionTime,
-  updateLastInteractionTime,
+  resetInteractionBaseline,
 } from '../bootstrap/state.js'
 import { useTerminalNotification } from '../ink/useTerminalNotification.js'
 import { sendNotification } from '../services/notifier.js'
@@ -46,8 +46,9 @@ export function useNotifyAfterTimeout(
   // Must be immediate because useEffect runs after Ink's render cycle has
   // already flushed; without it the timestamp stays stale and a premature
   // notification fires if the user is idle (no subsequent renders to flush).
+  // It is not a user interaction, so no interaction event is emitted.
   useEffect(() => {
-    updateLastInteractionTime(true)
+    resetInteractionBaseline()
   }, [])
 
   useEffect(() => {
