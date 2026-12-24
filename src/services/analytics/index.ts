@@ -84,11 +84,21 @@ type AnalyticsState = {
   sink: AnalyticsSink | null
 }
 
-function createAnalyticsState(): AnalyticsState {
+export function createAnalyticsState(): AnalyticsState {
   return { eventQueue: [], sink: null }
 }
 
-const analyticsState = createAnalyticsState()
+let analyticsState = createAnalyticsState()
+
+/**
+ * Swap the module-level analytics state, for testing purposes only.
+ * @internal
+ */
+export function _setGlobalAnalyticsStateForTesting(
+  state: AnalyticsState,
+): void {
+  analyticsState = state
+}
 
 /**
  * Attach the analytics sink that will receive all events.
@@ -171,13 +181,4 @@ export async function logEventAsync(
     return
   }
   await state.sink.logEventAsync(eventName, metadata)
-}
-
-/**
- * Reset analytics state for testing purposes only.
- * @internal
- */
-export function _resetForTesting(): void {
-  analyticsState.sink = null
-  analyticsState.eventQueue = []
 }
