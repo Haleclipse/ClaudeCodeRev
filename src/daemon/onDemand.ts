@@ -2,19 +2,28 @@
 
 import { spawn } from 'child_process'
 import {
+  bgSupervisorNoun,
   isDaemonCliEnabled,
   isDaemonServiceInstallEnabled,
 } from 'src/cli/fleetGate.js'
 import { logEvent } from 'src/services/analytics/index.js'
-import { getDaemonColdStart } from 'src/utils/config.js'
+import { getDaemonColdStart, getGlobalConfig } from 'src/utils/config.js'
+import { getCwd } from 'src/utils/cwd.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { errorMessage, getErrnoCode } from 'src/utils/errors.js'
+import { terminateProcess } from 'src/utils/killProcess.js'
 import { getPlatform } from 'src/utils/platform.js'
 import { plainTextStorage } from 'src/utils/secureStorage/plainTextStorage.js'
+import { readFile } from 'fs/promises'
 import { setTimeout as delay } from 'timers/promises'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
+import { jsonStringify } from '../utils/slowOperations.js'
 import { readLiveDaemonLock } from './daemonLock.js'
-import { isServiceInstallSupported } from './launchd.js'
+import {
+  isServiceInstalled,
+  isServiceInstallSupported,
+  startService,
+} from './launchd.js'
 import { sendControlRequest } from './link.js'
 import { DAEMON_PROTOCOL_VERSION } from './protocol.js'
 
@@ -52,7 +61,8 @@ export async function waitForPing(timeoutMs: number): Promise<boolean> {
  */
 async function nudgeVersionSkew(): Promise<'up' | 'down'> {
   const startedAt = Date.now()
-  let answered = false
+  let answered = false,
+    lastState = 'restarting'
   const deadline = Date.now() + 10000
   while (Date.now() < deadline) {
     const response = await sendControlRequest({
@@ -70,35 +80,73 @@ async function nudgeVersionSkew(): Promise<'up' | 'down'> {
         }
         return 'up'
       }
+      lastState = 'restarting'
+      await delay(100)
+      continue
+    }
+    // A daemon too busy to answer in time is still there
+    if (!response.ok && response.code === 'ETIMEOUT') {
+      answered = true
+      lastState = 'etimeout'
       await delay(100)
       continue
     }
     if (!response.ok && response.code === 'ENOCONN') {
       if (!answered) return 'down'
+      lastState = 'enoconn'
       await delay(100)
       continue
     }
     return 'up'
   }
-  logEvent('tengu_bg_skew_nudge', { converged: false, restarting: true })
+  logEvent('tengu_bg_skew_nudge', {
+    converged: false,
+    restarting: lastState === 'restarting',
+    etimeout: lastState === 'etimeout',
+    enoconn: lastState === 'enoconn',
+  })
   return 'down'
 }
 
 /**
- * Make sure the daemon answers. Without one, unless the cold start is to ask
- * about installing the service and `forceTransient` is not set, `onStarting`
- * is called, a supervisor that holds the lock but does not answer is stopped,
- * and `claude daemon run --origin auto` is started detached.
+ * Make sure the daemon answers. With the service installed, the service is
+ * started. Otherwise, unless the cold start is to ask about installing it,
+ * `onStarting` is called, a supervisor that holds the lock but does not answer
+ * is stopped, and `claude daemon run --origin transient` is started detached.
  */
 export async function ensureDaemon(
   options: { forceTransient?: boolean; onStarting?: () => void } = {},
 ): Promise<EnsureDaemonResult> {
   const startedAt = Date.now()
   if ((await nudgeVersionSkew()) === 'up') return { ok: true }
+  if (await usesInstalledService()) {
+    options.onStarting?.()
+    const failure = await restartZombieSupervisor()
+    if (failure) return { ok: false, reason: failure }
+    const started = await startService()
+    const reachable = await waitForPing(5000)
+    logEvent('tengu_bg_daemon_install', {
+      outcome_ok: reachable,
+      via_service: true,
+      fresh_install: false,
+      duration_ms: Date.now() - startedAt,
+      platform_darwin: getPlatform() === 'macos',
+      platform_linux: getPlatform() === 'linux',
+      platform_windows: getPlatform() === 'windows',
+    })
+    if (reachable) return { ok: true }
+    return {
+      ok: false,
+      reason: started.ok
+        ? "service is installed but the daemon did not become reachable within 5s — check 'claude daemon logs'"
+        : `service is installed but could not start it (${started.error}) — try 'claude daemon install' to repair`,
+    }
+  }
   if (
     !options.forceTransient &&
     getDaemonColdStart() === 'ask' &&
-    canOfferServiceInstall()
+    canOfferServiceInstall() &&
+    !getGlobalConfig().daemonInstallPromptDismissed
   ) {
     logEvent('tengu_bg_daemon_cold_start_ask', {})
     return {
@@ -109,44 +157,42 @@ export async function ensureDaemon(
     }
   }
   options.onStarting?.()
-  const lock = await readLiveDaemonLock().catch(() => null)
-  if (lock && Date.now() - lock.startedAt! > 5000) {
-    logForDebugging(
-      `bg: supervisor pid ${lock.pid} alive but control socket unreachable — signalling restart`,
-      { level: 'warn' },
-    )
-    try {
-      process.kill(lock.pid, 'SIGTERM')
-    } catch (error) {
-      // Only a supervisor that cannot be signalled stops the start
-      if (getErrnoCode(error) === 'EPERM') {
-        return {
-          ok: false,
-          reason: `daemon socket missing; could not restart supervisor (${errorMessage(error)})`,
-        }
-      }
-    }
-    logEvent('tengu_bg_daemon_zombie_restart', { pid: lock.pid })
-    const deadline = Date.now() + 2000
-    while (Date.now() < deadline) {
-      try {
-        process.kill(lock.pid, 0)
-      } catch {
-        break
-      }
-      await delay(50)
-    }
-  }
+  const failure = await restartZombieSupervisor()
+  if (failure) return { ok: false, reason: failure }
   const { cmd, prefixArgs } = getRelaunchCommand()
+  const spawnedBy = jsonStringify({
+    label: getSpawnedByLabel(),
+    cwd: getCwd(),
+    pid: process.pid,
+  })
   try {
-    spawn(cmd, [...prefixArgs, 'daemon', 'run', '--origin', 'auto'], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      env: daemonSpawnEnv(),
-    }).unref()
+    spawn(
+      cmd,
+      [
+        ...prefixArgs,
+        'daemon',
+        'run',
+        '--origin',
+        'transient',
+        '--spawned-by',
+        spawnedBy,
+      ],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: daemonSpawnEnv(),
+      },
+    ).unref()
   } catch (error) {
-    return { ok: false, reason: `spawn daemon: ${errorMessage(error)}` }
+    logEvent('tengu_bg_daemon_spawn_failed', {
+      errno_enoent: getErrnoCode(error) === 'ENOENT',
+      errno_eacces: getErrnoCode(error) === 'EACCES',
+    })
+    return {
+      ok: false,
+      reason: `spawn ${bgSupervisorNoun()}: ${errorMessage(error)}`,
+    }
   }
   const reachable = await waitForPing(5000)
   logEvent('tengu_bg_daemon_install', {
@@ -158,8 +204,64 @@ export async function ensureDaemon(
     platform_linux: getPlatform() === 'linux',
     platform_windows: getPlatform() === 'windows',
   })
-  if (reachable) return { ok: true }
-  return { ok: false, reason: 'daemon did not become reachable within 5s' }
+  if (reachable) {
+    void warnIfLogoutKillsDaemon()
+    return { ok: true }
+  }
+  return {
+    ok: false,
+    reason: `${bgSupervisorNoun()} did not become reachable within 5s`,
+  }
+}
+
+/**
+ * Stop a supervisor that holds the lock for over 5s without answering on its
+ * control socket. Returns why it could not be stopped, or null.
+ */
+async function restartZombieSupervisor(): Promise<string | null> {
+  const lock = await readLiveDaemonLock().catch(() => null)
+  if (!lock || Date.now() - lock.startedAt! <= 5000) return null
+  logForDebugging(
+    `bg: supervisor pid ${lock.pid} alive but control socket unreachable — signalling restart`,
+    { level: 'warn' },
+  )
+  // Only a supervisor that cannot be signalled stops the start
+  if ((await terminateProcess(lock.pid)) === 'eperm') {
+    return `${bgSupervisorNoun()} socket missing; could not restart supervisor (EPERM)`
+  }
+  logEvent('tengu_bg_daemon_zombie_restart', { pid: lock.pid })
+  return null
+}
+
+/** Whether the daemon is to be run by the installed service. */
+async function usesInstalledService(): Promise<boolean> {
+  if (process.env.CLAUDE_CONFIG_DIR || !isServiceInstallSupported()) {
+    return false
+  }
+  return isServiceInstalled().catch(() => false)
+}
+
+/** The command a transient daemon reports as what started it. */
+function getSpawnedByLabel(): string {
+  const args = process.argv.slice(2)
+  if (args[0] === 'agents') return 'claude agents'
+  if (args.includes('--bg')) return 'claude --bg'
+  return 'claude'
+}
+
+/** Note that logging out would take a transient daemon down with it. */
+async function warnIfLogoutKillsDaemon(): Promise<void> {
+  const platform = getPlatform()
+  if (platform !== 'linux' && platform !== 'wsl') return
+  const logindConf = await readFile(
+    '/etc/systemd/logind.conf',
+    'utf8',
+  ).catch(() => '')
+  if (!/^\s*KillUserProcesses\s*=\s*yes\b/im.test(logindConf)) return
+  logForDebugging(
+    'logind KillUserProcesses=yes — SSH disconnect will kill the transient daemon and its background jobs. Run `loginctl enable-linger $USER` or `claude daemon install` to keep it alive across logout.',
+    { level: 'warn' },
+  )
 }
 
 /** Whether the user can be offered the service install. */

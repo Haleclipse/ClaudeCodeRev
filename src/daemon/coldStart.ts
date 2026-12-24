@@ -4,8 +4,9 @@
 import { createInterface } from 'readline'
 import { bgSupervisorNoun } from '../cli/fleetGate.js'
 import { logEvent } from '../services/analytics/index.js'
-import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
+import { saveGlobalConfig } from '../utils/config.js'
 import { env } from '../utils/env.js'
+import { stopLiveDaemon } from './daemonLock.js'
 import { getDaemonConfigPath, getDaemonLogPath } from './files.js'
 import { installService } from './launchd.js'
 import {
@@ -19,24 +20,17 @@ const announceDaemonStart = () =>
 
 /**
  * ensureDaemon that answers an `askInstall` result: on a terminal outside CI,
- * ask whether to install the service; a dismissed prompt starts a transient
- * daemon.
+ * ask whether to install the service.
  */
 export async function ensureDaemonOrOfferInstall(): Promise<EnsureDaemonResult> {
   const daemon = await ensureDaemon({ onStarting: announceDaemonStart })
   if (daemon.ok || !daemon.askInstall) return daemon
-  if (getGlobalConfig().daemonInstallPromptDismissed) {
-    return ensureDaemon({
-      forceTransient: true,
-      onStarting: announceDaemonStart,
-    })
-  }
-  if (!process.stdin.isTTY || env.isCI) return daemon
+  if (!process.stdin.isTTY || !process.stderr.isTTY || env.isCI) return daemon
   process.stderr.write(
-    'No background daemon is running.\nInstalling it as a service keeps scheduled and remote-control workers running across reboot.\n',
+    "No background daemon is running.\nInstalling it as a service keeps the background daemon running across reboot so 'claude agents' stays available.\n",
   )
   const answer = await askInstallChoice(
-    "Install as a service now? [Y/n/never, or 'once' for this login session] ",
+    "Install as a service now? [y/N/never, or 'once' just for now] ",
   )
   logEvent('tengu_bg_daemon_cold_start_ask_answer', {
     answer_yes: answer === 'yes',
@@ -45,20 +39,24 @@ export async function ensureDaemonOrOfferInstall(): Promise<EnsureDaemonResult> 
   })
   switch (answer) {
     case 'yes': {
+      // The service starts its own daemon
+      await stopLiveDaemon()
       const installed = await installService({
         jsonPath: getDaemonConfigPath(),
         logPath: getDaemonLogPath(),
       })
       if (!installed.ok) {
         process.stderr.write(
-          `Service install failed (${installed.error}). Falling back to a transient daemon for this session.\n`,
+          `Service install failed (${installed.error}). Falling back to a transient ${bgSupervisorNoun()} for now.\n`,
         )
         return ensureDaemon({
           forceTransient: true,
           onStarting: announceDaemonStart,
         })
       }
-      process.stderr.write(`Installed: ${installed.servicePath}\n`)
+      process.stderr.write(
+        `Installed: ${installed.servicePath}\nRun 'claude daemon uninstall' to undo.\n`,
+      )
       return (await waitForPing(5000))
         ? { ok: true }
         : {
@@ -98,7 +96,7 @@ async function askInstallChoice(
       rl.question(question, resolve)
     })
     const answer = line.trim().toLowerCase()
-    if (answer === '' || answer === 'y' || answer === 'yes') return 'yes'
+    if (answer === 'y' || answer === 'yes') return 'yes'
     if (answer === 'once' || answer === 'o') return 'once'
     if (answer === 'never') return 'never'
     return 'no'
