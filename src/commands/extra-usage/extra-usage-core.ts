@@ -36,7 +36,7 @@ function getServerErrorMessage(error: unknown): string | null {
   return null
 }
 
-function markExtraUsageVisited(): void {
+export function markExtraUsageVisited(): void {
   if (!getGlobalConfig().hasVisitedExtraUsage) {
     saveGlobalConfig(prev => ({ ...prev, hasVisitedExtraUsage: true }))
   }

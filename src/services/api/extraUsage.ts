@@ -1,0 +1,376 @@
+/**
+ * Extra usage and prepaid credit endpoints of the claude.ai organization,
+ * used by the /extra-usage dialog. Each request has a mock branch.
+ */
+
+import axios from 'axios'
+import { getOauthConfig } from '../../constants/oauth.js'
+import { logForDebugging } from '../../utils/debug.js'
+import { logError } from '../../utils/log.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
+import { sleep } from '../../utils/sleep.js'
+import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import { getMockExtraUsage } from '../mockRateLimits.js'
+
+export type PaymentMethod = {
+  type: string
+  brand?: string | null
+  last4?: string | null
+}
+
+export type AutoReloadSettings = {
+  enabled: boolean
+  threshold_in_minor_units?: number | null
+  reload_to_in_minor_units?: number | null
+}
+
+export type PrepaidBalance = {
+  amount: number
+  currency?: string
+  auto_reload_settings?: AutoReloadSettings | null
+}
+
+export type PrepaidBundle = {
+  id: string
+  credit_minor_units: number
+  price_minor_units: number
+  discount_minor_units: number
+  local_credit_minor_units: number
+  local_price_minor_units: number
+}
+
+export type PrepaidBundles = {
+  bundles?: PrepaidBundle[]
+  bundle_paid_this_month_minor_units: number
+  bundle_monthly_cap_minor_units: number | null
+  purchases_reset_at: string
+  currency?: string
+  stripe_product_id?: string
+}
+
+export type PurchaseInput =
+  | { kind: 'bundle'; bundle: PrepaidBundle }
+  | { kind: 'custom'; amountCents: number }
+
+export type PurchaseResult = {
+  payment_status: string
+  purchase_id?: string
+  payment_intent_client_secret?: string
+}
+
+export type PurchaseStatus = {
+  purchase_id: string
+  status: string
+  stripe_payment_intent_client_secret: string | null
+}
+
+export type TaxPreview = {
+  tax_minor_units: number
+  tax_rate_pct: number
+  tax_label: string | null
+}
+
+// Monthly spend limit set when extra usage is turned on, in cents
+const DEFAULT_SPEND_LIMIT_CENTS = 2000
+// Bundle presets served while mocking: [amount in cents, discount percent]
+const MOCK_BUNDLES = {
+  default: buildMockBundles([
+    [2500, 0],
+    [5000, 0],
+    [7500, 0],
+    [15000, 0],
+  ]),
+  discounted: buildMockBundles([
+    [5000, 10],
+    [25000, 20],
+    [100000, 30],
+  ]),
+}
+
+/** The API's own message when it marks the error as fit for users. */
+export function getUserFacingErrorMessage(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null
+  const apiError = error.response?.data?.error
+  if (apiError?.details?.error_visibility !== 'user_facing') return null
+  return apiError.message ?? null
+}
+
+async function prepareExtraUsageRequest() {
+  if (isEssentialTrafficOnly()) {
+    throw new Error(
+      'Extra usage not available in essential-traffic-only mode',
+    )
+  }
+  const { accessToken, orgUUID } = await prepareApiRequest()
+  return {
+    headers: {
+      ...getOAuthHeaders(accessToken),
+      'x-organization-uuid': orgUUID,
+    },
+    orgUUID,
+    baseUrl: getOauthConfig().BASE_API_URL,
+  }
+}
+
+export async function enableExtraUsage(): Promise<boolean> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    mock.isEnabled = true
+    await sleep(300)
+    return true
+  }
+  try {
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    await axios.post(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/setup_overage_billing`,
+      { org_monthly_spend_limit: DEFAULT_SPEND_LIMIT_CENTS },
+      { headers },
+    )
+    await axios.put(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/overage_spend_limit`,
+      { is_enabled: true },
+      { headers },
+    )
+    return true
+  } catch (error) {
+    logError(error)
+    return false
+  }
+}
+
+/** Sets the monthly spend limit; null means unlimited. */
+export async function updateSpendLimit(
+  limitCents: number | null,
+  currency: string,
+): Promise<boolean> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    mock.spendLimitCents = limitCents
+    await sleep(300)
+    return true
+  }
+  try {
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    await axios.put(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/overage_spend_limit`,
+      { is_enabled: true, monthly_credit_limit: limitCents, currency },
+      { headers },
+    )
+    return true
+  } catch (error) {
+    logError(error)
+    return false
+  }
+}
+
+export async function updateAutoReload(
+  enabled: boolean,
+  thresholdCents: number | undefined,
+  reloadToCents: number | undefined,
+  currency: string,
+): Promise<boolean> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    mock.autoReload = enabled
+    await sleep(300)
+    return true
+  }
+  try {
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    await axios.put(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/contracts/auto_reload_settings`,
+      {
+        enabled,
+        ...(thresholdCents !== undefined && {
+          threshold_in_minor_units: thresholdCents,
+        }),
+        ...(reloadToCents !== undefined && {
+          reload_to_in_minor_units: reloadToCents,
+        }),
+        currency,
+      },
+      { headers },
+    )
+    return true
+  } catch (error) {
+    logError(error)
+    return false
+  }
+}
+
+export async function fetchPrepaidBalance(): Promise<PrepaidBalance | null> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    return {
+      amount: mock.balanceCents,
+      currency: mock.currency,
+      auto_reload_settings: { enabled: mock.autoReload },
+    }
+  }
+  try {
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    const response = await axios.get<PrepaidBalance>(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/credits`,
+      { headers, timeout: 5000 },
+    )
+    return response.data
+  } catch (error) {
+    logError(error)
+    return null
+  }
+}
+
+function buildMockBundles(tiers: [number, number][]): PrepaidBundle[] {
+  return tiers.map(([amount, discountPercent], index) => {
+    const discount = Math.round((amount * discountPercent) / 100)
+    return {
+      id: `mock-${index}`,
+      credit_minor_units: amount,
+      price_minor_units: amount - discount,
+      discount_minor_units: discount,
+      local_credit_minor_units: amount,
+      local_price_minor_units: amount - discount,
+    }
+  })
+}
+
+export async function fetchPrepaidBundles(): Promise<PrepaidBundles | null> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    return {
+      bundles: MOCK_BUNDLES[mock.bundlePreset ?? 'default'],
+      bundle_paid_this_month_minor_units: 0,
+      bundle_monthly_cap_minor_units: null,
+      purchases_reset_at: new Date().toISOString(),
+      currency: mock.currency,
+      stripe_product_id: 'prod_mock',
+    }
+  }
+  try {
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    const response = await axios.get<PrepaidBundles>(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/bundles`,
+      { headers, timeout: 5000 },
+    )
+    return response.data
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null
+    }
+    logError(error)
+    return null
+  }
+}
+
+export async function fetchPaymentMethod(): Promise<PaymentMethod | null> {
+  const mock = getMockExtraUsage()
+  if (mock) return mock.paymentMethod
+  const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+  const response = await axios.get<PaymentMethod | null>(
+    `${baseUrl}/api/oauth/organizations/${orgUUID}/payment_method`,
+    { headers, timeout: 5000 },
+  )
+  return response.data ?? null
+}
+
+export async function purchaseCredits(
+  input: PurchaseInput,
+): Promise<PurchaseResult> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    await sleep(500)
+    if (mock.purchaseOutcome === '3ds') {
+      return {
+        payment_status: 'requires_action',
+        payment_intent_client_secret: 'pi_mock_secret',
+      }
+    }
+    if (mock.purchaseOutcome === 'poll') {
+      mock.pollCount = 0
+      return {
+        payment_status: 'pending_invoice',
+        purchase_id: 'mock-purchase-id',
+      }
+    }
+    mock.balanceCents +=
+      input.kind === 'bundle'
+        ? input.bundle.credit_minor_units
+        : input.amountCents
+    return { payment_status: 'success' }
+  }
+  const body =
+    input.kind === 'bundle'
+      ? {
+          amount: input.bundle.credit_minor_units,
+          bundle_id: input.bundle.id,
+          expected_price_minor_units: input.bundle.price_minor_units,
+        }
+      : { amount: input.amountCents }
+  const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+  const response = await axios.post<PurchaseResult>(
+    `${baseUrl}/api/oauth/organizations/${orgUUID}/contracts/prepaid/credits`,
+    body,
+    { headers },
+  )
+  return response.data
+}
+
+export async function previewTax(
+  amountCents: number,
+  currency: string,
+  productId: string | undefined,
+): Promise<TaxPreview | null> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    if (mock.taxBps === undefined) return null
+    await sleep(200)
+    return {
+      tax_minor_units: Math.round((amountCents * mock.taxBps) / 10000),
+      tax_rate_pct: mock.taxBps / 100,
+      tax_label: mock.taxLabel ?? null,
+    }
+  }
+  if (!productId) return null
+  try {
+    const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+    const response = await axios.post<{
+      tax_rate?: number | null
+      tax_label?: string | null
+    }>(
+      `${baseUrl}/api/oauth/organizations/${orgUUID}/billing/tax_rate`,
+      { product_id: productId, price: amountCents, currency },
+      { headers, timeout: 5000 },
+    )
+    const rate = response.data.tax_rate
+    if (rate == null) return null
+    return {
+      tax_minor_units: Math.round((amountCents * rate) / 100),
+      tax_rate_pct: rate,
+      tax_label: response.data.tax_label ?? null,
+    }
+  } catch (error) {
+    logForDebugging(`tax_rate preview unavailable: ${error}`)
+    return null
+  }
+}
+
+export async function fetchPurchaseStatus(
+  purchaseId: string,
+): Promise<PurchaseStatus> {
+  const mock = getMockExtraUsage()
+  if (mock) {
+    mock.pollCount = (mock.pollCount ?? 0) + 1
+    const status = mock.pollCount >= 2 ? 'paid' : 'pending'
+    return {
+      purchase_id: purchaseId,
+      status,
+      stripe_payment_intent_client_secret: null,
+    }
+  }
+  const { headers, orgUUID, baseUrl } = await prepareExtraUsageRequest()
+  const response = await axios.get<PurchaseStatus>(
+    `${baseUrl}/api/oauth/organizations/${orgUUID}/prepaid/commits/${purchaseId}`,
+    { headers },
+  )
+  return response.data
+}

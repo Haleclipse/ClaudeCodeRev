@@ -7,7 +7,24 @@
 
 import type { SubscriptionType } from '../services/oauth/types.js'
 import { setMockBillingAccessOverride } from '../utils/billing.js'
+import type { PaymentMethod } from './api/extraUsage.js'
 import type { OverageDisabledReason } from './claudeAiLimits.js'
+
+/** State behind the extra usage endpoints while mocking */
+export type MockExtraUsage = {
+  isEnabled: boolean
+  spendLimitCents: number | null
+  usedCents: number
+  currency: string
+  balanceCents: number
+  autoReload: boolean
+  paymentMethod: PaymentMethod | null
+  purchaseOutcome?: 'success' | 'poll' | '3ds'
+  pollCount?: number
+  bundlePreset?: 'default' | 'discounted'
+  taxBps?: number
+  taxLabel?: string
+}
 
 type MockHeaders = {
   'anthropic-ratelimit-unified-status'?:
@@ -88,7 +105,7 @@ let mockFastModeRateLimitDurationMs: number | null = null
 let mockFastModeRateLimitExpiresAt: number | null = null
 // Default subscription type for mock testing
 const DEFAULT_MOCK_SUBSCRIPTION: SubscriptionType = 'max'
-let mockExtraUsage: unknown = null
+let mockExtraUsage: MockExtraUsage | null = null
 
 // Track individual exceeded limits with their reset times
 type ExceededLimit = {
@@ -840,7 +857,7 @@ export function shouldUseMockSubscription(): boolean {
   )
 }
 
-export function getMockExtraUsage(): unknown {
+export function getMockExtraUsage(): MockExtraUsage | null {
   if (!mockEnabled || process.env.USER_TYPE !== 'ant') {
     return null
   }
