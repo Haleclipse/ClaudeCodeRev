@@ -2,7 +2,7 @@ import { feature } from 'bun:bundle'
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import * as React from 'react'
 import { BULLET_OPERATOR } from '../../../constants/figures.js'
-import { Text } from '../../../ink.js'
+import { Link, Text } from '../../../ink.js'
 import {
   filterToolProgressMessages,
   type Tool,
@@ -71,10 +71,10 @@ export function UserToolErrorMessage({
     isClassifierDenial(param.content)
   ) {
     return (
-      <MessageResponse height={1}>
+      <MessageResponse>
         <Text dimColor>
-          Denied by auto mode classifier {BULLET_OPERATOR} /feedback if
-          incorrect
+          Denied by auto mode classifier {BULLET_OPERATOR} see{' '}
+          <Link url="https://code.claude.com/docs/s/claude-code-auto-mode" />
         </Text>
       </MessageResponse>
     )
