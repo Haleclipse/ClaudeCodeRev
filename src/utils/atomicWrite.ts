@@ -11,10 +11,11 @@ const COPY_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'EEXIST', 'EBUSY'])
 export async function atomicWriteFile(
   filePath: string,
   data: string,
+  mode?: number,
 ): Promise<void> {
   const tempPath = `${filePath}.tmp.${randomBytes(4).toString('hex')}`
   try {
-    await writeFile(tempPath, data, 'utf8')
+    await writeFile(tempPath, data, { encoding: 'utf8', mode })
     try {
       await rename(tempPath, filePath)
     } catch (error) {
@@ -36,7 +37,7 @@ export async function atomicWriteFile(
 export function atomicWriteFileSync(
   filePath: string,
   data: string,
-  mode: number,
+  mode?: number,
 ): void {
   const tempPath = `${filePath}.tmp.${randomBytes(4).toString('hex')}`
   try {

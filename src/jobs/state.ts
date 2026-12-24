@@ -1,23 +1,17 @@
-import { randomBytes } from 'crypto'
-import { watch } from 'fs'
-import {
-  copyFile,
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from 'fs/promises'
+import { type FSWatcher, watch } from 'fs'
+import { mkdir, readdir, readFile, writeFile } from 'fs/promises'
 import { basename, dirname, join } from 'path'
 import { z } from 'zod/v4'
+import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
-import { getErrnoCode, isENOENT } from '../utils/errors.js'
+import { isENOENT } from '../utils/errors.js'
 import { lazySchema } from '../utils/lazySchema.js'
+import { logError } from '../utils/log.js'
 // Keep this import before slowOperations: import order is module init order
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import { textBefore } from '../utils/stringUtils.js'
 
 /**
  * Persisted session state record. `needs_you` is folded into `tempo`
@@ -40,16 +34,24 @@ export const sessionStateRecordSchema = lazySchema(() =>
       needs: z.string().optional(),
       output: z.record(z.string(), z.string()).nullable().default(null),
       children: z
-        .array(z.object({ id: z.string(), href: z.string() }))
+        .array(
+          z.object({
+            id: z.string(),
+            href: z.string(),
+            kind: z.enum(['pr', 'frame']).optional(),
+          }),
+        )
         .nullable()
         .default(null),
       linkScanOffset: z.number().default(0),
       linkScanPath: z.string().optional(),
       template: z.string(),
       routine: z.string().optional(),
+      respawnFlags: z.array(z.string()).default([]),
       intent: z.string(),
       initialPrompt: z.string().optional(),
       name: z.string().optional(),
+      nameSource: z.enum(['user', 'auto']).optional(),
       sessionId: z.string(),
       cliVersion: z.string().optional(),
       cwd: z.string(),
@@ -60,10 +62,13 @@ export const sessionStateRecordSchema = lazySchema(() =>
       worktreeBranch: z.string().optional(),
       worktreeHookBased: z.boolean().optional(),
       originCwd: z.string().optional(),
-      backend: z.enum(['daemon', 'peer']).default('daemon'),
+      bridgeSessionId: z.string().optional(),
+      bridgeSessionSeq: z.number().optional(),
+      backend: z.enum(['daemon', 'peer']).catch('daemon').default('daemon'),
       sock: z.string().optional(),
       pid: z.number().optional(),
       sortOrder: z.number().optional(),
+      stateSortOrder: z.number().optional(),
       pinned: z.boolean().optional(),
     })
     .transform(({ needs_you, ...rest }) => ({
@@ -114,50 +119,93 @@ export function watchJobState(id: string, onChange: () => void): () => void {
 }
 
 /**
- * Atomically replace the job's state.json. `pinned` and `sortOrder` are stored
- * in their own files and are not written here.
+ * Atomically replace the job's state.json. `pinned`, `sortOrder` and
+ * `stateSortOrder` are stored in their own files and are not written here.
  */
 export async function writeJobState(
   dir: string,
   record: JobState,
 ): Promise<void> {
-  const { pinned, sortOrder, ...persisted } = record
-  const path = join(dir, STATE_FILE_NAME)
-  const tmpPath = join(
-    dirname(path),
-    `.${basename(path)}.tmp.${randomBytes(4).toString('hex')}`,
+  const { pinned, sortOrder, stateSortOrder, ...persisted } = record
+  await atomicWriteFile(
+    join(dir, STATE_FILE_NAME),
+    jsonStringify(persisted, null, 2),
   )
-  try {
-    await writeFile(tmpPath, jsonStringify(persisted, null, 2), {
-      encoding: 'utf-8',
-    })
-    try {
-      await rename(tmpPath, path)
-    } catch (error) {
-      const code = getErrnoCode(error)
-      if (code === 'EPERM' || code === 'EEXIST' || code === 'EXDEV') {
-        await copyFile(tmpPath, path)
-        await rm(tmpPath, { force: true }).catch(() => {})
-      } else {
-        throw error
-      }
-    }
-  } catch (error) {
-    await rm(tmpPath, { force: true }).catch(() => {})
-    throw error
-  }
+  invalidateJobState(dir)
 }
 
 /**
- * Read the state record from the job directory `dir`. A numeric `order` file
- * next to `state.json` overrides `sortOrder`. Returns null if `state.json`
- * cannot be read or does not parse.
+ * Environment that lets a restarted worker take up the Remote Control session
+ * of its job again.
+ */
+export function bridgeReattachEnv(
+  sessionId: string | undefined,
+  sequence: number | undefined,
+): Record<string, string> | undefined {
+  if (!sessionId) return
+  const env: Record<string, string> = {
+    CLAUDE_BRIDGE_REATTACH_SESSION: sessionId,
+  }
+  if (sequence !== undefined && sequence > 0) {
+    env.CLAUDE_BRIDGE_REATTACH_SEQ = String(sequence)
+  }
+  return env
+}
+
+// Records of the direct subdirectories of the jobs directory, including the
+// ones that could not be read; a watcher on that directory drops entries
+const stateCache = new Map<string, JobState | null>()
+let jobsWatcher: FSWatcher | null = null
+let watchedJobsDir: string | null = null
+let cacheDisabled = false
+
+/** (Re)start the watcher when the jobs directory is not the watched one. */
+function watchJobsDir(): void {
+  const jobsDir = getJobsDir()
+  if (watchedJobsDir === jobsDir) return
+  try {
+    jobsWatcher?.close()
+  } catch {}
+  jobsWatcher = null
+  stateCache.clear()
+  cacheDisabled = false
+  watchedJobsDir = jobsDir
+  try {
+    jobsWatcher = watch(jobsDir, { recursive: true }, (_event, filename) => {
+      if (!filename) return
+      const name = textBefore(textBefore(filename, '\\'), '/')
+      stateCache.delete(join(jobsDir, name))
+    })
+    jobsWatcher.on('error', () => {
+      cacheDisabled = true
+      stateCache.clear()
+    })
+    jobsWatcher.unref?.()
+  } catch {
+    cacheDisabled = true
+  }
+}
+
+/** Forget the cached record of a job directory. */
+export function invalidateJobState(dir: string): void {
+  stateCache.delete(dir)
+}
+
+/**
+ * Read the state record from the job directory `dir`. A numeric `order` or
+ * `stateOrder` file next to `state.json` overrides `sortOrder` or
+ * `stateSortOrder`. Returns null if `state.json` cannot be read or does not
+ * parse. The result of a job under the jobs directory is cached.
  */
 export async function readJobState(dir: string) {
+  watchJobsDir()
+  const cacheable = !cacheDisabled && dirname(dir) === watchedJobsDir
+  if (cacheable && stateCache.has(dir)) return stateCache.get(dir) ?? null
   try {
-    const [raw, order] = await Promise.all([
+    const [raw, order, stateOrder] = await Promise.all([
       readFile(join(dir, STATE_FILE_NAME), 'utf-8'),
       readFile(join(dir, 'order'), 'utf-8').catch(() => null),
+      readFile(join(dir, 'stateOrder'), 'utf-8').catch(() => null),
     ])
     const parsed = sessionStateRecordSchema().safeParse(jsonParse(raw))
     if (!parsed.success) {
@@ -165,11 +213,19 @@ export async function readJobState(dir: string) {
         `[jobs] skipping ${basename(dir)}: state.json schema validation failed — ${parsed.error.message}`,
         { level: 'warn' },
       )
+      if (cacheable) stateCache.set(dir, null)
       return null
     }
     const sortOrder = order !== null ? Number(order) : undefined
+    const stateSortOrder =
+      stateOrder !== null ? Number(stateOrder) : undefined
     let record = parsed.data
     if (Number.isFinite(sortOrder)) record = { ...record, sortOrder }
+    if (Number.isFinite(stateSortOrder)) record = { ...record, stateSortOrder }
+    if (cacheable) {
+      if (stateCache.size > 1000) stateCache.clear()
+      stateCache.set(dir, record)
+    }
     return record
   } catch (error) {
     if (!isENOENT(error)) {
@@ -178,6 +234,7 @@ export async function readJobState(dir: string) {
         { level: 'warn' },
       )
     }
+    if (cacheable) stateCache.set(dir, null)
     return null
   }
 }
@@ -225,58 +282,57 @@ async function migrateLegacyPins(): Promise<Set<string>> {
       ),
   )
   const ids = new Set(pinned)
-  await writePinnedJobIds(ids).catch(() => {})
+  await writePinnedJobIds(ids).catch(error => {
+    if (!isENOENT(error)) logError(error)
+  })
   return ids
 }
 
 async function writePinnedJobIds(ids: Set<string>): Promise<void> {
   const path = getPinsPath()
   await mkdir(dirname(path), { recursive: true })
-  const tmpPath = join(
-    dirname(path),
-    `.pins.json.tmp.${randomBytes(4).toString('hex')}`,
-  )
-  try {
-    await writeFile(tmpPath, jsonStringify([...ids], null, 2), {
-      encoding: 'utf-8',
-    })
-    try {
-      await rename(tmpPath, path)
-    } catch (error) {
-      const code = getErrnoCode(error)
-      if (code === 'EPERM' || code === 'EEXIST' || code === 'EXDEV') {
-        await copyFile(tmpPath, path)
-        await rm(tmpPath, { force: true }).catch(() => {})
-      } else {
-        throw error
-      }
-    }
-  } catch (error) {
-    await rm(tmpPath, { force: true }).catch(() => {})
-    throw error
-  }
+  await atomicWriteFile(path, jsonStringify([...ids], null, 2))
 }
 
-/** Set the `name` of the job that belongs to this session, if there is one. */
+/**
+ * Set the `name` of the job that belongs to this session, if there is one. A
+ * name from an automatic source does not replace one the job has.
+ */
 export async function renameJobForSession(
   sessionId: string,
   name: string,
+  source: 'user' | 'auto',
 ): Promise<void> {
   const dir = getJobDir(sessionId.slice(0, 8)),
     job = await readJobState(dir)
   if (!job || job.sessionId !== sessionId || job.name === name) return
   // Read again right before writing
+  invalidateJobState(dir)
   const latest = (await readJobState(dir)) ?? job
   if (latest.sessionId !== sessionId || latest.name === name) return
+  if (source === 'auto' && latest.name) return
   await writeJobState(dir, {
     ...latest,
     name,
+    nameSource: source,
     updatedAt: new Date().toISOString(),
-  }).catch(() => {})
+  }).catch(error => {
+    if (!isENOENT(error)) logError(error)
+  })
 }
 
 export async function writeJobOrder(dir: string, order: number): Promise<void> {
   await writeFile(join(dir, 'order'), String(order), 'utf-8')
+  invalidateJobState(dir)
+}
+
+/** The position of a job within its state group. */
+export async function writeJobStateOrder(
+  dir: string,
+  order: number,
+): Promise<void> {
+  await writeFile(join(dir, 'stateOrder'), String(order), 'utf-8')
+  invalidateJobState(dir)
 }
 
 export function setJobPinned(id: string, pinned: boolean): Promise<void> {
@@ -356,8 +412,10 @@ export function toFailedJob(record: JobState): JobState {
 export function createJobRecord(opts: {
   template: { name: string; description?: string; initialPrompt?: string }
   routine?: string
+  respawnFlags?: string[]
   intent: string
   name?: string
+  nameSource?: JobState['nameSource']
   detail?: string
   tempo?: JobState['tempo']
   sessionId: string
@@ -380,8 +438,10 @@ export function createJobRecord(opts: {
     linkScanOffset: 0,
     template: opts.template.name,
     routine: opts.routine,
+    respawnFlags: opts.respawnFlags ?? [],
     intent: opts.intent,
     name: opts.name,
+    nameSource: opts.nameSource,
     initialPrompt: opts.template.initialPrompt,
     sessionId: opts.sessionId,
     cwd: opts.cwd,
