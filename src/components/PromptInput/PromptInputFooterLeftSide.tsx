@@ -36,6 +36,7 @@ import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isFgLeftArrowAgentsAvailable } from '../../cli/fleetGate.js'
 import { LEFT_ARROW } from '../../constants/figures.js'
 import HistorySearchInput from './HistorySearchInput.js'
+import { useBgSessionPr } from '../../hooks/useBgSessionPr.js'
 import { usePrStatus } from '../../hooks/usePrStatus.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
 import { Byline } from '../design-system/Byline.js'
@@ -61,6 +62,7 @@ type Props = {
   }
   leftArrowPending: boolean
   vimMode: VimMode | undefined
+  hideVimModeIndicator?: boolean
   mode: PromptInputMode
   toolPermissionContext: ToolPermissionContext
   suppressHint: boolean
@@ -84,6 +86,7 @@ export function PromptInputFooterLeftSide({
   exitMessage,
   leftArrowPending,
   vimMode,
+  hideVimModeIndicator,
   mode,
   toolPermissionContext,
   suppressHint,
@@ -124,7 +127,11 @@ export function PromptInputFooterLeftSide({
     )
   }
 
-  const showVim = isVimModeEnabled() && vimMode !== 'NORMAL' && !isSearching
+  const showVim =
+    isVimModeEnabled() &&
+    !hideVimModeIndicator &&
+    vimMode !== 'NORMAL' &&
+    !isSearching
 
   return (
     <Box justifyContent="flex-start" gap={1}>
@@ -207,6 +214,7 @@ function ModeIndicator({
     isLoading,
     isPrStatusEnabled() && !getIsRemoteMode(),
   )
+  const bgSessionPr = useBgSessionPr()
   const hasTmuxSession = useAppState(
     s =>
       "external" === 'ant' && s.tungstenActiveSession !== undefined,
@@ -297,7 +305,7 @@ function ModeIndicator({
     count(Object.values(teamContext.teammates), t => t.name !== 'team-lead') > 0
 
   if (mode === 'bash') {
-    return <Text color="bashBorder">! for bash mode</Text>
+    return <Text color="bashBorder">! for shell mode</Text>
   }
 
   const currentMode = toolPermissionContext?.mode
@@ -318,6 +326,8 @@ function ModeIndicator({
 
   // The PR badge renders as its own Box sibling (not a parts entry), so it is
   // shown however many primary items there are.
+  // Without a branch pull request, a background session shows the one its job
+  // recorded
   const prBadge =
     isPrStatusEnabled() && prStatus.pr ? (
       <PrBadge
@@ -325,6 +335,12 @@ function ModeIndicator({
         number={prStatus.pr.number}
         url={prStatus.pr.url}
         reviewState={prStatus.pr.reviewState}
+      />
+    ) : bgSessionPr ? (
+      <PrBadge
+        key="pr-status"
+        number={bgSessionPr.number}
+        url={bgSessionPr.url}
       />
     ) : null
 
