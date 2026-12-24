@@ -38,6 +38,10 @@ import type { ThemeSetting } from './theme.js'
 const ccrAutoConnect = feature('CCR_AUTO_CONNECT')
   ? (require('../bridge/bridgeEnabled.js') as typeof import('../bridge/bridgeEnabled.js'))
   : null
+// Required lazily: the gate module's dependencies import this one
+const fleetGate = feature('DAEMON')
+  ? (require('../cli/fleetGate.js') as typeof import('../cli/fleetGate.js'))
+  : null
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 import type { ImageDimensions } from './imageResizer.js'
@@ -436,6 +440,8 @@ export type GlobalConfig = {
 
   // Remote callout tracking - shown once before first bridge enable
   remoteDialogSeen?: boolean
+  /** Answered "never" to installing the daemon as a service on cold start. */
+  daemonInstallPromptDismissed?: boolean
 
   loopAutoEnabled?: boolean
 
@@ -1211,6 +1217,18 @@ export function getRemoteControlAtStartup(): boolean {
     if (ccrAutoConnect?.getCcrAutoConnectDefault()) return true
   }
   return false
+}
+
+/**
+ * What to do when no daemon is running: the environment, then the settings,
+ * then the feature gate default.
+ */
+export function getDaemonColdStart(): 'transient' | 'ask' {
+  const fromEnv = process.env.CLAUDE_CODE_DAEMON_COLD_START
+  if (fromEnv === 'transient' || fromEnv === 'ask') return fromEnv
+  const fromSettings = getSessionSettingsCache()?.settings.daemonColdStart
+  if (fromSettings !== undefined) return fromSettings
+  return fleetGate?.daemonColdStartGbDefault() ?? 'transient'
 }
 
 export function getCustomApiKeyStatus(

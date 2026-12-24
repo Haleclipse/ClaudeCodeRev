@@ -5,8 +5,8 @@ import chalk from 'chalk'
 import { randomUUID } from 'crypto'
 import { mkdir, readdir, rm } from 'fs/promises'
 import { attachToSession } from '../daemon/attach.js'
+import { ensureDaemonOrOfferInstall } from '../daemon/coldStart.js'
 import { sendControlRequest, subscribeToWorker } from '../daemon/link.js'
-import { ensureDaemon } from '../daemon/onDemand.js'
 import {
   DAEMON_PROTOCOL_VERSION,
   type Dispatch,
@@ -382,9 +382,7 @@ export async function logsHandler(id: string | undefined): Promise<void> {
 /** `claude attach <id>`: open the session in this terminal. */
 export async function attachHandler(id: string | undefined): Promise<void> {
   const short = await resolveJobShort(id, 'claude attach <id>')
-  const daemon = await ensureDaemon(() =>
-    process.stderr.write('Starting background daemon…\n'),
-  )
+  const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {
     process.stderr.write(
       `Couldn't attach — background daemon is unavailable (${daemon.reason})${daemonHint('status')}\n`,
@@ -452,9 +450,7 @@ export async function respawnHandler(
     process.exitCode = 1
     return
   }
-  const daemon = await ensureDaemon(() =>
-    process.stderr.write('Starting background daemon…\n'),
-  )
+  const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {
     process.stderr.write(
       `Couldn't respawn — background daemon is unavailable (${daemon.reason})${daemonHint('status')}\n`,

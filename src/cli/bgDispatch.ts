@@ -3,6 +3,7 @@
 import { randomBytes } from 'crypto'
 import { mkdir, unlink } from 'fs/promises'
 import { join } from 'path'
+import { ensureDaemonOrOfferInstall } from '../daemon/coldStart.js'
 import { sendControlRequest } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
 import { getDaemonDispatchDir } from '../daemon/paths.js'
@@ -39,11 +40,11 @@ export async function dispatchBgSession(
   // After a successful dispatch the daemon is assumed to be running
   const viaSocket = dispatchedBefore
   if (!viaSocket) {
-    const daemon = await ensureDaemon(
+    // Only a shell dispatch may ask to install the service
+    const daemon =
       dispatch.source === 'shell'
-        ? () => process.stderr.write('Starting background daemon…\n')
-        : undefined,
-    )
+        ? await ensureDaemonOrOfferInstall()
+        : await ensureDaemon()
     if (!daemon.ok) {
       recordDispatchFallback('daemon-unreachable')
       return { ok: false, reason: 'daemon-unreachable', detail: daemon.reason }

@@ -616,6 +616,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
             .describe(
               'Re-run the status line command every N seconds in addition to event-driven updates',
             ),
+          hideVimModeIndicator: z
+            .boolean()
+            .optional()
+            .describe(
+              'Hide the built-in `-- INSERT --` / `-- VISUAL --` indicator below the prompt. Use this when your status line script renders `vim.mode` itself.',
+            ),
         })
         .optional()
         .describe('Custom status line display configuration'),
@@ -1153,6 +1159,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .boolean()
         .optional()
         .describe('Start Remote Control bridge automatically each session'),
+      daemonColdStart: z
+        .enum(['transient', 'ask'])
+        .optional()
+        .describe(
+          "When no background daemon is running: 'transient' spawns one for this login session; 'ask' offers to install a persistent service",
+        ),
       autoUploadSessions: z
         .boolean()
         .optional()

@@ -1,19 +1,34 @@
 // Client side: make sure a daemon is reachable, starting one when it is not.
 
 import { spawn } from 'child_process'
+import {
+  isDaemonCliEnabled,
+  isDaemonServiceInstallEnabled,
+} from 'src/cli/fleetGate.js'
 import { logEvent } from 'src/services/analytics/index.js'
+import { getDaemonColdStart } from 'src/utils/config.js'
 import { logForDebugging } from 'src/utils/debug.js'
-import { errorMessage } from 'src/utils/errors.js'
+import { errorMessage, getErrnoCode } from 'src/utils/errors.js'
 import { getPlatform } from 'src/utils/platform.js'
 import { plainTextStorage } from 'src/utils/secureStorage/plainTextStorage.js'
 import { setTimeout as delay } from 'timers/promises'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { readLiveDaemonLock } from './daemonLock.js'
+import { isServiceInstallSupported } from './launchd.js'
 import { sendControlRequest } from './link.js'
 import { DAEMON_PROTOCOL_VERSION } from './protocol.js'
 
+export type EnsureDaemonResult =
+  | { ok: true }
+  | {
+      ok: false
+      reason: string
+      /** No daemon was started: the caller is to offer the service install. */
+      askInstall?: true
+    }
+
 /** Ping every 100ms until the daemon answers or `timeoutMs` passes. */
-async function waitForPing(timeoutMs: number): Promise<boolean> {
+export async function waitForPing(timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (
@@ -70,16 +85,30 @@ async function nudgeVersionSkew(): Promise<'up' | 'down'> {
 }
 
 /**
- * Make sure the daemon answers. Without one, `onStarting` is called, a
- * supervisor that holds the lock but does not answer is stopped, and
- * `claude daemon run --origin auto` is started detached.
+ * Make sure the daemon answers. Without one, unless the cold start is to ask
+ * about installing the service and `forceTransient` is not set, `onStarting`
+ * is called, a supervisor that holds the lock but does not answer is stopped,
+ * and `claude daemon run --origin auto` is started detached.
  */
 export async function ensureDaemon(
-  onStarting?: () => void,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
+  options: { forceTransient?: boolean; onStarting?: () => void } = {},
+): Promise<EnsureDaemonResult> {
   const startedAt = Date.now()
   if ((await nudgeVersionSkew()) === 'up') return { ok: true }
-  onStarting?.()
+  if (
+    !options.forceTransient &&
+    getDaemonColdStart() === 'ask' &&
+    canOfferServiceInstall()
+  ) {
+    logEvent('tengu_bg_daemon_cold_start_ask', {})
+    return {
+      ok: false,
+      askInstall: true,
+      reason:
+        "No background daemon is running. Run 'claude daemon install' to set it up as a persistent service.",
+    }
+  }
+  options.onStarting?.()
   const lock = await readLiveDaemonLock().catch(() => null)
   if (lock && Date.now() - lock.startedAt! > 5000) {
     logForDebugging(
@@ -89,9 +118,12 @@ export async function ensureDaemon(
     try {
       process.kill(lock.pid, 'SIGTERM')
     } catch (error) {
-      return {
-        ok: false,
-        reason: `daemon socket missing; could not restart supervisor (${errorMessage(error)})`,
+      // Only a supervisor that cannot be signalled stops the start
+      if (getErrnoCode(error) === 'EPERM') {
+        return {
+          ok: false,
+          reason: `daemon socket missing; could not restart supervisor (${errorMessage(error)})`,
+        }
       }
     }
     logEvent('tengu_bg_daemon_zombie_restart', { pid: lock.pid })
@@ -128,6 +160,16 @@ export async function ensureDaemon(
   })
   if (reachable) return { ok: true }
   return { ok: false, reason: 'daemon did not become reachable within 5s' }
+}
+
+/** Whether the user can be offered the service install. */
+function canOfferServiceInstall(): boolean {
+  return (
+    isDaemonServiceInstallEnabled() &&
+    isServiceInstallSupported() &&
+    !process.env.CLAUDE_CONFIG_DIR &&
+    isDaemonCliEnabled()
+  )
 }
 
 /**
