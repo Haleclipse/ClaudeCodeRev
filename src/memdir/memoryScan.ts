@@ -24,7 +24,7 @@ export type MemoryHeader = {
 }
 
 const MAX_MEMORY_FILES = 200
-const TINY_MAX_MEMORY_FILES = 500
+const TINY_MAX_MEMORY_FILES = 250
 const FRONTMATTER_MAX_LINES = 30
 // Tiny memory manifests carry file bodies, so read past the frontmatter
 const TINY_FRONTMATTER_MAX_LINES = 200

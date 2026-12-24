@@ -988,15 +988,18 @@ export const getMemoryFiles = memoize(
 
     // Memdir entrypoint (memory.md) - only if feature is on and file exists
     if (isAutoMemoryEnabled()) {
-      const { info: memdirEntry } = await safelyReadMemoryFileAsync(
-        getAutoMemEntrypoint(),
-        'AutoMem',
-      )
-      if (memdirEntry) {
-        const normalizedPath = normalizePathForComparison(memdirEntry.path)
-        if (!processedPaths.has(normalizedPath)) {
-          processedPaths.add(normalizedPath)
-          result.push(memdirEntry)
+      // Any non-empty value, "0" included, leaves the entrypoint out
+      if (!process.env.CLAUDE_COWORK_MEMORY_SKIP_DEFAULT_ENTRYPOINT) {
+        const { info: memdirEntry } = await safelyReadMemoryFileAsync(
+          getAutoMemEntrypoint(),
+          'AutoMem',
+        )
+        if (memdirEntry) {
+          const normalizedPath = normalizePathForComparison(memdirEntry.path)
+          if (!processedPaths.has(normalizedPath)) {
+            processedPaths.add(normalizedPath)
+            result.push(memdirEntry)
+          }
         }
       }
     }
