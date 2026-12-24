@@ -10,5 +10,6 @@ import { isEnvTruthy } from './envUtils.js'
 export function isAgentPanelEnabled(): boolean {
   if (getIsNonInteractiveSession()) return false
   if (isEnvTruthy(process.env.CLAUDE_CODE_FORK_SUBAGENT)) return true
+  if (isEnvTruthy(undefined)) return true
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_copper_fox', false)
 }

@@ -16,7 +16,7 @@ import {
   isInProcessTeammateTask,
 } from '../tasks/InProcessTeammateTask/types.js'
 import { isBackgroundTask } from '../tasks/types.js'
-import { isEnvTruthy } from '../utils/envUtils.js'
+import { isForkSubagentEnabled } from '../tools/AgentTool/forkSubagent.js'
 
 // Step teammate selection by delta, wrapping across leader(-1)..teammates(0..n-1)..hide(n).
 // First step from a collapsed tree expands it and parks on leader.
@@ -179,7 +179,7 @@ export function useBackgroundTaskNavigation(options?: {
     if (e.shift && (e.name === 'up' || e.name === 'down')) {
       e.preventDefault()
       // Fork subagent mode: the keys are swallowed without switching
-      if (isEnvTruthy(process.env.CLAUDE_CODE_FORK_SUBAGENT)) return
+      if (isForkSubagentEnabled()) return
       if (teammateCount > 0) {
         stepTeammateSelection(e.name === 'down' ? 1 : -1, setAppState)
       } else if (hasNonTeammateBackgroundTasks) {

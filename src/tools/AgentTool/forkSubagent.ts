@@ -22,18 +22,18 @@ import { createUserMessage } from '../../utils/messages.js'
 import type { BuiltInAgentDefinition } from './loadAgentsDir.js'
 
 const FORK_SUBAGENT_GATE = 'tengu_copper_fox'
-const FORK_SUBAGENT_ENV_VAR = 'CLAUDE_CODE_FORK_SUBAGENT'
 const FORK_SUBAGENT_SOURCE_EVENT = 'tengu_fork_subagent_enabled'
 
-type ForkSubagentSource = 'env' | 'gb_rollout' | 'disabled'
+type ForkSubagentSource = 'env' | 'ant' | 'gb_rollout' | 'disabled'
 
 /** Latched once the fork path is on, so the source event is logged once. */
 let latchedForkSubagentSource: ForkSubagentSource | null = null
 
 function resolveForkSubagentSource(): ForkSubagentSource {
   if (isCoordinatorMode()) return 'disabled'
+  if (isEnvTruthy(process.env.CLAUDE_CODE_FORK_SUBAGENT)) return 'env'
   if (getIsNonInteractiveSession()) return 'disabled'
-  if (isEnvTruthy(process.env[FORK_SUBAGENT_ENV_VAR])) return 'env'
+  if (isEnvTruthy(undefined)) return 'ant'
   if (getFeatureValue_CACHED_MAY_BE_STALE(FORK_SUBAGENT_GATE, false)) {
     return 'gb_rollout'
   }
@@ -60,8 +60,9 @@ export function _resetForkSubagentSourceTelemetryForTesting(): void {
 /**
  * Fork subagent feature gate.
  *
- * On when `CLAUDE_CODE_FORK_SUBAGENT` is truthy or the `tengu_copper_fox`
- * rollout gate is set, in interactive sessions outside coordinator mode.
+ * On outside coordinator mode when `CLAUDE_CODE_FORK_SUBAGENT` is truthy
+ * (non-interactive sessions included), or in interactive sessions when the
+ * `tengu_copper_fox` rollout gate is set.
  *
  * When enabled:
  * - `subagent_type` becomes optional on the Agent tool schema
