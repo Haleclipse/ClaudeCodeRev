@@ -40,12 +40,18 @@ export function getMacOsKeychainStorageServiceName(
   return `Claude Code${getOauthConfig().OAUTH_FILE_SUFFIX}${serviceSuffix}${dirHash}`
 }
 
+// The name goes into `security` command lines, so anything else falls back
+const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/
+
 export function getUsername(): string {
+  let username: string
   try {
-    return process.env.USER || userInfo().username
+    username = process.env.USER || userInfo().username
   } catch {
-    return 'claude-code-user'
+    username = 'claude-code-user'
   }
+  if (!USERNAME_PATTERN.test(username)) return 'claude-code-user'
+  return username
 }
 
 // --
