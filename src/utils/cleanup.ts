@@ -1,12 +1,18 @@
 import * as fs from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
+import { sweepJobDrafts } from '../jobs/draft.js'
+import { isSettledJob, readJobState } from '../jobs/state.js'
 import { logEvent } from '../services/analytics/index.js'
 import { CACHE_PATHS } from './cachePaths.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { isENOENT } from './errors.js'
 import { type FsOperations, getFsImplementation } from './fsOperations.js'
+import {
+  isProcessRunning,
+  isSameProcessStart,
+} from './genericProcessUtils.js'
 import { cleanupOldImageCaches } from './imageStore.js'
 import * as lockfile from './lockfile.js'
 import { logError } from './log.js'
@@ -20,6 +26,7 @@ import {
   getSettingsForSource,
   rawSettingsContainsKey,
 } from './settings/settings.js'
+import { jsonParse } from './slowOperations.js'
 import { textBefore } from './stringUtils.js'
 import { TOOL_RESULTS_SUBDIR } from './toolResultStorage.js'
 import { cleanupStaleAgentWorktrees } from './worktree.js'
@@ -412,9 +419,12 @@ export function cleanupOldPlanFiles(): Promise<CleanupResult> {
 /**
  * Remove the directories under <config home>/<subdirectory> not modified since
  * the cleanup cutoff, then the subdirectory itself if that leaves it empty.
+ * Names in `keep` stay, and so do directories `shouldSkip` answers true for.
  */
 async function cleanupOldSubdirectories(
   subdirectory: string,
+  keep?: Set<string>,
+  shouldSkip?: (dirPath: string) => Promise<boolean>,
 ): Promise<CleanupResult> {
   const cutoffDate = getCutoffDate()
   const result: CleanupResult = { messages: 0, errors: 0 }
@@ -432,11 +442,12 @@ async function cleanupOldSubdirectories(
   }
 
   for (const dirent of dirents) {
-    if (!dirent.isDirectory()) continue
+    if (!dirent.isDirectory() || keep?.has(dirent.name)) continue
     const dirPath = join(baseDir, dirent.name)
     try {
       const stats = await fsImpl.stat(dirPath)
       if (stats.mtime < cutoffDate) {
+        if (await shouldSkip?.(dirPath)) continue
         await fsImpl.rm(dirPath, { recursive: true, force: true })
         result.messages++
       }
@@ -475,18 +486,148 @@ function cleanupOldShellSnapshots(): Promise<CleanupResult> {
   )
 }
 
-// Records of settled background sessions and of rejected dispatches
+// State of background jobs and of the daemon past the cutoff: records of
+// settled sessions, dispatch files, job directories, logs, the roster and the
+// drafts of the agents view
 async function cleanupOldDaemonJobFiles(): Promise<CleanupResult> {
   const claudeDir = getClaudeConfigHomeDir()
-  const settled = await cleanupSingleDirectory(
+  let result = await cleanupSingleDirectory(
     join(claudeDir, 'jobs', 'settled'),
     '.json',
   )
-  const rejected = await cleanupSingleDirectory(
-    join(claudeDir, 'daemon', 'dispatch', 'rejected'),
-    '.json',
+  result = addCleanupResults(
+    result,
+    await cleanupSingleDirectory(
+      join(claudeDir, 'daemon', 'dispatch', 'rejected'),
+      '.json',
+    ),
   )
-  return addCleanupResults(settled, rejected)
+  result = addCleanupResults(
+    result,
+    await cleanupSingleDirectory(
+      join(claudeDir, 'daemon', 'dispatch'),
+      '.json',
+      false,
+    ),
+  )
+
+  // A managed retention period applies to pinned and unfinished jobs too
+  const managedPeriod =
+      getSettingsForSource('policySettings')?.cleanupPeriodDays !== undefined,
+    keptJobs = new Set<string>()
+  if (!managedPeriod) {
+    try {
+      const raw = await getFsImplementation().readFile(
+          join(claudeDir, 'jobs', 'pins.json'),
+          { encoding: 'utf-8' },
+        ),
+        pinned = jsonParse(raw)
+      if (Array.isArray(pinned)) {
+        for (const id of pinned) if (typeof id === 'string') keptJobs.add(id)
+      }
+    } catch {}
+  }
+
+  // The jobs of workers that are still running are kept
+  let rosterRead = false,
+    workerAlive = false
+  try {
+    const raw = await getFsImplementation().readFile(
+        join(claudeDir, 'daemon', 'roster.json'),
+        { encoding: 'utf-8' },
+      ),
+      roster = jsonParse(raw)
+    if (roster !== null && typeof roster === 'object' && 'workers' in roster) {
+      const workers = roster.workers
+      if (workers !== null && typeof workers === 'object') {
+        rosterRead = true
+        for (const [id, worker] of Object.entries(workers)) {
+          if (
+            worker !== null &&
+            typeof worker === 'object' &&
+            'pid' in worker &&
+            typeof worker.pid === 'number' &&
+            isProcessRunning(worker.pid) &&
+            (await isSameProcessStart(
+              worker.pid,
+              'procStart' in worker && typeof worker.procStart === 'string'
+                ? worker.procStart
+                : undefined,
+            ))
+          ) {
+            keptJobs.add(id)
+            workerAlive = true
+          }
+        }
+      }
+    }
+  } catch {}
+
+  result = addCleanupResults(
+    result,
+    await cleanupOldSubdirectories(
+      'jobs',
+      keptJobs,
+      managedPeriod
+        ? undefined
+        : async jobDir => {
+            const state = await readJobState(jobDir)
+            if (state === null) return true
+            return !isSettledJob(state)
+          },
+    ),
+  )
+
+  const cutoffDate = getCutoffDate()
+  if (cutoffDate !== null) {
+    const fsImpl = getFsImplementation()
+    for (const path of [
+      join(claudeDir, 'daemon.log'),
+      join(claudeDir, 'daemon.log.1'),
+    ]) {
+      try {
+        if (await unlinkIfOld(path, cutoffDate, fsImpl)) result.messages++
+      } catch (error) {
+        if (!isENOENT(error)) result.errors++
+      }
+    }
+    const rosterPath = join(claudeDir, 'daemon', 'roster.json')
+    try {
+      if (
+        (await fsImpl.stat(rosterPath)).mtime < cutoffDate &&
+        !workerAlive &&
+        (rosterRead || managedPeriod)
+      ) {
+        await fsImpl.unlink(rosterPath)
+        result.messages++
+      }
+    } catch (error) {
+      if (!isENOENT(error)) result.errors++
+    }
+    for (const entry of await fsImpl
+      .readdir(join(claudeDir, 'daemon'))
+      .catch(() => [])) {
+      if (!entry.isFile() || !entry.name.startsWith('roster.json.corrupt.')) {
+        continue
+      }
+      try {
+        if (
+          await unlinkIfOld(
+            join(claudeDir, 'daemon', entry.name),
+            cutoffDate,
+            fsImpl,
+          )
+        ) {
+          result.messages++
+        }
+      } catch {
+        result.errors++
+      }
+    }
+  }
+
+  await sweepJobDrafts()
+  return result
 }
 
 // Every file in the config backups directory; the directory itself is kept
