@@ -24,3 +24,22 @@ export function reduceToolProgressSlots(
   next.set(event.toolUseId, event)
   return next
 }
+
+/**
+ * Drops the slots of the tool uses in `resolvedIds`, for tools that finished
+ * without a `clear` event. Returns `prev` when nothing is dropped.
+ */
+export function dropResolvedSlots(
+  prev: Map<string, ToolProgressEvent>,
+  resolvedIds: ReadonlySet<string>,
+): Map<string, ToolProgressEvent> {
+  if (prev.size === 0) return prev
+  let next: Map<string, ToolProgressEvent> | null = null
+  for (const toolUseId of prev.keys()) {
+    if (resolvedIds.has(toolUseId)) {
+      if (next === null) next = new Map(prev)
+      next.delete(toolUseId)
+    }
+  }
+  return next ?? prev
+}
