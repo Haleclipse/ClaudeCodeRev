@@ -6140,17 +6140,62 @@ async function run(): Promise<CommanderCommand> {
       '--keep-data',
       "Preserve the plugin's persistent data directory (~/.claude/plugins/data/{id}/)",
     )
+    .option(
+      '--prune',
+      'Also remove auto-installed dependencies that are no longer needed (requires -y in non-interactive contexts)',
+    )
+    .option(
+      '-y, --yes',
+      'Skip the --prune confirmation prompt (required when stdin is not a TTY)',
+    )
     .addOption(coworkOption())
     .action(
       async (
         plugin: string,
-        options: { scope?: string; cowork?: boolean; keepData?: boolean },
+        options: {
+          scope?: string
+          cowork?: boolean
+          keepData?: boolean
+          prune?: boolean
+          yes?: boolean
+        },
       ) => {
         const [{ pluginUninstallHandler }, { createSubcommandRoot }] = await Promise.all([
           import('./cli/handlers/plugins.js'),
           import('./cli/handlers/util.js'),
         ])
         await pluginUninstallHandler(await createSubcommandRoot(), plugin, options)
+      },
+    )
+
+  // Plugin prune command
+  pluginCmd
+    .command('prune')
+    .alias('autoremove')
+    .description('Remove auto-installed dependencies that are no longer needed')
+    .option(
+      '-s, --scope <scope>',
+      'Prune at scope: user, project, or local',
+      'user',
+    )
+    .option('--dry-run', 'List what would be removed without removing')
+    .option(
+      '-y, --yes',
+      'Skip the confirmation prompt (required when stdin is not a TTY)',
+    )
+    .addOption(coworkOption())
+    .action(
+      async (options: {
+        scope?: string
+        cowork?: boolean
+        dryRun?: boolean
+        yes?: boolean
+      }) => {
+        const [{ pluginPruneHandler }, { createSubcommandRoot }] = await Promise.all([
+          import('./cli/handlers/plugins.js'),
+          import('./cli/handlers/util.js'),
+        ])
+        await pluginPruneHandler(await createSubcommandRoot(), options)
       },
     )
 
