@@ -1,11 +1,12 @@
 /**
- * Line under the startup logo that points back to the most recent session:
- * "last here <time> · <title> · /resume to continue". Which parts show depends
- * on the tengu_ember_trail experiment variant.
+ * Line under the startup logo that points back to the last session recorded in
+ * this project's config: "last here <time> · <title> · /resume to continue".
+ * Which parts show depends on the tengu_ember_trail experiment variant.
  */
 
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
+import { getSessionId } from '../../bootstrap/state.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import { Box, Text } from '../../ink.js'
@@ -13,45 +14,47 @@ import {
   getFeatureValue_CACHED_MAY_BE_STALE,
   getGrowthBookConfigOverrides,
   hasGrowthBookEnvOverride,
-  initializeGrowthBook,
   isFeatureFromExperiment,
 } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
-import type { LogOption } from '../../types/logs.js'
 import { envSessionKind } from '../../utils/concurrentSessions.js'
 import {
   type GlobalConfig,
+  getCurrentProjectConfig,
   getGlobalConfig,
   saveGlobalConfig,
 } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
 import { formatRelativeTimeAgo } from '../../utils/format.js'
-import {
-  getRecentActivity,
-  getRecentActivitySync,
-} from '../../utils/logoV2Utils.js'
-import { listTasks, type Task } from '../../utils/tasks.js'
 import { isTeammate } from '../../utils/teammate.js'
 import { truncate } from '../../utils/truncate.js'
-import { getTaskIcon } from '../TaskListV2.js'
 
 const FLAG = 'tengu_ember_trail'
-// "0" shows nothing; "1" and "2" add the fork hint; "2" also lists open tasks;
-// "3" shows the base hint only, without the fork hint or the task list
-const VARIANTS = ['0', '1', '2', '3']
-const MAX_TASKS = 3
+// "0" shows nothing; "1" adds the fork hint; "3" shows the base hint only.
+// "2" counts as "1"
+const VARIANTS = ['0', '1', '3']
 // The hint stops after this many startups
 const MAX_STARTUPS = 30
 
-type Hint = { last: LogOption; variant: string }
+// The last session of this project, recorded in its config
+type LastSession = {
+  sessionId: string
+  modified: Date
+  firstPrompt: string
+  customTitle?: string
+  summary?: string
+}
+
+type Hint = { last: LastSession; variant: string }
 
 function isVariant(value: string): boolean {
   return VARIANTS.includes(value)
 }
 
 function getVariant(): string {
-  const value = getFeatureValue_CACHED_MAY_BE_STALE<unknown>(FLAG, '0')
-  return typeof value === 'string' && isVariant(value) ? value : '0'
+  const value = getFeatureValue_CACHED_MAY_BE_STALE(FLAG, '0')
+  if (value === '2') return '1'
+  return isVariant(value) ? value : '0'
 }
 
 // A plain interactive launch: no arguments, not a background session, a
@@ -75,7 +78,35 @@ function getPreview(): Hint | null {
   return null
 }
 
-function getSessionTitle(log: LogOption): string {
+// Only a value assigned by an experiment counts (or a local override)
+function isExperimentEnabled(): boolean {
+  return (
+    isFeatureFromExperiment(FLAG) ||
+    hasGrowthBookEnvOverride(FLAG) ||
+    FLAG in getGrowthBookConfigOverrides()
+  )
+}
+
+/** The hint to show, if the project config names an earlier session. */
+function computeHint(eligible: boolean, antPreview: boolean): Hint | null {
+  if (!eligible) return null
+  if (!antPreview && !isExperimentEnabled()) return null
+  const config = getCurrentProjectConfig(),
+    sessionId = config.lastHintSessionId,
+    modified = config.lastSessionModified,
+    firstPrompt = config.lastSessionFirstPrompt
+  if (!sessionId || !modified || !firstPrompt || sessionId === getSessionId()) {
+    return null
+  }
+  const assigned = getVariant(),
+    variant = antPreview && assigned === '0' ? '1' : assigned
+  return {
+    last: { sessionId, modified: new Date(modified), firstPrompt },
+    variant,
+  }
+}
+
+function getSessionTitle(log: LastSession): string {
   if (log.customTitle) return log.customTitle
   if (log.summary && log.summary !== 'No prompt') return log.summary
   return log.firstPrompt
@@ -91,82 +122,24 @@ export function WarmResumeHint(): React.ReactNode {
     }
     return { eligible: false, antPreview: false }
   })
-  const [hint, setHint] = useState(preview)
-  const [openTasks, setOpenTasks] = useState<Task[] | null>(null)
+  const [hint] = useState(
+    () => preview ?? computeHint(eligible, antPreview),
+  )
   const { columns } = useTerminalSize()
 
+  const hasLoggedRef = useRef(false)
   useEffect(() => {
-    if (hint?.variant !== '2' || !hint.last.sessionId) return
-    let cancelled = false
-    void listTasks(hint.last.sessionId)
-      .then(tasks => {
-        if (cancelled) return
-        setOpenTasks(
-          tasks
-            .filter(task => task.status !== 'completed')
-            // In progress first, then by numeric id
-            .sort((a, b) =>
-              a.status !== b.status
-                ? a.status === 'in_progress'
-                  ? -1
-                  : 1
-                : Number(a.id) - Number(b.id),
-            )
-            .slice(0, MAX_TASKS),
-        )
-      })
-      .catch(() => {
-        if (!cancelled) setOpenTasks([])
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [hint?.variant, hint?.last.sessionId])
-
-  const hasStartedRef = useRef(false)
-  useEffect(() => {
-    if (!eligible || hasStartedRef.current || preview) return
-    let cancelled = false
-    const showHint = async () => {
-      await initializeGrowthBook().catch(() => null)
-      if (cancelled || hasStartedRef.current) return
-      // Only a value assigned by an experiment counts (or a local override)
-      if (
-        !(
-          isFeatureFromExperiment(FLAG) ||
-          hasGrowthBookEnvOverride(FLAG) ||
-          FLAG in getGrowthBookConfigOverrides()
-        ) &&
-        !antPreview
-      ) {
-        return
-      }
-      const isResumable = (log: LogOption) =>
-        log.sessionKind === undefined && !log.isTeammate
-      const last =
-        getRecentActivitySync().find(isResumable) ??
-        (await getRecentActivity()).find(isResumable)
-      if (cancelled || hasStartedRef.current || !last) return
-      hasStartedRef.current = true
-      const assigned = getVariant()
-      const variant = antPreview && assigned === '0' ? '1' : assigned
-      setHint({ last, variant })
-      if (antPreview) return
-      logEvent('tengu_warm_resume_hint_eligible', {
-        with_fork_session: variant === '1' || variant === '2',
-        with_todos: variant === '2',
-      })
-      saveGlobalConfig(current =>
-        current.warmResumeHintShown
-          ? current
-          : { ...current, warmResumeHintShown: true },
-      )
-    }
-    void showHint()
-    return () => {
-      cancelled = true
-    }
-  }, [eligible, antPreview])
+    if (!hint || preview || antPreview || hasLoggedRef.current) return
+    hasLoggedRef.current = true
+    logEvent('tengu_warm_resume_hint_eligible', {
+      with_fork_session: hint.variant === '1',
+    })
+    saveGlobalConfig(current =>
+      current.warmResumeHintShown
+        ? current
+        : { ...current, warmResumeHintShown: true },
+    )
+  }, [hint, preview, antPreview])
 
   if (!hint || hint.variant === '0') return null
 
@@ -181,8 +154,7 @@ export function WarmResumeHint(): React.ReactNode {
     (withForkHint
       ? stringWidth(' · claude --resume --fork-session to branch')
       : 0)
-  const offersFork = variant === '1' || variant === '2'
-  const showForkHint = offersFork && titleRoom(true) >= 50
+  const showForkHint = variant === '1' && titleRoom(true) >= 50
   const titleWidth = Math.min(titleRoom(showForkHint), 50)
   const title =
     titleWidth >= 12 ? truncate(getSessionTitle(last), titleWidth) : null
@@ -200,19 +172,6 @@ export function WarmResumeHint(): React.ReactNode {
           </>
         )}
       </Text>
-      {variant === '2' && openTasks && openTasks.length > 0 && (
-        <Box flexDirection="column" paddingLeft={2}>
-          {openTasks.map(task => {
-            const { icon, color } = getTaskIcon(task.status)
-            return (
-              <Text key={task.id} dimColor>
-                <Text color={color}>{icon}</Text>{' '}
-                {truncate(task.subject, Math.max(Math.min(columns - 8, 50), 12))}
-              </Text>
-            )
-          })}
-        </Box>
-      )}
     </Box>
   )
 }
