@@ -223,6 +223,30 @@ const SECRET_RULES: SecretRule[] = [
   },
 ]
 
+// Keyword-context patterns, too loose to block an upload on: redactSecrets
+// applies them on top of SECRET_RULES, the scan doesn't
+const LOOSE_SECRET_RULES: SecretRule[] = [
+  {
+    id: 'loose-sk-ant',
+    source: '(sk-ant-[A-Za-z0-9_-]{20,})',
+  },
+  {
+    id: 'loose-bearer',
+    source: '\\bBearer\\s+([A-Za-z0-9._~+/=-]{20,})',
+    flags: 'i',
+  },
+  {
+    id: 'loose-env-assign',
+    source:
+      '(?<=\\b[A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*=)(\\S+)',
+  },
+  {
+    id: 'loose-jwt',
+    source:
+      '\\b(eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})',
+  },
+]
+
 // Lazily compiled pattern cache — compile once on first scan.
 let compiledRules: Array<{ id: string; re: RegExp }> | null = null
 
@@ -310,7 +334,7 @@ export function getSecretLabel(ruleId: string): string {
 let redactRules: RegExp[] | null = null
 
 export function redactSecrets(content: string): string {
-  redactRules ??= SECRET_RULES.map(
+  redactRules ??= [...SECRET_RULES, ...LOOSE_SECRET_RULES].map(
     r => new RegExp(r.source, (r.flags ?? '').replace('g', '') + 'g'),
   )
   for (const re of redactRules) {

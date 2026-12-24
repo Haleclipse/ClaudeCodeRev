@@ -1,4 +1,4 @@
-import { appendFile, mkdir, symlink, unlink } from 'fs/promises'
+import { appendFile, mkdir, rename, stat, symlink, unlink } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { dirname, join } from 'path'
 import { getSessionId } from 'src/bootstrap/state.js'
@@ -11,8 +11,9 @@ import {
   shouldShowDebugMessage,
 } from './debugFilter.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
-import { isEISDIR } from './errors.js'
+import { isEISDIR, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
+import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { writeToStderr } from './process.js'
 import { jsonStringify } from './slowOperations.js'
 
@@ -140,9 +141,53 @@ export function getHasFormattedOutput(): boolean {
   return hasFormattedOutput
 }
 
+// Past this size the log moves to a single backup file and starts over
+const MAX_LOG_BYTES = 10 * 1024 * 1024
+
 let debugWriter: BufferedWriter | null = null
 let pendingWrite: Promise<void> = Promise.resolve()
+// Size of the current log file, -1 until the first write measures it
+let loggedBytes = -1
+let rotating = false
 let debugLogFallbackPath: string | null = null
+
+/**
+ * Accounts for `bytes` just written to `path` and, once the file is larger
+ * than `maxBytes`, renames it to `<name>.1.txt` (`<path>.1` without the .txt
+ * extension). One rotation runs at a time.
+ */
+async function rotateIfOversized(
+  path: string,
+  bytes: number,
+  maxBytes = MAX_LOG_BYTES,
+): Promise<void> {
+  if (loggedBytes < 0) {
+    loggedBytes = await stat(path)
+      .then(s => s.size)
+      .catch(() => 0)
+  } else {
+    loggedBytes += bytes
+  }
+  if (loggedBytes <= maxBytes || rotating) return
+  rotating = true
+  try {
+    const backup = path.endsWith('.txt')
+      ? `${path.slice(0, -4)}.1.txt`
+      : `${path}.1`
+    try {
+      await rename(path, backup)
+    } catch (e) {
+      if (!isENOENT(e)) {
+        // Replace an older backup; failing that, drop the log
+        await unlink(backup).catch(() => {})
+        await rename(path, backup).catch(() => unlink(path).catch(() => {}))
+      }
+    }
+    loggedBytes = 0
+  } finally {
+    rotating = false
+  }
+}
 
 function fallbackDebugLogInDir(dir: string): string {
   debugLogFallbackPath = join(dir, `${getSessionId()}.txt`)
@@ -160,12 +205,15 @@ async function appendAsync(
   if (needMkdir) {
     await mkdir(dir, { recursive: true }).catch(() => {})
   }
+  let written = path
   try {
     await appendFile(path, content)
   } catch (err) {
     if (!isEISDIR(err)) throw err
-    await appendFile(fallbackDebugLogInDir(path), content)
+    written = fallbackDebugLogInDir(path)
+    await appendFile(written, content)
   }
+  await rotateIfOversized(written, Buffer.byteLength(content)).catch(noop)
   void updateLatestDebugLogSymlink()
 }
 
@@ -191,15 +239,17 @@ function getDebugWriter(): BufferedWriter {
               // Directory already exists
             }
           }
+          let written = path
           try {
             getFsImplementation().appendFileSync(path, content)
           } catch (err) {
             if (!isEISDIR(err)) throw err
-            getFsImplementation().appendFileSync(
-              fallbackDebugLogInDir(path),
-              content,
-            )
+            written = fallbackDebugLogInDir(path)
+            getFsImplementation().appendFileSync(written, content)
           }
+          void rotateIfOversized(written, Buffer.byteLength(content)).catch(
+            noop,
+          )
           void updateLatestDebugLogSymlink()
           return
         }
@@ -245,7 +295,7 @@ export function logForDebugging(
     message = jsonStringify(message)
   }
   const timestamp = new Date().toISOString()
-  const output = `${timestamp} [${level.toUpperCase()}] ${message.trim()}\n`
+  const output = `${timestamp} [${level.toUpperCase()}] ${redactSecrets(message.trim())}\n`
   if (isDebugToStdErr()) {
     writeToStderr(output)
     return
