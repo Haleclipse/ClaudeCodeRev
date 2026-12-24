@@ -1,6 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   type Command,
   type CommandBase,
@@ -9,9 +9,13 @@ import {
   type PromptCommand,
 } from '../../commands.js'
 import { useModalOrTerminalSize } from '../../context/modalContext.js'
+import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
+import { useSearchInput } from '../../hooks/useSearchInput.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
+import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
+import type { PasteEvent } from '../../ink/events/paste-event.js'
 import { clamp } from '../../ink/layout/geometry.js'
-import { Box, Text } from '../../ink.js'
+import { Box, Text, useTerminalFocus } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import { estimateSkillFrontmatterTokens } from '../../skills/loadSkillsDir.js'
@@ -25,6 +29,7 @@ import {
   ScrollableList,
   useIsListItemFocused,
 } from '../design-system/ScrollableList.js'
+import { SearchBox } from '../SearchBox.js'
 
 // Skills are always PromptCommands with CommandBase properties
 type SkillCommand = CommandBase & PromptCommand
@@ -184,16 +189,44 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
   })
   const [focusedSkill, setFocusedSkill] = useState(skills[0])
 
+  // Type-to-filter: while searching, keys go to the search box and the list is
+  // disabled. The ref lets the event handlers see the mode as soon as it
+  // changes.
+  const isTerminalFocused = useTerminalFocus()
+  const [isSearching, setIsSearching] = useState(false)
+  const isSearchingRef = useRef(isSearching)
+  const { query, setQuery, cursorOffset, handleKeyDown, handlePaste } =
+    useSearchInput({
+      isActive: isSearching,
+      onExit: () => {
+        isSearchingRef.current = false
+        setIsSearching(false)
+      },
+      passthroughCtrlKeys: ['c', 'd'],
+    })
+  useExitOnCtrlCDWithKeybindings()
+  // Lowercase substring match on name, description or source label
+  const filteredSkills = useMemo(() => {
+    if (!query) return skills
+    const needle = query.toLowerCase()
+    return skills.filter(
+      skill =>
+        skill.name.toLowerCase().includes(needle) ||
+        (skill.description ?? '').toLowerCase().includes(needle) ||
+        getSourceLabel(skill.source).toLowerCase().includes(needle),
+    )
+  }, [skills, query])
+
   const { rows } = useModalOrTerminalSize(useTerminalSize())
-  const visibleCount = clamp(rows - 10, 4, skills.length)
+  const visibleCount = clamp(rows - 13, 4, filteredSkills.length)
 
   // Toggling and saving overrides are not visible: space does nothing. Enter
-  // puts the focused skill in the prompt.
+  // puts the focused skill in the prompt while it is still listed.
   const handleToggle = () => {
     return
   }
   const handleDone = () => {
-    if (focusedSkill) {
+    if (focusedSkill && filteredSkills.includes(focusedSkill)) {
       const nextInput =
         focusedSkill.userInvocable !== false
           ? `/${focusedSkill.name} `
@@ -215,10 +248,62 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
       'select:accept': handleToggle,
       'settings:close': handleDone,
       'settings:sortByTokens': () => setSortByTokens(sort => !sort),
+    },
+    { context: 'Settings', isActive: !isSearching && filteredSkills.length > 0 },
+  )
+  useKeybindings(
+    {
       'confirm:no': () =>
         onExit('Skills dialog dismissed', { display: 'system' }),
     },
-    { context: 'Settings', isActive: skills.length > 0 },
+    { context: 'Settings', isActive: !isSearching },
+  )
+
+  // Outside search mode, typing a printable character (a leading "/" is
+  // dropped) or backspace over a query starts searching
+  const onKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (isSearchingRef.current) {
+        handleKeyDown(e)
+        return
+      }
+      if (e.ctrl || e.meta) return
+      if (e.name === 'backspace') {
+        if (query) {
+          e.preventDefault()
+          isSearchingRef.current = true
+          setIsSearching(true)
+          setQuery(query.slice(0, -1))
+        }
+        return
+      }
+      if (e.name.length > 1 && e.name !== 'number') return
+      if (e.key.length >= 1 && e.key !== ' ') {
+        e.preventDefault()
+        isSearchingRef.current = true
+        setIsSearching(true)
+        const text = e.key.startsWith('/') ? e.key.slice(1) : e.key
+        setQuery(query + text)
+      }
+    },
+    [handleKeyDown, setQuery, query],
+  )
+  // Outside search mode, a paste starts searching with its first line
+  const onPaste = useCallback(
+    (e: PasteEvent) => {
+      if (isSearchingRef.current) {
+        handlePaste(e)
+        return
+      }
+      const firstLine = e.text.split(/\r\n|\r|\n/, 2)[0] ?? ''
+      if (firstLine.length === 0) return
+      e.preventDefault()
+      isSearchingRef.current = true
+      setIsSearching(true)
+      const text = firstLine.startsWith('/') ? firstLine.slice(1) : firstLine
+      setQuery(query + text)
+    },
+    [handlePaste, setQuery, query],
   )
 
   if (skills.length === 0) {
@@ -235,39 +320,71 @@ export function SkillsMenu({ onExit, commands }: Props): React.ReactNode {
     )
   }
 
+  const countText = query
+    ? `${filteredSkills.length}/${skills.length} ${plural(skills.length, 'skill')}`
+    : `${skills.length} ${plural(skills.length, 'skill')}`
+  const hintText = isSearching
+    ? 'type to filter · ↓/enter to select · esc to clear'
+    : filteredSkills.length === 0
+      ? `/ to search, ${cancelKey} to cancel`
+      : `${doneKey} to use, / to search, ${sortKey} to sort, ${cancelKey} to close`
+
   return (
     <Dialog
       title="Skills"
-      subtitle={`${skills.length} ${plural(skills.length, 'skill')}${sortByTokens ? ' · sorted by tokens' : ''} · ${doneKey} to use, ${sortKey} to sort, ${cancelKey} to close`}
+      subtitle={`${countText}${sortByTokens ? ' · sorted by tokens' : ''} · ${hintText}`}
       onCancel={() => onExit('Skills dialog dismissed', { display: 'system' })}
+      isCancelActive={false}
       hideInputGuide
     >
-      <ScrollableList
-        key={sortByTokens ? 'tok' : 'name'}
-        visibleCount={visibleCount}
-        wrap
-        overflowHint="count"
-        onFocus={i => setFocusedSkill(skills[i])}
+      <Box
+        flexDirection="column"
+        tabIndex={0}
+        autoFocus
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
       >
-        {skills.map(skill => (
-          <ScrollableList.Item key={`${skill.name}-${skill.source}`}>
-            <SkillRow
-              skill={skill}
-              lock={lockedOverrides.get(skill)}
-              state={
-                lockedOverrides.get(skill)?.value ??
-                draftStates[skill.name] ??
-                'on'
-              }
-            />
-          </ScrollableList.Item>
-        ))}
-      </ScrollableList>
-      {skills.some(skill => skill.source === 'plugin') && (
-        <Box marginTop={1}>
-          <Text dimColor>Plugin skills are managed via /plugin</Text>
-        </Box>
-      )}
+        <SearchBox
+          query={query}
+          isFocused={isSearching}
+          isTerminalFocused={isTerminalFocused}
+          cursorOffset={cursorOffset}
+          placeholder="Search skills…"
+        />
+        {filteredSkills.length === 0 ? (
+          <Box marginTop={1}>
+            <EmptyState>{`No skills match "${query}"`}</EmptyState>
+          </Box>
+        ) : (
+          <ScrollableList
+            key={sortByTokens ? 'tok' : 'name'}
+            visibleCount={visibleCount}
+            isDisabled={isSearching}
+            wrap
+            overflowHint="count"
+            onFocus={i => setFocusedSkill(filteredSkills[i])}
+          >
+            {filteredSkills.map(skill => (
+              <ScrollableList.Item key={`${skill.name}-${skill.source}`}>
+                <SkillRow
+                  skill={skill}
+                  lock={lockedOverrides.get(skill)}
+                  state={
+                    lockedOverrides.get(skill)?.value ??
+                    draftStates[skill.name] ??
+                    'on'
+                  }
+                />
+              </ScrollableList.Item>
+            ))}
+          </ScrollableList>
+        )}
+        {skills.some(skill => skill.source === 'plugin') && (
+          <Box marginTop={1}>
+            <Text dimColor>Plugin skills are managed via /plugin</Text>
+          </Box>
+        )}
+      </Box>
     </Dialog>
   )
 }
