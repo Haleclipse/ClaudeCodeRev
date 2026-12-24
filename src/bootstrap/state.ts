@@ -81,6 +81,7 @@ type State = {
   modelStrings: ModelStrings | null
   isInteractive: boolean
   hasStreamingInput: boolean
+  fridayFundayDisabledForSession: boolean
   kairosActive: boolean
   // When true, ensureToolResultPairing throws on mismatch instead of
   // repairing with synthetic placeholders. HFI opts in at startup so
@@ -327,6 +328,7 @@ function getInitialState(): State {
     modelStrings: null,
     isInteractive: false,
     hasStreamingInput: false,
+    fridayFundayDisabledForSession: false,
     kairosActive: false,
     strictToolResultPairing: false,
     memoryToggledOff: false,
@@ -1103,6 +1105,14 @@ export function getIsInteractive(): boolean {
 
 export function setIsInteractive(value: boolean): void {
   STATE.isInteractive = value
+}
+
+export function getFridayFundayDisabledForSession(): boolean {
+  return STATE.fridayFundayDisabledForSession
+}
+
+export function setFridayFundayDisabledForSession(): void {
+  STATE.fridayFundayDisabledForSession = true
 }
 
 export function getHasStreamingInput(): boolean {
