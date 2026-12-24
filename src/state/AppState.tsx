@@ -3,7 +3,7 @@ import React, { useContext, useEffect, useEffectEvent, useState } from 'react'
 import { setMcpClientsAccessor } from '../bootstrap/state.js'
 import { MailboxProvider } from '../context/mailbox.js'
 import { useSettingsChange } from '../hooks/useSettingsChange.js'
-import { stopRunningTasksOnExit } from '../tasks/LocalShellTask/guards.js'
+import { stopRunningTasksOnExit } from '../tasks/stopRunningTasksOnExit.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
 import {
