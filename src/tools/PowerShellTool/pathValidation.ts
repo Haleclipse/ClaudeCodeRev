@@ -13,6 +13,7 @@ import type { PermissionRule } from '../../types/permissions.js'
 import { getCwd } from '../../utils/cwd.js'
 import {
   getFsImplementation,
+  getPathsForPermissionCheck,
   safeResolvePath,
 } from '../../utils/fsOperations.js'
 import { containsPathTraversal, getDirectoryForPath } from '../../utils/path.js'
@@ -874,18 +875,24 @@ function isPathAllowed(
   precomputedPathsToCheck?: readonly string[],
 ): PathCheckResult {
   const permissionType = operationType === 'read' ? 'read' : 'edit'
+  // The given path and, unless the caller passed the canonical form, its
+  // symlink hops and target
+  const pathsToCheck =
+    precomputedPathsToCheck ?? getPathsForPermissionCheck(resolvedPath)
 
   // 1. Check deny rules first
-  const denyRule = matchingRuleForInput(
-    resolvedPath,
-    context,
-    permissionType,
-    'deny',
-  )
-  if (denyRule !== null) {
-    return {
-      allowed: false,
-      decisionReason: { type: 'rule', rule: denyRule },
+  for (const pathToCheck of pathsToCheck) {
+    const denyRule = matchingRuleForInput(
+      pathToCheck,
+      context,
+      permissionType,
+      'deny',
+    )
+    if (denyRule !== null) {
+      return {
+        allowed: false,
+        decisionReason: { type: 'rule', rule: denyRule },
+      }
     }
   }
 
@@ -894,7 +901,17 @@ function isPathAllowed(
   // and internal editable paths live under ~/.claude/ — matching the ordering in
   // checkWritePermissionForTool (filesystem.ts step 1.5)
   if (operationType !== 'read') {
-    const internalEditResult = checkEditableInternalPath(resolvedPath, {})
+    const internalEditResult = checkEditableInternalPath(
+      resolvedPath,
+      {},
+      pathsToCheck,
+    )
+    if (internalEditResult.behavior === 'deny') {
+      return {
+        allowed: false,
+        decisionReason: internalEditResult.decisionReason,
+      }
+    }
     if (internalEditResult.behavior === 'allow') {
       return {
         allowed: true,
@@ -907,7 +924,7 @@ function isPathAllowed(
   if (operationType !== 'read') {
     const safetyCheck = checkPathSafetyForAutoEdit(
       resolvedPath,
-      precomputedPathsToCheck,
+      pathsToCheck,
       undefined,
       context.isRemoteMode,
     )
@@ -927,7 +944,7 @@ function isPathAllowed(
   const isInWorkingDir = pathInAllowedWorkingPath(
     resolvedPath,
     context,
-    precomputedPathsToCheck,
+    pathsToCheck,
   )
   if (isInWorkingDir) {
     if (operationType === 'read' || context.mode === 'acceptEdits') {
@@ -937,7 +954,17 @@ function isPathAllowed(
 
   // 3.5. For read operations, check internal readable paths
   if (operationType === 'read') {
-    const internalReadResult = checkReadableInternalPath(resolvedPath, {})
+    const internalReadResult = checkReadableInternalPath(
+      resolvedPath,
+      {},
+      pathsToCheck,
+    )
+    if (internalReadResult.behavior === 'deny') {
+      return {
+        allowed: false,
+        decisionReason: internalReadResult.decisionReason,
+      }
+    }
     if (internalReadResult.behavior === 'allow') {
       return {
         allowed: true,

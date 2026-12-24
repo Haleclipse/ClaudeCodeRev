@@ -4,7 +4,11 @@ import ignore from 'ignore'
 import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import { join, normalize, posix, sep } from 'path'
-import { hasAutoMemPathOverride, isAutoMemPath } from 'src/memdir/paths.js'
+import {
+  getMemoryBaseDir,
+  hasAutoMemPathOverride,
+  isAutoMemPath,
+} from 'src/memdir/paths.js'
 import { isAgentMemoryPath } from 'src/tools/AgentTool/agentMemory.js'
 import {
   CLAUDE_FOLDER_PERMISSION_PATTERN,
@@ -16,6 +20,7 @@ import type { z } from 'zod/v4'
 import {
   getMemoryToggledOff,
   getOriginalCwd,
+  getProjectRoot,
   getSessionId,
 } from '../../bootstrap/state.js'
 import { checkStatsigFeatureGate_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
@@ -628,8 +633,13 @@ function hasSuspiciousWindowsPathPattern(path: string): boolean {
   // Check for trailing dots and spaces that Windows strips during path resolution
   // Examples: .git., .claude , .bashrc..., settings.json.
   // This can bypass string matching if ".git" is blocked but ".git." is used
-  if (/[.\s]+$/.test(path)) {
-    return true
+  // Every path component is checked, not only the last one
+  const segments = path.split(/[/\\]/)
+  for (const segment of segments) {
+    if (segment === '' || segment === '.' || segment === '..') continue
+    if (/[.\s]+$/.test(segment)) {
+      return true
+    }
   }
 
   // Check for DOS device names that Windows treats as special devices
@@ -1307,7 +1317,11 @@ export function checkReadPermissionForTool(
 
   // 7. Allow reads from internal harness paths (session-memory, plans, tool-results)
   const absolutePath = expandPath(path)
-  const internalReadResult = checkReadableInternalPath(absolutePath, input)
+  const internalReadResult = checkReadableInternalPath(
+    absolutePath,
+    input,
+    pathsToCheck,
+  )
   if (internalReadResult.behavior !== 'passthrough') {
     return internalReadResult
   }
@@ -1479,9 +1493,12 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
 
   // 2.5. Allow writes to internal editable paths (plan files, scratchpad)
   // This MUST come before isDangerousFilePathToAutoEdit check since .claude is a dangerous directory
+  // Every resolved path has to be internal, so that a symlink inside an
+  // internal directory cannot point outside it
   const internalEditResult = checkEditableInternalPath(
     absolutePathForEdit,
     input,
+    pathsToCheck,
   )
   if (internalEditResult.behavior !== 'passthrough') {
     return internalEditResult
@@ -1653,13 +1670,74 @@ export function generateSuggestions(
 }
 
 /**
+ * Map a symlink-resolved path back under the root it was reached through: a
+ * path below a resolved form of one of the known roots is rewritten to that
+ * root, otherwise the system path aliases apply.
+ */
+function toUnresolvedPath(path: string): string {
+  for (const root of [
+    getCwd(),
+    getOriginalCwd(),
+    getProjectRoot(),
+    getClaudeConfigHomeDir(),
+    getMemoryBaseDir(),
+    homedir(),
+  ]) {
+    for (const resolved of getResolvedWorkingDirPaths(root)) {
+      if (resolved === root) continue
+      if (path === resolved || path.startsWith(resolved + sep)) {
+        return root + path.slice(resolved.length)
+      }
+    }
+  }
+  return toSystemPathAlias(path)
+}
+
+/**
+ * Run an internal-path check over every path a permission check sees. Allowed
+ * only if all of them are; the first one that is not decides: a deny is
+ * returned, anything else passes through (the paths after it are not checked).
+ */
+function checkInternalPathForAll(
+  paths: readonly string[],
+  check: (path: string, input: { [key: string]: unknown }) => PermissionResult,
+  input: { [key: string]: unknown },
+): PermissionResult {
+  let firstAllow: PermissionResult | undefined
+  for (const path of paths) {
+    let result = check(path, input)
+    if (result.behavior === 'passthrough') {
+      const unresolved = toUnresolvedPath(path)
+      if (unresolved !== path) result = check(unresolved, input)
+    }
+    if (result.behavior === 'deny') return result
+    if (result.behavior !== 'allow') {
+      return { behavior: 'passthrough', message: '' }
+    }
+    firstAllow ??= result
+  }
+  return firstAllow ?? { behavior: 'passthrough', message: '' }
+}
+
+/**
  * Check if a path is an internal path that can be edited without permission.
  * Returns a PermissionResult - either 'allow' if matched, or 'passthrough' to continue checking.
+ *
+ * @param precomputedPathsToCheck - When non-empty, every one of these paths
+ *   is checked instead of absolutePath
  */
 export function checkEditableInternalPath(
   absolutePath: string,
   input: { [key: string]: unknown },
+  precomputedPathsToCheck?: readonly string[],
 ): PermissionResult {
+  if (precomputedPathsToCheck && precomputedPathsToCheck.length > 0) {
+    return checkInternalPathForAll(
+      precomputedPathsToCheck,
+      checkEditableInternalPath,
+      input,
+    )
+  }
   // SECURITY: Normalize path to prevent traversal bypasses via .. segments
   // This is defense-in-depth; individual helper functions also normalize
   const normalizedPath = normalize(absolutePath)
@@ -1814,11 +1892,22 @@ export function checkEditableInternalPath(
 /**
  * Check if a path is an internal path that can be read without permission.
  * Returns a PermissionResult - either 'allow' if matched, or 'passthrough' to continue checking.
+ *
+ * @param precomputedPathsToCheck - When non-empty, every one of these paths
+ *   is checked instead of absolutePath
  */
 export function checkReadableInternalPath(
   absolutePath: string,
   input: { [key: string]: unknown },
+  precomputedPathsToCheck?: readonly string[],
 ): PermissionResult {
+  if (precomputedPathsToCheck && precomputedPathsToCheck.length > 0) {
+    return checkInternalPathForAll(
+      precomputedPathsToCheck,
+      checkReadableInternalPath,
+      input,
+    )
+  }
   // SECURITY: Normalize path to prevent traversal bypasses via .. segments
   // This is defense-in-depth; individual helper functions also normalize
   const normalizedPath = normalize(absolutePath)

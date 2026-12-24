@@ -87,6 +87,7 @@ import {
   ShellError,
   TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from '../../utils/errors.js'
+import { getPathsForPermissionCheck } from '../../utils/fsOperations.js'
 import { executePermissionDeniedHooks } from '../../utils/hooks.js'
 import { logError } from '../../utils/log.js'
 import {
@@ -1404,10 +1405,12 @@ async function checkPermissionsAndCallTool(
       'file_path' in processedInput &&
       typeof processedInput.file_path === 'string'
     ) {
+      const filePath = expandPath(processedInput.file_path)
       isInternalWrite =
         checkEditableInternalPath(
-          expandPath(processedInput.file_path),
+          filePath,
           processedInput,
+          getPathsForPermissionCheck(filePath),
         ).behavior === 'allow'
     }
     if (!isReadOnly && !isInternalWrite) {

@@ -136,7 +136,9 @@ const getResolvedSandboxConfigPath = memoize(getPathsForPermissionCheck)
  *   is trivially `[resolvedPath]` and passing it here skips 5 redundant
  *   syscalls per inner check. Do NOT pass this for non-canonical paths
  *   (nonexistent files, UNC paths, etc.) — parent-directory symlink
- *   resolution is still required for those.
+ *   resolution is still required for those. Omitted, it is computed here.
+ *   Deny rules, internal paths, the safety checks and the working directory
+ *   check cover every path of the set.
  */
 export function isPathAllowed(
   resolvedPath: string,
@@ -146,18 +148,22 @@ export function isPathAllowed(
 ): PathCheckResult {
   // Determine which permission type to check based on operation
   const permissionType = operationType === 'read' ? 'read' : 'edit'
+  const pathsToCheck =
+    precomputedPathsToCheck ?? getPathsForPermissionCheck(resolvedPath)
 
   // 1. Check deny rules first (they take precedence)
-  const denyRule = matchingRuleForInput(
-    resolvedPath,
-    context,
-    permissionType,
-    'deny',
-  )
-  if (denyRule !== null) {
-    return {
-      allowed: false,
-      decisionReason: { type: 'rule', rule: denyRule },
+  for (const pathToCheck of pathsToCheck) {
+    const denyRule = matchingRuleForInput(
+      pathToCheck,
+      context,
+      permissionType,
+      'deny',
+    )
+    if (denyRule !== null) {
+      return {
+        allowed: false,
+        decisionReason: { type: 'rule', rule: denyRule },
+      }
     }
   }
 
@@ -166,7 +172,17 @@ export function isPathAllowed(
   // and internal editable paths live under ~/.claude/ — matching the ordering in
   // checkWritePermissionForTool (filesystem.ts step 1.5)
   if (operationType !== 'read') {
-    const internalEditResult = checkEditableInternalPath(resolvedPath, {})
+    const internalEditResult = checkEditableInternalPath(
+      resolvedPath,
+      {},
+      pathsToCheck,
+    )
+    if (internalEditResult.behavior === 'deny') {
+      return {
+        allowed: false,
+        decisionReason: internalEditResult.decisionReason,
+      }
+    }
     if (internalEditResult.behavior === 'allow') {
       return {
         allowed: true,
@@ -181,7 +197,7 @@ export function isPathAllowed(
   if (operationType !== 'read') {
     const safetyCheck = checkPathSafetyForAutoEdit(
       resolvedPath,
-      precomputedPathsToCheck,
+      pathsToCheck,
       undefined,
       context.isRemoteMode,
     )
@@ -203,7 +219,7 @@ export function isPathAllowed(
   const isInWorkingDir = pathInAllowedWorkingPath(
     resolvedPath,
     context,
-    precomputedPathsToCheck,
+    pathsToCheck,
   )
   if (isInWorkingDir) {
     if (operationType === 'read' || context.mode === 'acceptEdits') {
@@ -215,7 +231,17 @@ export function isPathAllowed(
   // 3.5. For read operations, check internal readable paths (project temp dir, session memory, etc.)
   // This allows reading agent output files without explicit permission
   if (operationType === 'read') {
-    const internalReadResult = checkReadableInternalPath(resolvedPath, {})
+    const internalReadResult = checkReadableInternalPath(
+      resolvedPath,
+      {},
+      pathsToCheck,
+    )
+    if (internalReadResult.behavior === 'deny') {
+      return {
+        allowed: false,
+        decisionReason: internalReadResult.decisionReason,
+      }
+    }
     if (internalReadResult.behavior === 'allow') {
       return {
         allowed: true,
@@ -441,11 +467,12 @@ export function validatePath(
     }
   }
 
-  // SECURITY: Reject paths containing ANY shell expansion syntax ($ or % characters,
-  // or paths starting with = which triggers Zsh equals expansion)
+  // SECURITY: Reject paths containing ANY shell expansion syntax ($, % or backtick
+  // characters, or paths starting with = which triggers Zsh equals expansion)
   // - $VAR (Unix/Linux environment variables like $HOME, $PWD)
   // - ${VAR} (brace expansion)
   // - $(cmd) (command substitution)
+  // - `cmd` (command substitution)
   // - %VAR% (Windows environment variables like %TEMP%, %USERPROFILE%; only
   //   expanded on Windows, so only checked there)
   // - Nested combinations like $(echo $HOME)
@@ -455,6 +482,7 @@ export function validatePath(
   if (
     cleanPath.includes('$') ||
     (getPlatform() === 'windows' && cleanPath.includes('%')) ||
+    cleanPath.includes('`') ||
     cleanPath.startsWith('=')
   ) {
     return {
