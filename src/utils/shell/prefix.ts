@@ -9,7 +9,6 @@
 
 import chalk from 'chalk'
 import type { QuerySource } from '../../constants/querySource.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -212,27 +211,15 @@ async function getCommandPrefixImpl(
       isNonInteractiveSession,
     )
 
-    const useSystemPromptPolicySpec = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_cork_m4q',
-      false,
-    )
-
+    // The policy spec sits in the system prompt, where it is cached
     const response = await queryHaiku({
-      systemPrompt: asSystemPrompt(
-        useSystemPromptPolicySpec
-          ? [
-              `Your task is to process ${toolName} commands that an AI coding agent wants to run.\n\n${policySpec}`,
-            ]
-          : [
-              `Your task is to process ${toolName} commands that an AI coding agent wants to run.\n\nThis policy spec defines how to determine the prefix of a ${toolName} command:`,
-            ],
-      ),
-      userPrompt: useSystemPromptPolicySpec
-        ? `Command: ${command}`
-        : `${policySpec}\n\nCommand: ${command}`,
+      systemPrompt: asSystemPrompt([
+        `Your task is to process ${toolName} commands that an AI coding agent wants to run.\n\n${policySpec}`,
+      ]),
+      userPrompt: `Command: ${command}`,
       signal: abortSignal,
       options: {
-        enablePromptCaching: useSystemPromptPolicySpec,
+        enablePromptCaching: true,
         querySource,
         agents: [],
         isNonInteractiveSession,
