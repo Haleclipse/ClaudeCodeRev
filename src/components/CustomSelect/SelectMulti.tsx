@@ -88,13 +88,13 @@ export function SelectMulti<T>({
   onRemoveImage,
 }: SelectMultiProps<T>): React.ReactNode {
   const hasDescriptions = options.some(option => option.description)
-  const viewportOptionCount = useViewportOptionCount(
-    visibleOptionCount,
-    hasDescriptions ? 'compact-vertical' : 'compact',
-  )
   const state = useMultiSelectState<T>({
     isDisabled,
-    visibleOptionCount: viewportOptionCount,
+    // Capped to what fits; options with a description take two rows
+    visibleOptionCount: useViewportOptionCount(
+      visibleOptionCount,
+      hasDescriptions ? 'compact-vertical' : 'compact',
+    ),
     options,
     defaultValue,
     onChange,
