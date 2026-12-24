@@ -1,9 +1,10 @@
-import React from 'react'
+import React, { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { ModalContext } from '../../context/modalContext.js'
 import {
   type ExitState,
   useExitOnCtrlCDWithKeybindings,
 } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
-import { Box, Text } from '../../ink.js'
+import { Box, type DOMElement, measureElement, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
 import type { Theme } from '../../utils/theme.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
@@ -60,6 +61,21 @@ export function Dialog({
     isActive: isCancelActive,
   })
 
+  // Inside the modal pane, the rows available to the content exclude the title
+  // block, the gap under it and the input guide
+  const modalContext = useContext(ModalContext)
+  const titleRef = useRef<DOMElement>(null)
+  const [titleHeight, setTitleHeight] = useState(subtitle ? 2 : 1)
+  useLayoutEffect(() => {
+    if (!modalContext || !titleRef.current) return
+    const height = measureElement(titleRef.current).height
+    if (height !== titleHeight) setTitleHeight(height)
+  })
+  const reservedRows = titleHeight + 1 + (hideInputGuide ? 0 : 2)
+  const childModalContext = modalContext
+    ? { ...modalContext, rows: Math.max(0, modalContext.rows - reservedRows) }
+    : null
+
   const guide =
     typeof inputGuide === 'function' ? (
       inputGuide(exitState)
@@ -82,13 +98,13 @@ export function Dialog({
   const content = (
     <>
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column">
+        <Box ref={titleRef} flexDirection="column">
           <Text bold color={color}>
             {title}
           </Text>
           {subtitle && <Text dimColor>{subtitle}</Text>}
         </Box>
-        {children}
+        <ModalContext value={childModalContext}>{children}</ModalContext>
       </Box>
       {!hideInputGuide && (
         <Box marginTop={1}>

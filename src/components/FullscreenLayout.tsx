@@ -4,6 +4,7 @@ import React, {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -22,7 +23,10 @@ import {
 import { InlineViewport } from '../decstbm/InlineViewport.js'
 import { isInlineViewportEnabled } from '../decstbm/isInlineViewportEnabled.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
+import AppContext from '../ink/components/AppContext.js'
 import ScrollBox, { type ScrollBoxHandle } from '../ink/components/ScrollBox.js'
+import type { DOMElement } from '../ink/dom.js'
+import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import instances from '../ink/instances.js'
 import { Box, Text } from '../ink.js'
 import { useShortcutDisplay } from '../keybindings/useShortcutDisplay.js'
@@ -64,8 +68,9 @@ type Props = {
    *  skip their own frame. In the inline viewport it is drawn over the bottom
    *  of the screen; otherwise inline after overlay. */
   modal?: ReactNode
-  /** Ref passed via ModalContext so Tabs (or any scroll-owning descendant)
-   *  can attach it to their own ScrollBox for tall content. */
+  /** Ref to the box that scrolls the modal content: the pane's own, or that
+   *  of a scroll-owning descendant such as Tabs, which gets the ref through
+   *  ModalContext. */
   modalScrollRef?: React.RefObject<ScrollBoxHandle | null>
   /** Ref to the scroll box for keyboard scrolling. RefObject (not Ref) so
    *  pillVisible's useSyncExternalStore can subscribe to scroll changes. */
@@ -321,6 +326,8 @@ export function FullscreenLayout({
   onPillClick,
 }: Props): React.ReactNode {
   const { rows: terminalRows, columns } = useTerminalSize()
+  // Rows for modal content: the pane minus its ▔ divider
+  const modalRows = terminalRows - MODAL_TRANSCRIPT_PEEK - 1
   // A search overlay (history search, quick open, global search) renders in
   // the bottom slot; let it take more than half the screen so a short
   // terminal doesn't cut it off.
@@ -446,20 +453,22 @@ export function FullscreenLayout({
         {modal != null && (
           <ModalContext
             value={{
-              rows: terminalRows - MODAL_TRANSCRIPT_PEEK - 1,
+              rows: modalRows,
               columns: columns - 2 * MODAL_PADDING_X,
               scrollRef: modalScrollRef ?? null,
+              claimScrollBox: null,
             }}
           >
             {/* Bottom-anchored, grows upward to fit content. maxHeight keeps a
                 few rows of transcript peek above the ▔ divider. Short modals
                 (/model) sit small at the bottom with lots of transcript above;
-                tall modals grow as needed, clipped by overflow.
+                tall modals grow as needed and then scroll, see
+                ModalScrollContainer.
                 Previously fixed-height (top+bottom anchored) — any fixed cap
                 either clipped tall content or left short content floating in
                 a mostly-empty pane.
 
-                flexShrink=0 on the inner Box is load-bearing: with Shrink=1,
+                flexShrink=0 on the inner boxes is load-bearing: with Shrink=1,
                 yoga squeezes deep children to h=0 when content > maxHeight,
                 and sibling Texts land on the same row → ghost overlap
                 ("5 serversP servers"). Clipping at the outer Box's maxHeight
@@ -483,14 +492,12 @@ export function FullscreenLayout({
               <Box flexShrink={0}>
                 <Divider color="permission" char="▔" />
               </Box>
-              <Box
-                flexDirection="column"
-                paddingX={MODAL_PADDING_X}
-                flexShrink={0}
-                overflow="hidden"
+              <ModalScrollContainer
+                scrollRef={modalScrollRef}
+                maxRows={modalRows}
               >
                 {modal}
-              </Box>
+              </ModalScrollContainer>
             </Box>
           </ModalContext>
         )}
@@ -529,9 +536,10 @@ export function FullscreenLayout({
             modal != null ? (
               <ModalContext
                 value={{
-                  rows: terminalRows - MODAL_TRANSCRIPT_PEEK - 1,
+                  rows: modalRows,
                   columns: columns - 2 * MODAL_PADDING_X,
                   scrollRef: modalScrollRef ?? null,
+                  claimScrollBox: null,
                 }}
               >
                 <Box flexDirection="column" paddingX={MODAL_PADDING_X}>
@@ -552,6 +560,191 @@ export function FullscreenLayout({
       {overlay}
       {modal}
     </>
+  )
+}
+
+/**
+ * Body of the modal pane. Content taller than `maxRows` scrolls in this
+ * component's ScrollBox, with ↑/↓ markers at the right edge, and `scrollRef`
+ * points at that box so scroll keys and the wheel reach it. A descendant with
+ * a fixed header above its own ScrollBox takes both over through
+ * `claimScrollBox`.
+ */
+function ModalScrollContainer({
+  scrollRef,
+  maxRows,
+  children,
+}: {
+  scrollRef: RefObject<ScrollBoxHandle | null> | undefined
+  maxRows: number
+  children: ReactNode
+}): React.ReactNode {
+  const outerModal = useContext(ModalContext)
+  // Header rows of the descendant that claimed the scroll box, null while the
+  // box is ours. The ref serves the callbacks, the state the render.
+  const claimedRowsRef = useRef<number | null>(null)
+  const [claimedRows, setClaimedRows] = useState<number | null>(null)
+  const claimScrollBox = (headerRows: number | null) => {
+    claimedRowsRef.current = headerRows
+    setClaimedRows(headerRows)
+  }
+  const isClaimed = claimedRows !== null
+  const bodyRows = maxRows - (claimedRows ?? 0)
+
+  const ownScrollRef = useRef<ScrollBoxHandle>(null)
+  useLayoutEffect(() => {
+    if (scrollRef && claimedRowsRef.current === null) {
+      scrollRef.current = ownScrollRef.current
+      return () => {
+        if (scrollRef.current === ownScrollRef.current) scrollRef.current = null
+      }
+    }
+  })
+
+  const [hints, setHints] = useState({
+    overflows: false,
+    above: false,
+    below: false,
+    hintTop: 0,
+    hintBottom: 0,
+  })
+  const measureHints = () => {
+    const box = scrollRef?.current
+    if (!box) return
+    const scrollHeight = box.getFreshScrollHeight()
+    const viewportHeight = box.getViewportHeight() || bodyRows
+    const containerTop = ownScrollRef.current?.getViewportTop() ?? 0
+    const containerHeight = ownScrollRef.current?.getViewportHeight() ?? 0
+    // The markers sit at the edges of the scrolling viewport, which starts
+    // below the header of a claimant
+    const hintTop = Math.max(0, box.getViewportTop() - containerTop)
+    const hintBottom = Math.max(0, containerHeight - hintTop - viewportHeight)
+    const visibleRows =
+      claimedRowsRef.current !== null ? viewportHeight : bodyRows
+    const overflows = scrollHeight > visibleRows
+    const position = box.getScrollTop() + box.getPendingDelta()
+    const worthMarking = scrollHeight - visibleRows > 2
+    const above = worthMarking && position > 0
+    const below = worthMarking && position < scrollHeight - viewportHeight
+    setHints(prev =>
+      prev.overflows === overflows &&
+      prev.above === above &&
+      prev.below === below &&
+      prev.hintTop === hintTop &&
+      prev.hintBottom === hintBottom
+        ? prev
+        : { overflows, above, below, hintTop, hintBottom },
+    )
+  }
+
+  // Keep focus inside the pane so the keys below arrive
+  const containerRef = useRef<DOMElement>(null)
+  const { focusManager } = useContext(AppContext)
+  const takeFocus = () => {
+    const node = containerRef.current
+    if (!node || !focusManager) return
+    for (
+      let el = focusManager.activeElement ?? undefined;
+      el;
+      el = el.parentNode
+    ) {
+      if (el === node) return
+    }
+    focusManager.focus(node)
+  }
+  useEffect(takeFocus, [takeFocus])
+
+  // Scrolling doesn't re-render, so follow it by subscription, and poll for
+  // what has no notification: content height, another box behind scrollRef,
+  // focus moving away
+  useEffect(() => {
+    measureHints()
+    let box = scrollRef?.current ?? null
+    let unsubscribe = box?.subscribe(measureHints)
+    const timer = setInterval(() => {
+      const current = scrollRef?.current ?? null
+      if (current !== box) {
+        unsubscribe?.()
+        box = current
+        unsubscribe = current?.subscribe(measureHints)
+      }
+      measureHints()
+      takeFocus()
+    }, 50)
+    return () => {
+      clearInterval(timer)
+      unsubscribe?.()
+    }
+  }, [measureHints, scrollRef, takeFocus])
+
+  const contextValue = useMemo(
+    () => ({
+      rows: outerModal?.rows ?? maxRows,
+      columns: outerModal?.columns ?? 0,
+      scrollRef: scrollRef ?? null,
+      claimScrollBox,
+    }),
+    [outerModal?.rows, outerModal?.columns, maxRows, scrollRef, claimScrollBox],
+  )
+
+  return (
+    <ModalContext value={contextValue}>
+      <Box
+        ref={containerRef}
+        flexDirection="column"
+        flexShrink={0}
+        onKeyDown={(e: KeyboardEvent) => {
+          if (e.defaultPrevented || e.ctrl || e.meta || e.shift) return
+          const box = scrollRef?.current
+          if (!box) return
+          const scrollHeight = box.getFreshScrollHeight()
+          const viewportHeight = box.getViewportHeight() || bodyRows
+          const pageRows =
+            claimedRowsRef.current !== null ? viewportHeight : bodyRows
+          if (scrollHeight <= pageRows) return
+          if (e.key === 'up' || e.key === 'down') {
+            box.scrollBy(e.key === 'down' ? 1 : -1)
+            e.preventDefault()
+          } else if (e.key === 'pageup' || e.key === 'pagedown') {
+            const step = Math.max(1, pageRows)
+            box.scrollBy(e.key === 'pagedown' ? step : -step)
+            e.preventDefault()
+          } else if (e.key === 'home') {
+            box.scrollTo(0)
+            e.preventDefault()
+          } else if (e.key === 'end') {
+            box.scrollToBottom()
+            e.preventDefault()
+          }
+        }}
+      >
+        <ScrollBox
+          ref={ownScrollRef}
+          flexDirection="column"
+          flexShrink={0}
+          height={!isClaimed && hints.overflows ? bodyRows : undefined}
+          stickyScroll={false}
+        >
+          <Box
+            flexDirection="column"
+            paddingX={MODAL_PADDING_X}
+            flexShrink={0}
+          >
+            {children}
+          </Box>
+        </ScrollBox>
+        {hints.above && (
+          <Box position="absolute" top={hints.hintTop} right={1}>
+            <Text dimColor>{figures.arrowUp}</Text>
+          </Box>
+        )}
+        {hints.below && (
+          <Box position="absolute" bottom={hints.hintBottom} right={1}>
+            <Text dimColor>{figures.arrowDown}</Text>
+          </Box>
+        )}
+      </Box>
+    </ModalContext>
   )
 }
 

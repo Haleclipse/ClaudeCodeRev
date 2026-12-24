@@ -78,6 +78,8 @@ export type ScrollBoxProps = Except<
   /**
    * When true, automatically pins scroll position to the bottom when content
    * grows. Unset manually via scrollTo/scrollBy to break the stickiness.
+   * An explicit false never pins: scrollToBottom only moves to the end, and
+   * a box sitting at the bottom doesn't follow growing content.
    */
   stickyScroll?: boolean
 }
@@ -169,6 +171,15 @@ function ScrollBox({
         const el = domRef.current
         if (!el) return
         el.pendingScrollDelta = undefined
+        if (stickyScroll === false) {
+          el.scrollAnchor = undefined
+          el.scrollTop = Math.max(
+            0,
+            (el.scrollHeight ?? 0) - (el.scrollViewportHeight ?? 0),
+          )
+          scrollMutated(el)
+          return
+        }
         el.stickyScroll = true
         markDirty(el)
         notify()
@@ -220,10 +231,10 @@ function ScrollBox({
       },
     }),
     // notify/scrollMutated are inline (no useCallback) but only close over
-    // refs + imports — stable. Empty deps avoids rebuilding the handle on
-    // every render (which re-registers the ref = churn).
+    // refs + imports — stable. Leaving them out avoids rebuilding the handle
+    // on every render (which re-registers the ref = churn).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
+    [stickyScroll],
   )
 
   // Structure: outer viewport (overflow:scroll, constrained height) >
@@ -252,7 +263,7 @@ function ScrollBox({
         overflowX: 'scroll',
         overflowY: 'scroll',
       }}
-      {...(stickyScroll && { stickyScroll: true })}
+      {...(stickyScroll !== undefined && { stickyScroll })}
     >
       <Box flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
         {children}

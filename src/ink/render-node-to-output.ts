@@ -765,15 +765,16 @@ function renderNodeToOutput(
         }
         // At-bottom follow. Positional: if scrollTop was at (or past) the
         // previous max, pin to the new max. Scroll away → stop following;
-        // scroll back (or scrollToBottom/sticky attr) → resume. The sticky
-        // flag is OR'd in for cold start (scrollTop=0 before first layout)
-        // and scrollToBottom-from-far-away (flag set before scrollTop moves)
+        // scroll back (or scrollToBottom/sticky attr) → resume. A box with
+        // stickyScroll={false} doesn't follow by position. The sticky flag is
+        // OR'd in for cold start (scrollTop=0 before first layout) and
+        // scrollToBottom-from-far-away (flag set before scrollTop moves)
         // — the imperative field takes precedence over the attribute so
         // scrollTo/scrollBy can break stickiness. pendingDelta<0 guard:
         // don't cancel an in-flight scroll-up when content races in.
         const scrollTopBeforeFollow = node.scrollTop ?? 0
-        const sticky =
-          node.stickyScroll ?? Boolean(node.attributes['stickyScroll'])
+        const stickyAttribute = node.attributes['stickyScroll']
+        const sticky = node.stickyScroll ?? Boolean(stickyAttribute)
         const prevMaxScroll = Math.max(0, prevScrollHeight - prevInnerHeight)
         // Positional check only valid when content grew — virtualization can
         // transiently SHRINK scrollHeight (tail unmount + stale heightCache
@@ -781,7 +782,10 @@ function renderNodeToOutput(
         // because the user was at bottom.
         const grew = scrollHeight >= prevScrollHeight
         const atBottom =
-          sticky || (grew && scrollTopBeforeFollow >= prevMaxScroll)
+          sticky ||
+          (stickyAttribute !== false &&
+            grew &&
+            scrollTopBeforeFollow >= prevMaxScroll)
         if (atBottom && (node.pendingScrollDelta ?? 0) >= 0) {
           node.scrollTop = maxScroll
           node.pendingScrollDelta = undefined

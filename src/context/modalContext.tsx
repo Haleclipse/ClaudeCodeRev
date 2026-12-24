@@ -15,6 +15,8 @@ import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
  * - Reset scroll on tab switch — Tabs keys its ScrollBox by
  *   `selectedTabIndex`, remounting on tab switch so scrollTop resets to 0
  *   without scrollTo() timing games.
+ * - Take over scrolling from the pane's own scroll container — see
+ *   `claimScrollBox`.
  *
  * null = not inside the modal slot.
  */
@@ -22,6 +24,12 @@ type ModalCtx = {
   rows: number
   columns: number
   scrollRef: RefObject<ScrollBoxHandle | null> | null
+  /**
+   * Hands `scrollRef` to a descendant that renders its own ScrollBox below
+   * `headerRows` fixed rows; null gives it back. null where the pane has no
+   * scroll container to take over.
+   */
+  claimScrollBox: ((headerRows: number | null) => void) | null
 }
 export const ModalContext = createContext<ModalCtx | null>(null)
 
@@ -45,4 +53,8 @@ export function useModalOrTerminalSize(fallback: {
 
 export function useModalScrollRef(): RefObject<ScrollBoxHandle | null> | null {
   return useContext(ModalContext)?.scrollRef ?? null
+}
+
+export function useModalClaimScrollBox(): ModalCtx['claimScrollBox'] {
+  return useContext(ModalContext)?.claimScrollBox ?? null
 }

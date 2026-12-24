@@ -3,10 +3,14 @@ import React, {
   useCallback,
   useContext,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react'
 import {
+  ModalContext,
   useIsInsideModal,
+  useModalClaimScrollBox,
+  useModalOrTerminalSize,
   useModalScrollRef,
 } from '../../context/modalContext.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
@@ -15,7 +19,7 @@ import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
 import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
 import { useFocus } from '../../ink/hooks/use-focus.js'
 import { stringWidth } from '../../ink/stringWidth.js'
-import { Box, Text } from '../../ink.js'
+import { Box, type DOMElement, measureElement, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { Theme } from '../../utils/theme.js'
 import { Badge } from './Badge.js'
@@ -118,7 +122,40 @@ export function Tabs({
       : 0
     : internalSelectedTab
 
+  const modalContext = useContext(ModalContext)
   const modalScrollRef = useModalScrollRef()
+  const claimScrollBox = useModalClaimScrollBox()
+
+  // Inside the modal slot, the header row and the banner stay above the scroll
+  // area: claim the pane's scroll box, leaving those rows out of it
+  const bannerRef = useRef<DOMElement>(null)
+  const [bannerHeight, setBannerHeight] = useState(0)
+  useLayoutEffect(() => {
+    const height = bannerRef.current
+      ? measureElement(bannerRef.current).height
+      : 0
+    if (height !== bannerHeight) setBannerHeight(height)
+  })
+  const fixedRows = (hidden ? 0 : 2) + bannerHeight
+  useLayoutEffect(() => {
+    if (!claimScrollBox) return
+    claimScrollBox(fixedRows)
+    return () => claimScrollBox(null)
+  }, [claimScrollBox, fixedRows])
+  const { rows: availableRows } = useModalOrTerminalSize({
+    rows: 0,
+    columns: 0,
+  })
+  const ownsScroll = claimScrollBox !== null && modalScrollRef !== null
+  const scrollMaxHeight = ownsScroll ? availableRows - fixedRows : undefined
+  const childModalContext =
+    modalContext && ownsScroll
+      ? { ...modalContext, claimScrollBox: null }
+      : null
+
+  // Always false: the header row has no focus target of its own
+  const headerTakesFocus = !!undefined
+  const headerRef = useRef<DOMElement>(null)
   const { focus, focusDirection, blur } = useFocus()
 
   // Header focus: left/right/tab only switch tabs when the header row is
@@ -127,8 +164,14 @@ export function Tabs({
   // returns it. Tabs that never call the hook see no behavior change —
   // initialHeaderFocused defaults to true so nav always works.
   const [headerFocused, setHeaderFocused] = useState(initialHeaderFocused)
-  const focusHeader = useCallback(() => setHeaderFocused(true), [])
-  const blurHeader = useCallback(() => setHeaderFocused(false), [])
+  const focusHeader = useCallback(() => {
+    if (headerTakesFocus && headerRef.current) focus(headerRef.current)
+    setHeaderFocused(true)
+  }, [focus])
+  const blurHeader = useCallback(() => {
+    if (headerTakesFocus) blur()
+    setHeaderFocused(false)
+  }, [blur])
   // Count of mounted children using useTabHeaderFocus(). Down-arrow blur and
   // the ↓ hint only engage when at least one child has opted in — otherwise
   // pressing down on a legacy tab would strand the user with nav disabled.
@@ -169,13 +212,35 @@ export function Tabs({
 
   // When the header is focused, down-arrow returns focus to content. Only
   // active when the selected tab has opted in via useTabHeaderFocus() —
-  // legacy tabs have nowhere to return focus to.
+  // legacy tabs have nowhere to return focus to. With an opted-in child the
+  // arrows are consumed here, so the modal pane doesn't scroll on them.
   const handleKeyDown = (e: KeyboardEvent) => {
     if (hidden || disableNavigation) return
-    if (!headerFocused || !optedIn) return
-    if (e.key === 'down') {
+    if (headerTakesFocus) {
+      if (!headerFocused) {
+        if (
+          e.key === 'left' ||
+          e.key === 'right' ||
+          e.key === 'tab' ||
+          (optedIn && (e.key === 'up' || e.key === 'down'))
+        ) {
+          e.preventDefault()
+        }
+        return
+      }
+      if (e.key === 'left' || e.key === 'right' || e.key === 'tab') {
+        e.preventDefault()
+      } else if (e.key === 'down' && optedIn) {
+        e.preventDefault()
+        focusDirection('down')
+        setHeaderFocused(false)
+      }
+      return
+    }
+    if (!optedIn) return
+    if (e.key === 'up' || e.key === 'down') {
       e.preventDefault()
-      setHeaderFocused(false)
+      if (headerFocused && e.key === 'down') setHeaderFocused(false)
     }
   }
 
@@ -189,6 +254,7 @@ export function Tabs({
     {
       context: 'Tabs',
       isActive:
+        !headerTakesFocus &&
         navFromContent &&
         !headerFocused &&
         optedIn &&
@@ -222,11 +288,11 @@ export function Tabs({
     >
       <Box
         flexDirection="column"
-        tabIndex={0}
+        tabIndex={headerTakesFocus ? undefined : 0}
         // With initialHeaderFocused=false the container doesn't take focus
         // on mount.
-        autoFocus={initialHeaderFocused}
-        onKeyDown={handleKeyDown}
+        autoFocus={headerTakesFocus ? undefined : initialHeaderFocused}
+        onKeyDown={headerTakesFocus ? undefined : handleKeyDown}
         // flexShrink=0 inside modal slot — the modal's absolute Box has no
         // explicit height (grows to fit, maxHeight cap), so flexGrow=1 here
         // resolves to 0 on re-render and the body blanks on Down arrow.
@@ -234,18 +300,23 @@ export function Tabs({
         flexShrink={modalScrollRef ? 0 : undefined}
       >
         {!hidden && (
-          // Ref, focus, key and alignment props are passed unset
           <Box
-            ref={undefined}
-            tabIndex={undefined}
-            autoFocus={undefined}
-            onFocus={undefined}
-            onBlur={undefined}
-            onKeyDown={undefined}
+            ref={headerTakesFocus ? headerRef : undefined}
+            tabIndex={headerTakesFocus ? 0 : undefined}
+            autoFocus={headerTakesFocus ? initialHeaderFocused : undefined}
+            onFocus={
+              headerTakesFocus ? () => setHeaderFocused(true) : undefined
+            }
+            onBlur={
+              headerTakesFocus ? () => setHeaderFocused(false) : undefined
+            }
+            onKeyDown={headerTakesFocus ? handleKeyDown : undefined}
             flexDirection="row"
             gap={1}
             flexShrink={modalScrollRef ? 0 : undefined}
-            alignSelf={undefined}
+            alignSelf={
+              headerTakesFocus && !useFullWidth ? 'flex-start' : undefined
+            }
           >
             {title !== undefined && (
               <Text bold color={color}>
@@ -264,8 +335,12 @@ export function Tabs({
             {spacerWidth > 0 && <Text>{' '.repeat(spacerWidth)}</Text>}
           </Box>
         )}
-        {banner}
-        {modalScrollRef ? (
+        {banner != null && (
+          <Box ref={bannerRef} flexDirection="column" flexShrink={0}>
+            {banner}
+          </Box>
+        )}
+        {ownsScroll ? (
           // Inside the modal slot: own the ScrollBox here so the tabs
           // header row above sits OUTSIDE the scroll area — it can never
           // scroll off. The ref reaches REPL's ScrollKeybindingHandler via
@@ -277,8 +352,10 @@ export function Tabs({
               ref={modalScrollRef}
               flexDirection="column"
               flexShrink={0}
+              maxHeight={scrollMaxHeight}
+              stickyScroll={false}
             >
-              {children}
+              <ModalContext value={childModalContext}>{children}</ModalContext>
             </ScrollBox>
           </Box>
         ) : (
@@ -287,6 +364,7 @@ export function Tabs({
             marginTop={hidden ? 0 : 1}
             height={contentHeight}
             overflowY={contentHeight !== undefined ? 'hidden' : undefined}
+            flexShrink={modalScrollRef ? 0 : undefined}
           >
             {children}
           </Box>
