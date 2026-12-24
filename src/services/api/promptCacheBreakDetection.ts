@@ -918,7 +918,7 @@ export async function checkResponseForCacheBreak(
 }
 
 /** Reports the cache miss reason the API returned for a request. */
-export function logPromptCacheDiagnosisReceived(
+export function logCacheDiagnosis(
   reason: { type: string; cache_missed_input_tokens?: number },
   request: {
     requestId?: string | null

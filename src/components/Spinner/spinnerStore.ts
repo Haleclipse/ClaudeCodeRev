@@ -53,7 +53,7 @@ export function setSpinnerOverrideColor(
   )
 }
 
-export function setSpinnerCompacting(
+export function setCompactingState(
   isCompacting: boolean,
   hintText: string | null = null,
 ): void {
