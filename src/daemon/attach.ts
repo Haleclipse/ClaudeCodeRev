@@ -12,6 +12,7 @@ import {
   RESET_SCROLL_REGION,
 } from '../ink/termio/csi.js'
 import { decreset, decset, ESU, SHOW_CURSOR } from '../ink/termio/dec.js'
+import { logEvent } from '../services/analytics/index.js'
 import { errorMessage } from '../utils/errors.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
@@ -68,6 +69,17 @@ export async function attachToSession(
   let lastCols = cols
   let lastRows = rows
   const attachId = randomUUID()
+  const startedAt = Date.now()
+  let ackMs: number | undefined
+  let firstFrameLogged = false
+  function logFirstFrame(): void {
+    if (firstFrameLogged) return
+    firstFrameLogged = true
+    logEvent('tengu_bg_attach_first_frame', {
+      ms: Date.now() - startedAt,
+      ack_ms: ackMs,
+    })
+  }
   let resolveResult: (result: AttachResult) => void
   const result = new Promise<AttachResult>(resolve => {
     resolveResult = resolve
@@ -95,6 +107,7 @@ export async function attachToSession(
     }
     if ('setRawMode' in stdin) stdin.setRawMode(wasRaw)
     stdin.removeListener('readable', onReadable)
+    stdin.removeListener('end', onStdinEnd)
     if ('removeListener' in stdout) stdout.removeListener('resize', onResize)
     socket.destroy()
     resolveResult({ outcome, msg })
@@ -149,6 +162,11 @@ export async function attachToSession(
     while ((chunk = stdin.read()) !== null) onInput(chunk)
   }
 
+  // Nothing more can be typed
+  function onStdinEnd(): void {
+    finish('detached')
+  }
+
   let ackBuffer: Buffer = Buffer.alloc(0)
   // A partial detach sequence held back until the next chunk
   let heldOutput: Buffer = Buffer.alloc(0)
@@ -160,13 +178,17 @@ export async function attachToSession(
     const detachAt = data.indexOf(DETACH_SEQUENCE_BUFFER)
     if (detachAt >= 0) {
       const before = data.subarray(0, detachAt)
-      if (detachAt > 0) stdout.write(before)
+      if (detachAt > 0) {
+        stdout.write(before)
+        logFirstFrame()
+      }
       heldOutput = Buffer.alloc(0)
       return finish('detached', extractDetachMessage(before))
     }
     const partial = matchDetachPrefix(data)
     if (data.length > partial) {
       stdout.write(data.subarray(0, data.length - partial))
+      logFirstFrame()
     }
     heldOutput =
       partial > 0
@@ -194,6 +216,7 @@ export async function attachToSession(
     }
     if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
     attached = true
+    ackMs = Date.now() - startedAt
     decModes = (ack.op === 'attach' ? ack.decModes : undefined) ?? []
     stdout.write(
       enterAltScreenSequence() +
@@ -203,6 +226,7 @@ export async function attachToSession(
     if ('setRawMode' in stdin) stdin.setRawMode(true)
     if ('on' in stdout) stdout.on('resize', onResize)
     stdin.on('readable', onReadable)
+    stdin.once('end', onStdinEnd)
     onReadable()
     if (rest.length) onOutput(rest)
   })

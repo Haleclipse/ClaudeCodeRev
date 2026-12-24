@@ -159,6 +159,14 @@ async function main(): Promise<void> {
     return
   }
 
+  // Fast-path for `--bg-spare` (internal): a pre-warmed process waiting to be
+  // claimed as a background session.
+  if (feature('BG_SESSIONS') && args[0] === '--bg-spare') {
+    const { runBgSpare } = await import('../daemon/spare.js')
+    await runBgSpare(args.slice(1))
+    return
+  }
+
   // Fast-path for `claude remote-control` (also accepts legacy `claude remote` / `claude sync` / `claude bridge`):
   // serve local machine as bridge environment.
   // feature() must stay inline for build-time dead code elimination;
@@ -174,6 +182,10 @@ async function main(): Promise<void> {
     profileCheckpoint('cli_bridge_path')
     const { enableConfigs } = await import('../utils/config.js')
     enableConfigs()
+    const { applySafeConfigEnvironmentVariables } = await import(
+      '../utils/managedEnv.js'
+    )
+    applySafeConfigEnvironmentVariables()
 
     const {
       getBridgeDisabledReason,
@@ -221,6 +233,10 @@ async function main(): Promise<void> {
     profileCheckpoint('cli_daemon_path')
     const { enableConfigs } = await import('../utils/config.js')
     enableConfigs()
+    const { applySafeConfigEnvironmentVariables } = await import(
+      '../utils/managedEnv.js'
+    )
+    applySafeConfigEnvironmentVariables()
     const { initSinks } = await import('../utils/sinks.js')
     initSinks()
     const { daemonMain } = await import('../daemon/main.js')
@@ -228,13 +244,14 @@ async function main(): Promise<void> {
     return
   }
 
-  // Fast-path for `claude logs|attach|kill|respawn|rm` and
-  // `--bg`/`--background`, gated on the agents fleet. Flag literals are inlined
-  // so bg.js only loads when actually dispatching.
+  // Fast-path for `claude logs|attach|stop|respawn|rm` (`kill` is an alias of
+  // `stop`) and `--bg`/`--background`, gated on the agents fleet. Flag literals
+  // are inlined so bg.js only loads when actually dispatching.
   if (
     feature('BG_SESSIONS') &&
     (args[0] === 'logs' ||
       args[0] === 'attach' ||
+      args[0] === 'stop' ||
       args[0] === 'kill' ||
       args[0] === 'respawn' ||
       args[0] === 'rm' ||
@@ -244,12 +261,17 @@ async function main(): Promise<void> {
     profileCheckpoint('cli_bg_path')
     const { enableConfigs } = await import('../utils/config.js')
     enableConfigs()
+    const { applySafeConfigEnvironmentVariables } = await import(
+      '../utils/managedEnv.js'
+    )
+    applySafeConfigEnvironmentVariables()
     const fleetGate = await import('../cli/fleetGate.js')
+    await fleetGate.ensureFleetGateHydrated()
     if (!fleetGate.isAgentsFleetEnabled()) {
       const first = args[0]
       const rejected =
         first !== undefined &&
-        ['logs', 'attach', 'kill', 'respawn', 'rm'].includes(first)
+        ['logs', 'attach', 'stop', 'kill', 'respawn', 'rm'].includes(first)
           ? first
           : (args.find(
               a =>
@@ -268,9 +290,8 @@ async function main(): Promise<void> {
       case 'attach':
         await bg.attachHandler(args[1])
         break
+      case 'stop':
       case 'kill':
-        await bg.killHandler(args[1])
-        break
       case 'respawn':
       case 'rm': {
         const [
@@ -287,7 +308,8 @@ async function main(): Promise<void> {
         initializeAnalyticsSink()
         initialize1PEventLogging()
         if (args[0] === 'respawn') await bg.respawnHandler(args[1])
-        else await bg.rmHandler(args[1])
+        else if (args[0] === 'rm') await bg.rmHandler(args[1])
+        else await bg.stopHandler(args[1])
         await Promise.race([
           Promise.all([shutdown1PEventLogging(), shutdownDatadog()]),
           sleep(500, undefined, { unref: true }),
@@ -334,7 +356,14 @@ async function main(): Promise<void> {
   ) {
     const { enableConfigs } = await import('../utils/config.js')
     enableConfigs()
-    const { isAgentsFleetEnabled } = await import('../cli/fleetGate.js')
+    const { applySafeConfigEnvironmentVariables } = await import(
+      '../utils/managedEnv.js'
+    )
+    applySafeConfigEnvironmentVariables()
+    const { isAgentsFleetEnabled, ensureFleetGateHydrated } = await import(
+      '../cli/fleetGate.js'
+    )
+    await ensureFleetGateHydrated()
     if (isAgentsFleetEnabled()) {
       const { initializeErrorLogSink } = await import('../utils/errorLogSink.js')
       const { initializeAnalyticsSink } = await import(
