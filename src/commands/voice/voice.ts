@@ -1,4 +1,4 @@
-import { normalizeLanguageForSTT } from '../../hooks/useVoice.js'
+import { normalizeLanguageForSTT } from 'src/utils/primitives/index.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
