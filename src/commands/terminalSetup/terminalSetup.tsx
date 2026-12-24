@@ -240,7 +240,10 @@ export async function call(
       env.terminal === 'screen' ||
       env.terminal === null)
   ) {
-    const message = `${await enableITerm2ClipboardAccess(context.options.theme)}Shift+Enter is natively supported in iTerm2.
+    const clipboardStatus = await enableITerm2ClipboardAccess(
+      context.options.theme,
+    )
+    const message = `${clipboardStatus}Shift+Enter is natively supported in iTerm2.
 
 No configuration needed. Just use Shift+Enter to add newlines.${getSetupMessageSuffix()}`
     onDone(message)
