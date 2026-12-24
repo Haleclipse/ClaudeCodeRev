@@ -29,11 +29,11 @@ export type SelectionState = {
    *  even when dragging backward past it. Null ⇔ char mode. The kind
    *  tells extendSelection whether to snap to word or line boundaries. */
   anchorSpan: { lo: Point; hi: Point; kind: 'word' | 'line' } | null
-  /** Text from rows that scrolled out ABOVE the viewport during
-   *  drag-to-scroll. The screen buffer only holds the current viewport,
-   *  so without this accumulator, dragging down past the bottom edge
-   *  loses the top of the selection once the anchor clamps. Prepended
-   *  to the on-screen text by getSelectedText. Reset on start/clear. */
+  /** Text from rows that scrolled out ABOVE the viewport. The screen
+   *  buffer only holds the current viewport, so without this accumulator,
+   *  dragging down past the bottom edge loses the top of the selection once
+   *  the anchor clamps. Prepended to the on-screen text by getSelectedText.
+   *  Reset on start/clear. */
   scrolledOffAbove: string[]
   /** Symmetric: rows scrolled out BELOW when dragging up. Appended. */
   scrolledOffBelow: string[]
@@ -760,9 +760,9 @@ function joinRows(
  * onto the previous row so the copied text matches the logical source
  * line, not the visual wrapped layout. Trailing whitespace on the last
  * fragment of each logical line is trimmed. Wide-char spacer cells are
- * skipped. Rows that scrolled out of the viewport during drag-to-scroll
- * are joined back in from the scrolledOffAbove/Below accumulators along
- * with their captured softWrap bits.
+ * skipped. Rows that scrolled out of the viewport are joined back in from
+ * the scrolledOffAbove/Below accumulators along with their captured softWrap
+ * bits. A selection that is entirely off-screen is just those rows.
  */
 export function getSelectedText(s: SelectionState, screen: Screen): string {
   const b = selectionBounds(s)
@@ -795,9 +795,9 @@ export function getSelectedText(s: SelectionState, screen: Screen): string {
 }
 
 /**
- * Capture text from rows about to scroll out of the viewport during
- * drag-to-scroll, BEFORE scrollBy overwrites them. Only the rows that
- * intersect the selection are captured, using the selection's col bounds
+ * Capture text from rows scrolling out of the viewport, reading the screen of
+ * the previous frame, which still holds them. Only the rows that intersect
+ * the selection are captured, using the selection's col bounds
  * for the anchor-side boundary row. After capturing the anchor row, the
  * anchor.col AND anchorSpan cols are reset to the full-width boundary so
  * subsequent captures and the final getSelectedText don't re-apply a stale
