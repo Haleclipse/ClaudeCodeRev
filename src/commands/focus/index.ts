@@ -14,11 +14,11 @@ const focus = {
   load: () =>
     Promise.resolve({
       async call(onDone, context) {
+        const needsFullscreen =
+          'Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set CLAUDE_CODE_NO_FLICKER=1 and restart.'
         // Without the fullscreen renderer the view can't be turned on, only
         // explained or turned off
         if (!isFullscreenEnvEnabled()) {
-          const needsFullscreen =
-            'Focus view needs the fullscreen renderer. Run /tui fullscreen to switch (this restarts and resumes your session), or set CLAUDE_CODE_NO_FLICKER=1 and restart.'
           if (getInitialSettings().viewMode === 'focus') {
             onDone(
               `Focus view is set by "viewMode": "focus" in settings.json — remove it there and restart Claude Code to turn it off. ${needsFullscreen}`,
