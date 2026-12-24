@@ -376,21 +376,18 @@ export function FuzzyPicker<T>({
                     : selectAction
               }
             />
-            {multiSelect ? (
+            {multiSelect && (
               <KeyboardShortcutHint chord="tab" action="mark" />
-            ) : (
-              <>
-                {onTab && (
-                  <KeyboardShortcutHint chord="tab" action={onTab.action} />
-                )}
-                {onShiftTab && !compact && (
-                  <KeyboardShortcutHint
-                    chord="shift+tab"
-                    action={onShiftTab.action}
-                    format={{ keyCase: 'lower' }}
-                  />
-                )}
-              </>
+            )}
+            {!multiSelect && onTab && (
+              <KeyboardShortcutHint chord="tab" action={onTab.action} />
+            )}
+            {!multiSelect && onShiftTab && !compact && (
+              <KeyboardShortcutHint
+                chord="shift+tab"
+                action={onShiftTab.action}
+                format={{ keyCase: 'lower' }}
+              />
             )}
             <KeyboardShortcutHint chord="escape" action={cancelAction} />
             {extraHints}
