@@ -1,6 +1,5 @@
 import type { BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
-import { createPatch } from 'diff'
 import { readFileSync } from 'fs'
 import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
@@ -25,18 +24,15 @@ import {
   logEvent,
 } from '../analytics/index.js'
 import { BUILTIN_MCP_SERVER_NAMES } from '../analytics/metadata.js'
+import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 
-export function isPromptCacheBreakDetectionEnabled(): boolean {
-  return isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)
+function isClaudeDesktopEntrypoint(): boolean {
+  return process.env.CLAUDE_CODE_ENTRYPOINT === 'claude-desktop'
 }
 
-function getCacheBreakDiffPath(): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
-  let suffix = ''
-  for (let i = 0; i < 4; i++) {
-    suffix += chars[Math.floor(Math.random() * chars.length)]
-  }
-  return join(getClaudeTempDir(), `cache-break-${suffix}.diff`)
+export function isPromptCacheBreakDetectionEnabled(): boolean {
+  if (isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK)) return true
+  return isClaudeDesktopEntrypoint()
 }
 
 type PreviousState = {
@@ -669,6 +665,7 @@ export async function checkResponseForCacheBreak(
   messages: Message[],
   agentId?: AgentId,
   requestId?: string | null,
+  previousMessageId?: string | null,
 ): Promise<void> {
   const key = getTrackingKey(querySource, agentId)
   if (!key) return
@@ -883,8 +880,9 @@ export async function checkResponseForCacheBreak(
       toolsHash: state.toolsHash,
       is1hCacheTTL: state.is1hCacheTTL,
       queryDepth: state.queryDepth,
-      querySource:
-        querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      querySource: normalizeQuerySourceForTelemetry(
+        querySource,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       model:
         state.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       globalCacheStrategy:
@@ -897,21 +895,15 @@ export async function checkResponseForCacheBreak(
       lastAssistantMsgOver5minAgo,
       lastAssistantMsgOver1hAgo,
       isCowork: isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK),
+      isDesktop: isClaudeDesktopEntrypoint(),
       requestId: (requestId ??
+        '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      previousMessageId: (previousMessageId ??
         '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
 
-    // Write diff file for ant debugging via --debug. The path is included in
-    // the summary log so ants can find it (DevBar UI removed — event data
-    // flows reliably to BQ for analytics).
+    // Declared without a value: no diff file is written
     let diffPath: string | undefined
-    if (changes?.buildPrevDiffableContent) {
-      diffPath = await writeCacheBreakDiff(
-        changes.buildPrevDiffableContent(),
-        state.buildDiffableContent(),
-      )
-    }
-
     const diffSuffix = diffPath ? `, diff: ${diffPath}` : ''
     const summary = `[PROMPT CACHE BREAK] ${reason} [source=${querySource}, call #${state.callCount}, cache read: ${prevCacheRead} → ${cacheReadTokens}, creation: ${cacheCreationTokens}${diffSuffix}]`
 
@@ -922,6 +914,41 @@ export async function checkResponseForCacheBreak(
     logError(e)
   } finally {
     persistCacheBreakState()
+  }
+}
+
+/** Reports the cache miss reason the API returned for a request. */
+export function logPromptCacheDiagnosisReceived(
+  reason: { type: string; cache_missed_input_tokens?: number },
+  request: {
+    requestId?: string | null
+    previousMessageId?: string | null
+    model: string
+    is1hCacheTTL: boolean
+    querySource: QuerySource
+    queryDepth?: number
+  },
+): void {
+  try {
+    logEvent('tengu_prompt_cache_diagnosis_received', {
+      diagnosisType:
+        reason.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      tokensMissed: reason.cache_missed_input_tokens ?? -1,
+      requestId: (request.requestId ??
+        '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      previousMessageId: (request.previousMessageId ??
+        '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      model:
+        request.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      isCowork: isEnvTruthy(process.env.CLAUDE_CODE_IS_COWORK),
+      is1hCacheTTL: request.is1hCacheTTL,
+      querySource: normalizeQuerySourceForTelemetry(
+        request.querySource,
+      ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      queryDepth: request.queryDepth,
+    })
+  } catch (error) {
+    logError(error)
   }
 }
 
@@ -968,25 +995,4 @@ export function resetPromptCacheBreakDetection(): void {
   previousStateBySource.clear()
   persistedStateLoaded = false
   persistCacheBreakState()
-}
-
-async function writeCacheBreakDiff(
-  prevContent: string,
-  newContent: string,
-): Promise<string | undefined> {
-  try {
-    const diffPath = getCacheBreakDiffPath()
-    await mkdir(getClaudeTempDir(), { recursive: true, mode: 0o700 })
-    const patch = createPatch(
-      'prompt-state',
-      prevContent,
-      newContent,
-      'before',
-      'after',
-    )
-    await writeFile(diffPath, patch)
-    return diffPath
-  } catch {
-    return undefined
-  }
 }
