@@ -7,15 +7,18 @@ import { updateSessionName } from '../utils/concurrentSessions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import {
+  cacheSessionTitle,
   getCurrentSessionAgentName,
   saveAgentName,
+  saveAiGeneratedTitle,
   saveCustomTitle,
 } from '../utils/sessionStorage.js'
 import { setUnusedSlot } from '../utils/unusedSlot.js'
 
 /**
  * Takes over a new name written to this session's background job
- * (jobs/<id>/state.json) as the agent name and session title.
+ * (jobs/<id>/state.json) as the agent name. A name the user gave also becomes
+ * the session title; a generated one only the generated title.
  */
 export function useBgSessionStateFile(
   onRename?: (name: string) => void,
@@ -29,9 +32,15 @@ export function useBgSessionStateFile(
       const state = await readJobState(jobDir)
       if (!state || state.sessionId !== sessionId || !state.name) return
       if (state.name === getCurrentSessionAgentName()) return
-      void saveAgentName(sessionId, state.name)
-      void saveCustomTitle(sessionId, state.name)
-      onRename?.(state.name)
+      const source = state.nameSource ?? 'auto'
+      void saveAgentName(sessionId, state.name, undefined, source)
+      if (source === 'user') {
+        void saveCustomTitle(sessionId, state.name)
+        onRename?.(state.name)
+      } else {
+        cacheSessionTitle(state.name)
+        saveAiGeneratedTitle(sessionId, state.name)
+      }
     }
     try {
       watcher = watch(jobDir, (_event, filename) => {
@@ -59,8 +68,8 @@ export function useBgSessionStateFile(
     setUnusedSlot((name: string) => {
       if (!name || name === getCurrentSessionAgentName()) return
       const sessionId = getSessionId() as UUID
-      void saveAgentName(sessionId, name)
-      void saveCustomTitle(sessionId, name)
+      void saveAgentName(sessionId, name, undefined, 'user')
+      void saveCustomTitle(sessionId, name, undefined, 'user')
       void updateSessionName(name)
       onRename?.(name)
     })

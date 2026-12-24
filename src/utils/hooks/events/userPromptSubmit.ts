@@ -46,7 +46,7 @@ export async function applyHookSessionTitle(title: string): Promise<void> {
   logForDebugging(`Hook sessionTitle applied (${[...sanitized].length} chars)`)
   await saveCustomTitle(sessionId, sanitized, undefined, 'hook')
   await saveAgentName(sessionId, sanitized, undefined, 'hook')
-  await renameJobForSession(sessionId, sanitized)
+  await renameJobForSession(sessionId, sanitized, 'user')
 }
 
 /**
