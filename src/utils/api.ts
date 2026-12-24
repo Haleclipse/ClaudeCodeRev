@@ -61,6 +61,7 @@ import {
 import { getPlatform } from './platform.js'
 import { countFilesRoundedRg } from './ripgrep.js'
 import { jsonStringify } from './slowOperations.js'
+import { textBefore } from './stringUtils.js'
 import type { SystemPrompt } from './systemPromptType.js'
 import { getToolSchemaCache } from './toolSchemaCache.js'
 import { windowsPathToPosixPath } from './windowsPaths.js'
@@ -131,7 +132,7 @@ async function getToolDescriptionForAPI(
   if (!isSimpleSystemPrompt()) return tool.prompt(options)
   if (tool.searchHint) return tool.searchHint
   const prompt = await tool.prompt(options)
-  return prompt.split('\n\n', 1)[0]!.trim() || prompt
+  return textBefore(prompt, '\n\n').trim() || prompt
 }
 
 export async function toolToAPISchema(
