@@ -446,6 +446,25 @@ function isWebSocketConfig(
   return config.type === 'ws'
 }
 
+/** Whether mcp_set_servers can state a server of this transport */
+export function isProcessTransportConfig(config: McpServerConfig): boolean {
+  switch (config.type) {
+    case undefined:
+    case 'stdio':
+    case 'sse':
+    case 'http':
+    case 'sdk':
+      return true
+    case 'ws':
+    case 'sse-ide':
+    case 'ws-ide':
+    case 'claudeai-proxy':
+      return false
+    default:
+      return false
+  }
+}
+
 /**
  * Extracts MCP server definitions from agent frontmatter and groups them by server name.
  * This is used to show agent-specific MCP servers in the /mcp command.

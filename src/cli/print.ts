@@ -304,10 +304,12 @@ import { normalizeNameForMCP } from 'src/services/mcp/normalization.js'
 import {
   commandBelongsToServer,
   filterToolsByServer,
+  isProcessTransportConfig,
 } from 'src/services/mcp/utils.js'
 import { setupCcdSessionMcp } from 'src/services/mcp/ccdSessionMcp.js'
 import { setupVscodeSdkMcp } from 'src/services/mcp/vscodeSdkMcp.js'
 import { getAllMcpConfigs } from 'src/services/mcp/config.js'
+import { getClaudeAIConnectorAuthUrl } from 'src/services/mcp/claudeai.js'
 import {
   isQualifiedForGrove,
   checkGroveForNonInteractive,
@@ -1772,36 +1774,31 @@ function runHeadlessStreaming(
 
   // State for dynamically added MCP servers (via mcp_set_servers control message)
   // These are separate from SDK MCP servers and support all transport types
-  let dynamicMcpState: DynamicMcpState
-  if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
-    // In a remote session the non-plugin dynamic-scope servers connected at
-    // startup start out as part of the dynamic set
-    const startupClients = mcpClients.filter(
-      client =>
-        client.config.scope === 'dynamic' &&
-        !('pluginSource' in client.config),
-    )
-    const startupNames = new Set(startupClients.map(client => client.name))
-    dynamicMcpState = {
-      clients: startupClients,
-      configs: Object.fromEntries(
-        startupClients.map(client => [client.name, client.config]),
-      ),
-      tools: getAppState().mcp.tools.filter(tool =>
-        [...startupNames].some(name =>
-          tool.name.startsWith(getMcpPrefix(name)),
-        ),
-      ),
-      policyRules: new Set(),
-    }
-  } else {
-    dynamicMcpState = {
-      clients: [],
-      tools: [],
-      configs: {},
-      policyRules: new Set(),
-    }
+  let dynamicMcpState: DynamicMcpState = {
+    clients: [],
+    tools: [],
+    configs: {},
+    policyRules: new Set(),
   }
+  // Dynamic servers that a refresh (plugin install, /reload-plugins) keeps even
+  // though it does not list them: those of the last mcp_set_servers, and in a
+  // remote session before one, the non-plugin dynamic-scope servers connected
+  // at startup
+  let preservedDynamicConfigs: Record<
+    string,
+    ScopedMcpServerConfig
+  > = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
+    ? Object.fromEntries(
+        getAppState()
+          .mcp.clients.filter(
+            client =>
+              client.config.scope === 'dynamic' &&
+              !('pluginSource' in client.config) &&
+              isProcessTransportConfig(client.config),
+          )
+          .map(client => [client.name, client.config]),
+      )
+    : {}
 
   setMcpClientsAccessor(() => [
     ...getAppState().mcp.clients,
@@ -1927,6 +1924,15 @@ function runHeadlessStreaming(
 
   function applyMcpServerChanges(
     servers: Record<string, McpServerConfigForProcessTransport>,
+    {
+      authoritative,
+      caller,
+    }: {
+      // The request states the whole set (mcp_set_servers) rather than being
+      // a refresh of the configured one
+      authoritative: boolean
+      caller: McpReconcileCaller
+    },
   ): Promise<{
     response: SDKControlMcpSetServersResponse
     sdkServersChanged: boolean
@@ -1938,13 +1944,46 @@ function runHeadlessStreaming(
       sdkServersChanged: boolean
     }> => {
       const oldSdkClientNames = new Set(sdkClients.map(c => c.name))
+      const currentDynamicState = {
+        ...dynamicMcpState,
+        configs: { ...preservedDynamicConfigs, ...dynamicMcpState.configs },
+      }
+      let desiredServers = servers
+      if (!authoritative && Object.keys(preservedDynamicConfigs).length > 0) {
+        const preserved: Record<string, McpServerConfigForProcessTransport> = {}
+        for (const [name, scopedConfig] of Object.entries(
+          preservedDynamicConfigs,
+        )) {
+          if (name in servers) continue
+          const { scope: _scope, ...config } = scopedConfig
+          if (isProcessTransportConfig(config)) {
+            preserved[name] = config as McpServerConfigForProcessTransport
+          }
+        }
+        desiredServers = { ...preserved, ...servers }
+      }
 
       const result = await handleMcpSetServers(
-        servers,
+        desiredServers,
         { configs: sdkMcpConfigs, clients: sdkClients, tools: sdkTools },
-        dynamicMcpState,
+        currentDynamicState,
         setAppState,
+        getAppState,
+        caller,
       )
+
+      if (authoritative) {
+        // The requested servers that took effect are the set to preserve
+        const activeNames = new Set(Object.keys(result.newDynamicState.configs))
+        preservedDynamicConfigs = Object.fromEntries(
+          Object.entries(servers)
+            .filter(([name]) => activeNames.has(name))
+            .map(([name, config]) => [
+              name,
+              { ...config, scope: 'dynamic' } as ScopedMcpServerConfig,
+            ]),
+        )
+      }
 
       // Update SDK state (need to mutate sdkMcpConfigs since it's shared)
       for (const key of Object.keys(sdkMcpConfigs)) {
@@ -2114,7 +2153,7 @@ function runHeadlessStreaming(
 
       if (pluginsInstalled) {
         const reconcileStart = performance.now()
-        await applyPluginMcpDiff(configuredServerNames)
+        await applyPluginMcpDiff(configuredServerNames, 'plugin_install_diff')
         if (isEnvTruthy(process.env.CLAUDE_CODE_SYNC_PLUGIN_INSTALL)) {
           recordRemoteStartupPhase(
             'plugin_mcp_reconcile_ms',
@@ -2209,7 +2248,10 @@ function runHeadlessStreaming(
   // so applyMcpServerChanges' diff doesn't close their transports.
   // Nested: needs closure access to sdkMcpConfigs, applyMcpServerChanges,
   // updateSdkMcp.
-  async function applyPluginMcpDiff(skipNames?: Set<string>): Promise<void> {
+  async function applyPluginMcpDiff(
+    skipNames: Set<string> | undefined,
+    caller: McpReconcileCaller,
+  ): Promise<void> {
     const { servers: newConfigs } = await getAllMcpConfigs()
     const supportedConfigs: Record<string, McpServerConfigForProcessTransport> =
       {}
@@ -2231,8 +2273,10 @@ function runHeadlessStreaming(
         supportedConfigs[name] = config
       }
     }
-    const { response, sdkServersChanged } =
-      await applyMcpServerChanges(supportedConfigs)
+    const { response, sdkServersChanged } = await applyMcpServerChanges(
+      supportedConfigs,
+      { authoritative: false, caller },
+    )
     if (sdkServersChanged) {
       void updateSdkMcp()
     }
@@ -3658,6 +3702,7 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'mcp_set_servers') {
           const { response, sdkServersChanged } = await applyMcpServerChanges(
             message.request.servers,
+            { authoritative: true, caller: 'mcp_set_servers' },
           )
           sendControlResponseSuccess(message, response)
 
@@ -3702,7 +3747,7 @@ function runHeadlessStreaming(
             let plugins: SDKControlReloadPluginsResponse['plugins'] = []
             const [cmdsR, mcpR, pluginsR] = await Promise.allSettled([
               getCommands(cwd()),
-              applyPluginMcpDiff(unmanagedClientNames),
+              applyPluginMcpDiff(unmanagedClientNames, 'reload_plugins'),
               loadAllPluginsCacheOnly(),
             ])
             if (cmdsR.status === 'fulfilled') {
@@ -6456,6 +6501,8 @@ export async function handleMcpSetServers(
   sdkState: SdkMcpState,
   dynamicState: DynamicMcpState,
   setAppState: (f: (prev: AppState) => AppState) => void,
+  getAppState?: () => AppState,
+  caller?: McpReconcileCaller,
 ): Promise<McpSetServersResult> {
   // Enforce enterprise MCP policy on process-based servers (stdio/http/sse).
   // Mirrors the --mcp-config filter in main.tsx — both user-controlled injection
@@ -6526,6 +6573,8 @@ export async function handleMcpSetServers(
     processServers,
     dynamicState,
     setAppState,
+    getAppState,
+    caller,
   )
 
   return {
@@ -6544,14 +6593,24 @@ export async function handleMcpSetServers(
   }
 }
 
+/** What asked for a reconcile of the dynamic MCP servers */
+type McpReconcileCaller =
+  | 'mcp_set_servers'
+  | 'reload_plugins'
+  | 'plugin_install_diff'
+  | 'unknown'
+
 /**
  * Reconciles the current set of dynamic MCP servers with a new desired state.
- * Handles additions, removals, and config changes.
+ * Handles additions, removals, and config changes. A connection that is to be
+ * removed and is not in the dynamic set is looked up in the app state.
  */
 export async function reconcileMcpServers(
   desiredConfigs: Record<string, McpServerConfigForProcessTransport>,
   currentState: DynamicMcpState,
   setAppState: (f: (prev: AppState) => AppState) => void,
+  getAppState?: () => AppState,
+  caller: McpReconcileCaller = 'unknown',
 ): Promise<{
   response: SDKControlMcpSetServersResponse
   newState: DynamicMcpState
@@ -6572,6 +6631,16 @@ export async function reconcileMcpServers(
     return !areMcpConfigsEqual(currentConfig, desiredConfig)
   })
 
+  logEvent('tengu_mcp_reconcile', {
+    caller:
+      caller as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    desiredCount: desiredNames.size,
+    currentCount: currentNames.size,
+    toRemoveCount: toRemove.length,
+    toAddCount: toAdd.length,
+    toReplaceCount: toReplace.length,
+  })
+
   const removed: string[] = []
   const added: string[] = []
   const errors: Record<string, string> = {}
@@ -6581,10 +6650,12 @@ export async function reconcileMcpServers(
 
   // Remove old servers (including ones being replaced)
   for (const name of [...toRemove, ...toReplace]) {
-    const client = newClients.find(c => c.name === name)
+    const client =
+      newClients.find(c => c.name === name) ??
+      getAppState?.().mcp.clients.find(c => c.name === name)
     const config = currentState.configs[name]
-    if (client && config) {
-      if (client.type === 'connected') {
+    if (config) {
+      if (client?.type === 'connected') {
         try {
           await client.cleanup()
         } catch (e) {
@@ -6688,12 +6759,19 @@ export async function reconcileMcpServers(
       .map(result => [result.name, result]),
   )
 
+  // What this reconcile connected: only these are written to the app state
+  const connectedClients: MCPServerConnection[] = []
+  const connectedTools: Tool[] = []
   const fetchedResults = []
   for (const name of toConnect) {
     const result = resultsByName.get(name)
     if (!result) continue
-    if (result.client) newClients.push(result.client)
+    if (result.client) {
+      newClients.push(result.client)
+      connectedClients.push(result.client)
+    }
     newTools.push(...result.tools)
+    connectedTools.push(...result.tools)
     if (result.error) errors[result.name] = result.error
     if (result.added) added.push(result.name)
     if (result.fetched) fetchedResults.push(result.fetched)
@@ -6728,17 +6806,18 @@ export async function reconcileMcpServers(
     policyRules: new Set([...policyAllow, ...policyDeny]),
   }
 
+  // The servers whose app state entries this reconcile replaces
+  const changedServerNames = new Set([
+    ...toRemove,
+    ...toReplace,
+    ...connectedClients.map(c => c.name),
+  ])
+
   // Update AppState with the new tools
   setAppState(prev => {
-    // Get all dynamic server names (current + new)
-    const allDynamicServerNames = new Set([
-      ...Object.keys(currentState.configs),
-      ...Object.keys(newConfigs),
-    ])
-
-    // Remove old dynamic tools
-    const nonDynamicTools = prev.mcp.tools.filter(t => {
-      for (const serverName of allDynamicServerNames) {
+    // Remove the tools of the changed servers
+    const keptTools = prev.mcp.tools.filter(t => {
+      for (const serverName of changedServerNames) {
         if (t.name.startsWith(`mcp__${serverName}__`)) {
           return false
         }
@@ -6746,14 +6825,14 @@ export async function reconcileMcpServers(
       return true
     })
 
-    // Remove old dynamic clients
-    const nonDynamicClients = prev.mcp.clients.filter(c => {
-      return !allDynamicServerNames.has(c.name)
-    })
+    // Remove the changed clients
+    const keptClients = prev.mcp.clients.filter(
+      c => !changedServerNames.has(c.name),
+    )
 
-    // Remove old dynamic commands
-    const nonDynamicCommands = prev.mcp.commands.filter(c => {
-      for (const serverName of allDynamicServerNames) {
+    // Remove the commands of the changed servers
+    const keptCommands = prev.mcp.commands.filter(c => {
+      for (const serverName of changedServerNames) {
         if (commandBelongsToServer(c, serverName)) {
           return false
         }
@@ -6789,18 +6868,24 @@ export async function reconcileMcpServers(
         ? permissionContext
         : { ...permissionContext, alwaysAllowRules, alwaysDenyRules }
 
+    if (
+      changedServerNames.size === 0 &&
+      nextPermissionContext === permissionContext
+    ) {
+      return prev
+    }
     return {
       ...prev,
       mcp: {
         ...prev.mcp,
-        tools: [...nonDynamicTools, ...newTools],
-        clients: [...nonDynamicClients, ...newClients],
+        tools: [...keptTools, ...connectedTools],
+        clients: [...keptClients, ...connectedClients],
         commands: uniqBy(
-          [...nonDynamicCommands, ...fetchedResults.flatMap(f => f.cmds)],
+          [...keptCommands, ...fetchedResults.flatMap(f => f.cmds)],
           'name',
         ),
         resources: {
-          ...omit(prev.mcp.resources, [...allDynamicServerNames]),
+          ...omit(prev.mcp.resources, [...changedServerNames]),
           ...Object.fromEntries(fetchedResults.map(f => [f.name, f.res])),
         },
       },
