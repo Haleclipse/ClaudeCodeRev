@@ -9,7 +9,6 @@ import {
   calculateOptimalLeftWidth,
   formatWelcomeMessage,
   truncatePath,
-  getRecentActivitySync,
   getRecentReleaseNotesSync,
   getLogoDisplayData,
 } from '../../utils/logoV2Utils.js'
@@ -18,7 +17,6 @@ import { Clawd } from './Clawd.js'
 import { FeedColumn } from './FeedColumn.js'
 import type { FeedConfig } from './Feed.js'
 import {
-  createRecentActivityFeed,
   createWhatsNewFeed,
   createProjectOnboardingFeed,
   createGuestPassesFeed,
@@ -85,7 +83,6 @@ import {
 const LEFT_PANEL_MAX_WIDTH = 50
 
 export function LogoV2(): React.ReactNode {
-  const activities = getRecentActivitySync()
   const username = getGlobalConfig().oauthAccount?.displayName ?? ''
 
   const { columns } = useTerminalSize()
@@ -381,16 +378,16 @@ export function LogoV2(): React.ReactNode {
     optimalLeftWidth,
   )
 
-  const recentActivityFeed = createRecentActivityFeed(activities)
+  const whatsNewFeed = createWhatsNewFeed(changelog)
   let feeds: FeedConfig[]
   if (showOnboarding) {
-    feeds = [createProjectOnboardingFeed(getSteps()), recentActivityFeed]
+    feeds = [createProjectOnboardingFeed(getSteps()), whatsNewFeed]
   } else if (showGuestPassesUpsell) {
-    feeds = [recentActivityFeed, createGuestPassesFeed()]
+    feeds = [whatsNewFeed, createGuestPassesFeed()]
   } else if (showOverageCreditUpsell) {
-    feeds = [recentActivityFeed, createOverageCreditFeed()]
+    feeds = [whatsNewFeed, createOverageCreditFeed()]
   } else {
-    feeds = [recentActivityFeed, createWhatsNewFeed(changelog)]
+    feeds = [whatsNewFeed]
   }
 
   return (
