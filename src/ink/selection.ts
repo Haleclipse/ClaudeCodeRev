@@ -271,11 +271,73 @@ function isUrlChar(c: string): boolean {
   return code >= 0x21 && code <= 0x7e && !URL_BOUNDARY.has(c)
 }
 
+/** The URL character in a cell, or null if the cell can't be part of a URL. */
+function urlCharAt(screen: Screen, col: number, row: number): string | null {
+  if (screen.noSelect[row * screen.width + col] === 1) return null
+  const cell = cellAt(screen, col, row)
+  // URLs are ASCII (CellWidth.Narrow, 1 codeunit), so a non-ASCII/wide/spacer
+  // cell is a boundary — no need to step over spacers like wordBoundsAt.
+  return cell && cell.width === CellWidth.Narrow && isUrlChar(cell.char)
+    ? cell.char
+    : null
+}
+
+/**
+ * The run of URL characters through (col, row), within columns
+ * [minCol, maxCol].
+ */
+function urlRunAt(
+  screen: Screen,
+  row: number,
+  col: number,
+  minCol: number,
+  maxCol: number,
+): { lo: number; hi: number; text: string } | null {
+  if (col < minCol || col > maxCol) return null
+  const clicked = urlCharAt(screen, col, row)
+  if (clicked === null) return null
+  let lo = col
+  let before = ''
+  while (lo > minCol) {
+    const ch = urlCharAt(screen, lo - 1, row)
+    if (ch === null) break
+    before = ch + before
+    lo--
+  }
+  let hi = col
+  let after = ''
+  while (hi < maxCol) {
+    const ch = urlCharAt(screen, hi + 1, row)
+    if (ch === null) break
+    after += ch
+    hi++
+  }
+  return { lo, hi, text: before + clicked + after }
+}
+
+/**
+ * Columns [start, end) holding a row's text in a wrapped paragraph: a
+ * soft-wrap continuation starts after its indent, and a row that continues
+ * on the next one ends where that row's softWrap entry says.
+ */
+function rowTextSpan(
+  screen: Screen,
+  row: number,
+): { start: number; end: number } {
+  const wrap = screen.softWrap[row]!
+  const nextWrap = row + 1 < screen.height ? screen.softWrap[row + 1]! : 0
+  return {
+    start: wrap !== 0 ? wrap & 0xffff : 0,
+    end: nextWrap !== 0 ? nextWrap >>> 16 : screen.width,
+  }
+}
+
 /**
  * Scan the screen buffer for a plain-text URL at (col, row). Mirrors the
  * terminal's native Cmd+Click URL detection, which fullscreen mode's mouse
  * tracking intercepts. Called from getHyperlinkAt as a fallback when the
- * cell has no OSC 8 hyperlink.
+ * cell has no OSC 8 hyperlink. A URL broken by soft wrapping is joined
+ * across its rows.
  */
 export function findPlainTextUrlAt(
   screen: Screen,
@@ -284,47 +346,83 @@ export function findPlainTextUrlAt(
 ): string | undefined {
   if (row < 0 || row >= screen.height) return undefined
   const width = screen.width
-  const noSelect = screen.noSelect
-  const rowOff = row * width
 
   let c = col
   if (c > 0) {
     const cell = cellAt(screen, c, row)
     if (cell && cell.width === CellWidth.SpacerTail) c -= 1
   }
-  if (c < 0 || c >= width || noSelect[rowOff + c] === 1) return undefined
+  if (c < 0 || c >= width) return undefined
 
-  const startCell = cellAt(screen, c, row)
-  if (!startCell || !isUrlChar(startCell.char)) return undefined
-
-  // Expand left/right to the bounds of the URL-char run. URLs are ASCII
-  // (CellWidth.Narrow, 1 codeunit), so hitting a non-ASCII/wide/spacer
-  // cell is a boundary — no need to step over spacers like wordBoundsAt.
-  let lo = c
-  while (lo > 0) {
-    const prev = lo - 1
-    if (noSelect[rowOff + prev] === 1) break
-    const pc = cellAt(screen, prev, row)
-    if (!pc || pc.width !== CellWidth.Narrow || !isUrlChar(pc.char)) break
-    lo = prev
+  // Scan the part of the row the click is in: its text, or the padding on
+  // either side of it
+  const softWrap = screen.softWrap
+  const span = rowTextSpan(screen, row)
+  let minCol: number
+  let maxCol: number
+  const inText = c >= span.start && c < span.end
+  if (inText) {
+    minCol = span.start
+    maxCol = span.end - 1
+  } else if (c >= span.end) {
+    minCol = span.end
+    maxCol = width - 1
+  } else {
+    minCol = 0
+    maxCol = span.start - 1
   }
-  let hi = c
-  while (hi < width - 1) {
-    const next = hi + 1
-    if (noSelect[rowOff + next] === 1) break
-    const nc = cellAt(screen, next, row)
-    if (!nc || nc.width !== CellWidth.Narrow || !isUrlChar(nc.char)) break
-    hi = next
+  const run = urlRunAt(screen, row, c, minCol, maxCol)
+  if (!run) return undefined
+
+  // Extend along continuation rows: down while the run reaches the end of its
+  // row's text, up while it starts where a continuation's text starts
+  let token = run.text
+  let clickIdx = c - run.lo
+  let lastRow = row
+  let lastHi = run.hi
+  let firstRow = row
+  let firstLo = run.lo
+  if (inText) {
+    while (lastRow + 1 < screen.height) {
+      const wrap = softWrap[lastRow + 1]!
+      if (wrap === 0 || lastHi + 1 !== wrap >>> 16) break
+      const next = rowTextSpan(screen, lastRow + 1)
+      const more = urlRunAt(
+        screen,
+        lastRow + 1,
+        next.start,
+        next.start,
+        next.end - 1,
+      )
+      if (!more) break
+      token += more.text
+      lastRow++
+      lastHi = more.hi
+    }
+    while (firstRow > 0) {
+      const wrap = softWrap[firstRow]!
+      const prevEnd = wrap >>> 16
+      if (wrap === 0 || firstLo !== (wrap & 0xffff) || prevEnd === 0) break
+      const prev = rowTextSpan(screen, firstRow - 1)
+      const more = urlRunAt(
+        screen,
+        firstRow - 1,
+        prevEnd - 1,
+        prev.start,
+        prevEnd - 1,
+      )
+      if (!more) break
+      token = more.text + token
+      clickIdx += more.text.length
+      firstRow--
+      firstLo = more.lo
+    }
   }
 
-  let token = ''
-  for (let i = lo; i <= hi; i++) token += cellAt(screen, i, row)!.char
-
-  // 1 cell = 1 char across [lo, hi] (ASCII-only run), so string index =
-  // column offset. Find the last scheme anchor at or before the click —
-  // a run like `https://a.com,https://b.com` has two, and clicking the
-  // second should return the second URL, not the greedy match of both.
-  const clickIdx = c - lo
+  // 1 cell = 1 char (ASCII-only runs), so string index = column offset from
+  // the start of the token. Find the last scheme anchor at or before the
+  // click — a run like `https://a.com,https://b.com` has two, and clicking
+  // the second should return the second URL, not the greedy match of both.
   const schemeRe = /(?:https?|file):\/\//g
   let urlStart = -1
   let urlEnd = token.length
@@ -338,8 +436,8 @@ export function findPlainTextUrlAt(
   if (urlStart < 0) return undefined
   // A URL that runs to the end of the run and is followed by an ellipsis has
   // been truncated on screen
-  if (urlEnd === token.length && hi + 1 < width) {
-    if (cellAt(screen, hi + 1, row)?.char === '…') return undefined
+  if (urlEnd === token.length && lastHi + 1 < width) {
+    if (cellAt(screen, lastHi + 1, lastRow)?.char === '…') return undefined
   }
   let url = token.slice(urlStart, urlEnd)
 
