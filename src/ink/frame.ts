@@ -79,6 +79,9 @@ export type Patch =
       // Whether the reset happened in alt-screen; terminal.ts preserves
       // scrollback on the main screen.
       altScreen: boolean
+      // Viewport height of the frame being painted; on the main screen
+      // terminal.ts erases that many rows.
+      viewportRows: number
       // Populated by log-update when a scrollback diff triggers the reset.
       // ink.tsx uses triggerY with findOwnerChainAtRow to attribute the
       // flicker to its source React component.

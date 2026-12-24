@@ -147,9 +147,12 @@ export class LogUpdate {
       cursorAtBottom && prev.screen.height >= prev.viewport.height
     // Rows of the previous frame that are already in scrollback, the row
     // pushed there by the cursor restore included. A full reset on the main
-    // screen starts below them so they don't show up twice.
+    // screen starts below them so they don't show up twice. A viewport that
+    // got shorter has pushed more of them there, so the smaller height counts.
     const scrolledOffRows = prevHadScrollback
-      ? prev.screen.height - prev.viewport.height + 1
+      ? prev.screen.height -
+        Math.min(prev.viewport.height, next.viewport.height) +
+        1
       : 0
 
     // Since we assume the cursor is at the bottom on the screen, we only need
@@ -524,7 +527,13 @@ function fullResetSequence_CAUSES_FLICKER(
   const screen = new VirtualScreen({ x: 0, y: startY }, frame.viewport.width)
   renderFrameSlice(screen, frame, startY, frame.screen.height, stylePool)
   return [
-    { type: 'clearTerminal', reason, altScreen, debug },
+    {
+      type: 'clearTerminal',
+      reason,
+      altScreen,
+      viewportRows: frame.viewport.height,
+      debug,
+    },
     ...screen.diff,
   ]
 }

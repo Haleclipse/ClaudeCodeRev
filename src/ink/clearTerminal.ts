@@ -6,6 +6,8 @@
 import {
   CURSOR_HOME,
   csi,
+  cursorDown,
+  ERASE_LINE,
   ERASE_SCREEN,
   ERASE_SCROLLBACK,
 } from './termio/csi.js'
@@ -55,22 +57,25 @@ function isModernWindowsTerminal(): boolean {
 /**
  * Returns the ANSI escape sequence to clear the terminal including scrollback.
  * Automatically detects terminal capabilities.
- * With preserveScrollback, only the screen is cleared (no ERASE_SCROLLBACK).
  */
-export function getClearTerminalSequence(preserveScrollback = false): string {
+export function getClearTerminalSequence(): string {
   if (process.platform === 'win32') {
     if (isModernWindowsTerminal()) {
-      return preserveScrollback
-        ? ERASE_SCREEN + CURSOR_HOME
-        : ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
+      return ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
     } else {
       // Legacy Windows console - can't clear scrollback
       return ERASE_SCREEN + CURSOR_HOME_WINDOWS
     }
   }
-  return preserveScrollback
-    ? ERASE_SCREEN + CURSOR_HOME
-    : ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
+  return ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
+}
+
+/**
+ * Erases the viewport row by row and returns the cursor home. The terminal
+ * scrollback is left alone.
+ */
+export function eraseViewportInPlace(rows: number): string {
+  return CURSOR_HOME + (ERASE_LINE + cursorDown(1)).repeat(rows) + CURSOR_HOME
 }
 
 /**
