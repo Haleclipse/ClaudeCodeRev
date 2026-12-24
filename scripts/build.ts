@@ -253,10 +253,10 @@ const ENABLED_FEATURES = Object.entries(FEATURE_FLAGS)
 // its bundler/installer changes vs. the public 1.3.11 release are comments only
 // plus a CSS-only-entry chunking fix that doesn't apply here). Other versions
 // change minifier/bundler output and add noise to bundle comparisons.
-// 2.1.89–2.1.100 stayed on 1.3.11; 2.1.101–2.1.104 were built with 1.3.12 and
-// 2.1.105 with 1.3.13 (the "Bun v" string embedded in the native release
-// binaries).
-const EXPECTED_BUN = '1.3.13'
+// 2.1.89–2.1.100 stayed on 1.3.11; 2.1.101–2.1.104 were built with 1.3.12,
+// 2.1.105–2.1.119 with 1.3.13, and 2.1.120 onwards with 1.3.14 (the "Bun v"
+// string embedded in the native release binaries).
+const EXPECTED_BUN = '1.3.14'
 
 // ---------------------------------------------------------------------------
 // Native form: `--compile` embeds each .node addon and requires it from
