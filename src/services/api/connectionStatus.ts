@@ -91,7 +91,10 @@ export class ApiConnectionStatus {
       previous.phase === 'degraded' ||
       previous.phase === 'offline'
     ) {
-      this.msIn[previous.phase] += now - previous.since
+      // An update that keeps the phase's start time is not counted again
+      if (!('since' in next) || next.since !== previous.since) {
+        this.msIn[previous.phase] += now - previous.since
+      }
     }
     if (next.phase === 'offline' && previous.phase !== 'offline') {
       this.offlineEntries += 1
