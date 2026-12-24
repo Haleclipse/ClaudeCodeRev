@@ -315,9 +315,10 @@ export function removeAgentKeepalive(
     return {
       ...task,
       keepaliveReasons,
-      ...(settled && task.evictAfter === undefined
-        ? { evictAfter: Date.now() + PANEL_GRACE_MS }
-        : {}),
+      ...(settled &&
+        task.evictAfter === undefined && {
+          evictAfter: Date.now() + PANEL_GRACE_MS,
+        }),
     }
   })
 }
