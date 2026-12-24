@@ -40,6 +40,10 @@ const MAX_OUTPUT_TOKENS_FOR_SUMMARY = 20_000
 export const AUTOCOMPACT_WINDOW_MIN = 100_000
 export const AUTOCOMPACT_WINDOW_MAX = 1_000_000
 
+// Window that auto uses for a model, keyed by canonical model name, while
+// auto-compact is enabled
+const DEFAULT_AUTO_COMPACT_WINDOWS: Record<string, number> = {}
+
 /**
  * Parses a user-supplied auto-compact window: "500k", "1m", "200000", or a
  * bare 100–1000 meaning thousands of tokens. "auto" is returned as is.
@@ -83,10 +87,10 @@ export function isAutoCompactWindowConfigurable(): boolean {
 
 // Window served by tengu_amber_redwood2, for Opus 4.7 while auto-compact is
 // enabled. Non-interactive sessions don't use it.
-function getServedAutoCompactWindow(model: string): number | undefined {
+function getServedAutoCompactWindow(canonicalModel: string): number | undefined {
   if (!isAutoCompactEnabled()) return
   if (getIsNonInteractiveSession()) return
-  if (getCanonicalName(model) !== 'claude-opus-4-7') return
+  if (canonicalModel !== 'claude-opus-4-7') return
   const value = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_amber_redwood2',
     '',
@@ -101,15 +105,17 @@ export type AutoCompactWindowSource = 'env' | 'settings' | 'auto'
 /**
  * Resolves the window auto-compact works against.
  * Precedence: CLAUDE_CODE_AUTO_COMPACT_WINDOW > settings (autoCompactWindow,
- * via AppState) > the served window (getServedAutoCompactWindow) > the model's
- * context window; the last two both report source "auto". A configured value
- * is always capped at the model's context window; `configured` keeps the
+ * via AppState) > the served window (getServedAutoCompactWindow) > the
+ * model's default window (DEFAULT_AUTO_COMPACT_WINDOWS) > the model's context
+ * window; the last three all report source "auto". A configured value is
+ * always capped at the model's context window; `configured` keeps the
  * uncapped value so callers can tell the user it was clamped.
  */
 export function resolveAutoCompactWindow(
   model: string,
   autoCompactWindow: number | undefined,
 ): { window: number; configured: number; source: AutoCompactWindowSource } {
+  const canonicalModel = getCanonicalName(model)
   const modelWindow = getContextWindowForModel(model, getSdkBetas())
   if (process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) {
     const validated = validateBoundedIntEnvVar(
@@ -134,7 +140,11 @@ export function resolveAutoCompactWindow(
       source: 'settings',
     }
   }
-  const configured = getServedAutoCompactWindow(model) ?? modelWindow
+  const modelDefault = isAutoCompactEnabled()
+    ? DEFAULT_AUTO_COMPACT_WINDOWS[canonicalModel]
+    : undefined
+  const configured =
+    getServedAutoCompactWindow(canonicalModel) ?? modelDefault ?? modelWindow
   return {
     window: Math.min(modelWindow, configured),
     configured,
@@ -466,6 +476,8 @@ export async function autoCompactIfNeeded(
     isColdCompactIdle() &&
     getFeatureValue_CACHED_MAY_BE_STALE('tengu_cold_compact', false)
 
+  notifyServedAutoCompactWindow(toolUseContext, model, autoCompactWindow)
+
   try {
     const compactionResult = await compactConversation(
       messages,
@@ -477,8 +489,6 @@ export async function autoCompactIfNeeded(
       recompactionInfo,
       stripNonEssential,
     )
-
-    notifyServedAutoCompactWindow(toolUseContext, model, autoCompactWindow)
 
     // Reset lastSummarizedMessageId since legacy compaction replaces all messages
     // and the old message UUID will no longer exist in the new messages array
@@ -524,7 +534,8 @@ function notifyServedAutoCompactWindow(
   model: string,
   autoCompactWindow: number | undefined,
 ): void {
-  if (getServedAutoCompactWindow(model) === undefined) return
+  const canonicalModel = getCanonicalName(model)
+  if (getServedAutoCompactWindow(canonicalModel) === undefined) return
   const { source, configured } = resolveAutoCompactWindow(
     model,
     autoCompactWindow,
@@ -533,7 +544,9 @@ function notifyServedAutoCompactWindow(
   if (source !== 'auto' || configured >= modelWindow) return
   toolUseContext.addNotification?.({
     key: 'autocompact-auto-hint',
-    text: `compacted at the auto window (${formatTokens(configured)}) · use /autocompact to configure`,
-    priority: 'medium',
+    text: `compacting at the auto ${formatTokens(configured)} window · configure with /autocompact`,
+    priority: 'immediate',
+    color: 'suggestion',
+    timeoutMs: 12000,
   })
 }

@@ -26,16 +26,16 @@ function describeAutoCompactWindow(
     model,
     autoCompactWindow,
   )
-  const sourceLabel =
-    source === 'env'
-      ? ' (from CLAUDE_CODE_AUTO_COMPACT_WINDOW)'
-      : source === 'settings'
-        ? ' (from settings)'
-        : ' (auto)'
   const cappedNote =
     configured > window ? ` · capped to ${formatTokens(window)} by model` : ''
   const lines = [
-    `Auto-compact window: ${formatTokens(configured)} tokens${sourceLabel}${cappedNote}`,
+    `Auto-compact window: ${
+      source === 'auto'
+        ? 'auto'
+        : source === 'env'
+          ? `${formatTokens(configured)} tokens (from CLAUDE_CODE_AUTO_COMPACT_WINDOW)${cappedNote}`
+          : `${formatTokens(configured)} tokens (from settings)${cappedNote}`
+    }`,
   ]
   if (!isAutoCompactEnabled()) {
     lines.push('Auto-compact is currently disabled (see /config)')

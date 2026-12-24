@@ -76,7 +76,10 @@ function AutoCompactDialog({ onDone, context }: Props): React.ReactNode {
   const cappedNote = isCapped
     ? ` · capped to ${formatTokens(window)} by model`
     : ''
-  const currentLabel = `${formatTokens(configured)} tokens (${sourceLabel})${cappedNote}`
+  const currentLabel =
+    source === 'auto'
+      ? 'auto'
+      : `${formatTokens(configured)} tokens (${sourceLabel})${cappedNote}`
 
   function apply() {
     if (!changed) {
@@ -104,7 +107,7 @@ function AutoCompactDialog({ onDone, context }: Props): React.ReactNode {
   )
 
   const displayValue =
-    value === AUTO ? 'Auto' : `${formatTokens(value)} tokens`
+    value === AUTO ? 'auto' : `${formatTokens(value)} tokens`
   const subtitle = `Current setting: ${currentLabel}`
 
   return (
