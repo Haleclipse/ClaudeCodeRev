@@ -34,7 +34,7 @@ export function renameSystemReminder(name: string): string {
 export async function performRename(
   args: string,
   context: ToolUseContext & LocalJSXCommandContext,
-): Promise<{ message: string; newName?: string }> {
+): Promise<{ message: string; newName?: string; isGenerated?: boolean }> {
   // Prevent teammates from renaming - their names are set by team leader
   if (isTeammate()) {
     return {
@@ -43,8 +43,9 @@ export async function performRename(
     }
   }
 
+  const isGenerated = !args || args.trim() === ''
   let newName: string
-  if (!args || args.trim() === '') {
+  if (isGenerated) {
     const generated = await generateSessionName(
       getMessagesAfterCompactBoundary(context.messages),
       context.abortController.signal,
@@ -101,11 +102,12 @@ export async function performRename(
     )
   }
 
-  // Keep the background job and session registry names in step
-  await renameJobForSession(sessionId, newName)
+  // Keep the background job and session registry names in step. The job
+  // records a generated name as the user's too
+  await renameJobForSession(sessionId, newName, 'user')
   await updateSessionName(newName)
 
-  return { message: `Session renamed to: ${newName}`, newName }
+  return { message: `Session renamed to: ${newName}`, newName, isGenerated }
 }
 
 export async function call(
@@ -113,10 +115,12 @@ export async function call(
   context: ToolUseContext & LocalJSXCommandContext,
   args: string,
 ): Promise<null> {
-  const { message, newName } = await performRename(args, context)
+  const { message, newName, isGenerated } = await performRename(args, context)
   onDone(message, {
     display: 'system',
-    metaMessages: newName ? [renameSystemReminder(newName)] : undefined,
+    // Only a name the user typed is worth telling the model about
+    metaMessages:
+      newName && !isGenerated ? [renameSystemReminder(newName)] : undefined,
   })
   return null
 }
