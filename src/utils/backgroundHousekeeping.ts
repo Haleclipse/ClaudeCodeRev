@@ -6,9 +6,6 @@ import { initAutoDream } from '../services/autoDream/autoDream.js'
 const extractMemoriesModule = feature('EXTRACT_MEMORIES')
   ? (require('../services/extractMemories/extractMemories.js') as typeof import('../services/extractMemories/extractMemories.js'))
   : null
-const registerProtocolModule = feature('LODESTONE')
-  ? (require('./deepLink/registerProtocol.js') as typeof import('./deepLink/registerProtocol.js'))
-  : null
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -18,6 +15,7 @@ import {
   cleanupOldMessageFilesInBackground,
   cleanupOldVersionsThrottled,
 } from './cleanup.js'
+import { ensureDeepLinkProtocolRegistered } from './deepLink/registerProtocol.js'
 import { cleanupOldVersions } from './nativeInstaller/index.js'
 import { autoUpdateMarketplacesAndPluginsInBackground } from './plugins/pluginAutoupdate.js'
 
@@ -34,8 +32,8 @@ export function startBackgroundHousekeeping(): void {
   enableMemoryLastReadStamps()
   initAutoDream()
   void autoUpdateMarketplacesAndPluginsInBackground()
-  if (feature('LODESTONE') && getIsInteractive()) {
-    void registerProtocolModule!.ensureDeepLinkProtocolRegistered()
+  if (getIsInteractive()) {
+    void ensureDeepLinkProtocolRegistered()
   }
 
   let needsCleanup = true
