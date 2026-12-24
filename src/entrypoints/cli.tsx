@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
+import { setAiAgentEnv } from '../utils/userAgent.js'
 import { getVersionSuffix } from '../utils/versionSuffix.js'
 
 // SECURITY: Prevent Windows from executing commands from the current directory
@@ -11,6 +12,9 @@ process.env.NoDefaultCurrentDirectoryInExePath = '1'
 // Bugfix for corepack auto-pinning, which adds yarnpkg to peoples' package.jsons
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
 process.env.COREPACK_ENABLE_AUTO_PIN = '0'
+
+// eslint-disable-next-line custom-rules/no-top-level-side-effects
+setAiAgentEnv()
 
 // Set max heap size for child processes in CCR environments (containers have 16GB)
 // eslint-disable-next-line custom-rules/no-top-level-side-effects, custom-rules/no-process-env-top-level, custom-rules/safe-env-boolean-check

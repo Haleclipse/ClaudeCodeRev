@@ -336,6 +336,7 @@ import {
 } from './utils/telemetry/pluginTelemetry.js'
 import { logSkillsLoaded } from './utils/telemetry/skillLoadedEvent.js'
 import { generateTempFilePath } from './utils/tempfile.js'
+import { setAiAgentEnv } from './utils/userAgent.js'
 import { validateUuid } from './utils/uuid.js'
 import { getVersionSuffix } from './utils/versionSuffix.js'
 // Plugin startup checks are now handled non-blockingly in REPL.tsx
@@ -1025,36 +1026,33 @@ export async function main() {
   // Handle deep link URIs early — this is invoked by the OS protocol handler
   // and should bail out before full init since it only needs to parse the URI
   // and open a terminal.
-  if (feature('LODESTONE')) {
-    const handleUriIdx = process.argv.indexOf('--handle-uri')
-    if (handleUriIdx !== -1 && process.argv[handleUriIdx + 1]) {
-      const { enableConfigs } = await import('./utils/config.js')
-      enableConfigs()
-      const uri = process.argv[handleUriIdx + 1]!
-      const { handleDeepLinkUri } = await import(
-        './utils/deepLink/protocolHandler.js'
-      )
-      const exitCode = await handleDeepLinkUri(uri)
-      process.exit(exitCode)
-    }
+  const handleUriIdx = process.argv.indexOf('--handle-uri')
+  if (handleUriIdx !== -1 && process.argv[handleUriIdx + 1]) {
+    const { enableConfigs } = await import('./utils/config.js')
+    enableConfigs()
+    const uri = process.argv[handleUriIdx + 1]!
+    const { handleDeepLinkUri } = await import(
+      './utils/deepLink/protocolHandler.js'
+    )
+    const exitCode = await handleDeepLinkUri(uri)
+    process.exit(exitCode)
+  }
 
-    // macOS URL handler: when LaunchServices launches our .app bundle, the
-    // URL arrives via Apple Event (not argv). LaunchServices overwrites
-    // __CFBundleIdentifier to the launching bundle's ID, which is a precise
-    // positive signal — cheaper than importing and guessing with heuristics.
-    if (
-      process.platform === 'darwin' &&
-      process.env.__CFBundleIdentifier ===
-        'com.anthropic.claude-code-url-handler'
-    ) {
-      const { enableConfigs } = await import('./utils/config.js')
-      enableConfigs()
-      const { handleUrlSchemeLaunch } = await import(
-        './utils/deepLink/protocolHandler.js'
-      )
-      const urlSchemeResult = await handleUrlSchemeLaunch()
-      process.exit(urlSchemeResult ?? 1)
-    }
+  // macOS URL handler: when LaunchServices launches our .app bundle, the
+  // URL arrives via Apple Event (not argv). LaunchServices overwrites
+  // __CFBundleIdentifier to the launching bundle's ID, which is a precise
+  // positive signal — cheaper than importing and guessing with heuristics.
+  if (
+    process.platform === 'darwin' &&
+    process.env.__CFBundleIdentifier === 'com.anthropic.claude-code-url-handler'
+  ) {
+    const { enableConfigs } = await import('./utils/config.js')
+    enableConfigs()
+    const { handleUrlSchemeLaunch } = await import(
+      './utils/deepLink/protocolHandler.js'
+    )
+    const urlSchemeResult = await handleUrlSchemeLaunch()
+    process.exit(urlSchemeResult ?? 1)
   }
 
   // `claude assistant [sessionId]` — stash and strip so the main
@@ -1205,6 +1203,7 @@ export async function main() {
   // Initialize entrypoint based on mode - needs to be set before any event is logged
   initializeEntrypoint(isNonInteractive)
   setSessionStartType(detectSessionStartType(cliArgs))
+  setAiAgentEnv()
 
   // Determine client type
   const clientType = (() => {
