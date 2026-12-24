@@ -279,7 +279,8 @@ function getSimpleSandboxSection(): string {
 
 // Git notes of the lean Bash description
 function getLeanGitInstructions(): string {
-  if (!shouldIncludeGitInstructions()) return ''
+  const includeGitInstructions = shouldIncludeGitInstructions()
+  if (!includeGitInstructions) return ''
 
   const undercoverSection = ''
   const { commit: commitAttribution, pr: prAttribution } = getAttributionTexts()

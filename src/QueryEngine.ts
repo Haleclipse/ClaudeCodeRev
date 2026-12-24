@@ -397,7 +397,7 @@ export class QueryEngine {
       systemContext,
     } = await fetchSystemPromptParts({
       tools,
-      mainLoopModel: initialMainLoopModel,
+      mainLoopModel: runtimeMainLoopModel,
       additionalWorkingDirectories: Array.from(
         initialAppState.toolPermissionContext.additionalWorkingDirectories.keys(),
       ),

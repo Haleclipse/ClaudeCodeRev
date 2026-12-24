@@ -585,21 +585,23 @@ export async function getSystemPrompt(
   const resolvedDynamicSections =
     await resolveSystemPromptSections(dynamicSections)
 
+  const staticSections = isLean
+    ? [getLeanSystemSection(model, outputStyleConfig)]
+    : [
+        getSimpleIntroSection(outputStyleConfig),
+        getSimpleSystemSection(),
+        outputStyleConfig === null ||
+        outputStyleConfig.keepCodingInstructions === true
+          ? getSimpleDoingTasksSection()
+          : null,
+        getActionsSection(),
+        getUsingYourToolsSection(enabledTools),
+        getSimpleToneAndStyleSection(),
+      ]
+
   return [
     // --- Static content (cacheable) ---
-    ...(isLean
-      ? [getLeanSystemSection(model, outputStyleConfig)]
-      : [
-          getSimpleIntroSection(outputStyleConfig),
-          getSimpleSystemSection(),
-          outputStyleConfig === null ||
-          outputStyleConfig.keepCodingInstructions === true
-            ? getSimpleDoingTasksSection()
-            : null,
-          getActionsSection(),
-          getUsingYourToolsSection(enabledTools),
-          getSimpleToneAndStyleSection(),
-        ]),
+    ...staticSections,
     ...(opts?.excludeDynamicSections ? [buildStaticMemoryPrompt(model)] : []),
     // === BOUNDARY MARKER - DO NOT MOVE OR REMOVE ===
     ...(shouldUseGlobalCacheScope() ? [SYSTEM_PROMPT_DYNAMIC_BOUNDARY] : []),

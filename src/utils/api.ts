@@ -166,8 +166,9 @@ export async function toolToAPISchema(
   // PR#25424). MCP tools also set inputJSONSchema but each has a stable schema,
   // so including it preserves their GB-flip cache stability.
   // Lean-prompt models get their own "L:" entries: their descriptions differ.
+  const keyPrefix = isLeanPromptEnabled(options.model) ? 'L:' : ''
   const cacheKey =
-    (isLeanPromptEnabled(options.model) ? 'L:' : '') +
+    keyPrefix +
     ('inputJSONSchema' in tool && tool.inputJSONSchema
       ? `${tool.name}:${stringifySchemaCached(tool.inputJSONSchema)}`
       : tool.name)
