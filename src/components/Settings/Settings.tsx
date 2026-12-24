@@ -39,7 +39,7 @@ export function Settings({
   // focused). Settings must cede Esc so search can clear/exit first.
   const [configOwnsEsc, setConfigOwnsEsc] = useState(false)
   const [gatesOwnsEsc, setGatesOwnsEsc] = useState(false)
-  // Fixed content height so switching tabs doesn't shift the pane height.
+  // Content height for Config, which paginates internally.
   // Outside modals cap at min(80% viewport, 30). Inside a Modal the modal's
   // innerSize.rows IS the ScrollBox viewport — the 0.8 multiplier over-
   // shrinks, leaving empty rows while Config shows "↓ N more below".
@@ -129,11 +129,9 @@ export function Settings({
         // Config has interactive content — start with header unfocused so
         // left/right/tab cycle option values instead of switching tabs.
         initialHeaderFocused={defaultTab !== 'Config' && defaultTab !== 'Gates'}
-        // Inside a Modal, skip the Tabs-level cap so tall tabs (Status's
-        // MCP list) flow to their natural height for the Modal's ScrollBox
-        // to scroll. Config/Gates still get contentHeight above — they
-        // paginate internally so this only affects Status/Usage.
-        contentHeight={tabsHidden || insideModal ? undefined : contentHeight}
+        // No Tabs-level cap, so tall tabs (Status's MCP list, Usage) flow to
+        // their natural height. Config/Gates get contentHeight above — they
+        // paginate internally.
       >
         {tabs}
       </Tabs>
