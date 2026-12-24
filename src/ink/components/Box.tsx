@@ -1,6 +1,6 @@
 import '../global.d.ts'
 import React, { type PropsWithChildren, type Ref } from 'react'
-import type { Except } from 'type-fest'
+import type { Except, Writable } from 'type-fest'
 import type { DOMElement } from '../dom.js'
 import type { ClickEvent } from '../events/click-event.js'
 import type { FocusEvent } from '../events/focus-event.js'
@@ -66,10 +66,6 @@ export type Props = Except<Styles, 'textWrap'> & {
  */
 function Box({
   children,
-  flexWrap = 'nowrap',
-  flexDirection = 'row',
-  flexGrow = 0,
-  flexShrink = 1,
   ref,
   tabIndex,
   autoFocus,
@@ -88,7 +84,8 @@ function Box({
   onWheel,
   onWheelCapture,
   ...style
-}: PropsWithChildren<Props>): React.ReactNode {
+}: PropsWithChildren<Writable<Props>>): React.ReactNode {
+  'use no memo'
   // Warn if spacing values are not integers to prevent fractional layout dimensions
   warn.ifNotInteger(style.margin, 'margin')
   warn.ifNotInteger(style.marginX, 'marginX')
@@ -112,6 +109,13 @@ function Box({
   warn.ifNotInteger(style.columnGap, 'columnGap')
   warn.ifNotInteger(style.rowGap, 'rowGap')
 
+  style.flexWrap ??= 'nowrap'
+  style.flexDirection ??= 'row'
+  style.flexGrow ??= 0
+  style.flexShrink ??= 1
+  style.overflowX = style.overflowX ?? style.overflow ?? 'visible'
+  style.overflowY = style.overflowY ?? style.overflow ?? 'visible'
+
   return (
     <ink-box
       ref={ref}
@@ -131,15 +135,7 @@ function Box({
       onPasteCapture={onPasteCapture}
       onWheel={onWheel}
       onWheelCapture={onWheelCapture}
-      style={{
-        flexWrap,
-        flexDirection,
-        flexGrow,
-        flexShrink,
-        ...style,
-        overflowX: style.overflowX ?? style.overflow ?? 'visible',
-        overflowY: style.overflowY ?? style.overflow ?? 'visible',
-      }}
+      style={style}
     >
       {children}
     </ink-box>
