@@ -23,7 +23,7 @@ const SEP_WIDTH = stringWidth(' · ')
 const THINKING_BARE_WIDTH = stringWidth('thinking')
 const SHOW_TOKENS_AFTER_MS = 16_000
 // Times without new tokens at which a stalled spinner is reported
-const STALL_REPORT_THRESHOLDS_MS = [10_000, 45_000]
+const STALL_REPORT_THRESHOLDS_MS = [10_000, 45_000, 300_000]
 
 // Thinking shimmer constants. Previously lived in a separate ThinkingShimmerText
 // component with its own useAnimationFrame(50) — inlined here to reuse our
@@ -72,7 +72,8 @@ export type SpinnerAnimationRowProps = {
   // Thinking (state owned by parent, mode-dependent)
   thinkingStatus: 'thinking' | number | null
   effortSuffix: string
-
+  /** Compaction is in progress, which does not count as a stall. */
+  isCompacting?: boolean
 }
 
 function getThinkingStatusText(elapsedMs: number): string {
@@ -114,6 +115,7 @@ export function SpinnerAnimationRow({
   leaderIsIdle = false,
   thinkingStatus,
   effortSuffix,
+  isCompacting = false,
 }: SpinnerAnimationRowProps): React.ReactNode {
   const [viewportRef, time] = useAnimationFrame(reducedMotion ? null : 50)
 
@@ -144,9 +146,9 @@ export function SpinnerAnimationRow({
   // hasActiveTools both track leader state. When viewing an active teammate
   // while leader is idle, they'd otherwise flag a false stall after 10s.
   // Treating leaderIsIdle like hasActiveTools resets the stall timer; the
-  // thinking mode is treated the same way.
+  // thinking mode and compaction are treated the same way.
   const isStallSuppressed =
-    hasActiveTools || leaderIsIdle || mode === 'thinking'
+    hasActiveTools || leaderIsIdle || mode === 'thinking' || isCompacting
   const { isStalled, stalledIntensity, timeSinceLastToken } =
     useStalledAnimation(
       time,
@@ -155,13 +157,26 @@ export function SpinnerAnimationRow({
       reducedMotion,
     )
 
-  // Report each threshold once per stall; new tokens start over
+  // Report each threshold once per stall; new tokens start over. The end of a
+  // stall that was reported is logged with its longest duration.
   const reportedStallThresholdsRef = useRef(new Set<number>())
+  const maxStallMsRef = useRef(0)
   if (timeSinceLastToken === 0) {
     if (reportedStallThresholdsRef.current.size > 0) {
+      logEvent('tengu_spinner_stall_cleared', {
+        max_stall_ms: Math.round(maxStallMsRef.current),
+        mode: mode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        override_color: overrideColor != null,
+        response_length: currentResponseLength,
+        thresholds_fired: reportedStallThresholdsRef.current.size,
+      })
       reportedStallThresholdsRef.current = new Set()
+      maxStallMsRef.current = 0
     }
   } else {
+    if (timeSinceLastToken > maxStallMsRef.current) {
+      maxStallMsRef.current = timeSinceLastToken
+    }
     for (const thresholdMs of STALL_REPORT_THRESHOLDS_MS) {
       if (
         timeSinceLastToken >= thresholdMs &&
@@ -174,6 +189,8 @@ export function SpinnerAnimationRow({
           override_color: overrideColor != null,
           time_since_last_token_ms: Math.round(timeSinceLastToken),
           response_length: currentResponseLength,
+          // detected well past the threshold
+          render_loop_dark: timeSinceLastToken - thresholdMs > 5000,
         })
       }
     }
