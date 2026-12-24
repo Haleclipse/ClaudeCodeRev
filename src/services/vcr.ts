@@ -390,6 +390,7 @@ export async function withTokenCountVCR(
   tools: unknown[],
   f: () => Promise<number | null>,
 ): Promise<number | null> {
+  if (!shouldUseVCR()) return await f()
   // Dehydrate before hashing so fixture keys survive cwd/config-home/tempdir
   // variation and message UUID/timestamp churn. System prompts embed the
   // working directory (both raw and as a slash→dash project slug in the
