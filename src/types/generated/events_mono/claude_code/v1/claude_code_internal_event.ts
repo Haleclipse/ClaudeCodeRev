@@ -50,6 +50,7 @@ export interface EnvironmentMetadata {
   deployment_environment?: string | undefined
   is_conductor?: boolean | undefined
   version_base?: string | undefined
+  coworker_type?: string | undefined
   build_time?: string | undefined
   is_local_agent_mode?: boolean | undefined
   linux_distro_id?: string | undefined
@@ -57,6 +58,7 @@ export interface EnvironmentMetadata {
   linux_kernel?: string | undefined
   vcs?: string | undefined
   platform_raw?: string | undefined
+  shell?: string | undefined
 }
 
 /**
@@ -207,6 +209,7 @@ function createBaseEnvironmentMetadata(): EnvironmentMetadata {
     deployment_environment: '',
     is_conductor: false,
     version_base: '',
+    coworker_type: '',
     build_time: '',
     is_local_agent_mode: false,
     linux_distro_id: '',
@@ -214,6 +217,7 @@ function createBaseEnvironmentMetadata(): EnvironmentMetadata {
     linux_kernel: '',
     vcs: '',
     platform_raw: '',
+    shell: '',
   }
 }
 
@@ -297,6 +301,9 @@ export const EnvironmentMetadata: MessageFns<EnvironmentMetadata> = {
       version_base: isSet(object.version_base)
         ? globalThis.String(object.version_base)
         : '',
+      coworker_type: isSet(object.coworker_type)
+        ? globalThis.String(object.coworker_type)
+        : '',
       build_time: isSet(object.build_time)
         ? globalThis.String(object.build_time)
         : '',
@@ -316,6 +323,7 @@ export const EnvironmentMetadata: MessageFns<EnvironmentMetadata> = {
       platform_raw: isSet(object.platform_raw)
         ? globalThis.String(object.platform_raw)
         : '',
+      shell: isSet(object.shell) ? globalThis.String(object.shell) : '',
     }
   },
 
@@ -405,6 +413,9 @@ export const EnvironmentMetadata: MessageFns<EnvironmentMetadata> = {
     if (message.version_base !== undefined) {
       obj.version_base = message.version_base
     }
+    if (message.coworker_type !== undefined) {
+      obj.coworker_type = message.coworker_type
+    }
     if (message.build_time !== undefined) {
       obj.build_time = message.build_time
     }
@@ -425,6 +436,9 @@ export const EnvironmentMetadata: MessageFns<EnvironmentMetadata> = {
     }
     if (message.platform_raw !== undefined) {
       obj.platform_raw = message.platform_raw
+    }
+    if (message.shell !== undefined) {
+      obj.shell = message.shell
     }
     return obj
   },
@@ -471,6 +485,7 @@ export const EnvironmentMetadata: MessageFns<EnvironmentMetadata> = {
     message.deployment_environment = object.deployment_environment ?? ''
     message.is_conductor = object.is_conductor ?? false
     message.version_base = object.version_base ?? ''
+    message.coworker_type = object.coworker_type ?? ''
     message.build_time = object.build_time ?? ''
     message.is_local_agent_mode = object.is_local_agent_mode ?? false
     message.linux_distro_id = object.linux_distro_id ?? ''
@@ -478,6 +493,7 @@ export const EnvironmentMetadata: MessageFns<EnvironmentMetadata> = {
     message.linux_kernel = object.linux_kernel ?? ''
     message.vcs = object.vcs ?? ''
     message.platform_raw = object.platform_raw ?? ''
+    message.shell = object.shell ?? ''
     return message
   },
 }

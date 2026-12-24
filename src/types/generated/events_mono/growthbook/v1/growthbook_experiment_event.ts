@@ -38,6 +38,7 @@ export interface GrowthbookExperimentEvent {
   anonymous_id?: string | undefined
   /** Event metadata variables (automatically populated by internal-tools-common event_logging library) */
   event_metadata_vars?: string | undefined
+  server_timestamp?: Date | undefined
 }
 
 function createBaseGrowthbookExperimentEvent(): GrowthbookExperimentEvent {
@@ -54,6 +55,7 @@ function createBaseGrowthbookExperimentEvent(): GrowthbookExperimentEvent {
     session_id: '',
     anonymous_id: '',
     event_metadata_vars: '',
+    server_timestamp: undefined,
   }
 }
 
@@ -97,6 +99,9 @@ export const GrowthbookExperimentEvent: MessageFns<GrowthbookExperimentEvent> =
         event_metadata_vars: isSet(object.event_metadata_vars)
           ? globalThis.String(object.event_metadata_vars)
           : '',
+        server_timestamp: isSet(object.server_timestamp)
+          ? fromJsonTimestamp(object.server_timestamp)
+          : undefined,
       }
     },
 
@@ -138,6 +143,9 @@ export const GrowthbookExperimentEvent: MessageFns<GrowthbookExperimentEvent> =
       if (message.event_metadata_vars !== undefined) {
         obj.event_metadata_vars = message.event_metadata_vars
       }
+      if (message.server_timestamp !== undefined) {
+        obj.server_timestamp = message.server_timestamp.toISOString()
+      }
       return obj
     },
 
@@ -165,6 +173,7 @@ export const GrowthbookExperimentEvent: MessageFns<GrowthbookExperimentEvent> =
       message.session_id = object.session_id ?? ''
       message.anonymous_id = object.anonymous_id ?? ''
       message.event_metadata_vars = object.event_metadata_vars ?? ''
+      message.server_timestamp = object.server_timestamp ?? undefined
       return message
     },
   }

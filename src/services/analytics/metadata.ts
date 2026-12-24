@@ -8,7 +8,11 @@
 
 import { extname } from 'path'
 import memoize from 'lodash-es/memoize.js'
-import { env, getHostPlatformForAnalytics } from '../../utils/env.js'
+import {
+  env,
+  getHostPlatformForAnalytics,
+  getShellName,
+} from '../../utils/env.js'
 import { envDynamic } from '../../utils/envDynamic.js'
 import { getModelBetas } from '../../utils/betas.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
@@ -448,6 +452,7 @@ export type EnvContext = {
   arch: string
   nodeVersion: string
   terminal: string | null
+  shell: string
   packageManagers: string
   runtimes: string
   isRunningWithBun: boolean
@@ -617,6 +622,7 @@ const buildEnvContext = memoize(async (): Promise<EnvContext> => {
     arch: env.arch,
     nodeVersion: env.nodeVersion,
     terminal: envDynamic.terminal,
+    shell: getShellName(),
     packageManagers: packageManagers.join(','),
     runtimes: runtimes.join(','),
     isRunningWithBun: env.isRunningWithBun(),
@@ -850,6 +856,7 @@ export function to1PEventFormat(
     arch: envContext.arch,
     node_version: envContext.nodeVersion,
     terminal: envContext.terminal || 'unknown',
+    shell: envContext.shell,
     package_managers: envContext.packageManagers,
     runtimes: envContext.runtimes,
     is_running_with_bun: envContext.isRunningWithBun,
