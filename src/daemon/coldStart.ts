@@ -2,6 +2,7 @@
 // it as a service before starting a transient one.
 
 import { createInterface } from 'readline'
+import { bgSupervisorNoun } from '../cli/fleetGate.js'
 import { logEvent } from '../services/analytics/index.js'
 import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
 import { env } from '../utils/env.js'
@@ -14,7 +15,7 @@ import {
 } from './onDemand.js'
 
 const announceDaemonStart = () =>
-  process.stderr.write('Starting background daemon…\n')
+  process.stderr.write(`Starting ${bgSupervisorNoun()}…\n`)
 
 /**
  * ensureDaemon that answers an `askInstall` result: on a terminal outside CI,

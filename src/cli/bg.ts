@@ -36,7 +36,11 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { sleep } from '../utils/sleep.js'
 import { dispatchBgSession, type DispatchFailureReason } from './bgDispatch.js'
-import { daemonHint } from './fleetGate.js'
+import {
+  bgSupervisorNoun,
+  bgSupervisorNounCap,
+  daemonHint,
+} from './fleetGate.js'
 
 const BG_FLAGS = ['--bg', '--background']
 
@@ -385,7 +389,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
   const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {
     process.stderr.write(
-      `Couldn't attach — background daemon is unavailable (${daemon.reason})${daemonHint('status')}\n`,
+      `Couldn't attach — ${bgSupervisorNoun()} is unavailable (${daemon.reason})${daemonHint('status')}\n`,
     )
     return process.exit(1)
   }
@@ -434,7 +438,7 @@ export async function attachHandler(id: string | undefined): Promise<void> {
     const reason = result.msg?.includes('ERESPAWNING')
       ? 'Job is respawning after an upgrade — try attach again in a moment.'
       : result.msg && /ENOENT|ECONNREFUSED|ESTARTING/.test(result.msg)
-        ? 'Background daemon is restarting — try again in a moment.'
+        ? `${bgSupervisorNounCap()} is restarting — try again in a moment.`
         : (result.msg ?? 'unknown')
     process.stderr.write(`Couldn't attach to ${short} — ${reason}\n`)
   }
@@ -453,7 +457,7 @@ export async function respawnHandler(
   const daemon = await ensureDaemonOrOfferInstall()
   if (!daemon.ok) {
     process.stderr.write(
-      `Couldn't respawn — background daemon is unavailable (${daemon.reason})${daemonHint('status')}\n`,
+      `Couldn't respawn — ${bgSupervisorNoun()} is unavailable (${daemon.reason})${daemonHint('status')}\n`,
     )
     process.exitCode = 1
     return

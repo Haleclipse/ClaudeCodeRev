@@ -1,7 +1,7 @@
 // Operations on background jobs: stop, list and probe, reply, attach, delete.
 import { rm, writeFile } from 'fs/promises'
 import { join } from 'path'
-import { bgSupervisorNoun } from '../cli/fleetGate.js'
+import { bgSupervisorNoun, bgSupervisorNounCap } from '../cli/fleetGate.js'
 import { attachToSession } from '../daemon/attach.js'
 import { sendControlRequest } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
@@ -338,22 +338,22 @@ export async function attachToJob(short: string): Promise<AttachResult> {
       return {
         kind: 'error',
         orphaned: true,
-        msg: 'Background daemon lost track of this job — press Enter to respawn it',
+        msg: `${bgSupervisorNounCap()} lost track of this job — press Enter to respawn it`,
       }
     }
     if (daemon && !daemon.ok) {
       return {
         kind: 'error',
-        msg: `Couldn't start the background service — ${daemon.reason}`,
+        msg: `Couldn't start the ${bgSupervisorNoun()} — ${daemon.reason}`,
       }
     }
     return {
       kind: 'error',
       msg:
         result.msg && NOT_READY.test(result.msg)
-          ? 'Background daemon is still starting — try again in a moment'
+          ? `${bgSupervisorNounCap()} is still starting — try again in a moment`
           : result.msg && UNREACHABLE.test(result.msg)
-            ? "Background daemon didn't respond after starting — try again in a moment"
+            ? `${bgSupervisorNounCap()} didn't respond after starting — try again in a moment`
             : result.msg
               ? `Couldn't attach — ${result.msg}`
               : "Couldn't attach to that session",
