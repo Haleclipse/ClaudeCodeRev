@@ -318,7 +318,11 @@ export async function probeBedrockModel(
       awsRegion,
       maxRetries: 0,
       timeout: 8000,
-      fetchOptions: getProxyFetchOptions(),
+      fetchOptions: getProxyFetchOptions({
+        url:
+          process.env.ANTHROPIC_BEDROCK_BASE_URL ||
+          `https://bedrock-runtime.${awsRegion}.amazonaws.com`,
+      }),
     }
     let client: InstanceType<typeof AnthropicBedrock>
     if (process.env.AWS_BEARER_TOKEN_BEDROCK) {

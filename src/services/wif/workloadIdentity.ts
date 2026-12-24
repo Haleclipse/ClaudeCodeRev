@@ -78,7 +78,10 @@ export function getWIFCredentials(): Promise<CredentialResult | null> {
         fetch: (url, init) =>
           fetch(url, {
             ...init,
-            ...getProxyFetchOptions({ forAnthropicAPI: true }),
+            ...getProxyFetchOptions({
+              forAnthropicAPI: true,
+              url: String(url),
+            }),
           }),
         userAgent: getUserAgent(),
         onSafetyWarning: message =>

@@ -49,7 +49,9 @@ export async function verifyBedrockCredentials(
   if (data.authMethod === 'bearer') return verifyBearerToken(data)
   try {
     const credentials = await getCredentialProvider(data)
-    const proxyConfig = await getAWSClientProxyConfig()
+    const proxyConfig = await getAWSClientProxyConfig({
+      url: `https://bedrock.${data.region}.amazonaws.com`,
+    })
     const clientConfig = {
       ...proxyConfig,
       region: data.region,
@@ -122,7 +124,11 @@ async function createClient(data: BedrockWizardData) {
   const options = {
     awsRegion: data.region,
     maxRetries: 0,
-    fetchOptions: getProxyFetchOptions(),
+    fetchOptions: getProxyFetchOptions({
+      url:
+        process.env.ANTHROPIC_BEDROCK_BASE_URL ||
+        `https://bedrock-runtime.${data.region}.amazonaws.com`,
+    }),
   }
   const auth = await toBedrockAuth(data)
   switch (auth.kind) {

@@ -14,6 +14,7 @@ import { isBgSession } from 'src/utils/concurrentSessions.js'
 import { getUserAgent } from 'src/utils/http.js'
 import { getCanonicalName, getSmallFastModel } from 'src/utils/model/model.js'
 import {
+  type APIProvider,
   getAPIProvider,
   getAPIProviderForModel,
   isFirstPartyAnthropicBaseUrl,
@@ -31,6 +32,7 @@ import { isDebugToStdErr, logForDebugging } from '../../utils/debug.js'
 import { logForDiagnosticsNoPII } from '../../utils/diagLogs.js'
 import {
   getAWSRegion,
+  getDefaultVertexBaseUrl,
   getVertexRegionForModel,
   isEnvDefinedFalsy,
   isEnvTruthy,
@@ -152,6 +154,7 @@ export async function getAnthropicClient({
 
   const resolvedFetch = buildFetch(fetchOverride, source)
 
+  const provider = getAPIProviderForModel(model)
   const ARGS = {
     defaultHeaders,
     maxRetries,
@@ -159,12 +162,12 @@ export async function getAnthropicClient({
     dangerouslyAllowBrowser: true,
     fetchOptions: getProxyFetchOptions({
       forAnthropicAPI: true,
+      url: getProviderBaseUrl(provider, model),
     }) as ClientOptions['fetchOptions'],
     ...(resolvedFetch && {
       fetch: resolvedFetch,
     }),
   }
-  const provider = getAPIProviderForModel(model)
   if (provider === 'bedrock') {
     const { AnthropicBedrock } = await import('@anthropic-ai/bedrock-sdk')
     // Use region override for small fast model if specified
@@ -436,6 +439,45 @@ async function configureApiKeyHeaders(
     (await getApiKeyFromApiKeyHelper(isNonInteractiveSession))
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
+  }
+}
+
+// Base URL the provider's client sends requests to; NO_PROXY is matched
+// against it
+function getProviderBaseUrl(
+  provider: APIProvider,
+  model: string | undefined,
+): string | undefined {
+  switch (provider) {
+    case 'bedrock':
+      return (
+        process.env.ANTHROPIC_BEDROCK_BASE_URL ||
+        `https://bedrock-runtime.${getAWSRegionForModel(model)}.amazonaws.com`
+      )
+    case 'mantle':
+      return (
+        process.env.ANTHROPIC_BEDROCK_MANTLE_BASE_URL ||
+        `https://bedrock-mantle.${getAWSRegionForModel(model)}.api.aws`
+      )
+    case 'anthropicAws':
+      return (
+        process.env.ANTHROPIC_AWS_BASE_URL ||
+        `https://aws-external-anthropic.${getAWSRegion()}.api.aws`
+      )
+    case 'vertex':
+      return (
+        process.env.ANTHROPIC_VERTEX_BASE_URL ||
+        getDefaultVertexBaseUrl(getVertexRegionForModel(model))
+      )
+    case 'foundry': {
+      const resource = process.env.ANTHROPIC_FOUNDRY_RESOURCE
+      return (
+        process.env.ANTHROPIC_FOUNDRY_BASE_URL ||
+        (resource ? `https://${resource}.services.ai.azure.com` : undefined)
+      )
+    }
+    case 'firstParty':
+      return process.env.ANTHROPIC_BASE_URL || getOauthConfig().BASE_API_URL
   }
 }
 

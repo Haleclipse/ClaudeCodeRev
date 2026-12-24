@@ -103,6 +103,22 @@ export function getDefaultVertexRegion(): string {
 }
 
 /**
+ * Default Vertex AI endpoint of a region: the global endpoint, the us / eu
+ * multi-region endpoints, or the regional one
+ */
+export function getDefaultVertexBaseUrl(region: string | undefined): string {
+  switch (region) {
+    case 'global':
+      return 'https://aiplatform.googleapis.com'
+    case 'us':
+    case 'eu':
+      return `https://aiplatform.${region}.rep.googleapis.com`
+    default:
+      return `https://${region}-aiplatform.googleapis.com`
+  }
+}
+
+/**
  * Check if bash commands should maintain project working directory (reset to original after each command)
  * @returns true if CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR is set to a truthy value
  */

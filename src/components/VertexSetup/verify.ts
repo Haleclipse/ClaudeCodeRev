@@ -1,3 +1,4 @@
+import { getDefaultVertexBaseUrl } from '../../utils/envUtils.js'
 import { ALL_MODEL_CONFIGS } from '../../utils/model/configs.js'
 import {
   DEFAULT_3P_HAIKU_KEY,
@@ -169,7 +170,11 @@ async function createClient(data: VertexWizardData) {
     googleAuth,
     maxRetries: 0,
     timeout: 15000,
-    fetchOptions: getProxyFetchOptions(),
+    fetchOptions: getProxyFetchOptions({
+      url:
+        process.env.ANTHROPIC_VERTEX_BASE_URL ||
+        getDefaultVertexBaseUrl(data.region),
+    }),
   })
 }
 

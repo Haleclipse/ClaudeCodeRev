@@ -4,7 +4,11 @@ import {
 } from '../../services/analytics/index.js'
 import { refreshGcpCredentialsIfNeeded } from '../auth.js'
 import { logForDebugging } from '../debug.js'
-import { getVertexRegionForModel, isEnvTruthy } from '../envUtils.js'
+import {
+  getDefaultVertexBaseUrl,
+  getVertexRegionForModel,
+  isEnvTruthy,
+} from '../envUtils.js'
 import { ALL_MODEL_CONFIGS, type ModelKey } from './configs.js'
 import {
   DEFAULT_3P_HAIKU_KEY,
@@ -290,12 +294,17 @@ export async function probeVertexModel(modelId: string): Promise<boolean> {
         : { kind: 'default' },
       projectId,
     )
+    const region = getVertexRegionForModel(modelId)
     await new AnthropicVertex({
-      region: getVertexRegionForModel(modelId),
+      region,
       googleAuth,
       maxRetries: 0,
       timeout: 8000,
-      fetchOptions: getProxyFetchOptions(),
+      fetchOptions: getProxyFetchOptions({
+        url:
+          process.env.ANTHROPIC_VERTEX_BASE_URL ||
+          getDefaultVertexBaseUrl(region),
+      }),
     }).messages.create({
       model: modelId,
       max_tokens: 1,

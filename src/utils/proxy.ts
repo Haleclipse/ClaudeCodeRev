@@ -385,7 +385,7 @@ export function _resetProxyAuthHelperForTesting(): void {
  * @param opts.url - Target URL of the request. Under Bun, a NO_PROXY match
  *   sends the request directly instead of through the proxy.
  */
-export function getProxyFetchOptions(opts?: {
+export function getProxyFetchOptions(opts: {
   forAnthropicAPI?: boolean
   url?: string
 }): {
@@ -400,7 +400,7 @@ export function getProxyFetchOptions(opts?: {
   // built-in request timeout, unless API_FORCE_IDLE_TIMEOUT keeps it on
   const base = {
     ...(keepAliveDisabled && { keepalive: false as const }),
-    ...(opts?.forAnthropicAPI &&
+    ...(opts.forAnthropicAPI &&
       typeof Bun !== 'undefined' &&
       !isEnvTruthy(process.env.API_FORCE_IDLE_TIMEOUT) && {
         timeout: false as const,
@@ -410,7 +410,7 @@ export function getProxyFetchOptions(opts?: {
   // ANTHROPIC_UNIX_SOCKET tunnels through the `claude ssh` auth proxy, which
   // hardcodes the upstream to the Anthropic API. Scope to the Anthropic API
   // client so MCP/SSE/other callers don't get their requests misrouted.
-  if (opts?.forAnthropicAPI) {
+  if (opts.forAnthropicAPI) {
     const unixSocket = process.env.ANTHROPIC_UNIX_SOCKET
     if (unixSocket && typeof Bun !== 'undefined') {
       return { ...base, unix: unixSocket }
@@ -422,7 +422,7 @@ export function getProxyFetchOptions(opts?: {
   // If we have a proxy, use the proxy agent (which includes mTLS config)
   if (proxyUrl) {
     if (typeof Bun !== 'undefined') {
-      if (opts?.url && shouldBypassProxy(opts.url)) {
+      if (opts.url && shouldBypassProxy(opts.url)) {
         return { ...base, ...getTLSFetchOptions() }
       }
       const proxyAuth = getProxyAuthFromHelperCached()
@@ -513,11 +513,16 @@ export function configureGlobalAgents(): void {
 /**
  * Get AWS SDK client configuration with proxy support
  * Returns configuration object that can be spread into AWS service client constructors
+ *
+ * @param opts.url - Target URL of the client. A NO_PROXY match gets no proxy
+ *   configuration.
  */
-export async function getAWSClientProxyConfig(): Promise<object> {
+export async function getAWSClientProxyConfig(opts: {
+  url?: string
+}): Promise<object> {
   const proxyUrl = getProxyUrl()
 
-  if (!proxyUrl) {
+  if (!proxyUrl || (opts.url && shouldBypassProxy(opts.url))) {
     return {}
   }
 
