@@ -86,7 +86,10 @@ export type AiTitleMessage = {
 export type LastPromptMessage = {
   type: 'last-prompt'
   sessionId: UUID
-  lastPrompt: string
+  lastPrompt?: string
+  leafUuid?: UUID
+  /** Set by a checkpoint that names the message to resume from. */
+  explicit?: boolean
 }
 
 export type TagMessage = {

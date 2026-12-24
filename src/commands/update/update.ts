@@ -1,15 +1,20 @@
 import chalk from 'chalk'
+import type { UUID } from 'crypto'
 import { join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
 import { makeSyntheticAssistantSDKMessage } from '../../bridge/bridgeMessaging.js'
 import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { logEvent } from '../../services/analytics/index.js'
 import type { LocalCommandCall } from '../../types/command.js'
+import { logError } from '../../utils/log.js'
 import { getRelaunchCwd, relaunchSession } from '../../utils/relaunch.js'
 import { getRelaunchCommand } from '../../utils/relaunchCommand.js'
 import {
   getMaterializedSessionFile,
   getProjectDir,
+  isChainParticipant,
+  isLoggableMessage,
+  persistLeafCheckpoint,
 } from '../../utils/sessionStorage.js'
 import { withTimeout } from '../../utils/sleep.js'
 import { which } from '../../utils/which.js'
@@ -51,6 +56,17 @@ export const call: LocalCommandCall = async (_args, context) => {
       type: 'text',
       value:
         'Cannot /update — this session was resumed from a different project directory. Restart manually with --resume to continue on the latest version.',
+    }
+  }
+  // Record the current leaf so that the new process resumes from it
+  const leafUuid = context.messages.findLast(
+    m => isChainParticipant(m) && isLoggableMessage(m),
+  )?.uuid
+  if (leafUuid) {
+    try {
+      await persistLeafCheckpoint(leafUuid as UUID)
+    } catch (error) {
+      logError(error)
     }
   }
   const teamName = context.getAppState().teamContext?.teamName

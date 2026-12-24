@@ -35,7 +35,6 @@ import {
 import { refreshRepoBranches } from '../cli/repoCheckouts.js'
 import { builtInCommandNames } from '../commands.js'
 import { COMMAND_NAME_TAG, TICK_TAG } from '../constants/xml.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import * as sessionIngress from '../services/api/sessionIngress.js'
 import { REPL_TOOL_NAME } from '../tools/REPLTool/constants.js'
 import {
@@ -319,6 +318,10 @@ export const MAX_TRANSCRIPT_READ_BYTES = 50 * 1024 * 1024
 // flag sits near the start of a line, so does the compact_boundary subtype.
 export const INDEX_HEAD_SCAN_BYTES = 256
 export const INDEX_BOUNDARY_SCAN_BYTES = 4096
+// last-prompt lines are short and carry their type marker near the start: only
+// lines below the first size, searched up to the second, are parsed for it.
+export const INDEX_LAST_PROMPT_SCAN_BYTES = 1024
+export const LAST_PROMPT_PREFIX_SCAN_BYTES = 64
 
 // In-memory map of agentId → subdirectory for grouping related subagent
 // transcripts (e.g. workflow runs write to subagents/workflows/<runId>/).
@@ -746,6 +749,10 @@ class Project {
   currentSessionAgentName: string | undefined
   currentSessionAgentColor: string | undefined
   currentSessionLastPrompt: string | undefined
+  // Latest main-chain message of this session by timestamp, recorded as
+  // leafUuid on last-prompt entries
+  currentSessionLeafUuid: UUID | undefined
+  currentSessionLeafTs: string | undefined
   currentSessionAgentSetting: string | undefined
   currentSessionMode: 'coordinator' | 'normal' | undefined
   currentSessionPermissionMode: PermissionMode | undefined
@@ -1067,10 +1074,18 @@ class Project {
     // lastPrompt is re-appended so readLiteMetadata can show what the
     // user was most recently doing. Written first so customTitle/tag/etc
     // land closer to EOF (they're the more critical fields for tail reads).
-    if (this.currentSessionLastPrompt) {
+    if (
+      this.currentSessionLastPrompt !== undefined ||
+      this.currentSessionLeafUuid !== undefined
+    ) {
       entries.push({
         type: 'last-prompt',
-        lastPrompt: this.currentSessionLastPrompt,
+        ...(this.currentSessionLastPrompt && {
+          lastPrompt: this.currentSessionLastPrompt,
+        }),
+        ...(this.currentSessionLeafUuid && {
+          leafUuid: this.currentSessionLeafUuid,
+        }),
         sessionId,
       })
     }
@@ -1303,6 +1318,7 @@ class Project {
   ) {
     return this.trackWrite(async () => {
       let parentUuid: UUID | null = startingParentUuid ?? null
+      let lastChainTimestamp: string | undefined
 
       // First user/assistant message materializes the session file.
       // Hook progress/attachment messages alone stay buffered.
@@ -1384,6 +1400,7 @@ class Project {
         await this.appendEntry(transcriptMessage)
         if (isChainParticipant(message)) {
           parentUuid = message.uuid
+          lastChainTimestamp = message.timestamp
         }
       }
 
@@ -1391,6 +1408,15 @@ class Project {
       // the --resume picker shows what the user was last doing.
       // Overwritten every turn by design.
       if (!isSidechain) {
+        if (
+          parentUuid &&
+          lastChainTimestamp &&
+          (!this.currentSessionLeafTs ||
+            lastChainTimestamp >= this.currentSessionLeafTs)
+        ) {
+          this.currentSessionLeafUuid = parentUuid
+          this.currentSessionLeafTs = lastChainTimestamp
+        }
         const text = getFirstMeaningfulUserMessageTextContent(messages)
         if (text) {
           const flat = text.replaceAll('\n', ' ').trim()
@@ -1733,6 +1759,25 @@ export async function recordTranscript(
   // but nothing chains TO it (see isChainParticipant).
   const lastRecorded = newMessages.findLast(isChainParticipant)
   return (lastRecorded?.uuid as UUID | undefined) ?? startingParentUuid ?? null
+}
+
+/**
+ * Append an explicit last-prompt entry naming `leafUuid` as the message to
+ * resume from.
+ */
+export async function persistLeafCheckpoint(leafUuid: UUID): Promise<void> {
+  const project = getProject()
+  project.currentSessionLeafUuid = leafUuid
+  project.currentSessionLeafTs = new Date().toISOString()
+  await project.appendEntry({
+    type: 'last-prompt',
+    ...(project.currentSessionLastPrompt && {
+      lastPrompt: project.currentSessionLastPrompt,
+    }),
+    leafUuid,
+    explicit: true,
+    sessionId: getSessionId() as UUID,
+  })
 }
 
 export async function recordSidechainTranscript(
@@ -2396,14 +2441,18 @@ function findLatestMessage<T extends { timestamp: string }>(
 const CHAIN_TIMESTAMP_FALLBACK_WINDOW_MS = 5000
 
 /**
- * Builds a conversation chain from a leaf message to root
+ * Builds a conversation chain from a leaf message to root, followed by the
+ * non-user/assistant messages that descend from the leaf
  * @param messages Map of all messages
  * @param leafMessage The leaf message to start from
- * @returns Array of messages from root to leaf
+ * @param childrenIndex Index from buildTrailingChildrenIndex(messages), for
+ * callers that build several chains from the same map
+ * @returns Array of messages from root to leaf and its trailing descendants
  */
 export function buildConversationChain(
   messages: Map<UUID, TranscriptMessage>,
   leafMessage: TranscriptMessage,
+  childrenIndex?: Map<UUID, TranscriptMessage[]>,
 ): TranscriptMessage[] {
   const transcript: TranscriptMessage[] = []
   const seen = new Set<UUID>()
@@ -2434,7 +2483,62 @@ export function buildConversationChain(
     currentMsg = parent
   }
   transcript.reverse()
-  return recoverOrphanedParallelToolResults(messages, transcript, seen)
+  const chain = recoverOrphanedParallelToolResults(messages, transcript, seen)
+  appendTrailingDescendants(
+    leafMessage,
+    chain,
+    seen,
+    childrenIndex ?? buildTrailingChildrenIndex(messages),
+  )
+  return chain
+}
+
+/** parentUuid → its children that are neither user nor assistant messages. */
+function buildTrailingChildrenIndex(
+  messages: Map<UUID, TranscriptMessage>,
+): Map<UUID, TranscriptMessage[]> {
+  const childrenByParent = new Map<UUID, TranscriptMessage[]>()
+  for (const msg of messages.values()) {
+    if (msg.parentUuid && msg.type !== 'user' && msg.type !== 'assistant') {
+      const siblings = childrenByParent.get(msg.parentUuid)
+      if (siblings) {
+        siblings.push(msg)
+      } else {
+        childrenByParent.set(msg.parentUuid, [msg])
+      }
+    }
+  }
+  return childrenByParent
+}
+
+/**
+ * Appends to `chain`, in timestamp order, the indexed descendants of `leaf`
+ * that are not already part of it.
+ */
+function appendTrailingDescendants(
+  leaf: TranscriptMessage,
+  chain: TranscriptMessage[],
+  seen: Set<UUID>,
+  childrenByParent: Map<UUID, TranscriptMessage[]>,
+): void {
+  const trailing: TranscriptMessage[] = []
+  const queue: UUID[] = [leaf.uuid]
+  while (queue.length > 0) {
+    const parentUuid = queue.shift()!
+    for (const child of childrenByParent.get(parentUuid) ?? []) {
+      if (seen.has(child.uuid)) continue
+      seen.add(child.uuid)
+      trailing.push(child)
+      queue.push(child.uuid)
+    }
+  }
+  // ISO-8601 UTC timestamps are lexically sortable
+  if (trailing.length > 1) {
+    trailing.sort((a, b) =>
+      a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0,
+    )
+  }
+  chain.push(...trailing)
 }
 
 /**
@@ -3213,6 +3317,8 @@ export function clearSessionMetadata(): void {
   project.currentSessionAgentName = undefined
   project.currentSessionAgentColor = undefined
   project.currentSessionLastPrompt = undefined
+  project.currentSessionLeafUuid = undefined
+  project.currentSessionLeafTs = undefined
   project.currentSessionAgentSetting = undefined
   project.currentSessionMode = undefined
   project.currentSessionPermissionMode = undefined
@@ -3895,6 +4001,7 @@ function scanTranscriptChunks(
   const tsSuffix = Buffer.from('","timestamp":"')
   const sidechainTrue = Buffer.from('"isSidechain":true')
   const boundaryMarker = Buffer.from('"compact_boundary"')
+  const lastPromptMarker = Buffer.from('"type":"last-prompt"')
   const UUID_LEN = 36
   const PREFIX_LEN = parentPrefix.length
   const KEY_LEN = uuidKey.length
@@ -3913,8 +4020,11 @@ function scanTranscriptChunks(
   let hasPreservedSegment = false
   let lastAttributionOffset = -1
   let lastAttributionLength = 0
+  // leafUuid of the last last-prompt line since the last compact boundary
+  let lastPromptLeafUuid: string | undefined
   const headScanBytes = INDEX_HEAD_SCAN_BYTES
   const boundaryScanBytes = INDEX_BOUNDARY_SCAN_BYTES
+  const lastPromptScanBytes = INDEX_LAST_PROMPT_SCAN_BYTES
 
   // Position of the line's own `"uuid":"` key: the one followed by
   // `","timestamp":"` (depth check when several match), else the first.
@@ -3971,6 +4081,24 @@ function scanTranscriptChunks(
       lastAttributionLength = length
       return
     }
+    if (
+      length < lastPromptScanBytes &&
+      line
+        .subarray(0, Math.min(length, LAST_PROMPT_PREFIX_SCAN_BYTES))
+        .includes(lastPromptMarker)
+    ) {
+      let entry
+      try {
+        entry = jsonParse(line.toString('utf8', 0, length))
+      } catch {
+        return
+      }
+      if (entry?.type === 'last-prompt') {
+        if (entry.leafUuid) lastPromptLeafUuid = entry.leafUuid
+        metaOffsets.push(fileOffset)
+        return
+      }
+    }
     const boundaryHead =
       length <= boundaryScanBytes ? line : line.subarray(0, boundaryScanBytes)
     if (boundaryHead.includes(boundaryMarker)) {
@@ -3990,6 +4118,7 @@ function scanTranscriptChunks(
           hasPreservedSegment = false
           lastAttributionOffset = -1
           lastAttributionLength = 0
+          lastPromptLeafUuid = undefined
         }
       }
     }
@@ -4100,13 +4229,21 @@ function scanTranscriptChunks(
       }
       kept = new Set()
       const seen = new Set<number>()
-      let slot: number | undefined = leaf >= 0 ? leaf : undefined
-      while (slot !== undefined && !seen.has(slot)) {
-        seen.add(slot)
-        kept.add(offsets[slot]!)
-        const parent: string | null | undefined = parents[slot]
-        slot = parent != null ? uuidToSlot.get(parent) : undefined
+      const keepChain = (from: number | undefined): void => {
+        let slot = from
+        while (slot !== undefined && !seen.has(slot)) {
+          seen.add(slot)
+          kept!.add(offsets[slot]!)
+          const parent: string | null | undefined = parents[slot]
+          slot = parent != null ? uuidToSlot.get(parent) : undefined
+        }
       }
+      // Besides the last main chain, keep the chain of the recorded leaf
+      keepChain(leaf >= 0 ? leaf : undefined)
+      const lastPromptSlot = lastPromptLeafUuid
+        ? uuidToSlot.get(lastPromptLeafUuid)
+        : undefined
+      keepChain(lastPromptSlot)
     }
     const wanted = kept ?? new Set(offsets)
     for (const offset of metaOffsets) wanted.add(offset)
@@ -4199,6 +4336,10 @@ export async function loadTranscriptFile(
   // uuid of the last non-sidechain message written (file order). Anchors
   // leafUuids below when there are several leaves.
   let lastMainUuid: UUID | undefined
+  // leafUuid of the last last-prompt entry, and whether it was recorded as an
+  // explicit resume point with no main-chain message written after it
+  let lastPromptLeafUuid: UUID | undefined
+  let explicitLeaf = false
 
   // Bridge map for legacy progress entries: progress_uuid → progress_parent_uuid.
   // PR #24099 removed progress from isTranscriptMessage, so old transcripts with
@@ -4231,7 +4372,10 @@ export async function loadTranscriptFile(
         entry.parentUuid = progressBridge.get(entry.parentUuid) ?? null
       }
       messages.set(entry.uuid, entry)
-      if (!entry.isSidechain) lastMainUuid = entry.uuid
+      if (!entry.isSidechain) {
+        lastMainUuid = entry.uuid
+        explicitLeaf = false
+      }
       // Compact boundary: prior marble-origami-commit entries reference
       // messages that won't be in the post-boundary chain. Both load paths
       // stream pre-boundary entries through here, so discard them here.
@@ -4241,9 +4385,19 @@ export async function loadTranscriptFile(
       if (isCompactBoundaryMessage(entry)) {
         contextCollapseCommits.length = 0
         contextCollapseSnapshot = undefined
+        lastPromptLeafUuid = undefined
+        explicitLeaf = false
       }
     } else if (entry.type === 'summary' && entry.leafUuid) {
       summaries.set(entry.leafUuid, entry.summary)
+    } else if (entry.type === 'last-prompt') {
+      if (entry.leafUuid) {
+        // A later non-explicit entry for the same leaf keeps it explicit
+        explicitLeaf =
+          entry.explicit === true ||
+          (explicitLeaf && entry.leafUuid === lastPromptLeafUuid)
+        lastPromptLeafUuid = entry.leafUuid
+      }
     } else if (entry.type === 'custom-title' && entry.sessionId) {
       customTitles.set(entry.sessionId, entry.customTitle)
     } else if (entry.type === 'tag' && entry.sessionId) {
@@ -4357,50 +4511,71 @@ export async function loadTranscriptFile(
     // For each conversation chain (identified by following parent links), the leaf
     // is the most recent user/assistant message.
     const leafUuids = new Set<UUID>()
+    const explicitLeafValid =
+      explicitLeaf &&
+      lastPromptLeafUuid &&
+      messages.has(lastPromptLeafUuid) &&
+      !messages.get(lastPromptLeafUuid)?.isSidechain
 
-    // Without a preserved-segment relink, the last main-chain message alone
+    // With an explicit leaf, or without a preserved-segment relink, a single
+    // starting message (the recorded leaf, else the last main-chain message)
     // gives the leaf to resume from, without visiting every dead fork.
-    if (
-      !opts?.keepAllLeaves &&
-      !relinkedTail &&
-      lastMainUuid &&
-      messages.has(lastMainUuid)
-    ) {
-      const seen = new Set<UUID>()
-      let current: TranscriptMessage | undefined = messages.get(lastMainUuid)
-      while (current) {
-        if (seen.has(current.uuid)) {
-          logEvent('tengu_transcript_parent_cycle', {})
-          break
-        }
-        seen.add(current.uuid)
-        if (current.type === 'user' || current.type === 'assistant') {
-          leafUuids.add(current.uuid)
-          break
-        }
-        current = current.parentUuid
-          ? messages.get(current.parentUuid)
+    if (!opts?.keepAllLeaves && (!relinkedTail || explicitLeafValid)) {
+      let start =
+        lastPromptLeafUuid && messages.has(lastPromptLeafUuid)
+          ? lastPromptLeafUuid
           : undefined
+      // A recorded leaf that is not explicit gives way to the last message
+      // when that message descends from it
+      if (
+        start &&
+        !explicitLeaf &&
+        lastMainUuid &&
+        messages.has(lastMainUuid) &&
+        lastMainUuid !== start
+      ) {
+        let ancestor: UUID | undefined = lastMainUuid
+        const visited = new Set<UUID>()
+        while (ancestor && !visited.has(ancestor)) {
+          if (ancestor === start) {
+            start = lastMainUuid
+            break
+          }
+          visited.add(ancestor)
+          ancestor = messages.get(ancestor)?.parentUuid ?? undefined
+        }
       }
-      if (leafUuids.size === 1) return buildResult(leafUuids)
+      if (!relinkedTail) start ??= lastMainUuid
+      if (start && messages.has(start)) {
+        const seen = new Set<UUID>()
+        let current: TranscriptMessage | undefined = messages.get(start)
+        while (current) {
+          if (seen.has(current.uuid)) {
+            logEvent('tengu_transcript_parent_cycle', {})
+            break
+          }
+          seen.add(current.uuid)
+          if (current.type === 'user' || current.type === 'assistant') {
+            leafUuids.add(current.uuid)
+            break
+          }
+          current = current.parentUuid
+            ? messages.get(current.parentUuid)
+            : undefined
+        }
+        if (leafUuids.size === 1) return buildResult(leafUuids)
+      }
     }
 
     // Standard leaf computation using parent relationships
     const parentUuids = new Set<UUID>()
-    // With the prune gate on, also collect the UUIDs that have user/assistant
-    // children (these are mid-conversation nodes, not dead ends)
-    const pruneEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_pebble_leaf_prune',
-      false,
-    )
-    const hasUserAssistantChild = pruneEnabled ? new Set<UUID>() : null
+    // UUIDs with user/assistant children are mid-conversation nodes, not dead
+    // ends
+    const hasUserAssistantChild = new Set<UUID>()
     for (const msg of messages.values()) {
       if (msg.parentUuid !== null) {
         parentUuids.add(msg.parentUuid)
-        if (
-          hasUserAssistantChild &&
-          (msg.type === 'user' || msg.type === 'assistant')
-        ) {
+        if (msg.type === 'user' || msg.type === 'assistant') {
           hasUserAssistantChild.add(msg.parentUuid)
         }
       }
@@ -4414,51 +4589,28 @@ export async function loadTranscriptFile(
 
     let hasCycle = false
 
-    if (hasUserAssistantChild) {
-      // For each terminal message, walk back to find the nearest user/assistant ancestor.
-      // Skip ancestors that already have user/assistant children - those are mid-conversation
-      // nodes where the conversation continued (e.g., an assistant tool_use message whose
-      // progress child is terminal, but whose tool_result child continues the conversation).
-      for (const terminal of terminalMessages) {
-        const seen = new Set<UUID>()
-        let current: TranscriptMessage | undefined = terminal
-        while (current) {
-          if (seen.has(current.uuid)) {
-            hasCycle = true
-            break
-          }
-          seen.add(current.uuid)
-          if (current.type === 'user' || current.type === 'assistant') {
-            if (!hasUserAssistantChild.has(current.uuid)) {
-              leafUuids.add(current.uuid)
-            }
-            break
-          }
-          current = current.parentUuid
-            ? messages.get(current.parentUuid)
-            : undefined
+    // For each terminal message, walk back to find the nearest user/assistant ancestor.
+    // Skip ancestors that already have user/assistant children - those are mid-conversation
+    // nodes where the conversation continued (e.g., an assistant tool_use message whose
+    // progress child is terminal, but whose tool_result child continues the conversation).
+    for (const terminal of terminalMessages) {
+      const seen = new Set<UUID>()
+      let current: TranscriptMessage | undefined = terminal
+      while (current) {
+        if (seen.has(current.uuid)) {
+          hasCycle = true
+          break
         }
-      }
-    } else {
-      // Original leaf computation: walk back from terminal messages to find
-      // the nearest user/assistant ancestor unconditionally
-      for (const terminal of terminalMessages) {
-        const seen = new Set<UUID>()
-        let current: TranscriptMessage | undefined = terminal
-        while (current) {
-          if (seen.has(current.uuid)) {
-            hasCycle = true
-            break
-          }
-          seen.add(current.uuid)
-          if (current.type === 'user' || current.type === 'assistant') {
+        seen.add(current.uuid)
+        if (current.type === 'user' || current.type === 'assistant') {
+          if (!hasUserAssistantChild.has(current.uuid)) {
             leafUuids.add(current.uuid)
-            break
           }
-          current = current.parentUuid
-            ? messages.get(current.parentUuid)
-            : undefined
+          break
         }
+        current = current.parentUuid
+          ? messages.get(current.parentUuid)
+          : undefined
       }
     }
 
@@ -4466,17 +4618,18 @@ export async function loadTranscriptFile(
       logEvent('tengu_transcript_parent_cycle', {})
     }
 
-    // Several leaves: anchor on the last-written main-chain message. Walk up
-    // from it to the first user/assistant message and keep that as the only
-    // leaf, so a large session doesn't resume onto a dead branch.
-    if (
-      !opts?.keepAllLeaves &&
-      leafUuids.size > 1 &&
-      lastMainUuid &&
-      messages.has(lastMainUuid)
-    ) {
+    // Several leaves: anchor on the recorded leaf when it is one of them, else
+    // on the last-written main-chain message. Walk up from it to the first
+    // user/assistant message and keep that as the only leaf, so a large
+    // session doesn't resume onto a dead branch.
+    if (!opts?.keepAllLeaves && leafUuids.size > 1) {
+      const anchor =
+        lastPromptLeafUuid && leafUuids.has(lastPromptLeafUuid)
+          ? lastPromptLeafUuid
+          : lastMainUuid
+      if (!anchor || !messages.has(anchor)) return buildResult(leafUuids)
       const seen = new Set<UUID>()
-      let current: TranscriptMessage | undefined = messages.get(lastMainUuid)
+      let current: TranscriptMessage | undefined = messages.get(anchor)
       while (current) {
         if (seen.has(current.uuid)) break
         seen.add(current.uuid)
@@ -5505,36 +5658,17 @@ export async function loadAllLogsFromSessionFile(
   if (messages.size === 0) return []
 
   const leafMessages: TranscriptMessage[] = []
-  // Build parentUuid → children index once (O(n)), so trailing-message lookup is O(1) per leaf
-  const childrenByParent = new Map<UUID, TranscriptMessage[]>()
   for (const msg of messages.values()) {
-    if (leafUuids.has(msg.uuid)) {
-      leafMessages.push(msg)
-    } else if (msg.parentUuid) {
-      const siblings = childrenByParent.get(msg.parentUuid)
-      if (siblings) {
-        siblings.push(msg)
-      } else {
-        childrenByParent.set(msg.parentUuid, [msg])
-      }
-    }
+    if (leafUuids.has(msg.uuid)) leafMessages.push(msg)
   }
 
+  // Build the trailing-message index once (O(n)) for all leaves
+  const childrenIndex = buildTrailingChildrenIndex(messages)
   const logs: LogOption[] = []
 
   for (const leafMessage of leafMessages) {
-    const chain = buildConversationChain(messages, leafMessage)
+    const chain = buildConversationChain(messages, leafMessage, childrenIndex)
     if (chain.length === 0) continue
-
-    // Append trailing messages that are children of the leaf
-    const trailingMessages = childrenByParent.get(leafMessage.uuid)
-    if (trailingMessages) {
-      // ISO-8601 UTC timestamps are lexically sortable
-      trailingMessages.sort((a, b) =>
-        a.timestamp < b.timestamp ? -1 : a.timestamp > b.timestamp ? 1 : 0,
-      )
-      chain.push(...trailingMessages)
-    }
 
     const firstMessage = chain[0]!
     const sessionId = leafMessage.sessionId as UUID
