@@ -1,9 +1,6 @@
-import { feature } from 'bun:bundle'
 import sample from 'lodash-es/sample.js'
 import React from 'react'
-import { stopBackgroundSession } from '../jobs/stopSession.js'
 import type { BackgroundWorkItem } from '../utils/backgroundWorkItems.js'
-import { isBgSession } from '../utils/concurrentSessions.js'
 import { gracefulShutdown } from '../utils/gracefulShutdown.js'
 import { BackgroundWorkExitDialog } from './BackgroundWorkExitDialog.js'
 import { WorktreeExitDialog } from './WorktreeExitDialog.js'
@@ -20,8 +17,6 @@ type Props = {
   showWorktree: boolean
   /** Background work that stops on exit; confirmed first when non-empty. */
   backgroundItems: BackgroundWorkItem[]
-  /** Lets the background work confirmation detach instead of exiting. */
-  onDetach?: () => void
 }
 
 export function ExitFlow({
@@ -29,14 +24,9 @@ export function ExitFlow({
   backgroundItems,
   onDone,
   onCancel,
-  onDetach,
 }: Props): React.ReactNode {
-  // Exiting a background session stops it
   async function onExit(resultMessage?: string) {
     onDone(resultMessage ?? getRandomGoodbyeMessage())
-    if (feature('BG_SESSIONS') && isBgSession()) {
-      return stopBackgroundSession('keybind_exit')
-    }
     await gracefulShutdown(0, 'prompt_input_exit')
   }
 
@@ -50,7 +40,6 @@ export function ExitFlow({
       <BackgroundWorkExitDialog
         items={backgroundItems}
         onExit={() => void onExit()}
-        onDetach={onDetach}
         onCancel={onCancel ?? (() => {})}
       />
     )

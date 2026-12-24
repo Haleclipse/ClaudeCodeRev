@@ -13,26 +13,22 @@ type Props = {
   items: BackgroundWorkItem[]
   onExit: () => void
   onCancel: () => void
-  /** Offered as "Detach (keep running)" in a background session. */
-  onDetach?: () => void
 }
 
 /**
  * Exit confirmation shown when background work (e.g. session cron tasks)
- * would stop on exit. "Detach (keep running)" calls onDetach, "Exit anyway"
- * calls onExit; "Stay" and Esc call onCancel.
+ * would stop on exit. "Exit anyway" calls onExit; "Stay" and Esc call
+ * onCancel.
  */
 export function BackgroundWorkExitDialog({
   items,
   onExit,
   onCancel,
-  onDetach,
 }: Props): React.ReactNode {
   function logChoice(choice: string): void {
     logEvent('tengu_exit_background_work_prompt', {
       item_count: items.length,
       chose_exit: choice === 'exit',
-      chose_detach: choice === 'detach',
     })
   }
 
@@ -41,8 +37,6 @@ export function BackgroundWorkExitDialog({
     switch (choice) {
       case 'exit':
         return onExit()
-      case 'detach':
-        return onDetach?.()
       case 'stay':
         return onCancel()
     }
@@ -78,9 +72,6 @@ export function BackgroundWorkExitDialog({
       </Box>
       <Select
         options={[
-          ...(onDetach
-            ? [{ label: 'Detach (keep running)', value: 'detach' as const }]
-            : []),
           { label: 'Exit anyway', value: 'exit' as const },
           { label: 'Stay', value: 'stay' as const },
         ]}

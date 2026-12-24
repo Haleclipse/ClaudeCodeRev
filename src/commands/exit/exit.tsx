@@ -1,7 +1,6 @@
 import { feature } from 'bun:bundle'
 import sample from 'lodash-es/sample.js'
 import * as React from 'react'
-import { BackgroundSessionExitDialog } from '../../components/BackgroundSessionExitDialog.js'
 import { ExitFlow } from '../../components/ExitFlow.js'
 import { detachFromBgSession } from '../../daemon/detach.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
@@ -19,18 +18,11 @@ function getRandomGoodbyeMessage(): string {
 export async function call(
   onDone: LocalJSXCommandOnDone,
 ): Promise<React.ReactNode> {
-  // In a background session, ask whether to detach (the session keeps
-  // running) or stop it.
+  // A background session keeps running: detach from it
   if (feature('BG_SESSIONS') && isBgSession()) {
-    return (
-      <BackgroundSessionExitDialog
-        onDetach={() => {
-          onDone()
-          detachFromBgSession()
-        }}
-        onCancel={() => onDone()}
-      />
-    )
+    onDone()
+    detachFromBgSession()
+    return null
   }
 
   const showWorktree = getCurrentWorktreeSession() !== null
