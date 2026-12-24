@@ -28,6 +28,7 @@ import {
   GIT_READ_ONLY_COMMANDS,
   validateFlags,
 } from '../../utils/shell/readOnlyCommandValidation.js'
+import { textBefore } from '../../utils/stringUtils.js'
 import {
   COMMON_PARAMETERS,
   isActionPreferenceParameter,
@@ -1657,7 +1658,7 @@ function isGitSafe(args: string[]): boolean {
       }
     }
     const hasInlineValue = arg.includes('=')
-    const flagName = hasInlineValue ? arg.split('=')[0] || '' : arg
+    const flagName = hasInlineValue ? textBefore(arg, '=') : arg
     if (DANGEROUS_GIT_GLOBAL_FLAGS.has(flagName)) {
       return false
     }

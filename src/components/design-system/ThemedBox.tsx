@@ -78,40 +78,20 @@ function resolveColor(
  * Theme-aware Box component that resolves theme color keys to raw colors.
  * This wraps the base Box component with theme resolution for border colors.
  */
-function ThemedBox({
-  borderColor,
-  borderTopColor,
-  borderBottomColor,
-  borderLeftColor,
-  borderRightColor,
-  backgroundColor,
-  children,
-  ref,
-  ...rest
-}: PropsWithChildren<Props>): React.ReactNode {
+function ThemedBox(props: PropsWithChildren<Props>): React.ReactNode {
   const theme = useResolvedTheme()
 
-  // Resolve theme keys to raw colors
-  const resolvedBorderColor = resolveColor(borderColor, theme)
-  const resolvedBorderTopColor = resolveColor(borderTopColor, theme)
-  const resolvedBorderBottomColor = resolveColor(borderBottomColor, theme)
-  const resolvedBorderLeftColor = resolveColor(borderLeftColor, theme)
-  const resolvedBorderRightColor = resolveColor(borderRightColor, theme)
-  const resolvedBackgroundColor = resolveColor(backgroundColor, theme)
-
+  // Resolve theme keys to raw colors; everything else is passed through
   return (
     <Box
-      ref={ref}
-      borderColor={resolvedBorderColor}
-      borderTopColor={resolvedBorderTopColor}
-      borderBottomColor={resolvedBorderBottomColor}
-      borderLeftColor={resolvedBorderLeftColor}
-      borderRightColor={resolvedBorderRightColor}
-      backgroundColor={resolvedBackgroundColor}
-      {...rest}
-    >
-      {children}
-    </Box>
+      {...props}
+      borderColor={resolveColor(props.borderColor, theme)}
+      borderTopColor={resolveColor(props.borderTopColor, theme)}
+      borderBottomColor={resolveColor(props.borderBottomColor, theme)}
+      borderLeftColor={resolveColor(props.borderLeftColor, theme)}
+      borderRightColor={resolveColor(props.borderRightColor, theme)}
+      backgroundColor={resolveColor(props.backgroundColor, theme)}
+    />
   )
 }
 

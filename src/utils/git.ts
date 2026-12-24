@@ -152,16 +152,15 @@ const resolveCanonicalRoot = memoizeWithLRU(
       if (!gitContent.startsWith('gitdir:')) {
         return gitRoot
       }
-      const worktreeGitDir = resolve(
-        gitRoot,
-        gitContent.slice('gitdir:'.length).trim(),
-      )
+      const gitdirPointer = gitContent.slice('gitdir:'.length).trim()
+      const worktreeGitDir = resolve(gitRoot, gitdirPointer)
       // commondir points to the shared .git directory (relative to worktree gitdir).
       // Submodules have no commondir (readFileSync throws ENOENT) → fall through.
-      const commonDir = resolve(
-        worktreeGitDir,
-        readFileSync(join(worktreeGitDir, 'commondir'), 'utf-8').trim(),
-      )
+      const commondirContent = readFileSync(
+        join(worktreeGitDir, 'commondir'),
+        'utf-8',
+      ).trim()
+      const commonDir = resolve(worktreeGitDir, commondirContent)
       // SECURITY: The .git file and commondir are attacker-controlled in a
       // cloned/downloaded repo. Without validation, a malicious repo can point
       // commondir at any path the victim has trusted, bypassing the trust
