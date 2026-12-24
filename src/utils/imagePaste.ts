@@ -1,8 +1,9 @@
 import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
-import { basename, extname, isAbsolute, join } from 'path'
+import { basename, dirname, extname, isAbsolute, join } from 'path'
 import type { ImageLimits } from '../constants/apiLimits.js'
 import { getImageProcessor } from '../tools/FileReadTool/imageProcessor.js'
+import { quote } from './bash/shellQuote.js'
 import { logForDebugging } from './debug.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
@@ -12,13 +13,16 @@ import {
   maybeResizeAndDownsampleImageBuffer,
 } from './imageResizer.js'
 import { logError } from './log.js'
-import { execaShell } from './safeExeca.js'
-import { getTempDir } from './tempfile.js'
+import { execaSafe, execaShell } from './safeExeca.js'
+import { getUserTempDir } from './tempfile.js'
 
 // Native NSPasteboard reader. Falls through to osascript when the native
 // module is unavailable.
 
 type SupportedPlatform = 'darwin' | 'linux' | 'win32'
+
+// A string is a shell command line, an array is an argv run without a shell
+type ClipboardCommand = string | string[]
 
 // Threshold in characters for when to consider text a "large paste"
 export const PASTE_THRESHOLD = 800
@@ -27,7 +31,7 @@ function getClipboardCommands() {
 
   // Platform-specific temporary file paths
   // Use CLAUDE_CODE_TMPDIR if set, otherwise fall back to platform defaults
-  const baseTmpDir = getTempDir()
+  const baseTmpDir = getUserTempDir()
   const screenshotFilename = 'claude_cli_latest_screenshot.png'
   const tempPaths: Record<SupportedPlatform, string> = {
     darwin: join(baseTmpDir, screenshotFilename),
@@ -37,36 +41,56 @@ function getClipboardCommands() {
 
   const screenshotPath = tempPaths[platform] || tempPaths.linux
 
+  // The path quoted for the shell, AppleScript and PowerShell
+  const shellPath = quote([screenshotPath])
+  const appleScriptPath = `"${screenshotPath.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+  const openScreenshotFile = `set fp to open for access POSIX file ${appleScriptPath} with write permission`
+  const powerShellPath = `'${screenshotPath.replace(/'/g, "''")}'`
+
   // Platform-specific clipboard commands
   const commands: Record<
     SupportedPlatform,
     {
-      checkImage: string
-      saveImage: string
-      getPath: string
-      deleteFile: string
+      checkImage: ClipboardCommand
+      saveImage: ClipboardCommand
+      getPath: ClipboardCommand
+      deleteFile: ClipboardCommand
     }
   > = {
     darwin: {
       checkImage: `osascript -e 'the clipboard as «class PNGf»'`,
-      saveImage: `osascript -e 'set png_data to (the clipboard as «class PNGf»)' -e 'set fp to open for access POSIX file "${screenshotPath}" with write permission' -e 'write png_data to fp' -e 'close access fp'`,
+      saveImage: `osascript -e 'set png_data to (the clipboard as «class PNGf»)' -e ${quote([openScreenshotFile])} -e 'write png_data to fp' -e 'close access fp'`,
       getPath: `osascript -e 'get POSIX path of (the clipboard as «class furl»)'`,
-      deleteFile: `rm -f "${screenshotPath}"`,
+      deleteFile: `rm -f -- ${shellPath}`,
     },
     linux: {
       checkImage:
         'xclip -selection clipboard -t TARGETS -o 2>/dev/null | grep -E "image/(png|jpeg|jpg|gif|webp|bmp)" || wl-paste -l 2>/dev/null | grep -E "image/(png|jpeg|jpg|gif|webp|bmp)"',
-      saveImage: `xclip -selection clipboard -t image/png -o > "${screenshotPath}" 2>/dev/null || wl-paste --type image/png > "${screenshotPath}" 2>/dev/null || xclip -selection clipboard -t image/bmp -o > "${screenshotPath}" 2>/dev/null || wl-paste --type image/bmp > "${screenshotPath}"`,
+      saveImage: `xclip -selection clipboard -t image/png -o > ${shellPath} 2>/dev/null || wl-paste --type image/png > ${shellPath} 2>/dev/null || xclip -selection clipboard -t image/bmp -o > ${shellPath} 2>/dev/null || wl-paste --type image/bmp > ${shellPath}`,
       getPath:
         'xclip -selection clipboard -t text/plain -o 2>/dev/null || wl-paste 2>/dev/null',
-      deleteFile: `rm -f "${screenshotPath}"`,
+      deleteFile: `rm -f -- ${shellPath}`,
     },
     win32: {
-      checkImage:
-        'powershell -NoProfile -Command "(Get-Clipboard -Format Image) -ne $null"',
-      saveImage: `powershell -NoProfile -Command "$img = Get-Clipboard -Format Image; if ($img) { $img.Save('${screenshotPath.replace(/\\/g, '\\\\')}', [System.Drawing.Imaging.ImageFormat]::Png) }"`,
-      getPath: 'powershell -NoProfile -Command "Get-Clipboard"',
-      deleteFile: `del /f "${screenshotPath}"`,
+      checkImage: [
+        'powershell',
+        '-NoProfile',
+        '-Command',
+        '(Get-Clipboard -Format Image) -ne $null',
+      ],
+      saveImage: [
+        'powershell',
+        '-NoProfile',
+        '-Command',
+        `$img = Get-Clipboard -Format Image; if ($img) { $img.Save(${powerShellPath}, [System.Drawing.Imaging.ImageFormat]::Png) }`,
+      ],
+      getPath: ['powershell', '-NoProfile', '-Command', 'Get-Clipboard'],
+      deleteFile: [
+        'powershell',
+        '-NoProfile',
+        '-Command',
+        `Remove-Item -Force -LiteralPath ${powerShellPath}`,
+      ],
     },
   }
 
@@ -74,6 +98,14 @@ function getClipboardCommands() {
     commands: commands[platform] || commands.linux,
     screenshotPath,
   }
+}
+
+async function runClipboardCommand(command: ClipboardCommand) {
+  if (typeof command === 'string') {
+    return execaShell(command, { reject: false })
+  }
+  const [file, ...args] = command
+  return execaSafe(file!, args, { reject: false })
 }
 
 export type ImageWithDimensions = {
@@ -174,17 +206,14 @@ export async function getImageFromClipboard(
   const { commands, screenshotPath } = getClipboardCommands()
   try {
     // Check if clipboard has image
-    const checkResult = await execaShell(commands.checkImage, {
-      reject: false,
-    })
+    const checkResult = await runClipboardCommand(commands.checkImage)
     if (checkResult.exitCode !== 0) {
       return null
     }
 
     // Save the image
-    const saveResult = await execaShell(commands.saveImage, {
-      reject: false,
-    })
+    await getFsImplementation().mkdir(dirname(screenshotPath), { mode: 0o700 })
+    const saveResult = await runClipboardCommand(commands.saveImage)
     if (saveResult.exitCode !== 0) {
       return null
     }
@@ -216,7 +245,7 @@ export async function getImageFromClipboard(
     const mediaType = detectImageFormatFromBase64(base64Image)
 
     // Cleanup (fire-and-forget, don't await)
-    void execaShell(commands.deleteFile, { reject: false })
+    void runClipboardCommand(commands.deleteFile)
 
     return {
       base64: base64Image,
@@ -233,9 +262,7 @@ export async function getImagePathFromClipboard(): Promise<string | null> {
 
   try {
     // Try to get text from clipboard
-    const result = await execaShell(commands.getPath, {
-      reject: false,
-    })
+    const result = await runClipboardCommand(commands.getPath)
     if (result.exitCode !== 0 || !result.stdout) {
       return null
     }

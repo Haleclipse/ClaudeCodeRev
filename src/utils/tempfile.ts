@@ -17,6 +17,15 @@ export function getTempDir(): string {
 }
 
 /**
+ * Per-user directory inside getTempDir(): claude-<uid>, with uid 0 where the
+ * process has none. Not created here.
+ */
+export function getUserTempDir(): string {
+  const name = `claude-${process.getuid?.() ?? 0}`
+  return join(getTempDir(), name)
+}
+
+/**
  * Generate a temporary file path.
  *
  * @param prefix Optional prefix for the temp file name

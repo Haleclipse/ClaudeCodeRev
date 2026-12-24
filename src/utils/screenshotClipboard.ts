@@ -4,7 +4,7 @@ import { type AnsiToPngOptions, ansiToPng } from './ansiToPng.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
 import { logError } from './log.js'
 import { getPlatform } from './platform.js'
-import { getTempDir } from './tempfile.js'
+import { getUserTempDir } from './tempfile.js'
 
 /**
  * Copies an image (from ANSI text) to the system clipboard.
@@ -18,8 +18,8 @@ export async function copyAnsiToClipboard(
   options?: AnsiToPngOptions,
 ): Promise<{ success: boolean; message: string }> {
   try {
-    const tempDir = join(getTempDir(), 'claude-code-screenshots')
-    await mkdir(tempDir, { recursive: true })
+    const tempDir = join(getUserTempDir(), 'screenshots')
+    await mkdir(tempDir, { recursive: true, mode: 0o700 })
 
     const pngPath = join(tempDir, `screenshot-${Date.now()}.png`)
     const pngBuffer = ansiToPng(ansiText, options)

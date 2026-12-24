@@ -18,9 +18,8 @@ import type { AssistantMessage, Message } from '../../types/message.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { extractTextContent, stripPromptXMLTags } from '../../utils/messages.js'
 import { countCharInString, firstLineOf } from '../../utils/stringUtils.js'
-import { getTempDir } from '../../utils/tempfile.js'
+import { getUserTempDir } from '../../utils/tempfile.js'
 
-const COPY_DIR = join(getTempDir(), 'claude')
 const RESPONSE_FILENAME = 'response.md'
 const MAX_LOOKBACK = 20
 
@@ -144,8 +143,9 @@ export function fileExtension(lang: string | undefined): string {
 }
 
 async function writeToFile(text: string, filename: string): Promise<string> {
-  const filePath = join(COPY_DIR, filename)
-  await mkdir(COPY_DIR, { recursive: true })
+  const userTempDir = getUserTempDir()
+  const filePath = join(userTempDir, filename)
+  await mkdir(userTempDir, { recursive: true, mode: 0o700 })
   await writeFile(filePath, text, 'utf-8')
   return filePath
 }

@@ -3,7 +3,7 @@ import { createWriteStream, type WriteStream } from 'fs'
 import { dirname, join } from 'path'
 import { createInterface } from 'readline'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
-import { getTempDir } from '../utils/tempfile.js'
+import { getUserTempDir } from '../utils/tempfile.js'
 import { debugTruncate } from './debugUtils.js'
 import type {
   SessionActivity,
@@ -262,7 +262,7 @@ export function createSessionSpawner(deps: SessionSpawnerDeps): SessionSpawner {
           debugFile = `${deps.debugFile}-${safeId}`
         }
       } else if (deps.verbose || process.env.USER_TYPE === 'ant') {
-        debugFile = join(getTempDir(), 'claude', `bridge-session-${safeId}.log`)
+        debugFile = join(getUserTempDir(), `bridge-session-${safeId}.log`)
       }
 
       // Transcript file: write raw NDJSON lines for post-hoc analysis.

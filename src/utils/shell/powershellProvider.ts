@@ -1,6 +1,7 @@
+import { mkdir } from 'fs/promises'
 import { join } from 'path'
 import { join as posixJoin } from 'path/posix'
-import { getTempDir } from '../tempfile.js'
+import { getUserTempDir } from '../tempfile.js'
 import type { ShellProvider } from './shellProvider.js'
 
 /**
@@ -46,10 +47,17 @@ export function createPowerShellProvider(shellPath: string): ShellProvider {
       // writes to sandboxTmpDir. Put the cwd tracking file there so the
       // inner pwsh can actually write it. Only applies on Linux/macOS/WSL2;
       // on Windows native, sandbox is never enabled so this branch is dead.
-      const cwdFilePath =
-        opts.useSandbox && opts.sandboxTmpDir
-          ? posixJoin(opts.sandboxTmpDir, `claude-pwd-ps-${opts.id}`)
-          : join(getTempDir(), `claude-pwd-ps-${opts.id}`)
+      // Otherwise the file goes into the per-user temp directory.
+      let cwdFilePath: string
+      if (opts.useSandbox && opts.sandboxTmpDir) {
+        cwdFilePath = posixJoin(opts.sandboxTmpDir, `claude-pwd-ps-${opts.id}`)
+      } else {
+        const userTempDir = getUserTempDir()
+        await mkdir(userTempDir, { recursive: true, mode: 0o700 }).catch(
+          () => {},
+        )
+        cwdFilePath = join(userTempDir, `claude-pwd-ps-${opts.id}`)
+      }
       const escapedCwdFilePath = cwdFilePath.replaceAll("'", "''")
       // Exit-code capture: prefer $LASTEXITCODE when a native exe ran.
       // On PS 5.1, a native command that writes to stderr while the stream

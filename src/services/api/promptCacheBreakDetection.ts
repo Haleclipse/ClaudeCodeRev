@@ -202,7 +202,9 @@ function persistCacheBreakState(): void {
     const path = getCacheBreakStatePath()
     const content = jsonStringify(serialized)
     persistChain = persistChain
-      .then(() => mkdir(getClaudeTempDir(), { recursive: true }))
+      .then(() =>
+        mkdir(getClaudeTempDir(), { recursive: true, mode: 0o700 }),
+      )
       .then(() => writeFile(path, content))
       .catch(() => {})
   } catch {}
@@ -974,7 +976,7 @@ async function writeCacheBreakDiff(
 ): Promise<string | undefined> {
   try {
     const diffPath = getCacheBreakDiffPath()
-    await mkdir(getClaudeTempDir(), { recursive: true })
+    await mkdir(getClaudeTempDir(), { recursive: true, mode: 0o700 })
     const patch = createPatch(
       'prompt-state',
       prevContent,
