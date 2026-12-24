@@ -121,13 +121,13 @@ export class YogaLayoutNode implements LayoutNode {
   setMinHeightPercent(value: number): void {
     this.yoga.setMinHeightPercent(value)
   }
-  setMaxWidth(value: number): void {
+  setMaxWidth(value: number | undefined): void {
     this.yoga.setMaxWidth(value)
   }
   setMaxWidthPercent(value: number): void {
     this.yoga.setMaxWidthPercent(value)
   }
-  setMaxHeight(value: number): void {
+  setMaxHeight(value: number | undefined): void {
     this.yoga.setMaxHeight(value)
   }
   setMaxHeightPercent(value: number): void {

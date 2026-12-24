@@ -683,7 +683,7 @@ const applyDimensionStyles = (node: LayoutNode, style: Styles): void => {
     if (typeof maxWidth === 'string') {
       node.setMaxWidthPercent(Number.parseInt(maxWidth, 10))
     } else {
-      node.setMaxWidth(maxWidth ?? 0)
+      node.setMaxWidth(maxWidth)
     }
   }
 
@@ -692,7 +692,7 @@ const applyDimensionStyles = (node: LayoutNode, style: Styles): void => {
     if (typeof maxHeight === 'string') {
       node.setMaxHeightPercent(Number.parseInt(maxHeight, 10))
     } else {
-      node.setMaxHeight(maxHeight ?? 0)
+      node.setMaxHeight(maxHeight)
     }
   }
 }

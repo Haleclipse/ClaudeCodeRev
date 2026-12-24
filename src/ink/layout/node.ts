@@ -66,9 +66,9 @@ export type LayoutNode = {
   setMinWidthPercent(value: number): void
   setMinHeight(value: number): void
   setMinHeightPercent(value: number): void
-  setMaxWidth(value: number): void
+  setMaxWidth(value: number | undefined): void
   setMaxWidthPercent(value: number): void
-  setMaxHeight(value: number): void
+  setMaxHeight(value: number | undefined): void
   setMaxHeightPercent(value: number): void
   setFlexDirection(dir: LayoutFlexDirection): void
   setFlexGrow(value: number): void
