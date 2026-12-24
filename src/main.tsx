@@ -327,6 +327,7 @@ import {
   getSettingsAfterPluginLoad,
   getSettingsForSource,
   getSettingsWithErrors,
+  hasSkipDangerousModePermissionPrompt,
 } from './utils/settings/settings.js'
 import { resetSettingsCache } from './utils/settings/settingsCache.js'
 import type { ValidationError } from './utils/settings/validation.js'
@@ -3236,6 +3237,9 @@ async function run(): Promise<CommanderCommand> {
       let getFpsMetrics!: () => FpsMetrics | undefined
       let stats!: StatsStore
       let onboardingShown = false
+      // Read ahead of the setup screens, for tengu_init
+      const skipDangerousModePromptSetPreDialog =
+        hasSkipDangerousModePermissionPrompt()
 
       // Show setup screens after commands are loaded
       if (!isNonInteractiveSession) {
@@ -3631,6 +3635,7 @@ async function run(): Promise<CommanderCommand> {
         permissionMode,
         modeIsBypass: permissionMode === 'bypassPermissions',
         allowDangerouslySkipPermissionsPassed: allowDangerouslySkipPermissions,
+        skipDangerousModePromptSetPreDialog,
         systemPromptFlag: systemPrompt
           ? options.systemPromptFile
             ? 'file'
@@ -6613,6 +6618,7 @@ async function logTenguInit({
   permissionMode,
   modeIsBypass,
   allowDangerouslySkipPermissionsPassed,
+  skipDangerousModePromptSetPreDialog,
   systemPromptFlag,
   appendSystemPromptFlag,
   thinkingConfig,
@@ -6635,6 +6641,7 @@ async function logTenguInit({
   permissionMode: string
   modeIsBypass: boolean
   allowDangerouslySkipPermissionsPassed: boolean
+  skipDangerousModePromptSetPreDialog: boolean
   systemPromptFlag: 'file' | 'flag' | undefined
   appendSystemPromptFlag: 'file' | 'flag' | undefined
   thinkingConfig: ThinkingConfig
@@ -6642,6 +6649,9 @@ async function logTenguInit({
 }): Promise<void> {
   try {
     const noFlickerEnvVar = getNoFlickerEnvSetting()
+    // Declared without a value
+    let gatedFields: Record<string, boolean | number | undefined> | undefined
+    let gatedValue: unknown
     logEvent('tengu_init', {
       entrypoint:
         'claude' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -6670,6 +6680,7 @@ async function logTenguInit({
       modeIsBypass,
       inProtectedNamespace: isInProtectedNamespace(),
       ...getCooAnalyticsFields(),
+      ...gatedFields,
       // Source only — does not run apiKeyHelper
       apiKeySource: getAnthropicApiKeyWithSource({
         skipRetrievingKeyFromApiKeyHelper: true,

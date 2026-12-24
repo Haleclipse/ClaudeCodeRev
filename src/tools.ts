@@ -91,7 +91,6 @@ const VerifyPlanExecutionTool =
 // Gated; contents not visible.
 const GatedToolAfterLSP: Tool | null = null
 const GatedToolBeforeWorktreeA: Tool | null = null
-const GatedToolBeforeWorktreeB: Tool | null = null
 const GatedToolBeforeWorktreeC: Tool | null = null
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from './tools/SyntheticOutputTool/SyntheticOutputTool.js'
@@ -231,7 +230,6 @@ export function getAllBaseTools(): Tools {
     ...(isEnvTruthy(process.env.ENABLE_LSP_TOOL) ? [LSPTool] : []),
     ...(GatedToolAfterLSP ? [GatedToolAfterLSP] : []),
     ...(GatedToolBeforeWorktreeA ? [GatedToolBeforeWorktreeA] : []),
-    ...(GatedToolBeforeWorktreeB ? [GatedToolBeforeWorktreeB] : []),
     ...(GatedToolBeforeWorktreeC ? [GatedToolBeforeWorktreeC] : []),
     ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),
     getSendMessageTool(),

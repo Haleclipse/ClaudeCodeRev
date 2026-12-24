@@ -94,6 +94,34 @@ const TOKEN_WITH_AT_RE =
 const TOKEN_WITHOUT_AT_RE = /[\p{L}\p{N}\p{M}_\-./\\()[\]~:]+$/u
 const HAS_AT_SYMBOL_RE = /(^|[\s。、？！])@([\p{L}\p{N}\p{M}_\-./\\()[\]~:]*|"[^"]*"?)$/u
 const HASH_CHANNEL_RE = /(^|\s)#([a-z0-9][a-z0-9_-]*)$/
+// Emoji shortcodes: a partial `:xx` and a closed `:name:`
+const EMOJI_PREFIX_RE = /(^|\s):([a-z0-9_+-]{2,})$/
+const EMOJI_SHORTCODE_RE = /(^|\s):([a-z0-9_+-]+):$/
+
+type EmojiProvider = {
+  getEmoji(name: string): string | undefined
+  getEmojiSuggestions(prefix: string): SuggestionItem[]
+}
+// Emoji shortcode completion is off without a provider
+const emojiProvider = null as EmojiProvider | null
+
+// Whether value is previousValue with text ending in a shortcode's closing
+// colon inserted right before the cursor
+function isEmojiClosingColonTyped(
+  value: string,
+  previousValue: string | undefined,
+  cursorOffset: number,
+): boolean {
+  if (previousValue === undefined) return false
+  const insertedLength = value.length - previousValue.length
+  const insertedAt = cursorOffset - insertedLength
+  return (
+    insertedLength > 0 &&
+    insertedAt >= 0 &&
+    value.slice(0, insertedAt) + value.slice(cursorOffset) === previousValue &&
+    /^[a-z0-9_+-]*:$/.test(value.slice(insertedAt, cursorOffset))
+  )
+}
 
 // Type guard for path completion metadata
 function isPathMetadata(
@@ -807,7 +835,11 @@ export function useTypeahead({
   // Handle immediate suggestion logic (cheap operations)
   // biome-ignore lint/correctness/useExhaustiveDependencies: store is a stable context ref, read imperatively at call-time
   const updateSuggestions = useCallback(
-    async (value: string, inputCursorOffset?: number): Promise<void> => {
+    async (
+      value: string,
+      inputCursorOffset?: number,
+      previousValue?: string,
+    ): Promise<void> => {
       // Use provided cursor offset or fall back to ref (avoids dependency on cursorOffset)
       const effectiveCursorOffset = inputCursorOffset ?? cursorOffsetRef.current
       if (suppressSuggestions) {
@@ -943,6 +975,55 @@ export function useTypeahead({
           debouncedFetchSlackChannels.cancel()
           clearSuggestions()
         }
+      }
+
+      // Emoji shortcodes: a just-typed `:name:` is replaced by its emoji, and
+      // `:xx` lists matching emoji
+      if (emojiProvider && mode === 'prompt') {
+        const textBeforeCursor = value.substring(0, effectiveCursorOffset)
+        const shortcodeMatch = isEmojiClosingColonTyped(
+          value,
+          previousValue,
+          effectiveCursorOffset,
+        )
+          ? textBeforeCursor.match(EMOJI_SHORTCODE_RE)
+          : null
+        if (shortcodeMatch) {
+          const emoji = emojiProvider.getEmoji(shortcodeMatch[2]!)
+          if (emoji) {
+            const emojiStart =
+              (shortcodeMatch.index ?? 0) + (shortcodeMatch[1]?.length ?? 0)
+            const newValue =
+              value.slice(0, emojiStart) +
+              emoji +
+              value.slice(effectiveCursorOffset)
+            onInputChange(newValue)
+            setCursorOffset(emojiStart + emoji.length)
+            clearSuggestions()
+            return
+          }
+        }
+        const prefixMatch = textBeforeCursor.match(EMOJI_PREFIX_RE)
+        if (prefixMatch) {
+          const emojiSuggestions = emojiProvider.getEmojiSuggestions(
+            prefixMatch[2]!,
+          )
+          if (emojiSuggestions.length > 0) {
+            setSuggestionsState(prev => ({
+              commandArgumentHint: undefined,
+              suggestions: emojiSuggestions,
+              selectedSuggestion: getPreservedSelection(
+                prev.suggestions,
+                prev.selectedSuggestion,
+                emojiSuggestions,
+              ),
+            }))
+            setSuggestionType('emoji')
+            setMaxColumnWidth(undefined)
+            return
+          }
+        }
+        if (suggestionType === 'emoji') clearSuggestions()
       }
 
       // Check for @ symbol to trigger file suggestions (including quoted paths)
@@ -1274,6 +1355,8 @@ export function useTypeahead({
       debouncedFetchSlashTemplateSuggestions,
       mode,
       suppressSuggestions,
+      onInputChange,
+      setCursorOffset,
       // Note: using suggestionsRef instead of suggestions to avoid recreating
       // this callback when only selectedSuggestion changes (not the suggestions list)
       allCommandsMaxWidth,
@@ -1292,13 +1375,14 @@ export function useTypeahead({
     // When the actual input text changes (not just updateSuggestions being recreated),
     // reset the search token ref so the same query can be re-fetched.
     // This fixes: type @readme.md, clear, retype @readme.md → no suggestions.
-    if (prevInputRef.current !== input) {
+    const previousInput = prevInputRef.current
+    if (previousInput !== input) {
       prevInputRef.current = input
       latestSearchTokenRef.current = null
     }
     // Clear the dismissed state when input changes
     dismissedForInputRef.current = null
-    void updateSuggestions(input)
+    void updateSuggestions(input, undefined, previousInput)
   }, [input, updateSuggestions])
 
   // Handle tab key press - complete suggestions or trigger file suggestions
@@ -1489,6 +1573,23 @@ export function useTypeahead({
             input,
             cursorOffset,
             HASH_CHANNEL_RE,
+            onInputChange,
+            setCursorOffset,
+          )
+          clearSuggestions()
+        }
+      } else if (
+        emojiProvider &&
+        suggestionType === 'emoji' &&
+        suggestions.length > 0
+      ) {
+        const suggestion = suggestions[index]
+        if (suggestion) {
+          applyTriggerSuggestion(
+            suggestion,
+            input,
+            cursorOffset,
+            EMOJI_PREFIX_RE,
             onInputChange,
             setCursorOffset,
           )
@@ -1798,6 +1899,22 @@ export function useTypeahead({
           setCursorOffset,
         )
         debouncedFetchSlackChannels.cancel()
+        clearSuggestions()
+      }
+    } else if (
+      emojiProvider &&
+      suggestionType === 'emoji' &&
+      selectedSuggestion < suggestions.length
+    ) {
+      if (suggestion) {
+        applyTriggerSuggestion(
+          suggestion,
+          input,
+          cursorOffset,
+          EMOJI_PREFIX_RE,
+          onInputChange,
+          setCursorOffset,
+        )
         clearSuggestions()
       }
     } else if (

@@ -126,7 +126,9 @@ function sanitizeRemoteSettings<T extends SettingsJson | null | undefined>(
   return sanitized
 }
 
-function getGatedFetchResult(): RemoteManagedSettingsFetchResult | null {
+async function getGatedFetchResult(): Promise<
+  RemoteManagedSettingsFetchResult | null
+> {
   return null
 }
 
@@ -233,7 +235,7 @@ function getRemoteSettingsAuthHeaders(): {
 async function fetchWithRetry(
   cachedChecksum?: string,
 ): Promise<RemoteManagedSettingsFetchResult> {
-  const gatedResult = getGatedFetchResult()
+  const gatedResult = await getGatedFetchResult()
   if (gatedResult) {
     return gatedResult
   }

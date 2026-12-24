@@ -13,6 +13,7 @@ import {
   type SendEventResult,
   sendEventToRemoteSession,
 } from '../utils/teleport/api.js'
+import { logRemoteIO } from './remoteIOLog.js'
 import {
   SessionsV2Client,
   type SessionsV2ClientCallbacks,
@@ -170,6 +171,8 @@ export class RemoteSessionManager {
       | SDKControlResponse
       | SDKControlCancelRequest,
   ): void {
+    logRemoteIO('in', message)
+
     // Handle control requests (permission prompts from CCR)
     if (message.type === 'control_request') {
       this.handleControlRequest(message)
@@ -254,6 +257,7 @@ export class RemoteSessionManager {
     logForDebugging(
       `[RemoteSessionManager] Sending message to session ${this.config.sessionId}`,
     )
+    logRemoteIO('out', { kind: 'sendMessage', content, opts })
 
     const result = await sendEventToRemoteSession(
       this.config.sessionId,
@@ -308,6 +312,7 @@ export class RemoteSessionManager {
     logForDebugging(
       `[RemoteSessionManager] Sending permission response: ${result.behavior}`,
     )
+    logRemoteIO('out', response)
 
     this.client?.sendControlResponse(response)
   }
@@ -324,6 +329,7 @@ export class RemoteSessionManager {
    */
   cancelSession(): void {
     logForDebugging('[RemoteSessionManager] Sending interrupt signal')
+    logRemoteIO('out', { kind: 'control_request', subtype: 'interrupt' })
     this.client?.sendControlRequest({ subtype: 'interrupt' })
   }
 
@@ -331,6 +337,7 @@ export class RemoteSessionManager {
    * Send a control request and resolve with the payload of its response
    */
   sendControlRequest(request: SDKControlRequestInner): Promise<unknown> {
+    logRemoteIO('out', { kind: 'control_request', ...request })
     const requestId = this.client?.sendControlRequest(request)
     if (requestId == null) {
       return Promise.reject(
