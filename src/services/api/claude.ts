@@ -103,6 +103,7 @@ import {
 } from '../../utils/systemPromptType.js'
 import { tokenCountFromLastAPIResponse } from '../../utils/tokens.js'
 import { getDynamicConfig_BLOCKS_ON_INIT } from '../analytics/growthbook.js'
+import { normalizeQuerySourceForTelemetry } from '../analytics/querySourceCategory.js'
 import {
   currentLimits,
   extractQuotaStatusFromError,
@@ -2028,7 +2029,9 @@ async function* queryModel(
             messagesForAPI = stripAdvisorBlocks(messagesForAPI)
             consumedCacheEdits = null
             logEvent('tengu_advisor_strip_retry', {
-              query_source: (options.querySource ??
+              query_source: (normalizeQuerySourceForTelemetry(
+                options.querySource,
+              ) ??
                 '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
             })
             return 'retry:advisor-strip'
