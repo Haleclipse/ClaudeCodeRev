@@ -321,6 +321,7 @@ import {
 import {
   createModelSwitchBreadcrumbs,
   createUserMessage,
+  extractTextContent,
   getContentText,
   isCommandBreadcrumbText,
 } from 'src/utils/messages.js'
@@ -365,7 +366,6 @@ import {
   getTotalAPIDuration,
   type ChannelEntry,
 } from 'src/bootstrap/state.js'
-import { extractTextContent } from 'src/utils/messages.js'
 import {
   endInteractionSpan,
   runInInteractionSpan,
@@ -3656,6 +3656,7 @@ function runHeadlessStreaming(
               message.request.path,
               message.request.max_bytes,
               getAppState().toolPermissionContext,
+              message.request.encoding,
             )
             sendControlResponseSuccess(message, result)
           } catch (error) {
@@ -4065,7 +4066,7 @@ function runHeadlessStreaming(
             output,
           )
         } else if (message.request.subtype === 'mcp_authenticate') {
-          const { serverName } = message.request
+          const { serverName, redirectUri } = message.request
           const currentAppState = getAppState()
           const config =
             getMcpConfigByName(serverName) ??
@@ -4075,6 +4076,21 @@ function runHeadlessStreaming(
             null
           if (!config) {
             sendControlResponseError(message, `Server not found: ${serverName}`)
+          } else if (config.type === 'claudeai-proxy') {
+            const authUrl = getClaudeAIConnectorAuthUrl(config)
+            if (!authUrl) {
+              sendControlResponseError(
+                message,
+                'Unable to build claude.ai connector auth URL (missing org or server id)',
+              )
+            } else {
+              logEvent('tengu_claudeai_mcp_auth_started', {})
+              sendControlResponseSuccess(message, {
+                authUrl,
+                requiresUserAction: true,
+                callbackExpected: false,
+              })
+            }
           } else if (config.type !== 'sse' && config.type !== 'http') {
             sendControlResponseError(
               message,
@@ -4082,37 +4098,75 @@ function runHeadlessStreaming(
             )
           } else {
             try {
-              // Capture the auth URL from the callback
-              let resolveAuthUrl: (url: string) => void
-              const authUrlPromise = new Promise<string>(resolve => {
-                resolveAuthUrl = resolve
-              })
+              // Starts the OAuth flow in the background. `raced` settles with
+              // the auth URL, or with a null one when the flow completes
+              // without needing a redirect.
+              const startFlow = (flowRedirectUri?: string) => {
+                // Capture the auth URL from the callback
+                let resolveAuthUrl: (url: string) => void
+                const authUrlPromise = new Promise<string>(resolve => {
+                  resolveAuthUrl = resolve
+                })
+                let callbackPort: number | undefined
+                let state: string | undefined
+                const oauthPromise = performMCPOAuthFlow(
+                  serverName,
+                  config,
+                  url => resolveAuthUrl!(url),
+                  undefined,
+                  {
+                    skipBrowserOpen: true,
+                    redirectUri: flowRedirectUri,
+                    onWaitingForCallback: (_submit, port, flowState) => {
+                      callbackPort = port
+                      state = flowState
+                    },
+                  },
+                )
+                return {
+                  oauthPromise,
+                  raced: Promise.race([
+                    authUrlPromise,
+                    oauthPromise.then(() => null as string | null),
+                  ]).then(authUrl => ({ authUrl, callbackPort, state })),
+                }
+              }
 
-              // Start the OAuth flow in the background
-              const oauthPromise = performMCPOAuthFlow(
-                serverName,
-                config,
-                url => resolveAuthUrl!(url),
-                undefined,
-                {
-                  skipBrowserOpen: true,
-                },
-              )
-
-              // Wait for the auth URL (or the flow to complete without needing redirect)
-              const authUrl = await Promise.race([
-                authUrlPromise,
-                oauthPromise.then(() => null as string | null),
-              ])
+              // A custom redirectUri that the authorization server rejects
+              // falls back to a localhost one
+              let redirectScheme = 'localhost'
+              let flow = startFlow(redirectUri)
+              let started
+              if (redirectUri) {
+                try {
+                  started = await flow.raced
+                  redirectScheme = 'custom'
+                } catch (error) {
+                  logForDebugging(
+                    `[mcp_authenticate] AS rejected custom redirectUri for ${serverName}; falling back to localhost: ${errorMessage(error)}`,
+                  )
+                  flow = startFlow()
+                  started = await flow.raced
+                }
+              } else {
+                started = await flow.raced
+              }
+              const oauthPromise = flow.oauthPromise
+              const { authUrl, callbackPort, state } = started
 
               if (authUrl) {
                 sendControlResponseSuccess(message, {
                   authUrl,
                   requiresUserAction: true,
+                  callbackExpected: true,
+                  redirectScheme,
+                  state,
+                  ...(redirectScheme === 'localhost' && { callbackPort }),
                 })
               } else {
                 sendControlResponseSuccess(message, {
                   requiresUserAction: false,
+                  callbackExpected: false,
                 })
               }
 
