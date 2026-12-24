@@ -355,6 +355,7 @@ import {
 } from 'src/services/mcp/config.js'
 import { isXaaEnabled } from 'src/services/mcp/xaaIdpLogin.js'
 import { getRelevantTips } from 'src/services/tips/tipRegistry.js'
+import { stopRunningTasksOnExit } from 'src/tasks/stopRunningTasksOnExit.js'
 import { logContextMetrics } from 'src/utils/api.js'
 import {
   CLAUDE_IN_CHROME_MCP_SERVER_NAME,
@@ -3169,6 +3170,8 @@ async function run(): Promise<CommanderCommand> {
       }
 
       // Compute effective model early so hooks can run in parallel with MCP
+      // Declared, never used
+      let unusedLocal: undefined
       const { effectiveModel, initialMainLoopModel, resolvedInitialModel } =
         resolveInitialModels({
           userSpecifiedModel,
@@ -3792,6 +3795,10 @@ async function run(): Promise<CommanderCommand> {
         const sessionState = new SessionState()
         const headlessStore = createStore(headlessInitialState, args =>
           onChangeAppState(args, sessionState),
+        )
+        // Running tasks are stopped as the process exits
+        registerCleanup(() =>
+          stopRunningTasksOnExit(headlessStore.getState().tasks),
         )
 
         // Check if bypassPermissions should be disabled based on Statsig gate
@@ -6209,6 +6216,27 @@ async function run(): Promise<CommanderCommand> {
         import('./cli/handlers/util.js'),
       ])
       await agentsHandler(await createSubcommandRoot())
+      process.exit(0)
+    })
+
+  program
+    .command('ultrareview [target]')
+    .description(
+      'Run a cloud-hosted multi-agent code review of the current branch (or a PR number / base branch) and print the findings',
+    )
+    .option(
+      '--json',
+      'Print the raw bugs.json payload instead of formatted findings',
+    )
+    .option(
+      '--timeout <minutes>',
+      'Maximum minutes to wait for the review to finish (default: 30)',
+    )
+    .action(async (target, options) => {
+      const { ultrareviewHandler } = await import(
+        './cli/handlers/ultrareview.js'
+      )
+      await ultrareviewHandler(target ?? '', options)
       process.exit(0)
     })
 
