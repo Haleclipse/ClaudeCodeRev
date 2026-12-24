@@ -909,7 +909,8 @@ export function getMockProTrialState(): MockProTrialState | null {
     return null
   }
   const value = mockProTrial
-  const msPerDay = 24 * 60 * 60 * 1000
+  // Declared only; no value is visible
+  let msPerDay!: number
   switch (value) {
     case 'not-started':
       return { endsAt: null }
