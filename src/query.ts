@@ -7,8 +7,10 @@ import type { CanUseToolFn } from './hooks/useCanUseTool.js'
 import { FallbackTriggeredError } from './services/api/withRetry.js'
 import {
   calculateTokenWarningState,
+  countRapidRefills,
   isAutoCompactEnabled,
   isAutoCompactWindowUserConfigured,
+  MAX_CONSECUTIVE_RAPID_REFILLS,
   RAPID_REFILL_BREAKER_MESSAGE,
   type AutoCompactTrackingState,
 } from './services/compact/autoCompact.js'
@@ -50,6 +52,7 @@ import type {
   TombstoneMessage,
 } from './types/message.js'
 import { logError } from './utils/log.js'
+import { isBetaTracingEnabled } from './utils/telemetry/betaSessionTracing.js'
 import {
   PROMPT_TOO_LONG_ERROR_MESSAGE,
   isPromptTooLongMessage,
@@ -118,7 +121,10 @@ import {
   getMaxOutputTokensForModel,
 } from './services/api/claude.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './services/analytics/growthbook.js'
-import { getQuerySourceCategory } from './services/analytics/querySourceCategory.js'
+import {
+  getQuerySourceCategory,
+  normalizeQuerySourceForTelemetry,
+} from './services/analytics/querySourceCategory.js'
 import { executePostSamplingHooks } from './utils/hooks/postSamplingHooks.js'
 import {
   executePostToolBatchHooks,
@@ -256,6 +262,23 @@ function isWithheldMaxOutputTokens(
   return msg?.type === 'assistant' && msg.apiError === 'max_output_tokens'
 }
 
+// The custom and appended system prompts as one string, for the request's
+// user_system_prompt tracing attribute
+function buildUserSystemPrompt(
+  customSystemPrompt: string | string[] | undefined,
+  appendSystemPrompt: string | undefined,
+): string | undefined {
+  const parts = [
+    typeof customSystemPrompt === 'string'
+      ? customSystemPrompt
+      : Array.isArray(customSystemPrompt)
+        ? customSystemPrompt.join('\n\n')
+        : undefined,
+    appendSystemPrompt,
+  ].filter(part => !!part)
+  return parts.length > 0 ? parts.join('\n\n') : undefined
+}
+
 export type QueryParams = {
   messages: Message[]
   systemPrompt: SystemPrompt
@@ -265,6 +288,8 @@ export type QueryParams = {
   toolUseContext: ToolUseContext
   fallbackModel?: string
   querySource: QuerySource
+  // Skill whose run spawned this agent, passed on to the model request
+  spawnedBySkill?: string
   maxOutputTokensOverride?: number
   maxTurns?: number
   skipCacheWrite?: boolean
@@ -285,7 +310,7 @@ export type QueryParams = {
 type State = {
   messages: Message[]
   toolUseContext: ToolUseContext
-  autoCompactTracking: AutoCompactTrackingState | undefined
+  compactTracking: AutoCompactTrackingState | undefined
   maxOutputTokensRecoveryCount: number
   hasAttemptedReactiveCompact: boolean
   maxOutputTokensOverride: number | undefined
@@ -338,6 +363,7 @@ async function* queryLoop(
     canUseTool,
     fallbackModel,
     querySource,
+    spawnedBySkill,
     maxTurns,
     skipCacheWrite,
   } = params
@@ -350,7 +376,7 @@ async function* queryLoop(
     messages: params.messages,
     toolUseContext: params.toolUseContext,
     maxOutputTokensOverride: params.maxOutputTokensOverride,
-    autoCompactTracking: undefined,
+    compactTracking: undefined,
     stopHookActive: params.stopHookActive ?? false,
     maxOutputTokensRecoveryCount: 0,
     hasAttemptedReactiveCompact: false,
@@ -393,7 +419,7 @@ async function* queryLoop(
     let { toolUseContext } = state
     const {
       messages,
-      autoCompactTracking,
+      compactTracking,
       maxOutputTokensRecoveryCount,
       hasAttemptedReactiveCompact,
       maxOutputTokensOverride,
@@ -446,7 +472,7 @@ async function* queryLoop(
 
     let messagesForQuery = [...getMessagesAfterCompactBoundary(messages)]
 
-    let tracking = autoCompactTracking
+    let tracking = compactTracking
 
     // Enforce per-message budget on aggregate tool result size. Runs BEFORE
     // microcompact — cached MC operates purely by tool_use_id (never inspects
@@ -727,13 +753,7 @@ async function* queryLoop(
         (contextCollapse?.isContextCollapseEnabled() ?? false) &&
         isAutoCompactEnabled()
     }
-    // Hoist media-recovery gate once per turn. Withholding (inside the
-    // stream loop) and recovery (after) must agree; CACHED_MAY_BE_STALE can
-    // flip during the 5-30s stream, and withhold-without-recover would eat
-    // the message. PTL doesn't hoist because its withholding is ungated —
-    // it predates the experiment and is already the control-arm baseline.
     const mainLoopModel = toolUseContext.options.mainLoopModel
-    const mediaRecoveryEnabled = isReactiveCompactEnabled(mainLoopModel)
     // Not when the user set the auto-compact window explicitly
     const reactiveSkip =
       isReactiveCompactEnabled(mainLoopModel) &&
@@ -755,6 +775,14 @@ async function* queryLoop(
         toolUseContext.getAutoCompactWindow(),
       )
       if (isAtBlockingLimit) {
+        logEvent('tengu_ptl_surfaced_to_user', {
+          reason:
+            'blocking_limit' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          querySource: normalizeQuerySourceForTelemetry(
+            querySource,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          wasGatedByPriorAttempt: false,
+        })
         yield createAssistantAPIErrorMessage({
           content: PROMPT_TOO_LONG_ERROR_MESSAGE,
           error: 'invalid_request',
@@ -817,6 +845,8 @@ async function* queryLoop(
                 )
               },
               querySource,
+              spawnedBySkill,
+              activeSkill: toolUseContext.options.activeSkill,
               connection: toolUseContext.options.connection,
               messageClientPlatform: toolUseContext.options.messageClientPlatform,
               agents: toolUseContext.options.agentDefinitions.activeAgents,
@@ -824,6 +854,13 @@ async function* queryLoop(
                 toolUseContext.options.agentDefinitions.allowedAgentTypes,
               hasAppendSystemPrompt:
                 !!toolUseContext.options.appendSystemPrompt,
+              userSystemPrompt:
+                !toolUseContext.agentId && isBetaTracingEnabled()
+                  ? buildUserSystemPrompt(
+                      toolUseContext.options.customSystemPrompt,
+                      toolUseContext.options.appendSystemPrompt,
+                    )
+                  : undefined,
               maxOutputTokensOverride,
               fetchOverride: dumpPromptsFetch,
               mcpTools: appState.mcp.tools,
@@ -967,7 +1004,7 @@ async function* queryLoop(
             if (isWithheldPromptTooLong(message)) {
               withheld = true
             }
-            if (mediaRecoveryEnabled && isWithheldMediaSizeError(message)) {
+            if (isWithheldMediaSizeError(message)) {
               withheld = true
             }
             if (isWithheldMaxOutputTokens(message)) {
@@ -1252,20 +1289,15 @@ async function* queryLoop(
         isPromptTooLongMessage(lastMessage)
       // Media-size rejections (image/PDF/many-image) are recoverable via
       // reactive compact's strip-retry. Unlike PTL, media errors skip the
-      // collapse drain — collapse doesn't strip images. mediaRecoveryEnabled
-      // is the hoisted gate from before the stream loop (same value as the
-      // withholding check — these two must agree or a withheld message is
-      // lost). If the oversized media is in the preserved tail, the
-      // post-compact turn will media-error again; hasAttemptedReactiveCompact
-      // prevents a spiral and the error surfaces.
+      // collapse drain — collapse doesn't strip images. If the oversized media
+      // is in the preserved tail, the post-compact turn will media-error again;
+      // hasAttemptedReactiveCompact prevents a spiral and the error surfaces.
       const isToolUseDenied =
         deniedToolUseModule !== null &&
         lastMessage?.type === 'assistant' &&
         deniedToolUseModule.isToolUseDeniedMessage(lastMessage)
       const isWithheldMedia =
-        mediaRecoveryEnabled &&
-        !isToolUseDenied &&
-        isWithheldMediaSizeError(lastMessage)
+        !isToolUseDenied && isWithheldMediaSizeError(lastMessage)
       if (isWithheld413) {
         // First: drain all staged context-collapses. Gated on the PREVIOUS
         // transition not being collapse_drain_retry — if we already drained
@@ -1283,7 +1315,7 @@ async function* queryLoop(
             const next: State = {
               messages: drained.messages,
               toolUseContext,
-              autoCompactTracking: tracking,
+              compactTracking: tracking,
               maxOutputTokensRecoveryCount,
               hasAttemptedReactiveCompact,
               maxOutputTokensOverride: undefined,
@@ -1301,6 +1333,25 @@ async function* queryLoop(
         }
       }
       if (isWithheld413 || isWithheldMedia) {
+        // Reactive compacts count against the rapid-refill breaker too
+        const consecutiveRapidRefills = countRapidRefills(tracking)
+        if (
+          !hasAttemptedReactiveCompact &&
+          consecutiveRapidRefills >= MAX_CONSECUTIVE_RAPID_REFILLS
+        ) {
+          logEvent('tengu_auto_compact_rapid_refill_breaker', {
+            consecutiveRapidRefills: tracking?.consecutiveRapidRefills ?? 0,
+            turnsSincePreviousCompact: tracking?.turnCounter ?? -1,
+            queryChainId: queryChainIdForAnalytics,
+            queryDepth: queryTracking.depth,
+            reactive: true,
+          })
+          yield createAssistantAPIErrorMessage({
+            content: RAPID_REFILL_BREAKER_MESSAGE,
+            error: 'invalid_request',
+          })
+          return { reason: 'rapid_refill_breaker' }
+        }
         const compacted = await tryReactiveCompact({
           hasAttempted: hasAttemptedReactiveCompact,
           querySource,
@@ -1333,10 +1384,17 @@ async function* queryLoop(
           for (const msg of postCompactMessages) {
             yield msg
           }
+          tracking = {
+            compacted: true,
+            turnId: deps.uuid(),
+            turnCounter: 0,
+            consecutiveFailures: 0,
+            consecutiveRapidRefills,
+          }
           const next: State = {
             messages: postCompactMessages,
             toolUseContext,
-            autoCompactTracking: undefined,
+            compactTracking: tracking,
             maxOutputTokensRecoveryCount,
             hasAttemptedReactiveCompact: true,
             maxOutputTokensOverride: undefined,
@@ -1357,13 +1415,16 @@ async function* queryLoop(
         const surfacedReason = isWithheldMedia
           ? 'image_error'
           : 'prompt_too_long'
-        logEvent('tengu_ptl_surfaced_to_user', {
-          reason:
-            surfacedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          querySource:
-            querySource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          wasGatedByPriorAttempt: hasAttemptedReactiveCompact,
-        })
+        if (!toolUseContext.abortController.signal.aborted) {
+          logEvent('tengu_ptl_surfaced_to_user', {
+            reason:
+              surfacedReason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            querySource: normalizeQuerySourceForTelemetry(
+              querySource,
+            ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            wasGatedByPriorAttempt: hasAttemptedReactiveCompact,
+          })
+        }
         yield lastMessage
         void executeStopFailureHooks(lastMessage, toolUseContext)
         onStopFailure(toolUseContext, querySource, lastMessage)
@@ -1394,7 +1455,7 @@ async function* queryLoop(
             const next: State = {
               messages: messagesForQuery,
               toolUseContext,
-              autoCompactTracking: tracking,
+              compactTracking: tracking,
               maxOutputTokensRecoveryCount,
               hasAttemptedReactiveCompact,
               maxOutputTokensOverride: escalatedTo,
@@ -1423,7 +1484,7 @@ async function* queryLoop(
               recoveryMessage,
             ],
             toolUseContext,
-            autoCompactTracking: tracking,
+            compactTracking: tracking,
             maxOutputTokensRecoveryCount: maxOutputTokensRecoveryCount + 1,
             hasAttemptedReactiveCompact,
             maxOutputTokensOverride: undefined,
@@ -1467,7 +1528,7 @@ async function* queryLoop(
           const next: State = {
             messages: [...messagesForQuery, ...assistantMessages, retryPrompt],
             toolUseContext,
-            autoCompactTracking: tracking,
+            compactTracking: tracking,
             maxOutputTokensRecoveryCount: 0,
             hasAttemptedReactiveCompact: false,
             maxOutputTokensOverride: undefined,
@@ -1548,7 +1609,7 @@ async function* queryLoop(
             ...stopHookResult.blockingErrors,
           ],
           toolUseContext,
-          autoCompactTracking: tracking,
+          compactTracking: tracking,
           maxOutputTokensRecoveryCount: 0,
           // Preserve the reactive compact guard — if compact already ran and
           // couldn't recover from prompt-too-long, retrying after a stop-hook
@@ -1589,7 +1650,7 @@ async function* queryLoop(
               }),
             ],
             toolUseContext,
-            autoCompactTracking: tracking,
+            compactTracking: tracking,
             maxOutputTokensRecoveryCount: 0,
             hasAttemptedReactiveCompact: false,
             maxOutputTokensOverride: undefined,
@@ -2071,7 +2132,7 @@ async function* queryLoop(
     const next: State = {
       messages: [...messagesForQuery, ...assistantMessages, ...toolResults],
       toolUseContext: toolUseContextWithQueryTracking,
-      autoCompactTracking: tracking,
+      compactTracking: tracking,
       turnCount: nextTurnCount,
       maxOutputTokensRecoveryCount: 0,
       hasAttemptedReactiveCompact: false,

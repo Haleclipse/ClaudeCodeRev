@@ -181,6 +181,18 @@ export function getEffectiveContextWindowSize(
   return window - reservedTokensForSummary
 }
 
+// The consecutive rapid-refill count of a compaction starting now: one more
+// than the tracked count when the previous compact was fewer than
+// RAPID_REFILL_TURN_THRESHOLD turns ago, otherwise zero
+export function countRapidRefills(
+  tracking: AutoCompactTrackingState | undefined,
+): number {
+  return tracking?.compacted === true &&
+    tracking.turnCounter < RAPID_REFILL_TURN_THRESHOLD
+    ? (tracking?.consecutiveRapidRefills ?? 0) + 1
+    : 0
+}
+
 // "Cold" compaction: the user has been away long enough that the prompt
 // cache has certainly expired, so there's no cached prefix worth preserving.
 function isColdCompactIdle(): boolean {
@@ -216,7 +228,7 @@ const MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3
 // in a row, compacting is just burning API calls (something re-adds the bulk
 // every turn — usually a huge file read or tool output). Stop and tell the user.
 const RAPID_REFILL_TURN_THRESHOLD = 3
-const MAX_CONSECUTIVE_RAPID_REFILLS = 3
+export const MAX_CONSECUTIVE_RAPID_REFILLS = 3
 
 export const RAPID_REFILL_BREAKER_MESSAGE = `Autocompact is thrashing: the context refilled to the limit within ${RAPID_REFILL_TURN_THRESHOLD} turns of the previous compact, ${MAX_CONSECUTIVE_RAPID_REFILLS} times in a row. A file being read or a tool output is likely too large for the context window. Try reading in smaller chunks, or use /clear to start fresh.`
 
@@ -450,12 +462,7 @@ export async function autoCompactIfNeeded(
 
   // Rapid-refill breaker: count this compaction as a refill if the previous
   // one was fewer than RAPID_REFILL_TURN_THRESHOLD turns ago.
-  const isRapidRefill =
-    tracking?.compacted === true &&
-    tracking.turnCounter < RAPID_REFILL_TURN_THRESHOLD
-  const consecutiveRapidRefills = isRapidRefill
-    ? (tracking?.consecutiveRapidRefills ?? 0) + 1
-    : 0
+  const consecutiveRapidRefills = countRapidRefills(tracking)
   if (consecutiveRapidRefills >= MAX_CONSECUTIVE_RAPID_REFILLS) {
     logForDebugging(
       `autocompact: rapid-refill breaker tripped — ${consecutiveRapidRefills} consecutive refills within <${RAPID_REFILL_TURN_THRESHOLD} turns each (last was ${tracking?.turnCounter} turns)`,
@@ -517,7 +524,7 @@ export async function autoCompactIfNeeded(
       logError(error)
     }
     // Increment consecutive failure count for circuit breaker.
-    // The caller threads this through autoCompactTracking so the
+    // The caller threads this through compactTracking so the
     // next query loop iteration can skip futile retry attempts.
     const prevFailures = tracking?.consecutiveFailures ?? 0
     const nextFailures = prevFailures + 1
