@@ -457,14 +457,14 @@ async function submitFeedback(
   }
 }
 
-export type FeedbackReportResult =
-  | { success: true; feedbackId: string; retriedAfterTooLarge: boolean }
-  | {
-      success: false
-      isZdrOrg?: boolean
-      failureReason?: FeedbackFailureReason
-      statusCode?: number
-    }
+export type FeedbackReportResult = {
+  success: boolean
+  feedbackId?: string
+  retriedAfterTooLarge?: boolean
+  isZdrOrg?: boolean
+  failureReason?: FeedbackFailureReason
+  statusCode?: number
+}
 
 /**
  * Assemble and upload a feedback report, retrying once without the bulky
@@ -530,7 +530,7 @@ export async function submitFeedbackReport({
     })
     return {
       success: true,
-      feedbackId: result.feedbackId!,
+      feedbackId: result.feedbackId,
       retriedAfterTooLarge:
         !initialResult.success && initialResult.payloadTooLarge === true,
     }
