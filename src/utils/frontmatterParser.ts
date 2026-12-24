@@ -355,10 +355,10 @@ const FRONTMATTER_SHELLS: readonly FrontmatterShell[] = ['bash', 'powershell']
 /**
  * Parse and validate the `shell:` frontmatter field.
  *
- * Returns undefined for absent/null/empty (caller defaults to bash).
+ * Returns undefined for absent/null/empty (caller uses the default shell).
  * Logs a warning and returns undefined for unrecognized values — we fall
- * back to bash rather than failing the skill load, matching how `effort`
- * and other fields degrade.
+ * back to the default shell rather than failing the skill load, matching how
+ * `effort` and other fields degrade.
  */
 export function parseShellFrontmatter(
   value: unknown,

@@ -6,7 +6,8 @@ import type { ProgressMessage } from '../../types/message.js'
 import type { ThemeName } from '../../utils/theme.js'
 import type { Output } from './ExitWorktreeTool.js'
 
-// The action is part of the tool name (userFacingName), so no argument text
+// The action is part of the tool name (userFacingName); the argument text is
+// empty
 export function renderToolUseMessage(
   _input: Partial<{ action: 'keep' | 'remove' }>,
 ): React.ReactNode {

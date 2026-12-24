@@ -34,9 +34,9 @@ export async function processBashCommand(
   shouldQuery: boolean
 }> {
   // Shell routing (docs/design/ps-shell-selection.md §5.2): consult
-  // defaultShell, fall back to bash. isPowerShellToolEnabled() applies the
-  // same platform + env-var gate as tools.ts so input-box routing matches
-  // tool-list visibility. Computed up front so telemetry records the
+  // defaultShell, fall back by tool availability. isPowerShellToolEnabled()
+  // applies the same platform + env-var gate as tools.ts so input-box routing
+  // matches tool-list visibility. Computed up front so telemetry records the
   // actual shell, not the raw setting.
   const usePowerShell =
     isPowerShellToolEnabled() && resolveDefaultShell() === 'powershell'

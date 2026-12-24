@@ -146,9 +146,9 @@ export class LogUpdate {
     const prevHadScrollback =
       cursorAtBottom && prev.screen.height >= prev.viewport.height
     // Rows of the previous frame that are already in scrollback, the row
-    // pushed there by the cursor restore included. A full reset on the main
-    // screen starts below them so they don't show up twice. A viewport that
-    // got shorter has pushed more of them there, so the smaller height counts.
+    // pushed there by the cursor restore included, counted with the smaller of
+    // the two frames' viewport heights. A full reset on the main screen starts
+    // below them so they don't show up twice.
     const scrolledOffRows = prevHadScrollback
       ? prev.screen.height -
         Math.min(prev.viewport.height, next.viewport.height) +

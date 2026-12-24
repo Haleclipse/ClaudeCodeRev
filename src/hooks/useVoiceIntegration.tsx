@@ -236,7 +236,7 @@ export function useVoiceIntegration({
   }, [setInputValueRaw, insertTextRef])
 
   // Voice state selectors. useVoiceEnabled = user intent (settings) +
-  // auth + GB kill-switch, with the auth half memoized on authVersion so
+  // auth + build availability, with the auth half memoized on authVersion so
   // render loops never hit a cold keychain spawn.
   // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const voiceEnabled = feature('VOICE_MODE') ? useVoiceEnabled() : false

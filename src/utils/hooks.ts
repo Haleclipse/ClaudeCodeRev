@@ -1894,8 +1894,9 @@ export async function getMatchingHooks(
           )
           // shell is part of identity: {command:'echo x', shell:'bash'}
           // and {command:'echo x', shell:'powershell'} are distinct hooks,
-          // not duplicates. Default to 'bash' so legacy configs (no shell
-          // field) still dedup against explicit shell:'bash'.
+          // not duplicates. An undefined shell takes getDefaultShell(), so
+          // legacy configs (no shell field) still dedup against an explicit
+          // shell of that value.
           .map(m => [
             hookDedupKey(
               m,

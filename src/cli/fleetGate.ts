@@ -36,9 +36,9 @@ export function isDaemonCliEnabled(): boolean {
 }
 
 /**
- * The `daemon list / scheduled / assistant / remote-control / hub` subcommands,
- * their help section, `/daemon` and the configured workers other than the
- * heartbeat are off.
+ * The `daemon list / scheduled / assistant / remote-control` subcommands, their
+ * help section, `/daemon` and the configured workers other than the heartbeat
+ * are off; `daemon hub` shows the status instead.
  */
 export function isDaemonWorkerRegistryEnabled(): boolean {
   return false

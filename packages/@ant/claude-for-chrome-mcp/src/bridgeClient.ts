@@ -1078,7 +1078,7 @@ export class BridgeClient implements SocketClient {
   } {
     let freeMemPct = -1;
     try {
-      // Only available in Electron hosts
+      // free_mem_pct stays -1 when this throws
       const info = (
         process as unknown as {
           getSystemMemoryInfo(): {
@@ -1226,7 +1226,7 @@ export class BridgeClient implements SocketClient {
     }
     if (this.ws) {
       this.ws.removeAllListeners();
-      // A socket torn down before it opened still emits errors
+      // Errors from the torn-down socket are ignored
       this.ws.on("error", () => {});
       if (this.ws.readyState === WebSocket.OPEN) {
         this.ws.close();

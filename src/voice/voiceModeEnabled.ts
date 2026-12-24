@@ -5,7 +5,7 @@ import {
 } from '../utils/auth.js'
 
 /**
- * Whether voice mode is available in this build. Use this for deciding
+ * Whether the VOICE_MODE feature is compiled in. Use this for deciding
  * whether voice mode should be *visible* (e.g., command registration,
  * config UI).
  */
