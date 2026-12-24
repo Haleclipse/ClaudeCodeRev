@@ -259,6 +259,7 @@ function executeInBackground({
 </${TASK_NOTIFICATION_TAG}>
 ${reminder}`,
           mode: 'task-notification',
+          priority: 'next',
           stopHookActive: true,
         })
       }
