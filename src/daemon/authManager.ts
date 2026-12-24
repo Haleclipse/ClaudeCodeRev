@@ -177,6 +177,12 @@ export function createAuthManager(
         )
         return
       }
+      // The current token still works: try again in about a minute
+      if (tokens?.accessToken && expiresAt !== null && expiresAt > Date.now()) {
+        log('auth: proactive refresh failed, retrying in ~60s (token still valid)')
+        scheduleRefresh(Date.now() + 60000 + REFRESH_LEAD_MS)
+        return
+      }
       log('auth: proactive refresh failed, signalling re-auth required')
       const failedToken = tokens?.accessToken ?? previousToken
       snapshot = undefined

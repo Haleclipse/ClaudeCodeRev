@@ -3,8 +3,11 @@
 
 import { mkdir, unlink } from 'fs/promises'
 import { join } from 'path'
-import { getJobDir, readJobState } from '../jobs/state.js'
-import { logEvent } from '../services/analytics/index.js'
+import { getJobDir, isSettledJob, readJobState } from '../jobs/state.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { isInBundledMode } from '../utils/bundledMode.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import {
@@ -19,6 +22,7 @@ import {
 } from '../utils/sessionStoragePortable.js'
 import { createSignal } from '../utils/signal.js'
 import type { AuthSnapshot } from './authManager.js'
+import { createDecModeTracker } from './decModes.js'
 import { getDaemonPtySockPath, getDaemonRvSockPath } from './paths.js'
 import {
   DAEMON_DETACH_SEQUENCE,
@@ -86,7 +90,29 @@ export type RespawnStaleResult =
   | { respawned: true }
   | {
       respawned: false
-      reason: 'in-progress' | 'no-state' | 'attached' | 'not-stale' | 'busy'
+      reason:
+        | 'in-progress'
+        | 'no-state'
+        | 'attached'
+        | 'settled'
+        | 'not-stale'
+        | 'busy'
+    }
+
+export type RetireResult =
+  | { retired: true }
+  | {
+      retired: false
+      reason:
+        | 'in-progress'
+        | 'no-state'
+        | 'attached'
+        | 'recent-input'
+        | 'not-settled'
+        | 'inflight'
+        | 'session-cron'
+        | 'routine'
+        | 'grace'
     }
 
 /** A spawner that runs commands under a PTY host process; none without Bun. */
@@ -95,7 +121,7 @@ export function createPtySpawner(): PtySpawner | undefined {
   return (file, args, options) => {
     const host = Bun.spawn(
       [
-        getWorkerExecutablePath(),
+        ...getWorkerExecutablePath(),
         '--bg-pty-host',
         options.ptySock,
         String(options.cols),
@@ -116,9 +142,11 @@ export function createPtySpawner(): PtySpawner | undefined {
   }
 }
 
-/** The program of a worker: the running binary, or the script without one. */
-function getWorkerExecutablePath(): string {
-  return isInBundledMode() ? process.execPath : process.argv[1]!
+/** The command of a worker: the running binary, plus the script without one. */
+function getWorkerExecutablePath(): string[] {
+  return isInBundledMode()
+    ? [process.execPath]
+    : [process.execPath, process.argv[1]!]
 }
 
 /**
@@ -152,6 +180,18 @@ const STRIPPED_ENV_VARS = [
   'CLAUDECODE',
   'CLAUDE_CODE_SESSION_ID',
   'CLAUDE_CODE_EXECPATH',
+  // Which terminal the supervisor was started from
+  'TERM_PROGRAM',
+  'TERM_PROGRAM_VERSION',
+  '__CFBundleIdentifier',
+  'KITTY_WINDOW_ID',
+  'WT_SESSION',
+  'KONSOLE_VERSION',
+  'VTE_VERSION',
+  'ZED_TERM',
+  'ZELLIJ',
+  'TMUX',
+  'STY',
 ]
 
 /**
@@ -210,6 +250,7 @@ export class BgWorker {
   private procStart?: string
   private ptyCols = 200
   private ptyRows = 50
+  private decModes = createDecModeTracker()
   private offData?: { dispose(): void }
   private offExit?: { dispose(): void }
   /** The latest output, up to 256 KiB. */
@@ -224,17 +265,55 @@ export class BgWorker {
   private disconnected = false
   private killed = false
   private upgrading = false
+  private retiring = false
+  private lastInputAt?: number
 
   get isKilling(): boolean {
     return this.killed
   }
 
+  get isRetiring(): boolean {
+    return this.retiring
+  }
+
+  /** Between two processes, or on the way out. */
+  get isTransitioning(): boolean {
+    return (
+      this.upgrading || this.retiring || !this.pty || this.record.pid === 0
+    )
+  }
+
   /**
-   * Restart an idle, unattached worker that runs another version: ask it to
-   * shut down over rendezvous, and SIGTERM it if it does not.
+   * Ask the worker to shut down over rendezvous, and SIGTERM it if it does
+   * not. Returns whether the request was sent.
+   */
+  private shutdownWorker(): boolean {
+    const rvSent = this.rv?.send({ type: 'shutdown' }) ?? false
+    if (!rvSent) {
+      this.sigtermWorker()
+    } else {
+      setTimeout(
+        (worker: BgWorker) => {
+          if (
+            (worker.upgrading || worker.retiring) &&
+            !worker.record.outcome
+          ) {
+            worker.sigtermWorker()
+          }
+        },
+        2000,
+        this,
+      ).unref()
+    }
+    return rvSent
+  }
+
+  /**
+   * Restart an idle, unattached worker that runs another version, unless its
+   * job has settled.
    */
   async respawnIfIdleStale(): Promise<RespawnStaleResult> {
-    if (this.upgrading || !this.pty || this.record.pid === 0) {
+    if (this.isTransitioning) {
       return { respawned: false, reason: 'in-progress' }
     }
     if (this.killed || this.disconnected || this.record.outcome) {
@@ -245,34 +324,70 @@ export class BgWorker {
     }
     const state = await readJobState(getJobDir(this.dispatch.short))
     // The worker may have changed while the state was read
-    if (this.upgrading || !this.pty || this.record.pid === 0) {
+    if (this.isTransitioning) {
       return { respawned: false, reason: 'in-progress' }
     }
     if (!state) return { respawned: false, reason: 'no-state' }
+    if (isSettledJob(state)) return { respawned: false, reason: 'settled' }
     if (!state.cliVersion || state.cliVersion === MACRO.VERSION) {
       return { respawned: false, reason: 'not-stale' }
     }
     if (state.tempo !== 'idle') return { respawned: false, reason: 'busy' }
     this.upgrading = true
-    const rvSent = this.rv?.send({ type: 'shutdown' }) ?? false
-    if (!rvSent) {
-      this.sigtermForUpgrade()
-    } else {
-      setTimeout(
-        (worker: BgWorker) => {
-          if (worker.upgrading && !worker.record.outcome) {
-            worker.sigtermForUpgrade()
-          }
-        },
-        2000,
-        this,
-      ).unref()
-    }
-    logEvent('tengu_bg_respawn_stale', { rvSent })
+    logEvent('tengu_bg_respawn_stale', { rvSent: this.shutdownWorker() })
     return { respawned: true }
   }
 
-  private sigtermForUpgrade(): void {
+  /**
+   * Shut down an unattached worker whose job settled and has had no input,
+   * pending work or scheduled run for `graceMs`.
+   */
+  async retireIfSettled(graceMs: number): Promise<RetireResult> {
+    if (this.isTransitioning) {
+      return { retired: false, reason: 'in-progress' }
+    }
+    if (this.killed || this.disconnected || this.record.outcome) {
+      return { retired: false, reason: 'no-state' }
+    }
+    if (this.attachers.size > 0) {
+      return { retired: false, reason: 'attached' }
+    }
+    if (this.lastInputAt && Date.now() - this.lastInputAt < graceMs) {
+      return { retired: false, reason: 'recent-input' }
+    }
+    const state = await readJobState(getJobDir(this.dispatch.short))
+    if (this.isTransitioning || this.attachers.size > 0) {
+      return { retired: false, reason: 'in-progress' }
+    }
+    if (!state) return { retired: false, reason: 'no-state' }
+    if (!isSettledJob(state)) return { retired: false, reason: 'not-settled' }
+    // A state without `inFlight` counts as having work in flight
+    if (
+      (state.inFlight?.tasks ?? 1) > 0 ||
+      (state.inFlight?.queued ?? 1) > 0
+    ) {
+      return { retired: false, reason: 'inflight' }
+    }
+    if (state.inFlight?.kinds.includes('session_cron')) {
+      return { retired: false, reason: 'session-cron' }
+    }
+    if (state.routine) return { retired: false, reason: 'routine' }
+    const settledForMs =
+      state.updatedAt && Date.now() - Date.parse(state.updatedAt)
+    if (!settledForMs || settledForMs < graceMs) {
+      return { retired: false, reason: 'grace' }
+    }
+    this.retiring = true
+    logEvent('tengu_bg_retired', {
+      rvSent: this.shutdownWorker(),
+      settledForMs,
+      state:
+        state.state as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    return { retired: true }
+  }
+
+  private sigtermWorker(): void {
     try {
       this.pty?.kill('SIGTERM')
     } catch {}
@@ -374,7 +489,13 @@ export class BgWorker {
     return count > 0 ? this.ring.slice(-count) : []
   }
 
+  /** The DEC private modes the session has on. */
+  decModeSnapshot(): number[] {
+    return this.decModes.snapshot()
+  }
+
   write(data: string): void {
+    this.lastInputAt = Date.now()
     this.pty?.write(data)
   }
 
@@ -401,8 +522,8 @@ export class BgWorker {
 
   /**
    * Resize for a (re)attached client and have the session repaint; when the
-   * size is unchanged, shrink by one column first. Returns a function that
-   * cancels the pending restore.
+   * size is unchanged, shrink by one column shortly after asking for the
+   * repaint. Returns a function that cancels the pending shrink.
    */
   resizeForRepaint(cols: number, rows: number): () => void {
     if (cols !== this.ptyCols || rows !== this.ptyRows) {
@@ -411,21 +532,29 @@ export class BgWorker {
       this.rv?.send({ type: 'repaint' })
       return () => {}
     }
-    this.rv?.send({ type: 'repaint' })
-    const narrowed = Math.max(2, cols - 1)
-    this.resize(narrowed, rows)
-    this.signalPtyPgrp()
+    const repaintSent = this.rv?.send({ type: 'repaint' }) === true
     const timer = setTimeout(
-      (fullCols: number, fullRows: number, shrunk: number) => {
-        if (this.ptyCols === shrunk && this.ptyRows === fullRows) {
-          this.resize(fullCols, fullRows)
-          this.signalPtyPgrp()
-        }
+      (fullCols: number, fullRows: number) => {
+        if (this.ptyCols !== fullCols || this.ptyRows !== fullRows) return
+        const narrowed = Math.max(2, fullCols - 1)
+        this.resize(narrowed, fullRows)
+        this.signalPtyPgrp()
+        setTimeout(
+          (restoreCols: number, restoreRows: number, shrunk: number) => {
+            if (this.ptyCols === shrunk && this.ptyRows === restoreRows) {
+              this.resize(restoreCols, restoreRows)
+              this.signalPtyPgrp()
+            }
+          },
+          30,
+          fullCols,
+          fullRows,
+          narrowed,
+        )
       },
-      30,
+      repaintSent ? 50 : 0,
       cols,
       rows,
-      narrowed,
     )
     return () => clearTimeout(timer)
   }
@@ -465,6 +594,7 @@ export class BgWorker {
 
   /** Send text to the session: typed into its PTY, or over rendezvous. */
   reply(text: string): boolean {
+    this.lastInputAt = Date.now()
     if (this.pty) {
       this.pty.write(`\x1B[200~${text}\x1B[201~`)
       setTimeout(() => this.pty?.write('\r'), 10)
@@ -498,6 +628,7 @@ export class BgWorker {
   /** Let go of the worker; its process keeps running. */
   stop(): void {
     if (this.killed) this.settle('killed')
+    else if (this.retiring) this.settle('done')
     this.disconnected = true
     if (this.backoffTimer) {
       clearTimeout(this.backoffTimer)
@@ -565,7 +696,8 @@ export class BgWorker {
     const rows = this.ptyRows || (dispatch.rows ?? 50)
     let pty: PtyHandle
     try {
-      pty = this.spawnPty(getWorkerExecutablePath(), args, {
+      const [file, ...prefixArgs] = getWorkerExecutablePath()
+      pty = this.spawnPty(file!, [...prefixArgs, ...args], {
         cols,
         rows,
         cwd: dispatch.cwd,
@@ -599,10 +731,12 @@ export class BgWorker {
 
   private wirePty(pty: PtyHandle): void {
     this.pty = pty
+    this.decModes = createDecModeTracker()
     pty.onResume?.(() => {
       this.rv?.send({ type: 'repaint' })
     })
     this.offData = pty.onData(data => {
+      this.decModes.feed(data)
       // The replay buffer drops detach sequences
       this.pushRing(
         data.includes(DAEMON_DETACH_SEQUENCE)
@@ -641,6 +775,7 @@ export class BgWorker {
       attempt: this.attempt,
     })
     if (this.killed) return this.settle('killed')
+    if (this.retiring) return this.settle('done')
     if (this.upgrading) {
       this.upgrading = false
       this.attempt = 1

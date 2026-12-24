@@ -231,6 +231,24 @@ export function logEventTo1P(
 }
 
 /**
+ * Like logEventTo1P, but resolves once the record has been emitted, for
+ * callers that exit right after.
+ */
+export async function logEventTo1PAwaitable(
+  eventName: string,
+  metadata: Record<string, number | boolean | undefined> = {},
+): Promise<void> {
+  if (
+    !is1PEventLoggingEnabled() ||
+    !firstPartyEventLogger ||
+    isSinkKilled('firstParty')
+  ) {
+    return
+  }
+  return logEventTo1PAsync(firstPartyEventLogger, eventName, metadata)
+}
+
+/**
  * GrowthBook experiment event data for logging
  */
 export type GrowthBookExperimentData = {

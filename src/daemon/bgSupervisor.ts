@@ -3,6 +3,7 @@
 
 import { mkdir, readdir, rm, unlink, writeFile } from 'fs/promises'
 import { connect } from 'net'
+import { join } from 'path'
 import {
   getJobDir,
   isSettledJob,
@@ -37,6 +38,9 @@ import type { Dispatch } from './protocol.js'
 import { encodeControlFrame } from './ptyProtocol.js'
 import { readRoster, updateRoster } from './roster.js'
 
+/** How long a settled worker stays before it is retired. */
+const RETIRE_GRACE_MS = 600000
+
 export type BgSupervisorOptions = {
   spawnPty?: PtySpawner
   getAuthSnapshot?: () => AuthSnapshot | undefined
@@ -54,6 +58,8 @@ export async function startBgSupervisor(
   options: BgSupervisorOptions = {},
 ) {
   const workers = new Map<string, BgWorker>()
+  // Records and files being written or removed for ended sessions
+  const pendingWrites: Promise<unknown>[] = []
   const spawnPty = options.spawnPty ?? createPtySpawner()
   const onKeepAliveChange = options.onKeepAliveChange ?? (() => {})
   let closed = false
@@ -63,7 +69,12 @@ export async function startBgSupervisor(
     const existing = workers.get(entry.short)
     if (existing) {
       // Wait while the previous session of this id is finishing
-      if ((existing.isKilling || existing.record.outcome) && retries < 30) {
+      if (
+        (existing.isKilling ||
+          existing.isRetiring ||
+          existing.record.outcome) &&
+        retries < 30
+      ) {
         setTimeout(dispatch, 100, entry, retries + 1)
         return
       }
@@ -72,7 +83,7 @@ export async function startBgSupervisor(
     }
     const worker = BgWorker.spawn(entry, spawnPty, options.getAuthSnapshot)
     workers.set(entry.short, worker)
-    watchWorker(workers, worker, onKeepAliveChange)
+    watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
     onKeepAliveChange()
     log(`bg spawned ${entry.short} (${entry.source})`)
   }
@@ -111,7 +122,7 @@ export async function startBgSupervisor(
       )
       if (worker) {
         workers.set(short, worker)
-        watchWorker(workers, worker, onKeepAliveChange)
+        watchWorker(workers, worker, onKeepAliveChange, pendingWrites)
         adoptedCount++
       } else {
         deadCount++
@@ -147,6 +158,16 @@ export async function startBgSupervisor(
   }).catch(error => logError(error))
   adopted = true
   onKeepAliveChange()
+  const retireTimer = setInterval(
+    (handles: Map<string, BgWorker>) => {
+      for (const worker of handles.values()) {
+        worker.retireIfSettled(RETIRE_GRACE_MS).catch(error => logError(error))
+      }
+    },
+    60000,
+    workers,
+  )
+  retireTimer.unref()
   const dispatchWatcher = await watchDispatchDir(dispatch)
   return {
     handles: workers,
@@ -166,11 +187,15 @@ export async function startBgSupervisor(
     },
     close: async () => {
       closed = true
+      clearInterval(retireTimer)
       await Promise.all([
         dispatchWatcher.close().catch(() => {}),
         control.close().catch(() => {}),
       ])
       for (const worker of workers.values()) worker.stop()
+      // Let the records of ended sessions land before the runtime dir goes
+      await Promise.allSettled(pendingWrites)
+      pendingWrites.length = 0
       if (
         workers.size === 0 &&
         !roster.parseFailed &&
@@ -185,14 +210,20 @@ export async function startBgSupervisor(
   }
 }
 
-/** Keep the job state, the roster and the sockets in step with a worker. */
+/**
+ * Keep the job state, the roster and the sockets in step with a worker. The
+ * writes of an ended session are added to `pendingWrites`.
+ */
 function watchWorker(
   workers: Map<string, BgWorker>,
   worker: BgWorker,
   onChange: () => void,
+  pendingWrites: Promise<unknown>[],
 ): void {
   worker.onSettle.subscribe(outcome => {
-    writeSettledRecord(worker, outcome).catch(error => logError(error))
+    pendingWrites.push(
+      writeSettledRecord(worker, outcome).catch(error => logError(error)),
+    )
     const jobDir = getJobDir(worker.record.short)
     const jobState =
       outcome === 'done'
@@ -201,31 +232,44 @@ function watchWorker(
           ? 'stopped'
           : 'failed'
     const detail = worker.record.detail
-    readJobState(jobDir)
-      .then(current => {
-        if (!current || isSettledJob(current)) return
-        const now = new Date().toISOString()
-        return writeJobState(jobDir, {
-          ...current,
-          state: jobState,
-          detail: (detail || current.detail).replace(/; respawning$/, ''),
-          tempo: 'idle',
-          inFlight: undefined,
-          needs: undefined,
-          updatedAt: now,
-          firstTerminalAt: current.firstTerminalAt ?? now,
+    pendingWrites.push(
+      readJobState(jobDir)
+        .then(current => {
+          // A job waiting on the user stays blocked when its session ends well
+          if (
+            !current ||
+            isSettledJob(current) ||
+            (outcome === 'done' && current.state === 'blocked')
+          ) {
+            return
+          }
+          const now = new Date().toISOString()
+          return writeJobState(jobDir, {
+            ...current,
+            state: jobState,
+            detail: (detail || current.detail).replace(/; respawning$/, ''),
+            tempo: 'idle',
+            inFlight: undefined,
+            needs: undefined,
+            updatedAt: now,
+            firstTerminalAt: current.firstTerminalAt ?? now,
+          })
         })
-      })
-      .catch(error => logError(error))
-    updateRoster(roster => {
-      delete roster.workers[worker.record.short]
-    }).catch(error => logError(error))
+        .catch(error => logError(error)),
+    )
+    pendingWrites.push(
+      updateRoster(roster => {
+        delete roster.workers[worker.record.short]
+      }).catch(error => logError(error)),
+    )
     if (getPlatform() !== 'windows') {
       const entry = worker.rosterEntry()
-      void unlink(entry.rendezvousSock).catch(() => {})
+      pendingWrites.push(unlink(entry.rendezvousSock).catch(() => {}))
       if (entry.ptySock) {
-        void unlink(entry.ptySock).catch(() => {})
-        void unlink(getPtyErrorPath(entry.ptySock)).catch(() => {})
+        pendingWrites.push(unlink(entry.ptySock).catch(() => {}))
+        pendingWrites.push(
+          unlink(getPtyErrorPath(entry.ptySock)).catch(() => {}),
+        )
       }
     }
     workers.delete(worker.record.short)
@@ -242,7 +286,13 @@ function watchWorker(
       const jobDir = getJobDir(worker.record.short)
       readJobState(jobDir)
         .then(current => {
-          if (!current || isSettledJob(current)) return
+          if (
+            !current ||
+            isSettledJob(current) ||
+            current.state === 'blocked'
+          ) {
+            return
+          }
           return writeJobState(jobDir, {
             ...current,
             state: 'crashed',
@@ -283,17 +333,25 @@ async function writeSettledRecord(
 
 /**
  * Stop the PTY hosts whose socket has no worker: connect and send a kill
- * frame, or delete the socket when nothing answers.
+ * frame, or delete the socket when nothing answers. Error files without a
+ * socket are removed.
  */
 async function reapOrphanPtys(
   workers: Map<string, BgWorker>,
   log: (message: string) => void,
 ): Promise<void> {
   if (getPlatform() === 'windows') return
-  const files = await readdir(getDaemonPtyDir()).catch(() => [] as string[])
+  const ptyDir = getDaemonPtyDir()
+  const files = await readdir(ptyDir).catch(() => [] as string[])
+  const sockets = new Set(files.filter(file => file.endsWith('.sock')))
   let reaped = 0
   for (const file of files) {
-    if (!file.endsWith('.sock')) continue
+    if (!file.endsWith('.sock')) {
+      if (file.endsWith('.sock.err') && !sockets.has(file.slice(0, -4))) {
+        void unlink(join(ptyDir, file)).catch(() => {})
+      }
+      continue
+    }
     const short = file.slice(0, -5)
     if (workers.has(short)) continue
     reaped++

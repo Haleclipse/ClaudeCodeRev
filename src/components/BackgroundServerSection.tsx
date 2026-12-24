@@ -44,9 +44,9 @@ function BackgroundServerStatus({
       {status.configuredWorkers > 0 ? (
         <Tree.Node color="warning">
           {status.configuredWorkers} configured background{' '}
-          {plural(status.configuredWorkers, 'worker')} (daemon.json) will only
-          run while a Claude Code session is open. They will not run after reboot
-          or after you close all sessions.
+          {plural(status.configuredWorkers, 'worker')} (daemon.json) only run
+          while a foreground client or background job keeps the server alive.
+          They will not start after reboot.
         </Tree.Node>
       ) : null}
       <Tree.Node dimColor>

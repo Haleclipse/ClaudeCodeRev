@@ -2,6 +2,7 @@ import { readFile, rename, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
+import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { safeParseJSON } from '../utils/json.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 
@@ -14,6 +15,8 @@ export type DaemonLock = {
   logPath?: string
   startedAt?: number
   origin?: string
+  /** Start time of the process, to tell a reused pid apart. */
+  procStart?: string
 }
 
 function getDaemonLockPath(): string {
@@ -127,6 +130,7 @@ export async function readLiveDaemonLock(): Promise<DaemonLock | null> {
     return null
   }
   if (!(await isClaudeDaemonProcess(lock.pid))) return null
+  if (!(await isSameProcessStart(lock.pid, lock.procStart))) return null
   return lock
 }
 

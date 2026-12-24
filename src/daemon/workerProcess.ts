@@ -196,6 +196,7 @@ export class DaemonWorker {
       )
       logEvent('tengu_daemon_worker_permanent_exit', {
         exit_code: code ?? undefined,
+        uptime_ms: uptime,
         worker_kind:
           this.kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
@@ -212,6 +213,7 @@ export class DaemonWorker {
       logEvent('tengu_daemon_worker_crash', {
         consecutive: this.consecutiveCrashes,
         exit_code: code ?? undefined,
+        uptime_ms: uptime,
         worker_kind:
           this.kind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })

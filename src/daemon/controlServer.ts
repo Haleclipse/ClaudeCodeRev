@@ -276,7 +276,10 @@ async function handleRequest(
       return replyAndClose(socket, {
         ok: true,
         op: 'has',
-        alive: worker !== undefined && !worker.record.outcome,
+        alive:
+          worker !== undefined &&
+          !worker.record.outcome &&
+          !worker.isRetiring,
       })
     }
     case 'await-ack':
@@ -300,7 +303,7 @@ async function handleRequest(
       )
     case 'reply': {
       const worker = workers.get(message.short)
-      if (!worker) {
+      if (!worker || worker.isRetiring) {
         return replyAndClose(socket, {
           ok: false,
           error: 'job not found — it may have already exited',
@@ -372,6 +375,13 @@ async function handleRequest(
           code: 'ENOJOB',
         })
       }
+      if (worker.isRetiring) {
+        return replyAndClose(socket, {
+          ok: false,
+          error: 'job is retiring; retry attach',
+          code: 'ERESPAWNING',
+        })
+      }
       // A worker without a PTY host is restarted under one
       if (worker.record.legacy) {
         const entry = worker.dispatch
@@ -413,13 +423,20 @@ async function handleRequest(
         })
       }
       addLease(socket)
-      socket.write(jsonStringify({ ok: true, op: 'attach' }) + '\n')
+      socket.write(
+        jsonStringify({
+          ok: true,
+          op: 'attach',
+          decModes: worker.decModeSnapshot(),
+        }) + '\n',
+      )
       logEvent('tengu_bg_attach', {})
       // Hold the first output until the screen is cleared, 64KB have arrived
       // or 500ms have passed
       let held: string[] | null = []
       let heldLength = 0
       let previousTail = ''
+      let cancelRepaint = () => {}
       const release = (write: boolean) => {
         if (held === null) return
         const chunks = held
@@ -436,6 +453,8 @@ async function handleRequest(
           const joined = previousTail + data
           if (joined.includes(ERASE_SCREEN)) {
             const chunk = data.includes(ERASE_SCREEN) ? data : joined
+            // The session is redrawing: no need to nudge it with a resize
+            cancelRepaint()
             release(false)
             if (socket.writableLength <= MAX_BUFFERED_BYTES) socket.write(chunk)
             else socket.destroy()
@@ -458,7 +477,7 @@ async function handleRequest(
         cols: message.cols,
         rows: message.rows,
       })
-      const cancelRepaint = worker.resizeForRepaint(message.cols, message.rows)
+      cancelRepaint = worker.resizeForRepaint(message.cols, message.rows)
       const unsubscribeSettle = worker.onSettle.subscribe(() => socket.end())
       const decoder = new StringDecoder('utf8')
       if (rest.length) worker.write(decoder.write(rest))

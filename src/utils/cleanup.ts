@@ -475,6 +475,20 @@ function cleanupOldShellSnapshots(): Promise<CleanupResult> {
   )
 }
 
+// Records of settled background sessions and of rejected dispatches
+async function cleanupOldDaemonJobFiles(): Promise<CleanupResult> {
+  const claudeDir = getClaudeConfigHomeDir()
+  const settled = await cleanupSingleDirectory(
+    join(claudeDir, 'jobs', 'settled'),
+    '.json',
+  )
+  const rejected = await cleanupSingleDirectory(
+    join(claudeDir, 'daemon', 'dispatch', 'rejected'),
+    '.json',
+  )
+  return addCleanupResults(settled, rejected)
+}
+
 // Every file in the config backups directory; the directory itself is kept
 function cleanupOldBackups(): Promise<CleanupResult> {
   return cleanupSingleDirectory(
@@ -686,6 +700,7 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldDebugLogs()
   await cleanupOldDumpPrompts()
   await cleanupOldShellSnapshots()
+  await cleanupOldDaemonJobFiles()
   await cleanupOldBackups()
   await cleanupOldHfiAuthFile()
   const cutoffDate = getCutoffDate()

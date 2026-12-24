@@ -4,10 +4,19 @@
 /* eslint-disable custom-rules/no-process-exit */
 
 import { realpath, stat } from 'fs/promises'
-import { logEvent } from '../services/analytics/index.js'
+import { isDaemonWorkerRegistryEnabled } from '../cli/fleetGate.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import { isInBundledMode } from '../utils/bundledMode.js'
 import { getErrnoCode } from '../utils/errors.js'
+import {
+  getProcessStartTime,
+  isSameProcessStart,
+} from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
+import { getPlatform } from '../utils/platform.js'
 import { createAuthManager } from './authManager.js'
 import { startBgSupervisor } from './bgSupervisor.js'
 import {
@@ -75,6 +84,11 @@ function binaryChanged(
   return !isInBundledMode() && before.mtimeMs !== after.mtimeMs
 }
 
+/** Configured workers other than the heartbeat need the worker registry. */
+function isSpawnedWorkerKind(kind: WorkerKind): boolean {
+  return kind === 'heartbeat' || isDaemonWorkerRegistryEnabled()
+}
+
 function countConfiguredWorkers(config: Record<string, any>): number {
   let count = 0
   for (const kind of Object.keys(WORKER_KINDS)) {
@@ -107,9 +121,13 @@ export async function runSupervisor(
   )
   const running = await readLiveDaemonLock()
   if (running) {
+    const hint =
+      getPlatform() === 'windows'
+        ? `Stop it with \`taskkill /PID ${running.pid}\`, then retry.`
+        : 'Run `claude daemon stop` to stop it, then retry.'
     log.write(
       'supervisor',
-      `another daemon is already running (pid=${running.pid}, version=${running.version}) — exiting`,
+      `another daemon is already running (pid=${running.pid}, version=${running.version}). ${hint}`,
     )
     await log.close()
     process.exit(1)
@@ -121,6 +139,7 @@ export async function runSupervisor(
     logPath,
     startedAt: Date.now(),
     origin,
+    procStart: await getProcessStartTime(process.pid),
   }
   let locked = await tryCreateDaemonLock(lock)
   if (!locked) {
@@ -129,7 +148,9 @@ export async function runSupervisor(
       let holderIsDaemon = false
       try {
         process.kill(holder.pid, 0)
-        holderIsDaemon = await isClaudeDaemonProcess(holder.pid)
+        holderIsDaemon =
+          (await isClaudeDaemonProcess(holder.pid)) &&
+          (await isSameProcessStart(holder.pid, holder.procStart))
       } catch (error) {
         if (getErrnoCode(error) !== 'ESRCH') holderIsDaemon = true
       }
@@ -192,6 +213,8 @@ export async function runSupervisor(
     (background.manager?.leaseCount() ?? 0) +
     (background.manager?.liveHandleCount() ?? 0)
   const updateIdleTimer = () => {
+    // Started by a service manager: stays up without clients
+    if (origin === 'service') return
     if (idleExit || upgradeDetected || signal.aborted) return
     if (clientCount() > 0) {
       if (idleTimer) {
@@ -260,6 +283,7 @@ export async function runSupervisor(
   await auth.ready
   let spawnIndex = 0
   for (const kind of Object.keys(WORKER_KINDS) as WorkerKind[]) {
+    if (!isSpawnedWorkerKind(kind)) continue
     const entries = config[kind] ?? []
     for (let i = 0; i < entries.length; i++) {
       const id = `${kind}:${i}`
@@ -283,12 +307,14 @@ export async function runSupervisor(
   if (workerCount > 0) {
     log.write(
       'supervisor',
-      'daemon.json has configured workers but the supervisor is client-bound — they will stop when the last client disconnects',
+      'daemon.json has configured workers but they do not pin the supervisor — they stop when the last client lease and bg job are gone',
     )
   }
   logEvent('tengu_daemon_start', {
     worker_kinds: Object.keys(WORKER_KINDS).length,
     worker_count: workerCount,
+    origin:
+      origin as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   updateIdleTimer()
 
@@ -325,6 +351,7 @@ export async function runSupervisor(
     }
     let startIndex = 0
     for (const { id, kind, config: entry } of diff.start) {
+      if (!isSpawnedWorkerKind(kind)) continue
       const worker = new DaemonWorker(
         id,
         kind,
