@@ -6,25 +6,6 @@ import { Box, Text } from '../ink.js'
 import { plural } from '../utils/stringUtils.js'
 import { Tree } from './design-system/Tree.js'
 
-export function BackgroundServerSection(): React.ReactNode {
-  // Probed once when the section mounts
-  const statusPromise = useMemo(() => getBgDaemonStatus(), [])
-  return (
-    <Box flexDirection="column" marginTop={1}>
-      <Text bold>Background server</Text>
-      <Tree variant="tree">
-        <Suspense
-          fallback={
-            <Tree.Node dimColor>Probing background server…</Tree.Node>
-          }
-        >
-          <BackgroundServerStatus promise={statusPromise} />
-        </Suspense>
-      </Tree>
-    </Box>
-  )
-}
-
 function BackgroundServerStatus({
   promise,
 }: {
@@ -72,5 +53,24 @@ function BackgroundServerStatus({
         See <Text dimColor>claude daemon status</Text> for details
       </Tree.Node>
     </>
+  )
+}
+
+export function BackgroundServerSection(): React.ReactNode {
+  // Probed once when the section mounts
+  const statusPromise = useMemo(() => getBgDaemonStatus(), [])
+  return (
+    <Box flexDirection="column" marginTop={1}>
+      <Text bold>Background server</Text>
+      <Tree variant="tree">
+        <Suspense
+          fallback={
+            <Tree.Node dimColor>Probing background server…</Tree.Node>
+          }
+        >
+          <BackgroundServerStatus promise={statusPromise} />
+        </Suspense>
+      </Tree>
+    </Box>
   )
 }
