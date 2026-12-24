@@ -4,7 +4,7 @@
 import { mkdir, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import {
-  getBridgeReattachEnv,
+  bridgeReattachEnv,
   getJobDir,
   isSettledJob,
   readJobState,
@@ -1013,7 +1013,7 @@ export class BgWorker {
       () => null,
     )
     if (!state) return
-    return getBridgeReattachEnv(state.bridgeSessionId, state.bridgeSessionSeq)
+    return bridgeReattachEnv(state.bridgeSessionId, state.bridgeSessionSeq)
   }
 
   private scheduleRespawn(reason: string): void {

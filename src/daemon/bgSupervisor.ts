@@ -41,7 +41,7 @@ import {
   removeStaleDaemonRuntimeDirs,
 } from './paths.js'
 import type { Dispatch } from './protocol.js'
-import { killPtyHost } from './reap.js'
+import { sendPtyKill } from './reap.js'
 import { readRoster, updateRoster } from './roster.js'
 import {
   claimSpare,
@@ -487,7 +487,7 @@ async function reapOrphanPtys(
     if (workers.has(short)) continue
     reaped++
     const pidPath = getPtyPidPath(short)
-    void killPtyHost(getDaemonPtySockPath(short)).then(sent => {
+    void sendPtyKill(getDaemonPtySockPath(short)).then(sent => {
       if (!isWindows) return
       const errorPath = getPtyErrorPath(getDaemonPtySockPath(short))
       if (sent) {

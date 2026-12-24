@@ -11,7 +11,7 @@ import {
   isDaemonServiceInstallEnabled,
   isDaemonWorkerRegistryEnabled,
 } from '../cli/fleetGate.js'
-import { isAgentsFleetOptedOut } from '../cli/fleetOptOut.js'
+import { isBackgroundAgentsDisabled } from '../cli/fleetOptOut.js'
 import {
   shutdownDatadog,
   trackDatadogEvent,
@@ -315,7 +315,7 @@ export async function daemonMain(args: string[]): Promise<void> {
       return process.exit(0)
     }
     case 'run': {
-      if (isAgentsFleetOptedOut()) {
+      if (isBackgroundAgentsDisabled()) {
         writeError(
           'claude daemon: background agents disabled (ZDR/3P/opt-out)',
         )

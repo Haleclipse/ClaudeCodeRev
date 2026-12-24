@@ -53,7 +53,7 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
   let reaped = 0
   await Promise.all(
     Array.from(sessions.entries()).map(async ([short, session]) => {
-      if (session.ptySock && (await killPtyHost(session.ptySock))) reaped++
+      if (session.ptySock && (await sendPtyKill(session.ptySock))) reaped++
       else if (
         session.pid &&
         (await killProcessGroup(session.pid, session.procStart))
@@ -76,7 +76,7 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
  * connect within 2s; a socket that cannot be connected is removed along with
  * the host's error file.
  */
-export function killPtyHost(sockPath: string): Promise<boolean> {
+export function sendPtyKill(sockPath: string): Promise<boolean> {
   return new Promise(resolve => {
     let done = false
     const finish = (sent: boolean) => {
