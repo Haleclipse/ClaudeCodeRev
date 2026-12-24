@@ -200,10 +200,13 @@ function AskUserQuestionPermissionRequestBody({
     const questionsWithAnswers = questions
       .map((q: Question) => {
         const answer = answers[q.question]
-        if (answer) {
-          return `- "${q.question}"\n  Answer: ${answer}`
-        }
-        return `- "${q.question}"\n  (No answer provided)`
+        const notes = isPreviewQuestion(q)
+          ? questionStates[q.question]?.textInputValue?.trim()
+          : undefined
+        const lines = [`- "${q.question}"`]
+        lines.push(answer ? `  Answer: ${answer}` : '  (No answer provided)')
+        if (notes) lines.push(`  User notes: ${notes}`)
+        return lines.join('\n')
       })
       .join('\n')
 
@@ -238,6 +241,7 @@ function AskUserQuestionPermissionRequestBody({
   }, [
     questions,
     answers,
+    questionStates,
     onDone,
     toolUseConfirm,
     metadataSource,
@@ -250,10 +254,13 @@ function AskUserQuestionPermissionRequestBody({
     const questionsWithAnswers = questions
       .map((q: Question) => {
         const answer = answers[q.question]
-        if (answer) {
-          return `- "${q.question}"\n  Answer: ${answer}`
-        }
-        return `- "${q.question}"\n  (No answer provided)`
+        const notes = isPreviewQuestion(q)
+          ? questionStates[q.question]?.textInputValue?.trim()
+          : undefined
+        const lines = [`- "${q.question}"`]
+        lines.push(answer ? `  Answer: ${answer}` : '  (No answer provided)')
+        if (notes) lines.push(`  User notes: ${notes}`)
+        return lines.join('\n')
       })
       .join('\n')
 
@@ -286,6 +293,7 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
   }, [
     questions,
     answers,
+    questionStates,
     onDone,
     toolUseConfirm,
     metadataSource,
@@ -313,7 +321,10 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
         {}
       for (const q of questions) {
         const answer = answersToSubmit[q.question]
-        const notes = questionStates[q.question]?.textInputValue
+        // Only preview questions have a notes input
+        const notes = isPreviewQuestion(q)
+          ? questionStates[q.question]?.textInputValue
+          : undefined
         // Find the selected option's preview content
         const selectedOption = answer
           ? q.options.find(opt => opt.label === answer)
@@ -501,6 +512,11 @@ Questions asked and answers provided:\n${questionsWithAnswers}`
       ) : null}
     </Ratchet>
   )
+}
+
+// Single-select with at least one preview option: rendered with a notes input
+function isPreviewQuestion(question: Question): boolean {
+  return !question.multiSelect && question.options.some(opt => opt.preview)
 }
 
 async function convertImagesToBlocks(

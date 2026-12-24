@@ -172,6 +172,9 @@ export type Question = z.infer<ReturnType<typeof questionSchema>>
 export type QuestionOption = z.infer<ReturnType<typeof questionOptionSchema>>
 export type Output = z.infer<OutputSchema>
 
+// Answer recorded for a preview question where only notes were written
+export const NOTES_ONLY_ANSWER = '(notes only)'
+
 function AskUserQuestionResultMessage({
   answers,
 }: {
@@ -298,11 +301,23 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
       data: { questions, answers, ...(annotations && { annotations }) },
     }
   },
-  mapToolResultToToolResultBlockParam({ answers, annotations }, toolUseID) {
-    const answersText = Object.entries(answers)
-      .map(([questionText, answer]) => {
+  mapToolResultToToolResultBlockParam(
+    { questions, answers, annotations },
+    toolUseID,
+  ) {
+    // Walk the questions in order. One with neither an answer nor notes is
+    // left out.
+    const answersText = questions
+      .map(({ question: questionText }) => {
+        const answer = answers[questionText]
         const annotation = annotations?.[questionText]
-        const parts = [`"${questionText}"="${answer}"`]
+        const hasAnswer = answer && answer !== NOTES_ONLY_ANSWER
+        if (!hasAnswer && !annotation?.notes) return null
+        const parts = [
+          hasAnswer
+            ? `"${questionText}"="${answer}"`
+            : `"${questionText}"=(no option selected)`,
+        ]
         if (annotation?.preview) {
           parts.push(`selected preview:\n${annotation.preview}`)
         }
@@ -311,6 +326,7 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
         }
         return parts.join(' ')
       })
+      .filter(part => part !== null)
       .join(', ')
 
     return {

@@ -8,7 +8,10 @@ import {
   useKeybindings,
 } from '../../../keybindings/useKeybinding.js'
 import { useAppState } from '../../../state/appStoreContext.js'
-import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
+import {
+  NOTES_ONLY_ANSWER,
+  type Question,
+} from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js'
 import { getExternalEditor } from '../../../utils/editor.js'
 import { toIDEDisplayName } from '../../../utils/ide.js'
 import { editPromptInEditor } from '../../../utils/promptEditor.js'
@@ -179,6 +182,17 @@ export function PreviewQuestionView({
       onAnswer(questionText, selectedValue)
     }
   }, [selectedValue, questionText, onAnswer, onTextInputFocus])
+
+  // Enter in the notes input: submit the selected option, or notes on their own
+  const handleNotesSubmit = useCallback(() => {
+    setIsInNotesInput(false)
+    onTextInputFocus(false)
+    if (selectedValue) {
+      onAnswer(questionText, selectedValue)
+    } else if (notesValue.trim()) {
+      onAnswer(questionText, NOTES_ONLY_ANSWER)
+    }
+  }, [selectedValue, notesValue, questionText, onAnswer, onTextInputFocus])
 
   const handleDownFromPreview = useCallback(() => {
     setIsFooterFocused(true)
@@ -388,7 +402,7 @@ export function PreviewQuestionView({
                         false,
                       )
                     }}
-                    onSubmit={handleNotesExit}
+                    onSubmit={handleNotesSubmit}
                     onExit={handleNotesExit}
                     focus={true}
                     showCursor={true}
