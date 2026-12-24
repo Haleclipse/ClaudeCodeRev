@@ -539,17 +539,16 @@ async function maybeOfferBedrockModelUpgrades(root: Root): Promise<void> {
   )
   let accepted = false
   for (const upgrade of pending) {
-    if (
-      await showSetupDialog<boolean>(root, done => (
-        <ThirdPartyModelUpgradeDialog
-          tierLabel={THIRD_PARTY_TIER_LABELS[upgrade.tier]}
-          fromName={upgrade.fromMarketingName}
-          toName={upgrade.toMarketingName}
-          toProviderId={upgrade.toBedrockId}
-          onDone={done}
-        />
-      ))
-    ) {
+    const confirmed = await showSetupDialog<boolean>(root, done => (
+      <ThirdPartyModelUpgradeDialog
+        tierLabel={THIRD_PARTY_TIER_LABELS[upgrade.tier]}
+        fromName={upgrade.fromMarketingName}
+        toName={upgrade.toMarketingName}
+        toProviderId={upgrade.toBedrockId}
+        onDone={done}
+      />
+    ))
+    if (confirmed) {
       const env: Record<string, string> =
         upgrade.tier === 'haiku'
           ? {
@@ -694,17 +693,16 @@ async function maybeOfferVertexModelUpgrades(root: Root): Promise<void> {
   )
   let accepted = false
   for (const upgrade of pending) {
-    if (
-      await showSetupDialog<boolean>(root, done => (
-        <ThirdPartyModelUpgradeDialog
-          tierLabel={THIRD_PARTY_TIER_LABELS[upgrade.tier]}
-          fromName={upgrade.fromMarketingName}
-          toName={upgrade.toMarketingName}
-          toProviderId={upgrade.toVertexId}
-          onDone={done}
-        />
-      ))
-    ) {
+    const confirmed = await showSetupDialog<boolean>(root, done => (
+      <ThirdPartyModelUpgradeDialog
+        tierLabel={THIRD_PARTY_TIER_LABELS[upgrade.tier]}
+        fromName={upgrade.fromMarketingName}
+        toName={upgrade.toMarketingName}
+        toProviderId={upgrade.toVertexId}
+        onDone={done}
+      />
+    ))
+    if (confirmed) {
       const env: Record<string, string> =
         upgrade.tier === 'haiku'
           ? {

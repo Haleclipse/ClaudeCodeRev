@@ -161,25 +161,24 @@ export async function findBedrockUpgradeCandidates(): Promise<
       candidates.length,
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  const upgrades = (
-    await Promise.all(
-      candidates.map(async candidate => {
-        const accessible = await probeBedrockModel(
-          candidate.toBedrockId,
-          candidate.tier,
-        )
-        logEvent('tengu_bedrock_probe_result', {
-          tier: candidate.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          model_id:
-            candidate.toBedrockId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          accessible: String(
-            accessible,
-          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-        return accessible ? candidate : null
-      }),
-    )
-  ).filter(candidate => candidate !== null)
+  const results = await Promise.all(
+    candidates.map(async candidate => {
+      const accessible = await probeBedrockModel(
+        candidate.toBedrockId,
+        candidate.tier,
+      )
+      logEvent('tengu_bedrock_probe_result', {
+        tier: candidate.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        model_id:
+          candidate.toBedrockId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        accessible: String(
+          accessible,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      return accessible ? candidate : null
+    }),
+  )
+  const upgrades = results.filter(candidate => candidate !== null)
   logForDebugging(
     `[bedrock-upgrade] tiersWithPin=${pinned.length} candidates=${upgrades.length}`,
   )
@@ -311,11 +310,12 @@ export async function probeBedrockModel(
     const [{ AnthropicBedrock }, { getProxyFetchOptions }] = await Promise.all(
       [import('@anthropic-ai/bedrock-sdk'), import('../proxy.js')],
     )
+    const awsRegion =
+      tier === 'haiku' && process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
+        ? process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
+        : getAWSRegion()
     const options = {
-      awsRegion:
-        tier === 'haiku' && process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
-          ? process.env.ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION
-          : getAWSRegion(),
+      awsRegion,
       maxRetries: 0,
       timeout: 8000,
       fetchOptions: getProxyFetchOptions(),

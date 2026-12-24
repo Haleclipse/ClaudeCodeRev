@@ -69,15 +69,13 @@ export function getAttributionHeader(fingerprint: string): string {
   // cch=00000 placeholder is overwritten by Bun's HTTP stack with attestation token
   // (not sent to Bedrock, Claude Platform on AWS or Mantle)
   const apiProvider = getAPIProvider()
+  const attestable = !(
+    apiProvider === 'bedrock' ||
+    apiProvider === 'anthropicAws' ||
+    apiProvider === 'mantle'
+  )
   const cch =
-    feature('NATIVE_CLIENT_ATTESTATION') &&
-    !(
-      apiProvider === 'bedrock' ||
-      apiProvider === 'anthropicAws' ||
-      apiProvider === 'mantle'
-    )
-      ? ' cch=00000;'
-      : ''
+    feature('NATIVE_CLIENT_ATTESTATION') && attestable ? ' cch=00000;' : ''
   // cc_workload: turn-scoped hint so the API can route e.g. cron-initiated
   // requests to a lower QoS pool. Absent = interactive default. Safe re:
   // fingerprint (computed from msg chars + version only, line 78 above) and

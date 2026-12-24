@@ -68,7 +68,8 @@ export function ConsoleOAuthFlow({
   forceLoginMethod: forceLoginMethodProp,
   urlOutdent = 0,
 }: Props): React.ReactNode {
-  const urlMarginX = (useIsInsideModal() ? MODAL_PADDING_X : 0) + urlOutdent
+  const insideModal = useIsInsideModal()
+  const urlMarginX = (insideModal ? MODAL_PADDING_X : 0) + urlOutdent
   const settings = getSettings_DEPRECATED() || {}
   const forceLoginMethod = forceLoginMethodProp ?? settings.forceLoginMethod
   // Only a single required org can be pre-selected for login; a list of

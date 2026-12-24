@@ -127,39 +127,38 @@ export async function findVertexUpgradeCandidates(): Promise<
       pinned.length,
     ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  const upgrades = (
-    await Promise.all(
-      pinned.map(async entry => {
-        const toVertexId = ALL_MODEL_CONFIGS[entry.defaultKey].vertex
-        const accessible = await probeVertexModel(toVertexId)
-        logEvent('tengu_vertex_probe_result', {
-          tier: entry.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          model_id:
-            toVertexId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          accessible: String(
-            accessible,
-          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
-        if (!accessible) return null
-        const fromMarketingName = getMarketingNameForModel(
-          ALL_MODEL_CONFIGS[entry.pinnedKey].firstParty,
-        )
-        const toMarketingName = getMarketingNameForModel(
-          ALL_MODEL_CONFIGS[entry.defaultKey].firstParty,
-        )
-        if (!fromMarketingName || !toMarketingName) return null
-        return {
-          tier: entry.tier,
-          envVar: entry.envVar,
-          fromKey: entry.pinnedKey,
-          fromMarketingName,
-          toKey: entry.defaultKey,
-          toMarketingName,
-          toVertexId,
-        }
-      }),
-    )
-  ).filter(candidate => candidate !== null)
+  const results = await Promise.all(
+    pinned.map(async entry => {
+      const toVertexId = ALL_MODEL_CONFIGS[entry.defaultKey].vertex
+      const accessible = await probeVertexModel(toVertexId)
+      logEvent('tengu_vertex_probe_result', {
+        tier: entry.tier as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        model_id:
+          toVertexId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        accessible: String(
+          accessible,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      if (!accessible) return null
+      const fromMarketingName = getMarketingNameForModel(
+        ALL_MODEL_CONFIGS[entry.pinnedKey].firstParty,
+      )
+      const toMarketingName = getMarketingNameForModel(
+        ALL_MODEL_CONFIGS[entry.defaultKey].firstParty,
+      )
+      if (!fromMarketingName || !toMarketingName) return null
+      return {
+        tier: entry.tier,
+        envVar: entry.envVar,
+        fromKey: entry.pinnedKey,
+        fromMarketingName,
+        toKey: entry.defaultKey,
+        toMarketingName,
+        toVertexId,
+      }
+    }),
+  )
+  const upgrades = results.filter(candidate => candidate !== null)
   logForDebugging(
     `[vertex-upgrade] tiersWithPin=${pinned.length} candidates=${upgrades.length}`,
   )

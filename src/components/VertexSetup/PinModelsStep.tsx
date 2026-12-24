@@ -129,8 +129,9 @@ export function PinModelsStep(): ReactNode {
     )
   }
 
+  const settled = TIERS.every(tier => results[tier] !== 'pending')
   const canPin =
-    TIERS.every(tier => results[tier] !== 'pending') &&
+    settled &&
     TIERS.some(
       tier =>
         results[tier] !== 'pending' && (results[tier] as ModelTestResult).ok,

@@ -49,8 +49,9 @@ export async function verifyBedrockCredentials(
   if (data.authMethod === 'bearer') return verifyBearerToken(data)
   try {
     const credentials = await getCredentialProvider(data)
+    const proxyConfig = await getAWSClientProxyConfig()
     const clientConfig = {
-      ...(await getAWSClientProxyConfig()),
+      ...proxyConfig,
       region: data.region,
       ...(credentials && { credentials }),
     }
