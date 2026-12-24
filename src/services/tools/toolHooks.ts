@@ -34,7 +34,7 @@ import type { McpServerType, MessageUpdateLazy } from './toolExecution.js'
 
 export type PostToolUseHooksResult<Output> =
   | MessageUpdateLazy<AttachmentMessage | ProgressMessage<HookProgress>>
-  | { updatedMCPToolOutput: Output }
+  | { updatedToolOutput: Output }
 
 export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
   toolUseContext: ToolUseContext,
@@ -53,12 +53,11 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
 
-    let toolOutput = toolResponse
     for await (const result of executePostToolHooks(
       tool.name,
       toolUseID,
       toolInput,
-      toolOutput,
+      toolResponse,
       toolUseContext,
       permissionMode,
       toolUseContext.abortController.signal,
@@ -117,6 +116,20 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
           }
         }
 
+        // Output replacements come before preventContinuation, so that they
+        // are kept when the hook also stops the turn
+        if (result.updatedToolOutput !== undefined) {
+          yield {
+            updatedToolOutput: result.updatedToolOutput as Output,
+          }
+        }
+        // updatedMCPToolOutput replaces the output of MCP tools only
+        if (result.updatedMCPToolOutput !== undefined && isMcpTool(tool)) {
+          yield {
+            updatedToolOutput: result.updatedMCPToolOutput as Output,
+          }
+        }
+
         // If hook indicated to prevent continuation, yield a stop reason message
         if (result.preventContinuation) {
           yield {
@@ -142,14 +155,6 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
               toolUseID: toolUseID,
               hookEvent: 'PostToolUse',
             }),
-          }
-        }
-
-        // If hooks provided updatedMCPToolOutput, yield it if this is an MCP tool
-        if (result.updatedMCPToolOutput && isMcpTool(tool)) {
-          toolOutput = result.updatedMCPToolOutput as Output
-          yield {
-            updatedMCPToolOutput: toolOutput,
           }
         }
       } catch (error) {

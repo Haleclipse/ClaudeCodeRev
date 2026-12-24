@@ -214,7 +214,7 @@ function createToolWrapper(
       )
       const durationMs = Date.now() - toolStartTime
       let ranPostToolUseHooks = false
-      for await (const _ of runPostToolUseHooks(
+      for await (const hookResult of runPostToolUseHooks(
         toolUseContext,
         tool,
         toolUseId,
@@ -227,6 +227,14 @@ function createToolWrapper(
         durationMs,
       )) {
         ranPostToolUseHooks = true
+        // A replacement that does not fit the output shape is ignored
+        if (
+          'updatedToolOutput' in hookResult &&
+          tool.outputSchema?.safeParse(hookResult.updatedToolOutput)
+            ?.success !== false
+        ) {
+          callResult.data = hookResult.updatedToolOutput
+        }
       }
       if (ranPostToolUseHooks) {
         resyncFileStateAfterPostToolUse(

@@ -1628,33 +1628,13 @@ async function checkPermissionsAndCallTool(
         : String(result.data ?? '')
     endToolSpan(toolSpan, toolResultStr)
 
-    // Map the tool result to API format once and cache it. This block is reused
-    // by addToolResult (skipping the remap). Analytics below measure the raw
-    // block, before dedup and the rerun marker.
+    // Map the tool result to API format once. Unless a PostToolUse hook
+    // replaces the output, this block is reused (skipping the remap). Analytics
+    // below measure it raw, before dedup and the rerun marker.
     const rawToolResultBlock = tool.mapToolResultToToolResultBlockParam(
       result.data,
       toolUseID,
     )
-    const mappedToolResultBlock = isMcpTool(tool)
-      ? rawToolResultBlock
-      : dedupToolResult(
-          rawToolResultBlock,
-          tool.name,
-          toolUseContext.resultDedupState,
-          tool.maxResultSizeChars,
-        )
-    if (rerunAlias !== undefined) {
-      const marker = formatRerunMarker(rerunAlias)
-      if (typeof mappedToolResultBlock.content === 'string') {
-        mappedToolResultBlock.content +=
-          (mappedToolResultBlock.content ? '\n' : '') + marker
-      } else if (Array.isArray(mappedToolResultBlock.content)) {
-        mappedToolResultBlock.content = [
-          ...mappedToolResultBlock.content,
-          { type: 'text', text: marker },
-        ]
-      }
-    }
     const rawContent = rawToolResultBlock.content
     const toolResultSizeBytes = !rawContent
       ? 0
@@ -1858,14 +1838,11 @@ async function checkPermissionsAndCallTool(
       })
     }
 
-    // TOOD(hackyon): refactor so we don't have different experiences for MCP tools
-    if (!isMcpTool(tool)) {
-      await addToolResult(toolOutput, mappedToolResultBlock)
-    }
-
+    // The result is added after the PostToolUse hooks, which may replace it
     const postToolHookInfos: StopHookInfo[] = []
     const postToolHookStart = Date.now()
     let postToolHooksRan = false
+    let toolOutputReplaced = false
     for await (const hookResult of runPostToolUseHooks(
       toolUseContext,
       tool,
@@ -1879,28 +1856,11 @@ async function checkPermissionsAndCallTool(
       durationMs,
     )) {
       postToolHooksRan = true
-      if ('updatedMCPToolOutput' in hookResult) {
-        if (isMcpTool(tool)) {
-          toolOutput = hookResult.updatedMCPToolOutput
-        }
-      } else if (isMcpTool(tool)) {
-        hookResults.push(hookResult)
-        if (hookResult.message.type === 'attachment') {
-          const att = hookResult.message.attachment
-          if (
-            'command' in att &&
-            att.command !== undefined &&
-            'durationMs' in att &&
-            att.durationMs !== undefined
-          ) {
-            postToolHookInfos.push({
-              command: att.command,
-              durationMs: att.durationMs,
-            })
-          }
-        }
+      if ('updatedToolOutput' in hookResult) {
+        toolOutput = hookResult.updatedToolOutput
+        toolOutputReplaced = true
       } else {
-        resultingMessages.push(hookResult)
+        hookResults.push(hookResult)
         if (hookResult.message.type === 'attachment') {
           const att = hookResult.message.attachment
           if (
@@ -1929,7 +1889,7 @@ async function checkPermissionsAndCallTool(
         toolUseContext.readFileState,
       )
       if (resyncMessage) {
-        resultingMessages.push({ message: resyncMessage })
+        hookResults.push({ message: resyncMessage })
       }
     }
     if (postToolHookDurationMs >= SLOW_PHASE_LOG_THRESHOLD_MS) {
@@ -1941,6 +1901,70 @@ async function checkPermissionsAndCallTool(
 
     if (isMcpTool(tool)) {
       await addToolResult(toolOutput)
+    } else {
+      let toolResultBlock = rawToolResultBlock
+      if (toolOutputReplaced) {
+        // The replacement has to fit the tool's output shape, otherwise the
+        // original output is used
+        const parsed = tool.outputSchema?.safeParse(toolOutput)
+        const useOriginalOutput = (reason: string) => {
+          logForDebugging(
+            `PostToolUse hook returned updatedToolOutput that does not match ${tool.name}'s output shape: ${reason}`,
+            { level: 'error' },
+          )
+          toolOutput = result.data
+          hookResults.push({
+            message: createAttachmentMessage({
+              type: 'hook_error_during_execution',
+              content: `PostToolUse hook returned updatedToolOutput that does not match ${tool.name}'s output shape; using original output. ${reason}`,
+              hookName: `PostToolUse:${tool.name}`,
+              toolUseID,
+              hookEvent: 'PostToolUse',
+            }),
+          })
+        }
+        if (parsed && !parsed.success) {
+          useOriginalOutput(parsed.error.message)
+        } else {
+          try {
+            const mapped = tool.mapToolResultToToolResultBlockParam(
+              toolOutput,
+              toolUseID,
+            )
+            if (mapped === undefined) {
+              useOriginalOutput('mapper returned undefined')
+            } else {
+              toolResultBlock = mapped
+            }
+          } catch (error) {
+            useOriginalOutput(formatError(error))
+          }
+        }
+      }
+      const dedupedBlock = dedupToolResult(
+        toolResultBlock,
+        tool.name,
+        toolUseContext.resultDedupState,
+        tool.maxResultSizeChars,
+      )
+      if (rerunAlias !== undefined) {
+        const marker = formatRerunMarker(rerunAlias)
+        if (typeof dedupedBlock.content === 'string') {
+          dedupedBlock.content +=
+            (dedupedBlock.content ? '\n' : '') + marker
+        } else if (Array.isArray(dedupedBlock.content)) {
+          dedupedBlock.content = [
+            ...dedupedBlock.content,
+            { type: 'text', text: marker },
+          ]
+        }
+      }
+      await addToolResult(toolOutput, dedupedBlock)
+    }
+
+    // Hook messages follow the result directly, before the tool's newMessages
+    for (const hookResult of hookResults) {
+      resultingMessages.push(hookResult)
     }
 
     // Show PostToolUse hook timing inline below tool result when > 500ms.
@@ -1983,10 +2007,6 @@ async function checkPermissionsAndCallTool(
       })
     }
 
-    // Yield the remaining hook results after the other messages are sent
-    for (const hookResult of hookResults) {
-      resultingMessages.push(hookResult)
-    }
     return resultingMessages
   } catch (error) {
     const durationMs = Date.now() - startTime

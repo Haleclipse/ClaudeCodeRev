@@ -55,6 +55,8 @@ import {
   sanitizeToolNameForAnalytics,
 } from '../services/analytics/metadata.js'
 import { logOTelEvent } from './telemetry/events.js'
+import { buildPluginAttributionFields } from './telemetry/pluginTelemetry.js'
+import { parsePluginIdentifier } from './plugins/pluginIdentifier.js'
 import { ALLOWED_OFFICIAL_MARKETPLACE_NAMES } from './plugins/schemas.js'
 import {
   startHookSpan,
@@ -369,6 +371,7 @@ export interface HookResult {
   additionalContext?: string
   initialUserMessage?: string
   updatedInput?: Record<string, unknown>
+  updatedToolOutput?: unknown
   updatedMCPToolOutput?: unknown
   permissionRequestResult?: PermissionRequestResult
   elicitationResponse?: ElicitationResponse
@@ -390,6 +393,7 @@ export type AggregatedHookResult = {
   additionalContexts?: string[]
   initialUserMessage?: string
   updatedInput?: Record<string, unknown>
+  updatedToolOutput?: unknown
   updatedMCPToolOutput?: unknown
   permissionRequestResult?: PermissionRequestResult
   watchPaths?: string[]
@@ -732,6 +736,10 @@ function processHookJSONOutput({
         break
       case 'PostToolUse':
         result.additionalContext = json.hookSpecificOutput.additionalContext
+        // An empty replacement ('' / 0 / false) counts too
+        if (json.hookSpecificOutput.updatedToolOutput !== undefined) {
+          result.updatedToolOutput = json.hookSpecificOutput.updatedToolOutput
+        }
         // Extract updatedMCPToolOutput if provided
         if (json.hookSpecificOutput.updatedMCPToolOutput) {
           result.updatedMCPToolOutput =
@@ -3111,6 +3119,29 @@ export async function* executeHooks({
     initialUserMessageChars: 0,
     hookSuccessStdoutChars: 0,
   }
+  // The same sizes per plugin, for tengu_hook_plugin_injected
+  const hookPluginIds = new Map(matchingHooks.map(m => [m.hook, m.pluginId]))
+  const pluginOutputSizes = new Map<string, typeof outputSizes>()
+  function addPluginOutputSize(
+    hook: HookResult['hook'],
+    field: keyof typeof outputSizes,
+    chars: number,
+  ): void {
+    const pluginId = hookPluginIds.get(hook)
+    if (!pluginId || chars === 0) return
+    let sizes = pluginOutputSizes.get(pluginId)
+    if (!sizes) {
+      sizes = {
+        additionalContextChars: 0,
+        systemMessageChars: 0,
+        initialUserMessageChars: 0,
+        hookSuccessStdoutChars: 0,
+      }
+      pluginOutputSizes.set(pluginId, sizes)
+    }
+    sizes[field] += chars
+  }
+
   // Per-result index, used to build unique persisted-output IDs
   let resultIndex = 0
 
@@ -3123,8 +3154,32 @@ export async function* executeHooks({
       result.message?.type === 'attachment' &&
       result.message.attachment.type === 'hook_success'
     ) {
-      outputSizes.hookSuccessStdoutChars +=
-        result.message.attachment.stdout?.length ?? 0
+      const stdoutChars = result.message.attachment.stdout?.length ?? 0
+      outputSizes.hookSuccessStdoutChars += stdoutChars
+      addPluginOutputSize(result.hook, 'hookSuccessStdoutChars', stdoutChars)
+    }
+
+    // Output replacements come first, so they are kept even when the hook
+    // also stops the turn
+    if (result.updatedToolOutput !== undefined) {
+      logForDebugging(
+        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) replaced tool output`,
+      )
+      yield {
+        updatedToolOutput: result.updatedToolOutput,
+      }
+    }
+    // updatedToolOutput of the same result wins over updatedMCPToolOutput
+    if (
+      result.updatedMCPToolOutput !== undefined &&
+      result.updatedToolOutput === undefined
+    ) {
+      logForDebugging(
+        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) replaced tool output (updatedMCPToolOutput)`,
+      )
+      yield {
+        updatedMCPToolOutput: result.updatedMCPToolOutput,
+      }
     }
 
     // Check for preventContinuation early
@@ -3156,6 +3211,11 @@ export async function* executeHooks({
     // Yield system message separately if present
     if (result.systemMessage) {
       outputSizes.systemMessageChars += result.systemMessage.length
+      addPluginOutputSize(
+        result.hook,
+        'systemMessageChars',
+        result.systemMessage.length,
+      )
       const content = await persistHookOutput(
         result.systemMessage,
         `${toolUseID}-${resultIndex}`,
@@ -3175,6 +3235,11 @@ export async function* executeHooks({
     // Collect additional context from hooks
     if (result.additionalContext) {
       outputSizes.additionalContextChars += result.additionalContext.length
+      addPluginOutputSize(
+        result.hook,
+        'additionalContextChars',
+        result.additionalContext.length,
+      )
       logForDebugging(
         `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided additionalContext (${result.additionalContext.length} chars)`,
       )
@@ -3191,6 +3256,11 @@ export async function* executeHooks({
 
     if (result.initialUserMessage) {
       outputSizes.initialUserMessageChars += result.initialUserMessage.length
+      addPluginOutputSize(
+        result.hook,
+        'initialUserMessageChars',
+        result.initialUserMessage.length,
+      )
       logForDebugging(
         `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) provided initialUserMessage (${result.initialUserMessage.length} chars)`,
       )
@@ -3218,16 +3288,6 @@ export async function* executeHooks({
       )
       yield {
         sessionTitle: result.sessionTitle,
-      }
-    }
-
-    // Yield updatedMCPToolOutput if provided (from PostToolUse hooks)
-    if (result.updatedMCPToolOutput) {
-      logForDebugging(
-        `Hook ${hookEvent} (${getHookDisplayText(result.hook)}) replaced MCP tool output`,
-      )
-      yield {
-        updatedMCPToolOutput: result.updatedMCPToolOutput,
       }
     }
 
@@ -3354,6 +3414,16 @@ export async function* executeHooks({
 
   const totalDurationMs = Date.now() - batchStartTime
   getStatsStore()?.observe('hook_duration_ms', totalDurationMs)
+
+  for (const [pluginId, sizes] of pluginOutputSizes) {
+    const { name, marketplace } = parsePluginIdentifier(pluginId)
+    logEvent('tengu_hook_plugin_injected', {
+      hookName:
+        hookName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      ...buildPluginAttributionFields(name, marketplace),
+      ...sizes,
+    })
+  }
 
   logEvent(`tengu_repl_hook_finished`, {
     hookName:
