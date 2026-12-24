@@ -268,6 +268,7 @@ import {
 import {
   checkResponseForCacheBreak,
   isPromptCacheBreakDetectionEnabled,
+  logCacheDiagnosis,
   recordPromptState,
 } from './promptCacheBreakDetection.js'
 import {
@@ -992,6 +993,13 @@ function getPreviousRequestIdFromMessages(
     }
   }
   return undefined
+}
+
+// Cache diagnosis fields of a response, which the SDK types don't declare
+type DiagnosedResponse = {
+  diagnostics?: {
+    cache_miss_reason?: { type: string; cache_missed_input_tokens?: number }
+  } | null
 }
 
 // The message ID paired with that request ID, sent as
@@ -1858,10 +1866,11 @@ async function* queryModel(
       ...(speed !== undefined && { speed }),
       ...(cacheDiagnosisHeaderLatched &&
       isAgenticQuery &&
-      previousMessageId &&
       useBetas &&
       !simulateProxyUsage
-        ? { diagnostics: { previous_message_id: previousMessageId } }
+        ? {
+            diagnostics: { previous_message_id: previousMessageId ?? null },
+          }
         : {}),
     }
   }
@@ -1909,6 +1918,9 @@ async function* queryModel(
   let maxOutputTokens = 0
   let responseHeaders: globalThis.Headers | undefined = undefined
   let research: unknown = undefined
+  let cacheMissReason: NonNullable<
+    DiagnosedResponse['diagnostics']
+  >['cache_miss_reason']
   let isFastModeRequest = isFastMode // Keep separate state as it may change if falling back
   let isAdvisorInProgress = false
 
@@ -2262,6 +2274,8 @@ async function* queryModel(
             partialMessage = part.message
             ttftMs = Date.now() - start
             usage = updateUsage(usage, part.message?.usage)
+            cacheMissReason = (part.message as DiagnosedResponse).diagnostics
+              ?.cache_miss_reason
             // Capture research from message_start if available (internal only).
             // Always overwrite with the latest value.
             if (
@@ -2526,8 +2540,12 @@ async function* queryModel(
             // the queued reference; direct mutation ensures the transcript
             // captures the final values.
             stopReason = part.delta.stop_reason
-            const delta = part.delta as typeof part.delta & {
-              stop_details?: RefusalStopDetails | null
+            const delta = part.delta as typeof part.delta &
+              DiagnosedResponse & {
+                stop_details?: RefusalStopDetails | null
+              }
+            if (delta.diagnostics?.cache_miss_reason) {
+              cacheMissReason = delta.diagnostics.cache_miss_reason
             }
 
             for (const msg of newMessages) {
@@ -2696,6 +2714,7 @@ async function* queryModel(
           messages,
           options.agentId,
           streamRequestId,
+          previousMessageId,
         )
       }
 
@@ -2961,6 +2980,8 @@ async function* queryModel(
         streamRequestId,
       )
       streamRequestId = fallbackRequestId
+      cacheMissReason = (result as DiagnosedResponse).diagnostics
+        ?.cache_miss_reason
 
       const m: AssistantMessage = {
         message: {
@@ -3072,6 +3093,8 @@ async function* queryModel(
           failedRequestId,
         )
         streamRequestId = fallbackRequestId
+        cacheMissReason = (result as DiagnosedResponse).diagnostics
+          ?.cache_miss_reason
 
         const m: AssistantMessage = {
           message: {
@@ -3272,6 +3295,16 @@ async function* queryModel(
   }
 
   options.connection?.push({ type: 'completed' })
+  if (cacheDiagnosisHeaderLatched && cacheMissReason) {
+    logCacheDiagnosis(cacheMissReason, {
+      requestId: streamRequestId,
+      previousMessageId,
+      model: options.model,
+      is1hCacheTTL: cacheTtl === '1h',
+      querySource: options.querySource,
+      queryDepth: options.queryTracking?.depth,
+    })
+  }
 
   // Precompute scalars so the fire-and-forget .then() closure doesn't pin the
   // full messagesForAPI array (the entire conversation up to the context window
