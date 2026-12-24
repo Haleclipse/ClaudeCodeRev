@@ -1,5 +1,12 @@
 import { createHash } from 'crypto'
-import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
+import { shutdownDatadog } from '../services/analytics/datadog.js'
+import { shutdown1PEventLogging } from '../services/analytics/firstPartyEventLogger.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEventAsync,
+} from '../services/analytics/index.js'
+import { logForDebugging } from './debug.js'
+import { errorMessage } from './errors.js'
 
 function hash12(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 12)
@@ -110,4 +117,41 @@ export function getErrorFingerprintFields(err: unknown): FingerprintFields {
   } catch {
     return {}
   }
+}
+
+/**
+ * Reports an error caught by a React error boundary: logs it, then sends
+ * tengu_uncaught_exception with the fingerprint fields and a hash of the
+ * component stack, and shuts down the 1P and Datadog exporters.
+ */
+export function reportRenderError(
+  error: unknown,
+  errorInfo?: { componentStack?: string | null },
+): void {
+  const errorName = error instanceof Error ? error.name : 'unknown'
+  try {
+    logForDebugging(
+      `[reportRenderError] React boundary caught ${errorName}: ${errorMessage(error)}`,
+      { level: 'error' },
+    )
+  } catch {}
+
+  const componentStack = errorInfo?.componentStack
+  void (async () => {
+    try {
+      await logEventAsync('tengu_uncaught_exception', {
+        error_name:
+          errorName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...getErrorFingerprintFields(error),
+        source:
+          'react_render' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        ...(componentStack && {
+          error_component_stack_hash: hash12(
+            componentStack,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
+      })
+      await Promise.all([shutdown1PEventLogging(), shutdownDatadog()])
+    } catch {}
+  })()
 }

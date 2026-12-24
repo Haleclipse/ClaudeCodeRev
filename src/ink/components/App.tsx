@@ -1,8 +1,9 @@
-import React, { PureComponent, type ReactNode } from 'react'
+import React, { type ErrorInfo, PureComponent, type ReactNode } from 'react'
 import { updateLastInteractionTime } from '../../bootstrap/state.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { stopCapturingEarlyInput } from '../../utils/earlyInput.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import { reportRenderError } from '../../utils/errorFingerprint.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
 import { logError } from '../../utils/log.js'
 import { EventEmitter } from '../events/emitter.js'
@@ -291,7 +292,8 @@ export default class App extends PureComponent<Props, State> {
     }
   }
 
-  override componentDidCatch(error: Error) {
+  override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    reportRenderError(error, errorInfo)
     this.handleExit(error)
   }
 
