@@ -8,7 +8,11 @@ import { getOriginalCwd } from '../../bootstrap/state.js'
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js'
 import { Box, Text } from '../../ink.js'
 import { useKeybinding } from '../../keybindings/useKeybinding.js'
-import { getAutoMemPath, isAutoMemoryEnabled } from '../../memdir/paths.js'
+import {
+  getAutoMemPath,
+  isAutoMemoryDisabledForModel,
+  isAutoMemoryEnabled,
+} from '../../memdir/paths.js'
 import { onGrowthBookRefresh } from '../../services/analytics/growthbook.js'
 import { logEvent } from '../../services/analytics/index.js'
 import {
@@ -212,6 +216,21 @@ export function MemoryFileSelector({
   // Toggle state (local copy of settings so the UI updates immediately)
   const [autoMemoryOn, setAutoMemoryOn] = useState(isAutoMemoryEnabled)
   const [autoDreamOn, setAutoDreamOn] = useState(isAutoDreamEnabled)
+  // Re-read the model list when GrowthBook refreshes
+  const [disabledForModel, setDisabledForModel] = useState(
+    isAutoMemoryDisabledForModel,
+  )
+  useEffect(
+    () =>
+      onGrowthBookRefresh(() => {
+        const next = isAutoMemoryDisabledForModel()
+        if (next !== disabledForModel) {
+          setDisabledForModel(next)
+          setAutoMemoryOn(isAutoMemoryEnabled())
+        }
+      }),
+    [disabledForModel],
+  )
   const [autoDreamAvailable, setAutoDreamAvailable] =
     useState(isAutoDreamAvailable)
   useEffect(() => {
@@ -224,6 +243,7 @@ export function MemoryFileSelector({
     })
   }, [autoDreamAvailable])
 
+  const isUnavailableForModel = disabledForModel && !autoMemoryOn
   // Dream row is only meaningful when auto-memory is on (dream consolidates
   // that dir).
   const showDreamRow = autoMemoryOn && autoDreamAvailable
@@ -255,6 +275,7 @@ export function MemoryFileSelector({
   const lastToggleIndex = showDreamRow ? 1 : 0
 
   function handleToggleAutoMemory(): void {
+    if (disabledForModel) return
     const newValue = !autoMemoryOn
     updateSettingsForSource('userSettings', { autoMemoryEnabled: newValue })
     setAutoMemoryOn(newValue)
@@ -262,6 +283,7 @@ export function MemoryFileSelector({
   }
 
   function handleToggleAutoDream(): void {
+    if (!showDreamRow) return
     const newValue = !autoDreamOn
     const isFirstEnable =
       newValue && getInitialSettings().autoDreamEnabled === undefined
@@ -306,7 +328,16 @@ export function MemoryFileSelector({
     <Box flexDirection="column" width="100%">
       <Box flexDirection="column" marginBottom={1}>
         <ListItem isFocused={focusedToggle === 0}>
-          <Text>Auto-memory: {autoMemoryOn ? 'on' : 'off'}</Text>
+          <Text>
+            Auto-memory:{' '}
+            {isUnavailableForModel ? (
+              <Text dimColor>unavailable for current model</Text>
+            ) : autoMemoryOn ? (
+              'on'
+            ) : (
+              'off'
+            )}
+          </Text>
         </ListItem>
         {showDreamRow && (
           <ListItem isFocused={focusedToggle === 1} styled={false}>
