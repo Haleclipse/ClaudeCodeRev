@@ -23,6 +23,7 @@ import { safeParseJSON } from './json.js'
 import { lazySchema } from './lazySchema.js'
 import { extractTextContent } from './messages.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
+import { getInitialSettings } from './settings/settings.js'
 import { asSystemPrompt } from './systemPromptType.js'
 
 const MAX_CONVERSATION_TEXT = 1000
@@ -80,8 +81,8 @@ Bad (wrong case): {"title": "Fix Login Button On Mobile"}`
 const titleSchema = lazySchema(() => z.object({ title: z.string() }))
 
 /**
- * Generate a sentence-case session title from a description or first message.
- * Returns null on error, if the trimmed description is shorter than
+ * Generate a sentence-case session title from a description or first message,
+ * in the language of the `language` setting when one is set. Returns null on error, if the trimmed description is shorter than
  * MIN_DESCRIPTION_LENGTH, or if Haiku returns an unparseable response.
  *
  * @param description - The user's first message or a description of the session
@@ -94,9 +95,17 @@ export async function generateSessionTitle(
   const trimmed = description.trim()
   if (trimmed.length < MIN_DESCRIPTION_LENGTH) return null
 
+  const language = getInitialSettings().language
+  const prompt = language
+    ? [
+        SESSION_TITLE_PROMPT,
+        `Write the title in ${language}. Keep technical terms and code identifiers in their original form.`,
+      ]
+    : [SESSION_TITLE_PROMPT]
+
   try {
     const result = await queryHaiku({
-      systemPrompt: asSystemPrompt([SESSION_TITLE_PROMPT]),
+      systemPrompt: asSystemPrompt(prompt),
       userPrompt: trimmed,
       outputFormat: {
         type: 'json_schema',
