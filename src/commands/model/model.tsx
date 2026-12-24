@@ -341,7 +341,7 @@ export const call: LocalJSXCommandCall = async (onDone, _context, args) => {
 
   if (getIsRemoteMode()) {
     onDone(
-      'Model picker shows local options in remote sessions — use /model <name> instead',
+      'Model picker shows local options in remote sessions — pass a model name, e.g. /model sonnet',
       { display: 'system' },
     )
     return
