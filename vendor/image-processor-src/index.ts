@@ -54,6 +54,8 @@ interface ImageProcessor {
   }): ImageProcessor
   webp(quality?: number): ImageProcessor
   toBuffer(): Promise<Buffer>
+  /** Releases the native image data, where the binding provides it. */
+  dispose?(): void
 }
 
 interface SharpInstance {
@@ -75,43 +77,33 @@ interface SharpInstance {
 
 // Factory function that matches sharp's API
 export function sharp(input: Buffer): SharpInstance {
-  let processorPromise: Promise<ImageProcessor> | null = null
-
   // Create a chain of operations
   const operations: Array<(proc: ImageProcessor) => void> = []
 
-  // Track how many operations have been applied to avoid re-applying
-  let appliedOperationsCount = 0
-
-  // Get or create the processor (without applying operations)
-  async function ensureProcessor(): Promise<ImageProcessor> {
-    if (!processorPromise) {
-      processorPromise = (async () => {
-        const mod = getNativeModule()
-        if (!mod) {
-          throw new Error('Native image processor module not available')
-        }
-        return mod.processImage(input)
-      })()
+  // Each result gets its own processor, disposed once the result is read
+  async function createProcessor(
+    applyOperations: boolean,
+  ): Promise<ImageProcessor> {
+    const mod = getNativeModule()
+    if (!mod) {
+      throw new Error('Native image processor module not available')
     }
-    return processorPromise
-  }
-
-  // Apply any pending operations to the processor
-  function applyPendingOperations(proc: ImageProcessor): void {
-    for (let i = appliedOperationsCount; i < operations.length; i++) {
-      const op = operations[i]
-      if (op) {
-        op(proc)
-      }
+    const proc = await mod.processImage(input)
+    if (applyOperations) {
+      for (const op of operations) op(proc)
     }
-    appliedOperationsCount = operations.length
+    return proc
   }
 
   const instance: SharpInstance = {
     async metadata() {
-      const proc = await ensureProcessor()
-      return proc.metadata()
+      // The input's own metadata: queued operations are not applied
+      const proc = await createProcessor(false)
+      try {
+        return proc.metadata()
+      } finally {
+        proc.dispose?.()
+      }
     },
 
     resize(
@@ -151,9 +143,12 @@ export function sharp(input: Buffer): SharpInstance {
     },
 
     async toBuffer() {
-      const proc = await ensureProcessor()
-      applyPendingOperations(proc)
-      return proc.toBuffer()
+      const proc = await createProcessor(true)
+      try {
+        return await proc.toBuffer()
+      } finally {
+        proc.dispose?.()
+      }
     },
   }
 
