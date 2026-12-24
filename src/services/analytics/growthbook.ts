@@ -205,6 +205,11 @@ export function hasGrowthBookEnvOverride(feature: string): boolean {
   return overrides !== null && feature in overrides
 }
 
+/** Whether the global config holds a cached value for the feature. */
+export function hasGrowthBookCachedValue(feature: string): boolean {
+  return getGlobalConfig().cachedGrowthBookFeatures?.[feature] !== undefined
+}
+
 /** Whether a feature's value was assigned by an experiment. */
 export function isFeatureFromExperiment(feature: string): boolean {
   if (experimentDataByFeature.has(feature)) return true
