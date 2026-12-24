@@ -1,7 +1,11 @@
-import axios from 'axios'
+import axios, { type AxiosResponse } from 'axios'
 
 import { redactGitRemoteCredentials } from '../utils/git.js'
-import { debugBody, extractErrorDetail } from './debugUtils.js'
+import {
+  debugBody,
+  extractErrorDetail,
+  parseRetryAfterMs,
+} from './debugUtils.js'
 import {
   BRIDGE_LOGIN_INSTRUCTION,
   type BridgeApiClient,
@@ -224,7 +228,12 @@ export function createBridgeApiClient(deps: BridgeApiDeps): BridgeApiClient {
         },
       )
 
-      handleErrorStatus(response.status, response.data, 'Poll')
+      handleErrorStatus(
+        response.status,
+        response.data,
+        'Poll',
+        response.headers,
+      )
 
       // Empty body or null = no work available
       if (!response.data) {
@@ -456,6 +465,7 @@ function handleErrorStatus(
   status: number,
   data: unknown,
   context: string,
+  headers?: AxiosResponse['headers'],
 ): void {
   if (status === 200 || status === 204) {
     return
@@ -491,11 +501,17 @@ function handleErrorStatus(
         410,
         errorType ?? 'environment_expired',
       )
-    case 429:
+    case 429: {
+      const retryAfterMs = parseRetryAfterMs(
+        typeof headers?.['retry-after'] === 'string'
+          ? headers['retry-after']
+          : undefined,
+      )
       throw Object.assign(
         new Error(`${context}: Rate limited (429). Polling too frequently.`),
-        { status },
+        retryAfterMs !== undefined ? { status, retryAfterMs } : { status },
       )
+    }
     default:
       throw Object.assign(
         new Error(

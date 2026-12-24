@@ -82,6 +82,25 @@ export function describeAxiosError(err: unknown): string {
 }
 
 /**
+ * Milliseconds to wait according to a Retry-After header value (delay in
+ * seconds, or an HTTP date still in the future), else undefined.
+ */
+export function parseRetryAfterMs(
+  value: string | undefined,
+  now: number = Date.now(),
+): number | undefined {
+  if (!value) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
+  const date = Date.parse(value)
+  if (Number.isFinite(date)) {
+    const delayMs = date - now
+    return delayMs > 0 ? delayMs : undefined
+  }
+  return undefined
+}
+
+/**
  * Pull a human-readable message out of an API error response body.
  * Checks `data.message` first, then `data.error.message`.
  */
