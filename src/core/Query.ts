@@ -30,6 +30,7 @@ export type QueryInitConfig = {
   excludeDynamicSections?: boolean
   agents?: Record<string, AgentDefinition>
   title?: string
+  skills?: string[] | 'all'
   promptSuggestions?: boolean
   agentProgressSummaries?: boolean
   forwardSubagentText?: boolean
@@ -494,6 +495,10 @@ export class Query implements AsyncIterator<any, void> {
       excludeDynamicSections: this.initConfig?.excludeDynamicSections,
       agents: this.initConfig?.agents,
       title: this.initConfig?.title,
+      // A list limits the skills loaded into the main session's system prompt
+      skills: Array.isArray(this.initConfig?.skills)
+        ? this.initConfig.skills
+        : undefined,
       promptSuggestions: this.initConfig?.promptSuggestions,
       agentProgressSummaries: this.initConfig?.agentProgressSummaries,
       forwardSubagentText: this.initConfig?.forwardSubagentText,
@@ -561,6 +566,19 @@ export class Query implements AsyncIterator<any, void> {
         subtype: 'remote_control',
         enabled,
         ...(name !== undefined && { name }),
+      })
+    ).response
+  }
+
+  async submitFeedback(
+    description: string,
+    options?: { surface?: 'cli' | 'ccd' | 'ccw' | 'sdk' },
+  ): Promise<any> {
+    return (
+      await this.request({
+        subtype: 'submit_feedback',
+        description,
+        surface: options?.surface,
       })
     ).response
   }

@@ -345,6 +345,7 @@ function buildQuery(
     resume,
     resumeSessionAt,
     sessionId,
+    skills,
     stderr,
     strictMcpConfig,
   } = rest
@@ -481,6 +482,7 @@ function buildQuery(
       ? jsonStringify(managedSettings)
       : undefined,
     settingSources,
+    skills,
     allowedTools,
     disallowedTools,
     tools,
@@ -505,6 +507,7 @@ function buildQuery(
     excludeDynamicSections,
     agents,
     title: rest.title,
+    skills,
     promptSuggestions: rest.promptSuggestions,
     agentProgressSummaries: rest.agentProgressSummaries,
     forwardSubagentText,

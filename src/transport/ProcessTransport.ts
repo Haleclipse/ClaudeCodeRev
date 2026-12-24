@@ -206,7 +206,7 @@ export class ProcessTransport implements Transport {
         continueConversation,
         resume,
         settingSources,
-        allowedTools = [],
+        skills,
         disallowedTools = [],
         tools,
         mcpServers,
@@ -216,6 +216,17 @@ export class ProcessTransport implements Transport {
         plugins,
         sandbox,
       } = this.options
+      let { allowedTools = [] } = this.options
+      // The listed skills run without a permission prompt
+      if (skills !== undefined) {
+        const skillRules =
+          skills === 'all' ? ['Skill'] : skills.map(name => `Skill(${name})`)
+        const existing = new Set(allowedTools)
+        allowedTools = [
+          ...allowedTools,
+          ...skillRules.filter(rule => !existing.has(rule)),
+        ]
+      }
       const args = [
         '--output-format',
         'stream-json',
