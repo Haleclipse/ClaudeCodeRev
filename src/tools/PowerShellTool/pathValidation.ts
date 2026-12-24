@@ -472,6 +472,12 @@ const CMDLET_PATH_CONFIG: Record<string, CmdletPathConfig> = {
     knownSwitches: ['-audit', '-allcentralaccesspolicies', '-usetransaction'],
     knownValueParams: ['-inputobject', '-filter', '-include', '-exclude'],
   },
+  'get-module': {
+    operationType: 'read',
+    pathParams: ['-name', '-fullyqualifiedname'],
+    knownSwitches: ['-listavailable', '-all', '-refresh', '-skipeditioncheck'],
+    knownValueParams: ['-psedition', '-pssession', '-cimsession'],
+  },
   'format-hex': {
     operationType: 'read',
     pathParams: ['-path', '-literalpath', '-pspath', '-lp'],
@@ -1309,6 +1315,22 @@ function getGlobBaseDirectory(filePath: string): string {
 const SAFE_PATH_ELEMENT_TYPES = new Set<string>(['StringConstant', 'Parameter'])
 
 /**
+ * Cmdlets a later path cmdlet of the same statement may follow without asking.
+ * After any other command, a cmdlet in CMDLET_PATH_CONFIG asks: its path may
+ * come from the pipeline.
+ */
+const UPSTREAM_SAFE_CMDLETS = new Set<string>([
+  'get-childitem',
+  'get-item',
+  'get-itemproperty',
+  'resolve-path',
+  'convert-path',
+  'get-filehash',
+  'get-acl',
+  'test-path',
+])
+
+/**
  * Extract file paths from a parsed PowerShell command element.
  * Uses the AST args to find positional and named path parameters.
  *
@@ -1647,6 +1669,8 @@ function checkPathConstraintsForStatement(
   // feed the pipeline-source text through checkDenyRuleForGuessedPath so
   // explicit Edit(.git/**) deny rules still fire.
   let pipelineSourceText: string | undefined
+  // Whether a command outside UPSTREAM_SAFE_CMDLETS has appeared so far
+  let hasOtherCommand = false
 
   for (const cmd of statement.commands) {
     if (cmd.elementType !== 'CommandAst') {
@@ -1657,6 +1681,10 @@ function checkPathConstraintsForStatement(
 
     const { paths, operationType, hasUnvalidatablePathArg, optionalWrite } =
       extractPathsFromCommand(cmd)
+    const cmdletName = resolveToCanonical(cmd.name)
+    const hasPathConfig = CMDLET_PATH_CONFIG[cmdletName] !== undefined
+    const followsOtherCommand = hasOtherCommand
+    if (!UPSTREAM_SAFE_CMDLETS.has(cmdletName)) hasOtherCommand = true
 
     // SECURITY: Cmdlet receiving piped path from expression source.
     // `'/etc/shadow' | Get-Content` — Get-Content extracts zero paths
@@ -1733,6 +1761,15 @@ function checkPathConstraintsForStatement(
         message: `${canonical} is a write operation but no target path could be determined; requires manual approval`,
       }
       continue
+    }
+
+    // A path cmdlet after another command may get its path from that command's
+    // output, which cannot be validated statically.
+    if (followsOtherCommand && hasPathConfig) {
+      firstAsk ??= {
+        behavior: 'ask',
+        message: `${cmdletName} may receive a path from an upstream pipeline command whose output cannot be statically validated and requires manual approval`,
+      }
     }
 
     // SECURITY: bash-parity hard-deny for removal cmdlets on

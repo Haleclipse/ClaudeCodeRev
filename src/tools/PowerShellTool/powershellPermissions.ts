@@ -23,6 +23,7 @@ import {
   type ShellPermissionRule,
   suggestionForExactCommand as sharedSuggestionForExactCommand,
 } from '../../utils/permissions/shellRuleMatching.js'
+import { getPlatform } from '../../utils/platform.js'
 import {
   classifyCommandName,
   deriveSecurityFlags,
@@ -983,9 +984,14 @@ export async function powershellToolHasPermission(
     // must also strip the `–Path:` prefix or NON_FS_PROVIDER_PATTERN won't
     // match (pattern is `^(env|...):` which fails on `–Path:env:...`).
     let s = arg
-    if (s.length > 0 && PS_TOKENIZER_DASH_CHARS.has(s[0]!)) {
-      const colonIdx = s.indexOf(':', 1) // skip the leading dash
-      if (colonIdx > 0) {
+    // `/` arguments are handled like parameters, but the colon prefix is only
+    // stripped from a one- or two-letter switch (`/x:value`).
+    if (
+      s.length > 0 &&
+      (PS_TOKENIZER_DASH_CHARS.has(s[0]!) || s[0] === '/')
+    ) {
+      const colonIdx = s.indexOf(':', 1) // skip the leading dash or slash
+      if (colonIdx > 0 && (s[0] !== '/' || /^\/[A-Za-z]{1,2}:/.test(s))) {
         s = s.substring(colonIdx + 1)
       }
     }
@@ -1003,6 +1009,17 @@ export async function powershellToolHasPermission(
       }
     }
     if (containsVulnerableUncPath(value)) {
+      return {
+        behavior: 'ask',
+        message: `Command argument '${arg}' contains a UNC path that could trigger network requests`,
+      }
+    }
+    // On Windows, two or more separators anywhere in the argument start a UNC
+    // path unless they follow a colon
+    if (
+      getPlatform() === 'windows' &&
+      /(?<!:)[\\/]{2,}[^\s\\/]/.test(value)
+    ) {
       return {
         behavior: 'ask',
         message: `Command argument '${arg}' contains a UNC path that could trigger network requests`,
