@@ -207,7 +207,9 @@ export function hasGrowthBookEnvOverride(feature: string): boolean {
 
 /** Whether a feature's value was assigned by an experiment. */
 export function isFeatureFromExperiment(feature: string): boolean {
-  return experimentDataByFeature.has(feature)
+  if (experimentDataByFeature.has(feature)) return true
+  if (!isGrowthBookEnabled()) return false
+  return (getGlobalConfig().cachedExperimentFeatures ?? []).includes(feature)
 }
 
 /**
@@ -403,10 +405,11 @@ async function processRemoteEvalPayload(
 }
 
 /**
- * Write the complete remoteEvalFeatureValues map to disk. Called exactly
- * once per successful processRemoteEvalPayload — never from a failure path,
- * so init-timeout poisoning is structurally impossible (the .catch() at init
- * never reaches here).
+ * Write the complete remoteEvalFeatureValues map to disk, along with the
+ * sorted keys of experimentDataByFeature. Called exactly once per successful
+ * processRemoteEvalPayload — never from a failure path, so init-timeout
+ * poisoning is structurally impossible (the .catch() at init never reaches
+ * here).
  *
  * Wholesale replace (not merge): features deleted server-side are dropped
  * from disk on the next successful payload. Ant builds ⊇ external, so
@@ -415,13 +418,18 @@ async function processRemoteEvalPayload(
  */
 function syncRemoteEvalToDisk(): void {
   const fresh = Object.fromEntries(remoteEvalFeatureValues)
+  const experimentKeys = Array.from(experimentDataByFeature.keys()).sort()
   const config = getGlobalConfig()
-  if (isEqual(config.cachedGrowthBookFeatures, fresh)) {
+  if (
+    isEqual(config.cachedGrowthBookFeatures, fresh) &&
+    isEqual(config.cachedExperimentFeatures ?? [], experimentKeys)
+  ) {
     return
   }
   saveGlobalConfig(current => ({
     ...current,
     cachedGrowthBookFeatures: fresh,
+    cachedExperimentFeatures: experimentKeys,
   }))
 }
 
