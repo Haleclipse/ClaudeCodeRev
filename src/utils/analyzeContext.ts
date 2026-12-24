@@ -1165,7 +1165,7 @@ export async function analyzeContextUsage(
   let reservedTokens = 0
   let reservedCategoryName: string | undefined
   let skipReservedBuffer =
-    isReactiveCompactEnabled() &&
+    isReactiveCompactEnabled(runtimeModel) &&
     autocompactSource !== 'env' &&
     autocompactSource !== 'settings'
   if (feature('CONTEXT_COLLAPSE')) {
