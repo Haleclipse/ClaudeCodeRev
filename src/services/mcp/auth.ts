@@ -2002,6 +2002,17 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
       }
     }
 
+    // A repeated `prompt` parameter is merged into one: `consent` when any of
+    // the values is `consent`, otherwise the last one
+    const prompts = authorizationUrl.searchParams.getAll('prompt')
+    if (prompts.length > 1) {
+      authorizationUrl.searchParams.delete('prompt')
+      authorizationUrl.searchParams.set(
+        'prompt',
+        prompts.includes('consent') ? 'consent' : prompts.at(-1)!,
+      )
+    }
+
     // Store the authorization URL
     this._authorizationUrl = authorizationUrl.toString()
 
