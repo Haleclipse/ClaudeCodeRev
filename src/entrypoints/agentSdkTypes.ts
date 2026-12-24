@@ -95,6 +95,11 @@ type CreateSdkMcpServerOptions = {
   version?: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools?: Array<SdkMcpToolDefinition<any>>
+  /**
+   * Every tool of this server is kept out of tool search deferral, via
+   * `_meta['anthropic/alwaysLoad']`.
+   */
+  alwaysLoad?: boolean
 }
 
 /**

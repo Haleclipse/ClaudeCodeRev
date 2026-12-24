@@ -41,6 +41,11 @@ export function createSdkMcpServer(options: {
   name: string
   version?: string
   tools?: Array<SdkMcpToolDefinition<any>>
+  /**
+   * Every tool of this server is kept out of tool search deferral, via
+   * `_meta['anthropic/alwaysLoad']`.
+   */
+  alwaysLoad?: boolean
 }): McpSdkServerConfigWithInstance {
   const server = new McpServer(
     { name: options.name, version: options.version ?? '1.0.0' },
@@ -63,7 +68,9 @@ export function createSdkMcpServer(options: {
           description: definition.description,
           inputSchema: definition.inputSchema as any,
           annotations: definition.annotations,
-          _meta: definition._meta,
+          _meta: options.alwaysLoad
+            ? { 'anthropic/alwaysLoad': true, ...definition._meta }
+            : definition._meta,
         },
         definition.handler as any,
       )

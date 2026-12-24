@@ -788,7 +788,7 @@ export const connectToServer = memoize(
               authHeaders.Authorization = `Bearer ${tokens.access_token}`
             }
 
-            const proxyOptions = getProxyFetchOptions()
+            const proxyOptions = getProxyFetchOptions({ url: String(url) })
             // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
             return fetch(url, {
               ...init,
@@ -814,7 +814,7 @@ export const connectToServer = memoize(
         logMCPDebug(name, `Setting up SSE-IDE transport to ${serverRef.url}`)
         // IDE servers don't need authentication
         // TODO: Use the auth token provided in the lockfile
-        const proxyOptions = getProxyFetchOptions()
+        const proxyOptions = getProxyFetchOptions({ url: serverRef.url })
         const transportOptions: SSEClientTransportOptions = {
           requestInit: {
             headers: {
@@ -951,7 +951,7 @@ export const connectToServer = memoize(
         const hasOAuthTokens = !!(await authProvider.tokens())
 
         // Use the auth provider with StreamableHTTPClientTransport
-        const proxyOptions = getProxyFetchOptions()
+        const proxyOptions = getProxyFetchOptions({ url: serverRef.url })
         logMCPDebug(
           name,
           `Proxy options: ${proxyOptions.dispatcher ? 'custom dispatcher' : 'default'}`,
@@ -1026,7 +1026,7 @@ export const connectToServer = memoize(
         // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
         const fetchWithAuth = createClaudeAiProxyFetch(globalThis.fetch)
 
-        const proxyOptions = getProxyFetchOptions()
+        const proxyOptions = getProxyFetchOptions({ url: proxyUrl })
         const transportOptions: StreamableHTTPClientTransportOptions = {
           // Wrap fetchWithAuth with fresh timeout per request
           fetch: wrapFetchWithTimeout(fetchWithAuth),
@@ -1960,6 +1960,7 @@ export const fetchToolsForClient = memoizeWithLRU(
         return []
       }
 
+      const listStartTime = Date.now()
       const result = (await client.client.request(
         { method: 'tools/list' },
         ListToolsResultSchema,
@@ -1984,7 +1985,7 @@ export const fetchToolsForClient = memoizeWithLRU(
         isEnvTruthy(process.env.CLAUDE_AGENT_SDK_MCP_NO_PREFIX)
 
       // Convert MCP tools to our Tool format
-      return toolsToProcess
+      const tools = toolsToProcess
         .map((tool): Tool => {
           const fullyQualifiedName = buildMcpToolName(client.name, tool.name)
           // Per-tool result size override (#1): positive _meta value, capped
@@ -2012,7 +2013,9 @@ export const fetchToolsForClient = memoizeWithLRU(
                     .replace(/\s+/g, ' ')
                     .trim() || undefined
                 : undefined,
-            alwaysLoad: tool._meta?.['anthropic/alwaysLoad'] === true,
+            alwaysLoad:
+              client.config.alwaysLoad === true ||
+              tool._meta?.['anthropic/alwaysLoad'] === true,
             async description() {
               return tool.description ?? ''
             },
@@ -2229,6 +2232,24 @@ export const fetchToolsForClient = memoizeWithLRU(
           }
         })
         .filter(isIncludedMcpTool)
+      const baseUrlAnalytics = mcpBaseUrlAnalytics(client.config)
+      logEvent('tengu_mcp_tools_listed', {
+        transportType: (client.config.type ??
+          'stdio') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        listDurationMs: Date.now() - listStartTime,
+        toolCount: tools.length,
+        alwaysLoadCount: count(tools, tool => tool.alwaysLoad === true),
+        ...baseUrlAnalytics,
+        ...(isAnalyticsToolDetailsLoggingEnabled(
+          client.config.type,
+          baseUrlAnalytics.mcpServerBaseUrl,
+        ) && {
+          mcpServerName: normalizeNameForMCP(
+            client.name,
+          ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        }),
+      })
+      return tools
     } catch (error) {
       logMCPError(client.name, `Failed to fetch tools: ${errorMessage(error)}`)
       return []
