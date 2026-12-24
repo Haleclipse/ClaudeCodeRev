@@ -52,6 +52,7 @@ import { generateSessionName } from '../rename/generateSessionName.js'
 export type BackgroundSeed = {
   intent: string
   name?: string
+  nameSource?: 'user' | 'auto'
   detail?: string
 }
 
@@ -121,7 +122,9 @@ export async function spawnBackgroundFork(
       getMessagesAfterCompactBoundary([...messages]),
       AbortSignal.timeout(AUTO_NAME_TIMEOUT_MS),
     )
-      .then(name => (name ? renameJobForSession(forkId, name) : undefined))
+      .then(name =>
+        name ? renameJobForSession(forkId, name, 'auto') : undefined,
+      )
       .catch(() => {})
     // The command exits right after; wait for the name on the way out
     if (via === 'command') registerCleanup(() => naming)

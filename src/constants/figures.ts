@@ -31,6 +31,7 @@ export const DIAMOND_OPEN = '\u25c7' // ◇ - running
 export const DIAMOND_FILLED = '\u25c6' // ◆ - completed/failed
 export const REFERENCE_MARK = '\u203b' // ※ - komejirushi, away-summary recap marker
 export const WARNING_SIGN = '\u26a0' // ⚠ - warning sign (no variation selector)
+export const FRAME_ICON = '\u29c9' // ⧉ - frame links of a job
 
 // Issue flag indicator
 export const FLAG_ICON = '\u2691' // ⚑ - used for issue flag banner

@@ -10,8 +10,8 @@ export type BgSessionPr = { number: number; url: string }
 
 /**
  * The pull request recorded in this background session's job state (the first
- * of its children), re-read when state.json changes. Null in other sessions
- * and in remote mode.
+ * of its children that is not a frame link), re-read when state.json changes.
+ * Null in other sessions and in remote mode.
  */
 export function useBgSessionPr(): BgSessionPr | null {
   const [pr, setPr] = useState<BgSessionPr | null>(null)
@@ -21,7 +21,7 @@ export function useBgSessionPr(): BgSessionPr | null {
     let watcher: FSWatcher | undefined
     const refresh = async () => {
       const state = await readJobState(jobDir)
-      const child = state?.children?.[0],
+      const child = state?.children?.find(c => c.kind !== 'frame'),
         number = child ? Number(child.id) : NaN
       if (!child || !Number.isFinite(number)) return
       setPr(current =>

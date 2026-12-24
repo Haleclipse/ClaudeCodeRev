@@ -22,17 +22,22 @@ import {
 /**
  * Pre-create a job for the conversation, fork it into a background session
  * without waiting and switch to the agents view (in this process, or by
- * relaunching `claude agents`). Returns the message to show when the view
- * cannot be opened.
+ * relaunching `claude agents`). `defaultName` names a conversation that has no
+ * name of its own. Returns the message to show when the view cannot be opened.
  */
 export async function openAgentsViaLeftArrow(
   messages: Message[],
   effort: EffortValue | undefined,
+  defaultName: string | undefined,
 ): Promise<string | void> {
   logForDebugging('[PERF:bg-leftarrow-start]')
   const seed = deriveBackgroundSeed(messages, '')
   if (seed !== null && isTranscriptPersistenceDisabled()) {
     return 'Cannot open agents — session persistence is disabled, so this conversation cannot be backgrounded.'
+  }
+  if (seed && !seed.name && defaultName) {
+    seed.name = defaultName
+    seed.nameSource = 'auto'
   }
   const jobSeed = seed ?? { intent: '' },
     preload = preloadFleetViewModules(),

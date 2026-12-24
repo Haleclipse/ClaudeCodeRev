@@ -42,7 +42,11 @@ import { PromptInputFooterSuggestions } from '../components/PromptInput/PromptIn
 import { SearchBox } from '../components/SearchBox.js'
 import { getDefaultCharacters } from '../components/Spinner/utils.js'
 import { formatToolUseSummary } from '../components/tasks/RemoteSessionDetailDialog.js'
-import { BLACK_CIRCLE, BULLET_OPERATOR } from '../constants/figures.js'
+import {
+  BLACK_CIRCLE,
+  BULLET_OPERATOR,
+  FRAME_ICON,
+} from '../constants/figures.js'
 import { holdDaemonLease } from '../daemon/link.js'
 import {
   expandPastedTextRefs,
@@ -72,6 +76,7 @@ import {
   enterAltScreenSequence,
   leaveAltScreenSequence,
 } from '../ink/terminal.js'
+import { getTerminalFocused } from '../ink/terminal-focus-state.js'
 import { OSC, osc } from '../ink/termio/osc.js'
 import {
   Box,
@@ -95,6 +100,13 @@ import {
   respawnJob,
 } from '../jobs/fleetViewDefaultAgent.js'
 import {
+  deleteDraft,
+  readDraft,
+  saveDraft,
+  saveDraftSync,
+  sweepExpiredDrafts,
+} from '../jobs/fleetViewDraft.js'
+import {
   attachToJob,
   deleteJob,
   JOB_NOT_RUNNING_MESSAGE,
@@ -117,6 +129,7 @@ import {
   watchJobState,
   writeJobOrder,
   writeJobState,
+  writeJobStateOrder,
 } from '../jobs/state.js'
 import { KeybindingSetup } from '../keybindings/KeybindingProviderSetup.js'
 // Side-effect import; no visible usage.
@@ -172,11 +185,20 @@ import {
 import { shortenHomePath } from '../utils/path.js'
 import { expandTilde } from '../utils/permissions/pathValidation.js'
 import { editPromptInEditor } from '../utils/promptEditor.js'
+import { getPrStatusPollIntervalMs } from '../utils/prStatusPollInterval.js'
 import { relaunchSession } from '../utils/relaunch.js'
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
-import { getProjectDir } from '../utils/sessionStoragePortable.js'
+import {
+  canonicalizePath,
+  getProjectDir,
+} from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
-import { firstLineOf, plural, textBefore } from '../utils/stringUtils.js'
+import {
+  countCharInString,
+  firstLineOf,
+  plural,
+  textBefore,
+} from '../utils/stringUtils.js'
 import { truncateStartToWidth } from '../utils/truncate.js'
 import {
   listAllLiveSessions,
@@ -204,7 +226,7 @@ type PrStatuses = Map<string, PrDetails | null>
 type StatusSegment = { text: string; color: keyof Theme | undefined }
 
 type ChildRow = {
-  row: { id: string; href: string }
+  row: { id: string; href: string; kind?: 'pr' | 'frame' }
   label: string
   status: StatusSegment[]
   diffStat?: { additions: number; deletions: number }
@@ -227,6 +249,9 @@ type ParsedDispatch = {
 }
 
 type LoopKicks = { count: number; nextAt: number | null; mtimeMs: number }
+
+/** The row (or group) whose ctrl+x waits for a second press. */
+type DeleteArmed = { id: string; justKilled: boolean }
 
 type FleetAction =
   | { type: 'done' }
@@ -401,14 +426,13 @@ export function deriveActivity(
 ): Activity {
   const outcome = jobOutcome(state.state)
   if (outcome && state.tempo !== 'active') return outcome
+  const pulls = state.children?.filter(child => child.kind !== 'frame')
   if (
     prStatuses &&
     state.tempo !== 'active' &&
     state.template === FLEET_VIEW_DEFAULT_AGENT.name &&
-    state.children?.length &&
-    state.children.every(
-      child => prStatuses.get(child.href)?.state === 'MERGED',
-    )
+    pulls?.length &&
+    pulls.every(child => prStatuses.get(child.href)?.state === 'MERGED')
   ) {
     return 'success'
   }
@@ -576,6 +600,8 @@ function logAgentAction(
   logEvent('tengu_bg_agent_action', {
     action:
       action as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    source:
+      'fleet' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     jobSessionId:
       state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     agent:
@@ -598,7 +624,8 @@ type RowAction = {
 /**
  * The row actions: stop (marked stopped at once) and delete. `updateJobs`
  * returns an undo for the removal of `removedId` and for the hold on `heldId`,
- * whose shown row refreshes keep until then.
+ * whose shown row refreshes keep until then. Both throw when the worker was not
+ * confirmed gone.
  */
 function rowActions(
   refresh: () => void,
@@ -615,12 +642,20 @@ function rowActions(
       label: 'stop',
       bands: ['active', 'blocked'],
       run: async job => {
+        logEvent('tengu_bg_agent_action', {
+          action:
+            'stop' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          source:
+            'fleet' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          jobSessionId:
+            job.state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        })
         follow(job.id)
         const now = new Date().toISOString()
         const release = updateJobs(
           jobs =>
             jobs.map(other =>
-              other.id === job.id
+              other.id === job.id && !isSettledJob(other.state)
                 ? {
                     ...other,
                     state: {
@@ -639,7 +674,10 @@ function rowActions(
           job.id,
         )
         try {
-          await stopJob(job.id, job.state)
+          const result = await stopJob(job.id, job.state)
+          if (!result.confirmed) {
+            throw new Error(result.error ?? 'worker may still be running')
+          }
           const dir = getJobDir(job.id),
             state = await readJobState(dir)
           if (state && !isSettledJob(state)) {
@@ -654,8 +692,8 @@ function rowActions(
           }
         } finally {
           release?.()
+          refresh()
         }
-        refresh()
       },
     },
     {
@@ -663,20 +701,31 @@ function rowActions(
       label: 'delete',
       bands: ['completed'],
       run: async job => {
-        logEvent('tengu_bg_agent_action', {
-          action:
-            'delete' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
         const restore = updateJobs(
           jobs => jobs.filter(other => other.id !== job.id),
           job.id,
         )
+        let removed = false
         try {
-          await deleteJob(job.id)
+          const result = await deleteJob(job.id)
+          removed = result.removed
+          if (!removed) {
+            throw new Error(result.error ?? 'worker may still be running')
+          }
         } finally {
           restore?.()
+          refresh()
         }
-        refresh()
+        if (removed) {
+          logEvent('tengu_bg_agent_action', {
+            action:
+              'delete' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            source:
+              'fleet' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+            jobSessionId:
+              job.state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+        }
       },
     },
   ]
@@ -741,14 +790,16 @@ function loopGlyph(): string {
 }
 
 export function glyphColor(
-  state: { tempo?: string },
+  state: { state: string; tempo?: string },
   activity: Activity | null | undefined,
   status: SessionStatus | undefined,
 ): { color: keyof Theme | undefined; dim: boolean } {
+  // An outcome color only for a job whose own state is finished
   if (
-    activity === 'success' ||
-    activity === 'failure' ||
-    activity === 'stopped'
+    (activity === 'success' ||
+      activity === 'failure' ||
+      activity === 'stopped') &&
+    jobOutcome(state.state)
   ) {
     return { color: outcomeColor(activity), dim: false }
   }
@@ -780,12 +831,12 @@ const ROW_COLOR_PRIORITY: Partial<Record<keyof Theme, number>> = {
 /** Raise the row color to the most urgent child color. */
 export function rollupJobColor(
   color: keyof Theme | undefined,
-  children: { color?: keyof Theme }[],
+  children: Pick<ChildRow, 'row' | 'color'>[],
 ): keyof Theme | undefined {
   let top = color
   let rank = color ? (ROW_COLOR_PRIORITY[color] ?? 0) : 0
   for (const child of children) {
-    if (child.color === undefined) continue
+    if (child.color === undefined || isFrameChild(child)) continue
     const childRank = ROW_COLOR_PRIORITY[child.color] ?? 0
     if (childRank > rank) {
       top = child.color
@@ -793,6 +844,11 @@ export function rollupJobColor(
     }
   }
   return top
+}
+
+/** A frame link rather than a pull request. */
+function isFrameChild(child: Pick<ChildRow, 'row'>): boolean {
+  return child.row.kind === 'frame'
 }
 
 /** The PR color of a child, with errors shown as warnings. */
@@ -809,12 +865,12 @@ const CHILD_COLOR_PRIORITY: Partial<Record<keyof Theme, number>> = {
 }
 
 export function rollupChildColor(
-  children: { color?: keyof Theme }[],
+  children: Pick<ChildRow, 'row' | 'color'>[],
 ): keyof Theme | undefined {
   let top: keyof Theme | undefined
   let rank = -1
   for (const child of children) {
-    if (child.color === undefined) continue
+    if (child.color === undefined || isFrameChild(child)) continue
     const childRank = CHILD_COLOR_PRIORITY[child.color] ?? 0
     if (childRank > rank) {
       top = child.color
@@ -872,13 +928,23 @@ export function actionableStatus(details: PrDetails): StatusSegment[] {
   return segments
 }
 
-/** A job's PR rows, open PRs by severity first. */
+/** A job's link rows, open PRs by severity first. */
 function buildChildRows(
-  children: { id: string; href: string }[],
+  children: ChildRow['row'][],
   prStatuses: PrStatuses,
 ): ChildRow[] {
   return sortBySeverity(
-    children.map(child => {
+    children.map((child): ChildRow => {
+      if (child.kind === 'frame') {
+        return {
+          row: child,
+          label: child.id,
+          status: [],
+          diffStat: undefined,
+          color: 'claude',
+          sortRank: 0,
+        }
+      }
       const details = prStatuses.get(child.href)
       const tone = details ? getPrStatusTone(details) : undefined
       return {
@@ -927,6 +993,14 @@ export function effectiveSortOrder(state: {
   createdAt: string
 }): number {
   return state.sortOrder ?? Date.parse(state.createdAt)
+}
+
+/** The order of a job within its group of the state view, highest first. */
+export function effectiveStateSortOrder(state: {
+  stateSortOrder?: number
+  updatedAt: string
+}): number {
+  return state.stateSortOrder ?? Date.parse(state.updatedAt)
 }
 
 export function sortJobs<T extends { state: JobState }>(jobs: T[]): T[] {
@@ -1021,7 +1095,9 @@ export function pickIcon(
   activity: Activity | null | undefined,
   status: SessionStatus | undefined,
 ): string | null {
-  if (activity && state.tempo !== 'active') return BULLET_OPERATOR
+  if (activity && state.tempo !== 'active' && status === undefined) {
+    return BULLET_OPERATOR
+  }
   if (status === 'busy') return null
   if (isLoopJob(state)) return loopGlyph()
   return idleGlyph()
@@ -1287,7 +1363,7 @@ function PeekPanel({
   job: Job
   status: SessionStatus | undefined
   isPending: boolean
-  deleteArmed: boolean
+  deleteArmed: { justKilled: boolean } | undefined
   onBack: () => void
   onAttach: () => void
   onReply: (message: string) => Promise<string | null>
@@ -1372,9 +1448,7 @@ function PeekPanel({
     else replyDrafts.delete(job.id)
   }, [query, mode, job.id, replyDrafts])
 
-  const shownRows = childRows.slice(0, PEEK_CHILD_LIMIT)
-  const moreCount = childRows.length - shownRows.length
-  const hrefs = shownRows.map(child => child.row.href)
+  const hrefs = childRows.map(child => child.row.href)
   // An output value that is a child link (maybe with a few characters around)
   const repeatsLink = (value: string) =>
     hrefs.some(href => {
@@ -1390,6 +1464,18 @@ function PeekPanel({
     : Object.entries(job.state.output ?? {}).filter(
         ([, value]) => !repeatsLink(value),
       )
+  // The link rows get what is left of the terminal after the other lines
+  const { rows } = useTerminalSize()
+  const replyNewlines = query ? countCharInString(query, '\n') : 0
+  const usedRows =
+    outputs.length +
+    (job.state.needs ? 1 : 0) +
+    replyNewlines +
+    (error ? 1 : 0) +
+    1
+  const childLimit = Math.max(PEEK_CHILD_LIMIT, rows - 8 - usedRows)
+  const shownRows = childRows.slice(0, childLimit)
+  const moreCount = childRows.length - shownRows.length
   const keyWidth = Math.max(
     0,
     ...outputs.map(([key]) => stringWidth(key)),
@@ -1446,7 +1532,9 @@ function PeekPanel({
               <Box key={child.row.href}>
                 <Box width={2} flexShrink={0}>
                   {child.color && (
-                    <Text color={child.color}>{BLACK_CIRCLE}</Text>
+                    <Text color={child.color}>
+                      {isFrameChild(child) ? FRAME_ICON : BLACK_CIRCLE}
+                    </Text>
                   )}
                 </Box>
                 <Box flexGrow={1} width={0}>
@@ -1529,7 +1617,7 @@ function PeekPanel({
           />
         </Box>
         {error && (
-          <Text color="error" dimColor>
+          <Text color="error" dimColor wrap="truncate">
             {error}
           </Text>
         )}
@@ -1628,7 +1716,7 @@ function JobRow({
   loopNextFireMs: number | null | undefined
   childRows: ChildRow[]
   renaming: { draft: string; cursor: number } | undefined
-  deleteArmed: boolean
+  deleteArmed: { justKilled: boolean } | undefined
   attaching: boolean
 }): React.ReactNode {
   const band = deriveBand(job.state)
@@ -1638,14 +1726,15 @@ function JobRow({
     job.activity,
     status,
   )
-  const color = deleteArmed
-    ? 'error'
-    : status === 'busy'
-      ? toneColor
-      : rollupJobColor(toneColor, childRows)
-  const dim = !deleteArmed && color === toneColor && toneDim
+  const color =
+    status === 'busy' ? toneColor : rollupJobColor(toneColor, childRows)
+  const dim = color === toneColor && toneDim
   // A spinner while the job is being opened
-  const symbol = attaching ? undefined : pickIcon(job.state, outcome, status)
+  const symbol = attaching
+    ? undefined
+    : deleteArmed?.justKilled
+      ? BULLET_OPERATOR
+      : pickIcon(job.state, outcome, status)
   const age = jobAgeLabel(job, loopNextFireMs)
   const result = job.state.output?.result
   const href = result ? toLink(result) : null
@@ -1663,9 +1752,16 @@ function JobRow({
           (band === 'active' && plainSummary(lastLine ?? ''))
   const label = jobLabel(job.state, isOrigin)
   const reveal = useNameReveal(label, !!job.state.name)
-  const coloredChildren = childRows.filter(child => child.color !== undefined)
+  const coloredChildren = childRows.filter(
+    child => child.color !== undefined && !isFrameChild(child),
+  )
   const childColor = rollupChildColor(childRows)
   const firstChild = coloredChildren[0]
+  // With only frame links, the last of them is the link
+  const childFrames = childRows.filter(isFrameChild)
+  const frameLink = !childRows.some(child => !isFrameChild(child))
+    ? childFrames.at(-1)
+    : undefined
 
   return (
     <Box>
@@ -1696,7 +1792,9 @@ function JobRow({
       <Box flexGrow={1} width={0} paddingLeft={2}>
         {deleteArmed ? (
           <Text color="error" wrap="truncate">
-            delete?
+            {deleteArmed.justKilled
+              ? 'stopped. ctrl+x again to delete.'
+              : 'ctrl+x again to delete'}
           </Text>
         ) : (
           <Text dimColor wrap="truncate">
@@ -1708,7 +1806,7 @@ function JobRow({
         )}
       </Box>
       <Box flexShrink={0} paddingLeft={1} justifyContent="flex-end">
-        {childColor !== undefined && firstChild && (
+        {childColor !== undefined && firstChild ? (
           <Link url={firstChild.row.href}>
             <Text color={childColor}>{BLACK_CIRCLE}</Text>
             {coloredChildren.length > 1 && (
@@ -1716,7 +1814,15 @@ function JobRow({
             )}
             <Text> </Text>
           </Link>
-        )}
+        ) : frameLink ? (
+          <Link url={frameLink.row.href}>
+            <Text color="claude">{FRAME_ICON}</Text>
+            {childFrames.length > 1 && (
+              <Text dimColor> {childFrames.length}</Text>
+            )}
+            <Text> </Text>
+          </Link>
+        ) : null}
         <Box width={cols.age} justifyContent="flex-end">
           <Text dimColor>{age}</Text>
         </Box>
@@ -1768,15 +1874,26 @@ export function FleetView({
       }
     })
   }, [])
-  useEffect(holdDaemonLease, [])
   const prStatusesRef = useRef(prStatuses)
   prStatusesRef.current = prStatuses
+  // When the last batch of PR statuses was requested
+  const lastPrFetchRef = useRef(0)
   const [loopKicks, setLoopKicks] = useState(() => new Map(lastLoopKicks))
   const loopKicksRef = useRef(loopKicks)
   loopKicksRef.current = loopKicks
   const cwd = getCwd(),
     cwdGroup = repoGroup({ cwd }),
-    [agentsByDir, setAgentsByDir] = useState(() => new Map(agentCache)),
+    [canonicalCwd, setCanonicalCwd] = useState(cwd)
+  useEffect(() => {
+    let cancelled = false
+    void canonicalizePath(cwd).then(found => {
+      if (!cancelled && found !== cwd) setCanonicalCwd(found)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [cwd])
+  const [agentsByDir, setAgentsByDir] = useState(() => new Map(agentCache)),
     [focusedDir, setFocusedDir] = useState(cwd),
     [repos, setRepos] = useState(() => repoCache.get(cwd) ?? {})
   useEffect(() => {
@@ -1853,8 +1970,14 @@ export function FleetView({
   const followIdRef = useRef<string | null>(null),
     followGroupRef = useRef<string | null>(null),
     focusedJobRef = useRef<Job | undefined>(undefined),
-    isTerminalFocused = useTerminalFocus(),
-    isUpdateReady = useAppState(s => s.autoUpdaterResult?.status === 'success'),
+    isTerminalFocused = useTerminalFocus()
+  useEffect(() => {
+    // Fetch PR statuses again on the next refresh
+    if (isTerminalFocused) lastPrFetchRef.current = 0
+  }, [isTerminalFocused])
+  const isUpdateReady = useAppState(
+      s => s.autoUpdaterResult?.status === 'success',
+    ),
     { columns } = useTerminalSize(),
     rowPadding = columns >= 120 ? 1 : 0,
     scrollRef = useRef<ScrollBoxHandle>(null),
@@ -1884,8 +2007,29 @@ export function FleetView({
       },
     }),
     pastedContentsRef = useRef<Record<number, PastedContent>>({}),
-    nextPasteIdRef = useRef(1),
-    {
+    nextPasteIdRef = useRef(1)
+  // Keep the prompt as a draft for the next run
+  useEffect(() => {
+    const timer = setTimeout(
+      (latest, dir) => {
+        const text = latest.current
+        void (text ? saveDraft(dir, text) : deleteDraft(dir))
+      },
+      300,
+      queryRef,
+      canonicalCwd,
+    )
+    return () => clearTimeout(timer)
+  }, [query, canonicalCwd, queryRef])
+  useEffect(
+    () =>
+      onExit(() => {
+        const text = queryRef.current
+        if (text) saveDraftSync(canonicalCwd, text)
+      }),
+    [canonicalCwd, queryRef],
+  )
+  const {
       query: renameDraft,
       queryRef: renameDraftRef,
       setQuery: setRenameDraft,
@@ -1948,12 +2092,13 @@ export function FleetView({
               )
             : prev,
         )
-        void renameJobForSession(sessionId, name)
+        void renameJobForSession(sessionId, name, 'user')
       },
       onCancel: cancelRename,
     }),
     cwdAgents = agentsByDir.get(cwd) ?? NO_AGENTS,
-    targetDir = extractRepoCwd(query, mentionRepos, cwdAgents) ?? focusedDir,
+    mentionedDir = extractRepoCwd(query, mentionRepos, cwdAgents),
+    targetDir = mentionedDir ?? focusedDir,
     targetAgents = agentsByDir.get(targetDir) ?? NO_AGENTS,
     agents = useMemo(
       () => mergeAgents(targetAgents, cwdAgents),
@@ -1972,6 +2117,15 @@ export function FleetView({
           ? null
           : parseDispatch(query, agents, mentionRepos, routines),
       [prJobId, query, agents, mentionRepos, routines],
+    ),
+    canDispatch = !!(parsed?.intent || parsed?.routine),
+    // The prompt names what to run, or where: the group it goes to is marked
+    isDispatchMode = !!(
+      parsed &&
+      (parsed.intent ||
+        parsed.routine ||
+        parsed.matched ||
+        parsed.cwd !== undefined)
     ),
     parsedRef = useRef(parsed)
   parsedRef.current = parsed
@@ -2087,17 +2241,18 @@ export function FleetView({
         heldIdsRef.current.delete(id)
       }
     },
-    [deleteArmedId, setDeleteArmedId] = useState<string | null>(null),
-    deleteArmedRef = useRef<string | null>(null),
-    armDelete = (id: string | null) => {
-      deleteArmedRef.current = id
-      setDeleteArmedId(id)
+    [deleteArmed, setDeleteArmed] = useState<DeleteArmed | null>(null),
+    deleteArmedRef = useRef<DeleteArmed | null>(null),
+    armDelete = (id: string | null, justKilled = false) => {
+      const armed = id === null ? null : { id, justKilled }
+      deleteArmedRef.current = armed
+      setDeleteArmed(armed)
     }
   useEffect(() => {
-    if (!deleteArmedId) return
+    if (!deleteArmed) return
     const timer = setTimeout(arm => arm(null), 2000, armDelete)
     return () => clearTimeout(timer)
-  }, [deleteArmedId])
+  }, [deleteArmed])
   const refreshSeqRef = useRef(0),
     appliedSeqRef = useRef(0),
     refresh = useCallback(async () => {
@@ -2199,14 +2354,25 @@ export function FleetView({
       }
       const urls = uniq(
           next.flatMap(
-            job => job.state.children?.map(child => child.href) ?? [],
+            job =>
+              job.state.children
+                ?.filter(child => child.kind !== 'frame')
+                .map(child => child.href) ?? [],
           ),
         ),
         openUrls = urls.filter(url => {
           const state = prStatusesRef.current.get(url)?.state
           return state !== 'MERGED' && state !== 'CLOSED'
-        })
-      if (openUrls.length > 0) {
+        }),
+        now = Date.now(),
+        isFetchDue =
+          now - lastPrFetchRef.current >=
+          getPrStatusPollIntervalMs(
+            getTerminalFocused(),
+            now - getLastInteractionTime(),
+          )
+      if (openUrls.length > 0 && isFetchDue) {
+        lastPrFetchRef.current = now
         const batch = getFeatureValue_CACHED_MAY_BE_STALE(
           'tengu_fleetview_pr_batch',
           true,
@@ -2355,7 +2521,11 @@ export function FleetView({
       const nextAt = loopKicks.get(job.state.sessionId)?.nextAt
       return nextAt != null && nextAt > now && nextAt - now < 60000
     })
-  useInterval(() => setTick(tick => tick + 1), isLoopFireSoon ? 1000 : null)
+  // Every second for a loop about to fire, else slowly to keep the ages current
+  useInterval(
+    () => setTick(tick => tick + 1),
+    isLoopFireSoon ? 1000 : jobs?.length ? 30000 : null,
+  )
   useEffect(() => {
     void refresh()
   }, [refresh])
@@ -2487,6 +2657,7 @@ export function FleetView({
           ![
             job.state.name,
             job.state.intent,
+            job.state.detail,
             ...Object.values(job.state.output ?? {}),
           ]
             .join(' ')
@@ -2531,7 +2702,8 @@ export function FleetView({
           STATE_VIEW_ORDER.indexOf(groupA) - STATE_VIEW_ORDER.indexOf(groupB)
         return order !== 0
           ? order
-          : Date.parse(b.state.updatedAt) - Date.parse(a.state.updatedAt)
+          : effectiveStateSortOrder(b.state) -
+              effectiveStateSortOrder(a.state)
       }
       if (groupA === cwdGroup && groupB !== cwdGroup) return -1
       if (groupB === cwdGroup && groupA !== cwdGroup) return 1
@@ -2544,7 +2716,9 @@ export function FleetView({
       origin = spawnOrigin(job.state)
     if (i === 0 || group !== groupOf.get(sortedJobs[i - 1]!.id)) {
       const headerOrigin =
-        isStateView || group === 'pinned' || group === cwdGroup ? cwd : origin
+        isStateView || group === 'pinned' || group === cwdGroup
+          ? canonicalCwd
+          : origin
       rows.push({ kind: 'header', origin: headerOrigin, group })
     }
     rows.push({ kind: 'job', job, origin, group })
@@ -2574,8 +2748,17 @@ export function FleetView({
   const focusedRow = rows[focusIndex],
     focusedJob = focusedRow?.kind === 'job' ? focusedRow.job : undefined
   focusedJobRef.current = focusedJob
-  const focusKey = focusedJob?.id ?? focusedRow?.group
-  useEffect(() => armDelete(null), [focusKey])
+  const focusKey = followIdRef.current ?? focusedJob?.id ?? focusedRow?.group
+  useEffect(() => {
+    // Keep the confirmation while it is for the followed job
+    if (
+      deleteArmedRef.current !== null &&
+      deleteArmedRef.current.id === followIdRef.current
+    ) {
+      return
+    }
+    armDelete(null)
+  }, [focusKey])
   const focusedChildRows = useMemo(
       () =>
         focusedJob?.state.children
@@ -2583,7 +2766,7 @@ export function FleetView({
           : [],
       [focusedJob, prStatuses],
     ),
-    focusedOrigin = focusedRow?.origin ?? cwd,
+    focusedOrigin = focusedRow?.origin ?? canonicalCwd,
     focusedGroup = focusedRow?.group ?? cwdGroup
   useEffect(() => {
     setFocusedDir(prev => (prev === focusedOrigin ? prev : focusedOrigin))
@@ -2594,9 +2777,7 @@ export function FleetView({
         row => row.kind === 'header' && row.group === followGroupRef.current,
       )
       if (index >= 0 && index !== focusIndex) setFocusIndex(index)
-      if (index < 0 || rows[index + 1]?.group !== followGroupRef.current) {
-        followGroupRef.current = null
-      }
+      if (index < 0) followGroupRef.current = null
       return
     }
     if (!followIdRef.current) return
@@ -2685,6 +2866,98 @@ export function FleetView({
   useEffect(() => {
     setFocusIndex(index => clamp(index, 0, Math.max(0, rows.length - 1)))
   }, [rows.length])
+  // The job focused when dispatch mode began, to go back to after it. The
+  // selection itself moves to the target header only for an `@repo` mention or
+  // from another header
+  const dispatchJobIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (prJobId) {
+      dispatchJobIdRef.current = null
+      return
+    }
+    if (!isDispatchMode) {
+      const saved = dispatchJobIdRef.current
+      dispatchJobIdRef.current = null
+      if (saved) {
+        followGroupRef.current = null
+        followIdRef.current = saved
+        const index = rowsRef.current.findIndex(
+          row => row.kind === 'job' && row.job.id === saved,
+        )
+        if (index >= 0) setFocusIndex(index)
+      }
+      return
+    }
+    const row = rowsRef.current[focusIndex]
+    if (row?.kind === 'job' && dispatchJobIdRef.current === null) {
+      dispatchJobIdRef.current = row.job.id
+    }
+    const headerIndex = (matches: (header: Row) => boolean) =>
+      rowsRef.current.findIndex(
+        other => other.kind === 'header' && matches(other),
+      )
+    let index = -1,
+      group: string | null = null
+    if (isStateView) group = 'working'
+    else if (mentionedDir) {
+      index = headerIndex(
+        header => header.origin === mentionedDir && header.group !== 'pinned',
+      )
+      if (index >= 0) group = rowsRef.current[index]!.group
+    } else if (row?.kind === 'job') {
+      if (row.group === 'pinned') {
+        group =
+          rowsRef.current.find(
+            other =>
+              other.kind === 'header' &&
+              other.origin === row.origin &&
+              other.group !== 'pinned',
+          )?.group ?? null
+      } else group = row.group
+    } else if (row?.kind === 'header') {
+      if (row.group !== 'pinned') {
+        group = row.group
+        index = focusIndex
+      }
+    }
+    if (index < 0) return
+    followIdRef.current = null
+    followGroupRef.current = group
+    if (index !== focusIndex) setFocusIndex(index)
+  }, [isDispatchMode, isStateView, mentionedDir])
+  // The group header to mark in dispatch mode
+  const markedGroup = (() => {
+    if (!isDispatchMode || prJobId) return null
+    if (isStateView) return 'working'
+    if (mentionedDir) {
+      return (
+        rows.find(
+          row =>
+            row.kind === 'header' &&
+            row.origin === mentionedDir &&
+            row.group !== 'pinned',
+        )?.group ?? null
+      )
+    }
+    const current = rows[focusIndex]
+    if (current?.kind === 'job') {
+      if (current.group === 'pinned') {
+        return (
+          rows.find(
+            row =>
+              row.kind === 'header' &&
+              row.origin === current.origin &&
+              row.group !== 'pinned',
+          )?.group ?? null
+        )
+      }
+      return current.group
+    }
+    if (current?.kind === 'header') {
+      return current.group === 'pinned' ? null : current.group
+    }
+    return null
+  })()
   const shouldClosePeek =
     isPeeking &&
     (sortedJobs.length === 0 ||
@@ -2727,14 +3000,32 @@ export function FleetView({
       isGroupAction = false,
     ) => {
       if (!job) return
-      if (job.state.backend === 'peer') return
+      if (job.state.backend === 'peer') {
+        setError(
+          "Can't stop or delete — this session is running in another terminal",
+        )
+        return
+      }
       const band = deriveBand(job.state),
         action = actions.find(a => a.key === key && a.bands.includes(band))
       if (!action) return
-      if (key === 'x' && !isGroupAction && deleteArmedRef.current !== job.id) {
-        armDelete(job.id)
-        if (action.label === 'stop') {
-          void Promise.resolve(action.run(job)).catch(logError)
+      const report = (label: string, err: unknown) => {
+        logError(err)
+        setError(`Couldn't ${label} — ${errorMessage(err)}`)
+      }
+      if (
+        key === 'x' &&
+        !isGroupAction &&
+        deleteArmedRef.current?.id !== job.id
+      ) {
+        // The first press stops the worker, finished job or not
+        const stop = actions.find(a => a.label === 'stop')
+        armDelete(job.id, stop !== undefined)
+        if (stop) {
+          void Promise.resolve(stop.run(job)).catch(err => {
+            armDelete(null)
+            report(stop.label, err)
+          })
         }
         return
       }
@@ -2743,12 +3034,19 @@ export function FleetView({
         key === 'x'
           ? (actions.find(a => a.label === 'delete') ?? action)
           : action
-      void Promise.resolve(chosen.run(job)).catch(logError)
+      void Promise.resolve(chosen.run(job)).catch(err =>
+        report(chosen.label, err),
+      )
     },
     openJob = (job: Job | undefined) => {
       if (!job || attachingId !== null) return
       if (dispatchingJobs.some(pending => pending.id === job.id)) return
-      if (job.state.backend === 'peer') return
+      if (job.state.backend === 'peer') {
+        setError(
+          "Can't attach — this session is running in another terminal",
+        )
+        return
+      }
       setAttachingId(job.id)
       setError(null)
       const knownAlive =
@@ -2784,23 +3082,42 @@ export function FleetView({
     moveIndex = (index: number, delta: number) => {
       const length = rows.length
       if (length === 0) return 0
+      // In dispatch mode the target is fixed by the view or the mention
+      if (isDispatchMode && (isStateView || mentionedDir)) return index
+      // Dispatch mode moves between unpinned headers; with the peek panel
+      // open, group headers are skipped
+      const skip = isDispatchMode
+        ? (row: Row | undefined) =>
+            row?.kind === 'job' ||
+            (row?.kind === 'header' && row.group === 'pinned')
+        : isPeeking
+          ? (row: Row | undefined) => row?.kind === 'header'
+          : null
       let next = (index + delta + length) % length
-      // With the peek panel open, skip group headers
-      if (isPeeking) {
-        while (next !== index && rows[next]?.kind === 'header') {
+      if (skip) {
+        while (next !== index && skip(rows[next])) {
           next = (next + delta + length) % length
         }
       }
       return next
     },
     pendingOrderRef = useRef(new Map<string, number>()),
+    pendingStateOrderRef = useRef(new Map<string, number>()),
     orderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null),
     flushOrder = useCallback(() => {
-      const entries = Array.from(pendingOrderRef.current)
+      const entries = Array.from(pendingOrderRef.current),
+        stateEntries = Array.from(pendingStateOrderRef.current)
       pendingOrderRef.current.clear()
-      return Promise.all(
-        entries.map(([id, order]) => writeJobOrder(getJobDir(id), order)),
-      ).catch(logError)
+      pendingStateOrderRef.current.clear()
+      return Promise.all([
+        ...entries.map(([id, order]) => writeJobOrder(getJobDir(id), order)),
+        ...stateEntries.map(([id, order]) =>
+          writeJobStateOrder(getJobDir(id), order),
+        ),
+      ]).catch(err => {
+        logError(err)
+        setError(`Couldn't save order — ${errorMessage(err)}`)
+      })
     }, [])
   useEffect(
     () => () => {
@@ -2819,7 +3136,6 @@ export function FleetView({
       ) {
         return
       }
-      if (isStateView && current.group !== 'pinned') return
       const first = current.job,
         second = target.job
       if (
@@ -2832,8 +3148,11 @@ export function FleetView({
       if (first.state.backend === 'peer' || second.state.backend === 'peer') {
         return
       }
-      const firstOrder = effectiveSortOrder(first.state),
-        secondOrder = effectiveSortOrder(second.state),
+      // State groups keep an order of their own
+      const byStateOrder = isStateView && current.group !== 'pinned',
+        orderOf = byStateOrder ? effectiveStateSortOrder : effectiveSortOrder,
+        firstOrder = orderOf(first.state),
+        secondOrder = orderOf(second.state),
         orders = new Map<string, number>()
       if (firstOrder === secondOrder) {
         // Equal orders: number the whole group, then swap
@@ -2857,6 +3176,7 @@ export function FleetView({
       }
       followIdRef.current = first.id
       appliedSeqRef.current = ++refreshSeqRef.current
+      const orderKey = byStateOrder ? 'stateSortOrder' : 'sortOrder'
       setJobs(prev =>
         prev
           ? sortJobs(
@@ -2864,12 +3184,13 @@ export function FleetView({
                 const order = orders.get(job.id)
                 return order === undefined
                   ? job
-                  : { ...job, state: { ...job.state, sortOrder: order } }
+                  : { ...job, state: { ...job.state, [orderKey]: order } }
               }),
             )
           : prev,
       )
-      for (const [id, order] of orders) pendingOrderRef.current.set(id, order)
+      const pendingRef = byStateOrder ? pendingStateOrderRef : pendingOrderRef
+      for (const [id, order] of orders) pendingRef.current.set(id, order)
       if (orderTimerRef.current) clearTimeout(orderTimerRef.current)
       orderTimerRef.current = setTimeout(
         (timer, flush, reload, seq, applied) => {
@@ -3023,7 +3344,13 @@ export function FleetView({
                 : job,
             ) ?? prev,
         )
-        void setJobPinned(id, pinned).catch(logError)
+        void setJobPinned(id, pinned).catch(err => {
+          logError(err)
+          setError(
+            `Couldn't ${pinned ? 'pin' : 'unpin'} — ${errorMessage(err)}`,
+          )
+          void refresh()
+        })
         return
       }
       if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
@@ -3036,13 +3363,20 @@ export function FleetView({
           handleKeyDown(e)
           return
         }
-        followGroupRef.current = null
         setHoverIndex(null)
         setFocusIndex(index => {
           const next = moveIndex(index, -1),
             row = rows[next]
-          followIdRef.current =
-            isPeeking && row?.kind === 'job' ? row.job.id : null
+          if (row?.kind === 'job') {
+            followIdRef.current = row.job.id
+            followGroupRef.current = null
+          } else if (row?.kind === 'header') {
+            followIdRef.current = null
+            followGroupRef.current = row.group
+          } else {
+            followIdRef.current = null
+            followGroupRef.current = null
+          }
           return next
         })
         return
@@ -3063,13 +3397,20 @@ export function FleetView({
           handleKeyDown(e)
           return
         }
-        followGroupRef.current = null
         setHoverIndex(null)
         setFocusIndex(index => {
           const next = moveIndex(index, 1),
             row = rows[next]
-          followIdRef.current =
-            isPeeking && row?.kind === 'job' ? row.job.id : null
+          if (row?.kind === 'job') {
+            followIdRef.current = row.job.id
+            followGroupRef.current = null
+          } else if (row?.kind === 'header') {
+            followIdRef.current = null
+            followGroupRef.current = row.group
+          } else {
+            followIdRef.current = null
+            followGroupRef.current = null
+          }
           return next
         })
         return
@@ -3194,8 +3535,13 @@ export function FleetView({
             }
           setDispatchingJobs(prev => [...prev, optimistic])
           const draft = text,
-            pasted = pastedContentsRef.current
+            pasted = pastedContentsRef.current,
+            savedJobId = dispatchJobIdRef.current,
+            savedGroup = followGroupRef.current
+          dispatchJobIdRef.current = null
+          followGroupRef.current = null
           setQuery('')
+          void deleteDraft(canonicalCwd)
           pastedContentsRef.current = {}
           const fail = (message: string) => {
             setDispatchingJobs(prev => {
@@ -3204,6 +3550,8 @@ export function FleetView({
                 // Put the prompt back
                 skipQueryResetRef.current = true
                 pastedContentsRef.current = pasted
+                dispatchJobIdRef.current = savedJobId
+                followGroupRef.current = savedGroup
                 setQuery(draft)
                 setShowShortcuts(false)
               }
@@ -3294,10 +3642,14 @@ export function FleetView({
       if (e.ctrl && e.key === 'x') {
         consume()
         if (suggestions.length > 0) return
-        if (focusedRow?.kind === 'header' && focusedGroupJobs.length > 0) {
+        if (
+          !isDispatchMode &&
+          focusedRow?.kind === 'header' &&
+          focusedGroupJobs.length > 0
+        ) {
           followGroupRef.current = focusedRow.group
           followIdRef.current = null
-          if (deleteArmedRef.current !== focusedRow.group) {
+          if (deleteArmedRef.current?.id !== focusedRow.group) {
             armDelete(focusedRow.group)
             return
           }
@@ -3389,7 +3741,6 @@ export function FleetView({
         </Text>
       </Box>
     ),
-    canDispatch = !!(parsed?.intent || parsed?.routine),
     waitingForPrompt =
       !canDispatch && (parsed?.matched || parsed?.cwd !== undefined),
     mentionNames = new Set([
@@ -3407,7 +3758,14 @@ export function FleetView({
     isFocusedPending =
       !!focusedJob &&
       dispatchingJobs.some(pending => pending.id === focusedJob.id),
-    runningCount = count(jobs ?? [], job => !needsRespawn(job.state)),
+    runningCount = count(jobs ?? [], job => {
+      const bucket = stateBucket(
+        job,
+        prStatusesRef.current,
+        statusOf(job.state.sessionId),
+      )
+      return bucket === 'blocked' || bucket === 'working'
+    }),
     enterAction = canDispatch
       ? 'dispatch'
       : focusedJob && needsRespawn(focusedJob.state)
@@ -3471,22 +3829,36 @@ export function FleetView({
         </Box>
         {rows.map((row, i) => {
           const isFocused = i === focusIndex,
+            // In dispatch mode the target header is marked, not the selection
+            isMarked =
+              row.kind === 'header'
+                ? isDispatchMode
+                  ? row.group === markedGroup
+                  : isFocused
+                : !isDispatchMode && isFocused,
             background =
-              isFocused && i !== hoverIndex
+              !isDispatchMode && isFocused && i !== hoverIndex
                 ? 'userMessageBackground'
                 : undefined,
             onHover = () => {
               if (i === focusIndex || (isPeeking && row.kind === 'header')) {
                 return
               }
-              followIdRef.current =
-                isPeeking && row.kind === 'job' ? row.job.id : null
-              followGroupRef.current = null
+              if (row.kind === 'job') {
+                followIdRef.current = row.job.id
+                followGroupRef.current = null
+              } else {
+                followIdRef.current = null
+                followGroupRef.current = row.group
+              }
               setHoverIndex(i)
               setFocusIndex(i)
             }
           if (row.kind === 'header') {
-            const isCurrent = hasManyGroups && row.group === focusedGroup,
+            const isCurrent =
+                !isDispatchMode &&
+                hasManyGroups &&
+                row.group === focusedGroup,
               jobCount = groupCounts.get(row.group) ?? 0,
               isCollapsed = collapsedGroups.has(row.group)
             return (
@@ -3503,7 +3875,7 @@ export function FleetView({
                   toggleGroup(row.group)
                 }}
               >
-                <Text bold={isCurrent || isFocused} dimColor={!isFocused}>
+                <Text bold={isCurrent || isMarked} dimColor={!isMarked}>
                   {row.group === 'pinned'
                     ? 'Pinned'
                     : isStateView
@@ -3562,7 +3934,10 @@ export function FleetView({
                     : undefined
                 }
                 deleteArmed={
-                  deleteArmedId === job.id || deleteArmedId === row.group
+                  deleteArmed &&
+                  (deleteArmed.id === job.id || deleteArmed.id === row.group)
+                    ? { justKilled: deleteArmed.justKilled }
+                    : undefined
                 }
                 attaching={attachingId === job.id}
               />
@@ -3604,7 +3979,11 @@ export function FleetView({
             !!focusedJob &&
             (!isStateView || (focusedJob.state.pinned ?? false))
           }
-          canRename={!!focusedJob}
+          canRename={
+            !!focusedJob &&
+            !isFocusedPending &&
+            !(focusedJob.state.backend === 'peer' && !focusedJob.state.sock)
+          }
           canPin={!!focusedJob && !isFocusedPending}
         />
       ) : showDetails && !isPeeking ? (
@@ -3632,7 +4011,7 @@ export function FleetView({
                 />
               </Byline>
             </Text>
-          ) : deleteArmedId ? (
+          ) : deleteArmed ? (
             <Text dimColor>
               <KeyboardShortcutHint chord="ctrl+x" action="confirm" />
             </Text>
@@ -3673,7 +4052,7 @@ export function FleetView({
                 )}
                 {focusedJob && !isFocusedPending && query === '' ? (
                   <KeyboardShortcutHint chord="ctrl+x" action="delete" />
-                ) : focusedGroupJobs.length > 0 ? (
+                ) : !isDispatchMode && focusedGroupJobs.length > 0 ? (
                   <KeyboardShortcutHint chord="ctrl+x" action="delete all" />
                 ) : null}
                 {query !== '' && (
@@ -3711,7 +4090,11 @@ export function FleetView({
             replyDrafts={replyDraftsRef.current}
             status={statusOf(focusedJob.state.sessionId)}
             isPending={isFocusedPending}
-            deleteArmed={deleteArmedId === focusedJob.id}
+            deleteArmed={
+              deleteArmed?.id === focusedJob.id
+                ? { justKilled: deleteArmed.justKilled }
+                : undefined
+            }
             onBack={() => setIsPeeking(false)}
             onAttach={() => {
               setIsPeeking(false)
@@ -3893,11 +4276,14 @@ export async function mountFleetView(root: Root): Promise<void> {
       'list_open' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
   registerCleanup(discardSpareSession)
+  registerCleanup(holdDaemonLease('claude agents'))
   let currentRoot = root,
     selectedId = process.env.CLAUDE_AGENTS_SELECT
   delete process.env.CLAUDE_AGENTS_SELECT
-  let query: string | undefined,
-    error: string | undefined,
+  // The draft left by the last run in this directory
+  let query = await readDraft(await canonicalizePath(getCwd()))
+  void sweepExpiredDrafts()
+  let error: string | undefined,
     groupMode: GroupMode | undefined,
     appState: AppState | undefined
   for (;;) {
@@ -3971,14 +4357,25 @@ export async function mountFleetView(root: Root): Promise<void> {
       process.stdout.write(
         osc(OSC.SET_TITLE_AND_ICON, jobLabel(action.job.state, true)),
       )
-      const attachedAt = Date.now()
-      let result = await attachToJob(action.job.id)
+      const attachedAt = Date.now(),
+        // A thrown error is shown in the list too
+        attach = (id: string) =>
+          attachToJob(id).catch(
+            (err): Awaited<ReturnType<typeof attachToJob>> => {
+              logError(err)
+              return {
+                kind: 'error',
+                msg: `Couldn't attach — ${errorMessage(err)}`,
+              }
+            },
+          )
+      let result = await attach(action.job.id)
       if (result.kind === 'error' && result.orphaned) {
         const forced = await respawnOrError(action.job.id, {
           force: true,
           knownState: action.job.state,
         })
-        if (forced.ok) result = await attachToJob(action.job.id)
+        if (forced.ok) result = await attach(action.job.id)
         else result = { kind: 'error', msg: forced.error }
       }
       if (result.kind === 'error') error = result.msg
