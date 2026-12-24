@@ -77,11 +77,28 @@ const INTERNAL_MODEL_REPOS: string[] =
       ]
     : []
 
-// Whether the remote URL, minus a trailing "/" and ".git", ends with one of
-// the INTERNAL_MODEL_REPOS entries.
+// Whether an http(s), ssh or scp-style remote URL, minus its scheme, user@ and
+// trailing "/", is one of the INTERNAL_MODEL_REPOS entries, optionally followed
+// by ".git" or a sub-path. Paths with ".." segments never match.
 function remoteMatchesInternalRepo(remoteUrl: string): boolean {
-  const normalized = remoteUrl.replace(/\/$/, '').replace(/\.git$/, '')
-  return INTERNAL_MODEL_REPOS.some(repo => normalized.endsWith(repo))
+  if (
+    !/^https?:\/\//.test(remoteUrl) &&
+    !/^ssh:\/\//.test(remoteUrl) &&
+    !/^git@/.test(remoteUrl)
+  ) {
+    return false
+  }
+  const location = remoteUrl
+    .replace(/^https?:\/\//, '')
+    .replace(/^ssh:\/\//, '')
+    .replace(/^[^@/]+@/, '')
+    .replace(/\/$/, '')
+  if (location.split('/').includes('..')) return false
+  return INTERNAL_MODEL_REPOS.some(repo => {
+    if (!location.startsWith(repo)) return false
+    const rest = location.slice(repo.length)
+    return rest === '' || rest === '.git' || rest.startsWith('/')
+  })
 }
 
 /**
