@@ -38,7 +38,7 @@ export function parseMemoryType(raw: unknown): MemoryType | undefined {
  * memory-types skill instead of the full `## Types of memory` section.
  */
 export function isLeanMemoryTypesEnabled(): boolean {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_LEAN_PROMPT)) return true
+  if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT)) return true
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ochre_finch', false)
 }
 

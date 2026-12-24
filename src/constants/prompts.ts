@@ -446,10 +446,7 @@ function getSimpleToneAndStyleSection(): string {
 }
 
 export function isSimpleSystemPrompt(): boolean {
-  return (
-    isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE) ||
-    isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT)
-  )
+  return isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)
 }
 
 // The whole static part of the system prompt for lean-prompt models
