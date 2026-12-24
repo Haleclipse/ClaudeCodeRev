@@ -10,6 +10,7 @@ import {
 } from '../services/analytics/growthbook.js'
 import { getSessionSettingsCache } from '../utils/settings/settingsCache.js'
 import { withTimeout } from '../utils/sleep.js'
+import { capitalize } from '../utils/stringUtils.js'
 import { isBackgroundAgentsDisabled } from './fleetOptOut.js'
 
 export function isAgentsFleetEnabled(): boolean {
@@ -69,11 +70,25 @@ export function isDaemonServiceInstallEnabled(): boolean {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_amber_anchor', false)
 }
 
+/** A supervisor running as a service stops and uninstalls itself when set. */
+export function isDaemonServiceRecalled(): boolean {
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_copper_lantern', false)
+}
+
 /** `daemonColdStart` when neither the environment nor the settings set it. */
 export function daemonColdStartGbDefault(): 'ask' | 'transient' {
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_quiet_harbor', false)
     ? 'ask'
     : 'transient'
+}
+
+/** What messages call the supervisor. */
+export function bgSupervisorNoun(): 'daemon' | 'background service' {
+  return isDaemonServiceInstallEnabled() ? 'daemon' : 'background service'
+}
+
+export function bgSupervisorNounCap(): string {
+  return capitalize(bgSupervisorNoun())
 }
 
 /** Suffix pointing at the daemon subcommand, for service error messages. */
