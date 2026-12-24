@@ -17,6 +17,7 @@ import { ripgrepCommand } from '../ripgrep.js'
 import { execaSafe } from '../safeExeca.js'
 import { subprocessEnv } from '../subprocessEnv.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
+import { getUserBinDir } from '../xdg.js'
 import { quote } from './shellQuote.js'
 
 const LITERAL_BACKSLASH = '\\'
@@ -27,9 +28,9 @@ export const CLAUDE_CODE_EXECPATH_ENV = 'CLAUDE_CODE_EXECPATH'
  * Creates a shell function that invokes the claude binary with a specific
  * argv[0]. This uses the bun-internal ARGV0 dispatch trick: the bun binary
  * checks its argv[0] and runs the embedded tool (rg, bfs, ugrep) that matches.
- * The binary is resolved at runtime from $CLAUDE_CODE_EXECPATH, then
- * `command -v claude`; when neither is executable the function falls back to
- * the system command of the same name.
+ * The binary is resolved at runtime from $CLAUDE_CODE_EXECPATH, then `claude`
+ * in the user bin directory; when neither is executable the function falls back
+ * to the system command of the same name.
  *
  * @param prependArgs - Arguments to inject before the user's args (e.g.,
  *   default flags). Injected literally; each element must be a valid shell
@@ -42,10 +43,15 @@ function createArgv0ShellFunction(
 ): string {
   const argSuffix =
     prependArgs.length > 0 ? `${prependArgs.join(' ')} "$@"` : '"$@"'
+  const isWindows = getPlatform() === 'windows'
+  const userBinary = join(getUserBinDir(), isWindows ? 'claude.exe' : 'claude')
+  const fallbackBinary = isWindows
+    ? windowsPathToPosixPath(userBinary)
+    : userBinary
   return [
     `function ${funcName} {`,
     `  local _cc_bin="\${${CLAUDE_CODE_EXECPATH_ENV}:-}"`,
-    '  [[ -x $_cc_bin ]] || _cc_bin=$(command -v claude 2>/dev/null)',
+    `  [[ -x $_cc_bin ]] || _cc_bin=${quote([fallbackBinary])}`,
     `  if [[ ! -x $_cc_bin ]]; then command ${funcName} "$@"; return; fi`,
     '  if [[ -n $ZSH_VERSION ]]; then',
     `    ARGV0=${argv0} "$_cc_bin" ${argSuffix}`,
