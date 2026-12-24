@@ -1,10 +1,11 @@
 // The `claude agents` view: background jobs by directory or state, with a
 // prompt that dispatches new ones and a peek panel that replies to them.
+import chalk from 'chalk'
 import { randomUUID } from 'crypto'
 import figures from 'figures'
 import { createReadStream } from 'fs'
 import { stat } from 'fs/promises'
-import { isAbsolute, join } from 'path'
+import { basename, isAbsolute, join } from 'path'
 import * as React from 'react'
 import {
   useCallback,
@@ -19,7 +20,12 @@ import { createInterface } from 'readline'
 import { onExit } from 'signal-exit'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { useInterval } from 'usehooks-ts'
+import {
+  getLastInteractionTime,
+  resetInteractionBaseline,
+} from '../bootstrap/state.js'
 import { EXIT_COMMAND_ALIASES } from '../commands/exit/index.js'
+import { resolveLauncher } from '../commands/update/update.js'
 import { getSkillToolCommands } from '../commands.js'
 import { AutoUpdaterWrapper } from '../components/AutoUpdaterWrapper.js'
 import { Byline } from '../components/design-system/Byline.js'
@@ -121,6 +127,7 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { AppStateProvider } from '../state/AppState.js'
+import { useAppState } from '../state/appStoreContext.js'
 import type { AppState } from '../state/AppStateStore.js'
 import type { Theme } from '../utils/theme.js'
 import { count, uniq } from '../utils/array.js'
@@ -165,6 +172,7 @@ import {
 import { shortenHomePath } from '../utils/path.js'
 import { expandTilde } from '../utils/permissions/pathValidation.js'
 import { editPromptInEditor } from '../utils/promptEditor.js'
+import { relaunchSession } from '../utils/relaunch.js'
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { getProjectDir } from '../utils/sessionStoragePortable.js'
 import { jsonParse } from '../utils/slowOperations.js'
@@ -232,11 +240,22 @@ type FleetAction =
       statuses: Map<string, SessionStatus>
       statusesTs: number
       freshDispatch?: boolean
+      /** The respawn already made while the list was up */
+      respawnResult?: Awaited<ReturnType<typeof respawnOrError>>
     }
 
 const AGE_MIN_WIDTH = 3
 const MIN_DISPATCH_LENGTH = 4
 const ROW_PREFIX_WIDTH = 2
+/**
+ * How long without any interaction before the view restarts into a new build,
+ * and how often it checks.
+ */
+export const AUTO_RELAUNCH_UNFOCUSED_MS = 3_600_000
+/** Least time between two automatic restarts. */
+export const AUTO_RELAUNCH_MIN_INTERVAL_MS = 21_600_000
+/** Env var that hands the time of an automatic restart to the new process. */
+export const AUTO_RELAUNCH_ENV_KEY = 'CLAUDE_AGENTS_AUTO_RELAUNCHED_AT'
 
 /** Keys of `map` that are not in `keys` removed; `map` itself if none. */
 export function pruneMap<K, V>(map: Map<K, V>, keys: ReadonlySet<K>): Map<K, V> {
@@ -421,19 +440,21 @@ export function stateBucket(
   status?: SessionStatus,
 ): StateBucket {
   if (status === 'busy') return 'working'
+  if (job.activity === 'failure') return 'blocked'
+  if (job.activity === 'stopped') return 'done'
+  if (status === 'waiting') return 'blocked'
+  // An open pull request awaits review when it fails, or warns without approval
   const awaitsReview = job.state.children?.some(child => {
     const details = prStatuses?.get(child.href)
-    return details?.state === 'OPEN' && getPrStatusTone(details) !== 'success'
+    if (details?.state !== 'OPEN') return false
+    const tone = getPrStatusTone(details)
+    return (
+      tone === 'error' || (tone === 'warning' && details.review !== 'APPROVED')
+    )
   })
   if (awaitsReview) return 'review'
-  if (
-    job.state.tempo === 'blocked' ||
-    job.activity === 'failure' ||
-    status === 'waiting'
-  ) {
-    return 'blocked'
-  }
-  if (job.activity === 'success' || job.activity === 'stopped') return 'done'
+  if (job.activity === 'success') return 'done'
+  if (job.state.tempo === 'blocked') return 'blocked'
   return 'working'
 }
 
@@ -568,32 +589,27 @@ function logAgentAction(
 }
 
 type RowAction = {
-  key: 'enter' | 'x'
-  label: 'attach' | 'stop' | 'delete'
+  key: 'x'
+  label: 'stop' | 'delete'
   bands: Band[]
   run: (job: Job) => void | Promise<void>
 }
 
 /**
- * The row actions: attach, stop (marked stopped at once) and delete.
- * `updateJobs` returns an undo for the removal of `removedId`.
+ * The row actions: stop (marked stopped at once) and delete. `updateJobs`
+ * returns an undo for the removal of `removedId` and for the hold on `heldId`,
+ * whose shown row refreshes keep until then.
  */
 function rowActions(
-  open: (job: Job) => void,
   refresh: () => void,
   follow: (id: string) => void,
   updateJobs: (
     update: (jobs: Job[]) => Job[],
     removedId?: string,
+    heldId?: string,
   ) => (() => void) | undefined,
 ): RowAction[] {
   return [
-    {
-      key: 'enter',
-      label: 'attach',
-      bands: ['blocked', 'completed', 'active'],
-      run: open,
-    },
     {
       key: 'x',
       label: 'stop',
@@ -601,36 +617,43 @@ function rowActions(
       run: async job => {
         follow(job.id)
         const now = new Date().toISOString()
-        updateJobs(jobs =>
-          jobs.map(other =>
-            other.id === job.id
-              ? {
-                  ...other,
-                  state: {
-                    ...other.state,
-                    state: 'stopped',
-                    detail: 'stopped',
-                    tempo: 'idle' as const,
-                    updatedAt: now,
-                    firstTerminalAt: other.state.firstTerminalAt ?? now,
-                  },
-                  activity: 'stopped' as const,
-                }
-              : other,
-          ),
+        const release = updateJobs(
+          jobs =>
+            jobs.map(other =>
+              other.id === job.id
+                ? {
+                    ...other,
+                    state: {
+                      ...other.state,
+                      state: 'stopped',
+                      detail: 'stopped',
+                      tempo: 'idle' as const,
+                      updatedAt: now,
+                      firstTerminalAt: other.state.firstTerminalAt ?? now,
+                    },
+                    activity: 'stopped' as const,
+                  }
+                : other,
+            ),
+          undefined,
+          job.id,
         )
-        await stopJob(job.id, job.state)
-        const dir = getJobDir(job.id),
-          state = await readJobState(dir)
-        if (state && !isSettledJob(state)) {
-          await writeJobState(dir, {
-            ...state,
-            state: 'stopped',
-            detail: 'stopped',
-            tempo: 'idle',
-            updatedAt: now,
-            firstTerminalAt: state.firstTerminalAt ?? now,
-          })
+        try {
+          await stopJob(job.id, job.state)
+          const dir = getJobDir(job.id),
+            state = await readJobState(dir)
+          if (state && !isSettledJob(state)) {
+            await writeJobState(dir, {
+              ...state,
+              state: 'stopped',
+              detail: 'stopped',
+              tempo: 'idle',
+              updatedAt: now,
+              firstTerminalAt: state.firstTerminalAt ?? now,
+            })
+          }
+        } finally {
+          release?.()
         }
         refresh()
       },
@@ -657,6 +680,15 @@ function rowActions(
       },
     },
   ]
+}
+
+/** `respawnJob`, with a thrown error turned into a failed result. */
+function respawnOrError(...args: Parameters<typeof respawnJob>) {
+  return respawnJob(...args).catch((err: unknown) => ({
+    ok: false as const,
+    error: `Couldn't respawn — ${errorMessage(err)}`,
+    alive: false,
+  }))
 }
 
 // Kept across remounts (after attaching) so the list renders at once
@@ -722,7 +754,7 @@ export function glyphColor(
   }
   if (status === 'busy') return { color: undefined, dim: false }
   if (state.tempo === 'blocked' || status === 'waiting') {
-    return { color: 'error', dim: false }
+    return { color: 'warning', dim: false }
   }
   return { color: undefined, dim: true }
 }
@@ -734,6 +766,7 @@ function outcomeColor(
     case 'success':
       return 'success'
     case 'failure':
+      return 'error'
     case 'stopped':
       return 'inactive'
   }
@@ -988,9 +1021,7 @@ export function pickIcon(
   activity: Activity | null | undefined,
   status: SessionStatus | undefined,
 ): string | null {
-  if (activity && state.tempo !== 'active') {
-    return activity === 'success' ? idleGlyph() : BULLET_OPERATOR
-  }
+  if (activity && state.tempo !== 'active') return BULLET_OPERATOR
   if (status === 'busy') return null
   if (isLoopJob(state)) return loopGlyph()
   return idleGlyph()
@@ -1520,7 +1551,7 @@ function PeekPanel({
             </Byline>
           ) : (
             <Byline>
-              {isBashMode && <Text color="bashBorder">! for bash mode</Text>}
+              {isBashMode && <Text color="bashBorder">! for shell mode</Text>}
               {(query.trim() || (!isBashMode && !isPending)) && (
                 <KeyboardShortcutHint
                   chord="enter"
@@ -1585,6 +1616,7 @@ function JobRow({
   childRows,
   renaming,
   deleteArmed,
+  attaching,
 }: {
   job: Job
   isFocused: boolean
@@ -1597,10 +1629,11 @@ function JobRow({
   childRows: ChildRow[]
   renaming: { draft: string; cursor: number } | undefined
   deleteArmed: boolean
+  attaching: boolean
 }): React.ReactNode {
   const band = deriveBand(job.state)
   const outcome = jobOutcome(job.state.state)
-  const { color: baseColor, dim: baseDim } = glyphColor(
+  const { color: toneColor, dim: toneDim } = glyphColor(
     job.state,
     job.activity,
     status,
@@ -1608,10 +1641,11 @@ function JobRow({
   const color = deleteArmed
     ? 'error'
     : status === 'busy'
-      ? baseColor
-      : rollupJobColor(baseColor, childRows)
-  const dim = !deleteArmed && color === baseColor && baseDim
-  const symbol = pickIcon(job.state, outcome, status)
+      ? toneColor
+      : rollupJobColor(toneColor, childRows)
+  const dim = !deleteArmed && color === toneColor && toneDim
+  // A spinner while the job is being opened
+  const symbol = attaching ? undefined : pickIcon(job.state, outcome, status)
   const age = jobAgeLabel(job, loopNextFireMs)
   const result = job.state.output?.result
   const href = result ? toLink(result) : null
@@ -1621,7 +1655,7 @@ function JobRow({
       ? logTail?.split('\n').filter(Boolean).pop()
       : undefined
   const summary =
-    isOrigin && !job.state.name && !job.state.intent.trim()
+    isOrigin && isFocused
       ? `${figures.arrowRight} to return`
       : outcome === 'success'
         ? plainSummary(resultText || job.state.detail)
@@ -1756,7 +1790,23 @@ export function FleetView({
       cancelled = true
     }
   }, [cwd])
-  const [skillsByDir, setSkillsByDir] = useState(() => new Map(skillCache)),
+  // `@name` also names the directories that jobs came from
+  const originDirs = uniq(
+      [...(jobs ?? []), ...peerJobs].map(job => spawnOrigin(job.state)),
+    )
+      .sort()
+      .join('\0'),
+    mentionRepos = useMemo(() => {
+      const found = { ...repos }
+      for (const dir of originDirs ? originDirs.split('\0') : []) {
+        const name = basename(dir)
+        if (name && !/\s/.test(name) && found[name] === undefined) {
+          found[name] = dir
+        }
+      }
+      return found
+    }, [repos, originDirs]),
+    [skillsByDir, setSkillsByDir] = useState(() => new Map(skillCache)),
     // The setter has no caller
     [routinesByDir, setRoutinesByDir] = useState(() => new Map(routineCache)),
     [focusIndex, setFocusIndex] = useState(0),
@@ -1770,7 +1820,11 @@ export function FleetView({
     [isExitPending, setExitPending] = useState(false),
     handleCtrlC = useDoublePress(setExitPending, exit),
     [renamingId, setRenamingId] = useState<string | null>(null),
-    renameSessionIdRef = useRef<string | null>(null),
+    // The job being opened: the view waits for its respawn
+    [attachingId, setAttachingId] = useState<string | null>(null),
+    attachingIdRef = useRef(attachingId)
+  attachingIdRef.current = attachingId
+  const renameSessionIdRef = useRef<string | null>(null),
     renameSockRef = useRef<string | null>(null),
     cancelRename = () => {
       setRenamingId(null)
@@ -1800,6 +1854,7 @@ export function FleetView({
     followGroupRef = useRef<string | null>(null),
     focusedJobRef = useRef<Job | undefined>(undefined),
     isTerminalFocused = useTerminalFocus(),
+    isUpdateReady = useAppState(s => s.autoUpdaterResult?.status === 'success'),
     { columns } = useTerminalSize(),
     rowPadding = columns >= 120 ? 1 : 0,
     scrollRef = useRef<ScrollBoxHandle>(null),
@@ -1814,7 +1869,7 @@ export function FleetView({
       handlePaste,
     } = useSearchInput({
       initialQuery,
-      isActive: !isPeeking && renamingId === null,
+      isActive: !isPeeking && renamingId === null && attachingId === null,
       multiline: true,
       onExit: () => {},
       onCancel: jobs === null ? handleCtrlC : undefined,
@@ -1898,7 +1953,7 @@ export function FleetView({
       onCancel: cancelRename,
     }),
     cwdAgents = agentsByDir.get(cwd) ?? NO_AGENTS,
-    targetDir = extractRepoCwd(query, repos, cwdAgents) ?? focusedDir,
+    targetDir = extractRepoCwd(query, mentionRepos, cwdAgents) ?? focusedDir,
     targetAgents = agentsByDir.get(targetDir) ?? NO_AGENTS,
     agents = useMemo(
       () => mergeAgents(targetAgents, cwdAgents),
@@ -1912,8 +1967,11 @@ export function FleetView({
       ? (jobs ?? []).find(job => jobMatchesPr(job.state, queryPr))?.id
       : undefined,
     parsed = useMemo(
-      () => (prJobId ? null : parseDispatch(query, agents, repos, routines)),
-      [prJobId, query, agents, repos, routines],
+      () =>
+        prJobId
+          ? null
+          : parseDispatch(query, agents, mentionRepos, routines),
+      [prJobId, query, agents, mentionRepos, routines],
     ),
     parsedRef = useRef(parsed)
   parsedRef.current = parsed
@@ -1921,7 +1979,62 @@ export function FleetView({
   const [dispatchingJobs, setDispatchingJobs] = useState<Job[]>([]),
     [error, setError] = useState<string | null>(initialError ?? null),
     [hint, setHint] = useState<string | null>(null),
-    [showAgentList, setShowAgentList] = useState(false),
+    // Restart into the installed build, back into this view
+    relaunchIntoLatest = useCallback((trigger: 'auto' | 'manual') => {
+      logEvent('tengu_bg_agent_action', {
+        action:
+          `fleetview_update_${trigger}` as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+      void resolveLauncher()
+        .then(launcher => {
+          // Not if the user came back meanwhile
+          if (
+            trigger === 'auto' &&
+            Date.now() - getLastInteractionTime() < AUTO_RELAUNCH_UNFOCUSED_MS
+          ) {
+            return
+          }
+          return relaunchSession({
+            launcher,
+            args: ['agents'],
+            env:
+              trigger === 'auto'
+                ? { [AUTO_RELAUNCH_ENV_KEY]: String(Date.now()) }
+                : undefined,
+            preSpawn: () =>
+              process.stdout.write(
+                chalk.dim(`\nSwitching from ${MACRO.VERSION} to latest…\n\n`),
+              ),
+          })
+        })
+        .catch(err => {
+          logError(err)
+          if (trigger === 'manual') {
+            setError(
+              `Couldn't switch to the latest build — ${errorMessage(err)}`,
+            )
+          }
+        })
+    }, [])
+  // With an update installed and the terminal unfocused, check now and then
+  // whether the user has been away long enough to restart into it
+  useEffect(() => {
+    if (!isUpdateReady || isTerminalFocused) return
+    const lastRelaunch = Number(process.env[AUTO_RELAUNCH_ENV_KEY]) || 0
+    if (Date.now() - lastRelaunch < AUTO_RELAUNCH_MIN_INTERVAL_MS) return
+    const timer = setInterval(
+      relaunch => {
+        if (Date.now() - getLastInteractionTime() < AUTO_RELAUNCH_UNFOCUSED_MS) {
+          return
+        }
+        relaunch('auto')
+      },
+      AUTO_RELAUNCH_UNFOCUSED_MS,
+      relaunchIntoLatest,
+    )
+    return () => clearInterval(timer)
+  }, [isUpdateReady, isTerminalFocused, relaunchIntoLatest])
+  const [showAgentList, setShowAgentList] = useState(false),
     [selectedSuggestion, setSelectedSuggestion] = useState(0)
   useEffect(() => {
     if (query) setShowAgentList(false)
@@ -1937,12 +2050,21 @@ export function FleetView({
           query,
           agents,
           routines,
-          repos,
+          mentionRepos,
           skills,
           parsed,
           showAgentList,
         ),
-      [query, agents, routines, repos, skills, parsed, showAgentList, sortNonce],
+      [
+        query,
+        agents,
+        routines,
+        mentionRepos,
+        skills,
+        parsed,
+        showAgentList,
+        sortNonce,
+      ],
     ),
     {
       firstWord,
@@ -1955,6 +2077,16 @@ export function FleetView({
     } = built,
     skipQueryResetRef = useRef(false),
     removedIdsRef = useRef(new Set<string>()),
+    // Jobs with an operation in progress keep their shown row across refreshes
+    heldIdsRef = useRef(new Set<string>()),
+    holdRow = (id: string) => {
+      appliedSeqRef.current = ++refreshSeqRef.current
+      heldIdsRef.current.add(id)
+      return () => {
+        appliedSeqRef.current = ++refreshSeqRef.current
+        heldIdsRef.current.delete(id)
+      }
+    },
     [deleteArmedId, setDeleteArmedId] = useState<string | null>(null),
     deleteArmedRef = useRef<string | null>(null),
     armDelete = (id: string | null) => {
@@ -1980,7 +2112,17 @@ export function FleetView({
       if (seq <= appliedSeqRef.current) return
       appliedSeqRef.current = seq
       setJobs(prev => {
-        const sorted = sortJobs(next)
+        const held =
+            prev && heldIdsRef.current.size > 0
+              ? new Map(
+                  prev
+                    .filter(job => heldIdsRef.current.has(job.id))
+                    .map(job => [job.id, job]),
+                )
+              : null,
+          sorted = sortJobs(
+            held ? next.map(job => held.get(job.id) ?? job) : next,
+          )
         if (
           prev &&
           prev.length === sorted.length &&
@@ -2125,32 +2267,27 @@ export function FleetView({
     actions = useMemo(
       () =>
         rowActions(
-          job =>
-            onAction({
-              type: 'open',
-              job,
-              query:
-                parsedRef.current === null ? undefined : queryRef.current,
-              groupMode: groupModeRef.current,
-              jobs: jobsRef.current,
-              loopKicks: loopKicksRef.current,
-              statuses: statusesRef.current,
-              statusesTs: statusesTsRef.current,
-            }),
           () => void refresh(),
           id => {
             followIdRef.current = id
           },
-          (update, removedId) => {
+          (update, removedId, heldId) => {
             appliedSeqRef.current = ++refreshSeqRef.current
             if (removedId) removedIdsRef.current.add(removedId)
+            const release = heldId ? holdRow(heldId) : undefined
             setJobs(prev => (prev ? update(prev) : prev))
-            return removedId
-              ? () => removedIdsRef.current.delete(removedId)
+            return removedId || release
+              ? () => {
+                  if (removedId) {
+                    appliedSeqRef.current = ++refreshSeqRef.current
+                    removedIdsRef.current.delete(removedId)
+                  }
+                  release?.()
+                }
               : undefined
           },
         ),
-      [refresh, onAction],
+      [refresh],
     )
   useEffect(() => logForDebugging('[PERF:bg-remount-end]'), [])
   useEffect(() => () => void removeFleetViewHeartbeat(), [])
@@ -2609,9 +2746,40 @@ export function FleetView({
       void Promise.resolve(chosen.run(job)).catch(logError)
     },
     openJob = (job: Job | undefined) => {
-      if (!job) return
+      if (!job || attachingId !== null) return
       if (dispatchingJobs.some(pending => pending.id === job.id)) return
-      runRowAction('enter', job)
+      if (job.state.backend === 'peer') return
+      setAttachingId(job.id)
+      setError(null)
+      const knownAlive =
+        Date.now() - statusesTsRef.current < 1500 &&
+        statusesRef.current.get(job.state.sessionId) !== undefined
+          ? true
+          : undefined
+      attachingIdRef.current = job.id
+      void respawnOrError(job.id, {
+        knownState: job.state,
+        knownAlive,
+      }).then(respawned => {
+        // Ctrl+C gave up waiting
+        if (attachingIdRef.current !== job.id) return
+        setAttachingId(null)
+        if (respawned.ok || respawned.alive) {
+          onAction({
+            type: 'open',
+            job,
+            query: parsedRef.current === null ? undefined : queryRef.current,
+            groupMode: groupModeRef.current,
+            jobs: jobsRef.current,
+            loopKicks: loopKicksRef.current,
+            statuses: statusesRef.current,
+            statusesTs: statusesTsRef.current,
+            respawnResult: respawned,
+          })
+        } else {
+          setError(respawned.error)
+        }
+      })
     },
     moveIndex = (index: number, delta: number) => {
       const length = rows.length
@@ -2730,6 +2898,12 @@ export function FleetView({
         }
         if (e.key === 'up' || e.key === 'down') return
         handleRenameKeyDown(e)
+        return
+      }
+      // While a job is being opened only Ctrl+C acts: it stops waiting
+      if (attachingId !== null) {
+        consume()
+        if (e.ctrl && e.key === 'c') setAttachingId(null)
         return
       }
       if (e.ctrl && e.key === 'c') {
@@ -2858,6 +3032,10 @@ export function FleetView({
           setSelectedSuggestion(index => Math.max(0, index - 1))
           return
         }
+        if (e.key === 'up' && !isPeeking && queryRef.current.includes('\n')) {
+          handleKeyDown(e)
+          return
+        }
         followGroupRef.current = null
         setHoverIndex(null)
         setFocusIndex(index => {
@@ -2875,6 +3053,14 @@ export function FleetView({
           setSelectedSuggestion(index =>
             Math.min(suggestions.length - 1, index + 1),
           )
+          return
+        }
+        if (
+          e.key === 'down' &&
+          !isPeeking &&
+          queryRef.current.includes('\n')
+        ) {
+          handleKeyDown(e)
           return
         }
         followGroupRef.current = null
@@ -2962,7 +3148,7 @@ export function FleetView({
           dispatch =
             text === query
               ? parsed
-              : parseDispatch(text, agents, repos, routines)
+              : parseDispatch(text, agents, mentionRepos, routines)
         if (dispatch?.intent || dispatch?.routine) {
           const intent = expandPastedTextRefs(
             dispatch.intent,
@@ -3375,7 +3561,10 @@ export function FleetView({
                     ? { draft: renameDraft, cursor: renameCursor }
                     : undefined
                 }
-                deleteArmed={deleteArmedId === job.id}
+                deleteArmed={
+                  deleteArmedId === job.id || deleteArmedId === row.group
+                }
+                attaching={attachingId === job.id}
               />
             </Box>
           )
@@ -3411,8 +3600,12 @@ export function FleetView({
       {showShortcuts && !isPeeking ? (
         <ShortcutsPanel
           focusedPinned={focusedJob?.state.pinned ?? false}
-          canReorder={!isStateView || (focusedJob?.state.pinned ?? false)}
+          canReorder={
+            !!focusedJob &&
+            (!isStateView || (focusedJob.state.pinned ?? false))
+          }
           canRename={!!focusedJob}
+          canPin={!!focusedJob && !isFocusedPending}
         />
       ) : showDetails && !isPeeking ? (
         <JobDetails job={focusedJob} />
@@ -3526,8 +3719,8 @@ export function FleetView({
             }}
             childRows={focusedChildRows}
             onReply={async message => {
-              appliedSeqRef.current = ++refreshSeqRef.current
-              const sessionId = focusedJob.state.sessionId
+              const release = holdRow(focusedJob.id),
+                sessionId = focusedJob.state.sessionId
               replyingRef.current.add(sessionId)
               setTimeout(
                 (replying, id) => replying.delete(id),
@@ -3543,26 +3736,27 @@ export function FleetView({
                   return { ...job, state, activity: deriveActivity(state) }
                 })
               })
-              let failure = await replyToJob(
-                focusedJob.id,
-                message,
-                focusedJob.state,
-              )
-              if (
-                failure === JOB_NOT_RUNNING_MESSAGE &&
-                getModeFromInput(message) === 'prompt'
-              ) {
-                const respawned = await respawnJob(focusedJob.id, {
-                  knownState: focusedJob.state,
-                  initialPrompt: message,
-                }).catch((err: unknown) => ({
-                  ok: false as const,
-                  error: `Couldn't respawn — ${errorMessage(err)}`,
-                  alive: false,
-                }))
-                failure = respawned.ok ? null : respawned.error
+              let failure: Awaited<ReturnType<typeof replyToJob>>
+              try {
+                failure = await replyToJob(
+                  focusedJob.id,
+                  message,
+                  focusedJob.state,
+                )
+                if (
+                  failure === JOB_NOT_RUNNING_MESSAGE &&
+                  getModeFromInput(message) === 'prompt'
+                ) {
+                  const respawned = await respawnOrError(focusedJob.id, {
+                    knownState: focusedJob.state,
+                    initialPrompt: message,
+                  })
+                  failure = respawned.ok ? null : respawned.error
+                }
+                if (failure) replyingRef.current.delete(sessionId)
+              } finally {
+                release()
               }
-              if (failure) replyingRef.current.delete(sessionId)
               void refresh()
               return failure
             }}
@@ -3579,21 +3773,23 @@ function ShortcutsPanel({
   focusedPinned,
   canReorder,
   canRename,
+  canPin,
 }: {
   focusedPinned: boolean
   canReorder: boolean
   canRename: boolean
+  canPin: boolean
 }): React.ReactNode {
   const shortcuts: string[] = []
   if (canReorder) {
     shortcuts.push(`shift+${figures.arrowUp + figures.arrowDown} to reorder`)
   }
   if (canRename) shortcuts.push('ctrl+r to rename')
-  shortcuts.push(
-    'ctrl+s to switch views',
-    `ctrl+t to ${focusedPinned ? 'unpin' : 'pin to top'}`,
-    '? to close',
-  )
+  shortcuts.push('ctrl+s to switch views')
+  if (canPin) {
+    shortcuts.push(`ctrl+t to ${focusedPinned ? 'unpin' : 'pin to top'}`)
+  }
+  shortcuts.push('? to close')
   const columns: string[][] = []
   for (let i = 0; i < shortcuts.length; i += 2) {
     columns.push(shortcuts.slice(i, i + 2))
@@ -3752,23 +3948,21 @@ export async function mountFleetView(root: Root): Promise<void> {
     lastStatusesAt = action.statusesTs
     hasRemounted = true
     const startedAt = Date.now(),
-      respawned = await respawnJob(
-        action.job.id,
-        action.freshDispatch
-          ? undefined
-          : {
-              knownState: action.job.state,
-              knownAlive:
-                Date.now() - action.statusesTs < 1500 &&
-                action.statuses.get(action.job.state.sessionId) !== undefined
-                  ? true
-                  : undefined,
-            },
-      ).catch((err: unknown) => ({
-        ok: false as const,
-        error: `Couldn't respawn — ${errorMessage(err)}`,
-        alive: false,
-      }))
+      respawned =
+        action.respawnResult ??
+        (await respawnOrError(
+          action.job.id,
+          action.freshDispatch
+            ? undefined
+            : {
+                knownState: action.job.state,
+                knownAlive:
+                  Date.now() - action.statusesTs < 1500 &&
+                  action.statuses.get(action.job.state.sessionId) !== undefined
+                    ? true
+                    : undefined,
+              },
+        ))
     logForDebugging(
       `[FV-attach] respawnJob ${action.job.id}: ok=${respawned.ok} alive=${!respawned.ok && respawned.alive} err=${respawned.ok ? '' : respawned.error}`,
     )
@@ -3780,14 +3974,10 @@ export async function mountFleetView(root: Root): Promise<void> {
       const attachedAt = Date.now()
       let result = await attachToJob(action.job.id)
       if (result.kind === 'error' && result.orphaned) {
-        const forced = await respawnJob(action.job.id, {
+        const forced = await respawnOrError(action.job.id, {
           force: true,
           knownState: action.job.state,
-        }).catch((err: unknown) => ({
-          ok: false as const,
-          error: `Couldn't respawn — ${errorMessage(err)}`,
-          alive: false,
-        }))
+        })
         if (forced.ok) result = await attachToJob(action.job.id)
         else result = { kind: 'error', msg: forced.error }
       }
@@ -3801,6 +3991,8 @@ export async function mountFleetView(root: Root): Promise<void> {
     } else {
       error = respawned.error
     }
+    // Opening is not an interaction the presence pulse should report
+    resetInteractionBaseline()
     if (fullscreen) process.stdout.write(enterAltScreenSequence())
     currentRoot = await createRoot({ exitOnCtrlC: false })
     logForDebugging('[PERF:bg-remount-start]')
