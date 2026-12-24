@@ -53,14 +53,19 @@ function getIcon(itemId: string): string {
 /**
  * The [start, end) ranges of `text` that match `query` (lowercase): the first
  * substring match, else the characters of `query` found in order. Empty when
- * a character is missing.
+ * a character is missing. With `contiguousOnly` only a substring match counts.
  */
-function findMatchRanges(text: string, query: string): [number, number][] {
+function findMatchRanges(
+  text: string,
+  query: string,
+  contiguousOnly = false,
+): [number, number][] {
   const lowerText = text.toLowerCase()
   if (lowerText.length !== text.length) return []
 
   const index = lowerText.indexOf(query)
   if (index !== -1) return [[index, index + query.length]]
+  if (contiguousOnly) return []
 
   const ranges: [number, number][] = []
   let from = 0
@@ -81,13 +86,15 @@ function HighlightedText({
   query,
   color,
   dimColor,
+  contiguousOnly,
 }: {
   text: string
   query: string | undefined
   color: keyof Theme | undefined
   dimColor: boolean
+  contiguousOnly?: boolean
 }): ReactNode {
-  const ranges = query ? findMatchRanges(text, query) : []
+  const ranges = query ? findMatchRanges(text, query, contiguousOnly) : []
   if (ranges.length === 0) {
     return (
       <Text color={color} dimColor={dimColor}>
@@ -103,7 +110,6 @@ function HighlightedText({
       <Text
         key={start}
         color={isMatch ? 'suggestion' : color}
-        bold={isMatch}
         dimColor={!isMatch && dimColor}
       >
         {text.slice(start, end)}
@@ -272,6 +278,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
         query={item.query}
         color={descriptionColor}
         dimColor={!isSelected}
+        contiguousOnly
       />
     </Text>
   )
@@ -293,6 +300,7 @@ const SuggestionItemRow = memo(function SuggestionItemRow({
           query={item.query}
           color={descriptionColor}
           dimColor={!isSelected}
+          contiguousOnly
         />
       </Text>
     </Box>
@@ -395,12 +403,9 @@ export function PromptInputFooterSuggestions({
   }
 
   const visibleItems = suggestions.slice(startIndex, endIndex)
-  const showsAll = startIndex === 0 && endIndex === suggestions.length
   // Pad with blank rows so the suggestion area always spans rowBudget
-  // rows, whatever the number of matches (unless noPad and all of them are
-  // shown)
-  const paddingRows =
-    noPad && showsAll ? 0 : Math.max(0, rowBudget - usedRows)
+  // rows, whatever the number of matches (unless noPad)
+  const paddingRows = noPad ? 0 : Math.max(0, rowBudget - usedRows)
 
   // In non-overlay (inline) mode, justifyContent keeps suggestions
   // anchored to the bottom (near the prompt). In overlay mode we omit
