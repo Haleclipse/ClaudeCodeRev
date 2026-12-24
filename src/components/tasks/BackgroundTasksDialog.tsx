@@ -471,6 +471,9 @@ export function BackgroundTasksDialog({
       setViewState({ mode: 'list' })
     }
   }
+  // 'stop all agents' is offered only when there is more than one to stop
+  const hasMultipleRunningAgents =
+    count(agentTasks, _ => _.status === 'running') > 1
 
   // If an item is selected, show the appropriate view
   if (viewState.mode !== 'list' && typedTasks) {
@@ -498,6 +501,9 @@ export function BackgroundTasksDialog({
             onDone={onDone}
             onKillAgent={() => void killAgentTask(task.id)}
             onBack={goBackToList}
+            killAllAgentsShortcut={
+              hasMultipleRunningAgents ? killAgentsShortcut : undefined
+            }
             key={`agent-${task.id}`}
           />
         )
@@ -672,16 +678,19 @@ export function BackgroundTasksDialog({
       currentSelection?.type === 'dream' ||
       currentSelection?.type === 'remote_agent') &&
     currentSelection.status === 'running'
-      ? [<KeyboardShortcutHint key="kill" chord="x" action="stop" />]
-      : []),
-    ...(agentTasks.some(t => t.status === 'running')
       ? [
-          <KeyboardShortcutHint
-            key="kill-all"
-            chord={killAgentsShortcut}
-            action="stop all agents"
-            format={{ keyCase: 'lower' }}
-          />,
+          <KeyboardShortcutHint key="kill" chord="x" action="stop" />,
+          ...(currentSelection.type === 'local_agent' &&
+          hasMultipleRunningAgents
+            ? [
+                <KeyboardShortcutHint
+                  key="kill-all"
+                  chord={killAgentsShortcut}
+                  action="stop all agents"
+                  format={{ keyCase: 'lower' }}
+                />,
+              ]
+            : []),
         ]
       : []),
     <KeyboardShortcutHint key="esc" chord={['left', 'escape']} action="close" />,
