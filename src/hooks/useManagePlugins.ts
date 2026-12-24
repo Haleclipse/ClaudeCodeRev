@@ -144,7 +144,7 @@ export function useManagePlugins({
       )
       const lsp_count = lspServerCounts.reduce((sum, n) => sum + n, 0)
       reinitializeLspServerManager()
-      const theme_count = loadPluginThemes(enabled).length
+      const theme_count = (await loadPluginThemes(enabled)).length
 
       // Update AppState - merge errors to preserve LSP errors
       setAppState(prevState => {

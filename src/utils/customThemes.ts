@@ -8,7 +8,7 @@
 
 import chokidar from 'chokidar'
 import { readdirSync, readFileSync, statSync } from 'fs'
-import { mkdir, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import { createStore } from '../state/store.js'
 import { logForDebugging } from './debug.js'
@@ -122,6 +122,29 @@ function readThemeFile(
   return parseTheme(slug, content, source)
 }
 
+async function readThemeFileAsync(
+  path: string,
+  slug: string,
+  source: CustomThemeSource,
+): Promise<CustomTheme | undefined> {
+  let content: string
+  try {
+    if ((await stat(path)).size > MAX_THEME_FILE_BYTES) {
+      logForDebugging(`[theme] ${path} exceeds 256KB; skipping`, {
+        level: 'warn',
+      })
+      return
+    }
+    content = await readFile(path, 'utf8')
+  } catch (error) {
+    if (!isENOENT(error)) {
+      logForDebugging(`[theme] failed to read ${path}`, { level: 'warn' })
+    }
+    return
+  }
+  return parseTheme(slug, content, source)
+}
+
 /** Loads every `.json` theme in a directory, or a single theme file. */
 export function loadThemesFromPath(
   path: string,
@@ -149,6 +172,42 @@ export function loadThemesFromPath(
   for (const entry of entries) {
     if (extname(entry) !== '.json') continue
     const theme = readThemeFile(
+      join(path, entry),
+      slugPrefix + basename(entry, '.json'),
+      source,
+    )
+    if (theme) themes.push(theme)
+  }
+  return themes
+}
+
+/** Same as loadThemesFromPath without blocking the event loop (plugins). */
+export async function loadThemesFromPathAsync(
+  path: string,
+  source: CustomThemeSource,
+  slugPrefix = '',
+): Promise<CustomTheme[]> {
+  let entries: string[]
+  try {
+    entries = await readdir(path)
+  } catch (error) {
+    if (getErrnoCode(error) === 'ENOTDIR') {
+      const theme = await readThemeFileAsync(
+        path,
+        slugPrefix + basename(path, '.json'),
+        source,
+      )
+      return theme ? [theme] : []
+    }
+    if (!isFsInaccessible(error)) {
+      logForDebugging(`[theme] readdir ${path} failed`, { level: 'warn' })
+    }
+    return []
+  }
+  const themes: CustomTheme[] = []
+  for (const entry of entries) {
+    if (extname(entry) !== '.json') continue
+    const theme = await readThemeFileAsync(
       join(path, entry),
       slugPrefix + basename(entry, '.json'),
       source,
