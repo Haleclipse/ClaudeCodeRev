@@ -12,7 +12,7 @@ import {
 } from '../constants/system.js'
 import { logEvent } from '../services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/metadata.js'
-import { getAPIMetadata } from '../services/api/claude.js'
+import { getAPIMetadata, should1hCacheTTL } from '../services/api/claude.js'
 import { getAnthropicClient } from '../services/api/client.js'
 import {
   getModelBetas,
@@ -183,6 +183,24 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     }
   }
 
+  // Sources on the 1h cache allowlist ask for 1h on the cache breakpoints
+  // that set no ttl
+  const cacheTtl = should1hCacheTTL(opts.querySource) ? '1h' : undefined
+  const requestSystem = cacheTtl
+    ? systemBlocks.map(block => withCacheTtl(block, cacheTtl))
+    : systemBlocks
+  const requestMessages = cacheTtl
+    ? messages.map(message =>
+        typeof message.content === 'string'
+          ? message
+          : {
+              ...message,
+              content: message.content.map(block =>
+                withCacheTtl(block, cacheTtl),
+              ),
+            },
+      )
+    : messages
   const normalizedModel = normalizeModelStringForAPI(model)
   const start = Date.now()
   // biome-ignore lint/plugin: this IS the wrapper that handles OAuth attribution
@@ -190,8 +208,8 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     {
       model: normalizedModel,
       max_tokens,
-      system: systemBlocks,
-      messages,
+      system: requestSystem,
+      messages: requestMessages,
       ...(tools && { tools }),
       ...(tool_choice && { tool_choice }),
       ...(output_format && { output_config: { format: output_format } }),
@@ -230,4 +248,19 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
   setLastApiCompletionTimestamp(now)
 
   return response
+}
+
+// Sets ttl on a block's cache breakpoint when the breakpoint carries none
+function withCacheTtl<T extends Anthropic.ContentBlockParam>(
+  block: T,
+  ttl: '1h',
+): T {
+  if (
+    !('cache_control' in block) ||
+    !block.cache_control ||
+    block.cache_control.ttl
+  ) {
+    return block
+  }
+  return { ...block, cache_control: { ...block.cache_control, ttl } }
 }
