@@ -26,7 +26,7 @@ export async function isPathGitignored(
 ): Promise<boolean> {
   const { code } = await execFileNoThrowWithCwd(
     'git',
-    ['check-ignore', filePath],
+    ['check-ignore', '--', filePath],
     {
       preserveOutputOnError: false,
       cwd,

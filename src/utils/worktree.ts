@@ -3,6 +3,7 @@ import chalk from 'chalk'
 import { spawnSync } from 'child_process'
 import {
   copyFile,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -14,7 +15,7 @@ import {
   writeFile,
 } from 'fs/promises'
 import ignore from 'ignore'
-import { basename, dirname, join, resolve } from 'path'
+import { basename, dirname, isAbsolute, join, resolve } from 'path'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -133,9 +134,13 @@ async function symlinkDirectories(
 ): Promise<void> {
   for (const dir of dirsToSymlink) {
     // Validate directory doesn't escape repository boundaries
-    if (containsPathTraversal(dir)) {
+    if (
+      containsPathTraversal(dir) ||
+      isAbsolute(dir) ||
+      dir.split(/[/\\]/).some(segment => /^\.\.[ .]*$/.test(segment))
+    ) {
       logForDebugging(
-        `Skipping symlink for "${dir}": path traversal detected`,
+        `Skipping symlink for "${dir}": path traversal or absolute path`,
         { level: 'warn' },
       )
       continue
@@ -439,9 +444,12 @@ async function getOrCreateWorktree(
       getDefaultBranch(),
       resolveGitDir(repoRoot),
     ])
-    const originRef = `origin/${defaultBranch}`
+    // A branch name starting with "-" would be read as a git option
+    const branch =
+      defaultBranch && !defaultBranch.startsWith('-') ? defaultBranch : 'HEAD'
+    const originRef = `origin/${branch}`
     const originSha = gitDir
-      ? await resolveRef(gitDir, `refs/remotes/origin/${defaultBranch}`)
+      ? await resolveRef(gitDir, `refs/remotes/origin/${branch}`)
       : null
     if (originSha) {
       baseBranch = originRef
@@ -449,7 +457,7 @@ async function getOrCreateWorktree(
     } else {
       const { code: fetchCode } = await execFileNoThrowWithCwd(
         gitExe(),
-        ['fetch', 'origin', defaultBranch],
+        ['fetch', 'origin', branch],
         { cwd: repoRoot, stdin: 'ignore', env: fetchEnv },
       )
       baseBranch = fetchCode === 0 ? originRef : 'HEAD'
@@ -638,6 +646,14 @@ export async function copyWorktreeIncludeFiles(
     const srcPath = join(repoRoot, relativePath)
     const destPath = join(worktreePath, relativePath)
     try {
+      // copyFile would follow a symlink and copy whatever it points at
+      if ((await lstat(srcPath)).isSymbolicLink()) {
+        logForDebugging(
+          `Skipping symlink in .worktreeinclude: ${relativePath}`,
+          { level: 'warn' },
+        )
+        continue
+      }
       await mkdir(dirname(destPath), { recursive: true })
       await copyFile(srcPath, destPath)
       copied.push(relativePath)
@@ -672,12 +688,20 @@ async function performPostCreationSetup(
     getRelativeSettingsFilePathForSource('localSettings')
   const sourceSettingsLocal = join(repoRoot, localSettingsRelativePath)
   try {
-    const destSettingsLocal = join(worktreePath, localSettingsRelativePath)
-    await mkdirRecursive(dirname(destSettingsLocal))
-    await copyFile(sourceSettingsLocal, destSettingsLocal)
-    logForDebugging(
-      `Copied settings.local.json to worktree: ${destSettingsLocal}`,
-    )
+    const sourceStats = await lstat(sourceSettingsLocal)
+    if (sourceStats.isSymbolicLink()) {
+      logForDebugging(
+        `Skipping symlinked settings.local.json: ${sourceSettingsLocal}`,
+        { level: 'warn' },
+      )
+    } else {
+      const destSettingsLocal = join(worktreePath, localSettingsRelativePath)
+      await mkdirRecursive(dirname(destSettingsLocal))
+      await copyFile(sourceSettingsLocal, destSettingsLocal)
+      logForDebugging(
+        `Copied settings.local.json to worktree: ${destSettingsLocal}`,
+      )
+    }
   } catch (e: unknown) {
     const code = getErrnoCode(e)
     if (code !== 'ENOENT') {

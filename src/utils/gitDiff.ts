@@ -416,7 +416,7 @@ export async function fetchSingleFileGitDiff(
   // Check if the file is tracked by git
   const { code: lsFilesCode } = await execFileNoThrowWithCwd(
     gitExe(),
-    ['--no-optional-locks', 'ls-files', '--error-unmatch', gitPath],
+    ['--no-optional-locks', 'ls-files', '--error-unmatch', '--', gitPath],
     { cwd: gitRoot, timeout: SINGLE_FILE_DIFF_TIMEOUT_MS },
   )
 
@@ -493,10 +493,12 @@ function parseRawDiffToToolUseDiff(
  */
 async function getDiffRef(gitRoot: string): Promise<string> {
   const checkoutKey = findCheckoutKeyForPath(gitRoot)
-  const baseBranch =
+  const baseRef =
     (checkoutKey !== undefined ? getBaseRefs().get(checkoutKey) : undefined) ||
     process.env.CLAUDE_CODE_BASE_REF ||
     (await getDefaultBranch())
+  // A ref starting with "-" would be read as a git option
+  const baseBranch = baseRef && !baseRef.startsWith('-') ? baseRef : 'HEAD'
   const { stdout, code } = await execFileNoThrowWithCwd(
     gitExe(),
     ['--no-optional-locks', 'merge-base', 'HEAD', baseBranch],
