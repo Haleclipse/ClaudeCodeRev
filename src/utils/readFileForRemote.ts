@@ -10,13 +10,20 @@ const MAX_BYTES_LIMIT = 10_000_000
 /**
  * Read a file for a remote client (`read_file` control request). Every path the
  * permission system would check (including symlink targets) must be readable.
- * Files larger than the limit are cut off and marked `truncated`.
+ * Files larger than the limit are cut off and marked `truncated`. `contents` is
+ * utf-8 unless base64 is requested, which the result then says.
  */
 export async function readFileForRemote(
   path: string,
   maxBytes: number | undefined,
   toolPermissionContext: ToolPermissionContext,
-): Promise<{ contents: string; absPath: string; truncated?: boolean }> {
+  encoding: 'utf-8' | 'base64' = 'utf-8',
+): Promise<{
+  contents: string
+  absPath: string
+  truncated?: boolean
+  encoding?: 'base64'
+}> {
   const absPath = expandPath(path)
   for (const candidate of getPathsForPermissionCheck(absPath)) {
     if (!isPathAllowed(candidate, toolPermissionContext, 'read').allowed) {
@@ -36,9 +43,12 @@ export async function readFileForRemote(
     const { bytesRead } = await handle.read(buffer, 0, limit + 1, 0)
     const truncated = bytesRead > limit
     return {
-      contents: buffer.subarray(0, Math.min(bytesRead, limit)).toString('utf-8'),
+      contents: buffer
+        .subarray(0, Math.min(bytesRead, limit))
+        .toString(encoding === 'base64' ? 'base64' : 'utf-8'),
       absPath,
       ...(truncated && { truncated }),
+      ...(encoding === 'base64' && { encoding }),
     }
   } finally {
     await handle.close()

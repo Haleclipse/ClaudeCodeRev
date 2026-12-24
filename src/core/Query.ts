@@ -764,7 +764,7 @@ export class Query implements AsyncIterator<any, void> {
 
   async readFile(
     path: string,
-    options?: { maxBytes?: number },
+    options?: { maxBytes?: number; encoding?: 'utf-8' | 'base64' },
   ): Promise<any> {
     try {
       return (
@@ -772,6 +772,7 @@ export class Query implements AsyncIterator<any, void> {
           subtype: 'read_file',
           path,
           max_bytes: options?.maxBytes,
+          encoding: options?.encoding,
         })
       ).response
     } catch {
