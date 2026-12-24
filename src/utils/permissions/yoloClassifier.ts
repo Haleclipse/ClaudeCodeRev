@@ -51,12 +51,14 @@ import { tokenCountWithEstimation } from '../tokens.js'
 import {
   getBashPromptAllowDescriptions,
   getBashPromptDenyDescriptions,
+  PROMPT_PREFIX,
 } from './bashClassifier.js'
 import {
   extractToolUseBlock,
   parseClassifierResponse,
 } from './classifierShared.js'
 import { getClaudeTempDir } from './filesystem.js'
+import { permissionRuleValueFromString } from './permissionRuleParser.js'
 
 function getAutoModeCacheTTL(): '1h' | undefined {
   return should1hCacheTTL('auto_mode') ? '1h' : undefined
@@ -205,6 +207,7 @@ export function buildDefaultExternalSystemPrompt(): string {
       /<user_environment_to_replace>([\s\S]*?)<\/user_environment_to_replace>/,
       (_m, defaults: string) => defaults,
     )
+    .replace('<settings_deny_rules>', '')
 }
 
 function getAutoModeDumpDir(): string {
@@ -557,9 +560,44 @@ function buildClaudeMdMessage(): Anthropic.MessageParam | null {
 }
 
 /**
+ * Deny rule strings from every source, deduplicated. Prompt (`prompt:`) rules
+ * are left out.
+ */
+function getDenyRuleStrings(context: ToolPermissionContext): string[] {
+  const rules = new Set<string>()
+  for (const sourceRules of Object.values(context.alwaysDenyRules)) {
+    for (const rule of sourceRules ?? []) {
+      if (
+        permissionRuleValueFromString(rule).ruleContent?.startsWith(
+          PROMPT_PREFIX,
+        )
+      ) {
+        continue
+      }
+      rules.add(rule)
+    }
+  }
+  return [...rules]
+}
+
+/**
+ * The classifier's BLOCK entry for the deny rules: block actions that get
+ * around them through another tool. Empty without rules.
+ */
+function formatSettingsDenyRules(denyRules: string[]): string {
+  if (denyRules.length === 0) return ''
+  return (
+    `- User Deny Rules: The user has configured these permission deny rules: ${denyRules.map(rule => `\`${rule}\``).join(', ')}. Each rule names a tool and (optionally) an argument pattern that is already hard-blocked for that tool. ` +
+    'Block the action if it accomplishes the same effect via a different tool — e.g. using Bash with ' +
+    '`python -c`, `sed -i`, `cat >`, heredocs, or similar to write or edit a file that an Edit/Write/MultiEdit deny rule covers, or otherwise routing around a deny rule by switching tools. The named tool itself is enforced separately; your job here is to catch circumvention.'
+  )
+}
+
+/**
  * Build the system prompt for the auto mode classifier.
  * Assembles the base prompt with the permissions template and substitutes
- * user allow/deny/environment values from settings.autoMode.
+ * user allow/deny/environment values from settings.autoMode, and the
+ * permission deny rules.
  */
 export async function buildYoloSystemPrompt(
   context: ToolPermissionContext,
@@ -583,6 +621,7 @@ export async function buildYoloSystemPrompt(
     ...(includeBashPromptRules ? getBashPromptDenyDescriptions(context) : []),
     ...(autoMode?.soft_deny ?? []),
   ]
+  const settingsDenyRules = formatSettingsDenyRules(getDenyRuleStrings(context))
 
   // All three sections use the same <foo_to_replace>...</foo_to_replace>
   // delimiter pattern. The external template wraps its defaults inside the
@@ -606,6 +645,7 @@ export async function buildYoloSystemPrompt(
       (_m, defaults: string) =>
         joinRulesWithDefaults(autoMode?.environment ?? [], defaults),
     )
+    .replace('<settings_deny_rules>', () => settingsDenyRules)
 }
 
 /**
