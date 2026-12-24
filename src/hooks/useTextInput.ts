@@ -213,17 +213,6 @@ export function useTextInput({
     () => onLeftArrowOnEmpty?.(),
   )
 
-  // Left arrow and Ctrl+B; on an empty input they trigger onLeftArrowOnEmpty
-  // (after a double press when there is a message for the first one)
-  function moveLeft(): Cursor {
-    if (onLeftArrowOnEmpty && cursor.text === '') {
-      if (onLeftArrowOnEmptyMessage) handleEmptyLeftArrow()
-      else onLeftArrowOnEmpty()
-      return cursor
-    }
-    return cursor.left()
-  }
-
   function handleCtrlD(): MaybeCursor {
     if (cursor.text === '') {
       // When input is empty, handle double-press
@@ -289,7 +278,7 @@ export function useTextInput({
 
   const handleCtrl = mapInput([
     ['a', () => cursor.startOfLogicalLine()],
-    ['b', moveLeft],
+    ['b', () => cursor.left()],
     [
       'c',
       () => {
@@ -420,8 +409,14 @@ export function useTextInput({
       case 'left':
         if (e.superKey) return cursor.startOfLine()
         if (e.ctrl || e.meta || e.fn) return cursor.prevWord()
-        if (e.shift) return cursor.left()
-        return moveLeft()
+        // ← without shift on an empty input triggers onLeftArrowOnEmpty (after
+        // a double press when there is a message for the first one)
+        if (onLeftArrowOnEmpty && !e.shift && cursor.text === '') {
+          if (onLeftArrowOnEmptyMessage) handleEmptyLeftArrow()
+          else onLeftArrowOnEmpty()
+          return cursor
+        }
+        return cursor.left()
       case 'right':
         if (e.superKey) return cursor.endOfLine()
         if (e.ctrl || e.meta || e.fn) return cursor.nextWord()

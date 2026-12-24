@@ -182,12 +182,25 @@ export function useSearchInput({
     }
     if (e.name === 'down') {
       e.preventDefault()
-      // Multiline queries keep ↓ for moving between lines
-      if (!multiline) onExit()
+      // Multiline queries use ↓ to move down a line
+      if (multiline) {
+        const down = cursor.down()
+        if (!down.equals(cursor)) setCursorOffset(down.offset)
+      } else {
+        onExit()
+      }
       return
     }
     if (e.name === 'up') {
       e.preventDefault()
+      // Multiline queries use ↑ to move up a line, then exit above the first
+      if (multiline) {
+        const up = cursor.up()
+        if (!up.equals(cursor)) {
+          setCursorOffset(up.offset)
+          return
+        }
+      }
       if (onExitUp) {
         onExitUp()
       }
@@ -268,12 +281,12 @@ export function useSearchInput({
     // Home/End
     if (e.name === 'home') {
       e.preventDefault()
-      setCursorOffset(0)
+      setCursorOffset(cursor.startOfLine().offset)
       return
     }
     if (e.name === 'end') {
       e.preventDefault()
-      setCursorOffset(query.length)
+      setCursorOffset(cursor.endOfLine().offset)
       return
     }
 
@@ -282,10 +295,10 @@ export function useSearchInput({
       e.preventDefault()
       switch (e.key.toLowerCase()) {
         case 'a':
-          setCursorOffset(0)
+          setCursorOffset(cursor.startOfLogicalLine().offset)
           return
         case 'e':
-          setCursorOffset(query.length)
+          setCursorOffset(cursor.endOfLogicalLine().offset)
           return
         case 'b':
           setCursorOffset(cursor.left().offset)

@@ -111,7 +111,7 @@ export function SearchBox({
  * chars inside any [start, end) highlight range are colored and those inside
  * `dimRange` are dimmed; the char at `cursor` is inverse-video (pass -1 for no
  * cursor), or replaced by `cursorChar` when given. A cursor at the end renders
- * as a trailing inverse space.
+ * as a trailing inverse space, and one on a newline as a space before it.
  */
 function renderHighlightedQuery(
   query: string,
@@ -144,17 +144,22 @@ function renderHighlightedQuery(
     const end = points[i + 1]!
     const text = start < query.length ? query.slice(start, end) : ' '
     if (!text) continue
+    const isCursor = start === cursor,
+      onNewline = isCursor && text === '\n'
     segments.push(
-      start === cursor && cursorChar ? (
-        <Text key={start}>{cursorChar}</Text>
+      isCursor && cursorChar ? (
+        <Text key={start}>
+          {cursorChar}
+          {onNewline ? '\n' : null}
+        </Text>
       ) : (
         <Text
           key={start}
           color={isHighlighted(start) ? 'suggestion' : undefined}
           dimColor={isDimmed(start)}
-          inverse={start === cursor}
+          inverse={isCursor}
         >
-          {text}
+          {onNewline ? ' \n' : text}
         </Text>
       ),
     )
