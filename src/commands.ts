@@ -63,7 +63,10 @@ import ultraplan from './commands/ultraplan.js'
 import { usage, usageNonInteractive } from './commands/usage/index.js'
 import theme from './commands/theme/index.js'
 import tui from './commands/tui/index.js'
-import { isAgentsFleetEnabled, isDaemonCliEnabled } from './cli/fleetGate.js'
+import {
+  isAgentsFleetEnabled,
+  isDaemonWorkerRegistryEnabled,
+} from './cli/fleetGate.js'
 import { feature } from 'bun:bundle'
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -344,7 +347,7 @@ const COMMANDS = memoize((): Command[] => [
   ...(webCmd ? [webCmd] : []),
   ...(briefCommand ? [briefCommand] : []),
   ...(bridge ? [bridge] : []),
-  ...(remoteControlServerCommand && isDaemonCliEnabled()
+  ...(remoteControlServerCommand && isDaemonWorkerRegistryEnabled()
     ? [remoteControlServerCommand]
     : []),
   ...(voiceCommand ? [voiceCommand] : []),
