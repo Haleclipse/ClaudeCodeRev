@@ -338,7 +338,7 @@ import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 const MCP_AUTH_CACHE_TTL_MS = 15 * 60 * 1000 // 15 min
 const CLAUDEAI_MCP_AUTH_CACHE_TTL_MS = 4 * 60 * 60 * 1000 // 4 h
 
-type McpAuthCacheData = Record<string, { timestamp: number }>
+type McpAuthCacheData = Record<string, { timestamp: number; id?: string }>
 
 function getMcpAuthCachePath(): string {
   return join(getClaudeConfigHomeDir(), 'mcp-needs-auth-cache.json')
@@ -361,15 +361,19 @@ function getMcpAuthCache(): Promise<McpAuthCacheData> {
 
 async function isMcpAuthCached(
   serverId: string,
-  serverType: ScopedMcpServerConfig['type'],
+  config: ScopedMcpServerConfig,
 ): Promise<boolean> {
   const cache = await getMcpAuthCache()
   const entry = cache[serverId]
   if (!entry) {
     return false
   }
+  // An entry recorded for another connector id does not apply to this one
+  if (config.type === 'claudeai-proxy' && entry.id !== config.id) {
+    return false
+  }
   const ttlMs =
-    serverType === 'claudeai-proxy'
+    config.type === 'claudeai-proxy'
       ? CLAUDEAI_MCP_AUTH_CACHE_TTL_MS
       : MCP_AUTH_CACHE_TTL_MS
   return Date.now() - entry.timestamp < ttlMs
@@ -379,11 +383,11 @@ async function isMcpAuthCached(
 // read-modify-write races when multiple servers return 401 in the same batch
 let writeChain = Promise.resolve()
 
-function setMcpAuthCacheEntry(serverId: string): void {
+function setMcpAuthCacheEntry(serverId: string, id?: string): void {
   writeChain = writeChain
     .then(async () => {
       const cache = await getMcpAuthCache()
-      cache[serverId] = { timestamp: Date.now() }
+      cache[serverId] = { timestamp: Date.now(), ...(id && { id }) }
       const cachePath = getMcpAuthCachePath()
       await mkdir(dirname(cachePath), { recursive: true })
       await writeFile(cachePath, jsonStringify(cache))
@@ -486,7 +490,10 @@ function handleRemoteAuthFailure(
     name,
     `Authentication required for ${label[transportType]} server`,
   )
-  setMcpAuthCacheEntry(name)
+  setMcpAuthCacheEntry(
+    name,
+    serverRef.type === 'claudeai-proxy' ? serverRef.id : undefined,
+  )
   return { name, type: 'needs-auth', config: serverRef }
 }
 
@@ -2731,7 +2738,7 @@ export async function getMcpToolsCommandsAndResources(
         (config.type === 'claudeai-proxy' ||
           config.type === 'http' ||
           config.type === 'sse') &&
-        ((await isMcpAuthCached(name, config.type)) ||
+        ((await isMcpAuthCached(name, config)) ||
           ((config.type === 'http' || config.type === 'sse') &&
             hasMcpDiscoveryButNoToken(name, config)))
       ) {
