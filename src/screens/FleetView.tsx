@@ -2906,13 +2906,13 @@ export function FleetView({
       if (index >= 0) group = rowsRef.current[index]!.group
     } else if (row?.kind === 'job') {
       if (row.group === 'pinned') {
-        group =
-          rowsRef.current.find(
-            other =>
-              other.kind === 'header' &&
-              other.origin === row.origin &&
-              other.group !== 'pinned',
-          )?.group ?? null
+        const header = rowsRef.current.find(
+          other =>
+            other.kind === 'header' &&
+            other.origin === row.origin &&
+            other.group !== 'pinned',
+        )
+        group = header?.group ?? null
       } else group = row.group
     } else if (row?.kind === 'header') {
       if (row.group !== 'pinned') {
@@ -2930,26 +2930,24 @@ export function FleetView({
     if (!isDispatchMode || prJobId) return null
     if (isStateView) return 'working'
     if (mentionedDir) {
-      return (
-        rows.find(
-          row =>
-            row.kind === 'header' &&
-            row.origin === mentionedDir &&
-            row.group !== 'pinned',
-        )?.group ?? null
+      const header = rows.find(
+        row =>
+          row.kind === 'header' &&
+          row.origin === mentionedDir &&
+          row.group !== 'pinned',
       )
+      return header?.group ?? null
     }
     const current = rows[focusIndex]
     if (current?.kind === 'job') {
       if (current.group === 'pinned') {
-        return (
-          rows.find(
-            row =>
-              row.kind === 'header' &&
-              row.origin === current.origin &&
-              row.group !== 'pinned',
-          )?.group ?? null
+        const header = rows.find(
+          row =>
+            row.kind === 'header' &&
+            row.origin === current.origin &&
+            row.group !== 'pinned',
         )
+        return header?.group ?? null
       }
       return current.group
     }

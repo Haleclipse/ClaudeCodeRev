@@ -5733,13 +5733,14 @@ export function REPL({
       void (async () => {
         try {
           const context = getToolUseContext(
-              messagesRef.current,
-              [],
-              createAbortController(),
-              mainLoopModel,
-            ),
-            result = await (await command.load()).call(args, context),
-            output = result.type === 'text' ? result.value : undefined
+            messagesRef.current,
+            [],
+            createAbortController(),
+            mainLoopModel,
+          )
+          const mod = await command.load()
+          const result = await mod.call(args, context)
+          const output = result.type === 'text' ? result.value : undefined
           setMessages(prev => [
             ...prev,
             createCommandInputMessage(
