@@ -154,6 +154,7 @@ async function assembleAndDispatch(
       arg.startsWith('-r='),
   )
   const forkRequested = flags.includes('--fork-session')
+  const sessionFreeFlags = stripSessionTargetArgs(flags)
   const resumesSelf = resumeTarget !== undefined && resumeTarget === sessionId
   const forkFlag = targetsSession && !forkRequested ? ['--fork-session'] : []
   const sessionFlags = resumesSelf
@@ -228,12 +229,12 @@ async function assembleAndDispatch(
               sessionId: resumeTarget,
               fork: !resumesSelf && (forkRequested || forkFlag.length > 0),
               flagArgs: [
-                ...stripSessionTargetArgs(flags),
+                ...sessionFreeFlags,
                 ...(separator >= 0 ? argv.slice(separator) : []),
               ],
             }
           : { mode: 'prompt', args: [...sessionFlags, ...argv] },
-      respawnFlags: stripSessionTargetArgs(flags),
+      respawnFlags: sessionFreeFlags,
       env: collectDispatchEnv(),
       worktree: extra?.worktree
         ? { path: extra.worktree.path, ownershipToken: sessionId }
