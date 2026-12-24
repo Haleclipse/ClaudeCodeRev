@@ -1545,10 +1545,10 @@ export function REPL({
     if ("external" === 'ant') {
       void (async () => {
         // Wait for repo classification to settle (memoized, no-op if primed).
-        const { isInternalModelRepo } = await import(
+        const { getAttributionRepoRoot, isInternalModelRepo } = await import(
           '../utils/commitAttribution.js'
         )
-        await isInternalModelRepo()
+        await isInternalModelRepo(getAttributionRepoRoot())
         const { shouldShowUndercoverAutoNotice } = await import(
           '../utils/undercover.js'
         )
