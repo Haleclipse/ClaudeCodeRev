@@ -20,30 +20,16 @@ import {
   getInitialSettings,
   getSettingsForSource,
 } from '../utils/settings/settings.js'
-
-/** Case-insensitive substring match of the model against any of the patterns */
-function matchesAnyPattern(model: string, patterns: string[]): boolean {
-  const lowerModel = model.toLowerCase()
-  for (const pattern of patterns) {
-    if (
-      typeof pattern === 'string' &&
-      pattern.length > 0 &&
-      lowerModel.includes(pattern.toLowerCase())
-    ) {
-      return true
-    }
-  }
-  return false
-}
+import { matchesAnyPattern } from '../utils/words.js'
 
 /**
  * Whether auto-memory features are enabled (memdir, agent memory, past session search).
  * Enabled by default. Priority chain (first defined wins):
  *   0. /toggle-memory turned it off for this session → OFF
  *   1. CLAUDE_CODE_DISABLE_AUTO_MEMORY env var (1/true → OFF, 0/false → ON)
- *   2. The main model matches the tengu_sepia_cormorant list → OFF
- *   3. CLAUDE_CODE_SIMPLE (--bare) → OFF
- *   4. CCR without persistent storage → OFF (no CLAUDE_CODE_REMOTE_MEMORY_DIR)
+ *   2. CLAUDE_CODE_SIMPLE (--bare) → OFF
+ *   3. CCR without persistent storage → OFF (no CLAUDE_CODE_REMOTE_MEMORY_DIR)
+ *   4. The main model matches the tengu_sepia_cormorant list → OFF
  *   5. autoMemoryEnabled in settings.json (supports project-level opt-out)
  *   6. Default: enabled
  */
@@ -58,9 +44,6 @@ export function isAutoMemoryEnabled(): boolean {
   if (isEnvDefinedFalsy(envVal)) {
     return true
   }
-  if (isAutoMemoryDisabledForModel()) {
-    return false
-  }
   // --bare / SIMPLE: prompts.ts already drops the memory section from the
   // system prompt via its SIMPLE early-return; this gate stops the other half
   // (extractMemories turn-end fork, autoDream, /remember, /dream, team sync).
@@ -71,6 +54,9 @@ export function isAutoMemoryEnabled(): boolean {
     isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
     !process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR
   ) {
+    return false
+  }
+  if (isAutoMemoryDisabledForModel()) {
     return false
   }
   const settings = getInitialSettings()

@@ -761,6 +761,21 @@ const VERBS = [
   'zooming',
 ] as const
 
+/** Case-insensitive substring match of the model against any of the patterns */
+export function matchesAnyPattern(model: string, patterns: string[]): boolean {
+  const lowerModel = model.toLowerCase()
+  for (const pattern of patterns) {
+    if (
+      typeof pattern === 'string' &&
+      pattern.length > 0 &&
+      lowerModel.includes(pattern.toLowerCase())
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /**
  * Generate a cryptographically random integer in the range [0, max)
  */
