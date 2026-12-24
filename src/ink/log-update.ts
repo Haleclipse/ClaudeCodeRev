@@ -4,6 +4,7 @@ import {
   diffAnsiCodes,
 } from '@alcalzone/ansi-tokenize'
 import { logForDebugging } from '../utils/debug.js'
+import type { DOMNode } from './dom.js'
 import type { Diff, FlickerReason, Frame } from './frame.js'
 import type { Point } from './layout/geometry.js'
 import {
@@ -41,6 +42,46 @@ type Options = {
 
 const CARRIAGE_RETURN = { type: 'carriageReturn' } as const
 const NEWLINE = { type: 'stdout', content: '\n' } as const
+
+type FiberLike = {
+  child: FiberLike | null
+  sibling: FiberLike | null
+  alternate: FiberLike | null
+}
+
+/**
+ * React fibers reachable from root through child, sibling and alternate
+ * links, alternate trees included. For frame-timing logs.
+ */
+export function countFiberNodes(root: FiberLike | null | undefined): number {
+  if (!root) return 0
+  const seen = new Set<FiberLike>()
+  const stack = [root]
+  while (stack.length > 0) {
+    const fiber = stack.pop()!
+    if (seen.has(fiber)) continue
+    seen.add(fiber)
+    if (fiber.child) stack.push(fiber.child)
+    if (fiber.sibling) stack.push(fiber.sibling)
+    if (fiber.alternate) stack.push(fiber.alternate)
+  }
+  return seen.size
+}
+
+/** ink DOM nodes under root, root and text nodes included. */
+export function countDomNodes(root: DOMNode | null | undefined): number {
+  if (!root) return 0
+  let count = 0
+  const stack: DOMNode[] = [root]
+  while (stack.length > 0) {
+    const node = stack.pop()!
+    count++
+    if ('childNodes' in node) {
+      for (const child of node.childNodes) stack.push(child)
+    }
+  }
+  return count
+}
 
 export class LogUpdate {
   private state: State

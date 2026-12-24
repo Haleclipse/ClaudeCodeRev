@@ -62,6 +62,10 @@ export type FrameEvent = {
     yogaCacheHits: number
     /** total yoga Node instances alive (create - free). Growth = leak. */
     yogaLive: number
+    /** ink DOM node count; set only with CLAUDE_CODE_FRAME_TIMING_LOG */
+    domLive?: number
+    /** React fiber count; set only with CLAUDE_CODE_FRAME_TIMING_LOG */
+    fiberLive?: number
   }
   flickers: Array<{
     desiredHeight: number
