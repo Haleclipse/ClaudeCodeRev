@@ -20,3 +20,22 @@ export function getQuerySourceCategory(
   }
   return 'auxiliary'
 }
+
+/** The part before the colon of a `plugin:name` skill or agent name. */
+export function getPluginNameFromQualifiedName(
+  name: string,
+): string | undefined {
+  const colonIndex = name.indexOf(':')
+  return colonIndex > 0 ? name.slice(0, colonIndex) : undefined
+}
+
+/**
+ * Drops a custom agent's name from its query source before the value goes into
+ * telemetry.
+ */
+export function normalizeQuerySourceForTelemetry<T extends string | undefined>(
+  querySource: T,
+): T | 'agent:custom' {
+  if (querySource?.startsWith('agent:custom:')) return 'agent:custom'
+  return querySource
+}

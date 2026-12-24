@@ -85,6 +85,7 @@ type BaseExecutionParams = {
     effort?: EffortValue,
     stopHookActive?: boolean,
     clientPlatform?: string,
+    activeSkill?: string,
   ) => Promise<void>
   getAppState: () => AppState
   setAppState: (updater: (prev: AppState) => AppState) => void
@@ -500,6 +501,8 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
     // spans and TRACEPARENT inherit it.
     await runWithWorkload(turnWorkload, () =>
       runInInteractionSpan(interactionPrompt, async () => {
+        // The batch shares one context; onQuery gets the skill set on it
+        const context = makeContext()
         for (let i = 0; i < commands.length; i++) {
           const cmd = commands[i]!
           const isFirst = i === 0
@@ -508,7 +511,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
             preExpansionInput: cmd.preExpansionValue,
             mode: cmd.mode,
             setToolJSX,
-            context: makeContext(),
+            context,
             // Every queued command carries its own pasted images
             pastedContents: cmd.pastedContents,
             messages,
@@ -616,6 +619,7 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
             effort,
             stopHookActive,
             clientPlatform,
+            context.options?.activeSkill,
           )
         } else {
           // Local slash commands that skip messages (e.g., /model, /theme).

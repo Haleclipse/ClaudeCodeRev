@@ -281,6 +281,7 @@ export async function* runAgent({
   canShowPermissionPrompts,
   forkContextMessages,
   querySource,
+  spawnedBySkill,
   override,
   model,
   maxTurns,
@@ -309,6 +310,8 @@ export async function* runAgent({
   canShowPermissionPrompts?: boolean
   forkContextMessages?: Message[]
   querySource: QuerySource
+  /** Skill that was active when this agent was spawned, for attribution */
+  spawnedBySkill?: string
   override?: {
     userContext?: { [k: string]: string }
     systemContext?: { [k: string]: string }
@@ -755,6 +758,7 @@ export async function* runAgent({
         : (toolUseContext.options.isNonInteractiveSession ?? false),
     appendSystemPrompt: toolUseContext.options.appendSystemPrompt,
     appendSubagentSystemPrompt: toolUseContext.options.appendSubagentSystemPrompt,
+    spawnedBySkill,
     tools: allTools,
     commands: [],
     debug: toolUseContext.options.debug,
@@ -884,6 +888,7 @@ export async function* runAgent({
       canUseTool,
       toolUseContext: agentToolUseContext,
       querySource,
+      spawnedBySkill,
       maxTurns: maxTurns ?? agentDefinition.maxTurns,
     })) {
       onQueryProgress?.()

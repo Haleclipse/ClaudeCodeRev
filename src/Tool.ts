@@ -227,6 +227,10 @@ export type ToolUseContext = {
     refreshTools?: () => Tools
     /** Set from the SDK `initialize` request: synchronous subagents also report their text and thinking blocks as progress */
     forwardSubagentText?: boolean
+    /** Skill invoked in this turn (Skill tool or slash command) */
+    activeSkill?: string
+    /** Skill that was active when this subagent was spawned */
+    spawnedBySkill?: string
   }
   abortController: AbortController
   readFileState: FileStateCache

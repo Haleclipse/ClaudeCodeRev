@@ -12,6 +12,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../services/analytics/index.js'
+import { normalizeQuerySourceForTelemetry } from '../services/analytics/querySourceCategory.js'
 import type { Tool } from '../Tool.js'
 import {
   type ToolPermissionContext,
@@ -689,7 +690,7 @@ export function getDeferredToolsDelta(
     dtdCount,
     callSite: (scanContext?.callSite ??
       'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    querySource: (scanContext?.querySource ??
+    querySource: (normalizeQuerySourceForTelemetry(scanContext?.querySource) ??
       'unknown') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     attachmentTypesSeen: [...attachmentTypesSeen]
       .sort()

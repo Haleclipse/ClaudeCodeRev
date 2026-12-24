@@ -768,6 +768,7 @@ export class QueryEngine {
     }))
 
     const mainLoopModel = modelFromUserInput ?? initialMainLoopModel
+    const activeSkill = processUserInputContext.options.activeSkill
 
     // Recreate after processing the prompt to pick up updated messages and
     // model (from slash commands).
@@ -806,6 +807,7 @@ export class QueryEngine {
         maxBudgetUsd,
         messageClientPlatform: options?.clientPlatform,
         forwardSubagentText,
+        activeSkill,
       },
       getAppState,
       setAppState,

@@ -46,6 +46,12 @@ export type AssistantMessage = MessageBase & {
   error?: unknown
   errorDetails?: string
   advisorModel?: string
+  /** Subagent that made the request */
+  attributionAgent?: string
+  /** Skill the request is attributed to */
+  attributionSkill?: string
+  /** Plugin of that skill or subagent */
+  attributionPlugin?: string
   costUSD?: number
 }
 

@@ -192,9 +192,6 @@ async function executeForkedSkill(
             context.discoveredSkillNames?.has(commandName) ?? false,
         }
       : {}
-  const pluginMarketplace = command.pluginInfo
-    ? parsePluginIdentifier(command.pluginInfo.repository).marketplace
-    : undefined
   const queryDepth = context.queryTracking?.depth ?? 0
   const parentAgentId = getAgentContext()?.agentId
   logEvent('tengu_skill_tool_invocation', {
@@ -241,22 +238,17 @@ async function executeForkedSkill(
       }),
     }),
     ...(command.pluginInfo && {
-      // _PROTO_* routes to PII-tagged plugin_name/marketplace_name BQ columns
-      // (unredacted, all users); plugin_name/plugin_repository stay in
-      // additional_metadata as redacted variants.
-      _PROTO_plugin_name: command.pluginInfo.pluginManifest
-        .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      ...(pluginMarketplace && {
-        _PROTO_marketplace_name:
-          pluginMarketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-      }),
+      // The helper's _PROTO_* fields route to PII-tagged
+      // plugin_name/marketplace_name BQ columns (unredacted, all users);
+      // plugin_name/plugin_repository stay in additional_metadata as redacted
+      // variants.
+      ...buildPluginCommandTelemetryFields(command.pluginInfo),
       plugin_name: (isOfficialSkill
         ? command.pluginInfo.pluginManifest.name
         : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       plugin_repository: (isOfficialSkill
         ? command.pluginInfo.repository
         : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...buildPluginCommandTelemetryFields(command.pluginInfo),
     }),
   })
   logSkillActivated(commandName, command)
@@ -706,6 +698,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
     // Remove leading slash if present (for compatibility)
     const commandName = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed
+    context.options.activeSkill = commandName
 
     // Remote canonical skill execution (ant-only experimental). Intercepts
     // `_canonical_<slug>` before local command lookup — loads SKILL.md from
@@ -776,10 +769,6 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
               context.discoveredSkillNames?.has(commandName) ?? false,
           }
         : {}
-    const pluginMarketplace =
-      command?.type === 'prompt' && command.pluginInfo
-        ? parsePluginIdentifier(command.pluginInfo.repository).marketplace
-        : undefined
     const queryDepth = context.queryTracking?.depth ?? 0
     const parentAgentId = getAgentContext()?.agentId
     const commandSource =
@@ -833,19 +822,13 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
       }),
       ...(command?.type === 'prompt' &&
         command.pluginInfo && {
-          _PROTO_plugin_name: command.pluginInfo.pluginManifest
-            .name as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-          ...(pluginMarketplace && {
-            _PROTO_marketplace_name:
-              pluginMarketplace as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
-          }),
+          ...buildPluginCommandTelemetryFields(command.pluginInfo),
           plugin_name: (isOfficialSkill
             ? command.pluginInfo.pluginManifest.name
             : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           plugin_repository: (isOfficialSkill
             ? command.pluginInfo.repository
             : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          ...buildPluginCommandTelemetryFields(command.pluginInfo),
         }),
     })
     logSkillActivated(commandName, command)

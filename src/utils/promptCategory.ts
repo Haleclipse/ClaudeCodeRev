@@ -22,9 +22,10 @@ export function getQuerySourceForAgent(
     return agentType
       ? (`agent:builtin:${agentType}` as QuerySource)
       : 'agent:default'
-  } else {
-    return 'agent:custom'
   }
+  return agentType
+    ? (`agent:custom:${agentType}` as QuerySource)
+    : 'agent:custom'
 }
 
 /**

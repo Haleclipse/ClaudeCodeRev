@@ -72,6 +72,7 @@ import {
   filterDeniedAgents,
   getDenyRuleForAgent,
 } from '../../utils/permissions/permissions.js'
+import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
 import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js'
 import { writeAgentMetadata } from '../../utils/sessionStorage.js'
 import { sleep } from '../../utils/sleep.js'
@@ -80,6 +81,7 @@ import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
 import { getParentSessionId, isTeammate } from '../../utils/teammate.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
+import { buildPluginAttributionFields } from '../../utils/telemetry/pluginTelemetry.js'
 import { teleportToRemote } from '../../utils/teleport.js'
 import { getAssistantMessageContentLength } from '../../utils/tokens.js'
 import { createAgentId } from '../../utils/uuid.js'
@@ -122,6 +124,7 @@ import {
   filterAgentsByMcpRequirements,
   hasRequiredMcpServers,
   isBuiltInAgent,
+  isPluginAgent,
 } from './loadAgentsDir.js'
 import { getPrompt } from './prompt.js'
 import { runAgent } from './runAgent.js'
@@ -648,6 +651,11 @@ export const AgentTool = buildTool({
     // Record the agent types invoked this session
     toolUseContext.agentLifecycle.markTypeInvoked(selectedAgent.agentType)
 
+    // All agents have getSystemPrompt - pass toolUseContext to all
+    const agentSystemPrompt = selectedAgent.getSystemPrompt({ toolUseContext })
+    const pluginId = isPluginAgent(selectedAgent)
+      ? parsePluginIdentifier(selectedAgent.plugin)
+      : undefined
     logEvent('tengu_agent_tool_selected', {
       agent_type:
         selectedAgent.agentType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -663,6 +671,9 @@ export const AgentTool = buildTool({
         (run_in_background === true || selectedAgent.background === true) &&
         !isBackgroundTasksDisabled,
       is_fork: isForkPath,
+      agent_system_prompt_chars: agentSystemPrompt.length,
+      ...(pluginId &&
+        buildPluginAttributionFields(pluginId.name, pluginId.marketplace)),
     })
 
     // Resolve effective isolation mode (explicit param overrides agent def)
@@ -767,9 +778,6 @@ export const AgentTool = buildTool({
           appState.toolPermissionContext.additionalWorkingDirectories.keys(),
         )
 
-        // All agents have getSystemPrompt - pass toolUseContext to all
-        const agentPrompt = selectedAgent.getSystemPrompt({ toolUseContext })
-
         // Log agent memory loaded event for subagents
         if (selectedAgent.memory) {
           logEvent('tengu_agent_memory_loaded', {
@@ -786,7 +794,7 @@ export const AgentTool = buildTool({
 
         // Apply environment details enhancement
         enhancedSystemPrompt = await enhanceSystemPromptWithEnvDetails(
-          [agentPrompt],
+          [agentSystemPrompt],
           resolvedAgentModel,
           additionalWorkingDirectories,
         )
@@ -892,6 +900,9 @@ export const AgentTool = buildTool({
           selectedAgent.agentType,
           isBuiltInAgent(selectedAgent),
         ),
+      spawnedBySkill:
+        toolUseContext.options.spawnedBySkill ??
+        toolUseContext.options.activeSkill,
       model: isForkPath ? undefined : model,
       // Fork path: pass parent's system prompt AND parent's exact tool
       // array (cache-identical prefix). workerTools is rebuilt under

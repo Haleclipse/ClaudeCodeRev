@@ -108,6 +108,9 @@ export async function spawnFork(
             canUseTool,
             isAsync: true,
             querySource: getQuerySourceForAgent(FORK_AGENT.agentType, true),
+            spawnedBySkill:
+              toolUseContext.options.spawnedBySkill ??
+              toolUseContext.options.activeSkill,
             model: undefined,
             override: {
               systemPrompt,
