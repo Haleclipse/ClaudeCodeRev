@@ -16,6 +16,19 @@ import { logEvent } from '../analytics/index.js'
 
 export type SecurityCheckResult = 'approved' | 'rejected' | 'no_check_needed'
 
+type SecurityPromptHandler = (
+  settings: SettingsJson,
+) => Promise<SecurityCheckResult>
+
+// Registered by the mounted REPL, which then shows the dialog itself
+let securityPromptHandler: SecurityPromptHandler | null = null
+
+export function setManagedSettingsSecurityPromptHandler(
+  handler: SecurityPromptHandler | null,
+): void {
+  securityPromptHandler = handler
+}
+
 /**
  * Check if new remote managed settings contain dangerous settings that require user approval.
  * Shows a blocking dialog if dangerous settings have changed or been added.
@@ -49,7 +62,18 @@ export async function checkManagedSettingsSecurity(
   // Log that dialog is being shown
   logEvent('tengu_managed_settings_security_dialog_shown', {})
 
-  // Show blocking dialog
+  if (securityPromptHandler) {
+    const result = await securityPromptHandler(newSettings)
+    logEvent(
+      result === 'approved'
+        ? 'tengu_managed_settings_security_dialog_accepted'
+        : 'tengu_managed_settings_security_dialog_rejected',
+      {},
+    )
+    return result
+  }
+
+  // Without a REPL, show a blocking dialog in its own Ink instance
   return new Promise<SecurityCheckResult>(resolve => {
     void (async () => {
       const { unmount } = await render(
