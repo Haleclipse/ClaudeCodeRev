@@ -90,7 +90,8 @@ const MOCK_BUNDLES = {
 /** The API's own message when it marks the error as fit for users. */
 export function getUserFacingErrorMessage(error: unknown): string | null {
   if (!axios.isAxiosError(error)) return null
-  const apiError = error.response?.data?.error
+  const data = error.response?.data
+  const apiError = data?.error
   if (apiError?.details?.error_visibility !== 'user_facing') return null
   return apiError.message ?? null
 }
