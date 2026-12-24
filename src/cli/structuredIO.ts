@@ -30,7 +30,9 @@ import {
   logEvent,
 } from 'src/services/analytics/index.js'
 import type { Tool, ToolPermissionContext, ToolUseContext } from 'src/Tool.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from 'src/tools/AskUserQuestionTool/prompt.js'
 import { BASH_TOOL_NAME } from 'src/tools/BashTool/toolName.js'
+import { EXIT_PLAN_MODE_TOOL_NAME } from 'src/tools/ExitPlanModeTool/constants.js'
 import { POWERSHELL_TOOL_NAME } from 'src/tools/PowerShellTool/toolName.js'
 import { WEB_FETCH_TOOL_NAME } from 'src/tools/WebFetchTool/prompt.js'
 import { type HookCallback, hookJSONOutputSchema } from 'src/types/hooks.js'
@@ -53,7 +55,6 @@ import {
   hasPermissionsToUseTool,
 } from 'src/utils/permissions/permissions.js'
 import { writeToStdout } from 'src/utils/process.js'
-import { summarizeToolInput } from 'src/utils/redactToolInput.js'
 import { SandboxManager } from 'src/utils/sandbox/sandbox-adapter.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
@@ -110,45 +111,81 @@ function serializeDecisionReason(
   }
 }
 
+/**
+ * One-line summary of a tool call for push surfaces, '' when the tool has none.
+ */
+function describeToolUseForPush(
+  tool: Tool,
+  input: Record<string, unknown>,
+): string {
+  // Per-tool summary methods may throw on malformed input; permission
+  // handling must not break because of a bad description.
+  try {
+    return (
+      tool.getToolUseSummary?.(input) ??
+      tool.getActivityDescription?.(input) ??
+      ''
+    )
+  } catch (e) {
+    logForDebugging(`describeToolUseForPush failed: ${e}`, {
+      level: 'error',
+    })
+    return ''
+  }
+}
+
+/**
+ * Label and body for tools that wait on the user's answer; undefined for
+ * every other tool.
+ */
+function describeInteractiveToolForPush(
+  tool: Tool,
+  input: Record<string, unknown>,
+): { label: string; body: string } | undefined {
+  if (!tool.requiresUserInteraction?.()) return
+  switch (tool.name) {
+    case ASK_USER_QUESTION_TOOL_NAME: {
+      const questions = Array.isArray(input?.questions) ? input.questions : []
+      const first = questions[0]
+      const text = first?.header || first?.question
+      const more =
+        questions.length > 1 ? ` (+${questions.length - 1} more)` : ''
+      return { label: 'Question', body: text ? text + more : 'Tap to answer' }
+    }
+    case EXIT_PLAN_MODE_TOOL_NAME:
+      return { label: 'Plan', body: 'Plan ready for review' }
+    default:
+      return { label: formatToolDisplayName(tool.name), body: '' }
+  }
+}
+
 function buildRequiresActionDetails(
   tool: Tool,
   input: Record<string, unknown>,
   toolUseID: string,
   requestId: string,
 ): RequiresActionDetails {
-  // Per-tool summary methods may throw on malformed input; permission
-  // handling must not break because of a bad description.
-  let description: string
-  try {
-    description =
-      tool.getToolUseSummary?.(input) ??
-      tool.getActivityDescription?.(input) ??
-      tool.userFacingName(input)
-  } catch (e) {
-    logForDebugging(`buildRequiresActionDetails: description failed: ${e}`, {
-      level: 'error',
-    })
-    description = tool.name
-  }
-  // Raw command text: Bash / PowerShell command, or the MCP tool input JSON
-  // (sensitive keys redacted, truncated to 200 chars).
-  let rawCommand: string | undefined
-  try {
-    if (tool.name === BASH_TOOL_NAME || tool.name === POWERSHELL_TOOL_NAME) {
-      rawCommand =
-        typeof input.command === 'string' ? input.command : undefined
-    } else if (tool.isMcp) {
-      rawCommand = summarizeToolInput(input)
+  const interactive = describeInteractiveToolForPush(tool, input)
+  if (interactive) {
+    return {
+      tool_name: tool.name,
+      display_tool_name: interactive.label,
+      action_description: interactive.body,
+      raw_command: undefined,
+      tool_use_id: toolUseID,
+      request_id: '',
+      input,
     }
-  } catch (e) {
-    logForDebugging(`buildRequiresActionDetails: rawCommand failed: ${e}`, {
-      level: 'error',
-    })
-    rawCommand = undefined
   }
+  const rawCommand =
+    (tool.name === BASH_TOOL_NAME || tool.name === POWERSHELL_TOOL_NAME) &&
+    typeof input.command === 'string'
+      ? input.command
+      : undefined
   return {
     tool_name: tool.name,
-    action_description: description,
+    display_tool_name: formatToolDisplayName(tool.name),
+    action_description: describeToolUseForPush(tool, input),
     raw_command: rawCommand,
     tool_use_id: toolUseID,
     request_id: requestId,
@@ -706,12 +743,20 @@ export class StructuredIO {
         )
         const decisionReason = mainPermissionResult.decisionReason
         const safetyCheck = findSafetyCheckReason(decisionReason)
+        const description =
+          (mainPermissionResult.metadata &&
+          'command' in mainPermissionResult.metadata
+            ? mainPermissionResult.metadata.command.description
+            : undefined) ||
+          describeToolUseForPush(tool, input) ||
+          undefined
         const sdkPromise = this.sendRequest<PermissionToolOutput>(
           {
             subtype: 'can_use_tool',
             tool_name: tool.name,
             display_name: formatToolDisplayName(tool.name),
             input,
+            ...(description && { description }),
             permission_suggestions: mainPermissionResult.suggestions,
             blocked_path: mainPermissionResult.blockedPath,
             decision_reason: serializeDecisionReason(decisionReason),

@@ -664,6 +664,7 @@ export class CCRClient {
       requires_action_details: details
         ? {
             tool_name: details.tool_name,
+            display_tool_name: details.display_tool_name,
             action_description: details.action_description,
             raw_command: details.raw_command,
             request_id: details.request_id,
@@ -675,7 +676,9 @@ export class CCRClient {
 
   /** Report external metadata to CCR via PUT /worker. */
   reportMetadata(metadata: Record<string, unknown>): void {
-    this.workerState.enqueue({ external_metadata: metadata })
+    this.workerState.enqueue({
+      external_metadata: toWorkerExternalMetadata(metadata),
+    })
   }
 
   /**
@@ -1017,4 +1020,32 @@ export class CCRClient {
     this.internalEventUploader.close()
     this.deliveryUploader.close()
   }
+}
+
+/**
+ * External metadata as sent to CCR: a post-turn summary whose status_category
+ * is 'blocked' is reported as 'need_input'.
+ */
+function toWorkerExternalMetadata(
+  metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  const summary = metadata.post_turn_summary
+  if (!hasStatusCategory(summary) || summary.status_category !== 'blocked') {
+    return metadata
+  }
+  return {
+    ...metadata,
+    post_turn_summary: { ...summary, status_category: 'need_input' },
+  }
+}
+
+function hasStatusCategory(
+  value: unknown,
+): value is { status_category: string } {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'status_category' in value &&
+    typeof value.status_category === 'string'
+  )
 }

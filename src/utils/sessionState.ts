@@ -14,9 +14,11 @@ export type SessionStateValue = 'idle' | 'running' | 'requires_action'
  */
 export type RequiresActionDetails = {
   tool_name: string
+  /** Display label, e.g. "Question", "Plan", or the tool's display name */
+  display_tool_name?: string
   /** Human-readable summary, e.g. "Editing src/foo.ts", "Running npm test" */
   action_description: string
-  /** Bash / PowerShell command text, or the MCP tool input JSON (truncated) */
+  /** Bash / PowerShell command text */
   raw_command?: string
   tool_use_id: string
   request_id: string

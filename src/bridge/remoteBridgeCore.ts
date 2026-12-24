@@ -36,7 +36,9 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { getCooAnalyticsFields } from '../services/analytics/metadataCoo.js'
+import { ASK_USER_QUESTION_TOOL_NAME } from '../tools/AskUserQuestionTool/prompt.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { EXIT_PLAN_MODE_TOOL_NAME } from '../tools/ExitPlanModeTool/constants.js'
 import { POWERSHELL_TOOL_NAME } from '../tools/PowerShellTool/toolName.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -44,6 +46,7 @@ import { logForDiagnosticsNoPII } from '../utils/diagLogs.js'
 import { isInProtectedNamespace } from '../utils/envUtils.js'
 import { errorMessage } from '../utils/errors.js'
 import { sleep } from '../utils/sleep.js'
+import { truncate } from '../utils/truncate.js'
 import {
   handleIngressMessage,
   handleServerControlRequest,
@@ -996,7 +999,6 @@ export async function initEnvLessBridgeCore(
     )
     unregister()
   }
-  const unregister = registerCleanup(teardown)
 
   if (feature('CCR_MIRROR') && outboundOnly) {
     logEvent('tengu_ccr_mirror_started', {
@@ -1099,20 +1101,51 @@ export async function initEnvLessBridgeCore(
             false,
           )
         ) {
-          const command = req.input?.command
+          const isShellTool =
+            req.tool_name === BASH_TOOL_NAME ||
+            req.tool_name === POWERSHELL_TOOL_NAME
+          // Fixed label and body for tools that wait on the user's answer
+          let interactive: { label: string; body: string } | undefined
+          if (req.tool_name === ASK_USER_QUESTION_TOOL_NAME) {
+            const questions = (
+              Array.isArray(req.input?.questions) ? req.input.questions : []
+            ) as Array<{ header?: string; question?: string }>
+            const first = questions[0]
+            const text = first?.header || first?.question
+            interactive = {
+              label: 'Question',
+              body: text
+                ? text +
+                  (questions.length > 1
+                    ? ` (+${questions.length - 1} more)`
+                    : '')
+                : 'Tap to answer',
+            }
+          } else if (req.tool_name === EXIT_PLAN_MODE_TOOL_NAME) {
+            interactive = { label: 'Plan', body: 'Plan ready for review' }
+          }
+          const command =
+            isShellTool && typeof req.input?.command === 'string'
+              ? req.input.command
+              : undefined
+          const inputDescription =
+            isShellTool && typeof req.input?.description === 'string'
+              ? req.input.description
+              : undefined
           details = {
-            tool_name: (req.display_name || req.tool_name) as string,
-            action_description: (req.description ||
-              req.display_name ||
+            tool_name: req.tool_name as string,
+            display_tool_name: (interactive?.label ??
+              req.display_name ??
               req.tool_name) as string,
-            raw_command:
-              (req.tool_name === BASH_TOOL_NAME ||
-                req.tool_name === POWERSHELL_TOOL_NAME) &&
-              typeof command === 'string'
-                ? command
-                : undefined,
+            action_description:
+              interactive?.body ??
+              ((req.description ||
+                inputDescription ||
+                (command && truncate(command, 120)) ||
+                '') as string),
+            raw_command: interactive ? undefined : command,
             tool_use_id: req.tool_use_id,
-            request_id: request.request_id as string,
+            request_id: interactive ? '' : (request.request_id as string),
             input: req.input,
           }
         }
@@ -1225,6 +1258,9 @@ export async function initEnvLessBridgeCore(
       return handle.teardown()
     },
   }
+  // Registering the handle (rather than teardown itself) runs whatever the
+  // caller has wrapped around handle.teardown at exit.
+  const unregister = registerCleanup(handle)
   return handle
 }
 
