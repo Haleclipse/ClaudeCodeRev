@@ -5,6 +5,7 @@ import { getSessionId } from '../../bootstrap/state.js'
 import type { Command } from '../../commands.js'
 import type { Tool } from '../../Tool.js'
 import {
+  clearMcpAuthCache,
   clearServerCache,
   fetchCommandsForClient,
   fetchResourcesForClient,
@@ -152,6 +153,7 @@ export function useManageMCPConnections(
 ) {
   const store = useAppStateStore()
   const _authVersion = useAppState(s => s.authVersion)
+  const lastAuthVersionRef = useRef<number>(undefined)
   // Incremented by /reload-plugins (refreshActivePlugins) to pick up newly
   // enabled plugin MCP servers. getClaudeCodeMcpConfigs() reads loadAllPlugins()
   // which has been cleared by refreshActivePlugins, so the effects below see
@@ -940,6 +942,15 @@ export function useManageMCPConnections(
         claudeaiPromise = Promise.resolve({})
       } else {
         clearClaudeAIMcpConfigsCache()
+        // The needs-auth cache is dropped only when authVersion has changed
+        // since the previous load, not on the first one.
+        if (
+          lastAuthVersionRef.current !== undefined &&
+          lastAuthVersionRef.current !== _authVersion
+        ) {
+          clearMcpAuthCache()
+        }
+        lastAuthVersionRef.current = _authVersion
         claudeaiPromise = fetchClaudeAIMcpConfigsIfEligible()
       }
 
