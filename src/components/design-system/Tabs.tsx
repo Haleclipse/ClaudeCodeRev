@@ -154,7 +154,7 @@ export function Tabs({
       : null
 
   // Always false: the header row has no focus target of its own
-  const headerTakesFocus = !!undefined
+  const headerTakesFocus = !!(0 as number)
   const headerRef = useRef<DOMElement>(null)
   const { focus, focusDirection, blur } = useFocus()
 
