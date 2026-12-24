@@ -78,19 +78,29 @@ function convertStreamEvent(msg: SDKPartialAssistantMessage): StreamEvent {
 }
 
 /**
- * Convert an SDKResultMessage to a SystemMessage
+ * Convert an SDKResultMessage to a SystemMessage. Null for an error result
+ * that carries only internal diagnostic lines.
  */
-function convertResultMessage(msg: SDKResultMessage): SystemMessage {
-  const isError = msg.subtype !== 'success'
-  const content = isError
-    ? msg.errors?.join(', ') || 'Unknown error'
-    : 'Session completed successfully'
-
+function convertResultMessage(msg: SDKResultMessage): SystemMessage | null {
+  if (msg.subtype === 'success') {
+    return {
+      type: 'system',
+      subtype: 'informational',
+      content: 'Session completed successfully',
+      level: 'info',
+      uuid: msg.uuid,
+      timestamp: new Date().toISOString(),
+    }
+  }
+  const errors = msg.errors.filter(
+    error => !error.startsWith('[ede_diagnostic]'),
+  )
+  if (errors.length === 0) return null
   return {
     type: 'system',
     subtype: 'informational',
-    content,
-    level: isError ? 'warning' : 'info',
+    content: errors.join(', '),
+    level: 'warning',
     uuid: msg.uuid,
     timestamp: new Date().toISOString(),
   }
@@ -272,13 +282,15 @@ export function convertSDKMessage(
     case 'stream_event':
       return { type: 'stream_event', event: convertStreamEvent(msg) }
 
-    case 'result':
+    case 'result': {
       // Only show result messages for errors. Success results are noise
       // in multi-turn sessions (isLoading=false is sufficient signal).
-      if (msg.subtype !== 'success') {
-        return { type: 'message', message: convertResultMessage(msg) }
-      }
-      return { type: 'ignored' }
+      if (msg.subtype === 'success') return { type: 'ignored' }
+      const resultMsg = convertResultMessage(msg)
+      return resultMsg
+        ? { type: 'message', message: resultMsg }
+        : { type: 'ignored' }
+    }
 
     case 'system':
       if (msg.subtype === 'init') {
