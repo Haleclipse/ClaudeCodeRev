@@ -433,6 +433,7 @@ import {
   setSessionPersistenceDisabled,
   setSessionSource,
   setSessionStartType,
+  setSessionTrustAccepted,
   setUserMsgOptIn,
   switchSession,
 } from './bootstrap/state.js'
@@ -1452,7 +1453,7 @@ async function run(): Promise<CommanderCommand> {
     )
     .option(
       '-p, --print',
-      'Print response and exit (useful for pipes). Note: The workspace trust dialog is skipped when Claude is run with the -p mode. Only use this flag in directories you trust.',
+      'Print response and exit (useful for pipes). Note: The workspace trust dialog is skipped when Claude is run in non-interactive mode (via -p, or when stdout is not a TTY, e.g. piped or redirected output). Only use this in directories you trust.',
       () => true,
     )
     .option(
@@ -2921,6 +2922,11 @@ async function run(): Promise<CommanderCommand> {
         _pendingAssistantChat?.discover
       ) {
         setIsRemoteMode(true)
+      }
+      // Non-interactive sessions show no trust dialog; the workspace counts as
+      // trusted for later trust checks
+      if (getIsNonInteractiveSession()) {
+        setSessionTrustAccepted(true)
       }
       const setupPromise = setup(
         preSetupCwd,
