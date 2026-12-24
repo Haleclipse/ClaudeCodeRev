@@ -265,6 +265,8 @@ type State = {
   // Sticky-on latch for the cache-diagnosis beta header: true once the gate
   // passes, false after the server rejects the header.
   cacheDiagnosisHeaderLatched: boolean | null
+  // thinking.type to send for a model string whose other type the API rejected
+  thinkingTypeOverrides: Map<string, 'enabled' | 'adaptive'>
   // Current prompt ID (UUID) correlating a user prompt with subsequent OTel events
   promptId: string | null
   // Number of non-meta user prompts so far in this session
@@ -450,6 +452,7 @@ function getInitialState(): State {
     fastModeHeaderLatched: null,
     cacheEditingHeaderLatched: null,
     cacheDiagnosisHeaderLatched: null,
+    thinkingTypeOverrides: new Map(),
     // Current prompt ID
     promptId: null,
     promptIndex: 0,
@@ -570,6 +573,11 @@ export function getCwdState(): string {
 
 export function setCwdState(cwd: string): void {
   STATE.cwd = cwd.normalize('NFC')
+}
+
+/** Restarts the session's wall-clock duration from now. */
+export function resetStartTime(): void {
+  STATE.startTime = Date.now()
 }
 
 export function getDirectConnectServerUrl(): string | undefined {
@@ -1915,6 +1923,19 @@ export function getCacheDiagnosisHeaderLatched(): boolean | null {
 
 export function setCacheDiagnosisHeaderLatched(v: boolean): void {
   STATE.cacheDiagnosisHeaderLatched = v
+}
+
+export function getThinkingTypeOverride(
+  model: string,
+): 'enabled' | 'adaptive' | undefined {
+  return STATE.thinkingTypeOverrides.get(model)
+}
+
+export function setThinkingTypeOverride(
+  model: string,
+  type: 'enabled' | 'adaptive',
+): void {
+  STATE.thinkingTypeOverrides.set(model, type)
 }
 
 /**

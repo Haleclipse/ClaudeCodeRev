@@ -466,6 +466,20 @@ export function isCacheDiagnosisBetaRejected(error: unknown): boolean {
   )
 }
 
+/** The thinking.type a 400 names as not supported, or null. */
+export function getRejectedThinkingType(
+  error: unknown,
+): 'enabled' | 'adaptive' | null {
+  if (!(error instanceof APIError) || error.status !== 400) return null
+  const match =
+    /thinking\.type[^a-z]{1,8}(enabled|adaptive)[^]*?not supported/i.exec(
+      error.message,
+    )
+  return match?.[1]
+    ? (match[1].toLowerCase() as 'enabled' | 'adaptive')
+    : null
+}
+
 export function getAssistantMessageFromErrorWithStatus(
   error: unknown,
   model: string,
