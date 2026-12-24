@@ -47,6 +47,7 @@ import {
   resolveRerunAlias,
 } from '../../tools/BashTool/rerunAliases.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
+import { EXIT_PLAN_MODE_TOOL_NAME } from '../../tools/ExitPlanModeTool/constants.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import type {
   Input as FileReadInput,
@@ -62,6 +63,7 @@ import {
   REPL_TOOL_NAME,
 } from '../../tools/REPLTool/constants.js'
 import { parseGitCommitId } from '../../tools/shared/gitOperationTracking.js'
+import { TODO_WRITE_TOOL_NAME } from '../../tools/TodoWriteTool/constants.js'
 import {
   isDeferredTool,
   TOOL_SEARCH_TOOL_NAME,
@@ -95,6 +97,8 @@ import {
   createUserMessage,
   withMemoryCorrectionHint,
 } from '../../utils/messages.js'
+import { expandPath } from '../../utils/path.js'
+import { checkEditableInternalPath } from '../../utils/permissions/filesystem.js'
 import type {
   PermissionDecisionReason,
   PermissionResult,
@@ -1377,6 +1381,43 @@ async function checkPermissionsAndCallTool(
     }),
     ...mcpToolDetailsForAnalytics(tool.name, mcpServerType, mcpServerBaseUrl),
   })
+
+  // In plan mode, report (telemetry only) an allowed call that is not
+  // read-only, unless it writes an internal editable path.
+  if (
+    permissionMode === 'plan' &&
+    tool.name !== EXIT_PLAN_MODE_TOOL_NAME &&
+    tool.name !== TODO_WRITE_TOOL_NAME &&
+    permissionDecision.decisionReason?.type !== 'other'
+  ) {
+    let isReadOnly = true
+    try {
+      isReadOnly = tool.isReadOnly(processedInput)
+    } catch {
+      isReadOnly = false
+    }
+    let isInternalWrite = false
+    if (
+      !isReadOnly &&
+      (tool.name === FILE_WRITE_TOOL_NAME ||
+        tool.name === FILE_EDIT_TOOL_NAME) &&
+      'file_path' in processedInput &&
+      typeof processedInput.file_path === 'string'
+    ) {
+      isInternalWrite =
+        checkEditableInternalPath(
+          expandPath(processedInput.file_path),
+          processedInput,
+        ).behavior === 'allow'
+    }
+    if (!isReadOnly && !isInternalWrite) {
+      logEvent('tengu_plan_mode_violated', {
+        toolName: sanitizeToolNameForAnalytics(tool.name),
+        decisionReasonType: permissionDecision.decisionReason
+          ?.type as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    }
+  }
 
   // Use the updated input from permissions if provided
   // (Don't overwrite if undefined - processedInput may have been modified by passthrough hooks)
