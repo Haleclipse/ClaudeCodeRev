@@ -32,6 +32,7 @@ import { isDomKeybindingDispatchEnabled } from './isDomDispatchEnabled.js'
 import {
   KeybindingProvider,
   type PreDispatchHandler,
+  useOptionalKeybindingContext,
 } from './KeybindingContext.js'
 import {
   defaultKeybindingLoaderStore,
@@ -121,6 +122,15 @@ function useKeybindingWarnings(
 }
 
 export function KeybindingSetup({ children }: Props): React.ReactNode {
+  // Already inside a keybinding context: render the children under it rather
+  // than adding a second provider and ChordInterceptor.
+  if (useOptionalKeybindingContext()) {
+    return <>{children}</>
+  }
+  return <KeybindingSetupProvider>{children}</KeybindingSetupProvider>
+}
+
+function KeybindingSetupProvider({ children }: Props): React.ReactNode {
   // Load bindings synchronously for initial render
   const [{ bindings, warnings }, setLoadResult] =
     useState<KeybindingsLoadResult>(() => {
@@ -515,14 +525,26 @@ export function ChordInterceptor({
   useInput(isDomKeybindingDispatchEnabled() ? () => {} : handleInput)
 
   const ref = useRef<DOMElement>(null)
-  // Take focus whenever no element holds it, so key events pass through the Box
+  // Take focus whenever no element holds it, or an ancestor of the Box does,
+  // so key events pass through the Box
   useLayoutEffect(() => {
     if (!isDomKeybindingDispatchEnabled()) return
     if (!ref.current) return
     const focusManager = getFocusManager(ref.current)
     const focusIfUnfocused = () => {
-      if (ref.current && focusManager.activeElement === null) {
-        focusManager.focus(ref.current)
+      const node = ref.current
+      if (!node || focusManager.activeElement === node) return
+      if (focusManager.activeElement === null) {
+        focusManager.focus(node)
+        return
+      }
+      let ancestor = node.parentNode
+      while (ancestor) {
+        if (ancestor === focusManager.activeElement) {
+          focusManager.focus(node)
+          return
+        }
+        ancestor = ancestor.parentNode
       }
     }
     focusIfUnfocused()
