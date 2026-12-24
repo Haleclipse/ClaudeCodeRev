@@ -822,8 +822,8 @@ function isThinClientCommand(cmd: Command): boolean {
 }
 
 /**
- * Filter commands for a REPL whose session runs elsewhere: skills that need no
- * local workspace, plus REMOTE_SAFE_COMMANDS.
+ * Filter commands for a REPL whose session runs elsewhere: built-in and bundled
+ * skills that need no local workspace, plus REMOTE_SAFE_COMMANDS.
  * Used to pre-filter commands when rendering the REPL in --remote mode,
  * preventing local-only commands from being briefly available before
  * the CCR init message arrives.
@@ -831,7 +831,9 @@ function isThinClientCommand(cmd: Command): boolean {
 export function filterCommandsForThinClient(commands: Command[]): Command[] {
   return commands.filter(
     cmd =>
-      (cmd.type === 'prompt' && isThinClientCommand(cmd)) ||
+      (cmd.type === 'prompt' &&
+        (cmd.source === 'builtin' || cmd.source === 'bundled') &&
+        isThinClientCommand(cmd)) ||
       REMOTE_SAFE_COMMANDS.has(cmd),
   )
 }
