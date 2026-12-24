@@ -233,7 +233,7 @@ export function resolveDeepestExistingAncestorSync(
     }
     if (target !== undefined) {
       // Found a symlink (live or dangling). Try realpath first (resolves
-      // chained symlinks); fall back to the link target for dangling ones.
+      // chained symlinks); follow the link chain for dangling ones.
       try {
         const resolved = fs.realpathSync(dir)
         return segments.length === 0
@@ -241,12 +241,36 @@ export function resolveDeepestExistingAncestorSync(
           : nodePath.join(resolved, ...segments)
       } catch {
         // Dangling: realpath failed but the link entry exists.
-        const absTarget = nodePath.isAbsolute(target)
-          ? target
-          : nodePath.resolve(nodePath.dirname(dir), target)
+        let current = dir
+        let depth = 0
+        const maxDepth = 40
+        while (depth < maxDepth) {
+          let linkTarget: string
+          try {
+            linkTarget = fs.readlinkSync(current)
+          } catch {
+            break
+          }
+          const absTarget = nodePath.isAbsolute(linkTarget)
+            ? linkTarget
+            : nodePath.resolve(nodePath.dirname(current), linkTarget)
+          let stats
+          try {
+            stats = fs.lstatSync(absTarget)
+          } catch {
+            current = absTarget
+            break
+          }
+          if (!stats.isSymbolicLink()) {
+            current = absTarget
+            break
+          }
+          current = absTarget
+          depth++
+        }
         return segments.length === 0
-          ? absTarget
-          : nodePath.join(absTarget, ...segments)
+          ? current
+          : nodePath.join(current, ...segments)
       }
     }
     if (errno === 'ENOENT') {
