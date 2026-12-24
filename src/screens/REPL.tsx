@@ -8,7 +8,11 @@ import {
   getBudgetContinuationCount,
 } from '../bootstrap/state.js'
 import { parseTokenBudget } from '../utils/tokenBudget.js'
-import { tokenCountWithEstimation } from '../utils/tokens.js'
+import {
+  tokenCountFromLastAPIResponse,
+  tokenCountWithEstimation,
+} from '../utils/tokens.js'
+import { getLastAssistantMessageId } from '../components/StatusLine.js'
 import { count } from '../utils/array.js'
 import { dirname, join } from 'path'
 import { getUserTempDir } from '../utils/tempfile.js'
@@ -106,7 +110,6 @@ import {
 } from '../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
 import { hasRunningAgentTasks, hasRunningShellTasks } from '../Task.js'
 import { reportInflightWork } from '../jobs/inflightWork.js'
-import { stopBackgroundSession } from '../jobs/stopSession.js'
 import {
   isLocalAgentTask,
   queuePendingMessage,
@@ -145,6 +148,8 @@ import {
   PermissionRequest,
   type ToolUseConfirm,
 } from '../components/permissions/PermissionRequest.js'
+import { ManagedSettingsSecurityDialog } from '../components/ManagedSettingsSecurityDialog/ManagedSettingsSecurityDialog.js'
+import { useManagedSettingsSecurityPrompt } from '../components/ManagedSettingsSecurityDialog/useManagedSettingsSecurityPrompt.js'
 import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js'
 import { PromptDialog } from '../components/hooks/PromptDialog.js'
 import type { PromptRequest, PromptResponse } from '../types/hooks.js'
@@ -160,6 +165,7 @@ import { useMoreRight } from '../moreright/useMoreRight.js'
 import { SpinnerWithVerb, BriefIdleStatus } from '../components/Spinner.js'
 import {
   clearSpinnerOverrides,
+  setCompactingState,
   setSpinnerMode,
   setSpinnerOverrideColor,
   setSpinnerOverrideMessage,
@@ -277,7 +283,11 @@ import {
 import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js'
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js'
 import { createRerunAliasTable } from '../tools/BashTool/rerunAliases.js'
-import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
+import {
+  getGlobalConfig,
+  saveCurrentProjectConfig,
+  saveGlobalConfig,
+} from '../utils/config.js'
 import { getConfigSetting } from '../utils/settings/configSettings.js'
 import { hasConsoleBillingAccess } from '../utils/billing.js'
 import {
@@ -309,7 +319,10 @@ import {
   isCommandBreadcrumbText,
 } from '../utils/messages.js'
 import { generateSessionTitle } from '../utils/sessionTitle.js'
-import { LOCAL_COMMAND_STDOUT_TAG } from '../constants/xml.js'
+import {
+  LOCAL_COMMAND_STDERR_TAG,
+  LOCAL_COMMAND_STDOUT_TAG,
+} from '../constants/xml.js'
 import { escapeXml } from '../utils/xml.js'
 import type { ThinkingConfig } from '../utils/thinking.js'
 import {
@@ -497,7 +510,10 @@ import {
 } from '../utils/messageQueueManager.js'
 import { useCommandQueue } from '../hooks/useCommandQueue.js'
 import { SessionBackgroundHint } from '../components/SessionBackgroundHint.js'
-import { reduceToolProgressSlots } from '../utils/toolProgressSlots.js'
+import {
+  dropResolvedSlots,
+  reduceToolProgressSlots,
+} from '../utils/toolProgressSlots.js'
 import { UltraplanChoiceDialog } from '../components/ultraplan/UltraplanChoiceDialog.js'
 import { UltraplanLaunchDialog } from '../components/ultraplan/UltraplanLaunchDialog.js'
 import { launchUltraplan } from '../commands/ultraplan.js'
@@ -535,7 +551,10 @@ import { useFeedbackSurvey } from 'src/components/FeedbackSurvey/useFeedbackSurv
 import { useMemorySurvey } from 'src/components/FeedbackSurvey/useMemorySurvey.js'
 import { useMemoryWriteSurvey } from 'src/components/FeedbackSurvey/useMemoryWriteSurvey.js'
 import { usePostCompactSurvey } from 'src/components/FeedbackSurvey/usePostCompactSurvey.js'
-import { ActiveFeedbackSurvey } from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
+import {
+  ActiveFeedbackSurvey,
+  getActiveSurvey,
+} from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
 import { useInstallMessages } from 'src/hooks/notifs/useInstallMessages.js'
 import { useAwaySummary } from 'src/hooks/useAwaySummary.js'
 import { useBgSessionStateFile } from 'src/hooks/useBgSessionStateFile.js'
@@ -659,11 +678,12 @@ const EMPTY_MCP_CLIENTS: MCPServerConnection[] = []
 // Stable stub for useAssistantHistory's non-KAIROS branch — avoids a new
 // function identity each render, which would break composedOnScroll's memo.
 const HISTORY_STUB = { maybeLoadOlder: (_: ScrollBoxHandle) => {} }
-// Window after a user-initiated scroll during which type-into-empty does NOT
-// repin to bottom. Josh Rosen's workflow: Claude emits long output → scroll
-// up to read the start → start typing → before this fix, snapped to bottom.
-// https://anthropic.slack.com/archives/C07VBSHV7EV/p1773545449871739
-const RECENT_SCROLL_REPIN_WINDOW_MS = 3000
+
+/** Where a conversation rewind came from, for its event. */
+type RewindSource =
+  | 'auto_restore_cancel'
+  | 'jump_to_message'
+  | 'message_selector'
 
 // Use LRU cache to prevent unbounded memory growth
 // 100 files should be sufficient for most coding sessions while preventing
@@ -1070,6 +1090,8 @@ export function REPL({
   const tasks = useAppState(s => s.tasks)
   const workerSandboxPermissions = useAppState(s => s.workerSandboxPermissions)
   const elicitation = useAppState(s => s.elicitation)
+  // Approval of managed settings that arrive while the session runs
+  const managedSettingsSecurityPrompt = useManagedSettingsSecurityPrompt()
   const ultraplanPendingChoice = useAppState(s => s.ultraplanPendingChoice)
   const ultraplanLaunchPending = useAppState(s => s.ultraplanLaunchPending)
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
@@ -1396,17 +1418,17 @@ export function REPL({
 
   // Ref for the synchronous restore callback — set after restoreMessageSync is
   // defined, read in the onQuery finally block for auto-restore on interrupt.
-  const restoreMessageSyncRef = useRef<(m: UserMessage) => void>(() => {})
+  const restoreMessageSyncRef = useRef<
+    (m: UserMessage, source: RewindSource) => void
+  >(() => {})
 
   // Ref to the fullscreen layout's scroll box for keyboard scrolling.
   // Null when fullscreen mode is disabled (ref never attached).
   const scrollRef = useRef<ScrollBoxHandle>(null)
   // Separate ref for the modal slot's inner ScrollBox — passed through
   // FullscreenLayout → ModalContext so Tabs can attach it to its own
-  // ScrollBox for tall content (e.g. /status's MCP-server list). NOT
-  // keyboard-driven — ScrollKeybindingHandler stays on the outer ref so
-  // PgUp/PgDn/wheel always scroll the transcript behind the modal.
-  // Plumbing kept for future modal-scroll wiring.
+  // ScrollBox for tall content (e.g. /status's MCP-server list). While a modal
+  // is showing, ScrollKeybindingHandler scrolls this one.
   const modalScrollRef = useRef<ScrollBoxHandle>(null)
   // Timestamp of the last user-initiated scroll (wheel, PgUp/PgDn, ctrl+u,
   // End/Home, G, drag-to-scroll). Stamped in composedOnScroll — the single
@@ -1415,6 +1437,9 @@ export function REPL({
   // do NOT go through composedOnScroll, so they don't stamp this. Ref not
   // state: no re-render on every wheel tick.
   const lastUserScrollTsRef = useRef(0)
+  // Whether the user scrolled up from the bottom and has not come back; typing
+  // into an empty prompt then keeps the view where it is
+  const userScrolledAwayRef = useRef(false)
 
   // Synchronous state machine for the query lifecycle. Replaces the
   // error-prone dual-state pattern where isLoading (React state, async
@@ -1861,6 +1886,28 @@ export function REPL({
     [setMessages],
   )
   // A renamed background job tells the model its new name
+  // Drop the progress slot of a tool use that has a result, whether or not it
+  // sent `clear`
+  useEffect(() => {
+    setToolProgressSlots(slots => {
+      if (slots.size === 0) return slots
+      const resolved = new Set<string>()
+      for (const message of messages) {
+        if (
+          message.type !== 'user' ||
+          !Array.isArray(message.message.content)
+        ) {
+          continue
+        }
+        for (const block of message.message.content) {
+          if (block.type === 'tool_result' && slots.has(block.tool_use_id)) {
+            resolved.add(block.tool_use_id)
+          }
+        }
+      }
+      return dropResolvedSlots(slots, resolved)
+    })
+  }, [messages])
   useBgSessionStateFile(
     useCallback(
       (name: string) =>
@@ -1933,6 +1980,7 @@ export function REPL({
       }
       box?.scrollToBottom()
       onRepin()
+      userScrolledAwayRef.current = false
       if (cursorRef.current !== null) setCursor(null)
     },
     [onRepin],
@@ -1967,6 +2015,7 @@ export function REPL({
   const composedOnScroll = useCallback(
     (sticky: boolean, handle: ScrollBoxHandle) => {
       lastUserScrollTsRef.current = Date.now()
+      userScrolledAwayRef.current = !sticky
       if (sticky) {
         onRepin()
       } else {
@@ -2025,14 +2074,11 @@ export function REPL({
       // something while composing a message doesn't yank the view back on
       // every keystroke. Restores the pre-fullscreen muscle memory of
       // typing to snap back to the end of the conversation.
-      // Skipped if the user scrolled within the last 3s — they're actively
-      // reading, not lost. lastUserScrollTsRef starts at 0 so the first-
-      // ever keypress (no scroll yet) always repins.
+      // Skipped while the user is scrolled up — they're reading, not lost.
       if (
         inputValueRef.current === '' &&
         value !== '' &&
-        Date.now() - lastUserScrollTsRef.current >=
-          RECENT_SCROLL_REPIN_WINDOW_MS
+        !userScrolledAwayRef.current
       ) {
         repinScroll(false, 'typedIntoEmpty')
       }
@@ -2559,7 +2605,8 @@ export function REPL({
     promptQueue.length > 0 ||
     sandboxPermissionRequestQueue.length > 0 ||
     elicitation.queue.length > 0 ||
-    workerSandboxPermissions.queue.length > 0
+    workerSandboxPermissions.queue.length > 0 ||
+    managedSettingsSecurityPrompt !== null
 
   useReportNeedsInput({
     sandboxHost: sandboxPermissionRequestQueue[0]?.hostPattern.host,
@@ -2970,7 +3017,7 @@ export function REPL({
         initialMessages,
         combinedInitialTools,
       )
-      mrOnSessionRestored!(initialMessages)
+      mrOnSessionRestored(initialMessages)
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3004,6 +3051,7 @@ export function REPL({
     | 'prompt'
     | 'worker-sandbox-permission'
     | 'elicitation'
+    | 'managed-settings-security'
     | 'cost'
     | 'resume-return'
     | 'init-onboarding'
@@ -3039,6 +3087,9 @@ export function REPL({
     if (allowDialogsWithAnimation && workerSandboxPermissions.queue[0])
       return 'worker-sandbox-permission'
     if (allowDialogsWithAnimation && elicitation.queue[0]) return 'elicitation'
+    if (allowDialogsWithAnimation && managedSettingsSecurityPrompt) {
+      return 'managed-settings-security'
+    }
     if (allowDialogsWithAnimation && showingCostDialog) return 'cost'
     if (allowDialogsWithAnimation && resumeReturnPrompt) return 'resume-return'
 
@@ -3112,6 +3163,7 @@ export function REPL({
       promptQueue[0] ||
       workerSandboxPermissions.queue[0] ||
       elicitation.queue[0] ||
+      managedSettingsSecurityPrompt ||
       showingCostDialog)
 
   // Keep ref in sync so timer callbacks can read the current value
@@ -3161,6 +3213,7 @@ export function REPL({
       repinScroll(true, 'permissionDialogAppear')
     } else if (scrollTopBeforeDialogRef.current !== null) {
       scrollBox?.scrollTo(scrollTopBeforeDialogRef.current)
+      userScrolledAwayRef.current = true
       scrollTopBeforeDialogRef.current = null
     } else {
       repinScroll(true, 'permissionDialogDismiss')
@@ -3723,6 +3776,7 @@ export function REPL({
               break
             case 'compact_start':
               setSpinnerOverrideMessage('Compacting conversation')
+              setCompactingState(true, event.hintText ?? null)
               break
             case 'compact_end':
               clearSpinnerOverrides()
@@ -3991,6 +4045,7 @@ export function REPL({
       effort?: EffortValue,
       stopHookActive?: boolean,
       clientPlatform?: string,
+      activeSkill?: string,
     ) => {
       // Prepare IDE integration for new prompt. Read mcpClients fresh from
       // store — useManageMCPConnections may have populated it since the
@@ -4036,6 +4091,20 @@ export function REPL({
         // None of these are the user's topic; wait for real prose.
         if (text && !isCommandBreadcrumbText(text)) {
           haikuTitleAttemptedRef.current = true
+          // The "last here" hint of a later launch reads these
+          const sessionId = getSessionId(),
+            firstPrompt = text.replaceAll('\n', ' ').trim().slice(0, 200)
+          saveCurrentProjectConfig(current =>
+            current.lastHintSessionId === sessionId &&
+            current.lastSessionFirstPrompt === firstPrompt
+              ? current
+              : {
+                  ...current,
+                  lastHintSessionId: sessionId,
+                  lastSessionFirstPrompt: firstPrompt,
+                  lastSessionModified: Date.now(),
+                },
+          )
           void generateSessionTitle(text, new AbortController().signal).then(
             title => {
               if (title) setHaikuTitle(title)
@@ -4105,6 +4174,7 @@ export function REPL({
       if (clientPlatform) {
         toolUseContext.options.messageClientPlatform = clientPlatform
       }
+      if (activeSkill) toolUseContext.options.activeSkill = activeSkill
       // getToolUseContext reads tools/mcpClients fresh from store.getState()
       // (via computeTools/mergeClients). Use those rather than the closure-
       // captured `tools`/`mcpClients` — useManageMCPConnections may have
@@ -4263,6 +4333,7 @@ export function REPL({
       effort?: EffortValue,
       stopHookActive?: boolean,
       clientPlatform?: string,
+      activeSkill?: string,
     ): Promise<void> => {
       // If this is a teammate, mark them as active when starting a turn
       if (isAgentSwarmsEnabled()) {
@@ -4359,6 +4430,7 @@ export function REPL({
           effort,
           stopHookActive,
           clientPlatform,
+          activeSkill,
         )
         gatedQueryCompleted = true
       } finally {
@@ -4485,7 +4557,7 @@ export function REPL({
               // The submit is being undone — undo its history entry too,
               // otherwise Up-arrow shows the restored text twice.
               removeLastFromHistory()
-              restoreMessageSyncRef.current(lastUserMsg)
+              restoreMessageSyncRef.current(lastUserMsg, 'auto_restore_cancel')
             }
           }
         }
@@ -5313,12 +5385,16 @@ export function REPL({
         return
       }
       openingAgentsRef.current = true
-      void openAgentsViaLeftArrow(messages, effortValue).then(error => {
+      void openAgentsViaLeftArrow(
+        messages,
+        effortValue,
+        agentTitle ?? haikuTitle,
+      ).then(error => {
         openingAgentsRef.current = false
         warn(error as string)
       })
     }
-  }, [messages, store, setMessages])
+  }, [messages, store, setMessages, agentTitle, haikuTitle])
   // Once per mount, show the expired Pro trial dialog
   const proTrialOpenedRef = useRef(false)
   useEffect(() => {
@@ -5334,36 +5410,65 @@ export function REPL({
   // Left arrow in a background session detaches from it
   const handleDetach = useCallback(() => detachFromBgSession(), [])
 
+  const handleVimModeChange = useCallback((mode: VimMode) => {
+    vimModeRef.current = mode
+  }, [])
+
+  const leftArrowOpensAgents = getGlobalConfig().leftArrowOpensAgents !== false
+  const canOpenAgentsByLeftArrow = isFgLeftArrowAgentsAvailable()
+  const onLeftArrowOnEmpty = useMemo(() => {
+    if (isBgSession()) return handleDetach
+    if (!isLoading && canOpenAgentsByLeftArrow && leftArrowOpensAgents) {
+      return openAgents
+    }
+    return undefined
+  }, [
+    isLoading,
+    canOpenAgentsByLeftArrow,
+    leftArrowOpensAgents,
+    handleDetach,
+    openAgents,
+  ])
+
+  // What the prompt input reads from the history
+  const hasMessages = messages.length > 0
+  const hasAssistantMessage = useMemo(
+    () => messages.some(m => m.type === 'assistant'),
+    [messages],
+  )
+  const lastAssistantMessageId = useMemo(
+    () => getLastAssistantMessageId(messages),
+    [messages],
+  )
+  const tokenUsage = useMemo(
+    () =>
+      tokenCountFromLastAPIResponse(getMessagesAfterCompactBoundary(messages)),
+    [messages],
+  )
+
   const handleExit = useCallback(async () => {
+    // A background session is left running
+    if (feature('BG_SESSIONS') && isBgSession()) {
+      detachFromBgSession()
+      return
+    }
     setIsExiting(true)
     const showWorktree = getCurrentWorktreeSession() !== null
     // Background work that stops on exit: tasks and session cron tasks
     const backgroundItems = listBackgroundWorkItems(store.getState().tasks)
     if (showWorktree || backgroundItems.length > 0) {
-      const dismiss = () => {
-        setExitFlow(null)
-        setIsExiting(false)
-      }
       setExitFlow(
         <ExitFlow
           showWorktree={showWorktree}
           backgroundItems={backgroundItems}
           onDone={() => {}}
-          onCancel={dismiss}
-          onDetach={
-            feature('BG_SESSIONS') && isBgSession()
-              ? () => {
-                  dismiss()
-                  detachFromBgSession()
-                }
-              : undefined
-          }
+          onCancel={() => {
+            setExitFlow(null)
+            setIsExiting(false)
+          }}
         />,
       )
       return
-    }
-    if (feature('BG_SESSIONS') && isBgSession()) {
-      return stopBackgroundSession('keybind_exit')
     }
     await gracefulShutdown(0, 'prompt_input_exit')
   }, [store])
@@ -5387,7 +5492,7 @@ export function REPL({
   // fresh via the setMessages wrapper) so callers don't need to worry about
   // stale closures.
   const rewindConversationTo = useCallback(
-    (message: UserMessage) => {
+    (message: UserMessage, source: RewindSource) => {
       const prev = messagesRef.current
       const messageIndex = prev.lastIndexOf(message)
       if (messageIndex === -1) return
@@ -5397,6 +5502,8 @@ export function REPL({
         postRewindMessageCount: messageIndex,
         messagesRemoved: prev.length - messageIndex,
         rewindToMessageIndex: messageIndex,
+        source:
+          source as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       })
       setMessages(prev.slice(0, messageIndex))
       // Careful, this has to happen after setMessages
@@ -5440,7 +5547,7 @@ export function REPL({
           generationRequestId: null,
         },
       }))
-      mrOnSessionRestored!(prev.slice(0, messageIndex))
+      mrOnSessionRestored(prev.slice(0, messageIndex))
     },
     [setMessages, setAppState, mrOnSessionRestored],
   )
@@ -5449,8 +5556,8 @@ export function REPL({
   // interrupt (so React batches with the abort's setMessages → single render,
   // no flicker). MessageSelector wraps this in setImmediate via handleRestoreMessage.
   const restoreMessageSync = useCallback(
-    (message: UserMessage) => {
-      rewindConversationTo(message)
+    (message: UserMessage, source: RewindSource) => {
+      rewindConversationTo(message, source)
 
       const r = textForResubmit(message)
       if (r) {
@@ -5490,11 +5597,12 @@ export function REPL({
   // renders to static output before rewind — otherwise it remains vestigial
   // at the top of the screen.
   const handleRestoreMessage = useCallback(
-    async (message: UserMessage) => {
+    async (message: UserMessage, source: RewindSource) => {
       setImmediate(
-        (restore, message) => restore(message),
+        (restore, message, source) => restore(message, source),
         restoreMessageSync,
         message,
+        source,
       )
     },
     [restoreMessageSync],
@@ -5542,7 +5650,7 @@ export function REPL({
         // rewindConversationTo's setMessages races stream appends — cancel first (idempotent).
         onCancel()
         // handleRestoreMessage also restores pasted images.
-        void handleRestoreMessage(raw)
+        void handleRestoreMessage(raw, 'jump_to_message')
       } else {
         // Dialog path: onPreRestore (= onCancel) fires when user CONFIRMS, not on nevermind.
         setMessageSelectorPreselect(raw)
@@ -5552,6 +5660,17 @@ export function REPL({
   }
   const { enter: enterMessageActions, handlers: messageActionHandlers } =
     useMessageActions(cursor, setCursor, cursorNavRef, messageActionCaps)
+  // Works during isLoading — edit cancels first; uuid selection survives
+  // appends.
+  const onMessageActionsEnter = useMemo(
+    () =>
+      feature('MESSAGE_ACTIONS') &&
+      isFullscreenEnvEnabled() &&
+      !disableMessageActions
+        ? enterMessageActions
+        : undefined,
+    [disableMessageActions, enterMessageActions],
+  )
 
   async function onInit() {
     // Always verify API key on startup, so we can show the user an error in the
@@ -5607,6 +5726,50 @@ export function REPL({
     isLoading,
   )
 
+  // Immediate commands from Remote Control run right away instead of queueing
+  const runBridgeImmediateCommand = useCallback(
+    (command: Command, args: string, commandName: string) => {
+      if (command.type !== 'local') return
+      void (async () => {
+        try {
+          const context = getToolUseContext(
+              messagesRef.current,
+              [],
+              createAbortController(),
+              mainLoopModel,
+            ),
+            result = await (await command.load()).call(args, context),
+            output = result.type === 'text' ? result.value : undefined
+          setMessages(prev => [
+            ...prev,
+            createCommandInputMessage(
+              formatCommandInputTags(commandName, args),
+            ),
+            ...(output
+              ? [
+                  createCommandInputMessage(
+                    `<${LOCAL_COMMAND_STDOUT_TAG}>${escapeXml(output)}</${LOCAL_COMMAND_STDOUT_TAG}>`,
+                  ),
+                ]
+              : []),
+          ])
+        } catch (error) {
+          logError(toError(error))
+          setMessages(prev => [
+            ...prev,
+            createCommandInputMessage(
+              formatCommandInputTags(commandName, args),
+            ),
+            createCommandInputMessage(
+              `<${LOCAL_COMMAND_STDERR_TAG}>${escapeXml(String(error))}</${LOCAL_COMMAND_STDERR_TAG}>`,
+            ),
+          ])
+        }
+      })()
+    },
+    [getToolUseContext, mainLoopModel, setMessages],
+  )
+
   // REPL Bridge: replicate user/assistant messages to the bridge session
   // for remote access via claude.ai. No-op in external builds or when not enabled.
   const { sendBridgeResult } = useReplBridge(
@@ -5615,6 +5778,7 @@ export function REPL({
     abortControllerRef,
     commands,
     mainLoopModel,
+    runBridgeImmediateCommand,
   )
   sendBridgeResultRef.current = sendBridgeResult
 
@@ -5692,7 +5856,7 @@ export function REPL({
 
   useQueueProcessor({
     executeQueuedInput,
-    hasActiveLocalJsxUI: isShowingLocalJSXCommand || mrOwnsInput!,
+    hasActiveLocalJsxUI: isShowingLocalJSXCommand || mrOwnsInput,
     queryGuard,
   })
 
@@ -6580,12 +6744,11 @@ export function REPL({
           ctrl+c-with-selection copies instead of cancelling the active task.
           Its raw useInput handler only stops propagation when a selection
           exists — without one, ctrl+c falls through to CancelRequestHandler.
-          PgUp/PgDn/wheel always scroll the transcript behind the modal —
-          the modal's inner ScrollBox is not keyboard-driven. onScroll
-          stays suppressed while a modal is showing so scroll doesn't
-          stamp divider/pill state. */}
+          While a modal is showing, PgUp/PgDn/wheel scroll its ScrollBox, and
+          onScroll stays suppressed so scroll doesn't stamp divider/pill
+          state. */}
       <ScrollKeybindingHandler
-        scrollRef={scrollRef}
+        scrollRef={centeredModal != null ? modalScrollRef : scrollRef}
         isActive={
           isFullscreenEnvEnabled() &&
           (centeredModal != null ||
@@ -6987,6 +7150,18 @@ export function REPL({
                     }}
                   />
                 )}
+                {focusedInputDialog === 'managed-settings-security' &&
+                  managedSettingsSecurityPrompt && (
+                    <ManagedSettingsSecurityDialog
+                      settings={managedSettingsSecurityPrompt.settings}
+                      onAccept={() =>
+                        managedSettingsSecurityPrompt.resolve('approved')
+                      }
+                      onReject={() =>
+                        managedSettingsSecurityPrompt.resolve('rejected')
+                      }
+                    />
+                  )}
                 {focusedInputDialog === 'cost' && (
                   <CostThresholdDialog
                     onDone={() => {
@@ -7235,20 +7410,30 @@ export function REPL({
                           reason={getAutoRunIssueReasonText(autoRunIssueReason)}
                         />
                       )}
-                      <ActiveFeedbackSurvey
-                        memoryWriteSurvey={memoryWriteSurvey}
-                        postCompactSurvey={postCompactSurvey}
-                        memorySurvey={memorySurvey}
-                        feedbackSurvey={feedbackSurvey}
-                        frustrationDetection={frustrationDetection}
-                        setInputValue={setInputValue}
-                        handleSurveyRequestFeedback={handleSurveyRequestFeedback}
-                        feedbackOnRequestFeedback={
-                          didAutoRunIssueRef.current
-                            ? undefined
-                            : handleSurveyRequestFeedback
-                        }
-                      />
+                      {getActiveSurvey({
+                        memoryWrite: memoryWriteSurvey.state,
+                        postCompact: postCompactSurvey.state,
+                        memory: memorySurvey.state,
+                        feedback: feedbackSurvey.state,
+                        frustration: frustrationDetection.state,
+                      }) !== null && (
+                        <ActiveFeedbackSurvey
+                          memoryWriteSurvey={memoryWriteSurvey}
+                          postCompactSurvey={postCompactSurvey}
+                          memorySurvey={memorySurvey}
+                          feedbackSurvey={feedbackSurvey}
+                          frustrationDetection={frustrationDetection}
+                          setInputValue={setInputValue}
+                          handleSurveyRequestFeedback={
+                            handleSurveyRequestFeedback
+                          }
+                          feedbackOnRequestFeedback={
+                            didAutoRunIssueRef.current
+                              ? undefined
+                              : handleSurveyRequestFeedback
+                          }
+                        />
+                      )}
                       {showIssueFlagBanner && <IssueFlagBanner />}
                       {
                       }
@@ -7265,17 +7450,13 @@ export function REPL({
                         agents={agentDefinitions.activeAgents}
                         isLoading={isLoading}
                         onExit={handleExit}
-                        onLeftArrowOnEmpty={
-                          isBgSession()
-                            ? handleDetach
-                            : !isLoading &&
-                                isFgLeftArrowAgentsAvailable() &&
-                                getGlobalConfig().leftArrowOpensAgents !== false
-                              ? openAgents
-                              : undefined
-                        }
+                        onLeftArrowOnEmpty={onLeftArrowOnEmpty}
                         verbose={verbose}
-                        messages={messages}
+                        messagesRef={messagesRef}
+                        hasMessages={hasMessages}
+                        hasAssistantMessage={hasAssistantMessage}
+                        lastAssistantMessageId={lastAssistantMessageId}
+                        tokenUsage={tokenUsage}
                         onInputChange={setInputValue}
                         mode={inputMode}
                         onModeChange={setInputMode}
@@ -7283,14 +7464,7 @@ export function REPL({
                         setStashedPrompt={setStashedPrompt}
                         submitCount={submitCount}
                         onShowMessageSelector={handleShowMessageSelector}
-                        onMessageActionsEnter={
-                          // Works during isLoading — edit cancels first; uuid selection survives appends.
-                          feature('MESSAGE_ACTIONS') &&
-                          isFullscreenEnvEnabled() &&
-                          !disableMessageActions
-                            ? enterMessageActions
-                            : undefined
-                        }
+                        onMessageActionsEnter={onMessageActionsEnter}
                         mcpClients={mcpClients}
                         pastedContents={pastedContents}
                         setPastedContents={setPastedContents}
@@ -7300,9 +7474,7 @@ export function REPL({
                         onAgentSubmit={onAgentSubmit}
                         onInputOverlayActiveChange={setIsInputOverlayActive}
                         initialVimMode={vimModeRef.current}
-                        onVimModeChange={mode => {
-                          vimModeRef.current = mode
-                        }}
+                        onVimModeChange={handleVimModeChange}
                         insertTextRef={
                           feature('VOICE_MODE') ? insertTextRef : undefined
                         }
@@ -7461,7 +7633,9 @@ export function REPL({
                           timeoutMs: 8000,
                         })
                       }}
-                      onRestoreMessage={handleRestoreMessage}
+                      onRestoreMessage={message =>
+                        handleRestoreMessage(message, 'message_selector')
+                      }
                       onClose={() => {
                         setIsMessageSelectorVisible(false)
                         setMessageSelectorPreselect(undefined)
