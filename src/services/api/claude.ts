@@ -719,6 +719,8 @@ export type Options = {
   agents: AgentDefinition[]
   allowedAgentTypes?: string[]
   hasAppendSystemPrompt: boolean
+  /** Custom and appended system prompt text, for LLM request tracing */
+  userSystemPrompt?: string
   fetchOverride?: ClientOptions['fetch']
   enablePromptCaching?: boolean
   skipCacheWrite?: boolean
@@ -1548,6 +1550,7 @@ async function* queryModel(
   const newContext: LLMRequestNewContext | undefined = isBetaTracingEnabled()
     ? {
         systemPrompt: systemPrompt.join('\n\n'),
+        userSystemPrompt: options.userSystemPrompt,
         querySource: options.querySource,
         tools: jsonStringify(allTools),
       }

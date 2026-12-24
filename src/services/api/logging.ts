@@ -821,6 +821,7 @@ export function logAPISuccessAndDuration({
     hasToolCall,
     requestId: requestId ?? undefined,
     clientRequestId,
+    stopReason: stopReason ?? undefined,
     ttftMs: ttftMs ?? undefined,
     requestSetupMs,
     attemptStartTimes,

@@ -35,7 +35,7 @@
 
 import type { Span } from '@opentelemetry/api'
 import { createHash } from 'crypto'
-import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
+import { getIsNonInteractiveSession, getSessionId } from '../../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
   isToolContentLoggingEnabled,
@@ -73,6 +73,9 @@ const seenHashes = new Set<string>()
  * (main thread, subagents, warmup requests) have independent conversation contexts.
  */
 const lastReportedMessageHash = new Map<string, string>()
+
+// Session whose user_system_prompt has been recorded
+let lastUserSystemPromptSessionId: string | undefined
 
 /**
  * Clear tracking state after compaction.
@@ -226,6 +229,8 @@ function formatMessagesForContext(messages: UserMessage[]): FormattedMessages {
 export interface LLMRequestNewContext {
   /** System prompt (typically only on first request or if changed) */
   systemPrompt?: string
+  /** System prompt supplied by the user (custom and appended), main thread only */
+  userSystemPrompt?: string
   /** Query source identifying the agent/purpose (e.g., 'repl_main_thread', 'agent:builtin') */
   querySource?: string
   /** Tool schemas sent with the request */
@@ -295,6 +300,25 @@ export function addBetaLLMRequestAttributes(
         system_prompt: truncatedPrompt,
         system_prompt_length: String(newContext.systemPrompt.length),
         ...(truncated && { system_prompt_truncated: 'true' }),
+      })
+    }
+  }
+
+  // Record the user's own system prompt once per session
+  if (newContext?.userSystemPrompt && isUserPromptLoggingEnabled()) {
+    const sessionId = getSessionId()
+    if (lastUserSystemPromptSessionId !== sessionId) {
+      lastUserSystemPromptSessionId = sessionId
+      const { content, truncated } = truncateContent(
+        newContext.userSystemPrompt,
+      )
+      span.setAttributes({
+        user_system_prompt: content,
+        ...(truncated && {
+          user_system_prompt_truncated: true,
+          user_system_prompt_original_length:
+            newContext.userSystemPrompt.length,
+        }),
       })
     }
   }

@@ -459,6 +459,7 @@ export function endLLMRequestSpan(
     hasToolCall?: boolean
     requestId?: string
     clientRequestId?: string
+    stopReason?: string
     /** Time to first token in milliseconds */
     ttftMs?: number
     /** Time spent in pre-request setup before the successful attempt */
@@ -555,6 +556,12 @@ export function endLLMRequestSpan(
   }
 
   llmSpanContext.span.setAttributes(endAttributes)
+  if (metadata?.stopReason !== undefined) {
+    llmSpanContext.span.setAttribute('stop_reason', metadata.stopReason)
+    llmSpanContext.span.setAttribute('gen_ai.response.finish_reasons', [
+      metadata.stopReason,
+    ])
+  }
   if (metadata?.success === false) {
     llmSpanContext.span.setStatus({
       code: SpanStatusCode.ERROR,
