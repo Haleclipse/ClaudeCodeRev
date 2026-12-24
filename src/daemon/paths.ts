@@ -53,9 +53,9 @@ export const getDaemonPipeKey = memoize(
       if (!isENOENT(error)) throw error
     }
     const key = randomBytes(8).toString('hex')
-    mkdirSync(getDaemonConfigDir(), { recursive: true })
+    mkdirSync(getDaemonConfigDir(), { recursive: true, mode: 0o700 })
     try {
-      writeFileSync(keyPath, key, { flag: 'wx' })
+      writeFileSync(keyPath, key, { flag: 'wx', mode: 0o600 })
       return key
     } catch (error) {
       // Another process wrote it first
@@ -69,6 +69,24 @@ export const getDaemonPipeKey = memoize(
 /** Named pipe used for `name` on Windows. */
 function getDaemonPipeName(name: string): string {
   return `\\\\.\\pipe\\cc-daemon-${getDaemonPipeKey()}-${name}`
+}
+
+/**
+ * Create the daemon config directory and keep it private (mode 0700). Refuses
+ * to use it when it belongs to another user.
+ */
+export async function ensureDaemonConfigDir(): Promise<void> {
+  if (getPlatform() === 'windows') return
+  const configDir = getDaemonConfigDir()
+  await mkdir(configDir, { recursive: true, mode: 0o700 })
+  const uid = process.getuid?.(),
+    info = await lstat(configDir)
+  if (uid !== undefined && info.uid !== uid) {
+    throw new Error(
+      `refusing to use daemon dir: ${configDir} is owned by uid ${info.uid}`,
+    )
+  }
+  if ((info.mode & 0o777) !== 0o700) await chmod(configDir, 0o700)
 }
 
 /**
