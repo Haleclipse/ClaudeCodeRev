@@ -453,12 +453,21 @@ const createDefaultState = <T>({
         focusedIndex >= currentViewport.visibleFromIndex &&
         focusedIndex < currentViewport.visibleToIndex
       ) {
-        // Keep the same viewport if it's valid
+        // Keep the same start, sized by the current visible option count
         visibleFromIndex = currentViewport.visibleFromIndex
         visibleToIndex = Math.min(
           optionMap.size,
-          currentViewport.visibleToIndex,
+          visibleFromIndex + visibleOptionCount,
         )
+        // Move down if the focused item falls past the end of the window
+        if (focusedIndex >= visibleToIndex) {
+          visibleToIndex = Math.min(optionMap.size, focusedIndex + 1)
+          visibleFromIndex = Math.max(0, visibleToIndex - visibleOptionCount)
+        }
+        // Pull the start up if the window came out short
+        if (visibleToIndex - visibleFromIndex < visibleOptionCount) {
+          visibleFromIndex = Math.max(0, visibleToIndex - visibleOptionCount)
+        }
       } else {
         // Need to adjust viewport to show focused item
         // Use minimal scrolling - put item at edge of viewport
@@ -526,15 +535,24 @@ export function useSelectNavigation<T>({
   })
 
   const [lastOptions, setLastOptions] = useState(options)
+  const [lastVisibleOptionCount, setLastVisibleOptionCount] =
+    useState(visibleOptionCount)
 
-  if (options !== lastOptions && !isDeepStrictEqual(options, lastOptions)) {
+  const optionsChanged =
+    options !== lastOptions && !isDeepStrictEqual(options, lastOptions)
+  const visibleOptionCountChanged =
+    visibleOptionCount !== lastVisibleOptionCount
+
+  if (optionsChanged || visibleOptionCountChanged) {
     dispatch({
       type: 'reset',
       state: createDefaultState({
         visibleOptionCount,
         options,
-        initialFocusValue:
-          focusValue ?? state.focusedValue ?? initialFocusValue,
+        // When only the count changed, stay on the focused item
+        initialFocusValue: optionsChanged
+          ? (focusValue ?? state.focusedValue ?? initialFocusValue)
+          : (state.focusedValue ?? focusValue ?? initialFocusValue),
         currentViewport: {
           visibleFromIndex: state.visibleFromIndex,
           visibleToIndex: state.visibleToIndex,
@@ -542,7 +560,10 @@ export function useSelectNavigation<T>({
       }),
     })
 
-    setLastOptions(options)
+    if (optionsChanged) setLastOptions(options)
+    if (visibleOptionCountChanged) {
+      setLastVisibleOptionCount(visibleOptionCount)
+    }
   }
 
   const focusNextOption = useCallback(() => {

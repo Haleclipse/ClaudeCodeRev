@@ -5,7 +5,7 @@ import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
 import { Box, Text } from '../../ink.js'
 import type { PastedContent } from '../../utils/config.js'
 import type { ImageDimensions } from '../../utils/imageResizer.js'
-import type { OptionWithDescription } from './select.js'
+import { type OptionWithDescription, useViewportOptionCount } from './select.js'
 import { SelectInputOption } from './select-input-option.js'
 import { SelectOption } from './select-option.js'
 import { useMultiSelectState } from './use-multi-select-state.js'
@@ -87,9 +87,14 @@ export function SelectMulti<T>({
   pastedContents,
   onRemoveImage,
 }: SelectMultiProps<T>): React.ReactNode {
+  const hasDescriptions = options.some(option => option.description)
+  const viewportOptionCount = useViewportOptionCount(
+    visibleOptionCount,
+    hasDescriptions ? 'compact-vertical' : 'compact',
+  )
   const state = useMultiSelectState<T>({
     isDisabled,
-    visibleOptionCount,
+    visibleOptionCount: viewportOptionCount,
     options,
     defaultValue,
     onChange,

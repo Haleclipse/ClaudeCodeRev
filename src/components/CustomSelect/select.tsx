@@ -1,5 +1,7 @@
 import figures from 'figures'
 import React, { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useModalOrTerminalSize } from '../../context/modalContext.js'
+import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import type { DOMElement } from '../../ink/dom.js'
 import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js'
 import { useKeepFocus } from '../../ink/hooks/use-keep-focus.js'
@@ -258,8 +260,18 @@ export function Select<T>({
     }
   }, [options, inputValues])
 
-  const state = useSelectState({
+  // Compact rows with a description underneath take two lines each
+  const hasTwoLineRows =
+    layout === 'compact' &&
+    !inlineDescriptions &&
+    !options.some(option => option.type === 'input') &&
+    options.some(option => option.description)
+  const viewportOptionCount = useViewportOptionCount(
     visibleOptionCount,
+    hasTwoLineRows ? 'compact-vertical' : layout,
+  )
+  const state = useSelectState({
+    visibleOptionCount: viewportOptionCount,
     options,
     defaultValue,
     onChange,
@@ -615,14 +627,16 @@ export function Select<T>({
 
   const maxIndexWidth = hideIndexes ? 0 : state.options.length.toString().length
 
-  // Check if any visible options have descriptions (for two-column layout)
+  // Check if any options have descriptions (for two-column layout)
   // Also check that there are NO input options, since they're not supported in two-column layout
   // Skip two-column layout when inlineDescriptions is enabled
-  const hasInputOptions = state.visibleOptions.some(opt => opt.type === 'input')
+  // All options are checked, not just the visible ones, so the layout stays
+  // the same while scrolling
+  const hasInputOptions = options.some(opt => opt.type === 'input')
   const hasDescriptions =
     !inlineDescriptions &&
     !hasInputOptions &&
-    state.visibleOptions.some(opt => opt.description)
+    options.some(opt => opt.description)
 
   // Pre-compute option data for two-column layout
   const optionData = state.visibleOptions.map((option, index) => {
@@ -924,6 +938,26 @@ export function Select<T>({
       })}
     </Box>
   )
+}
+
+// Rows held back from the option list for the rest of the screen
+const RESERVED_ROWS = 8
+
+/**
+ * Cap the number of options shown at once to what fits in the terminal, or in
+ * the modal the list is inside.
+ */
+export function useViewportOptionCount(
+  count: number,
+  layout: 'compact' | 'expanded' | 'compact-vertical' = 'compact',
+): number {
+  const { rows } = useModalOrTerminalSize(useTerminalSize())
+  const rowsPerOption = layout === 'expanded' ? 3 : layout === 'compact' ? 1 : 2
+  const maxOptions = Math.max(
+    1,
+    Math.floor((rows - RESERVED_ROWS) / rowsPerOption),
+  )
+  return Math.min(count, maxOptions)
 }
 
 // Row container for the two-column (label + description) layout. Unlike
