@@ -34,6 +34,7 @@ import {
 import {
   createJobRecord,
   getJobDir,
+  isSettledJob,
   type JobState,
   readJobState,
   writeJobState,
@@ -331,6 +332,11 @@ export async function respawnJob(
       error: `Session ${short} is already running`,
     }
   }
+  // The record written back starts from the state on disk, re-read when the
+  // caller passed one
+  const latest = opts?.knownState
+    ? ((await readJobState(jobDir)) ?? state)
+    : state
   await stopJob(short, state)
   const deadline = Date.now() + 3000
   while (Date.now() < deadline) {
@@ -364,15 +370,23 @@ export async function respawnJob(
   logEvent('tengu_bg_agent_action', {
     action: 'respawn' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     agent: state.template as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    wasSettled: isSettledJob(state),
   })
   const respawned = {
     ...(opts?.initialPrompt
-      ? withPendingReply(state, opts.initialPrompt)
-      : state),
-    tempo: 'active' as const,
-    inFlight: undefined,
-    needs: undefined,
-    output: null,
+      ? withPendingReply(latest, opts.initialPrompt)
+      : latest),
+    // A prompt to run puts the job back to work; a bare resume keeps where it
+    // was, with nothing in flight
+    ...(prompt
+      ? {
+          tempo: 'active' as const,
+          needs: undefined,
+          output: null,
+          inFlight: undefined,
+        }
+      : { inFlight: { tasks: 0, queued: 0, kinds: [] } }),
+    ...(hasConversation ? {} : { firstTerminalAt: null }),
     updatedAt: new Date().toISOString(),
     backend: 'daemon' as const,
   }
