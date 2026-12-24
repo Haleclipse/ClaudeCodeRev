@@ -22,13 +22,16 @@ import {
 } from '../utils/concurrentSessions.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
+import { isENOENT } from '../utils/errors.js'
 import { truncate } from '../utils/format.js'
+import { logError } from '../utils/log.js'
 import { getAssistantMessageText } from '../utils/messages.js'
 import { getMainLoopModel } from '../utils/model/model.js'
 // Keep this import before sessionStorage: import order is module init order
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import {
   cacheSessionTitle,
+  getMaterializedSessionFile,
   getTranscriptPath,
   saveAgentName,
   worktreeStateSignal,
@@ -36,6 +39,10 @@ import {
 import { sideQuery } from '../utils/sideQuery.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import {
+  tailSurrogateSafe,
+  truncateByCodePoints,
+} from '../utils/stringUtils.js'
 import {
   buildClassifierMessage,
   classifyByHeuristic,
@@ -162,8 +169,8 @@ export function captureIntent(
   prompt: string | undefined,
 ): string {
   if (state.capturedIntent || !prompt) return state.capturedIntent
-  state.capturedIntent = redactSecrets(textAfterSystemReminders(prompt)).slice(
-    0,
+  state.capturedIntent = truncateByCodePoints(
+    redactSecrets(textAfterSystemReminders(prompt)),
     500,
   )
   return state.capturedIntent
@@ -174,8 +181,8 @@ export function captureLatestAsk(
   content: string | undefined,
 ): void {
   if (!content) return
-  state.latestAsk = redactSecrets(textAfterSystemReminders(content)).slice(
-    0,
+  state.latestAsk = truncateByCodePoints(
+    redactSecrets(textAfterSystemReminders(content)),
     300,
   )
 }
@@ -335,14 +342,18 @@ export function ensurePermissionBridge(state: ClassifierJobState): void {
     if (!isBgSession()) return
     const jobId = getSessionId().slice(0, 8)
     state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
-      setPermissionBlock(jobId, needs).catch(() => {}),
+      setPermissionBlock(jobId, needs).catch(error => {
+        if (!isENOENT(error)) logError(error)
+      }),
     )
   })
   worktreeStateSignal.subscribe(worktreeSession => {
     if (!isBgSession()) return
     const jobId = getSessionId().slice(0, 8)
     state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
-      setWorktreeOwnership(jobId, worktreeSession).catch(() => {}),
+      setWorktreeOwnership(jobId, worktreeSession).catch(error => {
+        if (!isENOENT(error)) logError(error)
+      }),
     )
   })
 }
@@ -430,8 +441,16 @@ export async function markApiFailure(
 
 const NAME_ATTEMPTS = 3
 
+/** Labels that say nothing about the job. */
+const PLACEHOLDER_NAME_RE =
+  /^(unspecified|untitled|unnamed)\b|^(unknown|no) (request|task|job|input)\b/
+
 /** Give an unnamed job a short label that no live job is using. */
-async function nameJob(dir: string, intent: string): Promise<void> {
+async function nameJob(
+  dir: string,
+  intent: string,
+  agentText?: string,
+): Promise<void> {
   const jobs = await listJobs().catch(() => []),
     taken = new Set(
       jobs
@@ -456,8 +475,13 @@ Avoid these (already taken): ${[...taken].join(', ')}`
       messages: [
         {
           role: 'user',
-          content: `2-4 word lowercase label for this job:
-"${truncate(intent, 400)}"
+          content: `2-4 word lowercase label for this job.
+User: "${truncate(intent, 300)}"${
+            agentText
+              ? `
+Agent: "${truncate(agentText, 300)}"`
+              : ''
+          }
 
 Include the MOST SPECIFIC identifier (component/file/feature). Skip generic
 verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
@@ -467,7 +491,7 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
     const block = response?.content.find(b => b.type === 'text')
     if (block?.type !== 'text') return
     name = truncate(block.text.trim().toLowerCase(), 40)
-    if (!name) return
+    if (!name || PLACEHOLDER_NAME_RE.test(name)) return
     if (!taken.has(name)) break
     taken.add(name)
   }
@@ -476,7 +500,12 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
   if (!record || record.name) return
   await saveJobState(
     dir,
-    { ...record, name, updatedAt: new Date().toISOString() },
+    {
+      ...record,
+      name,
+      nameSource: 'auto',
+      updatedAt: new Date().toISOString(),
+    },
     { name },
   )
   cacheSessionTitle(name)
@@ -484,7 +513,7 @@ verbs like fix/add/update. Respond with ONLY the label.${avoid}`,
   saveAgentName(
     getSessionId() as UUID,
     name,
-    getTranscriptPath(),
+    getMaterializedSessionFile() ?? getTranscriptPath(),
     'auto',
   ).catch(() => {})
 }
@@ -645,7 +674,7 @@ async function classifySession(
     return
   state.lastMsgCount = messageCount
   await mkdir(dir, { recursive: true }).catch(() => {})
-  const transcriptPath = getTranscriptPath(),
+  const transcriptPath = getMaterializedSessionFile() ?? getTranscriptPath(),
     offset =
       current?.linkScanPath && current.linkScanPath !== transcriptPath
         ? 0
@@ -701,14 +730,18 @@ async function classifySession(
       linkScanPath: transcriptPath,
       template: agentType,
       routine: latest?.routine,
+      respawnFlags: latest?.respawnFlags ?? [],
       intent: latest?.intent ?? jobIntent,
       initialPrompt: latest?.initialPrompt,
       name: latest?.name,
+      nameSource: latest?.nameSource,
       sessionId: latest?.sessionId ?? getSessionId(),
       cliVersion: MACRO.VERSION,
       cwd: latest?.cwd ?? getCwd(),
       ...worktreeOwnershipFields(worktree, latest),
       originCwd: latest?.originCwd,
+      bridgeSessionId: latest?.bridgeSessionId,
+      bridgeSessionSeq: latest?.bridgeSessionSeq,
       backend: latest?.backend ?? 'daemon',
       createdAt: latest?.createdAt ?? now,
       updatedAt: now,
@@ -727,13 +760,23 @@ async function classifySession(
       at: now,
       state: result.state,
       detail: result.detail,
-      text: text.slice(-4000),
+      text: tailSurrogateSafe(text, 4000),
     }) + '\n',
     'utf-8',
   ).catch(() => {})
-  const nameSource = current?.intent || jobIntent
-  if (!current?.name && nameSource && engine === 'llm')
-    nameJob(dir, nameSource).catch(() => {})
+  const nameIntent = current?.intent || jobIntent
+  if (!current?.name && nameIntent && engine === 'llm') {
+    // The first reply, or the tools called, helps to name the job
+    const firstReply = messages.map(getAssistantMessageText).find(Boolean),
+      toolSummary = firstReply ? '' : summarizeToolCalls(messages),
+      agentText = truncateByCodePoints(
+        redactSecrets(
+          firstReply ?? (toolSummary ? `[calling ${toolSummary}]` : ''),
+        ),
+        500,
+      )
+    nameJob(dir, nameIntent, agentText).catch(() => {})
+  }
   logForDebugging(
     `[classifier] ${state.prevState} · ${result.detail}${needs ? ` · needs: ${needs}` : ''}`,
   )
@@ -956,15 +999,17 @@ export async function scanLinkRecords(
       links = new Map((children ?? []).map(child => [child.href, child]))
     let worktree: PersistedWorktreeSession | null | undefined
     for (const line of text.split('\n')) {
-      const isPrLink = line.includes('"pr-link"'),
-        isWorktreeState = line.includes('"worktree-state"')
-      if (!isPrLink && !isWorktreeState) continue
+      let isPrLink = line.includes('"pr-link"'),
+        isWorktreeState = line.includes('"worktree-state"'),
+        isFrameLink = false
+      if (!isPrLink && !isWorktreeState && !isFrameLink) continue
       try {
         const entry = jsonParse(line)
         if (entry.type === 'pr-link' && entry.prUrl)
           links.set(entry.prUrl, {
             id: String(entry.prNumber ?? entry.prUrl),
             href: entry.prUrl,
+            kind: 'pr',
           })
         else if (entry.type === 'worktree-state')
           worktree = entry.worktreeSession ?? null
