@@ -40,8 +40,8 @@ function getPromptContent(
     getAttributionTexts()
   // Use provided PR attribution or fall back to default
   const effectivePrAttribution = prAttribution ?? defaultPrAttribution
-  const safeUser = process.env.SAFEUSER || ''
-  const username = process.env.USER || ''
+  const safeUser = sanitizeUsername(process.env.SAFEUSER || '')
+  const username = sanitizeUsername(process.env.USER || '')
 
   let prefix = ''
   let reviewerArg = ''
@@ -125,6 +125,11 @@ gh pr create --title "Short, descriptive title" --body @'
 You have the capability to call multiple tools in a single response. You MUST do all of the above in a single message.${slackStep}
 
 Return the PR URL when you're done, so the user can see it.`
+}
+
+/** Keep only letters, digits and `._-` of a username put into the prompt. */
+function sanitizeUsername(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]/g, '')
 }
 
 const command = {

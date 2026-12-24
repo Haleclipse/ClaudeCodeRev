@@ -333,6 +333,9 @@ const GHA_SUBPROCESS_SCRUB = [
  * Gated on CLAUDE_CODE_SUBPROCESS_ENV_SCRUB. claude-code-action sets this
  * automatically when `allowed_non_write_users` is configured — the flag that
  * exposes a workflow to untrusted content (prompt injection surface).
+ *
+ * The OAuth token, subscription info and background-session markers are
+ * dropped whether or not scrubbing is on.
  */
 // Registered by init.ts after the upstreamproxy module is dynamically imported
 // in CCR sessions. Stays undefined in non-CCR startups so we never pull in the
@@ -368,6 +371,11 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
     : {}
   const hasToolchainEnv = Object.keys(toolchainEnv).length > 0
   const scrub = shouldScrubSubprocessEnv()
+  // The OAuth token and subscription info, not passed on to subprocesses
+  const hasAuthEnv =
+    process.env.CLAUDE_CODE_OAUTH_TOKEN !== undefined ||
+    process.env.CLAUDE_CODE_SUBSCRIPTION_TYPE !== undefined ||
+    process.env.CLAUDE_CODE_RATE_LIMIT_TIER !== undefined
   // Variables that mark a background session, not passed on to subprocesses
   let hasSessionEnv = false
   if (feature('BG_SESSIONS')) {
@@ -379,16 +387,26 @@ export function subprocessEnv(): NodeJS.ProcessEnv {
       process.env.CLAUDE_CODE_SESSION_NAME !== undefined
   }
 
-  if (!hasProxyEnv && !hasToolchainEnv && !scrub && !hasSessionEnv) {
+  if (
+    !hasProxyEnv &&
+    !hasToolchainEnv &&
+    !scrub &&
+    !hasSessionEnv &&
+    !hasAuthEnv
+  ) {
     return process.env
   }
   const env = { ...process.env, ...proxyEnv, ...toolchainEnv }
+  delete env.CLAUDE_CODE_OAUTH_TOKEN
+  delete env.CLAUDE_CODE_SUBSCRIPTION_TYPE
+  delete env.CLAUDE_CODE_RATE_LIMIT_TIER
   if (feature('BG_SESSIONS')) {
     delete env.CLAUDE_CODE_SESSION_KIND
     delete env.CLAUDE_BG_SOURCE
     delete env.CLAUDE_BG_ISOLATION
     delete env.CLAUDE_BG_BACKEND
     delete env.CLAUDE_CODE_SESSION_NAME
+    delete env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN
   }
   if (!scrub) return env
   for (const k of GHA_SUBPROCESS_SCRUB) {
