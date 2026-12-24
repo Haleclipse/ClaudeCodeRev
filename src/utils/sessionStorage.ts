@@ -898,8 +898,8 @@ class Project {
       try {
         let content = ''
         let chunkStart = 0
-        const mirrored: Entry[] | undefined =
-          this.mirrors.length > 0 ? [] : undefined
+        const hasMirrors = this.mirrors.length > 0
+        const mirrored: Entry[] | undefined = hasMirrors ? [] : undefined
 
         for (let i = 0; i < batch.length; i++) {
           const { entry } = batch[i]!
