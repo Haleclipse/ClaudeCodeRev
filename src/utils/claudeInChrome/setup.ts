@@ -4,6 +4,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import {
+  getChromeFlagOverride,
   getIsInteractive,
   getIsNonInteractiveSession,
   getSessionBypassPermissionsMode,
@@ -75,7 +76,10 @@ export function shouldAutoEnableClaudeInChrome(): boolean {
     return shouldAutoEnable
   }
 
+  // --no-chrome or a falsy CLAUDE_CODE_ENABLE_CFC opts out
   shouldAutoEnable =
+    getChromeFlagOverride() !== false &&
+    !isEnvDefinedFalsy(process.env.CLAUDE_CODE_ENABLE_CFC) &&
     getIsInteractive() &&
     isChromeExtensionInstalled_CACHED_MAY_BE_STALE() &&
     (process.env.USER_TYPE === 'ant' ||
