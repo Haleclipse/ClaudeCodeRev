@@ -147,6 +147,8 @@ export async function registerSession(): Promise<boolean> {
   })
 
   try {
+    // Always undefined here
+    const tmux: string | undefined = undefined
     await mkdir(dir, { recursive: true, mode: 0o700 })
     await chmod(dir, 0o700)
     await writeFile(
@@ -161,6 +163,7 @@ export async function registerSession(): Promise<boolean> {
         peerProtocol: PEER_PROTOCOL_VERSION,
         kind,
         entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
+        ...(tmux && { tmux }),
         ...(feature('UDS_INBOX')
           ? { messagingSocketPath: process.env.CLAUDE_CODE_MESSAGING_SOCKET }
           : {}),
