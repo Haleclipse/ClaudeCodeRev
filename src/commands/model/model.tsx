@@ -177,7 +177,7 @@ function ModelPickerWrapper({
     )
   }
 
-  return (
+  const picker = (
     <ModelPicker
       initial={mainLoopModel}
       sessionModel={mainLoopModelForSession}
@@ -192,6 +192,7 @@ function ModelPickerWrapper({
       }
     />
   )
+  return picker
 }
 
 function SetModelAndClose({
