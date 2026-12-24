@@ -78,6 +78,31 @@ export function listBackgroundWorkItems(
   return items
 }
 
+// Background tasks other than remote agents.
+function getLocalBackgroundTasks(
+  tasks: AppState['tasks'],
+): BackgroundTaskState[] {
+  return Object.values(tasks).filter(
+    (task): task is BackgroundTaskState =>
+      isBackgroundTask(task) && task.type !== 'remote_agent',
+  )
+}
+
+/**
+ * The background tasks (other than remote agents) and scheduled tasks of the
+ * session: how many and their types.
+ */
+export function countInflightWork(tasks: AppState['tasks']): {
+  count: number
+  kinds: string[]
+} {
+  const backgroundTasks = getLocalBackgroundTasks(tasks)
+  const scheduledCount = getSessionCronTasks().length
+  const kinds: string[] = uniq(backgroundTasks.map(task => task.type))
+  if (scheduledCount > 0) kinds.push('session_cron')
+  return { count: backgroundTasks.length + scheduledCount, kinds }
+}
+
 /**
  * The background tasks (other than remote agents) and scheduled tasks of the
  * session: how many, their types, and a one-line summary.
@@ -87,10 +112,7 @@ export function summarizeBackgroundWork(tasks: AppState['tasks']): {
   kinds: string[]
   summary: string
 } {
-  const backgroundTasks = Object.values(tasks).filter(
-    (task): task is BackgroundTaskState =>
-      isBackgroundTask(task) && task.type !== 'remote_agent',
-  )
+  const backgroundTasks = getLocalBackgroundTasks(tasks)
   const scheduledTasks = collectBackgroundWorkItems()
   const count = backgroundTasks.length + scheduledTasks.length
   const kinds: string[] = uniq(backgroundTasks.map(task => task.type))
