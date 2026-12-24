@@ -9,7 +9,11 @@
  */
 
 import { trackDatadogEvent } from './datadog.js'
-import { logEventTo1P, shouldSampleEvent } from './firstPartyEventLogger.js'
+import {
+  logEventTo1P,
+  logEventTo1PAwaitable,
+  shouldSampleEvent,
+} from './firstPartyEventLogger.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from './growthbook.js'
 import { attachAnalyticsSink, stripProtoFields } from './index.js'
 import { isSinkKilled } from './sinkKillswitch.js'
@@ -74,15 +78,31 @@ function logEventImpl(eventName: string, metadata: LogEventMetadata): void {
 /**
  * Log an event (asynchronous implementation)
  *
- * With Segment removed the two remaining sinks are fire-and-forget, so this
- * just wraps the sync impl — kept to preserve the sink interface contract.
+ * Sampled like the sync impl, but resolves only once both sinks have finished
+ * with the event.
  */
-function logEventAsyncImpl(
+async function logEventAsyncImpl(
   eventName: string,
   metadata: LogEventMetadata,
 ): Promise<void> {
-  logEventImpl(eventName, metadata)
-  return Promise.resolve()
+  const sampleResult = shouldSampleEvent(eventName)
+  if (sampleResult === 0) {
+    return
+  }
+
+  const metadataWithSampleRate =
+    sampleResult !== null
+      ? { ...metadata, sample_rate: sampleResult }
+      : metadata
+
+  const pending: Promise<void>[] = []
+  if (shouldTrackDatadog()) {
+    pending.push(
+      trackDatadogEvent(eventName, stripProtoFields(metadataWithSampleRate)),
+    )
+  }
+  pending.push(logEventTo1PAwaitable(eventName, metadataWithSampleRate))
+  await Promise.all(pending)
 }
 
 /**

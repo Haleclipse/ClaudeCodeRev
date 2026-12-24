@@ -171,6 +171,7 @@ export function FilePermissionDialog<T extends ToolInput = ToolInput>({
           replace_all: e.replace_all || false,
         })),
         editMode: ideDiffConfig.editMode || 'single',
+        toolName: toolUseConfirm.tool.name,
       }
     : {
         onChange: () => {},
@@ -178,6 +179,7 @@ export function FilePermissionDialog<T extends ToolInput = ToolInput>({
         filePath: '',
         edits: [],
         editMode: 'single' as const,
+        toolName: toolUseConfirm.tool.name,
       }
 
   const { closeTabInIDE, showingDiffInIDE, ideName } = useDiffInIDE(diffParams)

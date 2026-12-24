@@ -1,7 +1,11 @@
 import { randomUUID } from 'crypto'
 import { basename } from 'path'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { logEvent } from 'src/services/analytics/index.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from 'src/services/analytics/index.js'
+import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import { readFileSync } from 'src/utils/fileRead.js'
 import { expandPath } from 'src/utils/path.js'
 import type { PermissionOption } from '../components/permissions/FilePermissionDialog/permissionOptions.js'
@@ -41,6 +45,7 @@ type Props = {
   filePath: string
   edits: FileEdit[]
   editMode: 'single' | 'multiple'
+  toolName: string
 }
 
 export function useDiffInIDE({
@@ -49,6 +54,7 @@ export function useDiffInIDE({
   filePath,
   edits,
   editMode,
+  toolName,
 }: Props): {
   closeTabInIDE: () => void
   showingDiffInIDE: boolean
@@ -93,18 +99,23 @@ export function useDiffInIDE({
         return
       }
 
-      logEvent('tengu_ext_diff_accepted', {})
-
       const newEdits = computeEditsFromContents(
         filePath,
         oldContent,
         newContent,
         editMode,
       )
+      const eventData = {
+        ideName:
+          ideName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        toolName: sanitizeToolNameForAnalytics(toolName),
+        editCount: edits.length,
+        isNewFile: oldContent === '',
+      }
 
       if (newEdits.length === 0) {
         // No changes -- edit was rejected (eg. reverted)
-        logEvent('tengu_ext_diff_rejected', {})
+        logEvent('tengu_ext_diff_rejected', eventData)
         // We close the tab here because 'no' no longer auto-closes
         const ideClient = getConnectedIdeClient(
           toolUseContext.options.mcpClients,
@@ -124,6 +135,7 @@ export function useDiffInIDE({
       }
 
       // File was modified - edit was accepted
+      logEvent('tengu_ext_diff_accepted', eventData)
       onChange(
         { type: 'accept-once' },
         {
