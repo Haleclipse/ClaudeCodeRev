@@ -1,10 +1,13 @@
 // Operations on background jobs: stop, list and probe, reply, attach, delete.
 import { rm, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { bgSupervisorNoun } from '../cli/fleetGate.js'
 import { attachToSession } from '../daemon/attach.js'
 import { sendControlRequest } from '../daemon/link.js'
 import { ensureDaemon } from '../daemon/onDemand.js'
+import { getDaemonPtySockPath } from '../daemon/paths.js'
 import { DAEMON_PROTOCOL_VERSION } from '../daemon/protocol.js'
+import { sendPtyKill } from '../daemon/reap.js'
 import { readRoster } from '../daemon/roster.js'
 import { drainStdin } from '../ink/ink.js'
 import { leaveAltScreenSequence } from '../ink/terminal.js'
@@ -14,9 +17,10 @@ import {
   logEvent,
 } from '../services/analytics/index.js'
 import { logForDebugging } from '../utils/debug.js'
-import { errorMessage, getErrnoCode } from '../utils/errors.js'
+import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
 import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
+import { logError } from '../utils/log.js'
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { sleep } from '../utils/sleep.js'
 import { truncate } from '../utils/truncate.js'
@@ -27,23 +31,28 @@ import {
 } from '../utils/worktree.js'
 import {
   getJobDir,
+  invalidateJobState,
   isTerminalJobState,
   type JobState,
   readJobState,
   writeJobState,
 } from './state.js'
 
+/** Whether the job's worker is confirmed gone, and why not. */
+export type StopJobResult = { confirmed: boolean; error?: string }
+
 /**
  * End the job's session through the daemon. When the daemon does not know the
- * job, a `bg` session process whose id starts with `short` is sent SIGTERM and
- * given 3 seconds to exit. `peer` records belong to other terminals and are
+ * job or cannot be reached, its PTY host is asked to terminate and the `bg`
+ * session processes whose id starts with `short` are given 3 seconds to exit,
+ * then signalled once more. `peer` records belong to other terminals and are
  * left alone.
  */
 export async function stopJob(
   short: string,
   record?: { backend?: string },
-): Promise<void> {
-  if (record?.backend === 'peer') return
+): Promise<StopJobResult> {
+  if (record?.backend === 'peer') return { confirmed: true }
   let response = await sendControlRequest({
     proto: DAEMON_PROTOCOL_VERSION,
     op: 'kill',
@@ -61,19 +70,60 @@ export async function stopJob(
       short,
     })
   }
-  if (!response.ok && response.code === 'ENOJOB') {
+  if (response.ok) return { confirmed: true }
+  if (
+    response.code === 'ENOJOB' ||
+    response.code === 'ENOCONN' ||
+    response.code === 'ETIMEOUT'
+  ) {
+    const killSent = await sendPtyKill(getDaemonPtySockPath(short))
+    let found = false,
+      allExited = true
     for (const session of await listAllLiveSessions().catch(() => [])) {
       if (session.kind === 'bg' && session.sessionId?.startsWith(short)) {
-        try {
-          process.kill(session.pid, 'SIGTERM')
-        } catch {}
-        const deadline = Date.now() + 3000
-        while ((await isWorkerAlive(session.pid)) && Date.now() < deadline) {
+        found = true
+        if (!killSent) {
+          try {
+            process.kill(session.pid, 'SIGTERM')
+          } catch {}
+        }
+        let deadline = Date.now() + 3000,
+          alive = true
+        while (
+          (alive = await isWorkerAlive(session.pid)) &&
+          Date.now() < deadline
+        ) {
           await sleep(100)
         }
+        if (alive) {
+          logEvent('tengu_bg_killjob_ctrl_fallback', { ctrlSent: killSent })
+          try {
+            process.kill(session.pid, 'SIGTERM')
+          } catch {}
+          const retryDeadline = Date.now() + 500
+          while (
+            (alive = await isWorkerAlive(session.pid)) &&
+            Date.now() < retryDeadline
+          ) {
+            await sleep(100)
+          }
+        }
+        if (alive) allExited = false
       }
     }
+    if (found) return { confirmed: allExited }
+    // Without a daemon answer, only a dead worker in the roster confirms it
+    if (response.code === 'ENOCONN' || response.code === 'ETIMEOUT') {
+      const worker = (await readRoster({ silent: true })).workers[short]
+      return {
+        confirmed:
+          worker !== undefined &&
+          !(await isWorkerAlive(worker.pid, worker.procStart)),
+      }
+    }
+    return { confirmed: true }
   }
+  return { confirmed: false, error: response.error }
 }
 
 /** Short ids of the jobs that are running: from the daemon, else the roster. */
@@ -166,18 +216,31 @@ export async function replyToJob(
     }
   }
   const dir = getJobDir(short),
-    state = writtenState ?? (await readJobState(dir)),
-    [, response] = await Promise.all([
-      writtenState || !state
-        ? Promise.resolve()
-        : writeJobState(dir, withPendingReply(state, text)),
-      sendControlRequest({
-        proto: DAEMON_PROTOCOL_VERSION,
-        op: 'reply',
-        short,
-        text,
-      }),
-    ])
+    state = writtenState ?? (await readJobState(dir))
+  let [, response] = await Promise.all([
+    writtenState || !state
+      ? Promise.resolve()
+      : writeJobState(dir, withPendingReply(state, text)),
+    sendControlRequest({
+      proto: DAEMON_PROTOCOL_VERSION,
+      op: 'reply',
+      short,
+      text,
+    }),
+  ])
+  for (
+    let attempt = 0;
+    !response.ok && response.code === 'ESTARTING' && attempt < 10;
+    attempt++
+  ) {
+    await sleep(200)
+    response = await sendControlRequest({
+      proto: DAEMON_PROTOCOL_VERSION,
+      op: 'reply',
+      short,
+      text,
+    })
+  }
   if (response.ok) {
     logEvent('tengu_bg_agent_action', {
       action: 'reply' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -188,10 +251,14 @@ export async function replyToJob(
     })
     return null
   }
-  if (state && !writtenState) await writeJobState(dir, state).catch(() => {})
+  if (state && !writtenState) {
+    await writeJobState(dir, state).catch(error => {
+      if (!isENOENT(error)) logError(error)
+    })
+  }
   if (response.code === 'ENOJOB') return JOB_NOT_RUNNING_MESSAGE
-  if (response.code === 'ENOCONN') {
-    return "Couldn't reach the daemon — it may be restarting. Press Enter to retry"
+  if (response.code === 'ENOCONN' || response.code === 'ETIMEOUT') {
+    return `Couldn't reach the ${bgSupervisorNoun()} — it may be restarting. Press Enter to retry`
   }
   return `Couldn't send your message — ${response.error}`
 }
@@ -297,12 +364,25 @@ export async function attachToJob(short: string): Promise<AttachResult> {
 }
 
 /**
- * End the job, remove its worktree and delete its directory. A worktree with
- * uncommitted changes is kept.
+ * End the job, remove its worktree and delete its directory. Nothing is removed
+ * unless the worker is confirmed gone; a worktree with uncommitted changes is
+ * kept.
  */
-export async function deleteJob(short: string): Promise<void> {
+export async function deleteJob(
+  short: string,
+): Promise<{ removed: boolean; error?: string }> {
   const state = await readJobState(getJobDir(short))
-  await stopJob(short, state ?? undefined).catch(() => {})
+  const stopped = await stopJob(short, state ?? undefined).catch(error => ({
+    confirmed: false,
+    error: errorMessage(error),
+  }))
+  if (!stopped.confirmed) {
+    logForDebugging(
+      `deleteJob: kill unconfirmed for ${short} — skipping jobdir/worktree removal to avoid stranding a live worker`,
+      { level: 'warn' },
+    )
+    return { removed: false, error: stopped.error }
+  }
   if (state?.worktreePath) {
     const { dirty, gitError } = await getAgentWorktreeChanges(
       state.worktreePath,
@@ -324,4 +404,6 @@ export async function deleteJob(short: string): Promise<void> {
     }
   }
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
+  invalidateJobState(getJobDir(short))
+  return { removed: true }
 }

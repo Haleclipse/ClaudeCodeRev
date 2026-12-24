@@ -19,6 +19,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { logError } from '../utils/log.js'
 import {
+  canonicalizePath,
   getProjectDir,
   hasConversationMessages,
 } from '../utils/sessionStoragePortable.js'
@@ -32,6 +33,7 @@ import {
   withPendingReply,
 } from './record.js'
 import {
+  bridgeReattachEnv,
   createJobRecord,
   getJobDir,
   isSettledJob,
@@ -335,27 +337,42 @@ export async function respawnJob(
   // The record written back starts from the state on disk, re-read when the
   // caller passed one
   const latest = opts?.knownState
-    ? ((await readJobState(jobDir)) ?? state)
-    : state
-  await stopJob(short, state)
+      ? ((await readJobState(jobDir)) ?? state)
+      : state,
+    stopped = await stopJob(short, state)
+  // A worker that was running is not replaced while it may still be up
+  if (alive && !stopped.confirmed) {
+    logEvent('tengu_bg_respawn_unconfirmed_bail', {})
+    return {
+      ok: false,
+      alive,
+      state,
+      error:
+        stopped.error ??
+        "Couldn't stop the previous worker — supervisor may be starting, retry in a moment",
+    }
+  }
   const deadline = Date.now() + 3000
   while (Date.now() < deadline) {
     if (!(await isJobAlive(short))) break
     await sleep(100)
   }
   const transcriptPath = join(
-      getProjectDir(state.cwd),
+      getProjectDir(await canonicalizePath(state.cwd)),
       `${state.sessionId}.jsonl`,
     ),
     hasConversation = await hasConversationMessages(transcriptPath)
   if (!hasConversation) {
     await rm(transcriptPath, { force: true }).catch(() => {})
   }
-  const templateArgs = state.routine
-      ? ['--routine', state.routine]
-      : state.template !== 'bg'
-        ? ['--agent', state.template]
-        : [],
+  const templateArgs =
+      state.respawnFlags.length > 0
+        ? state.respawnFlags
+        : state.routine
+          ? ['--routine', state.routine]
+          : state.template !== 'bg'
+            ? ['--agent', state.template]
+            : [],
     prompt =
       opts?.initialPrompt ?? (hasConversation ? undefined : state.intent),
     argv = [
@@ -363,7 +380,14 @@ export async function respawnJob(
       ...templateArgs,
       ...(prompt ? ['--', prompt] : []),
     ],
-    spawned = await spawnBgSession(argv, state.sessionId, 'fleet', state.cwd)
+    spawned = await spawnBgSession(
+      argv,
+      state.sessionId,
+      'fleet',
+      state.cwd,
+      undefined,
+      bridgeReattachEnv(state.bridgeSessionId, state.bridgeSessionSeq),
+    )
   if (!spawned.ok) {
     return { ok: false, error: spawned.error, alive: false }
   }
