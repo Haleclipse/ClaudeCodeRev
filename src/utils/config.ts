@@ -100,6 +100,10 @@ export type ProjectConfig = {
   // last_session_graceful_shutdown in the next session's tengu_exit.
   lastGracefulShutdown?: boolean
   lastSessionId?: string
+  // Written by the REPL for the resume hint shown at startup
+  lastHintSessionId?: string
+  lastSessionFirstPrompt?: string
+  lastSessionModified?: number
   lastModelUsage?: Record<
     string,
     {
