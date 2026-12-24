@@ -3131,6 +3131,8 @@ export function FleetView({
         runRowAction('x', focusedJob)
         return
       }
+      // Reads the modifier and the key and acts on neither
+      e.ctrl && e.key
       if (e.key === '?' && queryRef.current === '') {
         consume()
         setShowShortcuts(shown => !shown)
