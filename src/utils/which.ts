@@ -1,6 +1,7 @@
 import { execFileSync } from 'child_process'
 import { execa } from 'execa'
-import { dirname, isAbsolute, join, resolve, sep } from 'path'
+import { isAbsolute, join } from 'path'
+import { isInsideDirectory } from './isInsideDirectory.js'
 
 /**
  * SECURITY: Drop results inside the current working directory. Windows
@@ -8,14 +9,8 @@ import { dirname, isAbsolute, join, resolve, sep } from 'path'
  * could plant `git.exe` / `rg.bat` and have it returned as "the" executable.
  */
 function filterOutCwdPaths(paths: string[]): string[] {
-  const cwd = process.cwd().toLowerCase()
-  return paths.filter(p => {
-    const normalized = resolve(p).toLowerCase()
-    return (
-      dirname(normalized).toLowerCase() !== cwd &&
-      !normalized.startsWith(cwd + sep)
-    )
-  })
+  const cwd = process.cwd()
+  return paths.filter(p => !isInsideDirectory(p, cwd))
 }
 
 /** where.exe by absolute path — a bare `where.exe` could itself be hijacked. */

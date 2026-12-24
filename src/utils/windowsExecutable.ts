@@ -1,5 +1,6 @@
 import { execFileSync } from 'child_process'
-import { dirname, join, resolve, sep } from 'path'
+import { join } from 'path'
+import { isInsideDirectory } from './isInsideDirectory.js'
 
 function isWindows(): boolean {
   return process.platform === 'win32'
@@ -35,15 +36,9 @@ export function findWindowsExecutable(name: string): string | null {
       .trim()
       .split(/\r?\n/)
       .filter(Boolean)
-    const cwd = process.cwd().toLowerCase()
+    const cwd = process.cwd()
     for (const candidate of paths) {
-      const normalized = resolve(candidate).toLowerCase()
-      if (
-        dirname(normalized).toLowerCase() === cwd ||
-        normalized.startsWith(cwd + sep)
-      ) {
-        continue
-      }
+      if (isInsideDirectory(candidate, cwd)) continue
       whereCache.set(name, candidate)
       return candidate
     }
