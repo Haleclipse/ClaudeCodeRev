@@ -1343,7 +1343,13 @@ export declare type Options = {
      * When true, `SDKPartialAssistantMessage` events will be emitted during streaming.
      */
     includePartialMessages?: boolean;
-
+    /**
+     * Forward subagent text and thinking blocks as assistant/user messages with
+     * `parent_tool_use_id` set. By default, only tool_use/tool_result blocks from
+     * subagents are emitted (enough for a heartbeat counter). When true, the full
+     * subagent conversation is forwarded so consumers can render a nested transcript.
+     */
+    forwardSubagentText?: boolean;
     /**
      * Controls Claude's thinking/reasoning behavior.
      *
@@ -1612,6 +1618,29 @@ export declare type Options = {
      * Must include `'project'` to load CLAUDE.md files.
      */
     settingSources?: SettingSource[];
+    /**
+     * Skills to enable for the main session. This is the single place to turn
+     * skills on; you do not need to add `'Skill'` to `allowedTools` yourself
+     * when using this option.
+     *
+     * - omitted (default): no SDK auto-configuration. The CLI's own defaults
+     *   still apply, so this is **not** "skills off."
+     * - `'all'`: enable every discovered skill.
+     * - `string[]`: enable only the listed skills. Names match the SKILL.md
+     *   `name` / directory name, or `plugin:skill` for plugin-qualified skills.
+     *
+     * This is a context filter, not a sandbox: unlisted skills are hidden from
+     * the model's listing and rejected by the Skill tool, but their files
+     * remain on disk and are reachable via Read/Bash. Do not store secrets in
+     * skill files.
+     *
+     * @example
+     * ```typescript
+     * skills: 'all'
+     * skills: ['pdf', 'docx']
+     * ```
+     */
+    skills?: string[] | 'all';
     /**
      * Enable debug mode for the Claude Code process.
      * When true, enables verbose debug logging (equivalent to `--debug` CLI flag).
@@ -2097,6 +2126,7 @@ export declare interface Query extends AsyncGenerator<SDKMessage, void> {
      * @param mtime - File mtime (floored ms) at the time of the observed Read
      */
     seedReadState(path: string, mtime: number): Promise<void>;
+
 
 
 
@@ -2683,7 +2713,7 @@ export declare type SDKControlRequest = {
     request: SDKControlRequestInner;
 };
 
-declare type SDKControlRequestInner = SDKControlInterruptRequest | SDKControlPermissionRequest | SDKControlInitializeRequest | SDKControlSetPermissionModeRequest | SDKControlSetModelRequest | SDKControlSetMaxThinkingTokensRequest | SDKControlRenameSessionRequest | SDKControlSetColorRequest | SDKControlMcpStatusRequest | SDKControlGetContextUsageRequest | SDKControlGetSessionCostRequest | SDKControlGetBinaryVersionRequest | SDKControlMcpCallRequest | SDKControlFileSuggestionsRequest | SDKHookCallbackRequest | SDKControlMcpMessageRequest | SDKControlRewindFilesRequest | SDKControlCancelAsyncMessageRequest | SDKControlReadFileRequest | SDKControlSeedReadStateRequest | SDKControlMcpSetServersRequest | SDKControlReloadPluginsRequest | SDKControlMcpReconnectRequest | SDKControlMcpToggleRequest | SDKControlChannelEnableRequest | SDKControlEndSessionRequest | SDKControlMcpAuthenticateRequest | SDKControlMcpClearAuthRequest | SDKControlMcpOAuthCallbackUrlRequest | SDKControlClaudeAuthenticateRequest | SDKControlClaudeOAuthCallbackRequest | SDKControlClaudeOAuthWaitForCompletionRequest | SDKControlRemoteControlRequest | SDKControlGenerateSessionTitleRequest | SDKControlSideQuestionRequest | SDKControlUltrareviewLaunchRequest | SDKControlMessageRatedRequest | SDKControlOAuthTokenRefreshRequest | SDKControlStopTaskRequest | SDKControlApplyFlagSettingsRequest | SDKControlGetSettingsRequest | SDKControlElicitationRequest | SDKControlRequestUserDialogRequest;
+declare type SDKControlRequestInner = SDKControlInterruptRequest | SDKControlPermissionRequest | SDKControlInitializeRequest | SDKControlSetPermissionModeRequest | SDKControlSetModelRequest | SDKControlSetMaxThinkingTokensRequest | SDKControlRenameSessionRequest | SDKControlSetColorRequest | SDKControlMcpStatusRequest | SDKControlGetContextUsageRequest | SDKControlGetSessionCostRequest | SDKControlGetBinaryVersionRequest | SDKControlMcpCallRequest | SDKControlFileSuggestionsRequest | SDKHookCallbackRequest | SDKControlMcpMessageRequest | SDKControlRewindFilesRequest | SDKControlCancelAsyncMessageRequest | SDKControlReadFileRequest | SDKControlSeedReadStateRequest | SDKControlMcpSetServersRequest | SDKControlReloadPluginsRequest | SDKControlMcpReconnectRequest | SDKControlMcpToggleRequest | SDKControlChannelEnableRequest | SDKControlEndSessionRequest | SDKControlMcpAuthenticateRequest | SDKControlMcpClearAuthRequest | SDKControlMcpOAuthCallbackUrlRequest | SDKControlClaudeAuthenticateRequest | SDKControlClaudeOAuthCallbackRequest | SDKControlClaudeOAuthWaitForCompletionRequest | SDKControlRemoteControlRequest | SDKControlGenerateSessionTitleRequest | SDKControlSideQuestionRequest | SDKControlUltrareviewLaunchRequest | SDKControlMessageRatedRequest | SDKControlOAuthTokenRefreshRequest | SDKControlStopTaskRequest | SDKControlApplyFlagSettingsRequest | SDKControlGetSettingsRequest | SDKControlElicitationRequest | SDKControlRequestUserDialogRequest | SDKControlSubmitFeedbackRequest;
 
 /**
  * Requests the SDK consumer to render a tool-driven blocking dialog and return the user choice. Used by tools that previously rendered Ink JSX via setToolJSX with an onDone callback.
@@ -3374,7 +3404,7 @@ export declare type SDKTaskUpdatedMessage = {
     subtype: 'task_updated';
     task_id: string;
     /**
-     * Wire-safe subset of TaskState fields that changed. Excludes abortController, unregisterCleanup, messages, result. Clients merge into their local task map.
+     * Wire-safe subset of TaskState fields that changed. Excludes abortController, messages, result. Clients merge into their local task map.
      */
     patch: {
         status?: 'pending' | 'running' | 'completed' | 'failed' | 'killed';
@@ -3869,7 +3899,7 @@ export declare interface Settings {
                  */
                 if?: string;
                 /**
-                 * Shell interpreter. 'bash' uses your $SHELL (bash/zsh/sh); 'powershell' uses pwsh. Defaults to bash.
+                 * Shell interpreter. 'bash' uses your $SHELL (bash/zsh/sh); 'powershell' uses pwsh. Defaults to bash (powershell on Windows without Git Bash).
                  */
                 shell?: 'bash' | 'powershell';
                 /**
@@ -4085,6 +4115,10 @@ export declare interface Settings {
          * Re-run the status line command every N seconds in addition to event-driven updates
          */
         refreshInterval?: number;
+        /**
+         * Hide the built-in `-- INSERT --` / `-- VISUAL --` indicator below the prompt. Use this when your status line script renders `vim.mode` itself.
+         */
+        hideVimModeIndicator?: boolean;
     };
     /**
      * URL template for PR links in the footer badge and inline messages. Placeholders: {host} {owner} {repo} {number} {url}. Example: "https://reviews.example.com/{owner}/{repo}/pull/{number}"
@@ -4268,6 +4302,8 @@ export declare interface Settings {
                          * Specific commit SHA to use
                          */
                         sha?: string;
+                    } | {
+                        source: 'unsupported';
                     };
                     description?: string;
                     version?: string;
@@ -4456,6 +4492,8 @@ export declare interface Settings {
                  * Specific commit SHA to use
                  */
                 sha?: string;
+            } | {
+                source: 'unsupported';
             };
             description?: string;
             version?: string;
@@ -4634,6 +4672,8 @@ export declare interface Settings {
                  * Specific commit SHA to use
                  */
                 sha?: string;
+            } | {
+                source: 'unsupported';
             };
             description?: string;
             version?: string;
@@ -5023,6 +5063,10 @@ export declare interface Settings {
      */
     remoteControlAtStartup?: boolean;
     /**
+     * When no background daemon is running: 'transient' spawns one for this login session; 'ask' offers to install a persistent service
+     */
+    daemonColdStart?: 'transient' | 'ask';
+    /**
      * Mirror local sessions to claude.ai as view-only (no remote control)
      */
     autoUploadSessions?: boolean;
@@ -5034,6 +5078,10 @@ export declare interface Settings {
      * Allow Claude to push proactive mobile notifications
      */
     agentPushNotifEnabled?: boolean;
+    /**
+     * Prevent claude-cli:// protocol handler registration with the OS
+     */
+    disableDeepLinkRegistration?: 'disable';
     [k: string]: unknown;
 }
 
