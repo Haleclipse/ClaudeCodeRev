@@ -259,7 +259,13 @@ type Props = {
   agents: AgentDefinition[]
   isLoading: boolean
   verbose: boolean
-  messages: Message[]
+  /** The history, read when needed rather than re-rendering on every change */
+  messagesRef: React.RefObject<Message[]>
+  hasMessages: boolean
+  hasAssistantMessage: boolean
+  lastAssistantMessageId: string | null
+  /** Token count of the last response, for the context warning */
+  tokenUsage: number
   onInputChange: (value: string) => void
   mode: PromptInputMode
   onModeChange: (mode: PromptInputMode) => void
@@ -353,7 +359,11 @@ function PromptInput({
   agents,
   isLoading,
   verbose,
-  messages,
+  messagesRef,
+  hasMessages,
+  hasAssistantMessage,
+  lastAssistantMessageId,
+  tokenUsage,
   onInputChange,
   mode,
   onModeChange,
@@ -570,7 +580,7 @@ function PromptInput({
   // so guard with a lazy-init pattern to run it exactly once.
   const nextPasteIdRef = useRef(-1)
   if (nextPasteIdRef.current === -1) {
-    nextPasteIdRef.current = getInitialPasteId(messages)
+    nextPasteIdRef.current = getInitialPasteId(messagesRef.current)
   }
   // Armed by onImagePaste; if the very next keystroke is a non-space
   // printable that doesn't start with closing punctuation (.,?!:;)]),
@@ -1643,7 +1653,7 @@ function PromptInput({
         return
       }
 
-      if (messages.length > 0 && !input && !isLoading) {
+      if (hasMessages && !input && !isLoading) {
         doublePressEscFromEmpty()
       }
     }
@@ -2021,7 +2031,7 @@ function PromptInput({
     try {
       // Claude's last response, shown as a comment block above the prompt
       const lastResponseContext = getGlobalConfig().externalEditorContext
-        ? collectLastAssistantTexts(messages).messages.join('\n\n') ||
+        ? collectLastAssistantTexts(messagesRef.current).messages.join('\n\n') ||
           undefined
         : undefined
       // Pass pastedContents to expand collapsed text references
@@ -2064,7 +2074,7 @@ function PromptInput({
     input,
     cursorOffset,
     pastedContents,
-    messages,
+    messagesRef,
     pushToBuffer,
     trackAndSetInput,
     addNotification,
@@ -2141,7 +2151,7 @@ function PromptInput({
     if (getIsRemoteMode()) {
       addNotification({
         key: 'remote-model-picker-unavailable',
-        text: 'Model picker shows local options in remote sessions — use /model <name> instead',
+        text: 'Model picker shows local options in remote sessions — pass a model name, e.g. /model sonnet',
         priority: 'medium',
       })
       return
@@ -2223,6 +2233,17 @@ function PromptInput({
       `[auto-mode] handleCycleMode: currentMode=${toolPermissionContext.mode} isAutoModeAvailable=${toolPermissionContext.isAutoModeAvailable} showAutoModeOptIn=${showAutoModeOptIn} timeoutPending=${!!autoModeOptInTimeoutRef.current}`,
     )
     const nextMode = getNextPermissionMode(toolPermissionContext, teamContext)
+    if (nextMode === toolPermissionContext.mode) {
+      // Nothing else to cycle to
+      if (getIsRemoteMode()) {
+        addNotification({
+          key: 'remote-permission-mode-noop',
+          text: 'No other permission modes are available in this remote session',
+          priority: 'medium',
+        })
+      }
+      return
+    }
 
     // Check if user is entering auto mode for the first time. Gated on the
     // persistent settings flag (hasAutoModeOptIn) rather than the broader
@@ -3073,7 +3094,7 @@ function PromptInput({
           currentValue={thinkingEnabled ?? true}
           onSelect={handleThinkingSelect}
           onCancel={handleThinkingCancel}
-          isMidConversation={messages.some(m => m.type === 'assistant')}
+          isMidConversation={hasAssistantMessage}
         />
       </Box>
     )
@@ -3082,7 +3103,7 @@ function PromptInput({
     thinkingEnabled,
     handleThinkingSelect,
     handleThinkingCancel,
-    messages.length,
+    hasAssistantMessage,
   ])
 
   // Portal dialog to DialogOverlay in fullscreen so it escapes the bottom
@@ -3108,7 +3129,7 @@ function PromptInput({
       <BackgroundTasksDialog
         onDone={() => setShowBashesDialog(false)}
         toolUseContext={getToolUseContext(
-          messages,
+          messagesRef.current,
           [],
           new AbortController(),
           mainLoopModel,
@@ -3422,7 +3443,9 @@ function PromptInput({
         isPasting={isPasting}
         showExpandPasteHint={showExpandPasteHint}
         isInputWrapped={isInputWrapped}
-        messages={messages}
+        messagesRef={messagesRef}
+        lastAssistantMessageId={lastAssistantMessageId}
+        tokenUsage={tokenUsage}
         isSearching={isSearchingHistory}
         historyQuery={historyQuery}
         setHistoryQuery={setHistoryQuery}
@@ -3465,7 +3488,7 @@ function PromptInput({
             debug={debug}
             isAutoUpdating={isAutoUpdating}
             verbose={verbose}
-            messages={messages}
+            tokenUsage={tokenUsage}
             onChangeIsUpdating={setIsAutoUpdating}
             ideSelection={ideSelection}
             mcpClients={mcpClients}

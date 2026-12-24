@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { memo, type ReactNode, useMemo, useRef } from 'react'
+import { memo, type ReactNode, useMemo } from 'react'
 import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
 import { getBridgeStatus } from '../../bridge/bridgeStatusUtil.js'
 import { useSetPromptOverlay } from '../../context/promptOverlayContext.js'
@@ -22,11 +22,7 @@ import {
   useCoordinatorTaskCount,
 } from '../CoordinatorAgentStatus.js'
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js'
-import {
-  getLastAssistantMessageId,
-  StatusLine,
-  statusLineShouldDisplay,
-} from '../StatusLine.js'
+import { StatusLine, statusLineShouldDisplay } from '../StatusLine.js'
 import { Notifications } from './Notifications.js'
 import { PromptInputFooterLeftSide } from './PromptInputFooterLeftSide.js'
 import {
@@ -70,7 +66,10 @@ type Props = {
   isPasting?: boolean
   showExpandPasteHint?: boolean
   isInputWrapped?: boolean
-  messages: Message[]
+  /** The history, for the status line */
+  messagesRef: React.RefObject<Message[]>
+  lastAssistantMessageId: string | null
+  tokenUsage: number
   isSearching: boolean
   historyQuery: string
   setHistoryQuery: (query: string) => void
@@ -106,7 +105,9 @@ function PromptInputFooter({
   isPasting = false,
   showExpandPasteHint = false,
   isInputWrapped,
-  messages,
+  messagesRef,
+  lastAssistantMessageId,
+  tokenUsage,
   isSearching,
   historyQuery,
   setHistoryQuery,
@@ -115,12 +116,6 @@ function PromptInputFooter({
 }: Props): ReactNode {
   const settings = useSettings()
   const { columns, rows } = useTerminalSize()
-  const messagesRef = useRef(messages)
-  messagesRef.current = messages
-  const lastAssistantMessageId = useMemo(
-    () => getLastAssistantMessageId(messages),
-    [messages],
-  )
   // In fullscreen the bottom slot is flexShrink:0, so every row here is a row
   // stolen from the ScrollBox. Drop the optional StatusLine first. Non-fullscreen
   // has terminal scrollback to absorb overflow, so we never hide StatusLine there.
@@ -248,7 +243,7 @@ function PromptInputFooter({
               debug={debug}
               isAutoUpdating={isAutoUpdating}
               verbose={verbose}
-              messages={messages}
+              tokenUsage={tokenUsage}
               onChangeIsUpdating={onChangeIsUpdating}
               ideSelection={ideSelection}
               mcpClients={mcpClients}

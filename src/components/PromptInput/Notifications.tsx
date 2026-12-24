@@ -1,6 +1,6 @@
 import { feature } from 'bun:bundle'
 import * as React from 'react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import {
   type Notification,
   useNotifications,
@@ -23,7 +23,6 @@ import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js'
 import { calculateTokenWarningState } from '../../services/compact/autoCompact.js'
 import { useCompactWarningSuppression } from '../../services/compact/compactWarningHook.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
-import type { Message } from '../../types/message.js'
 import {
   getApiKeyHelperElapsedMs,
   getConfiguredApiKeyHelper,
@@ -34,8 +33,6 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { formatDuration } from '../../utils/format.js'
 import { setEnvHookNotifier } from '../../utils/hooks/fileChangedWatcher.js'
 import { toIDEDisplayName } from '../../utils/ide.js'
-import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
-import { tokenCountFromLastAPIResponse } from '../../utils/tokens.js'
 import { AutoUpdaterWrapper } from '../AutoUpdaterWrapper.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { IdeStatusIndicator } from '../IdeStatusIndicator.js'
@@ -61,7 +58,7 @@ type Props = {
   isAutoUpdating: boolean
   debug: boolean
   verbose: boolean
-  messages: Message[]
+  tokenUsage: number
   onChangeIsUpdating: (isUpdating: boolean) => void
   ideSelection: IDESelection | undefined
   mcpClients: MCPServerConnection[]
@@ -73,17 +70,13 @@ export function Notifications({
   debug,
   isAutoUpdating,
   verbose,
-  messages,
+  tokenUsage,
   onChangeIsUpdating,
   ideSelection,
   mcpClients,
   isInputWrapped = false,
 }: Props): ReactNode {
   const autoUpdaterStatus = useAppState(s => s.autoUpdaterResult?.status)
-  const tokenUsage = useMemo(() => {
-    const messagesForTokenCount = getMessagesAfterCompactBoundary(messages)
-    return tokenCountFromLastAPIResponse(messagesForTokenCount)
-  }, [messages])
 
   // AppState-sourced model — same source as API requests. getMainLoopModel()
   // re-reads settings.json on every call, so another session's /model write
