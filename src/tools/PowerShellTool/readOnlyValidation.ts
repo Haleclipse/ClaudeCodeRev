@@ -1292,9 +1292,9 @@ function hasUnsafeActionPreference(args: string[]): boolean {
       colonIndex > 0 ? normalized.slice(0, colonIndex) : normalized
     ).toLowerCase()
     if (!isActionPreferenceParameter(name)) continue
-    const value = (
+    const rawValue =
       colonIndex > 0 ? normalized.slice(colonIndex + 1) : (args[i + 1] ?? '')
-    )
+    const value = rawValue
       .toLowerCase()
       .replace(/^['"]|['"]$/g, '')
       .trim()

@@ -366,26 +366,29 @@ export function convertToSandboxRuntimeConfig(
     argv0,
   }
 
+  // Scrub mode with bwrap and sandbox.enabled not set to true: isolation
+  // only, no network restriction (allowedDomains undefined).
+  const isolationOnly =
+    isScrubEnabled() && isScrubSandboxAvailable() && !getSandboxEnabledSetting()
+  const network = isolationOnly
+    ? {
+        allowedDomains: undefined,
+        deniedDomains: [],
+        allowAllUnixSockets: true,
+      }
+    : {
+        allowedDomains,
+        deniedDomains,
+        allowUnixSockets: settings.sandbox?.network?.allowUnixSockets,
+        allowAllUnixSockets: settings.sandbox?.network?.allowAllUnixSockets,
+        allowLocalBinding: settings.sandbox?.network?.allowLocalBinding,
+        allowMachLookup: settings.sandbox?.network?.allowMachLookup,
+        httpProxyPort: settings.sandbox?.network?.httpProxyPort,
+        socksProxyPort: settings.sandbox?.network?.socksProxyPort,
+      }
+
   return {
-    // Scrub mode with bwrap and sandbox.enabled not set to true: isolation
-    // only, no network restriction (allowedDomains undefined).
-    network:
-      isScrubEnabled() && isScrubSandboxAvailable() && !getSandboxEnabledSetting()
-        ? {
-            allowedDomains: undefined,
-            deniedDomains: [],
-            allowAllUnixSockets: true,
-          }
-        : {
-            allowedDomains,
-            deniedDomains,
-            allowUnixSockets: settings.sandbox?.network?.allowUnixSockets,
-            allowAllUnixSockets: settings.sandbox?.network?.allowAllUnixSockets,
-            allowLocalBinding: settings.sandbox?.network?.allowLocalBinding,
-            allowMachLookup: settings.sandbox?.network?.allowMachLookup,
-            httpProxyPort: settings.sandbox?.network?.httpProxyPort,
-            socksProxyPort: settings.sandbox?.network?.socksProxyPort,
-          },
+    network,
     filesystem: {
       denyRead,
       allowRead,

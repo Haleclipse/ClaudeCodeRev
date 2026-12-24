@@ -51,7 +51,8 @@ export function isLinePrintingCommand(
   if (argv[0] !== 'sed') return false
 
   // Extract all flags
-  const flags = argv.slice(1).filter(arg => arg.startsWith('-') && arg !== '--')
+  const args = argv.slice(1)
+  const flags = args.filter(arg => arg.startsWith('-') && arg !== '--')
 
   // Validate flags - only allow -n, -E, -r, -z and their long forms
   const allowedFlags = [
@@ -148,7 +149,8 @@ function isSubstitutionCommand(
   if (argv[0] !== 'sed') return false
 
   // Extract all flags
-  const flags = argv.slice(1).filter(arg => arg.startsWith('-') && arg !== '--')
+  const args = argv.slice(1)
+  const flags = args.filter(arg => arg.startsWith('-') && arg !== '--')
 
   // Validate flags based on mode
   // Base allowed flags for both modes

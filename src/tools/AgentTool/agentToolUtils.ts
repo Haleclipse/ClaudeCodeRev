@@ -414,15 +414,14 @@ function collectAgentToolStats(
       }
     }
   }
-  return stats.readCount +
+  const total =
+    stats.readCount +
     stats.searchCount +
     stats.bashCount +
     stats.editFileCount +
     stats.otherToolCount +
-    (stats.frameCount ?? 0) >
-    0
-    ? stats
-    : undefined
+    (stats.frameCount ?? 0)
+  return total > 0 ? stats : undefined
 }
 
 export function finalizeAgentTool(

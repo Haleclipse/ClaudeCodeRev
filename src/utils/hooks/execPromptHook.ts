@@ -80,24 +80,24 @@ export async function execPromptHook(
       createCombinedAbortSignal(signal, { timeoutMs: hookTimeoutMs })
 
     try {
-      const response = await queryModelWithoutStreaming({
-        messages: messagesToQuery,
-        systemPrompt: asSystemPrompt([
-          isStopHook
-            ? `You are evaluating a stop-condition hook in Claude Code. Read the conversation transcript carefully, then judge whether the user-provided condition is satisfied.
+      const stopHookSystemPrompt = `You are evaluating a stop-condition hook in Claude Code. Read the conversation transcript carefully, then judge whether the user-provided condition is satisfied.
 
 Your response must be a JSON object with one of these shapes:
 - {"ok": true, "reason": "<quote evidence from the transcript that satisfies the condition>"}
 - {"ok": false, "reason": "<quote what is missing or what blocks the condition>"}
 
 Always include a "reason" field, quoting specific text from the transcript whenever possible. If the transcript does not contain clear evidence that the condition is satisfied, return {"ok": false, "reason": "insufficient evidence in transcript"}.`
-            : `You are evaluating a hook condition in Claude Code. Judge whether the user-provided condition is met.
+      const hookSystemPrompt = `You are evaluating a hook condition in Claude Code. Judge whether the user-provided condition is met.
 
 Your response must be a JSON object with one of these shapes:
 - {"ok": true, "reason": "<reason the condition is met>"}
 - {"ok": false, "reason": "<reason the condition is not met>"}
 
-Always include a "reason" field.`,
+Always include a "reason" field.`
+      const response = await queryModelWithoutStreaming({
+        messages: messagesToQuery,
+        systemPrompt: asSystemPrompt([
+          isStopHook ? stopHookSystemPrompt : hookSystemPrompt,
         ]),
         thinkingConfig: { type: 'disabled' as const },
         tools: [],
