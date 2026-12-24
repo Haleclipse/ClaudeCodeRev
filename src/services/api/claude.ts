@@ -1707,12 +1707,12 @@ async function* queryModel(
         (canonical.includes('opus-4-6') || canonical.includes('sonnet-4-6'))
       // A type recorded after the server rejected the other one comes first
       const thinkingTypeOverride = getThinkingTypeOverride(options.model)
-      if (
+      const useAdaptiveThinking =
         thinkingTypeOverride !== undefined
           ? thinkingTypeOverride === 'adaptive'
           : modelSupportsAdaptiveThinking(resolvedModel) &&
             !disableAdaptiveThinking
-      ) {
+      if (useAdaptiveThinking) {
         // For models that support adaptive thinking, always use adaptive
         // thinking without a budget.
         thinking = {
