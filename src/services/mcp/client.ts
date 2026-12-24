@@ -1837,6 +1837,7 @@ export const connectToServer = memoize(
         type: 'failed' as const,
         config: serverRef,
         error: errorMessage(error),
+        errorCode,
       }
     }
   },

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { getSessionId } from '../../bootstrap/state.js'
 import type { Command } from '../../commands.js'
 import type { Tool } from '../../Tool.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import {
   clearMcpAuthCache,
   clearServerCache,
@@ -15,6 +16,7 @@ import {
   reconnectMcpServerImpl,
 } from './client.js'
 import type {
+  FailedMCPServer,
   MCPServerConnection,
   ScopedMcpServerConfig,
   ServerResource,
@@ -96,6 +98,20 @@ const MAX_RECONNECT_ATTEMPTS = 5
 const INITIAL_BACKOFF_MS = 1000
 const MAX_BACKOFF_MS = 30000
 
+// Retries of a first connection that failed with a transient error
+const MAX_INITIAL_CONNECT_RETRIES = 3
+const TRANSIENT_CONNECT_ERROR_CODES = new Set([
+  '500',
+  '502',
+  '503',
+  '504',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+])
+
 /**
  * Create a unique key for a plugin error to enable deduplication
  */
@@ -163,6 +179,10 @@ export function useManageMCPConnections(
 
   // Track active reconnection attempts to allow cancellation
   const reconnectTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map())
+  // Retries used by each server's first connection. A server that has
+  // connected is filled to the limit: from then on a lost connection is
+  // handled by its onclose reconnection.
+  const initialConnectRetriesRef = useRef<Map<string, number>>(new Map())
 
   // Dedup the --channels blocked warning per skip kind so that a user who
   // sees "run /login" (auth skip), logs in, then hits the policy gate
@@ -360,6 +380,10 @@ export function useManageMCPConnections(
           // with the real one (queues elicitation in AppState for UI). Registering
           // here (once per connect) instead of in a [mcpClients] effect avoids
           // re-running for every already-connected server on each state change.
+          initialConnectRetriesRef.current.set(
+            client.name,
+            MAX_INITIAL_CONNECT_RETRIES,
+          )
           registerElicitationHandler(client.client, client.name, setAppState)
 
           client.client.onclose = () => {
@@ -826,8 +850,78 @@ export function useManageMCPConnections(
           break
         }
 
+        case 'failed': {
+          const configType = client.config.type ?? 'stdio'
+          const retry =
+            (initialConnectRetriesRef.current.get(client.name) ?? 0) + 1
+          if (
+            (configType === 'http' ||
+              configType === 'sse' ||
+              configType === 'claudeai-proxy') &&
+            client.errorCode !== undefined &&
+            TRANSIENT_CONNECT_ERROR_CODES.has(client.errorCode) &&
+            retry <= MAX_INITIAL_CONNECT_RETRIES &&
+            getFeatureValue_CACHED_MAY_BE_STALE(
+              'tengu_mcp_retry_failed_remote',
+              true,
+            )
+          ) {
+            initialConnectRetriesRef.current.set(client.name, retry)
+            const backoffMs = Math.min(
+              INITIAL_BACKOFF_MS * Math.pow(2, retry - 1),
+              MAX_BACKOFF_MS,
+            )
+            logMCPDebug(
+              client.name,
+              `Transient ${client.errorCode} on initial connect — retry ${retry}/${MAX_INITIAL_CONNECT_RETRIES} in ${backoffMs}ms`,
+            )
+            updateServer({
+              name: client.name,
+              config: client.config,
+              type: 'pending',
+              reconnectAttempt: retry,
+              maxReconnectAttempts: MAX_INITIAL_CONNECT_RETRIES,
+            })
+
+            const existingTimer = reconnectTimersRef.current.get(client.name)
+            if (existingTimer) clearTimeout(existingTimer)
+            const timer = setTimeout(
+              (
+                timersRef: typeof reconnectTimersRef,
+                server: FailedMCPServer,
+                attempt: number,
+                onResult: (
+                  result: Awaited<ReturnType<typeof reconnectMcpServerImpl>>,
+                ) => void,
+                onError: (update: MCPServerConnection) => void,
+              ) => {
+                timersRef.current.delete(server.name)
+                if (isMcpServerDisabled(server.name)) return
+                void reconnectMcpServerImpl(server.name, server.config).then(
+                  onResult,
+                  error => {
+                    logMCPError(
+                      server.name,
+                      `Initial-connect retry ${attempt} threw: ${errorMessage(error)}`,
+                    )
+                    // Back to the failure this retry started from
+                    onError({ ...server })
+                  },
+                )
+              },
+              backoffMs,
+              reconnectTimersRef,
+              client,
+              retry,
+              onConnectionAttempt,
+              updateServer,
+            )
+            reconnectTimersRef.current.set(client.name, timer)
+          }
+          break
+        }
+
         case 'needs-auth':
-        case 'failed':
         case 'pending':
         case 'disabled':
           break
@@ -878,6 +972,7 @@ export function useManageMCPConnections(
             reconnectTimersRef.current.delete(s.name)
           }
           channelRegisteredServersRef.current.delete(s.name)
+          initialConnectRetriesRef.current.delete(s.name)
           clearInputsForServer(s.name)
           if (s.type === 'connected') {
             s.client.onclose = undefined
@@ -1175,6 +1270,7 @@ export function useManageMCPConnections(
         // This is important because the onclose handler checks disk state
         setMcpServerEnabled(serverName, false)
         channelRegisteredServersRef.current.delete(serverName)
+        initialConnectRetriesRef.current.delete(serverName)
         clearInputsForServer(serverName)
 
         // Disabling: disconnect and clean up if currently connected

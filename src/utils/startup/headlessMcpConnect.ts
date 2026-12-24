@@ -8,6 +8,7 @@ import pickBy from 'lodash-es/pickBy.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import {
+  areMcpConfigsEqual,
   clearServerCache,
   connectToServer,
   countUnsettledAfter,
@@ -128,8 +129,9 @@ function connectMcpBatch(
   return serverReady
 }
 
-// Write one server's connection result into the headless store. A server that
-// is no longer in the store is dropped, closing its connection.
+// Write one server's connection result into the headless store. A result for a
+// server that is no longer in the store, or whose config there differs, is
+// dropped, closing its connection.
 function applyServerUpdate(
   state: HeadlessMcpState,
   update: {
@@ -139,10 +141,16 @@ function applyServerUpdate(
   },
 ): void {
   const { client, tools, commands } = update
+  // Runs once the store has been updated
+  let closeDropped: (() => void) | undefined
   state.applyMcpUpdate(mcp => {
-    if (!mcp.clients.some(c => c.name === client.name)) {
+    const current = mcp.clients.find(c => c.name === client.name)
+    if (!current || !areMcpConfigsEqual(current.config, client.config)) {
       if (client.type === 'connected') {
-        void clearServerCache(client.name, client.config).catch(() => {})
+        closeDropped = () => {
+          void client.cleanup().catch(() => {})
+          void clearServerCache(client.name, client.config).catch(() => {})
+        }
       }
       return mcp
     }
@@ -153,6 +161,7 @@ function applyServerUpdate(
       commands: uniqBy([...mcp.commands, ...commands], 'name'),
     }
   })
+  closeDropped?.()
 }
 
 // Remote (http / sse / claudeai-proxy) servers that failed to connect get up
