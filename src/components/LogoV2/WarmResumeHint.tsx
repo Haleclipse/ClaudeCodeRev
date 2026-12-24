@@ -52,7 +52,7 @@ function isVariant(value: string): boolean {
 }
 
 function getVariant(): string {
-  const value = getFeatureValue_CACHED_MAY_BE_STALE(FLAG, '0')
+  const value = getFeatureValue_CACHED_MAY_BE_STALE<string>(FLAG, '0')
   if (value === '2') return '1'
   return isVariant(value) ? value : '0'
 }
