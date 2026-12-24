@@ -4213,6 +4213,8 @@ Read the team config to discover your teammates' names. Check the task list peri
       ])
     }
     case 'relevant_memories': {
+      const relevanceNote =
+        'Retrieved for possible relevance — use only if it actually applies to what the user asked.\n\n'
       return wrapMessagesInSystemReminder(
         attachment.memories.map((m, i) => {
           // Use the header stored at attachment-creation time so the
@@ -4224,7 +4226,7 @@ Read the team config to discover your teammates' names. Check the task list peri
           const isSynthesis = m.path.startsWith('<synthesis:')
           // Selection is by relevance guess, not certainty — say so once.
           return createUserMessage({
-            content: `${i === 0 && !isSynthesis ? 'Retrieved for possible relevance — use only if it actually applies to what the user asked.\n\n' : ''}${header}\n\n${m.content}`,
+            content: `${i === 0 && !isSynthesis ? relevanceNote : ''}${header}\n\n${m.content}`,
             isMeta: true,
           })
         }),
