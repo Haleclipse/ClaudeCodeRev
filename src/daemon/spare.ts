@@ -41,7 +41,7 @@ type ClaimMessage = {
   sessionId: string
 }
 
-export type Spare = {
+export type SpareHost = {
   hostPid: number
   ptySock: string
   claimSock: string
@@ -159,7 +159,7 @@ export async function spawnSpare(options: {
   log: (message: string) => void
   /** Runs once the host process has exited. */
   onExit: () => void
-}): Promise<Spare | null> {
+}): Promise<SpareHost | null> {
   if (getPlatform() === 'windows') return null
   if (typeof Bun === 'undefined') return null
   const id = randomBytes(4).toString('hex'),
@@ -239,7 +239,7 @@ function buildSpareEnv(): NodeJS.ProcessEnv {
  */
 export function claimSpare(
   dispatch: Dispatch,
-  spare: Spare,
+  spare: SpareHost,
   spawnPty: PtySpawner | undefined,
   getAuthSnapshot?: () => AuthSnapshot | undefined,
 ): BgWorker {

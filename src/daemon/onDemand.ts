@@ -11,7 +11,7 @@ import { getDaemonColdStart, getGlobalConfig } from 'src/utils/config.js'
 import { getCwd } from 'src/utils/cwd.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { errorMessage, getErrnoCode } from 'src/utils/errors.js'
-import { terminateProcess } from 'src/utils/killProcess.js'
+import { killProcess } from 'src/utils/killProcess.js'
 import { getPlatform } from 'src/utils/platform.js'
 import { plainTextStorage } from 'src/utils/secureStorage/plainTextStorage.js'
 import { readFile } from 'fs/promises'
@@ -226,7 +226,7 @@ async function restartZombieSupervisor(): Promise<string | null> {
     { level: 'warn' },
   )
   // Only a supervisor that cannot be signalled stops the start
-  if ((await terminateProcess(lock.pid)) === 'eperm') {
+  if ((await killProcess(lock.pid)) === 'eperm') {
     return `${bgSupervisorNoun()} socket missing; could not restart supervisor (EPERM)`
   }
   logEvent('tengu_bg_daemon_zombie_restart', { pid: lock.pid })

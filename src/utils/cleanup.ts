@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
-import { sweepJobDrafts } from '../jobs/draft.js'
+import { sweepExpiredDrafts } from '../jobs/fleetViewDraft.js'
 import { isSettledJob, readJobState } from '../jobs/state.js'
 import { logEvent } from '../services/analytics/index.js'
 import { CACHE_PATHS } from './cachePaths.js'
@@ -626,7 +626,7 @@ async function cleanupOldDaemonJobFiles(): Promise<CleanupResult> {
     }
   }
 
-  await sweepJobDrafts()
+  await sweepExpiredDrafts()
   return result
 }
 

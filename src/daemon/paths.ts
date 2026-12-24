@@ -209,19 +209,19 @@ export function getDaemonSpareClaimSockPath(id: string): string {
 }
 
 /** Pid and error files of the PTY hosts. */
-export function getDaemonPtyPidsDir(): string {
+export function getPtyPidDir(): string {
   return join(getDaemonConfigDir(), 'pty-pids')
 }
 
-export function getDaemonPtyPidPath(id: string): string {
-  return join(getDaemonPtyPidsDir(), `${id}.pid`)
+export function getPtyPidPath(id: string): string {
+  return join(getPtyPidDir(), `${id}.pid`)
 }
 
 /** File in which the PTY host of `sock` records why it failed. */
 export function getPtyErrorPath(sock: string): string {
   // A named pipe has no directory, so its error file goes under pty-pids
   if (getPlatform() === 'windows') {
-    return join(getDaemonPtyPidsDir(), `${sock.split('\\').pop()}.err`)
+    return join(getPtyPidDir(), `${sock.split('\\').pop()}.err`)
   }
   return `${sock}.err`
 }
