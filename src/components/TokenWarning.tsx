@@ -98,7 +98,7 @@ export function TokenWarning({ tokenUsage, model }: Props): React.ReactNode {
   // DCE from external builds.
   let displayPercentLeft = percentLeft
   const reactiveOnlyMode =
-    isReactiveOnlyMode() &&
+    isReactiveOnlyMode(model) &&
     !isAutoCompactWindowUserConfigured(model, autoCompactWindow)
   let collapseMode = false
   if (feature('CONTEXT_COLLAPSE')) {

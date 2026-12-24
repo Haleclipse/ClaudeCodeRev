@@ -6,6 +6,7 @@
 
 import {
   getIsNonInteractiveSession,
+  getSdkBetas,
   markPostCompaction,
 } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
@@ -24,6 +25,7 @@ import {
   getDeferredToolsDeltaAttachment,
   getMcpInstructionsDeltaAttachment,
 } from '../../utils/attachments.js'
+import { getContextWindowForModel } from '../../utils/context.js'
 import {
   analyzeContext,
   tokenStatsToStatsigMetrics,
@@ -41,6 +43,7 @@ import {
   createCompactBoundaryMessage,
   isCompactBoundaryMessage,
 } from '../../utils/messages.js'
+import { getCanonicalName } from '../../utils/model/model.js'
 import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import { reAppendSessionMetadata } from '../../utils/sessionStorage.js'
 import { logCompactionOtelEvent } from '../../utils/telemetry/events.js'
@@ -62,7 +65,10 @@ import {
 import { logPermissionContextForAnts } from '../internalLogging.js'
 import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
-import { isAutoCompactEnabled } from './autoCompact.js'
+import {
+  getServedAutoCompactWindow,
+  isAutoCompactEnabled,
+} from './autoCompact.js'
 import {
   annotateBoundaryWithPreservedSegment,
   buildPostCompactMessages,
@@ -89,10 +95,14 @@ export type ReactiveCompactOutcome =
 /**
  * Reactive-only mode (GrowthBook tengu_cobalt_raccoon): proactive autocompact
  * is suppressed and prompt-too-long is handled by tryReactiveCompact.
- * Always off for non-interactive sessions.
+ * Off for non-interactive sessions, for models whose context window is not
+ * 1M, and for models with a served auto-compact window.
  */
-export function isReactiveCompactEnabled(): boolean {
+export function isReactiveCompactEnabled(model: string): boolean {
   if (getIsNonInteractiveSession()) return false
+  if (getContextWindowForModel(model, getSdkBetas()) !== 1_000_000) return false
+  const canonicalModel = getCanonicalName(model)
+  if (getServedAutoCompactWindow(canonicalModel) !== undefined) return false
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cobalt_raccoon', false)
 }
 
@@ -127,13 +137,14 @@ export async function tryReactiveCompact(params: {
 }): Promise<CompactionResult | null> {
   const { hasAttempted, querySource, aborted, messages, cacheSafeParams } =
     params
+  const model = cacheSafeParams.toolUseContext.options.mainLoopModel
   const shouldAttempt =
     !hasAttempted &&
     querySource !== 'compact' &&
     querySource !== 'session_memory' &&
     isAutoCompactEnabled() &&
     !aborted &&
-    isReactiveCompactEnabled()
+    isReactiveCompactEnabled(model)
   if (!shouldAttempt) return null
 
   const { toolUseContext } = cacheSafeParams

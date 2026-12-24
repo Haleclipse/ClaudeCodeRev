@@ -87,7 +87,9 @@ export function isAutoCompactWindowConfigurable(): boolean {
 
 // Window served by tengu_amber_redwood2, for Opus 4.7 while auto-compact is
 // enabled. Non-interactive sessions don't use it.
-function getServedAutoCompactWindow(canonicalModel: string): number | undefined {
+export function getServedAutoCompactWindow(
+  canonicalModel: string,
+): number | undefined {
   if (!isAutoCompactEnabled()) return
   if (getIsNonInteractiveSession()) return
   if (canonicalModel !== 'claude-opus-4-7') return
@@ -354,7 +356,7 @@ export async function shouldAutoCompact(
   // Reactive-only mode: suppress proactive autocompact, let reactive compact
   // catch the API's prompt-too-long.
   if (
-    isReactiveCompactEnabled() &&
+    isReactiveCompactEnabled(model) &&
     !isAutoCompactWindowUserConfigured(model, autoCompactWindow)
   ) {
     return false
