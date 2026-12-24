@@ -81,10 +81,12 @@ export type KeybindingLoaderStore = {
    */
   lastCustomBindingsLogDate: string | null
   changed: Signal<[result: KeybindingsLoadResult]>
+  /** Clean up the file watcher. */
+  [Symbol.dispose](): void
 }
 
 export function createKeybindingLoaderStore(): KeybindingLoaderStore {
-  return {
+  const store: KeybindingLoaderStore = {
     bindings: null,
     warnings: [],
     watcher: null,
@@ -92,7 +94,16 @@ export function createKeybindingLoaderStore(): KeybindingLoaderStore {
     disposed: false,
     lastCustomBindingsLogDate: null,
     changed: createSignal<[result: KeybindingsLoadResult]>(),
+    [Symbol.dispose]() {
+      store.disposed = true
+      if (store.watcher) {
+        void store.watcher.close()
+        store.watcher = null
+      }
+      store.changed.clear()
+    },
   }
+  return store
 }
 
 export const defaultKeybindingLoaderStore = createKeybindingLoaderStore()
@@ -432,19 +443,7 @@ export async function initializeKeybindingWatcher(
   )
 
   // Register cleanup
-  registerCleanup(async () => disposeKeybindingWatcher(store))
-}
-
-/**
- * Clean up the file watcher.
- */
-export function disposeKeybindingWatcher(store: KeybindingLoaderStore): void {
-  store.disposed = true
-  if (store.watcher) {
-    void store.watcher.close()
-    store.watcher = null
-  }
-  store.changed.clear()
+  registerCleanup(store)
 }
 
 async function handleChange(
