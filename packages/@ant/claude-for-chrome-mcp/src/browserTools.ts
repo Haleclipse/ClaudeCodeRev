@@ -1,6 +1,10 @@
+import { WAIT_MAX_DURATION_S } from "./types.js";
+
+const JAVASCRIPT_TOOL_NAME = "javascript_tool";
+
 export const BROWSER_TOOLS = [
   {
-    name: "javascript_tool",
+    name: JAVASCRIPT_TOOL_NAME,
     description:
       "Execute JavaScript code in the context of the current page. The code runs in the page's context and can interact with the DOM, window object, and page variables. Returns the result of the last expression or any thrown errors. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs.",
     inputSchema: {
@@ -150,9 +154,8 @@ export const BROWSER_TOOLS = [
         duration: {
           type: "number",
           minimum: 0,
-          maximum: 30,
-          description:
-            "The number of seconds to wait. Required for `wait`. Maximum 30 seconds.",
+          maximum: WAIT_MAX_DURATION_S,
+          description: `The number of seconds to wait. Required for \`wait\`. Maximum ${WAIT_MAX_DURATION_S} seconds.`,
         },
         scroll_direction: {
           type: "string",
@@ -204,8 +207,46 @@ export const BROWSER_TOOLS = [
           description:
             "Tab ID to execute the action on. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID.",
         },
+        save_to_disk: {
+          type: "boolean",
+          description:
+            "For screenshot/zoom actions: save the image to disk so it can be attached to a message for the user. Returns the saved path in the tool result. Only set this when you intend to share the image \u2014 screenshots you're just looking at don't need saving.",
+        },
       },
       required: ["action", "tabId"],
+    },
+  },
+  {
+    name: "browser_batch",
+    description:
+      "Execute a sequence of browser tool calls in ONE round trip. Each item is {name, input} where input is exactly what you'd pass to that tool standalone. Actions execute SEQUENTIALLY (not in parallel) and stop on the first error. Use this tool extensively to quickly execute work whenever you can predict two or more steps ahead \u2014 e.g. navigate, click a field, type, press Return, screenshot. Each tool's own permission check runs per item \u2014 if an action navigates to a domain without permission, the next item's check fails and the batch stops. Screenshots and other images are returned interleaved with outputs; coordinates you write in THIS batch refer to the screenshot taken BEFORE this call. browser_batch cannot be nested.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "object",
+            properties: {
+              name: {
+                type: "string",
+                description:
+                  "Tool name (e.g. computer, navigate, find, tabs_create_mcp). browser_batch cannot be nested.",
+              },
+              input: {
+                type: "object",
+                description:
+                  "That tool's input \u2014 same shape you'd pass when calling it directly.",
+              },
+            },
+            required: ["name", "input"],
+          },
+          description:
+            'List of tool calls to execute sequentially. Example: [{"name":"computer","input":{"action":"left_click","coordinate":[100,200],"tabId":123}},{"name":"computer","input":{"action":"type","text":"hello","tabId":123}},{"name":"navigate","input":{"url":"https://example.com","tabId":123}}]',
+        },
+      },
+      required: ["actions"],
     },
   },
   {
@@ -403,26 +444,22 @@ export const BROWSER_TOOLS = [
     },
   },
   {
-    name: "update_plan",
+    name: "tabs_close_mcp",
+    title: "Tabs Close",
     description:
-      "Present a plan to the user for approval before taking actions. The user will see the domains you intend to visit and your approach. Once approved, you can proceed with actions on the approved domains without additional permission prompts.",
+      "Close a tab in the MCP tab group by its ID. Use to clean up tabs you're done with. Only tabs in this session's group are closable; call tabs_context_mcp first to get valid IDs. If you " +
+      "close the group's last tab, Chrome auto-removes the group \u2014 " +
+      "the next tabs_context_mcp with createIfEmpty starts fresh.",
     inputSchema: {
-      type: "object" as const,
+      type: "object",
       properties: {
-        domains: {
-          type: "array" as const,
-          items: { type: "string" as const },
+        tabId: {
+          type: "integer",
           description:
-            "List of domains you will visit (e.g., ['github.com', 'stackoverflow.com']). These domains will be approved for the session when the user accepts the plan.",
-        },
-        approach: {
-          type: "array" as const,
-          items: { type: "string" as const },
-          description:
-            "High-level description of what you will do. Focus on outcomes and key actions, not implementation details. Be concise - aim for 3-7 items.",
+            "The ID of the tab to close. Must be in this session's tab group. Get valid IDs from tabs_context_mcp.",
         },
       },
-      required: ["domains", "approach"],
+      required: ["tabId"],
     },
   },
   {
@@ -531,6 +568,35 @@ export const BROWSER_TOOLS = [
         },
       },
       required: ["tabId"],
+    },
+  },
+  {
+    name: "file_upload",
+    description:
+      "Upload one or multiple files from the local filesystem to a file input element on the page. Do not click on file upload buttons or file inputs \u2014 clicking opens a native file picker dialog that you cannot see or interact with. Instead, use read_page or find to locate the file input element, then use this tool with its ref to upload files directly. The paths must be absolute file paths on the local machine.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        paths: {
+          type: "array",
+          items: {
+            type: "string",
+          },
+          description:
+            "The absolute paths to the files to upload. Can be a single file or multiple files.",
+        },
+        ref: {
+          type: "string",
+          description:
+            'Element reference ID of the file input from read_page or find tools (e.g., "ref_1", "ref_2").',
+        },
+        tabId: {
+          type: "number",
+          description:
+            "Tab ID where the file input is located. Use tabs_context_mcp first if you don't have a valid tab ID.",
+        },
+      },
+      required: ["paths", "ref", "tabId"],
     },
   },
   {

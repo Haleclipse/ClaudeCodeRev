@@ -17,12 +17,34 @@ export class SocketConnectionError extends Error {
   }
 }
 
+export class NoExtensionConnectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NoExtensionConnectedError";
+  }
+}
+
+export class ToolCallTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ToolCallTimeoutError";
+  }
+}
+
+export class ExtensionDisconnectedMidCallError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ExtensionDisconnectedMidCallError";
+  }
+}
+
 interface ToolRequest {
   method: string; // "execute_tool"
   params?: {
     client_id?: string; // "desktop" | "claude-code"
     tool?: string;
     args?: Record<string, unknown>;
+    session_scope?: PermissionOverrides["sessionScope"];
   };
 }
 
@@ -327,7 +349,7 @@ class McpSocketClient {
   public async callTool(
     name: string,
     args: Record<string, unknown>,
-    _permissionOverrides?: PermissionOverrides,
+    permissionOverrides?: PermissionOverrides,
   ): Promise<unknown> {
     const request: ToolRequest = {
       method: "execute_tool",
@@ -335,6 +357,9 @@ class McpSocketClient {
         client_id: this.context.clientTypeId,
         tool: name,
         args,
+        ...(permissionOverrides?.sessionScope
+          ? { session_scope: permissionOverrides.sessionScope }
+          : {}),
       },
     };
 

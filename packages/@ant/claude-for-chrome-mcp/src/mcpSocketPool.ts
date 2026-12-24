@@ -80,10 +80,10 @@ export class McpSocketPool {
   public async callTool(
     name: string,
     args: Record<string, unknown>,
-    _permissionOverrides?: PermissionOverrides,
+    permissionOverrides?: PermissionOverrides,
   ): Promise<unknown> {
     if (name === "tabs_context_mcp") {
-      return this.callTabsContext(args);
+      return this.callTabsContext(args, permissionOverrides);
     }
 
     // Route by tabId if present
@@ -93,7 +93,7 @@ export class McpSocketPool {
       if (socketPath) {
         const client = this.clients.get(socketPath);
         if (client?.isConnected()) {
-          return client.callTool(name, args);
+          return client.callTool(name, args, permissionOverrides);
         }
       }
       // Tab route not found or client disconnected — fall through to any connected
@@ -106,7 +106,7 @@ export class McpSocketPool {
         `[${this.context.serverName}] No connected sockets available`,
       );
     }
-    return connected[0]!.callTool(name, args);
+    return connected[0]!.callTool(name, args, permissionOverrides);
   }
 
   public async setPermissionMode(
@@ -141,6 +141,7 @@ export class McpSocketPool {
    */
   private async callTabsContext(
     args: Record<string, unknown>,
+    permissionOverrides?: PermissionOverrides,
   ): Promise<unknown> {
     const { logger, serverName } = this.context;
     const connected = this.getConnectedClients();
@@ -153,7 +154,11 @@ export class McpSocketPool {
 
     // If only one client, skip merging overhead
     if (connected.length === 1) {
-      const result = await connected[0]!.callTool("tabs_context_mcp", args);
+      const result = await connected[0]!.callTool(
+        "tabs_context_mcp",
+        args,
+        permissionOverrides,
+      );
       this.updateTabRoutes(result, this.getSocketPathForClient(connected[0]!));
       return result;
     }
@@ -161,7 +166,11 @@ export class McpSocketPool {
     // Query all connected clients in parallel
     const results = await Promise.allSettled(
       connected.map(async (client) => {
-        const result = await client.callTool("tabs_context_mcp", args);
+        const result = await client.callTool(
+          "tabs_context_mcp",
+          args,
+          permissionOverrides,
+        );
         const socketPath = this.getSocketPathForClient(client);
         return { result, socketPath };
       }),
@@ -169,6 +178,8 @@ export class McpSocketPool {
 
     // Merge tab results
     const mergedTabs: unknown[] = [];
+    // Taken from the first result that reports one
+    let tabGroupId: number | undefined;
     this.tabRoutes.clear();
 
     for (const settledResult of results) {
@@ -186,6 +197,9 @@ export class McpSocketPool {
       if (tabs) {
         mergedTabs.push(...tabs);
       }
+      if (tabGroupId === undefined) {
+        tabGroupId = this.extractTabGroupId(result);
+      }
     }
 
     // Return merged result in the same format as the extension response
@@ -196,13 +210,19 @@ export class McpSocketPool {
           return `  • tabId ${tab.tabId}: "${tab.title}" (${tab.url})`;
         })
         .join("\n");
+      const payload: { availableTabs: unknown[]; tabGroupId?: number } = {
+        availableTabs: mergedTabs,
+      };
+      if (tabGroupId !== undefined) {
+        payload.tabGroupId = tabGroupId;
+      }
 
       return {
         result: {
           content: [
             {
               type: "text",
-              text: JSON.stringify({ availableTabs: mergedTabs }),
+              text: JSON.stringify(payload),
             },
             {
               type: "text",
@@ -265,6 +285,28 @@ export class McpSocketPool {
       }
     }
     return null;
+  }
+
+  private extractTabGroupId(result: unknown): number | undefined {
+    if (!result || typeof result !== "object") return;
+
+    const asResponse = result as {
+      result?: { content?: Array<{ type: string; text?: string }> };
+    };
+    const content = asResponse.result?.content;
+    if (!content || !Array.isArray(content)) return;
+
+    for (const item of content) {
+      if (item.type === "text" && item.text) {
+        try {
+          const parsed = JSON.parse(item.text);
+          if (typeof parsed.tabGroupId === "number") return parsed.tabGroupId;
+        } catch {
+          // Not JSON, skip
+        }
+      }
+    }
+    return;
   }
 
   private getSocketPathForClient(client: McpSocketClient): string {

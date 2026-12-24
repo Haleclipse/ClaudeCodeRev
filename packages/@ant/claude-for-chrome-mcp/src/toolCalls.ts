@@ -1,6 +1,11 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
-import { SocketConnectionError } from "./mcpSocketClient.js";
+import {
+  ExtensionDisconnectedMidCallError,
+  NoExtensionConnectedError,
+  SocketConnectionError,
+  ToolCallTimeoutError,
+} from "./mcpSocketClient.js";
 import type {
   ClaudeForChromeContext,
   PermissionMode,
@@ -46,8 +51,36 @@ export const handleToolCall = async (
   } catch (error) {
     context.logger.info(`[${context.serverName}] Error calling tool:`, error);
 
-    if (error instanceof SocketConnectionError) {
+    if (
+      error instanceof SocketConnectionError ||
+      error instanceof NoExtensionConnectedError
+    ) {
       return handleToolCallDisconnected(context);
+    }
+
+    if (error instanceof ToolCallTimeoutError) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `The "${name}" tool did not respond in time. The Chrome extension is connected but the page may be loading, unresponsive, or waiting on a permission prompt in the extension side panel. Try a lighter operation (e.g., "get_page_text" instead of a screenshot) or ask the user to check the page and any pending prompts.`,
+          },
+        ],
+        isError: true,
+        _meta: { isBridgeTimeout: true },
+      };
+    }
+
+    if (error instanceof ExtensionDisconnectedMidCallError) {
+      return {
+        content: [
+          {
+            type: "text",
+            text: `The "${name}" tool call failed because the Chrome extension disconnected mid-operation. This is usually transient (Chrome service worker restart, tab closed, network blip) and the extension often reconnects automatically. Retry the same tool call in a few seconds. If it keeps failing, ask the user to switch to Chrome (which wakes the extension) or check that the extension is still logged in.`,
+          },
+        ],
+        isError: true,
+      };
     }
 
     return {
@@ -276,26 +309,27 @@ async function handleSwitchBrowser(
   };
 }
 
+function contentToText(content: unknown[] | string): string {
+  if (!Array.isArray(content)) return String(content);
+  return content
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (
+        typeof item === "object" &&
+        item !== null &&
+        "text" in item &&
+        typeof item.text === "string"
+      ) {
+        return item.text;
+      }
+      return "";
+    })
+    .join(" ");
+}
+
 /**
  * Check if the error content indicates an authentication issue
  */
 function isAuthenticationError(content: unknown[] | string): boolean {
-  const errorText = Array.isArray(content)
-    ? content
-        .map((item) => {
-          if (typeof item === "string") return item;
-          if (
-            typeof item === "object" &&
-            item !== null &&
-            "text" in item &&
-            typeof item.text === "string"
-          ) {
-            return item.text;
-          }
-          return "";
-        })
-        .join(" ")
-    : String(content);
-
-  return errorText.toLowerCase().includes("re-authenticated");
+  return contentToText(content).toLowerCase().includes("re-authenticated");
 }

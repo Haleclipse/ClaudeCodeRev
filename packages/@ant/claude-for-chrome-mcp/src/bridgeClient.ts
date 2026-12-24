@@ -5,9 +5,17 @@
 
 import WebSocket from "ws";
 
-import { SocketConnectionError } from "./mcpSocketClient.js";
 import {
+  ExtensionDisconnectedMidCallError,
+  NoExtensionConnectedError,
+  SocketConnectionError,
+  ToolCallTimeoutError,
+} from "./mcpSocketClient.js";
+import {
+  DEFAULT_TOOL_CALL_TIMEOUT_MS,
+  DISCOVERY_TIMEOUT_MS,
   localPlatformLabel,
+  PEER_WAIT_TIMEOUT_MS,
   type BridgePermissionRequest,
   type ChromeExtensionInfo,
   type ClaudeForChromeContext,
@@ -16,21 +24,28 @@ import {
   type SocketClient,
 } from "./types.js";
 
-/** Timeout for list_extensions response from the bridge. */
-const DISCOVERY_TIMEOUT_MS = 5000;
-
-/** How long to wait for a peer_connected event when 0 extensions are found. */
-const PEER_WAIT_TIMEOUT_MS = 10_000;
+/** Interval between keepalive pings. */
+const PING_INTERVAL_MS = 30_000;
+/** A connection with no pong for this long is dead. */
+const PONG_TIMEOUT_MS = 90_000;
+/** A connect attempt not completed after this long is restarted. */
+const HANDSHAKE_TIMEOUT_MS = 30_000;
 
 interface PendingToolCall {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
   timer: NodeJS.Timeout;
-  results: unknown[];
-  isTabsContext: boolean;
   onPermissionRequest?: (request: BridgePermissionRequest) => Promise<boolean>;
   startTime: number;
   toolName: string;
+  timeoutMs: number;
+  sessionId?: string;
+  userMessageUuid?: string;
+  /** Set when the bridge acknowledged routing the call to an extension. */
+  routingAckReceived?: boolean;
+  routingAckPongAgeMs?: number | null;
+  /** Set once the call waited for the user on a permission request. */
+  permissionPaused?: boolean;
 }
 
 export class BridgeClient implements SocketClient {
@@ -39,8 +54,11 @@ export class BridgeClient implements SocketClient {
   private authenticated = false;
   private connecting = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private handshakeTimer: NodeJS.Timeout | null = null;
   private reconnectAttempts = 0;
   private pendingCalls = new Map<string, PendingToolCall>();
+  /** tool_use_id → when it timed out, to recognise late results. */
+  private timedOutCalls = new Map<string, number>();
   private notificationHandler:
     | ((notification: {
         method: string;
@@ -50,8 +68,6 @@ export class BridgeClient implements SocketClient {
   private context: ClaudeForChromeContext;
   private permissionMode: PermissionMode = "ask";
   private allowedDomains: string[] | undefined;
-  private tabsContextCollectionTimeoutMs = 2000;
-  private toolCallTimeoutMs = 120_000;
   private connectionStartTime: number | null = null;
   private connectionEstablishedTime: number | null = null;
   /** The device_id of the selected Chrome extension for targeted routing. */
@@ -79,6 +95,8 @@ export class BridgeClient implements SocketClient {
   private pendingSwitchResolve:
     | ((result: { deviceId: string; name: string } | null) => void)
     | null = null;
+  private keepAliveInterval: NodeJS.Timeout | null = null;
+  private lastPongReceived = 0;
 
   constructor(context: ClaudeForChromeContext) {
     this.context = context;
@@ -160,18 +178,30 @@ export class BridgeClient implements SocketClient {
     // cases where pairingInProgress is true. For now, let the bridge handle
     // routing — it auto-routes to a single extension or returns an error for
     // multiple extensions without a target_device_id.
+    if (
+      this.discoveryComplete &&
+      !this.selectedDeviceId &&
+      !this.pairingInProgress
+    ) {
+      throw new NoExtensionConnectedError(
+        `[${serverName}] No Chrome extension connected after discovery`,
+      );
+    }
 
     const toolUseId = crypto.randomUUID();
-    const isTabsContext = name === "tabs_context_mcp";
     const startTime = Date.now();
-    const timeoutMs = isTabsContext
-      ? this.tabsContextCollectionTimeoutMs
-      : this.toolCallTimeoutMs;
+    const timeoutMs =
+      this.context.getToolCallTimeoutMs?.(name) ?? DEFAULT_TOOL_CALL_TIMEOUT_MS;
+    const sessionId = permissionOverrides?.sessionScope?.sessionId;
+    const userMessageUuid = permissionOverrides?.sessionScope?.userMessageUuid;
 
     // Track tool call start
     trackEvent?.("chrome_bridge_tool_call_started", {
       tool_name: name,
       tool_use_id: toolUseId,
+      session_id: sessionId,
+      user_message_uuid: userMessageUuid,
+      timeout_ms: timeoutMs,
     });
 
     // Per-call overrides (from session context) take priority over
@@ -181,75 +211,48 @@ export class BridgeClient implements SocketClient {
     const effectiveAllowedDomains =
       permissionOverrides?.allowedDomains ?? this.allowedDomains;
 
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        const pending = this.pendingCalls.get(toolUseId);
-        if (pending) {
-          this.pendingCalls.delete(toolUseId);
-          const durationMs = Date.now() - pending.startTime;
+    const message: Record<string, unknown> = {
+      type: "tool_call",
+      tool_use_id: toolUseId,
+      client_type: this.context.clientTypeId,
+      tool: name,
+      args,
+    };
 
-          if (isTabsContext && pending.results.length > 0) {
-            // For tabs_context, resolve with collected results even on timeout
-            trackEvent?.("chrome_bridge_tool_call_completed", {
-              tool_name: name,
-              tool_use_id: toolUseId,
-              duration_ms: durationMs,
-            });
-            resolve(this.mergeTabsResults(pending.results));
-          } else {
-            logger.warn(
-              `[${serverName}] Tool call timeout: ${name} (${toolUseId.slice(0, 8)}) after ${durationMs}ms, pending calls: ${this.pendingCalls.size}`,
-            );
-            trackEvent?.("chrome_bridge_tool_call_timeout", {
-              tool_name: name,
-              tool_use_id: toolUseId,
-              duration_ms: durationMs,
-              timeout_ms: timeoutMs,
-            });
-            reject(
-              new SocketConnectionError(
-                `[${serverName}] Tool call timed out: ${name}`,
-              ),
-            );
-          }
-        }
-      }, timeoutMs);
+    // Target the selected extension for routing
+    if (this.selectedDeviceId) {
+      message.target_device_id = this.selectedDeviceId;
+    }
+
+    // Only include permission fields when a value exists.
+    // Priority: per-call override (from session context) > instance value (from set_permission_mode).
+    if (effectivePermissionMode) {
+      message.permission_mode = effectivePermissionMode;
+    }
+    if (effectiveAllowedDomains?.length) {
+      message.allowed_domains = effectiveAllowedDomains;
+    }
+    if (permissionOverrides?.onPermissionRequest) {
+      message.handle_permission_prompts = true;
+    }
+    if (permissionOverrides?.sessionScope) {
+      message.session_scope = permissionOverrides.sessionScope;
+    }
+
+    return new Promise((resolve, reject) => {
+      const timer = this.createTimeoutTimer(toolUseId, timeoutMs);
 
       this.pendingCalls.set(toolUseId, {
         resolve,
         reject,
         timer,
-        results: [],
-        isTabsContext,
         onPermissionRequest: permissionOverrides?.onPermissionRequest,
         startTime,
         toolName: name,
+        timeoutMs,
+        sessionId,
+        userMessageUuid,
       });
-
-      const message: Record<string, unknown> = {
-        type: "tool_call",
-        tool_use_id: toolUseId,
-        client_type: this.context.clientTypeId,
-        tool: name,
-        args,
-      };
-
-      // Target the selected extension for routing
-      if (this.selectedDeviceId) {
-        message.target_device_id = this.selectedDeviceId;
-      }
-
-      // Only include permission fields when a value exists.
-      // Priority: per-call override (from session context) > instance value (from set_permission_mode).
-      if (effectivePermissionMode) {
-        message.permission_mode = effectivePermissionMode;
-      }
-      if (effectiveAllowedDomains?.length) {
-        message.allowed_domains = effectiveAllowedDomains;
-      }
-      if (permissionOverrides?.onPermissionRequest) {
-        message.handle_permission_prompts = true;
-      }
 
       logger.debug(
         `[${serverName}] Sending tool_call: ${name} (${toolUseId.slice(0, 8)})`,
@@ -517,6 +520,23 @@ export class BridgeClient implements SocketClient {
     this.authenticated = false;
     this.connectionStartTime = Date.now();
     this.closeSocket();
+    this.handshakeTimer = setTimeout(() => {
+      this.handshakeTimer = null;
+      if (!this.connecting) return;
+      const wsState = this.ws?.readyState;
+      logger.warn(
+        `[${serverName}] Bridge connect stuck after ${HANDSHAKE_TIMEOUT_MS}ms (ws_state=${wsState})`,
+      );
+      trackEvent?.("chrome_bridge_handshake_timeout", {
+        duration_ms: Date.now() - (this.connectionStartTime ?? 0),
+        ws_state: wsState,
+      });
+      // No socket yet: the user ID or token is still being fetched
+      if (wsState === undefined) return;
+      this.connecting = false;
+      this.closeSocket();
+      this.scheduleReconnect();
+    }, HANDSHAKE_TIMEOUT_MS);
 
     // Get user ID for the connection path
     let userId: string;
@@ -527,7 +547,18 @@ export class BridgeClient implements SocketClient {
       logger.debug(`[${serverName}] Using dev user ID for bridge connection`);
     } else {
       logger.debug(`[${serverName}] Fetching user ID for bridge connection`);
-      const fetchedUserId = await bridgeConfig.getUserId();
+      let errorDetail: string | undefined;
+      let fetchedUserId: string | undefined;
+      if (bridgeConfig.getUserIdResult) {
+        const result = await bridgeConfig.getUserIdResult();
+        if (result.ok) {
+          fetchedUserId = result.userId;
+        } else {
+          errorDetail = result.error;
+        }
+      } else {
+        fetchedUserId = await bridgeConfig.getUserId();
+      }
       if (!fetchedUserId) {
         const durationMs = Date.now() - this.connectionStartTime;
         logger.error(
@@ -536,10 +567,11 @@ export class BridgeClient implements SocketClient {
         trackEvent?.("chrome_bridge_connection_failed", {
           duration_ms: durationMs,
           error_type: "no_user_id",
+          error_detail: errorDetail,
           reconnect_attempt: this.reconnectAttempts,
         });
         this.connecting = false;
-        this.context.onAuthenticationError?.();
+        this.scheduleReconnect();
         return;
       }
       userId = fetchedUserId;
@@ -559,7 +591,7 @@ export class BridgeClient implements SocketClient {
           reconnect_attempt: this.reconnectAttempts,
         });
         this.connecting = false;
-        this.context.onAuthenticationError?.();
+        this.scheduleReconnect();
         return;
       }
     }
@@ -639,6 +671,9 @@ export class BridgeClient implements SocketClient {
       this.authenticated = false;
       this.connecting = false;
       this.connectionEstablishedTime = null;
+      this.rejectPendingCalls(
+        new SocketConnectionError("Bridge connection closed mid-call"),
+      );
       this.scheduleReconnect();
     });
 
@@ -657,6 +692,9 @@ export class BridgeClient implements SocketClient {
       this.connected = false;
       this.authenticated = false;
       this.connecting = false;
+      this.rejectPendingCalls(
+        new SocketConnectionError(`Bridge connection error: ${error.message}`),
+      );
     });
   }
 
@@ -676,6 +714,7 @@ export class BridgeClient implements SocketClient {
         this.connecting = false;
         this.reconnectAttempts = 0;
         this.connectionEstablishedTime = Date.now();
+        this.startKeepAlive();
         trackEvent?.("chrome_bridge_connection_succeeded", {
           duration_ms: durationMs,
           status: "paired",
@@ -695,6 +734,7 @@ export class BridgeClient implements SocketClient {
         this.connecting = false;
         this.reconnectAttempts = 0;
         this.connectionEstablishedTime = Date.now();
+        this.startKeepAlive();
         trackEvent?.("chrome_bridge_connection_succeeded", {
           duration_ms: durationMs,
           status: "waiting",
@@ -730,11 +770,17 @@ export class BridgeClient implements SocketClient {
         }
         break;
 
-      case "peer_disconnected":
+      case "peer_disconnected": {
+        const deviceId = message.deviceId as string | undefined;
         logger.info(
-          `[${serverName}] Chrome extension disconnected from bridge`,
+          `[${serverName}] Chrome extension disconnected from bridge (deviceId=${deviceId ?? "none"}, selected=${this.selectedDeviceId ?? "none"})`,
         );
-        trackEvent?.("chrome_bridge_peer_disconnected", null);
+        trackEvent?.("chrome_bridge_peer_disconnected", {
+          disconnected_device_id: deviceId ?? null,
+          selected_device_id: this.selectedDeviceId ?? null,
+          had_match: deviceId != null && deviceId === this.selectedDeviceId,
+          pending_calls: this.pendingCalls.size,
+        });
         // If the selected extension disconnected, clear selection for re-discovery
         if (message.deviceId && message.deviceId === this.selectedDeviceId) {
           logger.info(
@@ -743,8 +789,34 @@ export class BridgeClient implements SocketClient {
           this.previousSelectedDeviceId = this.selectedDeviceId;
           this.selectedDeviceId = undefined;
           this.discoveryComplete = false;
+          this.rejectPendingCalls(
+            new ExtensionDisconnectedMidCallError(
+              "Chrome extension disconnected mid-call",
+            ),
+          );
         }
         break;
+      }
+
+      case "routing_ack": {
+        trackEvent?.("chrome_bridge_routing_ack", {
+          tool_use_id: message.tool_use_id ?? null,
+          routed_to: message.routed_to ?? null,
+          target_connected_at: message.target_connected_at ?? null,
+          target_pong_age_ms: message.target_pong_age_ms ?? null,
+          extension_sockets: message.extension_sockets ?? null,
+          mcp_sockets: message.mcp_sockets ?? null,
+        });
+        const pending = this.pendingCalls.get(
+          (message.tool_use_id as string) ?? "",
+        );
+        if (pending) {
+          pending.routingAckReceived = true;
+          pending.routingAckPongAgeMs =
+            (message.target_pong_age_ms as number | undefined) ?? null;
+        }
+        break;
+      }
 
       case "extensions_list":
         // Response to list_extensions — resolve pending discovery
@@ -789,7 +861,8 @@ export class BridgeClient implements SocketClient {
         break;
 
       case "pong":
-        // Response to our keepalive, nothing to do
+        // Response to our keepalive
+        this.lastPongReceived = Date.now();
         break;
 
       case "tool_result":
@@ -861,12 +934,19 @@ export class BridgeClient implements SocketClient {
       actionData: message.action_data as Record<string, unknown> | undefined,
     };
 
+    // The call's timeout does not run while the user is deciding
+    clearTimeout(pending.timer);
+    pending.permissionPaused = true;
     try {
       const allowed = await pending.onPermissionRequest(request);
       this.sendPermissionResponse(requestId, allowed);
     } catch (error) {
       logger.error(`[${serverName}] Error handling permission request:`, error);
       this.sendPermissionResponse(requestId, false);
+    }
+    const current = this.pendingCalls.get(toolUseId);
+    if (current) {
+      current.timer = this.createTimeoutTimer(toolUseId, current.timeoutMs);
     }
   }
 
@@ -897,6 +977,15 @@ export class BridgeClient implements SocketClient {
       logger.debug(
         `[${serverName}] Received tool_result for unknown call: ${toolUseId.slice(0, 8)}`,
       );
+      const timedOutAt = this.timedOutCalls.get(toolUseId);
+      trackEvent?.("chrome_bridge_tool_call_late_result", {
+        tool_use_id: toolUseId,
+        gap_from_timeout_ms: timedOutAt ? Date.now() - timedOutAt : null,
+        reason: timedOutAt ? "post_timeout" : "unknown",
+        is_error:
+          typeof message.is_error === "boolean" ? message.is_error : null,
+      });
+      if (timedOutAt) this.timedOutCalls.delete(toolUseId);
       return;
     }
 
@@ -908,52 +997,58 @@ export class BridgeClient implements SocketClient {
     const normalized = this.normalizeBridgeResponse(message);
     const isError = Boolean(message.is_error) || "error" in normalized;
 
-    if (pending.isTabsContext && !this.selectedDeviceId) {
-      // No extension selected: collect results from all extensions (pre-selection / backward compat)
-      pending.results.push(normalized);
-      // Don't resolve yet — let the timer handle collection
-    } else {
-      // For other tools, resolve on first result
-      clearTimeout(pending.timer);
-      this.pendingCalls.delete(toolUseId);
+    clearTimeout(pending.timer);
+    this.pendingCalls.delete(toolUseId);
 
-      if (isError) {
-        // Extract error message for telemetry
-        const errorContent = (normalized as { error?: { content?: unknown[] } })
-          .error?.content;
-        let errorMessage = "Unknown error";
-        if (Array.isArray(errorContent)) {
-          const textItem = errorContent.find(
-            (item) =>
-              typeof item === "object" && item !== null && "text" in item,
-          ) as { text?: string } | undefined;
-          if (textItem?.text) {
-            errorMessage = textItem.text.slice(0, 200);
-          }
+    if (isError) {
+      // Extract error message for telemetry
+      const errorContent = (normalized as { error?: { content?: unknown[] } })
+        .error?.content;
+      let errorMessage = "Unknown error";
+      if (Array.isArray(errorContent)) {
+        const textItem = errorContent.find(
+          (item) =>
+            typeof item === "object" && item !== null && "text" in item,
+        ) as { text?: string } | undefined;
+        if (textItem?.text) {
+          errorMessage = textItem.text.slice(0, 200);
         }
-
-        logger.warn(
-          `[${serverName}] Tool call error: ${pending.toolName} (${toolUseId.slice(0, 8)}) after ${durationMs}ms`,
-        );
-        trackEvent?.("chrome_bridge_tool_call_error", {
-          tool_name: pending.toolName,
-          tool_use_id: toolUseId,
-          duration_ms: durationMs,
-          error_message: errorMessage,
-        });
-      } else {
-        logger.debug(
-          `[${serverName}] Tool call completed: ${pending.toolName} (${toolUseId.slice(0, 8)}) in ${durationMs}ms`,
-        );
-        trackEvent?.("chrome_bridge_tool_call_completed", {
-          tool_name: pending.toolName,
-          tool_use_id: toolUseId,
-          duration_ms: durationMs,
-        });
       }
 
-      pending.resolve(normalized);
+      logger.warn(
+        `[${serverName}] Tool call error: ${pending.toolName} (${toolUseId.slice(0, 8)}) after ${durationMs}ms`,
+      );
+      trackEvent?.("chrome_bridge_tool_call_error", {
+        tool_name: pending.toolName,
+        tool_use_id: toolUseId,
+        duration_ms: durationMs,
+        error_message: errorMessage,
+        session_id: pending.sessionId,
+        user_message_uuid: pending.userMessageUuid,
+      });
+      if (!this.selectedDeviceId && !this.pairingInProgress) {
+        this.discoveryComplete = false;
+        pending.reject(
+          new ExtensionDisconnectedMidCallError(
+            `[${serverName}] Extension disconnected during tool call: ${pending.toolName}`,
+          ),
+        );
+        return;
+      }
+    } else {
+      logger.debug(
+        `[${serverName}] Tool call completed: ${pending.toolName} (${toolUseId.slice(0, 8)}) in ${durationMs}ms`,
+      );
+      trackEvent?.("chrome_bridge_tool_call_completed", {
+        tool_name: pending.toolName,
+        tool_use_id: toolUseId,
+        duration_ms: durationMs,
+        session_id: pending.sessionId,
+        user_message_uuid: pending.userMessageUuid,
+      });
     }
+
+    pending.resolve(normalized);
   }
 
   private normalizeBridgeResponse(
@@ -975,63 +1070,81 @@ export class BridgeClient implements SocketClient {
     return message;
   }
 
-  private mergeTabsResults(results: unknown[]): unknown {
-    const mergedTabs: unknown[] = [];
-
-    for (const result of results) {
-      const msg = result as Record<string, unknown>;
-      const resultData = msg.result as
-        | { content?: Array<{ type: string; text?: string }> }
-        | undefined;
-      const content = resultData?.content;
-
-      if (!content || !Array.isArray(content)) continue;
-
-      for (const item of content) {
-        if (item.type === "text" && item.text) {
-          try {
-            const parsed = JSON.parse(item.text);
-            if (Array.isArray(parsed)) {
-              mergedTabs.push(...parsed);
-            } else if (
-              parsed?.availableTabs &&
-              Array.isArray(parsed.availableTabs)
-            ) {
-              mergedTabs.push(...parsed.availableTabs);
-            }
-          } catch {
-            // Not JSON, skip
-          }
+  private getTimeoutDiagnostics(): {
+    free_mem_pct: number;
+    pong_age_ms: number | undefined;
+  } {
+    let freeMemPct = -1;
+    try {
+      // Only available in Electron hosts
+      const info = (
+        process as unknown as {
+          getSystemMemoryInfo(): {
+            total: number;
+            free: number;
+            fileBacked?: number;
+          };
         }
+      ).getSystemMemoryInfo();
+      const available = info.free + (info.fileBacked ?? 0);
+      freeMemPct =
+        info.total > 0
+          ? Math.round((available / info.total) * 1000) / 10
+          : -1;
+    } catch {}
+    const pongAgeMs =
+      this.lastPongReceived > 0
+        ? Date.now() - this.lastPongReceived
+        : undefined;
+    return { free_mem_pct: freeMemPct, pong_age_ms: pongAgeMs };
+  }
+
+  private createTimeoutTimer(
+    toolUseId: string,
+    timeoutMs: number,
+  ): NodeJS.Timeout {
+    const { logger, serverName, trackEvent } = this.context;
+    return setTimeout(() => {
+      const pending = this.pendingCalls.get(toolUseId);
+      if (!pending) return;
+      this.timedOutCalls.set(toolUseId, Date.now());
+      if (this.timedOutCalls.size > 200) {
+        const oldest = this.timedOutCalls.keys().next().value;
+        if (oldest) this.timedOutCalls.delete(oldest);
       }
-    }
+      this.pendingCalls.delete(toolUseId);
 
-    if (mergedTabs.length > 0) {
-      const tabListText = mergedTabs
-        .map((t) => {
-          const tab = t as { tabId: number; title: string; url: string };
-          return `  \u2022 tabId ${tab.tabId}: "${tab.title}" (${tab.url})`;
-        })
-        .join("\n");
-
-      return {
-        result: {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ availableTabs: mergedTabs }),
-            },
-            {
-              type: "text",
-              text: `\n\nTab Context:\n- Available tabs:\n${tabListText}`,
-            },
-          ],
-        },
-      };
-    }
-
-    // Return first result as fallback
-    return results[0];
+      const durationMs = Date.now() - pending.startTime;
+      const diagnostics = this.getTimeoutDiagnostics();
+      logger.warn(
+        `[${serverName}] Tool call timeout: ${pending.toolName} (${toolUseId.slice(0, 8)}) after ${durationMs}ms, pending calls: ${this.pendingCalls.size}`,
+      );
+      trackEvent?.("chrome_bridge_tool_call_timeout", {
+        tool_name: pending.toolName,
+        tool_use_id: toolUseId,
+        duration_ms: durationMs,
+        timeout_ms: timeoutMs,
+        session_id: pending.sessionId,
+        user_message_uuid: pending.userMessageUuid,
+        routing_ack_received: pending.routingAckReceived ?? false,
+        routing_ack_pong_age_ms: pending.routingAckPongAgeMs ?? null,
+        permission_paused: pending.permissionPaused ?? false,
+        ...diagnostics,
+      });
+      if (this.isConnected()) {
+        pending.reject(
+          new ToolCallTimeoutError(
+            `[${serverName}] Tool call timed out: ${pending.toolName}`,
+          ),
+        );
+      } else {
+        pending.reject(
+          new SocketConnectionError(
+            `[${serverName}] Tool call timed out with bridge disconnected: ${pending.toolName}`,
+          ),
+        );
+      }
+    }, timeoutMs);
   }
 
   private scheduleReconnect(): void {
@@ -1069,14 +1182,62 @@ export class BridgeClient implements SocketClient {
     }, delay);
   }
 
+  private startKeepAlive(): void {
+    this.stopKeepAlive();
+    this.lastPongReceived = Date.now();
+    const { logger, serverName } = this.context;
+    this.keepAliveInterval = setInterval(() => {
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ type: "ping" }));
+      }
+      if (
+        this.lastPongReceived > 0 &&
+        Date.now() - this.lastPongReceived > PONG_TIMEOUT_MS
+      ) {
+        logger.warn(
+          `[${serverName}] No pong received in ${PONG_TIMEOUT_MS}ms, closing dead connection`,
+        );
+        this.rejectPendingCalls(
+          new SocketConnectionError(
+            "Bridge keepalive timeout — connection dead",
+          ),
+        );
+        this.closeSocket();
+        this.scheduleReconnect();
+      }
+    }, PING_INTERVAL_MS);
+  }
+
+  private stopKeepAlive(): void {
+    if (this.keepAliveInterval) {
+      clearInterval(this.keepAliveInterval);
+      this.keepAliveInterval = null;
+    }
+    this.lastPongReceived = 0;
+  }
+
   private closeSocket(): void {
+    this.stopKeepAlive();
+    if (this.handshakeTimer) {
+      clearTimeout(this.handshakeTimer);
+      this.handshakeTimer = null;
+    }
     if (this.ws) {
       this.ws.removeAllListeners();
-      this.ws.close();
+      // A socket torn down before it opened still emits errors
+      this.ws.on("error", () => {});
+      if (this.ws.readyState === WebSocket.OPEN) {
+        this.ws.close();
+      } else {
+        this.ws.terminate();
+      }
       this.ws = null;
     }
     this.connected = false;
     this.authenticated = false;
+    if (this.selectedDeviceId) {
+      this.previousSelectedDeviceId = this.selectedDeviceId;
+    }
     // Clear extension selection state so reconnections start fresh
     this.selectedDeviceId = undefined;
     this.discoveryComplete = false;
@@ -1101,6 +1262,14 @@ export class BridgeClient implements SocketClient {
     }
   }
 
+  private rejectPendingCalls(error: Error): void {
+    for (const pending of this.pendingCalls.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+    }
+    this.pendingCalls.clear();
+  }
+
   private cleanup(): void {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -1108,11 +1277,9 @@ export class BridgeClient implements SocketClient {
     }
 
     // Reject all pending calls
-    for (const [id, pending] of this.pendingCalls) {
-      clearTimeout(pending.timer);
-      pending.reject(new SocketConnectionError("Bridge client disconnected"));
-      this.pendingCalls.delete(id);
-    }
+    this.rejectPendingCalls(
+      new SocketConnectionError("Bridge client disconnected"),
+    );
 
     this.closeSocket();
     this.reconnectAttempts = 0;

@@ -4,7 +4,19 @@ export {
   createChromeSocketClient,
   createClaudeForChromeMcpServer,
 } from "./mcpServer.js";
-export { localPlatformLabel } from "./types.js";
+export {
+  ExtensionDisconnectedMidCallError,
+  NoExtensionConnectedError,
+  SocketConnectionError,
+  ToolCallTimeoutError,
+} from "./mcpSocketClient.js";
+export {
+  DEFAULT_TOOL_CALL_TIMEOUT_MS,
+  DISCOVERY_TIMEOUT_MS,
+  localPlatformLabel,
+  PEER_WAIT_TIMEOUT_MS,
+  WAIT_MAX_DURATION_S,
+} from "./types.js";
 export type {
   BridgeConfig,
   ChromeExtensionInfo,

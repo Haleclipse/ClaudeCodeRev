@@ -11,11 +11,26 @@ export type PermissionMode =
   | "skip_all_permission_checks"
   | "follow_a_plan";
 
+/** How long a bridge tool call waits for its result, unless overridden. */
+export const DEFAULT_TOOL_CALL_TIMEOUT_MS = 60_000;
+/** How long to wait for a peer_connected event when 0 extensions are found. */
+export const PEER_WAIT_TIMEOUT_MS = 10_000;
+/** Timeout for list_extensions response from the bridge. */
+export const DISCOVERY_TIMEOUT_MS = 5000;
+/** Longest wait, in seconds, of the computer tool's `wait` action. */
+export const WAIT_MAX_DURATION_S = 10;
+
 export interface BridgeConfig {
   /** Bridge WebSocket base URL (e.g., wss://bridge.claudeusercontent.com) */
   url: string;
   /** Returns the user's account UUID for the connection path */
   getUserId: () => Promise<string | undefined>;
+  /** Used instead of getUserId when provided; reports why no ID is available. */
+  getUserIdResult?: () => Promise<{
+    ok: boolean;
+    userId?: string;
+    error?: string;
+  }>;
   /** Returns a valid OAuth token for bridge authentication */
   getOAuthToken: () => Promise<string | undefined>;
   /** Optional dev user ID for local development (bypasses OAuth) */
@@ -59,6 +74,8 @@ export interface ClaudeForChromeContext {
   getPersistedDeviceId?: () => string | undefined;
   /** Called when a remote extension is auto-selected (only option available). */
   onRemoteExtensionWarning?: (ext: ChromeExtensionInfo) => void;
+  /** Bridge call timeout for a tool; DEFAULT_TOOL_CALL_TIMEOUT_MS otherwise. */
+  getToolCallTimeoutMs?: (toolName: string) => number | undefined;
 }
 
 /**
@@ -99,6 +116,11 @@ export interface PermissionOverrides {
   allowedDomains?: string[];
   /** Callback invoked when the extension requests user permission via the bridge. */
   onPermissionRequest?: (request: BridgePermissionRequest) => Promise<boolean>;
+  /** The host session making the call, forwarded with the request. */
+  sessionScope?: {
+    sessionId?: string;
+    userMessageUuid?: string;
+  };
 }
 
 /** Shared interface for McpSocketClient and McpSocketPool */
