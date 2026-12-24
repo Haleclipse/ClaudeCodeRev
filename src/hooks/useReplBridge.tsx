@@ -598,30 +598,19 @@ export function useReplBridge(
             handle,
             pendingPermissionHandlers,
           )
-          setAppState(prev => ({
-            ...prev,
-            replBridgePermissionCallbacks: permissionCallbacks,
-          }))
           const url = getRemoteSessionUrl(
             handle.bridgeSessionId,
             handle.sessionIngressUrl,
           )
-          setAppState(prev => {
-            if (
-              prev.replBridgeConnected &&
-              prev.replBridgeSessionUrl === url
-            ) {
-              return prev
-            }
-            return {
-              ...prev,
-              replBridgeConnected: true,
-              replBridgeSessionUrl: url,
-              replBridgeEnvironmentId: handle.environmentId,
-              replBridgeSessionId: handle.bridgeSessionId,
-              replBridgeError: undefined,
-            }
-          })
+          setAppState(prev => ({
+            ...prev,
+            replBridgePermissionCallbacks: permissionCallbacks,
+            replBridgeConnected: true,
+            replBridgeSessionUrl: url,
+            replBridgeEnvironmentId: handle.environmentId,
+            replBridgeSessionId: handle.bridgeSessionId,
+            replBridgeError: undefined,
+          }))
 
           // Show bridge status with URL in the transcript. Own try/catch so a
           // cosmetic GrowthBook hiccup doesn't hit the outer init-failure
