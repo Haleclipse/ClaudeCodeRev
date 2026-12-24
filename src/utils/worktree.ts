@@ -1255,7 +1255,7 @@ export async function createAgentWorktree(
  */
 export async function getAgentWorktreeChanges(
   worktreePath: string,
-  headCommit: string | undefined,
+  headCommit?: string,
 ): Promise<{ dirty: boolean; commitsAhead: number; gitError?: boolean }> {
   const status = await execFileNoThrowWithCwd(
     gitExe(),

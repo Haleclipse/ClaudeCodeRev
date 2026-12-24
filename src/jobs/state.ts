@@ -338,6 +338,10 @@ export function failOrphanedJobs(
 }
 
 export function toFailedJob(record: JobState): JobState {
+  // A job waiting on the user stays blocked
+  if (record.state === 'blocked') {
+    return { ...record, tempo: 'blocked', inFlight: undefined }
+  }
   return {
     ...record,
     state: 'failed',

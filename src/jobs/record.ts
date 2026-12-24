@@ -7,7 +7,8 @@ import { ensureDaemon } from '../daemon/onDemand.js'
 import { DAEMON_PROTOCOL_VERSION } from '../daemon/protocol.js'
 import { readRoster } from '../daemon/roster.js'
 import { drainStdin } from '../ink/ink.js'
-import { enterAltScreenSequence } from '../ink/terminal.js'
+import { leaveAltScreenSequence } from '../ink/terminal.js'
+import { cursorPosition } from '../ink/termio/csi.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -20,7 +21,10 @@ import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { sleep } from '../utils/sleep.js'
 import { truncate } from '../utils/truncate.js'
 import { listAllLiveSessions, sendToUdsSocket } from '../utils/udsClient.js'
-import { removeAgentWorktree } from '../utils/worktree.js'
+import {
+  getAgentWorktreeChanges,
+  removeAgentWorktree,
+} from '../utils/worktree.js'
 import {
   getJobDir,
   isTerminalJobState,
@@ -208,11 +212,13 @@ export async function attachToJob(short: string): Promise<AttachResult> {
   drainStdin()
   const UNREACHABLE = /ENOENT|ECONNREFUSED/
   const NOT_READY = /ERESPAWNING|ESTARTING/
-  let result = await attachToSession(short)
+  // A dropped link keeps the session's screen up while reconnecting
+  const attachOptions = { holdScreenOnDisconnect: true }
+  let result = await attachToSession(short, attachOptions)
   let daemon
   if (result.outcome === 'error' && result.msg && UNREACHABLE.test(result.msg)) {
-    daemon = await ensureDaemon()
-    if (daemon.ok) result = await attachToSession(short)
+    daemon = await ensureDaemon({ forceTransient: true })
+    if (daemon.ok) result = await attachToSession(short, attachOptions)
   }
   for (
     let attempt = 0;
@@ -223,33 +229,41 @@ export async function attachToJob(short: string): Promise<AttachResult> {
     attempt++
   ) {
     await sleep(500)
-    result = await attachToSession(short)
+    result = await attachToSession(short, attachOptions)
   }
   if (result.outcome === 'disconnected') {
-    process.stdout.write(`${enterAltScreenSequence()}
-  \x1B[2mReconnecting…\x1B[0m
-`)
-    const restarted = await ensureDaemon()
+    // A badge in the top right corner of the screen
+    const badge = ' Reconnecting… ',
+      column = Math.max(1, (process.stdout.columns ?? 80) - badge.length)
+    process.stdout.write(
+      `\x1B7${cursorPosition(1, column)}\x1B[2;7m${badge}\x1B[0m\x1B8`,
+    )
+    const restarted = await ensureDaemon({ forceTransient: true })
     if (restarted.ok) {
       drainStdin()
-      result = await attachToSession(short)
+      result = await attachToSession(short, attachOptions)
       for (
         let attempt = 0;
         result.msg?.includes('ESTARTING') && attempt < 10;
         attempt++
       ) {
         await sleep(200)
-        result = await attachToSession(short)
+        result = await attachToSession(short, attachOptions)
       }
       if (result.msg?.includes('ENOJOB')) {
+        process.stdout.write(leaveAltScreenSequence())
         return { kind: 'error', msg: 'That job has exited — back to the list' }
       }
     }
     if (result.outcome === 'disconnected') {
+      process.stdout.write(leaveAltScreenSequence())
       return {
         kind: 'error',
         msg: 'Disconnected — the job should still be running. Press Enter to retry',
       }
+    }
+    if (result.outcome === 'error') {
+      process.stdout.write(leaveAltScreenSequence())
     }
   }
   if (result.outcome === 'error') {
@@ -282,18 +296,32 @@ export async function attachToJob(short: string): Promise<AttachResult> {
   return { kind: 'detached' }
 }
 
-/** End the job, remove its worktree and delete its directory. */
+/**
+ * End the job, remove its worktree and delete its directory. A worktree with
+ * uncommitted changes is kept.
+ */
 export async function deleteJob(short: string): Promise<void> {
   const state = await readJobState(getJobDir(short))
   await stopJob(short, state ?? undefined).catch(() => {})
   if (state?.worktreePath) {
-    await removeAgentWorktree(
+    const { dirty, gitError } = await getAgentWorktreeChanges(
       state.worktreePath,
-      state.worktreeBranch,
-      findCanonicalGitRoot(state.originCwd ?? state.worktreePath) ?? undefined,
-      state.worktreeHookBased,
-      'job_delete',
-    ).catch(() => {})
+    )
+    if (dirty && !gitError) {
+      logForDebugging(
+        `deleteJob: worktree has uncommitted changes, kept ${state.worktreePath}`,
+        { level: 'warn' },
+      )
+    } else {
+      await removeAgentWorktree(
+        state.worktreePath,
+        state.worktreeBranch,
+        findCanonicalGitRoot(state.originCwd ?? state.worktreePath) ??
+          undefined,
+        state.worktreeHookBased,
+        'job_delete',
+      ).catch(() => {})
+    }
   }
   await rm(getJobDir(short), { recursive: true, force: true }).catch(() => {})
 }
