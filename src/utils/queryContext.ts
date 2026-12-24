@@ -29,7 +29,7 @@ import { createClassifierApprovalsSetter } from './classifierApprovals.js'
 import type { FileStateCache } from './fileStateCache.js'
 import type { CacheSafeParams } from './forkedAgent.js'
 import { createSessionHooksRegistry } from './hooks/sessionHooks.js'
-import { getMainLoopModel } from './model/model.js'
+import { getMainLoopModel, getRuntimeMainLoopModel } from './model/model.js'
 import { createTeammateColors } from './swarm/teammateColors.js'
 import { asSystemPrompt } from './systemPromptType.js'
 import { createTaskRegistry } from './task/framework.js'
@@ -141,8 +141,11 @@ export async function buildSideQuestionFallbackParams({
   thinkingConfig: ThinkingConfig | undefined
   agents: AgentDefinition[]
 }): Promise<CacheSafeParams> {
-  const mainLoopModel = getMainLoopModel()
   const appState = getAppState()
+  const mainLoopModel = getRuntimeMainLoopModel({
+    permissionMode: appState.toolPermissionContext.mode,
+    mainLoopModel: getMainLoopModel(),
+  })
 
   const { defaultSystemPrompt, userContext, systemContext } =
     await fetchSystemPromptParts({
