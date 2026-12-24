@@ -2,7 +2,7 @@
  * The rules, prompt and reply handling of the background job classifier: what
  * an agent is doing, judged from the tail of its assistant messages.
  */
-import { z } from 'zod/v4'
+import { z } from 'zod'
 import { count } from '../utils/array.js'
 import { lazySchema } from '../utils/lazySchema.js'
 import { jsonParse } from '../utils/slowOperations.js'
