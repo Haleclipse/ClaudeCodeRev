@@ -10,7 +10,7 @@
  * marketplace filtering is hardcoded for v1.
  */
 
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+import { isAnalyticsDisabled } from '../../services/analytics/config.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
@@ -50,6 +50,7 @@ export type PluginHintRecommendation = {
  * Pre-store gate called by shell tools when a `type="plugin"` hint is detected.
  * Drops the hint if:
  *
+ *  - analytics is disabled
  *  - a dialog has already been shown this session
  *  - user has disabled hints
  *  - the shown-plugins list has hit the config-growth cap
@@ -63,7 +64,7 @@ export type PluginHintRecommendation = {
  * later in resolvePluginHint (hook side).
  */
 export function maybeRecordPluginHint(hint: ClaudeCodeHint): void {
-  if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_lapis_finch', false)) return
+  if (isAnalyticsDisabled()) return
   if (hasShownHintThisSession()) return
 
   const state = getGlobalConfig().claudeCodeHints
