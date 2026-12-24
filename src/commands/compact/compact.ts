@@ -51,8 +51,8 @@ export const call: LocalCommandCall = async (args, context) => {
 
   try {
     // Reactive-only mode: route /compact through the reactive path.
-    const { mainLoopModel } = context.options
-    if (isReactiveOnlyMode(mainLoopModel)) {
+    const model = context.options.mainLoopModel
+    if (isReactiveOnlyMode(model)) {
       return await compactViaReactive(messages, context, customInstructions)
     }
 
