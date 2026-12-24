@@ -330,12 +330,11 @@ export async function branchAndResume(
       serializedMessages.find(m => m.type === 'user'),
     )
 
-    // Save custom title - use provided title or firstPrompt as default
+    // Save custom title - use a provided title as is, else firstPrompt
     // This ensures /status and /resume show the same session name
-    // Always add " (Branch)" suffix to make it clear this is a branched session
-    // Handle collisions by adding a number suffix (e.g., " (Branch 2)", " (Branch 3)")
-    const baseName = title ?? firstPrompt
-    const effectiveTitle = await getUniqueForkName(baseName)
+    // A title taken from the prompt gets a " (Branch)" suffix to make it clear
+    // this is a branched session, numbered on collisions (e.g., " (Branch 2)")
+    const effectiveTitle = title ?? (await getUniqueForkName(firstPrompt))
     await saveCustomTitle(sessionId, effectiveTitle, forkPath)
 
     logEvent('tengu_conversation_forked', {
@@ -360,8 +359,7 @@ export async function branchAndResume(
 
     // Resume into the fork
     const titleInfo = title ? ` "${effectiveTitle}"` : ''
-    const resumeHint = `\nTo return to the original: /resume ${originalSessionId}\n(or from a new terminal: claude -r ${originalSessionId})`
-    const successMessage = `Branched conversation${titleInfo}. You are now in the branch.${resumeHint}`
+    const successMessage = `Branched conversation${titleInfo}. You are now in the branch. Use /resume ${originalSessionId} to return to the original.`
 
     if (context.resume) {
       await context.resume(sessionId, forkLog, 'fork')
