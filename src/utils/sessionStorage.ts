@@ -3125,6 +3125,23 @@ function readFileTailSync(fullPath: string): string {
 /* eslint-enable custom-rules/no-sync-fs */
 
 /**
+ * Async counterpart of appendEntryToFile.
+ */
+export async function appendEntryToFileAsync(
+  fullPath: string,
+  entry: Record<string, unknown>,
+): Promise<void> {
+  const line = jsonStringify(entry) + '\n'
+  try {
+    await fsAppendFile(fullPath, line, { mode: 0o600 })
+  } catch {
+    await mkdir(dirname(fullPath), { recursive: true, mode: 0o700 })
+    await fsAppendFile(fullPath, line, { mode: 0o600 })
+  }
+  getProject().fireMirror(fullPath, [entry])
+}
+
+/**
  * Async counterpart of readFileTailSync.
  */
 async function readFileTailAsync(fullPath: string): Promise<string> {
