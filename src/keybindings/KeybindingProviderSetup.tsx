@@ -124,7 +124,8 @@ function useKeybindingWarnings(
 export function KeybindingSetup({ children }: Props): React.ReactNode {
   // Already inside a keybinding context: render the children under it rather
   // than adding a second provider and ChordInterceptor.
-  if (useOptionalKeybindingContext()) {
+  const keybindingContext = useOptionalKeybindingContext()
+  if (keybindingContext) {
     return <>{children}</>
   }
   return <KeybindingSetupProvider>{children}</KeybindingSetupProvider>
