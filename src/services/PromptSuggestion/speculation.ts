@@ -1,7 +1,14 @@
 import { randomUUID } from 'crypto'
-import { rm } from 'fs'
-import { appendFile, copyFile, mkdir } from 'fs/promises'
-import { dirname, isAbsolute, join, relative } from 'path'
+import { rm, type Stats } from 'fs'
+import {
+  appendFile,
+  copyFile,
+  lstat,
+  mkdir,
+  realpath,
+  unlink,
+} from 'fs/promises'
+import { dirname, isAbsolute, join, relative, sep } from 'path'
 import { getCwdState } from '../../bootstrap/state.js'
 import type { CompletionBoundary } from '../../state/AppStateStore.js'
 import {
@@ -102,17 +109,78 @@ function denySpeculation(
   }
 }
 
+/**
+ * Copy the files written in the overlay back into the working directory.
+ *
+ * SECURITY: symlinks in the overlay are not copied, the nearest existing
+ * ancestor of each destination must resolve inside the real cwd, and a symlink
+ * at the destination is removed before the copy.
+ */
 async function copyOverlayToMain(
   overlayPath: string,
   writtenPaths: Set<string>,
   cwd: string,
 ): Promise<boolean> {
   let allCopied = true
+  let realCwd: string
+  try {
+    realCwd = await realpath(cwd)
+  } catch {
+    return false
+  }
   for (const rel of writtenPaths) {
     const src = join(overlayPath, rel)
     const dest = join(cwd, rel)
     try {
+      try {
+        if ((await lstat(src)).isSymbolicLink()) {
+          allCopied = false
+          logForDebugging(
+            `[Speculation] Skipping symlink source ${rel} in overlay`,
+          )
+          continue
+        }
+      } catch {
+        allCopied = false
+        logForDebugging(`[Speculation] Failed to copy ${rel} to main`)
+        continue
+      }
+      let parent = dirname(dest)
+      let realParent: string | null = null
+      for (;;) {
+        try {
+          realParent = await realpath(parent)
+          break
+        } catch {
+          const up = dirname(parent)
+          if (up === parent) break
+          parent = up
+        }
+      }
+      if (
+        realParent === null ||
+        (realParent !== realCwd && !realParent.startsWith(realCwd + sep))
+      ) {
+        allCopied = false
+        logForDebugging(
+          `[Speculation] Skipping ${rel}: parent dir escapes cwd via symlink`,
+        )
+        continue
+      }
       await mkdir(dirname(dest), { recursive: true })
+      let destStats: Stats | undefined
+      try {
+        destStats = await lstat(dest)
+      } catch {}
+      if (destStats?.isSymbolicLink()) {
+        try {
+          await unlink(dest)
+        } catch {
+          allCopied = false
+          logForDebugging(`[Speculation] Failed to unlink symlink at ${rel}`)
+          continue
+        }
+      }
       await copyFile(src, dest)
     } catch {
       allCopied = false
