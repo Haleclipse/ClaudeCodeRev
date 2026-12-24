@@ -1885,7 +1885,6 @@ export function REPL({
     (op: MessageOp) => setMessages(prev => applyMessageOp(prev, op)),
     [setMessages],
   )
-  // A renamed background job tells the model its new name
   // Drop the progress slot of a tool use that has a result, whether or not it
   // sent `clear`
   useEffect(() => {
@@ -1908,6 +1907,7 @@ export function REPL({
       return dropResolvedSlots(slots, resolved)
     })
   }, [messages])
+  // A renamed background job tells the model its new name
   useBgSessionStateFile(
     useCallback(
       (name: string) =>
