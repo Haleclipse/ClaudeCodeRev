@@ -1,9 +1,10 @@
 import * as React from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { extraUsage as extraUsageCommand } from 'src/commands/extra-usage/index.js'
-import { formatCost, formatTotalCost } from 'src/cost-tracker.js'
+import { formatTotalCost } from 'src/cost-tracker.js'
 import { getRemoteSessionHandle } from 'src/remote/remoteSessionHandle.js'
 import { getSubscriptionType, isClaudeAISubscriber } from 'src/utils/auth.js'
+import { formatMinorUnits } from 'src/utils/currency.js'
 import { errorMessage } from 'src/utils/errors.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { stripAnsi } from '../../ink/stripAnsi.js'
@@ -428,8 +429,15 @@ function ExtraUsageSection({
     return null
   }
 
-  const formattedUsedCredits = formatCost(extraUsage.used_credits / 100, 2)
-  const formattedMonthlyLimit = formatCost(extraUsage.monthly_limit / 100, 2)
+  const currency = extraUsage.currency ?? 'USD'
+  const formattedUsedCredits = formatMinorUnits(
+    extraUsage.used_credits,
+    currency,
+  )
+  const formattedMonthlyLimit = formatMinorUnits(
+    extraUsage.monthly_limit,
+    currency,
+  )
   const now = new Date()
   const oneMonthReset = new Date(now.getFullYear(), now.getMonth() + 1, 1)
 

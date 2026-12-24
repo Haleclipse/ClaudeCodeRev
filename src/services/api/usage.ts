@@ -20,6 +20,7 @@ export type ExtraUsage = {
   monthly_limit: number | null
   used_credits: number | null
   utilization: number | null
+  currency?: string | null
 }
 
 export type Utilization = {

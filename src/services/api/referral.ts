@@ -6,6 +6,7 @@ import {
   isClaudeAISubscriber,
 } from '../../utils/auth.js'
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
+import { formatMinorUnits } from '../../utils/currency.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
@@ -125,22 +126,8 @@ export function checkCachedPassesEligibility(): {
   }
 }
 
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  EUR: '€',
-  GBP: '£',
-  BRL: 'R$',
-  CAD: 'CA$',
-  AUD: 'A$',
-  NZD: 'NZ$',
-  SGD: 'S$',
-}
-
 export function formatCreditAmount(reward: ReferrerRewardInfo): string {
-  const symbol = CURRENCY_SYMBOLS[reward.currency] ?? `${reward.currency} `
-  const amount = reward.amount_minor_units / 100
-  const formatted = amount % 1 === 0 ? amount.toString() : amount.toFixed(2)
-  return `${symbol}${formatted}`
+  return formatMinorUnits(reward.amount_minor_units, reward.currency, 'fit')
 }
 
 /**
