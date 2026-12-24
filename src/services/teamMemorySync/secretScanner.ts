@@ -223,30 +223,6 @@ const SECRET_RULES: SecretRule[] = [
   },
 ]
 
-// Looser keyword-context patterns, for redaction only: redactSecrets applies
-// them on top of SECRET_RULES, the upload scan doesn't
-const LOOSE_SECRET_RULES: SecretRule[] = [
-  {
-    id: 'loose-sk-ant',
-    source: '(sk-ant-[A-Za-z0-9_-]{20,})',
-  },
-  {
-    id: 'loose-bearer',
-    source: '\\bBearer\\s+([A-Za-z0-9._~+/=-]{20,})',
-    flags: 'i',
-  },
-  {
-    id: 'loose-env-assign',
-    source:
-      '(?<=\\b[A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*=)(\\S+)',
-  },
-  {
-    id: 'loose-jwt',
-    source:
-      '\\b(eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})',
-  },
-]
-
 // Lazily compiled pattern cache — compile once on first scan.
 let compiledRules: Array<{ id: string; re: RegExp }> | null = null
 
@@ -325,6 +301,30 @@ export function scanForSecrets(content: string): SecretMatch[] {
 export function getSecretLabel(ruleId: string): string {
   return ruleIdToLabel(ruleId)
 }
+
+// Looser keyword-context patterns, for redaction only: redactSecrets applies
+// them on top of SECRET_RULES, the upload scan doesn't
+const LOOSE_SECRET_RULES: SecretRule[] = [
+  {
+    id: 'loose-sk-ant',
+    source: '(sk-ant-[A-Za-z0-9_-]{20,})',
+  },
+  {
+    id: 'loose-bearer',
+    source: '\\bBearer\\s+([A-Za-z0-9._~+/=-]{20,})',
+    flags: 'i',
+  },
+  {
+    id: 'loose-env-assign',
+    source:
+      '(?<=\\b[A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*=)(\\S+)',
+  },
+  {
+    id: 'loose-jwt',
+    source:
+      '\\b(eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})',
+  },
+]
 
 /**
  * Redact any matched secrets in-place with [REDACTED].
