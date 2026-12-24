@@ -372,10 +372,11 @@ export async function respawnJob(
     agent: state.template as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     wasSettled: isSettledJob(state),
   })
+  const base = opts?.initialPrompt
+    ? withPendingReply(latest, opts.initialPrompt)
+    : latest
   const respawned = {
-    ...(opts?.initialPrompt
-      ? withPendingReply(latest, opts.initialPrompt)
-      : latest),
+    ...base,
     // A prompt to run puts the job back to work; a bare resume keeps where it
     // was, with nothing in flight
     ...(prompt
