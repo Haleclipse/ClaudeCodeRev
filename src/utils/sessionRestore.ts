@@ -37,8 +37,13 @@ import {
   restoreAttributionStateFromSnapshots,
 } from './commitAttribution.js'
 import { updateSessionName } from './concurrentSessions.js'
+import {
+  removeInterruptedMessage,
+  type TurnInterruptionState,
+} from './conversationRecovery.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
+import { isEnvTruthy } from './envUtils.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
 import { fileHistoryRestoreStateFromLog } from './fileHistory.js'
 import { registerMainThreadAgentHooks } from './mainThreadAgentHooks.js'
@@ -350,6 +355,7 @@ type ResumeLoadResult = {
   prNumber?: number
   prUrl?: string
   prRepository?: string
+  turnInterruptionState?: TurnInterruptionState
 }
 
 /**
@@ -607,6 +613,22 @@ export async function processResumedConversation(
     context.agentDefinitions,
   )
 
+  let initialMessage = context.initialState.initialMessage
+  // The supervisor sets this when it restarts a crashed background worker
+  if (
+    isEnvTruthy(process.env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN) &&
+    result.turnInterruptionState?.kind === 'interrupted_prompt'
+  ) {
+    logForDebugging(
+      '[sessionRestore] Auto-resuming interrupted turn for bg crash-respawn',
+    )
+    removeInterruptedMessage(
+      result.messages,
+      result.turnInterruptionState.message,
+    )
+    initialMessage = { message: result.turnInterruptionState.message }
+  }
+
   return {
     messages: result.messages,
     fileHistorySnapshots: result.fileHistorySnapshots,
@@ -618,6 +640,7 @@ export async function processResumedConversation(
     restoredAgentDef: restoredAgent,
     initialState: {
       ...context.initialState,
+      initialMessage,
       ...(resumedAgentType && { agent: resumedAgentType }),
       ...(restoredAttribution && { attribution: restoredAttribution }),
       ...(standaloneAgentContext && { standaloneAgentContext }),
