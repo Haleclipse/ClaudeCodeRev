@@ -84,7 +84,10 @@ import {
   type PersistablePluginScope,
   parsePluginIdentifier,
 } from '../../utils/plugins/pluginIdentifier.js'
-import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js'
+import {
+  INLINE_MARKETPLACE_NAME,
+  loadAllPlugins,
+} from '../../utils/plugins/pluginLoader.js'
 import {
   loadPluginOptions,
   type PluginOptionSchema,
@@ -313,12 +316,16 @@ function PluginComponentsDisplay({
           return
         }
 
-        const marketplaceData = await getMarketplace(marketplace)
+        // Session-only plugins (--plugin-dir) have no marketplace either: list
+        // the components from the plugin's own paths
+        const isInline = marketplace === INLINE_MARKETPLACE_NAME
         // Find the plugin entry in the array
-        const pluginEntry = marketplaceData.plugins.find(
-          p => p.name === plugin.name,
-        )
-        if (pluginEntry) {
+        const pluginEntry = isInline
+          ? undefined
+          : (await getMarketplace(marketplace)).plugins.find(
+              p => p.name === plugin.name,
+            )
+        if (pluginEntry || isInline) {
           // Combine commands from both sources
           const commandPathList = []
           if (plugin.commandsPath) {
@@ -382,7 +389,7 @@ function PluginComponentsDisplay({
           if (plugin.hooksConfig) {
             hooksList.push(Object.keys(plugin.hooksConfig))
           }
-          if (pluginEntry.hooks) {
+          if (pluginEntry?.hooks) {
             hooksList.push(pluginEntry.hooks)
           }
 
@@ -391,7 +398,7 @@ function PluginComponentsDisplay({
           if (plugin.mcpServers) {
             mcpServersList.push(Object.keys(plugin.mcpServers))
           }
-          if (pluginEntry.mcpServers) {
+          if (pluginEntry?.mcpServers) {
             mcpServersList.push(pluginEntry.mcpServers)
           }
 
