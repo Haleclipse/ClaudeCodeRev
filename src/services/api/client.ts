@@ -604,6 +604,11 @@ function withStreamIdleTimeout(
       () => {
         stallTimer = null
         if (controller.desiredSize === null) return
+        // Fired well short of its threshold since the last chunk: re-arm only
+        if (performance.now() - armedAt < thresholdMs / 2) {
+          armStallTimer(controller)
+          return
+        }
         try {
           logForDebugging(
             `[Stall] stream_idle_partial lastChunkAgeMs=${Math.round(performance.now() - armedAt)} bytesTotal=${bytesTotal} idleDeadlineMs=${idleMs}`,
@@ -628,6 +633,15 @@ function withStreamIdleTimeout(
       const lateMs = Math.round(performance.now() - armedAt - idleMs)
       // desiredSize is null once the stream has errored or been cancelled
       const readableErrored = controller.desiredSize === null
+      // The monotonic clock saw less than half the idle window: the machine
+      // was asleep or suspended, so start a fresh window instead of erroring
+      if (lateMs < -idleMs / 2) {
+        logForDebugging(
+          `[byte-watchdog] suppressed: late=${lateMs}ms (sleep/suspend), re-arming`,
+        )
+        arm(controller)
+        return
+      }
       try {
         logForDebugging(
           `[byte-watchdog] firing: idle=${idleMs}ms late=${lateMs}ms errored=${readableErrored}`,

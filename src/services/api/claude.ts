@@ -2246,8 +2246,11 @@ async function* queryModel(
       if (!streamWatchdogEnabled) {
         return
       }
+      const armedAt = performance.now()
       streamIdleWarningTimer = setTimeout(
-        warnMs => {
+        (warnMs, armedAtMs) => {
+          // Less time passed on the monotonic clock than the timer asked for
+          if (performance.now() - armedAtMs < warnMs) return
           logForDebugging(
             `Streaming idle warning: no chunks received for ${warnMs / 1000}s`,
             { level: 'warn' },
@@ -2256,8 +2259,18 @@ async function* queryModel(
         },
         STREAM_IDLE_WARNING_MS,
         STREAM_IDLE_WARNING_MS,
+        armedAt,
       )
       streamIdleTimer = setTimeout(() => {
+        // The machine was asleep or suspended: start a fresh window
+        const actualIdleMs = performance.now() - armedAt
+        if (actualIdleMs < STREAM_IDLE_TIMEOUT_MS / 2) {
+          logForDebugging(
+            `Stream watchdog fired after suspend (actual idle ${Math.round(actualIdleMs)}ms < ${STREAM_IDLE_TIMEOUT_MS}ms), re-arming`,
+          )
+          resetStreamIdleTimer()
+          return
+        }
         streamIdleAborted = true
         streamWatchdogFiredAt = performance.now()
         logForDebugging(
