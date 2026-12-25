@@ -564,10 +564,7 @@ export async function exec(
 
     logForDebugging(`Shell exec error: ${errorMessage(error)}`)
 
-    return createAbortedCommand(undefined, {
-      code: 126, // Standard Unix code for execution errors
-      stderr: errorMessage(error),
-    })
+    return createFailedCommand(errorMessage(error))
   }
 }
 

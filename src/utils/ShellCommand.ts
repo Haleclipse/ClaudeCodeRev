@@ -418,18 +418,13 @@ class AbortedShellCommand implements ShellCommand {
   readonly result: Promise<ExecResult>
   readonly taskOutput: TaskOutput
 
-  constructor(opts?: {
-    backgroundTaskId?: string
-    stderr?: string
-    code?: number
-  }) {
+  constructor() {
     this.taskOutput = new TaskOutput(generateTaskId('local_bash'), null)
     this.result = Promise.resolve({
-      code: opts?.code ?? 145,
+      code: 145,
       stdout: '',
-      stderr: opts?.stderr ?? 'Command aborted before execution',
+      stderr: 'Command aborted before execution',
       interrupted: true,
-      backgroundTaskId: opts?.backgroundTaskId,
     })
   }
 
@@ -442,14 +437,8 @@ class AbortedShellCommand implements ShellCommand {
   cleanup(): void {}
 }
 
-export function createAbortedCommand(
-  backgroundTaskId?: string,
-  opts?: { stderr?: string; code?: number },
-): ShellCommand {
-  return new AbortedShellCommand({
-    backgroundTaskId,
-    ...opts,
-  })
+export function createAbortedCommand(): ShellCommand {
+  return new AbortedShellCommand()
 }
 
 export function createFailedCommand(preSpawnError: string): ShellCommand {
