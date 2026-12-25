@@ -368,7 +368,7 @@ export function logAPIError({
   void logOTelEvent('api_error', {
     model: model,
     error: errStr,
-    ...(status !== undefined && { status_code: status }),
+    ...(statusCode !== undefined && { status_code: statusCode }),
     duration_ms: durationMs,
     attempt: attempt,
     request_id: requestId ?? undefined,
@@ -381,7 +381,7 @@ export function logAPIError({
     void logOTelEvent('api_retries_exhausted', {
       model: model,
       error: errStr,
-      ...(status !== undefined && { status_code: status }),
+      ...(statusCode !== undefined && { status_code: statusCode }),
       total_attempts: attempt,
       total_retry_duration_ms: durationMsIncludingRetries,
       speed: fastMode ? 'fast' : 'normal',
