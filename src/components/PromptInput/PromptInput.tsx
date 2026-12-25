@@ -2827,6 +2827,20 @@ function PromptInput({
     : false
 
   const showFastIconHint = useShowFastIconHint(showFastIcon ?? false)
+  // Fast mode tag on the rule above the input, with the /fast hint appended
+  const fastModeTag = showFastIcon
+    ? showFastIconHint
+      ? `${getFastIconString(true, fastModeCooldown)} ${chalk.reset.dim('/fast')}`
+      : getFastIconString(true, fastModeCooldown)
+    : undefined
+  const borderText: BorderTextOptions | undefined = fastModeTag
+    ? {
+        content: ` ${fastModeTag} `,
+        position: 'top',
+        align: 'end',
+        offset: 0,
+      }
+    : undefined
 
   // Show effort notification on startup and when effort changes.
   // Suppressed in brief/assistant mode — the value reflects the local
@@ -3347,21 +3361,11 @@ function PromptInput({
       <PromptInputStashNotice hasStash={stashedPrompt !== undefined} />
       {swarmBanner ? (
         <>
-          <Text color={swarmBanner.bgColor}>
-            {swarmBanner.text ? (
-              <>
-                {'─'.repeat(
-                  Math.max(0, columns - stringWidth(swarmBanner.text) - 4),
-                )}
-                <Badge color={swarmBanner.bgColor} padded>
-                  {swarmBanner.text}
-                </Badge>
-                {'──'}
-              </>
-            ) : (
-              '─'.repeat(columns)
-            )}
-          </Text>
+          <SwarmBannerRule
+            banner={swarmBanner}
+            columns={columns}
+            fastModeTag={fastModeTag}
+          />
           <Box flexDirection="row" width="100%">
             <PromptInputModeIndicator
               mode={mode}
@@ -3392,11 +3396,7 @@ function PromptInput({
           borderRight={false}
           borderBottom
           width="100%"
-          borderText={buildBorderText(
-            showFastIcon ?? false,
-            showFastIconHint,
-            fastModeCooldown,
-          )}
+          borderText={borderText}
         >
           <PromptInputModeIndicator
             mode={mode}
@@ -3530,21 +3530,35 @@ function getInitialPasteId(messages: Message[]): number {
   return maxId + 1
 }
 
-function buildBorderText(
-  showFastIcon: boolean,
-  showFastIconHint: boolean,
-  fastModeCooldown: boolean,
-): BorderTextOptions | undefined {
-  if (!showFastIcon) return undefined
-  const fastSeg = showFastIconHint
-    ? `${getFastIconString(true, fastModeCooldown)} ${chalk.dim('/fast')}`
-    : getFastIconString(true, fastModeCooldown)
-  return {
-    content: ` ${fastSeg} `,
-    position: 'top',
-    align: 'end',
-    offset: 0,
-  }
+type SwarmBannerRuleProps = {
+  banner: NonNullable<ReturnType<typeof useSwarmBanner>>
+  columns: number
+  fastModeTag: string | undefined
+}
+
+// The rule above the input under a swarm banner, filled to the full width: the
+// fast mode tag (if any), the banner badge and a closing "──"
+function SwarmBannerRule({
+  banner,
+  columns,
+  fastModeTag,
+}: SwarmBannerRuleProps): React.ReactNode {
+  const tagWidth = fastModeTag ? stringWidth(fastModeTag) + 2 : 0
+  const badgeWidth = banner.text ? stringWidth(banner.text) + 2 : 0
+  const closing = tagWidth || badgeWidth ? '──' : ''
+  const fillWidth = Math.max(0, columns - tagWidth - badgeWidth - closing.length)
+  return (
+    <Text color={banner.bgColor}>
+      {'─'.repeat(fillWidth)}
+      {fastModeTag ? ` ${fastModeTag} ` : null}
+      {banner.text ? (
+        <Badge color={banner.bgColor} padded>
+          {banner.text}
+        </Badge>
+      ) : null}
+      {closing}
+    </Text>
+  )
 }
 
 export default React.memo(PromptInput)
