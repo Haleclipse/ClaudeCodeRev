@@ -42,6 +42,7 @@ import type { Message as MessageType } from '../../types/message.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { countEditLines, EDIT_TOOL_NAMES } from '../../utils/editDiffStats.js'
+import { hasEmbeddedSearchTools } from '../../utils/embeddedTools.js'
 import { isInProtectedNamespace } from '../../utils/envUtils.js'
 import { AbortError, errorMessage } from '../../utils/errors.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
@@ -63,7 +64,9 @@ import { getTokenCountFromUsage } from '../../utils/tokens.js'
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
+import { GlobTool } from '../GlobTool/GlobTool.js'
 import { GLOB_TOOL_NAME } from '../GlobTool/prompt.js'
+import { GrepTool } from '../GrepTool/GrepTool.js'
 import { GREP_TOOL_NAME } from '../GrepTool/prompt.js'
 import {
   isReplModeEnabled,
@@ -273,6 +276,33 @@ export function resolveAgentTools(
     } else {
       invalidTools.push(toolSpec)
     }
+  }
+
+  // With search embedded in the shell, Glob and Grep are not in the pool; an
+  // agent that lists them and gets no Bash still has them
+  if (
+    hasEmbeddedSearchTools() &&
+    !resolved.some(tool => toolMatchesName(tool, BASH_TOOL_NAME))
+  ) {
+    const searchTools: Record<string, Tool> = {
+      [GLOB_TOOL_NAME]: GlobTool,
+      [GREP_TOOL_NAME]: GrepTool,
+    }
+    const stillInvalid: string[] = []
+    for (const toolSpec of invalidTools) {
+      const { toolName } = permissionRuleValueFromString(toolSpec)
+      const searchTool = searchTools[toolName]
+      if (!searchTool || disallowedToolSet.has(toolName)) {
+        stillInvalid.push(toolSpec)
+        continue
+      }
+      validTools.push(toolSpec)
+      if (!resolvedToolsSet.has(searchTool)) {
+        resolved.push(searchTool)
+        resolvedToolsSet.add(searchTool)
+      }
+    }
+    invalidTools.splice(0, invalidTools.length, ...stillInvalid)
   }
 
   return {
