@@ -1,7 +1,6 @@
 import { feature } from 'bun:bundle'
 import {
   getIsNonInteractiveSession,
-  getLastInteractionTime,
   getSdkBetas,
 } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
@@ -199,20 +198,10 @@ export function countRapidRefills(
     : 0
 }
 
-// "Cold" compaction: the user has been away long enough that the prompt
-// cache has certainly expired, so there's no cached prefix worth preserving.
-function isColdCompactIdle(): boolean {
-  return Date.now() - getLastInteractionTime() >= COLD_COMPACT_IDLE_MS
-}
-
-// Whether to compact "cold". CLAUDE_CODE_COLD_COMPACT, when set, overrides the
-// idle check and the tengu_cold_compact gate either way.
+// Whether to compact "cold" (without the cache-sharing prefix). Off unless
+// CLAUDE_CODE_COLD_COMPACT is set to a truthy value.
 export function shouldColdCompact(): boolean {
-  if (process.env.CLAUDE_CODE_COLD_COMPACT !== undefined) {
-    return isEnvTruthy(process.env.CLAUDE_CODE_COLD_COMPACT)
-  }
-  if (!isColdCompactIdle()) return false
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cold_compact', false)
+  return isEnvTruthy(process.env.CLAUDE_CODE_COLD_COMPACT)
 }
 
 export type AutoCompactTrackingState = {
@@ -242,9 +231,6 @@ const RAPID_REFILL_TURN_THRESHOLD = 3
 export const MAX_CONSECUTIVE_RAPID_REFILLS = 3
 
 export const RAPID_REFILL_BREAKER_MESSAGE = `Autocompact is thrashing: the context refilled to the limit within ${RAPID_REFILL_TURN_THRESHOLD} turns of the previous compact, ${MAX_CONSECUTIVE_RAPID_REFILLS} times in a row. A file being read or a tool output is likely too large for the context window. Try reading in smaller chunks, or use /clear to start fresh.`
-
-// Idle time after which an autocompact is done "cold" (see isColdCompactIdle)
-const COLD_COMPACT_IDLE_MS = 90 * 60 * 1000
 
 function getContextPressureConfig(): ContextPressureConfig {
   const pctOverride = process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
@@ -400,7 +386,7 @@ export async function autoCompactIfNeeded(
   }
 
   const model = toolUseContext.options.mainLoopModel
-  const autoCompactWindow = toolUseContext.getAppState().autoCompactWindow
+  const autoCompactWindow = toolUseContext.getAutoCompactWindow()
   const shouldCompact = await shouldAutoCompact(
     messages,
     model,
@@ -435,9 +421,8 @@ export async function autoCompactIfNeeded(
     querySource,
   }
 
-  // Cold compaction (shouldColdCompact: CLAUDE_CODE_COLD_COMPACT when set, else
-  // a long idle with tengu_cold_compact on): compact without the cache-sharing
-  // prefix and drop non-essential attachments.
+  // Cold compaction (CLAUDE_CODE_COLD_COMPACT): compact without the
+  // cache-sharing prefix and drop non-essential attachments.
   const stripNonEssential = shouldColdCompact()
 
   const hintText = getAutoCompactWindowHint(model, autoCompactWindow)
