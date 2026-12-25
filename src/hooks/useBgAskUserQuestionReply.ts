@@ -31,13 +31,14 @@ export function useBgAskUserQuestionReply(
     setPeerReplyAnswerer(text => {
       const reply = text.trim()
       if (!reply || reply.startsWith('!') || reply.startsWith('/')) return false
-      const first = (toolUseConfirm.input.questions as AskedQuestion[])?.[0]
+      const questions = toolUseConfirm.input.questions as AskedQuestion[]
+      const first = questions?.[0]
       if (!first) return false
       setPeerReplyAnswerer(null)
-      const answer =
-        first.options?.find(
-          option => option.label.toLowerCase() === reply.toLowerCase(),
-        )?.label ?? reply
+      const match = first.options?.find(
+        option => option.label.toLowerCase() === reply.toLowerCase(),
+      )
+      const answer = match?.label ?? reply
       dequeue()
       toolUseConfirm.onAllow(
         { ...toolUseConfirm.input, answers: { [first.question]: answer } },

@@ -31,7 +31,8 @@ async function resolveGithubToken(host: string): Promise<string | null> {
         ? process.env.GH_ENTERPRISE_TOKEN || process.env.GITHUB_ENTERPRISE_TOKEN
         : undefined
   if (fromEnv) return fromEnv
-  if (!(await which('gh'))) return null
+  const ghPath = await which('gh')
+  if (!ghPath) return null
   const { stdout, code } = await execFileNoThrow(
     'gh',
     ['auth', 'token', '--hostname', host],

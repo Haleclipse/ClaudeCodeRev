@@ -257,10 +257,10 @@ async function fetchPrStatusViaRest(
     return null
   }
   if (!restCache.pr) return null
-  if (
+  const reviewIsStale =
     listChanged ||
     Date.now() - restCache.lastReviewFetchAt >= REVIEW_REFRESH_MS
-  ) {
+  if (reviewIsStale) {
     restCache.reviewDecision = await fetchReviewDecision(
       { host: origin.host, owner: base.owner, repo: base.repo },
       token,

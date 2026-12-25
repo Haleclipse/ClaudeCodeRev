@@ -432,12 +432,10 @@ function getPendingActionLabel(item: ToolUseConfirm): PendingAction {
         questions.push({ question: asking.question, options })
     }
     const labels = questions[0]?.options.map(option => option.label).join(' · ')
-    return {
-      text: first
-        ? `answer: ${truncateActionDetail(first)}${labels ? ` (${labels})` : ''}`
-        : 'answer question',
-      questions: questions.length > 0 ? questions : undefined,
-    }
+    const text = first
+      ? `answer: ${truncateActionDetail(first)}${labels ? ` (${labels})` : ''}`
+      : 'answer question'
+    return { text, questions: questions.length > 0 ? questions : undefined }
   }
   if (item.tool.name === EXIT_PLAN_MODE_TOOL_NAME)
     return { text: 'approve plan' }
