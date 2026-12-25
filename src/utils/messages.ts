@@ -3637,10 +3637,12 @@ Answer the user's query comprehensively, using the ${ASK_USER_QUESTION_TOOL_NAME
 }
 
 function getAutoModeInstructions(attachment: {
-  reminderType: 'full' | 'sparse'
+  reminderType: 'full' | 'sparse' | 'once'
 }): UserMessage[] {
   if (attachment.reminderType === 'sparse') {
     return getAutoModeSparseInstructions()
+  } else if (attachment.reminderType === 'once') {
+    return getAutoModeOnceInstructions()
   }
   return getAutoModeFullInstructions()
 }
@@ -3664,6 +3666,14 @@ Auto mode is active. The user chose continuous, autonomous execution. You should
 
 function getAutoModeSparseInstructions(): UserMessage[] {
   const content = `Auto mode still active (see full instructions earlier in conversation). Execute autonomously, minimize interruptions, prefer action over planning.`
+
+  return wrapMessagesInSystemReminder([
+    createUserMessage({ content, isMeta: true }),
+  ])
+}
+
+function getAutoModeOnceInstructions(): UserMessage[] {
+  const content = `The user has asked you to work without stopping for clarifying questions. When you'd normally pause to check, make the reasonable call and continue; they'll redirect if needed.`
 
   return wrapMessagesInSystemReminder([
     createUserMessage({ content, isMeta: true }),
