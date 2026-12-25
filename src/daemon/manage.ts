@@ -2,6 +2,7 @@
 import { basename, resolve } from 'path'
 import { parseScheduleInput } from '../utils/cron.js'
 import { getCwd } from '../utils/cwd.js'
+import { canonicalizePath } from '../utils/sessionStoragePortable.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { readDaemonConfig } from './daemonConfig.js'
 import { getDaemonConfigPath } from './files.js'
@@ -319,14 +320,16 @@ async function handleAssistant(
       fail('usage: claude daemon assistant remove <name-or-dir>')
     }
     await requireService()
-    const dir = await findAssistantDir(args.removeTarget, jsonPath)
+    const dir = await matchAssistantTarget(args.removeTarget, jsonPath)
     await removeAssistantEntry(dir, jsonPath)
     printLine(`removed ${dir}`)
     return
   }
 
   await requireService()
-  const dir = resolve(args.flags.get('dir') ?? getCwd())
+  const dir = await canonicalizePath(
+    resolve(args.flags.get('dir') ?? getCwd()),
+  )
   const name = args.flags.get('name')
   const permissionMode = args.flags.get('permission-mode')
   const model = args.flags.has('model')
@@ -335,7 +338,7 @@ async function handleAssistant(
   fail('`claude daemon assistant add` is not available in this build')
 }
 
-async function findAssistantDir(
+export async function matchAssistantTarget(
   target: string,
   jsonPath: string,
 ): Promise<string> {
@@ -351,14 +354,13 @@ async function findAssistantDir(
       `ambiguous: multiple assistants match name '${target}'. Use a dir instead.`,
     )
   }
-  const dir = resolve(target)
-  const byDir = assistants.filter(a => a.dir === dir)
-  if (byDir.length === 1) return byDir[0]!.dir
-  if (byDir.length > 1) {
-    fail(
-      `ambiguous: multiple assistants match dir '${target}'. Use a unique name instead.`,
-    )
+  // Directories compare with their symlinks resolved
+  const dir = await canonicalizePath(resolve(target))
+  const byDir: AssistantConfigEntry[] = []
+  for (const assistant of assistants) {
+    if ((await canonicalizePath(assistant.dir)) === dir) byDir.push(assistant)
   }
+  if (byDir.length >= 1) return byDir[0]!.dir
   fail(`no assistant matched '${target}'`)
 }
 
@@ -396,7 +398,9 @@ async function handleRemoteControl(
   }
 
   await requireService()
-  const dir = resolve(args.flags.get('dir') ?? getCwd())
+  const dir = await canonicalizePath(
+    resolve(args.flags.get('dir') ?? getCwd()),
+  )
   const { isPathTrusted } = await import('../utils/config.js')
   if (!isPathTrusted(dir)) {
     fail(
@@ -432,14 +436,12 @@ async function findRemoteControlDir(
       `ambiguous: multiple remote-control servers match name '${target}'. Use a dir instead.`,
     )
   }
-  const dir = resolve(target)
-  const byDir = servers.filter(s => s.dir === dir)
-  if (byDir.length === 1) return byDir[0]!.dir
-  if (byDir.length > 1) {
-    fail(
-      `ambiguous: multiple remote-control servers match dir '${target}'. Use a unique name instead.`,
-    )
+  const dir = await canonicalizePath(resolve(target))
+  const byDir: typeof servers = []
+  for (const server of servers) {
+    if ((await canonicalizePath(server.dir)) === dir) byDir.push(server)
   }
+  if (byDir.length >= 1) return byDir[0]!.dir
   fail(`no remote-control server matched '${target}'`)
 }
 
