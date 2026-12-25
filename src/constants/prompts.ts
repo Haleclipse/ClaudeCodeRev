@@ -1011,7 +1011,7 @@ function getInvestigateFirstMode(model: string): 'additive' | 'compact' | 'off' 
   if (isEnvTruthy(fromEnv)) return 'additive'
   if (fromEnv === 'off' || isEnvDefinedFalsy(fromEnv)) return 'off'
   if (isLeanPromptEnabled(model)) return 'off'
-  const fromFlag = getFeatureValue_CACHED_MAY_BE_STALE(
+  const fromFlag = getFeatureValue_CACHED_MAY_BE_STALE<string>(
     'tengu_slate_harrier',
     'off',
   )

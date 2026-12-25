@@ -1427,7 +1427,7 @@ function clearInvalidatedRefreshToken(refreshToken: string): void {
     // Read the entry fresh: the whole of it is written back
     clearKeychainCache()
     const storageData = secureStorage.read() || {}
-    const oauthData = storageData.claudeAiOauth
+    const oauthData = storageData.claudeAiOauth as OAuthTokens | undefined
     if (!oauthData || oauthData.refreshToken !== refreshToken) return
     storageData.claudeAiOauth = { ...oauthData, refreshToken: '' }
     secureStorage.update(storageData)
