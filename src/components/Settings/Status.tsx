@@ -38,10 +38,10 @@ type Props = {
 
 function buildPrimarySection(): Property[] {
   const sessionId = getSessionId()
-  const nameValue = getCurrentSessionTitle(sessionId) ??
-    getCurrentSessionAiTitle(sessionId) ?? (
-      <Text dimColor>/rename to add a name</Text>
-    )
+  const customTitle = getCurrentSessionTitle(sessionId)
+  const nameValue = customTitle ?? getCurrentSessionAiTitle(sessionId) ?? (
+    <Text dimColor>/rename to add a name</Text>
+  )
 
   return [
     { label: 'Version', value: `${MACRO.VERSION}${getVersionSuffix()}` },
