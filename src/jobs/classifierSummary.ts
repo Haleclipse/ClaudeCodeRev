@@ -19,6 +19,11 @@ import type { ClassifiedResult, ClassifierEngine } from './classifier.js'
 type Surface = 'bg' | 'watched' | 'ccr' | 'bridge' | 'desktop' | 'cli'
 type Sink = 'state' | 'summary'
 
+const REMOTE_CCR_ENTRYPOINTS = new Set([
+  'remote',
+  'remote_desktop',
+  'remote_mobile',
+])
 const SURFACE_SINKS: Record<Surface, Sink[]> = {
   bg: ['state'],
   watched: ['state'],
@@ -33,8 +38,15 @@ export function detectSurfaces(): Set<Surface> {
   if (isBgSession()) return new Set<Surface>(['bg'])
   const surfaces = new Set<Surface>()
   if (isFleetViewWatching()) surfaces.add('watched')
-  if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) || getIsRemoteMode())
-    surfaces.add('ccr')
+  if (getIsRemoteMode()) surfaces.add('ccr')
+  else if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
+    const entrypoint = process.env.CLAUDE_CODE_ENTRYPOINT ?? 'remote'
+    if (
+      REMOTE_CCR_ENTRYPOINTS.has(entrypoint) &&
+      !process.env.BUGHUNTER_FLEET_SIZE
+    )
+      surfaces.add('ccr')
+  }
   if (
     process.env.CLAUDE_CODE_ENVIRONMENT_KIND === 'bridge' ||
     isReplBridgeActive()
