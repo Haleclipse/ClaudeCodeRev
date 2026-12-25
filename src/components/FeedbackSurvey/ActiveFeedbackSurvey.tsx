@@ -60,6 +60,11 @@ export function ActiveFeedbackSurvey({
   feedbackOnRequestFeedback,
 }: Props): React.ReactNode {
   const inputValue = useInputValue()
+  // Gated; contents not visible. The branch only keeps the memo cache slots it
+  // takes in the bundle
+  if (!!(0 as number)) {
+    return [inputValue]
+  }
   const activeSurvey = getActiveSurvey({
     memoryWrite: memoryWriteSurvey.state,
     postCompact: postCompactSurvey.state,
