@@ -148,6 +148,25 @@ export function isMediaSizeError(raw: string): boolean {
 }
 
 /**
+ * Position of the image a many-image request rejected for exceeding the 2000px
+ * dimension limit, or undefined if the error isn't that rejection.
+ */
+export function parseImageDimensionError(
+  error: unknown,
+): { messageIdx: number; contentIdx: number } | undefined {
+  if (!(error instanceof APIError) || error.status !== 400) return
+  if (!/dimensions exceed max allowed size.*\d+ pixels/.test(error.message)) {
+    return
+  }
+  const match = error.message.match(/messages\.(\d+)\.content\.(\d+)\.image/)
+  if (!match) return
+  return {
+    messageIdx: Number(match[1]),
+    contentIdx: Number(match[2]),
+  }
+}
+
+/**
  * Message-level predicate: is this assistant message a media-size rejection?
  * Parallel to isPromptTooLongMessage. Checks errorDetails (the raw API error
  * string populated by the getAssistantMessageFromError branches at ~L523/560/573)
