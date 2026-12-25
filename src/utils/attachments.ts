@@ -216,6 +216,7 @@ import {
   extractTextContent,
   getUserMessageText,
   isThinkingMessage,
+  getMessagesAfterCompactBoundary,
 } from './messages.js'
 import { isHumanTurn } from './messagePredicates.js'
 import { isEnvTruthy, getClaudeConfigHomeDir } from './envUtils.js'
@@ -249,7 +250,7 @@ import {
 } from './hooks.js'
 import { jsonStringify } from './slowOperations.js'
 import { isPDFExtension } from './pdfUtils.js'
-import { getLocalISODate } from '../constants/common.js'
+import { getLocalISODate, getSessionStartDate } from '../constants/common.js'
 import { getPDFPageCount } from './pdf.js'
 import {
   type ImageLimits,
@@ -1462,8 +1463,10 @@ async function getAutoModeExitAttachment(
 }
 
 /**
- * Detects when the local date has changed since the last turn (user coding
- * past midnight) and emits an attachment to notify the model.
+ * Tells the model the local date once it differs from the session start date
+ * (user coding past midnight): a date_change attachment is emitted unless one
+ * for today already follows the last compact boundary, so a compaction that
+ * drops it gets it re-announced.
  *
  * The date_change attachment is appended at the tail of the conversation,
  * so the model learns the new date without mutating the cached prefix.
@@ -1480,25 +1483,32 @@ export function getDateChangeAttachments(
   const currentDate = getLocalISODate()
   const lastDate = getLastEmittedDate()
 
-  if (lastDate === null) {
-    // First turn — just record, no attachment needed
+  if (lastDate !== currentDate) {
     setLastEmittedDate(currentDate)
+
+    // Assistant mode: flush yesterday's transcript to the per-day file so
+    // the /dream skill (1–5am local) finds it even if no compaction fires
+    // today. Fire-and-forget; writeSessionTranscriptSegment buckets by
+    // message timestamp so a multi-day gap flushes each day correctly.
+    if (lastDate !== null && feature('KAIROS')) {
+      if (getKairosActive() && messages !== undefined) {
+        sessionTranscriptModule?.flushOnDateChange(messages, currentDate)
+      }
+    }
+  }
+
+  // Still the session's first day: the context already states this date
+  if (getSessionStartDate() === currentDate) {
     return []
   }
 
-  if (currentDate === lastDate) {
-    return []
-  }
-
-  setLastEmittedDate(currentDate)
-
-  // Assistant mode: flush yesterday's transcript to the per-day file so
-  // the /dream skill (1–5am local) finds it even if no compaction fires
-  // today. Fire-and-forget; writeSessionTranscriptSegment buckets by
-  // message timestamp so a multi-day gap flushes each day correctly.
-  if (feature('KAIROS')) {
-    if (getKairosActive() && messages !== undefined) {
-      sessionTranscriptModule?.flushOnDateChange(messages, currentDate)
+  for (const message of getMessagesAfterCompactBoundary(messages ?? [])) {
+    if (message.type !== 'attachment') continue
+    if (
+      message.attachment.type === 'date_change' &&
+      message.attachment.newDate === currentDate
+    ) {
+      return []
     }
   }
 
