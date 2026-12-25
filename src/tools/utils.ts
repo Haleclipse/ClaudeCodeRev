@@ -1,5 +1,3 @@
-import 'src/services/analytics/growthbook.js'
-import 'src/utils/envUtils.js'
 import type {
   AssistantMessage,
   AttachmentMessage,
