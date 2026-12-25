@@ -165,8 +165,9 @@ export async function ensureDaemon(
     cwd: getCwd(),
     pid: process.pid,
   })
+  let spawnError: unknown
   try {
-    spawn(
+    const child = spawn(
       cmd,
       [
         ...prefixArgs,
@@ -183,15 +184,25 @@ export async function ensureDaemon(
         windowsHide: true,
         env: daemonSpawnEnv(),
       },
-    ).unref()
+    )
+    child.once('error', error => {
+      spawnError = error
+    })
+    child.unref()
   } catch (error) {
+    spawnError = error
+  }
+  // A launch that fails (ENOENT, EACCES) is reported by the child's 'error'
+  // event rather than thrown
+  await new Promise(resolve => setImmediate(resolve))
+  if (spawnError) {
     logEvent('tengu_bg_daemon_spawn_failed', {
-      errno_enoent: getErrnoCode(error) === 'ENOENT',
-      errno_eacces: getErrnoCode(error) === 'EACCES',
+      errno_enoent: getErrnoCode(spawnError) === 'ENOENT',
+      errno_eacces: getErrnoCode(spawnError) === 'EACCES',
     })
     return {
       ok: false,
-      reason: `spawn ${bgSupervisorNoun()}: ${errorMessage(error)}`,
+      reason: `spawn ${bgSupervisorNoun()}: ${errorMessage(spawnError)}`,
     }
   }
   const reachable = await waitForPing(5000)
