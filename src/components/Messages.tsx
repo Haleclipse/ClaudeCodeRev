@@ -118,6 +118,12 @@ const BRIEF_TOOL_NAME: string | null =
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
       ).BRIEF_TOOL_NAME
     : null
+const isBriefEnabled =
+  feature('KAIROS') || feature('KAIROS_BRIEF')
+    ? (
+        require('../tools/BriefTool/status.js') as typeof import('../tools/BriefTool/status.js')
+      ).isBriefEnabled
+    : null
 const SEND_USER_FILE_TOOL_NAME: string | null = feature('KAIROS')
   ? (
       require('../tools/SendUserFileTool/prompt.js') as typeof import('../tools/SendUserFileTool/prompt.js')
@@ -436,7 +442,7 @@ const MessagesImpl = ({
   hidePastThinking = false,
   streamingThinking,
   streamingText,
-  isBriefOnly = false,
+  isBriefOnly: briefViewPreferred = false,
   unseenDivider,
   scrollRef,
   trackStickyPrompt,
@@ -450,6 +456,8 @@ const MessagesImpl = ({
   cursorNavRef,
   renderRange,
 }: Props): React.ReactNode => {
+  // A brief view preference left over while Brief is unavailable is ignored
+  const isBriefOnly = briefViewPreferred && (isBriefEnabled?.() ?? false)
   const { columns, rows } = useTerminalSize()
   const toggleShowAllShortcut = useShortcutDisplay(
     'transcript:toggleShowAll',
