@@ -4,7 +4,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 export default {
   type: 'local-jsx',
   name: 'setup-bedrock',
-  description: 'Reconfigure AWS Bedrock authentication, region, or model pins',
+  description: 'Reconfigure Amazon Bedrock authentication, region, or model pins',
   get isHidden() {
     return !isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK)
   },

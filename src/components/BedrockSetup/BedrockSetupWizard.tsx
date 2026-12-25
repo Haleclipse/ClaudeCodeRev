@@ -39,7 +39,7 @@ export function BedrockSetupWizard({ onComplete, onCancel }: Props): ReactNode {
       initialData={{}}
       onComplete={() => {}}
       onCancel={onCancel}
-      title="Set up AWS Bedrock"
+      title="Set up Amazon Bedrock"
       showStepCounter={false}
     />
   )
