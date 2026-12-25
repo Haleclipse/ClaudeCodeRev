@@ -45,5 +45,5 @@ function getMaxImageBase64Size(): number {
 
 // Keyed by canonical model name.
 const MODEL_IMAGE_LIMITS: Record<string, Partial<ImageLimits>> = {
-  'claude-opus-4-7': { maxWidth: 2576, maxHeight: 2576 },
+  'claude-opus-4-7': { maxWidth: 2000, maxHeight: 2000 },
 }
