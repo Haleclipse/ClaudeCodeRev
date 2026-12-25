@@ -2447,7 +2447,8 @@ const EXEC_WRAPPER_COMMANDS = new Set([
  * evaluate `arr[EXPR]` subscripts — including $(cmd) in the subscript —
  * even when the argv element arrived from a single-quoted raw_string.
  * `test -v 'a[$(id)]'` → tree-sitter sees an opaque leaf, bash runs id.
- * Maps: builtin name → set of flags whose next argument is a NAME.
+ * Maps: builtin name → set of flags whose next argument is a NAME (for
+ * test / [ / [[, `-t` is also listed; its operand must be an integer).
  */
 const SUBSCRIPT_EVAL_FLAGS: Record<string, Set<string>> = {
   test: new Set(['-v', '-R', '-t']),

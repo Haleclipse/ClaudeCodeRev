@@ -7,8 +7,7 @@ import { getErrnoCode } from './errors.js'
 
 // rename error codes after which the temp file is copied over the target instead
 const COPY_FALLBACK_CODES = new Set(['EXDEV', 'EPERM', 'EEXIST', 'EBUSY'])
-// copy error codes after which the target is removed rather than left partly
-// written
+// copy error codes after which the target, possibly partly written, is removed
 const PARTIAL_COPY_CODES = new Set(['ENOSPC', 'EIO', 'EDQUOT', 'EFBIG'])
 
 export async function atomicWriteFile(
