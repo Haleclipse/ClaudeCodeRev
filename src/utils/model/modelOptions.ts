@@ -36,7 +36,7 @@ import {
   renderDefaultModelSetting,
   type ModelSetting,
 } from './model.js'
-import { has1mContext } from '../context.js'
+import { has1mContext, hasNative1MContext } from '../context.js'
 import { getGlobalConfig } from '../config.js'
 import { getGatewayModelOptions } from './gatewayDiscovery.js'
 
@@ -84,6 +84,12 @@ export function getDefaultOptionForUser(fastMode = false): ModelOption {
 // or a custom ANTHROPIC_BASE_URL (gateway)
 function usesCustomModelEntries(): boolean {
   return !isFirstPartyLikeProvider() || !isFirstPartyAnthropicBaseUrl()
+}
+
+// With a native 1M context window on the default Opus model, a separate 1M
+// entry for it would repeat the plain one
+function isDefaultOpusNative1M(): boolean {
+  return hasNative1MContext(getDefaultOpusModel())
 }
 
 function getCustomSonnetOption(): ModelOption | undefined {
@@ -159,7 +165,7 @@ function getOpus47Option(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
     value: is3P ? getModelStrings().opus47 : 'opus',
-    label: 'Opus 4.7',
+    label: 'Opus',
     description: `Opus 4.7 · Most capable for complex work${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel: 'Opus 4.7 - most capable for complex work',
   }
@@ -195,7 +201,7 @@ function getOpus47_1MOption(): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
-    label: 'Opus 4.7 (1M context)',
+    label: 'Opus (1M context)',
     description: `Opus 4.7 for long sessions${is3P ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel:
       'Opus 4.7 with 1M context window - for long sessions with large codebases',
@@ -283,7 +289,7 @@ export function getMaxOpus46_1MOption(): ModelOption {
   const showPricing = billingInfo !== '' && !is3P
   return {
     value: 'opus[1m]',
-    label: 'Opus 4.7 (1M context)',
+    label: 'Opus (1M context)',
     description: `Opus 4.7 with 1M context${getProOpusUsageSuffix()}${billingInfo}${!showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
   }
 }
@@ -292,7 +298,7 @@ function getMergedOpus1MOption(showPricing = false): ModelOption {
   const is3P = !isFirstPartyLikeProvider()
   return {
     value: is3P ? getModelStrings().opus47 + '[1m]' : 'opus[1m]',
-    label: 'Opus 4.7 (1M context)',
+    label: 'Opus (1M context)',
     description: `Opus 4.7 with 1M context · Most capable for complex work${getProOpusUsageSuffix()}${is3P || !showPricing ? '' : ` · ${formatModelPricing(COST_TIER_5_25)}`}`,
     descriptionForModel:
       'Opus 4.7 with 1M context - most capable for complex work',
@@ -344,7 +350,11 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     if (isMaxSubscriber() || isTeamPremiumSubscriber()) {
       // Max and Team Premium users: Opus is default, show Sonnet as alternative
       const premiumOptions = [getDefaultOptionForUser(fastMode)]
-      if (!isOpus1mMergeEnabled() && checkOpus1mAccess()) {
+      if (
+        !isOpus1mMergeEnabled() &&
+        checkOpus1mAccess() &&
+        !isDefaultOpusNative1M()
+      ) {
         premiumOptions.push(getMaxOpus46_1MOption())
       }
 
@@ -367,7 +377,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
       standardOptions.push(getMergedOpus1MOption(false))
     } else {
       standardOptions.push(getMaxOpusOption(false))
-      if (checkOpus1mAccess()) {
+      if (checkOpus1mAccess() && !isDefaultOpusNative1M()) {
         standardOptions.push(getMaxOpus46_1MOption())
       }
     }
@@ -376,8 +386,9 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return standardOptions
   }
 
-  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.7 + Opus 1M + Haiku,
-  // with custom entries (gateway) replacing the built-in ones
+  // PAYG 1P API: Default (Sonnet) + Sonnet 1M + Opus 4.7 + Opus 1M (unless the
+  // default Opus has a native 1M window) + Haiku, with custom entries (gateway)
+  // replacing the built-in ones
   if (isFirstPartyLikeProvider()) {
     const payg1POptions = [getDefaultOptionForUser(fastMode)]
     const customSonnet = getCustomSonnetOption()
@@ -393,7 +404,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
       payg1POptions.push(getMergedOpus1MOption(true))
     } else {
       payg1POptions.push(getOpus47Option())
-      if (checkOpus1mAccess()) {
+      if (checkOpus1mAccess() && !isDefaultOpusNative1M()) {
         payg1POptions.push(getOpus47_1MOption())
       }
     }
@@ -422,7 +433,10 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     // Add Opus 4.1, Opus 4.7 and Opus 4.7 1M, then Opus 4.6 and Opus 4.6 1M
     payg3pOptions.push(getOpus41Option()) // This is the default opus
     payg3pOptions.push(getOpus47Option())
-    if (checkOpus1mAccess()) {
+    if (
+      checkOpus1mAccess() &&
+      !hasNative1MContext(getModelStrings().opus47)
+    ) {
       payg3pOptions.push(getOpus47_1MOption())
     }
     payg3pOptions.push(getOpus46Option(fastMode, false))
