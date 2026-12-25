@@ -102,7 +102,7 @@ import {
 } from '../utils/swarm/permissionSync.js'
 import { registerSandboxPermissionCallback } from '../hooks/useSwarmPermissionPoller.js'
 import { useReportNeedsInput } from '../hooks/useReportNeedsInput.js'
-import { getTeamName, getAgentName } from '../utils/teammate.js'
+import { getTeamName, getAgentName, isTeammate } from '../utils/teammate.js'
 import { WorkerPendingPermission } from '../components/permissions/WorkerPendingPermission.js'
 import {
   injectUserMessageToTeammate,
@@ -407,6 +407,8 @@ import {
   getCurrentSessionAgentName,
   subscribeSessionAgentNameChanged,
   recordAttributionSnapshot,
+  getCurrentSessionIsolationLatch,
+  saveIsolationLatch,
 } from '../utils/sessionStorage.js'
 import { deserializeMessages } from '../utils/conversationRecovery.js'
 import {
@@ -456,6 +458,7 @@ import {
   exitRestoredWorktree,
 } from '../utils/sessionRestore.js'
 import {
+  envSessionKind,
   isBgSession,
   updateSessionName,
   updateSessionActivity,
@@ -2787,14 +2790,6 @@ export function REPL({
 
         // Restore read file state from the message history
         restoreReadFileState(messages, log.projectPath ?? getOriginalCwd())
-        // Restore the web / connectors isolation latch from the history
-        if (entrypoint !== 'fork') {
-          isolationLatchRef.current.current = restoreIsolationLatch(
-            messages,
-            combinedInitialTools,
-          )
-        }
-
         // Clear any active loading state (no queryId since we're not in a query)
         resetLoadingState()
         setAbortController(null)
@@ -2859,6 +2854,14 @@ export function REPL({
           )
           restoreWorktreeForResume(log.worktreeSession, log.projectPath)
           adoptResumedSessionFile()
+          // Restore the web / connectors isolation latch: the recorded one,
+          // else from the history. The old latch stops writing first.
+          isolationLatchRef.current.onLatch = undefined
+          isolationLatchRef.current = createIsolationLatch(
+            log.isolationLatch ??
+              restoreIsolationLatch(messages, combinedInitialTools),
+            saveIsolationLatch,
+          )
           void restoreRemoteAgentTasks({
             abortController: new AbortController(),
             taskRegistry,
@@ -2875,6 +2878,10 @@ export function REPL({
           // and the process is still in the same worktree.
           const ws = getCurrentWorktreeSession()
           if (ws) saveWorktreeState(ws)
+          // The latch carries over into the forked session
+          if (isolationLatchRef.current.current) {
+            saveIsolationLatch(isolationLatchRef.current.current)
+          }
         }
 
         // Persist the current mode so future resumes know what mode this session was in
@@ -2975,7 +2982,9 @@ export function REPL({
   // prior selections). Reset in clearConversation and on compaction.
   const memorySelectorRef = useRef(createMemorySelector())
   const bashRerunAliasesRef = useRef(createRerunAliasTable())
-  const isolationLatchRef = useRef(createIsolationLatch())
+  const isolationLatchRef = useRef(
+    createIsolationLatch(null, saveIsolationLatch),
+  )
 
   // Helper to restore read file state from messages (used for resume flows)
   // This allows Claude to edit files that were read in previous sessions
@@ -3013,11 +3022,12 @@ export function REPL({
       })
       resurrectSessionCronsFromMessages(initialMessages)
       maybeOfferResumeSummary(initialMessages)
-      isolationLatchRef.current.current = restoreIsolationLatch(
-        initialMessages,
-        combinedInitialTools,
+      isolationLatchRef.current = createIsolationLatch(
+        getCurrentSessionIsolationLatch() ??
+          restoreIsolationLatch(initialMessages, combinedInitialTools),
+        saveIsolationLatch,
       )
-      mrOnSessionRestored(initialMessages)
+      mrOnSessionRestored?.(initialMessages)
     }
     // Only run on mount - initialMessages shouldn't change during component lifetime
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3577,6 +3587,28 @@ export function REPL({
     setToolPermissionContext,
   )
 
+  // Compute tools fresh from store.getState() rather than the closure-
+  // captured `tools`. useManageMCPConnections populates appState.mcp
+  // async as servers connect — the store may have newer MCP state than
+  // the closure captured at render time. Also doubles as refreshTools()
+  // for mid-query tool list updates.
+  const computeTools = useCallback(() => {
+    const state = store.getState()
+    const assembled = assembleToolPool(
+      state.toolPermissionContext,
+      state.mcp.tools,
+      { skillTools: state.skillTools },
+    )
+    const merged = mergeAndFilterTools(
+      combinedInitialTools,
+      assembled,
+      state.toolPermissionContext.mode,
+    )
+    if (!mainThreadAgentDefinition) return merged
+    return resolveAgentTools(mainThreadAgentDefinition, merged, false, true)
+      .resolvedTools
+  }, [store, combinedInitialTools, mainThreadAgentDefinition])
+
   const requestPrompt = useCallback(
     (title: string, toolInputSummary?: string | null) =>
       (request: PromptRequest): Promise<PromptResponse> =>
@@ -3606,28 +3638,6 @@ export function REPL({
       // render between turns); decouples freshness from React's render cycle for
       // a future headless conversation loop. Same pattern refreshTools() uses.
       const s = store.getState()
-
-      // Compute tools fresh from store.getState() rather than the closure-
-      // captured `tools`. useManageMCPConnections populates appState.mcp
-      // async as servers connect — the store may have newer MCP state than
-      // the closure captured at render time. Also doubles as refreshTools()
-      // for mid-query tool list updates.
-      const computeTools = () => {
-        const state = store.getState()
-        const assembled = assembleToolPool(
-          state.toolPermissionContext,
-          state.mcp.tools,
-          { skillTools: state.skillTools },
-        )
-        const merged = mergeAndFilterTools(
-          combinedInitialTools,
-          assembled,
-          state.toolPermissionContext.mode,
-        )
-        if (!mainThreadAgentDefinition) return merged
-        return resolveAgentTools(mainThreadAgentDefinition, merged, false, true)
-          .resolvedTools
-      }
 
       return {
         abortController,
@@ -3797,8 +3807,7 @@ export function REPL({
     },
     [
       commands,
-      combinedInitialTools,
-      mainThreadAgentDefinition,
+      computeTools,
       debug,
       initialMcpClients,
       ideInstallationStatus,
@@ -4093,20 +4102,23 @@ export function REPL({
         // None of these are the user's topic; wait for real prose.
         if (text && !isCommandBreadcrumbText(text)) {
           haikuTitleAttemptedRef.current = true
-          // The "last here" hint of a later launch reads these
+          // The "last here" hint of a later launch reads these; only the main
+          // session records them
           const sessionId = getSessionId(),
             firstPrompt = text.replaceAll('\n', ' ').trim().slice(0, 200)
-          saveCurrentProjectConfig(current =>
-            current.lastHintSessionId === sessionId &&
-            current.lastSessionFirstPrompt === firstPrompt
-              ? current
-              : {
-                  ...current,
-                  lastHintSessionId: sessionId,
-                  lastSessionFirstPrompt: firstPrompt,
-                  lastSessionModified: Date.now(),
-                },
-          )
+          if (envSessionKind() === undefined && !isTeammate()) {
+            saveCurrentProjectConfig(current =>
+              current.lastHintSessionId === sessionId &&
+              current.lastSessionFirstPrompt === firstPrompt
+                ? current
+                : {
+                    ...current,
+                    lastHintSessionId: sessionId,
+                    lastSessionFirstPrompt: firstPrompt,
+                    lastSessionModified: Date.now(),
+                  },
+            )
+          }
           void generateSessionTitle(text, new AbortController().signal).then(
             title => {
               // The session may have changed while the title was generated
@@ -5553,7 +5565,7 @@ export function REPL({
           generationRequestId: null,
         },
       }))
-      mrOnSessionRestored(prev.slice(0, messageIndex))
+      mrOnSessionRestored?.(prev.slice(0, messageIndex))
     },
     [setMessages, setAppState, mrOnSessionRestored],
   )
