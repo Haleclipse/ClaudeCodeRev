@@ -164,9 +164,9 @@ import type { TaskRegistry } from '../../utils/task/framework.js'
 import {
   ClaudeAuthProvider,
   clearTokenlessOAuthEntry,
-  hasMcpDiscoveryButNoToken,
   wrapFetchWithStepUpDetection,
 } from './auth.js'
+import { hasMcpDiscoveryButNoToken } from './authStorage.js'
 import { markClaudeAiMcpConnected } from './claudeai.js'
 import {
   getAllMcpConfigs,
