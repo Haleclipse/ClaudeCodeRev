@@ -346,7 +346,7 @@ export function initWheelAccel(
 function initAndLogWheelAccel(): WheelAccelState {
   const config = getScrollWheelConfig()
   logForDebugging(
-    `wheel accel: ${config.useDecayCurve ? 'decay' : 'window (native)'} · base=${config.base} · platform=${config.platform} · TERM_PROGRAM=${config.termProgram}`,
+    `wheel accel: ${config.useDecayCurve ? 'decay' : 'window (native)'} · base=${config.base} · platform=${config.platform} · TERM_PROGRAM=${config.termProgram}${config.wheelFlood ? ' · wheelFlood' : ''}`,
   )
   return initWheelAccel(config.useDecayCurve, config.base)
 }

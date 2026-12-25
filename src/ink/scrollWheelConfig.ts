@@ -8,7 +8,9 @@ export type ScrollWheelConfig = {
   useAdaptiveDrain: boolean
   base: number
   xtermJs: boolean
+  wheelFlood: boolean
   termProgram: string
+  termProgramVersion: string
   xtversion: string
   wtSession: boolean
   scrollSpeedEnv: string
@@ -19,21 +21,26 @@ let cachedConfig: ScrollWheelConfig | undefined
 
 /** Cached until the XTVERSION name changes: the probe reply arrives
  *  asynchronously. Windows Terminal (WT_SESSION) gets the decay curve as
- *  xterm.js does. */
+ *  xterm.js does. Wheel-flood terminals get neither the curve nor the adaptive
+ *  drain. */
 export function getScrollWheelConfig(): ScrollWheelConfig {
   const xtversion = getXtversionName()
   if (cachedConfig && cachedConfig.xtversion === (xtversion ?? '(no reply)')) {
     return cachedConfig
   }
   const xtermJs = isXtermJs()
+  const wheelFlood = isWheelFloodTerminal()
   const wtSession = !!process.env.WT_SESSION
   const platform = process.platform
   cachedConfig = {
-    useDecayCurve: xtermJs || platform === 'win32' || wtSession,
-    useAdaptiveDrain: xtermJs,
-    base: readScrollSpeedBase(xtermJs),
+    useDecayCurve:
+      !wheelFlood && (xtermJs || platform === 'win32' || wtSession),
+    useAdaptiveDrain: xtermJs && !wheelFlood,
+    base: readScrollSpeedBase(xtermJs, wheelFlood),
     xtermJs,
+    wheelFlood,
     termProgram: process.env.TERM_PROGRAM ?? 'unset',
+    termProgramVersion: process.env.TERM_PROGRAM_VERSION ?? 'unset',
     xtversion: xtversion ?? '(no reply)',
     wtSession,
     scrollSpeedEnv: process.env.CLAUDE_CODE_SCROLL_SPEED ?? 'unset',
@@ -42,16 +49,43 @@ export function getScrollWheelConfig(): ScrollWheelConfig {
   return cachedConfig
 }
 
+// Cursor, and the integrated terminal of VS Code 1.92 through 1.104
+function isWheelFloodTerminal(): boolean {
+  if (process.env.CURSOR_TRACE_ID !== undefined) return true
+  if (process.env.VSCODE_GIT_ASKPASS_MAIN?.includes('cursor')) return true
+  if (process.env.TERM_PROGRAM === 'vscode') {
+    const version = parseVersion(process.env.TERM_PROGRAM_VERSION)
+    if (version !== null && version >= 1_092_000 && version < 1_105_000) {
+      return true
+    }
+  }
+  return false
+}
+
+// "1.92.0" → 1092000; null when the string is not x.y.z
+function parseVersion(version: string | undefined): number | null {
+  if (!version) return null
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version)
+  if (!match) return null
+  return +match[1]! * 1e6 + +match[2]! * 1000 + +match[3]!
+}
+
 /** Read CLAUDE_CODE_SCROLL_SPEED, default 1 (3 in xterm.js terminals, on win32
- *  and in Windows Terminal), clamp (0, 20].
+ *  and in Windows Terminal; 1 in wheel-flood terminals), clamp (0, 20].
  *  Some terminals pre-multiply wheel events (ghostty discrete=3, iTerm2
  *  "faster scroll") — base=1 is correct there. Others send 1 event/notch —
  *  set CLAUDE_CODE_SCROLL_SPEED=3 to match vim/nvim/opencode. We can't
  *  detect which kind of terminal we're in, hence the knob. Called lazily
  *  from getScrollWheelConfig so globalSettings.env has loaded. */
-export function readScrollSpeedBase(xtermJs: boolean): number {
+export function readScrollSpeedBase(
+  xtermJs: boolean,
+  wheelFlood: boolean,
+): number {
   const defaultBase =
-    xtermJs || process.platform === 'win32' || process.env.WT_SESSION ? 3 : 1
+    !wheelFlood &&
+    (xtermJs || process.platform === 'win32' || process.env.WT_SESSION)
+      ? 3
+      : 1
   const raw = process.env.CLAUDE_CODE_SCROLL_SPEED
   if (!raw) return defaultBase
   const n = parseFloat(raw)
