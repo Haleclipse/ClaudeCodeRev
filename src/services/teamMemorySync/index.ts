@@ -51,6 +51,7 @@ import {
   getAPIProvider,
   isFirstPartyAnthropicBaseUrl,
 } from '../../utils/model/providers.js'
+import { isEssentialTrafficOnly } from '../../utils/privacyLevel.js'
 import { scanForSecrets } from './secretScanner.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -274,13 +275,15 @@ async function fetchTeamMemoryOnce(
     }
 
     if (response.status === 404) {
-      const { serverErrorCode } = parseServerErrorBody(response.data)
+      const { serverErrorCode, serverMessage } = parseServerErrorBody(
+        response.data,
+      )
       logForDebugging(
-        `team-memory-sync: no remote data (404, code=${serverErrorCode ?? 'none'})`,
+        `team-memory-sync: 404 (code=${serverErrorCode ?? 'none'}): ${serverMessage ?? 'no remote data'}`,
         { level: 'debug' },
       )
       state.lastKnownChecksum = null
-      return { success: true, isEmpty: true, serverErrorCode }
+      return { success: true, isEmpty: true, serverErrorCode, serverMessage }
     }
 
     const parsed = TeamMemoryDataSchema().safeParse(response.data)
@@ -888,9 +891,11 @@ async function reapTombstonedTeamMemoryFiles(
 // ─── Public API ──────────────────────────────────────────────
 
 /**
- * Check if team memory sync is available (requires first-party OAuth).
+ * Check if team memory sync is available (requires first-party OAuth; off when
+ * nonessential traffic is disabled).
  */
 export function isTeamMemorySyncAvailable(): boolean {
+  if (isEssentialTrafficOnly()) return false
   return isUsingOAuth()
 }
 
@@ -969,7 +974,11 @@ export async function pullTeamMemory(
         ? 'not-available'
         : 'empty',
     )
-    logPull(startTime, { success: true })
+    logPull(startTime, {
+      success: true,
+      serverErrorCode: result.serverErrorCode,
+      serverMessage: result.serverMessage,
+    })
     return { success: true, filesWritten: 0, filesReaped: 0, entryCount: 0 }
   }
 

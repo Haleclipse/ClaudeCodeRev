@@ -3,14 +3,13 @@
  *
  * Watches the team memory directory for changes and triggers
  * a debounced push to the server when files are modified.
- * Performs an initial pull on startup, then starts a directory-level
- * fs.watch so first-time writes to a fresh repo get picked up.
+ * Performs an initial pull on startup, then starts watching the directory so
+ * first-time writes to a fresh repo get picked up.
  */
 
 import { feature } from 'bun:bundle'
-import { type FSWatcher, watch } from 'fs'
-import { mkdir, stat } from 'fs/promises'
-import { join } from 'path'
+import chokidar, { type FSWatcher } from 'chokidar'
+import { mkdir } from 'fs/promises'
 import {
   getTeamMemPath,
   isTeamMemoryEnabled,
@@ -34,6 +33,8 @@ import {
 import type { TeamMemorySyncPushResult } from './types.js'
 
 const DEBOUNCE_MS = 2000 // Wait 2s after last change before pushing
+const WATCHER_USE_POLLING = typeof Bun !== 'undefined'
+const WATCHER_POLL_INTERVAL_MS = 2000
 
 // ─── Watcher state ──────────────────────────────────────────
 let watcher: FSWatcher | null = null
@@ -182,22 +183,18 @@ function schedulePush(): void {
 /**
  * Start watching the team memory directory for changes.
  *
- * Uses `fs.watch({recursive: true})` on the directory (not chokidar).
- * chokidar 4+ dropped fsevents, and Bun's `fs.watch` fallback uses kqueue,
- * which requires one open fd per watched file — with 500+ team memory files
- * that's 500+ permanently-held fds (confirmed via lsof + repro).
+ * Uses chokidar, polling under Bun. chokidar 4+ dropped fsevents, and Bun's
+ * `fs.watch` fallback uses kqueue, which requires one open fd per watched
+ * file — with 500+ team memory files that's 500+ permanently-held fds
+ * (confirmed via lsof + repro). Polling holds no fd per watched file.
  *
- * `recursive: true` is required because team memory supports subdirs
- * (validateTeamMemKey, pushTeamMemory's walkDir). On macOS Bun uses
- * FSEvents for recursive — O(1) fds regardless of tree size (verified:
- * 2 fds for 60 files across 5 subdirs). On Linux inotify needs one watch
- * per directory — O(subdirs), still fine (team memory rarely nests).
+ * Subdirectories are watched too: team memory supports them
+ * (validateTeamMemKey, pushTeamMemory's walkDir).
  *
- * `fs.watch` on a directory doesn't distinguish add/change/unlink — all three
- * emit `rename`. To clear suppression on the too-many-entries recovery path
- * (user deletes files), we stat the filename on each event: ENOENT → treat as
- * unlink.  For `no_oauth` suppression this is correct: no_oauth users don't
- * delete team memory files to recover, they restart with auth.
+ * `add`, `change` and `unlink` each schedule a push. `unlink` also clears the
+ * suppression reasons that deleting a file can fix (the too-many-entries
+ * recovery path). For `no_oauth` suppression nothing is cleared: no_oauth
+ * users don't delete team memory files to recover, they restart with auth.
  */
 async function startFileWatcher(teamDir: string): Promise<void> {
   if (watcherStarted) {
@@ -205,61 +202,47 @@ async function startFileWatcher(teamDir: string): Promise<void> {
   }
   watcherStarted = true
 
-  try {
-    // pullTeamMemory returns early without creating the dir for fresh repos
-    // with no server content (index.ts isEmpty path). mkdir with
-    // recursive:true is idempotent — no existence check needed.
-    await mkdir(teamDir, { recursive: true })
-
-    watcher = watch(
-      teamDir,
-      { persistent: true, recursive: true },
-      (_eventType, filename) => {
-        if (filename === null) {
-          schedulePush()
-          return
-        }
-        if (pushSuppressedReason !== null) {
-          // Suppression is only cleared by unlink (recovery action for
-          // too-many-entries). fs.watch doesn't distinguish unlink from
-          // add/write — stat to disambiguate. ENOENT → file gone → clear.
-          if (!UNLINK_RECOVERABLE_REASONS.has(pushSuppressedReason)) return
-          void stat(join(teamDir, filename)).catch(
-            (err: NodeJS.ErrnoException) => {
-              if (err.code !== 'ENOENT') return
-              if (pushSuppressedReason !== null) {
-                logForDebugging(
-                  `team-memory-watcher: unlink cleared suppression (was: ${pushSuppressedReason})`,
-                  { level: 'info' },
-                )
-                pushSuppressedReason = null
-              }
-              schedulePush()
-            },
-          )
-          return
-        }
-        schedulePush()
-      },
-    )
-    watcher.on('error', err => {
-      logForDebugging(
-        `team-memory-watcher: fs.watch error: ${errorMessage(err)}`,
-        { level: 'warn' },
-      )
-    })
-    logForDebugging(`team-memory-watcher: watching ${teamDir}`, {
-      level: 'debug',
-    })
-  } catch (err) {
-    // fs.watch throws synchronously on ENOENT (race: dir deleted between
-    // mkdir and watch) or EACCES. watcherStarted is already true above,
-    // so notifyTeamMemoryWrite's explicit schedulePush path still works.
+  // pullTeamMemory returns early without creating the dir for fresh repos
+  // with no server content (index.ts isEmpty path). mkdir with
+  // recursive:true is idempotent — no existence check needed.
+  await mkdir(teamDir, { recursive: true }).catch(err =>
     logForDebugging(
-      `team-memory-watcher: failed to watch ${teamDir}: ${errorMessage(err)}`,
+      `team-memory-watcher: mkdir ${teamDir} failed: ${errorMessage(err)}`,
+      { level: 'warn' },
+    ),
+  )
+
+  watcher = chokidar.watch(teamDir, {
+    persistent: true,
+    ignoreInitial: true,
+    usePolling: WATCHER_USE_POLLING,
+    interval: WATCHER_POLL_INTERVAL_MS,
+    ignorePermissionErrors: true,
+  })
+  watcher.on('add', schedulePush)
+  watcher.on('change', schedulePush)
+  watcher.on('unlink', () => {
+    if (
+      pushSuppressedReason !== null &&
+      UNLINK_RECOVERABLE_REASONS.has(pushSuppressedReason)
+    ) {
+      logForDebugging(
+        `team-memory-watcher: unlink cleared suppression (was: ${pushSuppressedReason})`,
+        { level: 'info' },
+      )
+      pushSuppressedReason = null
+    }
+    schedulePush()
+  })
+  watcher.on('error', err => {
+    logForDebugging(
+      `team-memory-watcher: watcher error: ${errorMessage(err)}`,
       { level: 'warn' },
     )
-  }
+  })
+  logForDebugging(`team-memory-watcher: watching ${teamDir}`, {
+    level: 'debug',
+  })
 
   registerCleanup(async () => stopTeamMemoryWatcher())
 }
@@ -377,7 +360,7 @@ export async function stopTeamMemoryWatcher(): Promise<void> {
     debounceTimer = null
   }
   if (watcher) {
-    watcher.close()
+    await watcher.close().catch(() => {})
     watcher = null
   }
   // Await any in-flight push
@@ -425,7 +408,7 @@ export function _resetWatcherStateForTesting(opts?: {
 }
 
 /**
- * Test-only: start the real fs.watch on a specified directory.
+ * Test-only: start the real file watcher on a specified directory.
  * Used by the fd-count regression test — startTeamMemoryWatcher() is gated
  * by feature('TEAMMEM') which is false under bun test.
  */
