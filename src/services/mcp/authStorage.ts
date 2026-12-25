@@ -1,5 +1,5 @@
 // Stored MCP OAuth credentials: the per-server key and checks on the stored
-// entry that need nothing else from the OAuth flow.
+// entry.
 import { createHash } from 'crypto'
 import { getSecureStorage } from '../../utils/secureStorage/index.js'
 import type { SecureStorageData } from '../../utils/secureStorage/types.js'
