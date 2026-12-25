@@ -573,6 +573,8 @@ export type Tool<
    */
   mcpInfo?: {
     serverName: string
+    /** The name the server reports in its `initialize` response. */
+    serverInfoName?: string
     toolName: string
     execution?: ToolExecution
   }

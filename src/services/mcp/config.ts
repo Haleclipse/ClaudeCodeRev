@@ -171,14 +171,43 @@ function getServerUrl(config: McpServerConfig): string | null {
 /**
  * CCR proxy URL path markers. In remote sessions, claude.ai connectors arrive
  * via --mcp-config with URLs rewritten to route through the CCR/session-ingress
- * SHTTP proxy. The original vendor URL is preserved in the mcp_url query param
- * so the proxy knows where to forward. See api-go/ccr/internal/ccrshared/
- * mcp_url_rewriter.go and api-go/ccr/internal/mcpproxy/proxy.go.
+ * SHTTP or WebSocket proxy. The original vendor URL is preserved in the mcp_url
+ * query param so the proxy knows where to forward. See api-go/ccr/internal/
+ * ccrshared/mcp_url_rewriter.go and api-go/ccr/internal/mcpproxy/proxy.go.
  */
 const CCR_PROXY_PATH_MARKERS = [
   '/v2/session_ingress/shttp/mcp/',
+  '/v2/session_ingress/mcp/ws/',
   '/v2/ccr-sessions/',
 ]
+const SESSION_INGRESS_BASE_URL =
+  process.env.SESSION_INGRESS_URL ?? process.env.ANTHROPIC_BASE_URL
+
+/**
+ * Whether the URL is a CCR proxy URL on the session ingress origin (ws and wss
+ * count as http and https). Only such servers are sent the session ingress
+ * token.
+ */
+export function isSessionIngressProxyUrl(url: string): boolean {
+  const base = SESSION_INGRESS_BASE_URL
+  if (!base) return false
+  let parsed: URL, parsedBase: URL
+  try {
+    ;(parsed = new URL(url)), (parsedBase = new URL(base))
+  } catch {
+    return false
+  }
+  if (
+    (parsed.protocol === 'wss:'
+      ? `https://${parsed.host}`
+      : parsed.protocol === 'ws:'
+        ? `http://${parsed.host}`
+        : parsed.origin) !== parsedBase.origin
+  ) {
+    return false
+  }
+  return CCR_PROXY_PATH_MARKERS.some(m => parsed.pathname.includes(m))
+}
 
 /**
  * If the URL is a CCR proxy URL, extract the original vendor URL from the
