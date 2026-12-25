@@ -278,8 +278,8 @@ function createToolWrapper(
           result,
         },
       })
-      // The script gets a placeholder for image data; the REPL result shows the
-      // image itself, collected from the progress events
+      // The script gets a placeholder for image and PDF data; the REPL result
+      // carries the content itself, collected from the progress events
       const returned = result as
         | { type?: unknown; file?: { base64?: unknown; type?: unknown } }
         | null
@@ -287,20 +287,32 @@ function createToolWrapper(
       if (
         returned != null &&
         typeof returned === 'object' &&
-        returned.type === 'image' &&
         returned.file != null &&
         typeof returned.file === 'object' &&
         typeof returned.file.base64 === 'string' &&
-        returned.file.base64.length > 0 &&
-        typeof returned.file.type === 'string'
+        returned.file.base64.length > 0
       ) {
         const size = returned.file.base64.length
-        return {
-          ...returned,
-          file: {
-            ...returned.file,
-            base64: `[${size} base64 chars — rendered as image in REPL result]`,
-          },
+        if (
+          returned.type === 'image' &&
+          typeof returned.file.type === 'string'
+        ) {
+          return {
+            ...returned,
+            file: {
+              ...returned.file,
+              base64: `[${size} base64 chars — rendered as image in REPL result]`,
+            },
+          }
+        }
+        if (returned.type === 'pdf') {
+          return {
+            ...returned,
+            file: {
+              ...returned.file,
+              base64: `[${size} base64 chars — rendered as document in REPL result]`,
+            },
+          }
         }
       }
       return result
