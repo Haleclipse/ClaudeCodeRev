@@ -3948,9 +3948,8 @@ export function REPL({
 
   const onQueryEvent = useCallback(
     (event: Parameters<typeof handleMessageFromStream>[0]) => {
-      handleMessageFromStream(
-        event,
-        newMessage => {
+      handleMessageFromStream(event, {
+        onMessage: newMessage => {
           if (isCompactBoundaryMessage(newMessage)) {
             // Fullscreen: keep pre-compact messages for scrollback. query.ts
             // slices at the boundary for API calls, Messages.tsx skips the
@@ -4025,20 +4024,20 @@ export function REPL({
         // addResponseLength handles updating both responseLengthRef (for
         // spinner animation) and apiMetricsRef (endResponseLength/lastTokenTime
         // for OTPS). No separate metrics update needed here.
-        addResponseLength,
-        setSpinnerMode,
-        setStreamingToolUses,
-        tombstonedMessage => {
+        onUpdateLength: addResponseLength,
+        onSetStreamMode: setSpinnerMode,
+        onStreamingToolUses: setStreamingToolUses,
+        onTombstone: tombstonedMessage => {
           dispatchMessageOp({
             type: 'remove-by-uuid',
             uuid: tombstonedMessage.uuid,
           })
           void removeTranscriptMessage(tombstonedMessage.uuid)
         },
-        setStreamingThinking,
+        onStreamingThinking: setStreamingThinking,
         onApiMetrics,
         onStreamingText,
-      )
+      })
     },
     [
       dispatchMessageOp,
