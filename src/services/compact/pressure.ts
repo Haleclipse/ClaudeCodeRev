@@ -3,6 +3,9 @@
 // MANUAL_COMPACT_BUFFER_TOKENS short of it
 export const AUTOCOMPACT_BUFFER_TOKENS = 13_000
 export const MANUAL_COMPACT_BUFFER_TOKENS = 3_000
+// Nothing reads it and the bundle drops it; a top-level value like this is why
+// the module has an (empty) init
+const UNUSED_LEVELS: string[] = []
 
 export type ContextPressureConfig = {
   enabled: boolean
