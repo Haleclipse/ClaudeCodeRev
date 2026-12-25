@@ -1,3 +1,4 @@
+import { isBridgeEnabled } from '../../bridge/bridgeEnabled.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 
 export function getUltrareviewConfig(): Record<string, unknown> | null {
@@ -36,5 +37,5 @@ export function getUltrareviewModel(): string | undefined {
  * when false, so ungated users don't see the command at all.
  */
 export function isUltrareviewEnabled(): boolean {
-  return getUltrareviewConfig()?.enabled === true
+  return getUltrareviewConfig()?.enabled === true && isBridgeEnabled()
 }
