@@ -103,6 +103,7 @@ import {
 } from '../utils/swarm/permissionSync.js'
 import { registerSandboxPermissionCallback } from '../hooks/useSwarmPermissionPoller.js'
 import { useReportNeedsInput } from '../hooks/useReportNeedsInput.js'
+import { useBgAskUserQuestionReply } from '../hooks/useBgAskUserQuestionReply.js'
 import { getTeamName, getAgentName, isTeammate } from '../utils/teammate.js'
 import { WorkerPendingPermission } from '../components/permissions/WorkerPendingPermission.js'
 import {
@@ -2598,6 +2599,14 @@ export function REPL({
     elicitationServer: elicitation.queue[0]?.serverName,
     workerSandboxHost: workerSandboxPermissions.queue[0]?.host,
   })
+  // A background session can have its question answered by a reply from outside
+  useBgAskUserQuestionReply(
+    toolUseConfirmQueue[0],
+    useCallback(
+      () => setToolUseConfirmQueue(([, ...tail]) => tail),
+      [setToolUseConfirmQueue],
+    ),
+  )
 
   // Memory write survey: keep or undo a write to auto memory
   const memoryWriteSurvey = useMemoryWriteSurvey({
