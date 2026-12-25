@@ -12,6 +12,7 @@ import {
 } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getKnownEntrypoint } from '../../utils/entrypoint.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { toError } from '../../utils/errors.js'
 import { getAuthHeaders } from '../../utils/http.js'
 import { logError } from '../../utils/log.js'
@@ -441,9 +442,11 @@ function syncRemoteEvalToDisk(): void {
 /**
  * Check if GrowthBook operations should be enabled
  */
-function isGrowthBookEnabled(): boolean {
+export function isGrowthBookEnabled(): boolean {
   // GrowthBook depends on 1P event logging.
-  return is1PEventLoggingEnabled()
+  return (
+    !isEnvTruthy(process.env.DISABLE_GROWTHBOOK) && is1PEventLoggingEnabled()
+  )
 }
 
 /**
