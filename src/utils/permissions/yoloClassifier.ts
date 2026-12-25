@@ -1153,7 +1153,7 @@ async function classifyYoloActionXml(
       reason: tooLong
         ? 'Classifier transcript exceeded context window'
         : stage1Usage
-          ? 'Stage 2 classifier error - blocking based on stage 1 assessment'
+          ? 'Stage 2 classifier error - blocking based on stage 1 assessment (usually transient — retrying often succeeds)'
           : 'Classifier unavailable - blocking for safety',
       model,
       unavailable: stage1Usage === undefined,
@@ -1691,7 +1691,9 @@ function getClassifierFailureReason(
   failureMode: 'policy_refusal' | 'unparseable',
   stopReason: string | null,
 ): string {
-  return 'Auto mode could not evaluate this action and is blocking it for safety'
+  const reason =
+    'Auto mode could not evaluate this action and is blocking it for safety'
+  return `${reason} — run with --debug for details`
 }
 
 type AutoModeOutcome =
