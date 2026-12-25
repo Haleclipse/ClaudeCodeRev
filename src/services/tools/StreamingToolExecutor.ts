@@ -359,7 +359,12 @@ export class StreamingToolExecutor {
           // Only shell errors cancel siblings. Shell commands often have implicit
           // dependency chains (e.g. mkdir fails → subsequent commands pointless).
           // Read/WebFetch/etc are independent — one failure shouldn't nuke the rest.
-          if (SHELL_TOOL_NAMES.includes(tool.block.name)) {
+          // A shell call that is concurrency-safe (read-only) leaves the siblings
+          // running.
+          if (
+            SHELL_TOOL_NAMES.includes(tool.block.name) &&
+            !tool.isConcurrencySafe
+          ) {
             this.hasErrored = true
             this.erroredToolDescription = this.getToolDescription(tool)
             this.siblingAbortController.abort('sibling_error')
