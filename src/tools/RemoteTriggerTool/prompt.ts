@@ -12,4 +12,4 @@ Actions:
 - update: POST /v1/code/triggers/{trigger_id} (requires body, partial update)
 - run: POST /v1/code/triggers/{trigger_id}/run (optional body)
 
-The response is the raw JSON from the API.`
+The response is the raw JSON from the API. For create/update, a summary line is appended with the server-parsed run time and the routine's claude.ai URL — relay both to the user so they can confirm the time is right and know where the result will appear.`
