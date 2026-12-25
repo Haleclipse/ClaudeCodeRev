@@ -9,14 +9,13 @@ import { type FileHandle, mkdir, open, realpath } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import { isAbsolute, resolve } from 'path'
-import { join as posixJoin } from 'path/posix'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import { generateTaskId } from '../Task.js'
 import { uniq } from './array.js'
 import { isInCwdOverride, pwd, updateCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
-import { errorMessage, getErrnoCode, isENOENT } from './errors.js'
+import { errorMessage, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 import {
@@ -27,7 +26,7 @@ import {
 } from './ShellCommand.js'
 import { getTaskOutputDir } from './task/diskOutput.js'
 import { TaskOutput } from './task/TaskOutput.js'
-import { getTempDir } from './tempfile.js'
+import { getTempDir, getUserTempDir } from './tempfile.js'
 import { which } from './which.js'
 
 export type { ExecResult } from './ShellCommand.js'
@@ -36,7 +35,6 @@ import { accessSync } from 'fs'
 import { parseForSecurity } from './bash/ast.js'
 import { normalizeShellName } from './env.js'
 import { onCwdChangedForHooks } from './hooks/fileChangedWatcher.js'
-import { getClaudeTempDirName } from './permissions/filesystem.js'
 import { getPlatform } from './platform.js'
 import {
   SandboxManager,
@@ -245,13 +243,14 @@ export async function exec(
     .toString(16)
     .padStart(4, '0')
 
-  // Sandbox temp directory - use per-user directory name to prevent multi-user permission conflicts
-  const sandboxTmpDir = posixJoin(getTempDir(), getClaudeTempDirName())
+  // Temp directory for sandboxed commands: per user, created and checked for
+  // ownership on first use
+  const sandboxTmpDir = shouldUseSandbox ? getUserTempDir() : undefined
 
   const { commandString: builtCommand, cwdFilePath } =
     await provider.buildExecCommand(command, {
       id,
-      sandboxTmpDir: shouldUseSandbox ? sandboxTmpDir : undefined,
+      sandboxTmpDir,
       useSandbox: shouldUseSandbox ?? false,
     })
 
@@ -356,21 +355,7 @@ export async function exec(
         },
       }
     }
-    // Create sandbox temp directory for sandboxed processes with secure permissions
-    // (before wrapping; an existing directory counts as ready)
-    let sandboxTmpDirReady = false
-    try {
-      const fs = getFsImplementation()
-      await fs.mkdir(sandboxTmpDir, { mode: 0o700 })
-      sandboxTmpDirReady = true
-    } catch (error) {
-      if (getErrnoCode(error) === 'EEXIST') {
-        sandboxTmpDirReady = true
-      } else {
-        logForDebugging(`Failed to create ${sandboxTmpDir} directory: ${error}`)
-      }
-    }
-    if (sandboxTmpDirReady && !process.env.CLAUDE_TMPDIR) {
+    if (sandboxTmpDir && !process.env.CLAUDE_TMPDIR) {
       process.env.CLAUDE_TMPDIR = sandboxTmpDir
     }
     commandString = await SandboxManager.wrapWithSandbox(
