@@ -9,6 +9,8 @@ import instances from '../ink/instances.js'
 import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
 import { runCleanupFunctions } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
+import { isENOENT } from '../utils/errors.js'
+import { logError } from '../utils/log.js'
 import { enqueue } from '../utils/messageQueueManager.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
@@ -29,6 +31,9 @@ export async function startRendezvousServer(): Promise<void> {
   server = createServer(socket => {
     client?.destroy()
     client = socket
+    settleRespawnedJob().catch(error => {
+      if (!isENOENT(error)) logError(error)
+    })
     socket.on('error', () => socket.destroy())
     socket.once('close', () => {
       if (client === socket) client = undefined
@@ -129,6 +134,40 @@ function handleLine(line: string): void {
     })
     logForDebugging(`[bg-rv] enqueued reply: ${message.text.slice(0, 80)}`)
   }
+}
+
+/**
+ * In a background job, once this process's Ink instance is up, a record still
+ * shown as starting, resuming, adopted or crashed, and neither active nor
+ * blocked, is set to running and idle.
+ */
+async function settleRespawnedJob(): Promise<void> {
+  const jobDir = process.env.CLAUDE_JOB_DIR
+  if (!jobDir) return
+  const connection = client
+  // Give up after 30 s, or when another client has connected
+  for (let attempt = 0; !instances.has(process.stdout); attempt++) {
+    if (attempt >= 60 || client !== connection) return
+    await sleep(500)
+  }
+  const record = await readJobState(jobDir)
+  if (
+    !record ||
+    record.tempo === 'active' ||
+    record.tempo === 'blocked' ||
+    (record.state !== 'starting' &&
+      record.state !== 'resuming' &&
+      record.state !== 'adopted' &&
+      record.state !== 'crashed')
+  )
+    return
+  sendRv({ type: 'state', patch: { state: 'running', tempo: 'idle' } })
+  await writeJobState(jobDir, {
+    ...record,
+    state: 'running',
+    tempo: 'idle',
+    updatedAt: new Date().toISOString(),
+  })
 }
 
 async function saveBridgeSequence(

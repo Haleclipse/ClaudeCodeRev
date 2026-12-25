@@ -2,6 +2,7 @@ import { type FSWatcher, watch } from 'fs'
 import { mkdir, readdir, readFile, writeFile } from 'fs/promises'
 import { basename, dirname, join } from 'path'
 import { z } from 'zod/v4'
+import { getSessionId } from '../bootstrap/state.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
@@ -53,6 +54,7 @@ export const sessionStateRecordSchema = lazySchema(() =>
       name: z.string().optional(),
       nameSource: z.enum(['user', 'auto']).optional(),
       sessionId: z.string(),
+      resumeSessionId: z.string().optional(),
       cliVersion: z.string().optional(),
       cwd: z.string(),
       createdAt: z.string(),
@@ -88,6 +90,16 @@ export function getJobsDir(): string {
 
 export function getJobDir(id: string): string {
   return join(getJobsDir(), id)
+}
+
+/**
+ * The id of this process's job: the name of the `CLAUDE_JOB_DIR` directory,
+ * else the first 8 characters of the session id.
+ */
+export function getJobShortId(): string {
+  const jobDir = process.env.CLAUDE_JOB_DIR
+  if (jobDir) return basename(jobDir)
+  return getSessionId().slice(0, 8)
 }
 
 /**
@@ -303,13 +315,16 @@ export async function renameJobForSession(
   name: string,
   source: 'user' | 'auto',
 ): Promise<void> {
-  const dir = getJobDir(sessionId.slice(0, 8)),
+  const isCurrent = sessionId === getSessionId(),
+    dir = getJobDir(isCurrent ? getJobShortId() : sessionId.slice(0, 8)),
     job = await readJobState(dir)
-  if (!job || job.sessionId !== sessionId || job.name === name) return
+  if (!job || (!isCurrent && job.sessionId !== sessionId) || job.name === name)
+    return
   // Read again right before writing
   invalidateJobState(dir)
   const latest = (await readJobState(dir)) ?? job
-  if (latest.sessionId !== sessionId || latest.name === name) return
+  if ((!isCurrent && latest.sessionId !== sessionId) || latest.name === name)
+    return
   if (source === 'auto' && latest.name) return
   await writeJobState(dir, {
     ...latest,
@@ -444,6 +459,7 @@ export function createJobRecord(opts: {
     nameSource: opts.nameSource,
     initialPrompt: opts.template.initialPrompt,
     sessionId: opts.sessionId,
+    resumeSessionId: opts.sessionId,
     cwd: opts.cwd,
     createdAt: now,
     updatedAt: now,

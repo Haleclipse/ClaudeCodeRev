@@ -1,7 +1,7 @@
 import { type FSWatcher, watch } from 'fs'
 import { useEffect, useState } from 'react'
-import { getIsRemoteMode, getSessionId } from '../bootstrap/state.js'
-import { getJobDir, readJobState } from '../jobs/state.js'
+import { getIsRemoteMode } from '../bootstrap/state.js'
+import { getJobDir, getJobShortId, readJobState } from '../jobs/state.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
@@ -17,7 +17,7 @@ export function useBgSessionPr(): BgSessionPr | null {
   const [pr, setPr] = useState<BgSessionPr | null>(null)
   useEffect(() => {
     if (!isBgSession() || getIsRemoteMode()) return
-    const jobDir = getJobDir(getSessionId().slice(0, 8))
+    const jobDir = getJobDir(getJobShortId())
     let watcher: FSWatcher | undefined
     const refresh = async () => {
       const state = await readJobState(jobDir)

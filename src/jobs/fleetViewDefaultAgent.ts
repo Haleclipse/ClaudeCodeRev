@@ -359,9 +359,10 @@ export async function respawnJob(
     if (!(await isJobAlive(short))) break
     await sleep(100)
   }
-  const transcriptPath = join(
+  const sessionId = state.resumeSessionId ?? state.sessionId,
+    transcriptPath = join(
       getProjectDir(await canonicalizePath(state.cwd)),
-      `${state.sessionId}.jsonl`,
+      `${sessionId}.jsonl`,
     ),
     hasConversation = await hasConversationMessages(transcriptPath)
   if (!hasConversation) {
@@ -378,13 +379,13 @@ export async function respawnJob(
     prompt =
       opts?.initialPrompt ?? (hasConversation ? undefined : state.intent),
     argv = [
-      ...(hasConversation ? ['--resume', state.sessionId] : []),
+      ...(hasConversation ? ['--resume', sessionId] : []),
       ...templateArgs,
       ...(prompt ? ['--', prompt] : []),
     ],
     spawned = await spawnBgSession(
       argv,
-      state.sessionId,
+      sessionId,
       'fleet',
       state.cwd,
       undefined,

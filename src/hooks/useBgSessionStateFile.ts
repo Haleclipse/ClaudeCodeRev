@@ -2,13 +2,13 @@ import type { UUID } from 'crypto'
 import { type FSWatcher, watch } from 'fs'
 import { useEffect } from 'react'
 import { getIsRemoteMode, getSessionId } from '../bootstrap/state.js'
-import { getJobDir, readJobState } from '../jobs/state.js'
+import { getJobDir, getJobShortId, readJobState } from '../jobs/state.js'
 import { updateSessionName } from '../utils/concurrentSessions.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import {
-  cacheSessionTitle,
   getCurrentSessionAgentName,
+  getCurrentSessionTitle,
   saveAgentName,
   saveAiGeneratedTitle,
   saveCustomTitle,
@@ -25,20 +25,23 @@ export function useBgSessionStateFile(
 ): void {
   useEffect(() => {
     if (getIsRemoteMode()) return
-    const sessionId = getSessionId() as UUID
-    const jobDir = getJobDir(sessionId.slice(0, 8))
+    const jobDir = getJobDir(getJobShortId())
     let watcher: FSWatcher | undefined
     const syncName = async () => {
       const state = await readJobState(jobDir)
-      if (!state || state.sessionId !== sessionId || !state.name) return
-      if (state.name === getCurrentSessionAgentName()) return
+      if (!state || !state.name) return
+      if (
+        state.name === getCurrentSessionAgentName() ||
+        state.name === getCurrentSessionTitle(getSessionId())
+      )
+        return
+      const sessionId = getSessionId() as UUID
       const source = state.nameSource ?? 'auto'
       void saveAgentName(sessionId, state.name, undefined, source)
       if (source === 'user') {
         void saveCustomTitle(sessionId, state.name)
         onRename?.(state.name)
       } else {
-        cacheSessionTitle(state.name)
         saveAiGeneratedTitle(sessionId, state.name)
       }
     }

@@ -59,6 +59,7 @@ import { getInflightWork } from './inflightWork.js'
 import { sendRv } from './rendezvous.js'
 import {
   getJobDir,
+  getJobShortId,
   isSettledJob,
   isTerminalJobState,
   type JobState,
@@ -340,7 +341,7 @@ export function ensurePermissionBridge(state: ClassifierJobState): void {
   state.permissionBridgeSubscribed = true
   needsInputSignal.subscribe(needs => {
     if (!isBgSession()) return
-    const jobId = getSessionId().slice(0, 8)
+    const jobId = getJobShortId()
     state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
       setPermissionBlock(jobId, needs).catch(error => {
         if (!isENOENT(error)) logError(error)
@@ -349,7 +350,7 @@ export function ensurePermissionBridge(state: ClassifierJobState): void {
   })
   worktreeStateSignal.subscribe(worktreeSession => {
     if (!isBgSession()) return
-    const jobId = getSessionId().slice(0, 8)
+    const jobId = getJobShortId()
     state.bridgeWriteChain = state.bridgeWriteChain.then(() =>
       setWorktreeOwnership(jobId, worktreeSession).catch(error => {
         if (!isENOENT(error)) logError(error)
@@ -736,6 +737,7 @@ async function classifySession(
       name: latest?.name,
       nameSource: latest?.nameSource,
       sessionId: latest?.sessionId ?? getSessionId(),
+      resumeSessionId: getSessionId(),
       cliVersion: MACRO.VERSION,
       cwd: latest?.cwd ?? getCwd(),
       ...worktreeOwnershipFields(worktree, latest),

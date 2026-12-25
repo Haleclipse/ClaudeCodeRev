@@ -99,6 +99,7 @@ const classifierJobState = jobClassifier
   : null
 import { cleanupComputerUseAfterTurn } from './utils/computerUse/cleanup.js'
 import { getSessionId } from './bootstrap/state.js'
+import { getJobShortId } from './jobs/state.js'
 import { isBgSession } from './utils/concurrentSessions.js'
 import {
   remove as removeFromQueue,
@@ -203,7 +204,7 @@ function onTurnAborted(
     return
   jobClassifier.markTurnAborted(
     classifierJobState,
-    getSessionId().slice(0, 8),
+    getJobShortId(),
   )
 }
 
@@ -225,7 +226,7 @@ function onStopFailure(
   jobClassifier
     .markApiFailure(
       classifierJobState,
-      getSessionId().slice(0, 8),
+      getJobShortId(),
       message!.error,
       getAssistantMessageText(message!) ?? message!.errorDetails ?? '',
     )
@@ -1267,7 +1268,7 @@ async function* queryLoop(
       )
       jobClassifier.markTurnActive(
         classifierJobState!,
-        getSessionId().slice(0, 8),
+        getJobShortId(),
         prompt?.type === 'user' && typeof prompt.message.content === 'string'
           ? prompt.message.content
           : undefined,
@@ -1564,7 +1565,7 @@ async function* queryLoop(
           const errorText = getAssistantMessageText(lastMessage) ?? ''
           await jobClassifier.markApiFailure(
             classifierJobState,
-            getSessionId().slice(0, 8),
+            getJobShortId(),
             lastMessage.error,
             errorText,
           )
