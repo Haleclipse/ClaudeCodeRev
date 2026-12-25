@@ -1,5 +1,5 @@
-// The unsent prompt of the `claude agents` input box, kept per directory as
-// `jobs/.draft-<hash>` and dropped after a day.
+// The unsent prompt of the `claude agents` input box and the folded groups of
+// the view, kept per directory as `jobs/.draft-<hash>` and dropped after a day.
 import { createHash } from 'crypto'
 import { mkdir, readdir, readFile, unlink } from 'fs/promises'
 import { join } from 'path'
@@ -17,21 +17,24 @@ function draftPath(key: string): string {
   return join(getJobsDir(), `.draft-${hash}`)
 }
 
-function serializeDraft(query: string): string {
-  return jsonStringify({ q: query, ts: Date.now() })
+/** The query text and the folded group keys. */
+export type Draft = { q: string; collapsed: string[] }
+
+function serializeDraft(draft: Draft): string {
+  return jsonStringify({ ...draft, ts: Date.now() })
 }
 
-export async function saveDraft(key: string, query: string): Promise<void> {
+export async function saveDraft(key: string, draft: Draft): Promise<void> {
   try {
     await mkdir(getJobsDir(), { recursive: true })
-    await atomicWriteFile(draftPath(key), serializeDraft(query))
+    await atomicWriteFile(draftPath(key), serializeDraft(draft))
   } catch {}
 }
 
 /** `saveDraft` for the way out of the process. */
-export function saveDraftSync(key: string, query: string): void {
+export function saveDraftSync(key: string, draft: Draft): void {
   try {
-    atomicWriteFileSync(draftPath(key), serializeDraft(query))
+    atomicWriteFileSync(draftPath(key), serializeDraft(draft))
   } catch {}
 }
 
@@ -40,11 +43,15 @@ export async function deleteDraft(key: string): Promise<void> {
 }
 
 const draftSchema = lazySchema(() =>
-  z.object({ q: z.string(), ts: z.number() }),
+  z.object({
+    q: z.string(),
+    collapsed: z.array(z.string()).optional(),
+    ts: z.number(),
+  }),
 )
 
-/** The saved prompt, if it is not empty or too old. */
-export async function readDraft(key: string): Promise<string | undefined> {
+/** The saved draft, unless it is too old. */
+export async function readDraft(key: string): Promise<Draft | undefined> {
   let parsed
   try {
     const content = await readFile(draftPath(key), 'utf8')
@@ -53,9 +60,9 @@ export async function readDraft(key: string): Promise<string | undefined> {
     return
   }
   if (!parsed.success) return
-  const { q, ts } = parsed.data
-  if (!q || Date.now() - ts > DRAFT_MAX_AGE_MS) return
-  return q
+  const { q, collapsed, ts } = parsed.data
+  if (Date.now() - ts > DRAFT_MAX_AGE_MS) return
+  return { q, collapsed: collapsed ?? [] }
 }
 
 /** Remove the draft files that are too old or unreadable. */

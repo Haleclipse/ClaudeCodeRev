@@ -36,6 +36,8 @@ type Props = PropsWithChildren<{
  * On unmount, disables mouse tracking and exits the alt screen, restoring
  * the main screen's content. Safe for use in ctrl-o transcript overlays
  * and similar temporary fullscreen views — the main screen is preserved.
+ * After `handoffAltScreen` on the Ink instance, unmounting only disables
+ * mouse tracking.
  *
  * Notifies the Ink instance via `setAltScreenActive()` so the renderer
  * keeps the cursor inside the viewport (preventing the cursor-restore LF
@@ -69,8 +71,14 @@ export function AlternateScreen({
     ink?.setAltScreenActive(true, mouseTracking)
 
     return () => {
+      // After handoffAltScreen only the mouse tracking is turned off
+      const handedOff = ink ? !ink.isAltScreenActive : false
       ink?.setAltScreenActive(false)
       ink?.clearTextSelection()
+      if (handedOff) {
+        writeRaw(mouseTracking ? DISABLE_MOUSE_TRACKING : '')
+        return
+      }
       writeRaw(
         (mouseTracking ? DISABLE_MOUSE_TRACKING : '') +
           leaveAltScreenSequence() +

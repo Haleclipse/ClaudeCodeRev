@@ -118,6 +118,7 @@ import {
   withPendingReply,
 } from '../jobs/record.js'
 import {
+  adoptRosterOrphans,
   createJobRecord,
   failOrphanedJobs,
   getJobDir,
@@ -145,7 +146,9 @@ import {
 import { AppStateProvider } from '../state/AppState.js'
 import { useAppState } from '../state/appStoreContext.js'
 import type { AppState } from '../state/AppStateStore.js'
+import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/prompt.js'
 import type { Theme } from '../utils/theme.js'
+import { parseAntspaceFrameId } from '../utils/antspaceFrame.js'
 import { count, uniq } from '../utils/array.js'
 import { openBrowser, openPath } from '../utils/browser.js'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
@@ -191,7 +194,7 @@ import { expandTilde } from '../utils/permissions/pathValidation.js'
 import { editPromptInEditor } from '../utils/promptEditor.js'
 import { getPrStatusPollIntervalMs } from '../utils/prStatusPollInterval.js'
 import { relaunchSession } from '../utils/relaunch.js'
-import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
+import { redact } from '../services/teamMemorySync/secretScanner.js'
 import {
   canonicalizePath,
   getProjectDir,
@@ -258,8 +261,16 @@ type ParsedDispatch = {
 
 type LoopKicks = { count: number; nextAt: number | null; mtimeMs: number }
 
-/** The row (or group) whose ctrl+x waits for a second press. */
-type DeleteArmed = { id: string; justKilled: boolean }
+/**
+ * The row (or group) whose ctrl+x waits for a second press. A row keeps the
+ * group and state-view sort key it had when armed.
+ */
+type DeleteArmed = {
+  id: string
+  justKilled: boolean
+  group?: string
+  sortKey?: number
+}
 
 type FleetAction =
   | { type: 'done' }
@@ -267,6 +278,8 @@ type FleetAction =
       type: 'open'
       job: Job
       query?: string
+      /** Folded group keys */
+      collapsed: string[]
       groupMode: GroupMode
       jobs: Job[] | null
       loopKicks: Map<string, LoopKicks>
@@ -325,7 +338,7 @@ export function jobLabel(state: JobState, isCurrentSession = false): string {
     return state.name.replace(CONTROL_CHARS_RE, '').replace(/\s+/g, ' ').trim()
   }
   const maxWidth = 25,
-    words = redactSecrets(state.intent)
+    words = redact(state.intent)
       .replace(CONTROL_CHARS_RE, '')
       .replace(/\s+/g, ' ')
       .trim()
@@ -458,13 +471,25 @@ export function deriveBand(state: JobState): Band {
   return 'active'
 }
 
+/** How many done rows the state view shows before folding the rest. */
+export function doneCapForRows(rows: number): number {
+  return clamp(Math.floor(rows / 5), DONE_CAP_MIN, DONE_CAP_MAX)
+}
+
 const STATE_VIEW_ORDER: string[] = ['review', 'blocked', 'working', 'done']
 const STATE_VIEW_LABELS: Record<string, string> = {
   review: 'Ready for review',
-  blocked: 'Blocked',
+  blocked: 'Needs input',
   working: 'Working',
-  done: 'Done',
+  done: 'Completed',
 }
+/** Bounds of the done group's row cap. */
+const DONE_CAP_MIN = 3
+const DONE_CAP_MAX = 10
+/** The done group folds only when at least this many rows would be hidden. */
+const DONE_FOLD_MIN_HIDDEN = 3
+/** Rows finished within this long of the last row under the cap stay shown. */
+const DONE_FOLD_GRACE_MS = 60_000
 
 /** The group of a job in the state view. */
 export function stateBucket(
@@ -499,14 +524,15 @@ export function needsRespawn(state: JobState): boolean {
 }
 
 /**
- * Split a filter query into its `a:` (template), `s:` (state), `o:` (output)
- * and PR number parts; the other words are matched as text.
+ * Split a filter query into its `a:` (template), `s:` (state), `o:` (output),
+ * PR number and frame link parts; the other words are matched as text.
  */
 export function parseQuery(query: string) {
   let template: string | undefined
   let state: string | undefined
   let output: string | undefined
   let pr: string | undefined
+  let frame: string | undefined
   const text: string[] = []
   for (const word of query.trim().split(/\s+/)) {
     const lower = word.toLowerCase()
@@ -514,9 +540,17 @@ export function parseQuery(query: string) {
     else if (lower.startsWith('s:')) state = lower.slice(2) || undefined
     else if (lower.startsWith('o:')) output = lower.slice(2)
     else if (parsePrRef(word)) pr = parsePrRef(word)!
+    else if (parseAntspaceFrameId(word)) frame = parseAntspaceFrameId(word)!
     else text.push(word)
   }
-  return { template, state, output, pr, text: text.join(' ').toLowerCase() }
+  return {
+    template,
+    state,
+    output,
+    pr,
+    frame,
+    text: text.join(' ').toLowerCase(),
+  }
 }
 
 /** The PR number of a single `#N` or `/pull/N` word. */
@@ -534,6 +568,19 @@ export function jobMatchesPr(state: JobState, pr: string): boolean {
     !!state.children?.some(
       child => child.id === pr || pullRe.test(child.href),
     ) || Object.values(state.output ?? {}).some(value => pullRe.test(value))
+  )
+}
+
+/** Whether a frame link child or a word of the output names the frame. */
+export function jobMatchesFrame(state: JobState, frame: string): boolean {
+  return (
+    !!state.children?.some(
+      child =>
+        child.kind === 'frame' && parseAntspaceFrameId(child.href) === frame,
+    ) ||
+    Object.values(state.output ?? {}).some(value =>
+      value.split(/\s+/).some(word => parseAntspaceFrameId(word) === frame),
+    )
   )
 }
 
@@ -629,7 +676,8 @@ type RowAction = {
   key: 'x'
   label: 'stop' | 'delete'
   bands: Band[]
-  run: (job: Job) => void | Promise<void>
+  /** May resolve to a note to show. */
+  run: (job: Job) => void | Promise<string | void>
 }
 
 /**
@@ -716,10 +764,12 @@ function rowActions(
           jobs => jobs.filter(other => other.id !== job.id),
           job.id,
         )
-        let removed = false
+        let removed = false,
+          keptWorktree: string | undefined
         try {
           const result = await deleteJob(job.id)
           removed = result.removed
+          keptWorktree = result.keptWorktree
           if (!removed) {
             throw new Error(result.error ?? 'worker may still be running')
           }
@@ -736,6 +786,9 @@ function rowActions(
             jobSessionId:
               job.state.sessionId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
           })
+        }
+        if (keptWorktree) {
+          return `Worktree has uncommitted changes — kept at ${keptWorktree}`
         }
       },
     },
@@ -1005,12 +1058,26 @@ export function effectiveSortOrder(state: {
   return state.sortOrder ?? Date.parse(state.createdAt)
 }
 
-/** The order of a job within its group of the state view, highest first. */
-export function effectiveStateSortOrder(state: {
-  stateSortOrder?: number
-  updatedAt: string
-}): number {
-  return state.stateSortOrder ?? Date.parse(state.updatedAt)
+/**
+ * The order of a job within its group of the state view, highest first; done
+ * jobs go by when they first finished.
+ */
+export function effectiveStateSortOrder(
+  state: {
+    stateSortOrder?: number
+    updatedAt: string
+    firstTerminalAt?: string | null
+  },
+  bucket: string,
+): number {
+  return (
+    state.stateSortOrder ??
+    Date.parse(
+      bucket === 'done'
+        ? (state.firstTerminalAt ?? state.updatedAt)
+        : state.updatedAt,
+    )
+  )
 }
 
 export function sortJobs<T extends { state: JobState }>(jobs: T[]): T[] {
@@ -1027,7 +1094,10 @@ export function summarizeEvent(line: string): string | null {
       const content: any[] = event.message?.content ?? [],
         text = content.find(block => block.type === 'text')?.text
       if (text) return text
-      const toolUse = content.find(block => block.type === 'tool_use')
+      const toolUse = content.find(
+        block =>
+          block.type === 'tool_use' && block.name !== TOOL_SEARCH_TOOL_NAME,
+      )
       if (toolUse) {
         const description = toolUse.input?.description
         if (
@@ -1768,7 +1838,7 @@ function JobRow({
   status,
   cols,
   loopKickCount,
-  loopNextFireMs,
+  age,
   childRows,
   renaming,
   deleteArmed,
@@ -1781,7 +1851,7 @@ function JobRow({
   status: SessionStatus | undefined
   cols: { age: number; label: number; prefix: number }
   loopKickCount: number | undefined
-  loopNextFireMs: number | null | undefined
+  age: string
   childRows: ChildRow[]
   renaming: { draft: string; cursor: number } | undefined
   deleteArmed: { justKilled: boolean } | undefined
@@ -1802,7 +1872,6 @@ function JobRow({
     : deleteArmed?.justKilled
       ? BULLET_OPERATOR
       : pickIcon(job.state, outcome, status)
-  const age = jobAgeLabel(job, loopNextFireMs)
   const result = job.state.output?.result
   const href = result ? toLink(result) : null
   const resultText = href ? undefined : result
@@ -1859,7 +1928,11 @@ function JobRow({
         </Text>
       </Box>
       <Box flexGrow={1} width={0} paddingLeft={2}>
-        {deleteArmed ? (
+        {attaching ? (
+          <Text dimColor wrap="truncate">
+            opening…
+          </Text>
+        ) : deleteArmed ? (
           <Text color="error" wrap="truncate">
             {deleteArmed.justKilled
               ? 'stopped. ctrl+x again to delete.'
@@ -1889,7 +1962,7 @@ function JobRow({
               {childFrames.length > 1 && `${childFrames.length} `}
               {FRAME_ICON}
             </Text>
-            <Text> </Text>
+            <Text>{'  '}</Text>
           </Link>
         ) : null}
         <Box width={cols.age} justifyContent="flex-end">
@@ -1912,18 +1985,22 @@ const NO_SUGGESTIONS: Suggestion[] = []
 type Row =
   | { kind: 'header'; origin: string; group: string }
   | { kind: 'job'; job: Job; origin: string; group: string }
+  // The done jobs folded past the cap
+  | { kind: 'fold'; origin: string; group: string; hidden: number }
 
 /** The `claude agents` screen. Resolves `onAction` to attach or quit. */
 export function FleetView({
   onAction,
   initialJobId,
   initialQuery,
+  initialCollapsed,
   initialError,
   initialGroupMode,
 }: {
   onAction: (action: FleetAction) => void
   initialJobId?: string
   initialQuery?: string
+  initialCollapsed?: string[]
   initialError?: string
   initialGroupMode?: GroupMode
 }): React.ReactNode {
@@ -2036,13 +2113,26 @@ export function FleetView({
     groupModeRef = useRef(groupMode)
   groupModeRef.current = groupMode
   const [collapsedGroups, setCollapsedGroups] = useState(
+      () => new Set(initialCollapsed),
+    ),
+    collapsedGroupsRef = useRef(collapsedGroups)
+  collapsedGroupsRef.current = collapsedGroups
+  // Groups whose folded rows were asked for, until the group is collapsed
+  const [expandedGroups, setExpandedGroups] = useState(
       () => new Set<string>(),
     ),
     toggleGroup = (group: string) =>
       setCollapsedGroups(prev => {
         const next = new Set(prev)
         if (next.has(group)) next.delete(group)
-        else next.add(group)
+        else {
+          next.add(group)
+          setExpandedGroups(expanded =>
+            expanded.has(group)
+              ? new Set([...expanded].filter(other => other !== group))
+              : expanded,
+          )
+        }
         return next
       })
   useTerminalTitle('claude agents')
@@ -2058,11 +2148,16 @@ export function FleetView({
   const isUpdateReady = useAppState(
       s => s.autoUpdaterResult?.status === 'success',
     ),
-    { columns } = useTerminalSize(),
+    { columns, rows: terminalRows } = useTerminalSize(),
+    doneCap = doneCapForRows(terminalRows),
+    mountedAtRef = useRef(Date.now()),
+    foldShownRef = useRef(false),
     rowPadding = columns >= 120 ? 1 : 0,
     scrollRef = useRef<ScrollBoxHandle>(null),
     focusedRowRef = useRef<DOMElement>(null),
-    {
+    rootRef = useRef<DOMElement>(null)
+  useKeepFocus(rootRef, jobs !== null && !isPeeking)
+  const {
       query,
       queryRef,
       setQuery,
@@ -2088,24 +2183,31 @@ export function FleetView({
     }),
     pastedContentsRef = useRef<Record<number, PastedContent>>({}),
     nextPasteIdRef = useRef(1)
-  // Keep the prompt as a draft for the next run
+  // Keep the prompt and the folded groups as a draft for the next run
   useEffect(() => {
     const timer = setTimeout(
-      (latest, dir) => {
-        const text = latest.current
-        void (text ? saveDraft(dir, text) : deleteDraft(dir))
+      (latest, groups, dir) => {
+        const text = latest.current,
+          collapsed = [...groups.current]
+        void (text || collapsed.length
+          ? saveDraft(dir, { q: text, collapsed })
+          : deleteDraft(dir))
       },
       300,
       queryRef,
+      collapsedGroupsRef,
       canonicalCwd,
     )
     return () => clearTimeout(timer)
-  }, [query, canonicalCwd, queryRef])
+  }, [query, collapsedGroups, canonicalCwd, queryRef])
   useEffect(
     () =>
       onExit(() => {
-        const text = queryRef.current
-        if (text) saveDraftSync(canonicalCwd, text)
+        const text = queryRef.current,
+          collapsed = [...collapsedGroupsRef.current]
+        if (text || collapsed.length) {
+          saveDraftSync(canonicalCwd, { q: text, collapsed })
+        }
       }),
     [canonicalCwd, queryRef],
   )
@@ -2203,17 +2305,24 @@ export function FleetView({
     routines =
       routinesByDir.get(targetDir) ?? routinesByDir.get(cwd) ?? NO_SUGGESTIONS,
     queryPr = parsePrRef(query),
-    prJobId = queryPr
+    queryFrame =
+      queryPr || /\s/.test(query.trim())
+        ? null
+        : parseAntspaceFrameId(query.trim()),
+    // The job a lone PR reference or frame link points at
+    matchedJobId = queryPr
       ? (jobs ?? []).find(job => jobMatchesPr(job.state, queryPr))?.id
-      : undefined,
+      : queryFrame
+        ? (jobs ?? []).find(job => jobMatchesFrame(job.state, queryFrame))?.id
+        : undefined,
     parsed = useMemo(
       () =>
-        prJobId
+        matchedJobId
           ? null
           : parseDispatch(query, agents, mentionRepos, routines),
-      [prJobId, query, agents, mentionRepos, routines],
+      [matchedJobId, query, agents, mentionRepos, routines],
     ),
-    canDispatch = !!(parsed?.intent || parsed?.routine),
+    canDispatch = !!(parsed?.intent || parsed?.routine || parsed?.matched),
     // The prompt names what to run, or where: the group it goes to is marked
     isDispatchMode = !!(
       parsed &&
@@ -2325,20 +2434,28 @@ export function FleetView({
     } = built,
     skipQueryResetRef = useRef(false),
     removedIdsRef = useRef(new Set<string>()),
-    // Jobs with an operation in progress keep their shown row across refreshes
-    heldIdsRef = useRef(new Set<string>()),
+    // Jobs with operations in progress keep their shown row across refreshes;
+    // the count is of the operations holding each one
+    heldIdsRef = useRef(new Map<string, number>()),
     holdRow = (id: string) => {
       appliedSeqRef.current = ++refreshSeqRef.current
-      heldIdsRef.current.add(id)
+      heldIdsRef.current.set(id, (heldIdsRef.current.get(id) ?? 0) + 1)
       return () => {
         appliedSeqRef.current = ++refreshSeqRef.current
-        heldIdsRef.current.delete(id)
+        const holds = (heldIdsRef.current.get(id) ?? 1) - 1
+        if (holds <= 0) heldIdsRef.current.delete(id)
+        else heldIdsRef.current.set(id, holds)
       }
     },
     [deleteArmed, setDeleteArmed] = useState<DeleteArmed | null>(null),
     deleteArmedRef = useRef<DeleteArmed | null>(null),
-    armDelete = (id: string | null, justKilled = false) => {
-      const armed = id === null ? null : { id, justKilled }
+    armDelete = (
+      id: string | null,
+      justKilled = false,
+      group?: string,
+      sortKey?: number,
+    ) => {
+      const armed = id === null ? null : { id, justKilled, group, sortKey }
       deleteArmedRef.current = armed
       setDeleteArmed(armed)
     }
@@ -2351,8 +2468,11 @@ export function FleetView({
     appliedSeqRef = useRef(0),
     refresh = useCallback(async () => {
       const seq = ++refreshSeqRef.current,
-        [records, liveIds] = await Promise.all([listJobs(), listLiveJobIds()]),
-        next = failOrphanedJobs(records, liveIds)
+        [records, live] = await Promise.all([listJobs(), listLiveJobIds()]),
+        next = failOrphanedJobs(
+          adoptRosterOrphans(records, live.records),
+          live.shorts,
+        )
           .filter(job => !removedIdsRef.current.has(job.id))
           .map(job => ({
             ...job,
@@ -2498,8 +2618,6 @@ export function FleetView({
                 old?.state !== details?.state ||
                 old?.title !== details?.title ||
                 old?.review !== details?.review ||
-                old?.mergeable !== details?.mergeable ||
-                old?.mergeStateStatus !== details?.mergeStateStatus ||
                 old?.checks.passed !== details?.checks.passed ||
                 old?.checks.failed !== details?.checks.failed ||
                 old?.checks.pending !== details?.checks.pending ||
@@ -2592,12 +2710,16 @@ export function FleetView({
   // Sessions shown as busy until the registry reports them
   const startingRef = useRef(new Set<string>()),
     replyingRef = useRef(new Set<string>()),
-    statusOf = (sessionId: string): SessionStatus | undefined => {
-      if (replyingRef.current.has(sessionId)) return 'busy'
+    statusOf = (state: {
+      sessionId: string
+      resumeSessionId?: string
+    }): SessionStatus | undefined => {
+      const { sessionId, resumeSessionId } = state
+      if (replyingRef.current.has(resumeSessionId ?? sessionId)) return 'busy'
       if (dispatchingJobs.some(job => job.state.sessionId === sessionId)) {
         return 'busy'
       }
-      const status = statuses.get(sessionId)
+      const status = statuses.get(state.resumeSessionId ?? sessionId)
       if (status) return status
       if (startingRef.current.has(sessionId)) return 'busy'
       return undefined
@@ -2712,6 +2834,7 @@ export function FleetView({
       state: stateFilter,
       output: outputFilter,
       pr: prFilter,
+      frame: frameFilter,
       text: textFilter,
     } = parsed
       ? {
@@ -2719,6 +2842,7 @@ export function FleetView({
           state: undefined,
           output: undefined,
           pr: undefined,
+          frame: undefined,
           text: '',
         }
       : parseQuery(query)
@@ -2733,6 +2857,7 @@ export function FleetView({
         return false
       }
       if (prFilter && !jobMatchesPr(job.state, prFilter)) return false
+      if (frameFilter && !jobMatchesFrame(job.state, frameFilter)) return false
       if (
         outputFilter !== undefined &&
         !Object.values(job.state.output ?? {}).some(value =>
@@ -2741,10 +2866,14 @@ export function FleetView({
       ) {
         return false
       }
+      // By state, band or state view label
       if (
         stateFilter &&
         !job.state.state.toLowerCase().startsWith(stateFilter) &&
-        !deriveBand(job.state).startsWith(stateFilter)
+        !deriveBand(job.state).startsWith(stateFilter) &&
+        !STATE_VIEW_LABELS[
+          stateBucket(job, prStatusesRef.current, statusOf(job.state))
+        ]!.toLowerCase().startsWith(stateFilter)
       ) {
         return false
       }
@@ -2778,13 +2907,12 @@ export function FleetView({
         job.id,
         job.state.pinned
           ? 'pinned'
-          : isStateView
-            ? stateBucket(
-                job,
-                prStatusesRef.current,
-                statusOf(job.state.sessionId),
-              )
-            : repoGroup(job.state),
+          : // A row armed for delete stays in its group
+            deleteArmed?.id === job.id && deleteArmed.group
+            ? deleteArmed.group
+            : isStateView
+              ? stateBucket(job, prStatusesRef.current, statusOf(job.state))
+              : repoGroup(job.state),
       ]),
     ),
     sortedJobs = [...visibleJobs].sort((a, b) => {
@@ -2795,17 +2923,48 @@ export function FleetView({
       }
       if (isStateView) {
         const order =
-          STATE_VIEW_ORDER.indexOf(groupA) - STATE_VIEW_ORDER.indexOf(groupB)
+            STATE_VIEW_ORDER.indexOf(groupA) - STATE_VIEW_ORDER.indexOf(groupB),
+          // A row armed for delete keeps its place
+          sortKeyOf = (job: Job) =>
+            deleteArmed?.id === job.id && deleteArmed.sortKey !== undefined
+              ? deleteArmed.sortKey
+              : effectiveStateSortOrder(job.state, groupA)
         return order !== 0
           ? order
-          : effectiveStateSortOrder(b.state) -
-              effectiveStateSortOrder(a.state)
+          : sortKeyOf(b) - sortKeyOf(a) ||
+              b.state.createdAt.localeCompare(a.state.createdAt)
       }
       if (groupA === cwdGroup && groupB !== cwdGroup) return -1
       if (groupB === cwdGroup && groupA !== cwdGroup) return 1
       return groupA.localeCompare(groupB)
     })
-  let rows: Row[] = []
+  // The done group of the state view folds past its cap, unless expanded
+  let foldAfter = Infinity
+  if (isStateView && !expandedGroups.has('done')) {
+    const done = sortedJobs.filter(job => groupOf.get(job.id) === 'done')
+    if (done.length >= doneCap + DONE_FOLD_MIN_HIDDEN) {
+      const finishedAt = (job: Job) =>
+          effectiveStateSortOrder(job.state, 'done'),
+        capFinishedAt = finishedAt(done[doneCap - 1]!)
+      let shown = doneCap
+      while (
+        shown < done.length &&
+        capFinishedAt - finishedAt(done[shown]!) < DONE_FOLD_GRACE_MS
+      )
+        shown++
+      // Not when the preselected or matched job would be hidden
+      if (
+        done.length - shown >= DONE_FOLD_MIN_HIDDEN &&
+        Math.max(
+          done.findIndex(job => job.id === initialJobId),
+          done.findIndex(job => job.id === matchedJobId),
+        ) < shown
+      )
+        foldAfter = shown
+    }
+  }
+  let rows: Row[] = [],
+    doneCount = 0
   for (let i = 0; i < sortedJobs.length; i++) {
     const job = sortedJobs[i]!,
       group = groupOf.get(job.id)!,
@@ -2817,12 +2976,31 @@ export function FleetView({
           : origin
       rows.push({ kind: 'header', origin: headerOrigin, group })
     }
+    if (group === 'done' && doneCount++ >= foldAfter) continue
     rows.push({ kind: 'job', job, origin, group })
   }
+  const hiddenCount = doneCount > foldAfter ? doneCount - foldAfter : 0
+  if (hiddenCount > 0) {
+    rows.push({
+      kind: 'fold',
+      origin: canonicalCwd,
+      group: 'done',
+      hidden: hiddenCount,
+    })
+    if (!foldShownRef.current) {
+      foldShownRef.current = true
+      logEvent('tengu_fleetview_fold_shown', {
+        done_count: doneCount,
+        hidden_count: hiddenCount,
+        k: doneCap,
+        terminal_rows: terminalRows,
+      })
+    }
+  }
   const groupCounts = new Map<string, number>()
-  for (const row of rows) {
-    if (row.kind === 'header') continue
-    groupCounts.set(row.group, (groupCounts.get(row.group) ?? 0) + 1)
+  for (const job of sortedJobs) {
+    const group = groupOf.get(job.id)!
+    groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1)
   }
   if (collapsedGroups.size > 0) {
     rows = rows.filter(
@@ -2948,10 +3126,10 @@ export function FleetView({
       return
     }
     followGroupRef.current = null
-    if (prJobId) {
-      prFocusRef.current = prJobId
-      followIdRef.current = prJobId
-      const index = rowIndexOf(prJobId)
+    if (matchedJobId) {
+      prFocusRef.current = matchedJobId
+      followIdRef.current = matchedJobId
+      const index = rowIndexOf(matchedJobId)
       if (index >= 0) setFocusIndex(index)
       return
     }
@@ -2967,7 +3145,7 @@ export function FleetView({
   // from another header
   const dispatchJobIdRef = useRef<string | null>(null)
   useEffect(() => {
-    if (prJobId) {
+    if (matchedJobId) {
       dispatchJobIdRef.current = null
       return
     }
@@ -3023,7 +3201,7 @@ export function FleetView({
   }, [isDispatchMode, isStateView, mentionedDir])
   // The group header to mark in dispatch mode
   const markedGroup = (() => {
-    if (!isDispatchMode || prJobId) return null
+    if (!isDispatchMode || matchedJobId) return null
     if (isStateView) return 'working'
     if (mentionedDir) {
       const header = rows.find(
@@ -3055,7 +3233,7 @@ export function FleetView({
   const shouldClosePeek =
     isPeeking &&
     (sortedJobs.length === 0 ||
-      focusedRow?.kind === 'header' ||
+      (focusedRow !== undefined && focusedRow.kind !== 'job') ||
       (focusedRow === undefined &&
         (followIdRef.current === null ||
           rowIndexOf(followIdRef.current) < 0)))
@@ -3063,11 +3241,12 @@ export function FleetView({
     if (shouldClosePeek) setIsPeeking(false)
   }, [shouldClosePeek])
   useLayoutEffect(() => {
-    if (!focusedRowRef.current) return
+    // Not for a row focused by hovering it
+    if (!focusedRowRef.current || focusIndex === hoverIndex) return
     const row = rowsRef.current[focusIndex]
     const offset = row?.kind === 'header' && focusIndex > 0 ? -1 : 0
     scrollRef.current?.scrollToElement(focusedRowRef.current, offset)
-  }, [focusIndex])
+  }, [focusIndex, hoverIndex])
   // Focus the preselected job once it is listed (given two job lists)
   const initialFocusRef = useRef(0)
   useEffect(() => {
@@ -3128,7 +3307,12 @@ export function FleetView({
       ) {
         // The first press stops the worker, finished job or not
         const stop = actions.find(a => a.label === 'stop')
-        armDelete(job.id, stop !== undefined)
+        armDelete(
+          job.id,
+          action.label === 'stop',
+          groupOf.get(job.id),
+          effectiveStateSortOrder(job.state, groupOf.get(job.id)!),
+        )
         if (stop) {
           void Promise.resolve(stop.run(job)).catch(err => {
             armDelete(null)
@@ -3142,8 +3326,11 @@ export function FleetView({
         key === 'x'
           ? (actions.find(a => a.label === 'delete') ?? action)
           : action
-      void Promise.resolve(chosen.run(job)).catch(err =>
-        report(chosen.label, err),
+      void Promise.resolve(chosen.run(job)).then(
+        note => {
+          if (note) setError(note)
+        },
+        err => report(chosen.label, err),
       )
     },
     openJob = (job: Job | undefined) => {
@@ -3159,7 +3346,9 @@ export function FleetView({
       setError(null)
       const knownAlive =
         Date.now() - statusesTsRef.current < 1500 &&
-        statusesRef.current.get(job.state.sessionId) !== undefined
+        statusesRef.current.get(
+          job.state.resumeSessionId ?? job.state.sessionId,
+        ) !== undefined
           ? true
           : undefined
       attachingIdRef.current = job.id
@@ -3175,6 +3364,7 @@ export function FleetView({
             type: 'open',
             job,
             query: parsedRef.current === null ? undefined : queryRef.current,
+            collapsed: [...collapsedGroupsRef.current],
             groupMode: groupModeRef.current,
             jobs: jobsRef.current,
             loopKicks: loopKicksRef.current,
@@ -3197,10 +3387,9 @@ export function FleetView({
       // open, group headers are skipped
       const skip = isDispatchMode
         ? (row: Row | undefined) =>
-            row?.kind === 'job' ||
-            (row?.kind === 'header' && row.group === 'pinned')
+            row?.kind !== 'header' || row.group === 'pinned'
         : isPeeking
-          ? (row: Row | undefined) => row?.kind === 'header'
+          ? (row: Row | undefined) => row?.kind !== 'job'
           : null
       let next = (index + delta + length) % length
       if (skip) {
@@ -3213,6 +3402,8 @@ export function FleetView({
     pendingOrderRef = useRef(new Map<string, number>()),
     pendingStateOrderRef = useRef(new Map<string, number>()),
     orderTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null),
+    // Holds on the reordered rows until their order is written
+    pendingReleasesRef = useRef<(() => void)[]>([]),
     flushOrder = useCallback(() => {
       const entries = Array.from(pendingOrderRef.current),
         stateEntries = Array.from(pendingStateOrderRef.current)
@@ -3259,7 +3450,9 @@ export function FleetView({
       }
       // State groups keep an order of their own
       const byStateOrder = isStateView && current.group !== 'pinned',
-        orderOf = byStateOrder ? effectiveStateSortOrder : effectiveSortOrder,
+        orderOf = byStateOrder
+          ? (state: JobState) => effectiveStateSortOrder(state, current.group)
+          : effectiveSortOrder,
         firstOrder = orderOf(first.state),
         secondOrder = orderOf(second.state),
         orders = new Map<string, number>()
@@ -3299,13 +3492,21 @@ export function FleetView({
           : prev,
       )
       const pendingRef = byStateOrder ? pendingStateOrderRef : pendingOrderRef
-      for (const [id, order] of orders) pendingRef.current.set(id, order)
+      for (const [id, order] of orders) {
+        pendingRef.current.set(id, order)
+        pendingReleasesRef.current.push(holdRow(id))
+      }
       if (orderTimerRef.current) clearTimeout(orderTimerRef.current)
       orderTimerRef.current = setTimeout(
-        (timer, flush, reload, seq, applied) => {
+        (timer, flush, reload, seq, applied, releases) => {
           timer.current = null
           applied.current = ++seq.current
-          void flush().finally(() => void reload())
+          const held = releases.current
+          releases.current = []
+          void flush().finally(() => {
+            for (const release of held) release()
+            void reload()
+          })
         },
         100,
         orderTimerRef,
@@ -3313,6 +3514,7 @@ export function FleetView({
         refresh,
         refreshSeqRef,
         appliedSeqRef,
+        pendingReleasesRef,
       )
     },
     onKeyDown = (e: KeyboardEvent) => {
@@ -3401,6 +3603,7 @@ export function FleetView({
         consume()
         followIdRef.current = focusedJob?.id ?? null
         followGroupRef.current = null
+        armDelete(null)
         const mode =
           groupModeRef.current === 'directory' ? 'state' : 'directory'
         setGroupMode(mode)
@@ -3453,13 +3656,16 @@ export function FleetView({
                 : job,
             ) ?? prev,
         )
-        void setJobPinned(id, pinned).catch(err => {
-          logError(err)
-          setError(
-            `Couldn't ${pinned ? 'pin' : 'unpin'} — ${errorMessage(err)}`,
-          )
-          void refresh()
-        })
+        const release = holdRow(id)
+        void setJobPinned(id, pinned)
+          .catch(err => {
+            logError(err)
+            setError(
+              `Couldn't ${pinned ? 'pin' : 'unpin'} — ${errorMessage(err)}`,
+            )
+            void refresh()
+          })
+          .finally(release)
         return
       }
       if (e.key === 'up' || (e.ctrl && e.key === 'p')) {
@@ -3580,12 +3786,21 @@ export function FleetView({
           return
         }
         consume()
-        const command = queryRef.current.trim().toLowerCase()
+        const command = queryRef.current.trim().toLowerCase(),
+          clearPrompt = () => {
+            skipQueryResetRef.current = true
+            setQuery('')
+            void saveDraft(canonicalCwd, {
+              q: '',
+              collapsed: [...collapsedGroupsRef.current],
+            })
+          }
         if (
           command === '/exit' ||
           command === '/quit' ||
           EXIT_COMMAND_ALIASES.includes(command)
         ) {
+          clearPrompt()
           exit()
           return
         }
@@ -3599,13 +3814,15 @@ export function FleetView({
             text === query
               ? parsed
               : parseDispatch(text, agents, mentionRepos, routines)
-        if (dispatch?.intent || dispatch?.routine) {
+        if (dispatch?.intent || dispatch?.routine || dispatch?.matched) {
           const intent = expandPastedTextRefs(
             dispatch.intent,
             pastedContentsRef.current,
           )
+          // A named agent or routine may run without a description
           if (
             !dispatch.routine &&
+            !dispatch.matched &&
             intent.trim().length < MIN_DISPATCH_LENGTH
           ) {
             setError(null)
@@ -3650,7 +3867,10 @@ export function FleetView({
           dispatchJobIdRef.current = null
           followGroupRef.current = null
           setQuery('')
-          void deleteDraft(canonicalCwd)
+          void saveDraft(canonicalCwd, {
+            q: '',
+            collapsed: [...collapsedGroupsRef.current],
+          })
           pastedContentsRef.current = {}
           const fail = (message: string) => {
             setDispatchingJobs(prev => {
@@ -3711,9 +3931,11 @@ export function FleetView({
                 if (changed) bumpSortNonce()
               }
               if (attachAfter) {
+                setAttachingId(optimistic.id)
                 onAction({
                   type: 'open',
                   job: optimistic,
+                  collapsed: [...collapsedGroupsRef.current],
                   groupMode,
                   jobs: jobsRef.current,
                   loopKicks: loopKicksRef.current,
@@ -3738,8 +3960,16 @@ export function FleetView({
               fail(errorMessage(err))
             },
           )
-        } else if (!dispatch?.matched && !dispatch?.cwd) {
-          if (focusedRow?.kind === 'header') {
+        } else if (!dispatch?.cwd) {
+          if (focusedRow?.kind === 'fold') {
+            followGroupRef.current = null
+            followIdRef.current = null
+            setExpandedGroups(prev => new Set(prev).add(focusedRow.group))
+            logEvent('tengu_fleetview_fold_expand', {
+              hidden_count: focusedRow.hidden,
+              ms_since_mount: Date.now() - mountedAtRef.current,
+            })
+          } else if (focusedRow?.kind === 'header') {
             followGroupRef.current = focusedRow.group
             followIdRef.current = null
             toggleGroup(focusedRow.group)
@@ -3851,8 +4081,7 @@ export function FleetView({
         </Text>
       </Box>
     ),
-    waitingForPrompt =
-      !canDispatch && (parsed?.matched || parsed?.cwd !== undefined),
+    waitingForPrompt = !canDispatch && parsed?.cwd !== undefined,
     mentionNames = new Set([
       ...templateNames,
       ...routines.map(routine => routine.name.toLowerCase()),
@@ -3872,7 +4101,7 @@ export function FleetView({
       const bucket = stateBucket(
         job,
         prStatusesRef.current,
-        statusOf(job.state.sessionId),
+        statusOf(job.state),
       )
       return bucket === 'blocked' || bucket === 'working'
     }),
@@ -3897,6 +4126,7 @@ export function FleetView({
 
   return (
     <Box
+      ref={rootRef}
       flexDirection="column"
       flexGrow={1}
       tabIndex={0}
@@ -3930,9 +4160,9 @@ export function FleetView({
             </Text>
             <Text dimColor>
               <Byline>
-                {`${count(jobs ?? [], job => deriveBand(job.state) === 'blocked')} blocked`}
+                {`${count(jobs ?? [], job => deriveBand(job.state) === 'blocked')} awaiting input`}
                 {`${count(jobs ?? [], job => deriveBand(job.state) === 'active')} working`}
-                {`${count(jobs ?? [], job => deriveBand(job.state) === 'completed')} done`}
+                {`${count(jobs ?? [], job => deriveBand(job.state) === 'completed')} completed`}
               </Byline>
             </Text>
           </Box>
@@ -3951,15 +4181,18 @@ export function FleetView({
                 ? 'userMessageBackground'
                 : undefined,
             onHover = () => {
-              if (i === focusIndex || (isPeeking && row.kind === 'header')) {
+              if (i === focusIndex || (isPeeking && row.kind !== 'job')) {
                 return
               }
               if (row.kind === 'job') {
                 followIdRef.current = row.job.id
                 followGroupRef.current = null
-              } else {
+              } else if (row.kind === 'header') {
                 followIdRef.current = null
                 followGroupRef.current = row.group
+              } else {
+                followIdRef.current = null
+                followGroupRef.current = null
               }
               setHoverIndex(i)
               setFocusIndex(i)
@@ -4004,6 +4237,28 @@ export function FleetView({
               </Box>
             )
           }
+          if (row.kind === 'fold') {
+            return (
+              <Box
+                key={`f:${row.group}`}
+                ref={isFocused ? focusedRowRef : undefined}
+                paddingLeft={rowPadding}
+                backgroundColor={background}
+                onMouseEnter={query || isPeeking ? undefined : onHover}
+                onClick={() => {
+                  onHover()
+                  setExpandedGroups(prev => new Set(prev).add(row.group))
+                  logEvent('tengu_fleetview_fold_expand', {
+                    hidden_count: row.hidden,
+                    ms_since_mount: Date.now() - mountedAtRef.current,
+                    via_click: true,
+                  })
+                }}
+              >
+                <Text dimColor={!isMarked}>… {row.hidden} more</Text>
+              </Box>
+            )
+          }
           const job = row.job
           return (
             <Box
@@ -4025,17 +4280,18 @@ export function FleetView({
                 isOrigin={job.id === initialJobId}
                 logTail={logTails[job.id]}
                 cols={widths}
-                status={statusOf(job.state.sessionId)}
+                status={statusOf(job.state)}
                 loopKickCount={
                   loopJobIds.has(job.id)
                     ? loopKicks.get(job.state.sessionId)?.count
                     : undefined
                 }
-                loopNextFireMs={
+                age={jobAgeLabel(
+                  job,
                   loopJobIds.has(job.id)
                     ? loopKicks.get(job.state.sessionId)?.nextAt
-                    : undefined
-                }
+                    : undefined,
+                )}
                 childRows={
                   job.state.children
                     ? buildChildRows(job.state.children, prStatuses)
@@ -4156,6 +4412,13 @@ export function FleetView({
                     format={{ keyCase: 'lower' }}
                   />
                 )}
+                {focusedRow?.kind === 'fold' && query === '' && (
+                  <KeyboardShortcutHint
+                    chord="enter"
+                    action="show all"
+                    format={{ keyCase: 'lower' }}
+                  />
+                )}
                 {focusedJob && query === '' && (
                   <KeyboardShortcutHint
                     chord=" "
@@ -4207,7 +4470,7 @@ export function FleetView({
             onReplyError={error =>
               setReplyError(error ? { id: focusedJob.id, error } : null)
             }
-            status={statusOf(focusedJob.state.sessionId)}
+            status={statusOf(focusedJob.state)}
             isPending={isFocusedPending}
             deleteArmed={
               deleteArmed?.id === focusedJob.id
@@ -4222,7 +4485,9 @@ export function FleetView({
             childRows={focusedChildRows}
             onReply={async message => {
               const release = holdRow(focusedJob.id),
-                sessionId = focusedJob.state.sessionId
+                sessionId =
+                  focusedJob.state.resumeSessionId ??
+                  focusedJob.state.sessionId
               replyingRef.current.add(sessionId)
               setTimeout(
                 (replying, id) => replying.delete(id),
@@ -4400,7 +4665,9 @@ export async function mountFleetView(root: Root): Promise<void> {
     selectedId = process.env.CLAUDE_AGENTS_SELECT
   delete process.env.CLAUDE_AGENTS_SELECT
   // The draft left by the last run in this directory
-  let query = await readDraft(await canonicalizePath(getCwd()))
+  const draft = await readDraft(await canonicalizePath(getCwd()))
+  let query = draft?.q || undefined,
+    collapsed = draft?.collapsed
   void sweepExpiredDrafts()
   let error: string | undefined,
     groupMode: GroupMode | undefined,
@@ -4420,6 +4687,7 @@ export async function mountFleetView(root: Root): Promise<void> {
                   onAction={resolve}
                   initialJobId={selectedId}
                   initialQuery={query}
+                  initialCollapsed={collapsed}
                   initialError={error}
                   initialGroupMode={groupMode}
                 />
@@ -4429,6 +4697,10 @@ export async function mountFleetView(root: Root): Promise<void> {
         )
       }),
       fullscreen = isFleetViewFullscreen()
+    // The attach client takes the alt screen over as it is
+    if (fullscreen && action.type === 'open') {
+      instances.get(process.stdout)?.handoffAltScreen()
+    }
     if (!fullscreen) currentRoot.render(null)
     currentRoot.unmount()
     error = undefined
@@ -4439,13 +4711,9 @@ export async function mountFleetView(root: Root): Promise<void> {
           () => void process.stdout.write(leaveAltScreenSequence()),
         )
       : () => {}
-    if (fullscreen) {
-      process.stdout.write(`${enterAltScreenSequence()}
-  \x1B[2mOpening ${jobLabel(action.job.state, action.job.id === selectedId)}…\x1B[0m
-`)
-    }
     selectedId = action.job.id
     query = action.query
+    collapsed = action.collapsed
     groupMode = action.groupMode
     lastJobs = action.jobs
     lastLoopKicks = action.loopKicks
@@ -4464,7 +4732,10 @@ export async function mountFleetView(root: Root): Promise<void> {
                 knownState: action.job.state,
                 knownAlive:
                   Date.now() - action.statusesTs < 1500 &&
-                  action.statuses.get(action.job.state.sessionId) !== undefined
+                  action.statuses.get(
+                    action.job.state.resumeSessionId ??
+                      action.job.state.sessionId,
+                  ) !== undefined
                     ? true
                     : undefined,
               },
@@ -4480,7 +4751,7 @@ export async function mountFleetView(root: Root): Promise<void> {
       const attachedAt = Date.now(),
         // A thrown error is shown in the list too
         attach = (id: string) =>
-          attachToJob(id).catch(
+          attachToJob(id, { alreadyInAlt: fullscreen }).catch(
             (err): Awaited<ReturnType<typeof attachToJob>> => {
               logError(err)
               return {
@@ -4489,13 +4760,13 @@ export async function mountFleetView(root: Root): Promise<void> {
               }
             },
           )
-      let result = await attach(action.job.id)
+      let result = await attach(respawned.short ?? action.job.id)
       if (result.kind === 'error' && result.orphaned) {
         const forced = await respawnOrError(action.job.id, {
           force: true,
           knownState: action.job.state,
         })
-        if (forced.ok) result = await attach(action.job.id)
+        if (forced.ok) result = await attach(forced.short)
         else result = { kind: 'error', msg: forced.error }
       }
       if (result.kind === 'error') error = result.msg

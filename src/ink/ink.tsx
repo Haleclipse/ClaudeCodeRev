@@ -1184,6 +1184,15 @@ export default class Ink {
     return this.altScreenActive
   }
 
+  /**
+   * Leave the alt screen as it is for another writer: stop rendering, and
+   * treat it as no longer entered so that unmounting does not leave it.
+   */
+  handoffAltScreen(): void {
+    this.isPaused = true
+    this.altScreenActive = false
+  }
+
   get hasUnmounted(): boolean {
     return this.isUnmounted
   }
@@ -1875,8 +1884,9 @@ export default class Ink {
     this.unsubscribeTTYHandlers?.()
 
     // Non-TTY environments don't handle erasing ansi escapes well, so it's better to
-    // only render last frame of non-static output (only if render() was called)
-    if (this.renderCalled) {
+    // only render last frame of non-static output (only if render() was called and
+    // the terminal is not handed off)
+    if (this.renderCalled && !this.isPaused) {
       const diff = this.log.renderPreviousOutput_DEPRECATED(this.frontFrame)
       writeDiffToTerminal(this.terminal, optimize(diff), this.skipSyncMarkers())
     }

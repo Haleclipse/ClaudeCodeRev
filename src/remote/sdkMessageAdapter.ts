@@ -167,7 +167,7 @@ type PostTurnSummaryMessage = Pick<SDKSystemMessage, 'uuid'> & {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  blocked: 'Blocked',
+  blocked: 'Needs input',
   completed: 'Completed',
   review_ready: 'Ready for review',
   failed: 'Failed',
