@@ -49,7 +49,10 @@ import type {
   ToolUseSummaryMessage,
   UserMessage,
 } from '../../types/message.js'
-import { createAttachmentMessage } from '../../utils/attachments.js'
+import {
+  createAttachmentMessage,
+  getDeferredToolsDeltaAttachment,
+} from '../../utils/attachments.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError } from '../../utils/errors.js'
 import { getDisplayPath } from '../../utils/file.js'
@@ -748,6 +751,19 @@ export async function* runAgent({
     agentMcpTools.length > 0
       ? uniqBy([...agentTools, ...agentMcpTools], 'name')
       : agentTools
+
+  // Announce the deferred tools up front, so the subagent knows about them
+  // from its first turn. Fork children inherit the parent's tool set.
+  if (!useExactTools) {
+    for (const attachment of getDeferredToolsDeltaAttachment(
+      allTools,
+      resolvedAgentModel,
+      initialMessages,
+      { callSite: 'attachments_subagent', querySource },
+    )) {
+      initialMessages.push(createAttachmentMessage(attachment))
+    }
+  }
 
   // Build agent-specific options
   const agentOptions: ToolUseContext['options'] = {
