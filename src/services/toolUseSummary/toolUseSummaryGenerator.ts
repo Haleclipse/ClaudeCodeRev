@@ -5,7 +5,6 @@
  * Used by the SDK to provide high-level progress updates to clients.
  */
 
-import { E_TOOL_USE_SUMMARY_GENERATION_FAILED } from '../../constants/errorIds.js'
 import { toError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
@@ -90,7 +89,7 @@ export async function generateToolUseSummary({
   } catch (error) {
     // Log but don't fail - summaries are non-critical
     const err = toError(error)
-    err.cause = { errorId: E_TOOL_USE_SUMMARY_GENERATION_FAILED }
+    err.cause = { errorId: 'tool_use_summary_generation_failed' }
     logError(err)
     return null
   }
