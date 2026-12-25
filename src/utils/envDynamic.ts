@@ -22,6 +22,29 @@ function getIsBubblewrapSandbox(): boolean {
   )
 }
 
+// Result of the last getIsContainedNoInternet probe
+let containedNoInternetCache: boolean | undefined
+
+// Inside a container or sandbox (Docker, bubblewrap or IS_SANDBOX=1) that
+// cannot reach the internet
+const getIsContainedNoInternet = memoize(async (): Promise<boolean> => {
+  const [isDocker, hasInternet] = await Promise.all([
+    getIsDocker(),
+    env.hasInternetAccess(),
+  ])
+  containedNoInternetCache =
+    (isDocker ||
+      getIsBubblewrapSandbox() ||
+      process.env.IS_SANDBOX === '1') &&
+    !hasInternet
+  return containedNoInternetCache
+})
+
+/** The last getIsContainedNoInternet result, false before the first probe */
+function getIsContainedNoInternetCached(): boolean {
+  return containedNoInternetCache ?? false
+}
+
 // Cache for the runtime musl detection fallback (node/unbundled only).
 // In native linux builds, feature flags resolve this at compile time, so the
 // cache is only consulted when both IS_LIBC_MUSL and IS_LIBC_GLIBC are false.
@@ -145,6 +168,8 @@ export const envDynamic = {
   terminal: getTerminalWithJetBrainsDetection(),
   getIsDocker,
   getIsBubblewrapSandbox,
+  getIsContainedNoInternet,
+  getIsContainedNoInternetCached,
   isMuslEnvironment,
   getTerminalWithJetBrainsDetectionAsync,
   initJetBrainsDetection,
