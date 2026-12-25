@@ -6,6 +6,10 @@ import { createServer, type Server, type Socket } from 'net'
 import { StringDecoder } from 'string_decoder'
 import { type AttacherCaps, setAttacherCaps } from '../bootstrap/state.js'
 import { getReplBridgeHandle } from '../bridge/replBridgeHandle.js'
+import {
+  getModeFromInput,
+  getValueFromInput,
+} from '../components/PromptInput/inputModes.js'
 import instances from '../ink/instances.js'
 import { CURSOR_HOME, ERASE_SCREEN } from '../ink/termio/csi.js'
 import { runCleanupFunctions } from '../utils/cleanupRegistry.js'
@@ -15,6 +19,7 @@ import { logError } from '../utils/log.js'
 import { enqueue } from '../utils/messageQueueManager.js'
 import { sleep } from '../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
+import { answerWithPeerReply } from './peerReplyAnswer.js'
 import { readJobState, writeJobState } from './state.js'
 
 let server: Server | undefined
@@ -142,13 +147,19 @@ function handleLine(line: string): void {
     return
   }
   if (message.type === 'reply' && typeof message.text === 'string') {
+    // A pending question takes the reply as its answer
+    if (answerWithPeerReply(message.text)) {
+      logForDebugging(
+        `[bg-rv] peer reply answered question: ${message.text.slice(0, 80)}`,
+      )
+      return
+    }
+    // Otherwise it is queued like typed input
+    const mode = getModeFromInput(message.text)
     enqueue({
-      mode: 'prompt',
-      value: message.text,
+      mode,
+      value: getValueFromInput(message.text),
       priority: 'next',
-      origin: { kind: 'peer', from: 'bg-rendezvous' },
-      skipSlashCommands: true,
-      isMeta: true,
     })
     logForDebugging(`[bg-rv] enqueued reply: ${message.text.slice(0, 80)}`)
   }
