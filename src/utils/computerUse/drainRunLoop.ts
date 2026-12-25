@@ -41,8 +41,17 @@ function release(): void {
 
 const TIMEOUT_MS = 30_000
 
-function timeoutReject(reject: (e: Error) => void): void {
-  reject(new Error(`computer-use native call exceeded ${TIMEOUT_MS}ms`))
+class ComputerUseTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`computer-use native call exceeded ${timeoutMs}ms`)
+  }
+}
+
+function timeoutReject(
+  reject: (e: Error) => void,
+  timeoutMs: number,
+): void {
+  reject(new ComputerUseTimeoutError(timeoutMs))
 }
 
 /**
@@ -58,7 +67,10 @@ export const releasePump = release
  * Await `fn()` with the shared drain pump running. Safe to nest — multiple
  * concurrent drainRunLoop() calls share one setInterval.
  */
-export async function drainRunLoop<T>(fn: () => Promise<T>): Promise<T> {
+export async function drainRunLoop<T>(
+  fn: () => Promise<T>,
+  timeoutMs: number = TIMEOUT_MS,
+): Promise<T> {
   retain()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -70,7 +82,7 @@ export async function drainRunLoop<T>(fn: () => Promise<T>): Promise<T> {
     const work = fn()
     work.catch(() => {})
     const timeout = withResolvers<never>()
-    timer = setTimeout(timeoutReject, TIMEOUT_MS, timeout.reject)
+    timer = setTimeout(timeoutReject, timeoutMs, timeout.reject, timeoutMs)
     return await Promise.race([work, timeout.promise])
   } finally {
     clearTimeout(timer)
