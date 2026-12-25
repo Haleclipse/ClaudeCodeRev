@@ -4706,8 +4706,10 @@ function runHeadlessStreaming(
                 surface: surface ?? 'sdk',
               })
               if (result.success) {
+                let ccshareUrl: string | undefined
                 sendControlResponseSuccess(message, {
                   feedback_id: result.feedbackId,
+                  ccshare_url: ccshareUrl,
                 })
               } else {
                 sendControlResponseSuccess(message, {

@@ -835,6 +835,12 @@ export const SDKControlSubmitFeedbackResponseSchema = lazySchema(() =>
       is_zdr_org: z.boolean().optional(),
       failure_reason: z.string().optional(),
       status_code: z.number().optional(),
+      ccshare_url: z
+        .string()
+        .optional()
+        .describe(
+          'Internal share URL for the conversation. Only set in internal builds when the upload succeeded; absent otherwise.',
+        ),
     })
     .describe(
       '@internal Result of a submit_feedback request. feedback_id is set on success; otherwise one of unavailable_reason / failure_reason explains why.',
