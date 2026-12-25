@@ -10,6 +10,7 @@ import {
   getSessionId,
   isSessionPersistenceDisabled,
 } from '../bootstrap/state.js'
+import { writeExitCause } from '../daemon/workerExitCause.js'
 import instances from '../ink/instances.js'
 import { resetTerminalModes } from '../ink/resetTerminalModes.js'
 import { leaveAltScreenSequence } from '../ink/terminal.js'
@@ -21,6 +22,7 @@ import {
 } from '../services/analytics/index.js'
 import type { AppState } from '../state/AppStateStore.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
+import { isBgSession } from './concurrentSessions.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { isEnvTruthy } from './envUtils.js'
@@ -287,6 +289,11 @@ export const setupGracefulShutdown = memoize(() => {
         error.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...getErrorFingerprintFields(error),
     })
+    // A background session does not stay up after an uncaught exception
+    if (isBgSession() && !isShuttingDown()) {
+      writeExitCause('uncaught:' + error.name)
+      void gracefulShutdown(1)
+    }
   })
 
   // Log unhandled promise rejections for container observability and analytics
@@ -311,6 +318,10 @@ export const setupGracefulShutdown = memoize(() => {
         errorName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       ...getErrorFingerprintFields(reason),
     })
+    if (isBgSession() && !isShuttingDown()) {
+      writeExitCause('unhandled:' + errorName)
+      void gracefulShutdown(1)
+    }
   })
 })
 

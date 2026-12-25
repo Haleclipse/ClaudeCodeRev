@@ -9,6 +9,7 @@
 /* eslint-disable custom-rules/no-process-exit -- centralized CLI exit point */
 
 import chalk from 'chalk'
+import { writeExitCause } from '../daemon/workerExitCause.js'
 
 // `return undefined as never` (not a post-exit throw) — tests spy on
 // process.exit and let it return. Call sites write `return cliError(...)`
@@ -21,6 +22,7 @@ import chalk from 'chalk'
 export function cliError(msg?: string): never {
   // biome-ignore lint/suspicious/noConsole: centralized CLI error output
   if (msg) console.error(chalk.red(msg))
+  writeExitCause('cli_error')
   process.exit(1)
   return undefined as never
 }

@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import { closeSync } from 'fs'
 import { constants } from 'os'
 import { isatty } from 'tty'
+import { writeExitCause } from '../daemon/workerExitCause.js'
 import { getRelaunchCommand } from './relaunchCommand.js'
 
 /**
@@ -46,6 +47,7 @@ export async function execRelaunch(): Promise<never> {
     })
     child.on('error', error => {
       process.stderr.write(`Failed to relaunch Claude Code: ${error.message}\n`)
+      writeExitCause('relaunch_child_error')
       process.exit(1)
     })
   })

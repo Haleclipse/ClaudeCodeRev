@@ -7,6 +7,7 @@ import {
   getProjectRoot,
   getSessionId,
 } from '../bootstrap/state.js'
+import { writeExitCause } from '../daemon/workerExitCause.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
 import {
   cleanupTerminalModes,
@@ -98,6 +99,7 @@ export async function relaunchSession(
     process.stderr.write(
       `Failed to relaunch Claude Code: ${child.error.message}\n`,
     )
+    writeExitCause('relaunch_spawn_error')
     process.exit(1)
   }
   if (child.signal) {
