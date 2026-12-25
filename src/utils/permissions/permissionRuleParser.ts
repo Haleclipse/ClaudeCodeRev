@@ -28,19 +28,6 @@ const LEGACY_TOOL_NAME_ALIASES: Record<string, string> = {
     : {}),
 }
 
-/** MCP server name that user configuration may not take */
-export const RESERVED_WORKSPACE_MCP_SERVER_NAME = 'workspace'
-
-export const WORKSPACE_BASH_TOOL_NAME = `mcp__${RESERVED_WORKSPACE_MCP_SERVER_NAME}__bash`
-export const WORKSPACE_WEB_FETCH_TOOL_NAME = `mcp__${RESERVED_WORKSPACE_MCP_SERVER_NAME}__web_fetch`
-
-// MCP tools that stand in for a built-in tool: tool-wide deny/ask rules and
-// hook matchers for the built-in name also cover them
-const PROXY_TOOL_ALIASES: Record<string, string[]> = {
-  Bash: [WORKSPACE_BASH_TOOL_NAME],
-  WebFetch: [WORKSPACE_WEB_FETCH_TOOL_NAME],
-}
-
 export function normalizeLegacyToolName(name: string): string {
   // Own properties only — names like `toString` must not resolve through the
   // object prototype
@@ -55,6 +42,19 @@ export function getLegacyToolNames(canonicalName: string): string[] {
     if (canonical === canonicalName) result.push(legacy)
   }
   return result
+}
+
+/** MCP server name that user configuration may not take */
+export const RESERVED_WORKSPACE_MCP_SERVER_NAME = 'workspace'
+
+export const WORKSPACE_BASH_TOOL_NAME = `mcp__${RESERVED_WORKSPACE_MCP_SERVER_NAME}__bash`
+export const WORKSPACE_WEB_FETCH_TOOL_NAME = `mcp__${RESERVED_WORKSPACE_MCP_SERVER_NAME}__web_fetch`
+
+// MCP tools that stand in for a built-in tool: tool-wide deny/ask rules and
+// hook matchers for the built-in name also cover them
+const PROXY_TOOL_ALIASES: Record<string, string[]> = {
+  Bash: [WORKSPACE_BASH_TOOL_NAME],
+  WebFetch: [WORKSPACE_WEB_FETCH_TOOL_NAME],
 }
 
 /** A tool name followed by the MCP tools that stand in for it */
