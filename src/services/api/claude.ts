@@ -65,7 +65,6 @@ import {
 } from '../../utils/betas.js'
 import { getOrCreateUserID } from '../../utils/config.js'
 import {
-  CAPPED_DEFAULT_MAX_TOKENS,
   getModelMaxOutputTokens,
   getSonnetContextWindowOverride,
   has1mContext,
@@ -1762,7 +1761,7 @@ async function* queryModel(
     const maxOutputTokens =
       retryContext?.maxTokensOverride ||
       options.maxOutputTokensOverride ||
-      getMaxOutputTokensForModel(options.model)
+      getDefaultMaxOutputTokensForModel(options.model)
 
     const hasThinking =
       thinkingConfig.type !== 'disabled' &&
@@ -3964,41 +3963,14 @@ export function adjustParamsForNonStreaming<
   }
 }
 
-function isMaxTokensCapEnabled(): boolean {
-  // 3P default: false (not validated on Bedrock/Vertex)
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_otk_slot_v1', false)
-}
-
-// Max output tokens for the model without the slot-reservation cap:
-// the model default, overridable via CLAUDE_CODE_MAX_OUTPUT_TOKENS up to the
-// model's upper limit.
+// Max output tokens for the model: the model default, overridable via
+// CLAUDE_CODE_MAX_OUTPUT_TOKENS up to the model's upper limit.
 export function getDefaultMaxOutputTokensForModel(model: string): number {
   const maxOutputTokens = getModelMaxOutputTokens(model)
   const result = validateBoundedIntEnvVar(
     'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
     process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
     maxOutputTokens.default,
-    maxOutputTokens.upperLimit,
-  )
-  return result.effective
-}
-
-export function getMaxOutputTokensForModel(model: string): number {
-  if (!isMaxTokensCapEnabled()) {
-    return getDefaultMaxOutputTokensForModel(model)
-  }
-  const maxOutputTokens = getModelMaxOutputTokens(model)
-
-  // Slot-reservation cap: drop default to 8k for all models. BQ p99 output
-  // = 4,911 tokens; 32k/64k defaults over-reserve 8-16× slot capacity.
-  // Requests hitting the cap get one clean retry at the uncapped limit
-  // (query.ts max_output_tokens_escalate). Math.min keeps models with lower
-  // native defaults (e.g. claude-3-opus at 4k) at their native value. Applied
-  // before the env-var override so CLAUDE_CODE_MAX_OUTPUT_TOKENS still wins.
-  const result = validateBoundedIntEnvVar(
-    'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
-    process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
-    Math.min(maxOutputTokens.default, CAPPED_DEFAULT_MAX_TOKENS),
     maxOutputTokens.upperLimit,
   )
   return result.effective
