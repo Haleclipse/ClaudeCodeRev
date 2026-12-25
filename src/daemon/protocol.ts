@@ -73,6 +73,8 @@ export const dispatchSchema = lazySchema(() =>
       .optional(),
     isolation: z.enum(['none', 'worktree']).default('none'),
     respawnFlags: z.array(z.string()).default([]),
+    /** Restarts for a session that stalled right after an attach. */
+    attachStallRespawns: z.number().int().optional(),
     agent: z.string().optional(),
     routine: z.string().optional(),
     seed: z

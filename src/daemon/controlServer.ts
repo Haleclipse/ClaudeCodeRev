@@ -6,6 +6,8 @@ import { join } from 'path'
 import { StringDecoder } from 'string_decoder'
 import { bgSupervisorNoun } from '../cli/fleetGate.js'
 import { CURSOR_HOME, ERASE_LINE, ERASE_SCREEN } from '../ink/termio/csi.js'
+import { getJobDir, readJobState } from '../jobs/state.js'
+import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
@@ -24,6 +26,7 @@ import type { BgWorker } from './bgWorker.js'
 import { ensureDaemonRuntimeDir, getDaemonControlSockPath } from './paths.js'
 import { isPeerAllowed } from './peerCredentials.js'
 import {
+  buildDetachSequence,
   controlRequestSchema,
   DAEMON_PROTOCOL_VERSION,
   type Dispatch,
@@ -33,12 +36,67 @@ import {
 
 /** Longest request line, and the most output queued for a client. */
 const MAX_BUFFERED_BYTES = 1048576
+/** Default for how long a silent session is waited for after an attach. */
+const DEFAULT_ATTACH_STALL_MS = 5000
 
 export type ControlServer = {
   close(): Promise<void>
   /** Connections that keep the daemon from exiting. */
   leaseCount(): number
   onLeaseChange: ReturnType<typeof createSignal>
+}
+
+/** How long an attached session may stay silent; 0 turns the check off. */
+function getAttachStallTimeoutMs(): number {
+  const timeoutMs = getFeatureValue_CACHED_MAY_BE_STALE(
+    'tengu_bg_attach_stall_ms',
+    DEFAULT_ATTACH_STALL_MS,
+  )
+  return timeoutMs === 0 ? 0 : Math.max(2000, timeoutMs)
+}
+
+/**
+ * Kill and dispatch again a worker that has written nothing to its attached
+ * client. A transcript without any message is removed; one with messages is
+ * resumed. Nothing is restarted once output arrived, the client left or the
+ * worker stopped running.
+ */
+async function respawnStalledWorker(
+  worker: BgWorker,
+  socket: Socket,
+  dispatch: (entry: Dispatch) => void,
+  hasOutput: () => boolean,
+): Promise<void> {
+  const entry = worker.dispatch,
+    state = await readJobState(getJobDir(entry.short)).catch(() => null),
+    sessionId = state?.resumeSessionId ?? entry.sessionId,
+    transcriptPath = join(
+      getProjectDir(await canonicalizePath(entry.cwd)),
+      `${sessionId}.jsonl`,
+    ),
+    hasTranscript = await hasConversationMessages(transcriptPath)
+  // A transcript without any message would stop the restart
+  if (!hasTranscript) {
+    await rm(transcriptPath, { force: true }).catch(() => {})
+  }
+  if (worker.getPhase().kind !== 'running' || socket.destroyed || hasOutput()) {
+    return
+  }
+  worker.kill('SIGKILL')
+  dispatch({
+    ...entry,
+    source: 'respawn',
+    reattachEnv: undefined,
+    attachStallRespawns: (entry.attachStallRespawns ?? 0) + 1,
+    launch: hasTranscript
+      ? {
+          mode: 'resume',
+          sessionId,
+          fork: false,
+          flagArgs: state?.respawnFlags ?? entry.respawnFlags,
+        }
+      : entry.launch,
+  })
 }
 
 /**
@@ -371,7 +429,12 @@ async function handleRequest(
       return replyAndClose(socket, {
         ok: true,
         op: 'list',
-        jobs: Array.from(workers.values()).map(worker => worker.record),
+        // Records of workers on the way out are marked
+        jobs: Array.from(workers.values()).map(worker =>
+          worker.isKilling || worker.isRetiring
+            ? { ...worker.record, dying: true }
+            : worker.record,
+        ),
       })
     case 'has': {
       const worker = workers.get(message.short)
@@ -379,6 +442,7 @@ async function handleRequest(
         ok: true,
         op: 'has',
         alive: worker !== undefined && isAvailableWorker(worker),
+        present: worker !== undefined,
       })
     }
     case 'await-ack':
@@ -391,6 +455,12 @@ async function handleRequest(
         message.timeoutMs,
       )
     case 'dispatch':
+      // Nothing is started for a client that has already gone
+      await sleep(0)
+      if (socket.readableEnded || socket.destroyed) {
+        logEvent('tengu_bg_dispatch_stale_drop', {})
+        return
+      }
       dispatch(message.d)
       return awaitAck(
         workers,
@@ -479,6 +549,14 @@ async function handleRequest(
           code: 'ENOJOB',
         })
       }
+      if (worker.isUnverified) {
+        return replyAndClose(socket, {
+          ok: false,
+          error:
+            'worker is live but supervisor could not verify its identity — try restarting the supervisor to re-adopt',
+          code: 'EUNVERIFIED',
+        })
+      }
       if (worker.isRetiring) {
         return replyAndClose(socket, {
           ok: false,
@@ -532,13 +610,24 @@ async function handleRequest(
           ok: true,
           op: 'attach',
           decModes: worker.decModeSnapshot(),
+          via: worker.via,
+          tempo: worker.record.tempo,
+          state: worker.record.state,
         }) + '\n',
       )
-      logEvent('tengu_bg_attach', {})
+      logEvent('tengu_bg_attach', {
+        tempo: worker.record
+          .tempo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        state: worker.record
+          .state as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        via: worker.via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        attachers: worker.attachers.size,
+      })
       // Hold the first output until the screen is cleared, 64KB have arrived
       // or 500ms have passed. A session that has written nothing by then gets a
-      // placeholder and is asked to repaint every second until it clears the
-      // screen.
+      // placeholder and is asked to repaint every second until it writes
+      // anything; one still silent after the stall timeout is restarted once,
+      // then given up on.
       const homeAndClearLine = CURSOR_HOME + ERASE_LINE
       // Carried between chunks so a split sequence is still seen
       const tailLength = 6
@@ -547,6 +636,14 @@ async function handleRequest(
       let previousTail = ''
       let cancelRepaint = () => {}
       let repaintTimer: ReturnType<typeof setInterval> | undefined
+      let repaints = 0
+      let hasOutput = false
+      const stallMs = getAttachStallTimeoutMs()
+      // Repaint requests without output after which the session is stalled
+      const stallRepaints =
+        stallMs === 0 ? 0 : Math.max(1, Math.ceil((stallMs - 500) / 1000))
+      const noticeScreen = (notice: string) =>
+        ERASE_SCREEN + CURSOR_HOME + `\n  \x1b[2m${notice}\x1b[0m\n`
       const release = (write: boolean) => {
         if (held === null) return
         const chunks = held
@@ -568,10 +665,58 @@ async function handleRequest(
             state === 'crashed'
               ? 'Session is starting — it will appear once ready. Ctrl+B then d to detach'
               : 'Waiting for session to redraw… Ctrl+B then d to detach'
-          socket.write(
-            ERASE_SCREEN + CURSOR_HOME + `\n  \x1b[2m${notice}\x1b[0m\n`,
-          )
+          socket.write(noticeScreen(notice))
           repaintTimer = setInterval(() => {
+            repaints++
+            if (
+              stallRepaints > 0 &&
+              repaints >= stallRepaints &&
+              !worker.isKilling &&
+              !worker.isRetiring
+            ) {
+              clearInterval(repaintTimer)
+              repaintTimer = undefined
+              cancelRepaint()
+              const attempt = worker.dispatch.attachStallRespawns ?? 0
+              const details = {
+                state: worker.record
+                  .state as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                via: worker.via as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+                attempt,
+              }
+              if (attempt >= 1) {
+                logEvent('tengu_bg_attach_stall_gave_up', details)
+                socket.write(
+                  noticeScreen('Session keeps stalling at startup.') +
+                    buildDetachSequence(
+                      `ESTALLED: Session ${message.short} keeps stalling at startup — check ${getJobDir(message.short)} for logs.`,
+                    ),
+                )
+                if (!worker.isKilling) worker.kill('SIGKILL')
+                return
+              }
+              logEvent('tengu_bg_attach_stall_respawn', details)
+              socket.write(
+                noticeScreen('Session not responding — restarting it…'),
+              )
+              void respawnStalledWorker(
+                worker,
+                socket,
+                dispatch,
+                () => hasOutput,
+              )
+                .catch(logError)
+                .finally(() => {
+                  if (!socket.destroyed) {
+                    socket.write(
+                      buildDetachSequence(
+                        'ERESPAWNING: worker stalled, restarting',
+                      ),
+                    )
+                  }
+                })
+              return
+            }
             const size = worker.attachers.get(attacherKey)
             cancelRepaint()
             cancelRepaint = worker.resizeForRepaint(
@@ -584,10 +729,9 @@ async function handleRequest(
       }, 500)
       const unsubscribeStream = worker.onStream.subscribe(data => {
         if (socket.destroyed) return
-        if (
-          repaintTimer &&
-          (data.includes(ERASE_SCREEN) || data.includes(homeAndClearLine))
-        ) {
+        // Any output at all ends the repaint requests and the stall check
+        hasOutput = true
+        if (repaintTimer) {
           clearInterval(repaintTimer)
           repaintTimer = undefined
         }
@@ -624,8 +768,11 @@ async function handleRequest(
       worker.attachers.set(attacherKey, {
         cols: message.cols,
         rows: message.rows,
+        caps: message.caps,
       })
       worker.noteActivity()
+      worker.seedFocus(true)
+      worker.sendAttacherCaps(message.caps ?? null)
       cancelRepaint = worker.resizeForRepaint(message.cols, message.rows)
       const unsubscribeSettle = worker.onSettle.subscribe(() => socket.end())
       const decoder = new StringDecoder('utf8')
@@ -644,6 +791,10 @@ async function handleRequest(
           // The terminal follows the latest remaining client
           const size = [...worker.attachers.values()].at(-1)!
           worker.resizeForRepaint(size.cols, size.rows)
+          worker.sendAttacherCaps(size.caps ?? null)
+        } else {
+          worker.seedFocus(false)
+          worker.sendAttacherCaps(null)
         }
       })
       return
