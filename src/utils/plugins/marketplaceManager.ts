@@ -1788,26 +1788,43 @@ async function loadAndCacheMarketplace(
       temporaryCachePath !== finalCachePath &&
       !isLocalMarketplaceSource(source)
     ) {
+      // Both paths can name the same directory on disk; removing the
+      // destination would then delete the freshly fetched cache.
+      let isSameDirectory = false
       try {
-        // Remove the destination if it already exists, then rename
+        const [tempStat, finalStat] = await Promise.all([
+          fs.stat(temporaryCachePath),
+          fs.stat(finalCachePath),
+        ])
+        isSameDirectory =
+          tempStat.dev === finalStat.dev &&
+          tempStat.ino === finalStat.ino &&
+          tempStat.ino !== 0
+      } catch {}
+      if (isSameDirectory) {
+        cleanupNeeded = false
+      } else {
         try {
-          onProgress?.('Cleaning up old marketplace cache…')
-        } catch (callbackError) {
-          logForDebugging(
-            `Progress callback error: ${errorMessage(callbackError)}`,
-            { level: 'warn' },
+          // Remove the destination if it already exists, then rename
+          try {
+            onProgress?.('Cleaning up old marketplace cache…')
+          } catch (callbackError) {
+            logForDebugging(
+              `Progress callback error: ${errorMessage(callbackError)}`,
+              { level: 'warn' },
+            )
+          }
+          await fs.rm(finalCachePath, { recursive: true, force: true })
+          // Rename temp cache to final name
+          await fs.rename(temporaryCachePath, finalCachePath)
+          temporaryCachePath = finalCachePath
+          cleanupNeeded = false // Successfully renamed, no cleanup needed
+        } catch (error) {
+          const errorMsg = errorMessage(error)
+          throw new Error(
+            `Failed to finalize marketplace cache. Please manually delete the directory at ${finalCachePath} if it exists and try again.\n\nTechnical details: ${errorMsg}`,
           )
         }
-        await fs.rm(finalCachePath, { recursive: true, force: true })
-        // Rename temp cache to final name
-        await fs.rename(temporaryCachePath, finalCachePath)
-        temporaryCachePath = finalCachePath
-        cleanupNeeded = false // Successfully renamed, no cleanup needed
-      } catch (error) {
-        const errorMsg = errorMessage(error)
-        throw new Error(
-          `Failed to finalize marketplace cache. Please manually delete the directory at ${finalCachePath} if it exists and try again.\n\nTechnical details: ${errorMsg}`,
-        )
       }
     }
 

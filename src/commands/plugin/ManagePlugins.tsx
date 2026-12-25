@@ -694,7 +694,7 @@ export function ManagePlugins({
   // and confirm-data-cleanup (uses raw key handling where n and escape are
   // DIFFERENT actions: keep-data vs cancel).
   useKeybinding('confirm:no', handleBack, {
-    context: 'Confirmation',
+    context: 'Settings',
     isActive:
       (viewState !== 'plugin-list' || !isSearchMode) &&
       viewState !== 'confirm-project-uninstall' &&
@@ -2089,7 +2089,7 @@ export function ManagePlugins({
           <Text dimColor>
             <ConfigurableShortcutHint
               action="confirm:no"
-              context="Confirmation"
+              context="Settings"
               fallback="Esc"
               description="go back"
             />
@@ -2284,7 +2284,7 @@ export function ManagePlugins({
           />
           <ConfigurableShortcutHint
             action="confirm:no"
-            context="Confirmation"
+            context="Settings"
             fallback="Esc"
             description="back"
           />
@@ -2536,7 +2536,7 @@ export function ManagePlugins({
               />
               <ConfigurableShortcutHint
                 action="confirm:no"
-                context="Confirmation"
+                context="Settings"
                 fallback="Esc"
                 description="back"
               />
@@ -2597,7 +2597,7 @@ export function ManagePlugins({
               )}
               <ConfigurableShortcutHint
                 action="confirm:no"
-                context="Confirmation"
+                context="Settings"
                 fallback="Esc"
                 description="back"
               />
@@ -2719,7 +2719,7 @@ export function ManagePlugins({
         <Byline>
           <ConfigurableShortcutHint
             action="confirm:no"
-            context="Confirmation"
+            context="Settings"
             fallback="Esc"
             description="back"
           />
@@ -2962,7 +2962,7 @@ export function ManagePlugins({
             />
             <ConfigurableShortcutHint
               action="confirm:no"
-              context="Confirmation"
+              context="Settings"
               fallback="Esc"
               description="back"
             />
