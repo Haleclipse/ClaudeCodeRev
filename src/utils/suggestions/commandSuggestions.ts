@@ -511,12 +511,14 @@ export function generateCommandSuggestions(
       return aPrefixAlias.length - bPrefixAlias.length
     }
 
-    // For similar match types, use Fuse score with usage as tiebreaker
-    const scoreDiff = (a.r.score ?? 0) - (b.r.score ?? 0)
-    if (Math.abs(scoreDiff) > 0.1) {
-      return scoreDiff
+    // For similar match types, use Fuse score with usage as tiebreaker. Scores
+    // are compared in 0.1 buckets, which keeps the comparator transitive.
+    const aBucket = Math.floor((a.r.score ?? 0) * 10)
+    const bBucket = Math.floor((b.r.score ?? 0) * 10)
+    if (aBucket !== bBucket) {
+      return aBucket - bBucket
     }
-    // For similar Fuse scores, prefer more frequently used skills
+    // For scores in the same bucket, prefer more frequently used skills
     return b.usage - a.usage
   })
 
