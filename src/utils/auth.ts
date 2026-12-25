@@ -727,8 +727,7 @@ async function runAwsAuthRefresh(): Promise<boolean> {
     return false
   } catch {
     // only actually do the refresh if caller-identity calls
-    // Another caller may have started one during the identity check
-    if (pendingAwsAuthRefresh) return pendingAwsAuthRefresh
+    if (pendingAwsAuthRefresh) return pendingAwsAuthRefresh // started meanwhile
     if (
       lastAwsAuthRefreshAt !== null &&
       Date.now() - lastAwsAuthRefreshAt < AWS_AUTH_REFRESH_COOLDOWN_MS
