@@ -1,7 +1,7 @@
 import { feature } from 'bun:bundle'
 import { pickBy } from 'lodash-es'
 import { homedir } from 'os'
-import { dirname, posix } from 'path'
+import { dirname, join, posix } from 'path'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { jsonParse } from './slowOperations.js'
@@ -111,7 +111,6 @@ export async function assertScrubSandboxAvailable(): Promise<void> {
     )
   }
   const { appendFile, mkdir, open } = await import('fs/promises')
-  const { join } = await import('path')
   await mkdir(join(getTempDir(), `claude-${process.getuid?.() ?? 0}`), {
     recursive: true,
   }).catch(() => {})
