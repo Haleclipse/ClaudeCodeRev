@@ -13,11 +13,14 @@
 import { feature } from 'bun:bundle'
 import {
   context as otelContext,
+  defaultTextMapGetter,
   propagation,
+  ROOT_CONTEXT,
   type Span,
   SpanStatusCode,
   trace,
 } from '@opentelemetry/api'
+import { W3CTraceContextPropagator } from '@opentelemetry/core'
 import { AsyncLocalStorage } from 'async_hooks'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import {
@@ -89,6 +92,8 @@ let interactionSequence = 0
 let _cleanupIntervalStarted = false
 
 const SPAN_TTL_MS = 30 * 60 * 1000 // 30 minutes
+
+const traceparentPropagator = new W3CTraceContextPropagator()
 
 function getSpanId(span: Span): string {
   return span.spanContext().spanId || ''
@@ -428,6 +433,16 @@ export function addLLMRequestAttemptEvent(
   emitPerfettoInstant('LLM Attempt', 'api,attempt', eventAttributes)
 }
 
+/** The span context a W3C `traceparent` value names, if it parses. */
+function spanContextFromTraceparent(traceparent: string) {
+  const extracted = traceparentPropagator.extract(
+    ROOT_CONTEXT,
+    { traceparent },
+    defaultTextMapGetter,
+  )
+  return trace.getSpanContext(extracted)
+}
+
 /**
  * End an LLM request span and attach response metadata.
  *
@@ -466,6 +481,8 @@ export function endLLMRequestSpan(
     requestSetupMs?: number
     /** Timestamps (Date.now()) of each attempt start — used to emit retry sub-spans */
     attemptStartTimes?: number[]
+    /** The `traceresponse` header of the response, linked from the span */
+    traceresponse?: string
   },
 ): void {
   let llmSpanContext: SpanContext | undefined
@@ -567,6 +584,15 @@ export function endLLMRequestSpan(
       code: SpanStatusCode.ERROR,
       message: metadata.error,
     })
+  }
+  if (metadata?.traceresponse) {
+    const serverContext = spanContextFromTraceparent(metadata.traceresponse)
+    if (serverContext) {
+      llmSpanContext.span.addLink({
+        context: serverContext,
+        attributes: { 'link.type': 'parent_of' },
+      })
+    }
   }
   llmSpanContext.span.end()
 
