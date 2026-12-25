@@ -158,6 +158,8 @@ export type CronScheduler = {
    * subprocess or keep it warm for an imminent fire.
    */
   getNextFireTime: () => number | null
+  /** Run a due-task check now instead of at the next tick. */
+  checkNow: () => void
 }
 
 export function createCronScheduler(
@@ -635,6 +637,9 @@ export function createCronScheduler(
         if (t < min) min = t
       }
       return min === Infinity ? null : min
+    },
+    checkNow() {
+      check()
     },
   }
 }
