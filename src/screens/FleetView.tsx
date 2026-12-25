@@ -171,7 +171,7 @@ import {
   loadPrStatusCache,
   type PrDetails,
 } from '../utils/ghPrStatus.js'
-import { findCanonicalGitRoot, findRepoRemoteSlug } from '../utils/git.js'
+import { findCanonicalGitRoot } from '../utils/git.js'
 import { PASTE_THRESHOLD } from '../utils/imagePaste.js'
 import { logError } from '../utils/log.js'
 import {
@@ -976,16 +976,14 @@ export function spawnOrigin(state: {
   return match ? match[1]! : state.cwd
 }
 
-/** The directory view's group key: remote slug, git root or directory. */
+/** The directory view's group key: the git root, else the directory. */
 export function repoGroup(state: { originCwd?: string; cwd: string }): string {
-  const origin = spawnOrigin(state),
-    root = findCanonicalGitRoot(origin)
-  return (root ? findRepoRemoteSlug(root) : null) ?? root ?? origin
+  const origin = spawnOrigin(state)
+  return findCanonicalGitRoot(origin) ?? origin
 }
 
 export function repoGroupLabel(group: string): string {
-  if (isAbsolute(group) || group.includes('\\')) return shortenHomePath(group)
-  return group.split('/').slice(1).join('/') || group
+  return shortenHomePath(group)
 }
 
 export function effectiveSortOrder(state: {
@@ -1009,7 +1007,7 @@ export function sortJobs<T extends { state: JobState }>(jobs: T[]): T[] {
   )
 }
 
-/** One line for a transcript entry: text, tool use or `> ` prompt. */
+/** One line for a transcript entry: text, tool use, `> ` prompt or `✗ ` error. */
 export function summarizeEvent(line: string): string | null {
   try {
     const event = jsonParse(line)
@@ -1037,6 +1035,18 @@ export function summarizeEvent(line: string): string | null {
             ? content
             : content?.find((block: any) => block.type === 'text')?.text
       if (text) return `> ${firstLineOf(text)}`
+      if (Array.isArray(content)) {
+        const failed = content.find(
+          (block: any) => block.type === 'tool_result' && block.is_error,
+        )
+        if (failed) {
+          const message =
+            typeof failed.content === 'string'
+              ? failed.content
+              : failed.content?.find((part: any) => part.type === 'text')?.text
+          if (message) return `✗ ${firstLineOf(message)}`
+        }
+      }
     }
   } catch {}
   return null
@@ -1145,7 +1155,7 @@ async function readLoopKicks(
 }
 
 /** The last event lines of a job's transcript, adjacent repeats dropped. */
-async function readLogTail(job: Job, limit = 12): Promise<string> {
+async function readLogTail(job: Job, limit = 1): Promise<string> {
   try {
     const { content } = await tailFile(transcriptPath(job.state), 16384),
       events = content
@@ -1358,6 +1368,8 @@ function PeekPanel({
   isTerminalFocused,
   childRows,
   replyDrafts,
+  replyError,
+  onReplyError,
   renaming,
 }: {
   job: Job
@@ -1370,10 +1382,12 @@ function PeekPanel({
   isTerminalFocused: boolean
   childRows: ChildRow[]
   replyDrafts: Map<string, string>
+  /** Why the last reply to this job failed. */
+  replyError: string | null
+  onReplyError: (error: string | null) => void
   renaming: boolean
 }): React.ReactNode {
   useEffect(() => logAgentAction('peek', job.state), [])
-  const [error, setError] = useState<string | null>(null)
   // Set while a reply is being sent or the view is switching away
   const sendingRef = useRef(false)
   const savedDraft = replyDrafts.get(job.id) ?? ''
@@ -1413,7 +1427,7 @@ function PeekPanel({
       sendingRef.current = true
       setQuery('')
       setMode('prompt')
-      setError(null)
+      onReplyError(null)
       replyDrafts.delete(job.id)
       const restoreDraft = () => {
         if (queryRef.current === '') {
@@ -1427,12 +1441,12 @@ function PeekPanel({
           failure => {
             if (failure) {
               restoreDraft()
-              setError(failure)
+              onReplyError(failure)
             }
           },
           (err: unknown) => {
             restoreDraft()
-            setError(errorMessage(err))
+            onReplyError(errorMessage(err))
           },
         )
         .finally(() => {
@@ -1471,7 +1485,7 @@ function PeekPanel({
     outputs.length +
     (job.state.needs ? 1 : 0) +
     replyNewlines +
-    (error ? 1 : 0) +
+    (replyError ? 1 : 0) +
     1
   const childLimit = Math.max(PEEK_CHILD_LIMIT, rows - 8 - usedRows)
   const shownRows = childRows.slice(0, childLimit)
@@ -1616,9 +1630,9 @@ function PeekPanel({
             borderless
           />
         </Box>
-        {error && (
+        {replyError && (
           <Text color="error" dimColor wrap="truncate">
-            {error}
+            {replyError}
           </Text>
         )}
       </Box>
@@ -1719,7 +1733,6 @@ function JobRow({
   deleteArmed: { justKilled: boolean } | undefined
   attaching: boolean
 }): React.ReactNode {
-  const band = deriveBand(job.state)
   const outcome = jobOutcome(job.state.state)
   const { color: toneColor, dim: toneDim } = glyphColor(
     job.state,
@@ -1739,17 +1752,15 @@ function JobRow({
   const result = job.state.output?.result
   const href = result ? toLink(result) : null
   const resultText = href ? undefined : result
-  const lastLine =
-    outcome !== 'success'
-      ? logTail?.split('\n').filter(Boolean).pop()
-      : undefined
+  const lastEvent = outcome !== 'success' ? logTail || undefined : undefined
+  // While the session is active its latest event says more than its detail
   const summary =
     isOrigin && isFocused
       ? `${figures.arrowRight} to return`
       : outcome === 'success'
         ? plainSummary(resultText || job.state.detail)
-        : plainSummary(job.state.detail) ||
-          (band === 'active' && plainSummary(lastLine ?? ''))
+        : (job.state.tempo === 'active' && plainSummary(lastEvent ?? '')) ||
+          plainSummary(job.state.detail)
   const label = jobLabel(job.state, isOrigin)
   const reveal = useNameReveal(label, !!job.state.name)
   const coloredChildren = childRows.filter(
@@ -1930,6 +1941,11 @@ export function FleetView({
     [hoverIndex, setHoverIndex] = useState<number | null>(null),
     [isPeeking, setIsPeeking] = useState(false),
     replyDraftsRef = useRef(new Map<string, string>()),
+    // Kept here so that it outlives the peek panel
+    [replyError, setReplyError] = useState<{
+      id: string
+      error: string
+    } | null>(null),
     [showShortcuts, setShowShortcuts] = useState(false),
     [showDetails, setShowDetails] = useState(false),
     [isUpdating, setIsUpdating] = useState(false),
@@ -2977,9 +2993,21 @@ export function FleetView({
   useEffect(() => {
     if (initialFocusRef.current >= 2 || jobs === null) return
     initialFocusRef.current++
+    // Focus the default row and keep following its job or group
+    const focusDefault = () => {
+      setFocusIndex(defaultIndex)
+      const row = rowsRef.current[defaultIndex]
+      if (row?.kind === 'job') {
+        followIdRef.current = row.job.id
+        followGroupRef.current = null
+      } else if (row?.kind === 'header') {
+        followIdRef.current = null
+        followGroupRef.current = row.group
+      }
+    }
     if (!initialJobId) {
       initialFocusRef.current = 2
-      setFocusIndex(defaultIndex)
+      focusDefault()
       return
     }
     const index = rowsRef.current.findIndex(
@@ -2989,6 +3017,8 @@ export function FleetView({
       initialFocusRef.current = 2
       setFocusIndex(index)
       followIdRef.current = initialJobId
+    } else if (initialFocusRef.current >= 2) {
+      focusDefault()
     }
   }, [jobs, initialJobId, defaultIndex])
   // ctrl+x stops a running job and arms delete; again within 2s deletes
@@ -4044,7 +4074,7 @@ export function FleetView({
                 {focusedJob && query === '' && (
                   <KeyboardShortcutHint
                     chord=" "
-                    action="peek"
+                    action="reply"
                     format={{ keyCase: 'lower' }}
                   />
                 )}
@@ -4086,6 +4116,12 @@ export function FleetView({
             job={focusedJob}
             renaming={renamingId !== null}
             replyDrafts={replyDraftsRef.current}
+            replyError={
+              replyError?.id === focusedJob.id ? replyError.error : null
+            }
+            onReplyError={error =>
+              setReplyError(error ? { id: focusedJob.id, error } : null)
+            }
             status={statusOf(focusedJob.state.sessionId)}
             isPending={isFocusedPending}
             deleteArmed={
