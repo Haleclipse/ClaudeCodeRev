@@ -117,6 +117,11 @@ const skillSearchModules = feature('EXPERIMENTAL_SKILL_SEARCH')
         require('../services/skillSearch/prefetch.js') as typeof import('../services/skillSearch/prefetch.js'),
     }
   : null
+// While its switch is on, the skill listing attachment is not sent; no module
+// here
+const skillsAsToolsModule = null as {
+  isSkillsAsToolsEnabled(): boolean
+} | null
 const autoModeStateModule = feature('TRANSCRIPT_CLASSIFIER')
   ? (require('./permissions/autoModeState.js') as typeof import('./permissions/autoModeState.js'))
   : null
@@ -2741,6 +2746,7 @@ async function getSkillListingAttachments(
   if (process.env.NODE_ENV === 'test') {
     return []
   }
+  if (skillsAsToolsModule?.isSkillsAsToolsEnabled()) return []
 
   // Skip skill listing for agents that don't have the Skill tool — they can't use skills directly.
   if (
