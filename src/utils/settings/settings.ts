@@ -1092,6 +1092,15 @@ export function hasSkipDangerousModePermissionPrompt(): boolean {
 }
 
 /**
+ * True when any enabled settings source sets isolatePeerMachines.
+ */
+export function hasIsolatePeerMachines(): boolean {
+  return getEnabledSettingSources().some(
+    source => getSettingsForSource(source)?.isolatePeerMachines === true,
+  )
+}
+
+/**
  * Returns true if any trusted settings source has accepted the auto
  * mode opt-in dialog. projectSettings is intentionally excluded —
  * a malicious project could otherwise auto-bypass the dialog (RCE risk).
