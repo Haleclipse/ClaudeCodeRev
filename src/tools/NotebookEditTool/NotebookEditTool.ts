@@ -8,6 +8,7 @@ import {
 import { z } from 'zod/v4'
 import { buildTool, type ToolDef, type ToolUseContext } from '../../Tool.js'
 import type { NotebookCell, NotebookContent } from '../../types/notebook.js'
+import { checkBgIsolation } from '../../utils/bgIsolationGuard.js'
 import { isENOENT } from '../../utils/errors.js'
 import {
   getFileModificationTime,
@@ -193,6 +194,11 @@ export const NotebookEditTool = buildTool({
     toolUseContext: ToolUseContext,
   ) {
     const fullPath = expandPath(notebook_path)
+
+    const isolationError = checkBgIsolation(fullPath, toolUseContext.agentId)
+    if (isolationError) {
+      return { result: false, message: isolationError, errorCode: 12 }
+    }
 
     // SECURITY: Skip filesystem operations for UNC paths to prevent NTLM credential leaks.
     if (fullPath.startsWith('\\\\') || fullPath.startsWith('//')) {

@@ -17,6 +17,7 @@ import {
 } from '../../skills/loadSkillsDir.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { checkBgIsolation } from '../../utils/bgIsolationGuard.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { countLinesChanged, getPatchFromContents } from '../../utils/diff.js'
@@ -56,10 +57,7 @@ import {
 import type { PermissionDecision } from '../../utils/permissions/PermissionResult.js'
 import { matchWildcardPattern } from '../../utils/permissions/shellRuleMatching.js'
 import { validateInputForSettingsFileEdit } from '../../utils/settings/validateEditTool.js'
-import {
-  FILE_STATE_CURRENT_SUFFIX,
-  isNoRereadEnabled,
-} from '../FileReadTool/prompt.js'
+import { FILE_STATE_CURRENT_SUFFIX } from '../FileReadTool/prompt.js'
 import { NOTEBOOK_EDIT_TOOL_NAME } from '../NotebookEditTool/constants.js'
 import {
   FILE_EDIT_TOOL_NAME,
@@ -159,6 +157,14 @@ export const FileEditTool = buildTool({
     // Use expandPath for consistent path normalization (especially on Windows
     // where "/" vs "\" can cause readFileState lookup mismatches)
     const fullFilePath = expandPath(file_path)
+
+    const isolationError = checkBgIsolation(
+      fullFilePath,
+      toolUseContext.agentId,
+    )
+    if (isolationError) {
+      return { result: false, message: isolationError, errorCode: 12 }
+    }
 
     // Reject edits to team memory files that introduce secrets
     const secretError = checkTeamMemSecrets(fullFilePath, new_string)
@@ -646,8 +652,7 @@ export const FileEditTool = buildTool({
       ? '.  The user modified your proposed changes before accepting them. '
       : ''
     // Omitted when the user modified the proposed edit.
-    const stateNote =
-      isNoRereadEnabled() && !userModified ? FILE_STATE_CURRENT_SUFFIX : ''
+    const stateNote = userModified ? '' : FILE_STATE_CURRENT_SUFFIX
 
     if (replaceAll) {
       return {

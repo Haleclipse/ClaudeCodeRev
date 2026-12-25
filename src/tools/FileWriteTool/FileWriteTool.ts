@@ -3,7 +3,6 @@ import { logEvent } from 'src/services/analytics/index.js'
 import { z } from 'zod/v4'
 import { captureMemoryWrite } from '../../memdir/memoryReviewSurvey.js'
 import { stampMemoryFileContent } from '../../memdir/memoryStamps.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
 import {
   clearDeliveredDiagnosticsForFile,
@@ -19,6 +18,7 @@ import {
 } from '../../skills/loadSkillsDir.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
+import { checkBgIsolation } from '../../utils/bgIsolationGuard.js'
 import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { countLinesChanged, getPatchFromContents } from '../../utils/diff.js'
@@ -56,10 +56,7 @@ import {
   FILE_NOT_READ_ERROR,
 } from '../FileEditTool/constants.js'
 import { gitDiffSchema, hunkSchema } from '../FileEditTool/types.js'
-import {
-  FILE_STATE_CURRENT_SUFFIX,
-  isNoRereadEnabled,
-} from '../FileReadTool/prompt.js'
+import { FILE_STATE_CURRENT_SUFFIX } from '../FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME, getWriteToolDescription } from './prompt.js'
 import {
   getToolUseSummary,
@@ -191,10 +188,17 @@ export const FileWriteTool = buildTool({
   async validateInput({ file_path, content }, toolUseContext: ToolUseContext) {
     const fullFilePath = expandPath(file_path)
 
+    const isolationError = checkBgIsolation(
+      fullFilePath,
+      toolUseContext.agentId,
+    )
+    if (isolationError) {
+      return { result: false, message: isolationError, errorCode: 7 }
+    }
+
     // Subagents return findings in their final response rather than as
-    // report files (tengu_sub_nomdrep_q7k).
+    // report files.
     if (
-      getFeatureValue_CACHED_MAY_BE_STALE('tengu_sub_nomdrep_q7k', false) &&
       toolUseContext.agentId &&
       /^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$/i.test(basename(fullFilePath))
     ) {
@@ -543,8 +547,7 @@ export const FileWriteTool = buildTool({
     const notice = userModified
       ? ' The user modified your proposed content before accepting it.'
       : ''
-    const suffix =
-      isNoRereadEnabled() && !userModified ? FILE_STATE_CURRENT_SUFFIX : ''
+    const suffix = userModified ? '' : FILE_STATE_CURRENT_SUFFIX
     switch (type) {
       case 'create':
         return {
