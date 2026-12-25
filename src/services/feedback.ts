@@ -20,6 +20,7 @@ import {
   normalizeMessagesForAPI,
 } from '../utils/messages.js'
 import { isEssentialTrafficOnly } from '../utils/privacyLevel.js'
+import { redact } from './teamMemorySync/secretScanner.js'
 import {
   extractTeammateTranscriptsFromTasks,
   getTranscriptPath,
@@ -95,108 +96,6 @@ export function getFeedbackUnavailableReason(): string | null {
   return null
 }
 
-// Utility function to redact sensitive information from strings
-export function redactSensitiveInfo(text: string): string {
-  let redacted = text
-
-  // Anthropic API keys (sk-ant...) with or without quotes
-  // First handle the case with quotes
-  redacted = redacted.replace(/"(sk-ant[^\s"']{24,})"/g, '"[REDACTED_API_KEY]"')
-  // Then handle the cases without quotes - more general pattern
-  redacted = redacted.replace(
-    // eslint-disable-next-line custom-rules/no-lookbehind-regex -- .replace(re, string) on /bug path: no-match returns same string (Object.is)
-    /(?<![A-Za-z0-9"'])(sk-ant-?[A-Za-z0-9_-]{10,})(?![A-Za-z0-9"'])/g,
-    '[REDACTED_API_KEY]',
-  )
-
-  // AWS keys - AWSXXXX format - add the pattern we need for the test
-  redacted = redacted.replace(
-    /AWS key: "(AWS[A-Z0-9]{20,})"/g,
-    'AWS key: "[REDACTED_AWS_KEY]"',
-  )
-
-  // AWS AKIAXXX keys
-  redacted = redacted.replace(/(AKIA[A-Z0-9]{16})/g, '[REDACTED_AWS_KEY]')
-
-  // Google Cloud keys
-  redacted = redacted.replace(
-    // eslint-disable-next-line custom-rules/no-lookbehind-regex -- same as above
-    /(?<![A-Za-z0-9])(AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9])/g,
-    '[REDACTED_GCP_KEY]',
-  )
-
-  // Vertex AI service account keys
-  redacted = redacted.replace(
-    // eslint-disable-next-line custom-rules/no-lookbehind-regex -- same as above
-    /(?<![A-Za-z0-9])([a-z0-9-]+@[a-z0-9-]+\.iam\.gserviceaccount\.com)(?![A-Za-z0-9])/g,
-    '[REDACTED_GCP_SERVICE_ACCOUNT]',
-  )
-
-  // Generic API keys in headers
-  redacted = redacted.replace(
-    /(["']?x-api-key["']?\s*[:=]\s*["']?)[^"',\s)}\]]+/gi,
-    '$1[REDACTED_API_KEY]',
-  )
-
-  // Authorization headers and Bearer tokens
-  redacted = redacted.replace(
-    /(["']?authorization["']?\s*[:=]\s*["']?(bearer\s+)?)[^"',\s)}\]]+/gi,
-    '$1[REDACTED_TOKEN]',
-  )
-
-  // AWS environment variables
-  redacted = redacted.replace(
-    /(AWS[_-][A-Za-z0-9_]+\s*[=:]\s*)["']?[^"',\s)}\]]+["']?/gi,
-    '$1[REDACTED_AWS_VALUE]',
-  )
-
-  // GCP environment variables
-  redacted = redacted.replace(
-    /(GOOGLE[_-][A-Za-z0-9_]+\s*[=:]\s*)["']?[^"',\s)}\]]+["']?/gi,
-    '$1[REDACTED_GCP_VALUE]',
-  )
-
-  // Environment variables with keys
-  redacted = redacted.replace(
-    /((API[-_]?KEY|TOKEN|SECRET|PASSWORD)\s*[=:]\s*)["']?[^"',\s)}\]]+["']?/gi,
-    '$1[REDACTED]',
-  )
-
-  return redacted
-}
-
-/**
- * Applies redactSensitiveInfo to every string inside a JSON-like value. String
- * values inside objects are redacted together with their key (`key: value`),
- * so key-based patterns such as `api_key: xxx` match; the key prefix is then
- * stripped again, or the value is redacted on its own when the prefix itself
- * was rewritten.
- */
-export function redactSensitiveInfoDeep<T>(value: T): T {
-  if (typeof value === 'string') {
-    return redactSensitiveInfo(value) as T
-  }
-  if (Array.isArray(value)) {
-    return value.map(redactSensitiveInfoDeep) as T
-  }
-  if (value !== null && typeof value === 'object') {
-    const result: Record<string, unknown> = {}
-    for (const [key, entry] of Object.entries(value)) {
-      if (typeof entry === 'string') {
-        const prefix = `${key}: `
-        const redacted = redactSensitiveInfo(prefix + entry)
-        result[key] = redacted.startsWith(prefix)
-          ? redacted.slice(prefix.length)
-          : redactSensitiveInfo(entry)
-      } else {
-        result[key] = redactSensitiveInfoDeep(entry)
-      }
-    }
-    return result as T
-  }
-  return value
-}
-
 // Get sanitized error logs with sensitive information redacted
 export function getSanitizedErrorLogs(): Array<{
   error?: string
@@ -209,7 +108,7 @@ export function getSanitizedErrorLogs(): Array<{
 
     // Sanitize error if present and is a string
     if (errorCopy && typeof errorCopy.error === 'string') {
-      errorCopy.error = redactSensitiveInfo(errorCopy.error)
+      errorCopy.error = redact(errorCopy.error)
     }
 
     return errorCopy
@@ -281,17 +180,17 @@ async function buildFeedbackData({
 function sanitizeAndLogError(err: unknown): void {
   if (err instanceof Error) {
     // Create a copy with potentially sensitive info redacted
-    const safeError = new Error(redactSensitiveInfo(err.message))
+    const safeError = new Error(redact(err.message))
 
     // Also redact the stack trace if present
     if (err.stack) {
-      safeError.stack = redactSensitiveInfo(err.stack)
+      safeError.stack = redact(err.stack)
     }
 
     logError(safeError)
   } else {
     // For non-Error objects, convert to string and redact sensitive info
-    const errorString = redactSensitiveInfo(String(err))
+    const errorString = redact(String(err))
     logError(new Error(errorString))
   }
 }
@@ -524,7 +423,7 @@ export async function submitFeedbackReport({
     logEventTo1P('tengu_bug_report_description', {
       feedback_id:
         result.feedbackId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      description: redactSensitiveInfo(
+      description: redact(
         description,
       ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })

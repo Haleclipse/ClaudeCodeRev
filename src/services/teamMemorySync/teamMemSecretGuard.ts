@@ -20,7 +20,7 @@ export function checkTeamMemSecrets(
     /* eslint-disable @typescript-eslint/no-require-imports */
     const { isTeamMemPath } =
       require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js')
-    const { scanForSecrets } =
+    const { scan } =
       require('./secretScanner.js') as typeof import('./secretScanner.js')
     /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -28,7 +28,7 @@ export function checkTeamMemSecrets(
       return null
     }
 
-    const matches = scanForSecrets(content)
+    const matches = scan(content)
     if (matches.length === 0) {
       return null
     }

@@ -1,9 +1,5 @@
 import axios from 'axios'
 import { readFile, stat } from 'fs/promises'
-import {
-  redactSensitiveInfo,
-  redactSensitiveInfoDeep,
-} from '../../services/feedback.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import type { Message } from '../../types/message.js'
 import { checkAndRefreshOAuthTokenIfNeeded } from '../../utils/auth.js'
@@ -12,6 +8,10 @@ import { logForDebugging } from '../../utils/debug.js'
 import { errorMessage } from '../../utils/errors.js'
 import { getAuthHeaders, getUserAgent } from '../../utils/http.js'
 import { normalizeMessagesForAPI } from '../../utils/messages.js'
+import {
+  redact,
+  redactObject,
+} from '../../services/teamMemorySync/secretScanner.js'
 import {
   extractAgentIdsFromMessages,
   getTranscriptPath,
@@ -77,15 +77,15 @@ export async function submitTranscriptShare(
       .map(line => {
         if (!line) return line
         try {
-          return jsonStringify(redactSensitiveInfoDeep(jsonParse(line)))
+          return jsonStringify(redactObject(jsonParse(line)))
         } catch {
-          return redactSensitiveInfo(line)
+          return redact(line)
         }
       })
       .join('\n')
 
     const data = {
-      ...redactSensitiveInfoDeep({
+      ...redactObject({
         trigger,
         version: MACRO.VERSION,
         platform: process.platform,

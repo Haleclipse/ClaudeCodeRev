@@ -10,7 +10,6 @@ import { queryHaiku } from '../services/api/claude.js'
 import { startsWithApiErrorPrefix } from '../services/api/errors.js'
 import {
   getSanitizedErrorLogs,
-  redactSensitiveInfo,
   submitFeedbackReport,
 } from '../services/feedback.js'
 import type { Message } from '../types/message.js'
@@ -18,6 +17,7 @@ import { openBrowser } from '../utils/browser.js'
 import { env } from '../utils/env.js'
 import { type GitRepoState, getGitState, getIsGit } from '../utils/git.js'
 import { logError } from '../utils/log.js'
+import { redact } from '../services/teamMemorySync/secretScanner.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { firstLineOf } from '../utils/stringUtils.js'
 import { asSystemPrompt } from '../utils/systemPromptType.js'
@@ -379,8 +379,8 @@ export function createGitHubIssueUrl(
     timestamp?: string
   }>,
 ): string {
-  const sanitizedTitle = redactSensitiveInfo(title)
-  const sanitizedDescription = redactSensitiveInfo(description)
+  const sanitizedTitle = redact(title)
+  const sanitizedDescription = redact(description)
 
   const bodyPrefix =
     `**Bug Description**\n${sanitizedDescription}\n\n` +
