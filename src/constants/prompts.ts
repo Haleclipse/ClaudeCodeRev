@@ -46,7 +46,11 @@ import {
   getScratchpadDir,
 } from '../utils/permissions/filesystem.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
-import { isLeanPromptEnabled } from '../utils/model/leanPrompt.js'
+import {
+  isAdditionalLeanPromptModel,
+  isFurtherLeanPromptModel,
+  isLeanPromptEnabled,
+} from '../utils/model/leanPrompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { feature } from 'bun:bundle'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
@@ -139,7 +143,17 @@ export function isThinkingReminderEnabled(model: string): boolean {
 }
 
 function getCommunicationStyleSection(model: string): string | null {
-  if (isLeanPromptEnabled(model)) return null
+  if (isLeanPromptEnabled(model)) {
+    // Lean prompts drop the section; these models get one sentence on code style
+    if (
+      isAdditionalLeanPromptModel(model) ||
+      isFurtherLeanPromptModel(model) ||
+      getCanonicalName(model) === 'claude-opus-4-7'
+    ) {
+      return 'Write code that reads like the surrounding code: match its comment density, naming, and idiom.'
+    }
+    return null
+  }
   return `# Text output (does not apply to tool calls)
 Assume users can't see most tool calls or thinking — only your text output. Before your first tool call, state in one sentence what you're about to do. While working, give short updates at key moments: when you find something, when you change direction, or when you hit a blocker. Brief is good — silent is not. One sentence per update is almost always enough.
 
