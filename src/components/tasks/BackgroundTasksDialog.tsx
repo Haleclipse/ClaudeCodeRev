@@ -688,7 +688,9 @@ export function BackgroundTasksDialog({
 
   const actions = [
     <KeyboardShortcutHint key="upDown" chord={['up', 'down']} action="select" />,
-    <KeyboardShortcutHint key="enter" chord="enter" action="view" />,
+    ...(currentSelection?.type !== 'mcp_task'
+      ? [<KeyboardShortcutHint key="enter" chord="enter" action="view" />]
+      : []),
     ...(currentSelection?.type === 'in_process_teammate' &&
     currentSelection.status === 'running'
       ? [
