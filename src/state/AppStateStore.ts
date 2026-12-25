@@ -3,6 +3,7 @@ import type { TodoList } from 'src/utils/todo/types.js'
 import type { BridgePermissionCallbacks } from '../bridge/bridgePermissionCallbacks.js'
 import type { Command } from '../commands.js'
 import type { MemoryEvaluation } from '../components/FeedbackSurvey/useMemorySurvey.js'
+import type { Color } from '../ink/styles.js'
 import type { MemoryWriteRecord } from '../memdir/memoryReviewSurvey.js'
 import type { ChannelPermissionCallbacks } from '../services/mcp/channelPermissions.js'
 import type { SuppressedClaudeAiConnector } from '../services/mcp/config.js'
@@ -372,6 +373,8 @@ export type AppState = DeepImmutable<{
   standaloneAgentContext?: {
     name: string
     color?: AgentColorName
+    /** Colors of the gradient rule under the standalone banner */
+    prideGradient?: Color[]
   }
   inbox: {
     messages: Array<{

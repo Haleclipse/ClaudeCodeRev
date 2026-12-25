@@ -122,6 +122,13 @@ const peersCmd = feature('UDS_INBOX')
       require('./commands/peers/index.js') as typeof import('./commands/peers/index.js')
     ).default
   : null
+// Gated command module slot; always null
+const prideModule = null as {
+  default?: Command
+  prideNonInteractive?: Command
+} | null
+const pride = prideModule?.default ?? null
+const prideNonInteractive = prideModule?.prideNonInteractive ?? null
 const backgroundCmd = feature('BG_SESSIONS')
   ? (
       require('./commands/background/index.js') as typeof import('./commands/background/index.js')
@@ -294,6 +301,7 @@ const COMMANDS = memoize((): Command[] => [
   chrome,
   clear,
   color,
+  ...(pride ? [pride] : []),
   compact,
   config,
   copy,
@@ -689,6 +697,7 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   help, // Show help
   theme, // Change terminal theme
   color, // Change agent color
+  ...(pride ? [pride] : []),
   usage, // Show session cost, plan usage and activity stats
   copy, // Copy last message
   feedback, // Send feedback
@@ -753,6 +762,7 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   extraUsageNonInteractive,
   renameNonInteractive,
   colorNonInteractive,
+  ...(prideNonInteractive ? [prideNonInteractive] : []),
   ...(gatedInternalCommand ? [gatedInternalCommand] : []),
   fastNonInteractive,
   effortNonInteractive,
