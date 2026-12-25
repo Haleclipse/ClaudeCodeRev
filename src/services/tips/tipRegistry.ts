@@ -67,6 +67,7 @@ import {
   getCachedReferrerReward,
 } from '../api/referral.js'
 import { isPushNotifUpsellRelevant } from './remoteControlUpsell.js'
+import { shouldExcludeDefaultTips } from './spinnerTipsOverride.js'
 import {
   formatTeamArtifactTip,
   getUnseenTeamArtifacts,
@@ -754,11 +755,10 @@ function getCustomTips(): Tip[] {
 
 export async function getRelevantTips(context?: TipContext): Promise<Tip[]> {
   const settings = getInitialSettings()
-  const override = settings.spinnerTipsOverride
   const customTips = getCustomTips()
 
   // If excludeDefault is true and there are custom tips, skip built-in tips entirely
-  if (override?.excludeDefault && customTips.length > 0) {
+  if (shouldExcludeDefaultTips(settings.spinnerTipsOverride)) {
     return customTips
   }
 

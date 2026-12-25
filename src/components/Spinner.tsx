@@ -19,6 +19,7 @@ import {
   formatSecondsShort,
 } from '../utils/format.js'
 import type { Theme } from 'src/utils/theme.js'
+import { shouldExcludeDefaultTips } from '../services/tips/spinnerTipsOverride.js'
 import { activityManager } from '../utils/activityManager.js'
 import { getSpinnerVerbs } from '../constants/spinnerVerbs.js'
 import { MessageResponse } from './MessageResponse.js'
@@ -367,10 +368,14 @@ function SpinnerWithVerbInner({
   const showBtwTip =
     tipsEnabled && elapsedSnapshot > 30_000 && !getGlobalConfig().btwUseCount
 
+  // Custom tips that replace the defaults are not swapped for the time-based
+  // ones
   const effectiveTip = pinSpinnerTip
     ? spinnerTip
     : contextTipsActive
     ? undefined
+    : shouldExcludeDefaultTips(settings.spinnerTipsOverride)
+    ? spinnerTip
     : showClearTip && !nextTask
       ? 'Use /clear to start fresh when switching topics and free up context'
       : showBtwTip && !nextTask
