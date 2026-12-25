@@ -20,7 +20,7 @@ import {
   convertEffortValueToLevel,
   type EffortLevel,
   getDefaultEffortForModel,
-  isOpus47LaunchEffortPinned,
+  isOpus47LaunchPinned,
   modelSupportsEffort,
   modelSupportsMaxEffort,
   modelSupportsXhighEffort,
@@ -168,7 +168,7 @@ export function ModelPicker({
   const focusedIsLaunchDefault =
     !hasToggledEffort &&
     !!focusedModel &&
-    isOpus47LaunchEffortPinned(focusedModel)
+    isOpus47LaunchPinned(focusedModel)
   // Clamp display when 'max' or 'xhigh' is selected but the focused model
   // doesn't support it.
   // resolveAppliedEffort() does the same downgrade at API-send time.
