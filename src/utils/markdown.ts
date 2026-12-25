@@ -194,10 +194,26 @@ export function formatToken(
     }
     case 'list_item':
       return (token.tokens ?? [])
-        .map(
-          _ =>
-            `${'  '.repeat(listDepth)}${formatToken(_, theme, listDepth + 1, orderedListNumber, token, highlight)}`,
-        )
+        .map(_ => {
+          const rendered = formatToken(
+            _,
+            theme,
+            listDepth + 1,
+            orderedListNumber,
+            token,
+            highlight,
+          )
+          // Code blocks, quotes and rules are not indented with the list, so
+          // copying them picks up no leading spaces
+          if (
+            _.type === 'code' ||
+            _.type === 'blockquote' ||
+            _.type === 'hr'
+          ) {
+            return rendered
+          }
+          return `${'  '.repeat(listDepth)}${rendered}`
+        })
         .join('')
     case 'paragraph':
       return (
