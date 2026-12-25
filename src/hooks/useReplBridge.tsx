@@ -306,10 +306,7 @@ export function useReplBridge(
             <Text color="error">
               Remote Control {wasConnected ? 'disconnected' : 'failed'}
             </Text>
-            <Text dimColor>
-              {' '}
-              · {wasConnected && detail ? detail : '/remote-control'}
-            </Text>
+            <Text dimColor> · {detail || '/remote-control'}</Text>
           </>
         ),
         priority: 'immediate',
@@ -338,18 +335,8 @@ export function useReplBridge(
       // Clear replBridgeEnabled so /remote-control doesn't mistakenly show
       // BridgeDisconnectDialog for a bridge that never connected.
       const fuseHint = 'disabled after repeated failures · restart to retry'
-      if (!outboundOnly) {
-        addNotification({
-          key: 'bridge-failed',
-          jsx: (
-            <>
-              <Text color="error">Remote Control failed</Text>
-              <Text dimColor> · {fuseHint}</Text>
-            </>
-          ),
-          priority: 'immediate',
-        })
-      }
+      lastFailureDetailRef.current = undefined
+      notifyBridgeFailed(fuseHint)
       setAppState(prev => {
         if (prev.replBridgeError === fuseHint && !prev.replBridgeEnabled)
           return prev
@@ -372,6 +359,7 @@ export function useReplBridge(
       failureTimeoutRef.current = setTimeout(() => {
         if (cancelled) return
         failureTimeoutRef.current = undefined
+        lastFailureDetailRef.current = undefined
         setAppState(prev => {
           if (!prev.replBridgeError) return prev
           return {

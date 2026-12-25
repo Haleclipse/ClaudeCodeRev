@@ -282,9 +282,11 @@ function BridgeStatusIndicator({
   const sessionActive = useAppState(s => s.replBridgeSessionActive)
   const reconnecting = useAppState(s => s.replBridgeReconnecting)
   const explicit = useAppState(s => s.replBridgeExplicit)
+  const error = useAppState(s => s.replBridgeError)
 
-  // Failed state is surfaced via notification (useReplBridge), not a footer pill.
-  if (!isBridgeEnabled() || !enabled) return null
+  // Failed state is surfaced via notification (useReplBridge), not a footer pill:
+  // nothing is shown while there is an error.
+  if (!isBridgeEnabled() || !enabled || error) return null
 
   const status = getBridgeStatus({
     error: undefined,
