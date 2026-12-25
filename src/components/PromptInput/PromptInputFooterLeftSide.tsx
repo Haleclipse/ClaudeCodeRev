@@ -226,7 +226,8 @@ function ModeIndicator({
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId)
   const expandedView = useAppState(s => s.expandedView)
   const showSpinnerTree = expandedView === 'teammates'
-  const prStatusEnabled = isPrStatusEnabled(useTerminalFocusState())
+  const focusState = useTerminalFocusState()
+  const prStatusEnabled = isPrStatusEnabled(focusState)
   const prStatus = usePrStatus(
     isLoading,
     prStatusEnabled && !getIsRemoteMode(),
