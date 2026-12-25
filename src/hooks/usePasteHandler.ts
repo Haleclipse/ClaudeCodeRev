@@ -226,6 +226,14 @@ export function usePasteHandler({
           returnPendingRef.current = false
           setIsPasting(false)
         }
+      }).catch(error => {
+        // Reading an image threw: paste the text and leave the pasting state
+        if (!isMountedRef.current) return
+        logError(error)
+        deliverPastedText(pastedText)
+        pastePendingRef.current = false
+        returnPendingRef.current = false
+        setIsPasting(false)
       })
       return
     }
