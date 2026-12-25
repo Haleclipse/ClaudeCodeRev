@@ -24,6 +24,8 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
 import { isFsInaccessible } from '../../utils/errors.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
+// Side-effect import; no visible usage.
+import '../../utils/fullscreen.js'
 import {
   addItemToJSONCArray,
   safeParseJSONC,

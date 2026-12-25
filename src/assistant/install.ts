@@ -2,6 +2,8 @@ import { randomUUID } from 'crypto'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { join, sep } from 'path'
 import { getMemoryBaseDir } from '../memdir/paths.js'
+// Side-effect import; no visible usage.
+import '../utils/cronTasks.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { addFileGlobRuleToGitignore } from '../utils/git/gitignore.js'
 import { safeParseJSON } from '../utils/json.js'

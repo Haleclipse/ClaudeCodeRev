@@ -1,6 +1,8 @@
 import { inspect } from 'util'
 import * as vm from 'vm'
 import { z } from 'zod/v4'
+// Side-effect import; no visible usage.
+import '../../services/analytics/index.js'
 import {
   buildTool,
   type ToolPermissionContext,
@@ -20,7 +22,11 @@ import {
 } from '../../utils/messages.js'
 import { firstLineOf } from '../../utils/stringUtils.js'
 import { lazySchema } from '../../utils/lazySchema.js'
+// Side-effect import; no visible usage.
+import '../../utils/unusedGate.js'
 import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
+// Side-effect import; no visible usage.
+import '../FileWriteTool/prompt.js'
 import {
   getReplVariant,
   isReplModeEnabled,

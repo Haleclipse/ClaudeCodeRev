@@ -16,6 +16,8 @@ import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { errorMessage, isENOENT, isFsInaccessible } from './errors.js'
+// Side-effect import; no visible usage.
+import './execFileNoThrow.js'
 import {
   getProcessStartTime,
   isProcessRunning,

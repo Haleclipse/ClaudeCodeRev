@@ -10,6 +10,8 @@ import {
   getRateLimitDisplayName,
   getRateLimitsFromErrorHeaders,
 } from 'src/services/claudeAiLimits.js'
+// Side-effect import; no visible usage.
+import 'src/services/rateLimitMessages.js'
 import type { SystemAPIErrorMessage } from 'src/types/message.js'
 import { formatDuration, formatResetTime } from 'src/utils/format.js'
 import { useInterval } from 'usehooks-ts'

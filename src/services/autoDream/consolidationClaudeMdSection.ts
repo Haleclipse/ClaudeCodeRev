@@ -1,3 +1,7 @@
+// Side-effect import; no visible usage.
+import '../analytics/growthbook.js'
+import './consolidationGatedSection.js'
+
 // Gated; holds its initial value.
 const CLAUDE_MD_SECTION_LINES: string[] = []
 

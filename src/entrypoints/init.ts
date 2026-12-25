@@ -51,6 +51,8 @@ import { getPlatform } from '../utils/platform.js'
 // ~400KB of OpenTelemetry + protobuf modules until telemetry is actually initialized.
 // gRPC exporters (~700KB via @grpc/grpc-js) are further lazy-loaded within instrumentation.ts.
 import { configureGlobalAgents } from '../utils/proxy.js'
+// Side-effect import; no visible usage.
+import '../utils/sessionActivity.js'
 import { getCachedPowerShellPath } from '../utils/shell/powershellDetection.js'
 import {
   isBashToolEnabled,

@@ -7,6 +7,8 @@ import { Box, Text, useTheme } from '../../ink.js'
 import type { AppState } from '../../state/AppStateStore.js'
 import { useAppState } from '../../state/appStoreContext.js'
 import { getCwd } from '../../utils/cwd.js'
+// Side-effect import; no visible usage.
+import '../../utils/releaseChannel.js'
 import {
   getCurrentSessionAiTitle,
   getCurrentSessionTitle,

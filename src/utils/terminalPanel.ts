@@ -21,6 +21,9 @@ import instances from '../ink/instances.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { pwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
+// Side-effect import; no visible usage.
+import './platform.js'
+import './windowsPaths.js'
 
 const TMUX_SESSION = 'panel'
 

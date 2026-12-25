@@ -6,6 +6,8 @@
  */
 import { feature } from 'bun:bundle'
 import { useCallback, useEffect } from 'react'
+// Side-effect import; no visible usage.
+import '../bootstrap/state.js'
 import { useNotifications } from '../context/notifications.js'
 import instances from '../ink/instances.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'

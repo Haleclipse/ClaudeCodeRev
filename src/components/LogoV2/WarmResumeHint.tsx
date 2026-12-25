@@ -26,6 +26,8 @@ import {
 } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
 import { formatRelativeTimeAgo } from '../../utils/format.js'
+// Side-effect import; no visible usage.
+import '../../utils/slowOperations.js'
 import { isTeammate } from '../../utils/teammate.js'
 import { truncate } from '../../utils/truncate.js'
 

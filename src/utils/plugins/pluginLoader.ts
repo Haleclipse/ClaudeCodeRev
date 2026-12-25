@@ -128,6 +128,8 @@ import {
   PluginMonitorsSchema,
   type PluginSource,
 } from './schemas.js'
+// Side-effect import; no visible usage.
+import './unusedPluginModule.js'
 import {
   convertDirectoryToZipInPlace,
   extractZipToDirectory,

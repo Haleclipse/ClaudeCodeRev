@@ -624,6 +624,10 @@ const WebBrowserPanelModule = feature('WEB_BROWSER_TOOL')
   ? (require('../tools/WebBrowserTool/WebBrowserPanel.js') as typeof import('../tools/WebBrowserTool/WebBrowserPanel.js'))
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
+// Side-effect import; no visible usage.
+import '../components/UnusedIssueBanner.js'
+import '../components/UnusedPlaceholder.js'
+import '../utils/unusedIssueGate.js'
 import { IssueFlagBanner } from '../components/PromptInput/IssueFlagBanner.js'
 import { useIssueFlagBanner } from '../hooks/useIssueFlagBanner.js'
 import { DevBar } from '../components/DevBar.js'

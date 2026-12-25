@@ -36,6 +36,8 @@ import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.j
 import { getDumpPromptsPath } from '../../services/api/dumpPrompts.js'
 import { buildPostCompactMessages } from '../../services/compact/compact.js'
 import { resetMicrocompactState } from '../../services/compact/microCompact.js'
+// Side-effect import; no visible usage.
+import '../../services/mcp/uriTemplate.js'
 import { getTeamTipAnalytics } from '../../services/tips/teamArtifacts.js'
 import type { Progress as AgentProgress } from '../../tools/AgentTool/AgentTool.js'
 import { runAgent } from '../../tools/AgentTool/runAgent.js'

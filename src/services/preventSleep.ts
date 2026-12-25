@@ -15,6 +15,8 @@
 import { type ChildProcess, spawn } from 'child_process'
 import { registerCleanup } from '../utils/cleanupRegistry.js'
 import { logForDebugging } from '../utils/debug.js'
+// Side-effect import; no visible usage.
+import '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'
 
 // Caffeinate timeout in seconds. Process auto-exits after this duration.

@@ -24,6 +24,8 @@ import {
   writeJobState,
 } from '../jobs/state.js'
 import type { Routine } from '../routines/loadRoutines.js'
+// Side-effect import; no visible usage.
+import '../routines/loadRoutines.js'
 import { formatTriggers } from '../routines/triggers.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,

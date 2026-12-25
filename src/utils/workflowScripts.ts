@@ -1,6 +1,9 @@
 import { join, sep } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
 import { getCwd } from './cwd.js'
+// Side-effect import; no visible usage.
+import './debug.js'
+import './errors.js'
 import { getProjectDir } from './sessionStoragePortable.js'
 
 /**

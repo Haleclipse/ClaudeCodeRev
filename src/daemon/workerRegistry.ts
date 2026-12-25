@@ -11,6 +11,8 @@ import { sleep } from '../utils/sleep.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import { createWorkerAuthClient, type WorkerAuthClient } from './authManager.js'
 import { EXIT_CODE_TRANSIENT } from './exitCodes.js'
+// Side-effect import; no visible usage.
+import './workers/assistant.js'
 import {
   remoteControlEntrySchema,
   runRemoteControlWorker,

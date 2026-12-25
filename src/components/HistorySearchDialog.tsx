@@ -13,6 +13,8 @@ import { logEvent } from '../services/analytics/index.js'
 import type { HistoryEntry } from '../utils/config.js'
 import { formatRelativeTimeAgo, truncateToWidth } from '../utils/format.js'
 import { FuzzyPicker } from './design-system/FuzzyPicker.js'
+// Side-effect import; no visible usage.
+import './design-system/MoreLines.js'
 
 type Props = {
   initialQuery?: string

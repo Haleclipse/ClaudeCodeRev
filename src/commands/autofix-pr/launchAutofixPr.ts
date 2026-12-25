@@ -4,11 +4,15 @@ import { getReplBridgeHandle } from 'src/bridge/replBridgeHandle.js'
 import { setPrSubscription } from '../../bridge/githubPrSubscription.js'
 import { getOauthConfig } from '../../constants/oauth.js'
 import { getRemoteSessionUrl } from '../../constants/product.js'
+// Side-effect import; no visible usage.
+import '../../services/analytics/growthbook.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
+// Side-effect import; no visible usage.
+import '../../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
 import {
   type InProcessTeammateTaskState,
   isInProcessTeammateTask,
@@ -21,6 +25,8 @@ import {
 import type { LocalJSXCommandContext } from '../../types/command.js'
 import { createAbortController } from '../../utils/abortController.js'
 import { getClaudeAIOAuthTokens } from '../../utils/auth.js'
+// Side-effect import; no visible usage.
+import '../../utils/config.js'
 import { getCwd } from '../../utils/cwd.js'
 import { errorMessage } from '../../utils/errors.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'

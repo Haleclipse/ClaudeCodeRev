@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+// Side-effect import; no visible usage.
+import '../../bootstrap/state.js'
 import { useNotifications } from '../../context/notifications.js'
 import { useAppState } from '../../state/appStoreContext.js'
 

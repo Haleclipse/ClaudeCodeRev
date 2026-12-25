@@ -1,4 +1,6 @@
 // The `/daemon` hub's assistant views: detail and install wizard.
+// Side-effect import; no visible usage.
+import 'react/compiler-runtime'
 import { stat, unlink } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, join, resolve } from 'path'
@@ -14,6 +16,10 @@ import {
   MultiFieldForm,
 } from '../../components/design-system/MultiFieldForm.js'
 import { StatusIcon } from '../../components/design-system/StatusIcon.js'
+// Side-effect import; no visible usage.
+import '../../daemon/daemonConfig.js'
+import '../../daemon/daemonLock.js'
+import '../../daemon/files.js'
 import {
   removeAssistantEntry,
   upsertAssistantEntry,
@@ -27,6 +33,8 @@ import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import { isPathTrusted } from '../../utils/config.js'
 import { errorMessage, isENOENT } from '../../utils/errors.js'
 import { isDirEmpty } from '../../utils/file.js'
+// Side-effect import; no visible usage.
+import '../../utils/json.js'
 import { logError } from '../../utils/log.js'
 import { expandTilde } from '../../utils/permissions/pathValidation.js'
 

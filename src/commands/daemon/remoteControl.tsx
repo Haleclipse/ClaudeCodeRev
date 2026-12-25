@@ -2,6 +2,8 @@
 // detail.
 import { basename, resolve } from 'path'
 import React, { useState } from 'react'
+// Side-effect import; no visible usage.
+import '../../bootstrap/state.js'
 import { bgSupervisorNoun } from '../../cli/fleetGate.js'
 import { Select } from '../../components/CustomSelect/select.js'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'

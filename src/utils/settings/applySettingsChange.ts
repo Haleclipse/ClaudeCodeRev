@@ -5,6 +5,8 @@ import type { AppState } from '../../state/AppStateStore.js'
 import type { ToolPermissionContext } from '../../Tool.js'
 import { saveGlobalConfig } from '../config.js'
 import { logForDebugging } from '../debug.js'
+// Side-effect import; no visible usage.
+import '../envUtils.js'
 import { updateHooksConfigSnapshot } from '../hooks/hooksConfigSnapshot.js'
 import { expandPath } from '../path.js'
 import { applyPermissionUpdate } from '../permissions/PermissionUpdate.js'

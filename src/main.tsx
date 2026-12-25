@@ -44,6 +44,8 @@ import { readFileSync } from 'fs'
 import mapValues from 'lodash-es/mapValues.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import React from 'react'
+// Side-effect import; the default binding above has no reader.
+import 'react'
 import { isAgentsFleetEnabled } from 'src/cli/fleetGate.js'
 import { cliError, cliWarn } from './cli/exit.js'
 import { validateSdkUrlHost } from './cli/sdkUrlGuard.js'
@@ -122,6 +124,8 @@ import {
 } from './utils/config.js'
 import { seedEarlyInput, stopCapturingEarlyInput } from './utils/earlyInput.js'
 import { resolveEffortFlag } from './utils/effort.js'
+// Side-effect import; no visible usage.
+import './utils/envDynamic.js'
 import {
   getInitialFastModeSetting,
   isFastModeEnabled,
@@ -237,6 +241,9 @@ import {
 } from './tools/AgentTool/loadAgentsDir.js'
 import type { LogOption } from './types/logs.js'
 import type { Message as MessageType } from './types/message.js'
+// Side-effect import; no visible usage.
+import './tools/SkillTool/listingBudget.js'
+import './tools/utils.js'
 import { mergeAgentMcpServers } from './utils/agentMcpServers.js'
 import { assertMinVersion } from './utils/autoUpdater.js'
 import {
@@ -452,6 +459,8 @@ import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToS
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js'
+// Side-effect import; no visible usage.
+import './migrations/migrateModelUnused.js'
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js'
 import { migrateReplBridgeEnabledToRemoteControlAtStartup } from './migrations/migrateReplBridgeEnabledToRemoteControlAtStartup.js'
 import { migrateSonnet1mToSonnet45 } from './migrations/migrateSonnet1mToSonnet45.js'

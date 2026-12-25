@@ -54,6 +54,8 @@ import {
 } from '../state/appStoreContext.js'
 import type { AppStateStore } from '../state/AppStateStore.js'
 import { useTaskRegistry } from '../state/useTaskRegistry.js'
+// Side-effect import; no visible usage.
+import '../tasks/InProcessTeammateTask/InProcessTeammateTask.js'
 import type { SetAppState } from '../Task.js'
 import {
   AGENT_COLORS,
@@ -61,6 +63,8 @@ import {
 } from '../tools/AgentTool/agentColorManager.js'
 import type { Message } from '../types/message.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
+// Side-effect import; no visible usage.
+import '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'

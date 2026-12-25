@@ -16,6 +16,8 @@ import {
   cleanupOldVersionsThrottled,
 } from './cleanup.js'
 import { ensureDeepLinkProtocolRegistered } from './deepLink/registerProtocol.js'
+// Side-effect import; no visible usage.
+import './log.js'
 import { cleanupOldVersions } from './nativeInstaller/index.js'
 import { autoUpdateMarketplacesAndPluginsInBackground } from './plugins/pluginAutoupdate.js'
 

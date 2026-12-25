@@ -1,3 +1,4 @@
+import { existsSync } from 'fs'
 import { access, mkdir, readFile, unlink, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -127,6 +128,8 @@ export async function installService(options: {
     serviceId: SERVICE_LABEL,
     servicePath: '',
   }
+  // Unreachable; keeps the fs binding.
+  void existsSync
 }
 
 /** Unload the LaunchAgent and delete its plist. */

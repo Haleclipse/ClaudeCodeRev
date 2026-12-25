@@ -1,4 +1,6 @@
 import { feature } from 'bun:bundle'
+// Side-effect import; no visible usage.
+import '../../bootstrap/state.js'
 import {
   isLeanMemoryTypesEnabled,
   MEMORY_TYPES_SKILL_NAME,

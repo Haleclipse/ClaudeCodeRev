@@ -4,6 +4,8 @@ import { chmod, lstat, mkdir, readdir, rm, utimes } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { connect } from 'net'
 import { basename, dirname, join } from 'path'
+// Side-effect import; no visible usage.
+import '../jobs/state.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
 import { getErrnoCode, isENOENT } from '../utils/errors.js'
 import { getPlatform } from '../utils/platform.js'

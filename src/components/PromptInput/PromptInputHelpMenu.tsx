@@ -3,6 +3,8 @@ import * as React from 'react'
 import { isSuspendSupported } from 'src/ink/components/App.js'
 import { Box, Text } from 'src/ink.js'
 import type { ChordFormat } from '../../keybindings/chordFormat.js'
+// Side-effect import; no visible usage.
+import '../../bootstrap/state.js'
 import { isKeybindingCustomizationEnabled } from '../../keybindings/loadUserBindings.js'
 import { useShortcutChord } from '../../keybindings/useShortcutChord.js'
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'

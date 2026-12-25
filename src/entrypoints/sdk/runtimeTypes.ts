@@ -35,3 +35,7 @@ export type {
 // Variants that also carry the options left out of the public declarations
 export type InternalOptions = Options & Record<string, unknown>
 export type InternalQuery = Query
+
+// Only an empty initializer is visible. A declaration that is dropped from
+// the bundle leaves the module with one.
+const unusedRuntimeTypes: string[] = []

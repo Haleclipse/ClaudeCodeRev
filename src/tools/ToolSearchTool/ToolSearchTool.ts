@@ -18,6 +18,8 @@ import { logForDebugging } from '../../utils/debug.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { escapeRegExp } from '../../utils/stringUtils.js'
 import { isToolSearchEnabledOptimistic } from '../../utils/toolSearch.js'
+// Side-effect import; no visible usage.
+import '../utils.js'
 import { getPrompt, isDeferredTool, TOOL_SEARCH_TOOL_NAME } from './prompt.js'
 
 export const inputSchema = lazySchema(() =>
@@ -381,6 +383,8 @@ export const ToolSearchTool = buildTool({
         mcpServersConnected: count(mcp.clients, c => c.type === 'connected'),
         mcpServersPending: count(mcp.clients, c => c.type === 'pending'),
         mcpToolsInPool: count(currentTools, t => !!t.mcpInfo),
+        // Gated; contents not visible.
+        ...{},
       })
     }
 

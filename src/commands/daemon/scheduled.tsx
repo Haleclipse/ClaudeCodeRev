@@ -1,8 +1,12 @@
 // The `/daemon` hub's scheduled-task views: list data, task detail and the
 // new / edit form.
+// Side-effect import; no visible usage.
+import 'react/compiler-runtime'
 import { homedir } from 'os'
 import { basename, resolve } from 'path'
 import React, { useState } from 'react'
+// Side-effect import; no visible usage.
+import '../../bootstrap/state.js'
 import { Select } from '../../components/CustomSelect/select.js'
 import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
 import { Dialog } from '../../components/design-system/Dialog.js'

@@ -3,6 +3,8 @@ import {
   getAttributionTexts,
   getEnhancedPRAttribution,
 } from '../utils/attribution.js'
+// Side-effect import; no visible usage.
+import '../utils/cwd.js'
 import { getDefaultBranch } from '../utils/git.js'
 import { executeShellCommandsInPrompt } from '../utils/promptShellExecution.js'
 import { isBashToolEnabled } from '../utils/shell/shellToolUtils.js'

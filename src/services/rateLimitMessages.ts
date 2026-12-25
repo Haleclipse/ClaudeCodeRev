@@ -12,6 +12,8 @@ import { hasClaudeAiBillingAccess } from '../utils/billing.js'
 import { type EffortValue, getDisplayedEffortLevel } from '../utils/effort.js'
 import { formatResetTime } from '../utils/format.js'
 import { isMaxUpsellHidden } from '../utils/planUpsell.js'
+// Side-effect import; no visible usage.
+import '../services/analytics/growthbook.js'
 import type { ClaudeAILimits } from './claudeAiLimits.js'
 
 const FEEDBACK_CHANNEL_ANT = '#briarpatch-cc'

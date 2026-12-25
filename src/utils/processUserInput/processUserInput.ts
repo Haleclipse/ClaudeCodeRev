@@ -32,6 +32,8 @@ import {
   isValidImagePaste,
   type PromptInputMode,
 } from '../../types/textInputTypes.js'
+// Side-effect import; no visible usage.
+import '../../services/mcp/uriTemplate.js'
 import {
   type AgentMentionAttachment,
   createAttachmentMessage,
@@ -45,6 +47,8 @@ import {
   executeUserPromptSubmitHooks,
   getUserPromptSubmitHookBlockingMessage,
 } from '../hooks.js'
+// Side-effect import; no visible usage.
+import '../idleUnused.js'
 import {
   createImageMetadataText,
   ImageResizeError,

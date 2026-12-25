@@ -1,3 +1,5 @@
+// Side-effect import; no visible usage.
+import '../services/analytics/growthbook.js'
 import { getInitialSettings } from './settings/settings.js'
 
 export function getAutoUpdatesChannel(): 'latest' | 'stable' | 'rc' {

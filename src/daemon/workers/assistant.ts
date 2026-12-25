@@ -1,6 +1,8 @@
 // The `assistant` entries of daemon.json.
 
 import { z } from 'zod/v4'
+// Side-effect import; no visible usage.
+import '../../bridge/bridgeConfig.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { toDirEntries, writeDaemonJson } from '../daemonJson.js'
 

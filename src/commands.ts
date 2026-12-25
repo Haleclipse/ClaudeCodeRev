@@ -222,6 +222,8 @@ import oauthRefresh from './commands/oauth-refresh/index.js'
 import debugToolCall from './commands/debug-tool-call/index.js'
 import internalStubB from './commands/internal-stub-b/index.js'
 import { getSettingSourceName } from './utils/settings/constants.js'
+// Side-effect import; no visible usage.
+import './utils/settings/settings.js'
 import {
   type Command,
   getCommandName,

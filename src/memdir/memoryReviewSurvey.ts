@@ -13,6 +13,8 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growt
 import { isPolicyAllowed } from '../services/policyLimits/index.js'
 import { atomicWriteFile } from '../utils/atomicWrite.js'
 import { logForDebugging } from '../utils/debug.js'
+// Side-effect import; no visible usage.
+import '../utils/envUtils.js'
 import { errorMessage, isENOENT } from '../utils/errors.js'
 import { parseFrontmatter } from '../utils/frontmatterParser.js'
 import { lazySchema } from '../utils/lazySchema.js'

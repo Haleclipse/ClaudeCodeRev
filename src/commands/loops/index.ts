@@ -1,3 +1,5 @@
+// Side-effect import; no visible usage.
+import '../../tools/ScheduleCronTool/prompt.js'
 import type { Command } from '../../commands.js'
 
 const loops = {

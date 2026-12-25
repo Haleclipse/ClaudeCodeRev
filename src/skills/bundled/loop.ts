@@ -1,6 +1,8 @@
 import { feature } from 'bun:bundle'
 import { getAllowedChannels } from '../../bootstrap/state.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
+// Side-effect import; no visible usage.
+import '../../services/analytics/index.js'
 import { isPolicyAllowed } from '../../services/policyLimits/index.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from '../../tools/AskUserQuestionTool/prompt.js'
 import { MONITOR_TOOL_NAME } from '../../tools/MonitorTool/prompt.js'
@@ -23,6 +25,8 @@ import { SKILL_TOOL_NAME } from '../../tools/SkillTool/constants.js'
 import { TASK_LIST_TOOL_NAME } from '../../tools/TaskListTool/constants.js'
 import { TASK_STOP_TOOL_NAME } from '../../tools/TaskStopTool/prompt.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+// Side-effect import; no visible usage.
+import '../../utils/hooks/sessionHooks.js'
 import { registerBundledSkill } from '../bundledSkills.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
