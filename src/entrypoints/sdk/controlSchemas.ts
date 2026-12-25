@@ -1007,6 +1007,19 @@ export const SDKUpdateEnvironmentVariablesMessageSchema = lazySchema(() =>
 // Aggregate Message Types
 // ============================================================================
 
+export const SDKObservationalMessageSchema = lazySchema(() =>
+  z
+    .union([
+      SDKMessageSchema(),
+      SDKPostTurnSummaryMessageSchema(),
+      SDKTaskSummaryMessageSchema(),
+      SDKTranscriptMirrorMessageSchema(),
+    ])
+    .describe(
+      'Observational messages the agent loop emits — fire-and-forget, no reply expected. The remaining StdoutMessage members are control-protocol traffic (requests the loop originates and needs a reply to, responses to client-originated requests, keep-alives). This sub-union is the target for QueryEvent convergence so a Transport-shaped REPL can consume events without filtering control noise.',
+    ),
+)
+
 export const StdoutMessageSchema = lazySchema(() =>
   z.union([
     SDKMessageSchema(),
