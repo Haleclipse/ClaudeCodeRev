@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react'
 import { every } from 'src/utils/set.js'
+import { getTerminalProgressState } from 'src/utils/terminalProgress.js'
 import { getIsRemoteMode } from '../bootstrap/state.js'
 import type { Command } from '../commands.js'
 import { BLACK_CIRCLE } from '../constants/figures.js'
@@ -946,15 +947,15 @@ const MessagesImpl = ({
     getConfigSetting('terminalProgressBarEnabled', true).value &&
       !getIsRemoteMode()
   useEffect(() => {
-    const state = progressEnabled
-      ? hasToolsInProgress
-        ? 'indeterminate'
-        : 'completed'
-      : null
+    const state = getTerminalProgressState({
+      enabled: progressEnabled,
+      isLoading,
+      hasToolsInProgress,
+    })
     if (prevProgressState.current === state) return
     prevProgressState.current = state
     progress(state)
-  }, [progress, progressEnabled, hasToolsInProgress])
+  }, [progress, progressEnabled, isLoading, hasToolsInProgress])
   useEffect(() => {
     return () => progress(null)
   }, [progress])
