@@ -48,6 +48,10 @@ export { EMPTY_USAGE }
 // Strategy used for global prompt caching
 export type GlobalCacheStrategy = 'tool_based' | 'system_prompt' | 'none'
 
+// A reply text that offers to set up /schedule
+const SCHEDULE_OFFER_PATTERN =
+  /\b(want me to|should i|shall i|i can|would you like me to)\b[^.!?\n]{0,100}`?\/schedule\b/i
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof APIError) {
     const body = error.error as { error?: { message?: string } } | undefined
@@ -64,10 +68,6 @@ type KnownGateway =
   | 'kong'
   | 'braintrust'
   | 'databricks'
-
-// A reply text that offers to set up /schedule
-const SCHEDULE_OFFER_PATTERN =
-  /\b(want me to|should i|shall i|i can|would you like me to)\b[^.!?\n]{0,100}`?\/schedule\b/i
 
 // Gateway fingerprints for detecting AI gateways from response headers
 const GATEWAY_FINGERPRINTS: Partial<
