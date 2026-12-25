@@ -119,11 +119,8 @@ function extractBaseCommand(segment: string): string {
  * for exit-code interpretation (false negatives just fall back to default).
  */
 function heuristicallyExtractBaseCommand(command: string): string {
-  const last =
-    command
-      .split(/[;|]/)
-      .filter(s => s.trim())
-      .at(-1) || command
+  const segments = command.split(/[;|]/).filter(s => s.trim())
+  const last = segments.at(-1) || command
   return extractBaseCommand(last)
 }
 
