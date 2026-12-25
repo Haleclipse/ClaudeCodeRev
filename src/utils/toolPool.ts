@@ -3,6 +3,9 @@ import partition from 'lodash-es/partition.js'
 import uniqBy from 'lodash-es/uniqBy.js'
 import { COORDINATOR_MODE_ALLOWED_TOOLS } from '../constants/tools.js'
 import { isMcpTool } from '../services/mcp/mcpToolName.js'
+// Side-effect imports; no visible usage.
+import '../tools/BriefTool/prompt.js'
+import './envUtils.js'
 import type { Tool, ToolPermissionContext, Tools } from '../Tool.js'
 
 // MCP tool name suffixes for PR activity subscription. These are lightweight

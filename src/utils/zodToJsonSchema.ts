@@ -3,6 +3,8 @@
  */
 
 import { toJSONSchema, type ZodTypeAny } from 'zod/v4'
+// Side-effect import; no visible usage.
+import '../services/analytics/growthbook.js'
 
 export type JsonSchema7Type = Record<string, unknown>
 
