@@ -64,6 +64,7 @@ export function createBridgeLogger(options: {
   // QR code lines for the current URL
   let qrLines: string[] = []
   let qrVisible = false
+  let qrUrl = ''
 
   // Tool activity for the second status line
   let lastToolSummary: string | null = null
@@ -122,7 +123,6 @@ export function createBridgeLogger(options: {
   /** Clear any currently displayed status lines. */
   function clearStatusLines(): void {
     if (statusLineCount <= 0) return
-    logForDebugging(`[bridge:ui] clearStatusLines count=${statusLineCount}`)
     // Move cursor up to the start of the status block, then erase everything below
     write(`\x1b[${statusLineCount}A`) // cursor up N lines
     write('\x1b[J') // erase from cursor to end of screen
@@ -133,10 +133,13 @@ export function createBridgeLogger(options: {
   function printLog(line: string): void {
     clearStatusLines()
     write(line)
+    renderStatusLine()
   }
 
   /** Regenerate the QR code with the given URL. */
   function regenerateQr(url: string): void {
+    if (url === qrUrl) return
+    qrUrl = url
     generateQr(url)
       .then(lines => {
         qrLines = lines

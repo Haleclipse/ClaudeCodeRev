@@ -313,6 +313,9 @@ export async function runBridgeLoop(
   let generalErrorStart: number | null = null
   let lastPollErrorTime: number | null = null
   let statusUpdateTimer: ReturnType<typeof setInterval> | null = null
+  // Set once the idle status has been drawn so the ticker doesn't redraw it
+  // every tick; cleared when a session is active or after a reconnect.
+  let idleStatusDrawn = false
   // Set by BridgeFatalError and give-up paths so the shutdown block can
   // skip the resume message (resume is impossible after env expiry/auth
   // failure/sustained connection errors).
@@ -375,9 +378,13 @@ export async function runBridgeLoop(
     }
 
     if (activeSessions.size === 0) {
-      logger.updateIdleStatus()
+      if (!idleStatusDrawn) {
+        idleStatusDrawn = true
+        logger.updateIdleStatus()
+      }
       return
     }
+    idleStatusDrawn = false
 
     // Show the most recently started session that is still actively working.
     // Sessions whose current activity is 'result' or 'error' are between
@@ -599,6 +606,7 @@ export async function runBridgeLoop(
         logEvent('tengu_bridge_reconnected', {
           disconnected_ms: disconnectedMs,
         })
+        idleStatusDrawn = false
       }
 
       connBackoff = 0
