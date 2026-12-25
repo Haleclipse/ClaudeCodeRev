@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { chmod, lstat, mkdir, readdir, rm, utimes } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { connect } from 'net'
-import { basename, dirname, join } from 'path'
+import { basename, dirname, join, resolve } from 'path'
 // Side-effect import; no visible usage.
 import '../jobs/state.js'
 import { getClaudeConfigHomeDir } from '../utils/envUtils.js'
@@ -15,14 +15,14 @@ export function getDaemonConfigDir(): string {
   return join(getClaudeConfigHomeDir(), 'daemon')
 }
 
-/** First 8 hex of sha256(config home). */
+/** First 8 hex of sha256(resolved config home). */
 const getConfigHomeHash = memoize(
   (): string =>
     createHash('sha256')
-      .update(getClaudeConfigHomeDir())
+      .update(resolve(getClaudeConfigHomeDir()))
       .digest('hex')
       .slice(0, 8),
-  () => getClaudeConfigHomeDir(),
+  () => resolve(getClaudeConfigHomeDir()),
 )
 
 /**

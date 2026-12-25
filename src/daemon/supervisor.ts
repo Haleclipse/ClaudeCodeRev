@@ -268,8 +268,8 @@ export async function runSupervisor(
     (background.manager?.leaseCount() ?? 0) +
     (background.manager?.liveHandleCount() ?? 0)
   const updateIdleTimer = () => {
-    // Started by a service manager: stays up without clients
-    if (origin === 'service') return
+    // Only a daemon started on demand exits when it has no clients
+    if (origin !== 'transient') return
     if (
       idleExit ||
       upgradeDetected ||

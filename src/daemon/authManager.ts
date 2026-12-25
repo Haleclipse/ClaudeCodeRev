@@ -117,17 +117,26 @@ export function createAuthManager(
         .then(async auth => {
           auth.clearOAuthTokenCache()
           const tokens = await auth.getClaudeAIOAuthTokensAsync()
+          let recovered: string | undefined
           if (
             tokens?.accessToken &&
             tokens.accessToken !== rejectedToken &&
             tokens.expiresAt &&
             tokens.expiresAt > Date.now()
           ) {
+            recovered = 'auth: token found via keychain re-check'
+          } else if (
+            tokens?.refreshToken &&
+            (await auth.checkAndRefreshOAuthTokenIfNeeded())
+          ) {
+            recovered = 'auth: token refreshed via keychain re-check retry'
+          }
+          if (recovered) {
             await readTokens()
             if (snapshot && recheckTimer) {
               clearInterval(recheckTimer)
               recheckTimer = null
-              log('auth: token found via keychain re-check')
+              log(recovered)
             }
           }
         })

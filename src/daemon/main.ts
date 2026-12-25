@@ -24,6 +24,7 @@ import {
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { safeParseJSON } from '../utils/json.js'
 import { logError } from '../utils/log.js'
+import { lockCurrentVersion } from '../utils/nativeInstaller/index.js'
 import { getPlatform } from '../utils/platform.js'
 import { getRelaunchCommand } from '../utils/relaunchCommand.js'
 import { sleep } from '../utils/sleep.js'
@@ -322,6 +323,8 @@ export async function daemonMain(args: string[]): Promise<void> {
         return process.exit(0)
       }
       process.title = 'claude daemon'
+      // Keeps cleanup from deleting the version binary the daemon runs
+      void lockCurrentVersion()
       const controller = new AbortController()
       let stopping = false
       const stop = () => {

@@ -8,6 +8,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { errorMessage, getErrnoCode } from '../utils/errors.js'
 import { safeParseJSON } from '../utils/json.js'
 import { lazySchema } from '../utils/lazySchema.js'
+import { getPlatform } from '../utils/platform.js'
 import { WORKER_KINDS, type WorkerKind } from './workerRegistry.js'
 
 /** `daemon.json`: per worker kind, the entries to run. */
@@ -101,6 +102,8 @@ export function watchDaemonConfig(
     persistent: true,
     ignoreInitial: true,
     depth: 0,
+    usePolling: getPlatform() === 'macos',
+    interval: 100,
     ignored: (path: string) => {
       const normalized = normalize(path)
       return normalized !== normalizedDir && basename(normalized) !== configName

@@ -86,6 +86,9 @@ export async function takeOverDaemonLock(lock: DaemonLock): Promise<boolean> {
         await rename(tempPath, getDaemonLockPath())
       } catch (retryError) {
         await unlink(tempPath).catch(() => {})
+        const retryCode = getErrnoCode(retryError)
+        // The lock was taken again in between
+        if (retryCode === 'EEXIST' || retryCode === 'EPERM') return false
         throw retryError
       }
     } else {
@@ -118,10 +121,7 @@ export async function isClaudeDaemonProcess(pid: number): Promise<boolean> {
     return true
   }
   const args = cmdline.split('\x00')
-  return (
-    !!args[0]?.includes('claude') &&
-    (args[0] === 'claude daemon' || args[1] === 'daemon')
-  )
+  return args[0] === 'claude daemon' || args.slice(1, 4).includes('daemon')
 }
 
 /** The daemon lock, if the process it names is still alive and is the daemon. */
