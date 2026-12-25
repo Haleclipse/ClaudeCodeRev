@@ -444,12 +444,23 @@ export async function processSlashCommand(
   const isUnmatchedTemplate = false
 
   const isBuiltIn = builtInCommandNames().has(commandName)
+  const command = findCommand(commandName, context.options.commands)
+  // Bundled skills and official marketplace plugin commands report their own
+  // names, like built-ins
+  const isBundledSkill =
+    command?.type === 'prompt' && command.source === 'bundled'
+  const isOfficialPluginCommand =
+    command?.type === 'prompt' &&
+    command.source === 'plugin' &&
+    !!command.pluginInfo?.repository &&
+    isOfficialMarketplaceName(
+      parsePluginIdentifier(command.pluginInfo.repository).marketplace,
+    )
   const sanitizedCommandName = isMcp
     ? 'mcp'
-    : isBuiltIn
+    : isBuiltIn || isBundledSkill || isOfficialPluginCommand
       ? commandName
       : 'custom'
-  const command = findCommand(commandName, context.options.commands)
 
   // Check if it's a real command before processing
   if (!command) {
