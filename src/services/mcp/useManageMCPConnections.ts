@@ -186,11 +186,10 @@ export function useManageMCPConnections(
   // handled by its onclose reconnection.
   const initialConnectRetriesRef = useRef<Map<string, number>>(new Map())
 
-  // Dedup the --channels blocked warning per skip kind so that a user who
-  // sees "run /login" (auth skip), logs in, then hits the policy gate
-  // gets a second toast.
+  // Dedup the --channels blocked warning per skip kind, so a user who hits a
+  // second kind of skip later gets a second toast.
   const channelWarnedKindsRef = useRef<
-    Set<'disabled' | 'auth' | 'policy' | 'marketplace' | 'allowlist'>
+    Set<'disabled' | 'provider' | 'policy' | 'marketplace' | 'allowlist'>
   >(new Set())
   // Servers whose channel notification handlers are currently registered.
   const channelRegisteredServersRef = useRef<Set<string>>(new Set())
@@ -613,19 +612,18 @@ export function useManageMCPConnections(
                 registered = true
                 break
               case 'skip': {
-                // auth / disabled / capability skips tear the handler down;
+                // provider / disabled / capability skips tear the handler down;
                 // other kinds keep a handler that was registered earlier.
                 const unregister =
-                  gate.kind === 'auth' ||
+                  gate.kind === 'provider' ||
                   gate.kind === 'disabled' ||
                   gate.kind === 'capability'
                 const wasRegistered = channelRegisteredServersRef.current.has(
                   client.name,
                 )
                 if (unregister) {
-                  // Idempotent teardown so a register→skip re-gate (e.g.
-                  // effect re-runs after /logout) actually removes the live
-                  // handler. Without this, mid-session demotion is one-way:
+                  // Idempotent teardown so a register→skip re-gate (an
+                  // effect re-run) actually removes the live handler. Without this, mid-session demotion is one-way:
                   // the gate says skip but the earlier handler keeps enqueuing.
                   // Map.delete — safe when never registered.
                   channelRegisteredServersRef.current.delete(client.name)
@@ -663,14 +661,14 @@ export function useManageMCPConnections(
                     entry !== undefined)
                 ) {
                   channelWarnedKindsRef.current.add(gate.kind)
-                  // disabled/auth/policy get custom toast copy (shorter, actionable);
+                  // disabled/provider/policy get custom toast copy (shorter, actionable);
                   // marketplace/allowlist reuse the gate's reason verbatim
                   // since it already names the mismatch.
                   const text =
                     gate.kind === 'disabled'
                       ? 'Channels are not currently available'
-                      : gate.kind === 'auth'
-                        ? 'Channels require claude.ai authentication · run /login'
+                      : gate.kind === 'provider'
+                        ? 'Channels are not available on Bedrock, Vertex, or Foundry'
                         : gate.kind === 'policy'
                           ? 'Channels are not enabled for your org · have an administrator set channelsEnabled: true in managed settings'
                           : gate.reason

@@ -972,8 +972,9 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         })
         .optional()
         .describe('Voice mode settings (hold-to-talk / tap-to-toggle dictation)'),
-      // Teams/Enterprise opt-IN for channel notifications. Default OFF.
-      // MCP servers that declare the claude/channel capability can push
+      // Managed-org opt-IN for channel notifications. claude.ai
+      // Teams/Enterprise default OFF; Console default ON unless managed
+      // settings exist. MCP servers that declare the claude/channel capability can push
       // inbound messages into the conversation; for managed orgs this only
       // works when explicitly enabled. Which servers can connect at all is
       // still governed by allowedMcpServers/deniedMcpServers. Not
@@ -984,8 +985,9 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .boolean()
         .optional()
         .describe(
-          'Teams/Enterprise opt-in for channel notifications (MCP servers with the ' +
-            'claude/channel capability pushing inbound messages). Default off. ' +
+          'Managed-org opt-in for channel notifications (MCP servers with the ' +
+            'claude/channel capability pushing inbound messages). ' +
+            'claude.ai Teams/Enterprise: default off. Console: default on unless managed settings exist. ' +
             'Set true to allow; users then select servers via --channels.',
         ),
       // Org-level channel plugin allowlist. When set, REPLACES the
@@ -1001,7 +1003,7 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         )
         .optional()
         .describe(
-          'Teams/Enterprise allowlist of channel plugins. When set, ' +
+          'Managed-org allowlist of channel plugins. When set, ' +
             'replaces the default Anthropic allowlist — admins decide which ' +
             'plugins may push inbound messages. Undefined falls back to the default. ' +
             'Requires channelsEnabled: true.',
