@@ -1,3 +1,5 @@
+import { writeExitCause } from '../daemon/workerExitCause.js'
+
 // Prevents memory leak when pipe is broken (e.g., `claude -p | head -1`)
 export function registerProcessOutputErrorHandlers(
   onStdoutError: (code: string) => void,
@@ -36,6 +38,7 @@ export function writeToStderr(data: string): void {
 export function exitWithError(message: string): never {
   // biome-ignore lint/suspicious/noConsole:: intentional console output
   console.error(message)
+  writeExitCause('exit_with_error')
   // eslint-disable-next-line custom-rules/no-process-exit
   process.exit(1)
 }
