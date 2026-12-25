@@ -653,6 +653,10 @@ export async function initializeTelemetry() {
       // Register the tracer provider globally
       trace.setGlobalTracerProvider(tracerProvider)
       setTracerProvider(tracerProvider)
+      // Spans are batched: flush what is left before the process exits
+      process.on('beforeExit', async () => {
+        await tracerProvider.forceFlush()
+      })
     }
   }
 
