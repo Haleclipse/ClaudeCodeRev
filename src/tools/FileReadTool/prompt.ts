@@ -1,21 +1,9 @@
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 import { isPDFSupported } from '../../utils/pdfUtils.js'
 
-/**
- * No-reread prompting (GrowthBook tengu_noreread_q7m_velvet): discourage
- * reading a file back after editing it, and word the unchanged-file stub as a
- * wasted call.
- */
-export function isNoRereadEnabled(): boolean {
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_noreread_q7m_velvet', false)
-}
-
 /** Stub returned when a file is Read again without having changed. */
 export function getFileUnchangedStub(): string {
-  return isNoRereadEnabled()
-    ? FILE_UNCHANGED_STUB_NOREREAD
-    : FILE_UNCHANGED_STUB
+  return FILE_UNCHANGED_STUB_NOREREAD
 }
 
 /** Matches either wording of the unchanged-file stub. */
@@ -32,7 +20,7 @@ export const FILE_READ_TOOL_NAME = 'Read'
 const NO_REREAD_INSTRUCTION =
   '\n- Do NOT re-read a file you just edited to verify — Edit/Write would have errored if the change failed, and the harness tracks file state for you.'
 
-/** Appended to Edit / Write results when the no-reread gate is on. */
+/** Appended to Edit / Write results the user did not modify. */
 export const FILE_STATE_CURRENT_SUFFIX =
   ' (file state is current in your context — no need to Read it back)'
 
@@ -73,9 +61,7 @@ export function renderPromptTemplate(
 ${offsetInstruction}
 ${lineFormat}
 - Reads images (PNG, JPG, …) and presents them visually.${isPDFSupported() ? ' Reads PDFs via the `pages` parameter (e.g. "1-5", max 20 pages/request; required for PDFs over 10 pages).' : ''} Reads Jupyter notebooks (.ipynb) as cells with outputs.
-- Reading a directory, a missing file, or an empty file returns an error or system reminder rather than content.${
-      isNoRereadEnabled() ? NO_REREAD_INSTRUCTION : ''
-    }`
+- Reading a directory, a missing file, or an empty file returns an error or system reminder rather than content.${NO_REREAD_INSTRUCTION}`
   }
   return `Reads a file from the local filesystem. You can access any file directly by using this tool.
 Assume this tool is able to read all files on the machine. If the User provides a path to a file assume that path is valid. It is okay to read a file that does not exist; an error will be returned.
@@ -93,7 +79,5 @@ ${lineFormat}
 - This tool can read Jupyter notebooks (.ipynb files) and returns all cells with their outputs, combining code, text, and visualizations.
 - This tool can only read files, not directories. To list files in a directory, use the registered shell tool.
 - You will regularly be asked to read screenshots. If the user provides a path to a screenshot, ALWAYS use this tool to view the file at the path. This tool will work with all temporary file paths.
-- If you read a file that exists but has empty contents you will receive a system reminder warning in place of file contents.${
-    isNoRereadEnabled() ? NO_REREAD_INSTRUCTION : ''
-  }`
+- If you read a file that exists but has empty contents you will receive a system reminder warning in place of file contents.${NO_REREAD_INSTRUCTION}`
 }
