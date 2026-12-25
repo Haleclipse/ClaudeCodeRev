@@ -9,9 +9,9 @@ export function getClaudeCodeUserAgent(): string {
   return `claude-code/${MACRO.VERSION}`
 }
 
-/** getClaudeCodeUserAgent() followed by `/<suffix>`. */
-export function getClaudeCodeUserAgentWithSuffix(suffix: string): string {
-  return `${getClaudeCodeUserAgent()}/${suffix}`
+/** AI_AGENT value: `claude-code_<version, dots as dashes>_<suffix>` */
+export function getAiAgentName(suffix: string): string {
+  return `claude-code_${MACRO.VERSION.replace(/\./g, '-')}_${suffix}`
 }
 
 /**
@@ -19,10 +19,12 @@ export function getClaudeCodeUserAgentWithSuffix(suffix: string): string {
  * someone else is kept.
  */
 export function setAiAgentEnv(): void {
+  // Values of our own, in this or the older slash format, are replaced
   if (
     !process.env.AI_AGENT ||
+    process.env.AI_AGENT.startsWith('claude-code_') ||
     process.env.AI_AGENT.startsWith('claude-code/')
   ) {
-    process.env.AI_AGENT = getClaudeCodeUserAgentWithSuffix('harness')
+    process.env.AI_AGENT = getAiAgentName('harness')
   }
 }

@@ -55,7 +55,7 @@ import {
 } from './subprocessEnv.js'
 import { getTraceparent } from './telemetry/sessionTracing.js'
 import type { TmuxSocket } from './tmuxSocket.js'
-import { getClaudeCodeUserAgentWithSuffix } from './userAgent.js'
+import { getAiAgentName } from './userAgent.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
 const DEFAULT_TIMEOUT = 30 * 60 * 1000 // 30 minutes
@@ -423,7 +423,7 @@ export async function exec(
         SHELL: shellType === 'bash' ? binShell : undefined,
         GIT_EDITOR: 'true',
         CLAUDECODE: '1',
-        AI_AGENT: getClaudeCodeUserAgentWithSuffix('agent'),
+        AI_AGENT: getAiAgentName('agent'),
         ...envOverrides,
         ...(traceparent && { TRACEPARENT: traceparent }),
         ...(process.env.USER_TYPE === 'ant' && {
