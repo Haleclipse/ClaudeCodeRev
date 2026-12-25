@@ -19,6 +19,7 @@ import { createAbortController } from '../../utils/abortController.js'
 import { errorMessage } from '../../utils/errors.js'
 import { sleep } from '../../utils/sleep.js'
 import { jsonParse } from '../../utils/slowOperations.js'
+import { plural } from '../../utils/stringUtils.js'
 import { NOOP_TASK_REGISTRY } from '../../utils/task/noopTaskRegistry.js'
 import { isTransientNetworkError } from '../../utils/teleport/api.js'
 import { pollRemoteSessionEvents } from '../../utils/teleport.js'
@@ -221,9 +222,7 @@ function formatFindings(output: string): string {
   const findings = parsed as ReviewFinding[]
   const count = findings.length
   const lines = [
-    chalk.bold(
-      `Review complete — ${count} finding${count === 1 ? '' : 's'}`,
-    ),
+    chalk.bold(`Review complete — ${count} ${plural(count, 'finding')}`),
     '',
   ]
   for (const finding of findings) {

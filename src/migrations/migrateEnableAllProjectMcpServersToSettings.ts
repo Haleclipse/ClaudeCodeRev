@@ -1,4 +1,5 @@
 import { logEvent } from 'src/services/analytics/index.js'
+import { uniq } from '../utils/array.js'
 import {
   getCurrentProjectConfig,
   saveCurrentProjectConfig,
@@ -61,12 +62,10 @@ export function migrateEnableAllProjectMcpServersToSettings(): void {
       const existingEnabledServers =
         existingSettings.enabledMcpjsonServers || []
       // Merge the servers (avoiding duplicates)
-      updates.enabledMcpjsonServers = [
-        ...new Set([
-          ...existingEnabledServers,
-          ...projectConfig.enabledMcpjsonServers,
-        ]),
-      ]
+      updates.enabledMcpjsonServers = uniq([
+        ...existingEnabledServers,
+        ...projectConfig.enabledMcpjsonServers,
+      ])
       fieldsToRemove.push('enabledMcpjsonServers')
     }
 
@@ -75,12 +74,10 @@ export function migrateEnableAllProjectMcpServersToSettings(): void {
       const existingDisabledServers =
         existingSettings.disabledMcpjsonServers || []
       // Merge the servers (avoiding duplicates)
-      updates.disabledMcpjsonServers = [
-        ...new Set([
-          ...existingDisabledServers,
-          ...projectConfig.disabledMcpjsonServers,
-        ]),
-      ]
+      updates.disabledMcpjsonServers = uniq([
+        ...existingDisabledServers,
+        ...projectConfig.disabledMcpjsonServers,
+      ])
       fieldsToRemove.push('disabledMcpjsonServers')
     }
 

@@ -4,6 +4,7 @@ import type { ToolUseContext } from '../../Tool.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type { Message } from '../../types/message.js'
 import { renderMessagesToPlainText } from '../../utils/exportRenderer.js'
+import { firstLineOf } from '../../utils/stringUtils.js'
 import { writeExportFile } from './exportFile.js'
 
 function formatTimestamp(date: Date): string {
@@ -36,7 +37,7 @@ export function extractFirstPrompt(messages: Message[]): string {
   }
 
   // Take first line only and limit length
-  result = result.split('\n')[0] || ''
+  result = firstLineOf(result)
   if (result.length > 50) {
     result = result.substring(0, 49) + '…'
   }
