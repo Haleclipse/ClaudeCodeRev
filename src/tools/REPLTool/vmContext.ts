@@ -290,6 +290,19 @@ function installShorthands(
   sealers: ReplSealers,
   helperState: ReplHelperState,
 ): void {
+  // Interpolating an unawaited shorthand result would write "[object Promise]":
+  // make the coercion throw instead
+  vm.runInContext(
+    `Promise.prototype.toString = function () {
+      throw new TypeError(
+        "REPL: unawaited Promise coerced to string. Shorthand results used " +
+        "inline need 'await' — e.g. const c = await cat(f); put(f, c + s). " +
+        "Auto-await applies only to o.* keys at return time.",
+      )
+    }`,
+    globals,
+  )
+
   function resolvePath(path: unknown): string {
     const text = String(path)
     return isAbsolute(text) ? text : resolve(helperState.cwd, text)
