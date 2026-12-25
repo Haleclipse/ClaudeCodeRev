@@ -134,10 +134,12 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     source: 'side_query',
   })
   const betas = [...getModelBetas(model)]
-  // Add structured-outputs beta if using output_format and provider supports it
+  // output_format is only sent to models and providers that support structured
+  // outputs, along with the beta
+  const useStructuredOutput =
+    Boolean(output_format) && modelSupportsStructuredOutputs(model)
   if (
-    output_format &&
-    modelSupportsStructuredOutputs(model) &&
+    useStructuredOutput &&
     !betas.includes(STRUCTURED_OUTPUTS_BETA_HEADER)
   ) {
     betas.push(STRUCTURED_OUTPUTS_BETA_HEADER)
@@ -212,7 +214,9 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
       messages: requestMessages,
       ...(tools && { tools }),
       ...(tool_choice && { tool_choice }),
-      ...(output_format && { output_config: { format: output_format } }),
+      ...(useStructuredOutput && {
+        output_config: { format: output_format },
+      }),
       ...(temperature !== undefined &&
         modelSupportsTemperature(normalizedModel) && { temperature }),
       ...(stop_sequences && { stop_sequences }),
