@@ -250,7 +250,10 @@ import {
 } from './utils/claudeInChrome/setup.js'
 import { clearMemoryFileCaches } from './utils/claudemd.js'
 import { getContextWindowForModel } from './utils/context.js'
-import { loadConversationForResume } from './utils/conversationRecovery.js'
+import {
+  findLiveNonInteractiveSession,
+  loadConversationForResume,
+} from './utils/conversationRecovery.js'
 import { buildDeepLinkBanner } from './utils/deepLink/banner.js'
 import {
   sanitizeDeepLinkQuery,
@@ -3057,7 +3060,7 @@ async function run(): Promise<CommanderCommand> {
         Object.keys(getGlobalConfig().cachedGrowthBookFeatures ?? {}).length ===
           0
       ) {
-        await withTimeout(initializeGrowthBook(), 300, 'gb-before-tools').catch(
+        await withTimeout(initializeGrowthBook(), 1500, 'gb-before-tools').catch(
           () => {},
         )
       }
@@ -5110,6 +5113,15 @@ async function run(): Promise<CommanderCommand> {
         if (maybeSessionId) {
           // Resume specific session by ID
           const sessionId = maybeSessionId
+          if (!options.forkSession) {
+            const liveSession = await findLiveNonInteractiveSession(sessionId)
+            if (liveSession) {
+              return await exitWithError(
+                root,
+                `Session ${sessionId} is currently running as a background agent (${liveSession.kind}). Use \`claude agents\` to find and attach to it, or add --fork-session to branch off a copy.`,
+              )
+            }
+          }
           // failure_reason for tengu_session_resumed if an exception escapes
           let resumeFailurePhase: 'load_error' | 'processing_error' =
             'load_error'
