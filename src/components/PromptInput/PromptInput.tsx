@@ -174,7 +174,6 @@ import {
   isOpus1mMergeEnabled,
   modelDisplayString,
 } from '../../utils/model/model.js'
-import { setAutoModeActive } from '../../utils/permissions/autoModeState.js'
 import {
   cyclePermissionMode,
   getNextPermissionMode,
@@ -692,6 +691,16 @@ function PromptInput({
     }
   }, [])
 
+  // While the auto mode opt-in is pending, show and cycle 'auto' without
+  // changing the permission context itself
+  const displayToolPermissionContext = useMemo(
+    (): ToolPermissionContext =>
+      previousModeBeforeAuto !== null && !viewedTeammate
+        ? { ...effectiveToolPermissionContext, mode: 'auto' }
+        : effectiveToolPermissionContext,
+    [effectiveToolPermissionContext, previousModeBeforeAuto, viewedTeammate],
+  )
+
   // Check if cursor is on the first line of input
   const isCursorOnFirstLine = useMemo(() => {
     const firstNewlineIndex = input.indexOf('\n')
@@ -899,8 +908,7 @@ function PromptInput({
       hasSlackMcpServer(store.getState().mcp.clients)
         ? findSlackChannelPositions(displayedValue)
         : [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- store is a stable ref
-    [displayedValue, knownChannelsVersion],
+    [displayedValue, store.getState],
   )
 
   // Find @name mentions and highlight with team member's color
@@ -973,7 +981,7 @@ function PromptInput({
       const mid = (inside.start + inside.end) / 2
       setCursorOffset(cursorOffset < mid ? inside.start : inside.end)
     }
-  }, [cursorOffset, imageRefPositions, setCursorOffset])
+  }, [cursorOffset, imageRefPositions])
 
   const combinedHighlights = useMemo((): TextHighlight[] => {
     const highlights: TextHighlight[] = []
@@ -1104,7 +1112,6 @@ function PromptInput({
     slashCommandTriggers,
     tokenBudgetTriggers,
     slackChannelTriggers,
-    displayedValue,
     voiceInterimRange,
     thinkTriggers,
     ultraplanTriggers,
@@ -1422,6 +1429,18 @@ function PromptInput({
         return
       }
 
+      // A submit before the auto mode opt-in debounce fires opens the dialog
+      // right away instead of submitting
+      if (autoModeOptInTimeoutRef.current !== null) {
+        clearTimeout(autoModeOptInTimeoutRef.current)
+        autoModeOptInTimeoutRef.current = null
+        setShowAutoModeOptIn(true)
+        logForDebugging(
+          '[auto-mode] onSubmit: consent debounce pending — showing opt-in dialog instead of submitting',
+        )
+        return
+      }
+
       // Check for images early - we need this for suggestion logic below
       const hasImages = Object.values(pastedContents).some(
         c => c.type === 'image',
@@ -1574,6 +1593,8 @@ function PromptInput({
       markAccepted,
       pastedContents,
       removeNotification,
+      addNotification,
+      trackAndSetInput,
     ],
   )
   onSubmitRef.current = onSubmit
@@ -2028,14 +2049,7 @@ function PromptInput({
       input.slice(0, cursorOffset) + '\n' + input.slice(cursorOffset)
     trackAndSetInput(newInput)
     setCursorOffset(cursorOffset + 1)
-  }, [
-    input,
-    cursorOffset,
-    trackAndSetInput,
-    setCursorOffset,
-    pushToBuffer,
-    pastedContents,
-  ])
+  }, [input, cursorOffset, trackAndSetInput, pushToBuffer, pastedContents])
 
   // Handler for chat:externalEditor - edit in $EDITOR
   const handleExternalEditor = useCallback(async () => {
@@ -2277,12 +2291,17 @@ function PromptInput({
       return
     }
 
-    // Compute the next mode without triggering side effects first
+    // Compute the next mode without triggering side effects first. A pending
+    // auto mode opt-in counts as 'auto'.
+    const currentContext: ToolPermissionContext =
+      previousModeBeforeAuto !== null
+        ? { ...toolPermissionContext, mode: 'auto' }
+        : toolPermissionContext
     logForDebugging(
-      `[auto-mode] handleCycleMode: currentMode=${toolPermissionContext.mode} isAutoModeAvailable=${toolPermissionContext.isAutoModeAvailable} showAutoModeOptIn=${showAutoModeOptIn} timeoutPending=${!!autoModeOptInTimeoutRef.current}`,
+      `[auto-mode] handleCycleMode: currentMode=${currentContext.mode} appStateMode=${toolPermissionContext.mode} isAutoModeAvailable=${toolPermissionContext.isAutoModeAvailable} showAutoModeOptIn=${showAutoModeOptIn} timeoutPending=${!!autoModeOptInTimeoutRef.current}`,
     )
-    const nextMode = getNextPermissionMode(toolPermissionContext, teamContext)
-    if (nextMode === toolPermissionContext.mode) {
+    const nextMode = getNextPermissionMode(currentContext, teamContext)
+    if (nextMode === currentContext.mode) {
       // Nothing else to cycle to
       if (getIsRemoteMode()) {
         addNotification({
@@ -2303,31 +2322,19 @@ function PromptInput({
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       isEnteringAutoModeFirstTime =
         nextMode === 'auto' &&
-        toolPermissionContext.mode !== 'auto' &&
+        currentContext.mode !== 'auto' &&
         !hasAutoModeOptIn() &&
         !viewingAgentTaskId // Only show for primary agent, not subagents
     }
 
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       if (isEnteringAutoModeFirstTime) {
-        // Store previous mode so we can revert if user declines
+        // Only record that consent is pending (with the mode to accept from):
+        // the permission context stays as it is, and the UI shows 'auto'
+        // through displayToolPermissionContext
         setPreviousModeBeforeAuto(toolPermissionContext.mode)
 
-        // Only update the UI mode label — do NOT call transitionPermissionMode
-        // or cyclePermissionMode yet; we haven't confirmed with the user.
-        setAppState(prev => ({
-          ...prev,
-          toolPermissionContext: {
-            ...prev.toolPermissionContext,
-            mode: 'auto',
-          },
-        }))
-        setToolPermissionContext({
-          ...toolPermissionContext,
-          mode: 'auto',
-        })
-
-        // Show opt-in dialog after 400ms debounce
+        // Show opt-in dialog after 800ms debounce
         if (autoModeOptInTimeoutRef.current) {
           clearTimeout(autoModeOptInTimeoutRef.current)
         }
@@ -2336,7 +2343,7 @@ function PromptInput({
             setShowAutoModeOptIn(true)
             autoModeOptInTimeoutRef.current = null
           },
-          400,
+          800,
           setShowAutoModeOptIn,
           autoModeOptInTimeoutRef,
         )
@@ -2349,10 +2356,10 @@ function PromptInput({
     }
 
     // Dismiss auto mode opt-in dialog if showing or pending (user is cycling away).
-    // Do NOT revert to previousModeBeforeAuto here — shift+tab means "advance the
-    // carousel", not "decline". Reverting causes a ping-pong loop: auto reverts to
-    // the prior mode, whose next mode is auto again, forever.
-    // The dialog's own decline button (handleAutoModeOptInDecline) handles revert.
+    // The cycle continues from the displayed 'auto' — shift+tab means "advance
+    // the carousel", not "decline". Cycling on from the prior mode would lead
+    // back to auto again, forever.
+    // The dialog's own decline button (handleAutoModeOptInDecline) handles that.
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       if (showAutoModeOptIn || autoModeOptInTimeoutRef.current) {
         if (showAutoModeOptIn) {
@@ -2364,7 +2371,7 @@ function PromptInput({
           autoModeOptInTimeoutRef.current = null
         }
         setPreviousModeBeforeAuto(null)
-        // Fall through — mode is 'auto', cyclePermissionMode below goes to 'default'.
+        // Fall through — cyclePermissionMode below advances from 'auto'.
       }
     }
 
@@ -2395,7 +2402,7 @@ function PromptInput({
     // call cyclePermissionMode to apply side effects (e.g. strip
     // dangerous permissions, activate classifier)
     const { context: preparedContext } = cyclePermissionMode(
-      toolPermissionContext,
+      currentContext,
       teamContext,
       'shift_tab',
     )
@@ -2437,6 +2444,7 @@ function PromptInput({
     }
   }, [
     toolPermissionContext,
+    previousModeBeforeAuto,
     teamContext,
     viewingAgentTaskId,
     viewedTeammate,
@@ -2495,51 +2503,53 @@ function PromptInput({
     }
   }, [
     helpOpen,
-    setHelpOpen,
     previousModeBeforeAuto,
     toolPermissionContext,
     setAppState,
     setToolPermissionContext,
   ])
 
-  // Handler for auto mode opt-in dialog decline
-  const handleAutoModeOptInDecline = useCallback(() => {
-    if (feature('TRANSCRIPT_CLASSIFIER')) {
-      logForDebugging(
-        `[auto-mode] handleAutoModeOptInDecline: reverting to ${previousModeBeforeAuto}, setting isAutoModeAvailable=false`,
-      )
-      setShowAutoModeOptIn(false)
-      if (autoModeOptInTimeoutRef.current) {
-        clearTimeout(autoModeOptInTimeoutRef.current)
-        autoModeOptInTimeoutRef.current = null
-      }
+  // Handler for auto mode opt-in dialog decline. The permission context was
+  // never switched, so there is no mode to restore.
+  const handleAutoModeOptInDecline = useCallback(
+    (reason: 'go-back' | 'dont-ask') => {
+      if (feature('TRANSCRIPT_CLASSIFIER')) {
+        logForDebugging(
+          `[auto-mode] handleAutoModeOptInDecline(${reason}): clearing pending consent (was ${previousModeBeforeAuto})`,
+        )
+        setShowAutoModeOptIn(false)
+        if (autoModeOptInTimeoutRef.current) {
+          clearTimeout(autoModeOptInTimeoutRef.current)
+          autoModeOptInTimeoutRef.current = null
+        }
 
-      // Revert to previous mode and remove auto from the carousel
-      // for the rest of this session
-      if (previousModeBeforeAuto) {
-        setAutoModeActive(false)
-        setAppState(prev => ({
-          ...prev,
-          toolPermissionContext: {
-            ...prev.toolPermissionContext,
-            mode: previousModeBeforeAuto,
-            isAutoModeAvailable: false,
-          },
-        }))
-        setToolPermissionContext({
-          ...toolPermissionContext,
-          mode: previousModeBeforeAuto,
-          isAutoModeAvailable: false,
-        })
-        setPreviousModeBeforeAuto(null)
+        if (previousModeBeforeAuto) {
+          setPreviousModeBeforeAuto(null)
+          // "Don't ask again" also removes auto from the carousel for the rest
+          // of this session
+          if (reason === 'dont-ask') {
+            setAppState(prev => ({
+              ...prev,
+              toolPermissionContext: {
+                ...prev.toolPermissionContext,
+                isAutoModeAvailable: false,
+              },
+            }))
+            setToolPermissionContext({
+              ...toolPermissionContext,
+              isAutoModeAvailable: false,
+            })
+          }
+        }
       }
-    }
-  }, [
-    previousModeBeforeAuto,
-    toolPermissionContext,
-    setAppState,
-    setToolPermissionContext,
-  ])
+    },
+    [
+      previousModeBeforeAuto,
+      toolPermissionContext,
+      setAppState,
+      setToolPermissionContext,
+    ],
+  )
 
   // Handler for chat:imagePaste - paste image from clipboard
   const handleImagePaste = useCallback(() => {
@@ -3095,6 +3105,7 @@ function PromptInput({
     mainLoopModelForSession,
     handleModelSelect,
     handleModelCancel,
+    isFastMode,
   ])
 
   const handleFastModeSelect = useCallback(
@@ -3499,7 +3510,7 @@ function PromptInput({
         selectedSuggestion={selectedSuggestion}
         suggestionsEmptyMessage={suggestionsEmptyMessage}
         maxColumnWidth={maxColumnWidth}
-        toolPermissionContext={effectiveToolPermissionContext}
+        toolPermissionContext={displayToolPermissionContext}
         helpOpen={helpOpen}
         suppressHint={input.length > 0}
         isLoading={isLoading}

@@ -12,7 +12,9 @@ export const AUTO_MODE_DESCRIPTION =
 
 type Props = {
   onAccept(): void
-  onDecline(): void
+  // 'go-back' (also Esc / cancel) leaves auto mode available; 'dont-ask'
+  // is the "No, don't ask again" choice.
+  onDecline(reason: 'go-back' | 'dont-ask'): void
   // Startup gate: decline exits the process, so relabel accordingly.
   declineExits?: boolean
 }
@@ -59,7 +61,7 @@ export function AutoModeOptInDialog({
       }
       case 'decline': {
         logEvent('tengu_auto_mode_opt_in_dialog_decline', {})
-        onDecline()
+        onDecline('go-back')
         break
       }
       case 'decline-dont-ask': {
@@ -70,14 +72,16 @@ export function AutoModeOptInDialog({
             autoModeOptInDismissed: true,
           }))
         }
-        onDecline()
+        onDecline('dont-ask')
         break
       }
     }
   }
 
+  const handleCancel = () => onDecline('go-back')
+
   return (
-    <Dialog title="Enable auto mode?" color="warning" onCancel={onDecline}>
+    <Dialog title="Enable auto mode?" color="warning" onCancel={handleCancel}>
       <Box flexDirection="column" gap={1}>
         <Text>{AUTO_MODE_DESCRIPTION}</Text>
 
@@ -117,7 +121,7 @@ export function AutoModeOptInDialog({
               | 'decline-dont-ask',
           )
         }
-        onCancel={onDecline}
+        onCancel={handleCancel}
       />
     </Dialog>
   )
