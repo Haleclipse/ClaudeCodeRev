@@ -18,7 +18,7 @@ export type DaemonStatusFile = {
   workers: Record<string, { pid: number; startedAt: number }>
 }
 
-function getDaemonStatusPath(): string {
+export function getDaemonStatusPath(): string {
   return join(getClaudeConfigHomeDir(), 'daemon.status.json')
 }
 

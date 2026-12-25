@@ -1,13 +1,21 @@
-import { open, stat } from 'fs/promises'
 import { CLAUDE_CODE_GUIDE_AGENT_TYPE } from 'src/tools/AgentTool/built-in/claudeCodeGuideAgent.js'
 import { getSettingsFilePathForSource } from 'src/utils/settings/settings.js'
+// Keep this order: import order is module init order
+import { getDaemonRosterPath } from '../../daemon/paths.js'
+import { getDaemonLockPath } from '../../daemon/daemonLock.js'
+import { getDaemonLogPath } from '../../daemon/files.js'
+import { getDaemonStatusPath } from '../../daemon/statusFile.js'
+import { getJobsDir } from '../../jobs/state.js'
 import { enableDebugLogging, getDebugLogPath } from '../../utils/debug.js'
 import { errorMessage, isENOENT } from '../../utils/errors.js'
 import { formatFileSize } from '../../utils/format.js'
+import { tailFile } from '../../utils/fsOperations.js'
 import { registerBundledSkill } from '../bundledSkills.js'
 
 const DEFAULT_DEBUG_LINES_READ = 20
 const TAIL_READ_BYTES = 64 * 1024
+// The last bytes of the daemon's lock and status files that /debug reads
+const STATE_TAIL_BYTES = 8192
 
 export function registerDebugSkill(): void {
   registerBundledSkill({
@@ -28,33 +36,10 @@ export function registerDebugSkill(): void {
       const wasAlreadyLogging = enableDebugLogging()
       const debugLogPath = getDebugLogPath()
 
-      let logInfo: string
-      try {
-        // Tail the log without reading the whole thing - debug logs grow
-        // unbounded in long sessions and reading them in full spikes RSS.
-        const stats = await stat(debugLogPath)
-        const readSize = Math.min(stats.size, TAIL_READ_BYTES)
-        const startOffset = stats.size - readSize
-        const fd = await open(debugLogPath, 'r')
-        try {
-          const { buffer, bytesRead } = await fd.read({
-            buffer: Buffer.alloc(readSize),
-            position: startOffset,
-          })
-          const tail = buffer
-            .toString('utf-8', 0, bytesRead)
-            .split('\n')
-            .slice(-DEFAULT_DEBUG_LINES_READ)
-            .join('\n')
-          logInfo = `Log size: ${formatFileSize(stats.size)}\n\n### Last ${DEFAULT_DEBUG_LINES_READ} lines\n\n\`\`\`\n${tail}\n\`\`\``
-        } finally {
-          await fd.close()
-        }
-      } catch (e) {
-        logInfo = isENOENT(e)
-          ? 'No debug log exists yet — logging was just enabled.'
-          : `Failed to read last ${DEFAULT_DEBUG_LINES_READ} lines of debug log: ${errorMessage(e)}`
-      }
+      const [logInfo, daemonSection] = await Promise.all([
+        readLogSection(debugLogPath),
+        getDaemonSection(),
+      ])
 
       const justEnabledSection = wasAlreadyLogging
         ? ''
@@ -78,6 +63,8 @@ ${logInfo}
 
 For additional context, grep for [ERROR] and [WARN] lines across the full file.
 
+${daemonSection}
+
 ## Issue Description
 
 ${args || 'The user did not describe a specific issue. Read the debug log and summarize any errors, warnings, or notable issues.'}
@@ -100,4 +87,63 @@ Remember that settings are in:
       return [{ type: 'text', text: prompt }]
     },
   })
+}
+
+// The daemon's lock, status and log, for problems with background sessions
+async function getDaemonSection(): Promise<string> {
+  const logPath = getDaemonLogPath()
+  const [lock, status, log] = await Promise.all([
+    readFileTail(getDaemonLockPath()),
+    readFileTail(getDaemonStatusPath()),
+    readLogSection(logPath),
+  ])
+  if (lock === null && status === null) {
+    return `## Daemon
+
+No daemon lock or status file found — the background daemon does not appear to be running. If the issue involves background sessions or \`claude agents\`, the daemon log (if any) is at \`${logPath}\`.`
+  }
+  return `## Daemon
+
+The background daemon manages \`& <prompt>\` jobs and \`claude agents\`. If the issue involves background sessions, look here.
+
+### daemon.lock
+\`\`\`json
+${lock ?? '(missing)'}
+\`\`\`
+
+### daemon.status.json
+\`\`\`json
+${status ?? '(missing)'}
+\`\`\`
+
+### Daemon log (\`${logPath}\`)
+${log}
+
+Other daemon state on disk (Read if relevant — roster contains user prompts and env vars):
+- \`${getDaemonRosterPath()}\` — live worker roster
+- \`${getJobsDir()}/<short>/state.json\` — per-job state`
+}
+
+// The size and last lines of a log. Tails it without reading the whole thing:
+// debug logs grow unbounded in long sessions and reading them in full spikes
+// RSS.
+async function readLogSection(path: string): Promise<string> {
+  try {
+    const { content, bytesTotal } = await tailFile(path, TAIL_READ_BYTES)
+    const tail = content.split('\n').slice(-DEFAULT_DEBUG_LINES_READ).join('\n')
+    return `Log size: ${formatFileSize(bytesTotal)}\n\n### Last ${DEFAULT_DEBUG_LINES_READ} lines\n\n\`\`\`\n${tail}\n\`\`\``
+  } catch (e) {
+    return isENOENT(e)
+      ? 'No log file exists yet.'
+      : `Failed to read last ${DEFAULT_DEBUG_LINES_READ} lines: ${errorMessage(e)}`
+  }
+}
+
+// The end of a small file; null when there is none
+async function readFileTail(path: string): Promise<string | null> {
+  try {
+    return (await tailFile(path, STATE_TAIL_BYTES)).content
+  } catch (e) {
+    return isENOENT(e) ? null : `(read error: ${errorMessage(e)})`
+  }
 }

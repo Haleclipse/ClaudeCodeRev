@@ -23,7 +23,7 @@ export type DaemonLock = {
   procStart?: string
 }
 
-function getDaemonLockPath(): string {
+export function getDaemonLockPath(): string {
   return join(getClaudeConfigHomeDir(), DAEMON_LOCK_FILENAME)
 }
 
