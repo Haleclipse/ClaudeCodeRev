@@ -1,4 +1,5 @@
 import type { TerminalNotification } from '../ink/useTerminalNotification.js'
+import { getAttacherCaps } from '../bootstrap/state.js'
 import { env } from '../utils/env.js'
 import { execFileNoThrow } from '../utils/execFileNoThrow.js'
 import { executeNotificationHooks } from '../utils/hooks.js'
@@ -31,6 +32,8 @@ export async function sendNotification(
     method_used:
       methodUsed as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     term: env.terminal as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    attacher_term: (getAttacherCaps()?.terminal ??
+      null) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
 }
 
@@ -79,7 +82,8 @@ async function sendAuto(
 ): Promise<string> {
   const title = opts.title || DEFAULT_TITLE
 
-  switch (env.terminal) {
+  // A background session notifies for the terminal of its attached client
+  switch (getAttacherCaps()?.terminal ?? env.terminal) {
     case 'Apple_Terminal': {
       const bellDisabled = await isAppleTerminalBellDisabled()
       if (bellDisabled) {
@@ -108,7 +112,7 @@ function generateKittyId(): number {
 
 async function isAppleTerminalBellDisabled(): Promise<boolean> {
   try {
-    if (env.terminal !== 'Apple_Terminal') {
+    if ((getAttacherCaps()?.terminal ?? env.terminal) !== 'Apple_Terminal') {
       return false
     }
 

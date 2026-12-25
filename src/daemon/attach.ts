@@ -2,6 +2,7 @@
 // terminal to a background session over the daemon's control socket.
 import { randomUUID } from 'crypto'
 import { connect } from 'net'
+import type { AttacherCaps } from '../bootstrap/state.js'
 import {
   enterAltScreenSequence,
   leaveAltScreenSequence,
@@ -13,6 +14,7 @@ import {
 } from '../ink/termio/csi.js'
 import { decreset, decset, ESU, SHOW_CURSOR } from '../ink/termio/dec.js'
 import { logEvent } from '../services/analytics/index.js'
+import { env } from '../utils/env.js'
 import { errorMessage } from '../utils/errors.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
@@ -293,8 +295,24 @@ export async function attachToSession(
         cols,
         rows,
         attachId,
+        caps: localTerminalCaps(),
       }) + '\n',
     )
   })
   return result
+}
+
+// The terminal this client runs in, reported to the session it attaches to
+function localTerminalCaps(): AttacherCaps {
+  return {
+    terminal: env.terminal,
+    mux: process.env.TMUX
+      ? 'tmux'
+      : process.env.ZELLIJ != null
+        ? 'zellij'
+        : process.env.STY
+          ? 'screen'
+          : null,
+    ssh: env.isSSH(),
+  }
 }

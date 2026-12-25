@@ -201,6 +201,14 @@ export const controlRequestSchema = lazySchema(() => {
       cols: z.number().int().min(1),
       rows: z.number().int().min(1),
       attachId: z.string().optional(),
+      // The terminal of the attaching client
+      caps: z
+        .object({
+          terminal: z.string().nullable(),
+          mux: z.enum(['tmux', 'screen', 'zellij']).nullable(),
+          ssh: z.boolean(),
+        })
+        .optional(),
     }),
     z.object({
       proto,

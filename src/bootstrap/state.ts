@@ -50,6 +50,14 @@ export type AttributedCounter = {
 
 export type TeamMemoryServerStatus = 'not-available' | 'empty' | 'has-content'
 
+// The terminal a background session's attached client is running in, as
+// reported by that client.
+export type AttacherCaps = {
+  terminal: string | null
+  mux: 'tmux' | 'screen' | 'zellij' | null
+  ssh: boolean
+}
+
 export type SessionCaps = {
   renderTarget: 'ink'
   // 'remote' under the --remote flag
@@ -81,6 +89,7 @@ type State = {
   initialMainLoopModel: ModelSetting
   modelStrings: ModelStrings | null
   isInteractive: boolean
+  attacherCaps: AttacherCaps | null
   hasStreamingInput: boolean
   fridayFundayDisabledForSession: boolean
   kairosActive: boolean
@@ -331,6 +340,7 @@ function getInitialState(): State {
     initialMainLoopModel: null,
     modelStrings: null,
     isInteractive: false,
+    attacherCaps: null,
     hasStreamingInput: false,
     fridayFundayDisabledForSession: false,
     kairosActive: false,
@@ -1134,6 +1144,14 @@ export function getIsInteractive(): boolean {
 
 export function setIsInteractive(value: boolean): void {
   STATE.isInteractive = value
+}
+
+export function getAttacherCaps(): AttacherCaps | null {
+  return STATE.attacherCaps
+}
+
+export function setAttacherCaps(caps: AttacherCaps | null): void {
+  STATE.attacherCaps = caps
 }
 
 export function getFridayFundayDisabledForSession(): boolean {
