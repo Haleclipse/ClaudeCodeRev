@@ -15,7 +15,12 @@
 
 import { dirname, join } from 'path'
 import { logForDebugging } from '../debug.js'
-import { errorMessage, isENOENT, toError } from '../errors.js'
+import {
+  errorMessage,
+  getErrnoCode,
+  isENOENT,
+  toError,
+} from '../errors.js'
 import { getFsImplementation } from '../fsOperations.js'
 import { logError } from '../log.js'
 import {
@@ -134,7 +139,14 @@ export function migrateToSinglePluginFile(): void {
       migrationCompleted = true
       return
     } catch (e) {
-      if (!isENOENT(e)) throw e
+      const code = getErrnoCode(e)
+      if (code !== 'ENOENT' && code !== 'EEXIST') throw e
+      // The main file is already there: drop v2 and carry on with the main file
+      if (code === 'EEXIST') {
+        try {
+          fs.unlinkSync(v2FilePath)
+        } catch {}
+      }
     }
 
     // Case 2: v2 absent — try reading main; ENOENT = neither exists (case 3)
