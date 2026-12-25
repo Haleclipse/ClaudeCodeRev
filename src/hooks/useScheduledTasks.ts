@@ -11,7 +11,10 @@ import {
 import { isKairosCronEnabled } from '../tools/ScheduleCronTool/prompt.js'
 import type { Message } from '../types/message.js'
 import { getCronJitterConfig } from '../utils/cronJitterConfig.js'
-import { createCronScheduler } from '../utils/cronScheduler.js'
+import {
+  createCronScheduler,
+  type CronScheduler,
+} from '../utils/cronScheduler.js'
 import { type CronTask, removeCronTasks } from '../utils/cronTasks.js'
 import { logForDebugging } from '../utils/debug.js'
 import { enqueuePendingNotification } from '../utils/messageQueueManager.js'
@@ -62,6 +65,7 @@ export function useScheduledTasks({
   // a stale closure. The effect mounts once; isLoading changes every turn.
   const isLoadingRef = useRef(isLoading)
   isLoadingRef.current = isLoading
+  const schedulerRef = useRef<CronScheduler | null>(null)
 
   const store = useAppStateStore()
   const setAppState = useSetAppState()
@@ -146,10 +150,18 @@ export function useScheduledTasks({
           : undefined,
     })
     scheduler.start()
+    schedulerRef.current = scheduler
     return () => {
+      schedulerRef.current = null
       scheduler.stop()
     }
   }, [assistantMode, setMessages, store.getState, taskRegistry])
+
+  // Once idle (on mount and after each turn), fire what is already due rather
+  // than waiting for the next tick
+  useEffect(() => {
+    if (!isLoading) schedulerRef.current?.checkNow()
+  }, [isLoading])
 }
 
 function formatCronFireTime(d: Date): string {
