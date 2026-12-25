@@ -56,6 +56,7 @@ function hasCommand(cmd: string): boolean {
   const result = spawnSync(cmd, ['--version'], {
     stdio: 'ignore',
     timeout: 3000,
+    windowsHide: true,
   })
   return result.error === undefined
 }
