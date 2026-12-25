@@ -122,7 +122,8 @@ function PromptInputFooter({
   const isFullscreen = isFullscreenEnvEnabled()
   const briefTranscript = useAppState(s => s.briefTranscript)
   const isShort = isFullscreen && rows < SHORT_TERMINAL_ROWS
-  // Mode labels shown at the right end of the footer, joined with " & "
+  // Mode labels shown under the notifications at the right end of the footer,
+  // joined with " & "
   const modeLabels = [
     "external" === 'ant' && isUndercover() && 'undercover',
     isBgSession() && 'background',
@@ -190,7 +191,7 @@ function PromptInputFooter({
       <Box
         width={columns}
         flexWrap="wrap"
-        alignItems="flex-end"
+        alignItems="flex-start"
         paddingLeft={2}
         paddingRight={isFullscreen ? 1 : 2}
         columnGap={1}
@@ -236,25 +237,25 @@ function PromptInputFooter({
             onOpenTasksDialog={onOpenTasksDialog}
           />
         </Box>
-        <Box flexShrink={0} marginLeft="auto" gap={1}>
-          {isFullscreen ? null : (
-            <Notifications
-              apiKeyStatus={apiKeyStatus}
-              debug={debug}
-              isAutoUpdating={isAutoUpdating}
-              verbose={verbose}
-              tokenUsage={tokenUsage}
-              onChangeIsUpdating={onChangeIsUpdating}
-              ideSelection={ideSelection}
-              mcpClients={mcpClients}
-              isInputWrapped={isInputWrapped}
-            />
-          )}
-          <BridgeStatusIndicator bridgeSelected={bridgeSelected} />
-          {modeLabels.length > 0 && (
-            <Text dimColor>{modeLabels.join(' & ')}</Text>
-          )}
-        </Box>
+        <FooterRightColumn
+          bridgeSelected={bridgeSelected}
+          modeLabels={modeLabels}
+          notifications={
+            isFullscreen ? null : (
+              <Notifications
+                apiKeyStatus={apiKeyStatus}
+                debug={debug}
+                isAutoUpdating={isAutoUpdating}
+                verbose={verbose}
+                tokenUsage={tokenUsage}
+                onChangeIsUpdating={onChangeIsUpdating}
+                ideSelection={ideSelection}
+                mcpClients={mcpClients}
+                isInputWrapped={isInputWrapped}
+              />
+            )
+          }
+        />
       </Box>
       {isAgentPanelEnabled() && <CoordinatorTaskPanel />}
     </>
@@ -305,5 +306,35 @@ function BridgeStatusIndicator({
         </Text>
       )}
     </Text>
+  )
+}
+
+type FooterRightColumnProps = {
+  notifications: ReactNode
+  bridgeSelected: boolean
+  modeLabels: (string | false)[]
+}
+
+// Notifications on top, then one row with the bridge status and mode labels
+function FooterRightColumn({
+  notifications,
+  bridgeSelected,
+  modeLabels,
+}: FooterRightColumnProps): React.ReactNode {
+  return (
+    <Box
+      flexShrink={0}
+      marginLeft="auto"
+      flexDirection="column"
+      alignItems="flex-end"
+    >
+      {notifications}
+      <Box gap={1}>
+        <BridgeStatusIndicator bridgeSelected={bridgeSelected} />
+        {modeLabels.length > 0 && (
+          <Text dimColor>{modeLabels.join(' & ')}</Text>
+        )}
+      </Box>
+    </Box>
   )
 }
