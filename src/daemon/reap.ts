@@ -3,12 +3,14 @@
 
 import { readdir, readFile, unlink } from 'fs/promises'
 import { connect } from 'net'
+import { join } from 'path'
 import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
 import {
   getDaemonPtyDir,
   getDaemonPtySockPath,
+  getDaemonSpareDir,
   getPtyErrorPath,
   getPtyPidDir,
   getPtyPidPath,
@@ -18,8 +20,9 @@ import { readRoster, updateRoster } from './roster.js'
 
 /**
  * Stop the sessions of the roster and of the other PTY hosts, and take them out
- * of the roster. A host is found by its socket, on Windows by its pid file.
- * Returns how many were signalled.
+ * of the roster. A host is found by its socket, on Windows by its pid file;
+ * outside Windows the spare hosts are stopped too, and the error files left
+ * without a socket are removed. Returns how many were signalled.
  */
 export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
   const roster = await readRoster({ silent: true })
@@ -39,8 +42,19 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
     ? [getPtyPidDir(), '.pid']
     : [getDaemonPtyDir(), '.sock']
   const files = await readdir(hostDir).catch(() => [] as string[])
+  const hostFiles = new Set(files.filter(file => file.endsWith(extension)))
   for (const file of files) {
-    if (!file.endsWith(extension)) continue
+    if (!file.endsWith(extension)) {
+      // An error file whose socket is gone
+      if (
+        !isWindows &&
+        file.endsWith('.sock.err') &&
+        !hostFiles.has(file.slice(0, -4))
+      ) {
+        await unlink(join(hostDir, file)).catch(() => {})
+      }
+      continue
+    }
     const short = file.slice(0, -extension.length)
     if (sessions.has(short)) continue
     const pid = isWindows
@@ -49,6 +63,22 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
         )
       : 0
     sessions.set(short, { pid, ptySock: getDaemonPtySockPath(short) })
+  }
+  // Spare hosts the roster does not list
+  if (!isWindows) {
+    const listed = new Set<string>()
+    for (const session of sessions.values()) {
+      if (session.ptySock) listed.add(session.ptySock)
+    }
+    const spareFiles = await readdir(getDaemonSpareDir()).catch(
+      () => [] as string[],
+    )
+    for (const file of spareFiles) {
+      if (!file.endsWith('.pty.sock')) continue
+      const sockPath = join(getDaemonSpareDir(), file)
+      if (listed.has(sockPath)) continue
+      sessions.set(`spare:${file}`, { pid: 0, ptySock: sockPath })
+    }
   }
   let reaped = 0
   await Promise.all(
@@ -60,7 +90,12 @@ export async function reapBackgroundSessions(): Promise<{ reaped: number }> {
       ) {
         reaped++
       }
-      if (isWindows) await unlink(getPtyPidPath(short)).catch(() => {})
+      if (isWindows) {
+        await unlink(getPtyPidPath(short)).catch(() => {})
+        await unlink(getPtyErrorPath(getDaemonPtySockPath(short))).catch(
+          () => {},
+        )
+      }
     }),
   )
   if (sessions.size > 0) {

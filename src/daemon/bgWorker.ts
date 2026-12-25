@@ -162,9 +162,12 @@ function buildWorkerArgs(
   dispatch: Dispatch,
   attempt: number,
   hasTranscript: boolean,
+  /** The session and flags a restart resumes with. */
+  sessionId: string,
+  respawnFlags: string[],
 ): string[] {
   if (attempt > 1 && hasTranscript) {
-    return ['--resume', dispatch.sessionId, ...dispatch.respawnFlags]
+    return ['--resume', sessionId, ...respawnFlags]
   }
   if (dispatch.launch.mode === 'resume') {
     return [
@@ -536,11 +539,10 @@ export class BgWorker {
     worker.attempt = 1
     worker.ptySockPath = spare.ptySockPath
     worker.rvSockPath = getDaemonRvSockPath(dispatch.short)
-    worker.ptyCols = 0
     worker.wirePty(connectPtyHost(spare.ptySockPath, spare.pid))
+    worker.resize(dispatch.cols ?? 200, dispatch.rows ?? 50)
     worker.connectRv()
     void getProcessStartTime(spare.pid).then(procStart => {
-      if (!procStart) return
       if (
         worker.record.pid !== spare.pid ||
         worker.isDetached ||
@@ -548,7 +550,7 @@ export class BgWorker {
       ) {
         return
       }
-      worker.procStart = procStart
+      if (procStart) worker.procStart = procStart
       worker.patch({ pid: spare.pid })
     })
     return worker
@@ -563,7 +565,14 @@ export class BgWorker {
       auth,
       getDaemonRvSockPath(dispatch.short),
     )
-    const argv = buildWorkerArgs(dispatch, 1, false)
+    if (dispatch.reattachEnv) Object.assign(env, dispatch.reattachEnv)
+    const argv = buildWorkerArgs(
+      dispatch,
+      1,
+      false,
+      dispatch.sessionId,
+      dispatch.respawnFlags,
+    )
     return { env, argv }
   }
 
@@ -803,12 +812,15 @@ export class BgWorker {
       dispatch.launch.mode === 'resume' ? dispatch.launch.sessionId : undefined
     let hasTranscript = false
     let sourceMissing = false
+    let sessionId = dispatch.sessionId
+    let respawnFlags = dispatch.respawnFlags
     if (this.attempt > 1) {
+      // The job record follows session switches and changes made since dispatch
+      const state = await readJobState(jobDir)
+      sessionId = state?.resumeSessionId ?? dispatch.sessionId
+      respawnFlags = state?.respawnFlags ?? dispatch.respawnFlags
       const cwd = await canonicalizePath(dispatch.cwd)
-      const transcriptPath = join(
-        getProjectDir(cwd),
-        `${dispatch.sessionId}.jsonl`,
-      )
+      const transcriptPath = join(getProjectDir(cwd), `${sessionId}.jsonl`)
       hasTranscript = await hasConversationMessages(transcriptPath)
       sourceMissing =
         !hasTranscript &&
@@ -841,7 +853,13 @@ export class BgWorker {
       logEvent('tengu_bg_pty_unavailable', {})
       return this.settle('crashed')
     }
-    const args = buildWorkerArgs(dispatch, this.attempt, hasTranscript)
+    const args = buildWorkerArgs(
+      dispatch,
+      this.attempt,
+      hasTranscript,
+      sessionId,
+      respawnFlags,
+    )
     const env = buildWorkerEnv(
       dispatch,
       jobDir,
@@ -1025,6 +1043,10 @@ export class BgWorker {
     if (this.phase.kind === 'running') this.transitionTo({ kind: 'spawning' })
     this.patch({ pid: 0, state: 'crashed', detail: `${reason}; respawning` })
     this.procStart = undefined
+    // Shown to attached clients and kept for later ones
+    const notice = `\r\n\x1B[2m[worker crashed (${reason}) — respawning…]\x1B[0m\r\n`
+    this.pushRing(notice)
+    this.onStream.emit(notice)
     this.backoffTimer = setTimeout(() => {
       this.backoffTimer = null
       if (this.phase.kind !== 'retiring' && this.phase.kind !== 'retired') {
