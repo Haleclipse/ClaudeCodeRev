@@ -249,16 +249,26 @@ export function getToolSearchBetaHeader(): string {
 }
 
 /**
+ * Providers that take first-party-only betas: the first-party API, Claude
+ * Platform on AWS and Foundry.
+ */
+function isFirstPartyBetaProvider(): boolean {
+  const provider = getAPIProvider()
+  return (
+    provider === 'firstParty' ||
+    provider === 'anthropicAws' ||
+    provider === 'foundry'
+  )
+}
+
+/**
  * Check if experimental betas should be included.
  * These are betas that are only available on firstParty provider
  * and may not be supported by proxies or other providers.
  */
 export function shouldIncludeFirstPartyOnlyBetas(): boolean {
-  const provider = getAPIProvider()
   return (
-    (provider === 'firstParty' ||
-      provider === 'anthropicAws' ||
-      provider === 'foundry') &&
+    isFirstPartyBetaProvider() &&
     !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS)
   )
 }
@@ -294,7 +304,7 @@ export const getAllModelBetas = memoize((model: string): string[] => {
   }
   if (
     isClaudeAISubscriber() ||
-    (includeFirstPartyOnlyBetas && !getAnthropicApiKey() && shouldUseWIFAuth())
+    (isFirstPartyBetaProvider() && !getAnthropicApiKey() && shouldUseWIFAuth())
   ) {
     betaHeaders.push(OAUTH_BETA_HEADER)
   }
@@ -496,7 +506,9 @@ export function clearBetasCaches(): void {
   getBedrockExtraBodyParamsBetas.cache?.clear?.()
 }
 
-// Betas kept on a request when first-party-only betas are not included
+// Betas that stay on a request to other providers (filterBetasForProvider), and
+// the SDK betas kept when first-party-only betas are not included
+// (getMergedBetas)
 const THIRD_PARTY_BETA_ALLOWLIST = new Set<string>([
   CLAUDE_CODE_20250219_BETA_HEADER,
   INTERLEAVED_THINKING_BETA_HEADER,
@@ -509,6 +521,6 @@ const THIRD_PARTY_BETA_ALLOWLIST = new Set<string>([
 ])
 
 export function filterBetasForProvider(betas: string[]): string[] {
-  if (shouldIncludeFirstPartyOnlyBetas()) return betas
+  if (isFirstPartyBetaProvider()) return betas
   return betas.filter(beta => THIRD_PARTY_BETA_ALLOWLIST.has(beta))
 }
