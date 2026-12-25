@@ -1,6 +1,7 @@
 import { feature } from 'bun:bundle'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { randomUUID } from 'crypto'
+import { setPromptId } from 'src/bootstrap/state.js'
 import type { QuerySource } from 'src/constants/querySource.js'
 import { logEvent } from 'src/services/analytics/index.js'
 import { getContentText } from 'src/utils/messages.js'
@@ -563,6 +564,10 @@ async function processUserInputBase(
   const shouldExtractAttachments =
     !skipAttachments &&
     (mode !== 'prompt' || effectiveSkipSlash || !inputString?.startsWith('/'))
+  // The id is set before attachments load, so events raised while loading them
+  // carry this turn's prompt.id
+  const promptId = randomUUID()
+  setPromptId(promptId)
 
   queryCheckpoint('query_attachment_loading_start')
   const attachmentMessages = shouldExtractAttachments
@@ -631,6 +636,7 @@ async function processUserInputBase(
       imageContentBlocks,
       imagePasteIds,
       attachmentMessages,
+      promptId,
       uuid,
       permissionMode,
       isMeta,

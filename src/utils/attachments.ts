@@ -50,6 +50,7 @@ import { getCwd } from 'src/utils/cwd.js'
 import type { PendingMemoryUpdate } from '../state/AppStateStore.js'
 import { getViewedTeammateTask } from '../state/selectors.js'
 import { logError } from './log.js'
+import { logAtMentionEvent } from './telemetry/events.js'
 import { logAntError } from './debug.js'
 import { isENOENT, toError } from './errors.js'
 import type { DiagnosticFile } from '../services/diagnosticTracking.js'
@@ -1986,6 +1987,7 @@ async function processAtMentionedFiles(
               }
               const stdout = names.join('\n')
               logEvent('tengu_at_mention_extracting_directory_success', {})
+              logAtMentionEvent({ mentionType: 'directory', success: true })
 
               return {
                 type: 'directory' as const,
@@ -1994,6 +1996,7 @@ async function processAtMentionedFiles(
                 displayPath: relative(getCwd(), absoluteFilename),
               }
             } catch {
+              logEvent('tengu_at_mention_extracting_directory_error', {})
               return null
             }
           }
@@ -2014,6 +2017,7 @@ async function processAtMentionedFiles(
         )
       } catch {
         logEvent('tengu_at_mention_extracting_filename_error', {})
+        logAtMentionEvent({ mentionType: 'file', success: false })
       }
     }),
   )
@@ -2033,10 +2037,12 @@ function processAgentMentions(
 
     if (!agentDef) {
       logEvent('tengu_at_mention_agent_not_found', {})
+      logAtMentionEvent({ mentionType: 'agent', success: false })
       return null
     }
 
     logEvent('tengu_at_mention_agent_success', {})
+    logAtMentionEvent({ mentionType: 'agent', success: true })
 
     return {
       type: 'agent_mention' as const,
@@ -2066,6 +2072,7 @@ async function processMcpResourceAttachments(
 
         if (!serverName || !uri) {
           logEvent('tengu_at_mention_mcp_resource_error', {})
+          logAtMentionEvent({ mentionType: 'mcp_resource', success: false })
           return null
         }
 
@@ -2073,6 +2080,7 @@ async function processMcpResourceAttachments(
         const client = mcpClients.find(c => c.name === serverName)
         if (!client || client.type !== 'connected') {
           logEvent('tengu_at_mention_mcp_resource_error', {})
+          logAtMentionEvent({ mentionType: 'mcp_resource', success: false })
           return null
         }
 
@@ -2082,6 +2090,7 @@ async function processMcpResourceAttachments(
         const resourceInfo = serverResources.find(r => r.uri === uri)
         if (!resourceInfo) {
           logEvent('tengu_at_mention_mcp_resource_error', {})
+          logAtMentionEvent({ mentionType: 'mcp_resource', success: false })
           return null
         }
 
@@ -2091,6 +2100,7 @@ async function processMcpResourceAttachments(
           })
 
           logEvent('tengu_at_mention_mcp_resource_success', {})
+          logAtMentionEvent({ mentionType: 'mcp_resource', success: true })
 
           return {
             type: 'mcp_resource' as const,
@@ -2102,11 +2112,13 @@ async function processMcpResourceAttachments(
           }
         } catch (error) {
           logEvent('tengu_at_mention_mcp_resource_error', {})
+          logAtMentionEvent({ mentionType: 'mcp_resource', success: false })
           logError(error)
           return null
         }
       } catch {
         logEvent('tengu_at_mention_mcp_resource_error', {})
+        logAtMentionEvent({ mentionType: 'mcp_resource', success: false })
         return null
       }
     }),
@@ -3180,6 +3192,9 @@ export async function generateFileAttachment(
         // File hasn't been modified, return already_read_file attachment
         // This tells the system the file is already in context and doesn't need to be sent to API
         logEvent(successEventName, {})
+        if (mode === 'at-mention') {
+          logAtMentionEvent({ mentionType: 'file', success: true })
+        }
         return {
           type: 'already_read_file',
           filename,
@@ -3238,6 +3253,9 @@ export async function generateFileAttachment(
         }
         const result = await FileReadTool.call(truncatedInput, toolUseContext)
         logEvent(successEventName, {})
+        if (mode === 'at-mention') {
+          logAtMentionEvent({ mentionType: 'file', success: true })
+        }
 
         return {
           type: 'file' as const,
@@ -3248,6 +3266,9 @@ export async function generateFileAttachment(
         }
       } catch {
         logEvent(errorEventName, {})
+        if (mode === 'at-mention') {
+          logAtMentionEvent({ mentionType: 'file', success: false })
+        }
         return null
       }
     }
@@ -3261,6 +3282,9 @@ export async function generateFileAttachment(
     try {
       const result = await FileReadTool.call(fileInput, toolUseContext)
       logEvent(successEventName, {})
+      if (mode === 'at-mention') {
+        logAtMentionEvent({ mentionType: 'file', success: true })
+      }
       return {
         type: 'file',
         filename,
@@ -3278,6 +3302,9 @@ export async function generateFileAttachment(
     }
   } catch {
     logEvent(errorEventName, {})
+    if (mode === 'at-mention') {
+      logAtMentionEvent({ mentionType: 'file', success: false })
+    }
     return null
   }
 }

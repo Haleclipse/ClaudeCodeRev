@@ -1,6 +1,5 @@
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources'
-import { randomUUID } from 'crypto'
-import { incrementPromptIndex, setPromptId } from 'src/bootstrap/state.js'
+import { incrementPromptIndex } from 'src/bootstrap/state.js'
 import type {
   AttachmentMessage,
   SystemMessage,
@@ -21,6 +20,7 @@ export function processTextPrompt(
   imageContentBlocks: ContentBlockParam[],
   imagePasteIds: number[],
   attachmentMessages: AttachmentMessage[],
+  promptId: string,
   uuid?: string,
   permissionMode?: PermissionMode,
   isMeta?: boolean,
@@ -28,9 +28,6 @@ export function processTextPrompt(
   messages: (UserMessage | AttachmentMessage | SystemMessage)[]
   shouldQuery: boolean
 } {
-  const promptId = randomUUID()
-  setPromptId(promptId)
-
   const userPromptText =
     typeof input === 'string'
       ? input

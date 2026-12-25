@@ -143,6 +143,20 @@ export function logInternalError(error: Error): void {
 }
 
 /**
+ * OTel "at_mention" event: what an @-mention pointed at and whether it
+ * resolved.
+ */
+export function logAtMentionEvent(params: {
+  mentionType: 'file' | 'directory' | 'agent' | 'mcp_resource'
+  success: boolean
+}): void {
+  void logOTelEvent('at_mention', {
+    mention_type: params.mentionType,
+    success: String(params.success),
+  })
+}
+
+/**
  * OTel "auth" event for login and logout.
  */
 export function logAuthEvent(params: {
