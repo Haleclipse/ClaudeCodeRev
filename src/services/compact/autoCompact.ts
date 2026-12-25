@@ -206,6 +206,16 @@ function isColdCompactIdle(): boolean {
   return Date.now() - getLastInteractionTime() >= COLD_COMPACT_IDLE_MS
 }
 
+// Whether to compact "cold". CLAUDE_CODE_COLD_COMPACT, when set, overrides the
+// idle check and the tengu_cold_compact gate either way.
+export function shouldColdCompact(): boolean {
+  if (process.env.CLAUDE_CODE_COLD_COMPACT !== undefined) {
+    return isEnvTruthy(process.env.CLAUDE_CODE_COLD_COMPACT)
+  }
+  if (!isColdCompactIdle()) return false
+  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_cold_compact', false)
+}
+
 export type AutoCompactTrackingState = {
   compacted: boolean
   turnCounter: number
@@ -429,9 +439,7 @@ export async function autoCompactIfNeeded(
 
   // After a long idle the prompt cache is gone anyway: compact without the
   // cache-sharing prefix and drop non-essential attachments.
-  const stripNonEssential =
-    isColdCompactIdle() &&
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_cold_compact', false)
+  const stripNonEssential = shouldColdCompact()
 
   const hintText = getAutoCompactWindowHint(model, autoCompactWindow)
 

@@ -2,6 +2,7 @@ import chalk from 'chalk'
 import { getSystemPrompt } from '../../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../../context.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
+import { shouldColdCompact } from '../../services/compact/autoCompact.js'
 import {
   type CompactionResult,
   CompactionFailedError,
@@ -68,6 +69,8 @@ export const call: LocalCommandCall = async (args, context) => {
       false,
       customInstructions,
       false,
+      undefined,
+      shouldColdCompact(),
     )
 
     // Reset lastSummarizedMessageId since legacy compaction replaces all messages
