@@ -31,9 +31,15 @@ import {
 } from '../services/analytics/index.js'
 import { getAgentDefinitionsWithOverrides } from '../tools/AgentTool/loadAgentsDir.js'
 import { eagerParseCliFlag } from '../utils/cliArgs.js'
+import { getGlobalConfig } from '../utils/config.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
+import { peekForStdinData } from '../utils/process.js'
+import {
+  hasAutoModeOptIn,
+  hasSkipDangerousModePermissionPrompt,
+} from '../utils/settings/settings.js'
 import { sleep } from '../utils/sleep.js'
 import { dispatchBgSession, type DispatchFailureReason } from './bgDispatch.js'
 import {
@@ -61,7 +67,8 @@ export type BgSpawnExtra = {
 }
 
 export type BgSpawnResult =
-  | { ok: true; short: string; sessionId: string }
+  /** `idle`: no agent, prompt or detail was given to start on. */
+  | { ok: true; short: string; sessionId: string; idle: boolean }
   | { ok: false; error: string }
 
 /** Create the job record of an interactive session before backgrounding it. */
@@ -105,6 +112,8 @@ export async function spawnBgSession(
   /** Lets the worker take up the Remote Control session of its job again. */
   reattachEnv?: Record<string, string>,
 ): Promise<BgSpawnResult> {
+  const rejected = checkBgPermissionMode(argv)
+  if (rejected) return { ok: false, error: rejected }
   const id = sessionId ?? randomUUID()
   const short = id.slice(0, 8)
   const jobDir = getJobDir(short)
@@ -187,13 +196,13 @@ async function assembleAndDispatch(
     )
   }
   let routine = undefined as Routine | undefined
+  const seedIntent = extra?.intent ?? intent ?? ''
+  const idle = !agentName && seedIntent === '' && !extra?.detail
   let seeded = false
   let seedWrite: Promise<void> | undefined
   if (source !== 'fleet') {
     const state = freshDir ? null : await readJobState(jobDir)
     if (state === null) {
-      const seedIntent = extra?.intent ?? intent ?? ''
-      const idle = !agentName && seedIntent === '' && !extra?.detail
       seedWrite = writeJobState(
         jobDir,
         createJobRecord({
@@ -289,7 +298,7 @@ async function assembleAndDispatch(
       seedWrite ?? Promise.resolve(),
       dispatchBgSession(dispatch),
     ])
-  if (result.ok) return { ok: true, short, sessionId }
+  if (result.ok) return { ok: true, short, sessionId, idle }
   // The worker may be up even though the ack did not arrive
   if (result.reason === 'ack-timeout' || result.reason === 'enoconn') {
     const list = await sendControlRequest({
@@ -310,7 +319,7 @@ async function assembleAndDispatch(
         `bg: daemon dispatch ${result.reason} but worker is live`,
         { level: 'warn' },
       )
-      return { ok: true, short, sessionId }
+      return { ok: true, short, sessionId, idle }
     }
   }
   if (seeded) await rm(jobDir, { recursive: true, force: true }).catch(() => {})
@@ -330,12 +339,97 @@ async function assembleAndDispatch(
 /** `claude --bg` / `--background`. */
 export async function handleBgFlag(argv: string[]): Promise<void> {
   const rest = argv.filter(arg => !BG_FLAGS.includes(arg))
-  const result = await spawnBgSession(rest)
+  const stdinText = await readBgStdin()
+  const result = await spawnBgSession(
+    stdinText ? withStdinPositional(rest, stdinText) : rest,
+  )
   if (!result.ok) {
     process.stderr.write(`${result.error}\n`)
     process.exit(1)
   }
-  process.stdout.write(formatBgHints(result.short) + '\n')
+  process.stdout.write(
+    formatBgHints(
+      result.short,
+      result.idle ? '(idle — attach to send a prompt)' : undefined,
+    ) + '\n',
+  )
+}
+
+/** The most characters of piped stdin that `--bg` passes on. */
+const MAX_PIPED_STDIN_CHARS = 1048576
+
+/**
+ * The piped input, without its final newline. Empty on a terminal, or when
+ * neither data nor the end of the input arrives within 3 seconds.
+ */
+export async function readBgStdin(
+  stream: NodeJS.ReadStream = process.stdin,
+): Promise<string> {
+  if (stream.isTTY) return ''
+  stream.setEncoding('utf8')
+  let text = '',
+    truncated = false
+  const onData = (chunk: string) => {
+    if (truncated) return
+    if (text.length + chunk.length > MAX_PIPED_STDIN_CHARS) {
+      text += chunk.slice(0, MAX_PIPED_STDIN_CHARS - text.length)
+      truncated = true
+      return
+    }
+    text += chunk
+  }
+  stream.on('data', onData)
+  const timedOut = await peekForStdinData(stream, 3000)
+  stream.off('data', onData)
+  if (timedOut) return ''
+  if (truncated) {
+    process.stderr.write(
+      `warning: piped stdin exceeds ${MAX_PIPED_STDIN_CHARS} bytes, truncated\n`,
+    )
+  }
+  return text.replace(/\r?\n$/, '')
+}
+
+/**
+ * Add the piped input to the arguments of a dispatch: to what follows `--`,
+ * else to the last positional argument, else after a new `--`.
+ */
+export function withStdinPositional(
+  argv: string[],
+  stdinText: string,
+): string[] {
+  const separator = argv.indexOf('--')
+  if (separator >= 0) {
+    const prompt = argv.slice(separator + 1).join(' ')
+    return [
+      ...argv.slice(0, separator),
+      '--',
+      prompt ? `${prompt}\n${stdinText}` : stdinText,
+    ]
+  }
+  let last = -1
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!
+    if (arg.startsWith('-')) {
+      const next = argv[i + 1]
+      // The next argument is skipped as the value of a flag that takes one,
+      // or when it does not look like a flag
+      if (
+        next !== undefined &&
+        (RESPAWN_VALUE_FLAGS.has(arg) || !next.startsWith('-'))
+      ) {
+        i++
+      }
+      continue
+    }
+    last = i
+  }
+  if (last >= 0) {
+    const result = [...argv]
+    result[last] = `${argv[last]}\n${stdinText}`
+    return result
+  }
+  return [...argv, '--', stdinText]
 }
 
 function describeDispatchFailure(reason: DispatchFailureReason): string {
@@ -670,17 +764,40 @@ function stripSessionIdArgs(argv: string[]): string[] {
   return rest
 }
 
+// Why `--bg` cannot start with these arguments, or null: the modes that need
+// a consent given in an interactive session
+function checkBgPermissionMode(argv: string[]): string | null {
+  const separator = argv.indexOf('--'),
+    flags = separator >= 0 ? argv.slice(0, separator) : argv,
+    mode = eagerParseCliFlag('--permission-mode', flags)
+  if (
+    (mode === 'bypassPermissions' ||
+      flags.includes('--dangerously-skip-permissions') ||
+      flags.includes('--allow-dangerously-skip-permissions')) &&
+    !hasSkipDangerousModePermissionPrompt() &&
+    !getGlobalConfig().bypassPermissionsModeAccepted
+  ) {
+    return '--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.'
+  }
+  if (mode === 'auto' && !hasAutoModeOptIn()) {
+    return '--bg with auto mode requires opting in first. Run `claude --permission-mode auto` once interactively.'
+  }
+  return null
+}
+
 // Flags whose next argument is their value
 const RESPAWN_VALUE_FLAGS = new Set([
   '--model',
   '-m',
   '--permission-mode',
   '--agent',
+  '--agents',
   '--routine',
   '--effort',
   '--add-dir',
   '--mcp-config',
   '--settings',
+  '--setting-sources',
   '--system-prompt',
   '--system-prompt-file',
   '--append-system-prompt',
@@ -691,8 +808,24 @@ const RESPAWN_VALUE_FLAGS = new Set([
   '--allowedTools',
   '--disallowed-tools',
   '--disallowedTools',
+  '--tools',
   '--session-id',
   '--debug-file',
+  '-n',
+  '--name',
+  '--autocompact',
+  '--betas',
+  '--file',
+  '--max-budget-usd',
+  '--max-thinking-tokens',
+  '--max-turns',
+  '--task-budget',
+  '--plan-mode-instructions',
+  '--plugin-dir',
+  '--resume-session-at',
+  '--rewind-files',
+  '--thinking',
+  '--thinking-display',
 ])
 
 // The flags of a launch without `--`: values of the flags above stay with
