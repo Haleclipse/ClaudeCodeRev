@@ -30,6 +30,7 @@ import { logError } from '../log.js'
 import { clearShellConfigCache } from '../Shell.js'
 import { skillsChanged } from '../skills/skillsChangedSignal.js'
 import { clearAllCaches } from './cacheUtils.js'
+import { clearInstalledPluginsCache } from './installedPluginsManager.js'
 import { getPluginCommands } from './loadPluginCommands.js'
 import { loadPluginHooks } from './loadPluginHooks.js'
 import { loadPluginLspServers } from './lspPluginIntegration.js'
@@ -77,6 +78,9 @@ export async function refreshActivePlugins(
   setAppState: SetAppState,
 ): Promise<RefreshActivePluginsResult> {
   logForDebugging('refreshActivePlugins: clearing all plugin caches')
+  // Both installed_plugins.json caches, including the in-session snapshot that
+  // the loader takes install paths from
+  clearInstalledPluginsCache()
   clearAllCaches()
   // Orphan exclusions are session-frozen by default, but /reload-plugins is
   // an explicit "disk changed, re-read it" signal — recompute them too.
