@@ -17,6 +17,8 @@ export type IsolationLatchKind = 'web' | 'connectors'
 
 export type IsolationLatch = {
   current: IsolationLatchKind | null
+  /** Called when the latch takes a value, to record it with the session */
+  onLatch?: (kind: IsolationLatchKind) => void
   /** MCP servers exempt from the latch; the built-in list when unset */
   exemptServers?: Set<string>
 }
@@ -50,8 +52,10 @@ const ISOLATION_EXEMPT_MCP_SERVERS = new Set([
 
 export function createIsolationLatch(
   initial: IsolationLatchKind | null = null,
+  onLatch?: (kind: IsolationLatchKind) => void,
 ): IsolationLatch {
-  return { current: initial }
+  if (initial) onLatch?.(initial)
+  return { current: initial, onLatch }
 }
 
 const NO_ISOLATION_DECISION: IsolationDecision = {
@@ -176,6 +180,7 @@ export function checkToolIsolationLatch(
   }
   if (!activeLatch) {
     latch.current = kind
+    latch.onLatch?.(kind)
   }
   return { denyMessage: null, classifiedAs: kind, activeLatch: kind }
 }

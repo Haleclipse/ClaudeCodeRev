@@ -3,6 +3,7 @@ import type { PermissionMode } from 'src/types/permissions.js'
 import type { SessionKind } from 'src/utils/concurrentSessions.js'
 import type { FileHistorySnapshot } from 'src/utils/fileHistory.js'
 import type { ContentReplacementRecord } from 'src/utils/toolResultStorage.js'
+import type { IsolationLatchKind } from '../services/tools/toolIsolationLatch.js'
 import type { AgentId } from './ids.js'
 import type { Message } from './message.js'
 import type { QueueOperationMessage } from './messageQueueTypes.js'
@@ -54,6 +55,7 @@ export type LogOption = {
   prRepository?: string // Repository in "owner/repo" format
   mode?: 'coordinator' | 'normal' // Session mode for coordinator/normal detection
   permissionMode?: PermissionMode // Last permission mode, restored on resume
+  isolationLatch?: IsolationLatchKind // Web / connector isolation latch, restored on resume
   worktreeSession?: PersistedWorktreeSession | null // Worktree state at session end (null = exited, undefined = never entered)
   contentReplacements?: ContentReplacementRecord[] // Replacement decisions for resume reconstruction
 }
@@ -138,6 +140,13 @@ export type PermissionModeEntry = {
   type: 'permission-mode'
   sessionId: UUID
   permissionMode: PermissionMode
+}
+
+/** The side the web / connector isolation latch took in the session. */
+export type IsolationLatchEntry = {
+  type: 'isolation-latch'
+  sessionId: UUID
+  side: IsolationLatchKind
 }
 
 /**
@@ -327,6 +336,7 @@ export type Entry =
   | SpeculationAcceptMessage
   | ModeEntry
   | PermissionModeEntry
+  | IsolationLatchEntry
   | WorktreeStateEntry
   | ContentReplacementEntry
   | ForkContextRefEntry

@@ -3,6 +3,7 @@ import type { UUID } from 'crypto'
 import { relative } from 'path'
 import { getCwd } from 'src/utils/cwd.js'
 import { addInvokedSkill } from '../bootstrap/state.js'
+import type { IsolationLatchKind } from '../services/tools/toolIsolationLatch.js'
 import { asSessionId } from '../types/ids.js'
 import type {
   AttributionSnapshotMessage,
@@ -539,6 +540,7 @@ export async function loadConversationForResume(
   tag?: string
   mode?: 'coordinator' | 'normal'
   permissionMode?: PermissionMode
+  isolationLatch?: IsolationLatchKind
   worktreeSession?: PersistedWorktreeSession | null
   prNumber?: number
   prUrl?: string
@@ -664,6 +666,7 @@ export async function loadConversationForResume(
       tag: log?.tag,
       mode: log?.mode,
       permissionMode: log?.permissionMode,
+      isolationLatch: log?.isolationLatch,
       worktreeSession: log?.worktreeSession,
       prNumber: log?.prNumber,
       prUrl: log?.prUrl,

@@ -45,6 +45,7 @@ import {
   getCurrentSessionTitle,
   resetSessionFilePointer,
   saveCustomTitle,
+  saveIsolationLatch,
   saveWorktreeState,
 } from '../../utils/sessionStorage.js'
 import {
@@ -272,6 +273,8 @@ export async function clearConversation({
   if (worktreeSession) {
     saveWorktreeState(worktreeSession)
   }
+  // A latch kept for preserved background agents goes into the new session
+  if (isolationLatch?.current) saveIsolationLatch(isolationLatch.current)
 
   // Execute SessionStart hooks after clearing
   const hookMessages = await processSessionStartHooks('clear')

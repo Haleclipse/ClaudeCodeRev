@@ -254,6 +254,8 @@ import {
   getSessionIdFromLog,
   getCurrentSessionTitle,
   cacheSessionTitle,
+  getCurrentSessionIsolationLatch,
+  saveIsolationLatch,
 } from 'src/utils/sessionStorage.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import 'src/utils/attributionHooks.js'
@@ -1448,9 +1450,12 @@ function runHeadlessStreaming(
   let tmuxSocket: TmuxSocket | undefined = undefined
 
   // Passed to every ask() as ToolUseContext.isolationLatch: one latch per
-  // process, restored from the initial messages.
+  // process, restored from the session record or else from the initial
+  // messages, and recorded when first set.
   const isolationLatch = createIsolationLatch(
-    restoreIsolationLatch(initialMessages, tools),
+    getCurrentSessionIsolationLatch() ??
+      restoreIsolationLatch(initialMessages, tools),
+    saveIsolationLatch,
   )
 
   // Client-supplied readFileState seeds (via seed_read_state control request).

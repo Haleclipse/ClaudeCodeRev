@@ -36,6 +36,7 @@ import { refreshRepoBranches } from '../cli/repoCheckouts.js'
 import { builtInCommandNames } from '../commands.js'
 import { COMMAND_NAME_TAG, TICK_TAG } from '../constants/xml.js'
 import * as sessionIngress from '../services/api/sessionIngress.js'
+import type { IsolationLatchKind } from '../services/tools/toolIsolationLatch.js'
 import { REPL_TOOL_NAME } from '../tools/REPLTool/constants.js'
 import {
   type AgentId,
@@ -205,6 +206,7 @@ export const ENTRY_APPEND_POLICY: Record<string, AppendEntryPolicy> = {
   'speculation-accept': 'always',
   mode: 'always',
   'permission-mode': 'always',
+  'isolation-latch': 'always',
   'worktree-state': 'always',
   'queue-operation': 'always',
   'marble-origami-commit': 'always',
@@ -764,6 +766,7 @@ class Project {
   currentSessionAgentSetting: string | undefined
   currentSessionMode: 'coordinator' | 'normal' | undefined
   currentSessionPermissionMode: PermissionMode | undefined
+  currentSessionIsolationLatch: IsolationLatchKind | undefined
   // Tri-state: undefined = never touched (don't write), null = exited worktree,
   // object = currently in worktree. reAppendSessionMetadata writes null so
   // --resume knows the session exited (vs. crashed while inside).
@@ -1167,6 +1170,13 @@ class Project {
       entries.push({
         type: 'permission-mode',
         permissionMode: this.currentSessionPermissionMode,
+        sessionId,
+      })
+    }
+    if (this.currentSessionIsolationLatch) {
+      entries.push({
+        type: 'isolation-latch',
+        side: this.currentSessionIsolationLatch,
         sessionId,
       })
     }
@@ -2836,6 +2846,7 @@ export async function loadTranscriptFromFile(
       leafUuids,
       contentReplacements,
       worktreeStates,
+      isolationLatches,
     } = await loadTranscriptFile(filePath)
 
     if (messages.size === 0) {
@@ -2882,6 +2893,7 @@ export async function loadTranscriptFromFile(
       worktreeSession: worktreeStates.has(sessionId)
         ? worktreeStates.get(sessionId)
         : undefined,
+      isolationLatch: isolationLatches.get(sessionId),
     }
   }
 
@@ -3345,6 +3357,7 @@ export function restoreSessionMetadata(meta: {
   agentSetting?: string
   mode?: 'coordinator' | 'normal'
   permissionMode?: PermissionMode
+  isolationLatch?: IsolationLatchKind
   worktreeSession?: PersistedWorktreeSession | null
   prNumber?: number
   prUrl?: string
@@ -3363,6 +3376,8 @@ export function restoreSessionMetadata(meta: {
   if (meta.mode) project.currentSessionMode = meta.mode
   if (meta.permissionMode)
     project.currentSessionPermissionMode = meta.permissionMode
+  if (meta.isolationLatch)
+    project.currentSessionIsolationLatch = meta.isolationLatch
   if (meta.worktreeSession !== undefined)
     project.currentSessionWorktree = meta.worktreeSession
   if (meta.prNumber !== undefined)
@@ -3389,6 +3404,7 @@ export function clearSessionMetadata(): void {
   project.currentSessionAgentSetting = undefined
   project.currentSessionMode = undefined
   project.currentSessionPermissionMode = undefined
+  project.currentSessionIsolationLatch = undefined
   project.currentSessionWorktree = undefined
   project.currentSessionPrNumber = undefined
   project.currentSessionPrUrl = undefined
@@ -3517,6 +3533,29 @@ export function savePermissionMode(mode: PermissionMode): void {
 }
 
 /**
+ * Record the side the web / connector isolation latch took, so a resumed
+ * session keeps it. Written at once when the session file exists.
+ */
+export function saveIsolationLatch(side: IsolationLatchKind): void {
+  const project = getProject()
+  if (project.currentSessionIsolationLatch === side) return
+  project.currentSessionIsolationLatch = side
+  if (project.sessionFile) {
+    void appendEntryToFileAsync(project.sessionFile, {
+      type: 'isolation-latch',
+      side,
+      sessionId: getSessionId(),
+    })
+  }
+}
+
+export function getCurrentSessionIsolationLatch():
+  | IsolationLatchKind
+  | undefined {
+  return getProject().currentSessionIsolationLatch
+}
+
+/**
  * Carries the persisted worktree session recorded by saveWorktreeState (null
  * when the session left its worktree).
  */
@@ -3618,6 +3657,7 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
       prRepositories,
       modes,
       permissionModes,
+      isolationLatches,
       worktreeStates,
       fileHistorySnapshots,
       attributionSnapshots,
@@ -3665,6 +3705,9 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
       permissionMode: sessionId
         ? permissionModes.get(sessionId)
         : log.permissionMode,
+      isolationLatch: sessionId
+        ? isolationLatches.get(sessionId)
+        : log.isolationLatch,
       worktreeSession:
         sessionId && worktreeStates.has(sessionId)
           ? worktreeStates.get(sessionId)
@@ -4417,6 +4460,7 @@ export async function loadTranscriptFile(
   prRepositories: Map<UUID, string>
   modes: Map<UUID, string>
   permissionModes: Map<UUID, PermissionMode>
+  isolationLatches: Map<UUID, IsolationLatchKind>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
   fileHistorySnapshots: Map<UUID, FileHistorySnapshotMessage>
   attributionSnapshots: Map<UUID, AttributionSnapshotMessage>
@@ -4440,6 +4484,7 @@ export async function loadTranscriptFile(
   const prRepositories = new Map<UUID, string>()
   const modes = new Map<UUID, string>()
   const permissionModes = new Map<UUID, PermissionMode>()
+  const isolationLatches = new Map<UUID, IsolationLatchKind>()
   const worktreeStates = new Map<UUID, PersistedWorktreeSession | null>()
   const fileHistorySnapshots = new Map<UUID, FileHistorySnapshotMessage>()
   const attributionSnapshots = new Map<UUID, AttributionSnapshotMessage>()
@@ -4534,6 +4579,8 @@ export async function loadTranscriptFile(
       modes.set(entry.sessionId, entry.mode)
     } else if (entry.type === 'permission-mode' && entry.sessionId) {
       permissionModes.set(entry.sessionId, entry.permissionMode)
+    } else if (entry.type === 'isolation-latch' && entry.sessionId) {
+      isolationLatches.set(entry.sessionId, entry.side)
     } else if (entry.type === 'worktree-state' && entry.sessionId) {
       worktreeStates.set(entry.sessionId, entry.worktreeSession)
     } else if (entry.type === 'pr-link' && entry.sessionId) {
@@ -4784,6 +4831,7 @@ export async function loadTranscriptFile(
       prRepositories,
       modes,
       permissionModes,
+      isolationLatches,
       worktreeStates,
       fileHistorySnapshots,
       attributionSnapshots,
@@ -4813,6 +4861,7 @@ async function loadSessionFile(sessionId: UUID): Promise<{
   prRepositories: Map<UUID, string>
   modes: Map<UUID, string>
   permissionModes: Map<UUID, PermissionMode>
+  isolationLatches: Map<UUID, IsolationLatchKind>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
   fileHistorySnapshots: Map<UUID, FileHistorySnapshotMessage>
   attributionSnapshots: Map<UUID, AttributionSnapshotMessage>
@@ -4905,6 +4954,7 @@ export async function getLastSessionLog(
     prRepositories,
     modes,
     permissionModes,
+    isolationLatches,
     worktreeStates,
     fileHistorySnapshots,
     attributionSnapshots,
@@ -4963,6 +5013,7 @@ export async function getLastSessionLog(
     agentColor: agentColors.get(sessionId),
     mode: modes.get(sessionId) as LogOption['mode'],
     permissionMode: permissionModes.get(sessionId),
+    isolationLatch: isolationLatches.get(sessionId),
     prNumber: prNumbers.get(sessionId),
     prUrl: prUrls.get(sessionId),
     prRepository: prRepositories.get(sessionId),
@@ -5777,6 +5828,7 @@ export async function loadAllLogsFromSessionFile(
     prRepositories,
     modes,
     permissionModes,
+    isolationLatches,
     fileHistorySnapshots,
     attributionSnapshots,
     contentReplacements,
@@ -5822,6 +5874,7 @@ export async function loadAllLogsFromSessionFile(
       agentSetting: agentSettings.get(sessionId),
       mode: modes.get(sessionId) as LogOption['mode'],
       permissionMode: permissionModes.get(sessionId),
+      isolationLatch: isolationLatches.get(sessionId),
       prNumber: prNumbers.get(sessionId),
       prUrl: prUrls.get(sessionId),
       prRepository: prRepositories.get(sessionId),
