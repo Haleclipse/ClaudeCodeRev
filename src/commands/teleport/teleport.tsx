@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { TeleportResumeWrapper } from '../../components/TeleportResumeWrapper.js'
+import { useAppStateStore } from '../../state/appStoreContext.js'
 import type {
   LocalJSXCommandCall,
   LocalJSXCommandContext,
@@ -13,6 +14,18 @@ export function Teleport({
   onExit: LocalJSXCommandOnDone
   context: LocalJSXCommandContext
 }): React.ReactNode {
+  const store = useAppStateStore()
+  // Whether Remote Control was connected when the command ran
+  const [wasBridged] = useState(() =>
+    Boolean(store.getState().replBridgeSessionId),
+  )
+
+  // Gated; contents not visible. The branch only keeps the memo cache slots it
+  // takes in the bundle
+  if (!!(0 as number)) {
+    return [wasBridged, onExit, context] as unknown as React.ReactNode
+  }
+
   return (
     <TeleportResumeWrapper
       onComplete={result => {

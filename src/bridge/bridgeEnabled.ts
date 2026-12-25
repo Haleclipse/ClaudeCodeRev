@@ -40,11 +40,16 @@ export function hasBridgeEntitlement(): boolean {
     : false
 }
 
+function isBridgeCheckBypassed(): boolean {
+  return false
+}
+
 /**
  * Whether Remote Control can be used in this session: entitlement, and not
  * already running inside a remote session.
  */
 export function isBridgeEnabled(): boolean {
+  if (isBridgeCheckBypassed()) return true
   return feature('BRIDGE_MODE')
     ? !isRunningInRemoteEnvironment() && hasBridgeEntitlement()
     : false
@@ -63,6 +68,7 @@ export function isBridgeEnabled(): boolean {
  * `isBridgeEnabled()` instead.
  */
 export async function isBridgeEnabledBlocking(): Promise<boolean> {
+  if (isBridgeCheckBypassed()) return true
   return feature('BRIDGE_MODE')
     ? !isRunningInRemoteEnvironment() &&
         hasClaudeAIInferenceScope() &&
@@ -84,6 +90,7 @@ export async function isBridgeEnabledBlocking(): Promise<boolean> {
  * that re-login would fix it. See CC-1165 / gh-33105.
  */
 export async function getBridgeDisabledReason(): Promise<string | null> {
+  if (isBridgeCheckBypassed()) return null
   if (feature('BRIDGE_MODE')) {
     if (isRunningInRemoteEnvironment()) {
       return 'Remote Control is not available inside a remote session.'
