@@ -1100,6 +1100,7 @@ if (!DRY_RUN) {
   // importers only reach them behind gates, so default builds DCE the use.
   // `--dev` builds append inert versions at bundle time (scripts/build.ts).
   const exportCache = new Map<string, Set<string>>()
+  const scanners = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) }
   const exportsOf = (p: string, seenFiles = new Set<string>()): Set<string> => {
     if (exportCache.has(p)) return exportCache.get(p)!
     const names = new Set<string>()
@@ -1107,6 +1108,11 @@ if (!DRY_RUN) {
     seenFiles.add(p)
     const t = readFileSync(p, 'utf8')
     for (const m of t.matchAll(/^export\s+(?:declare\s+)?(?:async\s+)?(?:default\s+)?(?:abstract\s+)?(?:function\*?|const\s+enum|const|let|var|class|enum|interface|type|namespace)\s+([\w$]+)/gm)) names.add(m[1])
+    // `export const A = …, B = …`: the regex only sees A; Bun's scanner sees
+    // every value export (types are erased, the regexes cover those)
+    try {
+      for (const n of scanners[p.endsWith('.tsx') ? 'tsx' : 'ts'].scan(t).exports) names.add(n)
+    } catch {}
     if (/^export\s+default\b/m.test(t)) names.add('default')
     for (const m of t.matchAll(/^export\s+(?:type\s+)?\{([^}]*)\}/gm)) {
       for (const part of m[1].split(',')) {
