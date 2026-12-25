@@ -157,6 +157,8 @@ type State = {
   // (useScheduledTasks). Set by cronScheduler.start() when the JSON has
   // entries, or by CronCreateTool. Not persisted.
   scheduledTasksEnabled: boolean
+  // Set once this session has merged or closed a PR
+  sessionPrResolved: boolean
   // Session-only cron tasks created via CronCreate with durable: false.
   // Fire on schedule like file-backed tasks but are never written to
   // .claude/scheduled_tasks.json — they die with the process. Typed via
@@ -394,6 +396,7 @@ function getInitialState(): State {
     sessionBypassPermissionsMode: false,
     // Scheduled tasks disabled until flag or dialog enables them
     scheduledTasksEnabled: false,
+    sessionPrResolved: false,
     sessionCronTasks: [],
     loopChainStartedAt: Object.create(null),
     sessionCreatedTeams: new Set(),
@@ -1414,6 +1417,14 @@ export type LoopChainState = {
 
 export function getSessionCronTasks(): SessionCronTask[] {
   return STATE.sessionCronTasks
+}
+
+export function getSessionPrResolved(): boolean {
+  return STATE.sessionPrResolved
+}
+
+export function setSessionPrResolved(value: boolean): void {
+  STATE.sessionPrResolved = value
 }
 
 export function addSessionCronTask(task: SessionCronTask): void {
