@@ -72,6 +72,19 @@ export type TaxPreview = {
 
 // Monthly spend limit set when extra usage is turned on, in cents
 const DEFAULT_SPEND_LIMIT_CENTS = 2000
+// Presets offered when the server lists no bundles. They have no id, so buying
+// one of them buys that amount as a custom purchase
+export const FALLBACK_BUNDLES: PrepaidBundle[] = [2500, 5000, 7500, 15000].map(
+  amount => ({
+    id: '',
+    credit_minor_units: amount,
+    price_minor_units: amount,
+    discount_minor_units: 0,
+    local_credit_minor_units: amount,
+    local_price_minor_units: amount,
+  }),
+)
+
 // Bundle presets served while mocking: [amount in cents, discount percent]
 const MOCK_BUNDLES = {
   default: buildMockBundles([

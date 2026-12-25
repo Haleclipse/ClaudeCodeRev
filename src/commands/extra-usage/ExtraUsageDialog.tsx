@@ -24,6 +24,7 @@ import {
 import {
   type AutoReloadSettings,
   enableExtraUsage,
+  FALLBACK_BUNDLES,
   fetchPaymentMethod,
   fetchPrepaidBalance,
   fetchPrepaidBundles,
@@ -147,7 +148,8 @@ function ExtraUsageFlow({
         setCurrency(
           (bundlesResponse?.currency ?? balance?.currency ?? 'USD').toUpperCase(),
         )
-        setBundles(bundlesResponse?.bundles ?? [])
+        const serverBundles = bundlesResponse?.bundles ?? []
+        setBundles(serverBundles.length > 0 ? serverBundles : FALLBACK_BUNDLES)
         setStripeProductId(bundlesResponse?.stripe_product_id)
         if (!extraUsage && utilization === null) {
           setStep({
@@ -318,8 +320,9 @@ function ExtraUsageFlow({
     setStep({ s: 'buy_purchasing' })
     const credit = bundle?.local_credit_minor_units ?? cents
     try {
+      // Only a bundle from the server has an id to order it by
       const result = await purchaseCredits(
-        bundle
+        bundle?.id
           ? { kind: 'bundle', bundle }
           : { kind: 'custom', amountCents: cents },
       )
