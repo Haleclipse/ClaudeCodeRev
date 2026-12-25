@@ -223,6 +223,13 @@ async function main(): Promise<void> {
         "Error: Remote Control is disabled by your organization's policy.",
       )
     }
+    const { getTrustedDeviceUnenrolledReason } = await import(
+      '../bridge/trustedDevice.js'
+    )
+    const unenrolledReason = getTrustedDeviceUnenrolledReason()
+    if (unenrolledReason) {
+      exitWithError(`Error: ${unenrolledReason}`)
+    }
 
     await bridgeMain(args.slice(1))
     return

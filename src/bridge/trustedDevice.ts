@@ -73,6 +73,20 @@ export function getTrustedDeviceToken(): string | undefined {
   return readStoredTrustedDeviceToken()
 }
 
+/**
+ * Why Remote Control cannot start on this device: trusted devices are required
+ * (isTrustedDeviceGateEnabled) and no device token is stored. null otherwise.
+ */
+export function getTrustedDeviceUnenrolledReason(): string | null {
+  if (!isTrustedDeviceGateEnabled()) {
+    return null
+  }
+  if (readStoredTrustedDeviceToken()) {
+    return null
+  }
+  return 'Your organization requires Trusted Devices for Remote Control, but this device is not enrolled. Please run `/login` in Claude Code to enroll this device.'
+}
+
 export function clearTrustedDeviceTokenCache(): void {
   readStoredTrustedDeviceToken.cache?.clear?.()
 }

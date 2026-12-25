@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { getBridgeAccessToken } from '../../bridge/bridgeConfig.js'
 import { getBridgeDisabledReason } from '../../bridge/bridgeEnabled.js'
 import { checkReplBridgeMinVersion } from '../../bridge/replBridgeConfig.js'
+import { getTrustedDeviceUnenrolledReason } from '../../bridge/trustedDevice.js'
 import {
   BRIDGE_LOGIN_INSTRUCTION,
   REMOTE_CONTROL_DISCONNECTED_MSG,
@@ -270,6 +271,11 @@ async function checkBridgePrerequisites(): Promise<string | null> {
 
   if (!getBridgeAccessToken()) {
     return BRIDGE_LOGIN_INSTRUCTION
+  }
+
+  const unenrolledReason = getTrustedDeviceUnenrolledReason()
+  if (unenrolledReason) {
+    return unenrolledReason
   }
 
   logForDebugging('[bridge] Prerequisites passed, enabling bridge')
