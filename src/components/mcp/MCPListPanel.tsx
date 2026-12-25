@@ -21,6 +21,8 @@ import type { AgentMcpServerInfo, ServerInfo } from './types.js'
 type Props = {
   servers: ServerInfo[]
   suppressedClaudeAiConnectors?: SuppressedClaudeAiConnector[]
+  /** Tool count of each listed server, by name */
+  toolCountsByServer?: Record<string, number>
   agentServers: AgentMcpServerInfo[]
   onSelectServer: (server: ServerInfo) => void
   onSelectAgentServer: (agentServer: AgentMcpServerInfo) => void
@@ -134,6 +136,7 @@ function groupServersByScope(
 export function MCPListPanel({
   servers,
   suppressedClaudeAiConnectors = [],
+  toolCountsByServer = {},
   agentServers,
   onSelectServer,
   onSelectAgentServer,
@@ -291,6 +294,7 @@ export function MCPListPanel({
                       key={`${server.name}-${index}`}
                       server={server}
                       isSelected={selectedIndex === index}
+                      toolCount={toolCountsByServer[server.name]}
                     />
                   )
                 })}
@@ -312,6 +316,7 @@ export function MCPListPanel({
                     key={`${server.name}-${index}`}
                     server={server}
                     isSelected={selectedIndex === index}
+                    toolCount={toolCountsByServer[server.name]}
                   />
                 )
               })}
@@ -382,6 +387,7 @@ export function MCPListPanel({
                     key={`${server.name}-${index}`}
                     server={server}
                     isSelected={selectedIndex === index}
+                    toolCount={toolCountsByServer[server.name]}
                   />
                 )
               })}
@@ -433,9 +439,11 @@ export function MCPListPanel({
 function ServerItem({
   server,
   isSelected,
+  toolCount,
 }: {
   server: ServerInfo
   isSelected: boolean
+  toolCount: number | undefined
 }): React.ReactNode {
   const [theme] = useTheme()
   let statusIcon = ''
@@ -445,8 +453,17 @@ function ServerItem({
     statusIcon = color('inactive', theme)(figures.radioOff)
     statusText = 'disabled'
   } else if (server.client.type === 'connected') {
-    statusIcon = color('success', theme)(figures.tick)
-    statusText = 'connected'
+    const hasToolsCapability = !!server.client.capabilities?.tools
+    if (hasToolsCapability && toolCount === 0) {
+      statusIcon = color('warning', theme)(figures.triangleUpOutline)
+      statusText = 'connected · no tools'
+    } else if (hasToolsCapability && toolCount !== undefined) {
+      statusIcon = color('success', theme)(figures.tick)
+      statusText = `connected · ${toolCount} ${plural(toolCount, 'tool')}`
+    } else {
+      statusIcon = color('success', theme)(figures.tick)
+      statusText = 'connected'
+    }
   } else if (server.client.type === 'pending') {
     statusIcon = color('inactive', theme)(figures.radioOff)
     const { reconnectAttempt, maxReconnectAttempts } = server.client

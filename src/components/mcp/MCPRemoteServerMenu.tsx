@@ -34,7 +34,7 @@ import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import { openBrowser } from '../../utils/browser.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logMCPDebug } from '../../utils/log.js'
-import { capitalize } from '../../utils/stringUtils.js'
+import { capitalize, plural } from '../../utils/stringUtils.js'
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js'
 import { Select } from '../CustomSelect/index.js'
 import { Byline } from '../design-system/Byline.js'
@@ -781,10 +781,17 @@ export function MCPRemoteServerMenu({
                   {color('inactive', theme)(figures.radioOff)} disabled
                 </Text>
               ) : server.client.type === 'connected' ? (
-                <Text>
-                  <StatusIcon status="success" withSpace />
-                  connected
-                </Text>
+                server.client.capabilities?.tools && serverToolsCount === 0 ? (
+                  <Text>
+                    <StatusIcon status="warning" withSpace />
+                    connected · no tools
+                  </Text>
+                ) : (
+                  <Text>
+                    <StatusIcon status="success" withSpace />
+                    connected
+                  </Text>
+                )
               ) : server.client.type === 'pending' ? (
                 <Text>
                   <Text dimColor>{figures.radioOff}</Text> connecting…
@@ -841,7 +848,9 @@ export function MCPRemoteServerMenu({
           {server.client.type === 'connected' && serverToolsCount > 0 && (
             <Box>
               <Text bold>Tools: </Text>
-              <Text dimColor>{serverToolsCount} tools</Text>
+              <Text dimColor>
+                {serverToolsCount} {plural(serverToolsCount, 'tool')}
+              </Text>
             </Box>
           )}
         </Box>

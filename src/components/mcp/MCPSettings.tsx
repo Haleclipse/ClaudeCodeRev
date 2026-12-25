@@ -51,6 +51,14 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
     [mcpClients],
   )
 
+  const toolCountsByServer: Record<string, number> = {}
+  for (const client of filteredClients) {
+    toolCountsByServer[client.name] = filterToolsByServer(
+      mcp.tools,
+      client.name,
+    ).length
+  }
+
   useEffect(() => {
     let cancelled = false
     async function prepareServers() {
@@ -160,6 +168,7 @@ export function MCPSettings({ onComplete }: Props): React.ReactNode {
         <MCPListPanel
           servers={servers}
           suppressedClaudeAiConnectors={mcp.suppressedClaudeAiConnectors}
+          toolCountsByServer={toolCountsByServer}
           agentServers={agentMcpServers}
           onSelectServer={server =>
             setViewState({ type: 'server-menu', server })
