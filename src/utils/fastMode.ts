@@ -75,7 +75,9 @@ function getDisabledReasonMessage(
 
 export function getFastModeUnavailableReason(): string | null {
   if (!isFastModeEnabled()) {
-    return 'Fast mode is not available'
+    return getAPIProvider() !== 'firstParty'
+      ? 'Fast mode is only available when using the Anthropic API directly'
+      : 'Fast mode is not available'
   }
 
   const statigReason = getFeatureValue_CACHED_MAY_BE_STALE(
@@ -102,14 +104,6 @@ export function getFastModeUnavailableReason(): string | null {
       logForDebugging(`Fast mode unavailable: ${reason}`)
       return reason
     }
-  }
-
-  // Only available for 1P (not Bedrock/Vertex/Foundry/Claude Platform on AWS)
-  if (getAPIProvider() !== 'firstParty') {
-    const reason =
-      'Fast mode is not available on Bedrock, Vertex, Foundry, or Claude Platform on AWS'
-    logForDebugging(`Fast mode unavailable: ${reason}`)
-    return reason
   }
 
   if (orgStatus.status === 'disabled' && !isFastModeOrgCheckSkipped()) {

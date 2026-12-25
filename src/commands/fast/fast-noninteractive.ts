@@ -3,6 +3,7 @@ import type {
   LocalJSXCommandContext,
 } from '../../types/command.js'
 import {
+  getFastModeUnavailableReason,
   isFastModeEnabled,
   prefetchFastModeStatus,
 } from '../../utils/fastMode.js'
@@ -13,7 +14,10 @@ export async function call(
   context: LocalJSXCommandContext,
 ): Promise<LocalCommandResult> {
   if (!isFastModeEnabled()) {
-    return { type: 'text', value: 'Fast mode is not available.' }
+    return {
+      type: 'text',
+      value: getFastModeUnavailableReason() ?? 'Fast mode is not available',
+    }
   }
 
   await prefetchFastModeStatus()
@@ -22,7 +26,7 @@ export async function call(
   let enable: boolean
   if (arg === 'on') enable = true
   else if (arg === 'off') enable = false
-  else if (arg === '') enable = !context.getAppState().fastMode
+  else if (arg === '') enable = !context.getFastMode()
   else {
     return {
       type: 'text',
