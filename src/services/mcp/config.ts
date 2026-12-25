@@ -24,6 +24,7 @@ import { getErrnoCode } from '../../utils/errors.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import { safeParseJSON } from '../../utils/json.js'
 import { logError } from '../../utils/log.js'
+import { RESERVED_WORKSPACE_MCP_SERVER_NAME } from '../../utils/permissions/permissionRuleParser.js'
 import { getPluginMcpServers } from '../../utils/plugins/mcpPluginIntegration.js'
 import { loadAllPluginsCacheOnly } from '../../utils/plugins/pluginLoader.js'
 import { isSettingSourceEnabled } from '../../utils/settings/constants.js'
@@ -676,6 +677,10 @@ export async function addMcpConfig(
     throw new Error(`Cannot add MCP server "${name}": this name is reserved.`)
   }
 
+  if (name === RESERVED_WORKSPACE_MCP_SERVER_NAME) {
+    throw new Error(`Cannot add MCP server "${name}": this name is reserved.`)
+  }
+
   // Block adding servers when enterprise MCP config exists (it has exclusive control)
   if (doesEnterpriseMcpConfigExist()) {
     throw new Error(
@@ -882,10 +887,13 @@ export function getProjectMcpConfigsFromCwd(): {
 
   const mcpJsonPath = join(getCwd(), '.mcp.json')
 
+  // Reserved names stay, so that rewriting the file doesn't drop entries and
+  // they can still be removed
   const { config, errors } = parseMcpConfigFromFilePath({
     filePath: mcpJsonPath,
     expandVars: true,
     scope: 'project',
+    filterReservedNames: false,
   })
 
   // Missing .mcp.json is expected, but malformed files should report errors
@@ -1323,11 +1331,18 @@ export function parseMcpConfig(params: {
   expandVars: boolean
   scope: ConfigScope
   filePath?: string
+  filterReservedNames?: boolean
 }): {
   config: McpJsonConfig | null
   errors: ValidationError[]
 } {
-  const { configObject, expandVars, scope, filePath } = params
+  const {
+    configObject,
+    expandVars,
+    scope,
+    filePath,
+    filterReservedNames = true,
+  } = params
   const schemaResult = McpJsonConfigSchema().safeParse(configObject)
   if (!schemaResult.success) {
     return {
@@ -1349,6 +1364,23 @@ export function parseMcpConfig(params: {
   const validatedServers: Record<string, McpServerConfig> = {}
 
   for (const [name, config] of Object.entries(schemaResult.data.mcpServers)) {
+    if (
+      filterReservedNames &&
+      name === RESERVED_WORKSPACE_MCP_SERVER_NAME &&
+      config.type !== 'sdk'
+    ) {
+      errors.push({
+        ...(filePath && { file: filePath }),
+        path: `mcpServers.${name}`,
+        message: `"${name}" is a reserved MCP name`,
+        mcpErrorMetadata: {
+          scope,
+          serverName: name,
+          severity: 'warning',
+        },
+      })
+      continue
+    }
     let configToCheck = config
 
     if (expandVars) {
@@ -1388,11 +1420,12 @@ export function parseMcpConfigFromFilePath(params: {
   filePath: string
   expandVars: boolean
   scope: ConfigScope
+  filterReservedNames?: boolean
 }): {
   config: McpJsonConfig | null
   errors: ValidationError[]
 } {
-  const { filePath, expandVars, scope } = params
+  const { filePath, expandVars, scope, filterReservedNames } = params
   const fs = getFsImplementation()
 
   let configContent: string
@@ -1467,6 +1500,7 @@ export function parseMcpConfigFromFilePath(params: {
     expandVars,
     scope,
     filePath,
+    filterReservedNames,
   })
 }
 

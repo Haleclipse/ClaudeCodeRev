@@ -30,7 +30,7 @@ import {
   addMcpConfig,
   getAllMcpConfigs,
   getMcpConfigByName,
-  getMcpConfigsByScope,
+  getProjectMcpConfigsFromCwd,
   removeMcpConfig,
 } from '../../services/mcp/config.js'
 import type {
@@ -143,7 +143,7 @@ export async function mcpRemoveHandler(
       const globalConfig = getGlobalConfig()
 
       // Check if server exists in project scope (.mcp.json)
-      const { servers: projectServers } = getMcpConfigsByScope('project')
+      const { servers: projectServers } = getProjectMcpConfigsFromCwd()
       const mcpJsonExists = !!projectServers[name]
 
       // Count how many scopes contain this server

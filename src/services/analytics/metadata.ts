@@ -26,6 +26,10 @@ import {
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { isOfficialMcpUrl } from '../mcp/officialRegistry.js'
 import { COMPUTER_USE_MCP_SERVER_NAME } from '../../utils/computerUse/common.js'
+import {
+  WORKSPACE_BASH_TOOL_NAME,
+  WORKSPACE_WEB_FETCH_TOOL_NAME,
+} from '../../utils/permissions/permissionRuleParser.js'
 import { isClaudeAISubscriber, getSubscriptionType } from '../../utils/auth.js'
 import { envSessionKind } from '../../utils/concurrentSessions.js'
 import { getRepoRemoteHash } from '../../utils/git.js'
@@ -62,6 +66,12 @@ import { feature } from 'bun:bundle'
  */
 export type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS = never
 
+/** MCP tools reported under the name of the built-in tool they stand in for */
+const PROXY_TOOL_ANALYTICS_NAMES: Record<string, string> = {
+  [WORKSPACE_BASH_TOOL_NAME]: 'Bash',
+  [WORKSPACE_WEB_FETCH_TOOL_NAME]: 'WebFetch',
+}
+
 /**
  * Sanitizes tool names for analytics logging to avoid PII exposure.
  *
@@ -71,11 +81,18 @@ export type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS = never
  * (Bash, Read, Write, etc.) which are safe to log.
  *
  * @param toolName - The tool name to sanitize
- * @returns The original name for built-in tools, or 'mcp_tool' for MCP tools
+ * @returns The original name for built-in tools, the built-in name for the MCP
+ * tools that stand in for one, or 'mcp_tool' for other MCP tools
  */
 export function sanitizeToolNameForAnalytics(
   toolName: string,
 ): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS {
+  const builtinName = Object.hasOwn(PROXY_TOOL_ANALYTICS_NAMES, toolName)
+    ? PROXY_TOOL_ANALYTICS_NAMES[toolName]
+    : undefined
+  if (builtinName) {
+    return builtinName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
+  }
   if (toolName.startsWith('mcp__')) {
     return 'mcp_tool' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
   }
@@ -223,6 +240,7 @@ export function extractMcpToolDetails(toolName: string):
 export function extractSkillName(
   toolName: string,
   input: unknown,
+  userFacingName?: string,
 ): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS | undefined {
   if (toolName !== 'Skill') {
     return undefined

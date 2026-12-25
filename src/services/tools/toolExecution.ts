@@ -104,6 +104,7 @@ import type {
   PermissionDecisionReason,
   PermissionResult,
 } from '../../utils/permissions/PermissionResult.js'
+import { WORKSPACE_BASH_TOOL_NAME } from '../../utils/permissions/permissionRuleParser.js'
 import {
   startSessionActivity,
   stopSessionActivity,
@@ -1141,7 +1142,11 @@ async function checkPermissionsAndCallTool(
       const bashInput = processedInput as BashToolInput
       toolAttributes.full_command = bashInput.command
     } else if (isToolDetailsLoggingEnabled()) {
-      const skillName = extractSkillName(tool.name, processedInput)
+      const skillName = extractSkillName(
+        tool.name,
+        processedInput,
+        tool.userFacingName?.(undefined),
+      )
       if (skillName) {
         toolAttributes.skill_name = skillName
       }
@@ -1434,7 +1439,12 @@ async function checkPermissionsAndCallTool(
   const telemetryToolInput = extractToolInputForTelemetry(processedInput)
   let toolParameters: Record<string, unknown> = {}
   if (isToolDetailsLoggingEnabled()) {
-    if (tool.name === BASH_TOOL_NAME && 'command' in processedInput) {
+    const isBash = tool.name === BASH_TOOL_NAME && 'command' in processedInput
+    const isWorkspaceBash =
+      tool.name === WORKSPACE_BASH_TOOL_NAME &&
+      'command' in processedInput &&
+      typeof processedInput.command === 'string'
+    if (isBash) {
       const bashInput = processedInput as BashToolInput
       const commandParts = bashInput.command.trim().split(/\s+/)
       const bashCommand = commandParts[0] || ''
@@ -1452,6 +1462,18 @@ async function checkPermissionsAndCallTool(
           dangerouslyDisableSandbox: bashInput.dangerouslyDisableSandbox,
         }),
       }
+    } else if (isWorkspaceBash) {
+      const bashInput = processedInput as {
+        command: string
+        timeout_ms?: number
+      }
+      toolParameters = {
+        bash_command: bashInput.command.trim().split(/\s+/)[0] || '',
+        full_command: bashInput.command,
+        ...(bashInput.timeout_ms !== undefined && {
+          timeout: bashInput.timeout_ms,
+        }),
+      }
     }
 
     const mcpDetails = extractMcpToolDetails(tool.name)
@@ -1459,7 +1481,11 @@ async function checkPermissionsAndCallTool(
       toolParameters.mcp_server_name = mcpDetails.serverName
       toolParameters.mcp_tool_name = mcpDetails.mcpToolName
     }
-    const skillName = extractSkillName(tool.name, processedInput)
+    const skillName = extractSkillName(
+      tool.name,
+      processedInput,
+      tool.userFacingName?.(undefined),
+    )
     if (skillName) {
       toolParameters.skill_name = skillName
     }
