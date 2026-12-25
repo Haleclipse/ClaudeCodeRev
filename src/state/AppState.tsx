@@ -49,15 +49,23 @@ export function AppStateProvider({
   // Store is created once and never changes -- stable context value means
   // the provider never triggers re-renders. Consumers subscribe to slices
   // via useSyncExternalStore in useAppState(selector).
-  const [store] = useState(() => {
-    const store = createStore<AppState>(
+  const [store] = useState(() =>
+    createStore<AppState>(
       initialState ?? getDefaultAppState(),
       onChangeAppState,
-    )
-    // Running tasks are stopped when the process exits
-    registerCleanup(() => stopRunningTasksOnExit(store.getState().tasks))
-    return store
-  })
+    ),
+  )
+
+  // Running tasks are stopped when the process exits, or when the provider
+  // unmounts
+  useEffect(() => {
+    const stopTasks = () => stopRunningTasksOnExit(store.getState().tasks)
+    const unregister = registerCleanup(stopTasks)
+    return () => {
+      stopTasks()
+      unregister()
+    }
+  }, [store])
 
   // mcp_tool hooks running without a tool use context read the connected
   // MCP clients through this accessor
