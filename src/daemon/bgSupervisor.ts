@@ -86,6 +86,14 @@ export async function startBgSupervisor(
   // A spare runs under a PTY host of its own, not under a given spawner
   const sparesAllowed = options.spawnPty === undefined
   const prepareSpare = () => {
+    // With the flag off, a host already running goes too
+    if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)) {
+      if (spare) {
+        spare.dispose()
+        spare = null
+      }
+      return
+    }
     if (
       spare ||
       spareStarting ||
@@ -97,13 +105,9 @@ export async function startBgSupervisor(
     ) {
       return
     }
-    if (!getFeatureValue_CACHED_MAY_BE_STALE('tengu_bg_spare_enable', true)) {
-      return
-    }
     spareStarting = true
     let started: SpareHost | null = null
     let exitedEarly = false
-    const startedAt = Date.now()
     spawnSpare({
       log,
       onExit: () => {
@@ -113,8 +117,8 @@ export async function startBgSupervisor(
         }
         if (spare === started) {
           spare = null
-          // One that exits within 2s is not replaced
-          if (Date.now() - startedAt >= 2000) prepareSpare()
+          // One that exits within 2s of its start is not replaced
+          if (Date.now() - started.startedAt >= 2000) prepareSpare()
         }
       },
     })

@@ -225,19 +225,42 @@ export async function prewarmSpareSession(
   }
 }
 
-/** Turn the spare into the job for `prompt` by replying to it. */
+/**
+ * Turn the spare into the job for `prompt` by replying to it. Without a spare,
+ * or when that fails, the spare's job is deleted and the prompt is dispatched
+ * to a new session.
+ */
 export async function claimSpareSession(
   prompt: string,
 ): Promise<DispatchResult> {
   logForDebugging('[PERF:bg-claim-start]')
   const spare = spareSession
   spareSession = null
-  if (!spare) {
-    return {
-      ok: false,
-      error: "The pre-warmed session wasn't ready — press Enter to try again",
+  const dispatchCold = async (
+    reason: string,
+    error?: string,
+  ): Promise<DispatchResult> => {
+    logForDebugging(
+      `[bg-spare] claim miss (${reason})${error ? `: ${error}` : ''}`,
+    )
+    logEvent('tengu_bg_spare_claim_fail', {
+      reason:
+        reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    })
+    if (spare) {
+      const { removed } = await deleteJob(spare.jobId)
+      if (!removed) {
+        return { ok: false, error: error ?? 'Background service unreachable' }
+      }
     }
+    return dispatchFleetViewJob(
+      FLEET_VIEW_DEFAULT_AGENT,
+      prompt,
+      spare?.sessionId,
+      spare?.cwd,
+    )
   }
+  if (!spare) return dispatchCold('no-spare')
   const state = withPendingReply(
     createJobRecord({
       template: FLEET_VIEW_DEFAULT_AGENT,
@@ -251,30 +274,18 @@ export async function claimSpareSession(
   try {
     await writeJobState(getJobDir(spare.jobId), state)
   } catch (error) {
-    await deleteJob(spare.jobId)
-    return {
-      ok: false,
-      error: `Couldn't create the job — ${errorMessage(error)}`,
-    }
+    return dispatchCold('state-write', errorMessage(error))
   }
   try {
     const failure = await replyToJob(spare.jobId, prompt, undefined, state)
     if (failure) {
-      await deleteJob(spare.jobId)
-      return {
-        ok: false,
-        error:
-          failure === JOB_NOT_RUNNING_MESSAGE
-            ? "The pre-warmed session wasn't ready — press Enter to try again"
-            : failure,
-      }
+      return dispatchCold(
+        failure === JOB_NOT_RUNNING_MESSAGE ? 'enojob' : 'reply',
+        failure,
+      )
     }
   } catch (error) {
-    await deleteJob(spare.jobId)
-    return {
-      ok: false,
-      error: `Couldn't send your message — ${errorMessage(error)}`,
-    }
+    return dispatchCold('reply-throw', errorMessage(error))
   }
   logForDebugging('[PERF:bg-claim-end]')
   return { ok: true, jobId: spare.jobId }
