@@ -545,6 +545,20 @@ export function getPolicySettingsOrigin():
 }
 
 /**
+ * Parse and validation errors from the managed settings sources on this
+ * machine (MDM, managed-settings files, parent process, HKCU); remote managed
+ * settings are not included.
+ */
+export function getPolicySettingsLoadErrors(): ValidationError[] {
+  const errors: ValidationError[] = []
+  errors.push(...getMdmSettings().errors)
+  errors.push(...loadManagedFileSettings().errors)
+  errors.push(...parseParentManagedSettings().errors)
+  errors.push(...getHkcuSettings().errors)
+  return errors
+}
+
+/**
  * Merges `settings` into the existing settings for `source` using lodash mergeWith.
  *
  * To delete a key from a record field (e.g. enabledPlugins, extraKnownMarketplaces),

@@ -80,6 +80,7 @@ import {
 } from './secureStorage/macOsKeychainHelpers.js'
 import {
   getSettings_DEPRECATED,
+  getPolicySettingsLoadErrors,
   getSettingsForSource,
 } from './settings/settings.js'
 import { sleep } from './sleep.js'
@@ -2158,7 +2159,8 @@ export type OrgValidationResult =
  * rather than throwing so callers can choose how to surface the error.
  *
  * Fails closed: if `forceLoginOrgUUID` is set and we cannot determine the
- * token's org (network error, missing profile data), validation fails.
+ * token's org (network error, missing profile data), validation fails. It
+ * also fails when the managed policy settings could not be loaded at all.
  */
 export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
   // `claude ssh` remote: real auth lives on the local machine and is injected
@@ -2172,9 +2174,24 @@ export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
     return { valid: true }
   }
 
-  const requiredOrgUuid =
-    getSettingsForSource('policySettings')?.forceLoginOrgUUID
+  const policySettings = getSettingsForSource('policySettings')
+  const requiredOrgUuid = policySettings?.forceLoginOrgUUID
   if (requiredOrgUuid === undefined) {
+    // No policy at all, but a managed source failed to load: it may have
+    // required an organization
+    if (policySettings === null) {
+      const loadError = getPolicySettingsLoadErrors()[0]
+      if (loadError) {
+        return {
+          valid: false,
+          message:
+            `Unable to read managed policy settings.\n` +
+            `This machine may require organization login enforcement, but the policy file failed to load.\n` +
+            `Contact your administrator.\n\n` +
+            `Detail: ${loadError.file ? `${loadError.file}: ${loadError.message}` : loadError.message}`,
+        }
+      }
+    }
     return { valid: true }
   }
   // A single UUID or a list of permitted ones (any one matches)
