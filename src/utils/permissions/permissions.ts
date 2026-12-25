@@ -1156,8 +1156,10 @@ function isAskRuleDecisionReason(
 }
 
 /**
- * Check only the rule-based steps of the permission pipeline — the subset
- * that bypassPermissions mode respects (everything that fires before step 2a).
+ * Check only the rule-based steps of the permission pipeline: everything that
+ * fires before step 2a. In bypassPermissions mode the full pipeline still
+ * allows the safety check and sandbox override asks of step 1g, except the
+ * dangerous rm / rmdir ones.
  *
  * Returns a deny/ask decision if a rule blocks the tool, or null if no rule
  * objects. Unlike hasPermissionsToUseTool, this does NOT run the auto mode classifier,
