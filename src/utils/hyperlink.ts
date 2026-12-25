@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { stripAnsi } from '../ink/stripAnsi.js'
 import { supportsHyperlinks } from '../ink/supports-hyperlinks.js'
 
 // OSC 8 hyperlink escape sequences
@@ -16,9 +17,10 @@ type HyperlinkOptions = {
  * Falls back to plain text if the terminal doesn't support hyperlinks.
  *
  * @param url - The URL to link to
- * @param content - Optional content to display as the link text (only when hyperlinks are supported).
+ * @param content - Optional content to display as the link text.
  *                  If provided and hyperlinks are supported, this text is shown as a clickable link.
- *                  If hyperlinks are not supported, content is ignored and only the URL is shown.
+ *                  If hyperlinks are not supported, it is shown as `content (url)`, unless it is
+ *                  just the URL, with or without its http(s) scheme; then only the URL is shown.
  * @param options - Optional overrides for testing (supportsHyperlinks)
  */
 export function createHyperlink(
@@ -28,6 +30,16 @@ export function createHyperlink(
 ): string {
   const hasSupport = options?.supportsHyperlinks ?? supportsHyperlinks()
   if (!hasSupport) {
+    if (content !== undefined) {
+      const label = stripAnsi(content)
+      if (
+        label !== url &&
+        url !== `http://${label}` &&
+        url !== `https://${label}`
+      ) {
+        return `${content} (${url})`
+      }
+    }
     return url
   }
 
