@@ -371,18 +371,19 @@ export const getTools = (
  *
  * The function:
  * 1. Gets built-in tools via getTools() (respects mode filtering)
- * 2. Filters MCP tools by deny rules
+ * 2. Filters MCP tools and skill tools by deny rules
  * 3. Deduplicates by tool name (built-in tools take precedence)
  *
  * @param permissionContext - Permission context for filtering built-in tools
  * @param mcpTools - MCP tools from appState.mcp.tools
- * @param options - skipReplFilter keeps the REPL-only primitives (subagents)
- * @returns Combined, deduplicated array of built-in and MCP tools
+ * @param options - skipReplFilter keeps the REPL-only primitives (subagents);
+ * skillTools are sorted together with the MCP tools
+ * @returns Combined, deduplicated array of built-in, MCP and skill tools
  */
 export function assembleToolPool(
   permissionContext: ToolPermissionContext,
   mcpTools: Tools,
-  options?: { skipReplFilter?: boolean },
+  options?: { skipReplFilter?: boolean; skillTools?: Tools },
 ): Tools {
   const builtInTools = getTools(permissionContext, options)
 
@@ -398,10 +399,14 @@ export function assembleToolPool(
   // Avoid Array.toSorted (Node 20+) — we support Node 18. builtInTools is
   // readonly so copy-then-sort; allowedMcpTools is a fresh .filter() result.
   const byName = (a: Tool, b: Tool) => a.name.localeCompare(b.name)
-  return uniqBy(
-    [...builtInTools].sort(byName).concat(allowedMcpTools.sort(byName)),
-    'name',
-  )
+  const skillTools = options?.skillTools ?? []
+  const externalTools =
+    skillTools.length > 0
+      ? allowedMcpTools
+          .concat(filterToolsByDenyRules(skillTools, permissionContext))
+          .sort(byName)
+      : allowedMcpTools.sort(byName)
+  return uniqBy([...builtInTools].sort(byName).concat(externalTools), 'name')
 }
 
 /**

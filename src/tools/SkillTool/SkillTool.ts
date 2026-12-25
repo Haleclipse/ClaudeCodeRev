@@ -390,6 +390,9 @@ export type Output = z.input<OutputSchema>
 export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
   name: SKILL_TOOL_NAME,
   searchHint: 'invoke a slash-command skill',
+  isEnabled() {
+    return true
+  },
   maxResultSizeChars: 100_000,
   get inputSchema(): InputSchema {
     return inputSchema()
@@ -833,11 +836,11 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     })
     logSkillActivated(commandName, command)
 
-    // Get the tool use ID from the parent message for linking newMessages
-    const toolUseID = getToolUseIDFromParentMessage(
-      parentMessage,
-      SKILL_TOOL_NAME,
-    )
+    // Tool use ID for linking newMessages: the context carries this call's own;
+    // the parent message lookup only finds its first Skill call
+    const toolUseID =
+      context.toolUseId ??
+      getToolUseIDFromParentMessage(parentMessage, SKILL_TOOL_NAME)
 
     // Tag user messages with sourceToolUseID so they stay transient until this tool resolves
     const newMessages = tagMessagesWithToolUseID(

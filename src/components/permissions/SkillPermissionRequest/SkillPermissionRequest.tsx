@@ -30,9 +30,18 @@ export function SkillPermissionRequest(
     verbose: _verbose,
     workerBadge,
   } = props
+  // Check if this is a command using metadata from checkPermissions
+  const commandObj =
+    toolUseConfirm.permissionResult.behavior === 'ask' &&
+    toolUseConfirm.permissionResult.metadata &&
+    'command' in toolUseConfirm.permissionResult.metadata
+      ? toolUseConfirm.permissionResult.metadata.command
+      : undefined
+
   const parseInput = (input: unknown): string => {
     const result = SkillTool.inputSchema.safeParse(input)
     if (!result.success) {
+      if (commandObj?.name) return commandObj.name
       logError(
         new Error(`Failed to parse skill tool input: ${result.error.message}`),
       )
@@ -42,14 +51,6 @@ export function SkillPermissionRequest(
   }
 
   const skill = parseInput(toolUseConfirm.input)
-
-  // Check if this is a command using metadata from checkPermissions
-  const commandObj =
-    toolUseConfirm.permissionResult.behavior === 'ask' &&
-    toolUseConfirm.permissionResult.metadata &&
-    'command' in toolUseConfirm.permissionResult.metadata
-      ? toolUseConfirm.permissionResult.metadata.command
-      : undefined
 
   const unaryEvent = useMemo<UnaryEvent>(
     () => ({

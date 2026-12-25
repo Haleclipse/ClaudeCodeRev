@@ -854,10 +854,11 @@ export const AgentTool = buildTool({
       ...appState.toolPermissionContext,
       mode: selectedAgent.permissionMode ?? 'acceptEdits',
     }
+    const latestAppState = toolUseContext.getAppState()
     const workerTools = assembleToolPool(
       workerPermissionContext,
-      toolUseContext.getAppState().mcp.tools.concat(parentMcpTools),
-      { skipReplFilter: true },
+      latestAppState.mcp.tools.concat(parentMcpTools),
+      { skipReplFilter: true, skillTools: latestAppState.skillTools },
     )
 
     // Create a stable agent ID early so it can be used for worktree slug

@@ -159,13 +159,15 @@ export async function resumeAgentBackground({
     mode: selectedAgent.permissionMode ?? 'acceptEdits',
   }
   const parentMcpTools = toolUseContext.options.tools.filter(isMcpTool)
+  const latestAppState = toolUseContext.getAppState()
   const workerTools = isResumedFork
     ? toolUseContext.options.tools
     : assembleToolPool(
         workerPermissionContext,
-        toolUseContext.getAppState().mcp.tools.concat(parentMcpTools),
+        latestAppState.mcp.tools.concat(parentMcpTools),
         {
           skipReplFilter: true,
+          skillTools: latestAppState.skillTools,
         },
       )
 

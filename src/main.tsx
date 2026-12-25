@@ -4079,6 +4079,7 @@ async function run(): Promise<CommanderCommand> {
         agent: mainThreadAgentDefinition?.agentType,
         agentDefinitions,
         skillTruncationStats: null,
+        skillTools: [],
         mcp: {
           clients: [],
           tools: [],

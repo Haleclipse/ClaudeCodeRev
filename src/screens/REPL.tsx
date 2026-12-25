@@ -603,6 +603,7 @@ import { useDeprecationWarningNotification } from 'src/hooks/notifs/useDeprecati
 import { useNpmDeprecationNotification } from 'src/hooks/notifs/useNpmDeprecationNotification.js'
 import { useSkillTruncationNotification } from 'src/hooks/notifs/useSkillTruncationNotification.js'
 import { useSkillListingNotification } from 'src/hooks/notifs/useSkillListingNotification.js'
+import { useSkillToolsSync } from '../hooks/useSkillToolsSync.js'
 import { useIDEStatusIndicator } from 'src/hooks/notifs/useIDEStatusIndicator.js'
 import { useModelMigrationNotifications } from 'src/hooks/notifs/useModelMigrationNotifications.js'
 import { useCanSwitchToExistingSubscription } from 'src/hooks/notifs/useCanSwitchToExistingSubscription.js'
@@ -1252,6 +1253,7 @@ export function REPL({
   useDeprecationWarningNotification(mainLoopModel)
   useNpmDeprecationNotification()
   useSkillListingNotification()
+  useSkillToolsSync()
   useSkillTruncationNotification()
   useAntOrgWarningNotification()
   useInstallMessages()
@@ -3629,6 +3631,7 @@ export function REPL({
         const assembled = assembleToolPool(
           state.toolPermissionContext,
           state.mcp.tools,
+          { skillTools: state.skillTools },
         )
         const merged = mergeAndFilterTools(
           combinedInitialTools,
