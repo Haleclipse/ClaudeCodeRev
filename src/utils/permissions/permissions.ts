@@ -294,6 +294,14 @@ export function toolAlwaysAllowedRule(
 }
 
 /**
+ * Whether a tool-wide deny or ask rule also covers the MCP tools that stand in
+ * for the built-in: rules passed on the command line cover only the named tool
+ */
+function appliesToProxyTools(rule: PermissionRule): boolean {
+  return rule.source !== 'cliArg'
+}
+
+/**
  * Check if the tool is listed in the always deny rules
  */
 export function getDenyRuleForTool(
@@ -302,7 +310,9 @@ export function getDenyRuleForTool(
 ): PermissionRule | null {
   return (
     getDenyRules(context).find(rule =>
-      toolMatchesRule(tool, rule, { proxyExpansion: true }),
+      toolMatchesRule(tool, rule, {
+        proxyExpansion: appliesToProxyTools(rule),
+      }),
     ) || null
   )
 }
@@ -316,7 +326,9 @@ export function getAskRuleForTool(
 ): PermissionRule | null {
   return (
     getAskRules(context).find(rule =>
-      toolMatchesRule(tool, rule, { proxyExpansion: true }),
+      toolMatchesRule(tool, rule, {
+        proxyExpansion: appliesToProxyTools(rule),
+      }),
     ) || null
   )
 }
