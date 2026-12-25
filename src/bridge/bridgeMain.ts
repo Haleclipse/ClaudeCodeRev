@@ -15,6 +15,7 @@ import { isEnvTruthy, isInProtectedNamespace } from '../utils/envUtils.js'
 import { errorMessage } from '../utils/errors.js'
 import { truncateToWidth } from '../utils/format.js'
 import { logError } from '../utils/log.js'
+import { lockCurrentVersion } from '../utils/nativeInstaller/index.js'
 import { sleep } from '../utils/sleep.js'
 import { plural } from '../utils/stringUtils.js'
 import { getTempDir, getUserTempDir } from '../utils/tempfile.js'
@@ -1967,6 +1968,10 @@ export async function bridgeMain(args: string[]): Promise<void> {
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(1)
   }
+
+  // Hold the version lock for the server's lifetime so cleanup cannot delete
+  // the running binary.
+  void lockCurrentVersion()
 
   const {
     verbose,
