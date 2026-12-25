@@ -16,6 +16,8 @@ import { logEvent } from '../services/analytics/index.js'
 import { errorMessage } from '../utils/errors.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { sendControlRequest } from './link.js'
+// Keep this import after link: import order is module init order
+import { createDecModeTracker } from './decModes.js'
 import { getDaemonControlSockPath } from './paths.js'
 import {
   DAEMON_DETACH_SEQUENCE,
@@ -23,9 +25,17 @@ import {
   extractDetachMessage,
 } from './protocol.js'
 
-// Ctrl+B is the prefix key; Ctrl+B d detaches
+// Ctrl+B is the prefix key; Ctrl+B d detaches. Ctrl+Z detaches at once.
 const PREFIX_KEY = 2
+const CTRL_Z = 26
 const DETACH_KEY = 100
+
+// The same keys as terminals send them with extended keyboard reporting
+// (CSI u and modifyOtherKeys)
+const CTRL_B_CSI_U = Buffer.from('\x1B[98;5u', 'latin1')
+const CTRL_B_OTHER_KEYS = Buffer.from('\x1B[27;5;98~', 'latin1')
+const CTRL_Z_CSI_U = Buffer.from('\x1B[122;5u', 'latin1')
+const CTRL_Z_OTHER_KEYS = Buffer.from('\x1B[27;5;122~', 'latin1')
 
 /** DAEMON_DETACH_SEQUENCE as bytes. */
 const DETACH_SEQUENCE_BUFFER = Buffer.from(DAEMON_DETACH_SEQUENCE, 'ascii')
@@ -34,6 +44,20 @@ export type AttachResult = {
   outcome: 'detached' | 'disconnected' | 'error'
   /** The detach message, or why the attach ended. */
   msg?: string
+}
+
+// Whether `buffer` holds `sequence` at `offset`
+function matchesAt(buffer: Buffer, offset: number, sequence: Buffer): boolean {
+  return (
+    buffer.length - offset >= sequence.length &&
+    buffer.compare(
+      sequence,
+      0,
+      sequence.length,
+      offset,
+      offset + sequence.length,
+    ) === 0
+  )
 }
 
 // Length of the longest tail of `data` that begins the detach sequence
@@ -51,8 +75,9 @@ function matchDetachPrefix(data: Buffer): number {
 
 /**
  * Attach the terminal to the session until it detaches or the link drops. The
- * DEC modes the session has on are turned on while attached. With
- * `holdScreenOnDisconnect`, a dropped link leaves the alt screen up.
+ * DEC modes the session has on are turned on while attached, and those it has
+ * on at the end are reset. With `holdScreenOnDisconnect`, a dropped link leaves
+ * the alt screen up.
  */
 export async function attachToSession(
   short: string,
@@ -87,7 +112,8 @@ export async function attachToSession(
   let done = false
   let attached = false
   let prefixPending = false
-  let decModes: number[] = []
+  // Follows the DEC modes that the session turns on, to reset them on detach
+  const decModeTracker = createDecModeTracker()
   const wasRaw = 'isRaw' in stdin ? Boolean(stdin.isRaw) : false
   const socket = connect(getDaemonControlSockPath())
 
@@ -99,7 +125,7 @@ export async function attachToSession(
         outcome === 'disconnected' && options.holdScreenOnDisconnect
       stdout.write(
         ESU +
-          decModes.map(decreset).reverse().join('') +
+          decModeTracker.snapshot().map(decreset).reverse().join('') +
           SHOW_CURSOR +
           RESET_SCROLL_REGION +
           (holdScreen ? '' : leaveAltScreenSequence()),
@@ -133,7 +159,7 @@ export async function attachToSession(
     })
   }
 
-  // Keystrokes go to the session, except the detach chord
+  // Keystrokes go to the session, except the detach keys
   function onInput(input: Buffer | string): void {
     if (done) return
     const bytes = typeof input === 'string' ? Buffer.from(input, 'utf8') : input
@@ -148,8 +174,26 @@ export async function attachToSession(
         forwarded = i + 1
         continue
       }
-      if (byte === PREFIX_KEY) {
+      if (
+        byte === CTRL_Z ||
+        matchesAt(bytes, i, CTRL_Z_CSI_U) ||
+        matchesAt(bytes, i, CTRL_Z_OTHER_KEYS)
+      ) {
         if (i > forwarded) socket.write(bytes.subarray(forwarded, i))
+        return finish('detached')
+      }
+      const prefixLength =
+        byte === PREFIX_KEY
+          ? 1
+          : matchesAt(bytes, i, CTRL_B_CSI_U)
+            ? CTRL_B_CSI_U.length
+            : matchesAt(bytes, i, CTRL_B_OTHER_KEYS)
+              ? CTRL_B_OTHER_KEYS.length
+              : 0
+      if (prefixLength) {
+        if (i > forwarded) socket.write(bytes.subarray(forwarded, i))
+        // Swallow the whole sequence and wait for the next key
+        i += prefixLength - 1
         forwarded = i + 1
         prefixPending = true
       }
@@ -180,6 +224,7 @@ export async function attachToSession(
       const before = data.subarray(0, detachAt)
       if (detachAt > 0) {
         stdout.write(before)
+        decModeTracker.feed(before.toString('latin1'))
         logFirstFrame()
       }
       heldOutput = Buffer.alloc(0)
@@ -187,7 +232,9 @@ export async function attachToSession(
     }
     const partial = matchDetachPrefix(data)
     if (data.length > partial) {
-      stdout.write(data.subarray(0, data.length - partial))
+      const output = data.subarray(0, data.length - partial)
+      stdout.write(output)
+      decModeTracker.feed(output.toString('latin1'))
       logFirstFrame()
     }
     heldOutput =
@@ -217,11 +264,14 @@ export async function attachToSession(
     if (!ack.ok) return finish('error', `${ack.code}: ${ack.error}`)
     attached = true
     ackMs = Date.now() - startedAt
-    decModes = (ack.op === 'attach' ? ack.decModes : undefined) ?? []
+    const ackModes = (
+      (ack.op === 'attach' ? ack.decModes : undefined) ?? []
+    )
+      .map(decset)
+      .join('')
+    decModeTracker.feed(ackModes)
     stdout.write(
-      enterAltScreenSequence() +
-        decModes.map(decset).join('') +
-        '\n  \x1B[2mAttaching…\x1B[0m\n',
+      enterAltScreenSequence() + ackModes + '\n  \x1B[2mAttaching…\x1B[0m\n',
     )
     if ('setRawMode' in stdin) stdin.setRawMode(true)
     if ('on' in stdout) stdout.on('resize', onResize)
