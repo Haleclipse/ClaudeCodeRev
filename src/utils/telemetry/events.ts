@@ -25,7 +25,7 @@ export function redactIfDisabled(content: string): string {
 
 export async function logOTelEvent(
   eventName: string,
-  metadata: { [key: string]: string | undefined } = {},
+  metadata: { [key: string]: string | number | undefined } = {},
 ): Promise<void> {
   const eventLogger = getEventLogger()
   if (!eventLogger) {
@@ -65,7 +65,7 @@ export async function logOTelEvent(
     attributes['workspace.host_paths'] = workspaceDir.split('|')
   }
 
-  // Add metadata as attributes - all values are already strings
+  // Add metadata as attributes; numbers stay numbers
   for (const [key, value] of Object.entries(metadata)) {
     if (value !== undefined) {
       attributes[key] = value
