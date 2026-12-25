@@ -25,7 +25,6 @@ import {
   toPersistableEffort,
 } from '../../utils/effort.js'
 import { logError } from '../../utils/log.js'
-import { updateSettingsForSource } from '../../utils/settings/settings.js'
 import type { Theme } from '../../utils/theme.js'
 import { getRainbowColor } from '../../utils/thinking.js'
 
@@ -63,16 +62,6 @@ function setEffortValue(effortValue: EffortValue): EffortCommandResult {
     }
   }
   const remoteNote = sendEffortToRemote(persistable)
-  if (persistable !== undefined) {
-    const result = updateSettingsForSource('userSettings', {
-      effortLevel: persistable,
-    })
-    if (result.error) {
-      return {
-        message: `Failed to set effort level: ${result.error.message}`,
-      }
-    }
-  }
   logEvent('tengu_effort_command', {
     effort:
       effortValue as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -133,14 +122,6 @@ export function showCurrentEffort(
 
 function unsetEffortLevel(): EffortCommandResult {
   const remoteNote = sendEffortToRemote(undefined)
-  const result = updateSettingsForSource('userSettings', {
-    effortLevel: undefined,
-  })
-  if (result.error) {
-    return {
-      message: `Failed to set effort level: ${result.error.message}`,
-    }
-  }
   logEvent('tengu_effort_command', {
     effort:
       'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
