@@ -887,7 +887,8 @@ const ARROW_BURST_THRESHOLD = 8
 
 // Emits 'arrow-burst' when at least ARROW_BURST_THRESHOLD unmodified up (or
 // down) keys arrive within ARROW_BURST_WINDOW_MS. A batch containing any
-// other input, or a change of direction, starts the window over.
+// other input, or a change of direction, starts the window over. A burst also
+// suggests the terminal modes were lost, so onStdinResume re-asserts them.
 function detectArrowBurst(app: App, items: ParsedInput[]): void {
   const first = items[0]
   if (
@@ -926,6 +927,7 @@ function detectArrowBurst(app: App, items: ParsedInput[]): void {
       direction: first.name,
       count: total,
     })
+    app.props.onStdinResume?.()
     samples.length = 0
   }
 }
