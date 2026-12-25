@@ -202,15 +202,13 @@ export function isSessionIngressProxyUrl(url: string): boolean {
   } catch {
     return false
   }
-  if (
-    (parsed.protocol === 'wss:'
+  const origin =
+    parsed.protocol === 'wss:'
       ? `https://${parsed.host}`
       : parsed.protocol === 'ws:'
         ? `http://${parsed.host}`
-        : parsed.origin) !== parsedBase.origin
-  ) {
-    return false
-  }
+        : parsed.origin
+  if (origin !== parsedBase.origin) return false
   return CCR_PROXY_PATH_MARKERS.some(m => parsed.pathname.includes(m))
 }
 
