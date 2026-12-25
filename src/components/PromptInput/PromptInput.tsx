@@ -90,6 +90,7 @@ import {
 import {
   type ActiveSpeculationState,
   abortSpeculation,
+  SPECULATION_STALE_MS,
 } from '../../services/PromptSuggestion/speculation.js'
 import { closeFooterAgentTask } from '../../state/agentFooterClose.js'
 import {
@@ -1439,8 +1440,15 @@ function PromptInput({
         !hasImages &&
         !state.viewingAgentTaskId
       ) {
-        // If speculation is active, inject messages immediately as they stream
-        if (speculation.status === 'active') {
+        // If speculation is active, inject messages immediately as they stream.
+        // One that started too long ago is dropped and the text submitted as
+        // a normal prompt.
+        if (
+          speculation.status === 'active' &&
+          Date.now() - speculation.startTime > SPECULATION_STALE_MS
+        ) {
+          abortSpeculation(setAppState, 'stale')
+        } else if (speculation.status === 'active') {
           markAccepted()
           // skipReset: resetSuggestion would abort the speculation before we accept it
           logOutcomeAtSubmission(suggestionText, { skipReset: true })
@@ -2167,26 +2175,13 @@ function PromptInput({
   }, [clearScreenShortcut, doublePressClear])
   useExternalClearRedraw(handleClearScreen)
 
-  // Handler for chat:clearInput - clear the prompt and reset input state
+  // Handler for chat:clearInput - redraw the screen and count toward the double
+  // press that runs /clear; the input is left as it is
   const handleClearInput = useCallback(() => {
-    trackAndSetInput('')
-    setCursorOffset(0)
-    clearBuffer()
-    resetHistory()
-    onModeChange('prompt')
-    setPastedContents({})
     setRedrawCount(count => count + 1)
     clearHintKeyRef.current = clearInputShortcut
     doublePressClear()
-  }, [
-    trackAndSetInput,
-    clearBuffer,
-    resetHistory,
-    onModeChange,
-    setPastedContents,
-    clearInputShortcut,
-    doublePressClear,
-  ])
+  }, [clearInputShortcut, doublePressClear])
 
   // Remote sessions don't support switching model or effort yet; say so
   // instead of opening the picker. Returns true when the caller should stop.
