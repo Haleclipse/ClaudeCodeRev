@@ -129,6 +129,10 @@ const getGatedToolAfterSnip: (() => Tool) | null = null
 const ListPeersTool = feature('UDS_INBOX')
   ? require('./tools/ListPeersTool/ListPeersTool.js').ListPeersTool
   : null
+const ShareOnboardingGuideTool = feature('TEAM_ONBOARDING')
+  ? require('./tools/ShareOnboardingGuideTool/ShareOnboardingGuideTool.js')
+      .ShareOnboardingGuideTool
+  : null
 const WorkflowTool = feature('WORKFLOW_SCRIPTS')
   ? (() => {
       require('./tools/WorkflowTool/bundled/index.js').initBundledWorkflows()
@@ -236,6 +240,7 @@ export function getAllBaseTools(): Tools {
     ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),
     getSendMessageTool(),
     ...(ListPeersTool ? [ListPeersTool] : []),
+    ...(ShareOnboardingGuideTool ? [ShareOnboardingGuideTool] : []),
     ...(isAgentSwarmsEnabled()
       ? [getTeamCreateTool(), getTeamDeleteTool()]
       : []),

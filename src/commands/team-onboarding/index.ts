@@ -8,6 +8,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
+import { isOnboardingShareEnabled } from '../../services/api/teamOnboarding.js'
+import { SHARE_ONBOARDING_GUIDE_TOOL_NAME } from '../../tools/ShareOnboardingGuideTool/prompt.js'
 import { isConsumerSubscriber } from '../../utils/auth.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isENOENT } from '../../utils/errors.js'
@@ -232,7 +234,24 @@ Generate the guide immediately, then ask for revisions. Don't wait for answers f
 
    Apply any edits they come back with to the file.`
 
-const ALLOWED_TOOLS = ['Edit(ONBOARDING.md)', 'Bash(ls *)']
+// Appended to the prompt when the guide can be shared as a link
+const SHARE_GUIDE_PROMPT = `
+
+After ONBOARDING.md is final, call the ${SHARE_ONBOARDING_GUIDE_TOOL_NAME} tool to upload it and get a share link. This replaces the "drop it in your team docs" close above.
+
+- If the tool reports an existing guide, ask whether to update that link or create a new one, then call it again with the chosen mode.
+- If the tool returns 'unavailable', use the manual close above.
+- Otherwise, close with this exact format (not numbered, not paraphrased):
+
+  Here's your onboarding guide: <share URL>
+
+  Send this to teammates and they'll get a guided walkthrough when they open it in Claude Code.`
+
+const ALLOWED_TOOLS = [
+  'Edit(ONBOARDING.md)',
+  'Bash(ls *)',
+  SHARE_ONBOARDING_GUIDE_TOOL_NAME,
+]
 
 const teamOnboarding = {
   type: 'prompt',
@@ -269,10 +288,12 @@ const teamOnboarding = {
     logEvent('tengu_team_onboarding_invoked', { window_days: windowDays })
     const { usageData, sessionCount, slashCommandCount, mcpServerCount } =
       await collectUsageData(windowDays)
-    const text = prompt
-      .replaceAll('{{WINDOW_DAYS}}', String(windowDays))
-      .replaceAll('{{GUIDE_TEMPLATE}}', guideTemplate)
-      .replaceAll('{{USAGE_DATA}}', usageData)
+    const text =
+      prompt
+        .replaceAll('{{WINDOW_DAYS}}', String(windowDays))
+        .replaceAll('{{GUIDE_TEMPLATE}}', guideTemplate)
+        .replaceAll('{{USAGE_DATA}}', usageData) +
+      (isOnboardingShareEnabled() ? SHARE_GUIDE_PROMPT : '')
     logEvent('tengu_team_onboarding_generated', {
       session_count: sessionCount,
       slash_command_count: slashCommandCount,
