@@ -39,10 +39,6 @@ const redactThinkingBeta = betaHeader(
   'redact_thinking',
   'redact-thinking-2026-02-12',
 )
-const tokenEfficientToolsBeta = betaHeader(
-  'token_efficient_tools',
-  'token-efficient-tools-2026-03-28',
-)
 const summarizeConnectorTextBeta = feature('CONNECTOR_TEXT')
   ? betaHeader(
       'summarize_connector_text',
@@ -74,7 +70,6 @@ const BETA_HEADER_ENTRIES = Object.freeze(
     promptCachingScopeBeta,
     speedBeta,
     redactThinkingBeta,
-    tokenEfficientToolsBeta,
     summarizeConnectorTextBeta,
     afkModeBeta,
     advisorToolBeta,
@@ -98,7 +93,6 @@ export const TASK_BUDGETS_BETA_HEADER = taskBudgetsBeta.header
 export const PROMPT_CACHING_SCOPE_BETA_HEADER = promptCachingScopeBeta.header
 export const FAST_MODE_BETA_HEADER = speedBeta.header
 export const REDACT_THINKING_BETA_HEADER = redactThinkingBeta.header
-export const TOKEN_EFFICIENT_TOOLS_BETA_HEADER = tokenEfficientToolsBeta.header
 export const SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER =
   summarizeConnectorTextBeta?.header ?? ''
 export const AFK_MODE_BETA_HEADER = afkModeBeta?.header ?? ''
