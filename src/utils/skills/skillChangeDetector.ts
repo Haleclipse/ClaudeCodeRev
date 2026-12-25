@@ -1,9 +1,13 @@
 import chokidar, { type FSWatcher } from 'chokidar'
 import * as platformPath from 'path'
-import { getAdditionalDirectoriesForClaudeMd } from '../../bootstrap/state.js'
+import {
+  getAdditionalDirectoriesForClaudeMd,
+  getProjectRoot,
+} from '../../bootstrap/state.js'
 import {
   clearCommandMemoizationCaches,
   clearCommandsCache,
+  getSkillToolCommands,
 } from '../../commands.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -69,6 +73,8 @@ type SkillChangeDetectorOptions = {
   reloadDebounce?: number
   /** Chokidar fs.stat polling interval when USE_POLLING is active. */
   chokidarInterval?: number
+  /** Fingerprint of the skill list, used to skip unchanged re-announces */
+  getFingerprint?: () => Promise<string>
 }
 
 export type SkillChangeDetector = {
@@ -76,6 +82,15 @@ export type SkillChangeDetector = {
   dispose: () => Promise<void>
   [Symbol.asyncDispose]: () => Promise<void>
   subscribe: (listener: () => void) => () => void
+}
+
+/** The skill tool commands of the project root, as one comparable string */
+async function getSkillListFingerprint(): Promise<string> {
+  const commands = await getSkillToolCommands(getProjectRoot())
+  return commands
+    .map(c => `${c.name}\0${c.description}\0${c.whenToUse ?? ''}`)
+    .sort()
+    .join('\n')
 }
 
 /**
@@ -91,6 +106,7 @@ export function createSkillChangeDetector(
   const pollInterval = opts?.pollInterval ?? FILE_STABILITY_POLL_INTERVAL_MS
   const reloadDebounce = opts?.reloadDebounce ?? RELOAD_DEBOUNCE_MS
   const chokidarInterval = opts?.chokidarInterval ?? POLLING_INTERVAL_MS
+  const getFingerprint = opts?.getFingerprint ?? getSkillListFingerprint
   const changed = createSignal()
   const unsubscribeSkillsChanged = skillsChanged.subscribe(() =>
     changed.emit(),
@@ -99,6 +115,8 @@ export function createSkillChangeDetector(
   let watcher: FSWatcher | null = null
   let reloadTimer: ReturnType<typeof setTimeout> | null = null
   const pendingChangedPaths = new Set<string>()
+  // Skill list as of the last announce; null when it could not be read
+  let lastFingerprint: string | null = null
   let initialized = false
   let disposed = false
   let unsubscribeDynamicSkills: (() => void) | null = null
@@ -127,6 +145,8 @@ export function createSkillChangeDetector(
     const paths = await getWatchablePaths()
     if (paths.length === 0) return
 
+    lastFingerprint = await getFingerprint().catch(() => null)
+
     logForDebugging(
       `Watching for changes in skill/command directories: ${paths.join(', ')}...`,
     )
@@ -140,9 +160,16 @@ export function createSkillChangeDetector(
         pollInterval,
       },
       // Ignore special file types (sockets, FIFOs, devices) - they cannot be watched
-      // and will error with EOPNOTSUPP on macOS. Only allow regular files and directories.
+      // and will error with EOPNOTSUPP on macOS. Only allow regular files,
+      // directories and symlinks.
       ignored: (path, stats) => {
-        if (stats && !stats.isFile() && !stats.isDirectory()) return true
+        if (
+          stats &&
+          !stats.isFile() &&
+          !stats.isDirectory() &&
+          !stats.isSymbolicLink()
+        )
+          return true
         // Ignore .git directories
         return path.split(/[/\\]/).some(dir => dir === '.git')
       },
@@ -234,7 +261,20 @@ export function createSkillChangeDetector(
       }
       clearSkillCaches()
       clearCommandsCache()
-      resetSentSkillNames()
+      // Re-announce skills only when the list actually changed
+      const fingerprint = await getFingerprint().catch(() => null)
+      if (
+        lastFingerprint !== null &&
+        fingerprint !== null &&
+        fingerprint === lastFingerprint
+      ) {
+        logForDebugging(
+          `[skills] ${paths.length} fs event(s) but skill list unchanged — skipping re-announce`,
+        )
+      } else {
+        lastFingerprint = fingerprint
+        resetSentSkillNames()
+      }
       changed.emit()
     }, reloadDebounce)
   }
