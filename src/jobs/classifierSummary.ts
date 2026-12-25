@@ -24,16 +24,6 @@ const REMOTE_CCR_ENTRYPOINTS = new Set([
   'remote_desktop',
   'remote_mobile',
 ])
-const SURFACE_SINKS: Record<Surface, Sink[]> = {
-  bg: ['state'],
-  watched: ['state'],
-  ccr: ['summary'],
-  bridge: ['summary'],
-  desktop: ['summary'],
-  cli: ['summary'],
-}
-let unknownSurfaceLogged = false
-
 export function detectSurfaces(): Set<Surface> {
   if (isBgSession()) return new Set<Surface>(['bg'])
   const surfaces = new Set<Surface>()
@@ -57,6 +47,16 @@ export function detectSurfaces(): Set<Surface> {
   if (isPostTurnSummaryVisibleInCli()) surfaces.add('cli')
   return surfaces
 }
+
+const SURFACE_SINKS: Record<Surface, Sink[]> = {
+  bg: ['state'],
+  watched: ['state'],
+  ccr: ['summary'],
+  bridge: ['summary'],
+  desktop: ['summary'],
+  cli: ['summary'],
+}
+let unknownSurfaceLogged = false
 
 export function sinksFor(surfaces: Set<Surface>): Set<Sink> {
   const sinks = new Set<Sink>(),
