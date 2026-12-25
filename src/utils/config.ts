@@ -395,6 +395,9 @@ export type GlobalConfig = {
   // Plan mode usage tracking
   lastPlanModeUse?: number // Timestamp of last plan mode usage
 
+  // Launches on which each capped startup notification has been shown
+  seenNotifications?: Record<string, number>
+
   // Subscription notice tracking
   subscriptionNoticeCount?: number // Number of times the subscription notice has been shown
   hasAvailableSubscription?: boolean // Cached result of whether user has a subscription available

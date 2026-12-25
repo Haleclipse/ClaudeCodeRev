@@ -459,6 +459,7 @@ import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToS
 import { migrateBypassPermissionsAcceptedToSettings } from './migrations/migrateBypassPermissionsAcceptedToSettings.js'
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js'
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js'
+import { migrateSeenNotifications } from './migrations/migrateLegacySeenNotifications.js'
 // Side-effect import; no visible usage.
 import './migrations/migrateModelUnused.js'
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js'
@@ -679,7 +680,7 @@ async function logStartupTelemetry(config: GlobalConfig): Promise<void> {
 
 // @[MODEL LAUNCH]: Consider any migrations you may need for model strings. See migrateSonnet1mToSonnet45.ts for an example.
 // Bump this when adding a new sync migration so existing users re-run the set.
-const CURRENT_MIGRATION_VERSION = 12
+const CURRENT_MIGRATION_VERSION = 13
 function runMigrations(): void {
   if (getGlobalConfig().migrationVersion !== CURRENT_MIGRATION_VERSION) {
     migrateAutoUpdatesToSettings()
@@ -692,6 +693,7 @@ function runMigrations(): void {
     migrateOpusToOpus1m()
     migrateReplBridgeEnabledToRemoteControlAtStartup()
     migrateUserIntentToSettings()
+    migrateSeenNotifications()
     if (feature('TRANSCRIPT_CLASSIFIER')) {
       resetAutoModeOptInForDefaultOffer()
     }

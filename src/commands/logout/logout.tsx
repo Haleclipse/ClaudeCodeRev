@@ -63,6 +63,11 @@ export async function performLogout({
           approved: [],
         }
       }
+      const noticeId = 'subscription-switch'
+      if (updated.seenNotifications?.[noticeId] !== undefined) {
+        const { [noticeId]: _, ...seenNotifications } = updated.seenNotifications
+        updated.seenNotifications = seenNotifications
+      }
     }
     updated.oauthAccount = undefined
     return updated

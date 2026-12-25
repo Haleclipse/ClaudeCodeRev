@@ -245,13 +245,6 @@ const useSkillProposals = () => ({
   handleAction: () => {},
   skipForSession: () => {},
 })
-// Ant-only org warning. Conditional require so the org UUID list is
-// eliminated from external builds (one UUID is on excluded-strings).
-const useAntOrgWarningNotification: typeof import('../hooks/notifs/useAntOrgWarningNotification.js').useAntOrgWarningNotification =
-  "external" === 'ant'
-    ? require('../hooks/notifs/useAntOrgWarningNotification.js')
-        .useAntOrgWarningNotification
-    : () => {}
 // Dead code elimination: conditional import for coordinator mode
 const getCoordinatorUserContext: (
   mcpClients: ReadonlyArray<{ name: string }>,
@@ -558,11 +551,9 @@ import {
   ActiveFeedbackSurvey,
   getActiveSurvey,
 } from 'src/components/FeedbackSurvey/ActiveFeedbackSurvey.js'
-import { useInstallMessages } from 'src/hooks/notifs/useInstallMessages.js'
+import { useStartupNotifications } from 'src/hooks/notifs/useStartupNotifications.js'
 import { useAwaySummary } from 'src/hooks/useAwaySummary.js'
 import { useBgSessionStateFile } from 'src/hooks/useBgSessionStateFile.js'
-import { useChromeExtensionNotification } from 'src/hooks/useChromeExtensionNotification.js'
-import { useOfficialMarketplaceNotification } from 'src/hooks/useOfficialMarketplaceNotification.js'
 import { usePromptsFromClaudeInChrome } from 'src/hooks/usePromptsFromClaudeInChrome.js'
 import {
   getTipToShowOnSpinner,
@@ -600,13 +591,10 @@ import { UserTextMessage } from 'src/components/messages/UserTextMessage.js'
 import { AwsAuthStatusBox } from '../components/AwsAuthStatusBox.js'
 import { useRateLimitWarningNotification } from 'src/hooks/notifs/useRateLimitWarningNotification.js'
 import { useDeprecationWarningNotification } from 'src/hooks/notifs/useDeprecationWarningNotification.js'
-import { useNpmDeprecationNotification } from 'src/hooks/notifs/useNpmDeprecationNotification.js'
 import { useSkillTruncationNotification } from 'src/hooks/notifs/useSkillTruncationNotification.js'
 import { useSkillListingNotification } from 'src/hooks/notifs/useSkillListingNotification.js'
 import { useSkillToolsSync } from '../hooks/useSkillToolsSync.js'
 import { useIDEStatusIndicator } from 'src/hooks/notifs/useIDEStatusIndicator.js'
-import { useModelMigrationNotifications } from 'src/hooks/notifs/useModelMigrationNotifications.js'
-import { useCanSwitchToExistingSubscription } from 'src/hooks/notifs/useCanSwitchToExistingSubscription.js'
 import { useTeammateLifecycleNotification } from 'src/hooks/notifs/useTeammateShutdownNotification.js'
 import { useFastModeNotification } from 'src/hooks/notifs/useFastModeNotification.js'
 import { useAdvisorNotification } from 'src/hooks/notifs/useAdvisorNotification.js'
@@ -1243,8 +1231,7 @@ export function REPL({
     shouldShowDesktopUpsellStartup(),
   )
   // notifications
-  useModelMigrationNotifications()
-  useCanSwitchToExistingSubscription()
+  useStartupNotifications()
   useIDEStatusIndicator({ ideSelection, mcpClients, ideInstallationStatus })
   useMcpConnectivityStatus({ mcpClients })
   useAutoModeUnavailableNotification()
@@ -1255,14 +1242,9 @@ export function REPL({
   useFastModeNotification()
   useAdvisorNotification()
   useDeprecationWarningNotification(mainLoopModel)
-  useNpmDeprecationNotification()
   useSkillListingNotification()
   useSkillToolsSync()
   useSkillTruncationNotification()
-  useAntOrgWarningNotification()
-  useInstallMessages()
-  useChromeExtensionNotification()
-  useOfficialMarketplaceNotification()
   useLspInitializationNotification()
   useTeammateLifecycleNotification()
   const {
