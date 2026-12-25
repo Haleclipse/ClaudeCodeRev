@@ -12,7 +12,6 @@
  */
 
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
-import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 
 export const MEMORY_TYPES = [
   'user',
@@ -38,10 +37,6 @@ export function parseMemoryType(raw: unknown): MemoryType | undefined {
  * memory-types skill instead of the full `## Types of memory` section.
  */
 export function isLeanMemoryTypesEnabled(): boolean {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT)) return true
-  if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT)) {
-    return false
-  }
   return getFeatureValue_CACHED_MAY_BE_STALE('tengu_ochre_finch', false)
 }
 
