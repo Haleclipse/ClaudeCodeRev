@@ -922,7 +922,7 @@ export const AgentTool = buildTool({
             replHydration: {
               kind: 'fork',
               log: [
-                ...(toolUseContext.getAppState().replContexts[
+                ...(toolUseContext.getReplContexts()[
                   toolUseContext.agentId ?? REPL_MAIN_CONTEXT_ID
                 ]?.replayLog ?? []),
               ],
@@ -1185,11 +1185,15 @@ export const AgentTool = buildTool({
             },
             onCacheSafeParams:
               summaryTaskId && getSdkAgentProgressSummariesEnabled()
-                ? (params: CacheSafeParams) => {
+                ? (
+                    params: CacheSafeParams,
+                    getMessages: () => MessageType[],
+                  ) => {
                     const { stop } = startAgentSummarization(
                       summaryTaskId,
                       syncAgentId,
                       params,
+                      getMessages,
                       taskRegistry,
                     )
                     stopForegroundSummarization = stop
@@ -1298,11 +1302,15 @@ export const AgentTool = buildTool({
                           abortController: task.abortController,
                         },
                         onCacheSafeParams: getSdkAgentProgressSummariesEnabled()
-                          ? (params: CacheSafeParams) => {
+                          ? (
+                              params: CacheSafeParams,
+                              getMessages: () => MessageType[],
+                            ) => {
                               const { stop } = startAgentSummarization(
                                 backgroundedTaskId,
                                 asAgentId(backgroundedTaskId),
                                 params,
+                                getMessages,
                                 taskRegistry,
                               )
                               stopBackgroundedSummarization = stop

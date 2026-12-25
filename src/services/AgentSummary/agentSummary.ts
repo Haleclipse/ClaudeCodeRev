@@ -13,6 +13,7 @@
 import { updateAgentSummary } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { filterIncompleteToolCalls } from '../../tools/AgentTool/runAgent.js'
 import type { AgentId } from '../../types/ids.js'
+import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
   type CacheSafeParams,
@@ -20,8 +21,11 @@ import {
 } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
 import { createUserMessage } from '../../utils/messages.js'
-import { getAgentTranscript } from '../../utils/sessionStorage.js'
 import type { TaskRegistry } from '../../utils/task/framework.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../analytics/index.js'
 
 const SUMMARY_INTERVAL_MS = 30_000
 
@@ -47,16 +51,24 @@ export function startAgentSummarization(
   taskId: string,
   agentId: AgentId,
   cacheSafeParams: CacheSafeParams,
+  // The sub-agent's conversation so far, read from memory on each tick
+  getMessages: () => Message[],
   taskRegistry: TaskRegistry,
+  options: { intervalMs?: number } = {},
 ): { stop: () => void } {
+  const intervalMs = options.intervalMs ?? SUMMARY_INTERVAL_MS
   // Drop forkContextMessages from the closure — runSummary rebuilds it each
-  // tick from getAgentTranscript(). Without this, the original fork messages
+  // tick from getMessages(). Without this, the original fork messages
   // (passed from AgentTool.tsx) are pinned for the lifetime of the timer.
   const { forkContextMessages: _drop, ...baseParams } = cacheSafeParams
   let summaryAbortController: AbortController | null = null
   let timeoutId: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   let previousSummary: string | null = null
+  // Message count and last uuid at the previous summary, to skip ticks where
+  // nothing changed; only the first skip of a run is logged to analytics
+  let lastFingerprint: string | null = null
+  let skipLogged = false
 
   async function runSummary(): Promise<void> {
     if (stopped) return
@@ -64,18 +76,34 @@ export function startAgentSummarization(
     logForDebugging(`[AgentSummary] Timer fired for agent ${agentId}`)
 
     try {
-      // Read current messages from transcript
-      const transcript = await getAgentTranscript(agentId)
-      if (!transcript || transcript.messages.length < 3) {
+      const messages = getMessages()
+      if (messages.length < 3) {
         // Not enough context yet — finally block will schedule next attempt
         logForDebugging(
-          `[AgentSummary] Skipping summary for ${taskId}: not enough messages (${transcript?.messages.length ?? 0})`,
+          `[AgentSummary] Skipping summary for ${taskId}: not enough messages (${messages.length})`,
         )
         return
       }
 
       // Filter to clean message state
-      const cleanMessages = filterIncompleteToolCalls(transcript.messages)
+      const cleanMessages = filterIncompleteToolCalls(messages)
+
+      const fingerprint = `${cleanMessages.length}:${cleanMessages.at(-1)?.uuid ?? ''}`
+      if (fingerprint === lastFingerprint) {
+        logForDebugging(
+          `[AgentSummary] Skipping summary for ${taskId}: transcript unchanged (${cleanMessages.length} messages)`,
+        )
+        if (!skipLogged) {
+          logEvent('tengu_agent_summary_skipped', {
+            reason:
+              'unchanged' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+          })
+          skipLogged = true
+        }
+        return
+      }
+      skipLogged = false
+      lastFingerprint = fingerprint
 
       // Build fork params with current messages
       const forkParams: CacheSafeParams = {
@@ -116,6 +144,7 @@ export function startAgentSummarization(
         forkLabel: 'agent_summary',
         overrides: { abortController: summaryAbortController },
         skipTranscript: true,
+        skipCacheWrite: true,
       })
 
       if (stopped) return
@@ -156,7 +185,7 @@ export function startAgentSummarization(
 
   function scheduleNext(): void {
     if (stopped) return
-    timeoutId = setTimeout(runSummary, SUMMARY_INTERVAL_MS)
+    timeoutId = setTimeout(runSummary, intervalMs)
   }
 
   function stop(): void {

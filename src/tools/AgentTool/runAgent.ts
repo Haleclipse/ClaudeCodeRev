@@ -111,13 +111,15 @@ import { type AgentDefinition, isBuiltInAgent } from './loadAgentsDir.js'
  *
  * @param agentDefinition The agent definition with optional mcpServers
  * @param parentClients MCP clients inherited from parent context
- * @returns Merged clients (parent + agent-specific), agent MCP tools, and cleanup function
+ * @returns Merged clients (parent + agent-specific), the agent-specific clients
+ * on their own, agent MCP tools, and cleanup function
  */
 async function initializeAgentMcpServers(
   agentDefinition: AgentDefinition,
   parentClients: MCPServerConnection[],
 ): Promise<{
   clients: MCPServerConnection[]
+  agentClients: MCPServerConnection[]
   tools: Tools
   cleanup: () => Promise<void>
 }> {
@@ -125,6 +127,7 @@ async function initializeAgentMcpServers(
   if (!agentDefinition.mcpServers?.length) {
     return {
       clients: parentClients,
+      agentClients: [],
       tools: [],
       cleanup: async () => {},
     }
@@ -142,6 +145,7 @@ async function initializeAgentMcpServers(
     )
     return {
       clients: parentClients,
+      agentClients: [],
       tools: [],
       cleanup: async () => {},
     }
@@ -242,6 +246,7 @@ async function initializeAgentMcpServers(
   // Return merged clients (parent + agent-specific) and agent tools
   return {
     clients: [...parentClients, ...agentClients],
+    agentClients,
     tools: agentTools,
     cleanup,
   }
@@ -338,8 +343,12 @@ export async function* runAgent({
   allowedTools?: string[]
   /** Optional callback invoked with CacheSafeParams after constructing the agent's
    * system prompt, context, and tools. Used by background summarization to fork
-   * the agent's conversation for periodic progress summaries. */
-  onCacheSafeParams?: (params: CacheSafeParams) => void
+   * the agent's conversation for periodic progress summaries; getMessages reads
+   * the conversation as it grows. */
+  onCacheSafeParams?: (
+    params: CacheSafeParams,
+    getMessages: () => Message[],
+  ) => void
   /** Replacement state reconstructed from a resumed sidechain transcript so
    * the same tool results are re-replaced (prompt cache stability). When
    * omitted, createSubagentContext clones the parent's state. */
@@ -425,7 +434,7 @@ export async function* runAgent({
   const [baseUserContext, baseSystemContext] = await Promise.all([
     override?.userContext ?? getUserContext(),
     override?.systemContext ??
-      getSystemContext(toolUseContext.getAppState().cacheBreakerPhrase),
+      getSystemContext(toolUseContext.getCacheBreakerPhrase()),
   ])
 
   // Read-only agents (Explore, Plan) don't act on commit/PR/lint rules from
@@ -737,6 +746,7 @@ export async function* runAgent({
   // Initialize agent-specific MCP servers (additive to parent's servers)
   const {
     clients: mergedMcpClients,
+    agentClients,
     tools: agentMcpTools,
     cleanup: mcpCleanup,
   } = await initializeAgentMcpServers(
@@ -787,6 +797,15 @@ export async function* runAgent({
       ? toolUseContext.options.thinkingConfig
       : { type: 'disabled' as const },
     mcpClients: mergedMcpClients,
+    // Mid-turn refreshes of the parent's clients keep the agent's own servers
+    refreshMcpClients: toolUseContext.options.refreshMcpClients
+      ? () => {
+          const refreshed = toolUseContext.options.refreshMcpClients!()
+          return agentClients.length > 0
+            ? [...refreshed, ...agentClients]
+            : refreshed
+        }
+      : undefined,
     mcpResources: toolUseContext.options.mcpResources,
     agentDefinitions: toolUseContext.options.agentDefinitions,
     messageClientPlatform: toolUseContext.options.messageClientPlatform,
@@ -831,14 +850,21 @@ export async function* runAgent({
   }
 
   // Expose cache-safe params for background summarization (prompt cache sharing)
+  // and a live copy of the conversation, appended to as the query yields
+  let liveMessages: Message[] | null = null
   if (onCacheSafeParams) {
-    onCacheSafeParams({
-      systemPrompt,
-      userContext: resolvedUserContext,
-      systemContext: resolvedSystemContext,
-      toolUseContext: agentToolUseContext,
-      forkContextMessages: initialMessages,
-    })
+    const messages = [...initialMessages]
+    liveMessages = messages
+    onCacheSafeParams(
+      {
+        systemPrompt,
+        userContext: resolvedUserContext,
+        systemContext: resolvedSystemContext,
+        toolUseContext: agentToolUseContext,
+        forkContextMessages: initialMessages,
+      },
+      () => messages,
+    )
   }
 
   // Record initial messages before the query loop starts, plus the agentType
@@ -956,6 +982,7 @@ export async function* runAgent({
 
       // Yield attachment messages (e.g., structured_output) without recording them
       if (message.type === 'attachment') {
+        liveMessages?.push(message)
         // Handle max turns reached signal from query.ts
         if (message.attachment.type === 'max_turns_reached') {
           logForDebugging(
@@ -977,6 +1004,7 @@ export async function* runAgent({
       }
 
       if (isRecordableMessage(message)) {
+        if (message.type !== 'progress') liveMessages?.push(message)
         // Record only the new message with correct parent (O(1) per message)
         await recordSidechainTranscript(
           [message],
@@ -1078,6 +1106,12 @@ export async function* runAgent({
         },
       },
       {
+        name: 'liveMessages',
+        run: () => {
+          if (liveMessages) liveMessages.length = 0
+        },
+      },
+      {
         name: 'replHydrationSnapshot',
         run: () => {
           agentToolUseContext.replHydration = undefined
@@ -1103,7 +1137,7 @@ export async function* runAgent({
       {
         name: 'replContext',
         run: () => {
-          const replContext = toolUseContext.getAppState().replContexts[agentId]
+          const replContext = toolUseContext.getReplContexts()[agentId]
           if (replContext) {
             replContext.clearAllTimers()
             toolUseContext.setReplContext(agentId, undefined)
