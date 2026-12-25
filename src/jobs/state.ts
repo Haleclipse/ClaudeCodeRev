@@ -308,32 +308,36 @@ async function writePinnedJobIds(ids: Set<string>): Promise<void> {
 
 /**
  * Set the `name` of the job that belongs to this session, if there is one. A
- * name from an automatic source does not replace one the job has.
+ * name from an automatic source does not replace one the job has. Returns false
+ * when there is no such job or it could not be written.
  */
 export async function renameJobForSession(
   sessionId: string,
   name: string,
   source: 'user' | 'auto',
-): Promise<void> {
+): Promise<boolean> {
   const isCurrent = sessionId === getSessionId(),
     dir = getJobDir(isCurrent ? getJobShortId() : sessionId.slice(0, 8)),
     job = await readJobState(dir)
-  if (!job || (!isCurrent && job.sessionId !== sessionId) || job.name === name)
-    return
+  if (!job || (!isCurrent && job.sessionId !== sessionId)) return false
+  if (job.name === name) return true
   // Read again right before writing
   invalidateJobState(dir)
   const latest = (await readJobState(dir)) ?? job
-  if ((!isCurrent && latest.sessionId !== sessionId) || latest.name === name)
-    return
-  if (source === 'auto' && latest.name) return
-  await writeJobState(dir, {
+  if (!isCurrent && latest.sessionId !== sessionId) return false
+  if (latest.name === name || (source === 'auto' && latest.name)) return true
+  return writeJobState(dir, {
     ...latest,
     name,
     nameSource: source,
     updatedAt: new Date().toISOString(),
-  }).catch(error => {
-    if (!isENOENT(error)) logError(error)
-  })
+  }).then(
+    () => true,
+    error => {
+      if (!isENOENT(error)) logError(error)
+      return false
+    },
+  )
 }
 
 /**

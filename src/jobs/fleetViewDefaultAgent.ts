@@ -238,19 +238,22 @@ export async function claimSpareSession(
   spareSession = null
   const dispatchCold = async (
     reason: string,
-    error?: string,
+    detail?: string,
   ): Promise<DispatchResult> => {
     logForDebugging(
-      `[bg-spare] claim miss (${reason})${error ? `: ${error}` : ''}`,
+      `[bg-spare] claim miss (${reason})${detail ? `: ${detail}` : ''}`,
     )
     logEvent('tengu_bg_spare_claim_fail', {
       reason:
         reason as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
     if (spare) {
-      const { removed } = await deleteJob(spare.jobId)
+      const { removed, error } = await deleteJob(spare.jobId)
       if (!removed) {
-        return { ok: false, error: error ?? 'Background service unreachable' }
+        return {
+          ok: false,
+          error: error ?? detail ?? 'Background service unreachable',
+        }
       }
     }
     return dispatchFleetViewJob(

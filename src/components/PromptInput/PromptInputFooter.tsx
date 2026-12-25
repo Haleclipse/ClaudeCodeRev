@@ -17,7 +17,6 @@ import type { ToolPermissionContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
 import type { PromptInputMode, VimMode } from '../../types/textInputTypes.js'
 import { isAgentPanelEnabled } from '../../utils/agentPanelEnabled.js'
-import { isBgSession } from '../../utils/concurrentSessions.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { isUndercover } from '../../utils/undercover.js'
 import {
@@ -130,7 +129,6 @@ function PromptInputFooter({
   // joined with " & "
   const modeLabels = [
     "external" === 'ant' && isUndercover() && 'undercover',
-    isBgSession() && 'background',
     isFullscreen && briefTranscript && 'focus',
   ].filter(label => Boolean(label))
 

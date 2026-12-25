@@ -72,6 +72,7 @@ import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
 import instances from '../ink/instances.js'
 import { clamp } from '../ink/layout/geometry.js'
 import { stringWidth } from '../ink/stringWidth.js'
+import { stripAnsi } from '../ink/stripAnsi.js'
 import {
   enterAltScreenSequence,
   leaveAltScreenSequence,
@@ -171,6 +172,7 @@ import {
   getPrStatusTone,
   loadPrStatusCache,
   type PrDetails,
+  writePrStatusCache,
 } from '../utils/ghPrStatus.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { PASTE_THRESHOLD } from '../utils/imagePaste.js'
@@ -265,6 +267,7 @@ type FleetAction =
       loopKicks: Map<string, LoopKicks>
       statuses: Map<string, SessionStatus>
       statusesTs: number
+      prStatuses: PrStatuses
       freshDispatch?: boolean
       /** The respawn already made while the list was up */
       respawnResult?: Awaited<ReturnType<typeof respawnOrError>>
@@ -756,6 +759,7 @@ export function seedLastJobs(jobs: { id: string; state: JobState }[]): void {
 
 let lastStatuses = new Map<string, SessionStatus>()
 let lastStatusesAt = 0
+let lastPrStatuses: PrStatuses = new Map()
 let hasRemounted = false
 const repoCache = new Map<string, Record<string, string>>()
 const agentCache = new Map<string, FleetViewAgent[]>()
@@ -1062,9 +1066,9 @@ function stripSystemBlocks(text: string): string {
   )
 }
 
-/** Without system blocks and tags, on one line. */
-function plainSummary(text: string): string {
-  return stripSystemBlocks(text)
+/** Without ANSI codes, system blocks and tags, on one line. */
+export function flattenDetail(text: string): string {
+  return stripSystemBlocks(stripAnsi(text))
     .replace(/<\/?[\w-]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -1391,6 +1395,13 @@ function PeekPanel({
   renaming: boolean
 }): React.ReactNode {
   useEffect(() => logAgentAction('peek', job.state), [])
+  const [, setTick] = useState(0)
+  // Redraw every second while the job changed within the last minute, so the
+  // relative times keep moving
+  useInterval(
+    () => setTick(t => t + 1),
+    Date.now() - Date.parse(job.state.updatedAt) < 60000 ? 1000 : null,
+  )
   // Set while a reply is being sent or the view is switching away
   const sendingRef = useRef(false)
   const savedDraft = replyDrafts.get(job.id) ?? ''
@@ -1540,7 +1551,7 @@ function PeekPanel({
         {!hasDetails && (
           <Text wrap="truncate">
             <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
-            {plainSummary(job.state.detail)}
+            {flattenDetail(job.state.detail)}
           </Text>
         )}
         {shownRows.length > 0 && (
@@ -1603,7 +1614,7 @@ function PeekPanel({
                     <Text color={ageColor}>
                       {timeSince(job.state.updatedAt)}
                     </Text>{' '}
-                    <InlineMarkdown value={plainSummary(value)} />
+                    <InlineMarkdown value={flattenDetail(value)} />
                   </Text>
                 </Box>
               </Box>
@@ -1614,7 +1625,7 @@ function PeekPanel({
           <Box marginTop={childRows.length > 0 ? 1 : 0}>
             <Text wrap="truncate">
               <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
-              <InlineMarkdown value={plainSummary(job.state.needs)} />
+              <InlineMarkdown value={flattenDetail(job.state.needs)} />
             </Text>
           </Box>
         )}
@@ -1756,14 +1767,18 @@ function JobRow({
   const href = result ? toLink(result) : null
   const resultText = href ? undefined : result
   const lastEvent = outcome !== 'success' ? logTail || undefined : undefined
-  // While the session is active, show its latest event, falling back to its detail
+  // While the session is active, show its latest event, falling back to its
+  // detail; a blocked one shows what it needs
   const summary =
     isOrigin && isFocused
       ? `${figures.arrowRight} to return`
       : outcome === 'success'
-        ? plainSummary(resultText || job.state.detail)
-        : (job.state.tempo === 'active' && plainSummary(lastEvent ?? '')) ||
-          plainSummary(job.state.detail)
+        ? flattenDetail(resultText || job.state.detail)
+        : (job.state.tempo === 'active' && flattenDetail(lastEvent ?? '')) ||
+          flattenDetail(
+            (job.state.tempo === 'blocked' && job.state.needs) ||
+              job.state.detail,
+          )
   const label = jobLabel(job.state, isOrigin)
   const reveal = useNameReveal(label, !!job.state.name)
   const coloredChildren = childRows.filter(
@@ -1822,18 +1837,18 @@ function JobRow({
       <Box flexShrink={0} paddingLeft={1} justifyContent="flex-end">
         {childColor !== undefined && firstChild ? (
           <Link url={firstChild.row.href}>
-            <Text color={childColor}>{BLACK_CIRCLE}</Text>
-            {coloredChildren.length > 1 && (
-              <Text dimColor> {coloredChildren.length}</Text>
-            )}
+            <Text color={childColor}>
+              {coloredChildren.length > 1 && `${coloredChildren.length} `}
+              {BLACK_CIRCLE}
+            </Text>
             <Text> </Text>
           </Link>
         ) : frameLink ? (
           <Link url={frameLink.row.href}>
-            <Text color="claude">{FRAME_ICON}</Text>
-            {childFrames.length > 1 && (
-              <Text dimColor> {childFrames.length}</Text>
-            )}
+            <Text color="claude">
+              {childFrames.length > 1 && `${childFrames.length} `}
+              {FRAME_ICON}
+            </Text>
             <Text> </Text>
           </Link>
         ) : null}
@@ -1878,18 +1893,24 @@ export function FleetView({
   jobsRef.current = jobs
   const [peerJobs, setPeerJobs] = useState<Job[]>([])
   const [logTails, setLogTails] = useState<Record<string, string>>({})
-  const [prStatuses, setPrStatuses] = useState<PrStatuses>(() => new Map())
+  const [prStatuses, setPrStatuses] = useState<PrStatuses>(() => lastPrStatuses)
+  const prStatusesRef = useRef(prStatuses)
+  prStatusesRef.current = prStatuses
   useEffect(() => {
+    // Kept from the last mount
+    if (lastPrStatuses.size) return
     void loadPrStatusCache().then(cached => {
       if (cached.size) {
+        prStatusesRef.current = cached
         setPrStatuses(prev =>
           prev.size ? new Map([...cached, ...prev]) : cached,
         )
       }
     })
   }, [])
-  const prStatusesRef = useRef(prStatuses)
-  prStatusesRef.current = prStatuses
+  useEffect(() => {
+    void writePrStatusCache(prStatuses)
+  }, [prStatuses])
   // When the last batch of PR statuses was requested
   const lastPrFetchRef = useRef(0)
   const [loopKicks, setLoopKicks] = useState(() => new Map(lastLoopKicks))
@@ -2048,7 +2069,8 @@ export function FleetView({
       }),
     [canonicalCwd, queryRef],
   )
-  const {
+  const [error, setError] = useState<string | null>(initialError ?? null),
+    {
       query: renameDraft,
       queryRef: renameDraftRef,
       setQuery: setRenameDraft,
@@ -2111,7 +2133,21 @@ export function FleetView({
               )
             : prev,
         )
-        void renameJobForSession(sessionId, name, 'user')
+        void renameJobForSession(sessionId, name, 'user').then(renamed => {
+          if (renamed) return
+          setError(
+            "Couldn't rename — the job may have been removed or its state file is unwritable.",
+          )
+          setJobs(prev =>
+            prev
+              ? prev.map(job =>
+                  job.state.sessionId === sessionId && job.state.name === name
+                    ? { ...job, state: { ...job.state, name: undefined } }
+                    : job,
+                )
+              : prev,
+          )
+        })
       },
       onCancel: cancelRename,
     }),
@@ -2150,7 +2186,6 @@ export function FleetView({
   parsedRef.current = parsed
   // Jobs shown before the daemon lists them
   const [dispatchingJobs, setDispatchingJobs] = useState<Job[]>([]),
-    [error, setError] = useState<string | null>(initialError ?? null),
     [hint, setHint] = useState<string | null>(null),
     // Restart into the installed build, back into this view
     relaunchIntoLatest = useCallback((trigger: 'auto' | 'manual') => {
@@ -2401,9 +2436,11 @@ export function FleetView({
           if (batch) {
             const result = await fetchPrStatusesBatch(openUrls)
             fetched = result.statuses
-            for (const url of result.unbatched) {
-              fetched.set(url, await fetchPrDetailsSafe(url))
-            }
+            await Promise.all(
+              result.unbatched.map(async url =>
+                fetched.set(url, await fetchPrDetailsSafe(url)),
+              ),
+            )
           } else {
             fetched = new Map(
               await Promise.all(
@@ -3103,6 +3140,7 @@ export function FleetView({
             loopKicks: loopKicksRef.current,
             statuses: statusesRef.current,
             statusesTs: statusesTsRef.current,
+            prStatuses: prStatusesRef.current,
             respawnResult: respawned,
           })
         } else {
@@ -3641,6 +3679,7 @@ export function FleetView({
                   loopKicks: loopKicksRef.current,
                   statuses: statusesRef.current,
                   statusesTs: statusesTsRef.current,
+                  prStatuses: prStatusesRef.current,
                   freshDispatch: true,
                 })
               } else {
@@ -3911,7 +3950,10 @@ export function FleetView({
                     ? 'Pinned'
                     : isStateView
                       ? STATE_VIEW_LABELS[row.group]
-                      : repoGroupLabel(row.group)}
+                      : truncatePath(
+                          repoGroupLabel(row.group),
+                          Math.max(columns - 10, 10),
+                        )}
                   {isCollapsed && (
                     <>
                       {' '}
@@ -4369,6 +4411,7 @@ export async function mountFleetView(root: Root): Promise<void> {
     lastLoopKicks = action.loopKicks
     lastStatuses = action.statuses
     lastStatusesAt = action.statusesTs
+    lastPrStatuses = action.prStatuses
     hasRemounted = true
     const startedAt = Date.now(),
       respawned =

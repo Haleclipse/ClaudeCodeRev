@@ -21,9 +21,7 @@ import { errorMessage, getErrnoCode, isENOENT } from '../utils/errors.js'
 import { isSameProcessStart } from '../utils/genericProcessUtils.js'
 import { findCanonicalGitRoot } from '../utils/git.js'
 import { logError } from '../utils/log.js'
-import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { sleep } from '../utils/sleep.js'
-import { truncate } from '../utils/truncate.js'
 import { listAllLiveSessions, sendToUdsSocket } from '../utils/udsClient.js'
 import {
   getAgentWorktreeChanges,
@@ -180,7 +178,6 @@ async function isWorkerAlive(
 export function withPendingReply(state: JobState, text: string): JobState {
   return {
     ...state,
-    detail: truncate(redactSecrets(text), 80, true),
     tempo: 'active',
     needs: undefined,
     output: null,
