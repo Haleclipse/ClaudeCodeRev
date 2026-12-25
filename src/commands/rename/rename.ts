@@ -12,10 +12,7 @@ import type {
   LocalJSXCommandOnDone,
 } from '../../types/command.js'
 import { updateSessionName } from '../../utils/concurrentSessions.js'
-import {
-  getMessagesAfterCompactBoundary,
-  wrapInSystemReminder,
-} from '../../utils/messages.js'
+import { wrapInSystemReminder } from '../../utils/messages.js'
 import {
   getTranscriptPath,
   saveAgentName,
@@ -47,7 +44,7 @@ export async function performRename(
   let newName: string
   if (isGenerated) {
     const generated = await generateSessionName(
-      getMessagesAfterCompactBoundary(context.messages),
+      context.messages,
       context.abortController.signal,
     )
     if (!generated) {
