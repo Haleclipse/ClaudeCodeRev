@@ -1442,7 +1442,8 @@ export function parseMcpConfig(params: {
       errors.push({
         ...(filePath && { file: filePath }),
         path: `mcpServers.${name}`,
-        message: `"${name}" is a reserved MCP name`,
+        message: `"${name}" is a reserved MCP server name and was not loaded`,
+        suggestion: `Rename this server in your MCP config — "${name}" is reserved for internal use`,
         mcpErrorMetadata: {
           scope,
           serverName: name,
