@@ -15,11 +15,12 @@ import {
 import { Box, Text } from '../ink.js'
 import { useKeybindings } from '../keybindings/useKeybinding.js'
 import { useAppState, useSetAppState } from '../state/appStoreContext.js'
-import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js'
+import { saveGlobalConfig } from '../utils/config.js'
 import {
   convertEffortValueToLevel,
   type EffortLevel,
   getDefaultEffortForModel,
+  isOpus47LaunchEffortPinned,
   modelSupportsEffort,
   modelSupportsMaxEffort,
   modelSupportsXhighEffort,
@@ -28,7 +29,6 @@ import {
 } from '../utils/effort.js'
 import { getInferenceProfileBackingModel } from '../utils/model/bedrock.js'
 import {
-  getCanonicalName,
   getDefaultMainLoopModel,
   type ModelSetting,
   modelDisplayString,
@@ -168,8 +168,7 @@ export function ModelPicker({
   const focusedIsLaunchDefault =
     !hasToggledEffort &&
     !!focusedModel &&
-    getCanonicalName(focusedModel).includes('opus-4-7') &&
-    !getGlobalConfig().unpinOpus47LaunchEffort
+    isOpus47LaunchEffortPinned(focusedModel)
   // Clamp display when 'max' or 'xhigh' is selected but the focused model
   // doesn't support it.
   // resolveAppliedEffort() does the same downgrade at API-send time.

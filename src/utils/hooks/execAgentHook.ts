@@ -198,13 +198,12 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
         querySource: 'hook_agent',
       })) {
         // Process stream events to update response length in the spinner
-        handleMessageFromStream(
-          message,
-          () => {}, // onMessage - we handle messages below
-          toolUseContext.addResponseLength,
-          toolUseContext.setStreamMode ?? (() => {}),
-          () => {}, // onStreamingToolUses - not needed for hooks
-        )
+        handleMessageFromStream(message, {
+          onMessage: () => {}, // we handle messages below
+          onUpdateLength: toolUseContext.addResponseLength,
+          onSetStreamMode: toolUseContext.setStreamMode ?? (() => {}),
+          onStreamingToolUses: () => {}, // not needed for hooks
+        })
 
         // Skip streaming events for further processing
         if (

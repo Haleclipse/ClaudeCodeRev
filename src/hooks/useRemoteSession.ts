@@ -367,18 +367,15 @@ export function useRemoteSession({
           // working (tool use loops). Loading stops only on session end or permission request.
         } else if (converted.type === 'stream_event') {
           // Process streaming events to update UI in real-time
-          handleMessageFromStream(
-            converted.event,
-            message => setMessages(prev => [...prev, message]),
-            () => {
+          handleMessageFromStream(converted.event, {
+            onMessage: message => setMessages(prev => [...prev, message]),
+            onUpdateLength: () => {
               // No-op for response length - remote sessions don't track this
             },
-            setStreamMode,
-            setStreamingToolUses,
-            undefined,
-            undefined,
-            recordApiMetricsEvent,
-          )
+            onSetStreamMode: setStreamMode,
+            onStreamingToolUses: setStreamingToolUses,
+            onApiMetrics: recordApiMetricsEvent,
+          })
         }
         // 'ignored' messages are silently dropped
       },
