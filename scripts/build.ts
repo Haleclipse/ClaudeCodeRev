@@ -60,7 +60,7 @@ const FEATURE_FLAGS: Record<string, boolean> = {
   SLOW_OPERATION_LOGGING: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   COMPACTION_REMINDERS: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
   EXTRACT_MEMORIES: true,
-  HISTORY_PICKER: false, // official 2.1.88: bundle token-distance search (version-diff/flag-search.mjs)
+  HISTORY_PICKER: true, // official 2.1.124: on (5 of the 7 tokens the flag newly adds are in the bundle — "Filter history…", tengu_history_picker_select, "No matching prompts", "No history yet", previewPosition; the other two are the dialog title "Search prompts" and " more lines", which 2.1.124 rewrites); 2.1.88–2.1.123 off: "Filter history…" and tengu_history_picker_select are not in the bundle (2.1.88: bundle token-distance search)
   HISTORY_SNIP: false, // official 2.1.88: gated modules absent from its sourcemap
   CONTEXT_COLLAPSE: false, // official 2.1.88: gated modules absent from its sourcemap
   AUTO_THEME: true, // official 2.1.111: on (ThemePicker offers "Auto (match terminal)" and ThemeProvider's effect dynamically imports watchSystemTheme; 2.1.88–2.1.110 off: the effect is empty and systemThemeWatcher.ts is a generated stub)
