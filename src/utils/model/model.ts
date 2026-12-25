@@ -208,8 +208,13 @@ export function getDefaultMainLoopModelSetting(): ModelName | ModelAlias {
     return getDefaultOpusModel() + (isOpus1mMergeEnabled() ? '[1m]' : '')
   }
 
-  // PAYG (1P and 3P), Enterprise, Team Standard, and Pro get Sonnet as default
-  // Note that PAYG (3P) may default to an older Sonnet model
+  // Mantle gets Opus 4.7
+  if (getAPIProvider() === 'mantle') {
+    return getModelStrings().opus47
+  }
+
+  // PAYG (1P and other 3P), Enterprise, Team Standard, and Pro get Sonnet as
+  // default. Note that PAYG (3P) may default to an older Sonnet model
   return getDefaultSonnetModel()
 }
 
