@@ -468,6 +468,7 @@ import {
   updateSessionActivity,
 } from '../utils/concurrentSessions.js'
 import { openAgentsViaLeftArrow } from '../commands/background/openAgentsViaLeftArrow.js'
+import { restoreMcpTasks } from '../services/mcp/mcpTasks.js'
 import {
   isInProcessTeammateTask,
   type InProcessTeammateTaskState,
@@ -2874,6 +2875,10 @@ export function REPL({
             abortController: new AbortController(),
             taskRegistry,
           })
+          void restoreMcpTasks({
+            taskRegistry,
+            getMcpClients: () => store.getState().mcp.clients,
+          })
           removeSessionCronTasks(getSessionCronTasks().map(t => t.id))
           resurrectSessionCronsFromMessages(messages)
         } else {
@@ -3013,6 +3018,10 @@ export function REPL({
       void restoreRemoteAgentTasks({
         abortController: new AbortController(),
         taskRegistry,
+      })
+      void restoreMcpTasks({
+        taskRegistry,
+        getMcpClients: () => store.getState().mcp.clients,
       })
       resurrectSessionCronsFromMessages(initialMessages)
       maybeOfferResumeSummary(initialMessages)
