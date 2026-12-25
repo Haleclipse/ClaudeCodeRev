@@ -103,6 +103,10 @@ import {
   writeDiffToTerminal,
 } from './terminal.js'
 import {
+  cursorPosition as cursorPositionQuery,
+  type TerminalQuerier,
+} from './terminal-querier.js'
+import {
   CURSOR_HOME,
   cursorMove,
   cursorPosition,
@@ -123,6 +127,8 @@ import { TerminalWriteProvider } from './useTerminalNotification.js'
 
 // Maximum layout width for non-TTY stdout without columns.
 const MAX_NON_TTY_WIDTH = 8192
+
+const CURSOR_POSITION_QUERY = cursorPositionQuery()
 
 // Alt-screen: renderer.ts sets cursor.visible = !isTTY || screen.height===0,
 // which is always false in alt-screen (TTY + content fills screen).
@@ -1105,7 +1111,9 @@ export default class Ink {
       return true
     }
     if (this.altScreenActive) {
-      this.options.stdout.write(ERASE_SCREEN + CURSOR_HOME)
+      // The erase goes out with the next frame
+      this.needsEraseBeforePaint = true
+      this.displayCursor = null
       this.resetFramesForAltScreen()
     } else {
       // The next frame goes out as a full reset, which clears the screen
@@ -1114,6 +1122,26 @@ export default class Ink {
       this.prevFrameContaminated = true
     }
     this.onRender()
+    return true
+  }
+
+  /**
+   * Redraw when the terminal cleared the alt screen on its own (e.g. its
+   * Cmd+K): the cursor is parked below the first row but the terminal reports
+   * it on row 1. Returns whether that happened.
+   */
+  async probeExternalClear(querier: TerminalQuerier): Promise<boolean> {
+    if (!this.altScreenActive || this.isPaused || this.isUnmounted) {
+      return false
+    }
+    const parked = this.displayCursor
+    if (!parked || parked.y < 1) return false
+    const position = await querier.send(CURSOR_POSITION_QUERY)
+    if (position?.row !== 1) return false
+    logForDebugging(
+      `probeExternalClear: detected wipe (parked at y=${parked.y}, terminal reports row=1 col=${position.col})`,
+    )
+    this.forceRedraw()
     return true
   }
 

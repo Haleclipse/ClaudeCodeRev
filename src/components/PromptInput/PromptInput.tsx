@@ -77,6 +77,7 @@ import {
   useKeybinding,
   useKeybindings,
 } from '../../keybindings/useKeybinding.js'
+import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js'
 import {
   getRemoteSessionHandle,
   isWritableRemoteSession,
@@ -239,6 +240,7 @@ import { PromptInputModeIndicator } from './PromptInputModeIndicator.js'
 import { PromptInputQueuedCommands } from './PromptInputQueuedCommands.js'
 import { PromptInputStashNotice } from './PromptInputStashNotice.js'
 import { useInputValue } from './promptInputValueStore.js'
+import { useExternalClearRedraw } from './useExternalClearRedraw.js'
 import { useMaybeTruncateInput } from './useMaybeTruncateInput.js'
 import { usePromptInputPlaceholder } from './usePromptInputPlaceholder.js'
 import { useShowFastIconHint } from './useShowFastIconHint.js'
@@ -422,6 +424,7 @@ function PromptInput({
   const [exitMessage, setExitMessage] = useState<{
     show: boolean
     key?: string
+    action?: 'clear'
   }>({ show: false })
   const [leftArrowPending, setLeftArrowPending] = useState(false)
   const [cursorOffset, setCursorOffset] = useState<number>(input.length)
@@ -2117,6 +2120,50 @@ function PromptInput({
     instances.get(process.stdout)?.forceRedraw()
   }, [redrawCount])
 
+  // Two triggers of chat:clearScreen (or of the terminal's own clear, or of
+  // chat:clearInput) within 2s submit /clear; fullscreen only
+  const clearScreenShortcut = useShortcutDisplay(
+    'chat:clearScreen',
+    'Chat',
+    'cmd+k',
+  )
+  const clearInputShortcut = useShortcutDisplay(
+    'chat:clearInput',
+    'Chat',
+    'ctrl+l',
+  )
+  // The key the "press again" hint names: that of the last trigger
+  const clearHintKeyRef = useRef(clearScreenShortcut)
+  const setClearHint = useCallback((pending: boolean) => {
+    if (!isFullscreenEnvEnabled()) return
+    if (pending) {
+      setExitMessage({
+        show: true,
+        key: clearHintKeyRef.current,
+        action: 'clear',
+      })
+    } else {
+      setExitMessage(prev =>
+        prev.action === 'clear' ? { show: false } : prev,
+      )
+    }
+  }, [])
+  const submitClear = useCallback(() => {
+    if (!isFullscreenEnvEnabled()) return
+    void onSubmitRef.current?.('/clear', true)
+  }, [])
+  const doublePressClear = useDoublePress(
+    setClearHint,
+    submitClear,
+    undefined,
+    2000,
+  )
+  const handleClearScreen = useCallback(() => {
+    clearHintKeyRef.current = clearScreenShortcut
+    doublePressClear()
+  }, [clearScreenShortcut, doublePressClear])
+  useExternalClearRedraw(handleClearScreen)
+
   // Handler for chat:clearInput - clear the prompt and reset input state
   const handleClearInput = useCallback(() => {
     trackAndSetInput('')
@@ -2126,12 +2173,16 @@ function PromptInput({
     onModeChange('prompt')
     setPastedContents({})
     setRedrawCount(count => count + 1)
+    clearHintKeyRef.current = clearInputShortcut
+    doublePressClear()
   }, [
     trackAndSetInput,
     clearBuffer,
     resetHistory,
     onModeChange,
     setPastedContents,
+    clearInputShortcut,
+    doublePressClear,
   ])
 
   // Remote sessions don't support switching model or effort yet; say so
@@ -2543,6 +2594,7 @@ function PromptInput({
     () => ({
       'chat:undo': handleUndo,
       'chat:newline': handleNewline,
+      'chat:clearScreen': handleClearScreen,
       'chat:externalEditor': handleExternalEditor,
       'chat:stash': handleStash,
       'chat:clearInput': handleClearInput,
@@ -2554,6 +2606,7 @@ function PromptInput({
     [
       handleUndo,
       handleNewline,
+      handleClearScreen,
       handleExternalEditor,
       handleStash,
       handleClearInput,
@@ -3252,7 +3305,11 @@ function PromptInput({
     onHistoryReset: resetHistory,
     placeholder,
     onExit,
-    onExitMessage: (show, key) => setExitMessage({ show, key }),
+    // Hiding the input's exit hint leaves a pending /clear hint alone
+    onExitMessage: (show, key) =>
+      setExitMessage(prev =>
+        show ? { show, key } : prev.action === 'clear' ? prev : { show: false },
+      ),
     onLeftArrowOnEmpty,
     onLeftArrowOnEmptyMessage: isBgSession() ? undefined : setLeftArrowPending,
     onImagePaste,

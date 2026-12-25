@@ -59,6 +59,8 @@ type Props = {
   exitMessage: {
     show: boolean
     key?: string
+    /** 'clear': pressing again submits /clear rather than exiting */
+    action?: 'clear'
   }
   leftArrowPending: boolean
   vimMode: VimMode | undefined
@@ -107,10 +109,16 @@ export function PromptInputFooterLeftSide({
   useSubagentStatusLine()
   if (exitMessage.show) {
     // Exiting a background session detaches; it keeps running
+    const action =
+      exitMessage.action === 'clear'
+        ? '/clear'
+        : isBgSession()
+          ? 'detach (session keeps running)'
+          : 'exit'
     return (
       <Text dimColor key="exit-message">
         Press {exitMessage.key} again to{' '}
-        {isBgSession() ? 'detach (session keeps running)' : 'exit'}
+        {action}
       </Text>
     )
   }
