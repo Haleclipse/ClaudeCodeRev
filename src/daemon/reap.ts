@@ -4,7 +4,10 @@
 import { readdir, readFile, unlink } from 'fs/promises'
 import { connect } from 'net'
 import { join } from 'path'
-import { isSameProcessStart } from '../utils/genericProcessUtils.js'
+import {
+  isSameProcessStart,
+  sigtermWithEscalation,
+} from '../utils/genericProcessUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
 import {
@@ -139,10 +142,34 @@ export function sendPtyKill(sockPath: string): Promise<boolean> {
   })
 }
 
+/** Whether something accepts a connection on `sockPath` within 250ms. */
+export function canConnectSocket(sockPath: string): Promise<boolean> {
+  return new Promise(resolve => {
+    let done = false
+    const finish = (connected: boolean) => {
+      if (done) return
+      done = true
+      resolve(connected)
+    }
+    const socket = connect(sockPath)
+    socket.unref()
+    socket.setTimeout(250, () => {
+      socket.destroy()
+      finish(false)
+    })
+    socket.on('error', () => finish(false))
+    socket.once('connect', () => {
+      socket.destroy()
+      finish(true)
+    })
+  })
+}
+
 /**
- * SIGTERM the process group of a session, or else the process. With a start
- * time, only while the pid still belongs to that process; without one, only
- * once the pid is gone (what may be left is its group).
+ * SIGTERM the process group of a session, or else the process, with SIGKILL
+ * after 5s. With a start time, only while the pid still belongs to that
+ * process; without one, only once the pid is gone (what may be left is its
+ * group).
  */
 async function killProcessGroup(
   pid: number,
@@ -156,15 +183,5 @@ async function killProcessGroup(
       return false
     } catch {}
   }
-  try {
-    process.kill(-pid, 'SIGTERM')
-    return true
-  } catch {
-    try {
-      process.kill(pid, 'SIGTERM')
-      return true
-    } catch {
-      return false
-    }
-  }
+  return sigtermWithEscalation([-pid, pid], procStart)
 }

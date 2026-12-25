@@ -30,6 +30,38 @@ export function isProcessRunning(pid: number): boolean {
 }
 
 /**
+ * SIGTERM the first of `pids` that takes it, given as a process group before
+ * the process itself. After 5s that one gets SIGKILL, if the first pid still
+ * has the recorded start time. False when none could be signalled.
+ */
+export function sigtermWithEscalation(
+  pids: number[],
+  procStart: string | undefined,
+): boolean {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      continue
+    }
+    setTimeout(
+      (target: number, leader: number, recorded: string | undefined) => {
+        if (!isSameProcessStartSync(leader, recorded)) return
+        try {
+          process.kill(target, 'SIGKILL')
+        } catch {}
+      },
+      5000,
+      pid,
+      Math.abs(pids[0]!),
+      procStart,
+    ).unref()
+    return true
+  }
+  return false
+}
+
+/**
  * Gets the ancestor process chain for a given process (up to maxDepth levels)
  * @param pid - The starting process ID
  * @param maxDepth - Maximum number of ancestors to fetch (default: 10)
@@ -123,6 +155,16 @@ export function getProcessStartTokenSync(pid: number): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/** Synchronous counterpart of isSameProcessStart(). */
+export function isSameProcessStartSync(
+  pid: number,
+  recorded: string | undefined,
+): boolean {
+  if (recorded === undefined) return true
+  const current = getProcessStartTokenSync(pid)
+  return current === undefined || current === recorded
 }
 
 /**
