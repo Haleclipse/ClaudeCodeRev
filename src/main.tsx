@@ -4212,6 +4212,7 @@ async function run(): Promise<CommanderCommand> {
           ? { message: createUserMessage({ content: String(inputPrompt) }) }
           : null,
         effortValue: resolveEffortFlag(options.effort),
+        cacheMissAckedAtOutputTokens: -1,
         autoCompactWindow,
         activeOverlays: new Set<string>(),
         fastMode: getInitialFastModeSetting(resolvedInitialModel),
