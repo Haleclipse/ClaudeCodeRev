@@ -79,7 +79,7 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
-import { isENOENT, isFsInaccessible } from './errors.js'
+import { getErrnoCode, isENOENT, isFsInaccessible } from './errors.js'
 import type {
   HookDeferredToolAttachment,
   HookSuccessAttachment,
@@ -945,6 +945,11 @@ class Project {
         }
       } catch (err) {
         logError(err)
+        const code = getErrnoCode(err)
+        logEvent('tengu_transcript_write_failed', {
+          errno_enospc: code === 'ENOSPC',
+          errno_emfile: code === 'EMFILE',
+        })
         for (let j = resolvedCount; j < batch.length; j++) {
           batch[j]!.resolve()
         }

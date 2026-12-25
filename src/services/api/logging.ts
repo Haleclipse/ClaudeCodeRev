@@ -65,6 +65,10 @@ type KnownGateway =
   | 'braintrust'
   | 'databricks'
 
+// A reply text that offers to set up /schedule
+const SCHEDULE_OFFER_PATTERN =
+  /\b(want me to|should i|shall i|i can|would you like me to)\b[^.!?\n]{0,100}`?\/schedule\b/i
+
 // Gateway fingerprints for detecting AI gateways from response headers
 const GATEWAY_FINGERPRINTS: Partial<
   Record<KnownGateway, { prefixes: string[] }>
@@ -689,11 +693,13 @@ export function logAPISuccessAndDuration({
     let hasToolUse = false
     const toolLengths: Record<string, number> = {}
     let connectorCount = 0
+    let scheduleOffered = false
 
     for (const msg of newMessages) {
       for (const block of msg.message.content) {
         if (block.type === 'text') {
           textLen += block.text.length
+          scheduleOffered ||= SCHEDULE_OFFER_PATTERN.test(block.text)
         } else if (feature('CONNECTOR_TEXT') && isConnectorTextBlock(block)) {
           connectorCount++
         } else if (block.type === 'thinking') {
@@ -710,6 +716,17 @@ export function logAPISuccessAndDuration({
           hasToolUse = true
         }
       }
+    }
+
+    // Only an offer in a reply that called no tool counts
+    if (scheduleOffered && !hasToolUse) {
+      logEvent('tengu_schedule_offer_shown', {
+        stop_reason: (stopReason ??
+          undefined) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        querySource: normalizeQuerySourceForTelemetry(
+          querySource,
+        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
     }
 
     textContentLength = textLen
@@ -825,6 +842,10 @@ export function logAPISuccessAndDuration({
     ttftMs: ttftMs ?? undefined,
     requestSetupMs,
     attemptStartTimes,
+    // After a non-streaming fallback the headers are not used
+    traceresponse: didFallBackToNonStreaming
+      ? undefined
+      : (headers?.get('traceresponse') ?? undefined),
   })
 
   // Log first successful message for teleported sessions (reliability tracking)

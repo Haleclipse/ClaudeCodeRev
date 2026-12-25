@@ -252,9 +252,13 @@ export function emitStatusChange(limits: ClaudeAILimits) {
   const previousStatus = currentLimits.status
   currentLimits = limits
   statusListeners.forEach(listener => listener(limits))
-  const hoursTillReset = Math.round(
-    (limits.resetsAt ? limits.resetsAt - Date.now() / 1000 : 0) / (60 * 60),
-  )
+  // To one decimal place
+  const hoursTillReset =
+    Math.round(
+      ((limits.resetsAt ? limits.resetsAt - Date.now() / 1000 : 0) /
+        (60 * 60)) *
+        10,
+    ) / 10
 
   logEvent('tengu_claudeai_limits_status_changed', {
     status:
