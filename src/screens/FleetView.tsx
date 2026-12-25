@@ -67,6 +67,7 @@ import ScrollBox, {
 } from '../ink/components/ScrollBox.js'
 import { PasteEvent } from '../ink/events/paste-event.js'
 import { useAnimationFrame } from '../ink/hooks/use-animation-frame.js'
+import { useKeepFocus } from '../ink/hooks/use-keep-focus.js'
 import { useSelection } from '../ink/hooks/use-selection.js'
 import { useTerminalTitle } from '../ink/hooks/use-terminal-title.js'
 import instances from '../ink/instances.js'
@@ -207,6 +208,10 @@ import {
   listAllLiveSessions,
   sendControlToUdsSocket,
 } from '../utils/udsClient.js'
+import {
+  FleetQuestionPreview,
+  optionLabelForKey,
+} from './FleetQuestionPreview.js'
 
 type Activity =
   | 'success'
@@ -1404,6 +1409,8 @@ function PeekPanel({
   )
   // Set while a reply is being sent or the view is switching away
   const sendingRef = useRef(false)
+  const panelRef = useRef<DOMElement>(null)
+  useKeepFocus(panelRef, true)
   const savedDraft = replyDrafts.get(job.id) ?? ''
   const [mode, setModeValue] = useState<'bash' | 'prompt'>(
     getModeFromInput(savedDraft) === 'bash' ? 'bash' : 'prompt',
@@ -1492,17 +1499,26 @@ function PeekPanel({
     : Object.entries(job.state.output ?? {}).filter(
         ([, value]) => !repeatsLink(value),
       )
+  // A blocked job's questions are shown with their choices
+  const questions =
+    job.state.tempo === 'blocked' ? job.state.block?.questions : undefined
+  const needsRows = questions
+    ? 2 + (questions[0]?.options.length ?? 0) + 1
+    : job.state.needs
+      ? 1
+      : 0
   // The link rows get what is left of the terminal after the other lines
   const { rows } = useTerminalSize()
   const replyNewlines = query ? countCharInString(query, '\n') : 0
   const usedRows =
     outputs.length +
-    (job.state.needs ? 1 : 0) +
+    needsRows +
     replyNewlines +
     (replyError ? 1 : 0) +
     1
   const childLimit = Math.max(PEEK_CHILD_LIMIT, rows - 8 - usedRows)
   const shownRows = childRows.slice(0, childLimit)
+  const iconWidth = shownRows.some(isFrameChild) ? 3 : 2
   const moreCount = childRows.length - shownRows.length
   const keyWidth = Math.max(
     0,
@@ -1515,6 +1531,7 @@ function PeekPanel({
   return (
     <>
       <Box
+        ref={panelRef}
         flexDirection="column"
         borderStyle="round"
         borderColor={isBashMode ? 'bashBorder' : undefined}
@@ -1539,6 +1556,16 @@ function PeekPanel({
               setMode('bash')
               return
             }
+            // A digit on an empty box fills in that choice
+            if (!queryRef.current) {
+              const label = optionLabelForKey(e.key, questions)
+              if (label) {
+                e.preventDefault()
+                setQuery(label)
+                setCursorOffset(label.length)
+                return
+              }
+            }
           } else if (e.name === 'backspace' && !queryRef.current) {
             e.preventDefault()
             setMode('prompt')
@@ -1558,7 +1585,7 @@ function PeekPanel({
           <Box flexDirection="column">
             {shownRows.map(child => (
               <Box key={child.row.href}>
-                <Box width={2} flexShrink={0}>
+                <Box width={iconWidth} flexShrink={0}>
                   {child.color && (
                     <Text color={child.color}>
                       {isFrameChild(child) ? FRAME_ICON : BLACK_CIRCLE}
@@ -1621,23 +1648,36 @@ function PeekPanel({
             ))}
           </Box>
         )}
-        {job.state.needs && (
+        {questions ? (
+          <Box marginTop={childRows.length > 0 ? 1 : 0}>
+            <FleetQuestionPreview
+              questions={questions}
+              ageLabel={timeSince(job.state.updatedAt)}
+              ageColor={ageColor}
+            />
+          </Box>
+        ) : job.state.needs ? (
           <Box marginTop={childRows.length > 0 ? 1 : 0}>
             <Text wrap="truncate">
               <Text color={ageColor}>{timeSince(job.state.updatedAt)}</Text>{' '}
               <InlineMarkdown value={flattenDetail(job.state.needs)} />
             </Text>
           </Box>
-        )}
+        ) : null}
         <Box flexGrow={1} />
         <Box marginTop={1}>
           <SearchBox
             query={query}
             cursorOffset={cursorOffset}
             onCursorOffsetChange={setCursorOffset}
-            placeholder="reply"
+            placeholder={
+              questions
+                ? `press 1-${questions[0]?.options.length ?? 2} or type your answer`
+                : 'reply'
+            }
             prefix={isBashMode ? '!' : figures.pointer}
             prefixColor={isBashMode ? 'bashBorder' : undefined}
+            prefixDim={!query.trim()}
             isFocused={!renaming}
             isTerminalFocused={isTerminalFocused}
             width="100%"
