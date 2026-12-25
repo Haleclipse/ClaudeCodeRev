@@ -60,15 +60,20 @@ const briefPromptModule =
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-import { getMainThreadAgentType, getSessionId } from '../bootstrap/state.js'
+import { getMainThreadAgentType } from '../bootstrap/state.js'
 import { getReplBridgeHandle } from '../bridge/replBridgeHandle.js'
 import type { QuerySource } from '../constants/querySource.js'
 import type { ClassifierJobState } from '../jobs/classifier.js'
+import { getJobShortId } from '../jobs/state.js'
 import { getQuerySourceCategory } from '../services/analytics/querySourceCategory.js'
 import { executeAutoDream } from '../services/autoDream/autoDream.js'
 import { executePromptSuggestion } from '../services/PromptSuggestion/promptSuggestion.js'
 import { isBgSession } from '../utils/concurrentSessions.js'
-import { isBareMode, isEnvDefinedFalsy } from '../utils/envUtils.js'
+import {
+  isBareMode,
+  isEnvDefinedFalsy,
+  isEnvTruthy,
+} from '../utils/envUtils.js'
 import {
   createCacheSafeParams,
   saveCacheSafeParams,
@@ -182,23 +187,22 @@ export async function* handleStopHooks(
         classifierJobState,
         lastPrompt.message.content,
       )
-    const sessionId = getSessionId(),
-      classification = jobClassifierModule
-        .classifyAndPush(
-          classifierJobState,
-          sessionId.slice(0, 8),
-          agent?.agentType ?? 'bg',
-          '',
-          assistantHistory,
-          hasRunningAgentTasks(toolUseContext.getAppState().tasks),
-          engine,
-          surfaces!,
-        )
-        .catch(error => {
-          logForDebugging(`[classifier] error: ${errorMessage(error)}`, {
-            level: 'error',
-          })
+    const classification = jobClassifierModule
+      .classifyAndPush(
+        classifierJobState,
+        getJobShortId(),
+        agent?.agentType ?? 'bg',
+        '',
+        assistantHistory,
+        hasRunningAgentTasks(toolUseContext.getAppState().tasks),
+        engine,
+        surfaces!,
+      )
+      .catch(error => {
+        logForDebugging(`[classifier] error: ${errorMessage(error)}`, {
+          level: 'error',
         })
+      })
     // Let state.json be written before the turn returns
     if (isBgSession() || querySource === 'sdk')
       await Promise.race([
@@ -280,10 +284,12 @@ export async function* handleStopHooks(
   // Brief mode: a main-thread or SDK turn that ends without calling the Brief
   // tool (and hasn't been reminded this turn, tracked by BRIEF_ENFORCE_SENTINEL)
   // gets one blocking reminder so the model answers again.
+  // DISABLE_BRIEF_MODE_STOP_HOOK turns the reminder off.
   let briefReminder: Message | null = null
   if (
     (querySource.startsWith('repl_main_thread') || querySource === 'sdk') &&
     briefGateModule?.isBriefEnabled() &&
+    !isEnvTruthy(process.env.DISABLE_BRIEF_MODE_STOP_HOOK) &&
     briefPromptModule &&
     !toolUseContext.agentId &&
     toolUseContext.options.tools.some(t =>
