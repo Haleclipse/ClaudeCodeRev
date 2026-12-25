@@ -41,7 +41,8 @@ export const CROSS_PLATFORM_CODE_EXEC = [
   'ssh',
 ] as const
 
-export const DANGEROUS_BASH_PATTERNS: readonly string[] = [
+// Interpreters, package runners, shells and exec wrappers
+export const BASE_DANGEROUS_BASH_PATTERNS: readonly string[] = [
   ...CROSS_PLATFORM_CODE_EXEC,
   'zsh',
   'fish',
@@ -50,6 +51,26 @@ export const DANGEROUS_BASH_PATTERNS: readonly string[] = [
   'env',
   'xargs',
   'sudo',
+]
+
+// Network and cloud CLIs, in the extended list only
+export const NETWORK_AND_CLOUD_PATTERNS: readonly string[] = [
+  'curl',
+  'wget',
+  'kubectl',
+  'aws',
+  'gcloud',
+  'gsutil',
+]
+
+// Ant-only additions to the extended list
+export const ANT_ONLY_EXTENDED_PATTERNS: readonly string[] =
+  process.env.USER_TYPE === 'ant'
+    ? ['fa run', 'coo', 'gh', 'gh api', 'git']
+    : []
+
+export const DANGEROUS_BASH_PATTERNS: readonly string[] = [
+  ...BASE_DANGEROUS_BASH_PATTERNS,
   // Anthropic internal: ant-only tools plus general tools that ant sandbox
   // dotfile data shows are commonly over-allowlisted as broad prefixes.
   // These stay ant-only — external users don't have coo, and the rest are

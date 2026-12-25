@@ -14,6 +14,7 @@ import type {
   ToolUseContext,
 } from '../../Tool.js'
 import { getCwd } from '../cwd.js'
+import '../envDynamic.js'
 import { isEnvTruthy } from '../envUtils.js'
 import type { SettingSource } from '../settings/constants.js'
 import {
@@ -73,8 +74,11 @@ import { getPlatform } from '../platform.js'
 import { isBashToolEnabled } from '../shell/shellToolUtils.js'
 import { logPermissionModeChanged } from '../telemetry/events.js'
 import {
+  ANT_ONLY_EXTENDED_PATTERNS,
+  BASE_DANGEROUS_BASH_PATTERNS,
   CROSS_PLATFORM_CODE_EXEC,
   DANGEROUS_BASH_PATTERNS,
+  NETWORK_AND_CLOUD_PATTERNS,
 } from './dangerousPatterns.js'
 import type {
   PermissionRule,
@@ -116,6 +120,15 @@ export function isDangerousBashPermission(
     return true
   }
 
+  return matchesDangerousBashPattern(ruleContent, DANGEROUS_BASH_PATTERNS)
+}
+
+// Whether the rule content lets one of the listed commands run with any
+// arguments
+function matchesDangerousBashPattern(
+  ruleContent: string,
+  patterns: readonly string[],
+): boolean {
   const content = ruleContent.trim().toLowerCase()
 
   // Standalone wildcard (*) matches everything
@@ -125,7 +138,7 @@ export function isDangerousBashPermission(
 
   // Check for dangerous patterns with prefix syntax (e.g., "python:*")
   // or wildcard syntax (e.g., "python*")
-  for (const pattern of DANGEROUS_BASH_PATTERNS) {
+  for (const pattern of patterns) {
     const lowerPattern = pattern.toLowerCase()
 
     // Exact match to the pattern itself (e.g., "python" as a rule)
@@ -348,18 +361,33 @@ export function findDangerousClassifierPermissions(
   return dangerous
 }
 
+// The dangerous patterns plus network and cloud CLIs
+const EXTENDED_DANGEROUS_BASH_PATTERNS: readonly string[] = [
+  ...BASE_DANGEROUS_BASH_PATTERNS,
+  ...NETWORK_AND_CLOUD_PATTERNS,
+  ...ANT_ONLY_EXTENDED_PATTERNS,
+]
+
 /**
  * Checks if a Bash allow rule is overly broad (equivalent to YOLO mode).
  * Returns true for tool-level Bash allow rules with no content restriction,
- * which auto-allow every bash command.
+ * which auto-allow every bash command. With `includeDangerous`, rules whose
+ * content matches the extended dangerous patterns count too.
  *
  * Matches: Bash, Bash(*), Bash() — all parse to { toolName: 'Bash' } with no ruleContent.
  */
 export function isOverlyBroadBashAllowRule(
   ruleValue: PermissionRuleValue,
+  includeDangerous = false,
 ): boolean {
+  if (ruleValue.toolName !== BASH_TOOL_NAME) return false
+  if (ruleValue.ruleContent === undefined) return true
   return (
-    ruleValue.toolName === BASH_TOOL_NAME && ruleValue.ruleContent === undefined
+    includeDangerous &&
+    matchesDangerousBashPattern(
+      ruleValue.ruleContent,
+      EXTENDED_DANGEROUS_BASH_PATTERNS,
+    )
   )
 }
 
@@ -386,18 +414,21 @@ export function isOverlyBroadPowerShellAllowRule(
 export function findOverlyBroadBashPermissions(
   rules: PermissionRule[],
   cliAllowedTools: string[],
+  includeDangerous = false,
 ): DangerousPermissionInfo[] {
   const overlyBroad: DangerousPermissionInfo[] = []
 
   for (const rule of rules) {
     if (
       rule.ruleBehavior === 'allow' &&
-      isOverlyBroadBashAllowRule(rule.ruleValue)
+      isOverlyBroadBashAllowRule(rule.ruleValue, includeDangerous)
     ) {
       overlyBroad.push({
         ruleValue: rule.ruleValue,
         source: rule.source,
-        ruleDisplay: `${BASH_TOOL_NAME}(*)`,
+        ruleDisplay: rule.ruleValue.ruleContent
+          ? `${BASH_TOOL_NAME}(${rule.ruleValue.ruleContent})`
+          : `${BASH_TOOL_NAME}(*)`,
         sourceDisplay: formatPermissionSource(rule.source),
       })
     }
@@ -405,11 +436,13 @@ export function findOverlyBroadBashPermissions(
 
   for (const toolSpec of cliAllowedTools) {
     const parsed = permissionRuleValueFromString(toolSpec)
-    if (isOverlyBroadBashAllowRule(parsed)) {
+    if (isOverlyBroadBashAllowRule(parsed, includeDangerous)) {
       overlyBroad.push({
         ruleValue: parsed,
         source: 'cliArg',
-        ruleDisplay: `${BASH_TOOL_NAME}(*)`,
+        ruleDisplay: parsed.ruleContent
+          ? `${BASH_TOOL_NAME}(${parsed.ruleContent})`
+          : `${BASH_TOOL_NAME}(*)`,
         sourceDisplay: '--allowed-tools',
       })
     }
