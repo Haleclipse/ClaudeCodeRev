@@ -267,6 +267,10 @@ type State = {
   cacheDiagnosisHeaderLatched: boolean | null
   // thinking.type to send for a model string whose other type the API rejected
   thinkingTypeOverrides: Map<string, 'enabled' | 'adaptive'>
+  // Model behind a Bedrock application inference profile, keyed by the profile
+  // ARN without its [1m] / [2m] suffix; null when the lookup found none or
+  // failed
+  inferenceProfileBackingModels: Map<string, string | null>
   // Current prompt ID (UUID) correlating a user prompt with subsequent OTel events
   promptId: string | null
   // Number of non-meta user prompts so far in this session
@@ -453,6 +457,7 @@ function getInitialState(): State {
     cacheEditingHeaderLatched: null,
     cacheDiagnosisHeaderLatched: null,
     thinkingTypeOverrides: new Map(),
+    inferenceProfileBackingModels: new Map(),
     // Current prompt ID
     promptId: null,
     promptIndex: 0,
@@ -1936,6 +1941,19 @@ export function setThinkingTypeOverride(
   type: 'enabled' | 'adaptive',
 ): void {
   STATE.thinkingTypeOverrides.set(model, type)
+}
+
+export function getInferenceProfileBackingModelCached(
+  profileArn: string,
+): string | null | undefined {
+  return STATE.inferenceProfileBackingModels.get(profileArn)
+}
+
+export function setInferenceProfileBackingModel(
+  profileArn: string,
+  model: string | null,
+): void {
+  STATE.inferenceProfileBackingModels.set(profileArn, model)
 }
 
 /**

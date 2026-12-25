@@ -1,6 +1,6 @@
 import capitalize from 'lodash-es/capitalize.js'
 import * as React from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
 import { ExitHint } from 'src/components/design-system/ExitHint.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -26,6 +26,7 @@ import {
   resolvePickerEffortPersistence,
   toPersistableEffort,
 } from '../utils/effort.js'
+import { getInferenceProfileBackingModel } from '../utils/model/bedrock.js'
 import {
   getCanonicalName,
   getDefaultMainLoopModel,
@@ -141,6 +142,19 @@ export function ModelPicker({
     opt => opt.value === focusedValue,
   )?.label
   const focusedModel = resolveOptionModel(focusedValue)
+  // For a Bedrock application inference profile, look up the model behind it
+  // and re-render once it is known
+  const [, bumpRender] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    if (!focusedModel?.includes('application-inference-profile')) return
+    let cancelled = false
+    void getInferenceProfileBackingModel(focusedModel).then(() => {
+      if (!cancelled) bumpRender()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [focusedModel])
   const focusedSupportsEffort = focusedModel
     ? modelSupportsEffort(focusedModel)
     : false
@@ -262,7 +276,7 @@ export function ModelPicker({
           {sessionModel && (
             <Text dimColor>
               Currently using {modelDisplayString(sessionModel)} for this
-              session (set by plan mode). Selecting a model will undo this.
+              session only. Selecting a model will undo this.
             </Text>
           )}
         </Box>

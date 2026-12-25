@@ -1,8 +1,13 @@
 import memoize from 'lodash-es/memoize.js'
+import { setInferenceProfileBackingModel } from '../../bootstrap/state.js'
 import { refreshAndGetAwsCredentials } from '../auth.js'
 import { getAWSRegion, isEnvTruthy } from '../envUtils.js'
 import { logError } from '../log.js'
 import { getAWSClientProxyConfig } from '../proxy.js'
+
+// A model string without its [1m] / [2m] suffix
+const stripContextSuffix = (modelId: string): string =>
+  modelId.replace(/\[(1|2)m\]/gi, '')
 
 export const getBedrockInferenceProfiles = memoize(async function (): Promise<
   string[]
@@ -158,42 +163,42 @@ export async function createBedrockRuntimeClient() {
   return new BedrockRuntimeClient(clientConfig)
 }
 
+// The result, null when the lookup finds no model or fails, is also kept in
+// bootstrap state for getCanonicalName
 export const getInferenceProfileBackingModel = memoize(async function (
   profileId: string,
 ): Promise<string | null> {
+  const id = stripContextSuffix(profileId)
+  let backingModel: string | null = null
   try {
     const [client, { GetInferenceProfileCommand }] = await Promise.all([
       createBedrockClient(),
       import('@aws-sdk/client-bedrock'),
     ])
-    const command = new GetInferenceProfileCommand({
-      inferenceProfileIdentifier: profileId,
-    })
-    const response = await client.send(command)
-
-    if (!response.models || response.models.length === 0) {
-      return null
-    }
+    const response = await client.send(
+      new GetInferenceProfileCommand({ inferenceProfileIdentifier: id }),
+      { abortSignal: AbortSignal.timeout(8000) },
+    )
 
     // Use the first model as the primary backing model for cost calculation
     // In practice, application inference profiles typically load balance between
     // similar models with the same cost structure
-    const primaryModel = response.models[0]
-    if (!primaryModel?.modelArn) {
-      return null
+    const modelArn = response.models?.[0]?.modelArn
+    if (modelArn) {
+      // Extract model name from ARN
+      // ARN format: arn:aws:bedrock:region:account:foundation-model/model-name
+      const lastSlashIndex = modelArn.lastIndexOf('/')
+      backingModel =
+        lastSlashIndex >= 0
+          ? modelArn.substring(lastSlashIndex + 1)
+          : modelArn
     }
-
-    // Extract model name from ARN
-    // ARN format: arn:aws:bedrock:region:account:foundation-model/model-name
-    const lastSlashIndex = primaryModel.modelArn.lastIndexOf('/')
-    return lastSlashIndex >= 0
-      ? primaryModel.modelArn.substring(lastSlashIndex + 1)
-      : primaryModel.modelArn
   } catch (error) {
     logError(error as Error)
-    return null
   }
-})
+  setInferenceProfileBackingModel(id, backingModel)
+  return backingModel
+}, stripContextSuffix)
 
 /**
  * Check if a model ID is a foundation model (e.g., "anthropic.claude-sonnet-4-5-20250929-v1:0")

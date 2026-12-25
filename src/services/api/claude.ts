@@ -1524,10 +1524,10 @@ async function* queryModel(
     is529Error,
   })
 
-  const effort = resolveAppliedEffort(options.model, options.effortValue)
+  const effort = resolveAppliedEffort(resolvedModel, options.effortValue)
   // Effort level reported on cost / token metrics and API events
   const effortLevel =
-    modelSupportsEffort(options.model) && effort !== undefined
+    modelSupportsEffort(resolvedModel) && effort !== undefined
       ? convertEffortValueToLevel(effort)
       : undefined
 
@@ -1662,7 +1662,7 @@ async function* queryModel(
       outputConfig,
       extraBodyParams,
       betasParams,
-      options.model,
+      resolvedModel,
     )
 
     configureTaskBudgetParams(

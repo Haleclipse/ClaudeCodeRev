@@ -5,7 +5,10 @@
  * literals with process.env.USER_TYPE === 'ant' for Bun to remove the codenames
  * during dead code elimination
  */
-import { getMainLoopModelOverride } from '../../bootstrap/state.js'
+import {
+  getInferenceProfileBackingModelCached,
+  getMainLoopModelOverride,
+} from '../../bootstrap/state.js'
 import {
   getSubscriptionType,
   isClaudeAISubscriber,
@@ -290,7 +293,21 @@ export function firstPartyNameToCanonical(name: ModelName): ModelShortName {
 export function getCanonicalName(fullModelName: ModelName): ModelShortName {
   // Resolve overridden model IDs (e.g. Bedrock ARNs) back to canonical names.
   // resolved is always a 1P-format ID, so firstPartyNameToCanonical can handle it.
-  return firstPartyNameToCanonical(resolveOverriddenModel(fullModelName))
+  const resolved = resolveOverriddenModel(fullModelName)
+  if (resolved !== fullModelName) {
+    return firstPartyNameToCanonical(resolved)
+  }
+  // Bedrock application inference profiles: use the model behind the profile,
+  // once it has been looked up
+  if (fullModelName.includes('application-inference-profile')) {
+    const backingModel = getInferenceProfileBackingModelCached(
+      normalizeModelStringForAPI(fullModelName),
+    )
+    if (backingModel) {
+      return firstPartyNameToCanonical(backingModel)
+    }
+  }
+  return firstPartyNameToCanonical(resolved)
 }
 
 // @[MODEL LAUNCH]: Update the default model description strings shown to users.
