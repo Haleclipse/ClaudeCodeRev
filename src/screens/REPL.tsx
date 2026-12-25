@@ -426,10 +426,6 @@ import {
   type ContentReplacementRecord,
 } from '../utils/toolResultStorage.js'
 import {
-  resetToolResultDedupState,
-  restoreToolResultDedupState,
-} from '../services/tools/dedupToolResults.js'
-import {
   createIsolationLatch,
   restoreIsolationLatch,
 } from '../services/tools/toolIsolationLatch.js'
@@ -2379,12 +2375,6 @@ export function REPL({
       initialContentReplacements,
     ),
   }))
-  // Tool result dedup numbering continues after the result ids already in a
-  // resumed conversation
-  const [resultDedupStateRef] = useState(() => ({
-    current: restoreToolResultDedupState(initialMessages ?? []),
-  }))
-
   const [haveShownCostDialog, setHaveShownCostDialog] = useState(
     getGlobalConfig().hasAcknowledgedCostThreshold,
   )
@@ -2570,7 +2560,6 @@ export function REPL({
     setMessages,
     setInputValue,
     setToolJSX,
-    resultDedupState: resultDedupStateRef.current,
   })
 
   const showSpinner =
@@ -3800,7 +3789,6 @@ export function REPL({
         setConversationId,
         requestPrompt: feature('HOOK_PROMPTS') ? requestPrompt : undefined,
         contentReplacementState: contentReplacementStateRef.current,
-        resultDedupState: resultDedupStateRef.current,
       }
     },
     [
@@ -4624,7 +4612,6 @@ export function REPL({
           getAppState: () => store.getState(),
           setAppState,
           setConversationId,
-          resultDedupState: resultDedupStateRef.current,
           isolationLatch: isolationLatchRef.current,
         })
         haikuTitleAttemptedRef.current = false
@@ -5528,7 +5515,6 @@ export function REPL({
       // Reset cached microcompact state so stale pinned cache edits
       // don't reference tool_use_ids from truncated messages
       resetMicrocompactState()
-      resetToolResultDedupState(resultDedupStateRef.current)
       if (feature('CONTEXT_COLLAPSE')) {
         // Rewind truncates the REPL array. Commits whose archived span
         // was past the rewind point can't be projected anymore
@@ -7324,7 +7310,6 @@ export function REPL({
                         sessionEnvVars={sessionEnvVarsRef.current}
                         getAppState={() => store.getState()}
                         setConversationId={setConversationId}
-                        resultDedupState={resultDedupStateRef.current}
                         isolationLatch={isolationLatchRef.current}
                       />
                     )
@@ -7634,7 +7619,6 @@ export function REPL({
                         runPostCompactCleanup(
                           context.options.querySource,
                           context.setAppState,
-                          resultDedupStateRef.current,
                         )
 
                         if (direction === 'from') {
