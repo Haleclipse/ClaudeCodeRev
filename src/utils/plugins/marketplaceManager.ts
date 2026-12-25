@@ -1802,6 +1802,7 @@ async function loadAndCacheMarketplace(
           tempStat.ino !== 0
       } catch {}
       if (isSameDirectory) {
+        temporaryCachePath = finalCachePath
         cleanupNeeded = false
       } else {
         try {
