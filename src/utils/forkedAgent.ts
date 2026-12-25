@@ -441,7 +441,6 @@ export function createSubagentContext(
     discoveredRemoteSkills: parentContext.discoveredRemoteSkills ?? new Map(),
     // Per-subagent relevant-memory selector conversation
     memorySelector: createMemorySelector(),
-    bashRerunAliases: { map: new Map(), nextId: 1 },
     toolDecisions: undefined,
     // Budget decisions: override > clone of parent > undefined (feature off).
     //
@@ -476,6 +475,7 @@ export function createSubagentContext(
     getAutoCompactWindow: parentContext.getAutoCompactWindow,
     getFastMode: parentContext.getFastMode,
     getCacheBreakerPhrase: parentContext.getCacheBreakerPhrase,
+    getMcp: parentContext.getMcp,
     isolationLatch: overrides?.isolationLatch ?? parentContext.isolationLatch,
     // Registries and slice setters are the parent's, so they reach the root
     // store even when setAppState is a no-op — otherwise async agents'
@@ -484,6 +484,7 @@ export function createSubagentContext(
     taskRegistry: parentContext.taskRegistry,
     sessionHooksRegistry: parentContext.sessionHooksRegistry,
     setClassifierApprovals: parentContext.setClassifierApprovals,
+    getReplContexts: parentContext.getReplContexts,
     setReplContext: parentContext.setReplContext,
     setWebBrowserSlice: parentContext.setWebBrowserSlice,
     abortSpeculation: parentContext.abortSpeculation,
