@@ -703,7 +703,9 @@ export async function runAsyncAgentLifecycle({
   taskId: string
   abortController: AbortController
   makeStream: (
-    onCacheSafeParams: ((p: CacheSafeParams) => void) | undefined,
+    onCacheSafeParams:
+      | ((p: CacheSafeParams, getMessages: () => MessageType[]) => void)
+      | undefined,
     onQueryProgress: () => void,
   ) => AsyncGenerator<MessageType, void>
   metadata: Parameters<typeof finalizeAgentTool>[2]
@@ -821,11 +823,12 @@ export async function runAsyncAgentLifecycle({
       toolUseContext.options.tools,
     )
     const onCacheSafeParams = enableSummarization
-      ? (params: CacheSafeParams) => {
+      ? (params: CacheSafeParams, getMessages: () => MessageType[]) => {
           const { stop } = startAgentSummarization(
             taskId,
             asAgentId(taskId),
             params,
+            getMessages,
             taskRegistry,
           )
           stopSummarization = stop
