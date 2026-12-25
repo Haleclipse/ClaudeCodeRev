@@ -1,6 +1,6 @@
 {
   "generatedBy": "scripts/gen-stubs.ts",
-  "version": "2.1.124",
+  "version": "2.1.126",
   "summary": {
     "sourceFiles": 2306,
     "stubFiles": 147,
@@ -87,7 +87,7 @@
       ],
       "env": [],
       "sites": [
-        "src/hooks/useReplBridge.tsx:1022"
+        "src/hooks/useReplBridge.tsx:1023"
       ]
     },
     {
@@ -1985,8 +1985,8 @@
       "kind": "inferred",
       "exports": [],
       "referencedFrom": [
-        "src/hooks/useReplBridge.tsx:1022 (dynamic)",
-        "src/hooks/useReplBridge.tsx:1022 (require)"
+        "src/hooks/useReplBridge.tsx:1023 (dynamic)",
+        "src/hooks/useReplBridge.tsx:1023 (require)"
       ]
     },
     {
