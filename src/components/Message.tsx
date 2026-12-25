@@ -426,6 +426,11 @@ function AssistantMessageBlock({
       )
     }
   }
+  // Gated; contents not visible. The branch only keeps the memo cache slots it
+  // takes in the bundle
+  if (!!(0 as number)) {
+    return <AssistantRedactedThinkingMessage addMargin={addMargin} />
+  }
   switch (param.type) {
     case 'tool_use':
       return (
