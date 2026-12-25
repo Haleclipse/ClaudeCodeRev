@@ -44,7 +44,7 @@ import {
 const PREFIX_KEY = 2
 const CTRL_Z = 26
 const DETACH_KEY = 100
-// Ctrl+H, which a terminal without Ctrl+Backspace on it sends for Backspace
+// BS, which some Windows terminals send for Backspace: the session gets DEL
 const BACKSPACE_BYTE = 8
 const DEL_BYTES = Buffer.from([127])
 
