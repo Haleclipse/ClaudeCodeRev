@@ -27,6 +27,7 @@ import {
   shouldUseWIFAuth,
 } from './auth.js'
 import { has1mContext } from './context.js'
+import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { getCanonicalName } from './model/model.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
@@ -473,8 +474,20 @@ export function getMergedBetas(
     return baseBetas
   }
 
+  // Without first-party-only betas (3P providers or
+  // CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS), only SDK betas on the third-party
+  // allowlist are kept
+  let allowedSdkBetas = sdkBetas
+  if (!shouldIncludeFirstPartyOnlyBetas()) {
+    allowedSdkBetas = sdkBetas.filter(beta => {
+      if (THIRD_PARTY_BETA_ALLOWLIST.has(beta)) return true
+      logForDebugging(`SDK beta '${beta}' dropped on 3P`, { level: 'debug' })
+      return false
+    })
+  }
+
   // Merge SDK betas without duplicates (already filtered by filterAllowedSdkBetas)
-  return [...baseBetas, ...sdkBetas.filter(b => !baseBetas.includes(b))]
+  return [...baseBetas, ...allowedSdkBetas.filter(b => !baseBetas.includes(b))]
 }
 
 export function clearBetasCaches(): void {
