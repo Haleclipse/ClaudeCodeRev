@@ -405,6 +405,7 @@ import {
   gracefulShutdownSync,
 } from 'src/utils/gracefulShutdown.js'
 import { setAllHookEventsEnabled } from 'src/utils/hooks/hookEvents.js'
+import { refreshGatewayModelCache } from 'src/utils/model/gatewayDiscovery.js'
 import { refreshModelCapabilities } from 'src/utils/model/modelCapabilities.js'
 import { peekForStdinData } from 'src/utils/process.js'
 import { setCwd } from 'src/utils/Shell.js'
@@ -790,6 +791,7 @@ export function startDeferredPrefetches(): void {
   void prefetchOfficialMcpUrls()
 
   void refreshModelCapabilities()
+  void refreshGatewayModelCache()
 
   // File change detectors deferred from init() to unblock first render
   void settingsChangeDetector.initialize()
@@ -3440,10 +3442,29 @@ async function run(): Promise<CommanderCommand> {
         const { errors } = getSettingsWithErrors()
         const nonMcpErrors = errors.filter(e => !e.mcpErrorMetadata)
         if (nonMcpErrors.length > 0) {
-          await launchInvalidSettingsDialog(root, {
+          const choice = await launchInvalidSettingsDialog(root, {
             settingsErrors: nonMcpErrors,
             onExit: () => gracefulShutdownSync(1),
           })
+          // "Fix with Claude": the fix prompt goes before any initial input
+          if (choice === 'fix') {
+            const { buildFixPrompt } = await import('./screens/Doctor.js')
+            const fixPrompt = buildFixPrompt(
+              null,
+              null,
+              nonMcpErrors,
+              [],
+              null,
+              [],
+              [],
+              [],
+            )
+            if (fixPrompt) {
+              inputPrompt = inputPrompt
+                ? `${fixPrompt}\n\n${inputPrompt}`
+                : fixPrompt
+            }
+          }
         }
       }
 
@@ -5973,6 +5994,37 @@ async function run(): Promise<CommanderCommand> {
       await authLogout(await createSubcommandRoot())
       process.exit(0)
     })
+
+  // claude project purge
+  program
+    .command('project')
+    .description('Manage Claude Code project state')
+    .configureHelp(createSortedHelpConfig())
+    .command('purge [path]')
+    .description(
+      'Delete all Claude Code state for a project (transcripts, tasks, file history, config entry)',
+    )
+    .option('--dry-run', 'List what would be deleted without deleting anything')
+    .option('-y, --yes', 'Skip confirmation prompt')
+    .option('-i, --interactive', 'Prompt for each item before deleting')
+    .option(
+      '--all',
+      'Purge state for every project (mutually exclusive with [path])',
+    )
+    .action(
+      async (
+        path: string | undefined,
+        opts: {
+          dryRun?: boolean
+          yes?: boolean
+          interactive?: boolean
+          all?: boolean
+        },
+      ) => {
+        const { purgeProjectHandler } = await import('./cli/handlers/project.js')
+        await purgeProjectHandler(path, opts)
+      },
+    )
 
   /**
    * Helper function to handle marketplace command errors consistently.
