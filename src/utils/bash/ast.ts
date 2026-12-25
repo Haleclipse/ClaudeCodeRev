@@ -2408,19 +2408,16 @@ const EVAL_LIKE_BUILTINS = new Set([
   'source',
   '.',
   'exec',
-  'command',
-  'builtin',
+  // Zsh precommand modifier: `nocorrect cmd args` runs cmd with spelling
+  // correction off. It parses as an ordinary command (nocorrect is argv[0],
+  // the real command is argv[1]) so permission matching against argv[0] would
+  // see 'nocorrect', not the wrapped command.
+  'nocorrect',
   'fc',
   // `coproc rm -rf /` spawns rm as a coprocess. tree-sitter parses it as
   // a plain command with argv[0]='coproc', so permission rules and path
   // validation would check 'coproc' not 'rm'.
   'coproc',
-  // Zsh precommand modifiers: `noglob cmd args` runs cmd with globbing off.
-  // They parse as ordinary commands (noglob is argv[0], the real command is
-  // argv[1]) so permission matching against argv[0] would see 'noglob', not
-  // the wrapped command.
-  'noglob',
-  'nocorrect',
   // `trap 'cmd' SIGNAL` — cmd runs as shell code on signal/exit. EXIT fires
   // at end of every BashTool invocation, so this is guaranteed execution.
   'trap',
@@ -2564,10 +2561,10 @@ export type SemanticCheckResult =
 export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
   let newlineHashFailure: SemanticCheckResult | null = null
   for (const cmd of commands) {
-    // Strip safe wrapper commands (nohup, time, timeout N, nice -n N) so
-    // `nohup eval "..."` and `timeout 5 jq 'system(...)'` are checked
-    // against the wrapped command, not the wrapper. Inlined here to avoid
-    // circular import with bashPermissions.ts.
+    // Strip safe wrapper commands (nohup, time, timeout N, nice -n N, command,
+    // builtin, noglob) so `nohup eval "..."` and `timeout 5 jq 'system(...)'`
+    // are checked against the wrapped command, not the wrapper. Inlined here
+    // to avoid circular import with bashPermissions.ts.
     let a = cmd.argv
     for (;;) {
       if (a[0] === 'time' || a[0] === 'nohup') {
@@ -2730,6 +2727,30 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
         } else {
           break // `stdbuf` with no flags or no wrapped cmd — inert
         }
+      } else if (a[0] === 'command') {
+        // `command [-p] cmd args` runs cmd. With -v / -V it only looks cmd up,
+        // so argv is left as it is; any other flag fails closed.
+        let i = 1
+        let isQuery = false
+        while (i < a.length && a[i]!.startsWith('-') && a[i] !== '--') {
+          const arg = a[i]!
+          if (!/^-[pvV]+$/.test(arg)) {
+            return {
+              ok: false,
+              reason: `command with ${arg} flag cannot be statically analyzed`,
+            }
+          }
+          if (arg.includes('v') || arg.includes('V')) isQuery = true
+          i++
+        }
+        if (a[i] === '--') i++
+        if (isQuery || i >= a.length) break
+        a = a.slice(i)
+      } else if (a[0] === 'builtin' || a[0] === 'noglob') {
+        // `builtin [--] cmd` and the zsh precommand modifier `noglob cmd`
+        const i = a[0] === 'builtin' && a[1] === '--' ? 2 : 1
+        if (i < a.length) a = a.slice(i)
+        else break
       } else {
         break
       }
@@ -2994,18 +3015,7 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
     }
 
     if (EVAL_LIKE_BUILTINS.has(name)) {
-      // `command -v foo` / `command -V foo`, also after a leading `-p`, are
-      // POSIX existence checks that only print paths — they never execute
-      // argv[1]. Bare `command foo` does bypass function/alias lookup (the
-      // concern), so keep blocking it.
       if (
-        name === 'command' &&
-        (a[1] === '-v' ||
-          a[1] === '-V' ||
-          (a[1] === '-p' && (a[2] === '-v' || a[2] === '-V')))
-      ) {
-        // fall through to remaining checks
-      } else if (
         name === 'fc' &&
         !a.slice(1).some(arg => /^-[^-]*[es]/.test(arg))
       ) {

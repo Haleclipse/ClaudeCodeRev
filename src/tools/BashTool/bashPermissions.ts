@@ -161,6 +161,9 @@ export function getSimpleCommandPrefix(command: string): string | null {
 
   const remaining = tokens.slice(i)
   if (remaining.length < 2) return null
+  // Behind a shell or wrapper the second word is not a subcommand (`sudo apt`,
+  // `env foo`), so no two-word prefix is offered
+  if (BARE_SHELL_PREFIXES.has(remaining[0]!)) return null
   const subcmd = remaining[1]!
   // Second token must look like a subcommand (e.g., "commit", "run", "compose"),
   // not a flag (-rf), filename (file.txt), path (/tmp), URL, or number (755).
@@ -189,6 +192,9 @@ const BARE_SHELL_PREFIXES = new Set([
   // wrappers that exec their args as a command
   'env',
   'xargs',
+  'command',
+  'builtin',
+  'noglob',
   // SECURITY: checkSemantics (ast.ts) strips these wrappers to check the
   // wrapped command. Suggesting `Bash(nice:*)` would be ≈ `Bash(*)` — users
   // would add it after a prompt, then `nice rm -rf /` passes semantics while
@@ -563,6 +569,12 @@ export function stripSafeWrappers(command: string): string {
     // above so not over-stripping here is safe. Main need: `stdbuf -o0 cmd`.
     /^stdbuf(?:[ \t]+-[ioe][LN0-9]+)+[ \t]+(?:--[ \t]+)?/,
     /^nohup[ \t]+(?:--[ \t]+)?/,
+    // `command`, `builtin` and `noglob` run the named command. `command` also
+    // takes -p; its -v / -V query forms stay as they are (the next word must
+    // not start with `-`).
+    /^command(?:[ \t]+-p+)*(?:[ \t]+--)?[ \t]+(?!-)/,
+    /^builtin(?:[ \t]+--)?[ \t]+(?!-)/,
+    /^noglob[ \t]+(?!-)/,
   ] as const
 
   // Pattern for environment variables:
@@ -674,12 +686,13 @@ function skipTimeoutFlags(a: readonly string[]): number {
 }
 
 /**
- * Argv-level counterpart to stripSafeWrappers. Strips the same wrapper
- * commands (timeout, time, nice, nohup) from AST-derived argv. Env vars
- * are already separated into SimpleCommand.envVars so no env-var stripping.
+ * Argv-level counterpart to stripSafeWrappers. Strips the timeout, time, nice
+ * and nohup wrappers from AST-derived argv (`command`, `builtin` and `noglob`
+ * are removed by stripExecWrappersFromArgv through WRAPPER_VALUE_FLAGS). Env
+ * vars are already separated into SimpleCommand.envVars so no env-var
+ * stripping.
  *
- * KEEP IN SYNC with SAFE_WRAPPER_PATTERNS above — if you add a wrapper
- * there, add it here too.
+ * KEEP IN SYNC with SAFE_WRAPPER_PATTERNS above.
  */
 export function stripWrappersFromArgv(argv: string[]): string[] {
   // SECURITY: Consume optional `--` after wrapper options, matching what the
@@ -943,6 +956,9 @@ const WRAPPER_VALUE_FLAGS: Record<string, ReadonlySet<string>> = {
   nsenter: new Set(['-t', '-S', '-G', '--target', '--setuid', '--setgid']),
   exec: new Set(['-a']),
   command: new Set([]),
+  builtin: new Set([]),
+  noglob: new Set([]),
+  nocorrect: new Set([]),
 }
 
 // Options whose value is itself the command line to run.
@@ -1033,7 +1049,12 @@ function stripExecWrappersFromArgv(argv: string[]): string[] {
         }
       }
       if (arg.startsWith('-') && (arg !== '-' || isPositionalArg === undefined)) {
-        if (wrapper === 'command' && (arg === '-v' || arg === '-V')) return a
+        if (
+          wrapper === 'command' &&
+          /^-[pvV]+$/.test(arg) &&
+          /[vV]/.test(arg)
+        )
+          return a
         i += valueFlags.has(arg) && i + 1 < a.length ? 2 : 1
         continue
       }

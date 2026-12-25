@@ -2204,6 +2204,43 @@ function commandWritesToGitInternalPaths(command: string): boolean {
 // Input redirections read but never write
 const INPUT_REDIRECT_OPS = new Set(['<', '<<', '<&', '<<<'])
 
+// `command`, `builtin` and `noglob` prefixes in front of the command that runs;
+// the query forms of `command` (-v / -V) do not match
+const COMMAND_PREFIX_RE =
+  /^(?:(?:command(?:[ \t]+-p+)*|builtin)(?:[ \t]+--)?|noglob)[ \t]+(?!-)/
+
+/** argv without its leading `command`, `builtin` and `noglob` words */
+function stripCommandPrefixesFromArgv(argv: string[]): string[] {
+  let a = argv.slice()
+  for (;;) {
+    if (a[0] === 'command') {
+      let i = 1
+      while (a[i] !== undefined && /^-p+$/.test(a[i]!)) i++
+      if (a[i] === '--') i++
+      if (i >= a.length || a[i]!.startsWith('-')) return a
+      a = a.slice(i)
+    } else if (a[0] === 'builtin') {
+      const i = a[1] === '--' ? 2 : 1
+      if (i >= a.length) return a
+      a = a.slice(i)
+    } else if (a[0] === 'noglob') {
+      if (a.length <= 1) return a
+      a = a.slice(1)
+    } else {
+      return a
+    }
+  }
+}
+
+/** The command text without its leading `command`, `builtin` and `noglob` */
+function stripCommandPrefixes(command: string): string {
+  let stripped = command
+  while (COMMAND_PREFIX_RE.test(stripped)) {
+    stripped = stripped.replace(COMMAND_PREFIX_RE, '')
+  }
+  return stripped
+}
+
 /**
  * Checks read-only constraints for bash commands.
  * This is the single exported function that validates whether a command is read-only.
@@ -2332,17 +2369,18 @@ export function checkReadOnlyConstraints(
       }
       if (cmd.envVars.some(v => !isSafeEnvVarName(v.name))) return false
       if (cmd.argv.some(arg => containsVulnerableUncPath(arg))) return false
+      const argv = stripCommandPrefixesFromArgv(cmd.argv)
       // Commands with glob arguments are judged by command name alone
       if (
         expansion === 'glob' &&
         (containsUnquotedExpansion(cmd.text) === 'glob' ||
           cmd.argv.some(arg => /[*?]|\[.*\]/.test(arg)))
       ) {
-        return GLOB_READONLY_COMMANDS.has(cmd.argv[0] ?? '')
+        return GLOB_READONLY_COMMANDS.has(argv[0] ?? '')
       }
-      const argvReadOnly = isArgvReadOnly(cmd.argv)
+      const argvReadOnly = isArgvReadOnly(argv)
       if (argvReadOnly !== null) return argvReadOnly
-      return isCommandReadOnly(cmd.text)
+      return isCommandReadOnly(stripCommandPrefixes(cmd.text))
     })
 
   if (allSubcommandsReadOnly) {

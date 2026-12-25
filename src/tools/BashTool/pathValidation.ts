@@ -1474,6 +1474,21 @@ export function stripWrappersFromArgv(argv: string[]): string[] {
       const i = skipEnvFlags(a)
       if (i < 0) return a
       a = a.slice(i)
+    } else if (a[0] === 'command') {
+      // `command [-p] [--] cmd` runs cmd; a query form (-v / -V) or any other
+      // flag leaves argv unchanged.
+      let i = 1
+      while (a[i] !== undefined && /^-p+$/.test(a[i]!)) i++
+      if (a[i] === '--') i++
+      if (i >= a.length || a[i]!.startsWith('-')) return a
+      a = a.slice(i)
+    } else if (a[0] === 'builtin') {
+      const i = a[1] === '--' ? 2 : 1
+      if (i >= a.length) return a
+      a = a.slice(i)
+    } else if (a[0] === 'noglob') {
+      if (a.length <= 1) return a
+      a = a.slice(1)
     } else {
       return a
     }
