@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { OAUTH_BETA_HEADER } from './oauth.js'
 
 export const CLAUDE_CODE_20250219_BETA_HEADER = 'claude-code-20250219'
 export const INTERLEAVED_THINKING_BETA_HEADER =
@@ -43,11 +44,12 @@ export const BEDROCK_EXTRA_PARAMS_HEADERS = new Set([
 ])
 
 /**
- * Betas allowed on Vertex countTokens API.
- * Other betas will cause 400 errors.
+ * Betas sent with token counting requests, for every provider.
+ * Vertex countTokens rejects other betas with 400 errors.
  */
 export const VERTEX_COUNT_TOKENS_ALLOWED_BETAS = new Set([
   CLAUDE_CODE_20250219_BETA_HEADER,
   INTERLEAVED_THINKING_BETA_HEADER,
   CONTEXT_MANAGEMENT_BETA_HEADER,
+  OAUTH_BETA_HEADER,
 ])
