@@ -165,6 +165,7 @@ export function isOperatorKey(key: string): key is keyof typeof OPERATORS {
 export const SIMPLE_MOTIONS = new Set([
   'h',
   'l',
+  ' ',
   'j',
   'k', // Basic movement
   'w',
