@@ -487,6 +487,7 @@ export function regenerateSessionId(
   STATE.sessionId = randomUUID() as SessionId
   STATE.sessionProjectDir = null
   STATE.promptIndex = 0
+  sessionSwitched.emit(STATE.sessionId)
   return STATE.sessionId
 }
 
@@ -525,12 +526,17 @@ export function switchSession(
 const sessionSwitched = createSignal<[id: SessionId]>()
 
 /**
- * Register a callback that fires when switchSession changes the active
- * sessionId. bootstrap can't import listeners directly (DAG leaf), so
- * callers register themselves. concurrentSessions.ts uses this to keep the
- * PID file's sessionId in sync with --resume.
+ * Register a callback that fires when switchSession or regenerateSessionId
+ * changes the active sessionId. bootstrap can't import listeners directly
+ * (DAG leaf), so callers register themselves. concurrentSessions.ts uses this
+ * to keep the PID file's sessionId in sync with --resume and /clear.
  */
 export const onSessionSwitch = sessionSwitched.subscribe
+
+const originalCwdChanged = createSignal<[cwd: string]>()
+
+/** Register a callback that fires when setOriginalCwd is called. */
+export const onOriginalCwdChange = originalCwdChanged.subscribe
 
 /**
  * Project directory the current session's transcript lives in, or `null` if
@@ -558,6 +564,7 @@ export function getProjectRoot(): string {
 
 export function setOriginalCwd(cwd: string): void {
   STATE.originalCwd = cwd.normalize('NFC')
+  originalCwdChanged.emit(STATE.originalCwd)
 }
 
 /**
