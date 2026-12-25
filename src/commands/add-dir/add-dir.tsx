@@ -9,6 +9,7 @@ import type { LocalJSXCommandContext } from '../../commands.js'
 import { MessageResponse } from '../../components/MessageResponse.js'
 import { AddWorkspaceDirectory } from '../../components/permissions/rules/AddWorkspaceDirectory.js'
 import { Box, Text } from '../../ink.js'
+import { addRespawnFlag } from '../../jobs/state.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import {
   applyPermissionUpdate,
@@ -87,6 +88,8 @@ export async function call(
     SandboxManager.refreshConfig()
     // Let --resume in that directory find this session
     void recordSessionAlias(path)
+    // A respawned background worker gets the directory again
+    void addRespawnFlag('--add-dir', path)
 
     let message: string
 

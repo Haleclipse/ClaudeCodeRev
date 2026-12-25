@@ -336,6 +336,66 @@ export async function renameJobForSession(
   })
 }
 
+/**
+ * Replace `flag` (or one of its `aliases`) and its value in this job's respawn
+ * flags with `flag value`; a `null` value only removes them.
+ */
+export async function setRespawnFlag(
+  flag: string,
+  aliases: string[],
+  value: string | null,
+): Promise<void> {
+  const dir = process.env.CLAUDE_JOB_DIR
+  if (!dir) return
+  invalidateJobState(dir)
+  const job = await readJobState(dir)
+  if (!job?.respawnFlags) return
+  const names = [flag, ...aliases],
+    kept: string[] = []
+  for (let i = 0; i < job.respawnFlags.length; i++) {
+    const arg = job.respawnFlags[i]!
+    if (names.some(n => arg === n || arg.startsWith(`${n}=`))) {
+      if (arg.indexOf('=') === -1 && job.respawnFlags[i + 1] !== undefined) i++
+      continue
+    }
+    kept.push(arg)
+  }
+  const respawnFlags = value === null ? kept : [...kept, flag, value]
+  if (
+    respawnFlags.length === job.respawnFlags.length &&
+    respawnFlags.every((arg, i) => arg === job.respawnFlags[i])
+  )
+    return
+  await writeJobState(dir, {
+    ...job,
+    respawnFlags,
+    updatedAt: new Date().toISOString(),
+  }).catch(error => {
+    if (!isENOENT(error)) logError(error)
+  })
+}
+
+/** Append `flag value` to this job's respawn flags unless that pair is there. */
+export async function addRespawnFlag(
+  flag: string,
+  value: string,
+): Promise<void> {
+  const dir = process.env.CLAUDE_JOB_DIR
+  if (!dir) return
+  invalidateJobState(dir)
+  const job = await readJobState(dir)
+  if (!job?.respawnFlags) return
+  for (let i = 0; i < job.respawnFlags.length - 1; i++)
+    if (job.respawnFlags[i] === flag && job.respawnFlags[i + 1] === value) return
+  await writeJobState(dir, {
+    ...job,
+    respawnFlags: [...job.respawnFlags, flag, value],
+    updatedAt: new Date().toISOString(),
+  }).catch(error => {
+    if (!isENOENT(error)) logError(error)
+  })
+}
+
 export async function writeJobOrder(dir: string, order: number): Promise<void> {
   await writeFile(join(dir, 'order'), String(order), 'utf-8')
   invalidateJobState(dir)

@@ -2,11 +2,13 @@ import {
   getIsRemoteMode,
   setMainLoopModelOverride,
 } from '../bootstrap/state.js'
+import { setRespawnFlag } from '../jobs/state.js'
 import { isBackgroundTask } from '../tasks/types.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,
   clearGcpCredentialsCache,
+  resetAwsAuthRefreshCooldown,
 } from '../utils/auth.js'
 import {
   checkHasTrustDialogAccepted,
@@ -125,6 +127,7 @@ export function onChangeAppState(
       })
     }
     sessionState?.notifyPermissionModeChanged(newMode)
+    void setRespawnFlag('--permission-mode', [], newMode)
   }
 
   // Report changes of the running shell and monitor tasks
@@ -175,6 +178,14 @@ export function onChangeAppState(
     sessionState?.notifyMetadataChanged({
       model: model ?? getDefaultMainLoopModel(),
     })
+    void setRespawnFlag('--model', ['-m'], model)
+  }
+
+  if (newState.effortValue !== oldState.effortValue) {
+    sessionState?.notifyMetadataChanged({
+      effort_level:
+        newState.effortValue == null ? null : String(newState.effortValue),
+    })
   }
 
   // expandedView → persist as showExpandedTodos + showSpinnerTree for backwards compat
@@ -215,6 +226,7 @@ export function onChangeAppState(
     try {
       clearApiKeyHelperCache()
       clearAwsCredentialsCache()
+      resetAwsAuthRefreshCooldown()
       clearGcpCredentialsCache()
 
       // Re-apply environment variables when settings.env changes, once the

@@ -37,6 +37,7 @@ export type SessionExternalMetadata = {
   permission_mode?: string | null
   is_ultraplan_mode?: boolean | null
   model?: string | null
+  effort_level?: string | null
   pending_action?: RequiresActionDetails | null
   // Opaque
   post_turn_summary?: unknown
