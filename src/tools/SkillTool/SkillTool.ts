@@ -12,7 +12,6 @@ import {
   getSkillOverride,
   type PromptCommand,
 } from 'src/commands.js'
-import { isToolDetailsLoggingEnabled } from 'src/services/analytics/metadata.js'
 import {
   getTeamArtifactAuthor,
   getTeamTipAnalytics,
@@ -42,10 +41,10 @@ import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
 } from 'src/utils/plugins/pluginIdentifier.js'
-import { logOTelEvent } from 'src/utils/telemetry/events.js'
 import {
   buildPluginCommandTelemetryFields,
   buildSkillTelemetryFields,
+  logSkillActivated,
 } from 'src/utils/telemetry/pluginTelemetry.js'
 import { z } from 'zod/v4'
 import {
@@ -195,6 +194,7 @@ async function executeForkedSkill(
         }
       : {}
   const queryDepth = context.queryTracking?.depth ?? 0
+  const invocationTrigger = queryDepth > 0 ? 'nested-skill' : 'claude-proactive'
   const parentAgentId = getAgentContext()?.agentId
   logEvent('tengu_skill_tool_invocation', {
     command_name:
@@ -206,9 +206,8 @@ async function executeForkedSkill(
       commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
     execution_context:
       'fork' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    invocation_trigger: (queryDepth > 0
-      ? 'nested-skill'
-      : 'claude-proactive') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+    invocation_trigger:
+      invocationTrigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     query_depth: queryDepth,
     ...(parentAgentId && {
       parent_agent_id:
@@ -253,7 +252,7 @@ async function executeForkedSkill(
         : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
   })
-  logSkillActivated(commandName, command)
+  logSkillActivated(commandName, command, invocationTrigger)
 
   const {
     modifiedGetAppState,
@@ -775,6 +774,8 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
           }
         : {}
     const queryDepth = context.queryTracking?.depth ?? 0
+    const invocationTrigger =
+      queryDepth > 0 ? 'nested-skill' : 'claude-proactive'
     const parentAgentId = getAgentContext()?.agentId
     const commandSource =
       command?.type === 'prompt' ? command.source : undefined
@@ -788,9 +789,8 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         commandName as AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
       execution_context:
         'inline' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      invocation_trigger: (queryDepth > 0
-        ? 'nested-skill'
-        : 'claude-proactive') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      invocation_trigger:
+        invocationTrigger as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
       query_depth: queryDepth,
       ...(parentAgentId && {
         parent_agent_id:
@@ -836,7 +836,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
             : 'third-party') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
         }),
     })
-    logSkillActivated(commandName, command)
+    logSkillActivated(commandName, command, invocationTrigger)
 
     // Tool use ID for linking newMessages: the context carries this call's own;
     // the parent message lookup only finds its first Skill call
@@ -1038,35 +1038,6 @@ function skillHasOnlySafeProperties(command: Command): boolean {
     return false
   }
   return true
-}
-
-/**
- * OTel skill_activated event, logged after the tengu_skill_tool_invocation
- * event for both inline and forked invocations. Names of custom skills and
- * third-party plugins are only sent with OTEL_LOG_TOOL_DETAILS.
- */
-function logSkillActivated(
-  skillName: string,
-  command: Command | undefined,
-): void {
-  const source = command?.type === 'prompt' ? command.source : undefined
-  const pluginInfo = command?.type === 'prompt' ? command.pluginInfo : undefined
-  const marketplace = pluginInfo
-    ? parsePluginIdentifier(pluginInfo.repository).marketplace
-    : undefined
-  const isOfficial =
-    source === 'builtin' ||
-    source === 'bundled' ||
-    (source === 'plugin' && isOfficialMarketplaceName(marketplace))
-  const canLogNames = isOfficial || isToolDetailsLoggingEnabled()
-  void logOTelEvent('skill_activated', {
-    'skill.name': canLogNames ? skillName : 'custom_skill',
-    ...(source && { 'skill.source': source }),
-    ...(command?.kind && { 'skill.kind': command.kind }),
-    ...(canLogNames &&
-      pluginInfo && { 'plugin.name': pluginInfo.pluginManifest.name }),
-    ...(canLogNames && marketplace && { 'marketplace.name': marketplace }),
-  })
 }
 
 function isOfficialMarketplaceSkill(command: PromptCommand): boolean {

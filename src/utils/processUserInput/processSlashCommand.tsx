@@ -95,6 +95,7 @@ import { logOTelEvent, redactIfDisabled } from '../telemetry/events.js'
 import {
   buildPluginCommandTelemetryFields,
   buildSkillTelemetryFields,
+  logSkillActivated,
 } from '../telemetry/pluginTelemetry.js'
 import { getAssistantMessageContentLength } from '../tokens.js'
 import { createAgentId } from '../uuid.js'
@@ -1089,6 +1090,10 @@ async function getMessagesForSlashCommand(
         }
       }
       case 'prompt': {
+        // MCP server prompts are not skills
+        if (!(command.isMcp && command.loadedFrom !== 'mcp')) {
+          logSkillActivated(command.name, command, 'user-slash')
+        }
         try {
           const expansion = await runUserPromptExpansionHook(
             command,

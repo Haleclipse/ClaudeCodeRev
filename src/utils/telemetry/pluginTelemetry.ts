@@ -18,6 +18,8 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_PII_TAGGED,
   logEvent,
 } from '../../services/analytics/index.js'
+import { isToolDetailsLoggingEnabled } from '../../services/analytics/metadata.js'
+import type { Command } from '../../types/command.js'
 import type {
   LoadedPlugin,
   PluginError,
@@ -27,6 +29,7 @@ import {
   isOfficialMarketplaceName,
   parsePluginIdentifier,
 } from '../plugins/pluginIdentifier.js'
+import { logOTelEvent } from './events.js'
 
 // builtinPlugins.ts:BUILTIN_MARKETPLACE_NAME — inlined to avoid the cycle
 // through commands.js. Marketplace schemas.ts enforces 'builtin' is reserved.
@@ -78,6 +81,37 @@ export function getTelemetryPluginScope(
   if (isOfficialMarketplaceName(marketplace)) return 'official'
   if (managedNames?.has(name)) return 'org'
   return 'user-local'
+}
+
+/**
+ * OTel skill_activated event, shared by the Skill tool (inline and forked
+ * invocations) and slash command processing. Names of custom skills and
+ * third-party plugins are only sent with OTEL_LOG_TOOL_DETAILS.
+ */
+export function logSkillActivated(
+  skillName: string,
+  command: Command | undefined,
+  invocationTrigger: InvocationTrigger,
+): void {
+  const source = command?.type === 'prompt' ? command.source : undefined
+  const pluginInfo = command?.type === 'prompt' ? command.pluginInfo : undefined
+  const marketplace = pluginInfo
+    ? parsePluginIdentifier(pluginInfo.repository).marketplace
+    : undefined
+  const isOfficial =
+    source === 'builtin' ||
+    source === 'bundled' ||
+    (source === 'plugin' && isOfficialMarketplaceName(marketplace))
+  const canLogNames = isOfficial || isToolDetailsLoggingEnabled()
+  void logOTelEvent('skill_activated', {
+    'skill.name': canLogNames ? skillName : 'custom_skill',
+    invocation_trigger: invocationTrigger,
+    ...(source && { 'skill.source': source }),
+    ...(command?.kind && { 'skill.kind': command.kind }),
+    ...(canLogNames &&
+      pluginInfo && { 'plugin.name': pluginInfo.pluginManifest.name }),
+    ...(canLogNames && marketplace && { 'marketplace.name': marketplace }),
+  })
 }
 
 /**
