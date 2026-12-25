@@ -93,8 +93,6 @@ let _cleanupIntervalStarted = false
 
 const SPAN_TTL_MS = 30 * 60 * 1000 // 30 minutes
 
-const traceparentPropagator = new W3CTraceContextPropagator()
-
 function getSpanId(span: Span): string {
   return span.spanContext().spanId || ''
 }
@@ -432,6 +430,8 @@ export function addLLMRequestAttemptEvent(
   }
   emitPerfettoInstant('LLM Attempt', 'api,attempt', eventAttributes)
 }
+
+const traceparentPropagator = new W3CTraceContextPropagator()
 
 /** The span context a W3C `traceparent` value names, if it parses. */
 function spanContextFromTraceparent(traceparent: string) {
