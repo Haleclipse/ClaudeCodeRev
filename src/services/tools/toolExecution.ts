@@ -1544,6 +1544,8 @@ async function checkPermissionsAndCallTool(
       processedInput.command,
     )
   }
+  // In progress from here on: not while permission is being checked
+  toolUseContext.setInProgressToolUseIDs({ action: 'add', ids: [toolUseID] })
   logForDebugging(
     `[Stall] tool_dispatch_start tool=${tool.name} toolUseId=${toolUseID} permissionDecisionMs=${permissionDurationMs}`,
     { level: 'info' },
