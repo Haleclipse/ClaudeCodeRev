@@ -483,6 +483,26 @@ export async function loadMessagesFromJsonlPath(path: string): Promise<{
 }
 
 /**
+ * The live session holding `sessionId` under a non-interactive kind (--bg or
+ * daemon), if any.
+ */
+export async function findLiveNonInteractiveSession(
+  sessionId: string,
+): Promise<{ kind: string } | null> {
+  const sessions = await import('./udsClient.js')
+    .then(m => m.listAllLiveSessions())
+    .catch(() => [])
+  for (const session of sessions)
+    if (
+      session.sessionId === sessionId &&
+      session.kind &&
+      session.kind !== 'interactive'
+    )
+      return { kind: session.kind }
+  return null
+}
+
+/**
  * Loads a conversation for resume from various sources.
  * This is the centralized function for loading and deserializing conversations.
  *
