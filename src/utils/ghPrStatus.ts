@@ -25,6 +25,38 @@ export type PrStatus = {
 const GH_TIMEOUT_MS = 5000
 
 /**
+ * `fn` with at most `n` calls in flight. Further calls wait their turn and are
+ * released in order as calls settle.
+ */
+function limit<A extends unknown[], R>(
+  n: number,
+  fn: (...args: A) => Promise<R>,
+): (...args: A) => Promise<R> {
+  let active = 0
+  const queue: Array<() => void> = []
+  function acquire(): Promise<void> {
+    if (active < n) {
+      active++
+      return Promise.resolve()
+    }
+    return new Promise(resolve => queue.push(resolve))
+  }
+  function release(): void {
+    const next = queue.shift()
+    if (next) next()
+    else active--
+  }
+  return async (...args: A) => {
+    await acquire()
+    try {
+      return await fn(...args)
+    } finally {
+      release()
+    }
+  }
+}
+
+/**
  * Derive review state from GitHub API values.
  * Draft PRs always show as 'draft' regardless of reviewDecision.
  * reviewDecision can be: APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty string.
@@ -467,8 +499,9 @@ const PR_FRAGMENT = `fragment pr on PullRequest {
     }
   }}}}
 }`
-const PR_BATCH_SIZE = 40
-const PR_BATCH_TIMEOUT_MS = 10_000
+const PR_BATCH_SIZE = 20
+const PR_BATCH_CONCURRENCY = 6
+const PR_BATCH_TIMEOUT_MS = 15_000
 const PR_BATCH_CACHE_TTL = '30s'
 const RATE_LIMIT_BACKOFF_MS = 60_000
 const RATE_LIMIT_RE = /rate limit/i
@@ -494,9 +527,10 @@ export function isPrStatusRateLimited(): boolean {
 
 /**
  * Query many PRs with one aliased GraphQL request per host and batch of
- * PR_BATCH_SIZE. PRs of batches that fail for another reason than rate
- * limiting, and non-matching `/pull/<n>` URLs, are returned in `unbatched` for
- * the caller to fetch one by one. Successful results are written to the cache.
+ * PR_BATCH_SIZE, PR_BATCH_CONCURRENCY batches at a time. A batch that fails, or
+ * starts while rate-limited, records null for its PRs, so the caller keeps
+ * what it knew. Non-matching `/pull/<n>` URLs are returned in `unbatched` for
+ * the caller to fetch one by one.
  */
 export async function fetchPrStatusesBatch(urls: string[]): Promise<{
   statuses: Map<string, PrDetails | null>
@@ -517,11 +551,21 @@ export async function fetchPrStatusesBatch(urls: string[]): Promise<{
     else if (/\/pull\/\d+/.test(url)) unbatched.push(url)
   }
   parsed.sort((a, b) => a.url.localeCompare(b.url))
+  const chunks: Array<{ host: string; chunk: PrUrlParts[] }> = []
   for (const [host, prs] of groupBy(parsed, pr => pr.host)) {
     for (let start = 0; start < prs.length; start += PR_BATCH_SIZE) {
-      const batch = prs.slice(start, start + PR_BATCH_SIZE)
+      chunks.push({ host, chunk: prs.slice(start, start + PR_BATCH_SIZE) })
+    }
+  }
+  const fetchChunk = limit(
+    PR_BATCH_CONCURRENCY,
+    async ({ host, chunk }: { host: string; chunk: PrUrlParts[] }) => {
+      if (Date.now() < rateLimitedUntil) {
+        for (const pr of chunk) statuses.set(pr.url, null)
+        return
+      }
       const aliases = new Map<string, string>()
-      const byRepo = groupBy(batch, pr => `${pr.owner}/${pr.repo}`)
+      const byRepo = groupBy(chunk, pr => `${pr.owner}/${pr.repo}`)
       const repositories = [...byRepo].map(([slug, repoPrs], r) => {
         const [owner, name] = slug.split('/')
         const fields = repoPrs
@@ -570,20 +614,23 @@ query { rateLimit{cost remaining resetAt} ${repositories.join(' ')} }`
             `[ghPrStatus] GitHub rate-limited on ${host}; backing off 60s`,
             { level: 'warn' },
           )
-          for (const pr of batch) statuses.set(pr.url, null)
         } else {
           logForDebugging(
-            `[ghPrStatus] batch query failed on ${host} (exit ${code}); falling back per-URL`,
+            `[ghPrStatus] batch query failed on ${host} (exit ${code}); keeping last-known`,
           )
-          for (const pr of batch) unbatched.push(pr.url)
         }
-        continue
+        for (const pr of chunk) statuses.set(pr.url, null)
+        return
       }
-      if (response.data.rateLimit) {
-        rateLimit = response.data.rateLimit
-        if (rateLimit.remaining < 50) {
+      const used = response.data.rateLimit
+      if (used) {
+        // The lowest remaining quota of the batches
+        if (!rateLimit || used.remaining < rateLimit.remaining) {
+          rateLimit = used
+        }
+        if (used.remaining < 50) {
           rateLimitedUntil =
-            Date.parse(rateLimit.resetAt) || Date.now() + 60_000
+            Date.parse(used.resetAt) || Date.now() + RATE_LIMIT_BACKOFF_MS
         }
       }
       for (const [key, node] of Object.entries(response.data)) {
@@ -597,14 +644,14 @@ query { rateLimit{cost remaining resetAt} ${repositories.join(' ')} }`
       for (const url of aliases.values()) {
         if (!statuses.has(url)) statuses.set(url, null)
       }
-    }
-  }
-  void writePrStatusCache(statuses)
+    },
+  )
+  await Promise.all(chunks.map(fetchChunk))
   return { statuses, rateLimit, unbatched }
 }
 
 /** Write the non-null statuses, unless unchanged since the last write. */
-function writePrStatusCache(
+export function writePrStatusCache(
   statuses: Map<string, PrDetails | null>,
 ): Promise<void> {
   const entries: Record<string, PrDetails> = {}
