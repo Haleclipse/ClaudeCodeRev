@@ -594,6 +594,9 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // auto. classifierApprovable safetyChecks (sensitive-file paths) fall
       // through to the classifier — the fast-paths below naturally don't fire
       // because the tool's own checkPermissions still returns 'ask'.
+      // Asks that come from an ask rule (tool-wide, content-specific, or on a
+      // subcommand of a compound command) skip those paths the same way, so
+      // the user sees the prompt they asked for.
       // Sandbox override asks (leaving the sandbox) go to the classifier, but
       // not through the acceptEdits fast-path; without a way to prompt they are
       // denied here like the safetyChecks above.
@@ -603,7 +606,8 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       )
       const isSandboxOverride =
         result.decisionReason?.type === 'sandboxOverride'
-      if (nonApprovableSafetyCheck || isSandboxOverride) {
+      const isAskRule = isAskRuleDecisionReason(result.decisionReason)
+      if (nonApprovableSafetyCheck || isSandboxOverride || isAskRule) {
         if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {
           return {
             behavior: 'deny',
@@ -611,11 +615,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             decisionReason: {
               type: 'asyncAgent',
               reason:
-                'Safety check requires interactive approval and permission prompts are not available in this context',
+                'Action requires interactive approval and permission prompts are not available in this context',
             },
           }
         }
-        if (nonApprovableSafetyCheck) {
+        if (nonApprovableSafetyCheck || isAskRule) {
           return result
         }
       }
@@ -925,7 +929,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             decisionReason: {
               type: 'other',
               reason:
-                'Auto mode classifier transcript exceeded context window — falling back to manual approval',
+                'Auto mode classifier transcript exceeded context window — falling back to manual approval (try /compact to reduce conversation size)',
             },
           }
         }
