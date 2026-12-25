@@ -23,7 +23,6 @@ import {
   should1hCacheTTL,
 } from '../../services/api/claude.js'
 import { parsePromptTooLongTokenCounts } from '../../services/api/errors.js'
-import { getDefaultMaxRetries } from '../../services/api/withRetry.js'
 import type { Tool, ToolPermissionContext, Tools } from '../../Tool.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
@@ -37,6 +36,7 @@ import type {
   ClassifierUsage,
   YoloClassifierResult,
 } from '../../types/permissions.js'
+import { createCombinedAbortSignal } from '../combinedAbortSignal.js'
 import { isDebugMode, logForDebugging } from '../debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { errorMessage, isAbortError } from '../errors.js'
@@ -54,6 +54,8 @@ import {
   PROMPT_PREFIX,
 } from './bashClassifier.js'
 import {
+  CLASSIFIER_MAX_RETRIES,
+  CLASSIFIER_REQUEST_TIMEOUT_MS,
   extractToolUseBlock,
   parseClassifierResponse,
 } from './classifierShared.js'
@@ -404,6 +406,7 @@ export function buildTranscriptEntries(messages: Message[]): TranscriptEntry[] {
         })
       }
     } else if (msg.type === 'user') {
+      if (msg.isMeta) continue
       const content = msg.message.content
       const textBlocks: TranscriptBlock[] = []
       if (typeof content === 'string') {
@@ -926,13 +929,12 @@ async function classifyYoloActionXml(
           ...prefixMessages,
           { role: 'user' as const, content: stage1Content },
         ],
-        maxRetries: getDefaultMaxRetries(),
-        signal,
+        maxRetries: CLASSIFIER_MAX_RETRIES,
         ...(mode !== 'fast' && { stop_sequences: ['</block>'] }),
         querySource: 'auto_mode',
         extraBodyParams: getExtraBodyParams(),
       }
-      const stage1Raw = await logClassifierRequestStall(sideQuery(stage1Opts), {
+      const stage1Raw = await sendClassifierRequest(signal, stage1Opts, {
         toolName,
         classifierModel: model,
         classifierStage: 'xml_s1',
@@ -1032,12 +1034,11 @@ async function classifyYoloActionXml(
         ...prefixMessages,
         { role: 'user' as const, content: stage2Content },
       ],
-      maxRetries: getDefaultMaxRetries(),
-      signal,
+      maxRetries: CLASSIFIER_MAX_RETRIES,
       querySource: 'auto_mode' as const,
       extraBodyParams: getExtraBodyParams(),
     }
-    const stage2Raw = await logClassifierRequestStall(sideQuery(stage2Opts), {
+    const stage2Raw = await sendClassifierRequest(signal, stage2Opts, {
       toolName,
       classifierModel: model,
       classifierStage: 'xml_s2',
@@ -1237,6 +1238,28 @@ async function logClassifierRequestStall<T>(
   }
 }
 
+/**
+ * Send a classifier request with a time limit on the whole sideQuery call, its
+ * retries included, and the [Stall] logs.
+ */
+async function sendClassifierRequest(
+  signal: AbortSignal,
+  params: Parameters<typeof sideQuery>[0],
+  info: Parameters<typeof logClassifierRequestStall>[1],
+): ReturnType<typeof sideQuery> {
+  const { signal: requestSignal, cleanup } = createCombinedAbortSignal(signal, {
+    timeoutMs: CLASSIFIER_REQUEST_TIMEOUT_MS,
+  })
+  try {
+    return await logClassifierRequestStall(
+      sideQuery({ ...params, signal: requestSignal }),
+      info,
+    )
+  } finally {
+    cleanup()
+  }
+}
+
 /** Name of the action's first tool_use block, for the stall logs. */
 function getActionToolName(action: TranscriptEntry): string {
   const block = action.content.find(c => c.type === 'tool_use')
@@ -1249,7 +1272,8 @@ function getActionToolName(action: TranscriptEntry): string {
  *
  * On API errors, returns shouldBlock: true with unavailable: true so callers
  * can distinguish "classifier actively blocked" from "classifier couldn't respond".
- * Transient errors (429, 500) are retried by sideQuery internally (see getDefaultMaxRetries).
+ * Transient errors (429, 500) are retried by sideQuery internally, at most
+ * CLASSIFIER_MAX_RETRIES times within CLASSIFIER_REQUEST_TIMEOUT_MS.
  *
  * @param messages - The conversation history
  * @param action - The action being evaluated (tool name + input)
@@ -1402,12 +1426,11 @@ export async function classifyYoloAction(
         type: 'tool' as const,
         name: YOLO_CLASSIFIER_TOOL_NAME,
       },
-      maxRetries: getDefaultMaxRetries(),
-      signal,
+      maxRetries: CLASSIFIER_MAX_RETRIES,
       querySource: 'auto_mode' as const,
       extraBodyParams: getExtraBodyParams(),
     }
-    const result = await logClassifierRequestStall(sideQuery(sideQueryOpts), {
+    const result = await sendClassifierRequest(signal, sideQueryOpts, {
       toolName: getActionToolName(action),
       classifierModel: model,
       classifierStage: 'tool_use',
