@@ -5168,7 +5168,8 @@ function filterTrailingThinkingFromLastAssistant(
 
 /**
  * Check if an assistant message has only whitespace-only text content blocks.
- * Returns true if all content blocks are text blocks with only whitespace.
+ * Returns true if all content blocks are text blocks with only whitespace or
+ * the NO_CONTENT_MESSAGE placeholder.
  * Returns false if there are any non-text blocks (like tool_use) or text with actual content.
  */
 function hasOnlyWhitespaceTextContent(
@@ -5183,8 +5184,9 @@ function hasOnlyWhitespaceTextContent(
     if (block.type !== 'text') {
       return false
     }
-    // If there's a text block with non-whitespace content, the message is valid
-    if (block.text !== undefined && block.text.trim() !== '') {
+    // If there's a text block with real content, the message is valid
+    const text = block.text?.trim()
+    if (text !== undefined && text !== '' && text !== NO_CONTENT_MESSAGE) {
       return false
     }
   }
@@ -5194,7 +5196,8 @@ function hasOnlyWhitespaceTextContent(
 }
 
 /**
- * Filter out assistant messages with only whitespace-only text content.
+ * Filter out assistant messages with only whitespace-only text content
+ * (or only the NO_CONTENT_MESSAGE placeholder).
  *
  * The API requires "text content blocks must contain non-whitespace text".
  * This can happen when the model outputs whitespace (like "\n\n") before a thinking block,
@@ -5237,12 +5240,14 @@ export function filterWhitespaceOnlyAssistantMessages(
     const content = message.message.content
     if (!Array.isArray(content)) continue
     if (
-      content.some(
-        block =>
-          block.type !== 'thinking' &&
-          block.type !== 'redacted_thinking' &&
-          !(block.type === 'text' && (block.text ?? '').trim() === ''),
-      )
+      content.some(block => {
+        if (block.type === 'thinking' || block.type === 'redacted_thinking') {
+          return false
+        }
+        if (block.type !== 'text') return true
+        const text = (block.text ?? '').trim()
+        return text !== '' && text !== NO_CONTENT_MESSAGE
+      })
     ) {
       idsWithNonWhitespaceContent.add(message.message.id)
     }
