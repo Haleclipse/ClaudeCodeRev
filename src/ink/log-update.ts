@@ -357,6 +357,8 @@ export class LogUpdate {
 
     let currentStyleId = stylePool.none
     let currentHyperlink: Hyperlink = undefined
+    // Row of the last cell visited
+    let lastRow = -1
 
     // First pass: render changes to existing rows (rows < prev.screen.height)
     let needsFullReset = false
@@ -406,6 +408,17 @@ export class LogUpdate {
           return true // early exit
         }
         return
+      }
+
+      // Close the hyperlink before moving to another row: each row of a
+      // wrapped link then opens and closes its own OSC 8
+      if (y !== lastRow) {
+        currentHyperlink = transitionHyperlink(
+          screen.diff,
+          currentHyperlink,
+          undefined,
+        )
+        lastRow = y
       }
 
       moveCursorTo(screen, x, y)
