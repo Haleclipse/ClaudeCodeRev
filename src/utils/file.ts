@@ -12,7 +12,6 @@ import {
   resolve,
   sep,
 } from 'path'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
@@ -287,24 +286,6 @@ export async function suggestPathUnderCwd(
 }
 
 /**
- * Whether to use the compact line-number prefix format (`N\t` instead of
- * `     N→`). The padded-arrow format costs 9 bytes/line overhead; at
- * 1.35B Read calls × 132 lines avg this is 2.18% of fleet uncached input
- * (bq-queries/read_line_prefix_overhead_verify.sql).
- *
- * Ant soak validated no Edit error regression (6.29% vs 6.86% baseline).
- * Killswitch pattern: GB can disable if issues surface externally.
- */
-export function isCompactLinePrefixEnabled(): boolean {
-  // 3P default: killswitch off = compact format enabled. Client-side only —
-  // no server support needed, safe for Bedrock/Vertex/Foundry.
-  return !getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_compact_line_prefix_killswitch',
-    false,
-  )
-}
-
-/**
  * Adds cat -n style line numbers to the content.
  */
 export function addLineNumbers({
@@ -319,39 +300,24 @@ export function addLineNumbers({
     return ''
   }
 
-  const compact = isCompactLinePrefixEnabled()
   const numbered: string[] = []
   let lineNumber = startLine
   let lineStart = 0
   let newlinePos = content.indexOf('\n')
   while (newlinePos !== -1) {
     numbered.push(
-      formatNumberedLine(
-        content.slice(lineStart, newlinePos),
-        lineNumber++,
-        compact,
-      ),
+      formatNumberedLine(content.slice(lineStart, newlinePos), lineNumber++),
     )
     lineStart = newlinePos + 1
     newlinePos = content.indexOf('\n', lineStart)
   }
-  numbered.push(
-    formatNumberedLine(content.slice(lineStart), lineNumber, compact),
-  )
+  numbered.push(formatNumberedLine(content.slice(lineStart), lineNumber))
   return numbered.join('\n')
 }
 
-function formatNumberedLine(
-  line: string,
-  lineNumber: number,
-  compact: boolean,
-): string {
+function formatNumberedLine(line: string, lineNumber: number): string {
   const text = line.endsWith('\r') ? line.slice(0, -1) : line
-  if (compact) return `${lineNumber}\t${text}`
-  const numStr = String(lineNumber)
-  return numStr.length >= 6
-    ? `${numStr}→${text}`
-    : `${numStr.padStart(6, ' ')}→${text}`
+  return `${lineNumber}\t${text}`
 }
 
 /**

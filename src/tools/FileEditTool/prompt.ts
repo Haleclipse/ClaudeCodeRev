@@ -1,5 +1,4 @@
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { isCompactLinePrefixEnabled } from '../../utils/file.js'
 import { isLeanPromptEnabled } from '../../utils/model/leanPrompt.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 
@@ -12,14 +11,11 @@ export function getEditToolDescription(model?: string): string {
 }
 
 function getDefaultEditDescription(model?: string): string {
-  const prefixFormat = isCompactLinePrefixEnabled()
-    ? 'line number + tab'
-    : 'spaces + line number + arrow'
   if (isLeanPromptEnabled(model)) {
     return `Performs exact string replacement in a file.
 
 - You must ${FILE_READ_TOOL_NAME} the file in this conversation before editing, or the call will fail.
-- \`old_string\` must match the file exactly, including indentation, and be unique \u2014 the edit fails otherwise. Strip the Read line prefix (${prefixFormat}) before matching.
+- \`old_string\` must match the file exactly, including indentation, and be unique \u2014 the edit fails otherwise. Strip the Read line prefix (line number + tab) before matching.
 - \`replace_all: true\` replaces every occurrence instead.`
   }
   // Minimal-anchor guidance (tengu_edit_minimalanchor_jrn) replaces the
@@ -33,7 +29,7 @@ function getDefaultEditDescription(model?: string): string {
   return `Performs exact string replacements in files.
 
 Usage:${getPreReadInstruction()}
-- When editing text from Read tool output, ensure you preserve the exact indentation (tabs/spaces) as it appears AFTER the line number prefix. The line number prefix format is: ${prefixFormat}. Everything after that is the actual file content to match. Never include any part of the line number prefix in the old_string or new_string.
+- When editing text from Read tool output, ensure you preserve the exact indentation (tabs/spaces) as it appears AFTER the line number prefix. The line number prefix format is: line number + tab. Everything after that is the actual file content to match. Never include any part of the line number prefix in the old_string or new_string.
 - ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.
 - Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.${uniquenessInstruction}
 - Use \`replace_all\` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.`
