@@ -176,8 +176,10 @@ function getTeammateMailbox(): typeof import('./teammateMailbox.js') {
 }
 
 import {
+  DEFERRED_DELTA_LIST_CAP,
   isToolReferenceBlock,
   isToolSearchEnabledOptimistic,
+  summarizeByServerPrefix,
 } from './toolSearch.js'
 
 const MEMORY_CORRECTION_HINT =
@@ -4497,11 +4499,27 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
           `The following deferred tools are now available via ${TOOL_SEARCH_TOOL_NAME}. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ${TOOL_SEARCH_TOOL_NAME} with query "select:<name>[,<name>...]" to load tool schemas before calling them:\n${attachment.addedLines.join('\n')}`,
         )
       }
-      if (attachment.removedNames.length > 0) {
+      const readdedNames = attachment.readdedNames ?? []
+      if (readdedNames.length > 0) {
         parts.push(
-          `The following deferred tools are no longer available (their MCP server disconnected). Do not search for them — ${TOOL_SEARCH_TOOL_NAME} will return no match:\n${attachment.removedNames.join('\n')}`,
+          `${readdedNames.length} deferred tool${readdedNames.length === 1 ? ' is' : 's are'} available again (MCP server reconnected — names announced earlier in this conversation): ${summarizeByServerPrefix(readdedNames)}. Load via ${TOOL_SEARCH_TOOL_NAME} as before.`,
         )
       }
+      if (attachment.removedNames.length > 0) {
+        // Long lists are summarized by server prefix
+        parts.push(
+          attachment.removedNames.length > DEFERRED_DELTA_LIST_CAP
+            ? `${attachment.removedNames.length} deferred tools are no longer available (MCP server disconnected): ${summarizeByServerPrefix(attachment.removedNames)}. Do not search for them — ${TOOL_SEARCH_TOOL_NAME} will return no match.`
+            : `The following deferred tools are no longer available (their MCP server disconnected). Do not search for them — ${TOOL_SEARCH_TOOL_NAME} will return no match:\n${attachment.removedNames.join('\n')}`,
+        )
+      }
+      const pendingMcpServers = attachment.pendingMcpServers ?? []
+      if (pendingMcpServers.length > 0) {
+        parts.push(
+          `The following MCP servers are still connecting — their tools (typically named mcp__<server>__*) are not yet available but will appear shortly:\n${pendingMcpServers.join('\n')}\n\nIf the user's request might be served by one of these servers (even if they didn't name it explicitly), call ${TOOL_SEARCH_TOOL_NAME} with a relevant keyword — ${TOOL_SEARCH_TOOL_NAME} will wait for connecting servers and search their tools once available. Do not report a capability as unavailable without first searching.`,
+        )
+      }
+      if (parts.length === 0) return []
       return wrapMessagesInSystemReminder([
         createUserMessage({ content: parts.join('\n\n'), isMeta: true }),
       ])
