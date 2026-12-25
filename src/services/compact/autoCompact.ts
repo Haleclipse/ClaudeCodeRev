@@ -186,6 +186,18 @@ export function getEffectiveContextWindowSize(
   return window - reservedTokensForSummary
 }
 
+// The model's own context window minus the summary reserve, whatever window
+// auto-compact is configured with. The blocking limit is measured against it.
+function getModelBlockingWindow(model: string): number {
+  const reservedTokensForSummary = Math.min(
+    getDefaultMaxOutputTokensForModel(model),
+    MAX_OUTPUT_TOKENS_FOR_SUMMARY,
+  )
+  return (
+    getContextWindowForModel(model, getSdkBetas()) - reservedTokensForSummary
+  )
+}
+
 // The consecutive rapid-refill count of a compaction starting now: one more
 // than the tracked count when the previous compact was fewer than
 // RAPID_REFILL_TURN_THRESHOLD turns ago, otherwise zero
@@ -266,6 +278,7 @@ export function getContextPressureForModel(
     tokenUsage,
     getEffectiveContextWindowSize(model, configuredWindow),
     config,
+    getModelBlockingWindow(model),
   )
 }
 

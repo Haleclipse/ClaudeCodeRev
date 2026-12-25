@@ -1,6 +1,6 @@
-// Tokens kept free below the effective context window: auto-compact triggers
-// AUTOCOMPACT_BUFFER_TOKENS short of it, and requests are blocked
-// MANUAL_COMPACT_BUFFER_TOKENS short of it
+// Tokens kept free below the context window: auto-compact triggers
+// AUTOCOMPACT_BUFFER_TOKENS short of the effective window, and requests are
+// blocked MANUAL_COMPACT_BUFFER_TOKENS short of the hard window
 export const AUTOCOMPACT_BUFFER_TOKENS = 13_000
 export const MANUAL_COMPACT_BUFFER_TOKENS = 3_000
 // Nothing reads it and the bundle drops it; a top-level value like this is why
@@ -42,10 +42,13 @@ export function getAutoCompactThreshold(
   return autocompactThreshold
 }
 
+// hardWindow is what requests are blocked against; the compact and warning
+// thresholds stay relative to effectiveWindow
 export function getContextPressure(
   tokenUsage: number,
   effectiveWindow: number,
   config: ContextPressureConfig,
+  hardWindow: number = effectiveWindow,
 ): ContextPressure {
   const autoCompactThreshold = getAutoCompactThreshold(effectiveWindow, config)
   const threshold = config.enabled ? autoCompactThreshold : effectiveWindow
@@ -58,7 +61,7 @@ export function getContextPressure(
     !isNaN(blockingOverride) &&
     blockingOverride > 0
       ? blockingOverride
-      : effectiveWindow - MANUAL_COMPACT_BUFFER_TOKENS
+      : hardWindow - MANUAL_COMPACT_BUFFER_TOKENS
 
   const pctLeft = Math.max(
     0,
