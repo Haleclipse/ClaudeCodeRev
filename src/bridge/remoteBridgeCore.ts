@@ -472,12 +472,14 @@ export async function initEnvLessBridgeCore(
         ? `${parsed.owner}/${parsed.name}`
         : parseGitHubRepository(gitRepoUrl)
       if (!repoName) return
-      const cwd = getOriginalCwd()
-      await addWatchedRepo(cwd)
+      await addWatchedRepo(getOriginalCwd())
       if (tornDown) return
       let lastReportedBranch: string | null | undefined
       const reportCurrentBranch = async () => {
         if (tornDown) return
+        // The original cwd follows worktree switches
+        const cwd = getOriginalCwd()
+        await addWatchedRepo(cwd)
         const currentBranch = await getCachedBranchForRepo(cwd)
         if (currentBranch === undefined || currentBranch === lastReportedBranch)
           return
@@ -915,6 +917,7 @@ export async function initEnvLessBridgeCore(
     const events = toSDKMessages(capped).map(m => ({
       ...m,
       session_id: sessionId,
+      historical: true,
     }))
     if (events.length === 0) return
     // Mid-turn init: if Remote Control is enabled while a query is running,
@@ -1123,6 +1126,9 @@ export async function initEnvLessBridgeCore(
     },
     reportMetadata(metadata) {
       transport.reportMetadata(metadata)
+    },
+    refreshGitBranch() {
+      reportBranch?.()
     },
     writeSdkMessages(messages: SDKMessage[]) {
       const filtered = messages.filter(

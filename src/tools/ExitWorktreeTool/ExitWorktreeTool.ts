@@ -5,6 +5,7 @@ import {
   setOriginalCwd,
   setProjectRoot,
 } from '../../bootstrap/state.js'
+import { getReplBridgeHandle } from '../../bridge/replBridgeHandle.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
@@ -147,6 +148,8 @@ function restoreSessionToOriginalCwd(
   clearSystemPromptSections()
   clearMemoryFileCaches()
   getPlansDirectory.cache.clear?.()
+  // Remote Control reports the branch of the directory we returned to
+  getReplBridgeHandle()?.refreshGitBranch?.()
 }
 
 export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({

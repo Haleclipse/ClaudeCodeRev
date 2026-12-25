@@ -87,6 +87,8 @@ type EventPayload = {
 type ClientEvent = {
   payload: EventPayload
   ephemeral?: boolean
+  /** Replayed conversation history rather than a live event */
+  historical?: boolean
 }
 
 /**
@@ -801,11 +803,13 @@ export class CCRClient {
   /** Wrap a StdoutMessage as a ClientEvent, injecting a UUID if missing. */
   private toClientEvent(message: StdoutMessage): ClientEvent {
     const msg = message as unknown as Record<string, unknown>
+    const historical = msg.historical === true
     return {
       payload: {
         ...msg,
         uuid: typeof msg.uuid === 'string' ? msg.uuid : randomUUID(),
       } as EventPayload,
+      ...(historical && { historical: true }),
     }
   }
 
