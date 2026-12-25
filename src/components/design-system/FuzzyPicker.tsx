@@ -20,7 +20,7 @@ type PickerAction<T> = {
 }
 
 type Props<T> = {
-  title: string
+  title: React.ReactNode
   placeholder?: string
   initialQuery?: string
   items: readonly T[]
@@ -62,6 +62,8 @@ type Props<T> = {
    */
   onFocus?: (item: T | undefined) => void
   onCancel: () => void
+  /** Moves focus and window back to the top whenever it changes. */
+  resetKey?: string
   /** Shown when items is empty. Caller bakes loading/searching state into this. */
   emptyMessage?: string | ((query: string) => string)
   /**
@@ -98,6 +100,7 @@ export function FuzzyPicker<T>({
   onShiftTab,
   onFocus,
   onCancel,
+  resetKey,
   emptyMessage = 'No results',
   matchLabel,
   selectAction = 'select',
@@ -253,6 +256,12 @@ export function FuzzyPicker<T>({
     }))
     setHovered(undefined)
   }, [items.length, maxWindow])
+
+  useEffect(() => {
+    if (resetKey === undefined) return
+    setCursor({ focus: 0, window: 0 })
+    setHovered(undefined)
+  }, [resetKey])
 
   // A hovered item takes over the preview until the pointer leaves.
   const focused = items[focusedIndex]

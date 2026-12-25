@@ -9,6 +9,7 @@ import type { KeyboardEvent } from '../ink/events/keyboard-event.js'
 import { useKeybinding, useKeybindings } from '../keybindings/useKeybinding.js'
 import type { PromptInputMode } from '../types/textInputTypes.js'
 import type { HistoryEntry } from '../utils/config.js'
+import { isFullscreenActive } from '../utils/fullscreen.js'
 
 export function useHistorySearch(
   onAcceptHistory: (entry: HistoryEntry) => void,
@@ -96,6 +97,7 @@ export function useHistorySearch(
         return
       }
 
+      const query = historyQuery.toLowerCase()
       while (true) {
         if (signal?.aborted) {
           return
@@ -110,7 +112,7 @@ export function useHistorySearch(
 
         const display = item.value.display
 
-        const matchPosition = display.lastIndexOf(historyQuery)
+        const matchPosition = display.toLowerCase().lastIndexOf(query)
         if (matchPosition !== -1 && !seenPrompts.current.has(display)) {
           seenPrompts.current.add(display)
           setHistoryMatch(item.value)
@@ -122,7 +124,7 @@ export function useHistorySearch(
 
           // Position cursor relative to the clean value, not the display
           const value = getValueFromInput(display)
-          const cleanMatchPosition = value.lastIndexOf(historyQuery)
+          const cleanMatchPosition = value.toLowerCase().lastIndexOf(query)
           onCursorChange(
             cleanMatchPosition !== -1 ? cleanMatchPosition : matchPosition,
           )
@@ -232,10 +234,12 @@ export function useHistorySearch(
     reset,
   ])
 
-  // Gated off under HISTORY_PICKER — the modal dialog owns ctrl+r there.
+  // Gated off in fullscreen under HISTORY_PICKER — the modal dialog owns
+  // ctrl+r there.
   useKeybinding('history:search', handleStartSearch, {
     context: 'Global',
-    isActive: feature('HISTORY_PICKER') ? false : !isSearching,
+    isActive:
+      feature('HISTORY_PICKER') && isFullscreenActive() ? false : !isSearching,
   })
 
   // History search context keybindings (only active when searching)

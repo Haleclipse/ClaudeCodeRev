@@ -147,7 +147,10 @@ import {
   isFastModeEnabled,
   isFastModeSupportedByModel,
 } from '../../utils/fastMode.js'
-import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
+import {
+  isFullscreenActive,
+  isFullscreenEnvEnabled,
+} from '../../utils/fullscreen.js'
 import type { PromptInputHelpers } from '../../utils/handlePromptSubmit.js'
 import {
   getImageFromClipboard,
@@ -2687,13 +2690,23 @@ function PromptInput({
     'history:search',
     () => {
       if (feature('HISTORY_PICKER')) {
+        if (getIsRemoteMode()) {
+          addNotification({
+            key: 'remote-history-search-unavailable',
+            text: "History search isn't available in remote sessions yet",
+            priority: 'medium',
+          })
+          return
+        }
         setShowHistoryPicker(true)
         setHelpOpen(false)
       }
     },
     {
       context: 'Global',
-      isActive: feature('HISTORY_PICKER') ? !isModalOverlayActive : false,
+      isActive: feature('HISTORY_PICKER')
+        ? isFullscreenActive() && !isModalOverlayActive
+        : false,
     },
   )
 
@@ -3242,7 +3255,7 @@ function PromptInput({
     }
   }
 
-  if (feature('HISTORY_PICKER') && showHistoryPicker) {
+  if (feature('HISTORY_PICKER') && isFullscreenActive() && showHistoryPicker) {
     return (
       <HistorySearchDialog
         initialQuery={input}

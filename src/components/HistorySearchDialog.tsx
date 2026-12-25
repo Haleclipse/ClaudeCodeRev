@@ -1,20 +1,28 @@
 import * as React from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRegisterOverlay } from '../context/overlayContext.js'
 import {
   getTimestampedHistory,
+  HISTORY_SCOPES,
+  type HistoryScope,
   type TimestampedHistoryEntry,
 } from '../history.js'
 import { useTerminalSize } from '../hooks/useTerminalSize.js'
 import { stringWidth } from '../ink/stringWidth.js'
 import { wrapAnsi } from '../ink/wrapAnsi.js'
 import { Box, Text } from '../ink.js'
-import { logEvent } from '../services/analytics/index.js'
+// useShortcutChord before useKeybinding: import order is module init order.
+import { useShortcutChord } from '../keybindings/useShortcutChord.js'
+import { useKeybinding } from '../keybindings/useKeybinding.js'
+import {
+  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+  logEvent,
+} from '../services/analytics/index.js'
 import type { HistoryEntry } from '../utils/config.js'
 import { formatRelativeTimeAgo, truncateToWidth } from '../utils/format.js'
 import { FuzzyPicker } from './design-system/FuzzyPicker.js'
-// Side-effect import; no visible usage.
-import './design-system/MoreLines.js'
+import { KeyboardShortcutHint } from './design-system/KeyboardShortcutHint.js'
+import { MoreLines } from './design-system/MoreLines.js'
 
 type Props = {
   initialQuery?: string
@@ -41,13 +49,22 @@ export function HistorySearchDialog({
   useRegisterOverlay('history-search')
   const { columns } = useTerminalSize()
 
+  const [scope, setScope] = useState<HistoryScope>('project')
   const [items, setItems] = useState<Item[] | null>(null)
   const [query, setQuery] = useState(initialQuery ?? '')
+  // Loaded lists per scope, kept until the dialog closes
+  const itemsByScope = useRef<Partial<Record<HistoryScope, Item[]>>>({})
 
   useEffect(() => {
+    const cached = itemsByScope.current[scope]
+    if (cached) {
+      setItems(cached)
+      return
+    }
+    setItems(null)
     let cancelled = false
     void (async () => {
-      const reader = getTimestampedHistory()
+      const reader = getTimestampedHistory(scope)
       const loaded: Item[] = []
       for await (const entry of reader) {
         if (cancelled) {
@@ -65,12 +82,34 @@ export function HistorySearchDialog({
           age: age + ' '.repeat(Math.max(0, AGE_WIDTH - stringWidth(age))),
         })
       }
-      if (!cancelled) setItems(loaded)
+      if (!cancelled) {
+        itemsByScope.current[scope] = loaded
+        setItems(loaded)
+      }
     })()
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [scope])
+
+  const scopeShortcut = useShortcutChord(
+    'historySearch:cycleScope',
+    'HistorySearch',
+    'ctrl+s',
+  )
+  useKeybinding(
+    'historySearch:cycleScope',
+    () => {
+      const index = HISTORY_SCOPES.indexOf(scope)
+      const next = HISTORY_SCOPES[(index + 1) % HISTORY_SCOPES.length]!
+      setScope(next)
+      logEvent('tengu_history_picker_scope', {
+        from: scope as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+        to: next as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
+      })
+    },
+    { context: 'HistorySearch' },
+  )
 
   const filtered = useMemo(() => {
     if (!items) return []
@@ -99,7 +138,11 @@ export function HistorySearchDialog({
 
   return (
     <FuzzyPicker
-      title="Search prompts"
+      title={
+        <Text>
+          Search prompts <Text color="suggestion">· {scope}</Text>
+        </Text>
+      }
       placeholder="Filter history…"
       initialQuery={initialQuery}
       items={filtered}
@@ -113,6 +156,10 @@ export function HistorySearchDialog({
         void item.entry.resolve().then(onSelect)
       }}
       onCancel={onCancel}
+      resetKey={scope}
+      extraHints={
+        <KeyboardShortcutHint chord={scopeShortcut} action="scope" />
+      }
       emptyMessage={q =>
         items === null
           ? 'Loading…'
@@ -155,7 +202,7 @@ export function HistorySearchDialog({
                 {row}
               </Text>
             ))}
-            {more > 0 && <Text dimColor>{`… +${more} more lines`}</Text>}
+            <MoreLines count={more} />
           </Box>
         )
       }}
