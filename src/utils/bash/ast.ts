@@ -270,15 +270,17 @@ const UNICODE_WHITESPACE_RE =
  * reimplement bash's unescaping rules, we reject these — they're rare in
  * practice and trivial to rewrite with quotes.
  *
- * Also matches `\` before newline (line continuation) when adjacent to a
- * non-whitespace char. `tr\<NL>aceroute` — bash joins to `traceroute`, but
- * tree-sitter splits into two words (differential). When `\<NL>` is preceded
- * by a space or tab (e.g. `foo && \<NL>bar`), there's no word to join — both
- * parsers agree, so we allow it. A `\<NL>` alone on its own line (preceded
- * by a newline) is rejected too: it joins the next line onto the empty line
- * in bash, and the parsers disagree on what follows.
+ * Also matches a line continuation (an odd number of backslashes before a
+ * newline) at the start of the command or after a non-whitespace char.
+ * `tr\<NL>aceroute` — bash joins to `traceroute`, but tree-sitter splits into
+ * two words (differential). A single `\<NL>` preceded by a space or tab (e.g.
+ * `foo && \<NL>bar`) has no word to join — both parsers agree, so we allow
+ * it; three or more backslashes there are rejected. A `\<NL>` alone on its
+ * own line (preceded by a newline) is rejected too: it joins the next line
+ * onto the empty line in bash, and the parsers disagree on what follows.
  */
-const BACKSLASH_WHITESPACE_RE = /\\[ \t]|[^ \t\\]\\\n/
+const BACKSLASH_WHITESPACE_RE =
+  /\\[ \t]|(?:^|[^ \t\\])(?:\\\\)*\\\n|[ \t](?:\\\\)+\\\n/
 
 /**
  * Zsh dynamic named directory expansion: ~[name]. In zsh this invokes the
@@ -1652,9 +1654,10 @@ function walkArgument(
  * newline in neither. For `"\n#"`, it produces ONE child (`"#"`) with the
  * leading newline eaten. Concatenating children therefore loses newlines.
  *
- * Fix: track child `startIndex` and insert one `\n` per index gap. The gap
- * between children IS the dropped newline(s). This makes the argv value
- * match what bash actually sees.
+ * Fix: track child `startIndex` and copy the node's source bytes for each gap
+ * between children into the value (offsets are UTF-8 byte offsets). This
+ * makes the argv value match what bash actually sees. A gap holding a
+ * backtick is rejected.
  */
 function walkString(
   node: Node,
@@ -1676,15 +1679,29 @@ function walkString(
   let sawLiteralContent = false
   for (const child of node.children) {
     if (!child) continue
-    // Index gap between this child and the previous one = dropped newline(s).
+    // Index gap between this child and the previous one = text no child
+    // carries (dropped newlines).
     // Ignore the gap before the first non-delimiter child (cursor === -1).
     // Skip gap-fill for `"` delimiters: a gap before the closing `"` is the
     // tree-sitter whitespace-only-string quirk (space/tab, not newline) — let
     // the Fix C check below catch it as too-complex instead of mis-filling
-    // with `\n` and diverging from bash.
+    // and diverging from bash.
     if (cursor !== -1 && child.startIndex > cursor && child.type !== '"') {
-      result += '\n'.repeat(child.startIndex - cursor)
-      sawLiteralContent = true
+      const gap = Buffer.from(node.text, 'utf8')
+        .subarray(cursor - node.startIndex, child.startIndex - node.startIndex)
+        .toString('utf8')
+      if (gap.includes('`')) {
+        return {
+          kind: 'too-complex',
+          reason:
+            'Unanalyzable backtick body in double-quoted string gap — shell-evaluated value unknown',
+          nodeType: 'string',
+        }
+      }
+      if (gap.length > 0) {
+        result += gap
+        sawLiteralContent = true
+      }
     }
     cursor = child.endIndex
     switch (child.type) {
@@ -1699,8 +1716,11 @@ function walkString(
         // escapes $ ` " \ — other sequences like \n stay literal. So
         // `"fix \"bug\""` → `fix "bug"`, but `"a\nb"` → `a\nb` (backslash
         // kept). tree-sitter preserves the raw escapes in .text; we resolve
-        // them here so argv matches what bash actually passes.
-        result += child.text.replace(/\\([$`"\\])/g, '$1')
+        // them here so argv matches what bash actually passes. A backslash
+        // before a newline is a line continuation and is removed first.
+        result += child.text
+          .replace(/\\\n/g, '')
+          .replace(/\\([$`"\\])/g, '$1')
         sawLiteralContent = true
         break
       case DOLLAR: {
@@ -1748,7 +1768,7 @@ function walkString(
           const trimmed = heredocBody.replace(/\n+$/, '')
           if (trimmed.includes('\n')) {
             // Keep a newline in the value so it can never pass as a path.
-            result += '\n'
+            result += '\n' + CMDSUB_PLACEHOLDER
             sawLiteralContent = true
             break
           }
@@ -1813,7 +1833,16 @@ function walkString(
   // sawLiteralContent via the `else` branch even when v is empty.
   // Whitespace-only content is the string's own text between the quotes.
   if (!sawLiteralContent && !sawDynamicPlaceholder && node.text.length > 2) {
-    return node.text.slice(1, -1)
+    const content = node.text.slice(1, -1)
+    if (content.includes('`') || content.includes('$(')) {
+      return {
+        kind: 'too-complex',
+        reason:
+          'Delimiters-only string node contains unparsed command substitution',
+        nodeType: 'string',
+      }
+    }
+    return content
   }
   return result
 }
@@ -2748,7 +2777,7 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
     // single-quoted raw_string (opaque leaf to tree-sitter). Two forms:
     // separate (`printf -v NAME`) and fused (`printf -vNAME`, getopt-style).
     // `printf '[%s]' x` stays safe — `[` in format string, not after `-v`.
-    // In the separate form the operand must also not be runtime-determined.
+    // The operand must also not be runtime-determined.
     // For test / [ / [[ only the separate form is checked, and the operand
     // of -t must be an integer literal.
     const dangerFlags = SUBSCRIPT_EVAL_FLAGS[name]
@@ -2792,7 +2821,11 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
         ) {
           for (const flag of dangerFlags) {
             if (flag.length === 2 && arg.includes(flag[1]!)) {
-              if (a[i + 1]?.includes('[')) {
+              const operand = a[i + 1]
+              if (
+                operand !== undefined &&
+                (operand.includes('[') || containsAnyPlaceholder(operand))
+              ) {
                 return {
                   ok: false,
                   reason: `'${name} ${flag}' (combined in '${arg}') operand contains array subscript — bash evaluates $(cmd) in subscripts`,
@@ -2808,7 +2841,7 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
             flag.length === 2 &&
             arg.startsWith(flag) &&
             arg.length > 2 &&
-            arg.includes('[')
+            (arg.includes('[') || containsAnyPlaceholder(arg))
           ) {
             return {
               ok: false,
@@ -2836,7 +2869,7 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
           if (operand.includes('[') || !INTEGER_LITERAL_RE.test(operand)) {
             return {
               ok: false,
-              reason: `'${name} ... ${a[i]} ...' operand is non-numeric — bash arithmetically evaluates identifiers/subscripts (may run $(cmd))`,
+              reason: `'${name} ... ${a[i]} ...' operand is non-numeric — \`[[\` arithmetically evaluates identifiers/subscripts (may run $(cmd))`,
             }
           }
         }
@@ -2878,10 +2911,10 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
           }
           continue
         }
-        if (arg.includes('[')) {
+        if (arg.includes('[') || containsAnyPlaceholder(arg)) {
           return {
             ok: false,
-            reason: `'${name}' positional NAME '${arg}' contains array subscript — bash evaluates $(cmd) in subscripts`,
+            reason: `'${name}' positional NAME '${arg}' contains array subscript or runtime-determined value — bash evaluates $(cmd) in subscripts`,
           }
         }
       }

@@ -1666,7 +1666,45 @@ function isArgvReadOnly(argv: string[]): boolean | null {
     }
   }
   if (name === 'echo') return true
-  if (name === 'printf') return !argv[1]?.startsWith('-v')
+  const numericLiteralRe =
+    /^[-+]?(0[xX][0-9a-fA-F]+|[0-9]+#[0-9a-zA-Z]+|[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?)$/
+  if (name === 'printf') {
+    // Read-only only with no option but `--`, a format without placeholders,
+    // `$` or escapes inside conversions, and numeric literals for every
+    // argument when the format has numeric or `*` conversions
+    if (argv[1]?.startsWith('-') && argv[1] !== '--') return false
+    const formatIndex = argv[1] === '--' ? 2 : 1
+    const format = argv[formatIndex] ?? ''
+    if (containsAnyPlaceholder(format)) return false
+    if (format.includes('$')) return false
+    const conversions = format.replace(/%%/g, '')
+    if (
+      /%[^%a-zA-Z]*(?:hh|ll|[lLhqjzZt])?\\[0-7xX]/.test(conversions) ||
+      /\\[uU]/.test(conversions)
+    ) {
+      return false
+    }
+    if (
+      /%[-+ 0#']*[0-9.*]*(?:hh|ll|[lLhqjzZt])?[diouxXeEfFgGaAn]/.test(
+        conversions,
+      ) ||
+      /%[^%a-zA-Z]*\*/.test(conversions)
+    ) {
+      for (let i = formatIndex + 1; i < argv.length; i++) {
+        const value = argv[i]!
+        if (
+          value.includes('[') ||
+          value.includes('`') ||
+          value.includes('$(') ||
+          containsAnyPlaceholder(value) ||
+          !numericLiteralRe.test(value)
+        ) {
+          return false
+        }
+      }
+    }
+    return true
+  }
   if (name === '[[') {
     // Not read-only when the operand of -v / -R / -t contains `[` or is
     // runtime-determined, or when the operand of -t or either operand of an
