@@ -41,7 +41,7 @@ import { API_RESIZE_PARAMS, targetImageSize } from '@ant/computer-use-mcp'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
 import { execFileNoThrow } from '../execFileNoThrow.js'
-import { sleep } from '../sleep.js'
+import { sleep, withTimeout } from '../sleep.js'
 import {
   CLI_CU_CAPABILITIES,
   CLI_HOST_BUNDLE_ID,
@@ -55,6 +55,8 @@ import { requireComputerUseSwift } from './swiftLoader.js'
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const SCREENSHOT_JPEG_QUALITY = 0.75
+// A native capture that takes longer than this fails instead of hanging
+const CAPTURE_TIMEOUT_MS = 5000
 
 /** Logical → physical → API target dims. See `targetImageSize` + COORDINATES.md. */
 function computeTargetDims(
@@ -406,7 +408,7 @@ export function createCliExecutor(opts: {
         d.height,
         d.scaleFactor,
       )
-      return drainRunLoop(() =>
+      return withTimeout(
         cu.screenshot.captureExcluding(
           withoutTerminal(opts.allowedBundleIds),
           SCREENSHOT_JPEG_QUALITY,
@@ -414,6 +416,8 @@ export function createCliExecutor(opts: {
           targetH,
           opts.displayId,
         ),
+        CAPTURE_TIMEOUT_MS,
+        'CU screenshot backstop',
       )
     },
 
@@ -428,7 +432,7 @@ export function createCliExecutor(opts: {
         regionLogical.h,
         d.scaleFactor,
       )
-      return drainRunLoop(() =>
+      return withTimeout(
         cu.screenshot.captureRegion(
           withoutTerminal(allowedBundleIds),
           regionLogical.x,
@@ -440,6 +444,8 @@ export function createCliExecutor(opts: {
           SCREENSHOT_JPEG_QUALITY,
           displayId,
         ),
+        CAPTURE_TIMEOUT_MS,
+        'CU zoom backstop',
       )
     },
 

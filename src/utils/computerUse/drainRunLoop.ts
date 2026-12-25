@@ -12,6 +12,9 @@ import { requireComputerUseSwift } from './swiftLoader.js'
  * One refcounted setInterval calls `_drainMainRunLoop` (RunLoop.main.run)
  * every 1ms while any main-queue-dependent call is pending. Multiple
  * concurrent drainRunLoop() calls share the single pump via retain/release.
+ *
+ * The screenshot and zoom captures are not pumped; executor.ts bounds them with
+ * a timeout instead.
  */
 
 let pump: ReturnType<typeof setInterval> | undefined
