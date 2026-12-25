@@ -387,9 +387,12 @@ export async function installPluginOp(
     const location = marketplaceName
       ? `marketplace "${marketplaceName}"`
       : 'any configured marketplace'
+    const hint = marketplaceName
+      ? `. Your local copy may be out of date — try \`claude plugin marketplace update ${marketplaceName}\`.`
+      : ''
     return {
       success: false,
-      message: `Plugin "${pluginName}" not found in ${location}`,
+      message: `Plugin "${pluginName}" not found in ${location}${hint}`,
     }
   }
 
