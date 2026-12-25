@@ -22,7 +22,8 @@ export function isAgentsFleetEnabled(): boolean {
 
 /**
  * Get the inputs of `isAgentsFleetEnabled` ready: load the settings and, unless
- * the answer is already known, give GrowthBook up to 300ms to initialize.
+ * the answer is already known and `tengu_quiet_harbor` is cached too, give
+ * GrowthBook up to 1500ms to initialize.
  */
 export async function ensureFleetGateHydrated(): Promise<void> {
   if (getSessionSettingsCache() === null) {
@@ -34,13 +35,14 @@ export async function ensureFleetGateHydrated(): Promise<void> {
   if (
     isBackgroundAgentsDisabled() ||
     hasGrowthBookEnvOverride('tengu_slate_meadow') ||
-    hasGrowthBookCachedValue('tengu_slate_meadow')
+    (hasGrowthBookCachedValue('tengu_slate_meadow') &&
+      hasGrowthBookCachedValue('tengu_quiet_harbor'))
   ) {
     return
   }
   await withTimeout(
     initializeGrowthBook(),
-    300,
+    1500,
     'gb-before-fleet-gate',
   ).catch(() => {})
 }
@@ -100,7 +102,7 @@ export function fleetGateRejected(command: string): never {
   process.stderr.write(
     typeof Bun === 'undefined'
       ? "Background sessions need the native Claude Code build.\nRun 'claude install' to switch.\n"
-      : `'${command}' is not available in this release.\n`,
+      : `'${command}' is not enabled. If this is unexpected, retry in a moment.\n`,
   )
   process.exit(1)
 }
