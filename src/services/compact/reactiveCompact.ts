@@ -63,7 +63,6 @@ import {
   notifyCompaction,
 } from '../api/promptCacheBreakDetection.js'
 import { logPermissionContextForAnts } from '../internalLogging.js'
-import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.js'
 import { roughTokenCountEstimationForMessages } from '../tokenEstimation.js'
 import {
   getServedAutoCompactWindow,
@@ -141,7 +140,6 @@ export async function tryReactiveCompact(params: {
   const shouldAttempt =
     !hasAttempted &&
     querySource !== 'compact' &&
-    querySource !== 'session_memory' &&
     isAutoCompactEnabled() &&
     !aborted &&
     isReactiveCompactEnabled(model)
@@ -218,7 +216,6 @@ export async function tryReactiveCompact(params: {
   })
   toolUseContext.setSDKStatus?.(null, { compactResult: 'success' })
 
-  setLastSummarizedMessageId(undefined)
   runPostCompactCleanup(
     querySource,
     toolUseContext.setAppState,

@@ -228,7 +228,7 @@ export function isPathAllowed(
     // Write/create without acceptEdits mode falls through to check allow rules
   }
 
-  // 3.5. For read operations, check internal readable paths (project temp dir, session memory, etc.)
+  // 3.5. For read operations, check internal readable paths (project temp dir, etc.)
   // This allows reading agent output files without explicit permission
   if (operationType === 'read') {
     const internalReadResult = checkReadableInternalPath(

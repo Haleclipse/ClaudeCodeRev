@@ -186,7 +186,7 @@ const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp'])
  */
 function detectSessionFileType(
   filePath: string,
-): 'session_memory' | 'session_transcript' | null {
+): 'session_transcript' | null {
   const configDir = getClaudeConfigHomeDir()
 
   // Only match files within the Claude config directory
@@ -196,14 +196,6 @@ function detectSessionFileType(
 
   // Normalize path to use forward slashes for consistent matching across platforms
   const normalizedPath = filePath.split(win32.sep).join(posix.sep)
-
-  // Session memory files: ~/.claude/session-memory/*.md (including summary.md)
-  if (
-    normalizedPath.includes('/session-memory/') &&
-    normalizedPath.endsWith('.md')
-  ) {
-    return 'session_memory'
-  }
 
   // Session JSONL transcript files: ~/.claude/projects/*/*.jsonl
   if (
@@ -1091,7 +1083,6 @@ async function callInner(
       messageID:
         messageId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     }),
-    is_session_memory: sessionFileType === 'session_memory',
     is_session_transcript: sessionFileType === 'session_transcript',
   })
 

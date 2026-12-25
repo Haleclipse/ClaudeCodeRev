@@ -119,7 +119,7 @@ export function finalContextTokensFromLastResponse(
  * Get only the output_tokens from the last API response.
  * This excludes input context (system prompt, tools, prior messages).
  *
- * WARNING: Do NOT use this for threshold comparisons (autocompact, session memory).
+ * WARNING: Do NOT use this for threshold comparisons (autocompact).
  * Use tokenCountWithEstimation() instead, which measures full context size.
  * This function is only useful for measuring how many tokens Claude generated
  * in a single response, not how full the context window is.
@@ -207,7 +207,7 @@ export function getAssistantMessageContentLength(
  * Get the current context window size in tokens.
  *
  * This is the CANONICAL function for measuring context size when checking
- * thresholds (autocompact, session memory init, etc.). Uses the last API
+ * thresholds (autocompact, etc.). Uses the last API
  * response's token count (input + output + cache) plus estimates for any
  * messages added since.
  *

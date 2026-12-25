@@ -1,6 +1,6 @@
 /**
  * Session file access analytics hooks.
- * Tracks access to session memory and transcript files via Read, Grep, Glob tools.
+ * Tracks access to session transcript files via Read, Grep, Glob tools.
  * Also tracks memdir file access via Read, Grep, Glob, Edit, and Write tools.
  */
 import { feature } from 'bun:bundle'
@@ -75,7 +75,7 @@ function getFilePathFromInput(
 function getSessionFileTypeFromInput(
   toolName: string,
   toolInput: unknown,
-): 'session_memory' | 'session_transcript' | null {
+): 'session_transcript' | null {
   switch (toolName) {
     case FILE_READ_TOOL_NAME: {
       const parsed = FileReadTool.inputSchema.safeParse(toolInput)
@@ -117,17 +117,13 @@ function getSessionFileTypeFromInput(
 
 /**
  * Check if a tool use constitutes a memory file access.
- * Detects session memory (via Read/Grep/Glob) and memdir access (via Read/Edit/Write).
+ * Detects memdir access (via Read/Edit/Write).
  * Uses the same conditions as the PostToolUse session file access hooks.
  */
 export function isMemoryFileAccess(
   toolName: string,
   toolInput: unknown,
 ): boolean {
-  if (getSessionFileTypeFromInput(toolName, toolInput) === 'session_memory') {
-    return true
-  }
-
   const filePath = getFilePathFromInput(toolName, toolInput)
   if (
     filePath &&
@@ -158,9 +154,7 @@ async function handleSessionFileAccess(
   const subagentName = getSubagentLogName()
   const subagentProps = subagentName ? { subagent_name: subagentName } : {}
 
-  if (fileType === 'session_memory') {
-    logEvent('tengu_session_memory_accessed', { ...subagentProps })
-  } else if (fileType === 'session_transcript') {
+  if (fileType === 'session_transcript') {
     logEvent('tengu_transcript_accessed', { ...subagentProps })
   }
 

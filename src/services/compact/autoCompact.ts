@@ -21,7 +21,6 @@ import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 import { logEvent } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
-import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.js'
 import {
   type CompactionResult,
   compactConversation,
@@ -306,9 +305,8 @@ export async function shouldAutoCompact(
   // Subtract the rough-delta that snip already computed.
   snipTokensFreed = 0,
 ): Promise<boolean> {
-  // Recursion guards. session_memory and compact are forked agents that
-  // would deadlock.
-  if (querySource === 'session_memory' || querySource === 'compact') {
+  // Recursion guard. compact is a forked agent that would deadlock.
+  if (querySource === 'compact') {
     return false
   }
   // marble_origami is the ctx-agent — if ITS context blows up and
@@ -457,9 +455,6 @@ export async function autoCompactIfNeeded(
       hintText,
     )
 
-    // Reset lastSummarizedMessageId since legacy compaction replaces all messages
-    // and the old message UUID will no longer exist in the new messages array
-    setLastSummarizedMessageId(undefined)
     runPostCompactCleanup(
       querySource,
       toolUseContext.setAppState,

@@ -278,29 +278,6 @@ function isSessionPlanFile(absolutePath: string): boolean {
   )
 }
 
-/**
- * Returns the session memory directory path for the current session with trailing separator.
- * Path format: {projectDir}/{sessionId}/session-memory/
- */
-export function getSessionMemoryDir(): string {
-  return join(getProjectDir(getCwd()), getSessionId(), 'session-memory') + sep
-}
-
-/**
- * Returns the session memory file path for the current session.
- * Path format: {projectDir}/{sessionId}/session-memory/summary.md
- */
-export function getSessionMemoryPath(): string {
-  return join(getSessionMemoryDir(), 'summary.md')
-}
-
-// Check if file is within the session memory directory
-function isSessionMemoryPath(absolutePath: string): boolean {
-  // SECURITY: Normalize to prevent path traversal bypasses via .. segments
-  const normalizedPath = normalize(absolutePath)
-  return normalizedPath.startsWith(getSessionMemoryDir())
-}
-
 // Check if file is a workflow script (.js) of the current session
 function isSessionWorkflowScriptPath(absolutePath: string): boolean {
   // SECURITY: Normalize to prevent path traversal bypasses via .. segments
@@ -1315,7 +1292,7 @@ export function checkReadPermissionForTool(
     }
   }
 
-  // 7. Allow reads from internal harness paths (session-memory, plans, tool-results)
+  // 7. Allow reads from internal harness paths (plans, tool-results)
   const absolutePath = expandPath(path)
   const internalReadResult = checkReadableInternalPath(
     absolutePath,
@@ -1911,18 +1888,6 @@ export function checkReadableInternalPath(
   // SECURITY: Normalize path to prevent traversal bypasses via .. segments
   // This is defense-in-depth; individual helper functions also normalize
   const normalizedPath = normalize(absolutePath)
-
-  // Session memory directory
-  if (isSessionMemoryPath(normalizedPath)) {
-    return {
-      behavior: 'allow',
-      updatedInput: input,
-      decisionReason: {
-        type: 'other',
-        reason: 'Session memory files are allowed for reading',
-      },
-    }
-  }
 
   // /toggle-memory turned automemory off for this session: memory reads
   // are denied outright.

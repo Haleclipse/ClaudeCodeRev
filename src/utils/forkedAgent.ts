@@ -96,7 +96,7 @@ export type ForkedAgentParams = {
   canUseTool: CanUseToolFn
   /** Source identifier for tracking */
   querySource: QuerySource
-  /** Label for analytics (e.g., 'session_memory', 'supervisor') */
+  /** Label for analytics (e.g., 'agent_summary', 'supervisor') */
   forkLabel: string
   /** Optional overrides for the subagent context (e.g., readFileState from setup phase) */
   overrides?: SubagentContextOverrides
@@ -357,7 +357,7 @@ export type SubagentContextOverrides = {
  * @param overrides - Optional overrides and sharing options
  *
  * @example
- * // Full isolation (for background agents like session memory)
+ * // Full isolation (for background agents like agent summaries)
  * const ctx = createSubagentContext(parentContext)
  *
  * @example
@@ -565,8 +565,8 @@ export function createSubagentContext(
  *     forkContextMessages: messages,
  *   },
  *   canUseTool,
- *   querySource: 'session_memory',
- *   forkLabel: 'session_memory',
+ *   querySource: 'agent_summary',
+ *   forkLabel: 'agent_summary',
  * })
  * ```
  */

@@ -41,7 +41,6 @@ const NULL_RENDERING_TYPES = [
   'auto_mode_exit',
   'output_token_usage',
   'verify_plan_reminder',
-  'current_session_memory',
   'date_change',
 ] as const satisfies readonly Attachment['type'][]
 

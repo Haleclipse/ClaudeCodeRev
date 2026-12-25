@@ -39,7 +39,7 @@ function toComparable(p: string): string {
  */
 export function detectSessionFileType(
   filePath: string,
-): 'session_memory' | 'session_transcript' | null {
+): 'session_transcript' | null {
   const configDir = getClaudeConfigHomeDir()
   // Compare in forward-slash form; on Windows also case-fold. The caller
   // (isShellCommandTargetingMemory) converts MinGW /c/... → native before
@@ -48,9 +48,6 @@ export function detectSessionFileType(
   const configDirCmp = toComparable(configDir)
   if (!normalized.startsWith(configDirCmp)) {
     return null
-  }
-  if (normalized.includes('/session-memory/') && normalized.endsWith('.md')) {
-    return 'session_memory'
   }
   if (normalized.includes('/projects/') && normalized.endsWith('.jsonl')) {
     return 'session_transcript'
@@ -64,14 +61,8 @@ export function detectSessionFileType(
  */
 export function detectSessionPatternType(
   pattern: string,
-): 'session_memory' | 'session_transcript' | null {
+): 'session_transcript' | null {
   const normalized = pattern.split(win32.sep).join(posix.sep)
-  if (
-    normalized.includes('session-memory') &&
-    (normalized.includes('.md') || normalized.endsWith('*'))
-  ) {
-    return 'session_memory'
-  }
   if (
     normalized.includes('.jsonl') ||
     (normalized.includes('projects') && normalized.includes('*.jsonl'))
@@ -125,7 +116,7 @@ function isAgentMemFile(filePath: string): boolean {
 
 /**
  * Check if a file is a Claude-managed memory file (NOT user-managed instruction files).
- * Includes: auto-memory (memdir), agent memory, session memory/transcripts.
+ * Includes: auto-memory (memdir), agent memory, session transcripts.
  * Excludes: CLAUDE.md, CLAUDE.local.md, .claude/rules/*.md (user-managed).
  *
  * Use this for collapse/badge logic where user-managed files should show full diffs.
@@ -193,9 +184,6 @@ export function isMemoryDirectory(dirPath: string): boolean {
 
   if (!underConfig && !underMemoryBase) {
     return false
-  }
-  if (normalizedCmp.includes('/session-memory/')) {
-    return true
   }
   if (underConfig && normalizedCmp.includes('/projects/')) {
     return true

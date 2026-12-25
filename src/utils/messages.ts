@@ -410,20 +410,6 @@ export function collectLastAssistantTexts(
   return { messages: texts, capped }
 }
 
-export function hasToolCallsInLastAssistantTurn(messages: Message[]): boolean {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]
-    if (message && message.type === 'assistant') {
-      const assistantMessage = message as AssistantMessage
-      const content = assistantMessage.message.content
-      if (Array.isArray(content)) {
-        return content.some(block => block.type === 'tool_use')
-      }
-    }
-  }
-  return false
-}
-
 function baseCreateAssistantMessage({
   content,
   isApiErrorMessage = false,
@@ -3913,7 +3899,6 @@ You have exited auto mode. The user may now want to interact more directly. You 
   hook_deferred_tool: () => [],
   structured_output: () => [],
   max_turns_reached: () => [],
-  current_session_memory: () => [],
   teammate_shutdown_batch: () => [],
 }
 
@@ -4519,6 +4504,7 @@ Treat this as a fresh planning session. Do not assume the existing plan is relev
     'task_progress', // removed in PR #19337
     'ultramemory', // removed in PR #23596
     'compaction_reminder',
+    'current_session_memory',
     'companion_intro',
     'pen_mode_enter',
     'pen_mode_exit',

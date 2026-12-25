@@ -20,7 +20,6 @@ import {
   isReactiveOnlyMode,
   reactiveCompactOnPromptTooLong,
 } from '../../services/compact/reactiveCompact.js'
-import { setLastSummarizedMessageId } from '../../services/SessionMemory/sessionMemoryUtils.js'
 import { roughTokenCountEstimationForMessages } from '../../services/tokenEstimation.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalCommandCall } from '../../types/command.js'
@@ -72,10 +71,6 @@ export const call: LocalCommandCall = async (args, context) => {
       undefined,
       shouldColdCompact(),
     )
-
-    // Reset lastSummarizedMessageId since legacy compaction replaces all messages
-    // and the old message UUID will no longer exist in the new messages array
-    setLastSummarizedMessageId(undefined)
 
     // Suppress the "Context left until auto-compact" warning after successful compaction
     suppressCompactWarning()
@@ -197,7 +192,6 @@ async function compactViaReactive(
     // Mirrors the post-success cleanup in tryReactiveCompact, minus
     // resetMicrocompactState — processSlashCommand calls that for all
     // type:'compact' results.
-    setLastSummarizedMessageId(undefined)
     runPostCompactCleanup(
       undefined,
       context.setAppState,
