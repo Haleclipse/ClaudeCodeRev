@@ -262,7 +262,9 @@ export function getFirstWordPrefix(command: string): string | null {
   return cmd
 }
 
-function suggestionForExactCommand(command: string): PermissionUpdate[] {
+export function suggestionForExactCommand(
+  command: string,
+): PermissionUpdate[] {
   // Heredoc commands contain multi-line content that changes each invocation,
   // making exact-match rules useless (they'll never match again). Extract a
   // stable prefix before the heredoc operator and suggest a prefix rule instead.

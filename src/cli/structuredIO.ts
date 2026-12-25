@@ -31,6 +31,7 @@ import {
 } from 'src/services/analytics/index.js'
 import type { Tool, ToolPermissionContext, ToolUseContext } from 'src/Tool.js'
 import { ASK_USER_QUESTION_TOOL_NAME } from 'src/tools/AskUserQuestionTool/prompt.js'
+import { suggestionForExactCommand } from 'src/tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from 'src/tools/BashTool/toolName.js'
 import { EXIT_PLAN_MODE_TOOL_NAME } from 'src/tools/ExitPlanModeTool/constants.js'
 import { POWERSHELL_TOOL_NAME } from 'src/tools/PowerShellTool/toolName.js'
@@ -734,6 +735,22 @@ export class StructuredIO {
         return mainPermissionResult
       }
 
+      // When the Bash suggestions only last for this session, put rules from
+      // the command itself ahead of them, so the host can offer one that is
+      // saved in local settings
+      let suggestions = mainPermissionResult.suggestions
+      if (
+        tool.name === BASH_TOOL_NAME &&
+        typeof input.command === 'string' &&
+        suggestions?.length &&
+        !suggestions.some(update => update.destination !== 'session')
+      ) {
+        suggestions = [
+          ...suggestionForExactCommand(input.command),
+          ...suggestions,
+        ]
+      }
+
       // Run PermissionRequest hooks in parallel with the SDK permission
       // prompt.  In the terminal CLI, hooks race against the interactive
       // prompt so that e.g. a hook with --delay 20 doesn't block the UI.
@@ -755,7 +772,7 @@ export class StructuredIO {
           toolUseID,
           input,
           toolUseContext,
-          mainPermissionResult.suggestions,
+          suggestions,
         ).then(decision => ({ source: 'hook' as const, decision }))
 
         // Start the SDK permission prompt immediately (don't wait for hooks)
@@ -779,7 +796,7 @@ export class StructuredIO {
             display_name: formatToolDisplayName(tool.name),
             input,
             ...(description && { description }),
-            permission_suggestions: mainPermissionResult.suggestions,
+            permission_suggestions: suggestions,
             blocked_path: mainPermissionResult.blockedPath,
             decision_reason: serializeDecisionReason(decisionReason),
             decision_reason_type: decisionReason?.type,
