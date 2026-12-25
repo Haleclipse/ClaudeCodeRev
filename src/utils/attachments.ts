@@ -714,12 +714,6 @@ export type Attachment =
       turnCount: number
     }
   | {
-      type: 'current_session_memory'
-      content: string
-      path: string
-      tokenCount: number
-    }
-  | {
       type: 'teammate_shutdown_batch'
       count: number
     }

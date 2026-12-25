@@ -166,7 +166,6 @@ import heapDump from './commands/heapdump/index.js'
 import mockLimits from './commands/mock-limits/index.js'
 import bridgeKick from './commands/bridge-kick.js'
 import version, { versionNonInteractive } from './commands/version.js'
-import summary from './commands/summary/index.js'
 import {
   resetLimits,
   resetLimitsNonInteractive,
@@ -277,7 +276,6 @@ export const INTERNAL_ONLY_COMMANDS = [
   onboarding,
   share,
   internalStubA,
-  summary,
   antTrace,
   perfIssue,
   gatedStub,
@@ -730,7 +728,6 @@ export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
   version,
   clear, // Clear screen
   compact,
-  summary,
   stickers,
   breakCache,
   env,
@@ -758,7 +755,6 @@ export const BRIDGE_SAFE_COMMANDS: Set<Command> = new Set([
   clear, // Wipe transcript
   usageNonInteractive, // Show session cost
   contextNonInteractive,
-  summary, // Summarize conversation
   exitNonInteractive,
   ...(stopCmdNonInteractive ? [stopCmdNonInteractive] : []),
   versionNonInteractive,
