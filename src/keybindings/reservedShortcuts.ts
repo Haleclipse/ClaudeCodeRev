@@ -11,7 +11,8 @@ export type ReservedShortcut = {
 }
 
 /**
- * Shortcuts that cannot be rebound - they are hardcoded in Claude Code.
+ * Shortcuts that cannot be rebound - hardcoded in Claude Code, or never
+ * delivered to it by the terminal.
  */
 export const NON_REBINDABLE: ReservedShortcut[] = [
   {
@@ -28,6 +29,11 @@ export const NON_REBINDABLE: ReservedShortcut[] = [
     key: 'ctrl+m',
     reason:
       'Cannot be rebound - identical to Enter in terminals (both send CR)',
+    severity: 'error',
+  },
+  {
+    key: 'capslock',
+    reason: 'Caps Lock is not delivered to terminal applications',
     severity: 'error',
   },
 ]
@@ -104,6 +110,9 @@ const KEY_ALIASES: Record<string, string> = {
   '↓': 'down',
   '←': 'left',
   '→': 'right',
+  caps: 'capslock',
+  'caps-lock': 'capslock',
+  caps_lock: 'capslock',
 }
 
 function normalizeStep(step: string): string {
