@@ -3,6 +3,7 @@ import { getOauthConfig } from 'src/constants/oauth.js'
 import { getOrganizationUUID } from 'src/services/oauth/client.js'
 import { getClaudeAIOAuthTokens } from '../auth.js'
 import { toError } from '../errors.js'
+import { withOAuth401Retry } from '../http.js'
 import { logError } from '../log.js'
 import { getOAuthHeaders } from './api.js'
 
@@ -30,8 +31,7 @@ export type EnvironmentListResponse = {
  * @throws Error if the API request fails or no access token is available
  */
 export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
-  const accessToken = getClaudeAIOAuthTokens()?.accessToken
-  if (!accessToken) {
+  if (!getClaudeAIOAuthTokens()?.accessToken) {
     throw new Error(
       'Claude Code web sessions require authentication with a Claude.ai account. API key authentication is not sufficient. Please run /login to authenticate, or check your authentication status with /status.',
     )
@@ -45,15 +45,15 @@ export async function fetchEnvironments(): Promise<EnvironmentResource[]> {
   const url = `${getOauthConfig().BASE_API_URL}/v1/environment_providers`
 
   try {
-    const headers = {
-      ...getOAuthHeaders(accessToken),
-      'x-organization-uuid': orgUUID,
-    }
-
-    const response = await axios.get<EnvironmentListResponse>(url, {
-      headers,
-      timeout: 15000,
-    })
+    const response = await withOAuth401Retry(() =>
+      axios.get<EnvironmentListResponse>(url, {
+        headers: {
+          ...getOAuthHeaders(getClaudeAIOAuthTokens()?.accessToken ?? ''),
+          'x-organization-uuid': orgUUID,
+        },
+        timeout: 15000,
+      }),
+    )
 
     if (response.status !== 200) {
       throw new Error(
