@@ -399,7 +399,7 @@ export type GlobalConfig = {
   seenNotifications?: Record<string, number>
 
   // Subscription notice tracking
-  subscriptionNoticeCount?: number // Number of times the subscription notice has been shown
+  subscriptionNoticeCount?: number // Old impression count, migrated into seenNotifications; reset to 0 on logout
   hasAvailableSubscription?: boolean // Cached result of whether user has a subscription available
   subscriptionUpsellShownCount?: number // Number of times the subscription upsell has been shown (deprecated)
   recommendedSubscription?: string // Cached config value from Statsig (deprecated)

@@ -373,7 +373,7 @@ export type AppState = DeepImmutable<{
   standaloneAgentContext?: {
     name: string
     color?: AgentColorName
-    /** Colors of the gradient rule under the standalone banner */
+    /** Gradient colors of the standalone banner rules above and below the input (the fill, in segments) */
     prideGradient?: Color[]
   }
   inbox: {

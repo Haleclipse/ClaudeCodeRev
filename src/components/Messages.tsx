@@ -727,9 +727,10 @@ const MessagesImpl = ({
         syntheticStreamingToolUseMessages,
       )
       // Three-tier filtering. Transcript mode (ctrl+o screen) is truly unfiltered.
-      // Brief-only: SendUserMessage + user input only. Default: drop redundant
-      // assistant text in turns where SendUserMessage was called (the model's
-      // text is working-notes that duplicate the SendUserMessage content).
+      // Brief-only: SendUserMessage + user input, plus assistant text of turns
+      // that never called SendUserMessage. Default: drop redundant assistant
+      // text in turns where SendUserMessage was called (the model's text is
+      // working-notes that duplicate the SendUserMessage content).
       const briefToolNames = [BRIEF_TOOL_NAME, SEND_USER_FILE_TOOL_NAME].filter(
         (n): n is string => n !== null,
       )

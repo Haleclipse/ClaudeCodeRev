@@ -1669,9 +1669,10 @@ function isArgvReadOnly(argv: string[]): boolean | null {
   const numericLiteralRe =
     /^[-+]?(0[xX][0-9a-fA-F]+|[0-9]+#[0-9a-zA-Z]+|[0-9]*\.?[0-9]+([eE][-+]?[0-9]+)?)$/
   if (name === 'printf') {
-    // Read-only only with no option but `--`, a format without placeholders,
-    // `$` or escapes inside conversions, and numeric literals for every
-    // argument when the format has numeric or `*` conversions
+    // Read-only only with no option but `--`, a format without placeholders or
+    // `$`, with no escape right after a conversion and no `\u` / `\U` anywhere,
+    // and numeric literals for every argument when the format has numeric or
+    // `*` conversions
     if (argv[1]?.startsWith('-') && argv[1] !== '--') return false
     const formatIndex = argv[1] === '--' ? 2 : 1
     const format = argv[formatIndex] ?? ''

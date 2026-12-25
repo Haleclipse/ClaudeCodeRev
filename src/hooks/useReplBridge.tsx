@@ -165,7 +165,8 @@ export function useReplBridge(
   // for the session, regardless of replBridgeEnabled re-toggling.
   const consecutiveFailuresRef = useRef(0)
   // Detail of the last connect failure written to the transcript; the same
-  // detail is not written twice until an init succeeds.
+  // detail is not written twice until an init succeeds, the failure fuse trips,
+  // or the failure auto-dismiss timer fires.
   const lastFailureDetailRef = useRef<string | undefined>(undefined)
   const setAppState = useSetAppState()
   const commandsRef = useRef(commands)

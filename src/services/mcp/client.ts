@@ -762,8 +762,8 @@ export const connectToServer = memoize(
     try {
       let transport
 
-      // If we have the session ingress JWT, we will connect via the session ingress rather than
-      // to remote MCP's directly.
+      // Only servers on a CCR proxy URL of the session ingress origin get the
+      // session ingress JWT (isSessionIngressProxyUrl)
       const sessionIngressToken =
         'url' in serverRef && isSessionIngressProxyUrl(serverRef.url)
           ? getSessionIngressAuthToken()

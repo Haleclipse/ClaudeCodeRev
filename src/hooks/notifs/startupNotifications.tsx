@@ -24,7 +24,7 @@ type Result = Notification | Notification[] | null
 export type StartupNotification = {
   /** Also the key of the impression count in `seenNotifications`. */
   id: string
-  /** Stop showing after this many launches. Unlimited when unset. */
+  /** Stop showing once it has been shown on this many launches. Unlimited when unset. */
   maxImpressions?: number
   onShown?: () => void
   /** Return null to skip, a Notification to fire one, or an array for several. */

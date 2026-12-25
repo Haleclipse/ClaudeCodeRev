@@ -437,8 +437,9 @@ export async function autoCompactIfNeeded(
     querySource,
   }
 
-  // After a long idle the prompt cache is gone anyway: compact without the
-  // cache-sharing prefix and drop non-essential attachments.
+  // Cold compaction (shouldColdCompact: CLAUDE_CODE_COLD_COMPACT when set, else
+  // a long idle with tengu_cold_compact on): compact without the cache-sharing
+  // prefix and drop non-essential attachments.
   const stripNonEssential = shouldColdCompact()
 
   const hintText = getAutoCompactWindowHint(model, autoCompactWindow)

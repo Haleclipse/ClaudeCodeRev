@@ -5,8 +5,9 @@
  * configured, this module:
  *   1. Reads the session token from /run/ccr/session_token
  *   2. Sets prctl(PR_SET_DUMPABLE, 0) to block same-UID ptrace of the heap
- *   3. Downloads the upstreamproxy CA cert and concatenates it with the
- *      system bundle so curl/gh/python trust the MITM proxy
+ *   3. Downloads the CA cert from the first gateway path prefix that serves it
+ *      and concatenates it with the system bundle so curl/gh/python trust the
+ *      MITM proxy
  *   4. Starts a local CONNECT→WebSocket relay (see relay.ts)
  *   5. Unlinks the token file (token stays heap-only; file is gone before
  *      the agent loop can see it, but only after the relay is confirmed up

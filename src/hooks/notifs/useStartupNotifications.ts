@@ -11,9 +11,10 @@ import {
 /**
  * Fires the startup notifications once on mount, skipped in remote mode.
  *
- * Each compute runs exactly once, in parallel; one that rejects is logged and
- * does not affect the others. Impressions of capped notifications are counted
- * in `seenNotifications` once all of them have settled.
+ * Each compute runs at most once (notifications already at maxImpressions are
+ * skipped), in parallel; one that rejects is logged and does not affect the
+ * others. Impressions of capped notifications are counted in
+ * `seenNotifications` once all of them have settled.
  */
 export function useStartupNotifications(
   notifications: readonly StartupNotification[] = STARTUP_NOTIFICATIONS,

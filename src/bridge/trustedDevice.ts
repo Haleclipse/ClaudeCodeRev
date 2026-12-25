@@ -74,8 +74,9 @@ export function getTrustedDeviceToken(): string | undefined {
 }
 
 /**
- * Why Remote Control cannot start on this device: trusted devices are required
- * (isTrustedDeviceGateEnabled) and no device token is stored. null otherwise.
+ * Why Remote Control cannot start on this device: the trusted device gate is on
+ * (isTrustedDeviceGateEnabled) and readStoredTrustedDeviceToken finds no token.
+ * null otherwise.
  */
 export function getTrustedDeviceUnenrolledReason(): string | null {
   if (!isTrustedDeviceGateEnabled()) {

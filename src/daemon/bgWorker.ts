@@ -894,7 +894,8 @@ export class BgWorker {
         ptySock: this.ptySockPath ?? getDaemonPtySockPath(dispatch.short),
       })
     } catch (error) {
-      // A deleted job directory fails the same way every time
+      // ENOENT with the working directory gone: the job ends as crashed instead
+      // of being respawned
       if (isENOENT(error)) {
         const cwdExists = await access(dispatch.cwd).then(
           () => true,

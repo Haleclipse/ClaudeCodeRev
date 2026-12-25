@@ -6,6 +6,6 @@ const UTF8_CODE_PAGE = 65001
 
 export function setWindowsConsoleUtf8(): void {
   if (process.platform !== 'win32') return
-  // Not visible: the bundle is built for darwin and keeps only the check
+  // Windows only; contents not visible.
   void UTF8_CODE_PAGE
 }

@@ -148,8 +148,8 @@ export function isMediaSizeError(raw: string): boolean {
 }
 
 /**
- * Position of the image a many-image request rejected for exceeding the 2000px
- * dimension limit, or undefined if the error isn't that rejection.
+ * Position (messages.N.content.M.image) named by a 400 "dimensions exceed max
+ * allowed size … pixels" error, or undefined for any other error.
  */
 export function parseImageDimensionError(
   error: unknown,

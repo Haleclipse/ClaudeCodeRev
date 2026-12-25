@@ -43,8 +43,7 @@ export function SystemAPIErrorMessage({
     !extractConnectionErrorDetails(error)?.isSSLError &&
     !rateLimit
 
-  // Count down to the absolute retry time, so a later retry that reuses this
-  // component instance starts from its own message
+  // Count down to the absolute retry time: the message timestamp plus retryInMs
   const retryAt = Date.parse(timestamp) + retryInMs
   const [, rerender] = useReducer((x: number) => x + 1, 0)
   const remainingMs =
