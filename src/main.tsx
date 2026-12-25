@@ -1283,6 +1283,9 @@ export async function main() {
   profileCheckpoint('main_after_run')
 }
 
+// Larger piped stdin is rejected: pass the content as a file instead
+const MAX_PIPED_STDIN_SIZE = 10 * 1024 * 1024
+
 async function getInputPrompt(
   prompt: string,
   inputFormat: 'text' | 'stream-json',
@@ -1300,6 +1303,12 @@ async function getInputPrompt(
     process.stdin.setEncoding('utf8')
     let data = ''
     const onData = (chunk: string) => {
+      if (data.length + chunk.length > MAX_PIPED_STDIN_SIZE) {
+        process.stdin.off('data', onData)
+        return cliError(
+          `Error: piped stdin input exceeds ${MAX_PIPED_STDIN_SIZE / 1024 / 1024}MB. Pass large content as a file path in your prompt instead.`,
+        )
+      }
       data += chunk
     }
     process.stdin.on('data', onData)

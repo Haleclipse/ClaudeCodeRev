@@ -41,26 +41,40 @@ export function exitWithError(message: string): never {
 }
 
 // Wait for a stdin-like stream to close, but give up after ms if no data ever
-// arrives. First data chunk cancels the timeout — after that, wait for end
-// unconditionally (caller's accumulator needs all chunks, not just the first).
-// Returns true on timeout, false on end. Used by -p mode to distinguish a
-// real pipe producer from an inherited-but-idle parent stdin.
+// arrives. First data chunk cancels the timeout — after that, wait for end or
+// close unconditionally (caller's accumulator needs all chunks, not just the
+// first). Returns true on timeout, false on end, close, or a stream that has
+// already ended or been destroyed. Used by -p mode to distinguish a real pipe
+// producer from an inherited-but-idle parent stdin.
 export function peekForStdinData(
   stream: NodeJS.EventEmitter,
   ms: number,
 ): Promise<boolean> {
+  const readable = stream as NodeJS.EventEmitter & {
+    readableEnded?: boolean
+    destroyed?: boolean
+  }
+  // No more events will come
+  if (readable.readableEnded || readable.destroyed) {
+    return Promise.resolve(false)
+  }
   return new Promise<boolean>(resolve => {
     const done = (timedOut: boolean) => {
       clearTimeout(peek)
       stream.off('end', onEnd)
+      stream.off('close', onEnd)
       stream.off('data', onFirstData)
       void resolve(timedOut)
     }
     const onEnd = () => done(false)
-    const onFirstData = () => clearTimeout(peek)
+    const onFirstData = () => {
+      clearTimeout(peek)
+      if (readable.readableEnded || readable.destroyed) done(false)
+    }
     // eslint-disable-next-line no-restricted-syntax -- not a sleep: races timeout against stream end/data events
     const peek = setTimeout(done, ms, true)
     stream.once('end', onEnd)
+    stream.once('close', onEnd)
     stream.once('data', onFirstData)
   })
 }
