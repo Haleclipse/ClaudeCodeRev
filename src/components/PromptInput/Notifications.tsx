@@ -20,7 +20,7 @@ import { useVoiceEnabled } from '../../hooks/useVoiceEnabled.js'
 import { Box, Text } from '../../ink.js'
 import { CACHE_TTL_1HOUR_MS } from '../../services/api/promptCacheBreakDetection.js'
 import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js'
-import { calculateTokenWarningState } from '../../services/compact/autoCompact.js'
+import { getContextPressureForModel } from '../../services/compact/autoCompact.js'
 import { useCompactWarningSuppression } from '../../services/compact/compactWarningHook.js'
 import type { MCPServerConnection } from '../../services/mcp/types.js'
 import {
@@ -83,11 +83,9 @@ export function Notifications({
   // would leak into this session's display (anthropics/claude-code#37596).
   const mainLoopModel = useMainLoopModel()
   const autoCompactWindow = useAppState(s => s.autoCompactWindow)
-  const isShowingCompactMessage = calculateTokenWarningState(
-    tokenUsage,
-    mainLoopModel,
-    autoCompactWindow,
-  ).isAboveWarningThreshold
+  const isShowingCompactMessage =
+    getContextPressureForModel(tokenUsage, mainLoopModel, autoCompactWindow)
+      .level !== 'ok'
   const suppressCompactWarning = useCompactWarningSuppression()
   const isBriefOnly =
     feature('KAIROS') || feature('KAIROS_BRIEF')

@@ -1,0 +1,75 @@
+// Tokens kept free below the effective context window: auto-compact triggers
+// AUTOCOMPACT_BUFFER_TOKENS short of it, and requests are blocked
+// MANUAL_COMPACT_BUFFER_TOKENS short of it
+export const AUTOCOMPACT_BUFFER_TOKENS = 13_000
+export const MANUAL_COMPACT_BUFFER_TOKENS = 3_000
+
+export type ContextPressureConfig = {
+  enabled: boolean
+  testPctOverride: number | undefined
+  testBlockingOverride: number | undefined
+}
+
+// pctLeft is measured against the auto-compact threshold while auto-compact is
+// enabled, against the effective window otherwise
+export type ContextPressure =
+  | { level: 'ok'; pctLeft?: undefined }
+  | { level: 'blocked' | 'compact' | 'warn'; pctLeft: number }
+
+export function getAutoCompactThreshold(
+  effectiveWindow: number,
+  config: ContextPressureConfig,
+): number {
+  const autocompactThreshold = effectiveWindow - AUTOCOMPACT_BUFFER_TOKENS
+
+  // Override for easier testing of autocompact
+  const percent = config.testPctOverride
+  if (
+    percent !== undefined &&
+    !isNaN(percent) &&
+    percent > 0 &&
+    percent <= 100
+  ) {
+    return Math.min(
+      Math.floor(effectiveWindow * (percent / 100)),
+      autocompactThreshold,
+    )
+  }
+
+  return autocompactThreshold
+}
+
+export function getContextPressure(
+  tokenUsage: number,
+  effectiveWindow: number,
+  config: ContextPressureConfig,
+): ContextPressure {
+  const autoCompactThreshold = getAutoCompactThreshold(effectiveWindow, config)
+  const threshold = config.enabled ? autoCompactThreshold : effectiveWindow
+  const warningThreshold = threshold - 20_000
+
+  // Allow override for testing
+  const blockingOverride = config.testBlockingOverride
+  const blockingLimit =
+    blockingOverride !== undefined &&
+    !isNaN(blockingOverride) &&
+    blockingOverride > 0
+      ? blockingOverride
+      : effectiveWindow - MANUAL_COMPACT_BUFFER_TOKENS
+
+  const pctLeft = Math.max(
+    0,
+    Math.round(((threshold - tokenUsage) / threshold) * 100),
+  )
+
+  if (tokenUsage >= blockingLimit) {
+    return { level: 'blocked', pctLeft }
+  }
+  if (config.enabled && tokenUsage >= autoCompactThreshold) {
+    return { level: 'compact', pctLeft }
+  }
+  if (tokenUsage >= warningThreshold) {
+    return { level: 'warn', pctLeft }
+  }
+  return { level: 'ok' }
+}

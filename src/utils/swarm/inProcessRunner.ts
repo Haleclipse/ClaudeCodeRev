@@ -24,7 +24,7 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { getAutoCompactThreshold } from '../../services/compact/autoCompact.js'
+import { getAutoCompactThresholdForModel } from '../../services/compact/autoCompact.js'
 import {
   buildPostCompactMessages,
   compactConversation,
@@ -1088,7 +1088,7 @@ export async function runInProcessTeammate(
       const tokenCount = tokenCountWithEstimation(allMessages)
       if (
         tokenCount >
-        getAutoCompactThreshold(
+        getAutoCompactThresholdForModel(
           toolUseContext.options.mainLoopModel,
           toolUseContext.getAppState().autoCompactWindow,
         )

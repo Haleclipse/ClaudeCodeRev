@@ -9,13 +9,15 @@ import { microcompactMessages } from 'src/services/compact/microCompact.js'
 import { getCommandName, getSkillToolCommands } from '../commands.js'
 import { getSystemContext } from '../context.js'
 import {
-  AUTOCOMPACT_BUFFER_TOKENS,
   type AutoCompactWindowSource,
   getEffectiveContextWindowSize,
   isAutoCompactEnabled,
-  MANUAL_COMPACT_BUFFER_TOKENS,
   resolveAutoCompactWindow,
 } from '../services/compact/autoCompact.js'
+import {
+  AUTOCOMPACT_BUFFER_TOKENS,
+  MANUAL_COMPACT_BUFFER_TOKENS,
+} from '../services/compact/pressure.js'
 import { isReactiveCompactEnabled } from '../services/compact/reactiveCompact.js'
 import { roughTokenCountEstimation } from '../services/roughTokenEstimation.js'
 import {

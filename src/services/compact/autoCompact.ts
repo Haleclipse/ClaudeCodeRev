@@ -19,6 +19,7 @@ import { getCanonicalName } from '../../utils/model/model.js'
 import { getConfigSetting } from '../../utils/settings/configSettings.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import { logEvent } from '../analytics/index.js'
 import { getDefaultMaxOutputTokensForModel } from '../api/claude.js'
 import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.js'
 import {
@@ -29,6 +30,12 @@ import {
   type RecompactionInfo,
 } from './compact.js'
 import { runPostCompactCleanup } from './postCompactCleanup.js'
+import {
+  type ContextPressure,
+  type ContextPressureConfig,
+  getAutoCompactThreshold,
+  getContextPressure,
+} from './pressure.js'
 import { isReactiveCompactEnabled } from './reactiveCompact.js'
 
 // Reserve this many tokens for output during compaction
@@ -213,11 +220,6 @@ export type AutoCompactTrackingState = {
   consecutiveRapidRefills?: number
 }
 
-export const AUTOCOMPACT_BUFFER_TOKENS = 13_000
-export const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000
-export const ERROR_THRESHOLD_BUFFER_TOKENS = 20_000
-export const MANUAL_COMPACT_BUFFER_TOKENS = 3_000
-
 // Stop trying autocompact after this many consecutive failures.
 // BQ 2026-03-10: 1,279 sessions had 50+ consecutive failures (up to 3,272)
 // in a single session, wasting ~250K API calls/day globally.
@@ -235,92 +237,41 @@ export const RAPID_REFILL_BREAKER_MESSAGE = `Autocompact is thrashing: the conte
 // Idle time after which an autocompact is done "cold" (see isColdCompactIdle)
 const COLD_COMPACT_IDLE_MS = 90 * 60 * 1000
 
-export function getAutoCompactThreshold(
+function getContextPressureConfig(): ContextPressureConfig {
+  const pctOverride = process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
+  const blockingOverride = process.env.CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE
+  return {
+    enabled: isAutoCompactEnabled(),
+    testPctOverride: pctOverride ? parseFloat(pctOverride) : undefined,
+    testBlockingOverride: blockingOverride
+      ? parseInt(blockingOverride, 10)
+      : undefined,
+  }
+}
+
+export function getAutoCompactThresholdForModel(
   model: string,
   autoCompactWindow?: number,
 ): number {
-  const effectiveContextWindow = getEffectiveContextWindowSize(
-    model,
-    autoCompactWindow,
+  return getAutoCompactThreshold(
+    getEffectiveContextWindowSize(model, autoCompactWindow),
+    getContextPressureConfig(),
   )
-
-  const autocompactThreshold =
-    effectiveContextWindow - AUTOCOMPACT_BUFFER_TOKENS
-
-  // Override for easier testing of autocompact
-  const envPercent = process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
-  if (envPercent) {
-    const parsed = parseFloat(envPercent)
-    if (!isNaN(parsed) && parsed > 0 && parsed <= 100) {
-      const percentageThreshold = Math.floor(
-        effectiveContextWindow * (parsed / 100),
-      )
-      return Math.min(percentageThreshold, autocompactThreshold)
-    }
-  }
-
-  return autocompactThreshold
 }
 
-export function calculateTokenWarningState(
+export function getContextPressureForModel(
   tokenUsage: number,
   model: string,
   autoCompactWindow?: number,
-): {
-  percentLeft: number
-  isAboveWarningThreshold: boolean
-  isAboveErrorThreshold: boolean
-  isAboveAutoCompactThreshold: boolean
-  isAtBlockingLimit: boolean
-} {
-  const autoCompactEnabled = isAutoCompactEnabled()
+): ContextPressure {
+  const config = getContextPressureConfig()
   // The configured window only applies while auto-compact is on
-  const configuredWindow = autoCompactEnabled ? autoCompactWindow : undefined
-  const autoCompactThreshold = getAutoCompactThreshold(model, configuredWindow)
-  const threshold = autoCompactEnabled
-    ? autoCompactThreshold
-    : getEffectiveContextWindowSize(model, configuredWindow)
-
-  const percentLeft = Math.max(
-    0,
-    Math.round(((threshold - tokenUsage) / threshold) * 100),
+  const configuredWindow = config.enabled ? autoCompactWindow : undefined
+  return getContextPressure(
+    tokenUsage,
+    getEffectiveContextWindowSize(model, configuredWindow),
+    config,
   )
-
-  const warningThreshold = threshold - WARNING_THRESHOLD_BUFFER_TOKENS
-  const errorThreshold = threshold - ERROR_THRESHOLD_BUFFER_TOKENS
-
-  const isAboveWarningThreshold = tokenUsage >= warningThreshold
-  const isAboveErrorThreshold = tokenUsage >= errorThreshold
-
-  const isAboveAutoCompactThreshold =
-    autoCompactEnabled && tokenUsage >= autoCompactThreshold
-
-  const actualContextWindow = getEffectiveContextWindowSize(
-    model,
-    configuredWindow,
-  )
-  const defaultBlockingLimit =
-    actualContextWindow - MANUAL_COMPACT_BUFFER_TOKENS
-
-  // Allow override for testing
-  const blockingLimitOverride = process.env.CLAUDE_CODE_BLOCKING_LIMIT_OVERRIDE
-  const parsedOverride = blockingLimitOverride
-    ? parseInt(blockingLimitOverride, 10)
-    : NaN
-  const blockingLimit =
-    !isNaN(parsedOverride) && parsedOverride > 0
-      ? parsedOverride
-      : defaultBlockingLimit
-
-  const isAtBlockingLimit = tokenUsage >= blockingLimit
-
-  return {
-    percentLeft,
-    isAboveWarningThreshold,
-    isAboveErrorThreshold,
-    isAboveAutoCompactThreshold,
-    isAtBlockingLimit,
-  }
 }
 
 export function isAutoCompactEnabled(): boolean {
@@ -399,23 +350,17 @@ export async function shouldAutoCompact(
   }
 
   const tokenCount = tokenCountWithEstimation(messages) - snipTokensFreed
-  const threshold = getAutoCompactThreshold(model, autoCompactWindow)
-  const effectiveWindow = getEffectiveContextWindowSize(
-    model,
-    autoCompactWindow,
-  )
-
-  logForDebugging(
-    `autocompact: tokens=${tokenCount} threshold=${threshold} effectiveWindow=${effectiveWindow}${feature('HISTORY_SNIP') && snipTokensFreed > 0 ? ` snipFreed=${snipTokensFreed}` : ''}`,
-  )
-
-  const { isAboveAutoCompactThreshold } = calculateTokenWarningState(
+  const pressure = getContextPressureForModel(
     tokenCount,
     model,
     autoCompactWindow,
   )
 
-  return isAboveAutoCompactThreshold
+  logForDebugging(
+    `autocompact: tokens=${tokenCount} level=${pressure.level} effectiveWindow=${getEffectiveContextWindowSize(model, autoCompactWindow)}${feature('HISTORY_SNIP') && snipTokensFreed > 0 ? ` snipFreed=${snipTokensFreed}` : ''}`,
+  )
+
+  return pressure.level === 'compact' || pressure.level === 'blocked'
 }
 
 export async function autoCompactIfNeeded(
@@ -475,7 +420,10 @@ export async function autoCompactIfNeeded(
     isRecompactionInChain: tracking?.compacted === true,
     turnsSincePreviousCompact: tracking?.turnCounter ?? -1,
     previousCompactTurnId: tracking?.turnId,
-    autoCompactThreshold: getAutoCompactThreshold(model, autoCompactWindow),
+    autoCompactThreshold: getAutoCompactThresholdForModel(
+      model,
+      autoCompactWindow,
+    ),
     querySource,
   }
 
@@ -534,6 +482,9 @@ export async function autoCompactIfNeeded(
         `autocompact: circuit breaker tripped after ${nextFailures} consecutive failures — skipping future attempts this session`,
         { level: 'warn' },
       )
+      logEvent('tengu_auto_compact_circuit_breaker', {
+        consecutiveFailures: nextFailures,
+      })
     }
     return { wasCompacted: false, consecutiveFailures: nextFailures }
   }

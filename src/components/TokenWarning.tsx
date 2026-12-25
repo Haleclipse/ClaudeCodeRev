@@ -3,7 +3,7 @@ import * as React from 'react'
 import { useSyncExternalStore } from 'react'
 import { Box, Text } from '../ink.js'
 import {
-  calculateTokenWarningState,
+  getContextPressureForModel,
   getEffectiveContextWindowSize,
   isAutoCompactEnabled,
   isAutoCompactWindowUserConfigured,
@@ -76,16 +76,20 @@ function CollapseLabel({
 
 export function TokenWarning({ tokenUsage, model }: Props): React.ReactNode {
   const autoCompactWindow = useAppState(s => s.autoCompactWindow)
-  const { percentLeft, isAboveWarningThreshold, isAboveErrorThreshold } =
-    calculateTokenWarningState(tokenUsage, model, autoCompactWindow)
+  const pressure = getContextPressureForModel(
+    tokenUsage,
+    model,
+    autoCompactWindow,
+  )
 
   // Use reactive hook to check if warning should be suppressed
   const suppressWarning = useCompactWarningSuppression()
 
-  if (!isAboveWarningThreshold || suppressWarning) {
+  if (pressure.level === 'ok' || suppressWarning) {
     return null
   }
 
+  const percentLeft = pressure.pctLeft
   const showAutoCompactWarning = isAutoCompactEnabled()
   const upgradeMessage = getUpgradeMessage('warning')
 
@@ -145,10 +149,7 @@ export function TokenWarning({ tokenUsage, model }: Props): React.ReactNode {
             : autocompactLabel}
         </Text>
       ) : (
-        <Text
-          color={isAboveErrorThreshold ? 'error' : 'warning'}
-          wrap="truncate"
-        >
+        <Text color="error" wrap="truncate">
           {upgradeMessage
             ? `Context low (${percentLeft}% remaining) \u00b7 ${upgradeMessage}`
             : isEnvTruthy(process.env.DISABLE_COMPACT)
