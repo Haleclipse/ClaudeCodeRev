@@ -30,7 +30,10 @@ export async function call(
   return null
 }
 
-/** Set or reset the session color and return the message to show. */
+/**
+ * Set or reset the session color and return the message to show. Without an
+ * argument a random color is picked.
+ */
 export async function performSetColor(
   args: string,
   context: ToolUseContext & LocalJSXCommandContext,
@@ -40,12 +43,11 @@ export async function performSetColor(
     return 'Cannot set color: This session is a swarm teammate. Teammate colors are assigned by the team leader.'
   }
 
-  if (!args || args.trim() === '') {
-    const colorList = AGENT_COLORS.join(', ')
-    return `Please provide a color. Available colors: ${colorList}, default`
-  }
-
-  const colorArg = args.trim().toLowerCase()
+  const arg = args?.trim() ?? ''
+  const colorArg =
+    arg === ''
+      ? AGENT_COLORS[Math.floor(Math.random() * AGENT_COLORS.length)]!
+      : arg.toLowerCase()
 
   // Handle reset to default (gray)
   const isReset = RESET_ALIASES.includes(
