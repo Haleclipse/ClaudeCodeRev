@@ -144,6 +144,13 @@ export function useDiffInIDE({
         },
       )
     } catch (error) {
+      // An abandoned diff is not a failure
+      if (
+        isUnmounted.current ||
+        toolUseContext.abortController.signal.aborted
+      ) {
+        return
+      }
       logError(error as Error)
       setHasError(true)
     }
