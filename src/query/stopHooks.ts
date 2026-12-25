@@ -334,10 +334,7 @@ export async function* handleStopHooks(
         )
       if (!calledBrief && !alreadyReminded) {
         briefReminder = createUserMessage({
-          content: getStopHookMessage({
-            blockingError: `You ended the turn without calling ${briefPromptModule.BRIEF_TOOL_NAME}. ${briefPromptModule.BRIEF_ENFORCE_SENTINEL}`,
-            command: 'brief-mode-enforce',
-          }),
+          content: `${briefPromptModule.BRIEF_ENFORCE_SENTINEL} ${briefGateModule.getBriefEnforceText()}`,
           isMeta: true,
         })
         yield briefReminder
@@ -349,9 +346,13 @@ export async function* handleStopHooks(
     }
   }
 
+  // A second injected message, carried along with briefReminder
+  let followUpReminder: Message | null = null
+
   try {
     const blockingErrors: Message[] = []
     if (briefReminder) blockingErrors.push(briefReminder)
+    if (followUpReminder) blockingErrors.push(followUpReminder)
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
 
@@ -660,8 +661,11 @@ export async function* handleStopHooks(
       `Stop hook failed: ${errorMessage(error)}`,
       'warning',
     )
+    const injected: Message[] = []
+    if (briefReminder) injected.push(briefReminder)
+    if (followUpReminder) injected.push(followUpReminder)
     return {
-      blockingErrors: briefReminder ? [briefReminder] : [],
+      blockingErrors: injected,
       preventContinuation: false,
     }
   }

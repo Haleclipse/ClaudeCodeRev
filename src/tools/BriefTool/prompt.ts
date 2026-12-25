@@ -1,10 +1,9 @@
-// Appended to the blocking message when a brief-mode turn ends without a
-// SendUserMessage call; stopHooks also looks for it to inject only once per turn.
-export const BRIEF_ENFORCE_SENTINEL =
-  'In brief mode you must call SendUserMessage to communicate with the user — text outside it is hidden from their view.'
-
 export const BRIEF_TOOL_NAME = 'SendUserMessage'
 export const LEGACY_BRIEF_TOOL_NAME = 'Brief'
+// Starts the message injected when a brief-mode turn ends without a
+// SendUserMessage call; stopHooks also looks for it to inject only once per turn.
+export const BRIEF_ENFORCE_SENTINEL =
+  'You ended the turn without calling SendUserMessage.'
 
 export const DESCRIPTION = 'Send a message to the user'
 

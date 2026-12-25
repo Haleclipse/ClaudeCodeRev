@@ -136,10 +136,10 @@ const isBriefEnabled =
 import { VirtualMessageList } from './VirtualMessageList.js'
 
 /**
- * In brief-only mode, filter messages to show ONLY Brief tool_use blocks,
- * their tool_results, and real user input. All assistant text is dropped —
- * if the model forgets to call Brief, the user sees nothing for that turn.
- * That's on the model to get right; the filter does not second-guess it.
+ * In brief-only mode, filter messages to show Brief tool_use blocks, their
+ * tool_results, and real user input. Assistant text is dropped in turns that
+ * called one of dropTextToolNames; in a turn that never did, it stays so the
+ * user still sees the reply.
  */
 export function filterForBriefTool<
   T extends {
@@ -162,12 +162,50 @@ export function filterForBriefTool<
       commandMode?: string
     }
   },
->(messages: T[], briefToolNames: string[]): T[] {
+>(
+  messages: T[],
+  briefToolNames: string[],
+  dropTextToolNames: string[],
+): T[] {
   const nameSet = new Set(briefToolNames)
+  const dropTextNameSet = new Set(dropTextToolNames)
+  // A turn starts at each user input; record which turns called a
+  // dropTextToolNames tool
+  const turnsWithReply = new Set<number>()
+  const turnByIndex: number[] = []
+  let turn = 0
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i]!
+    const block = msg.message?.content[0]
+    if (
+      msg.type === 'user' &&
+      block?.type !== 'tool_result' &&
+      (!msg.isMeta || isChannelOrigin(msg.origin))
+    ) {
+      turn++
+    } else if (
+      msg.type === 'attachment' &&
+      msg.attachment?.type === 'queued_command' &&
+      msg.attachment.commandMode === 'prompt' &&
+      (isChannelOrigin(msg.attachment.origin) ||
+        (!msg.attachment.isMeta && msg.attachment.origin === undefined))
+    ) {
+      turn++
+    } else if (
+      msg.type === 'assistant' &&
+      block?.type === 'tool_use' &&
+      block.name &&
+      dropTextNameSet.has(block.name)
+    ) {
+      turnsWithReply.add(turn)
+    }
+    turnByIndex[i] = turn
+  }
+
   // tool_use always precedes its tool_result in the array, so we can collect
   // IDs and match against them in a single pass.
   const briefToolUseIDs = new Set<string>()
-  return messages.filter(msg => {
+  return messages.filter((msg, index) => {
     // System messages (attach confirmation, remote errors, compact boundaries)
     // must stay visible — dropping them leaves the viewer with no feedback.
     // Exception: api_metrics is per-turn debug noise (TTFT, config writes,
@@ -184,6 +222,10 @@ export function filterForBriefTool<
         if ('id' in block) {
           briefToolUseIDs.add((block as { id: string }).id)
         }
+        return true
+      }
+      // Text of a turn that never replied through the tool stays visible
+      if (block?.type === 'text' && !turnsWithReply.has(turnByIndex[index]!)) {
         return true
       }
       return false
@@ -700,7 +742,11 @@ const MessagesImpl = ({
       const briefFiltered =
         briefToolNames.length > 0 && !isTranscriptMode
           ? isBriefOnly
-            ? filterForBriefTool(messagesToShowNotTruncated, briefToolNames)
+            ? filterForBriefTool(
+                messagesToShowNotTruncated,
+                briefToolNames,
+                dropTextToolNames,
+              )
             : dropTextToolNames.length > 0
               ? dropTextInBriefTurns(
                   messagesToShowNotTruncated,

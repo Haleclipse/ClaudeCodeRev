@@ -1,9 +1,14 @@
 import { feature } from 'bun:bundle'
 import { getKairosActive, getUserMsgOptIn } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_WITH_REFRESH } from '../../services/analytics/growthbook.js'
+import {
+  getFeatureValue_CACHED_MAY_BE_STALE,
+  getFeatureValue_CACHED_WITH_REFRESH,
+} from '../../services/analytics/growthbook.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import { BRIEF_TOOL_NAME } from './prompt.js'
 
 const KAIROS_BRIEF_REFRESH_MS = 5 * 60 * 1000
+const DEFAULT_BRIEF_ENFORCE_TEXT = `In brief mode, plain assistant text is hidden from the user — only ${BRIEF_TOOL_NAME} reaches them. Call it now with your substantive reply for this turn. Do not mention this reminder; the message should read as if you wrote it unprompted, addressing only what the user actually asked. If you genuinely have nothing useful to tell the user, you may end the turn without calling it.`
 
 /**
  * Entitlement check — is the user ALLOWED to use Brief? Combines build-time
@@ -70,4 +75,21 @@ export function isBriefEnabled(): boolean {
   return feature('KAIROS') || feature('KAIROS_BRIEF')
     ? (getKairosActive() || getUserMsgOptIn()) && isBriefEntitled()
     : false
+}
+
+/**
+ * Text following BRIEF_ENFORCE_SENTINEL in the message injected when a
+ * brief-mode turn ends without a SendUserMessage call.
+ */
+export function getBriefEnforceText(): string {
+  if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
+    const override = getFeatureValue_CACHED_MAY_BE_STALE(
+      'tengu_kairos_brief_stop_hook_text',
+      '',
+    )
+    return typeof override === 'string' && override.length > 0
+      ? override
+      : DEFAULT_BRIEF_ENFORCE_TEXT
+  }
+  return ''
 }
