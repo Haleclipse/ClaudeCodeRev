@@ -10,6 +10,7 @@ import { CacheMissWarningDialog } from '../../components/CacheMissWarningDialog.
 import { ModelPicker } from '../../components/ModelPicker.js'
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js'
 import { useNotifications } from '../../context/notifications.js'
+import '../../ink.js'
 import {
   getRemoteSessionHandle,
   isWritableRemoteSession,

@@ -8,11 +8,6 @@ import type { EffortValue } from '../utils/effort.js'
 import { ConfirmSelect } from './design-system/ConfirmSelect.js'
 import { Dialog } from './design-system/Dialog.js'
 
-/** Record that the user accepted losing the prompt cache at this point. */
-export function recordCacheMissAck(prev: AppState): AppState {
-  return { ...prev, cacheMissAckedAtOutputTokens: getTotalOutputTokens() }
-}
-
 /**
  * Ask before a model or effort level change that makes the next request re-read
  * the cached conversation.
@@ -66,4 +61,9 @@ export function CacheMissWarningDialog({
       </Box>
     </Dialog>
   )
+}
+
+/** Record that the user accepted losing the prompt cache at this point. */
+export function recordCacheMissAck(prev: AppState): AppState {
+  return { ...prev, cacheMissAckedAtOutputTokens: getTotalOutputTokens() }
 }
