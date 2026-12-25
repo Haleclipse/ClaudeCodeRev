@@ -100,6 +100,7 @@ import {
   markSpareSessionReady,
   prewarmSpareSession,
   respawnJob,
+  type RespawnResult,
 } from '../jobs/fleetViewDefaultAgent.js'
 import {
   deleteDraft,
@@ -796,9 +797,11 @@ function rowActions(
 }
 
 /** `respawnJob`, with a thrown error turned into a failed result. */
-function respawnOrError(...args: Parameters<typeof respawnJob>) {
+function respawnOrError(
+  ...args: Parameters<typeof respawnJob>
+): Promise<RespawnResult> {
   return respawnJob(...args).catch((err: unknown) => ({
-    ok: false as const,
+    ok: false,
     error: `Couldn't respawn — ${errorMessage(err)}`,
     alive: false,
   }))
