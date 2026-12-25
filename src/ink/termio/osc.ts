@@ -149,7 +149,7 @@ export async function setClipboard(text: string): Promise<string> {
   // Gated on SSH_CONNECTION (not SSH_TTY) since tmux panes inherit SSH_TTY
   // forever but SSH_CONNECTION is in tmux's default update-environment and
   // clears on local attach. Fire-and-forget.
-  if (!process.env['SSH_CONNECTION']) copyNative(text, b64)
+  if (!process.env['SSH_CONNECTION']) copyNative(text)
 
   const tmuxBufferLoaded = await tmuxLoadBuffer(text)
 
@@ -163,7 +163,9 @@ export async function setClipboard(text: string): Promise<string> {
 // Probe order: wl-copy (Wayland) → xclip (X11) → xsel (X11 fallback).
 // Cached after first attempt so repeated mouse-ups skip the probe chain.
 let linuxCopy: 'wl-copy' | 'xclip' | 'xsel' | null | undefined
-const WINDOWS_CLIPBOARD_MAX_BASE64 = 30_000
+// PowerShell script for the Windows copy: reads the text from stdin as UTF-8
+const WINDOWS_CLIPBOARD_SCRIPT =
+  '[Console]::InputEncoding = [Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())'
 
 /**
  * Shell out to a native clipboard utility as a safety net for OSC 52.
@@ -171,7 +173,7 @@ const WINDOWS_CLIPBOARD_MAX_BASE64 = 30_000
  * the remote machine's clipboard — OSC 52 is the right path there).
  * Fire-and-forget: failures are silent since OSC 52 may have succeeded.
  */
-function copyNative(text: string, b64: string): void {
+function copyNative(text: string): void {
   const opts = { input: text, useCwd: false, timeout: 2000 }
   switch (process.platform) {
     case 'darwin':
@@ -214,17 +216,16 @@ function copyNative(text: string, b64: string): void {
       return
     }
     case 'win32': {
-      // PowerShell Set-Clipboard with the text passed as UTF-8 base64.
-      // Payloads over WINDOWS_CLIPBOARD_MAX_BASE64 skip the native copy.
-      if (b64.length > WINDOWS_CLIPBOARD_MAX_BASE64) return
+      // PowerShell Set-Clipboard with the text on stdin
       void execFileNoThrow(
         'powershell',
         [
           '-NoProfile',
+          '-NonInteractive',
           '-Command',
-          `Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}')))`,
+          WINDOWS_CLIPBOARD_SCRIPT,
         ],
-        { useCwd: false, timeout: 2000 },
+        opts,
       )
       return
     }
