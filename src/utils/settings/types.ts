@@ -1012,6 +1012,12 @@ export function createSettingsSchema(features: readonly SettingsFeature[]) {
         .describe(
           'Reduce or disable animations for accessibility (spinner shimmer, flash effects, etc.)',
         ),
+      doneMeansMerged: z
+        .boolean()
+        .optional()
+        .describe(
+          '@internal When true, Claude keeps working until the PR is ready for you to merge, a cron/Monitor is armed to resume later, or it hands you a self-contained next step.',
+        ),
       autoMemoryEnabled: z
         .boolean()
         .optional()
