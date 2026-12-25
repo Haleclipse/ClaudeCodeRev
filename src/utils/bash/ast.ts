@@ -91,7 +91,7 @@ const VAR_PLACEHOLDER = '__TRACKED_VAR__'
  * Also catches user-typed literals that collide with placeholder strings:
  * `VAR=__TRACKED_VAR__ && rm $VAR` — treated as non-literal (conservative).
  */
-function containsAnyPlaceholder(value: string): boolean {
+export function containsAnyPlaceholder(value: string): boolean {
   return value.includes(CMDSUB_PLACEHOLDER) || value.includes(VAR_PLACEHOLDER)
 }
 
@@ -2317,7 +2317,7 @@ const FIND_ACTION_FLAGS = new Set([
  * find options whose next argument is an operand. The operand is skipped so
  * that its value is not read as an action.
  */
-const FIND_OPERAND_FLAGS = new Set([
+export const FIND_OPERAND_FLAGS = new Set([
   '-name',
   '-iname',
   '-path',
@@ -2355,10 +2355,18 @@ const FIND_OPERAND_FLAGS = new Set([
   '-maxdepth',
   '-printf',
   '-regextype',
+  '-D',
+  '-f',
+  '-flags',
+  '-Bnewer',
+  '-Btime',
+  '-Bmin',
+  '-files0-from',
+  '-xattrname',
 ])
 
 // -newerXY forms take an operand as well
-const FIND_NEWER_XY_RE = /^-newer[aBcm][aBcmt]$/
+export const FIND_NEWER_XY_RE = /^-newer[aBcm][aBcmt]$/
 
 /**
  * Shell builtins that evaluate their arguments as code or otherwise escape
@@ -2442,9 +2450,9 @@ const EXEC_WRAPPER_COMMANDS = new Set([
  * Maps: builtin name → set of flags whose next argument is a NAME.
  */
 const SUBSCRIPT_EVAL_FLAGS: Record<string, Set<string>> = {
-  test: new Set(['-v', '-R']),
-  '[': new Set(['-v', '-R']),
-  '[[': new Set(['-v', '-R']),
+  test: new Set(['-v', '-R', '-t']),
+  '[': new Set(['-v', '-R', '-t']),
+  '[[': new Set(['-v', '-R', '-t']),
   printf: new Set(['-v']),
   read: new Set(['-a']),
   unset: new Set(['-v']),
@@ -2463,9 +2471,7 @@ const SUBSCRIPT_EVAL_FLAGS: Record<string, Set<string>> = {
  * the operand as an opaque raw_string leaf. Unlike -v/-R (unary, NAME after
  * flag), these are binary — the subscript can appear on EITHER side, so
  * SUBSCRIPT_EVAL_FLAGS's "next arg" logic is insufficient.
- * `[` / `test` are not vulnerable (bash errors with "integer expression
- * expected"), but the test_command handler normalizes argv[0]='[[' for
- * both forms, so they get this check too — mild over-blocking, safe side.
+ * `test` and `[` get the same check: both operands must be integer literals.
  */
 export const TEST_ARITH_CMP_OPS = new Set([
   '-eq',
@@ -2475,6 +2481,10 @@ export const TEST_ARITH_CMP_OPS = new Set([
   '-gt',
   '-ge',
 ])
+
+/** Decimal, hex (`0x…`) or `base#digits` integer, optionally negative. */
+export const INTEGER_LITERAL_RE =
+  /^-?(0[xX][0-9a-fA-F]+|[0-9]+#[0-9a-zA-Z]+|[0-9]+)$/
 
 /**
  * Builtins where EVERY non-flag positional argument is a NAME that bash
@@ -2737,16 +2747,38 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
     // single-quoted raw_string (opaque leaf to tree-sitter). Two forms:
     // separate (`printf -v NAME`) and fused (`printf -vNAME`, getopt-style).
     // `printf '[%s]' x` stays safe — `[` in format string, not after `-v`.
+    // In the separate form the operand must also not be runtime-determined.
+    // For test / [ / [[ only the separate form is checked, and the operand
+    // of -t must be an integer literal.
     const dangerFlags = SUBSCRIPT_EVAL_FLAGS[name]
+    const isTest = name === 'test' || name === '[' || name === '[['
     if (dangerFlags !== undefined) {
       for (let i = 1; i < a.length; i++) {
         const arg = a[i]!
+        const next = a[i + 1]
         // Separate form: `-v` then NAME in next arg.
-        if (dangerFlags.has(arg) && a[i + 1]?.includes('[')) {
+        if (
+          dangerFlags.has(arg) &&
+          next !== undefined &&
+          (next.includes('[') || containsAnyPlaceholder(next))
+        ) {
           return {
             ok: false,
-            reason: `'${name} ${arg}' operand contains array subscript — bash evaluates $(cmd) in subscripts`,
+            reason: `'${name} ${arg}' operand contains array subscript or runtime-determined value — bash evaluates $(cmd) in subscripts`,
           }
+        }
+        if (isTest) {
+          if (
+            arg === '-t' &&
+            next !== undefined &&
+            !INTEGER_LITERAL_RE.test(next)
+          ) {
+            return {
+              ok: false,
+              reason: `'${name} -t' operand is non-numeric — zsh arith-evals identifiers (may run $(cmd))`,
+            }
+          }
+          continue
         }
         // Combined short flags: `-ra` is bash shorthand for `-r -a`.
         // Check if any danger flag character appears in a combined flag
@@ -2793,15 +2825,18 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
     // SUBSCRIPT_EVAL_FLAGS's "flag then next-arg" pattern can't express
     // "either side of a binary op". String comparisons (==/!=/=~) do NOT
     // trigger arithmetic eval — `[[ 'a[x]' == y ]]` is a literal string cmp.
-    if (name === '[[') {
-      // i starts at 2: a[0]='[[' (contains '['), a[1] is the first real
+    if (isTest) {
+      // i starts at 2: a[0] is the command name, a[1] is the first real
       // operand. A binary op can't appear before index 2.
       for (let i = 2; i < a.length; i++) {
         if (!TEST_ARITH_CMP_OPS.has(a[i]!)) continue
-        if (a[i - 1]?.includes('[') || a[i + 1]?.includes('[')) {
-          return {
-            ok: false,
-            reason: `'[[ ... ${a[i]} ... ]]' operand contains array subscript — bash arithmetically evaluates $(cmd) in subscripts`,
+        for (const operand of [a[i - 1], a[i + 1]]) {
+          if (operand === undefined) continue
+          if (operand.includes('[') || !INTEGER_LITERAL_RE.test(operand)) {
+            return {
+              ok: false,
+              reason: `'${name} ... ${a[i]} ...' operand is non-numeric — bash arithmetically evaluates identifiers/subscripts (may run $(cmd))`,
+            }
           }
         }
       }
@@ -2900,6 +2935,13 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
         if (FIND_OPERAND_FLAGS.has(arg) || FIND_NEWER_XY_RE.test(arg)) {
           i++
           continue
+        }
+        if (containsAnyPlaceholder(arg)) {
+          return {
+            ok: false,
+            reason:
+              'find argument is runtime-determined — could resolve to a dangerous action',
+          }
         }
         if (FIND_ACTION_FLAGS.has(arg)) {
           return {

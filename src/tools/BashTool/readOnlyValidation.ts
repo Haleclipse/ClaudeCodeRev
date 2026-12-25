@@ -1,6 +1,10 @@
 import type { z } from 'zod/v4'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import {
+  containsAnyPlaceholder,
+  FIND_NEWER_XY_RE,
+  FIND_OPERAND_FLAGS,
+  INTEGER_LITERAL_RE,
   parseForSecurityFromAst,
   TEST_ARITH_CMP_OPS,
 } from '../../utils/bash/ast.js'
@@ -22,6 +26,7 @@ import {
   type FlagArgType,
   GH_READ_ONLY_COMMANDS,
   GIT_READ_ONLY_COMMANDS,
+  hasDockerDaemonFlag,
   PYRIGHT_READ_ONLY_COMMANDS,
   RIPGREP_READ_ONLY_COMMANDS,
   validateFlags,
@@ -1209,10 +1214,31 @@ const COMMAND_ALLOWLIST: Record<string, CommandConfig> = {
       _rawCommand: string,
       args: string[],
     ) => {
-      return args.some(
-        a =>
-          a === '-v' || a === '-R' || a === '-a' || a === '-o' || /\[/.test(a),
-      )
+      if (
+        args.some(
+          a =>
+            a === '-v' || a === '-R' || a === '-a' || a === '-o' || /\[/.test(a),
+        )
+      ) {
+        return true
+      }
+      // Operands of -t and of arithmetic comparisons must be integer literals
+      for (let i = 0; i < args.length; i++) {
+        if (TEST_ARITH_CMP_OPS.has(args[i]!)) {
+          for (const operand of [args[i - 1], args[i + 1]]) {
+            if (operand !== undefined && !INTEGER_LITERAL_RE.test(operand)) {
+              return true
+            }
+          }
+        }
+        if (args[i] === '-t') {
+          const operand = args[i + 1]
+          if (operand !== undefined && !INTEGER_LITERAL_RE.test(operand)) {
+            return true
+          }
+        }
+      }
+      return false
     },
   },
 }
@@ -1596,51 +1622,7 @@ const FIND_UNSAFE_FLAGS = new Set([
 ])
 // find predicates that take a value; isArgvReadOnly skips the value when
 // scanning for FIND_UNSAFE_FLAGS
-const FIND_PREDICATES_WITH_VALUE = new Set([
-  '-name',
-  '-iname',
-  '-path',
-  '-ipath',
-  '-wholename',
-  '-iwholename',
-  '-lname',
-  '-ilname',
-  '-regex',
-  '-iregex',
-  '-newer',
-  '-anewer',
-  '-cnewer',
-  '-Bnewer',
-  '-samefile',
-  '-user',
-  '-group',
-  '-uid',
-  '-gid',
-  '-perm',
-  '-type',
-  '-xtype',
-  '-size',
-  '-inum',
-  '-links',
-  '-used',
-  '-fstype',
-  '-context',
-  '-mtime',
-  '-atime',
-  '-ctime',
-  '-Btime',
-  '-mmin',
-  '-amin',
-  '-cmin',
-  '-Bmin',
-  '-flags',
-  '-f',
-  '-maxdepth',
-  '-mindepth',
-  '-regextype',
-  '-printf',
-  '-D',
-])
+const FIND_PREDICATES_WITH_VALUE = FIND_OPERAND_FLAGS
 // Read-only only when run without arguments
 const NO_ARG_READONLY_COMMANDS = new Set(['pwd', 'whoami', 'alias'])
 // Read-only only as these exact argv (e.g. `node -v --run x` runs a script)
@@ -1672,22 +1654,48 @@ function isArgvReadOnly(argv: string[]): boolean | null {
   for (const multi of MULTI_WORD_READONLY_COMMANDS) {
     const words = multi.split(' ')
     if (argv.length >= words.length && words.every((w, i) => argv[i] === w)) {
+      // docker pointed at another daemon, or runtime-determined arguments
+      if (
+        words[0] === 'docker' &&
+        (hasDockerDaemonFlag(argv) ||
+          argv.slice(words.length).some(containsAnyPlaceholder))
+      ) {
+        return false
+      }
       return true
     }
   }
   if (name === 'echo') return true
   if (name === 'printf') return !argv[1]?.startsWith('-v')
   if (name === '[[') {
-    // Not read-only when the operand of -v / -R, or either operand of an
-    // arithmetic comparison (TEST_ARITH_CMP_OPS), contains `[`
+    // Not read-only when the operand of -v / -R / -t contains `[` or is
+    // runtime-determined, or when the operand of -t or either operand of an
+    // arithmetic comparison (TEST_ARITH_CMP_OPS) is not an integer literal
     for (let i = 1; i < argv.length; i++) {
       const arg = argv[i]!
-      if ((arg === '-v' || arg === '-R') && argv[i + 1]?.includes('[')) {
+      const next = argv[i + 1]
+      if (
+        (arg === '-v' || arg === '-R' || arg === '-t') &&
+        next !== undefined &&
+        (next.includes('[') || containsAnyPlaceholder(next))
+      ) {
+        return false
+      }
+      if (
+        arg === '-t' &&
+        next !== undefined &&
+        !INTEGER_LITERAL_RE.test(next)
+      ) {
         return false
       }
       if (TEST_ARITH_CMP_OPS.has(arg)) {
-        if (argv[i - 1]?.includes('[') || argv[i + 1]?.includes('[')) {
-          return false
+        for (const operand of [argv[i - 1], argv[i + 1]]) {
+          if (
+            operand !== undefined &&
+            (operand.includes('[') || !INTEGER_LITERAL_RE.test(operand))
+          ) {
+            return false
+          }
         }
       }
     }
@@ -1698,11 +1706,12 @@ function isArgvReadOnly(argv: string[]): boolean | null {
   if (name === 'find') {
     for (let i = 1; i < argv.length; i++) {
       const arg = argv[i]!
-      if (FIND_PREDICATES_WITH_VALUE.has(arg) || /^-newer[aBcmt]{2}$/.test(arg)) {
+      if (FIND_PREDICATES_WITH_VALUE.has(arg) || FIND_NEWER_XY_RE.test(arg)) {
         i++
         continue
       }
       if (FIND_UNSAFE_FLAGS.has(arg)) return false
+      if (containsAnyPlaceholder(arg)) return false
     }
     return true
   }

@@ -1425,6 +1425,48 @@ export const GH_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> = {
 // DOCKER_READ_ONLY_COMMANDS — docker inspect/logs read-only commands
 // ---------------------------------------------------------------------------
 
+// Global flags that point docker at another daemon, context, config directory
+// or TLS material
+const DOCKER_DAEMON_FLAGS = [
+  '-H',
+  '-c',
+  '--host',
+  '--context',
+  '--config',
+  '--tlscacert',
+  '--tlscert',
+  '--tlskey',
+]
+const DOCKER_DAEMON_SHORT_FLAG_CHARS = new Set(
+  DOCKER_DAEMON_FLAGS.filter(flag => flag.length === 2).map(flag => flag[1]!),
+)
+
+/**
+ * Whether any argument is one of DOCKER_DAEMON_FLAGS, including `--x=value`,
+ * a fused `-Hvalue`, or a short-flag cluster containing H or c.
+ */
+export function hasDockerDaemonFlag(args: string[]): boolean {
+  return args.some(arg => {
+    if (
+      DOCKER_DAEMON_FLAGS.some(
+        flag =>
+          arg === flag ||
+          arg.startsWith(`${flag}=`) ||
+          (flag.length === 2 && arg.length > 2 && arg.startsWith(flag)),
+      )
+    ) {
+      return true
+    }
+    const cluster = arg.match(/^-([A-Za-z]+)/)?.[1]
+    if (cluster !== undefined && cluster.length >= 2) {
+      for (const char of cluster) {
+        if (DOCKER_DAEMON_SHORT_FLAG_CHARS.has(char)) return true
+      }
+    }
+    return false
+  })
+}
+
 export const DOCKER_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> =
   {
     'docker logs': {
@@ -1439,6 +1481,8 @@ export const DOCKER_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> =
         '--until': 'string',
         '--details': 'none',
       },
+      additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+        hasDockerDaemonFlag(args),
     },
     'docker inspect': {
       safeFlags: {
@@ -1448,6 +1492,8 @@ export const DOCKER_READ_ONLY_COMMANDS: Record<string, ExternalCommandConfig> =
         '--size': 'none',
         '-s': 'none',
       },
+      additionalCommandIsDangerousCallback: (_rawCommand, args) =>
+        hasDockerDaemonFlag(args),
     },
   }
 
