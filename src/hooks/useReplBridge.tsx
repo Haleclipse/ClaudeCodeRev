@@ -834,18 +834,22 @@ export function useReplBridge(
           )
           if (cancelled) return
           setMessages(prev => {
-            // One status message per session URL
-            const alreadyShown = prev.some(
-              m =>
-                m.type === 'system' &&
-                m.subtype === 'bridge_status' &&
-                m.url === url,
-            )
-            if (alreadyShown) {
+            // Only the status of this connection stays: earlier ones, such as
+            // those in a resumed transcript, are dropped
+            let droppedUrl: string | undefined
+            const others = prev.filter(m => {
+              if (m.type === 'system' && m.subtype === 'bridge_status') {
+                droppedUrl = m.url
+                return false
+              }
+              return true
+            })
+            // The only one there already shows this session URL
+            if (others.length === prev.length - 1 && droppedUrl === url) {
               return prev
             }
             return [
-              ...prev,
+              ...others,
               createBridgeStatusMessage(
                 url,
                 upgradeNudge
