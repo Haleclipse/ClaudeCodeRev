@@ -472,6 +472,9 @@ export type AppState = DeepImmutable<{
   advisorModel?: string
   // Effort value
   effortValue?: EffortValue
+  // Total output tokens when a model or effort switch that loses the prompt
+  // cache was last confirmed; -1 before the first one
+  cacheMissAckedAtOutputTokens: number
   // Auto-compact window (tokens) from settings / /autocompact. Undefined =
   // model context window. CLAUDE_CODE_AUTO_COMPACT_WINDOW still wins.
   autoCompactWindow?: number
@@ -629,6 +632,7 @@ export function getDefaultAppState(): AppState {
     authVersion: 0,
     initialMessage: null,
     effortValue: undefined,
+    cacheMissAckedAtOutputTokens: -1,
     activeOverlays: new Set<string>(),
     fastMode: false,
     storedImagePaths: new Map(),

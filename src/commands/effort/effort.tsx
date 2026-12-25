@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
+import { CacheMissWarningDialog } from '../../components/CacheMissWarningDialog.js'
 import { COMMON_HELP_ARGS } from '../../constants/xml.js'
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js'
 import type { KeyboardEvent } from '../../ink/events/keyboard-event.js'
@@ -14,7 +15,6 @@ import {
 } from '../../services/analytics/index.js'
 import { useAppState, useSetAppState } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
-import { saveGlobalConfig } from '../../utils/config.js'
 import {
   type EffortLevel,
   type EffortValue,
@@ -22,10 +22,11 @@ import {
   getEffortEnvOverride,
   getEffortValueDescription,
   isEffortLevel,
+  persistEffortLevel,
+  shouldConfirmEffortChange,
   toPersistableEffort,
 } from '../../utils/effort.js'
 import { logError } from '../../utils/log.js'
-import { updateSettingsForSource } from '../../utils/settings/settings.js'
 import type { Theme } from '../../utils/theme.js'
 import { getRainbowColor } from '../../utils/thinking.js'
 
@@ -35,6 +36,18 @@ export const EFFORT_HELP_TEXT =
 type EffortCommandResult = {
   message: string
   effortUpdate?: { value: EffortValue | undefined }
+}
+
+// What a /effort argument asks for (auto is `value: undefined`), or null when it
+// names no level
+function parseEffortArg(
+  args: string,
+): { value: EffortValue | undefined } | null {
+  const normalized = args.toLowerCase()
+  if (normalized === 'auto' || normalized === 'unset') {
+    return { value: undefined }
+  }
+  return isEffortLevel(normalized) ? { value: normalized } : null
 }
 
 // Sends the level to the attached cloud session. Returns a note to append to
@@ -63,25 +76,14 @@ function setEffortValue(effortValue: EffortValue): EffortCommandResult {
     }
   }
   const remoteNote = sendEffortToRemote(persistable)
-  if (persistable !== undefined) {
-    const result = updateSettingsForSource('userSettings', {
-      effortLevel: persistable,
-    })
-    if (result.error) {
-      return {
-        message: `Failed to set effort level: ${result.error.message}`,
-      }
-    }
+  const error = persistEffortLevel(effortValue)
+  if (error) {
+    return { message: `Failed to set effort level: ${error.message}` }
   }
   logEvent('tengu_effort_command', {
     effort:
       effortValue as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  saveGlobalConfig(current =>
-    current.unpinOpus47LaunchEffort
-      ? current
-      : { ...current, unpinOpus47LaunchEffort: true },
-  )
 
   // Env var wins at resolveAppliedEffort time. Only flag it when it actually
   // conflicts — if env matches what the user just asked for, the outcome is
@@ -133,23 +135,14 @@ export function showCurrentEffort(
 
 function unsetEffortLevel(): EffortCommandResult {
   const remoteNote = sendEffortToRemote(undefined)
-  const result = updateSettingsForSource('userSettings', {
-    effortLevel: undefined,
-  })
-  if (result.error) {
-    return {
-      message: `Failed to set effort level: ${result.error.message}`,
-    }
+  const error = persistEffortLevel(undefined)
+  if (error) {
+    return { message: `Failed to set effort level: ${error.message}` }
   }
   logEvent('tengu_effort_command', {
     effort:
       'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   })
-  saveGlobalConfig(current =>
-    current.unpinOpus47LaunchEffort
-      ? current
-      : { ...current, unpinOpus47LaunchEffort: true },
-  )
   // env=auto/unset (null) matches what /effort auto asks for, so only warn
   // when env is pinning a specific level that will keep overriding.
   const envOverride = getRemoteSessionHandle()
@@ -163,7 +156,7 @@ function unsetEffortLevel(): EffortCommandResult {
     }
   }
   return {
-    message: `Effort level set to max${remoteNote ?? ''}`,
+    message: `Effort level set to auto${remoteNote ?? ''}`,
     effortUpdate: { value: undefined },
   }
 }
@@ -195,24 +188,62 @@ function ShowCurrentEffort({
   return null
 }
 
-function ApplyEffortAndClose({
-  result,
+// Runs /effort <args>, keeping AppState in step, and replies with the message
+function applyEffort(
+  args: string,
+  setAppState: ReturnType<typeof useSetAppState>,
+  onDone: (result: string) => void,
+): void {
+  const result = executeEffort(args)
+  if (result.effortUpdate) {
+    const { value } = result.effortUpdate
+    setAppState(prev => {
+      if (prev.effortValue === value) return prev
+      return { ...prev, effortValue: value }
+    })
+  }
+  onDone(result.message)
+}
+
+function SetEffortAndClose({
+  args,
   onDone,
 }: {
-  result: EffortCommandResult
+  args: string
   onDone: (result: string) => void
 }): React.ReactNode {
+  const effortValue = useAppState(s => s.effortValue)
+  const ackedOutputTokens = useAppState(s => s.cacheMissAckedAtOutputTokens)
+  const model = useMainLoopModel()
   const setAppState = useSetAppState()
-  const { effortUpdate, message } = result
+  const target = parseEffortArg(args)
+  // Decided once, on mount: whether to ask before applying
+  const [pending, setPending] = useState(
+    () =>
+      target !== null &&
+      shouldConfirmEffortChange(
+        target.value,
+        effortValue,
+        model,
+        ackedOutputTokens,
+      ),
+  )
   useEffect(() => {
-    if (effortUpdate) {
-      setAppState(prev => ({
-        ...prev,
-        effortValue: effortUpdate.value,
-      }))
-    }
-    onDone(message)
-  }, [setAppState, effortUpdate, message, onDone])
+    if (pending) return
+    applyEffort(args, setAppState, onDone)
+  }, [pending, args, setAppState, onDone])
+
+  if (pending && target !== null) {
+    return (
+      <CacheMissWarningDialog
+        kind="effort"
+        model={null}
+        effort={target.value}
+        onConfirm={() => setPending(false)}
+        onCancel={() => onDone(`Kept effort level as ${effortValue ?? 'auto'}`)}
+      />
+    )
+  }
   return null
 }
 
@@ -304,6 +335,8 @@ function EffortSlider({
   onDone: (result: string) => void
 }): React.ReactNode {
   const effortValue = useAppState(s => s.effortValue)
+  const ackedOutputTokens = useAppState(s => s.cacheMissAckedAtOutputTokens)
+  const model = useMainLoopModel()
   const setAppState = useSetAppState()
   const initialIndex = useMemo(() => {
     if (!effortValue) return DEFAULT_SLIDER_INDEX
@@ -311,6 +344,8 @@ function EffortSlider({
     return found === -1 ? DEFAULT_SLIDER_INDEX : found
   }, [effortValue])
   const [index, setIndex] = useState(initialIndex)
+  // The level awaiting confirmation
+  const [pendingLevel, setPendingLevel] = useState<EffortLevel | null>(null)
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.key === 'left') {
@@ -322,14 +357,18 @@ function EffortSlider({
     } else if (e.key === 'return') {
       e.preventDefault()
       const level = SLIDER_LEVELS[index]!
-      const result = executeEffort(level.value)
-      if (result.effortUpdate) {
-        setAppState(prev => ({
-          ...prev,
-          effortValue: result.effortUpdate!.value,
-        }))
+      if (
+        shouldConfirmEffortChange(
+          level.value,
+          effortValue,
+          model,
+          ackedOutputTokens,
+        )
+      ) {
+        setPendingLevel(level.value)
+        return
       }
-      onDone(result.message)
+      applyEffort(level.value, setAppState, onDone)
     } else if (
       e.key === 'escape' ||
       (e.ctrl && (e.key === 'c' || e.key === 'd'))
@@ -337,6 +376,18 @@ function EffortSlider({
       e.preventDefault()
       onDone('Cancelled')
     }
+  }
+
+  if (pendingLevel !== null) {
+    return (
+      <CacheMissWarningDialog
+        kind="effort"
+        model={null}
+        effort={pendingLevel}
+        onConfirm={() => applyEffort(pendingLevel, setAppState, onDone)}
+        onCancel={() => setPendingLevel(null)}
+      />
+    )
   }
 
   const markerPosition = MARKER_POSITIONS[index]!
@@ -402,6 +453,5 @@ export async function call(
     return <EffortSlider onDone={onDone} />
   }
 
-  const result = executeEffort(args)
-  return <ApplyEffortAndClose result={result} onDone={onDone} />
+  return <SetEffortAndClose args={args} onDone={onDone} />
 }

@@ -6,12 +6,10 @@ import {
   getTotalOutputTokens,
 } from '../../bootstrap/state.js'
 import type { CommandResultDisplay } from '../../commands.js'
-import { ConfirmSelect } from '../../components/design-system/ConfirmSelect.js'
-import { Dialog } from '../../components/design-system/Dialog.js'
+import { CacheMissWarningDialog } from '../../components/CacheMissWarningDialog.js'
 import { ModelPicker } from '../../components/ModelPicker.js'
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js'
 import { useNotifications } from '../../context/notifications.js'
-import { Box, Text } from '../../ink.js'
 import {
   getRemoteSessionHandle,
   isWritableRemoteSession,
@@ -27,7 +25,11 @@ import {
 } from '../../state/appStoreContext.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
 import { logForDebugging } from '../../utils/debug.js'
-import type { EffortLevel } from '../../utils/effort.js'
+import {
+  type EffortLevel,
+  persistEffortLevel,
+  shouldConfirmEffortChange,
+} from '../../utils/effort.js'
 import { errorMessage } from '../../utils/errors.js'
 import { isBilledAsExtraUsage } from '../../utils/extraUsage.js'
 import {
@@ -59,11 +61,16 @@ function ModelPickerWrapper({
   const mainLoopModel = useAppState(s => s.mainLoopModel)
   const mainLoopModelForSession = useAppState(s => s.mainLoopModelForSession)
   const isFastMode = useAppState(s => s.fastMode)
+  const effortValue = useAppState(s => s.effortValue)
+  const cacheMissAckedAtOutputTokens = useAppState(
+    s => s.cacheMissAckedAtOutputTokens,
+  )
   const setAppState = useSetAppState()
   const { addNotification } = useNotifications()
   const [pendingSwitch, setPendingSwitch] = useState<{
     model: string | null
     effort: EffortLevel | undefined
+    kind: 'model' | 'effort'
   } | null>(null)
 
   function handleCancel(): void {
@@ -81,13 +88,29 @@ function ModelPickerWrapper({
     model: string | null,
     effort: EffortLevel | undefined,
   ): void {
-    if (
-      getTotalOutputTokens() > 0 &&
-      resolveModelForCompare(model) !==
+    const resolvedModel = resolveModelForCompare(model)
+    const outputTokens = getTotalOutputTokens()
+    // Confirm only when there is cached output since the last confirmation
+    if (outputTokens > 0 && outputTokens !== cacheMissAckedAtOutputTokens) {
+      if (
+        resolvedModel !==
         resolveModelForCompare(mainLoopModelForSession ?? mainLoopModel)
-    ) {
-      setPendingSwitch({ model, effort })
-      return
+      ) {
+        setPendingSwitch({ model, effort, kind: 'model' })
+        return
+      }
+      if (
+        effort !== undefined &&
+        shouldConfirmEffortChange(
+          effort,
+          effortValue,
+          resolvedModel,
+          cacheMissAckedAtOutputTokens,
+        )
+      ) {
+        setPendingSwitch({ model, effort, kind: 'effort' })
+        return
+      }
     }
     applyModelSelection(model, effort)
   }
@@ -104,10 +127,14 @@ function ModelPickerWrapper({
       to_model:
         model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
+    // The picker leaves the settings alone, so a toggled effort is saved here,
+    // once the switch is certain
+    if (effort !== undefined) persistEffortLevel(effort)
     setAppState(prev => ({
       ...prev,
       mainLoopModel: model,
       mainLoopModelForSession: null,
+      ...(effort !== undefined && { effortValue: effort }),
     }))
 
     const deprecationWarning = getModelDeprecationWarning(model)
@@ -168,7 +195,9 @@ function ModelPickerWrapper({
   if (pendingSwitch) {
     return (
       <CacheMissWarningDialog
-        toModel={pendingSwitch.model}
+        kind={pendingSwitch.kind}
+        model={pendingSwitch.model}
+        effort={pendingSwitch.effort}
         onConfirm={() =>
           applyModelSelection(pendingSwitch.model, pendingSwitch.effort)
         }
@@ -184,6 +213,7 @@ function ModelPickerWrapper({
       onSelect={handleSelect}
       onCancel={handleCancel}
       isStandaloneCommand
+      skipSettingsWrite
       showFastModeNotice={
         isFastModeEnabled() &&
         isFastMode &&
@@ -257,40 +287,6 @@ function SetModelAndClose({
   }, [args, onDone, setAppState, store, addNotification])
 
   return null
-}
-
-export function CacheMissWarningDialog({
-  toModel,
-  onConfirm,
-  onCancel,
-}: {
-  toModel: string | null
-  onConfirm: () => void
-  onCancel: () => void
-}): React.ReactNode {
-  return (
-    <Dialog
-      title="Switch model?"
-      subtitle="Your next response will be slower and use more tokens"
-      color="warning"
-      onCancel={onCancel}
-      hideInputGuide
-    >
-      <Box flexDirection="column" gap={1}>
-        <Text>
-          This conversation is cached for the current model. Switching to{' '}
-          <Text bold>{renderModelLabel(toModel)}</Text> means the full history
-          gets re-read on your next message.
-        </Text>
-        <ConfirmSelect
-          confirmLabel={`Yes, switch to ${renderModelLabel(toModel)}`}
-          cancelLabel="No, go back"
-          onConfirm={onConfirm}
-          onCancel={onCancel}
-        />
-      </Box>
-    </Dialog>
-  )
 }
 
 // Normalizes a model setting so the picked model and the session's current

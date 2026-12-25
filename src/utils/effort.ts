@@ -1,5 +1,8 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
-import { getInitialSettings } from './settings/settings.js'
+import {
+  getInitialSettings,
+  updateSettingsForSource,
+} from './settings/settings.js'
 import { isProSubscriber } from './auth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
@@ -10,6 +13,8 @@ import {
 } from './model/providers.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
+import { getTotalOutputTokens } from '../bootstrap/state.js'
+import { isWritableRemoteSession } from '../remote/remoteSessionHandle.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
 
 export type { EffortLevel }
@@ -204,6 +209,14 @@ export function getEffortEnvOverride(): EffortValue | null | undefined {
     : parseEffortValue(envOverride)
 }
 
+/** Opus 4.7 keeps its launch default until the user picks an effort level. */
+export function isOpus47LaunchPinned(model: string): boolean {
+  return (
+    getCanonicalName(model).includes('opus-4-7') &&
+    !getGlobalConfig().unpinOpus47LaunchEffort
+  )
+}
+
 /**
  * Resolve the effort value that will actually be sent to the API for a given
  * model, following the full precedence chain:
@@ -219,9 +232,7 @@ export function resolveAppliedEffort(
   appStateEffortValue: EffortValue | undefined,
 ): EffortValue | undefined {
   if (!modelSupportsEffort(model)) return undefined
-  const isOpus47LaunchDefault =
-    getCanonicalName(model).includes('opus-4-7') &&
-    !getGlobalConfig().unpinOpus47LaunchEffort
+  const isOpus47LaunchDefault = isOpus47LaunchPinned(model)
   const defaultEffort = getDefaultEffortForModel(model)
   const envOverride = getEffortEnvOverride()
   if (envOverride === null) {
@@ -240,6 +251,64 @@ export function resolveAppliedEffort(
     return 'high'
   }
   return resolved
+}
+
+/**
+ * Whether changing the effort level should first be confirmed: the prompt cache
+ * of the conversation is lost. That takes output since the last confirmation,
+ * a model with effort support, and a change in what gets sent (for a pinned
+ * Opus 4.7, a level other than auto or its default).
+ */
+export function shouldConfirmEffortChange(
+  next: EffortValue | undefined,
+  current: EffortValue | undefined,
+  model: string,
+  ackedOutputTokens: number,
+): boolean {
+  const outputTokens = getTotalOutputTokens()
+  if (outputTokens === 0 || outputTokens === ackedOutputTokens) return false
+  if (!modelSupportsEffort(model)) return false
+  if (isOpus47LaunchPinned(model)) {
+    if (next === undefined || next === getDefaultEffortForModel(model)) {
+      return false
+    }
+  } else if (
+    resolveAppliedEffort(model, next) === resolveAppliedEffort(model, current)
+  ) {
+    return false
+  }
+  if (
+    isWritableRemoteSession() &&
+    next !== undefined &&
+    toPersistableEffort(next) === undefined
+  ) {
+    return false
+  }
+  return true
+}
+
+/**
+ * Save a chosen level to userSettings (undefined clears it; a level that is not
+ * persisted leaves the settings alone) and end the Opus 4.7 launch default.
+ * Returns the error when the settings cannot be written.
+ */
+export function persistEffortLevel(
+  value: EffortValue | undefined,
+): Error | undefined {
+  const persistable =
+    value !== undefined ? toPersistableEffort(value) : undefined
+  if (value === undefined || persistable !== undefined) {
+    const result = updateSettingsForSource('userSettings', {
+      effortLevel: persistable,
+    })
+    if (result.error) return result.error
+  }
+  saveGlobalConfig(current =>
+    current.unpinOpus47LaunchEffort
+      ? current
+      : { ...current, unpinOpus47LaunchEffort: true },
+  )
+  return undefined
 }
 
 /**
