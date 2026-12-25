@@ -82,6 +82,8 @@ export type ClassifierJobState = {
   lastClassifyAt: number
   capturedIntent: string
   inFlight: Promise<void> | null
+  /** A job naming request has not returned yet. */
+  nameInFlight: boolean
   dispatchEmitted: boolean
   latestAsk: string
   kicked: boolean
@@ -118,6 +120,7 @@ export function createClassifierJobState(): ClassifierJobState {
     lastClassifyAt: 0,
     capturedIntent: '',
     inFlight: null,
+    nameInFlight: false,
     dispatchEmitted: false,
     latestAsk: '',
     kicked: false,
@@ -767,7 +770,7 @@ async function classifySession(
     'utf-8',
   ).catch(() => {})
   const nameIntent = current?.intent || jobIntent
-  if (!current?.name && nameIntent && engine === 'llm') {
+  if (!current?.name && nameIntent && engine === 'llm' && !state.nameInFlight) {
     // The first reply, or the tools called, helps to name the job
     const firstReply = messages.map(getAssistantMessageText).find(Boolean),
       toolSummary = firstReply ? '' : summarizeToolCalls(messages),
@@ -777,7 +780,12 @@ async function classifySession(
         ),
         500,
       )
-    nameJob(dir, nameIntent, agentText).catch(() => {})
+    state.nameInFlight = true
+    nameJob(dir, nameIntent, agentText)
+      .catch(() => {})
+      .finally(() => {
+        state.nameInFlight = false
+      })
   }
   logForDebugging(
     `[classifier] ${state.prevState} · ${result.detail}${needs ? ` · needs: ${needs}` : ''}`,
