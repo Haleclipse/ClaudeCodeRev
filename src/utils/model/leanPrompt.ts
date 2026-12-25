@@ -13,11 +13,17 @@ function isFurtherLeanPromptModel(_model: string): boolean {
   return false
 }
 
+// Fourth model check of isLeanPromptModel; matches no model
+function isRemainingLeanPromptModel(_model: string): boolean {
+  return false
+}
+
 function isLeanPromptModel(model: string): boolean {
   return (
     getCanonicalName(model) === 'claude-opus-4-7' ||
     isAdditionalLeanPromptModel(model) ||
-    isFurtherLeanPromptModel(model)
+    isFurtherLeanPromptModel(model) ||
+    isRemainingLeanPromptModel(model)
   )
 }
 

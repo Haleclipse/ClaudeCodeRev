@@ -446,10 +446,18 @@ export function isSimpleSystemPrompt(): boolean {
 
 // The whole static part of the system prompt for lean-prompt models
 function getLeanSystemSection(
-  model: string,
   outputStyleConfig: OutputStyleConfig | null,
 ): string {
-  return `${getSimpleIntroSection(outputStyleConfig)}
+  let intro =
+    'You are an interactive agent that helps users with software engineering tasks.'
+  if (outputStyleConfig !== null) {
+    intro =
+      'You are an interactive agent that helps users according to your "Output Style" below, which describes how you should respond to user queries.'
+  }
+  return `
+${intro}
+
+${CYBER_RISK_INSTRUCTION}
 
 # Harness
  - Text you output outside of tool use is displayed to the user as Github-flavored markdown in a terminal.
@@ -582,7 +590,7 @@ export async function getSystemPrompt(
     await resolveSystemPromptSections(dynamicSections)
 
   const staticSections = isLean
-    ? [getLeanSystemSection(model, outputStyleConfig)]
+    ? [getLeanSystemSection(outputStyleConfig)]
     : [
         getSimpleIntroSection(outputStyleConfig),
         getSimpleSystemSection(),
