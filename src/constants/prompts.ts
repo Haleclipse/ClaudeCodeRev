@@ -841,10 +841,10 @@ function getShellInfoLine(): string {
     if (!isBashToolEnabled()) {
       return 'Shell: PowerShell (use PowerShell syntax — e.g., $null not /dev/null, $env:VAR not $VAR, backtick for line continuation)'
     }
-    const powerShellNote = isPowerShellToolEnabled()
-      ? '. PowerShell is also available via the PowerShell tool.'
-      : ''
-    return `Shell: ${shellName} (use Unix shell syntax, not Windows — e.g., /dev/null not NUL, forward slashes in paths)${powerShellNote}`
+    if (isPowerShellToolEnabled()) {
+      return 'Shell: PowerShell (use PowerShell syntax — e.g., $null not /dev/null, $env:VAR not $VAR, backtick for line continuation). Bash is also available via the Bash tool for POSIX scripts.'
+    }
+    return `Shell: ${shellName} (use Unix shell syntax, not Windows — e.g., /dev/null not NUL, forward slashes in paths)`
   }
   return `Shell: ${shellName}`
 }
