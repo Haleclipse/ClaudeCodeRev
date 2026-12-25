@@ -2030,7 +2030,7 @@ export function Config({
       flexDirection="column"
       width="100%"
       tabIndex={0}
-      autoFocus
+      autoFocus={!headerFocused}
       onKeyDown={handleKeyDown}
       onPaste={handleSearchPaste}
     >
