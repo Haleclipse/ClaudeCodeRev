@@ -578,7 +578,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
     ) {
       // Non-classifier-approvable safetyCheck decisions stay immune to ALL
       // auto-approve paths: the acceptEdits fast-path, the safe-tool allowlist,
-      // and the classifier. Step 1g only guards bypassPermissions; this guards
+      // and the classifier. Step 1g only surfaces them as asks; this guards
       // auto. classifierApprovable safetyChecks (sensitive-file paths) fall
       // through to the classifier — the fast-paths below naturally don't fire
       // because the tool's own checkPermissions still returns 'ask'.
@@ -1240,8 +1240,8 @@ export async function checkRuleBasedPermissions(
   }
 
   // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) are
-  // bypass-immune — they must prompt even when a PreToolUse hook returned
-  // allow. checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these.
+  // objections even when a PreToolUse hook returned allow.
+  // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these.
   // A sandbox override ask (leaving the sandbox) is treated the same way.
   if (
     toolPermissionResult?.behavior === 'ask' &&
@@ -1348,19 +1348,6 @@ async function hasPermissionsToUseToolInner(
     return toolPermissionResult
   }
 
-  // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) are
-  // bypass-immune — they must prompt even in bypassPermissions mode.
-  // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these paths.
-  // A sandbox override ask (leaving the sandbox) is treated the same way.
-  if (
-    toolPermissionResult?.behavior === 'ask' &&
-    (findSafetyCheckReason(toolPermissionResult.decisionReason) ||
-      toolPermissionResult.decisionReason?.type === 'sandboxOverride')
-  ) {
-    return toolPermissionResult
-  }
-
-  // 2a. Check if mode allows the tool to run
   // IMPORTANT: Call getAppState() to get the latest value
   appState = context.getAppState()
   // Check if permissions should be bypassed:
@@ -1370,6 +1357,32 @@ async function hasPermissionsToUseToolInner(
     appState.toolPermissionContext.mode === 'bypassPermissions' ||
     (appState.toolPermissionContext.mode === 'plan' &&
       appState.toolPermissionContext.isBypassPermissionsModeAvailable)
+  // In bypass mode only dangerous rm / rmdir safety checks still prompt
+  const dangerousRemovalReason =
+    shouldBypassPermissions && toolPermissionResult?.behavior === 'ask'
+      ? findSafetyCheckReason(
+          toolPermissionResult.decisionReason,
+          reason =>
+            reason.reason.startsWith('Dangerous rm operation') ||
+            reason.reason.startsWith('Dangerous rmdir operation'),
+        )
+      : undefined
+
+  // 1g. Safety checks (e.g. .git/, .claude/, .vscode/, shell configs) and
+  // sandbox override asks (leaving the sandbox) prompt outside bypass mode;
+  // in bypass mode only the dangerous rm / rmdir checks above do.
+  // checkPathSafetyForAutoEdit returns {type:'safetyCheck'} for these paths.
+  if (
+    toolPermissionResult?.behavior === 'ask' &&
+    (dangerousRemovalReason ||
+      (!shouldBypassPermissions &&
+        (findSafetyCheckReason(toolPermissionResult.decisionReason) ||
+          toolPermissionResult.decisionReason?.type === 'sandboxOverride')))
+  ) {
+    return toolPermissionResult
+  }
+
+  // 2a. Check if mode allows the tool to run
   if (shouldBypassPermissions) {
     return {
       behavior: 'allow',
