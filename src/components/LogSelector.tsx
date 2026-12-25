@@ -22,6 +22,7 @@ import type { Color } from '../ink/styles.js'
 import { Box, Text, useResolvedTheme, useTerminalFocus } from '../ink.js'
 import { useKeybinding } from '../keybindings/useKeybinding.js'
 import { logEvent } from '../services/analytics/index.js'
+import { parsePrUrl, PR_URL_RE } from '../tools/shared/gitOperationTracking.js'
 import type { LogOption, SerializedMessage } from '../types/logs.js'
 import { formatLogMetadata, truncateToWidth } from '../utils/format.js'
 import { getWorktreePathsPortable } from '../utils/getWorktreePathsPortable.js'
@@ -99,6 +100,21 @@ function formatSnippet(
   highlightColor: (text: string) => string,
 ): string {
   return chalk.dim(before) + highlightColor(match) + chalk.dim(after)
+}
+
+/**
+ * PR / MR links in a search query become the `PR #<number> <repository>` form
+ * sessions are indexed by; anything after the number, up to a space, comma or
+ * quote, goes with the link.
+ */
+function normalizePrLinks(query: string): string {
+  return query.replace(
+    new RegExp(PR_URL_RE.source + '[^,\\s"]*', 'g'),
+    url => {
+      const pr = parsePrUrl(url)
+      return pr ? `PR #${pr.prNumber} ${pr.prRepository}` : url
+    },
+  )
 }
 
 function extractSnippet(
@@ -274,8 +290,10 @@ export function LogSelector({
     initialQuery: initialSearchQuery || '',
   })
 
+  const normalizedSearchQuery = normalizePrLinks(searchQuery)
+
   // Debounce transcript search for performance (title search is instant)
-  const deferredSearchQuery = useDeferredValue(searchQuery)
+  const deferredSearchQuery = useDeferredValue(normalizedSearchQuery)
 
   // Additional debounce for deep search - wait 300ms after typing stops
   const [debouncedDeepSearchQuery, setDebouncedDeepSearchQuery] =
@@ -370,8 +388,8 @@ export function LogSelector({
         if (isCurrentSession) {
           return true
         }
-        // Always show sessions with custom titles (e.g., loop mode sessions)
-        if (log.customTitle) {
+        // Always show sessions with titles (e.g., loop mode sessions)
+        if (log.customTitle ?? log.aiTitle) {
           return true
         }
         // For full logs, check messages array
@@ -382,8 +400,8 @@ export function LogSelector({
           return true
         }
         // All logs reaching this component are enriched — include if
-        // they have a prompt or custom title
-        if (log.firstPrompt || log.customTitle) {
+        // they have a prompt or a title
+        if (log.firstPrompt || log.customTitle || log.aiTitle) {
           return true
         }
         return false
@@ -431,10 +449,10 @@ export function LogSelector({
 
   // Instant title/branch/tag/PR filtering (runs on every keystroke, but is fast)
   const titleFilteredLogs = useMemo(() => {
-    if (!searchQuery) {
+    if (!normalizedSearchQuery) {
       return baseFilteredLogs
     }
-    const query = searchQuery.toLowerCase()
+    const query = normalizedSearchQuery.toLowerCase()
     return baseFilteredLogs.filter(log => {
       const displayedTitle = getLogDisplayTitle(log).toLowerCase()
       const branch = (log.gitBranch || '').toLowerCase()
@@ -449,7 +467,7 @@ export function LogSelector({
         prInfo.includes(query)
       )
     })
-  }, [baseFilteredLogs, searchQuery])
+  }, [baseFilteredLogs, normalizedSearchQuery])
 
   // Show searching indicator when query is pending debounce
   useEffect(() => {

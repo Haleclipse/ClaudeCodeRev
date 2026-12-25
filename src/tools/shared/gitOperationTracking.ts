@@ -56,14 +56,14 @@ const GH_PR_ACTIONS: readonly { re: RegExp; action: PrAction; op: string }[] = [
 
 // PR / MR URL on any host: GitHub (and Enterprise) `/pull/`, Bitbucket
 // `/pull-requests/`, GitLab `/-/merge_requests/`
-const PR_URL_RE =
+export const PR_URL_RE =
   /https?:\/\/[^/\s"]+\/([^\s"]+?)\/(?:pull|pull-requests|-\/merge_requests)\/(\d+)/
 
 /**
  * Parse PR info from a PR / MR URL.
  * Returns { prNumber, prUrl, prRepository } or null if not a valid PR URL.
  */
-function parsePrUrl(
+export function parsePrUrl(
   url: string,
 ): { prNumber: number; prUrl: string; prRepository: string } | null {
   const match = url.match(PR_URL_RE)
