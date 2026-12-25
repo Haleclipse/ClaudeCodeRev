@@ -109,7 +109,7 @@ export function PromptInputFooterLeftSide({
   useSubagentStatusLine()
   if (exitMessage.show) {
     // Exiting a background session detaches; it keeps running
-    const action =
+    const pressAction =
       exitMessage.action === 'clear'
         ? '/clear'
         : isBgSession()
@@ -118,7 +118,7 @@ export function PromptInputFooterLeftSide({
     return (
       <Text dimColor key="exit-message">
         Press {exitMessage.key} again to{' '}
-        {action}
+        {pressAction}
       </Text>
     )
   }
