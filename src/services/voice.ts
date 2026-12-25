@@ -55,8 +55,8 @@ function hasCommand(cmd: string): boolean {
   // code is irrelevant — an unrecognized --version still means cmd exists.
   const result = spawnSync(cmd, ['--version'], {
     stdio: 'ignore',
-    timeout: 3000,
     windowsHide: true,
+    timeout: 3000,
   })
   return result.error === undefined
 }
