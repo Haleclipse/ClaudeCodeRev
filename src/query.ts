@@ -764,13 +764,12 @@ async function* queryLoop(
       !reactiveSkip &&
       !collapseOwnsIt
     ) {
-      if (
-        getContextPressureForModel(
-          tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
-          toolUseContext.options.mainLoopModel,
-          toolUseContext.getAutoCompactWindow(),
-        ).level === 'blocked'
-      ) {
+      const pressure = getContextPressureForModel(
+        tokenCountWithEstimation(messagesForQuery) - snipTokensFreed,
+        toolUseContext.options.mainLoopModel,
+        toolUseContext.getAutoCompactWindow(),
+      )
+      if (pressure.level === 'blocked') {
         logEvent('tengu_ptl_surfaced_to_user', {
           reason:
             'blocking_limit' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
