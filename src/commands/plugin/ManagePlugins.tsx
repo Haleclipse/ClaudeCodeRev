@@ -1426,7 +1426,8 @@ export function ManagePlugins({
       clearAllCaches()
 
       // Prompt for manifest.userConfig + channel userConfig if the plugin ends
-      // up enabled. Re-read settings rather than keying on `operation ===
+      // up enabled after an operation other than uninstall or update, which
+      // report their result instead. Re-read settings rather than keying on `operation ===
       // 'enable'`: install enables on install, so the menu shows "Disable"
       // first. PluginOptionsFlow itself checks getUnconfiguredOptions — if
       // nothing needs filling, it calls onDone('skipped') immediately.
@@ -1434,7 +1435,7 @@ export function ManagePlugins({
       const settingsAfter = getSettings_DEPRECATED()
       const enabledAfter =
         settingsAfter?.enabledPlugins?.[pluginIdNow] !== false
-      if (enabledAfter) {
+      if (operation !== 'uninstall' && operation !== 'update' && enabledAfter) {
         setIsProcessing(false)
         setViewState({ type: 'plugin-options' })
         return
