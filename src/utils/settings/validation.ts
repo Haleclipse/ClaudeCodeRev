@@ -278,9 +278,9 @@ export function filterInvalidPermissionRules(
 }
 
 /**
- * Removes unknown hook event keys from raw parsed JSON data before schema
- * validation, so one misspelled event name does not invalidate the whole
- * settings file. Returns a warning for each removed event.
+ * Removes unknown or malformed hook entries from raw parsed JSON data before
+ * schema validation, so one misspelled event name or malformed value does not
+ * invalidate the whole settings file. Returns a warning for each removed entry.
  */
 function filterUnknownHookEvents(
   data: unknown,
@@ -288,30 +288,61 @@ function filterUnknownHookEvents(
 ): ValidationError[] {
   if (!data || typeof data !== 'object') return []
   const obj = data as Record<string, unknown>
-  if (!obj.hooks || typeof obj.hooks !== 'object' || Array.isArray(obj.hooks))
-    return []
+  if (!('hooks' in obj)) return []
+  if (
+    obj.hooks === null ||
+    typeof obj.hooks !== 'object' ||
+    Array.isArray(obj.hooks)
+  ) {
+    const received = getReceivedType(obj.hooks)
+    delete obj.hooks
+    return [
+      {
+        file: filePath,
+        path: 'hooks',
+        message: `"hooks" must be an object mapping event names to matcher arrays; received ${received}. This field was ignored.`,
+        severity: 'warning',
+        invalidValue: received,
+        docLink: 'https://code.claude.com/docs/en/hooks',
+      },
+    ]
+  }
   const hooks = obj.hooks as Record<string, unknown>
 
   const warnings: ValidationError[] = []
   for (const event of Object.keys(hooks)) {
-    if (VALID_HOOK_EVENTS.has(event)) continue
-    delete hooks[event]
-    warnings.push({
-      file: filePath,
-      path: `hooks.${event}`,
-      message: `Unknown hook event "${event}" was ignored. Valid events: ${HOOK_EVENTS.join(', ')}`,
-      severity: 'warning',
-      invalidValue: event,
-      docLink: 'https://code.claude.com/docs/en/hooks',
-    })
+    if (!VALID_HOOK_EVENTS.has(event)) {
+      delete hooks[event]
+      warnings.push({
+        file: filePath,
+        path: `hooks.${event}`,
+        message: `Unknown hook event "${event}" was ignored. Valid events: ${HOOK_EVENTS.join(', ')}`,
+        severity: 'warning',
+        invalidValue: event,
+        docLink: 'https://code.claude.com/docs/en/hooks',
+      })
+      continue
+    }
+    if (!Array.isArray(hooks[event])) {
+      const received = getReceivedType(hooks[event])
+      delete hooks[event]
+      warnings.push({
+        file: filePath,
+        path: `hooks.${event}`,
+        message: `Hook event "${event}" must be an array of matchers; received ${received}. This entry was ignored.`,
+        severity: 'warning',
+        invalidValue: received,
+        docLink: 'https://code.claude.com/docs/en/hooks',
+      })
+    }
   }
   if (warnings.length > 0 && Object.keys(hooks).length === 0) delete obj.hooks
   return warnings
 }
 
 /**
- * Filters invalid permission rules and unknown hook events from raw parsed
- * JSON data (mutating it in place) and returns the combined warnings.
+ * Filters invalid permission rules and unknown or malformed hook entries from
+ * raw parsed JSON data (mutating it in place) and returns the combined warnings.
  */
 export function filterInvalidSettingsEntries(
   data: unknown,
